@@ -2,58 +2,58 @@
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
-      "lines": 184904,
-      "covered": 153146,
-      "percent": 82.8
+      "lines": 199007,
+      "covered": 167669,
+      "percent": 84.3
     },
     "by_crate": [
       {
         "crate": "spyres-adipls",
-        "lines": 6321,
-        "covered": 5084,
-        "percent": 80.4
+        "lines": 6300,
+        "covered": 5110,
+        "percent": 81.1
       },
       {
         "crate": "spyres-astero",
-        "lines": 8805,
-        "covered": 6601,
-        "percent": 75.0
+        "lines": 9949,
+        "covered": 8231,
+        "percent": 82.7
       },
       {
         "crate": "spyres-atm",
-        "lines": 1814,
-        "covered": 1653,
-        "percent": 91.1
+        "lines": 1813,
+        "covered": 1646,
+        "percent": 90.8
       },
       {
         "crate": "spyres-autodiff",
-        "lines": 3599,
-        "covered": 1652,
-        "percent": 45.9
+        "lines": 3589,
+        "covered": 2969,
+        "percent": 82.7
       },
       {
         "crate": "spyres-bench",
-        "lines": 3393,
-        "covered": 2232,
-        "percent": 65.8
+        "lines": 3403,
+        "covered": 2230,
+        "percent": 65.5
       },
       {
         "crate": "spyres-binary",
-        "lines": 10441,
-        "covered": 8590,
-        "percent": 82.3
+        "lines": 10934,
+        "covered": 9425,
+        "percent": 86.2
       },
       {
         "crate": "spyres-chem",
-        "lines": 1079,
-        "covered": 1046,
-        "percent": 96.9
+        "lines": 1074,
+        "covered": 1044,
+        "percent": 97.2
       },
       {
         "crate": "spyres-colors",
-        "lines": 2578,
-        "covered": 2051,
-        "percent": 79.6
+        "lines": 2587,
+        "covered": 2065,
+        "percent": 79.8
       },
       {
         "crate": "spyres-const",
@@ -75,15 +75,15 @@
       },
       {
         "crate": "spyres-eos",
-        "lines": 10919,
-        "covered": 9553,
-        "percent": 87.5
+        "lines": 10750,
+        "covered": 9582,
+        "percent": 89.1
       },
       {
         "crate": "spyres-gyre",
         "lines": 10385,
-        "covered": 8939,
-        "percent": 86.1
+        "covered": 8933,
+        "percent": 86.0
       },
       {
         "crate": "spyres-interp1d",
@@ -99,69 +99,69 @@
       },
       {
         "crate": "spyres-ionization",
-        "lines": 1991,
-        "covered": 1835,
-        "percent": 92.2
+        "lines": 1979,
+        "covered": 1822,
+        "percent": 92.1
       },
       {
         "crate": "spyres-kap",
-        "lines": 4981,
-        "covered": 3918,
-        "percent": 78.7
+        "lines": 8914,
+        "covered": 6310,
+        "percent": 70.8
       },
       {
         "crate": "spyres-math",
-        "lines": 1537,
-        "covered": 1377,
-        "percent": 89.6
+        "lines": 1598,
+        "covered": 1441,
+        "percent": 90.2
       },
       {
         "crate": "spyres-mtx",
-        "lines": 11813,
-        "covered": 9822,
-        "percent": 83.1
+        "lines": 11811,
+        "covered": 9824,
+        "percent": 83.2
       },
       {
         "crate": "spyres-net",
-        "lines": 9681,
-        "covered": 9180,
-        "percent": 94.8
+        "lines": 9851,
+        "covered": 9349,
+        "percent": 94.9
       },
       {
         "crate": "spyres-neu",
         "lines": 1034,
-        "covered": 1000,
-        "percent": 96.7
+        "covered": 992,
+        "percent": 95.9
       },
       {
         "crate": "spyres-num",
-        "lines": 4822,
-        "covered": 4313,
-        "percent": 89.4
+        "lines": 4941,
+        "covered": 4471,
+        "percent": 90.5
       },
       {
         "crate": "spyres-rates",
-        "lines": 4448,
-        "covered": 3992,
+        "lines": 4435,
+        "covered": 3979,
         "percent": 89.7
       },
       {
         "crate": "spyres-replay",
         "lines": 1331,
-        "covered": 975,
-        "percent": 73.3
+        "covered": 972,
+        "percent": 73.0
       },
       {
         "crate": "spyres-schema",
-        "lines": 790,
-        "covered": 659,
+        "lines": 787,
+        "covered": 656,
         "percent": 83.4
       },
       {
         "crate": "spyres-star",
-        "lines": 76202,
-        "covered": 62916,
-        "percent": 82.6
+        "lines": 84764,
+        "covered": 71032,
+        "percent": 83.8
       },
       {
         "crate": "spyres-testing",
@@ -177,25 +177,25 @@
       },
       {
         "crate": "spyres-utils",
-        "lines": 1427,
-        "covered": 1054,
-        "percent": 73.9
+        "lines": 1265,
+        "covered": 882,
+        "percent": 69.7
       }
     ]
   },
   "python": {
     "tool": "pytest --cov",
     "overall": {
-      "statements": 32140,
-      "covered": 28364,
-      "percent": 88.3
+      "statements": 35885,
+      "covered": 32373,
+      "percent": 90.2
     },
     "by_subpackage": [
       {
         "subpackage": "spyres",
-        "statements": 152,
-        "covered": 128,
-        "percent": 84.2
+        "statements": 510,
+        "covered": 429,
+        "percent": 84.1
       },
       {
         "subpackage": "spyres.astero",
@@ -217,8 +217,8 @@
       },
       {
         "subpackage": "spyres.bench",
-        "statements": 1354,
-        "covered": 1349,
+        "statements": 1360,
+        "covered": 1355,
         "percent": 99.6
       },
       {
@@ -247,9 +247,9 @@
       },
       {
         "subpackage": "spyres.data",
-        "statements": 725,
-        "covered": 602,
-        "percent": 83.0
+        "statements": 818,
+        "covered": 678,
+        "percent": 82.9
       },
       {
         "subpackage": "spyres.eos",
@@ -301,9 +301,9 @@
       },
       {
         "subpackage": "spyres.neu",
-        "statements": 1059,
-        "covered": 524,
-        "percent": 49.5
+        "statements": 452,
+        "covered": 439,
+        "percent": 97.1
       },
       {
         "subpackage": "spyres.num",
@@ -313,9 +313,9 @@
       },
       {
         "subpackage": "spyres.plotting",
-        "statements": 4386,
-        "covered": 3919,
-        "percent": 89.4
+        "statements": 4482,
+        "covered": 4037,
+        "percent": 90.1
       },
       {
         "subpackage": "spyres.rates",
@@ -337,9 +337,9 @@
       },
       {
         "subpackage": "spyres.testing",
-        "statements": 9748,
-        "covered": 8414,
-        "percent": 86.3
+        "statements": 13547,
+        "covered": 12007,
+        "percent": 88.6
       },
       {
         "subpackage": "spyres.turb",

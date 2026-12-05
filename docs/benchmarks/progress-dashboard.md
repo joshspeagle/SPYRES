@@ -12,7 +12,7 @@ Generated mechanically by `spyres dashboard render` from [`port_manifest.toml`](
 | End-to-end MESA `26.4.1` cases passing (`90`/`8`/`8`) | 106 / 106 (0 tolerance pass, 0 declared gaps, 0 unmeasured pre-strict, 0 no reference yet, 0 undeclared failures) | [`case_table.md`](https://github.com/joshspeagle/SPYRES/blob/main/notes/audit/case_table.md) |
 | Strict mode bit-identical across machines (`#165`) | gated in CI by scripts/check_strict_determinism.py (x86_64 vs aarch64, 1 vs 4 threads; 474,062 math vectors + uncapped star/1.3M_ms_high_Z + binary/jdot_gr_check run with unsupported controls ignored; a bit-identity check, not a comparison with MESA) | [#165](https://github.com/joshspeagle/SPYRES/issues/165) |
 | Strict-mode kernels bit-identical to MESA `26.4.1` (`#165`) | math: 403,258/403,258 CRMATH 0 ULP (70,804 libm <= 1 ULP); 305,967/305,967 probed module hex 0 ULP (12 with every probed value at 0 ULP, 16 non-math probed) | [#165](https://github.com/joshspeagle/SPYRES/issues/165) |
-| Test line coverage (Rust `llvm-cov` / Python `pytest --cov`) | 82.8% (153,146/184,904) / 88.3% (28,364/32,140) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |
+| Test line coverage (Rust `llvm-cov` / Python `pytest --cov`) | 84.3% (167,669/199,007) / 90.2% (32,373/35,885) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |
 | Road-to-`v0.1.0` packages ([#140](https://github.com/joshspeagle/SPYRES/issues/140)) & open PRs | 36 closed, 33 open; 0 open PR(s) | [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json) |
 | Deferred upstream-divergence backlog ([#169](https://github.com/joshspeagle/SPYRES/issues/169)) | 140 open (133 upstream bugs, 7 enhancements, 10 `parity-pending`) | [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json) |
 
@@ -118,8 +118,8 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 
 ### 5. Test & Code Health
 
-- **Rust workspace line coverage (`cargo llvm-cov`)**: **82.8%** (`153,146` / `184,904` lines across `29` crates).
-- **Python package statement coverage (`pytest --cov`)**: **88.3%** (`28,364` / `32,140` statements across `27` subpackages).
+- **Rust workspace line coverage (`cargo llvm-cov`)**: **84.3%** (`167,669` / `199,007` lines across `29` crates).
+- **Python package statement coverage (`pytest --cov`)**: **90.2%** (`32,373` / `35,885` statements across `27` subpackages).
 - **Ignored / skipped tests**: `21` Rust `#[ignore]` ([#143](https://github.com/joshspeagle/SPYRES/issues/143), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#160](https://github.com/joshspeagle/SPYRES/issues/160), [#162](https://github.com/joshspeagle/SPYRES/issues/162), [#286](https://github.com/joshspeagle/SPYRES/issues/286)) and `24` Python `xfail`/`skip` ([#43](https://github.com/joshspeagle/SPYRES/issues/43), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#156](https://github.com/joshspeagle/SPYRES/issues/156), [#161](https://github.com/joshspeagle/SPYRES/issues/161), [#291](https://github.com/joshspeagle/SPYRES/issues/291), [#295](https://github.com/joshspeagle/SPYRES/issues/295), [#340](https://github.com/joshspeagle/SPYRES/issues/340), [#349](https://github.com/joshspeagle/SPYRES/issues/349), [#358](https://github.com/joshspeagle/SPYRES/issues/358), [#402](https://github.com/joshspeagle/SPYRES/issues/402), [#413](https://github.com/joshspeagle/SPYRES/issues/413), [#420](https://github.com/joshspeagle/SPYRES/issues/420), [#433](https://github.com/joshspeagle/SPYRES/issues/433), [#672](https://github.com/joshspeagle/SPYRES/issues/672), [#680](https://github.com/joshspeagle/SPYRES/issues/680); `0` unlinked).
 - **Static & documentation gates**: `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS='-D warnings' cargo doc`, `ruff check`, `ruff format --check`, `mypy --strict`, `mkdocs build --strict`, and MESA `26.4.1` `file:line` citation resolution enforced in CI.
 - **Test classification & listed routine oracles (`W4`, `#563`)**: `146` oracle files, `249` invariant files, `2` regression files (out of `397` test files totaling `2,606` test functions); `2` tracked mislabeled files; `67` / `2297` mapped MESA routines (`2.9%`) have a listed oracle test.
@@ -158,50 +158,50 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 
 | Crate | Executable Lines | Covered Lines | Line Coverage |
 | :--- | ---: | ---: | ---: |
-| `spyres-adipls` | 6,321 | 5,084 | 80.4% |
-| `spyres-astero` | 8,805 | 6,601 | 75.0% |
-| `spyres-atm` | 1,814 | 1,653 | 91.1% |
-| `spyres-autodiff` | 3,599 | 1,652 | 45.9% |
-| `spyres-bench` | 3,393 | 2,232 | 65.8% |
-| `spyres-binary` | 10,441 | 8,590 | 82.3% |
-| `spyres-chem` | 1,079 | 1,046 | 96.9% |
-| `spyres-colors` | 2,578 | 2,051 | 79.6% |
+| `spyres-adipls` | 6,300 | 5,110 | 81.1% |
+| `spyres-astero` | 9,949 | 8,231 | 82.7% |
+| `spyres-atm` | 1,813 | 1,646 | 90.8% |
+| `spyres-autodiff` | 3,589 | 2,969 | 82.7% |
+| `spyres-bench` | 3,403 | 2,230 | 65.5% |
+| `spyres-binary` | 10,934 | 9,425 | 86.2% |
+| `spyres-chem` | 1,074 | 1,044 | 97.2% |
+| `spyres-colors` | 2,587 | 2,065 | 79.8% |
 | `spyres-const` | 19 | 19 | 100.0% |
 | `spyres-crlibm-sys` | 78 | 78 | 100.0% |
 | `spyres-data` | 1,032 | 734 | 71.1% |
-| `spyres-eos` | 10,919 | 9,553 | 87.5% |
-| `spyres-gyre` | 10,385 | 8,939 | 86.1% |
+| `spyres-eos` | 10,750 | 9,582 | 89.1% |
+| `spyres-gyre` | 10,385 | 8,933 | 86.0% |
 | `spyres-interp1d` | 645 | 570 | 88.4% |
 | `spyres-interp2d` | 1,824 | 1,533 | 84.0% |
-| `spyres-ionization` | 1,991 | 1,835 | 92.2% |
-| `spyres-kap` | 4,981 | 3,918 | 78.7% |
-| `spyres-math` | 1,537 | 1,377 | 89.6% |
-| `spyres-mtx` | 11,813 | 9,822 | 83.1% |
-| `spyres-net` | 9,681 | 9,180 | 94.8% |
-| `spyres-neu` | 1,034 | 1,000 | 96.7% |
-| `spyres-num` | 4,822 | 4,313 | 89.4% |
-| `spyres-rates` | 4,448 | 3,992 | 89.7% |
-| `spyres-replay` | 1,331 | 975 | 73.3% |
-| `spyres-schema` | 790 | 659 | 83.4% |
-| `spyres-star` | 76,202 | 62,916 | 82.6% |
+| `spyres-ionization` | 1,979 | 1,822 | 92.1% |
+| `spyres-kap` | 8,914 | 6,310 | 70.8% |
+| `spyres-math` | 1,598 | 1,441 | 90.2% |
+| `spyres-mtx` | 11,811 | 9,824 | 83.2% |
+| `spyres-net` | 9,851 | 9,349 | 94.9% |
+| `spyres-neu` | 1,034 | 992 | 95.9% |
+| `spyres-num` | 4,941 | 4,471 | 90.5% |
+| `spyres-rates` | 4,435 | 3,979 | 89.7% |
+| `spyres-replay` | 1,331 | 972 | 73.0% |
+| `spyres-schema` | 787 | 656 | 83.4% |
+| `spyres-star` | 84,764 | 71,032 | 83.8% |
 | `spyres-testing` | 249 | 194 | 77.9% |
 | `spyres-turb` | 1,666 | 1,576 | 94.6% |
-| `spyres-utils` | 1,427 | 1,054 | 73.9% |
+| `spyres-utils` | 1,265 | 882 | 69.7% |
 
 #### Python Statement Coverage by Subpackage (`pytest --cov`)
 
 | Subpackage | Statements | Covered | Coverage |
 | :--- | ---: | ---: | ---: |
-| `spyres` | 152 | 128 | 84.2% |
+| `spyres` | 510 | 429 | 84.1% |
 | `spyres.astero` | 271 | 268 | 98.9% |
 | `spyres.atm` | 198 | 194 | 98.0% |
 | `spyres.auto_diff` | 563 | 482 | 85.6% |
-| `spyres.bench` | 1,354 | 1,349 | 99.6% |
+| `spyres.bench` | 1,360 | 1,355 | 99.6% |
 | `spyres.binary` | 331 | 322 | 97.3% |
 | `spyres.chem` | 246 | 234 | 95.1% |
 | `spyres.colors` | 450 | 372 | 82.7% |
 | `spyres.constants` | 107 | 107 | 100.0% |
-| `spyres.data` | 725 | 602 | 83.0% |
+| `spyres.data` | 818 | 678 | 82.9% |
 | `spyres.eos` | 3,514 | 3,338 | 95.0% |
 | `spyres.interp_1d` | 429 | 385 | 89.7% |
 | `spyres.interp_2d` | 1,053 | 863 | 82.0% |
@@ -210,13 +210,13 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 | `spyres.math` | 178 | 178 | 100.0% |
 | `spyres.mtx` | 640 | 532 | 83.1% |
 | `spyres.net` | 148 | 148 | 100.0% |
-| `spyres.neu` | 1,059 | 524 | 49.5% |
+| `spyres.neu` | 452 | 439 | 97.1% |
 | `spyres.num` | 1,699 | 1,503 | 88.5% |
-| `spyres.plotting` | 4,386 | 3,919 | 89.4% |
+| `spyres.plotting` | 4,482 | 4,037 | 90.1% |
 | `spyres.rates` | 496 | 484 | 97.6% |
 | `spyres.schema` | 137 | 112 | 81.8% |
 | `spyres.star` | 1,314 | 1,168 | 88.9% |
-| `spyres.testing` | 9,748 | 8,414 | 86.3% |
+| `spyres.testing` | 13,547 | 12,007 | 88.6% |
 | `spyres.turb` | 1,049 | 934 | 89.0% |
 | `spyres.utils` | 90 | 83 | 92.2% |
 
