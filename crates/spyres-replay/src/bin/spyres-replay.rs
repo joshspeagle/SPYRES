@@ -3,30 +3,41 @@
 //!
 //! Usage:
 //!
-//! - `spyres-replay <capture> [--all-diffs]`: replays every kernel record
-//!   (`TDC`, `MLT`) of a MESA capture through the `SPYRES` ports. Prints,
-//!   per family, the calls replayed and identical, per-output tallies with
-//!   their largest ulp distance, every differing component of the first
-//!   differing call in file order, and the earliest differing call by
-//!   `(run, model, solver_iter, k)`.
-//! - `spyres-replay compare <MESA capture> <SPYRES capture>
+//! - `spyres-replay <capture> [--probes <toml>] [--all-diffs]`: replays
+//!   every kernel record (`TDC`, `MLT`, `EOS`, or families declared in
+//!   `--probes`) of a MESA capture through the `SPYRES` ports. Prints, per
+//!   family, the calls replayed and identical, per-output tallies with their
+//!   largest ulp distance, every differing component of the first differing
+//!   call in file order, and the earliest differing call.
+//! - `spyres-replay compare <MESA capture> <SPYRES capture> [--probes <toml>]
 //!   [--all-diffs]`: matches the records of a MESA capture with those
-//!   `SPYRES`'s tap wrote for the same case and compares every common
-//!   field bit for bit. Prints per-family match counts, per-field tallies
-//!   with the earliest differing call of each field, and every differing
-//!   field of the earliest differing call.
+//!   `SPYRES`'s tap wrote for the same case and compares every common field bit
+//!   for bit. Prints per-family match counts, per-field tallies with the
+//!   earliest differing call of each field, and every differing field of the
+//!   earliest differing call.
+//! - `spyres-replay check <capture> [--probes <toml>]`: validates capture
+//!   syntax, `SCHEMA` declarations, and `CONFIG` blocks without invoking
+//!   kernels.
+//! - `spyres-replay probes [--probes <toml>]`: prints declared probe families
+//!   from the built-in manifest or `--probes <toml>`.
 //!
-//! Exit status: 0 when everything is identical, 1 on any difference, 2 on
-//! a malformed capture or bad usage.
+//! Exit status: 0 when everything is identical (or checks pass), 1 on any
+//! difference or check issue, 2 on a malformed capture or bad usage.
 
 #![forbid(unsafe_code)]
 
 use std::fs::File;
 use std::io::BufReader;
+use std::path::Path;
 use std::process::ExitCode;
 
-use spyres_replay::argdiff::{compare_captures, RecordDiff};
+use spyres_replay::argdiff::{
+    compare_captures, compare_captures_with, ArgDiffSummary, CompareConfig,
+    RecordDiff,
+};
 use spyres_replay::compare::CallDiff;
+use spyres_replay::registry::ReplayRegistry;
+use spyres_replay::spec::{FamilyKind, ProbeManifest};
 
 fn open(path: &str) -> Result<BufReader<File>, ExitCode> {
     File::open(path).map(BufReader::new).map_err(|e| {
@@ -51,12 +62,34 @@ fn print_diff(diff: &CallDiff, all: bool) {
     }
 }
 
-fn run_replay(path: &str, all: bool) -> ExitCode {
+fn load_manifest(
+    probes: Option<&str>,
+) -> Result<Option<ProbeManifest>, ExitCode> {
+    let Some(path) = probes else {
+        return Ok(None);
+    };
+    ProbeManifest::from_file(Path::new(path))
+        .map(Some)
+        .map_err(|e| {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        })
+}
+
+fn run_replay(path: &str, all: bool, probes: Option<&str>) -> ExitCode {
     let reader = match open(path) {
         Ok(r) => r,
         Err(code) => return code,
     };
-    let summary = match spyres_replay::replay(reader) {
+    let manifest = match load_manifest(probes) {
+        Ok(m) => m,
+        Err(code) => return code,
+    };
+    let summary = match manifest {
+        Some(m) => spyres_replay::replay_with_manifest(reader, m),
+        None => spyres_replay::replay(reader),
+    };
+    let summary = match summary {
         Ok(s) => s,
         Err(e) => {
             eprintln!("{e}");
@@ -96,10 +129,25 @@ fn run_replay(path: &str, all: bool) -> ExitCode {
         }
     }
     if summary.argument_records > 0 {
+        let names = if summary.argument_families.is_empty() {
+            "GETR".to_string()
+        } else {
+            summary
+                .argument_families
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
         println!(
-            "{} argument records (GETR) not replayed; compare them with \
+            "{} argument records ({names}) not replayed; compare them with \
              `spyres-replay compare`",
             summary.argument_records
+        );
+    }
+    for (fam, n) in &summary.unimplemented_families {
+        println!(
+            "{fam}: {n} records (declared kernel has no Rust handler yet)"
         );
     }
     if summary.all_identical() {
@@ -110,18 +158,41 @@ fn run_replay(path: &str, all: bool) -> ExitCode {
     }
 }
 
-fn run_compare(mesa: &str, flex: &str, all: bool) -> ExitCode {
+fn run_compare(
+    mesa: &str,
+    flex: &str,
+    all: bool,
+    probes: Option<&str>,
+) -> ExitCode {
     let (a, b) = match (open(mesa), open(flex)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(code), _) | (_, Err(code)) => return code,
     };
-    let s = match compare_captures(a, b) {
+    let manifest = match load_manifest(probes) {
+        Ok(m) => m,
+        Err(code) => return code,
+    };
+    let s = match manifest {
+        Some(m) => compare_captures_with(a, b, &CompareConfig::new(m)),
+        None => compare_captures(a, b),
+    };
+    let s = match s {
         Ok(s) => s,
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(2);
         }
     };
+    print_compare_summary(&s, all);
+    if s.all_identical() {
+        println!("all matched calls identical");
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
+
+fn print_compare_summary(s: &ArgDiffSummary, all: bool) {
     for h in &s.mesa_header {
         println!("# MESA: {h}");
     }
@@ -199,35 +270,141 @@ fn run_compare(mesa: &str, flex: &str, all: bool) -> ExitCode {
             println!("    not available: {u}");
         }
         if *signed_zero > 0 {
-            println!("    (+ {signed_zero} components differing only in the sign of zero)");
+            println!(
+                "    (+ {signed_zero} components differing only in the sign \
+                 of zero)"
+            );
         }
     }
-    if s.all_identical() {
-        println!("all matched calls identical");
+}
+
+fn build_registry(probes: Option<&str>) -> Result<ReplayRegistry, ExitCode> {
+    let mut reg = ReplayRegistry::builtin();
+    if let Some(m) = load_manifest(probes)? {
+        reg.register_manifest(m);
+    }
+    Ok(reg)
+}
+
+fn run_check(path: &str, probes: Option<&str>) -> ExitCode {
+    let reader = match open(path) {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    let reg = match build_registry(probes) {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    let s = match reg.check(reader) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    for h in &s.header {
+        println!("# {h}");
+    }
+    for (family, st) in &s.families {
+        let kind = st.kind.map_or("unknown", FamilyKind::as_str);
+        println!(
+            "{family}: kind={kind}, handler={}, schema={}, configs={}, \
+             records={}",
+            if st.has_handler { "yes" } else { "no" },
+            if st.schema_present { "yes" } else { "no" },
+            st.config_count,
+            st.records
+        );
+    }
+    for issue in &s.issues {
+        println!("issue: {issue}");
+    }
+    if s.is_ok() {
+        println!("capture check passed");
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
     }
 }
 
+fn run_probes(probes: Option<&str>) -> ExitCode {
+    let reg = match build_registry(probes) {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+    let m = reg.manifest();
+    println!(
+        "manifest version={} marker={} key_fields={}",
+        m.version,
+        m.marker,
+        m.default_key_fields.join(",")
+    );
+    for (name, spec) in &m.families {
+        let outs: Vec<&str> =
+            spec.output_fields().map(|f| f.name.as_str()).collect();
+        let cfg_count =
+            spec.config.as_ref().map_or(0, |c| c.expected_names().len());
+        println!(
+            "{name}: kind={} rank={} handler={} keys={} fields={} \
+             outputs={} config_controls={}",
+            spec.kind.as_str(),
+            spec.rank,
+            if reg.has_handler(name) { "yes" } else { "no" },
+            spec.key_fields.join(","),
+            spec.fields.len(),
+            outs.len(),
+            cfg_count
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: spyres-replay <capture> [--probes <toml>] [--all-diffs]\n       \
+         spyres-replay compare <MESA capture> <SPYRES capture> \
+         [--probes <toml>] [--all-diffs]\n       \
+         spyres-replay check <capture> [--probes <toml>]\n       \
+         spyres-replay probes [--probes <toml>]"
+    );
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let all = args.iter().any(|a| a == "--all-diffs");
-    let pos: Vec<&str> = args
-        .iter()
-        .filter(|a| !a.starts_with("--"))
-        .map(String::as_str)
-        .collect();
-    match pos.as_slice() {
-        ["compare", mesa, flex] => run_compare(mesa, flex, all),
-        [path] => run_replay(path, all),
-        _ => {
-            eprintln!(
-                "usage: spyres-replay <capture> [--all-diffs]\n       \
-                 spyres-replay compare <MESA capture> <SPYRES capture> \
-                 [--all-diffs]"
-            );
-            ExitCode::from(2)
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut all = false;
+    let mut probes: Option<String> = None;
+    let mut pos: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < raw_args.len() {
+        let arg = &raw_args[i];
+        if arg == "--all-diffs" {
+            all = true;
+        } else if arg == "--probes" {
+            i += 1;
+            let Some(val) = raw_args.get(i) else {
+                eprintln!("--probes requires a path");
+                return usage();
+            };
+            probes = Some(val.clone());
+        } else if let Some(val) = arg.strip_prefix("--probes=") {
+            probes = Some(val.to_string());
+        } else if arg.starts_with("--") {
+            eprintln!("unknown option: {arg}");
+            return usage();
+        } else {
+            pos.push(arg.clone());
         }
+        i += 1;
+    }
+    let pos_refs: Vec<&str> = pos.iter().map(String::as_str).collect();
+    match pos_refs.as_slice() {
+        ["probes"] => run_probes(probes.as_deref()),
+        ["check", path] => run_check(path, probes.as_deref()),
+        ["compare", mesa, flex] => {
+            run_compare(mesa, flex, all, probes.as_deref())
+        }
+        [path] => run_replay(path, all, probes.as_deref()),
+        _ => usage(),
     }
 }

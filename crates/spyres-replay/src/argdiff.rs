@@ -22,6 +22,72 @@ use std::io::BufRead;
 
 use crate::compare::{ulp_distance, CallDiff};
 use crate::record::{FormatError, Record, Schema, Value};
+use crate::spec::{ProbeManifest, DEFAULT_KEY_FIELDS};
+
+/// Configuration driving [`compare_captures_with`], supplying per-family
+/// tie-break ranks, alignment key fields, and vector element labels.
+#[derive(Debug, Clone)]
+pub struct CompareConfig {
+    manifest: ProbeManifest,
+}
+
+impl Default for CompareConfig {
+    fn default() -> Self {
+        Self::builtin()
+    }
+}
+
+impl CompareConfig {
+    /// Builds a comparison config backed by the given [`ProbeManifest`].
+    #[must_use]
+    pub const fn new(manifest: ProbeManifest) -> Self {
+        Self { manifest }
+    }
+
+    /// Built-in comparison config (`TDC`, `MLT`, `GETR`, `EOS`).
+    #[must_use]
+    pub fn builtin() -> Self {
+        Self {
+            manifest: ProbeManifest::builtin(),
+        }
+    }
+
+    /// Underlying probe manifest.
+    #[must_use]
+    pub const fn manifest(&self) -> &ProbeManifest {
+        &self.manifest
+    }
+
+    fn key_names(&self, family: &str) -> Vec<&str> {
+        self.manifest.get(family).map_or_else(
+            || {
+                self.manifest
+                    .default_key_fields
+                    .iter()
+                    .map(String::as_str)
+                    .collect()
+            },
+            |s| s.key_field_refs(),
+        )
+    }
+
+    fn family_rank(&self, family: &str) -> u8 {
+        self.manifest
+            .get(family)
+            .map_or_else(|| u8::from(family != "GETR"), |s| s.rank)
+    }
+
+    fn element_name(&self, family: &str, field: &str, i: usize) -> String {
+        self.manifest.get(family).map_or_else(
+            || crate::eos::element_name(field, i),
+            |s| s.element_name(field, i),
+        )
+    }
+
+    fn uses_default_keys(&self, family: &str) -> bool {
+        self.key_names(family) == DEFAULT_KEY_FIELDS
+    }
+}
 
 /// Record key: family, model, solver iteration, face, site, occurrence.
 pub type Key = (String, i64, i64, i64, i64, u32);
@@ -30,34 +96,84 @@ pub type Key = (String, i64, i64, i64, i64, u32);
 struct Indexed {
     header: Vec<String>,
     schemas: HashMap<String, Schema>,
-    /// Key to (line number, run, line text).
-    records: HashMap<Key, (usize, usize, String)>,
+    /// Key to (line number, run, line text, formatted key context).
+    records: HashMap<Key, (usize, usize, String, Option<String>)>,
     /// Keys in file order.
     order: Vec<Key>,
 }
 
-fn key_positions(schema: &Schema) -> Result<[usize; 4], FormatError> {
-    let mut pos = [0_usize; 4];
-    for (slot, name) in ["site", "model", "solver_iter", "k"].iter().enumerate()
-    {
-        pos[slot] = schema
+struct KeySlots {
+    ordered: Vec<(String, usize)>,
+    site: Option<usize>,
+    model: Option<usize>,
+    solver_iter: Option<usize>,
+    k: Option<usize>,
+    extra: Vec<usize>,
+}
+
+fn key_slots(
+    schema: &Schema,
+    key_names: &[&str],
+) -> Result<KeySlots, FormatError> {
+    let mut ordered = Vec::with_capacity(key_names.len());
+    let mut site = None;
+    let mut model = None;
+    let mut solver_iter = None;
+    let mut k = None;
+    let mut extra = Vec::new();
+    for &name in key_names {
+        let pos = schema
             .fields
             .iter()
             .position(|(n, _)| n == name)
             .ok_or_else(|| FormatError(format!("schema lacks `{name}`")))?;
+        ordered.push((name.to_string(), pos));
+        match name {
+            "site" => site = Some(pos),
+            "model" => model = Some(pos),
+            "solver_iter" => solver_iter = Some(pos),
+            "k" => k = Some(pos),
+            _ => extra.push(pos),
+        }
     }
-    Ok(pos)
+    Ok(KeySlots {
+        ordered,
+        site,
+        model,
+        solver_iter,
+        k,
+        extra,
+    })
 }
 
-fn index<R: BufRead>(reader: R) -> Result<Indexed, FormatError> {
+fn extra_hash(tokens: &[String]) -> i64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for s in tokens {
+        for b in s.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    #[allow(clippy::cast_possible_wrap)]
+    {
+        h as i64
+    }
+}
+
+fn index<R: BufRead>(
+    reader: R,
+    cfg: &CompareConfig,
+) -> Result<Indexed, FormatError> {
     let mut idx = Indexed {
         header: Vec::new(),
         schemas: HashMap::new(),
         records: HashMap::new(),
         order: Vec::new(),
     };
-    let mut positions: HashMap<String, [usize; 4]> = HashMap::new();
-    let mut occ: HashMap<(String, i64, i64, i64, i64), u32> = HashMap::new();
+    let mut slots_by_fam: HashMap<String, KeySlots> = HashMap::new();
+    let mut occ: HashMap<(String, Vec<String>), u32> = HashMap::new();
     let mut run = 0;
     for (n, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| FormatError(format!("read: {e}")))?;
@@ -84,43 +200,108 @@ fn index<R: BufRead>(reader: R) -> Result<Indexed, FormatError> {
                         )));
                     }
                 } else {
-                    positions
-                        .insert(family.to_string(), key_positions(&schema)?);
+                    let key_names = cfg.key_names(family);
+                    slots_by_fam.insert(
+                        family.to_string(),
+                        key_slots(&schema, &key_names)?,
+                    );
                     idx.schemas.insert(family.to_string(), schema);
                 }
             }
             family => {
-                let pos = positions.get(family).ok_or_else(|| {
+                let fam_name = family.to_string();
+                let slots = slots_by_fam.get(&fam_name).ok_or_else(|| {
                     FormatError(format!(
-                        "line {line_no}: record `{family}` before its SCHEMA"
+                        "line {line_no}: record `{fam_name}` before its SCHEMA"
                     ))
                 })?;
-                let fields: Vec<&str> = toks.collect();
-                let get = |slot: usize| -> Result<i64, FormatError> {
-                    fields
-                        .get(pos[slot])
-                        .and_then(|t| t.parse().ok())
-                        .ok_or_else(|| {
-                            FormatError(format!(
-                                "line {line_no}: bad key field"
-                            ))
-                        })
-                };
-                let base =
-                    (family.to_string(), get(1)?, get(2)?, get(3)?, get(0)?);
-                let o = occ.entry(base.clone()).or_insert(0);
-                let key = (base.0, base.1, base.2, base.3, base.4, *o);
-                *o += 1;
-                idx.order.push(key.clone());
-                idx.records.insert(key, (line_no, run, line));
+                index_record_line(
+                    &mut idx, &mut occ, cfg, slots, &fam_name, line_no, run,
+                    line,
+                )?;
             }
         }
     }
     Ok(idx)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn index_record_line(
+    idx: &mut Indexed,
+    occ: &mut HashMap<(String, Vec<String>), u32>,
+    cfg: &CompareConfig,
+    slots: &KeySlots,
+    family: &str,
+    line_no: usize,
+    run: usize,
+    line: String,
+) -> Result<(), FormatError> {
+    let (base, raw_keys, custom_ctx) = {
+        let mut toks = line.split_whitespace();
+        let _ = toks.next();
+        let fields: Vec<&str> = toks.collect();
+        let get_int = |opt: Option<usize>| -> Result<i64, FormatError> {
+            let Some(pos) = opt else { return Ok(0) };
+            fields.get(pos).and_then(|t| t.parse().ok()).ok_or_else(|| {
+                FormatError(format!("line {line_no}: bad key field"))
+            })
+        };
+        let raw_keys: Vec<String> = slots
+            .ordered
+            .iter()
+            .map(|(_, pos)| {
+                fields
+                    .get(*pos)
+                    .copied()
+                    .ok_or_else(|| {
+                        FormatError(format!(
+                            "line {line_no}: missing key field"
+                        ))
+                    })
+                    .map(ToString::to_string)
+            })
+            .collect::<Result<_, _>>()?;
+        let custom_ctx = if cfg.uses_default_keys(family) {
+            None
+        } else {
+            let joined = slots
+                .ordered
+                .iter()
+                .zip(&raw_keys)
+                .map(|((name, _), val)| format!("{name}={val}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(joined)
+        };
+        let site_val = match slots.site {
+            Some(pos) => {
+                fields.get(pos).and_then(|t| t.parse().ok()).ok_or_else(
+                    || FormatError(format!("line {line_no}: bad key field")),
+                )?
+            }
+            None if slots.extra.is_empty() => 0,
+            None => extra_hash(&raw_keys),
+        };
+        let base = (
+            family.to_string(),
+            get_int(slots.model)?,
+            get_int(slots.solver_iter)?,
+            get_int(slots.k)?,
+            site_val,
+        );
+        (base, raw_keys, custom_ctx)
+    };
+    let occ_key = (family.to_string(), raw_keys);
+    let o = occ.entry(occ_key).or_insert(0);
+    let key = (base.0, base.1, base.2, base.3, base.4, *o);
+    *o += 1;
+    idx.order.push(key.clone());
+    idx.records.insert(key, (line_no, run, line, custom_ctx));
+    Ok(())
+}
+
 fn parse(idx: &Indexed, key: &Key) -> Result<Record, FormatError> {
-    let (line_no, run, line) = &idx.records[key];
+    let (line_no, run, line, _) = &idx.records[key];
     let mut toks = line.split_whitespace();
     let family = toks.next().unwrap_or_default();
     Record::parse(family, *line_no, *run, &idx.schemas[family], toks)
@@ -144,6 +325,7 @@ fn compare_fields(
     mesa: &Record,
     flex: &Record,
     flex_schema: &Schema,
+    cfg: &CompareConfig,
 ) -> RecordDiff {
     let mut out = RecordDiff::default();
     for (name, _) in &schema.fields {
@@ -171,19 +353,49 @@ fn compare_fields(
             (Value::Ad(x), Value::Ad(y)) => out.diff.ad(&field, x, y),
             (Value::Vec(x), Value::Vec(y)) => {
                 if x.len() == y.len() {
-                    for (i, (a, b)) in x.iter().zip(y).enumerate() {
-                        out.diff.real(
-                            &crate::eos::element_name(&field, i),
-                            *a,
-                            *b,
-                        );
-                    }
+                    out.diff.real_vec(&field, x, y, |f, i| {
+                        cfg.element_name(&mesa.family, f, i)
+                    });
                 } else {
                     out.diff.discrete(
                         &format!("{field} length"),
                         &x.len(),
                         &y.len(),
                     );
+                }
+            }
+            (Value::IntVec(x), Value::IntVec(y)) => {
+                if x.len() == y.len() {
+                    out.diff.int_vec(&field, x, y, |f, i| {
+                        cfg.element_name(&mesa.family, f, i)
+                    });
+                } else {
+                    out.diff.discrete(
+                        &format!("{field} length"),
+                        &x.len(),
+                        &y.len(),
+                    );
+                }
+            }
+            (
+                Value::SparseVec {
+                    len: xl,
+                    entries: xe,
+                },
+                Value::SparseVec {
+                    len: yl,
+                    entries: ye,
+                },
+            ) => {
+                if xl == yl {
+                    out.diff.sparse_vec(
+                        &field,
+                        (*xl, xe),
+                        (*yl, ye),
+                        |f, i| cfg.element_name(&mesa.family, f, i),
+                    );
+                } else {
+                    out.diff.discrete(&format!("{field} length"), xl, yl);
                 }
             }
             (Value::Int(x), Value::Int(y)) => out.diff.discrete(&field, x, y),
@@ -402,18 +614,18 @@ impl ArgDiffSummary {
     }
 }
 
-fn family_rank(family: &str) -> u8 {
-    u8::from(family != "GETR")
-}
-
-fn ctx(key: &Key) -> String {
+fn ctx_from(idx: &Indexed, key: &Key) -> String {
+    if let Some((_, _, _, Some(custom))) = idx.records.get(key) {
+        return format!("{} {custom} sweep#{}", key.0, key.5);
+    }
     format!(
         "{} site={} model={} solver_iter={} k={} sweep#{}",
         key.0, key.4, key.1, key.2, key.3, key.5
     )
 }
 
-/// Compares a MESA capture with a `SPYRES` capture call by call.
+/// Compares a MESA capture with a `SPYRES` capture call by call using the
+/// built-in probe configuration.
 ///
 /// # Errors
 /// Returns [`FormatError`] for a malformed capture or a family whose schema
@@ -422,8 +634,23 @@ pub fn compare_captures<A: BufRead, B: BufRead>(
     mesa: A,
     spyres: B,
 ) -> Result<ArgDiffSummary, FormatError> {
-    let m = index(mesa)?;
-    let f = index(spyres)?;
+    compare_captures_with(mesa, spyres, &CompareConfig::builtin())
+}
+
+/// Compares a MESA capture with a `SPYRES` capture call by call using `cfg`
+/// (from built-in specs or a `probes.toml` [`ProbeManifest`]).
+///
+/// # Errors
+/// Returns [`FormatError`] for a malformed capture, missing key fields, or a
+/// family whose schema differs between the two files in a field both write
+/// with different types.
+pub fn compare_captures_with<A: BufRead, B: BufRead>(
+    mesa: A,
+    spyres: B,
+    cfg: &CompareConfig,
+) -> Result<ArgDiffSummary, FormatError> {
+    let m = index(mesa, cfg)?;
+    let f = index(spyres, cfg)?;
     let mut s = ArgDiffSummary {
         mesa_header: m.header.clone(),
         spyres_header: f.header.clone(),
@@ -475,14 +702,19 @@ pub fn compare_captures<A: BufRead, B: BufRead>(
                 continue;
             }
             fam.mesa_only.0 += 1;
-            fam.mesa_only.1.get_or_insert_with(|| ctx(key));
+            fam.mesa_only.1.get_or_insert_with(|| ctx_from(&m, key));
             continue;
         };
         fam.matched += 1;
         let mr = parse(&m, key)?;
         let fr = parse(&f, &fkey)?;
-        let rd =
-            compare_fields(&m.schemas[&key.0], &mr, &fr, &f.schemas[&key.0]);
+        let rd = compare_fields(
+            &m.schemas[&key.0],
+            &mr,
+            &fr,
+            &f.schemas[&key.0],
+            cfg,
+        );
         for u in &rd.unavailable {
             *s.unavailable.entry(format!("{}.{u}", key.0)).or_default() += 1;
         }
@@ -496,11 +728,12 @@ pub fn compare_captures<A: BufRead, B: BufRead>(
         let rank = (
             sweep_line[&(key.1, key.2, key.5)],
             key.3,
-            family_rank(&key.0),
+            cfg.family_rank(&key.0),
         );
-        tally(&mut s.fields, key, rank, &rd.diff);
+        let key_ctx = ctx_from(&m, key);
+        tally(&mut s.fields, key, &key_ctx, rank, &rd.diff);
         if s.first.as_ref().is_none_or(|(r, _, _)| rank < *r) {
-            s.first = Some((rank, ctx(key), rd));
+            s.first = Some((rank, key_ctx, rd));
         }
     }
     let matched_f: HashSet<Key> = m.order.iter().filter_map(flex_key).collect();
@@ -512,7 +745,7 @@ pub fn compare_captures<A: BufRead, B: BufRead>(
                 continue;
             }
             fam.spyres_only.0 += 1;
-            fam.spyres_only.1.get_or_insert_with(|| ctx(key));
+            fam.spyres_only.1.get_or_insert_with(|| ctx_from(&f, key));
         }
     }
     Ok(s)
@@ -521,6 +754,7 @@ pub fn compare_captures<A: BufRead, B: BufRead>(
 fn tally(
     fields: &mut BTreeMap<String, FieldStats>,
     key: &Key,
+    key_ctx: &str,
     rank: (usize, i64, u8),
     diff: &CallDiff,
 ) {
@@ -547,7 +781,7 @@ fn tally(
             st.d1_calls += 1;
         }
         if st.earliest.as_ref().is_none_or(|(r, _, _)| rank < *r) {
-            st.earliest = Some((rank, ctx(key), desc));
+            st.earliest = Some((rank, key_ctx.to_string(), desc));
         }
     }
 }
