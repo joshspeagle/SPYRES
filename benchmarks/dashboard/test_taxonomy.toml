@@ -2198,6 +2198,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/dashboard_docs/test_module_scorecard.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_oracle_provenance.py"
 language = "python"
 module = "tooling"
