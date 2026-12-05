@@ -8,11 +8,12 @@ committed MESA ``26.4.1`` artifact (`DECISIONS #80`). Each entry names:
 * ``reference``: a repository file under one of ``REPO_REF_PREFIXES`` (or a
   crate's ``tests/data/``), or ``<bundle>:<member>`` for a member of a
   MESA-origin data bundle listed in its ``bundle_hashes`` manifest;
-* ``recipe``: the generator, script or Makefile that produced a repository
-  reference (not needed for verbatim copies of upstream files listed in
+* ``recipe``: the generator, script, Makefile, or declarative TOML recipe
+  manifest under ``RECIPE_DIR_REL`` that produces a repository reference
+  (not needed for verbatim copies of upstream files listed in
   ``GOLDEN_MANIFEST_REL``, or for bundle members);
 * ``precision``: ``exact`` (0 ULP) or ``print`` (a tolerance comparison,
-  with ``tolerance`` given);
+  with ``tolerance`` and optional ``reason`` given);
 * ``consts``: optional names of constants in the test that embed expected
   values; every 64-bit hex literal in them must appear in the reference;
 * ``routines``: the ``<upstream path>::<routine>`` ids the entry evidences.
@@ -26,7 +27,9 @@ Checks, applied per entry and per routine (``CHECKS``):
     self-generated snapshot, or it is a verbatim upstream copy listed in
     ``GOLDEN_MANIFEST_REL`` whose SHA-256 still matches;
 ``recipe``
-    a repository reference names an existing recipe;
+    a repository reference names an existing recipe; declarative ``.toml``
+    recipes under ``RECIPE_DIR_REL`` must also pass schema, source, toolchain,
+    and output-linkage checks;
 ``linkage``
     the test code names the reference (path or bundle member), unless the
     entry lists ``consts``, whose check links the values instead;
@@ -48,13 +51,15 @@ a Python test), it fails closed: the routine does not count.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import pathlib
 import re
 import tomllib
-from dataclasses import dataclass, field
 from typing import Any, Literal, cast
+
+from spyres.testing.inventory import _oracle_recipes
 
 Precision = Literal["exact", "print"]
 VALID_PRECISIONS: tuple[Precision, ...] = ("exact", "print")
@@ -69,14 +74,33 @@ CHECKS: tuple[str, ...] = (
     "precision",
 )
 
-REPO_REF_PREFIXES: tuple[str, ...] = (
-    "benchmarks/fortran_mesa/",
-    "benchmarks/module_hex/",
-    "benchmarks/history_harness/reference_histories/",
-    "benchmarks/history_harness/reference_artifacts/",
-    "tests/fixtures/golden/",
+REPO_REF_PREFIXES = _oracle_recipes.REPO_REF_PREFIXES
+RECIPE_DIR_REL = _oracle_recipes.RECIPE_DIR_REL
+RECIPE_SCHEMA_VERSION = _oracle_recipes.RECIPE_SCHEMA_VERSION
+VALID_RECIPE_KINDS = _oracle_recipes.VALID_RECIPE_KINDS
+VALID_MESA_VERSIONS = _oracle_recipes.VALID_MESA_VERSIONS
+EXPECTED_MESA_COMMIT_PREFIX = _oracle_recipes.EXPECTED_MESA_COMMIT_PREFIX
+PROBE_MANIFEST_VERSION = _oracle_recipes.PROBE_MANIFEST_VERSION
+DEFAULT_PROBE_MANIFEST_REL = _oracle_recipes.DEFAULT_PROBE_MANIFEST_REL
+VALID_PROBE_KINDS = _oracle_recipes.VALID_PROBE_KINDS
+VALID_PROBE_FIELD_TYPES = _oracle_recipes.VALID_PROBE_FIELD_TYPES
+VALID_PROBE_CONFIG_TYPES = _oracle_recipes.VALID_PROBE_CONFIG_TYPES
+VALID_PROBE_CALL_MODES = _oracle_recipes.VALID_PROBE_CALL_MODES
+VALID_PROBE_ELEMENT_LABEL_KINDS = (
+    _oracle_recipes.VALID_PROBE_ELEMENT_LABEL_KINDS
 )
-_CRATE_DATA_RE = re.compile(r"^crates/spyres-[a-z0-9_-]+/tests/data/")
+MESA_ORIGIN_BUNDLES = _oracle_recipes.MESA_ORIGIN_BUNDLES
+OracleRecipe = _oracle_recipes.OracleRecipe
+parse_recipe = _oracle_recipes.parse_recipe
+dump_recipe = _oracle_recipes.dump_recipe
+validate_recipe = _oracle_recipes.validate_recipe
+validate_probe_manifest = _oracle_recipes.validate_probe_manifest
+load_recipes = _oracle_recipes.load_recipes
+validate_recipes = _oracle_recipes.validate_recipes
+recipe_covers_reference = _oracle_recipes.recipe_covers_reference
+recipes_for_reference = _oracle_recipes.recipes_for_reference
+main = _oracle_recipes.main
+
 GOLDEN_PREFIX = "tests/fixtures/golden/"
 GOLDEN_MANIFEST_REL = "tests/fixtures/golden/PROVENANCE.toml"
 BUNDLES_REL = "src/spyres/data/bundles.toml"
@@ -84,23 +108,17 @@ REPORT_MD_RELPATH = "notes/audit/oracle_provenance.md"
 REPORT_JSON_RELPATH = "notes/audit/oracle_provenance.json"
 BUNDLE_HASHES_DIR = "src/spyres/data"
 
-# Bundles whose contents are MESA 26.4.1 output, with code markers that show
-# a test loads them.
-MESA_ORIGIN_BUNDLES: dict[str, tuple[str, ...]] = {
-    "mesa_test_inputs": (
-        "mesa_test_input",
-        "require_mesa_test_input_path",
-        "resolve_mesa_test_inputs_dir",
-    ),
-    "mesa_module_hex": ("module_hex",),
-    "mesa_histories": ("mesa_histories", "histories"),
-    "mesa_stepdumps": ("stepdump",),
-    "mesa_stepdump_windows": ("stepdump_window",),
-    "mesa_replay": ("replay",),
-    "mesa_astero_tracks": ("astero_tracks", "astero-tracks"),
-    "mesa_pulse_export": ("pulse_export",),
-    "mesa_adipls_captures": ("adipls_captures", "ADIPLS_CAPTURES"),
-}
+VALID_ORACLE_ENTRY_KEYS: frozenset[str] = frozenset(
+    {
+        "reference",
+        "recipe",
+        "precision",
+        "tolerance",
+        "reason",
+        "consts",
+        "routines",
+    }
+)
 
 _VERSION_HDR_RE = re.compile(r"\br?26\.4\.1\b")
 _HEX_LIT_RE = re.compile(r"0[xX]([0-9a-fA-F_]{4,})")
@@ -140,7 +158,7 @@ def _has_exact_comparison(text: str) -> bool:
     return False
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class OracleEntry:
     """One ``[[tests.oracles]]`` entry of a taxonomy test record."""
 
@@ -150,9 +168,10 @@ class OracleEntry:
     recipe: str = ""
     tolerance: str = ""
     consts: tuple[str, ...] = ()
+    reason: str = ""
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class ClaimResult:
     """Outcome for one ``(test, entry, routine)`` oracle claim."""
 
@@ -164,18 +183,23 @@ class ClaimResult:
 
     @property
     def counts(self) -> bool:
-        """Whether the claim is verified (no failed check)."""
+        """The verification status of this claim (no failed checks)."""
         return not self.failures
 
 
-@dataclass
+@dataclasses.dataclass
 class _Ctx:
     """Caches shared across entries of one verification run."""
 
     repo_root: pathlib.Path
-    bundle_members: dict[str, set[str]] = field(default_factory=dict)
+    bundle_members: dict[str, set[str]] = dataclasses.field(
+        default_factory=dict
+    )
     golden: dict[str, dict[str, str]] | None = None
-    text: dict[str, str] = field(default_factory=dict)
+    text: dict[str, str] = dataclasses.field(default_factory=dict)
+    recipes: dict[
+        str, tuple[_oracle_recipes.OracleRecipe | None, list[str]]
+    ] = dataclasses.field(default_factory=dict)
 
 
 def parse_oracles(item: dict[str, object]) -> tuple[OracleEntry, ...]:
@@ -187,6 +211,11 @@ def parse_oracles(item: dict[str, object]) -> tuple[OracleEntry, ...]:
     for o in raw:
         if not isinstance(o, dict):
             continue
+        unknown = sorted(set(o.keys()) - VALID_ORACLE_ENTRY_KEYS)
+        if unknown:
+            raise ValueError(
+                f"[[tests.oracles]] has unsupported key(s): {unknown}"
+            )
         out.append(
             OracleEntry(
                 reference=str(o.get("reference", "")),
@@ -195,6 +224,7 @@ def parse_oracles(item: dict[str, object]) -> tuple[OracleEntry, ...]:
                 recipe=str(o.get("recipe", "")),
                 tolerance=str(o.get("tolerance", "")),
                 consts=tuple(str(c) for c in o.get("consts", ())),
+                reason=str(o.get("reason", "")),
             )
         )
     return tuple(out)
@@ -214,6 +244,19 @@ def structural_errors(path: str, entry: OracleEntry) -> list[str]:
         errs.append(
             f"{path}: oracle entry {entry.reference!r} lists no routines"
         )
+    if entry.recipe:
+        if not _oracle_recipes.is_safe_relpath(entry.recipe):
+            errs.append(
+                f"{path}: oracle entry {entry.reference!r} has invalid "
+                f"recipe path {entry.recipe!r}"
+            )
+        elif entry.recipe.endswith(".toml") and not (
+            entry.recipe.startswith(RECIPE_DIR_REL)
+        ):
+            errs.append(
+                f"{path}: declarative recipe {entry.recipe!r} must live "
+                f"under {RECIPE_DIR_REL!r}"
+            )
     return errs
 
 
@@ -259,13 +302,8 @@ def _bundle_members(ctx: _Ctx, bundle: str) -> set[str] | None:
     return None
 
 
-def _is_bundle_ref(ref: str) -> bool:
-    """Return ``True`` for a ``<bundle>:<member>`` reference."""
-    return ":" in ref and not ref.startswith(("/", "."))
-
-
-def _is_repo_ref_location(rel: str) -> bool:
-    return rel.startswith(REPO_REF_PREFIXES) or bool(_CRATE_DATA_RE.match(rel))
+_is_bundle_ref = _oracle_recipes.is_bundle_ref
+_is_repo_ref_location = _oracle_recipes.is_repo_ref_location
 
 
 def _ref_text(ctx: _Ctx, rel: str) -> str:
@@ -279,62 +317,75 @@ def _ref_text(ctx: _Ctx, rel: str) -> str:
     return ctx.text[rel]
 
 
+def _check_recipe(
+    ctx: _Ctx, ref: str, recipe_rel: str, *, required: bool
+) -> list[tuple[str, str]]:
+    """Validate ``recipe_rel`` and declarative output linkage for ``ref``."""
+    return _oracle_recipes.check_recipe_reference(
+        ctx.repo_root, ctx.recipes, ref, recipe_rel, required=required
+    )
+
+
+def _check_bundle_reference(
+    ctx: _Ctx, entry: OracleEntry
+) -> list[tuple[str, str]]:
+    """Validate a ``<bundle>:<member>`` oracle reference and optional recipe."""
+    ref = entry.reference
+    bundle, member = ref.split(":", 1)
+    if bundle not in MESA_ORIGIN_BUNDLES:
+        return [("reference", f"bundle {bundle!r} is not a MESA-origin bundle")]
+    members = _bundle_members(ctx, bundle)
+    if members is None:
+        return [("reference", f"no manifest for bundle {bundle!r}")]
+    if member not in members:
+        return [("reference", f"{member!r} is not in the {bundle} manifest")]
+    return (
+        _check_recipe(ctx, ref, entry.recipe, required=False)
+        if entry.recipe
+        else []
+    )
+
+
 def check_reference_entry(
     ctx: _Ctx, entry: OracleEntry
 ) -> list[tuple[str, str]]:
     """Run the entry-level checks ``reference``, ``origin`` and ``recipe``."""
     ref = entry.reference
-    fails: list[tuple[str, str]] = []
     if _is_bundle_ref(ref):
-        bundle, member = ref.split(":", 1)
-        if bundle not in MESA_ORIGIN_BUNDLES:
-            fails.append(
-                ("reference", f"bundle {bundle!r} is not a MESA-origin bundle")
-            )
-            return fails
-        members = _bundle_members(ctx, bundle)
-        if members is None:
-            fails.append(("reference", f"no manifest for bundle {bundle!r}"))
-        elif member not in members:
-            fails.append(
-                ("reference", f"{member!r} is not in the {bundle} manifest")
-            )
-        return fails
+        return _check_bundle_reference(ctx, entry)
     path = ctx.repo_root / ref
     if not _is_repo_ref_location(ref):
-        fails.append(("reference", f"{ref!r} is outside the reference areas"))
-        return fails
+        return [("reference", f"{ref!r} is outside the reference areas")]
     if not path.is_file():
-        fails.append(("reference", f"{ref!r} does not exist"))
-        return fails
+        return [("reference", f"{ref!r} does not exist")]
     golden = (
         _load_golden(ctx).get(ref) if ref.startswith(GOLDEN_PREFIX) else None
     )
     if golden is not None:
-        # A verbatim copy of an upstream file: its origin is the recorded
-        # upstream path and SHA-256, so no header or recipe is needed.
         if not golden["upstream"]:
-            fails.append(
+            return [
                 (
                     "origin",
                     f"{ref!r} has no upstream path in {GOLDEN_MANIFEST_REL}",
                 )
-            )
-        elif golden["sha256"] != _sha256(path):
-            fails.append(
+            ]
+        if golden["sha256"] != _sha256(path):
+            return [
                 ("origin", f"{ref!r} no longer matches its recorded SHA-256")
-            )
-        return fails
+            ]
+        return (
+            _check_recipe(ctx, ref, entry.recipe, required=False)
+            if entry.recipe
+            else []
+        )
+    fails: list[tuple[str, str]] = []
     head = "\n".join(_ref_text(ctx, ref).splitlines()[:60])
     low = head.lower()
     if "self-generated" in low or "regression snapshot" in low:
         fails.append(("origin", f"{ref!r} is marked self-generated"))
     elif not _VERSION_HDR_RE.search(head):
         fails.append(("origin", f"{ref!r} has no MESA 26.4.1 version header"))
-    if not entry.recipe:
-        fails.append(("recipe", f"{ref!r} names no recipe"))
-    elif not (ctx.repo_root / entry.recipe).exists():
-        fails.append(("recipe", f"recipe {entry.recipe!r} does not exist"))
+    fails.extend(_check_recipe(ctx, ref, entry.recipe, required=True))
     return fails
 
 
@@ -850,3 +901,7 @@ def render_report_markdown(results: list[ClaimResult]) -> str:
     lines.extend(f"| `{r}` | print |" for r in s["routines_print"])
     lines.append("")
     return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

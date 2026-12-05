@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1103).
+
+schema_version = 1
+
+[recipe]
+id = "rsp_lina_fixtures"
+kind = "suite"
+description = "Upstream MESA RSP init/step1 models, LINA eigenmodes, 5M 2nd crossing table, and star/test history."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "."
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = ["scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py"]
+upstream_inputs = [
+  "star/test",
+  "star/test_suite/rsp_BEP",
+  "star/test_suite/rsp_BLAP",
+  "star/test_suite/rsp_Cepheid",
+  "star/test_suite/rsp_Cepheid_6M",
+  "star/test_suite/rsp_Delta_Scuti",
+  "star/test_suite/rsp_RR_Lyrae",
+  "star/test_suite/rsp_Type_II_Cepheid",
+]
+legacy_recipes = ["scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py"]
+commands = [
+  "python3 scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py --mesa-dir \"${MESA_DIR}\" --repo-root .",
+]
+outputs = [
+  "tests/fixtures/golden/rsp/7B_2nd_crossing_26_4_1.data",
+  "tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv",
+  "tests/fixtures/golden/rsp/lina_26_4_1.tsv",
+  "tests/fixtures/golden/rsp/rsp_BEP_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_BEP_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_BLAP_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_BLAP_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_Delta_Scuti_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_Delta_Scuti_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_RR_Lyrae_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_RR_Lyrae_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_Type_II_Cepheid_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_Type_II_Cepheid_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_cepheid_6M_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_cepheid_6M_step1_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_cepheid_init_26_4_1.mod",
+  "tests/fixtures/golden/rsp/rsp_cepheid_step1_26_4_1.mod",
+  "tests/fixtures/golden/star_test/history.data",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "4"
