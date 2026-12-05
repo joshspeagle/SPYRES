@@ -724,6 +724,9 @@ def render_subroutine(
         type_lookup[fname] = fty
         if fname.startswith("out_"):
             type_lookup.setdefault(fname[4:], fty)
+    for fname, ovr_expr in ftn.emit_overrides.items():
+        if ovr_expr.isidentifier() and fname in field_map:
+            type_lookup.setdefault(ovr_expr, field_map[fname])
     for k, v in ftn.extra_decls.items():
         type_lookup[k] = v
 
@@ -943,10 +946,14 @@ def patch_file_for_probes(
         writers += render_subroutine(probe, manifest, need_common)
 
     if end_anchor is not None and writers:
+        banner = (
+            f"\n   ! Added by the {manifest.marker} overlay: "
+            "output only, no arithmetic of MESA.\n"
+        )
         text = _replace_once(
             text,
             end_anchor,
-            writers + end_anchor,
+            banner + writers + end_anchor,
             f"{file_name} end_anchor",
         )
     return text

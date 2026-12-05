@@ -62,6 +62,7 @@ out_tdc_num_iters:i out_ierr:i"""
     "TDC_alpha_S", "use_TDC_enthalpy_flux_limiter", "energy", "ierr",
   ]
   extra_decls = [
+    { names = ["iters_in"], type = "i" },
     { names = ["report"], type = "l" },
   ]
   emit_overrides = { site = "site", id = "s% id", model = "s% model_number", solver_iter = "s% solver_iter", k = "k", tdc_num_iters_in = "iters_in", out_mixing_type = "mixing_type", out_conv_vel = "conv_vel", out_D = "D", out_Y_face = "Y_face", out_gradT = "gradT", out_tdc_num_iters = "tdc_num_iters", out_ierr = "ierr" }
@@ -323,13 +324,13 @@ out_d_dlnT:v out_d_dxa:v out_ierr:i"""
 
   [[probes.fortran.sites]]
   id = 6
-  anchor = """\
+  anchor = """
     call get_eos( &
          s, k, s% xa(:,k), &
          s% rho(k), logRho, s% T(k), logT, &
          res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &
          s% d_eos_dxa(:,:,k), ierr)\n"""
-  insert = """\
+  insert = """
     call fm_replay_eos(s, k, {site}, s% xa(:,k), &
          s% rho(k), logRho, s% T(k), logT, &
          res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &
