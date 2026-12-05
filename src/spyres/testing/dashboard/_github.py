@@ -309,6 +309,7 @@ def _parse_parity_issues(
                     "number": num,
                     "title": title,
                     "state": str(item.get("state", "open")).lower(),
+                    "labels": sorted(labels),
                 }
             )
     return items

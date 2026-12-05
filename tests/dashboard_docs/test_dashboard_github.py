@@ -280,4 +280,8 @@ def test_sync_populates_parity_726_without_extra_api_calls(
         781,
         880,
     ]
+    by_num = {x["number"]: x for x in payload["parity_726"]}
+    assert by_num[722]["labels"] == ["parity", "tracking"]
+    assert by_num[781]["labels"] == ["parity"]
+    assert by_num[880]["labels"] == []
     assert not any("/issues/726" in c for c in fake.calls)
