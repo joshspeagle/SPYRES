@@ -13,21 +13,21 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 | Total Routines | 2,588 | 7,997 |
 | Full Routines | 800 | 1,393 |
 | Partial Routines | 602 | 1,209 |
-| Deferred-Scope Routines | 0 | 0 |
-| Out-of-Scope N/A Routines | 107 | 183 |
-| Not Yet Mapped Routines | 1,079 | 5,212 |
+| Deferred-Scope Routines | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
+| Out-of-Scope N/A Routines | 109 | 746 |
+| Not Yet Mapped Routines | 1,077 | 4,411 |
 | Routines With Oracle Provenance (`exact` / `print`) | 14 / 4 | 52 / 16 |
-| Full Routines (% excl. N/A and Deferred) | 32.2% | 17.8% |
+| Full Routines (% excl. N/A and Deferred) | 32.3% | 19.9% |
 | Open `[Parity]` Issues (module-attributed) | 70 | 118 (of 153) |
 | Rust Line Coverage (2026-12-05) | 83.9% (88,688/105,647) | 84.7% (164,273/194,024) |
 | Python Statement Coverage (2026-12-05) | 91.8% (1,758/1,916) | 90.8% (18,582/20,468) |
 | Upstream Lines | 144,952 | 480,702 |
 | Lines in Full Routines | 39,420 | 73,865 |
 | Lines in Partial Routines | 50,921 | 91,824 |
-| Lines in Deferred-Scope Routines | 0 | 0 |
-| Lines in Out-of-Scope N/A Routines | 2,550 | 3,808 |
-| Lines in Not Yet Mapped Routines | 30,443 | 229,971 |
-| Lines Full (% excl. N/A and Deferred) | 27.7% | 15.5% |
+| Lines in Deferred-Scope Routines | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
+| Lines in Out-of-Scope N/A Routines | 2,576 | 29,015 |
+| Lines in Not Yet Mapped Routines | 30,417 | 165,048 |
+| Lines Full (% excl. N/A and Deferred) | 27.7% | 17.9% |
 
 ## Per-Module Routine Scorecard
 
@@ -37,7 +37,7 @@ Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/jos
 | Module | Files | Routines | Full | Partial | Deferred Scope | Out-of-Scope N/A | Not Yet Mapped | Oracle (`exact` / `print`) | % Full (excl. N/A & Deferred) | Open `[Parity]` | Rust Cov | Py Cov |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 14 / 4 | 34.3% | 60 | 83.8% (71,032/84,764) | 88.9% (1,168/1,314) |
-| `star_data` | 12 | 5 | 0 | 0 | 0 | 3 | 2 | 0 / 0 | 0.0% | 0 | - | - |
+| `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 0.0% | 0 | - | - |
 | `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 0 | 31.4% | 8 | 86.2% (9,425/10,934) | 97.3% (322/331) |
 | `astero` | 14 | 189 | 14 | 79 | 0 | 20 | 76 | 0 / 0 | 8.3% | 2 | 82.7% (8,231/9,949) | 98.9% (268/271) |
 | `eos` | 57 | 326 | 108 | 0 | 0 | 0 | 218 | 18 / 12 | 33.1% | 1 | 89.1% (9,582/10,750) | 95.0% (3,338/3,514) |
@@ -56,14 +56,14 @@ Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/jos
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 18.3% | 0 | 84.0% (1,533/1,824) | 82.0% (863/1,053) |
 | `auto_diff` | 10 | 927 | 0 | 0 | 0 | 0 | 927 | 0 / 0 | 0.0% | 1 | 82.7% (2,969/3,589) | 85.6% (482/563) |
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 51.4% | 1 | 90.6% (1,519/1,676) | 100.0% (178/178) |
-| `const` | 2 | 2 | 0 | 0 | 0 | 0 | 2 | 0 / 0 | 0.0% | 0 | 100.0% (19/19) | 100.0% (107/107) |
+| `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 0.0% | 0 | 100.0% (19/19) | 100.0% (107/107) |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 15.5% | 1 | 73.7% (2,272/3,084) | 83.5% (873/1,045) |
 | `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 0 / 0 | 20.1% | 0 | 86.0% (8,933/10,385) | - |
 | `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 16.3% | 4 | 81.1% (5,110/6,300) | - |
-| `stella` | 109 | 238 | 0 | 0 | 0 | 0 | 238 | 0 / 0 | 0.0% | 0 | - | - |
-| `plotting` | 58 | 559 | 0 | 0 | 0 | 0 | 559 | 0 / 0 | 0.0% | 0 | - | 90.1% (4,037/4,482) |
-| **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **107** | **1,079** | **14 / 4** | **32.2%** | **70** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
-| **All 26 Modules Total** | **1,061** | **7,997** | **1,393** | **1,209** | **0** | **183** | **5,212** | **52 / 16** | **17.8%** | **118** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
+| `stella` | 109 | 238 | 0 | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 0 / 0 | 0.0% | 0 | - | - |
+| `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 0.0% | 0 | - | 90.1% (4,037/4,482) |
+| **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **109** | **1,077** | **14 / 4** | **32.3%** | **70** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
+| **All 26 Modules Total** | **1,061** | **7,997** | **1,393** | **1,209** | **238** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **746** | **4,411** | **52 / 16** | **19.9%** | **118** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
 
 ## Per-Module Line-Weighted Breakdown
 
@@ -72,7 +72,7 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | Module | Upstream Lines | Full | Partial | Deferred Scope | Out-of-Scope N/A | Not Yet Mapped | Outside Routines | % Full (excl. N/A & Deferred) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 120,509 | 37,035 | 43,386 | 0 | 1,858 | 25,572 | 12,658 | 31.2% |
-| `star_data` | 4,870 | 0 | 0 | 0 | 23 | 26 | 4,821 | 0.0% |
+| `star_data` | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% |
 | `binary` | 11,638 | 2,124 | 3,963 | 0 | 367 | 2,427 | 2,757 | 18.8% |
 | `astero` | 7,935 | 261 | 3,572 | 0 | 302 | 2,418 | 1,382 | 3.4% |
 | `eos` | 28,666 | 6,791 | 0 | 0 | 0 | 14,724 | 7,151 | 23.7% |
@@ -91,20 +91,20 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | `interp_2d` | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% |
 | `auto_diff` | 14,353 | 0 | 0 | 0 | 0 | 10,306 | 4,047 | 0.0% |
 | `math` | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% |
-| `const` | 256 | 0 | 0 | 0 | 0 | 48 | 208 | 0.0% |
+| `const` | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% |
 | `utils` | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 11.8% |
 | `gyre` | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% |
 | `adipls` | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% |
-| `stella` | 45,351 | 0 | 0 | 0 | 0 | 39,716 | 5,635 | 0.0% |
-| `plotting` | 35,732 | 0 | 0 | 0 | 0 | 25,133 | 10,599 | 0.0% |
-| **Core Engine Subtotal** | **144,952** | **39,420** | **50,921** | **0** | **2,550** | **30,443** | **21,618** | **27.7%** |
-| **All 26 Modules Total** | **480,702** | **73,865** | **91,824** | **0** | **3,808** | **229,971** | **81,234** | **15.5%** |
+| `stella` | 45,351 | 0 | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 5,635 | 0.0% |
+| `plotting` | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% |
+| **Core Engine Subtotal** | **144,952** | **39,420** | **50,921** | **0** | **2,576** | **30,417** | **21,618** | **27.7%** |
+| **All 26 Modules Total** | **480,702** | **73,865** | **91,824** | **39,716** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **29,015** | **165,048** | **81,234** | **17.9%** |
 
 ## Coverage, Provenance & Known-Gaps Snapshot
 
 | Gate | Measured Value | Details Link |
 | :--- | :--- | :--- |
-| Checked `[[tests.oracles]]` claims | 173 / 187 (108 exact, 24 print, 4 uncounted) | [`notes/audit/oracle_provenance.md`](https://github.com/joshspeagle/SPYRES/blob/main/notes/audit/oracle_provenance.md) |
+| Checked `[[tests.oracles]]` claims | 171 / 185 (108 exact, 22 print, 4 uncounted) | [`notes/audit/oracle_provenance.md`](https://github.com/joshspeagle/SPYRES/blob/main/notes/audit/oracle_provenance.md) |
 | Strict trajectory harness baseline | 106 / 106 passing (106 bit-identical, 0 baseline gaps) | [Per-Case Status History](case-status-history.md) |
 | Declared gaps (`known_gaps.toml`) | 0 case gaps, 45 test markers (20 `campaign`, 25 `physics_gap`) | [Declared Known Gaps](known-gaps.md) |
 | Nightly workspace coverage (`2026-12-05` (`1129765`)) | Rust 84.3% (167,669/199,007), Python 90.2% (32,373/35,885) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |

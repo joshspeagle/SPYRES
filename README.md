@@ -41,13 +41,13 @@ flowchart TB
     subgraph Foundations["Foundations"]
         direction TB
         const["<b>const</b><br/>100% ported<br/>100% started"]:::ported
-        utils["<b>utils</b><br/>0% ported<br/>57% started"]:::partial
-        math["<b>math</b><br/>0% ported<br/>61% started"]:::partial
+        utils["<b>utils</b><br/>0% ported<br/>72% started"]:::partial
+        math["<b>math</b><br/>0% ported<br/>100% started"]:::partial
         auto_diff["<b>auto_diff</b><br/>0% ported<br/>88% started"]:::partial
-        mtx["<b>mtx</b><br/>0% ported<br/>93% started"]:::partial
-        interp_1d["<b>interp_1d</b><br/>0% ported<br/>67% started"]:::partial
+        mtx["<b>mtx</b><br/>0% ported<br/>88% started"]:::partial
+        interp_1d["<b>interp_1d</b><br/>0% ported<br/>59% started"]:::partial
         interp_2d["<b>interp_2d</b><br/>1% ported<br/>51% started"]:::partial
-        num["<b>num</b><br/>0% ported<br/>96% started"]:::partial
+        num["<b>num</b><br/>0% ported<br/>83% started"]:::partial
         const ~~~ interp_1d
         utils ~~~ interp_2d
         math ~~~ num
@@ -97,15 +97,15 @@ Colour: green = at least half ported; yellow = at least half started; pale = sta
 
 | Module | Progress | Ported | Started | Upstream lines |
 | :--- | :--- | ---: | ---: | ---: |
-| **Foundations** | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░` | 1% | 79% | 63,559 |
+| **Foundations** | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 1% | 75% | 63,559 |
 | `const` | `████████████████████` | 100% | 100% | 256 |
-| `utils` | `▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░` | 0% | 57% | 3,633 |
-| `math` | `▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░` | 0% | 61% | 936 |
+| `utils` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░` | 0% | 72% | 3,633 |
+| `math` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒` | 0% | 100% | 936 |
 | `auto_diff` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░` | 0% | 88% | 14,353 |
-| `mtx` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░` | 0% | 93% | 5,802 |
-| `interp_1d` | `▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░` | 0% | 67% | 4,969 |
+| `mtx` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░` | 0% | 88% | 5,802 |
+| `interp_1d` | `▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░` | 0% | 59% | 4,969 |
 | `interp_2d` | `▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░` | 1% | 51% | 13,565 |
-| `num` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░` | 0% | 96% | 20,045 |
+| `num` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░` | 0% | 83% | 20,045 |
 | **Microphysics** | `█▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 3% | 74% | 104,712 |
 | `chem` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░` | 0% | 91% | 4,195 |
 | `eos` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 0% | 73% | 28,666 |
