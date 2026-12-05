@@ -38,14 +38,15 @@ pub mod argdiff;
 pub mod compare;
 pub mod eos;
 pub mod record;
+pub mod registry;
+pub mod spec;
 pub mod turb;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::BufRead;
 
 use compare::FamilySummary;
-use record::{CaptureReader, FormatError};
-use turb::Replayed;
+use record::FormatError;
 
 /// Summary of a replayed capture, by family.
 #[derive(Debug, Default)]
@@ -54,95 +55,50 @@ pub struct ReplaySummary {
     pub header: Vec<String>,
     /// Per-family results.
     pub families: BTreeMap<String, FamilySummary>,
-    /// Records compared with [`argdiff::compare_captures`] rather than
-    /// replayed (`GETR`).
+    /// Total records compared with [`argdiff::compare_captures`] rather than
+    /// replayed (`GETR` and other `compare_only` families).
     pub argument_records: usize,
+    /// Per-family counts of `compare_only` records seen in the capture.
+    pub argument_families: BTreeMap<String, usize>,
+    /// Record counts for `kernel` families declared in the active
+    /// [`spec::ProbeManifest`] that do not yet have a registered Rust kernel.
+    pub unimplemented_families: BTreeMap<String, usize>,
 }
 
 impl ReplaySummary {
-    /// True when every record was replayed and all outputs are identical.
+    /// True when every record was replayed by a registered kernel and all
+    /// outputs are identical.
     #[must_use]
     pub fn all_identical(&self) -> bool {
-        self.families
-            .values()
-            .all(|f| f.identical == f.calls && f.not_replayed.is_empty())
+        self.unimplemented_families.is_empty()
+            && self
+                .families
+                .values()
+                .all(|f| f.identical == f.calls && f.not_replayed.is_empty())
     }
 }
 
-/// Replays every record of a capture.
+/// Replays every record of a capture using [`registry::ReplayRegistry::builtin`].
 ///
 /// # Errors
 /// Returns [`FormatError`] for a malformed capture, a schema this tool does
-/// not implement, or a record of an unknown family.
+/// not implement, or a record of an undeclared family.
 pub fn replay<R: BufRead>(reader: R) -> Result<ReplaySummary, FormatError> {
-    let mut cap = CaptureReader::new(reader);
-    let mut summary = ReplaySummary::default();
-    let mut checked: BTreeSet<String> = BTreeSet::new();
-    // EOS configuration of the latest `CONFIG EOS` line, by its sequence
-    // number, and the HELM table (loaded on the first EOS record).
-    let mut eos_cfg: Option<(usize, spyres_eos::EosConfig)> = None;
-    let mut helm: Option<&'static spyres_eos::HelmTable> = None;
-    while let Some(rec) = cap.next_record()? {
-        if !checked.contains(&rec.family) {
-            let expected = match rec.family.as_str() {
-                "TDC" => turb::TDC_SCHEMA,
-                "MLT" => turb::MLT_SCHEMA,
-                "GETR" => turb::GETR_SCHEMA,
-                "EOS" => eos::EOS_SCHEMA,
-                other => {
-                    return Err(FormatError(format!(
-                        "line {}: no replay for record family `{other}`",
-                        rec.line
-                    )))
-                }
-            };
-            if let Some(schema) = cap.schema(&rec.family) {
-                schema.check(&rec.family, expected)?;
-            }
-            checked.insert(rec.family.clone());
-        }
-        let outcome = match rec.family.as_str() {
-            "TDC" => turb::replay_tdc(&rec)?,
-            "MLT" => turb::replay_mlt(&rec)?,
-            "EOS" => {
-                let (seq, line) = cap.config("EOS").ok_or_else(|| {
-                    FormatError(format!(
-                        "line {}: EOS record before any CONFIG EOS line",
-                        rec.line
-                    ))
-                })?;
-                let cfg = match &mut eos_cfg {
-                    Some((s, c)) if *s == seq => &*c,
-                    slot => {
-                        let c = eos::eos_config_from_config(
-                            line.split_whitespace(),
-                        )?;
-                        &slot.insert((seq, c)).1
-                    }
-                };
-                let ht = if let Some(h) = helm {
-                    h
-                } else {
-                    let h = spyres_eos::HelmTable::builtin()
-                        .map_err(|e| FormatError(format!("HELM table: {e}")))?;
-                    helm = Some(h);
-                    h
-                };
-                eos::replay_eos(&rec, cfg, ht)?
-            }
-            _ => {
-                summary.argument_records += 1;
-                continue;
-            }
-        };
-        let fam = summary.families.entry(rec.family.clone()).or_default();
-        match outcome {
-            Replayed::Compared(diff) => fam.add(&rec, diff),
-            Replayed::NotReplayed(why) => {
-                fam.not_replayed.push(format!("{}: {why}", rec.context()));
-            }
-        }
-    }
-    summary.header = cap.header;
-    Ok(summary)
+    registry::ReplayRegistry::builtin().replay(reader)
+}
+
+/// Replays a capture using built-in Rust kernels augmented or overridden by an
+/// external declarative [`spec::ProbeManifest`].
+///
+/// # Errors
+/// Returns [`FormatError`] for a malformed capture, a schema mismatch against
+/// `manifest`, an invalid or missing `CONFIG`, or a record of an undeclared
+/// family.
+pub fn replay_with_manifest<R: BufRead>(
+    reader: R,
+    manifest: spec::ProbeManifest,
+) -> Result<ReplaySummary, FormatError> {
+    let mut reg = registry::ReplayRegistry::builtin();
+    reg.register_manifest(manifest);
+    reg.replay(reader)
 }

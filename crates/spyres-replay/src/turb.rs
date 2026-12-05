@@ -18,6 +18,8 @@ use spyres_turb::{
 
 use crate::compare::CallDiff;
 use crate::record::{FormatError, Record};
+use crate::registry::ReplayRegistry;
+use crate::spec::{FamilyKind, FamilySpec, DEFAULT_KEY_FIELDS};
 
 /// `SCHEMA TDC` field list of `replay_patch.py` (`TDC_SCHEMA`).
 pub const TDC_SCHEMA: &str = "site:i id:i model:i solver_iter:i k:i \
@@ -54,6 +56,67 @@ pub enum Replayed {
     Compared(CallDiff),
     /// The record cannot be replayed through the port as it stands.
     NotReplayed(String),
+}
+
+fn default_keys() -> Vec<String> {
+    DEFAULT_KEY_FIELDS.iter().map(ToString::to_string).collect()
+}
+
+/// Declarative specification of the built-in `TDC` record family.
+///
+/// # Panics
+/// Never panics unless the compile-time `TDC_SCHEMA` constant is invalid.
+#[must_use]
+pub fn tdc_spec() -> FamilySpec {
+    FamilySpec::from_schema_str(
+        "TDC",
+        FamilyKind::Kernel,
+        1,
+        TDC_SCHEMA,
+        default_keys(),
+        None,
+    )
+    .expect("built-in TDC_SCHEMA is valid")
+}
+
+/// Declarative specification of the built-in `MLT` record family.
+///
+/// # Panics
+/// Never panics unless the compile-time `MLT_SCHEMA` constant is invalid.
+#[must_use]
+pub fn mlt_spec() -> FamilySpec {
+    FamilySpec::from_schema_str(
+        "MLT",
+        FamilyKind::Kernel,
+        1,
+        MLT_SCHEMA,
+        default_keys(),
+        None,
+    )
+    .expect("built-in MLT_SCHEMA is valid")
+}
+
+/// Declarative specification of the built-in `GETR` record family.
+///
+/// # Panics
+/// Never panics unless the compile-time `GETR_SCHEMA` constant is invalid.
+#[must_use]
+pub fn getr_spec() -> FamilySpec {
+    FamilySpec::from_schema_str(
+        "GETR",
+        FamilyKind::CompareOnly,
+        0,
+        GETR_SCHEMA,
+        default_keys(),
+        None,
+    )
+    .expect("built-in GETR_SCHEMA is valid")
+}
+
+/// Registers the built-in `TDC` and `MLT` kernel handlers on `reg`.
+pub(crate) fn register_builtin(reg: &mut ReplayRegistry) {
+    reg.register_stateless_kernel(tdc_spec(), replay_tdc);
+    reg.register_stateless_kernel(mlt_spec(), replay_mlt);
 }
 
 /// Replays one `TDC` record.

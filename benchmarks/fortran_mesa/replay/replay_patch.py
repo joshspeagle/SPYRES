@@ -1,163 +1,363 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Inserts record/replay capture calls into MESA 26.4.1 ``star/private``.
+"""Inserts declarative record/replay capture hooks into MESA 26.4.1.
 
-The patch adds output only. It never changes an expression, a branch taken,
-or the order of any arithmetic of MESA: after each of the four kernel calls
-in ``Get_results`` (``star/private/turb_support.f90:328-334`` ``set_TDC``,
-``:349-355`` ``set_TDC`` with ``gradr_scaled``, ``:366-369`` ``set_MLT``,
-``:384-387`` ``set_MLT`` with ``gradr_scaled``) it inserts one call to a
-writer that receives the kernel's own argument list, unchanged, and appends
-one record holding every input and every output of that call. Before each
-``set_TDC`` call it copies ``s% tdc_num_iters(k)`` to a local, because
-``get_TDC_solution`` leaves its ``intent(out)`` iteration count unassigned on
-its radiative early exits (``turb/private/tdc.f90:55,113``) and the caller's
-value then passes through. After the ``Get_results`` call in
-``do1_mlt_eval`` (``:188-192``) it inserts one more writer call (family
-``GETR``, site 5) with that call's arguments and results: the values the
-caller assembled, which ``SPYRES``'s tap (``SPYRES_REPLAY_TAP``) writes
-for its own run so the two can be compared call by call.
-
-It also inserts, after the cell EOS call of ``do_eos_for_cell``
-(``star/private/micro.f90:357-361``), one writer call (family ``EOS``,
-site 6) with that ``get_eos`` call's inputs and results. The shared output
-unit, model window and field writers are appended to ``star_utils.f90``
-(``fm_replay_unit``, ``fm_put_*``), which ``star/make/makefile_base``
-compiles before ``turb_support.f90`` and ``micro.f90``.
-
-A record is written only when the environment variable ``SPYRES_REPLAY``
-names an output file, and only for the first ``SPYRES_REPLAY_MODELS``
-(default 1) distinct model numbers of each star, starting at model number
-``SPYRES_REPLAY_FIRST`` when that is set. Every ``./rn`` stage is a
-separate process and appends a ``RUN`` line and the ``SCHEMA`` lines.
-``Get_results`` runs inside the ``!$OMP PARALLEL DO`` of ``set_mlt_vars``
-(``turb_info.f90:52``), so the writer holds a named critical section and
-writes each record with a single ``write`` statement; record order across
-faces therefore depends on thread scheduling, and each record is
-self-contained.
+Reads routine probe definitions from ``probes.toml`` (or a custom manifest via
+``--probes``), generates the shared ``star_utils`` helpers (``fm_replay_unit``,
+``fm_replay_zone_ok``, ``fm_put_*``, ``fm_kv_*``) and per-family Fortran
+capture writers, and injects call-site hooks without altering any MESA
+expression, branch, or arithmetic order.
 
 Line format (fields separated by one space)::
 
     RUN
     SCHEMA <family> <name>:<type> ...
+    [CONFIG <family> <key>=<value> ...]
     <family> <field> <field> ...
 
-with ``<family>`` one of ``TDC``, ``MLT``, ``GETR`` and ``EOS`` and types
-
-* ``i``: integer (``I0``);
-* ``l``: logical (``T`` or ``F``);
-* ``s``: string without blanks;
-* ``r``: ``real(dp)`` as its IEEE-754 binary64 bit pattern (``Z16.16``);
-* ``a``: ``auto_diff_real_star_order1``: the value's bit pattern followed by
-  ``/<lane>:<bits>`` for every ``d1Array`` lane (1-based, of 33) whose bit
-  pattern is not ``+0.0``; a lane that holds ``-0.0`` is written.
-* ``v``: a ``real(dp)`` vector: the bit patterns of its elements joined by
-  commas (``EOS`` results ``res(1:26)``, ``d_dlnd``, ``d_dlnT``, and
-  ``d_dxa(1:2, 1:species)`` in column-major order).
-
-The ``SCHEMA`` lines below are the single definition of field order; the
-replay tool checks them exactly.
+Supported field types are ``i`` (integer), ``l`` (logical ``T``/``F``), ``s``
+(string without spaces), ``r`` (``real(dp)`` IEEE-754 hex bits ``Z16.16``),
+``a`` (``auto_diff_real_star_order1``), ``v`` (dense ``real(dp)`` vector),
+``iv`` (integer vector), and ``sv`` (sparse ``real(dp)`` vector
+``<len>`` or ``<len>:<1-based idx>:<bits>,...``).
 
 Usage::
 
     python replay_patch.py <overlay>/star/private
+    python replay_patch.py <overlay> --probes custom.toml --families TDC,EOS
+    python replay_patch.py --list
 """
 
 from __future__ import annotations
 
+import argparse
 import pathlib
 import sys
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
-MARKER = "SPYRES_REPLAY"
+DEFAULT_PROBES_PATH = pathlib.Path(__file__).resolve().with_name("probes.toml")
+VALID_FIELD_TYPES = frozenset({"i", "l", "s", "r", "a", "v", "iv", "sv"})
+VALID_KINDS = frozenset({"kernel", "compare_only"})
+CONTEXT_DEFAULTS = {
+    "site": "site",
+    "id": "s% id",
+    "model": "s% model_number",
+    "solver_iter": "s% solver_iter",
+    "k": "k",
+}
 
-# Field schema per family: context, kernel inputs (argument order), then
-# kernel outputs. Names follow the upstream dummy arguments.
-CONTEXT = "site:i id:i model:i solver_iter:i k:i"
-TDC_SCHEMA = (
-    f"{CONTEXT} tdc_num_iters_in:i "
-    "conv_vel_start:r mixing_length_alpha:r TDC_alpha_D:r TDC_alpha_R:r "
-    "TDC_alpha_Pt:r dt:r cgrav:r m:r scale:r chiT:a chiRho:a gradr:a r:a "
-    "P:a T:a rho:a dV:a Cp:a opacity:a scale_height:a gradL:a grada:a "
-    "max_conv_vel:r Eq_div_w:a grav:a include_mlt_corr_to_TDC:l "
-    "TDC_alpha_C:r TDC_alpha_S:r use_TDC_enthalpy_flux_limiter:l energy:a "
-    "out_mixing_type:i out_conv_vel:a out_D:a out_Y_face:a out_gradT:a "
-    "out_tdc_num_iters:i out_ierr:i"
+COMMON_EXPORTS = (
+    "fm_replay_unit",
+    "fm_replay_zone_ok",
+    "fm_put_i",
+    "fm_put_l",
+    "fm_put_s",
+    "fm_put_r",
+    "fm_put_a",
+    "fm_put_v",
+    "fm_put_iv",
+    "fm_put_sv",
+    "fm_kv_r",
+    "fm_kv_i",
+    "fm_kv_l",
+    "fm_kv_s",
 )
-MLT_SCHEMA = (
-    f"{CONTEXT} "
-    "MLT_option:s mixing_length_alpha:r Henyey_MLT_nu_param:r "
-    "Henyey_MLT_y_param:r chiT:a chiRho:a Cp:a grav:a Lambda:a rho:a P:a "
-    "T:a opacity:a gradr:a grada:a gradL:a max_conv_vel:r "
-    "out_Gamma:a out_gradT:a out_Y_face:a out_conv_vel:a out_D:a "
-    "out_mixing_type:i out_ierr:i"
+COMMON_NAMES = ", ".join(COMMON_EXPORTS)
+
+STAR_UTILS_PUBLIC_ANCHOR = (
+    "      private\n      public :: eval_min_cell_collapse_time\n"
 )
+STAR_UTILS_END = "      end module star_utils\n"
 
-GETR_SCHEMA = (
-    f"{CONTEXT} "
-    "MLT_option:s r:a L:a T:a P:a opacity:a rho:a dV:a chiRho:a chiT:a Cp:a "
-    "gradr:a grada:a scale_height:a iso:i XH1:r cgrav:r m:r "
-    "gradL_composition_term:r mixing_length_alpha:r alpha_semiconvection:r "
-    "thermohaline_coeff:r energy:a out_mixing_type:i out_gradT:a "
-    "out_Y_face:a out_conv_vel:a out_D:a out_Gamma:a out_ierr:i"
-)
 
-EOS_SCHEMA = (
-    f"{CONTEXT} "
-    "chem_id:s xa:v Rho:r logRho:r T:r logT:r out_res:v out_d_dlnd:v "
-    "out_d_dlnT:v out_d_dxa:v out_ierr:i"
-)
+@dataclass(frozen=True)
+class ProbeConfigField:
+    """One control entry in a family's ``CONFIG`` block."""
 
-# (start anchor of the call statement, last line of the statement, family,
-# site id). Site ids: 1 and 2 are the plain and superad-reduction set_TDC
-# calls, 3 and 4 the plain and superad-reduction set_MLT calls.
-CALLS: list[tuple[str, str, str, int]] = [
-    (
-        "\n         call set_TDC(&\n"
-        "            conv_vel_start, mixing_length_alpha,",
-        "energy, ierr)\n",
-        "tdc",
-        1,
-    ),
-    (
-        "\n               call set_TDC(&\n"
-        "                  conv_vel_start, mixing_length_alpha,",
-        "energy, ierr)\n",
-        "tdc",
-        2,
-    ),
-    (
-        "\n         call set_MLT(MLT_option, mixing_length_alpha,",
-        "mixing_type, max_conv_vel, ierr)\n",
-        "mlt",
-        3,
-    ),
-    (
-        "\n               call set_MLT(MLT_option, mixing_length_alpha,",
-        "mixing_type, max_conv_vel, ierr)\n",
-        "mlt",
-        4,
-    ),
-    (
-        "\n         call Get_results(s, k, MLT_option, &\n",
-        "mixing_type, gradT, Y_face, mlt_vc, D, Gamma, energy, ierr)\n",
-        "getr",
-        5,
-    ),
-]
+    name: str
+    kind: str
+    count: int = 1
 
-DECL_ANCHOR = (
-    "      logical ::  test_partials, using_TDC\n"
-    "      logical, parameter :: report = .false.\n"
-)
-DECL = "      integer :: fm_iters_in\n"
 
-# Module procedures appended before ``end module turb_support``. They read
-# their arguments and write; they assign nothing MESA reads.
-# Shared procedures appended to ``star_utils`` (compiled before
-# ``turb_support`` and ``micro``, ``star/make/makefile_base``), so every
-# capture site writes through one unit and one model window. They read
-# their arguments and write; they assign nothing MESA reads.
-COMMON = f"""
-   ! Added by the {MARKER} overlay (SPYRES record/replay capture):
+@dataclass(frozen=True)
+class ProbeConfigFortran:
+    """Fortran handle lookup parameters for emitting ``CONFIG <FAMILY>``."""
+
+    uses: tuple[str, ...] = ()
+    handle_decl: str = ""
+    lookup: str = ""
+    status_var: str = "ierr_rq"
+    handle_var: str = "rq"
+
+
+@dataclass(frozen=True)
+class ProbeSite:
+    """One instrumented call site in a MESA Fortran source file."""
+
+    site_id: int
+    start: str = ""
+    end: str = ""
+    anchor: str = ""
+    insert: str = ""
+
+
+@dataclass(frozen=True)
+class ProbeFortran:
+    """Fortran overlay specification for one probe family."""
+
+    file: str
+    subroutine: str
+    end_anchor: str
+    call_mode: str = "explicit"
+    doc: str = ""
+    call_head: str = ""
+    call_repl: str = ""
+    pre_call: str = ""
+    decl_anchor: str = ""
+    decl_insert: str = ""
+    use_common_in_subroutine: bool = False
+    wrapper_signature: tuple[str, ...] = ()
+    extra_decls: dict[str, str] = field(default_factory=dict)
+    emit_overrides: dict[str, str] = field(default_factory=dict)
+    chem_id_field: str = ""
+    config: ProbeConfigFortran | None = None
+    sites: tuple[ProbeSite, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProbeSpec:
+    """Complete declarative probe definition from ``probes.toml``."""
+
+    family: str
+    kind: str
+    rank: int
+    key_fields: tuple[str, ...]
+    schema: str
+    fields: tuple[tuple[str, str], ...]
+    config_fields: tuple[ProbeConfigField, ...] = ()
+    fortran: ProbeFortran | None = None
+
+
+@dataclass(frozen=True)
+class ProbeManifest:
+    """Parsed ``probes.toml`` manifest."""
+
+    version: int
+    marker: str
+    context: str
+    key_fields: tuple[str, ...]
+    max_line_len: int
+    probes: tuple[ProbeSpec, ...]
+
+    def by_family(self, family: str) -> ProbeSpec:
+        """Looks up a probe by uppercase family tag."""
+        for p in self.probes:
+            if p.family == family:
+                return p
+        raise KeyError(f"unknown probe family: {family}")
+
+    def filter_families(self, selected: set[str] | None) -> ProbeManifest:
+        """Returns a manifest restricted to ``selected`` family names."""
+        if not selected:
+            return self
+        known = {p.family for p in self.probes}
+        unknown = sorted(selected - known)
+        if unknown:
+            raise ValueError(
+                f"unknown probe families requested: {', '.join(unknown)}"
+            )
+        kept = tuple(p for p in self.probes if p.family in selected)
+        return ProbeManifest(
+            version=self.version,
+            marker=self.marker,
+            context=self.context,
+            key_fields=self.key_fields,
+            max_line_len=self.max_line_len,
+            probes=kept,
+        )
+
+
+def parse_schema(schema: str) -> tuple[tuple[str, str], ...]:
+    """Parses and validates a whitespace-separated ``name:type`` schema."""
+    fields: list[tuple[str, str]] = []
+    for tok in schema.split():
+        if ":" not in tok:
+            raise ValueError(f"schema token `{tok}` lacks `:`")
+        name, ty = tok.split(":", 1)
+        if ty not in VALID_FIELD_TYPES:
+            raise ValueError(f"unknown field type `{ty}` in `{tok}`")
+        fields.append((name, ty))
+    if not fields:
+        raise ValueError("probe schema cannot be empty")
+    return tuple(fields)
+
+
+def _schema_from_fields_list(items: list[dict[str, Any]]) -> str:
+    tokens: list[str] = []
+    for item in items:
+        name = str(item["name"])
+        ty = str(item["type"])
+        if ty not in VALID_FIELD_TYPES:
+            raise ValueError(f"unknown field type `{ty}` on `{name}`")
+        tokens.append(f"{name}:{ty}")
+    return " ".join(tokens)
+
+
+def _parse_probe_entry(
+    raw: dict[str, Any], default_keys: tuple[str, ...]
+) -> ProbeSpec | None:
+    if not bool(raw.get("enabled", True)):
+        return None
+    family = str(raw["family"])
+    kind = str(raw.get("kind", "kernel"))
+    if kind not in VALID_KINDS:
+        raise ValueError(f"{family}: invalid kind `{kind}`")
+    default_rank = 0 if kind == "compare_only" else 1
+    rank = int(raw.get("rank", default_rank))
+    key_fields = tuple(str(k) for k in raw.get("key_fields", default_keys))
+    if "schema" in raw:
+        schema = " ".join(str(raw["schema"]).split())
+    elif "fields" in raw:
+        schema = _schema_from_fields_list(raw["fields"])
+    else:
+        raise ValueError(f"{family}: missing `schema` or `fields`")
+    fields = parse_schema(schema)
+
+    cfg_fields: list[ProbeConfigField] = []
+    raw_cfg = raw.get("config")
+    if isinstance(raw_cfg, dict):
+        for cf in raw_cfg.get("fields", ()):
+            cfg_fields.append(
+                ProbeConfigField(
+                    name=str(cf["name"]),
+                    kind=str(cf["type"]),
+                    count=int(cf.get("count", 1)),
+                )
+            )
+
+    fortran: ProbeFortran | None = None
+    raw_ftn = raw.get("fortran")
+    if isinstance(raw_ftn, dict):
+        extra_decls: dict[str, str] = {}
+        for ed in raw_ftn.get("extra_decls", ()):
+            ed_ty = str(ed["type"])
+            for nm in ed.get("names", ()):
+                extra_decls[str(nm)] = ed_ty
+        emit_ovr = {
+            str(k): str(v) for k, v in raw_ftn.get("emit_overrides", {}).items()
+        }
+        raw_fc = raw_ftn.get("config")
+        cfg_ftn: ProbeConfigFortran | None = None
+        if isinstance(raw_fc, dict):
+            cfg_ftn = ProbeConfigFortran(
+                uses=tuple(str(u) for u in raw_fc.get("uses", ())),
+                handle_decl=str(raw_fc.get("handle_decl", "")),
+                lookup=str(raw_fc.get("lookup", "")),
+                status_var=str(raw_fc.get("status_var", "ierr_rq")),
+                handle_var=str(raw_fc.get("handle_var", "rq")),
+            )
+        sites = tuple(
+            ProbeSite(
+                site_id=int(s["id"]),
+                start=str(s.get("start", "")),
+                end=str(s.get("end", "")),
+                anchor=str(s.get("anchor", "")),
+                insert=str(s.get("insert", "")),
+            )
+            for s in raw_ftn.get("sites", ())
+        )
+        fortran = ProbeFortran(
+            file=str(raw_ftn["file"]),
+            subroutine=str(raw_ftn["subroutine"]),
+            end_anchor=str(raw_ftn["end_anchor"]),
+            call_mode=str(raw_ftn.get("call_mode", "explicit")),
+            doc=str(raw_ftn.get("doc", "")),
+            call_head=str(raw_ftn.get("call_head", "")),
+            call_repl=str(raw_ftn.get("call_repl", "")),
+            pre_call=str(raw_ftn.get("pre_call", "")),
+            decl_anchor=str(raw_ftn.get("decl_anchor", "")),
+            decl_insert=str(raw_ftn.get("decl_insert", "")),
+            use_common_in_subroutine=bool(
+                raw_ftn.get("use_common_in_subroutine", False)
+            ),
+            wrapper_signature=tuple(
+                str(x) for x in raw_ftn.get("wrapper_signature", ())
+            ),
+            extra_decls=extra_decls,
+            emit_overrides=emit_ovr,
+            chem_id_field=str(raw_ftn.get("chem_id_field", "")),
+            config=cfg_ftn,
+            sites=sites,
+        )
+
+    return ProbeSpec(
+        family=family,
+        kind=kind,
+        rank=rank,
+        key_fields=key_fields,
+        schema=schema,
+        fields=fields,
+        config_fields=tuple(cfg_fields),
+        fortran=fortran,
+    )
+
+
+def load_manifest(
+    path: pathlib.Path | None = None, families: set[str] | None = None
+) -> ProbeManifest:
+    """Loads a declarative ``probes.toml`` manifest via ``tomllib``."""
+    src = path or DEFAULT_PROBES_PATH
+    with src.open("rb") as fh:
+        data = tomllib.load(fh)
+    version = int(data.get("version", 1))
+    marker = str(data.get("marker", "SPYRES_REPLAY"))
+    context = str(data.get("context", "site:i id:i model:i solver_iter:i k:i"))
+    default_keys = tuple(
+        str(k)
+        for k in data.get("key_fields", ("site", "model", "solver_iter", "k"))
+    )
+    max_line_len = int(data.get("max_line_len", 65536))
+    probes: list[ProbeSpec] = []
+    for raw in data.get("probes", ()):
+        spec = _parse_probe_entry(raw, default_keys)
+        if spec is not None:
+            probes.append(spec)
+    manifest = ProbeManifest(
+        version=version,
+        marker=marker,
+        context=context,
+        key_fields=default_keys,
+        max_line_len=max_line_len,
+        probes=tuple(probes),
+    )
+    return manifest.filter_families(families)
+
+
+def _fortran_schema_write(family: str, schema: str) -> str:
+    """Formats a ``write(unit, '(A)') 'SCHEMA ...'`` statement safely within
+    Fortran free-form line width."""
+    text = f"SCHEMA {family} {schema}"
+    chunk = 60
+    parts = [text[i : i + chunk] for i in range(0, len(text), chunk)]
+    if len(parts) == 1:
+        return f"            write(unit, '(A)') '{parts[0]}'"
+    lines = ["            write(unit, '(A)') &"]
+    for idx, part in enumerate(parts):
+        suffix = " // &" if idx + 1 < len(parts) else ""
+        lines.append(f"               '{part}'{suffix}")
+    return "\n".join(lines)
+
+
+def render_common(manifest: ProbeManifest) -> str:
+    """Generates shared ``star_utils.f90`` unit, zone filter, and encoders."""
+    marker = manifest.marker
+    schema_writes = "\n".join(
+        _fortran_schema_write(p.family, p.schema) for p in manifest.probes
+    )
+    return f"""
+   ! Added by the {marker} overlay (SPYRES record/replay capture):
    ! output only, no arithmetic of MESA.
    integer function fm_replay_unit(s) result(u)
       ! Output unit for a record of star s, or 0 when none is written.
@@ -172,18 +372,15 @@ COMMON = f"""
       u = 0
       if (.not. initialised) then
          initialised = .true.
-         call get_environment_variable('{MARKER}', path, status=st)
+         call get_environment_variable('{marker}', path, status=st)
          if (st == 0 .and. len_trim(path) > 0) then
             open(newunit=unit, file=trim(path), status='unknown', &
                position='append', action='write')
             write(unit, '(A)') 'RUN'
-            write(unit, '(A)') 'SCHEMA TDC {TDC_SCHEMA}'
-            write(unit, '(A)') 'SCHEMA MLT {MLT_SCHEMA}'
-            write(unit, '(A)') 'SCHEMA GETR {GETR_SCHEMA}'
-            write(unit, '(A)') 'SCHEMA EOS {EOS_SCHEMA}'
-            call get_environment_variable('{MARKER}_MODELS', path, status=st)
+{schema_writes}
+            call get_environment_variable('{marker}_MODELS', path, status=st)
             if (st == 0 .and. len_trim(path) > 0) read(path, *) nmax
-            call get_environment_variable('{MARKER}_FIRST', path, status=st)
+            call get_environment_variable('{marker}_FIRST', path, status=st)
             if (st == 0 .and. len_trim(path) > 0) read(path, *) first_model
          end if
       end if
@@ -196,6 +393,62 @@ COMMON = f"""
       end if
       u = unit
    end function fm_replay_unit
+
+
+   logical function fm_replay_zone_ok(k) result(ok)
+      ! Returns true when zone k falls inside {marker}_ZONES, or whenever
+      ! {marker}_ZONES is unset/blank. Called under the fm_replay lock.
+      integer, intent(in) :: k
+      integer, parameter :: max_ranges = 64
+      logical, save :: initialised = .false., active = .false.
+      integer, save :: nranges = 0
+      integer, save :: rlo(max_ranges) = 0, rhi(max_ranges) = 0
+      character(len=1024) :: spec
+      character(len=64) :: tok
+      integer :: st, p, cpos, dpos, lo, hi, slen
+      ok = .true.
+      if (.not. initialised) then
+         initialised = .true.
+         call get_environment_variable('{marker}_ZONES', spec, status=st)
+         if (st == 0 .and. len_trim(spec) > 0) then
+            active = .true.
+            slen = len_trim(spec)
+            p = 1
+            do while (p <= slen .and. nranges < max_ranges)
+               cpos = index(spec(p:slen), ',')
+               if (cpos == 0) then
+                  tok = adjustl(spec(p:slen))
+                  p = slen + 1
+               else
+                  tok = adjustl(spec(p:p+cpos-2))
+                  p = p + cpos
+               end if
+               if (len_trim(tok) == 0) cycle
+               dpos = index(trim(tok), '-')
+               if (dpos > 1) then
+                  read(tok(1:dpos-1), *, iostat=st) lo
+                  if (st == 0) read(tok(dpos+1:), *, iostat=st) hi
+               else
+                  read(tok, *, iostat=st) lo
+                  hi = lo
+               end if
+               if (st == 0) then
+                  nranges = nranges + 1
+                  rlo(nranges) = lo
+                  rhi(nranges) = hi
+               end if
+            end do
+         end if
+      end if
+      if (.not. active) return
+      ok = .false.
+      do p = 1, nranges
+         if (k >= rlo(p) .and. k <= rhi(p)) then
+            ok = .true.
+            return
+         end if
+      end do
+   end function fm_replay_zone_ok
 
 
    subroutine fm_put_i(buf, n, i)
@@ -277,6 +530,54 @@ COMMON = f"""
    end subroutine fm_put_v
 
 
+   subroutine fm_put_iv(buf, n, x)
+      ! An integer vector joined by commas, one field.
+      character(len=*), intent(inout) :: buf
+      integer, intent(inout) :: n
+      integer, intent(in) :: x(:)
+      character(len=24) :: tmp
+      integer :: i
+      buf(n+1:n+1) = ' '
+      n = n + 1
+      do i = 1, size(x)
+         if (i > 1) then
+            buf(n+1:n+1) = ','
+            n = n + 1
+         end if
+         write(tmp, '(I0)') x(i)
+         buf(n+1:n+len_trim(tmp)) = trim(tmp)
+         n = n + len_trim(tmp)
+      end do
+   end subroutine fm_put_iv
+
+
+   subroutine fm_put_sv(buf, n, x)
+      ! Sparse real vector: <len> or <len>:<1-based idx>:<bits>,...
+      character(len=*), intent(inout) :: buf
+      integer, intent(inout) :: n
+      real(dp), intent(in) :: x(:)
+      character(len=40) :: tmp
+      integer :: i
+      logical :: any_nz
+      write(tmp, '(I0)') size(x)
+      buf(n+1:n+1+len_trim(tmp)) = ' ' // trim(tmp)
+      n = n + 1 + len_trim(tmp)
+      any_nz = .false.
+      do i = 1, size(x)
+         if (transfer(x(i), 0_8) /= 0_8) then
+            if (.not. any_nz) then
+               any_nz = .true.
+               write(tmp, '(A,I0,A,Z16.16)') ':', i, ':', transfer(x(i), 0_8)
+            else
+               write(tmp, '(A,I0,A,Z16.16)') ',', i, ':', transfer(x(i), 0_8)
+            end if
+            buf(n+1:n+len_trim(tmp)) = trim(tmp)
+            n = n + len_trim(tmp)
+         end if
+      end do
+   end subroutine fm_put_sv
+
+
    subroutine fm_kv_name(buf, n, name)
       ! ' <name>=' of a CONFIG entry.
       character(len=*), intent(inout) :: buf
@@ -351,495 +652,206 @@ COMMON = f"""
 
 """
 
-# Writers appended to ``turb_support``.
-TURB_WRITERS = """
-   subroutine fm_replay_tdc(s, k, site, iters_in, &
-         conv_vel_start, mixing_length_alpha, TDC_alpha_D, TDC_alpha_R, &
-         TDC_alpha_Pt, dt, cgrav, m, report, &
-         mixing_type, scale, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, &
-         opacity, scale_height, gradL, grada, conv_vel, D, Y_face, gradT, &
-         tdc_num_iters, &
-         max_conv_vel, Eq_div_w, grav, include_mlt_corr_to_TDC, TDC_alpha_C, &
-         TDC_alpha_S, use_TDC_enthalpy_flux_limiter, energy, ierr)
-      ! Argument list of set_TDC (turb/public/turb.f90:114-128) after the
-      ! context; every argument is read only.
-      type (star_info), pointer :: s
-      integer, intent(in) :: k, site, iters_in
-      real(dp), intent(in) :: conv_vel_start, mixing_length_alpha, &
-         TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt
-      real(dp), intent(in) :: dt, cgrav, m, scale, max_conv_vel, &
-         TDC_alpha_C, TDC_alpha_S
-      type(auto_diff_real_star_order1), intent(in) :: &
-         chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, scale_height, &
-         gradL, grada, Eq_div_w, grav, energy
-      logical, intent(in) :: report, include_mlt_corr_to_TDC, &
-         use_TDC_enthalpy_flux_limiter
-      type(auto_diff_real_star_order1), intent(in) :: conv_vel, Y_face, gradT, D
-      integer, intent(in) :: tdc_num_iters, mixing_type, ierr
-      character(len=65536) :: buf
-      integer :: n, u
-!$omp critical (fm_replay)
-      u = fm_replay_unit(s)
-      if (u /= 0) then
-         buf = 'TDC'
-         n = 3
-         call fm_put_i(buf, n, site)
-         call fm_put_i(buf, n, s% id)
-         call fm_put_i(buf, n, s% model_number)
-         call fm_put_i(buf, n, s% solver_iter)
-         call fm_put_i(buf, n, k)
-         call fm_put_i(buf, n, iters_in)
-         call fm_put_r(buf, n, conv_vel_start)
-         call fm_put_r(buf, n, mixing_length_alpha)
-         call fm_put_r(buf, n, TDC_alpha_D)
-         call fm_put_r(buf, n, TDC_alpha_R)
-         call fm_put_r(buf, n, TDC_alpha_Pt)
-         call fm_put_r(buf, n, dt)
-         call fm_put_r(buf, n, cgrav)
-         call fm_put_r(buf, n, m)
-         call fm_put_r(buf, n, scale)
-         call fm_put_a(buf, n, chiT)
-         call fm_put_a(buf, n, chiRho)
-         call fm_put_a(buf, n, gradr)
-         call fm_put_a(buf, n, r)
-         call fm_put_a(buf, n, P)
-         call fm_put_a(buf, n, T)
-         call fm_put_a(buf, n, rho)
-         call fm_put_a(buf, n, dV)
-         call fm_put_a(buf, n, Cp)
-         call fm_put_a(buf, n, opacity)
-         call fm_put_a(buf, n, scale_height)
-         call fm_put_a(buf, n, gradL)
-         call fm_put_a(buf, n, grada)
-         call fm_put_r(buf, n, max_conv_vel)
-         call fm_put_a(buf, n, Eq_div_w)
-         call fm_put_a(buf, n, grav)
-         call fm_put_l(buf, n, include_mlt_corr_to_TDC)
-         call fm_put_r(buf, n, TDC_alpha_C)
-         call fm_put_r(buf, n, TDC_alpha_S)
-         call fm_put_l(buf, n, use_TDC_enthalpy_flux_limiter)
-         call fm_put_a(buf, n, energy)
-         call fm_put_i(buf, n, mixing_type)
-         call fm_put_a(buf, n, conv_vel)
-         call fm_put_a(buf, n, D)
-         call fm_put_a(buf, n, Y_face)
-         call fm_put_a(buf, n, gradT)
-         call fm_put_i(buf, n, tdc_num_iters)
-         call fm_put_i(buf, n, ierr)
-         write(u, '(A)') buf(1:n)
-      end if
-!$omp end critical (fm_replay)
-   end subroutine fm_replay_tdc
+
+def _wrap_fortran_list(prefix: str, items: list[str], indent: str) -> str:
+    """Formats a comma-separated Fortran argument or declaration list."""
+    lines: list[str] = []
+    cur = prefix
+    for idx, item in enumerate(items):
+        sep = ", " if idx + 1 < len(items) else ""
+        piece = f"{item}{sep}"
+        if len(cur) + len(piece) > 74 and cur != prefix:
+            lines.append(f"{cur.rstrip()} &")
+            cur = f"{indent}{piece}"
+        else:
+            cur += piece
+    lines.append(cur)
+    return "\n".join(lines)
 
 
-   subroutine fm_replay_mlt(s, k, site, &
-         MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, &
-         Henyey_MLT_y_param, &
-         chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
-         gradr, grada, gradL, &
-         Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
-      ! Argument list of set_MLT (turb/public/turb.f90:275-285) after the
-      ! context; every argument is read only.
-      type (star_info), pointer :: s
-      integer, intent(in) :: k, site
-      type(auto_diff_real_star_order1), intent(in) :: chiT, chiRho, Cp, &
-         grav, Lambda, rho, P, T, opacity, gradr, grada, gradL
-      character(len=*), intent(in) :: MLT_option
-      real(dp), intent(in) :: mixing_length_alpha, Henyey_MLT_nu_param, &
-         Henyey_MLT_y_param, max_conv_vel
-      type(auto_diff_real_star_order1), intent(in) :: Gamma, gradT, &
-         Y_face, conv_vel, D
-      integer, intent(in) :: mixing_type, ierr
-      character(len=65536) :: buf
-      integer :: n, u
-!$omp critical (fm_replay)
-      u = fm_replay_unit(s)
-      if (u /= 0) then
-         buf = 'MLT'
-         n = 3
-         call fm_put_i(buf, n, site)
-         call fm_put_i(buf, n, s% id)
-         call fm_put_i(buf, n, s% model_number)
-         call fm_put_i(buf, n, s% solver_iter)
-         call fm_put_i(buf, n, k)
-         call fm_put_s(buf, n, MLT_option)
-         call fm_put_r(buf, n, mixing_length_alpha)
-         call fm_put_r(buf, n, Henyey_MLT_nu_param)
-         call fm_put_r(buf, n, Henyey_MLT_y_param)
-         call fm_put_a(buf, n, chiT)
-         call fm_put_a(buf, n, chiRho)
-         call fm_put_a(buf, n, Cp)
-         call fm_put_a(buf, n, grav)
-         call fm_put_a(buf, n, Lambda)
-         call fm_put_a(buf, n, rho)
-         call fm_put_a(buf, n, P)
-         call fm_put_a(buf, n, T)
-         call fm_put_a(buf, n, opacity)
-         call fm_put_a(buf, n, gradr)
-         call fm_put_a(buf, n, grada)
-         call fm_put_a(buf, n, gradL)
-         call fm_put_r(buf, n, max_conv_vel)
-         call fm_put_a(buf, n, Gamma)
-         call fm_put_a(buf, n, gradT)
-         call fm_put_a(buf, n, Y_face)
-         call fm_put_a(buf, n, conv_vel)
-         call fm_put_a(buf, n, D)
-         call fm_put_i(buf, n, mixing_type)
-         call fm_put_i(buf, n, ierr)
-         write(u, '(A)') buf(1:n)
-      end if
-!$omp end critical (fm_replay)
-   end subroutine fm_replay_mlt
-
-
-   subroutine fm_replay_getr(s, k, site, MLT_option, &
-         r, L, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, &
-         scale_height, iso, XH1, cgrav, m, gradL_composition_term, &
-         mixing_length_alpha, alpha_semiconvection, thermohaline_coeff, &
-         mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr)
-      ! Argument list of Get_results (turb_support.f90:198-212) as called
-      ! from do1_mlt_eval (:188-192), after the context; read only.
-      type (star_info), pointer :: s
-      integer, intent(in) :: k, site
-      character (len=*), intent(in) :: MLT_option
-      type(auto_diff_real_star_order1), intent(in) :: r, L, T, P, opacity, &
-         rho, dV, chiRho, chiT, Cp, gradr, grada, scale_height, energy
-      integer, intent(in) :: iso
-      real(dp), intent(in) :: XH1, cgrav, m, gradL_composition_term, &
-         mixing_length_alpha, alpha_semiconvection, thermohaline_coeff
-      integer, intent(in) :: mixing_type, ierr
-      type(auto_diff_real_star_order1), intent(in) :: gradT, Y_face, &
-         conv_vel, D, Gamma
-      character(len=65536) :: buf
-      integer :: n, u
-!$omp critical (fm_replay)
-      u = fm_replay_unit(s)
-      if (u /= 0) then
-         buf = 'GETR'
-         n = 4
-         call fm_put_i(buf, n, site)
-         call fm_put_i(buf, n, s% id)
-         call fm_put_i(buf, n, s% model_number)
-         call fm_put_i(buf, n, s% solver_iter)
-         call fm_put_i(buf, n, k)
-         call fm_put_s(buf, n, MLT_option)
-         call fm_put_a(buf, n, r)
-         call fm_put_a(buf, n, L)
-         call fm_put_a(buf, n, T)
-         call fm_put_a(buf, n, P)
-         call fm_put_a(buf, n, opacity)
-         call fm_put_a(buf, n, rho)
-         call fm_put_a(buf, n, dV)
-         call fm_put_a(buf, n, chiRho)
-         call fm_put_a(buf, n, chiT)
-         call fm_put_a(buf, n, Cp)
-         call fm_put_a(buf, n, gradr)
-         call fm_put_a(buf, n, grada)
-         call fm_put_a(buf, n, scale_height)
-         call fm_put_i(buf, n, iso)
-         call fm_put_r(buf, n, XH1)
-         call fm_put_r(buf, n, cgrav)
-         call fm_put_r(buf, n, m)
-         call fm_put_r(buf, n, gradL_composition_term)
-         call fm_put_r(buf, n, mixing_length_alpha)
-         call fm_put_r(buf, n, alpha_semiconvection)
-         call fm_put_r(buf, n, thermohaline_coeff)
-         call fm_put_a(buf, n, energy)
-         call fm_put_i(buf, n, mixing_type)
-         call fm_put_a(buf, n, gradT)
-         call fm_put_a(buf, n, Y_face)
-         call fm_put_a(buf, n, conv_vel)
-         call fm_put_a(buf, n, D)
-         call fm_put_a(buf, n, Gamma)
-         call fm_put_i(buf, n, ierr)
-         write(u, '(A)') buf(1:n)
-      end if
-!$omp end critical (fm_replay)
-   end subroutine fm_replay_getr
-
-"""
-
-
-# Controls of the EOS handle (``EoS_General_Info``,
-# ``eos/public/eos_def.f90``) written once per run as a ``CONFIG EOS`` line
-# before the first ``EOS`` record: ``(name, type, count)`` with types as in
-# the record schemas (``r``, ``l``, ``i``, ``s``) and ``count > 1`` for an
-# array written element by element as ``name(i)``. The replay tool builds
-# its ``EosConfig`` from this line and refuses a line with a control it does
-# not know or without one it needs.
-EOS_CONFIG_FIELDS: tuple[tuple[str, str, int], ...] = (
-    *(
-        (n, "r", 1)
-        for n in (
-            "Z_all_HELM",
-            "logT_all_HELM",
-            "logT_low_all_HELM",
-            "coulomb_temp_cut_HELM",
-            "coulomb_den_cut_HELM",
-        )
-    ),
-    ("use_OPAL_SCVH", "l", 1),
-    *(
-        (n, "r", 1)
-        for n in (
-            "logT_low_all_SCVH",
-            "logT_all_OPAL",
-            "logRho1_OPAL_SCVH_limit",
-            "logRho2_OPAL_SCVH_limit",
-            "logRho_min_OPAL_SCVH_limit",
-            "logQ_max_OPAL_SCVH",
-            "logQ_min_OPAL_SCVH",
-            "Z_all_OPAL",
-        )
-    ),
-    ("use_FreeEOS", "l", 1),
-    *(
-        (n, "r", 1)
-        for n in (
-            "logQ_max_FreeEOS_hi",
-            "logQ_max_FreeEOS_lo",
-            "logQ_min_FreeEOS_hi",
-            "logQ_min_FreeEOS_lo",
-            "logRho_min_FreeEOS_hi",
-            "logRho_min_FreeEOS_lo",
-            "logRho_max_FreeEOS_hi",
-            "logRho_max_FreeEOS_lo",
-            "logT_min_FreeEOS_hi",
-            "logT_min_FreeEOS_lo",
-            "logT_max_FreeEOS_hi",
-            "logT_max_FreeEOS_lo",
-            "logQ_cut_FreeEOS_lo_Z_max",
-            "logQ_cut_lo_Z_FreeEOS_hi",
-            "logQ_cut_lo_Z_FreeEOS_lo",
-            "logQ_cut_hi_Z_FreeEOS_hi",
-            "logQ_cut_hi_Z_FreeEOS_lo",
-            "logRho_cut_FreeEOS_hi",
-            "logRho_cut_FreeEOS_lo",
-            "logT_cut_FreeEOS_hi",
-            "logT_cut_FreeEOS_lo",
-        )
-    ),
-    ("suffix_for_FreeEOS_Z", "s", 15),
-    ("use_CMS", "l", 1),
-    ("CMS_use_fixed_composition", "l", 1),
-    ("CMS_fixed_composition_index", "i", 1),
-    *(
-        (n, "r", 1)
-        for n in (
-            "max_Z_for_any_CMS",
-            "max_Z_for_all_CMS",
-            "logQ_max_for_any_CMS",
-            "logQ_max_for_all_CMS",
-            "logQ_min_for_any_CMS",
-            "logQ_min_for_all_CMS",
-            "logRho_max_for_all_CMS",
-            "logRho_max_for_any_CMS",
-            "logRho_min_for_all_CMS",
-            "logRho_min_for_any_CMS",
-            "logT_max_for_all_CMS",
-            "logT_max_for_any_CMS",
-            "logT_min_for_all_CMS",
-            "logT_min_for_any_CMS",
-            "logT_max_for_all_CMS_pure_He",
-            "logT_max_for_any_CMS_pure_He",
-        )
-    ),
-    ("use_PC", "l", 1),
-    ("mass_fraction_limit_for_PC", "r", 1),
-    ("logRho1_PC_limit", "r", 1),
-    ("logRho2_PC_limit", "r", 1),
-    ("PC_use_Gamma_limit_instead_of_T", "l", 1),
-    *(
-        (n, "r", 1)
-        for n in (
-            "logT1_PC_limit",
-            "logT2_PC_limit",
-            "log_Gamma_e_all_HELM",
-            "Gamma_e_all_HELM",
-            "log_Gamma_e_all_PC",
-            "tiny_fuzz",
-            "PC_Gamma_start_crystal",
-            "PC_Gamma_full_crystal",
-        )
-    ),
-    ("use_Skye", "l", 1),
-    ("Skye_use_ion_offsets", "l", 1),
-    ("mass_fraction_limit_for_Skye", "r", 1),
-    ("Skye_min_gamma_for_solid", "r", 1),
-    ("Skye_max_gamma_for_liquid", "r", 1),
-    ("Skye_solid_mixing_rule", "s", 1),
-    ("use_simple_Skye_blends", "l", 1),
-    *(
-        (n, "r", 1)
-        for n in (
-            "logRho_min_for_any_Skye",
-            "logRho_min_for_all_Skye",
-            "logT_min_for_any_Skye",
-            "logT_min_for_all_Skye",
-        )
-    ),
-    *(
-        (n, "l", 1)
-        for n in (
-            "include_radiation",
-            "include_elec_pos",
-            "eosDT_use_linear_interp_for_X",
-            "eosDT_use_linear_interp_to_HELM",
-        )
-    ),
-    ("eosDT_file_prefix", "s", 1),
-    ("okay_to_convert_ierr_to_skip", "l", 1),
-    ("use_other_eos_component", "l", 1),
-    ("use_other_eos_results", "l", 1),
-    ("dbg", "l", 1),
-    ("eos_ctrl", "r", 10),
-    ("eos_integer_ctrl", "i", 10),
-    ("eos_logical_ctrl", "l", 10),
-    ("eos_character_ctrl", "s", 10),
-)
-
-
-def _eos_config_writer() -> str:
-    """Fortran statements appending every ``EOS_CONFIG_FIELDS`` entry of
-    the handle ``rq`` to ``buf``."""
-    lines = []
-    for name, kind, count in EOS_CONFIG_FIELDS:
-        for i in range(1, count + 1):
-            label = name if count == 1 else f"{name}({i})"
-            lines.append(
-                f"           call fm_kv_{kind}(buf, n, '{label}', rq% {label})"
-            )
-    return "\n".join(lines) + "\n"
-
-
-COMMON_NAMES = (
-    "fm_replay_unit, fm_put_i, fm_put_l, fm_put_s, fm_put_r, fm_put_a, "
-    "fm_put_v, fm_kv_r, fm_kv_i, fm_kv_l, fm_kv_s"
-)
-STAR_UTILS_PUBLIC_ANCHOR = (
-    "      private\n      public :: eval_min_cell_collapse_time\n"
-)
-STAR_UTILS_END = "      end module star_utils\n"
-
-# The cell EOS call of ``do_eos_for_cell`` (``star/private/micro.f90:357-361``)
-# and the writer appended to ``micro``.
-EOS_CALL = (
-    "    call get_eos( &\n"
-    "         s, k, s% xa(:,k), &\n"
-    "         s% rho(k), logRho, s% T(k), logT, &\n"
-    "         res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &\n"
-    "         s% d_eos_dxa(:,:,k), ierr)\n"
-)
-EOS_RECORD = (
-    "    call fm_replay_eos(s, k, 6, s% xa(:,k), &\n"
-    "         s% rho(k), logRho, s% T(k), logT, &\n"
-    "         res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &\n"
-    "         s% d_eos_dxa(:,:,k), ierr)\n"
-)
-MICRO_END = "end module micro\n"
-EOS_CONFIG_WRITER = _eos_config_writer()
-EOS_WRITER = f"""
-
-  ! Added by the {MARKER} overlay: output only, no arithmetic of MESA.
-  subroutine fm_replay_eos(s, k, site, xa, Rho, logRho, T, logT, &
-        res, d_dlnd, d_dlnT, d_dxa, ierr)
-     ! Arguments and results of the get_eos call in do_eos_for_cell
-     ! (micro.f90:357-361); read only.
-     use star_utils, only: {COMMON_NAMES}
-     use eos_lib, only: eos_ptr
-     use eos_def, only: EoS_General_Info
-     type (star_info), pointer :: s
-     integer, intent(in) :: k, site, ierr
-     real(dp), intent(in) :: xa(:), Rho, logRho, T, logT
-     real(dp), intent(in) :: res(:), d_dlnd(:), d_dlnT(:), d_dxa(:,:)
-     character(len=65536) :: buf
-     character(len=16) :: tmp
-     integer :: n, u, j, ierr_rq
-     type (EoS_General_Info), pointer :: rq
-     logical, save :: config_written = .false.
-!$omp critical (fm_replay)
-     u = fm_replay_unit(s)
-     if (u /= 0 .and. .not. config_written) then
-        ! The handle's controls, once per run, before its first EOS record.
-        config_written = .true.
-        buf = 'CONFIG EOS'
-        n = 10
-        call eos_ptr(s% eos_handle, rq, ierr_rq)
-        if (ierr_rq == 0) then
-{EOS_CONFIG_WRITER}        end if
-        write(u, '(A)') buf(1:n)
-     end if
-     if (u /= 0) then
-        buf = 'EOS'
-        n = 3
-        call fm_put_i(buf, n, site)
-        call fm_put_i(buf, n, s% id)
-        call fm_put_i(buf, n, s% model_number)
-        call fm_put_i(buf, n, s% solver_iter)
-        call fm_put_i(buf, n, k)
-        do j = 1, s% species
-           write(tmp, '(I0)') s% chem_id(j)
-           if (j == 1) then
-              buf(n+1:n+1+len_trim(tmp)) = ' ' // trim(tmp)
-              n = n + 1 + len_trim(tmp)
-           else
-              buf(n+1:n+1+len_trim(tmp)) = ',' // trim(tmp)
-              n = n + 1 + len_trim(tmp)
-           end if
-        end do
-        call fm_put_v(buf, n, xa(1:s% species))
-        call fm_put_r(buf, n, Rho)
-        call fm_put_r(buf, n, logRho)
-        call fm_put_r(buf, n, T)
-        call fm_put_r(buf, n, logT)
-        call fm_put_v(buf, n, res)
-        call fm_put_v(buf, n, d_dlnd)
-        call fm_put_v(buf, n, d_dlnT)
-        call fm_put_v(buf, n, reshape(d_dxa, [size(d_dxa)]))
-        call fm_put_i(buf, n, ierr)
-        write(u, '(A)') buf(1:n)
-     end if
-!$omp end critical (fm_replay)
-  end subroutine fm_replay_eos
-
-"""
-
-END_ANCHOR = "end module turb_support\n"
-
-
-def _insert_record(
-    text: str, start: str, end: str, family: str, site: int
-) -> str:
-    """Returns ``text`` with a record call after the call statement.
-
-    The record call repeats the kernel call's own argument text, so it
-    receives exactly the values the kernel received and returned.
-    """
-    if text.count(start) != 1:
-        count = text.count(start)
-        raise ValueError(f"call anchor found {count} times:\n{start}")
-    # Anchors start with the newline that ends the previous line.
-    i = text.index(start) + 1
-    j = text.index(end, i) + len(end)
-    call = text[i:j]
-    first = start[1:]
-    indent = first[: len(first) - len(first.lstrip())]
-    if family == "getr":
-        head = "call Get_results(s, k, "
-        repl = f"call fm_replay_getr(s, k, {site}, "
-        return text[:i] + call + call.replace(head, repl, 1) + text[j:]
-    kernel = "set_TDC" if family == "tdc" else "set_MLT"
-    head = f"call {kernel}("
-    if family == "tdc":
-        repl = f"call fm_replay_tdc(s, k, {site}, fm_iters_in, "
-        # Upstream's intent(out) tdc_num_iters may pass through unassigned
-        # (see module docstring); keep the value the kernel received.
-        before = f"{indent}fm_iters_in = s% tdc_num_iters(k)\n"
+def _fortran_decl_for(ty: str, names: list[str]) -> str:
+    prefixes = {
+        "i": "      integer, intent(in) :: ",
+        "l": "      logical, intent(in) :: ",
+        "s": "      character(len=*), intent(in) :: ",
+        "r": "      real(dp), intent(in) :: ",
+        "a": "      type(auto_diff_real_star_order1), intent(in) :: ",
+        "v": "      real(dp), intent(in) :: ",
+        "sv": "      real(dp), intent(in) :: ",
+        "iv": "      integer, intent(in) :: ",
+        "m2": "      real(dp), intent(in) :: ",
+    }
+    if ty not in prefixes:
+        raise ValueError(f"unsupported Fortran parameter type `{ty}`")
+    if ty in ("v", "sv", "iv"):
+        formatted = [f"{n}(:)" for n in names]
+    elif ty == "m2":
+        formatted = [f"{n}(:,:)" for n in names]
     else:
-        repl = f"call fm_replay_mlt(s, k, {site}, "
-        before = ""
-    record = call.replace(head, repl, 1)
-    return text[:i] + before + call + record + text[j:]
+        formatted = names
+    return _wrap_fortran_list(prefixes[ty], formatted, "         ")
+
+
+def render_config_writer(probe: ProbeSpec) -> str:
+    """Generates ``call fm_kv_<kind>(...)`` statements for a config block."""
+    if not probe.config_fields or probe.fortran is None:
+        return ""
+    cfg_ftn = probe.fortran.config
+    handle = cfg_ftn.handle_var if cfg_ftn is not None else "rq"
+    lines: list[str] = []
+    for cf in probe.config_fields:
+        for idx in range(1, cf.count + 1):
+            label = cf.name if cf.count == 1 else f"{cf.name}({idx})"
+            lines.append(
+                f"         call fm_kv_{cf.kind}"
+                f"(buf, n, '{label}', {handle}% {label})"
+            )
+    return "\n".join(lines)
+
+
+def render_subroutine(
+    probe: ProbeSpec,
+    manifest: ProbeManifest,
+    include_use_common: bool,
+) -> str:
+    """Generates the complete Fortran writer subroutine for one probe."""
+    ftn = probe.fortran
+    if ftn is None:
+        return ""
+    field_map = dict(probe.fields)
+    type_lookup: dict[str, str] = {}
+    for fname, fty in probe.fields:
+        type_lookup[fname] = fty
+        if fname.startswith("out_"):
+            type_lookup.setdefault(fname[4:], fty)
+    for fname, ovr_expr in ftn.emit_overrides.items():
+        if ovr_expr.isidentifier() and fname in field_map:
+            type_lookup.setdefault(ovr_expr, field_map[fname])
+    for k, v in ftn.extra_decls.items():
+        type_lookup[k] = v
+
+    if ftn.wrapper_signature:
+        sig_params = list(ftn.wrapper_signature)
+    else:
+        sig_params = [
+            fname
+            for fname, _ in probe.fields
+            if fname not in CONTEXT_DEFAULTS and fname != ftn.chem_id_field
+        ]
+
+    header_args = ["s", "k", "site", *sig_params]
+    sig_line = _wrap_fortran_list(
+        f"   subroutine {ftn.subroutine}(", header_args, "         "
+    )
+    sig_line += ")"
+
+    lines = [sig_line]
+    if ftn.doc:
+        lines.append(f"      ! {ftn.doc}")
+    if include_use_common or ftn.use_common_in_subroutine:
+        lines.append(f"      use star_utils, only: {COMMON_NAMES}")
+    if ftn.config is not None:
+        lines.extend(f"      {u}" for u in ftn.config.uses)
+    lines.append("      type (star_info), pointer :: s")
+
+    # Parameter declarations preserving order within each Fortran type group.
+    by_ty: dict[str, list[str]] = {"i": ["k", "site"]}
+    for pname in sig_params:
+        pty = type_lookup.get(pname)
+        if pty is None:
+            raise ValueError(
+                f"{probe.family}: cannot infer Fortran type for param `{pname}`"
+            )
+        by_ty.setdefault(pty, []).append(pname)
+    for ty in ("i", "l", "s", "r", "a", "v", "sv", "iv", "m2"):
+        pnames = by_ty.get(ty)
+        if pnames:
+            lines.append(_fortran_decl_for(ty, pnames))
+
+    lines.append(f"      character(len={manifest.max_line_len}) :: buf")
+    has_chem = bool(ftn.chem_id_field)
+    if has_chem:
+        lines.append("      character(len=16) :: tmp")
+    if ftn.config is not None and probe.config_fields:
+        lines.append("      integer :: n, u, ierr_rq")
+        if has_chem:
+            lines.append("      integer :: j")
+        if ftn.config.handle_decl:
+            lines.append(f"      {ftn.config.handle_decl}")
+        lines.append("      logical, save :: config_written = .false.")
+    else:
+        lines.append("      integer :: n, u")
+        if has_chem:
+            lines.append("      integer :: j")
+
+    lines.append("!$omp critical (fm_replay)")
+    lines.append("      u = fm_replay_unit(s)")
+
+    if ftn.config is not None and probe.config_fields:
+        prefix = f"CONFIG {probe.family}"
+        lines.extend(
+            [
+                "      if (u /= 0 .and. .not. config_written) then",
+                "         config_written = .true.",
+                f"         buf = '{prefix}'",
+                f"         n = {len(prefix)}",
+                f"         {ftn.config.lookup}",
+                f"         if ({ftn.config.status_var} == 0) then",
+                render_config_writer(probe),
+                "         end if",
+                "         write(u, '(A)') buf(1:n)",
+                "      end if",
+            ]
+        )
+
+    lines.extend(
+        [
+            "      if (u /= 0 .and. fm_replay_zone_ok(k)) then",
+            f"         buf = '{probe.family}'",
+            f"         n = {len(probe.family)}",
+        ]
+    )
+
+    for fname, _fty in probe.fields:
+        if ftn.chem_id_field and fname == ftn.chem_id_field:
+            lines.extend(
+                [
+                    "         do j = 1, s% species",
+                    "            write(tmp, '(I0)') s% chem_id(j)",
+                    "            if (j == 1) then",
+                    "               buf(n+1:n+1+len_trim(tmp)) = "
+                    "' ' // trim(tmp)",
+                    "               n = n + 1 + len_trim(tmp)",
+                    "            else",
+                    "               buf(n+1:n+1+len_trim(tmp)) = "
+                    "',' // trim(tmp)",
+                    "               n = n + 1 + len_trim(tmp)",
+                    "            end if",
+                    "         end do",
+                ]
+            )
+            continue
+        expr = ftn.emit_overrides.get(fname)
+        if expr is None:
+            if fname in CONTEXT_DEFAULTS:
+                expr = CONTEXT_DEFAULTS[fname]
+            elif fname.startswith("out_") and fname[4:] in sig_params:
+                expr = fname[4:]
+            else:
+                expr = fname
+        put_fn = f"fm_put_{field_map[fname]}"
+        lines.append(f"         call {put_fn}(buf, n, {expr})")
+
+    lines.extend(
+        [
+            "         write(u, '(A)') buf(1:n)",
+            "      end if",
+            "!$omp end critical (fm_replay)",
+            f"   end subroutine {ftn.subroutine}",
+            "",
+        ]
+    )
+    return "\n" + "\n".join(lines) + "\n"
 
 
 def _replace_once(text: str, anchor: str, new: str, what: str) -> str:
@@ -850,69 +862,296 @@ def _replace_once(text: str, anchor: str, new: str, what: str) -> str:
     return text.replace(anchor, new)
 
 
-def patch_turb_support(text: str) -> str:
-    """Returns ``turb_support.f90`` with the TDC, MLT and GETR captures.
+def _insert_wrapper_site(text: str, ftn: ProbeFortran, site: ProbeSite) -> str:
+    count = text.count(site.start)
+    if count != 1:
+        raise ValueError(
+            f"call anchor ({ftn.subroutine} site {site.site_id}) found "
+            f"{count} times:\n{site.start}"
+        )
+    idx_start = text.index(site.start) + 1
+    idx_end = text.index(site.end, idx_start) + len(site.end)
+    call_stmt = text[idx_start:idx_end]
+    first_line = site.start[1:]
+    indent = first_line[: len(first_line) - len(first_line.lstrip())]
+    before = ftn.pre_call.format(indent=indent, site=site.site_id)
+    repl = ftn.call_repl.format(site=site.site_id)
+    if ftn.call_head not in call_stmt:
+        raise ValueError(
+            f"{ftn.subroutine}: call_head `{ftn.call_head}` missing in "
+            f"site {site.site_id}"
+        )
+    record_stmt = call_stmt.replace(ftn.call_head, repl, 1)
+    return text[:idx_start] + before + call_stmt + record_stmt + text[idx_end:]
 
-    Raises:
-        ValueError: If an anchor does not occur exactly once, or the file is
-            already patched.
-    """
-    if MARKER in text:
-        raise ValueError("turb_support.f90 is already patched")
-    for start, end, family, site in CALLS:
-        text = _insert_record(text, start, end, family, site)
-    text = _replace_once(
-        text, DECL_ANCHOR, DECL_ANCHOR + DECL, "Get_results declarations"
+
+def patch_file_for_probes(
+    file_name: str,
+    text: str,
+    probes: list[ProbeSpec],
+    manifest: ProbeManifest,
+) -> str:
+    """Applies declarative capture hooks and generated writers to one file."""
+    if manifest.marker in text:
+        raise ValueError(f"{file_name} is already patched")
+    if file_name == "star_utils.f90":
+        text = _replace_once(
+            text,
+            STAR_UTILS_PUBLIC_ANCHOR,
+            STAR_UTILS_PUBLIC_ANCHOR + f"      public :: {COMMON_NAMES}\n",
+            "star_utils public list",
+        )
+        return _replace_once(
+            text,
+            STAR_UTILS_END,
+            render_common(manifest) + STAR_UTILS_END,
+            "end module star_utils",
+        )
+
+    need_common = "use star_utils" not in text
+    writers = ""
+    end_anchor: str | None = None
+    for probe in probes:
+        ftn = probe.fortran
+        if ftn is None:
+            continue
+        if ftn.decl_anchor and ftn.decl_insert:
+            text = _replace_once(
+                text,
+                ftn.decl_anchor,
+                ftn.decl_anchor + ftn.decl_insert,
+                f"{probe.family} declarations",
+            )
+        for site in ftn.sites:
+            if ftn.call_mode == "wrapper":
+                text = _insert_wrapper_site(text, ftn, site)
+            elif ftn.call_mode == "explicit":
+                rendered_ins = site.insert.format(site=site.site_id)
+                text = _replace_once(
+                    text,
+                    site.anchor,
+                    site.anchor + rendered_ins,
+                    f"{probe.family} site {site.site_id}",
+                )
+            else:
+                raise ValueError(
+                    f"{probe.family}: unknown call_mode `{ftn.call_mode}`"
+                )
+        if end_anchor is None:
+            end_anchor = ftn.end_anchor
+        elif end_anchor != ftn.end_anchor:
+            raise ValueError(
+                f"{file_name}: conflicting end_anchor `{ftn.end_anchor}`"
+            )
+        writers += render_subroutine(probe, manifest, need_common)
+
+    if end_anchor is not None and writers:
+        banner = (
+            f"\n   ! Added by the {manifest.marker} overlay: "
+            "output only, no arithmetic of MESA.\n"
+        )
+        text = _replace_once(
+            text,
+            end_anchor,
+            banner + writers + end_anchor,
+            f"{file_name} end_anchor",
+        )
+    return text
+
+
+def resolve_probe_file(
+    target_root: pathlib.Path, file_spec: str
+) -> pathlib.Path:
+    """Resolves a probe target path inside ``star/private`` or MESA root."""
+    if "/" not in file_spec:
+        if (target_root / "star" / "private").is_dir():
+            return target_root / "star" / "private" / file_spec
+        return target_root / file_spec
+    if (target_root / file_spec).exists():
+        return target_root / file_spec
+    if target_root.name == "private" and target_root.parent.name == "star":
+        return target_root.parent.parent / file_spec
+    return target_root / file_spec
+
+
+def group_probes_by_file(manifest: ProbeManifest) -> dict[str, list[ProbeSpec]]:
+    """Groups active probes that declare Fortran hooks by target file."""
+    grouped: dict[str, list[ProbeSpec]] = {}
+    for probe in manifest.probes:
+        if probe.fortran is not None and probe.fortran.sites:
+            grouped.setdefault(probe.fortran.file, []).append(probe)
+    return grouped
+
+
+def required_package_dirs(manifest: ProbeManifest) -> set[str]:
+    """Top-level MESA module directories that patched files live in."""
+    pkgs = {"star"}
+    for probe in manifest.probes:
+        if probe.fortran is not None and "/" in probe.fortran.file:
+            pkgs.add(probe.fortran.file.split("/", 1)[0])
+    return pkgs
+
+
+def patch_tree(
+    target_root: pathlib.Path,
+    manifest: ProbeManifest,
+    *,
+    dry_run: bool = False,
+) -> list[pathlib.Path]:
+    """Applies ``star_utils.f90`` and probe patches under ``target_root``."""
+    grouped = group_probes_by_file(manifest)
+    touched: list[pathlib.Path] = []
+
+    star_utils_path = resolve_probe_file(target_root, "star_utils.f90")
+    star_utils_out = patch_file_for_probes(
+        "star_utils.f90",
+        star_utils_path.read_text(encoding="utf-8"),
+        [],
+        manifest,
     )
-    return _replace_once(
-        text, END_ANCHOR, TURB_WRITERS + END_ANCHOR, "end module turb_support"
-    )
+    if not dry_run:
+        star_utils_path.write_text(star_utils_out, encoding="utf-8")
+    touched.append(star_utils_path)
+
+    for file_spec, file_probes in grouped.items():
+        path = resolve_probe_file(target_root, file_spec)
+        out = patch_file_for_probes(
+            file_spec,
+            path.read_text(encoding="utf-8"),
+            file_probes,
+            manifest,
+        )
+        if not dry_run:
+            path.write_text(out, encoding="utf-8")
+        touched.append(path)
+    return touched
+
+
+# ---------------------------------------------------------------------------
+# Backwards-compatible module exports generated from probes.toml
+# ---------------------------------------------------------------------------
+
+DEFAULT_MANIFEST = load_manifest()
+MARKER = DEFAULT_MANIFEST.marker
+CONTEXT = DEFAULT_MANIFEST.context
+TDC_SCHEMA = DEFAULT_MANIFEST.by_family("TDC").schema
+MLT_SCHEMA = DEFAULT_MANIFEST.by_family("MLT").schema
+GETR_SCHEMA = DEFAULT_MANIFEST.by_family("GETR").schema
+EOS_SCHEMA = DEFAULT_MANIFEST.by_family("EOS").schema
+EOS_CONFIG_FIELDS: tuple[tuple[str, str, int], ...] = tuple(
+    (f.name, f.kind, f.count)
+    for f in DEFAULT_MANIFEST.by_family("EOS").config_fields
+)
+
+
+def _default_calls() -> list[tuple[str, str, str, int]]:
+    out: list[tuple[str, str, str, int]] = []
+    for fam in ("TDC", "MLT", "GETR"):
+        ftn = DEFAULT_MANIFEST.by_family(fam).fortran
+        if ftn is not None:
+            for site in ftn.sites:
+                out.append((site.start, site.end, fam.lower(), site.site_id))
+    return out
+
+
+CALLS: list[tuple[str, str, str, int]] = _default_calls()
 
 
 def patch_star_utils(text: str) -> str:
-    """Returns ``star_utils.f90`` with the shared unit and field writers."""
-    if MARKER in text:
-        raise ValueError("star_utils.f90 is already patched")
-    text = _replace_once(
-        text,
-        STAR_UTILS_PUBLIC_ANCHOR,
-        STAR_UTILS_PUBLIC_ANCHOR + f"      public :: {COMMON_NAMES}\n",
-        "star_utils public list",
-    )
-    return _replace_once(
-        text, STAR_UTILS_END, COMMON + STAR_UTILS_END, "end module star_utils"
+    """Returns ``star_utils.f90`` with shared unit, zone filter, and writers."""
+    return patch_file_for_probes("star_utils.f90", text, [], DEFAULT_MANIFEST)
+
+
+def patch_turb_support(text: str) -> str:
+    """Returns ``turb_support.f90`` with the TDC, MLT, and GETR captures."""
+    turb_probes = [
+        DEFAULT_MANIFEST.by_family(fam) for fam in ("TDC", "MLT", "GETR")
+    ]
+    return patch_file_for_probes(
+        "turb_support.f90", text, turb_probes, DEFAULT_MANIFEST
     )
 
 
 def patch_micro(text: str) -> str:
     """Returns ``micro.f90`` with the cell EOS capture (family ``EOS``)."""
-    if MARKER in text:
-        raise ValueError("micro.f90 is already patched")
-    text = _replace_once(text, EOS_CALL, EOS_CALL + EOS_RECORD, "get_eos call")
-    return _replace_once(
-        text, MICRO_END, EOS_WRITER + MICRO_END, "end module micro"
+    return patch_file_for_probes(
+        "micro.f90", text, [DEFAULT_MANIFEST.by_family("EOS")], DEFAULT_MANIFEST
     )
 
 
-# File (under ``star/private/``) to its patch.
-PATCHES = {
+PATCHES: dict[str, Callable[[str], str]] = {
     "star_utils.f90": patch_star_utils,
     "turb_support.f90": patch_turb_support,
     "micro.f90": patch_micro,
 }
 
 
-def main() -> None:
-    """CLI entry point: patches every file of ``PATCHES`` under a
-    ``star/private`` directory given as the argument."""
-    private = pathlib.Path(sys.argv[1])
-    for name, patch in PATCHES.items():
-        path = private / name
-        path.write_text(
-            patch(path.read_text(encoding="utf-8")), encoding="utf-8"
-        )
-        print(f"patched {path}")
+def main(argv: list[str] | None = None) -> None:
+    """CLI entry point to patch an overlay directory or inspect probes."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "target",
+        nargs="?",
+        type=pathlib.Path,
+        help="Path to <overlay>/star/private or <overlay> MESA root",
+    )
+    parser.add_argument(
+        "--probes",
+        type=pathlib.Path,
+        default=DEFAULT_PROBES_PATH,
+        help="Declarative probes.toml path (default: bundled probes.toml)",
+    )
+    parser.add_argument(
+        "--families",
+        type=str,
+        default=None,
+        help="Comma-separated probe families to instrument (default: all)",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="Print active probe families and target files without patching",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Validate manifest schemas and verify anchors without writing",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Apply patches in memory only and print files that would change",
+    )
+    args = parser.parse_args(argv)
+    selected = (
+        {f.strip() for f in args.families.split(",") if f.strip()}
+        if args.families
+        else None
+    )
+    manifest = load_manifest(args.probes, selected)
+
+    if args.list:
+        print(f"marker={manifest.marker} version={manifest.version}")
+        for p in manifest.probes:
+            ftn = p.fortran
+            where = f"{ftn.file}:{ftn.subroutine}" if ftn else "no-fortran-hook"
+            sites = ",".join(str(s.site_id) for s in ftn.sites) if ftn else "-"
+            print(
+                f"{p.family}: kind={p.kind} rank={p.rank} "
+                f"fields={len(p.fields)} config={len(p.config_fields)} "
+                f"hook={where} sites={sites}"
+            )
+        return
+
+    if args.target is None:
+        parser.error("target directory required unless --list is set")
+
+    dry = args.dry_run or args.check
+    touched = patch_tree(args.target, manifest, dry_run=dry)
+    verb = "checked" if args.check else ("dry-run" if dry else "patched")
+    for path in touched:
+        print(f"{verb} {path}")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

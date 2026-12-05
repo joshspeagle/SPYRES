@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::record::{MesaAd, Record, STAR_AD_LANES};
+use crate::record::{MesaAd, Record, Value, STAR_AD_LANES};
 
 /// Distance in units in the last place between two doubles, ordering the
 /// bit patterns as signed magnitudes (`+0.0` and `-0.0` are one apart).
@@ -113,6 +113,175 @@ impl CallDiff {
         }
     }
 
+    /// Compares a dense integer vector bit/value for bit, elementwise.
+    pub fn int_vec<F>(
+        &mut self,
+        field: &str,
+        mesa: &[i64],
+        spyres: &[i64],
+        label_fn: F,
+    ) where
+        F: Fn(&str, usize) -> String,
+    {
+        if mesa.len() != spyres.len() {
+            self.discrete(&format!("{field}.len"), &mesa.len(), &spyres.len());
+        }
+        for (i, (m, s)) in mesa.iter().zip(spyres).enumerate() {
+            self.discrete(&label_fn(field, i), m, s);
+        }
+    }
+
+    /// Compares a dense real vector bit for bit, elementwise.
+    pub fn real_vec<F>(
+        &mut self,
+        field: &str,
+        mesa: &[f64],
+        spyres: &[f64],
+        label_fn: F,
+    ) where
+        F: Fn(&str, usize) -> String,
+    {
+        if mesa.len() != spyres.len() {
+            self.discrete(&format!("{field}.len"), &mesa.len(), &spyres.len());
+        }
+        for (i, (m, s)) in mesa.iter().zip(spyres).enumerate() {
+            self.real(&label_fn(field, i), *m, *s);
+        }
+    }
+
+    /// Compares two sparse real vectors `(len, sorted 1-based entries)` bit
+    /// for bit without materialising dense buffers.
+    pub fn sparse_vec<F>(
+        &mut self,
+        field: &str,
+        mesa: (usize, &[(usize, f64)]),
+        spyres: (usize, &[(usize, f64)]),
+        label_fn: F,
+    ) where
+        F: Fn(&str, usize) -> String,
+    {
+        if mesa.0 != spyres.0 {
+            self.discrete(&format!("{field}.len"), &mesa.0, &spyres.0);
+        }
+        let (mut i, mut j) = (0_usize, 0_usize);
+        while i < mesa.1.len() || j < spyres.1.len() {
+            let mi = mesa.1.get(i).map_or(usize::MAX, |&(idx, _)| idx);
+            let sj = spyres.1.get(j).map_or(usize::MAX, |&(idx, _)| idx);
+            let (idx, mv, sv) = match mi.cmp(&sj) {
+                std::cmp::Ordering::Less => {
+                    let v = mesa.1[i].1;
+                    i += 1;
+                    (mi, v, 0.0_f64)
+                }
+                std::cmp::Ordering::Greater => {
+                    let v = spyres.1[j].1;
+                    j += 1;
+                    (sj, 0.0_f64, v)
+                }
+                std::cmp::Ordering::Equal => {
+                    let mv = mesa.1[i].1;
+                    let sv = spyres.1[j].1;
+                    i += 1;
+                    j += 1;
+                    (mi, mv, sv)
+                }
+            };
+            if idx > 0 {
+                self.real(&label_fn(field, idx - 1), mv, sv);
+            }
+        }
+    }
+
+    /// Compares a captured or decoded [`Value`] bit for bit against another.
+    pub fn value<F>(
+        &mut self,
+        field: &str,
+        mesa: &Value,
+        spyres: &Value,
+        label_fn: &F,
+    ) where
+        F: Fn(&str, usize) -> String,
+    {
+        match (mesa, spyres) {
+            (Value::Missing, Value::Missing) => {}
+            (Value::Real(m), Value::Real(s)) => self.real(field, *m, *s),
+            (Value::Ad(m), Value::Ad(s)) => self.ad(field, m, s),
+            (Value::Int(m), Value::Int(s)) => self.discrete(field, m, s),
+            (Value::Logical(m), Value::Logical(s)) => {
+                self.discrete(field, m, s);
+            }
+            (Value::Str(m), Value::Str(s)) => self.discrete(field, m, s),
+            (Value::Vec(m), Value::Vec(s)) => {
+                self.real_vec(field, m, s, label_fn);
+            }
+            (Value::IntVec(m), Value::IntVec(s)) => {
+                self.int_vec(field, m, s, label_fn);
+            }
+            (
+                Value::SparseVec {
+                    len: ml,
+                    entries: me,
+                },
+                Value::SparseVec {
+                    len: sl,
+                    entries: se,
+                },
+            ) => self.sparse_vec(field, (*ml, me), (*sl, se), label_fn),
+            (Value::SparseVec { len, entries }, Value::Vec(dense)) => {
+                self.sparse_vs_dense(
+                    field,
+                    (*len, entries),
+                    dense,
+                    true,
+                    label_fn,
+                );
+            }
+            (Value::Vec(dense), Value::SparseVec { len, entries }) => {
+                self.sparse_vs_dense(
+                    field,
+                    (*len, entries),
+                    dense,
+                    false,
+                    label_fn,
+                );
+            }
+            _ => self.discrete(
+                &format!("{field}.type"),
+                value_kind(mesa),
+                value_kind(spyres),
+            ),
+        }
+    }
+
+    fn sparse_vs_dense<F>(
+        &mut self,
+        field: &str,
+        sparse: (usize, &[(usize, f64)]),
+        dense: &[f64],
+        sparse_is_mesa: bool,
+        label_fn: &F,
+    ) where
+        F: Fn(&str, usize) -> String,
+    {
+        if sparse.0 != dense.len() {
+            self.discrete(&format!("{field}.len"), &sparse.0, &dense.len());
+        }
+        let n = sparse.0.min(dense.len());
+        let mut cursor = 0_usize;
+        for (i, &dv) in dense.iter().take(n).enumerate() {
+            let one_based = i + 1;
+            let sv = match sparse.1.get(cursor) {
+                Some(&(idx, v)) if idx == one_based => {
+                    cursor += 1;
+                    v
+                }
+                _ => 0.0_f64,
+            };
+            let (mv, syv) = if sparse_is_mesa { (sv, dv) } else { (dv, sv) };
+            self.real(&label_fn(field, i), mv, syv);
+        }
+    }
+
     /// True when every compared output is identical.
     #[must_use]
     pub fn identical(&self) -> bool {
@@ -153,8 +322,20 @@ pub struct FamilySummary {
 }
 
 impl FamilySummary {
-    /// Adds one replayed call.
+    /// Adds one replayed call using the default `(site, model, solver_iter, k)`
+    /// call-key fields.
     pub fn add(&mut self, rec: &Record, diff: CallDiff) {
+        self.add_for(rec, diff, &["site", "model", "solver_iter", "k"]);
+    }
+
+    /// Adds one replayed call using explicit call-key field names for ordering
+    /// and context labels.
+    pub fn add_for(
+        &mut self,
+        rec: &Record,
+        diff: CallDiff,
+        key_fields: &[&str],
+    ) {
         self.calls += 1;
         if diff.identical() {
             self.identical += 1;
@@ -181,17 +362,46 @@ impl FamilySummary {
             let name = d.split(':').next().unwrap_or(d).to_string();
             *self.discrete.entry(name).or_default() += 1;
         }
+        let mut int_keys = [i64::MAX; 3];
+        let mut slot = 0_usize;
+        for &name in key_fields {
+            if name == "site" {
+                continue;
+            }
+            if slot >= int_keys.len() {
+                break;
+            }
+            if let Some(Value::Int(v)) = rec.value(name) {
+                int_keys[slot] = *v;
+                slot += 1;
+            }
+        }
         let key = (
             i64::try_from(rec.run).unwrap_or(i64::MAX),
-            rec.int("model").unwrap_or(i64::MAX),
-            rec.int("solver_iter").unwrap_or(i64::MAX),
-            rec.int("k").unwrap_or(i64::MAX),
+            int_keys[0],
+            int_keys[1],
+            int_keys[2],
         );
+        let ctx = rec.context_for(key_fields);
         if self.earliest.as_ref().is_none_or(|(k, _)| key < *k) {
-            self.earliest = Some((key, rec.context()));
+            self.earliest = Some((key, ctx.clone()));
         }
         if self.first.is_none() {
-            self.first = Some((rec.context(), diff));
+            self.first = Some((ctx, diff));
         }
+    }
+}
+
+fn value_kind(v: &Value) -> &'static str {
+    match v {
+        Value::Missing => "missing",
+        Value::Int(_) => "i",
+        Value::Logical(_) => "l",
+        Value::Str(_) => "s",
+        Value::Real(_) => "r",
+        Value::Ad(_) => "a",
+        Value::Vec(_) => "v",
+        Value::IntVec(_) => "iv",
+        Value::SparseVec { .. } => "sv",
     }
 }

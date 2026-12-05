@@ -54,7 +54,12 @@ UNBOUNDED_MODELS = 1_000_000_000
 
 
 def build_overlay(
-    mesa_dir: pathlib.Path, overlay: pathlib.Path, env: dict[str, str]
+    mesa_dir: pathlib.Path,
+    overlay: pathlib.Path,
+    env: dict[str, str],
+    *,
+    probes: pathlib.Path | None = None,
+    families: set[str] | None = None,
 ) -> None:
     """Creates and compiles the instrumented overlay of ``mesa_dir``.
 
@@ -62,30 +67,35 @@ def build_overlay(
         mesa_dir: Pristine compiled MESA 26.4.1 tree.
         overlay: Absent directory for the overlay.
         env: SDK environment whose ``MESA_DIR`` is ``overlay``.
+        probes: Optional path to a custom ``probes.toml`` manifest.
+        families: Optional subset of family names to instrument.
 
     Raises:
         SystemExit: If the pristine ``libstar.a`` carries a marker.
     """
+    manifest = replay_patch.load_manifest(probes, families)
+    copy_dirs = replay_patch.required_package_dirs(manifest) | {
+        "lib",
+        "include",
+    }
     overlay.mkdir(parents=True)
     for entry in mesa_dir.iterdir():
         target = overlay / entry.name
-        if entry.name in ("star", "lib", "include"):
+        if entry.name in copy_dirs:
             shutil.copytree(entry, target, symlinks=True)
         else:
             target.symlink_to(entry)
-    private = overlay / "star" / "private"
-    patches = {
-        **replay_patch.PATCHES,
-        "star_solver.f90": stepdump_patch.patch_text,
-    }
-    for name, patch in patches.items():
-        src = private / name
-        src.write_text(patch(src.read_text(encoding="utf-8")), encoding="utf-8")
+    replay_patch.patch_tree(overlay, manifest)
+    solver = overlay / "star" / "private" / "star_solver.f90"
+    solver.write_text(
+        stepdump_patch.patch_text(solver.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
     star = overlay / "star"
     for cmd in (["bash", "./mk"], ["bash", "./export"]):
         subprocess.run(cmd, cwd=star, env=env, check=True)
     pristine = (mesa_dir / "lib" / "libstar.a").read_bytes()
-    for marker in (replay_patch.MARKER, stepdump_patch.MARKER):
+    for marker in (manifest.marker, stepdump_patch.MARKER):
         if marker.encode() in pristine:
             raise SystemExit(f"pristine libstar.a carries {marker}")
 
@@ -150,6 +160,8 @@ def run_case(
     timeout_sec: int,
     meta: dict[str, str],
     window_models: int | None = None,
+    zones: str | None = None,
+    marker: str = replay_patch.MARKER,
 ) -> str:
     """Runs one case with capture on and writes its output files.
 
@@ -181,12 +193,12 @@ def run_case(
     run_env = {
         **env,
         "OUT": str(case_root),
-        replay_patch.MARKER: str(raw),
+        marker: str(raw),
         # The step dump's stop bounds the run, so the capture window is left
         # open: a loaded model keeps its saved model number until
         # set_initial_model_number resets it, so a count of distinct model
         # numbers would not line up with the solved models.
-        f"{replay_patch.MARKER}_MODELS": str(
+        f"{marker}_MODELS": str(
             window_models if window_models is not None else UNBOUNDED_MODELS
         ),
         stepdump_patch.MARKER: str(dump),
@@ -194,13 +206,17 @@ def run_case(
         f"{stepdump_patch.MARKER}_STOP": "1",
     }
     if first_model is not None:
-        run_env[f"{replay_patch.MARKER}_FIRST"] = str(first_model)
+        run_env[f"{marker}_FIRST"] = str(first_model)
         run_env[f"{stepdump_patch.MARKER}_FIRST"] = str(first_model)
+    if zones:
+        run_env[f"{marker}_ZONES"] = zones
     status = run_stepdumps._run(ident, run_env, timeout_sec)
     if not raw.exists():
         return f"{ident}: {status}, no capture"
     first = str(first_model) if first_model is not None else "first of run"
     header = _header(case_root / case, ident, models, first, meta)
+    if zones:
+        header.append(f"# capture_zones: {zones}")
     if window_models is not None:
         header.append(
             f"# capture_window_models: {window_models} distinct model "
@@ -251,7 +267,31 @@ def main() -> None:
         action="store_true",
         help="Use an overlay already built under --scratch.",
     )
+    parser.add_argument(
+        "--probes",
+        type=pathlib.Path,
+        default=None,
+        help="Declarative probes.toml manifest (default: replay/probes.toml).",
+    )
+    parser.add_argument(
+        "--families",
+        type=str,
+        default=None,
+        help="Comma-separated probe families to instrument (default: all).",
+    )
+    parser.add_argument(
+        "--zones",
+        type=str,
+        default=None,
+        help="Optional SPYRES_REPLAY_ZONES filter, e.g. 1,5,10-20.",
+    )
     args = parser.parse_args()
+    families = (
+        {f.strip() for f in args.families.split(",") if f.strip()}
+        if args.families
+        else None
+    )
+    manifest = replay_patch.load_manifest(args.probes, families)
     mesa_dir = args.mesa_dir.resolve()
     scratch = args.scratch.resolve()
     overlay = scratch / "mesa_overlay"
@@ -259,7 +299,13 @@ def main() -> None:
     if not args.reuse_overlay:
         if scratch.exists() and any(scratch.iterdir()):
             raise SystemExit("--scratch must be empty or absent")
-        build_overlay(mesa_dir, overlay, env)
+        build_overlay(
+            mesa_dir,
+            overlay,
+            env,
+            probes=args.probes,
+            families=families,
+        )
     meta = run_stepdumps.build_meta(mesa_dir, env)
     work = scratch / "cases"
     work.mkdir(parents=True, exist_ok=True)
@@ -276,6 +322,8 @@ def main() -> None:
                 args.timeout_sec,
                 meta,
                 args.window_models,
+                args.zones,
+                manifest.marker,
             ),
             flush=True,
         )

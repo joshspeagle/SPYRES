@@ -1,0 +1,337 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Declarative probe specification shared between:
+# - `benchmarks/fortran_mesa/replay/replay_patch.py` (MESA overlay generator)
+# - `crates/spyres-replay` (`--probes probes.toml`, `check`, `compare`, `probes`)
+#
+# Record types:
+#   i  integer (I0)
+#   l  logical ('T' / 'F')
+#   s  non-empty string without spaces
+#   r  real(dp) IEEE-754 binary64 hex bits (Z16.16)
+#   a  auto_diff_real_star_order1: <bits>/<lane>:<bits>...
+#   v  dense real(dp) vector: <bits>,<bits>...
+#   iv integer vector: <int>,<int>...
+#   sv sparse real(dp) vector: <len> or <len>:<1based_idx>:<bits>,...
+
+version = 1
+marker = "SPYRES_REPLAY"
+context = "site:i id:i model:i solver_iter:i k:i"
+key_fields = ["site", "model", "solver_iter", "k"]
+max_line_len = 65536
+
+# =============================================================================
+# TDC: turb/public/turb.f90::set_TDC
+# =============================================================================
+[[probes]]
+family = "TDC"
+kind = "kernel"
+rank = 1
+key_fields = ["site", "model", "solver_iter", "k"]
+schema = """\
+site:i id:i model:i solver_iter:i k:i \
+tdc_num_iters_in:i conv_vel_start:r mixing_length_alpha:r TDC_alpha_D:r \
+TDC_alpha_R:r TDC_alpha_Pt:r dt:r cgrav:r m:r scale:r chiT:a chiRho:a \
+gradr:a r:a P:a T:a rho:a dV:a Cp:a opacity:a scale_height:a gradL:a \
+grada:a max_conv_vel:r Eq_div_w:a grav:a include_mlt_corr_to_TDC:l \
+TDC_alpha_C:r TDC_alpha_S:r use_TDC_enthalpy_flux_limiter:l energy:a \
+out_mixing_type:i out_conv_vel:a out_D:a out_Y_face:a out_gradT:a \
+out_tdc_num_iters:i out_ierr:i"""
+
+  [probes.fortran]
+  file = "turb_support.f90"
+  subroutine = "fm_replay_tdc"
+  doc = "Argument list of set_TDC (turb/public/turb.f90:114-128) after the context; every argument is read only."
+  end_anchor = "end module turb_support\n"
+  call_mode = "wrapper"
+  call_head = "call set_TDC("
+  call_repl = "call fm_replay_tdc(s, k, {site}, fm_iters_in, "
+  pre_call = "{indent}fm_iters_in = s% tdc_num_iters(k)\n"
+  decl_anchor = "      logical ::  test_partials, using_TDC\n      logical, parameter :: report = .false.\n"
+  decl_insert = "      integer :: fm_iters_in\n"
+
+  # Exact wrapper parameter order matches set_TDC dummy arguments verbatim:
+  wrapper_signature = [
+    "iters_in",
+    "conv_vel_start", "mixing_length_alpha", "TDC_alpha_D", "TDC_alpha_R",
+    "TDC_alpha_Pt", "dt", "cgrav", "m", "report",
+    "mixing_type", "scale", "chiT", "chiRho", "gradr", "r", "P", "T", "rho", "dV", "Cp",
+    "opacity", "scale_height", "gradL", "grada", "conv_vel", "D", "Y_face", "gradT",
+    "tdc_num_iters",
+    "max_conv_vel", "Eq_div_w", "grav", "include_mlt_corr_to_TDC", "TDC_alpha_C",
+    "TDC_alpha_S", "use_TDC_enthalpy_flux_limiter", "energy", "ierr",
+  ]
+  extra_decls = [
+    { names = ["iters_in"], type = "i" },
+    { names = ["report"], type = "l" },
+  ]
+  emit_overrides = { site = "site", id = "s% id", model = "s% model_number", solver_iter = "s% solver_iter", k = "k", tdc_num_iters_in = "iters_in", out_mixing_type = "mixing_type", out_conv_vel = "conv_vel", out_D = "D", out_Y_face = "Y_face", out_gradT = "gradT", out_tdc_num_iters = "tdc_num_iters", out_ierr = "ierr" }
+
+  sites = [
+    { id = 1, start = "\n         call set_TDC(&\n            conv_vel_start, mixing_length_alpha,", end = "energy, ierr)\n" },
+    { id = 2, start = "\n               call set_TDC(&\n                  conv_vel_start, mixing_length_alpha,", end = "energy, ierr)\n" },
+  ]
+
+
+# =============================================================================
+# MLT: turb/public/turb.f90::set_MLT
+# =============================================================================
+[[probes]]
+family = "MLT"
+kind = "kernel"
+rank = 1
+key_fields = ["site", "model", "solver_iter", "k"]
+schema = """\
+site:i id:i model:i solver_iter:i k:i \
+MLT_option:s mixing_length_alpha:r Henyey_MLT_nu_param:r \
+Henyey_MLT_y_param:r chiT:a chiRho:a Cp:a grav:a Lambda:a rho:a P:a T:a \
+opacity:a gradr:a grada:a gradL:a max_conv_vel:r out_Gamma:a out_gradT:a \
+out_Y_face:a out_conv_vel:a out_D:a out_mixing_type:i out_ierr:i"""
+
+  [probes.fortran]
+  file = "turb_support.f90"
+  subroutine = "fm_replay_mlt"
+  doc = "Argument list of set_MLT (turb/public/turb.f90:275-285) after the context; every argument is read only."
+  end_anchor = "end module turb_support\n"
+  call_mode = "wrapper"
+  call_head = "call set_MLT("
+  call_repl = "call fm_replay_mlt(s, k, {site}, "
+  wrapper_signature = [
+    "MLT_option", "mixing_length_alpha", "Henyey_MLT_nu_param",
+    "Henyey_MLT_y_param",
+    "chiT", "chiRho", "Cp", "grav", "Lambda", "rho", "P", "T", "opacity",
+    "gradr", "grada", "gradL",
+    "Gamma", "gradT", "Y_face", "conv_vel", "D", "mixing_type", "max_conv_vel", "ierr",
+  ]
+  emit_overrides = { site = "site", id = "s% id", model = "s% model_number", solver_iter = "s% solver_iter", k = "k", out_Gamma = "Gamma", out_gradT = "gradT", out_Y_face = "Y_face", out_conv_vel = "conv_vel", out_D = "D", out_mixing_type = "mixing_type", out_ierr = "ierr" }
+
+  sites = [
+    { id = 3, start = "\n         call set_MLT(MLT_option, mixing_length_alpha,", end = "mixing_type, max_conv_vel, ierr)\n" },
+    { id = 4, start = "\n               call set_MLT(MLT_option, mixing_length_alpha,", end = "mixing_type, max_conv_vel, ierr)\n" },
+  ]
+
+
+# =============================================================================
+# GETR: star/private/turb_support.f90::Get_results caller-argument capture
+# =============================================================================
+[[probes]]
+family = "GETR"
+kind = "compare_only"
+rank = 0
+key_fields = ["site", "model", "solver_iter", "k"]
+schema = """\
+site:i id:i model:i solver_iter:i k:i \
+MLT_option:s r:a L:a T:a P:a opacity:a rho:a dV:a chiRho:a chiT:a Cp:a \
+gradr:a grada:a scale_height:a iso:i XH1:r cgrav:r m:r \
+gradL_composition_term:r mixing_length_alpha:r alpha_semiconvection:r \
+thermohaline_coeff:r energy:a out_mixing_type:i out_gradT:a \
+out_Y_face:a out_conv_vel:a out_D:a out_Gamma:a out_ierr:i"""
+
+  [probes.fortran]
+  file = "turb_support.f90"
+  subroutine = "fm_replay_getr"
+  doc = "Argument list of Get_results (turb_support.f90:198-212) as called from do1_mlt_eval (:188-192), after the context; read only."
+  end_anchor = "end module turb_support\n"
+  call_mode = "wrapper"
+  call_head = "call Get_results(s, k, "
+  call_repl = "call fm_replay_getr(s, k, {site}, "
+  wrapper_signature = [
+    "MLT_option",
+    "r", "L", "T", "P", "opacity", "rho", "dV", "chiRho", "chiT", "Cp", "gradr", "grada",
+    "scale_height", "iso", "XH1", "cgrav", "m", "gradL_composition_term",
+    "mixing_length_alpha", "alpha_semiconvection", "thermohaline_coeff",
+    "mixing_type", "gradT", "Y_face", "conv_vel", "D", "Gamma", "energy", "ierr",
+  ]
+  emit_overrides = { site = "site", id = "s% id", model = "s% model_number", solver_iter = "s% solver_iter", k = "k", out_mixing_type = "mixing_type", out_gradT = "gradT", out_Y_face = "Y_face", out_conv_vel = "conv_vel", out_D = "D", out_Gamma = "Gamma", out_ierr = "ierr" }
+
+  sites = [
+    { id = 5, start = "\n         call Get_results(s, k, MLT_option, &\n", end = "mixing_type, gradT, Y_face, mlt_vc, D, Gamma, energy, ierr)\n" },
+  ]
+
+
+# =============================================================================
+# EOS: star/private/micro.f90::do_eos_for_cell -> get_eos
+# =============================================================================
+[[probes]]
+family = "EOS"
+kind = "kernel"
+rank = 1
+key_fields = ["site", "model", "solver_iter", "k"]
+schema = """\
+site:i id:i model:i solver_iter:i k:i \
+chem_id:s xa:v Rho:r logRho:r T:r logT:r out_res:v out_d_dlnd:v \
+out_d_dlnT:v out_d_dxa:v out_ierr:i"""
+
+  [probes.element_labels.res]
+  kind = "named"
+  names = [
+    "lnPgas", "lnE", "lnS", "mu", "lnfree_e", "eta", "grad_ad",
+    "chiRho", "chiT", "Cp", "Cv", "dE_dRho", "dS_dT", "dS_dRho",
+    "gamma1", "gamma3", "phase", "latent_ddlnT", "latent_ddlnRho",
+    "frac_HELM", "frac_OPAL_SCVH", "frac_FreeEOS", "frac_PC",
+    "frac_Skye", "frac_CMS", "frac_ideal",
+  ]
+
+  [probes.element_labels.d_dlnd]
+  kind = "named"
+  names = [
+    "lnPgas", "lnE", "lnS", "mu", "lnfree_e", "eta", "grad_ad",
+    "chiRho", "chiT", "Cp", "Cv", "dE_dRho", "dS_dT", "dS_dRho",
+    "gamma1", "gamma3", "phase", "latent_ddlnT", "latent_ddlnRho",
+    "frac_HELM", "frac_OPAL_SCVH", "frac_FreeEOS", "frac_PC",
+    "frac_Skye", "frac_CMS", "frac_ideal",
+  ]
+
+  [probes.element_labels.d_dlnT]
+  kind = "named"
+  names = [
+    "lnPgas", "lnE", "lnS", "mu", "lnfree_e", "eta", "grad_ad",
+    "chiRho", "chiT", "Cp", "Cv", "dE_dRho", "dS_dT", "dS_dRho",
+    "gamma1", "gamma3", "phase", "latent_ddlnT", "latent_ddlnRho",
+    "frac_HELM", "frac_OPAL_SCVH", "frac_FreeEOS", "frac_PC",
+    "frac_Skye", "frac_CMS", "frac_ideal",
+  ]
+
+  [probes.element_labels.d_dxa]
+  kind = "grouped"
+  groups = ["lnPgas", "lnE"]
+  group_label = "species"
+
+  [probes.config]
+  fields = [
+    { name = "Z_all_HELM", type = "r" },
+    { name = "logT_all_HELM", type = "r" },
+    { name = "logT_low_all_HELM", type = "r" },
+    { name = "coulomb_temp_cut_HELM", type = "r" },
+    { name = "coulomb_den_cut_HELM", type = "r" },
+    { name = "use_OPAL_SCVH", type = "l" },
+    { name = "logT_low_all_SCVH", type = "r" },
+    { name = "logT_all_OPAL", type = "r" },
+    { name = "logRho1_OPAL_SCVH_limit", type = "r" },
+    { name = "logRho2_OPAL_SCVH_limit", type = "r" },
+    { name = "logRho_min_OPAL_SCVH_limit", type = "r" },
+    { name = "logQ_max_OPAL_SCVH", type = "r" },
+    { name = "logQ_min_OPAL_SCVH", type = "r" },
+    { name = "Z_all_OPAL", type = "r" },
+    { name = "use_FreeEOS", type = "l" },
+    { name = "logQ_max_FreeEOS_hi", type = "r" },
+    { name = "logQ_max_FreeEOS_lo", type = "r" },
+    { name = "logQ_min_FreeEOS_hi", type = "r" },
+    { name = "logQ_min_FreeEOS_lo", type = "r" },
+    { name = "logRho_min_FreeEOS_hi", type = "r" },
+    { name = "logRho_min_FreeEOS_lo", type = "r" },
+    { name = "logRho_max_FreeEOS_hi", type = "r" },
+    { name = "logRho_max_FreeEOS_lo", type = "r" },
+    { name = "logT_min_FreeEOS_hi", type = "r" },
+    { name = "logT_min_FreeEOS_lo", type = "r" },
+    { name = "logT_max_FreeEOS_hi", type = "r" },
+    { name = "logT_max_FreeEOS_lo", type = "r" },
+    { name = "logQ_cut_FreeEOS_lo_Z_max", type = "r" },
+    { name = "logQ_cut_lo_Z_FreeEOS_hi", type = "r" },
+    { name = "logQ_cut_lo_Z_FreeEOS_lo", type = "r" },
+    { name = "logQ_cut_hi_Z_FreeEOS_hi", type = "r" },
+    { name = "logQ_cut_hi_Z_FreeEOS_lo", type = "r" },
+    { name = "logRho_cut_FreeEOS_hi", type = "r" },
+    { name = "logRho_cut_FreeEOS_lo", type = "r" },
+    { name = "logT_cut_FreeEOS_hi", type = "r" },
+    { name = "logT_cut_FreeEOS_lo", type = "r" },
+    { name = "suffix_for_FreeEOS_Z", type = "s", count = 15 },
+    { name = "use_CMS", type = "l" },
+    { name = "CMS_use_fixed_composition", type = "l" },
+    { name = "CMS_fixed_composition_index", type = "i" },
+    { name = "max_Z_for_any_CMS", type = "r" },
+    { name = "max_Z_for_all_CMS", type = "r" },
+    { name = "logQ_max_for_any_CMS", type = "r" },
+    { name = "logQ_max_for_all_CMS", type = "r" },
+    { name = "logQ_min_for_any_CMS", type = "r" },
+    { name = "logQ_min_for_all_CMS", type = "r" },
+    { name = "logRho_max_for_all_CMS", type = "r" },
+    { name = "logRho_max_for_any_CMS", type = "r" },
+    { name = "logRho_min_for_all_CMS", type = "r" },
+    { name = "logRho_min_for_any_CMS", type = "r" },
+    { name = "logT_max_for_all_CMS", type = "r" },
+    { name = "logT_max_for_any_CMS", type = "r" },
+    { name = "logT_min_for_all_CMS", type = "r" },
+    { name = "logT_min_for_any_CMS", type = "r" },
+    { name = "logT_max_for_all_CMS_pure_He", type = "r" },
+    { name = "logT_max_for_any_CMS_pure_He", type = "r" },
+    { name = "use_PC", type = "l" },
+    { name = "mass_fraction_limit_for_PC", type = "r" },
+    { name = "logRho1_PC_limit", type = "r" },
+    { name = "logRho2_PC_limit", type = "r" },
+    { name = "PC_use_Gamma_limit_instead_of_T", type = "l" },
+    { name = "logT1_PC_limit", type = "r" },
+    { name = "logT2_PC_limit", type = "r" },
+    { name = "log_Gamma_e_all_HELM", type = "r" },
+    { name = "Gamma_e_all_HELM", type = "r" },
+    { name = "log_Gamma_e_all_PC", type = "r" },
+    { name = "tiny_fuzz", type = "r" },
+    { name = "PC_Gamma_start_crystal", type = "r" },
+    { name = "PC_Gamma_full_crystal", type = "r" },
+    { name = "use_Skye", type = "l" },
+    { name = "Skye_use_ion_offsets", type = "l" },
+    { name = "mass_fraction_limit_for_Skye", type = "r" },
+    { name = "Skye_min_gamma_for_solid", type = "r" },
+    { name = "Skye_max_gamma_for_liquid", type = "r" },
+    { name = "Skye_solid_mixing_rule", type = "s" },
+    { name = "use_simple_Skye_blends", type = "l" },
+    { name = "logRho_min_for_any_Skye", type = "r" },
+    { name = "logRho_min_for_all_Skye", type = "r" },
+    { name = "logT_min_for_any_Skye", type = "r" },
+    { name = "logT_min_for_all_Skye", type = "r" },
+    { name = "include_radiation", type = "l" },
+    { name = "include_elec_pos", type = "l" },
+    { name = "eosDT_use_linear_interp_for_X", type = "l" },
+    { name = "eosDT_use_linear_interp_to_HELM", type = "l" },
+    { name = "eosDT_file_prefix", type = "s" },
+    { name = "okay_to_convert_ierr_to_skip", type = "l" },
+    { name = "use_other_eos_component", type = "l" },
+    { name = "use_other_eos_results", type = "l" },
+    { name = "dbg", type = "l" },
+    { name = "eos_ctrl", type = "r", count = 10 },
+    { name = "eos_integer_ctrl", type = "i", count = 10 },
+    { name = "eos_logical_ctrl", type = "l", count = 10 },
+    { name = "eos_character_ctrl", type = "s", count = 10 },
+  ]
+
+  [probes.fortran]
+  file = "micro.f90"
+  subroutine = "fm_replay_eos"
+  doc = "Arguments and results of the get_eos call in do_eos_for_cell (micro.f90:357-361); read only."
+  end_anchor = "end module micro\n"
+  call_mode = "explicit"
+  use_common_in_subroutine = true
+  wrapper_signature = [
+    "xa", "Rho", "logRho", "T", "logT", "res", "d_dlnd", "d_dlnT", "d_dxa", "ierr",
+  ]
+  extra_decls = [
+    { names = ["res", "d_dlnd", "d_dlnT"], type = "v" },
+    { names = ["d_dxa"], type = "m2" },
+    { names = ["ierr"], type = "i" },
+  ]
+  emit_overrides = { site = "site", id = "s% id", model = "s% model_number", solver_iter = "s% solver_iter", k = "k", xa = "xa(1:s% species)", out_res = "res", out_d_dlnd = "d_dlnd", out_d_dlnT = "d_dlnT", out_d_dxa = "reshape(d_dxa, [size(d_dxa)])", out_ierr = "ierr" }
+  chem_id_field = "chem_id"
+
+    [probes.fortran.config]
+    uses = [
+      "use eos_lib, only: eos_ptr",
+      "use eos_def, only: EoS_General_Info",
+    ]
+    handle_decl = "type (EoS_General_Info), pointer :: rq"
+    lookup = "call eos_ptr(s% eos_handle, rq, ierr_rq)"
+    status_var = "ierr_rq"
+    handle_var = "rq"
+
+  [[probes.fortran.sites]]
+  id = 6
+  anchor = """
+    call get_eos( &
+         s, k, s% xa(:,k), &
+         s% rho(k), logRho, s% T(k), logT, &
+         res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &
+         s% d_eos_dxa(:,:,k), ierr)\n"""
+  insert = """
+    call fm_replay_eos(s, k, {site}, s% xa(:,k), &
+         s% rho(k), logRho, s% T(k), logT, &
+         res, s% d_eos_dlnd(:,k), s% d_eos_dlnT(:,k), &
+         s% d_eos_dxa(:,:,k), ierr)\n"""
