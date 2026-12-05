@@ -8,10 +8,11 @@ The families are the convection kernel and the cell EOS. The convection kernel i
 
 | File | Role |
 | :--- | :--- |
-| `replay_patch.py` | Inserts the capture calls into `star/private/turb_support.f90` and `micro.f90`, and the shared writers into `star_utils.f90`. Output only: no MESA expression, branch or order of arithmetic changes. Documents the record format. |
-| `run_capture.py` | Builds the overlay (this patch plus the step-dump patch), runs cases with capture on, and writes `<case>.replay` and `<case>.stepdump` with a provenance header. |
+| `probes.toml` | Declarative probe manifest defining record families, field types, `CONFIG` blocks, element labels, and MESA Fortran call sites. |
+| `replay_patch.py` | Reads `probes.toml`, generates shared writers and zone filtering in `star_utils.f90`, and injects capture hooks without altering any MESA expression, branch, or arithmetic order. |
+| `run_capture.py` | Builds the overlay (this patch plus the step-dump patch), runs cases with capture on (`--probes`, `--families`, `--zones`), and writes `<case>.replay` and `<case>.stepdump` with a provenance header. |
 | `scripts/data/build_mesa_replay.py` | Packs captures into a `mesa-replay-<version>.tar.zst` bundle with `PROVENANCE.json` and a per-file SHA-256 manifest. |
-| `crates/spyres-replay` | Reads a capture, replays each record and reports per-family results. |
+| `crates/spyres-replay` | Reads a capture, validates/replays each record via its declarative `ProbeManifest` and pluggable `ReplayRegistry`, and reports per-family results. |
 
 ## Getting the captures
 
@@ -47,11 +48,19 @@ cargo run --release -p spyres-replay -- <output directory>/star/<case>.replay
 
 The tool prints the capture header, then for each family the number of calls replayed and identical, per-output tallies of differing calls with their largest ulp distance (values and `d1Array` partials separately), every differing component of the first differing call in file order, and the earliest differing call by `(run, model, solver_iter, k)`. Exit status is 0 when every call is identical, 1 when any call differs or could not be replayed, and 2 for a malformed capture or a schema this tool does not implement.
 
-The overlay can also be driven by hand: set `SPYRES_REPLAY=<file>` (and optionally `SPYRES_REPLAY_MODELS`, default 1, and `SPYRES_REPLAY_FIRST`) in the environment of an `./rn` built against the overlay. Each `./rn` stage appends a `RUN` line and the `SCHEMA` lines.
+The overlay can also be driven by hand: set `SPYRES_REPLAY=<file>` (and optionally `SPYRES_REPLAY_MODELS`, default 1, `SPYRES_REPLAY_FIRST`, and `SPYRES_REPLAY_ZONES` such as `1,5,10-20`) in the environment of an `./rn` built against the overlay. Each `./rn` stage appends a `RUN` line and the `SCHEMA` lines.
+
+Custom manifests and schema audits are supported directly in both Python and Rust:
+
+```bash
+python benchmarks/fortran_mesa/replay/replay_patch.py --list --probes benchmarks/fortran_mesa/replay/probes.toml
+cargo run --release -p spyres-replay -- probes --probes benchmarks/fortran_mesa/replay/probes.toml
+cargo run --release -p spyres-replay -- check <capture> --probes benchmarks/fortran_mesa/replay/probes.toml
+```
 
 ## Record format
 
-One record per line; fields are separated by one space. `SCHEMA <family> <name>:<type> ...` lines, written by the overlay itself, are the single definition of field order, and the replay tool refuses a capture whose schema differs from the one it implements. Types: `i` integer, `l` logical (`T`/`F`), `s` string, `r` a `real(dp)` as its `Z16.16` bit pattern, `a` an `auto_diff_real_star_order1` as the value's bit pattern followed by `/<lane>:<bits>` for each of the 33 `d1Array` lanes (1-based, MESA's layout, `star_data/public/star_data_def.inc:255-288`) whose bits are not `+0.0`. Lanes holding `-0.0` are written, and they occur: a face gravity `cgrav*m/pow2(r)` carries `-0.0` in every lane that `r` does not depend on.
+One record per line; fields are separated by one space. `SCHEMA <family> <name>:<type> ...` lines, written by the overlay itself, define field order, and the replay tool checks them against the active `ProbeManifest` (built-in or `--probes`). Types: `i` integer, `l` logical (`T`/`F`), `s` non-empty string without spaces, `r` a `real(dp)` as its `Z16.16` bit pattern, `a` an `auto_diff_real_star_order1` as the value's bit pattern followed by `/<lane>:<bits>` for each of the 33 `d1Array` lanes (1-based, MESA's layout, `star_data/public/star_data_def.inc:255-288`) whose bits are not `+0.0`, `v` a dense `real(dp)` vector (`bits,bits...`), `iv` an integer vector (`int,int...`), and `sv` a sparse `real(dp)` vector (`<len>` when all `+0.0`, else `<len>:<1-based idx>:<bits>,...`, writing `-0.0`). Lanes holding `-0.0` are written, and they occur: a face gravity `cgrav*m/pow2(r)` carries `-0.0` in every lane that `r` does not depend on.
 
 The `turb` kernels are generic over the number of lanes and treat every lane alike, so replay runs them on `DualOrder1<33>` in MESA's own layout. No mapping onto `spyres-star`'s 24-lane `StarAdOrder1` (whose lane order also differs) is needed, and all 33 lanes are compared.
 
@@ -131,8 +140,8 @@ A `TDC` record averages about 2.5 kB (16 auto-diff inputs and 4 auto-diff output
 
 ## Extending the pattern
 
-Each new family needs the same three pieces: a capture call after the routine's call site in an overlay patch (one `write` per call, inputs and outputs, under the critical section), a `SCHEMA` line, and a replay function in `spyres-replay` that calls the port and compares every output. The constraint that decides where to capture is that replay must be able to call the port without star state, so the record has to hold the routine's complete input, including configuration.
+Each new family starts with an entry in `benchmarks/fortran_mesa/replay/probes.toml` (declared `schema`, `kind = "kernel"` or `"compare_only"`, optional `[probes.config]`, `[probes.element_labels]`, and `[probes.fortran]` hook/site definitions), which both drives `replay_patch.py` and configures `spyres-replay` (`--probes`, `check`, `compare`, and `ReplayRegistry::register_declarative_kernel` when the matching Rust port lands). For caller/star-state boundaries where standalone replay is deferred, `spyres-replay compare --probes ...` aligns records across MESA and `SPYRES` immediately using only the manifest declaration.
 
-- **kap** (`kap_get`, called from `star/private/kap_support.f90:489`). Inputs (`kap/public/kap_lib.f90:161-166`): `species`, `chem_id`, `xa`, `logRho`, `logT`, `lnfree_e` and its two partials, `eta` and its two partials; outputs: `kap_fracs`, `kap`, `dlnkap_dlnRho`, `dlnkap_dlnT`, `dlnkap_dxa`, `ierr`. The opacity tables and blending controls go in a `CONFIG` line as for EOS. About 1 kB per call.
-- **net** (`net_get`, called from `star/private/net.f90:245`). Inputs (`net/public/net_lib.f90:550-558`): `x`, `temp`, `rho` and their logarithms, `abar`, `zbar`, `z2bar`, `ye`, `eta` and its partials, `rate_factors`, `weak_rate_factor`, `reaction_Qs`, `reaction_neuQs`, `screening_mode`; outputs: `eps_nuc` and its partials, `dxdt`, `d_dxdt_dRho`, `d_dxdt_dT`, `d_dxdt_dx`. The Jacobian `d_dxdt_dx` is `species x species`: about 1,000 values for `approx21`, but 240,000 for a 495-isotope network. Write it sparse (nonzero entries only) and restrict the window with a zone list (`SPYRES_REPLAY_ZONES`) for large networks. The net handle (network file, rate selections, cached rate tables) is configuration and is recorded per run.
+- **kap** (`kap_get`, called from `star/private/kap_support.f90:489`). Inputs (`kap/public/kap_lib.f90:161-166`): `species`, `chem_id` (`iv`), `xa` (`sv` or `v`), `logRho`, `logT`, `lnfree_e` and its two partials, `eta` and its two partials; outputs: `kap_fracs`, `kap`, `dlnkap_dlnRho`, `dlnkap_dlnT`, `dlnkap_dxa`, `ierr`. Opacity tables and blending controls go in `[probes.config]` (`CONFIG KAP`). About 1 kB per call.
+- **net** (`net_get`, called from `star/private/net.f90:245`). Inputs (`net/public/net_lib.f90:550-558`): `x`, `temp`, `rho` and their logarithms, `abar`, `zbar`, `z2bar`, `ye`, `eta` and its partials, `rate_factors`, `weak_rate_factor`, `reaction_Qs`, `reaction_neuQs`, `screening_mode`; outputs: `eps_nuc` and its partials, `dxdt`, `d_dxdt_dRho`, `d_dxdt_dT`, `d_dxdt_dx`. The Jacobian `d_dxdt_dx` is `species x species`: about 1,000 values for `approx21`, but 240,000 for a 495-isotope network. Declaring it as sparse (`sv`) omits `+0.0` entries automatically while preserving `-0.0`, and `SPYRES_REPLAY_ZONES` restricts captures to targeted zones on large networks. The net handle (network file, rate selections, cached rate tables) is recorded per run via `CONFIG NET`.
 

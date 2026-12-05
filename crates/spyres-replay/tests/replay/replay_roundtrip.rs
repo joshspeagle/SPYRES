@@ -10,10 +10,20 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp, clippy::unreadable_literal)]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Cursor;
+use std::path::Path;
 
-use spyres_replay::record::{MesaAd, STAR_AD_LANES};
+use spyres_replay::record::{
+    encode_sparse_vec, CaptureWriter, FieldType, MesaAd, Schema, Value,
+    STAR_AD_LANES,
+};
+use spyres_replay::registry::ReplayRegistry;
+use spyres_replay::spec::{
+    ConfigFieldSpec, ConfigSpec, ElementLabels, FamilyKind, FamilySpec,
+    ProbeManifest,
+};
 use spyres_replay::turb::{MLT_SCHEMA, TDC_SCHEMA};
 use spyres_turb::{
     set_mlt, set_tdc, MltInputs, MltOption, MltParams, TdcInputs, TdcParams,
@@ -273,4 +283,237 @@ fn negative_zero_partial_is_kept_and_distinguished_from_positive_zero() {
     diff.ad("x", &neg, &ad(1.0, &[]));
     assert_eq!(diff.mismatches.len(), 1);
     assert_eq!(diff.mismatches[0].lane, Some(7));
+}
+
+#[test]
+fn probes_toml_matches_builtin_manifest() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/fortran_mesa/replay/probes.toml");
+    let from_toml = ProbeManifest::from_file(&path).unwrap();
+    let builtin = ProbeManifest::builtin();
+
+    assert_eq!(from_toml.version, builtin.version);
+    assert_eq!(from_toml.marker, builtin.marker);
+    assert_eq!(from_toml.default_key_fields, builtin.default_key_fields);
+    assert_eq!(from_toml.families.len(), builtin.families.len());
+
+    for (name, b_spec) in &builtin.families {
+        let t_spec = from_toml
+            .get(name)
+            .unwrap_or_else(|| panic!("probes.toml missing `{name}`"));
+        assert_eq!(t_spec.kind, b_spec.kind, "{name}.kind");
+        assert_eq!(t_spec.rank, b_spec.rank, "{name}.rank");
+        assert_eq!(t_spec.key_fields, b_spec.key_fields, "{name}.key_fields");
+        assert_eq!(t_spec.fields, b_spec.fields, "{name}.fields");
+        assert_eq!(t_spec.schema, b_spec.schema, "{name}.schema");
+        assert_eq!(
+            t_spec.element_labels, b_spec.element_labels,
+            "{name}.element_labels"
+        );
+    }
+
+    let t_eos_cfg = from_toml.get("EOS").unwrap().config.as_ref().unwrap();
+    let b_eos_cfg = builtin.get("EOS").unwrap().config.as_ref().unwrap();
+    assert_eq!(t_eos_cfg.expected_names(), b_eos_cfg.expected_names());
+    assert_eq!(t_eos_cfg.fields.len(), b_eos_cfg.fields.len());
+}
+
+#[test]
+fn sparse_vec_negative_zero_is_preserved_across_roundtrip() {
+    let encoded = encode_sparse_vec(&[0.0, -0.0, 1.0]);
+    assert_eq!(encoded, "3:2:8000000000000000,3:3FF0000000000000");
+
+    let capture_text = format!(
+        "RUN\nSCHEMA SV site:i model:i solver_iter:i k:i x:sv\n\
+         SV 1 1 0 1 {encoded}\n"
+    );
+    let mut reader =
+        spyres_replay::record::CaptureReader::new(Cursor::new(capture_text));
+    let rec = reader.next_record().unwrap().unwrap();
+    let (len, entries) = rec.sparse_vec("x").unwrap();
+    assert_eq!(len, 3);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].0, 2);
+    assert_eq!(entries[0].1.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(entries[1], (3, 1.0));
+
+    let mut diff = spyres_replay::compare::CallDiff::default();
+    diff.sparse_vec("x", (len, entries), (3, &[(3, 1.0)]), |f, i| {
+        format!("{f}({})", i + 1)
+    });
+    assert_eq!(diff.mismatches.len(), 1);
+    assert_eq!(diff.mismatches[0].field, "x(2)");
+    assert_eq!(diff.mismatches[0].mesa.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(diff.mismatches[0].spyres.to_bits(), 0.0_f64.to_bits());
+}
+
+fn kap_spec_and_capture() -> (FamilySpec, Vec<u8>) {
+    let schema_str = "site:i id:i model:i solver_iter:i k:i chem_id:iv xa:sv \
+                      logRho:r out_kap:r out_jac:sv out_ierr:i";
+    let mut spec = FamilySpec::from_schema_str(
+        "KAP",
+        FamilyKind::Kernel,
+        1,
+        schema_str,
+        vec![
+            "site".into(),
+            "model".into(),
+            "solver_iter".into(),
+            "k".into(),
+        ],
+        None,
+    )
+    .unwrap();
+    spec.element_labels.insert(
+        "jac".into(),
+        ElementLabels::Named(vec![
+            "species_a".into(),
+            "species_b".into(),
+            "species_c".into(),
+        ]),
+    );
+    spec.config = Some(ConfigSpec {
+        fields: vec![
+            ConfigFieldSpec {
+                name: "zbase".into(),
+                ty: FieldType::Real,
+                count: None,
+            },
+            ConfigFieldSpec {
+                name: "kap_ctrl".into(),
+                ty: FieldType::Logical,
+                count: Some(2),
+            },
+        ],
+    });
+
+    let schema = Schema::parse(schema_str.split_whitespace()).unwrap();
+    let mut buf = Vec::new();
+    let mut writer = CaptureWriter::new(&mut buf);
+    writer
+        .write_header("synthetic KAP declarative test")
+        .unwrap();
+    writer.write_run().unwrap();
+    writer.write_schema("KAP", &schema).unwrap();
+    let zbits = format!("{:016X}", 0.02_f64.to_bits());
+    writer
+        .write_config(
+            "KAP",
+            &[
+                ("zbase", &zbits),
+                ("kap_ctrl(1)", "T"),
+                ("kap_ctrl(2)", "F"),
+            ],
+        )
+        .unwrap();
+
+    let chem = Value::IntVec(vec![1, 4, 12]);
+    let xa = Value::SparseVec {
+        len: 3,
+        entries: vec![(1, 0.7), (3, 0.02)],
+    };
+    let jac_ok = Value::SparseVec {
+        len: 3,
+        entries: vec![(2, 1.5)],
+    };
+    let jac_bad = Value::SparseVec {
+        len: 3,
+        entries: vec![(2, f64::from_bits(1.5_f64.to_bits() ^ 1))],
+    };
+    for (k, jac) in [(5, &jac_ok), (6, &jac_bad)] {
+        writer
+            .write_record(
+                "KAP",
+                &[
+                    ("site", &Value::Int(10)),
+                    ("id", &Value::Int(1)),
+                    ("model", &Value::Int(1)),
+                    ("solver_iter", &Value::Int(0)),
+                    ("k", &Value::Int(k)),
+                    ("chem_id", &chem),
+                    ("xa", &xa),
+                    ("logRho", &Value::Real(-3.0)),
+                    ("out_kap", &Value::Real(4.2)),
+                    ("out_jac", jac),
+                    ("out_ierr", &Value::Int(0)),
+                ],
+            )
+            .unwrap();
+    }
+    let _ = writer.into_inner().unwrap();
+    (spec, buf)
+}
+
+#[test]
+fn declarative_kap_kernel_roundtrips_config_int_vec_and_sparse_vec() {
+    let (spec, buf) = kap_spec_and_capture();
+
+    let mut reg = ReplayRegistry::builtin();
+    reg.register_declarative_kernel(spec, |rec| {
+        assert_eq!(rec.int_vec("chem_id")?, &[1, 4, 12]);
+        let (_, entries) = rec.sparse_vec("xa")?;
+        assert_eq!(entries.len(), 2);
+        let mut outs = BTreeMap::new();
+        outs.insert("out_kap".into(), Value::Real(4.2));
+        outs.insert(
+            "out_jac".into(),
+            Value::SparseVec {
+                len: 3,
+                entries: vec![(2, 1.5)],
+            },
+        );
+        outs.insert("out_ierr".into(), Value::Int(0));
+        Ok(outs)
+    });
+
+    let chk = reg.check(Cursor::new(&buf)).unwrap();
+    assert!(chk.is_ok(), "{:?}", chk.issues);
+    assert!(chk.families["KAP"].has_handler);
+    assert_eq!(chk.families["KAP"].config_count, 1);
+    assert_eq!(chk.families["KAP"].records, 2);
+
+    let summary = reg.replay(Cursor::new(&buf)).unwrap();
+    assert!(!summary.all_identical());
+    let kap = &summary.families["KAP"];
+    assert_eq!((kap.calls, kap.identical), (2, 1));
+    let (ctx, diff) = kap.first.as_ref().unwrap();
+    assert!(ctx.contains("k=6"), "{ctx}");
+    assert_eq!(diff.mismatches.len(), 1);
+    assert_eq!(diff.mismatches[0].field, "jac(species_b)");
+}
+
+#[test]
+fn declared_kernel_without_rust_handler_tracks_unimplemented_family() {
+    let manifest = ProbeManifest::from_toml_str(
+        r#"
+version = 1
+
+[[probes]]
+family = "NET"
+kind = "kernel"
+schema = "site:i id:i model:i solver_iter:i k:i temp:r out_eps:r out_ierr:i"
+"#,
+    )
+    .unwrap();
+    let capture_text = format!(
+        "RUN\n\
+         SCHEMA NET site:i id:i model:i solver_iter:i k:i temp:r out_eps:r \
+         out_ierr:i\n\
+         NET 11 1 2 0 1 {r} {r} 0\n",
+        r = spyres_replay::record::encode_real(1.0)
+    );
+
+    let mut reg = ReplayRegistry::builtin();
+    reg.register_manifest(manifest.clone());
+    let chk = reg.check(Cursor::new(&capture_text)).unwrap();
+    assert!(chk.is_ok(), "{:?}", chk.issues);
+    assert!(!chk.families["NET"].has_handler);
+
+    let summary = spyres_replay::replay_with_manifest(
+        Cursor::new(&capture_text),
+        manifest,
+    )
+    .unwrap();
+    assert_eq!(summary.unimplemented_families.get("NET"), Some(&1));
+    assert!(!summary.all_identical());
 }

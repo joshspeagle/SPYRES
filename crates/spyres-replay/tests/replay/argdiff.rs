@@ -8,8 +8,13 @@
 
 use std::io::Cursor;
 
-use spyres_replay::argdiff::compare_captures;
-use spyres_replay::record::{encode_ad, encode_real, MesaAd, STAR_AD_LANES};
+use spyres_replay::argdiff::{
+    compare_captures, compare_captures_with, CompareConfig,
+};
+use spyres_replay::record::{
+    encode_ad, encode_real, encode_sparse_vec, MesaAd, STAR_AD_LANES,
+};
+use spyres_replay::spec::ProbeManifest;
 
 const SCHEMA: &str =
     "SCHEMA GETR site:i id:i model:i solver_iter:i k:i x:r y:a out_z:a\n";
@@ -153,4 +158,79 @@ fn field_written_as_not_available_is_listed_not_compared() {
     .unwrap();
     assert_eq!(s.unavailable["GETR.x (SPYRES)"], 1);
     assert_eq!(s.families["GETR"].identical, 1);
+}
+
+#[test]
+fn declarative_compare_only_family_uses_custom_key_fields_rank_and_labels() {
+    let manifest = ProbeManifest::from_toml_str(
+        r#"
+version = 1
+
+[[probes]]
+family = "KAP_ARGS"
+kind = "compare_only"
+rank = 0
+key_fields = ["model", "k", "species"]
+schema = "model:i k:i species:i chem_id:iv out_kap:r out_jac:sv"
+
+  [probes.element_labels.jac]
+  kind = "named"
+  names = ["J_rho", "J_T"]
+
+[[probes]]
+family = "KAP"
+kind = "kernel"
+rank = 1
+key_fields = ["model", "k", "species"]
+schema = "model:i k:i species:i out_val:r"
+"#,
+    )
+    .unwrap();
+    let cfg = CompareConfig::new(manifest);
+
+    let mesa = format!(
+        "RUN\n\
+         SCHEMA KAP model:i k:i species:i out_val:r\n\
+         SCHEMA KAP_ARGS model:i k:i species:i chem_id:iv out_kap:r out_jac:sv\n\
+         KAP_ARGS 1 1 1 1,4 {one} {sv_neg_zero}\n\
+         KAP 2 5 3 {one}\n\
+         KAP_ARGS 2 5 3 1,4 {one} {sv_a}\n",
+        one = encode_real(1.0),
+        sv_neg_zero = encode_sparse_vec(&[0.0, -0.0]),
+        sv_a = encode_sparse_vec(&[2.0, 3.0]),
+    );
+    let spyres = format!(
+        "RUN\n\
+         SCHEMA KAP model:i k:i species:i out_val:r\n\
+         SCHEMA KAP_ARGS model:i k:i species:i chem_id:iv out_kap:r out_jac:sv\n\
+         KAP_ARGS 1 1 1 1,4 {one} {sv_pos_zero}\n\
+         KAP 2 5 3 {two}\n\
+         KAP_ARGS 2 5 3 1,4 {one} {sv_b}\n",
+        one = encode_real(1.0),
+        two = encode_real(2.0),
+        sv_pos_zero = encode_sparse_vec(&[0.0, 0.0]),
+        sv_b = encode_sparse_vec(&[2.0, f64::from_bits(3.0_f64.to_bits() ^ 1)]),
+    );
+
+    let s = compare_captures_with(Cursor::new(mesa), Cursor::new(spyres), &cfg)
+        .unwrap();
+    assert!(!s.all_identical());
+    assert_eq!(s.signed_zero_calls, 1);
+    assert_eq!(
+        (
+            s.families["KAP_ARGS"].matched,
+            s.families["KAP_ARGS"].identical
+        ),
+        (2, 1)
+    );
+    assert_eq!(
+        (s.families["KAP"].matched, s.families["KAP"].identical),
+        (1, 0)
+    );
+    assert!(s.fields.contains_key("KAP_ARGS.out jac(J_T)"));
+    let (_, first_ctx, _) = s.first.as_ref().unwrap();
+    assert!(
+        first_ctx.starts_with("KAP_ARGS model=2 k=5 species=3"),
+        "{first_ctx}"
+    );
 }

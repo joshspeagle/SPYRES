@@ -12,15 +12,18 @@
 //! ([`spyres_eos::eos_dt_get_zones_with_logs`]) on the captured inputs and
 //! compares every result bit for bit.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use spyres_eos::{
     eos_dt_get_zones_with_logs, EosConfig, HelmTable, SkyeSolidMixingRule,
     NUM_EOS_BASIC_RESULTS, NUM_EOS_D_DXA_RESULTS,
 };
 
 use crate::compare::CallDiff;
-use crate::record::{FormatError, Record, Value};
+use crate::record::{FieldType, FormatError, Record, Value};
+use crate::registry::{KernelHandler, ReplayRegistry};
+use crate::spec::{
+    ConfigFieldSpec, ConfigMap, ConfigSpec, ElementLabels, FamilyKind,
+    FamilySpec, DEFAULT_KEY_FIELDS,
+};
 use crate::turb::Replayed;
 
 /// `SCHEMA EOS` field list of `replay_patch.py` (`EOS_SCHEMA`).
@@ -63,173 +66,191 @@ pub const EOS_RESULT_NAMES: [&str; NUM_EOS_BASIC_RESULTS] = [
 /// without evaluating the EOS (`star/private/eos_support.f90:70-76`).
 const LOG_RHO_FLOOR: f64 = -25.0;
 
-/// Scalar controls of the `CONFIG EOS` line (`EOS_CONFIG_FIELDS` of
+/// Declarative controls of the `CONFIG EOS` line (`EOS_CONFIG_FIELDS` of
 /// `replay_patch.py`), in its order.
-const SCALAR_CONTROLS: &[&str] = &[
-    "Z_all_HELM",
-    "logT_all_HELM",
-    "logT_low_all_HELM",
-    "coulomb_temp_cut_HELM",
-    "coulomb_den_cut_HELM",
-    "use_OPAL_SCVH",
-    "logT_low_all_SCVH",
-    "logT_all_OPAL",
-    "logRho1_OPAL_SCVH_limit",
-    "logRho2_OPAL_SCVH_limit",
-    "logRho_min_OPAL_SCVH_limit",
-    "logQ_max_OPAL_SCVH",
-    "logQ_min_OPAL_SCVH",
-    "Z_all_OPAL",
-    "use_FreeEOS",
-    "logQ_max_FreeEOS_hi",
-    "logQ_max_FreeEOS_lo",
-    "logQ_min_FreeEOS_hi",
-    "logQ_min_FreeEOS_lo",
-    "logRho_min_FreeEOS_hi",
-    "logRho_min_FreeEOS_lo",
-    "logRho_max_FreeEOS_hi",
-    "logRho_max_FreeEOS_lo",
-    "logT_min_FreeEOS_hi",
-    "logT_min_FreeEOS_lo",
-    "logT_max_FreeEOS_hi",
-    "logT_max_FreeEOS_lo",
-    "logQ_cut_FreeEOS_lo_Z_max",
-    "logQ_cut_lo_Z_FreeEOS_hi",
-    "logQ_cut_lo_Z_FreeEOS_lo",
-    "logQ_cut_hi_Z_FreeEOS_hi",
-    "logQ_cut_hi_Z_FreeEOS_lo",
-    "logRho_cut_FreeEOS_hi",
-    "logRho_cut_FreeEOS_lo",
-    "logT_cut_FreeEOS_hi",
-    "logT_cut_FreeEOS_lo",
-    "use_CMS",
-    "CMS_use_fixed_composition",
-    "CMS_fixed_composition_index",
-    "max_Z_for_any_CMS",
-    "max_Z_for_all_CMS",
-    "logQ_max_for_any_CMS",
-    "logQ_max_for_all_CMS",
-    "logQ_min_for_any_CMS",
-    "logQ_min_for_all_CMS",
-    "logRho_max_for_all_CMS",
-    "logRho_max_for_any_CMS",
-    "logRho_min_for_all_CMS",
-    "logRho_min_for_any_CMS",
-    "logT_max_for_all_CMS",
-    "logT_max_for_any_CMS",
-    "logT_min_for_all_CMS",
-    "logT_min_for_any_CMS",
-    "logT_max_for_all_CMS_pure_He",
-    "logT_max_for_any_CMS_pure_He",
-    "use_PC",
-    "mass_fraction_limit_for_PC",
-    "logRho1_PC_limit",
-    "logRho2_PC_limit",
-    "PC_use_Gamma_limit_instead_of_T",
-    "logT1_PC_limit",
-    "logT2_PC_limit",
-    "log_Gamma_e_all_HELM",
-    "Gamma_e_all_HELM",
-    "log_Gamma_e_all_PC",
-    "tiny_fuzz",
-    "PC_Gamma_start_crystal",
-    "PC_Gamma_full_crystal",
-    "use_Skye",
-    "Skye_use_ion_offsets",
-    "mass_fraction_limit_for_Skye",
-    "Skye_min_gamma_for_solid",
-    "Skye_max_gamma_for_liquid",
-    "Skye_solid_mixing_rule",
-    "use_simple_Skye_blends",
-    "logRho_min_for_any_Skye",
-    "logRho_min_for_all_Skye",
-    "logT_min_for_any_Skye",
-    "logT_min_for_all_Skye",
-    "include_radiation",
-    "include_elec_pos",
-    "eosDT_use_linear_interp_for_X",
-    "eosDT_use_linear_interp_to_HELM",
-    "eosDT_file_prefix",
-    "okay_to_convert_ierr_to_skip",
-    "use_other_eos_component",
-    "use_other_eos_results",
-    "dbg",
+const EOS_CONFIG_ENTRIES: &[(&str, FieldType, Option<usize>)] = &[
+    ("Z_all_HELM", FieldType::Real, None),
+    ("logT_all_HELM", FieldType::Real, None),
+    ("logT_low_all_HELM", FieldType::Real, None),
+    ("coulomb_temp_cut_HELM", FieldType::Real, None),
+    ("coulomb_den_cut_HELM", FieldType::Real, None),
+    ("use_OPAL_SCVH", FieldType::Logical, None),
+    ("logT_low_all_SCVH", FieldType::Real, None),
+    ("logT_all_OPAL", FieldType::Real, None),
+    ("logRho1_OPAL_SCVH_limit", FieldType::Real, None),
+    ("logRho2_OPAL_SCVH_limit", FieldType::Real, None),
+    ("logRho_min_OPAL_SCVH_limit", FieldType::Real, None),
+    ("logQ_max_OPAL_SCVH", FieldType::Real, None),
+    ("logQ_min_OPAL_SCVH", FieldType::Real, None),
+    ("Z_all_OPAL", FieldType::Real, None),
+    ("use_FreeEOS", FieldType::Logical, None),
+    ("logQ_max_FreeEOS_hi", FieldType::Real, None),
+    ("logQ_max_FreeEOS_lo", FieldType::Real, None),
+    ("logQ_min_FreeEOS_hi", FieldType::Real, None),
+    ("logQ_min_FreeEOS_lo", FieldType::Real, None),
+    ("logRho_min_FreeEOS_hi", FieldType::Real, None),
+    ("logRho_min_FreeEOS_lo", FieldType::Real, None),
+    ("logRho_max_FreeEOS_hi", FieldType::Real, None),
+    ("logRho_max_FreeEOS_lo", FieldType::Real, None),
+    ("logT_min_FreeEOS_hi", FieldType::Real, None),
+    ("logT_min_FreeEOS_lo", FieldType::Real, None),
+    ("logT_max_FreeEOS_hi", FieldType::Real, None),
+    ("logT_max_FreeEOS_lo", FieldType::Real, None),
+    ("logQ_cut_FreeEOS_lo_Z_max", FieldType::Real, None),
+    ("logQ_cut_lo_Z_FreeEOS_hi", FieldType::Real, None),
+    ("logQ_cut_lo_Z_FreeEOS_lo", FieldType::Real, None),
+    ("logQ_cut_hi_Z_FreeEOS_hi", FieldType::Real, None),
+    ("logQ_cut_hi_Z_FreeEOS_lo", FieldType::Real, None),
+    ("logRho_cut_FreeEOS_hi", FieldType::Real, None),
+    ("logRho_cut_FreeEOS_lo", FieldType::Real, None),
+    ("logT_cut_FreeEOS_hi", FieldType::Real, None),
+    ("logT_cut_FreeEOS_lo", FieldType::Real, None),
+    ("suffix_for_FreeEOS_Z", FieldType::Str, Some(15)),
+    ("use_CMS", FieldType::Logical, None),
+    ("CMS_use_fixed_composition", FieldType::Logical, None),
+    ("CMS_fixed_composition_index", FieldType::Int, None),
+    ("max_Z_for_any_CMS", FieldType::Real, None),
+    ("max_Z_for_all_CMS", FieldType::Real, None),
+    ("logQ_max_for_any_CMS", FieldType::Real, None),
+    ("logQ_max_for_all_CMS", FieldType::Real, None),
+    ("logQ_min_for_any_CMS", FieldType::Real, None),
+    ("logQ_min_for_all_CMS", FieldType::Real, None),
+    ("logRho_max_for_all_CMS", FieldType::Real, None),
+    ("logRho_max_for_any_CMS", FieldType::Real, None),
+    ("logRho_min_for_all_CMS", FieldType::Real, None),
+    ("logRho_min_for_any_CMS", FieldType::Real, None),
+    ("logT_max_for_all_CMS", FieldType::Real, None),
+    ("logT_max_for_any_CMS", FieldType::Real, None),
+    ("logT_min_for_all_CMS", FieldType::Real, None),
+    ("logT_min_for_any_CMS", FieldType::Real, None),
+    ("logT_max_for_all_CMS_pure_He", FieldType::Real, None),
+    ("logT_max_for_any_CMS_pure_He", FieldType::Real, None),
+    ("use_PC", FieldType::Logical, None),
+    ("mass_fraction_limit_for_PC", FieldType::Real, None),
+    ("logRho1_PC_limit", FieldType::Real, None),
+    ("logRho2_PC_limit", FieldType::Real, None),
+    ("PC_use_Gamma_limit_instead_of_T", FieldType::Logical, None),
+    ("logT1_PC_limit", FieldType::Real, None),
+    ("logT2_PC_limit", FieldType::Real, None),
+    ("log_Gamma_e_all_HELM", FieldType::Real, None),
+    ("Gamma_e_all_HELM", FieldType::Real, None),
+    ("log_Gamma_e_all_PC", FieldType::Real, None),
+    ("tiny_fuzz", FieldType::Real, None),
+    ("PC_Gamma_start_crystal", FieldType::Real, None),
+    ("PC_Gamma_full_crystal", FieldType::Real, None),
+    ("use_Skye", FieldType::Logical, None),
+    ("Skye_use_ion_offsets", FieldType::Logical, None),
+    ("mass_fraction_limit_for_Skye", FieldType::Real, None),
+    ("Skye_min_gamma_for_solid", FieldType::Real, None),
+    ("Skye_max_gamma_for_liquid", FieldType::Real, None),
+    ("Skye_solid_mixing_rule", FieldType::Str, None),
+    ("use_simple_Skye_blends", FieldType::Logical, None),
+    ("logRho_min_for_any_Skye", FieldType::Real, None),
+    ("logRho_min_for_all_Skye", FieldType::Real, None),
+    ("logT_min_for_any_Skye", FieldType::Real, None),
+    ("logT_min_for_all_Skye", FieldType::Real, None),
+    ("include_radiation", FieldType::Logical, None),
+    ("include_elec_pos", FieldType::Logical, None),
+    ("eosDT_use_linear_interp_for_X", FieldType::Logical, None),
+    ("eosDT_use_linear_interp_to_HELM", FieldType::Logical, None),
+    ("eosDT_file_prefix", FieldType::Str, None),
+    ("okay_to_convert_ierr_to_skip", FieldType::Logical, None),
+    ("use_other_eos_component", FieldType::Logical, None),
+    ("use_other_eos_results", FieldType::Logical, None),
+    ("dbg", FieldType::Logical, None),
+    ("eos_ctrl", FieldType::Real, Some(10)),
+    ("eos_integer_ctrl", FieldType::Int, Some(10)),
+    ("eos_logical_ctrl", FieldType::Logical, Some(10)),
+    ("eos_character_ctrl", FieldType::Str, Some(10)),
 ];
 
-/// Array controls of the `CONFIG EOS` line, written as `name(i)`.
-const ARRAY_CONTROLS: &[(&str, usize)] = &[
-    ("suffix_for_FreeEOS_Z", 15),
-    ("eos_ctrl", 10),
-    ("eos_integer_ctrl", 10),
-    ("eos_logical_ctrl", 10),
-    ("eos_character_ctrl", 10),
-];
-
-/// Every control name the `CONFIG EOS` line must carry.
-fn expected_controls() -> BTreeSet<String> {
-    let mut names: BTreeSet<String> =
-        SCALAR_CONTROLS.iter().map(ToString::to_string).collect();
-    for (name, count) in ARRAY_CONTROLS {
-        for i in 1..=*count {
-            names.insert(format!("{name}({i})"));
-        }
-    }
-    names
-}
-
-/// Raw `CONFIG EOS` entries by control name.
-struct Controls(BTreeMap<String, String>);
-
-impl Controls {
-    fn raw(&self, name: &str) -> Result<&str, FormatError> {
-        self.0.get(name).map(String::as_str).ok_or_else(|| {
-            FormatError(format!("CONFIG EOS: no control `{name}`"))
-        })
-    }
-
-    fn real(&self, name: &str) -> Result<f64, FormatError> {
-        let tok = self.raw(name)?;
-        u64::from_str_radix(tok, 16)
-            .map(f64::from_bits)
-            .map_err(|e| {
-                FormatError(format!("CONFIG EOS: {name}=`{tok}`: {e}"))
+/// Declarative `CONFIG EOS` control specification.
+#[must_use]
+pub fn eos_config_spec() -> ConfigSpec {
+    ConfigSpec {
+        fields: EOS_CONFIG_ENTRIES
+            .iter()
+            .map(|&(name, ty, count)| ConfigFieldSpec {
+                name: name.to_string(),
+                ty,
+                count,
             })
-    }
-
-    fn logical(&self, name: &str) -> Result<bool, FormatError> {
-        match self.raw(name)? {
-            "T" => Ok(true),
-            "F" => Ok(false),
-            tok => Err(FormatError(format!(
-                "CONFIG EOS: {name}=`{tok}` is not T or F"
-            ))),
-        }
-    }
-
-    fn int(&self, name: &str) -> Result<i64, FormatError> {
-        let tok = self.raw(name)?;
-        tok.parse().map_err(|e| {
-            FormatError(format!("CONFIG EOS: {name}=`{tok}`: {e}"))
-        })
-    }
-
-    /// A string control: `'...'` with blanks written as `~`, trimmed.
-    fn string(&self, name: &str) -> Result<String, FormatError> {
-        let tok = self.raw(name)?;
-        let inner = tok
-            .strip_prefix('\'')
-            .and_then(|t| t.strip_suffix('\''))
-            .ok_or_else(|| {
-            FormatError(format!("CONFIG EOS: {name}=`{tok}` not quoted"))
-        })?;
-        Ok(inner.replace('~', " ").trim().to_string())
+            .collect(),
     }
 }
 
-fn unsupported(name: &str, value: &str, why: &str) -> FormatError {
-    FormatError(format!(
-        "CONFIG EOS: {name} = {value} is not replayable: {why}"
-    ))
+/// Declarative specification of the built-in `EOS` record family.
+///
+/// # Panics
+/// Never panics unless the compile-time `EOS_SCHEMA` constant is invalid.
+#[must_use]
+pub fn eos_spec() -> FamilySpec {
+    let mut spec = FamilySpec::from_schema_str(
+        "EOS",
+        FamilyKind::Kernel,
+        1,
+        EOS_SCHEMA,
+        DEFAULT_KEY_FIELDS.iter().map(ToString::to_string).collect(),
+        None,
+    )
+    .expect("built-in EOS_SCHEMA is valid");
+    let names: Vec<String> =
+        EOS_RESULT_NAMES.iter().map(ToString::to_string).collect();
+    spec.element_labels
+        .insert("res".into(), ElementLabels::Named(names.clone()));
+    spec.element_labels
+        .insert("d_dlnd".into(), ElementLabels::Named(names.clone()));
+    spec.element_labels
+        .insert("d_dlnT".into(), ElementLabels::Named(names));
+    spec.element_labels.insert(
+        "d_dxa".into(),
+        ElementLabels::Grouped {
+            groups: vec!["lnPgas".to_string(), "lnE".to_string()],
+            group_label: "species".to_string(),
+        },
+    );
+    spec.config = Some(eos_config_spec());
+    spec
+}
+
+/// Registers the built-in `EOS` kernel handler on `reg`.
+pub(crate) fn register_builtin(reg: &mut ReplayRegistry) {
+    reg.register_kernel("EOS", Box::new(EosHandler::default()));
+}
+
+#[derive(Default)]
+struct EosHandler {
+    cfg: Option<EosConfig>,
+    helm: Option<&'static HelmTable>,
+}
+
+impl KernelHandler for EosHandler {
+    fn configure(&mut self, cfg: &ConfigMap) -> Result<(), FormatError> {
+        self.cfg = Some(eos_config_from_map(cfg)?);
+        Ok(())
+    }
+
+    fn replay(
+        &mut self,
+        rec: &Record,
+        _spec: &FamilySpec,
+    ) -> Result<Replayed, FormatError> {
+        let cfg = self.cfg.as_ref().ok_or_else(|| {
+            FormatError(format!(
+                "line {}: EOS record before any CONFIG EOS line",
+                rec.line
+            ))
+        })?;
+        let ht = if let Some(h) = self.helm {
+            h
+        } else {
+            let h = HelmTable::builtin()
+                .map_err(|e| FormatError(format!("HELM table: {e}")))?;
+            self.helm = Some(h);
+            h
+        };
+        replay_eos(rec, cfg, ht)
+    }
 }
 
 /// Builds the [`EosConfig`] of a `CONFIG EOS` line (the tokens after
@@ -246,40 +267,28 @@ fn unsupported(name: &str, value: &str, why: &str) -> FormatError {
 /// Returns [`FormatError`] for a malformed entry, a duplicated, unknown or
 /// missing control, or a control value `SPYRES` does not support
 /// (`use_other_eos_*`, `dbg`, non-bundled table files).
-#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
 pub fn eos_config_from_config<'a>(
     tokens: impl Iterator<Item = &'a str>,
 ) -> Result<EosConfig, FormatError> {
-    let mut map = BTreeMap::new();
-    for tok in tokens {
-        let (name, value) = tok.split_once('=').ok_or_else(|| {
-            FormatError(format!("CONFIG EOS: entry `{tok}` lacks `=`"))
-        })?;
-        if map.insert(name.to_string(), value.to_string()).is_some() {
-            return Err(FormatError(format!(
-                "CONFIG EOS: control `{name}` given twice"
-            )));
-        }
-    }
-    let expected = expected_controls();
-    if let Some(extra) = map.keys().find(|k| !expected.contains(*k)) {
-        return Err(FormatError(format!(
-            "CONFIG EOS: unknown control `{extra}`"
-        )));
-    }
-    if let Some(missing) = expected.iter().find(|k| !map.contains_key(*k)) {
-        return Err(FormatError(format!("CONFIG EOS: no control `{missing}`")));
-    }
-    let c = Controls(map);
+    let c = eos_config_spec().parse_tokens("EOS", tokens)?;
+    eos_config_from_map(&c)
+}
 
+/// Builds an [`EosConfig`] from a validated [`ConfigMap`].
+///
+/// # Errors
+/// Returns [`FormatError`] if required controls are missing or contain
+/// non-replayable values (`use_other_eos_*`, `dbg`, non-bundled table files).
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+pub fn eos_config_from_map(c: &ConfigMap) -> Result<EosConfig, FormatError> {
     for name in ["use_other_eos_component", "use_other_eos_results", "dbg"] {
         if c.logical(name)? {
-            return Err(unsupported(name, "T", "hook or debug path"));
+            return Err(c.unsupported(name, "T", "hook or debug path"));
         }
     }
     let prefix = c.string("eosDT_file_prefix")?;
     if prefix != "mesa" {
-        return Err(unsupported(
+        return Err(c.unsupported(
             "eosDT_file_prefix",
             &prefix,
             "only the bundled 'mesa' tables exist",
@@ -290,7 +299,7 @@ pub fn eos_config_from_config<'a>(
         let s = c.string(&name)?;
         let expected = if i >= 13 { "_CO" } else { "" };
         if s != expected {
-            return Err(unsupported(
+            return Err(c.unsupported(
                 &name,
                 &s,
                 "only the bundled FreeEOS tables exist",
@@ -433,7 +442,7 @@ pub fn eos_config_from_config<'a>(
         "PC" => SkyeSolidMixingRule::Pc,
         "Ogata" => SkyeSolidMixingRule::Ogata,
         other => {
-            return Err(unsupported(
+            return Err(c.unsupported(
                 "Skye_solid_mixing_rule",
                 other,
                 "expected 'PC' or 'Ogata'",
@@ -520,9 +529,7 @@ fn compare_vec(diff: &mut CallDiff, field: &str, mesa: &[f64], flex: &[f64]) {
         diff.discrete(&format!("{field} length"), &mesa.len(), &flex.len());
         return;
     }
-    for (i, (a, b)) in mesa.iter().zip(flex).enumerate() {
-        diff.real(&element_name(field, i), *a, *b);
-    }
+    diff.real_vec(field, mesa, flex, element_name);
 }
 
 /// Replays one `EOS` record with the configuration of the run's

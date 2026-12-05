@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Capture-file format of the MESA record/replay overlay (`#552`).
 //!
-//! A capture file is plain text, one record per line, written by the overlay
-//! of `benchmarks/fortran_mesa/replay/replay_patch.py`:
+//! Record format:
 //!
 //! ```text
 //! # <provenance header lines>
@@ -14,12 +13,16 @@
 //!
 //! Field types are `i` (integer), `l` (logical `T`/`F`), `s` (string without
 //! blanks), `r` (`real(dp)` as its IEEE-754 binary64 bit pattern in
-//! hexadecimal) and `a` (`auto_diff_real_star_order1`: the value's bit
-//! pattern followed by `/<lane>:<bits>` for every nonzero-bit `d1Array`
-//! lane, 1-based, of [`STAR_AD_LANES`]).
+//! hexadecimal), `a` (`auto_diff_real_star_order1`: the value's bit pattern
+//! followed by `/<lane>:<bits>` for every nonzero-bit `d1Array` lane, 1-based,
+//! of [`STAR_AD_LANES`]), `v` (`real(dp)` vector, bit patterns joined by
+//! commas), `iv` (`integer` vector joined by commas), and `sv` (sparse
+//! `real(dp)` vector `<len>` or `<len>:<idx>=<bits>,...` with 1-based sorted
+//! indices for every non-`+0.0` entry).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::io::Write;
 
 use spyres_autodiff::DualOrder1;
 
@@ -63,10 +66,33 @@ pub enum FieldType {
     Ad,
     /// `real(dp)` vector, bit patterns joined by commas (`v`).
     Vec,
+    /// Integer vector joined by commas (`iv`).
+    IntVec,
+    /// Sparse `real(dp)` vector (`sv`): `<len>` or `<len>:<idx>:<bits>,...`.
+    SparseVec,
 }
 
 impl FieldType {
-    fn parse(code: &str) -> Result<Self, FormatError> {
+    /// Short schema type code (`i`, `l`, `s`, `r`, `a`, `v`, `iv`, `sv`).
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Int => "i",
+            Self::Logical => "l",
+            Self::Str => "s",
+            Self::Real => "r",
+            Self::Ad => "a",
+            Self::Vec => "v",
+            Self::IntVec => "iv",
+            Self::SparseVec => "sv",
+        }
+    }
+
+    /// Parses a schema type code.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] when `code` is not a supported field type.
+    pub fn parse(code: &str) -> Result<Self, FormatError> {
         match code {
             "i" => Ok(Self::Int),
             "l" => Ok(Self::Logical),
@@ -74,6 +100,8 @@ impl FieldType {
             "r" => Ok(Self::Real),
             "a" => Ok(Self::Ad),
             "v" => Ok(Self::Vec),
+            "iv" => Ok(Self::IntVec),
+            "sv" => Ok(Self::SparseVec),
             _ => Err(FormatError(format!("unknown field type `{code}`"))),
         }
     }
@@ -94,8 +122,88 @@ pub enum Value {
     Ad(Box<MesaAd>),
     /// Real vector, exact bits.
     Vec(Vec<f64>),
+    /// Integer vector.
+    IntVec(Vec<i64>),
+    /// Sparse real vector: logical length and 1-based `(index, value)`
+    /// entries for non-`+0.0` bits in ascending index order.
+    SparseVec {
+        /// Logical length of the dense vector.
+        len: usize,
+        /// Non-`+0.0` `(1-based index, value)` pairs sorted by index.
+        entries: Vec<(usize, f64)>,
+    },
     /// `NA`: the writer had no value for this field (any type).
     Missing,
+}
+
+impl Value {
+    /// Matches `self` against `expected`, allowing [`Value::Missing`] for any
+    /// declared type.
+    #[must_use]
+    pub fn matches_type(&self, expected: FieldType) -> bool {
+        matches!(
+            (self, expected),
+            (Self::Missing, _)
+                | (Self::Int(_), FieldType::Int)
+                | (Self::Logical(_), FieldType::Logical)
+                | (Self::Str(_), FieldType::Str)
+                | (Self::Real(_), FieldType::Real)
+                | (Self::Ad(_), FieldType::Ad)
+                | (Self::Vec(_), FieldType::Vec)
+                | (Self::IntVec(_), FieldType::IntVec)
+                | (Self::SparseVec { .. }, FieldType::SparseVec)
+        )
+    }
+
+    /// Serializes this value in capture-file token format.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if a string contains whitespace/is empty or a
+    /// dense vector is empty (which cannot be represented as a single
+    /// whitespace-separated token).
+    pub fn encode(&self) -> Result<String, FormatError> {
+        match self {
+            Self::Missing => Ok(NOT_AVAILABLE.to_string()),
+            Self::Int(v) => Ok(v.to_string()),
+            Self::Logical(v) => Ok(if *v { "T" } else { "F" }.to_string()),
+            Self::Str(s) => {
+                if s.is_empty() || s.chars().any(char::is_whitespace) {
+                    return Err(FormatError(format!(
+                        "string field `{s}` must be non-empty without whitespace"
+                    )));
+                }
+                Ok(s.clone())
+            }
+            Self::Real(v) => Ok(encode_real(*v)),
+            Self::Ad(ad) => Ok(encode_ad(ad)),
+            Self::Vec(vs) => {
+                if vs.is_empty() {
+                    return Err(FormatError(
+                        "dense vector field cannot be empty".to_string(),
+                    ));
+                }
+                Ok(encode_vec(vs))
+            }
+            Self::IntVec(vs) => {
+                if vs.is_empty() {
+                    return Err(FormatError(
+                        "integer vector field cannot be empty".to_string(),
+                    ));
+                }
+                Ok(encode_int_vec(vs))
+            }
+            Self::SparseVec { len, entries } => {
+                for &(idx, _) in entries {
+                    if idx == 0 || idx > *len {
+                        return Err(FormatError(format!(
+                            "sparse index {idx} out of range 1..={len}"
+                        )));
+                    }
+                }
+                Ok(encode_sparse_entries(*len, entries))
+            }
+        }
+    }
 }
 
 /// Ordered field list of one record family, from its `SCHEMA` line.
@@ -121,6 +229,16 @@ impl Schema {
             fields.push((name.to_string(), FieldType::parse(code)?));
         }
         Ok(Self { fields })
+    }
+
+    /// Formats this schema as `<name>:<type> ...`.
+    #[must_use]
+    pub fn format_fields(&self) -> String {
+        self.fields
+            .iter()
+            .map(|(n, ty)| format!("{n}:{}", ty.code()))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Checks that this schema lists exactly `expected` (as written in the
@@ -189,10 +307,102 @@ pub fn encode_vec(x: &[f64]) -> String {
         .join(",")
 }
 
+/// Encodes an integer vector as the overlay does (`iv`).
+#[must_use]
+pub fn encode_int_vec(x: &[i64]) -> String {
+    x.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Encodes a dense slice as a sparse vector (`sv`): `<len>` if all entries are
+/// `+0.0`, else `<len>:<1-based idx>:<bits>,...` (preserving `-0.0`).
+#[must_use]
+pub fn encode_sparse_vec(x: &[f64]) -> String {
+    let entries: Vec<(usize, f64)> = x
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.to_bits() != 0)
+        .map(|(i, v)| (i + 1, *v))
+        .collect();
+    encode_sparse_entries(x.len(), &entries)
+}
+
+/// Encodes pre-filtered `(1-based index, value)` pairs as a sparse vector (`sv`).
+#[must_use]
+pub fn encode_sparse_entries(len: usize, entries: &[(usize, f64)]) -> String {
+    use std::fmt::Write as _;
+    let mut non_zero: BTreeMap<usize, f64> = BTreeMap::new();
+    for &(idx, val) in entries {
+        if val.to_bits() != 0 {
+            non_zero.insert(idx, val);
+        }
+    }
+    if non_zero.is_empty() {
+        return len.to_string();
+    }
+    let mut s = format!("{len}:");
+    for (pos, (idx, val)) in non_zero.iter().enumerate() {
+        if pos > 0 {
+            s.push(',');
+        }
+        let _ = write!(s, "{idx}:{}", encode_real(*val));
+    }
+    s
+}
+
 fn bits(tok: &str) -> Result<f64, FormatError> {
     u64::from_str_radix(tok, 16)
         .map(f64::from_bits)
         .map_err(|e| FormatError(format!("bad hex `{tok}`: {e}")))
+}
+
+fn parse_sparse_vec(
+    line: usize,
+    name: &str,
+    tok: &str,
+) -> Result<(usize, Vec<(usize, f64)>), FormatError> {
+    let (len_str, rest) = match tok.split_once(':') {
+        Some((l, r)) => (l, Some(r)),
+        None => (tok, None),
+    };
+    let len: usize = len_str.parse().map_err(|e| {
+        FormatError(format!("line {line}: {name}=`{tok}` bad length: {e}"))
+    })?;
+    let Some(items) = rest else {
+        return Ok((len, Vec::new()));
+    };
+    if items.is_empty() {
+        return Err(FormatError(format!(
+            "line {line}: {name}=`{tok}` trailing `:` without entries"
+        )));
+    }
+    let mut by_idx: BTreeMap<usize, f64> = BTreeMap::new();
+    for item in items.split(',') {
+        let (idx_str, hex) = item.split_once(':').ok_or_else(|| {
+            FormatError(format!(
+                "line {line}: {name} sparse entry `{item}` lacks `:`"
+            ))
+        })?;
+        let idx: usize = idx_str.parse().map_err(|e| {
+            FormatError(format!(
+                "line {line}: {name} bad index `{idx_str}`: {e}"
+            ))
+        })?;
+        if idx == 0 || idx > len {
+            return Err(FormatError(format!(
+                "line {line}: {name} index {idx} out of range 1..={len}"
+            )));
+        }
+        let val = bits(hex)?;
+        if by_idx.insert(idx, val).is_some() {
+            return Err(FormatError(format!(
+                "line {line}: {name} duplicate sparse index {idx}"
+            )));
+        }
+    }
+    Ok((len, by_idx.into_iter().collect()))
 }
 
 fn parse_ad(tok: &str) -> Result<MesaAd, FormatError> {
@@ -213,6 +423,9 @@ fn parse_ad(tok: &str) -> Result<MesaAd, FormatError> {
     }
     Ok(MesaAd::new(val, d1))
 }
+
+/// `(len, sorted (1-based index, value) pairs)` slice view of a sparse vector.
+pub type SparseVecSlice<'a> = (usize, &'a [(usize, f64)]);
 
 impl Record {
     /// Decodes the tokens after the family tag against `schema`.
@@ -259,6 +472,21 @@ impl Record {
                 FieldType::Vec => Value::Vec(
                     tok.split(',').map(bits).collect::<Result<_, _>>()?,
                 ),
+                FieldType::IntVec => Value::IntVec(
+                    tok.split(',')
+                        .map(|s| {
+                            s.parse::<i64>().map_err(|e| {
+                                FormatError(format!(
+                                    "line {line}: {name}=`{tok}`: {e}"
+                                ))
+                            })
+                        })
+                        .collect::<Result<_, _>>()?,
+                ),
+                FieldType::SparseVec => {
+                    let (len, entries) = parse_sparse_vec(line, name, tok)?;
+                    Value::SparseVec { len, entries }
+                }
             };
             values.insert(name.clone(), v);
         }
@@ -341,21 +569,271 @@ impl Record {
         }
     }
 
+    /// Dense real vector field.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if absent or of another type.
+    pub fn vec(&self, name: &str) -> Result<&[f64], FormatError> {
+        match self.get(name)? {
+            Value::Vec(v) => Ok(v),
+            _ => Err(self.wrong(name, "a real vector")),
+        }
+    }
+
+    /// Integer vector field.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if absent or of another type.
+    pub fn int_vec(&self, name: &str) -> Result<&[i64], FormatError> {
+        match self.get(name)? {
+            Value::IntVec(v) => Ok(v),
+            _ => Err(self.wrong(name, "an integer vector")),
+        }
+    }
+
+    /// Sparse real vector field `(len, sorted (1-based index, value) pairs)`.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if absent or of another type.
+    pub fn sparse_vec(
+        &self,
+        name: &str,
+    ) -> Result<SparseVecSlice<'_>, FormatError> {
+        match self.get(name)? {
+            Value::SparseVec { len, entries } => Ok((*len, entries)),
+            _ => Err(self.wrong(name, "a sparse real vector")),
+        }
+    }
+
     /// Call context `site model solver_iter k` for reports.
     #[must_use]
     pub fn context(&self) -> String {
-        let f =
-            |n: &str| self.int(n).map_or("?".to_string(), |v| v.to_string());
-        format!(
-            "{} site={} run={} model={} solver_iter={} k={} (line {})",
-            self.family,
-            f("site"),
-            self.run,
-            f("model"),
-            f("solver_iter"),
-            f("k"),
-            self.line
-        )
+        self.context_for(&["site", "model", "solver_iter", "k"])
+    }
+
+    /// Call context using the supplied key field names for reports.
+    #[must_use]
+    pub fn context_for(&self, key_fields: &[&str]) -> String {
+        let mut parts = Vec::with_capacity(key_fields.len() + 2);
+        parts.push(self.family.clone());
+        for &name in key_fields {
+            let v = match self.value(name) {
+                Some(Value::Int(i)) => i.to_string(),
+                Some(Value::Str(s)) => s.clone(),
+                Some(Value::Logical(b)) => {
+                    if *b { "T" } else { "F" }.to_string()
+                }
+                _ => "?".to_string(),
+            };
+            parts.push(format!("{name}={v}"));
+        }
+        parts.push(format!("run={}", self.run));
+        let line_s = format!("(line {})", self.line);
+        let head = parts.remove(0);
+        // Preserve canonical `FAM site=.. run=.. model=.. solver_iter=.. k=..`
+        // when the first key is `site`, matching existing reports verbatim.
+        if key_fields.first() == Some(&"site") {
+            let run_tok = parts.pop().unwrap_or_default();
+            let site_tok = parts.remove(0);
+            let mut ordered = vec![head, site_tok, run_tok];
+            ordered.extend(parts);
+            ordered.push(line_s);
+            return ordered.join(" ");
+        }
+        parts.insert(0, head);
+        parts.push(line_s);
+        parts.join(" ")
+    }
+}
+
+/// Type-checked record line serializer against a [`Schema`].
+pub struct RecordBuilder<'a> {
+    family: &'a str,
+    schema: &'a Schema,
+    tokens: Vec<Option<String>>,
+}
+
+impl<'a> RecordBuilder<'a> {
+    /// Creates an empty builder for `family` following `schema`.
+    #[must_use]
+    pub fn new(family: &'a str, schema: &'a Schema) -> Self {
+        Self {
+            family,
+            schema,
+            tokens: vec![None; schema.fields.len()],
+        }
+    }
+
+    /// Sets field `name` to `value`, validating existence and [`FieldType`].
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] on an unknown field name, type mismatch, or
+    /// unencodable value.
+    pub fn set(
+        &mut self,
+        name: &str,
+        value: &Value,
+    ) -> Result<(), FormatError> {
+        let idx = self
+            .schema
+            .fields
+            .iter()
+            .position(|(n, _)| n == name)
+            .ok_or_else(|| {
+                FormatError(format!(
+                    "{}: no field `{name}` in schema",
+                    self.family
+                ))
+            })?;
+        let expected = self.schema.fields[idx].1;
+        if !value.matches_type(expected) {
+            return Err(FormatError(format!(
+                "{}: field `{name}` expects {expected:?}",
+                self.family
+            )));
+        }
+        self.tokens[idx] = Some(value.encode()?);
+        Ok(())
+    }
+
+    /// Formats the complete record line (`<family> <tok1> ...`).
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if any schema field has not been populated.
+    pub fn build(self) -> Result<String, FormatError> {
+        let mut out = String::from(self.family);
+        for (slot, (name, _)) in
+            self.tokens.into_iter().zip(&self.schema.fields)
+        {
+            let tok = slot.ok_or_else(|| {
+                FormatError(format!(
+                    "{}: missing field `{name}` when building record",
+                    self.family
+                ))
+            })?;
+            out.push(' ');
+            out.push_str(&tok);
+        }
+        Ok(out)
+    }
+}
+
+/// Streaming writer of a capture file enforcing schema conformance.
+pub struct CaptureWriter<W: Write> {
+    writer: W,
+    schemas: HashMap<String, Schema>,
+}
+
+impl<W: Write> CaptureWriter<W> {
+    /// Wraps an arbitrary [`Write`] sink.
+    #[must_use]
+    pub fn new(writer: W) -> Self {
+        Self {
+            writer,
+            schemas: HashMap::new(),
+        }
+    }
+
+    /// Writes a `# <line>` provenance header line.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] on I/O failure.
+    pub fn write_header(&mut self, line: &str) -> Result<(), FormatError> {
+        writeln!(self.writer, "# {line}")
+            .map_err(|e| FormatError(format!("write: {e}")))
+    }
+
+    /// Writes a `RUN` separator line.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] on I/O failure.
+    pub fn write_run(&mut self) -> Result<(), FormatError> {
+        writeln!(self.writer, "RUN")
+            .map_err(|e| FormatError(format!("write: {e}")))
+    }
+
+    /// Registers and writes a `SCHEMA <family> ...` line.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] on I/O failure or if the same family is
+    /// re-declared with a different schema.
+    pub fn write_schema(
+        &mut self,
+        family: &str,
+        schema: &Schema,
+    ) -> Result<(), FormatError> {
+        if let Some(prev) = self.schemas.get(family) {
+            if prev != schema {
+                return Err(FormatError(format!(
+                    "{family}: cannot change schema inside capture"
+                )));
+            }
+        } else {
+            self.schemas.insert(family.to_string(), schema.clone());
+        }
+        writeln!(self.writer, "SCHEMA {family} {}", schema.format_fields())
+            .map_err(|e| FormatError(format!("write: {e}")))
+    }
+
+    /// Writes a `CONFIG <family> <k=v> ...` line.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] on malformed keys/values or I/O failure.
+    pub fn write_config(
+        &mut self,
+        family: &str,
+        entries: &[(&str, &str)],
+    ) -> Result<(), FormatError> {
+        write!(self.writer, "CONFIG {family}")
+            .map_err(|e| FormatError(format!("write: {e}")))?;
+        for &(k, v) in entries {
+            if k.is_empty()
+                || v.is_empty()
+                || k.chars().any(char::is_whitespace)
+                || v.chars().any(char::is_whitespace)
+            {
+                return Err(FormatError(format!(
+                    "CONFIG {family}: invalid entry `{k}={v}`"
+                )));
+            }
+            write!(self.writer, " {k}={v}")
+                .map_err(|e| FormatError(format!("write: {e}")))?;
+        }
+        writeln!(self.writer).map_err(|e| FormatError(format!("write: {e}")))
+    }
+
+    /// Validates `values` against the previously written `SCHEMA <family>` and
+    /// writes one record line.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if `family` has no schema yet, any value fails
+    /// type/completeness checks, or writing fails.
+    pub fn write_record(
+        &mut self,
+        family: &str,
+        values: &[(&str, &Value)],
+    ) -> Result<(), FormatError> {
+        let schema = self.schemas.get(family).ok_or_else(|| {
+            FormatError(format!("cannot write `{family}` record before SCHEMA"))
+        })?;
+        let mut builder = RecordBuilder::new(family, schema);
+        for &(name, val) in values {
+            builder.set(name, val)?;
+        }
+        let line = builder.build()?;
+        writeln!(self.writer, "{line}")
+            .map_err(|e| FormatError(format!("write: {e}")))
+    }
+
+    /// Flushes and returns the underlying writer.
+    ///
+    /// # Errors
+    /// Returns [`FormatError`] if flushing fails.
+    pub fn into_inner(mut self) -> Result<W, FormatError> {
+        self.writer
+            .flush()
+            .map_err(|e| FormatError(format!("flush: {e}")))?;
+        Ok(self.writer)
     }
 }
 
@@ -402,6 +880,16 @@ impl<R: std::io::BufRead> CaptureReader<R> {
     #[must_use]
     pub fn schema(&self, family: &str) -> Option<&Schema> {
         self.schemas.get(family)
+    }
+
+    /// Family names whose `SCHEMA` lines have been read so far.
+    pub fn schema_families(&self) -> impl Iterator<Item = &str> + '_ {
+        self.schemas.keys().map(String::as_str)
+    }
+
+    /// Family names whose `CONFIG` lines have been read so far.
+    pub fn config_families(&self) -> impl Iterator<Item = &str> + '_ {
+        self.configs.keys().map(String::as_str)
     }
 
     /// Returns the next record, or `None` at the end of the file.
