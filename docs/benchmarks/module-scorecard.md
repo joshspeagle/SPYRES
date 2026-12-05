@@ -19,8 +19,8 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 | Routines With Oracle Provenance (`exact` / `print`) | 14 / 4 | 45 / 16 |
 | Full Routines (% excl. N/A and Deferred) | 32.2% | 16.7% |
 | Open `[Parity]` Issues (module-attributed) | 69 | 117 (of 122) |
-| Rust Line Coverage (2026-11-30) | 81.8% (78,107/95,448) | 83.2% (149,745/179,931) |
-| Python Statement Coverage (2026-11-30) | 91.8% (1,758/1,916) | 88.4% (18,473/20,886) |
+| Rust Line Coverage (2026-12-05) | 83.9% (88,688/105,647) | 84.7% (164,273/194,024) |
+| Python Statement Coverage (2026-12-05) | 91.8% (1,758/1,916) | 90.8% (18,582/20,468) |
 | Upstream Lines | 144,952 | 480,702 |
 | Lines in Full Routines | 39,420 | 70,311 |
 | Lines in Partial Routines | 50,921 | 77,642 |
@@ -32,38 +32,38 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 ## Per-Module Routine Scorecard
 
 Each module partitions every upstream routine across five disjoint buckets: `Full`, `Partial`, `Deferred Scope`, `Out-of-Scope N/A`, and `Not Yet Mapped`.
-Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json); nightly coverage (`2026-11-30`) aggregates each module's crates and Python subpackages.
+Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json); nightly coverage (`2026-12-05`) aggregates each module's crates and Python subpackages.
 
 | Module | Files | Routines | Full | Partial | Deferred Scope | Out-of-Scope N/A | Not Yet Mapped | Oracle (`exact` / `print`) | % Full (excl. N/A & Deferred) | Open `[Parity]` | Rust Cov | Py Cov |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 14 / 4 | 34.3% | 59 | 82.6% (62,916/76,202) | 88.9% (1,168/1,314) |
+| `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 14 / 4 | 34.3% | 59 | 83.8% (71,032/84,764) | 88.9% (1,168/1,314) |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 3 | 2 | 0 / 0 | 0.0% | 0 | - | - |
-| `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 0 | 31.4% | 8 | 82.3% (8,590/10,441) | 97.3% (322/331) |
-| `astero` | 14 | 189 | 14 | 79 | 0 | 20 | 76 | 0 / 0 | 8.3% | 2 | 75.0% (6,601/8,805) | 98.9% (268/271) |
-| `eos` | 57 | 326 | 108 | 0 | 0 | 0 | 218 | 18 / 12 | 33.1% | 1 | 87.5% (9,553/10,919) | 95.0% (3,338/3,514) |
-| `kap` | 38 | 311 | 41 | 50 | 0 | 0 | 220 | 0 / 0 | 13.2% | 7 | 78.7% (3,918/4,981) | 95.9% (1,409/1,469) |
-| `net` | 16 | 195 | 35 | 84 | 0 | 0 | 76 | 0 / 0 | 17.9% | 14 | 94.8% (9,180/9,681) | 100.0% (148/148) |
-| `rates` | 26 | 477 | 53 | 143 | 0 | 0 | 281 | 0 / 0 | 11.1% | 10 | 89.7% (3,992/4,448) | 97.6% (484/496) |
-| `neu` | 4 | 15 | 12 | 0 | 0 | 0 | 3 | 2 / 0 | 80.0% | 0 | 96.7% (1,000/1,034) | 49.5% (524/1,059) |
-| `atm` | 19 | 93 | 0 | 0 | 0 | 0 | 93 | 0 / 0 | 0.0% | 1 | 91.1% (1,653/1,814) | 98.0% (194/198) |
+| `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 0 | 31.4% | 8 | 86.2% (9,425/10,934) | 97.3% (322/331) |
+| `astero` | 14 | 189 | 14 | 79 | 0 | 20 | 76 | 0 / 0 | 8.3% | 2 | 82.7% (8,231/9,949) | 98.9% (268/271) |
+| `eos` | 57 | 326 | 108 | 0 | 0 | 0 | 218 | 18 / 12 | 33.1% | 1 | 89.1% (9,582/10,750) | 95.0% (3,338/3,514) |
+| `kap` | 38 | 311 | 41 | 50 | 0 | 0 | 220 | 0 / 0 | 13.2% | 7 | 70.8% (6,310/8,914) | 95.9% (1,409/1,469) |
+| `net` | 16 | 195 | 35 | 84 | 0 | 0 | 76 | 0 / 0 | 17.9% | 14 | 94.9% (9,349/9,851) | 100.0% (148/148) |
+| `rates` | 26 | 477 | 53 | 143 | 0 | 0 | 281 | 0 / 0 | 11.1% | 10 | 89.7% (3,979/4,435) | 97.6% (484/496) |
+| `neu` | 4 | 15 | 12 | 0 | 0 | 0 | 3 | 2 / 0 | 80.0% | 0 | 95.9% (992/1,034) | 97.1% (439/452) |
+| `atm` | 19 | 93 | 0 | 0 | 0 | 0 | 93 | 0 / 0 | 0.0% | 1 | 90.8% (1,646/1,813) | 98.0% (194/198) |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 92.0% | 2 | 94.6% (1,576/1,666) | 89.0% (934/1,049) |
-| `chem` | 7 | 67 | 0 | 0 | 0 | 0 | 67 | 0 / 0 | 0.0% | 0 | 96.9% (1,046/1,079) | 95.1% (234/246) |
-| `ionization` | 22 | 67 | 0 | 0 | 0 | 0 | 67 | 0 / 0 | 0.0% | 0 | 92.2% (1,835/1,991) | 93.4% (312/334) |
-| `colors` | 10 | 89 | 0 | 0 | 0 | 0 | 89 | 0 / 0 | 0.0% | 2 | 79.6% (2,051/2,578) | 82.7% (372/450) |
-| `num` | 66 | 273 | 7 | 0 | 0 | 0 | 266 | 3 / 0 | 2.6% | 1 | 89.4% (4,313/4,822) | 88.5% (1,503/1,699) |
-| `mtx` | 23 | 163 | 0 | 0 | 0 | 0 | 163 | 0 / 0 | 0.0% | 2 | 83.1% (9,822/11,813) | 83.1% (532/640) |
+| `chem` | 7 | 67 | 0 | 0 | 0 | 0 | 67 | 0 / 0 | 0.0% | 0 | 97.2% (1,044/1,074) | 95.1% (234/246) |
+| `ionization` | 22 | 67 | 0 | 0 | 0 | 0 | 67 | 0 / 0 | 0.0% | 0 | 92.1% (1,822/1,979) | 93.4% (312/334) |
+| `colors` | 10 | 89 | 0 | 0 | 0 | 0 | 89 | 0 / 0 | 0.0% | 2 | 79.8% (2,065/2,587) | 82.7% (372/450) |
+| `num` | 66 | 273 | 7 | 0 | 0 | 0 | 266 | 3 / 0 | 2.6% | 1 | 90.5% (4,471/4,941) | 88.5% (1,503/1,699) |
+| `mtx` | 23 | 163 | 0 | 0 | 0 | 0 | 163 | 0 / 0 | 0.0% | 2 | 83.2% (9,824/11,811) | 83.1% (532/640) |
 | `interp_1d` | 11 | 111 | 0 | 0 | 0 | 0 | 111 | 0 / 0 | 0.0% | 1 | 88.4% (570/645) | 89.7% (385/429) |
 | `interp_2d` | 10 | 82 | 2 | 0 | 0 | 0 | 80 | 2 / 0 | 2.4% | 0 | 84.0% (1,533/1,824) | 82.0% (863/1,053) |
-| `auto_diff` | 10 | 927 | 0 | 0 | 0 | 0 | 927 | 0 / 0 | 0.0% | 1 | 45.9% (1,652/3,599) | 85.6% (482/563) |
-| `math` | 6 | 35 | 0 | 0 | 0 | 0 | 35 | 0 / 0 | 0.0% | 1 | 90.1% (1,455/1,615) | 100.0% (178/178) |
+| `auto_diff` | 10 | 927 | 0 | 0 | 0 | 0 | 927 | 0 / 0 | 0.0% | 1 | 82.7% (2,969/3,589) | 85.6% (482/563) |
+| `math` | 6 | 35 | 0 | 0 | 0 | 0 | 35 | 0 / 0 | 0.0% | 1 | 90.6% (1,519/1,676) | 100.0% (178/178) |
 | `const` | 2 | 2 | 0 | 0 | 0 | 0 | 2 | 0 / 0 | 0.0% | 0 | 100.0% (19/19) | 100.0% (107/107) |
-| `utils` | 11 | 150 | 0 | 0 | 0 | 0 | 150 | 0 / 0 | 0.0% | 1 | 75.3% (2,447/3,249) | 83.7% (797/952) |
-| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 0 / 0 | 20.1% | 0 | 86.1% (8,939/10,385) | - |
-| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 16.3% | 4 | 80.4% (5,084/6,321) | - |
+| `utils` | 11 | 150 | 0 | 0 | 0 | 0 | 150 | 0 / 0 | 0.0% | 1 | 73.7% (2,272/3,084) | 83.5% (873/1,045) |
+| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 0 / 0 | 20.1% | 0 | 86.0% (8,933/10,385) | - |
+| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 16.3% | 4 | 81.1% (5,110/6,300) | - |
 | `stella` | 109 | 238 | 0 | 0 | 0 | 0 | 238 | 0 / 0 | 0.0% | 0 | - | - |
-| `plotting` | 58 | 559 | 0 | 0 | 0 | 0 | 559 | 0 / 0 | 0.0% | 0 | - | 89.4% (3,919/4,386) |
-| **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **107** | **1,079** | **14 / 4** | **32.2%** | **69** | **81.8% (78,107/95,448)** | **91.8% (1,758/1,916)** |
-| **All 26 Modules Total** | **1,061** | **7,997** | **1,315** | **976** | **0** | **107** | **5,599** | **45 / 16** | **16.7%** | **117** | **83.2% (149,745/179,931)** | **88.4% (18,473/20,886)** |
+| `plotting` | 58 | 559 | 0 | 0 | 0 | 0 | 559 | 0 / 0 | 0.0% | 0 | - | 90.1% (4,037/4,482) |
+| **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **107** | **1,079** | **14 / 4** | **32.2%** | **69** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
+| **All 26 Modules Total** | **1,061** | **7,997** | **1,315** | **976** | **0** | **107** | **5,599** | **45 / 16** | **16.7%** | **117** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
 
 ## Per-Module Line-Weighted Breakdown
 
@@ -107,7 +107,7 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | Checked `[[tests.oracles]]` claims | 100 / 114 (45 exact, 18 print, 4 uncounted) | [`notes/audit/oracle_provenance.md`](https://github.com/joshspeagle/SPYRES/blob/main/notes/audit/oracle_provenance.md) |
 | Strict trajectory harness baseline | 106 / 106 passing (106 bit-identical, 0 baseline gaps) | [Per-Case Status History](case-status-history.md) |
 | Declared gaps (`known_gaps.toml`) | 0 case gaps, 45 test markers (20 `campaign`, 25 `physics_gap`) | [Declared Known Gaps](known-gaps.md) |
-| Nightly workspace coverage (`2026-11-30` (`c0d260c`)) | Rust 82.8% (153,146/184,904), Python 88.3% (28,364/32,140) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |
+| Nightly workspace coverage (`2026-12-05` (`1129765`)) | Rust 84.3% (167,669/199,007), Python 90.2% (32,373/35,885) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |
 | Open `[Parity]` tracker issues | 122 open (117 module-attributed, 5 cross-module) | [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json) |
 
 ## Category Definitions
