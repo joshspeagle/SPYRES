@@ -6021,7 +6021,7 @@
       },
       {
         "number": 1135,
-        "title": "[Parity] mtx block_tridiag and lu_factored_square_* reject zero dims/oversized slices, drop lda stride, and mutate before 0-based pivot error",
+        "title": "[Parity] mtx block_tridiag MV routines reject nvar==0/nz==0 and lu_factored_block_dble_mv skips zero b[j] vs BLAS dgemv",
         "state": "open",
         "labels": [
           "area: numerics",
@@ -6031,7 +6031,7 @@
       {
         "number": 1136,
         "title": "[Parity] mtx band conversions (dense_to_band, band_to_dense, band_to_col_sparse*) reject n==0/ndim<n/ldab and truncate buffer zeroing",
-        "state": "open",
+        "state": "closed",
         "labels": [
           "area: numerics",
           "bug"
@@ -6040,7 +6040,7 @@
       {
         "number": 1137,
         "title": "[Parity] mtx band_to_row_sparse* substitutes serial single-pass loop for 4-chunk OpenMP do_chunk_band_to_row_sparse",
-        "state": "open",
+        "state": "closed",
         "labels": [
           "area: numerics",
           "bug"
@@ -6048,7 +6048,7 @@
       },
       {
         "number": 1138,
-        "title": "[Parity] mtx band_multiply_xa, multiply_xa*, and clip_block* reject n==0/small-n bands/oversized slices and forbid c/b aliasing",
+        "title": "[Parity] mtx band_multiply_xa rejects in-bounds ldab < kl + ku + 1 (n==0/ldab==0 and compact kl>=n or ku>=n bands)",
         "state": "open",
         "labels": [
           "area: numerics",
@@ -6057,7 +6057,7 @@
       },
       {
         "number": 1139,
-        "title": "[Parity] mtx sparse<->dense/band conversions reject n==0/ndim<n/ml+mu+1>n, drop failing ierr=j/i index, and omit invalid-format fallback",
+        "title": "[Parity] mtx sparse<->dense/band conversions reject n==0/ml+mu+1>n/start>end, drop failing ierr=j/i index, and omit invalid-format fallback",
         "state": "open",
         "labels": [
           "area: numerics",
@@ -6075,7 +6075,7 @@
       },
       {
         "number": 1141,
-        "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, zero right preconditioner, and oversized slices vs infallible upstream",
+        "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, and zero right preconditioner vs infallible upstream",
         "state": "open",
         "labels": [
           "area: numerics",
@@ -9221,6 +9221,19 @@
     {
       "date_utc": "2026-12-05",
       "commit": "fced8629",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "89f1fe38",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_verified_pct": "1.1",
