@@ -2007,7 +2007,7 @@ parent = ""
 first = 175
 last = 216
 category = "fortran_global"
-reason = "Reads MESA_CACHES_DIR and initializes Fortran module globals (mesa_dir, mesa_data_dir, cache flags); spyres-const exposes pure compile-time constants."
+reason = "Environment and cache-directory setup (MESA_DIR/mesa_data_dir, MESA_CACHES_DIR, MESA_TEMP_CACHES_DIR, MESA_TEMP_CACHES_DISABLE); SPYRES resolves data through spyres.data bundles and keeps no MESA temp caches."
 
 [[na]]
 upstream_path = "const/public/const_lib.f90"
@@ -2016,7 +2016,7 @@ parent = ""
 first = 31
 last = 36
 category = "fortran_global"
-reason = "Thin Fortran library wrapper calling do_const_init to populate global MESA directory and cache state."
+reason = "Thin Fortran library wrapper calling do_const_init for MESA environment and cache-directory setup; SPYRES resolves data through spyres.data bundles and keeps no MESA temp caches."
 
 [[na]]
 upstream_path = "star/job/other_extras.f90"
@@ -6012,7 +6012,7 @@ parent = ""
 first = 134
 last = 152
 category = "fortran_global"
-reason = "Populates Fortran global result_reason_str(:) lookup array; SPYRES uses LimitCheckOutcome and typed termination enums."
+reason = "Populates Fortran global result_reason_str(:) lookup array; strings are not written to history/terminal output compared by the harness (SPYRES uses LimitCheckOutcome and typed termination enums)."
 
 [[na]]
 upstream_path = "star_data/public/star_data_def.f90"
@@ -6021,7 +6021,7 @@ parent = ""
 first = 154
 last = 159
 category = "fortran_global"
-reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str table."
+reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str(:); strings are not written to history/terminal output compared by the harness."
 
 [[na]]
 upstream_path = "star_data/public/star_data_lib.f90"

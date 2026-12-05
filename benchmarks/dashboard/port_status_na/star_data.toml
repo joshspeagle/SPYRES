@@ -26,7 +26,7 @@ parent = ""
 first = 134
 last = 152
 category = "fortran_global"
-reason = "Populates Fortran global result_reason_str(:) lookup array; SPYRES uses LimitCheckOutcome and typed termination enums."
+reason = "Populates Fortran global result_reason_str(:) lookup array; strings are not written to history/terminal output compared by the harness (SPYRES uses LimitCheckOutcome and typed termination enums)."
 
 [[na]]
 upstream_path = "star_data/public/star_data_def.f90"
@@ -35,7 +35,7 @@ parent = ""
 first = 154
 last = 159
 category = "fortran_global"
-reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str table."
+reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str(:); strings are not written to history/terminal output compared by the harness."
 
 [[na]]
 upstream_path = "star_data/public/star_data_lib.f90"
