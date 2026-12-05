@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'atm' (merged by merge_registries).
+
+[[na]]
+upstream_path = "atm/private/atm_t_tau_varying.f90"
+routine = "eval_solout"
+parent = "eval_data_try"
+first = 453
+last = 482
+category = "stub"
+reason = "Dummy dopri5 solout callback calling mesa_error('Bogus call to eval_solout') because eval_data_try integrates with IOUT=0."
+
+[[na]]
+upstream_path = "atm/private/atm_utils.f90"
+routine = "shutdown"
+parent = ""
+first = 63
+last = 69
+category = "fortran_global"
+reason = "Frees module-global Fortran atm/table_atm pointer state by calling table_atm_shutdown; replaced by immutable LazyLock BuiltinAtmTables."
+
+[[na]]
+upstream_path = "atm/private/table_atm.f90"
+routine = "table_atm_shutdown"
+parent = ""
+first = 163
+last = 191
+category = "fortran_mem"
+reason = "Deallocates module-global Fortran ai_* Atm_Info table summary arrays and interpolants; replaced by immutable LazyLock BuiltinAtmTables."
+
+[[na]]
+upstream_path = "atm/private/table_atm.f90"
+routine = "free_table_summary"
+parent = "table_atm_shutdown"
+first = 179
+last = 189
+category = "fortran_mem"
+reason = "Contained helper deallocating Fortran allocatable and pointer fields inside one Atm_Info summary entry; replaced by Rust Drop."

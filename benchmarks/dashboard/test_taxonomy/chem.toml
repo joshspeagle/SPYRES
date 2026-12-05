@@ -15,6 +15,20 @@ module = "chem"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 chem module IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:chem/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
+  "chem/public/chem_def.f90::get_nuclide_index",
+  "chem/public/chem_def.f90::init_ag_data",
+  "chem/public/chem_lib.f90::chem_Xsol",
+  "chem/public/chem_lib.f90::composition_info",
+  "chem/public/chem_lib.f90::get_composition_info",
+  "chem/public/chem_lib.f90::lodders03_element_atom_percent",
+  "chem/public/chem_lib.f90::reaction_Qtotal",
+]
+
 [[tests]]
 path = "crates/spyres-chem/tests/chem_numerics_mode_test/main.rs"
 language = "rust"

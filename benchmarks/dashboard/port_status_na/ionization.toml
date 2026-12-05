@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'ionization' (merged by merge_registries).
+
+[[na]]
+upstream_path = "ionization/private/mod_ionization.f90"
+routine = "do_init_ionization"
+parent = ""
+first = 36
+last = 42
+category = "fortran_global"
+reason = "Resets Fortran module-global table_is_initialized flag while ignoring directory and cache arguments; replaced by lazy OnceLock initialization in Fe56He4Table::builtin."
+
+[[na]]
+upstream_path = "ionization/public/ionization_def.f90"
+routine = "ion_def_init"
+parent = ""
+first = 120
+last = 170
+category = "fortran_global"
+reason = "Populates mutable Fortran module globals (ion_file_prefix, ion_Z1_suffix, cache directories, ion_result_names) and calls mkdir; spyres-ionization exposes compile-time constants and resolves directories lazily."
+
+[[na]]
+upstream_path = "ionization/public/ionization_lib.f90"
+routine = "create_ion_table_files"
+parent = ""
+first = 75
+last = 83
+category = "stub"
+reason = "Unconditionally executes stop 'create_ion_table_files not currently supported -- need to fix interpolation calls' in upstream MESA 26.4.1."

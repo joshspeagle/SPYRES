@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'chem' (merged by merge_registries).
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "allocate_nuclide_data"
+parent = ""
+first = 2039
+last = 2050
+category = "fortran_mem"
+reason = "Allocates Fortran pointer arrays inside type(nuclide_data); replaced by owned Vec and HashMap fields on NuclideCatalog."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "free_nuclide_data"
+parent = ""
+first = 2053
+last = 2060
+category = "fortran_mem"
+reason = "Explicitly deallocates Fortran pointer arrays inside type(nuclide_data); Rust Drop releases NuclideCatalog storage automatically."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "free_lodders03_table"
+parent = ""
+first = 2063
+last = 2068
+category = "fortran_mem"
+reason = "Explicitly deallocates Fortran lodders03_tab6 isotopic_percent and integer_dict pointers; superseded by static const AG89_TABLE."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "set_some_isos"
+parent = ""
+first = 2088
+last = 2576
+category = "fortran_global"
+reason = "Populates Fortran module-global scalar isotope ID cache variables (ih1 through iprot); Rust callers look up IDs directly via NuclideCatalog::get_nuclide_index."
+
+[[na]]
+upstream_path = "chem/public/chem_lib.f90"
+routine = "chem_shutdown"
+parent = ""
+first = 57
+last = 76
+category = "fortran_mem"
+reason = "Frees Fortran module-global chem_isos, lodders03_tab6, and integer_dict pointers and clears chem_has_been_initialized; Rust uses RAII Drop and immutable catalogs."

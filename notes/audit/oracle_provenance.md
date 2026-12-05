@@ -6,20 +6,18 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 252 |
-| Claims verified | 238 |
-| Routines claimed | 201 |
-| Routines verified exact (0 ULP) | 108 |
+| Claims (test, reference, routine) | 281 |
+| Claims verified | 269 |
+| Routines claimed | 229 |
+| Routines verified exact (0 ULP) | 138 |
 | Routines verified at print precision only | 89 |
-| Routines not counted | 4 |
-| Not counted only because of `scope` or `precision` | 3 |
+| Routines not counted | 2 |
+| Not counted only because of `scope` or `precision` | 1 |
 
 ## Routines claimed but not counted
 
 | Routine | Test | Reference | Failing checks |
 | :--- | :--- | :--- | :--- |
-| `neu/private/mod_neu.f90::ifermi12` | `crates/spyres-neu/tests/neu/mesa_26_4_1_oracles.rs` | `benchmarks/fortran_mesa/neu_oracles/mesa_26_4_1_neu_oracles.tsv` | `scope`: no #[test] function reaches both a call to ['ifermi12'] and the reference data |
-| `neu/private/mod_neu.f90::zfermim12` | `crates/spyres-neu/tests/neu/mesa_26_4_1_oracles.rs` | `benchmarks/fortran_mesa/neu_oracles/mesa_26_4_1_neu_oracles.tsv` | `scope`: no #[test] function reaches both a call to ['zfermim12'] and the reference data |
 | `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | `crates/spyres-star/tests/micro/equ_he3_parity.rs` | `mesa_stepdumps:mesa_stepdumps/star/1.3M_ms_high_Z.stepdump` | `consts`: embedded values need a committed repository reference, not a bundle member |
 | `star/private/rsp_lina.f90::do_LINA` | `crates/spyres-star/tests/rsp/rsp_parity.rs` | `tests/fixtures/golden/rsp/lina_26_4_1.tsv` | `scope`: no #[test] function reaches both a call to ['do_lina'] and the reference data |
 
@@ -27,6 +25,34 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Routine | Level |
 | :--- | :--- |
+| `atm/private/atm_irradiated.f90::eval_irradiated` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Eddington` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy_dq_dtau` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_T_tau` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_T_tau_dq_dtau` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar_dq_dtau` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_solar_Hopf` | exact |
+| `atm/private/atm_t_tau_relations.f90::eval_solar_Hopf_dq_dtau` | exact |
+| `atm/private/atm_t_tau_relations.f90::get_T_tau_base` | exact |
+| `atm/private/atm_table.f90::eval_table` | exact |
+| `atm/private/atm_table.f90::get_table_alfa_beta` | exact |
+| `atm/private/atm_table.f90::get_table_base` | exact |
+| `atm/private/atm_utils.f90::eval_E2` | exact |
+| `atm/private/atm_utils.f90::eval_Paczynski_gradr` | exact |
+| `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
+| `chem/public/chem_def.f90::get_nuclide_index` | exact |
+| `chem/public/chem_def.f90::init_ag_data` | exact |
+| `chem/public/chem_lib.f90::chem_Xsol` | exact |
+| `chem/public/chem_lib.f90::composition_info` | exact |
+| `chem/public/chem_lib.f90::get_composition_info` | exact |
+| `chem/public/chem_lib.f90::lodders03_element_atom_percent` | exact |
+| `chem/public/chem_lib.f90::reaction_Qtotal` | exact |
+| `colors/private/bolometric.f90::calculate_bolometric` | exact |
+| `colors/private/hermite_interp.f90::construct_sed_hermite` | exact |
+| `colors/private/hermite_interp.f90::hermite_interp_vector` | exact |
 | `eos/private/eos_blend.f90::is_contained` | exact |
 | `eos/private/eos_blend.f90::min_distance_to_polygon` | exact |
 | `eos/private/eosdt_eval.f90::Get_eosDT_Results` | exact |
@@ -39,6 +65,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/private/ideal.f90::get_ideal_eos_results` | exact |
 | `eos/private/ideal.f90::get_ideal_for_eosdt` | exact |
 | `eos/private/ion_offset.f90::compute_ion_offset` | exact |
+| `eos/private/pc_support.f90::load_eosPC_support_Info` | exact |
 | `eos/private/skye.f90::Get_Skye_alfa_simple` | exact |
 | `eos/public/eos_lib.f90::eosDT_get` | exact |
 | `eos/public/eos_lib.f90::eosDT_get_Rho` | exact |
@@ -61,6 +88,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db` | exact |
+| `kap/private/kap_eval.f90::get_kap_Results` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
 | `mtx/private/mtx_support.f90::do_multiply_xa` | exact |

@@ -29,6 +29,12 @@ module = "kap"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 kap IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:kap/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = ["kap/private/kap_eval.f90::get_kap_Results"]
+
 [[tests]]
 path = "crates/spyres-kap/tests/kap/op_mono_hu_kap_286.rs"
 language = "rust"

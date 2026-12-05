@@ -121,6 +121,13 @@ module = "atm"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 atm/test/test_output pinned atmosphere tables & T(tau) values"
 
+[[tests.oracles]]
+reference = "tests/fixtures/golden/atm/test_output.txt"
+precision = "print"
+tolerance = "1e-8"
+consts = ["solar_cases"]
+routines = ["atm/private/atm_table.f90::eval_table"]
+
 [[tests]]
 path = "crates/spyres-atm/tests/atm/atm_module_hex.rs"
 language = "rust"
@@ -134,6 +141,30 @@ language = "rust"
 module = "atm"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv (libatm.a + CRMATH, #161)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/atm_oracles.toml"
+precision = "exact"
+routines = [
+  "atm/private/atm_irradiated.f90::eval_irradiated",
+  "atm/private/atm_t_tau_relations.f90::eval_Eddington",
+  "atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy",
+  "atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_T_tau",
+  "atm/private/atm_t_tau_relations.f90::eval_T_tau_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar",
+  "atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf",
+  "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::get_T_tau_base",
+  "atm/private/atm_table.f90::eval_table",
+  "atm/private/atm_table.f90::get_table_alfa_beta",
+  "atm/private/atm_table.f90::get_table_base",
+  "atm/private/atm_utils.f90::eval_E2",
+  "atm/private/atm_utils.f90::eval_Paczynski_gradr",
+]
 
 [[tests]]
 path = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
@@ -378,6 +409,20 @@ module = "chem"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 chem module IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:chem/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
+  "chem/public/chem_def.f90::get_nuclide_index",
+  "chem/public/chem_def.f90::init_ag_data",
+  "chem/public/chem_lib.f90::chem_Xsol",
+  "chem/public/chem_lib.f90::composition_info",
+  "chem/public/chem_lib.f90::get_composition_info",
+  "chem/public/chem_lib.f90::lodders03_element_atom_percent",
+  "chem/public/chem_lib.f90::reaction_Qtotal",
+]
+
 [[tests]]
 path = "crates/spyres-chem/tests/chem_numerics_mode_test/main.rs"
 language = "rust"
@@ -397,6 +442,15 @@ language = "rust"
 module = "colors"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 colors/test/src/test_colors.f90 eval_colors & 234 SED bin IEEE-754 hex outputs (DECISIONS #23)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:colors/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "colors/private/bolometric.f90::calculate_bolometric",
+  "colors/private/hermite_interp.f90::construct_sed_hermite",
+  "colors/private/hermite_interp.f90::hermite_interp_vector",
+]
 
 [[tests]]
 path = "crates/spyres-const/tests/const_tests/main.rs"
@@ -521,6 +575,12 @@ language = "rust"
 module = "eos"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/excor7_oracles/excor7_26_4_1_checksum.tsv (MESA 26.4.1 EXCOR7.data SHA-256 & values, #161)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/excor7_oracles/excor7_26_4_1_checksum.tsv"
+recipe = "benchmarks/fortran_mesa/excor7_oracles/generate_excor7_checksum.py"
+precision = "exact"
+routines = ["eos/private/pc_support.f90::load_eosPC_support_Info"]
 
 [[tests]]
 path = "crates/spyres-eos/tests/eos/full_tables.rs"
@@ -897,6 +957,12 @@ module = "kap"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 kap IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:kap/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = ["kap/private/kap_eval.f90::get_kap_Results"]
+
 [[tests]]
 path = "crates/spyres-kap/tests/kap/op_mono_hu_kap_286.rs"
 language = "rust"
@@ -1166,9 +1232,7 @@ reference = "benchmarks/fortran_mesa/neu_oracles/mesa_26_4_1_neu_oracles.tsv"
 recipe = "benchmarks/fortran_mesa/neu_oracles/gen_neu_oracles.f90"
 precision = "exact"
 routines = [
-  "neu/private/mod_neu.f90::ifermi12",
   "neu/private/mod_neu.f90::neutrinos",
-  "neu/private/mod_neu.f90::zfermim12",
   "neu/public/neu_lib.f90::neu_get",
 ]
 

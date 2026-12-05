@@ -1520,8 +1520,12 @@ module = "atm"
 upstream_lines = 334
 upstream_sha256 = "e0ae9d8196a53a178bff0f1caa154537c75502e08153ae852a62f50bcbd57918"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/irradiated.rs"]
+routine_map_partial = ["eval_data", "eval_irradiated"]
+notes = "All 2 irradiated-atmosphere routines ported in irradiated.rs; both add input/output finiteness and positivity guards, eval_irradiated checks callback errors and zero denominators while dropping unused Teff, and eval_data calls guarded eval_e2. Tracked by #1159."
+[files.routine_map]
+"eval_data" = "crates/spyres-atm/src/irradiated.rs::eval_irradiated_data"
+"eval_irradiated" = "crates/spyres-atm/src/irradiated.rs::eval_irradiated"
 
 [[files]]
 upstream_path = "atm/private/atm_t_tau_relations.f90"
@@ -1529,8 +1533,20 @@ module = "atm"
 upstream_lines = 367
 upstream_sha256 = "83be2dd60ef4a06e57a2f86cabb5b1d44bf01ee414feb8db43bd0c41276dd57a"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/t_tau_relations.rs"]
+notes = "All 11 T(tau) relation and dq/dtau routines ported cleanly in t_tau_relations.rs (UnknownId replaces mesa_error; Trampedach_solar stdout warning omitted); file status stays partial in inventory-only pass pending test-backed parity promotion."
+[files.routine_map]
+"eval_Eddington" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
+"eval_Eddington_dq_dtau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau_dq_dtau"
+"eval_Krishna_Swamy" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
+"eval_Krishna_Swamy_dq_dtau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau_dq_dtau"
+"eval_T_tau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
+"eval_T_tau_dq_dtau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau_dq_dtau"
+"eval_Trampedach_solar" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
+"eval_Trampedach_solar_dq_dtau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau_dq_dtau"
+"eval_solar_Hopf" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau"
+"eval_solar_Hopf_dq_dtau" = "crates/spyres-atm/src/t_tau_relations.rs::eval_t_tau_dq_dtau"
+"get_T_tau_base" = "crates/spyres-atm/src/t_tau_relations.rs::get_t_tau_base"
 
 [[files]]
 upstream_path = "atm/private/atm_t_tau_uniform.f90"
@@ -1538,8 +1554,16 @@ module = "atm"
 upstream_lines = 702
 upstream_sha256 = "235432ea8971cc1fd6a380e729d25585e993738d7f153d63b6e83bd5f86963c5"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/t_tau_uniform.rs"]
+routine_map_partial = ["build_T_tau_uniform", "build_T_tau_uniform::build_data", "build_T_tau_uniform::build_fcn", "build_T_tau_uniform::build_solout", "eval_T_tau_uniform", "eval_data"]
+notes = "All 6 uniform-opacity T(tau) integration routines ported in t_tau_uniform.rs; eval/build add input finiteness/positivity guards, eval_uniform_data adds is_bad(ln_t) checks, and build_t_tau_uniform drops unused kap_proc and uses partial spyres_num::dopri5 (#1101) with post-hoc dopri.history reconstruction. Tracked by #1159."
+[files.routine_map]
+"build_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform"
+"build_T_tau_uniform::build_data" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+eval_uniform_data"
+"build_T_tau_uniform::build_fcn" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+eval_uniform_data"
+"build_T_tau_uniform::build_solout" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform"
+"eval_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_t_tau_uniform"
+"eval_data" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_uniform_data"
 
 [[files]]
 upstream_path = "atm/private/atm_t_tau_varying.f90"
@@ -1547,8 +1571,18 @@ module = "atm"
 upstream_lines = 824
 upstream_sha256 = "b87a6638575b10f4316b38f63d177977c0652d3b66c51f27a1f888dd985ebad5"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/t_tau_varying.rs"]
+routine_map_partial = ["build_T_tau_varying", "build_T_tau_varying::build_data", "build_T_tau_varying::build_fcn", "build_T_tau_varying::build_solout", "eval_T_tau_varying", "eval_data", "eval_data_try", "eval_data_try::eval_fcn"]
+notes = "All 8 active routines ported in t_tau_varying.rs (eval_data_try::eval_solout is a dummy mesa_error stub marked N/A); eval/build and nested eval_fcn/build_fcn/build_data share drivers that add finiteness/positivity guards, omit dopri5 stiffness detection (idid=-4), use post-hoc dopri.history reconstruction with '?' error propagation instead of online build_solout (irtrn=-1, idid=2), and remap NumError/unknown t_tau_id. Tracked by #1159."
+[files.routine_map]
+"build_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
+"build_T_tau_varying::build_data" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
+"build_T_tau_varying::build_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
+"build_T_tau_varying::build_solout" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
+"eval_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying"
+"eval_data" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data"
+"eval_data_try" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data_try"
+"eval_data_try::eval_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data_try"
 
 [[files]]
 upstream_path = "atm/private/atm_table.f90"
@@ -1556,8 +1590,13 @@ module = "atm"
 upstream_lines = 447
 upstream_sha256 = "b4942b7a4139bd1e28d32b5b63b2a22f93d2943c7fa41f8af5337e99603f1e23"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/table.rs"]
+routine_map_partial = ["eval_table", "get_table_alfa_beta"]
+notes = "All 3 table-lookup routines ported in table.rs; get_table_base is full (UnknownId replaces mesa_error), while eval_table and get_table_alfa_beta add finiteness/positivity guards and call partial get_table_values. Tracked by #1158."
+[files.routine_map]
+"eval_table" = "crates/spyres-atm/src/table.rs::eval_table"
+"get_table_alfa_beta" = "crates/spyres-atm/src/table.rs::get_table_alfa_beta"
+"get_table_base" = "crates/spyres-atm/src/table.rs::get_table_base"
 
 [[files]]
 upstream_path = "atm/private/atm_utils.f90"
@@ -1565,8 +1604,15 @@ module = "atm"
 upstream_lines = 207
 upstream_sha256 = "9832ae436836e08da1afa3bb9501f27746d243183bd42cdf6c857fc068a66bf6"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/table_parse.rs"]
+routine_map_partial = ["create_E2_interpolant", "eval_E2", "init"]
+notes = "5 of 6 routines ported across utils.rs and table_parse.rs (shutdown is Fortran-global N/A); eval_Teff_g and eval_Paczynski_gradr match upstream, eval_E2 adds non-finite rejection over upstream clamping/NaN pass-through, and init/create_E2_interpolant use LazyLock binary unpacking without use_cache or mutable ierr. Tracked by #1158."
+[files.routine_map]
+"create_E2_interpolant" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
+"eval_E2" = "crates/spyres-atm/src/utils.rs::eval_e2"
+"eval_Paczynski_gradr" = "crates/spyres-atm/src/utils.rs::eval_paczynski_gradr"
+"eval_Teff_g" = "crates/spyres-atm/src/utils.rs::eval_teff_g"
+"init" = "crates/spyres-atm/src/table_parse.rs::builtin_atm_tables+parse_atm_tables"
 
 [[files]]
 upstream_path = "atm/private/e2_pairs.dek"
@@ -1574,8 +1620,8 @@ module = "atm"
 upstream_lines = 581
 upstream_sha256 = "0e2780b0c0c5544084c8e0f33e9b4e8859d409dbe1a4e7820dfca3113ea55100"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
+notes = "All 571 E2 spline pairs match crates/spyres-atm/data/atm_tables.bin unpacked by table_parse.rs::parse_atm_tables; file status stays partial in inventory-only pass (0 routines)."
 
 [[files]]
 upstream_path = "atm/private/table_atm.f90"
@@ -1583,8 +1629,15 @@ module = "atm"
 upstream_lines = 684
 upstream_sha256 = "674d7603fcb66327b13a1eae50cad1afef22a9b8d85a3c7d5bbb53e6c0f855e4"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
+routine_map_partial = ["get_table_values", "get_table_values::do_interp", "get_table_values::load_atm_table", "table_atm_init", "table_atm_init::load_table_summary"]
+notes = "5 of 8 routines ported across table.rs and table_parse.rs using bundled FATM0001 binary atm_tables.bin and pre-fitted splines; table_atm_shutdown and free_table_summary are Fortran-memory N/A, and failed iostat printer is unmapped. Tracked by #1158."
+[files.routine_map]
+"get_table_values" = "crates/spyres-atm/src/table.rs::get_table_values"
+"get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values"
+"get_table_values::load_atm_table" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
+"table_atm_init" = "crates/spyres-atm/src/table_parse.rs::builtin_atm_tables+parse_atm_tables"
+"table_atm_init::load_table_summary" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
 
 [[files]]
 upstream_path = "atm/public/atm_def.f90"
@@ -1592,8 +1645,8 @@ module = "atm"
 upstream_lines = 146
 upstream_sha256 = "aaf6a6bcc9eeb965db156d876815184168926bcbd3df78f4f79bbe37e3fad733"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/types.rs", "crates/spyres-atm/src/t_tau_relations.rs", "crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs"]
+notes = "Constants (ATM_T_TAU_*, ATM_TABLE_*, atm_* indices, num_results_for_build_atm=19) and callback traits ported across types.rs, t_tau_relations.rs, and table.rs; global ai_* pointer arrays and debugging flags omitted via LazyLock BuiltinAtmTables (0 routines)."
 
 [[files]]
 upstream_path = "atm/public/atm_lib.f90"
@@ -1601,8 +1654,12 @@ module = "atm"
 upstream_lines = 93
 upstream_sha256 = "037dbd3857436d9d5249552154ac81251d61593836ff5e09153a27c85537a45e"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/lib.rs"]
+notes = "All 3 utility functions (atm_Teff, atm_L, atm_black_body_T) ported faithfully in utils.rs, plus star::atm_support enum dispatch wrappers in lib.rs; file status stays partial in inventory-only pass while global init/shutdown and table summary globals are omitted. Tracked by #1159."
+[files.routine_map]
+"atm_L" = "crates/spyres-atm/src/utils.rs::atm_l"
+"atm_Teff" = "crates/spyres-atm/src/utils.rs::atm_teff"
+"atm_black_body_T" = "crates/spyres-atm/src/utils.rs::atm_black_body_t"
 
 [[files]]
 upstream_path = "auto_diff/private/auto_diff_real_15var_order1_module.f90"
@@ -2929,8 +2986,14 @@ module = "chem"
 upstream_lines = 233
 upstream_sha256 = "4eddb3936ebeedf94e99a7380de2de4a9ee7d667f72b699971fc2295565096cc"
 status = "partial"
-spyres_files = ["crates/spyres-chem/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
+routine_map_partial = ["do_create_nuclides_dict", "do_read_chem_isos", "do_read_chem_isos::get_isomeric_state", "do_read_chem_isos::parse_line"]
+notes = "All 4 isotope-table I/O routines mapped in nuclides.rs (partial): from_isotopes_str rejects non-finite numbers, negative Z/N, header column counts != 6, and mid-body blank lines; parse_isomeric_state returns Result<u8, ChemError> instead of stdout messages; do_create_nuclides_dict builds an ASCII-lowercased HashMap rather than exact-case integer_dict, and build_builtin loads pre-parsed nuclides_full.bin with prot fallback. Tracked by #1151."
+[files.routine_map]
+"do_create_nuclides_dict" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+NuclideCatalog::build_builtin"
+"do_read_chem_isos" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+NuclideCatalog::from_isotopes_file+NuclideCatalog::build_builtin"
+"do_read_chem_isos::get_isomeric_state" = "crates/spyres-chem/src/nuclides.rs::parse_isomeric_state"
+"do_read_chem_isos::parse_line" = "crates/spyres-chem/src/nuclides.rs::parse_isotopes_record"
 
 [[files]]
 upstream_path = "chem/private/lodders_mod.f90"
@@ -2938,8 +3001,11 @@ module = "chem"
 upstream_lines = 106
 upstream_sha256 = "580ecb3ff43400b6f641ce05391b4b25c8f038ed9b98994902ce80f6b392fe44"
 status = "partial"
-spyres_files = ["crates/spyres-chem/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs"]
+routine_map_partial = ["get_lodders03_isotopic_abundance"]
+notes = "get_lodders03_isotopic_abundance mapped as partial in solar_ag89.rs::lodders03_element_atom_percent (trims leading/trailing whitespace via nuclei.trim(), drops ierr = -9 uninitialized and ierr = -1 missing-key status, and reads compile-time AG89_TABLE); read_lodders03_data stays unmapped because lodders03.data is compiled into const AG89_TABLE without a runtime parser fn. Tracked by #1151."
+[files.routine_map]
+"get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent"
 
 [[files]]
 upstream_path = "chem/private/nuclide_set_mod.f90"
@@ -2947,8 +3013,13 @@ module = "chem"
 upstream_lines = 112
 upstream_sha256 = "6de1cd62ab41d39a7952e8d3c6386e600ff19d621a701621d74cadcfe23ad524"
 status = "partial"
-spyres_files = ["crates/spyres-chem/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
+routine_map_partial = ["rank_in_set", "sort_nuclide_set", "sort_nuclide_set::compare_lt"]
+notes = "All 3 nuclide-set helpers mapped as partial in nuclides.rs: generate_nuclide_set and get_nuclide_index_in_set trim both ends without iso_name_length = 8 truncation, use stable Vec::sort_by instead of unstable heapsort, search without max_cycles = 20 limit, return Option<usize> instead of -1, and guard empty sets safely. Tracked by #1151."
+[files.routine_map]
+"rank_in_set" = "crates/spyres-chem/src/nuclides.rs::get_nuclide_index_in_set"
+"sort_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
+"sort_nuclide_set::compare_lt" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
 
 [[files]]
 upstream_path = "chem/public/chem_def.f90"
@@ -2956,8 +3027,24 @@ module = "chem"
 upstream_lines = 2654
 upstream_sha256 = "dd029774fe5049c46c982e3389dfdfa95123fea9f4024310cda3602ebafb794a"
 status = "partial"
-spyres_files = ["crates/spyres-chem/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs", "crates/spyres-chem/src/solar_scales.rs", "crates/spyres-chem/src/solar_scales_data.rs"]
+routine_map_partial = ["category_id", "get_nuclide_index", "init_A09_Przybilla_data", "init_AAG21_photospheric_data", "init_AGS05_data", "init_AGSS09_data", "init_GN93_data", "init_GS98_data", "init_L03_data", "init_MB22_photospheric_data", "init_ag_data", "init_element_atomic_weights"]
+notes = "14 mapped (2 full: init_AG89_data, init_L09_data producing identical 112-element solar_element_zfrac arrays; 12 partial), 4 Fortran memory/global glue N/A in port_status_na/chem.toml (allocate_nuclide_data, free_nuclide_data, free_lodders03_table, set_some_isos), 4 unmapped compile-time const initializers (init_chem_tables, init_chem_element_names, init_chem_element_main_iso_names, set_category_names stored in T_PART/EL_NAME/MAIN_ISO_NAME/CATEGORY_NAME). Partials: init_element_atomic_weights and 8 log-eps solar scales silently leave 0.0 instead of mesa_error on incomplete custom catalogs and use case-insensitive get_by_name; init_ag_data omits Xsol_names_dict; get_nuclide_index trims and ASCII-lowercases returning Option<usize>; category_id trims leading spaces. Tracked by #1151 and #1152."
+[files.routine_map]
+"category_id" = "crates/spyres-chem/src/elements.rs::category_id"
+"get_nuclide_index" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_nuclide_index+NuclideCatalog::get_by_name"
+"init_A09_Przybilla_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_AAG21_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_AG89_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_AGS05_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_AGSS09_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_GN93_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_GS98_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_L03_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_L09_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_MB22_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
+"init_ag_data" = "crates/spyres-chem/src/solar_ag89.rs::ag89_zsol+ag89_yesol"
+"init_element_atomic_weights" = "crates/spyres-chem/src/solar_scales.rs::element_atomic_weights"
 
 [[files]]
 upstream_path = "chem/public/chem_lib.f90"
@@ -2965,8 +3052,33 @@ module = "chem"
 upstream_lines = 717
 upstream_sha256 = "da9d393862a70ea7b15a292c73fad1f7cd8a2cd374d3dcbfcef7ec4433bced44"
 status = "partial"
-spyres_files = ["crates/spyres-chem/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-chem/src/composition.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_scales.rs"]
+routine_map_partial = ["basic_composition_info", "chem_M_div_h", "chem_Xsol", "chem_get_element_id", "chem_get_iso_id", "chem_get_solar", "chem_init", "composition_info", "generate_long_nuclide_names", "generate_nuclide_names", "generate_nuclide_set", "get_composition_info", "get_nuclide_index_in_set", "get_stable_mass_frac", "lodders03_element_atom_percent", "lookup_ZN", "lookup_ZN_isomeric_state", "rates_category_id"]
+notes = "23 mapped (5 full: binding_energy, get_mass_excess, get_Q, reaction_Qtotal with OOB/slice-length guards only, and get_partition_fcn_indx preserving T9>=10 fallthrough to 23; 18 partial), 1 N/A (chem_shutdown in port_status_na/chem.toml). Partials: get_composition_info/basic_composition_info/composition_info reject empty chem_ids and x.len()!=chem_ids.len() with Err and unify skip_partials; lookup helpers (chem_get_element_id, chem_get_iso_id, chem_get_solar, chem_Xsol, lodders03_element_atom_percent, rates_category_id) trim whitespace and/or fold ASCII case and drop chem_has_been_initialized checks; generate_nuclide_names omits right-justified adjustr len=8 padding and stdout diagnostics (generate_long_nuclide_names omits stdout diagnostics); get_stable_mass_frac returns 0.0 instead of NaN when total==0; chem_M_div_h rejects x<=0, z<=0, or non-finite inputs; lookup_ZN/lookup_ZN_isomeric_state omit exit iso_loop early stop on non-contiguous isomers and return Option<usize>; generate_nuclide_set/get_nuclide_index_in_set trim without len=8 truncation and drop max_cycles=20. Tracked by #1151 and #1152."
+[files.routine_map]
+"basic_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
+"binding_energy" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::binding_energy"
+"chem_M_div_h" = "crates/spyres-chem/src/solar_scales.rs::chem_m_div_h"
+"chem_Xsol" = "crates/spyres-chem/src/solar_ag89.rs::chem_xsol"
+"chem_get_element_id" = "crates/spyres-chem/src/elements.rs::chem_get_element_id"
+"chem_get_iso_id" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_nuclide_index"
+"chem_get_solar" = "crates/spyres-chem/src/solar_ag89.rs::chem_get_solar"
+"chem_init" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::builtin+NuclideCatalog::builtin_ref+NuclideCatalog::from_isotopes_file"
+"composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
+"generate_long_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_long_nuclide_names+format_nuclide_names"
+"generate_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_nuclide_names+format_nuclide_names"
+"generate_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
+"get_Q" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_q"
+"get_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info+get_composition_info_from_props+SpeciesProps::from_catalog"
+"get_mass_excess" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_mass_excess"
+"get_nuclide_index_in_set" = "crates/spyres-chem/src/nuclides.rs::get_nuclide_index_in_set"
+"get_partition_fcn_indx" = "crates/spyres-chem/src/elements.rs::get_partition_fcn_indx"
+"get_stable_mass_frac" = "crates/spyres-chem/src/solar_ag89.rs::get_stable_mass_frac"
+"lodders03_element_atom_percent" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent"
+"lookup_ZN" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::lookup_zn"
+"lookup_ZN_isomeric_state" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::lookup_zn_isomeric_state"
+"rates_category_id" = "crates/spyres-chem/src/elements.rs::category_id"
+"reaction_Qtotal" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::reaction_qtotal"
 
 [[files]]
 upstream_path = "colors/private/bolometric.f90"
@@ -2974,24 +3086,42 @@ module = "colors"
 upstream_lines = 191
 upstream_sha256 = "b87214f999e4b4fddee369483d8bad5b2484bc59823ea6551a4b9b42dfb4804f"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/photometry.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["calculate_bolometric", "calculate_bolometric_phot", "compute_interp_radius"]
+notes = "flux_to_magnitude matches bit-for-bit (-2.5*libm log10, <=0 -> 99.0); calculate_bolometric/phot & compute_interp_radius have Result::Err/immutable-slice/Cartesian-lookup/NaN-clamp departures; Tracked by #1156 and #1157."
+[files.routine_map]
+"calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
+"calculate_bolometric_phot" = "crates/spyres-colors/src/photometry.rs::calculate_bolometric_phot"
+"compute_interp_radius" = "crates/spyres-colors/src/utils.rs::compute_interp_radius+compute_interp_radius_lookup"
+"flux_to_magnitude" = "crates/spyres-colors/src/photometry.rs::flux_to_magnitude"
 
 [[files]]
 upstream_path = "colors/private/colors_ctrls_io.f90"
 module = "colors"
 upstream_lines = 271
 upstream_sha256 = "71c220c1d424f9192e3477ae04f5021c7261833cd9c84430bd57da70b37eef68"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
+routine_map_partial = ["read_controls_file", "read_namelist", "set_default_controls", "store_controls"]
+notes = "raised from absent: &colors defaults, recursive extra_colors_inlist parsing, and typed validation ported in spyres-star with strict unknown-key/missing-file errors; write/get/set wrappers unmapped; Tracked by #1157."
+[files.routine_map]
+"read_controls_file" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::load_sections_in_case_dir+InlistBundle::load_file_recursive+InlistBundle::resolve_section_includes"
+"read_namelist" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options"
+"set_default_controls" = "crates/spyres-star/src/controls/mod.rs::ColorsControls::default"
+"store_controls" = "crates/spyres-star/src/inlist/populate.rs::InlistBundle::populate_colors"
 
 [[files]]
 upstream_path = "colors/private/colors_history.f90"
 module = "colors"
 upstream_lines = 157
 upstream_sha256 = "49b10e8fe50e27634609d91d3d7c9461ffaddc09c62e2ee6e34403c7a1440b39"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
+routine_map_partial = ["data_for_colors_history_columns", "how_many_colors_history_columns"]
+notes = "raised from absent: spyres-star history resolution and ColorsContext::eval_and_maybe_write_csv cover both routines with [M/H] computed/clamped internally, Err(IoError) on CSV failures, f64::MAX on non-positive zp/syn_flux, and Ok(-1.0) without ierr=1 when t_eff < 0; Tracked by #1156."
+[files.routine_map]
+"data_for_colors_history_columns" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::eval_and_maybe_write_csv"
+"how_many_colors_history_columns" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context+resolve_star_history_columns"
 
 [[files]]
 upstream_path = "colors/private/colors_utils.f90"
@@ -2999,8 +3129,31 @@ module = "colors"
 upstream_lines = 1111
 upstream_sha256 = "56caee0255ebfb68dfa03dd54ff600e0e994b9484657af963e9726f5b2d3f20a"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/paths.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["basename", "build_grid_to_lu_map", "build_unique_grids", "build_unique_grids::extract_unique_sorted", "find_bracket_index", "find_containing_cell", "find_interval", "find_nearest_point", "load_filter", "load_flux_cube", "load_lookup_table", "load_lookup_table::get_column_index", "load_lookup_table::split_line", "load_sed", "load_vega_sed", "read_strings_from_file", "remove_dat", "resolve_path"]
+notes = "dilute_flux/trapezoidal/simpson match exact upstream arithmetic; loaders, find_interval/find_nearest_point, and remove_dat depart on strict Result::Err validation, endpoint bounds, dummy-axis tolerances, and total_cmp; append_token N/A; stencil/cached loaders unmapped; Tracked by #1157."
+[files.routine_map]
+"basename" = "crates/spyres-colors/src/loader/filters_csv.rs::load_instrument_filters"
+"build_grid_to_lu_map" = "crates/spyres-colors/src/loader/atmosphere.rs::load_atmosphere_from_sed_files"
+"build_unique_grids" = "crates/spyres-colors/src/loader/atmosphere.rs::load_atmosphere_from_sed_files"
+"build_unique_grids::extract_unique_sorted" = "crates/spyres-colors/src/loader/atmosphere.rs::unique_sorted_axis"
+"dilute_flux" = "crates/spyres-colors/src/utils.rs::dilute_flux"
+"find_bracket_index" = "crates/spyres-colors/src/utils.rs::find_bracket_index"
+"find_containing_cell" = "crates/spyres-colors/src/utils.rs::find_interval"
+"find_interval" = "crates/spyres-colors/src/utils.rs::find_interval"
+"find_nearest_point" = "crates/spyres-colors/src/utils.rs::find_nearest_point"
+"load_filter" = "crates/spyres-colors/src/loader/filters_csv.rs::load_filter_file+parse_filter_text"
+"load_flux_cube" = "crates/spyres-colors/src/sed_cube.rs::SedCube::from_mesa_flux_cube"
+"load_lookup_table" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_lookup_table::get_column_index" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_lookup_table::split_line" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_sed_file"
+"load_vega_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_optional_vega+load_vega_file"
+"read_strings_from_file" = "crates/spyres-colors/src/loader/filters_csv.rs::load_instrument_filters"
+"remove_dat" = "crates/spyres-colors/src/utils.rs::remove_dat"
+"resolve_path" = "crates/spyres-colors/src/loader/paths.rs::resolve_colors_path"
+"simpson_integration" = "crates/spyres-colors/src/utils.rs::simpson_integration+simpson_integration_fn"
+"trapezoidal_integration" = "crates/spyres-colors/src/utils.rs::trapezoidal_integration"
 
 [[files]]
 upstream_path = "colors/private/hermite_interp.f90"
@@ -3008,8 +3161,17 @@ module = "colors"
 upstream_lines = 443
 upstream_sha256 = "8fe650e863bdcd426865bf91a91cd92af72e19bbb65050da7d3841a3c8ce8b58"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs"]
+routine_map_partial = ["compute_derivatives_at_point_4d", "construct_sed_hermite", "hermite_interp_vector"]
+notes = "h00/h10/h01/h11 match verbatim; SedCube Hermite 4D path ports vector interp with internal dilution, zero-span guard, dummy-axis skip, and cube-only dispatch; 3D/file-stencil variants unmapped; Tracked by #1157."
+[files.routine_map]
+"compute_derivatives_at_point_4d" = "crates/spyres-colors/src/interp.rs::SedCube::diff_stencil+SedCube::eval_sed_hermite_into"
+"construct_sed_hermite" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_hermite_generic"
+"h00" = "crates/spyres-colors/src/interp.rs::h00"
+"h01" = "crates/spyres-colors/src/interp.rs::h01"
+"h10" = "crates/spyres-colors/src/interp.rs::h10"
+"h11" = "crates/spyres-colors/src/interp.rs::h11"
+"hermite_interp_vector" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_hermite_into+SedCube::eval_sed_hermite_generic"
 
 [[files]]
 upstream_path = "colors/private/knn_interp.f90"
@@ -3017,8 +3179,15 @@ module = "colors"
 upstream_lines = 438
 upstream_sha256 = "eeebc82d2d0fc362ec5fd28ad7dc165f75c5c4ef51bc9baf74030a20b7cfc0f1"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["construct_sed_from_cube", "construct_sed_knn", "get_closest_grid_points", "interpolate_array", "linear_interpolate"]
+notes = "KNN cube interp and 1D array interpolation ported with Result::Err/len<2 error divergence, zero-dx guards, internal dilution, and NaN/dummy-axis differences; file-based KNN helpers unmapped; Tracked by #1157."
+[files.routine_map]
+"construct_sed_from_cube" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_knn"
+"construct_sed_knn" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_knn"
+"get_closest_grid_points" = "crates/spyres-colors/src/interp.rs::insert_top4+SedCube::eval_sed_knn"
+"interpolate_array" = "crates/spyres-colors/src/utils.rs::interpolate_array"
+"linear_interpolate" = "crates/spyres-colors/src/utils.rs::linear_interpolate"
 
 [[files]]
 upstream_path = "colors/private/linear_interp.f90"
@@ -3026,8 +3195,12 @@ module = "colors"
 upstream_lines = 342
 upstream_sha256 = "ac81c3de05eb8758e7161984537392ea9e7a85c8d65d233c3cd15a40b9ac48fe"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs"]
+routine_map_partial = ["construct_sed_linear", "trilinear_interp_vector"]
+notes = "SedCube::eval_sed_trilinear ports cube vector interpolation with internal dilution, clamped dummy-axis index (DECISIONS #43), and f64::max NaN swallowing; scalar trilinear_interp and file stencil unmapped; Tracked by #1157."
+[files.routine_map]
+"construct_sed_linear" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
+"trilinear_interp_vector" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
 
 [[files]]
 upstream_path = "colors/private/synthetic.f90"
@@ -3035,8 +3208,15 @@ module = "colors"
 upstream_lines = 230
 upstream_sha256 = "54cac867ed00a7820d7fd36ed6293b01e8129ceb6bb35a63413d9af99829e0aa"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/photometry.rs"]
+routine_map_partial = ["calculate_synthetic", "calculate_synthetic_flux", "compute_ab_zero_point", "compute_st_zero_point", "compute_vega_zero_point"]
+notes = "all 5 synthetic photometry and zero-point routines ported, returning Result::Err(NonPositiveFlux) instead of huge(1.0_dp)/-1.0_dp sentinels and omitting make_sed CSV export inside calculate_synthetic; Tracked by #1156."
+[files.routine_map]
+"calculate_synthetic" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic"
+"calculate_synthetic_flux" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic_flux"
+"compute_ab_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_ab_zero_point"
+"compute_st_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_st_zero_point"
+"compute_vega_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_vega_zero_point"
 
 [[files]]
 upstream_path = "colors/public/colors_def.f90"
@@ -3044,8 +3224,8 @@ module = "colors"
 upstream_lines = 319
 upstream_sha256 = "a0145029cb0bea711e4a77e9a20300e49266c25fd51b030e8632bae04bb4dbd4"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/filters_data.rs", "crates/spyres-colors/src/loader/mod.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/types.rs"]
+notes = "owned SedCube, ColorsContext, LoadedFilter, and FilterData replace subset of colors_general_info fields; all 6 Fortran handle-pool and cache procedures declared N/A in port_status_na"
 
 [[files]]
 upstream_path = "colors/public/colors_lib.f90"
@@ -3053,8 +3233,12 @@ module = "colors"
 upstream_lines = 321
 upstream_sha256 = "bb89eaa7d42fe047dd55eafb4fa7ffbbea23c88a92918ff359cb6d7ceb970ba6"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
+routine_map_partial = ["alloc_colors_handle_using_inlist", "colors_setup_tables"]
+notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values; 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."
+[files.routine_map]
+"alloc_colors_handle_using_inlist" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context"
+"colors_setup_tables" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::load"
 
 [[files]]
 upstream_path = "const/public/const_def.f90"
@@ -3215,8 +3399,11 @@ upstream_path = "eos/private/create_EXCOR7_table.f90"
 module = "eos"
 upstream_lines = 302
 upstream_sha256 = "c79ec9b2aec44bad4378435a47883b18e6866f823d24046ecb8bee8677883c1a"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-eos/src/pc/excor_table.rs"]
+notes = "Raised absent -> partial for DECISIONS #79 review; 1/2 routines mapped as full (`EXCOR7` -> `excor7_table_point`, `THETA > 0.005`), matching MESA 26.4.1 EXCOR7.data values at 0 ULP (`excor7_data_oracle.rs`); 1 unmapped (`do_create_EXCOR7_table` ASCII writer replaced by in-memory `Excor7Table::build`)."
+[files.routine_map]
+"EXCOR7" = "crates/spyres-eos/src/pc/excor_table.rs::excor7_table_point"
 
 [[files]]
 upstream_path = "eos/private/create_FSCRliq8_table.f90"
@@ -3233,10 +3420,14 @@ upstream_lines = 208
 upstream_sha256 = "165d3ff282b519bdb4e446fa27fabfb211b9d9a0c591cf450a2aa1d1d8aacb7a"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["min_distance_to_polygon"]
+notes = "quadrant/winding_number/is_contained/min_distance_from_point_to_line_segment match; min_distance_to_polygon uses DualOrder1::min (swallows NaN vs Fortran Min); Tracked by #1148 and #1160."
 [files.routine_map]
 "is_contained" = "crates/spyres-eos/src/blend.rs::is_contained"
+"min_distance_from_point_to_line_segment" = "crates/spyres-eos/src/blend.rs::min_distance_from_point_to_line_segment"
 "min_distance_to_polygon" = "crates/spyres-eos/src/blend.rs::min_distance_to_polygon"
+"quadrant" = "crates/spyres-eos/src/blend.rs::quadrant"
+"winding_number" = "crates/spyres-eos/src/blend.rs::winding_number"
 
 [[files]]
 upstream_path = "eos/private/eos_ctrls_io.f90"
@@ -3244,8 +3435,12 @@ module = "eos"
 upstream_lines = 697
 upstream_sha256 = "40f000227dd83934129d0004272d69f03b35c1067b97c689593fd6222e01824f"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/helm/eval.rs", "crates/spyres-eos/src/pc/mod.rs", "crates/spyres-eos/src/skye/mod.rs", "crates/spyres-eos/src/tables_4d/blend_alfa.rs", "crates/spyres-replay/src/eos.rs", "crates/spyres-star/src/inlist/populate_micro.rs"]
+routine_map_partial = ["set_default_controls", "store_controls"]
+notes = "2/8 routines mapped as partial (`set_default_controls` -> `EosConfig::default` omits Fortran handle metadata fields and assigns component defaults equal to `eos.defaults`; `store_controls` -> `InlistBundle::populate_eos_section` rejects true `use_other_eos_*` hooks instead of binding hook pointers and leaves replay parser `spyres-replay/src/eos.rs::eos_config_from_map` separate); 6 Fortran namelist file/getter/setter routines remain unmapped (`read_namelist`, `read_controls_file`, `write_namelist`, `set_controls_for_writing`, `get_eos_controls`, `set_eos_controls`)."
+[files.routine_map]
+"set_default_controls" = "crates/spyres-eos/src/blend_dt.rs::EosConfig::default"
+"store_controls" = "crates/spyres-star/src/inlist/populate_micro.rs::InlistBundle::populate_eos_section"
 
 [[files]]
 upstream_path = "eos/private/eos_helm_eval.f90"
@@ -3253,9 +3448,11 @@ module = "eos"
 upstream_lines = 361
 upstream_sha256 = "2080358c08882aa8f151a4632d58769f72e3fbeb92183de7c27df0e5a0843477"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/helm/convert.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/helm/convert.rs"]
+routine_map_partial = ["Get_HELMEOS_Results", "do_convert_helm_results", "get_helm_for_eosdt"]
+notes = "3/4 routines mapped as partial; 1 unmapped (`Get_HELM_Results`). `do_convert_helm_results` sets `out.res[I_FRAC_HELM] = 1.0` (`helm/convert.rs:74`) while upstream leaves `i_phase..i_frac_*` untouched, and drops `Z/ierr`/`eos_test_partials`; `get_helm_for_eosdt` (`eval_helm_eos*`) fixes `clip=false`, returns empty `d_dxa` (`Vec::new()`), keeps `I_FRAC_HELM = 1.0`, and maps zone errors to `NaN`; `Get_HELMEOS_Results` (`eval_helm_component`) truncates `d_dxa` to 2 vs 26 channels, drops `stop_for_is_bad`/`dbg`, and returns `OffTable` rather than `off_table` + `skip=true`. Tracked by #1161."
 [files.routine_map]
+"Get_HELMEOS_Results" = "crates/spyres-eos/src/blend_dt.rs::eval_helm_component"
 "do_convert_helm_results" = "crates/spyres-eos/src/helm/convert.rs::do_convert_helm_results"
 "get_helm_for_eosdt" = "crates/spyres-eos/src/helm/convert.rs::eval_helm_eos+eval_helm_eos_zones"
 
@@ -3264,9 +3461,8 @@ upstream_path = "eos/private/eos_initialize.f90"
 module = "eos"
 upstream_lines = 75
 upstream_sha256 = "94ae73a519affd8b2351811521d2166828b3c8be8483de26db09d854c5fc46f2"
-status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); `Init_eos` global cache initialization is replaced by lazy `OnceLock` table builders (`HelmTable::builtin`, `EosDtTableSet::builtin`, `CmsTableSet::builtin`, `Excor7Table::global`)."
 
 [[files]]
 upstream_path = "eos/private/eoscms_eval.f90"
@@ -3274,13 +3470,17 @@ module = "eos"
 upstream_lines = 703
 upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330257"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
+routine_map_partial = ["get_CMS_for_eosdt", "include_radiation", "load_eosCMS_table"]
+notes = "locate_logT/logRho, Get_CMS_alfa, and eval_eosCMS_fixed_X match (slots 16..25 zeroed per DECISIONS #43); include_radiation reassociates (t*t)*(t*t) vs pow4(t) (1 ULP in Prad); get_CMS_for_eosdt/load_eosCMS_table drop error guards/d_dxa channels; Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
 "get_CMS_for_eosdt" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_eos+eval_cms_eos_from_weights"
 "include_radiation" = "crates/spyres-eos/src/cms/mod.rs::include_cms_radiation"
+"load_eosCMS_table" = "crates/spyres-eos/src/cms/table.rs::CmsTableSet::get_table+CmsXTable::from_data_file+CmsXTable::from_ascii_reader+CmsXTable::from_raw_bin"
+"locate_logRho" = "crates/spyres-eos/src/cms/mod.rs::locate_cms_axis"
+"locate_logT" = "crates/spyres-eos/src/cms/mod.rs::locate_cms_axis"
 
 [[files]]
 upstream_path = "eos/private/eosde_eval.f90"
@@ -3289,7 +3489,8 @@ upstream_lines = 113
 upstream_sha256 = "c800cf703a0a98b5e10f21b776f4b397f4ecf67015226c493acae0922754ea8b"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/gamma_de.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["Get_eos_gamma_DE_Results"]
+notes = "eos_gamma_de_get drops rq, log10E, log10Rho, ierr, zeroes outputs 16..26, and recomputes log10(energy)*LN10; Tracked by #1162."
 [files.routine_map]
 "Get_eos_gamma_DE_Results" = "crates/spyres-eos/src/gamma_de.rs::eos_gamma_de_get"
 
@@ -3299,19 +3500,37 @@ module = "eos"
 upstream_lines = 2537
 upstream_sha256 = "0546ff85d37753dc221f6c5abe825793cd592cfff41189c580456df2600f7ede"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/inverse.rs", "crates/spyres-eos/src/tables_4d/blend_alfa.rs", "crates/spyres-eos/src/tables_4d/mod.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/inverse.rs", "crates/spyres-eos/src/tables_4d/blend_alfa.rs", "crates/spyres-eos/src/tables_4d/mod.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
+routine_map_partial = ["Get1_eosdt_Results", "Get1_eosdt_Results::do_interp2", "Get1_eosdt_for_X", "Get1_eosdt_for_X::do_linear", "Get_FreeEOS_alfa", "Get_eosDT_Results", "combine_for_eosdt", "do_safe_get_Rho_T", "do_safe_get_Rho_T::f", "get1_for_eosdt", "get_FreeEOS_for_eosdt", "get_HELM_alfa", "get_Rho", "get_T", "get_level1_for_eosdt", "get_level2_for_eosdt", "get_level3_for_eosdt", "get_level4_for_eosdt", "get_level5_for_eosdt", "get_level6_for_eosdt", "get_opal_scvh_alfa_and_partials::determine_region_opal_scvh", "get_opal_scvh_alfa_and_partials::set_alfa_and_partials", "get_opal_scvh_for_eosdt"]
+notes = "Get1_eosdt_XTable_Results/Locate_logT/Locate_logQ/get_opal_scvh_alfa_and_partials match; Get1_eosdt_Results/for_X omit Xs_for_Z/ix_hi/is_bad guards; get_HELM_alfa & Get_FreeEOS_alfa swallow NaN via .min/.max; other lookups differ on guards/interpolation; Tracked by #1148, #1160, and #1161."
 [files.routine_map]
 "Get1_eosdt_Results" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
+"Get1_eosdt_Results::do_interp2" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
+"Get1_eosdt_XTable_Results" = "crates/spyres-eos/src/tables_4d/spline.rs::eval_xtable+eval_xtable_16"
 "Get1_eosdt_for_X" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_for_x"
+"Get1_eosdt_for_X::do_linear" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_for_x"
 "Get_FreeEOS_alfa" = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::get_free_eos_alfa"
-"Get_eosDT_Results" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get+eos_dt_get_from_weights+eos_dt_get_zones_with_logs"
+"Get_eosDT_Results" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get+eos_dt_get_from_weights+eos_dt_get_from_weights_with_tables+eos_dt_get_zones_with_logs"
+"Locate_logQ" = "crates/spyres-eos/src/tables_4d/spline.rs::locate_log_q"
+"Locate_logT" = "crates/spyres-eos/src/tables_4d/spline.rs::locate_log_t"
+"combine_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::combine_level+combine_level_skippable+combine_two_eos_components"
 "do_safe_get_Rho_T" = "crates/spyres-eos/src/inverse.rs::do_safe_get_rho_t"
+"do_safe_get_Rho_T::f" = "crates/spyres-eos/src/inverse.rs::eval_other_residual+do_safe_get_rho_t"
 "get1_for_eosdt" = "crates/spyres-eos/src/tables_4d/mod.rs::eval_eosdt_table_from_weights+eval_free_eos+eval_opal_scvh_eos"
+"get_FreeEOS_for_eosdt" = "crates/spyres-eos/src/tables_4d/mod.rs::eval_free_eos+eval_eosdt_table_from_weights"
 "get_HELM_alfa" = "crates/spyres-eos/src/blend_dt.rs::get_helm_alfa"
 "get_Rho" = "crates/spyres-eos/src/inverse.rs::eos_dt_get_rho"
 "get_T" = "crates/spyres-eos/src/inverse.rs::eos_dt_get_t"
+"get_level1_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
+"get_level2_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
+"get_level3_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
+"get_level4_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
+"get_level5_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
+"get_level6_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get_from_weights_with_tables"
 "get_opal_scvh_alfa_and_partials" = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::get_opal_scvh_alfa_and_partials"
+"get_opal_scvh_alfa_and_partials::determine_region_opal_scvh" = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::get_opal_scvh_alfa_and_partials"
+"get_opal_scvh_alfa_and_partials::set_alfa_and_partials" = "crates/spyres-eos/src/tables_4d/blend_alfa.rs::get_opal_scvh_alfa_and_partials"
+"get_opal_scvh_for_eosdt" = "crates/spyres-eos/src/tables_4d/mod.rs::eval_opal_scvh_eos+eval_eosdt_table_from_weights"
 
 [[files]]
 upstream_path = "eos/private/eosdt_load_tables.f90"
@@ -3319,8 +3538,16 @@ module = "eos"
 upstream_lines = 643
 upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9df0b"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
+routine_map_partial = ["Get_eosDT_Table_Filenames", "Get_eosDT_Table_Filenames::setstr", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
+notes = "Loaders differ on upfront validation/Strict Err; format_xz_str emits '010'/'100'/'0-1' vs Fortran '0*'/'**' on defined edge floats; Tracked by #1161."
+[files.routine_map]
+"Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
+"Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
+"Load1_eosDT_Table" = "crates/spyres-eos/src/tables_4d/table_io.rs::EosDtXzTable::from_ascii_reader+EosDtXzTable::from_raw_bin+EosDtXzTable::from_data_file"
+"Load1_eosDT_Table::Check_XEoS_Interpolation_Data" = "crates/spyres-eos/src/tables_4d/spline.rs::build_4d_slice_vertices+validate_dense_vertices"
+"Make_XEoS_Interpolation_Data" = "crates/spyres-eos/src/tables_4d/spline.rs::build_4d_slice_vertices"
+"load_single_eosDT_table_by_id" = "crates/spyres-eos/src/tables_4d/table_set.rs::EosDtTableSet::get_table"
 
 [[files]]
 upstream_path = "eos/private/eosdt_support.f90"
@@ -3328,9 +3555,11 @@ module = "eos"
 upstream_lines = 241
 upstream_sha256 = "f7914f18df279054bfe89dbf1e704f645cda0f3d5ef62bc4e0e3d9c2874cd4aa"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/blend.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
+routine_map_partial = ["Do_Blend"]
+notes = "2/2 routines mapped (1 full, 1 partial). `Do_EoS_Interpolations` -> `tables_4d/spline.rs::do_eos_interpolations` matches upstream operation-for-operation (`full`); `Do_Blend` -> `blend.rs::blend_eos_results` truncates `d_dxa` blending to 2 vs 26 channels (`partial`). Tracked by #1161."
 [files.routine_map]
+"Do_Blend" = "crates/spyres-eos/src/blend.rs::blend_eos_results"
 "Do_EoS_Interpolations" = "crates/spyres-eos/src/tables_4d/spline.rs::do_eos_interpolations"
 
 [[files]]
@@ -3340,9 +3569,11 @@ upstream_lines = 365
 upstream_sha256 = "dcfef947a45ce0eb1d09de3f72695ca559a68b90a425130233bcc27836dceddd"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/pc/mod.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["Get_PC_Results", "Get_PC_Results::do1", "get_PC_for_eosdt"]
+notes = "4/4 routines mapped (1 full: `Get_PC_alfa` -> `get_pc_alfa`; 3 partial: `Get_PC_Results`, `Get_PC_Results::do1`, `get_PC_for_eosdt` -> `eval_pc_eos*`). Partial evaluators omit `d_dxa` (`Vec::new()` vs explicit `i_lnPgas`/`i_lnE` zeroing), set `I_FRAC_PC = 1.0` inside `eval_pc_eos_from_weights`, enforce `rho/T/abar <= 0` errors up front, omit `is_bad(i_lnS)` checks, and inline `do1`. Tracked by #1161."
 [files.routine_map]
 "Get_PC_Results" = "crates/spyres-eos/src/pc/mod.rs::eval_pc_eos_from_weights"
+"Get_PC_Results::do1" = "crates/spyres-eos/src/pc/mod.rs::eval_pc_eos_from_weights"
 "Get_PC_alfa" = "crates/spyres-eos/src/pc/mod.rs::get_pc_alfa"
 "get_PC_for_eosdt" = "crates/spyres-eos/src/pc/mod.rs::eval_pc_eos+eval_pc_eos_from_weights"
 
@@ -3353,10 +3584,13 @@ upstream_lines = 606
 upstream_sha256 = "ed13417ca82990a3e60f10e5d1af9e34c10c60b10b675abffd0a687a2696a583"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/eos_pt.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["Get_PT_Results_using_DT", "Get_PT_Results_using_DT::do_partials", "do_safe_get_Pgas_T", "do_safe_get_Pgas_T::get_f_df", "get_Pgas", "get_T"]
+notes = "6/8 routines mapped as partial; 2 unmapped (`Get_eosPT_Results` and `get_PT_args`, whose `X/Z < tiny_fuzz` and `X > 1.0001` clamping is unported). Mapped PT evaluators recompute composition via `get_composition_info`, return 2-channel `d_dxa`, omit caller `(xbnd1, xbnd2, other_at_bnd1, other_at_bnd2)` bracket reuse and `other_eos` hooks, reject invalid `which_other` up front, and inline `do_partials` and `get_f_df` inside `eos_pt_get_with_linear` and `do_safe_get_pgas_t`. Tracked by #1161."
 [files.routine_map]
 "Get_PT_Results_using_DT" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get+eos_pt_get_with_linear"
+"Get_PT_Results_using_DT::do_partials" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_with_linear"
 "do_safe_get_Pgas_T" = "crates/spyres-eos/src/eos_pt.rs::do_safe_get_pgas_t"
+"do_safe_get_Pgas_T::get_f_df" = "crates/spyres-eos/src/eos_pt.rs::do_safe_get_pgas_t"
 "get_Pgas" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_pgas"
 "get_T" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_t"
 
@@ -3367,9 +3601,13 @@ upstream_lines = 1199
 upstream_sha256 = "d7a024dae11023f49eef5765e90d5ed2cf4a187b18c6ad052d9c13e7ced6fedb"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/gauss_fermi.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+notes = "5/11 routines mapped as full (`dfermi`, `fdfunc1`, `fdfunc2`, `dqleg020`, `dqlag020`), matching upstream MESA 26.4.1 quadrature order and constants identically; 6 unused quadrature orders (`dqleg010`, `dqleg040`, `dqleg080`, `dqlag010`, `dqlag040`, `dqlag080`) remain unmapped."
 [files.routine_map]
 "dfermi" = "crates/spyres-eos/src/gauss_fermi.rs::dfermi"
+"dqlag020" = "crates/spyres-eos/src/gauss_fermi.rs::dqlag020"
+"dqleg020" = "crates/spyres-eos/src/gauss_fermi.rs::dqleg020"
+"fdfunc1" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc1"
+"fdfunc2" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc2"
 
 [[files]]
 upstream_path = "eos/private/helm.f90"
@@ -3378,9 +3616,11 @@ upstream_lines = 350
 upstream_sha256 = "633bd966728feea2e13d307b61fd36d531559065d6405ee32c5368b8d50992f7"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/helm/eval.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["helmeos2", "helmeos2aux"]
+notes = "2/3 routines mapped as partial; 1 `debug` routine (`show_h5`) declared N/A in `port_status_na/eos.toml`. `helmeos2` and `helmeos2aux` (split across `helmeos2` and `store_gammas_and_results`) take explicit `&HelmTable` and `&HelmConfig`, reject `abar <= 0`, `zbar <= 0`/`< 0`, `temp <= 0`, or `den <= 0` up front (`Err(1)`), and omit `ht% with_coulomb_corrections` gate."
 [files.routine_map]
 "helmeos2" = "crates/spyres-eos/src/helm/eval.rs::helmeos2"
+"helmeos2aux" = "crates/spyres-eos/src/helm/eval.rs::helmeos2+store_gammas_and_results"
 
 [[files]]
 upstream_path = "eos/private/helm_alloc.f90"
@@ -3388,8 +3628,12 @@ module = "eos"
 upstream_lines = 468
 upstream_sha256 = "b0eee07cbd93ea9afc2b3360c09e2c2f626072e1a3aca962fb1d70a8e2644a2e"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/table.rs", "crates/spyres-eos/src/helm/table_io.rs"]
+routine_map_partial = ["read_helm_table", "setup_td_deltas"]
+notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, validates non-finite entries, and never writes into `SPYRES_DATA_DIR`."
+[files.routine_map]
+"read_helm_table" = "crates/spyres-eos/src/helm/table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader"
+"setup_td_deltas" = "crates/spyres-eos/src/helm/table.rs::HelmTable::with_dense_vertices"
 
 [[files]]
 upstream_path = "eos/private/helm_coulomb2.dek"
@@ -3397,8 +3641,8 @@ module = "eos"
 upstream_lines = 420
 upstream_sha256 = "29b04c733305201ceb0c44ea50fca91ef230aef0d419f8f41d33816de661a423"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/coulomb.rs"]
+notes = "0/0 routines; Yakovlev & Shalybkov (1989) Coulomb corrections and low-density/low-T cutoffs are ported in `crates/spyres-eos/src/helm/coulomb.rs`."
 
 [[files]]
 upstream_path = "eos/private/helm_declare_local_variables.dek"
@@ -3406,8 +3650,8 @@ module = "eos"
 upstream_lines = 341
 upstream_sha256 = "fd28d7942c10a3575948f3eb7966ffc9db97bd7813f3605e3421feab370dbc99"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/components.rs", "crates/spyres-eos/src/helm/eval.rs"]
+notes = "0/0 routines; local thermodynamic accumulator fields map to `HelmThermoVar` and local variables inside `helm/components.rs` and `helm/eval.rs`."
 
 [[files]]
 upstream_path = "eos/private/helm_electron_positron.dek"
@@ -3415,8 +3659,8 @@ module = "eos"
 upstream_lines = 641
 upstream_sha256 = "62171b6651b4801d25208ad3e5fc05ab7c2da1fe4ecc77baf102ae51282ae455"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/elec_pos.rs", "crates/spyres-eos/src/helm/table.rs"]
+notes = "0/0 routines; electron-positron biquintic/bicubic stencil extraction (`HelmTable::cell`) and derivative assembly (`eval_electron_positron`) are ported in `helm/table.rs` and `helm/elec_pos.rs`."
 
 [[files]]
 upstream_path = "eos/private/helm_gammas.dek"
@@ -3424,8 +3668,8 @@ module = "eos"
 upstream_lines = 271
 upstream_sha256 = "9fe84b777153a0dff498591970a89cc24021c922eb7f65de310d0e2a59d41d01"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/eval.rs"]
+notes = "0/0 routines; gas and total thermodynamic susceptibility (`chi_rho`, `chi_t`, `cp`, `gam1..3`, `nabad`, `cs`) calculations are ported in `helm/eval.rs::store_gammas_and_results`."
 
 [[files]]
 upstream_path = "eos/private/helm_ideal_ions.dek"
@@ -3433,8 +3677,8 @@ module = "eos"
 upstream_lines = 220
 upstream_sha256 = "892b496d9e8e41f4d883e664b92ee3ad851e9faf5f910fd14f9bc549f8338961"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/components.rs"]
+notes = "0/0 routines; Sackur-Tetrode ideal ion gas equations are ported in `helm/components.rs::eval_ideal_ions`."
 
 [[files]]
 upstream_path = "eos/private/helm_initialize_local_variables.dek"
@@ -3442,8 +3686,8 @@ module = "eos"
 upstream_lines = 521
 upstream_sha256 = "8b1aafc1bb5869ca23ca1a9c5d91b0aff52d4a0470d43978e002e27fe19c3194"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/components.rs", "crates/spyres-eos/src/helm/eval.rs"]
+notes = "0/0 routines; component defaults and zero-initialization map to `HelmThermoVar::default` and `[0.0; NUM_HELM_RESULTS]` in `helm/components.rs` and `helm/eval.rs`."
 
 [[files]]
 upstream_path = "eos/private/helm_polynomials.f90"
@@ -3452,7 +3696,7 @@ upstream_lines = 185
 upstream_sha256 = "ab407431ed0932392c5847873df4c1e26bf470fc88f595c87beaab1387a04053"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/helm/polynomials.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+notes = "22/22 routines mapped as full (`psi0..dddpsi2`, `h5`, `xpsi0..xdddpsi1`, `h3`); polynomial expressions and operation orders match upstream verbatim."
 [files.routine_map]
 "dddpsi0" = "crates/spyres-eos/src/helm/polynomials.rs::dddpsi0"
 "dddpsi1" = "crates/spyres-eos/src/helm/polynomials.rs::dddpsi1"
@@ -3482,9 +3726,8 @@ upstream_path = "eos/private/helm_print_results.dek"
 module = "eos"
 upstream_lines = 247
 upstream_sha256 = "265fb201499058e2c0ea1f8942731fbf7f1f4d7491aa56b2921808f52d2bed33"
-status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/0 routines); upstream stdout debug dump included inside disabled `if (.false.)` branch in `helm.f90` is not ported."
 
 [[files]]
 upstream_path = "eos/private/helm_radiation.dek"
@@ -3492,8 +3735,8 @@ module = "eos"
 upstream_lines = 67
 upstream_sha256 = "fafbb1e9b07ffe0c06f605ac2b427c41335d483ae83328432be8981fdbed89f3"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/components.rs"]
+notes = "0/0 routines; blackbody photon pressure, energy, and entropy are ported in `helm/components.rs::eval_radiation`."
 
 [[files]]
 upstream_path = "eos/private/helm_store_results.dek"
@@ -3501,8 +3744,8 @@ module = "eos"
 upstream_lines = 437
 upstream_sha256 = "4f41723a0c533a86ecc98e815b947959c6589ed08626c7dae557fc94f064238c"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/eval.rs"]
+notes = "0/0 routines; packing of raw HELM thermodynamic channels and derivatives into the 409-element result array is ported in `helm/eval.rs::store_gammas_and_results`."
 
 [[files]]
 upstream_path = "eos/private/helm_sum_totals.dek"
@@ -3510,8 +3753,8 @@ module = "eos"
 upstream_lines = 169
 upstream_sha256 = "24d49a5c52bde9e9c293b8dd7a0432d0da7e58a4ddb71ecf76c07ee7d84a3469"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/eval.rs"]
+notes = "0/0 routines; gas and total thermodynamic summations (`HelmThermoVar::add`) are ported in `helm/eval.rs::helmeos2`."
 
 [[files]]
 upstream_path = "eos/private/ideal.f90"
@@ -3520,10 +3763,12 @@ upstream_lines = 206
 upstream_sha256 = "76a4990a5a4df6953231c86ae5688dec1a97f0537841a1cbd1c870040eb88aa2"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/ideal.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["get_ideal_eos_results", "get_ideal_for_eosdt", "ideal_eos"]
+notes = "3/4 routines mapped as partial (`get_ideal_eos_results`, `get_ideal_for_eosdt`, `ideal_eos` -> `ideal.rs::eval_ideal_eos*`); 1 unmapped (`get_ideal_alfa`). Rust evaluators return `Err(InvalidState)` when `T<=0`, `rho<=0`, `abar<=0`, or `count==0`, leave `d_dxa` empty (`Vec::new()` vs `(nv, species)` zeroed), and set `I_FRAC_IDEAL = 1.0` inside `eval_ideal_eos_from_weights`. Tracked by #1161."
 [files.routine_map]
-"get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos"
+"get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos+eval_ideal_eos_from_weights"
 "get_ideal_for_eosdt" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos_from_weights"
+"ideal_eos" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos_from_weights"
 
 [[files]]
 upstream_path = "eos/private/ion_offset.f90"
@@ -3532,7 +3777,8 @@ upstream_lines = 84
 upstream_sha256 = "62852dee64765956090eadec0500c88012f3b653d0a05e8cb881b62a147bbdb2"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/ion_offset.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["compute_ion_offset"]
+notes = "1/1 routine mapped as partial (`compute_ion_offset` -> `ion_offset.rs::compute_ion_offset`); guards `norm <= 0.0` by returning `Ok(0.0)` instead of `0/0` `NaN` and rejects `chem_id`/`xa` length mismatches or unknown nuclide IDs explicitly while matching valid `#192` outputs bit-for-bit. Tracked by #1161."
 [files.routine_map]
 "compute_ion_offset" = "crates/spyres-eos/src/ion_offset.rs::compute_ion_offset"
 
@@ -3543,7 +3789,8 @@ upstream_lines = 3028
 upstream_sha256 = "374092e8cefe2469a5e672c68440adb79831a89150f0868696cc4470ebfe4a65"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/pc/blin.rs", "crates/spyres-eos/src/pc/blin_c.rs", "crates/spyres-eos/src/pc/coulomb_ion.rs", "crates/spyres-eos/src/pc/coulomb_screen.rs", "crates/spyres-eos/src/pc/elect.rs", "crates/spyres-eos/src/pc/eosfi.rs", "crates/spyres-eos/src/pc/excor.rs", "crates/spyres-eos/src/pc/ferinv.rs", "crates/spyres-eos/src/pc/melange.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["BLIN9", "BLIN9b", "CHEMFIT", "CHEMFIT7", "CORMIX", "ELECT11", "ELECT11a", "ELECT11b", "EOSFI8", "FERINV7", "FERMI10", "FHARM12", "FITION9", "FSCRliq8", "HLfit12", "MELANGE9", "SOMMERF", "SUBFERMJ"]
+notes = "5 analytical/EXCOR7 terms match (ANHARM8, BLIN9a, BLIN9c, EXCOR7, FSCRsol8); FITION9/FSCRliq8 diverge +0.0 vs -0.0 in AutoDiff partials via unary-minus precedence; EOSFI8 calls FITION9/FSCRliq8/FHARM12; FERMI10/BLIN9/BLIN9b/ELECT11/11a/11b/FERINV7/CHEMFIT/CORMIX/FHARM12/HLfit12/SOMMERF/SUBFERMJ/MELANGE9 differ on NaN clamps, dropped inout clamps, AD::pow, or error guards; Tracked by #886, #1160, and #1162."
 [files.routine_map]
 "ANHARM8" = "crates/spyres-eos/src/pc/coulomb_ion.rs::anharm8"
 "BLIN9" = "crates/spyres-eos/src/pc/blin.rs::blin9"
@@ -3567,6 +3814,7 @@ notes = "seeded from coverage-map.md section 7: partial / uncompared"
 "HLfit12" = "crates/spyres-eos/src/pc/coulomb_ion.rs::hlfit12"
 "MELANGE9" = "crates/spyres-eos/src/pc/melange.rs::melange9"
 "SOMMERF" = "crates/spyres-eos/src/pc/elect.rs::sommerf"
+"SUBFERMJ" = "crates/spyres-eos/src/pc/elect.rs::sommerf"
 
 [[files]]
 upstream_path = "eos/private/pc_support.f90"
@@ -3575,9 +3823,16 @@ upstream_lines = 1043
 upstream_sha256 = "ae248dd11a36929a21d18c4d60eb8b7db5010b7fb2376054c01bafe8b2f94649"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/pc/excor_table.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["Do_Interpolations", "Make_Interpolation_Data", "load_eosPC_support_Info", "load_eosPC_support_Info::Check_Interpolation_Data"]
+notes = "7/13 routines mapped (3 full: `get_EXCOR7`, `Locate_lnRS`, `Locate_lnGAME`; 4 partial); 6 unmapped (`get_FITION9`, `get_FITION9::build_FITION9_data`, `get_FSCRliq8`, `load_eosPC_support_Info::failed`, `Read_Cache`, `FITION9`). `Do_Interpolations` -> `Excor7Table::eval` adds bounds skip and clamps cell coordinates inside `locate_axis`; `load_eosPC_support_Info`, `Check_Interpolation_Data`, and `Make_Interpolation_Data` -> `Excor7Table::global`/`build`/`node_value` synthesize the 351x601 `EXCOR7` grid in memory once rather than reading `EXCOR7.data`/cache or `FSCRliq8`."
 [files.routine_map]
+"Do_Interpolations" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::eval"
+"Locate_lnGAME" = "crates/spyres-eos/src/pc/excor_table.rs::locate_axis"
+"Locate_lnRS" = "crates/spyres-eos/src/pc/excor_table.rs::locate_axis"
+"Make_Interpolation_Data" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::build"
 "get_EXCOR7" = "crates/spyres-eos/src/pc/excor_table.rs::get_excor7"
+"load_eosPC_support_Info" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::global+Excor7Table::node_value+Excor7Table::build"
+"load_eosPC_support_Info::Check_Interpolation_Data" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::build"
 
 [[files]]
 upstream_path = "eos/private/skye.f90"
@@ -3586,11 +3841,14 @@ upstream_lines = 402
 upstream_sha256 = "8c559eecb5c13d748d91a77bf4750d01ba7041a9de65f4571b8cd348c64ecd3f"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/skye/mod.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["Get_Skye_EOS_Results", "Get_Skye_alfa", "get_Skye_for_eosdt", "skye_eos"]
+notes = "Get_Skye_alfa_simple matches (Rule 6a); Get_Skye_alfa swallows NaN via .max/.min; top-level drivers drop guards/mutability and pack 20..26 zeros; Tracked by #1148, #1160, and #1161."
 [files.routine_map]
+"Get_Skye_EOS_Results" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos+eval_skye_eos_from_weights"
 "Get_Skye_alfa" = "crates/spyres-eos/src/skye/mod.rs::get_skye_alfa"
 "Get_Skye_alfa_simple" = "crates/spyres-eos/src/skye/mod.rs::get_skye_alfa_simple"
-"get_Skye_for_eosdt" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos+eval_skye_eos_from_weights"
+"get_Skye_for_eosdt" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos+eval_skye_eos_from_weights+eval_skye_eos_zones"
+"skye_eos" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos_from_weights"
 
 [[files]]
 upstream_path = "eos/private/skye_coulomb.f90"
@@ -3598,10 +3856,17 @@ module = "eos"
 upstream_lines = 486
 upstream_sha256 = "7083630276ebb71a2a8595053ebf2e7d2640b89d65e5ea936f9486197a9896a6"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/skye/coulomb.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/skye/coulomb.rs", "crates/spyres-eos/src/skye/coulomb_liquid.rs"]
+routine_map_partial = ["decide_phase", "linear_mixing_entropy", "nonideal_corrections", "nonideal_corrections_phase"]
+notes = "EXCOR7/extrapolate_free_energy/ocp_free_energy match; decide_phase swallows NaN via f64::min; nonideal_corrections/phase invoke NaN-swallowing solid_mixing/safe_exp/tanh; Tracked by #1148 and #1160."
 [files.routine_map]
+"EXCOR7" = "crates/spyres-eos/src/skye/coulomb_liquid.rs::excor7_order3"
+"decide_phase" = "crates/spyres-eos/src/skye/coulomb.rs::decide_phase"
+"extrapolate_free_energy" = "crates/spyres-eos/src/skye/coulomb.rs::extrapolate_free_energy"
+"linear_mixing_entropy" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections"
 "nonideal_corrections" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections"
+"nonideal_corrections_phase" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections_phase"
+"ocp_free_energy" = "crates/spyres-eos/src/skye/coulomb.rs::ocp_free_energy"
 
 [[files]]
 upstream_path = "eos/private/skye_coulomb_liquid.f90"
@@ -3610,7 +3875,8 @@ upstream_lines = 181
 upstream_sha256 = "1c592c297eb71cb9069058a147eb09ab9c851171532cb411e41429b9b7e97027"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/skye/coulomb_liquid.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["ocp_liquid_screening_free_energy_correction"]
+notes = "3/4 routines match (classical_ocp_liquid_free_energy, quantum_ocp_liquid_free_energy_correction, liquid_mixing_rule_correction); ocp_liquid_screening_free_energy_correction diverges +0.0 vs -0.0 in d1val1..d3val2 on zero/canceling partials because Rust `-ge * numer / denom` binds unary minus before multiplication unlike Fortran `-ge * numer / denom`; Tracked by #1161."
 [files.routine_map]
 "classical_ocp_liquid_free_energy" = "crates/spyres-eos/src/skye/coulomb_liquid.rs::classical_ocp_liquid_free_energy"
 "liquid_mixing_rule_correction" = "crates/spyres-eos/src/skye/coulomb_liquid.rs::liquid_mixing_rule_correction"
@@ -3624,7 +3890,8 @@ upstream_lines = 348
 upstream_sha256 = "5dc6ee129dfbd684fe281310f62ac40209ba230c7b90f6cc9bf56e2f3f3d419e"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/skye/coulomb_solid.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["ocp_solid_screening_free_energy_correction", "safe_exp", "safe_tanh", "solid_mixing_rule_correction"]
+notes = "Harmonic/anharmonic/Ogata93/PC13 match; safe_exp/safe_tanh/ocp_solid_screening_free_energy_correction/solid_mixing_rule_correction swallow NaN via .min/.max; Tracked by #1148 and #1160."
 [files.routine_map]
 "deltaG_Ogata93" = "crates/spyres-eos/src/skye/coulomb_solid.rs::delta_g_ogata93"
 "deltaG_PC13" = "crates/spyres-eos/src/skye/coulomb_solid.rs::delta_g_pc13"
@@ -3641,11 +3908,13 @@ module = "eos"
 upstream_lines = 708
 upstream_sha256 = "444807851f40b18fa55c612265945c4025d1e40cc41991e1acb0df4844dbe274"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/free_energy.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/free_energy.rs", "crates/spyres-eos/src/helm/elec_pos.rs"]
+routine_map_partial = ["compute_F_rad", "compute_ideal_ele"]
+notes = "compute_F_ideal_ion/compute_xne match; compute_F_rad diverges +0.0 vs -0.0 in d1val1..d3val2 on T=0 or canceling partials via unary-minus precedence `-CRAD * temp.pow4() / (3.0 * den)`; compute_ideal_ele swallows NaN via .max(0)/1e-30 and HelmTable::cell clamp; Tracked by #1160 and #1161."
 [files.routine_map]
 "compute_F_ideal_ion" = "crates/spyres-eos/src/free_energy.rs::compute_f_ideal_ion"
 "compute_F_rad" = "crates/spyres-eos/src/free_energy.rs::compute_f_rad"
+"compute_ideal_ele" = "crates/spyres-eos/src/helm/elec_pos.rs::HelmTable::eval_electron_positron_order3"
 "compute_xne" = "crates/spyres-eos/src/free_energy.rs::compute_xne"
 
 [[files]]
@@ -3655,7 +3924,8 @@ upstream_lines = 241
 upstream_sha256 = "edb44b7c39c9bb3758f7e585abf0f915c0f78d48773bca50f597c1cf692b4e18"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/free_energy.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["pack_for_export"]
+notes = "compute_derived_quantities/thermodynamics_from_free_energy match; pack_for_export calls max_scalar(1e-99) and zeroes outputs 20..26 instead of inout preservation; Tracked by #1148, #1160, and #1161."
 [files.routine_map]
 "compute_derived_quantities" = "crates/spyres-eos/src/free_energy.rs::compute_derived_quantities"
 "pack_for_export" = "crates/spyres-eos/src/free_energy.rs::pack_for_export"
@@ -3667,8 +3937,8 @@ module = "eos"
 upstream_lines = 642
 upstream_sha256 = "e3494469419b5a43106088baaeea918e1de3af67919328931c281bbf2a517694"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/tables_4d/mod.rs", "crates/spyres-eos/src/tables_4d/table_set.rs", "crates/spyres-eos/src/types.rs"]
+notes = "0/8 routines mapped; 7 Fortran handle/shutdown memory routines (`do_alloc_eos`, `init_eos_handle_data`, `do_free_eos_handle`, `get_eos_ptr`, `eos_def_shutdown`, `eos_def_shutdown::free_eosPC_support_Info`, `eos_def_shutdown::free_EosDT_XZ_Info`) declared N/A in `port_status_na/eos.toml`; 1 unmapped (`eos_def_init`). Result channel constants, composition grid metadata (`DtXzInfo`), table sets (`EosDtTableSet`), and `EosConfig` live in `types.rs`, `tables_4d/`, and `blend_dt.rs`."
 
 [[files]]
 upstream_path = "eos/public/eos_lib.f90"
@@ -3677,7 +3947,8 @@ upstream_lines = 910
 upstream_sha256 = "56d15974e89e03610b90ee96ee7df816ebe101b82f4ac027e255938a211c8507"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/eos_pt.rs", "crates/spyres-eos/src/gamma_de.rs", "crates/spyres-eos/src/gauss_fermi.rs", "crates/spyres-eos/src/helm/convert.rs", "crates/spyres-eos/src/helm/eval.rs", "crates/spyres-eos/src/inverse.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+routine_map_partial = ["eosDT_get", "eosDT_get_Rho", "eosDT_get_T", "eosPT_get", "eosPT_get_T", "eos_convert_helm_results", "eos_gamma_DE_get", "helmeos2_eval"]
+notes = "eos_fermi_dirac_integral matches dfermi; eos_gamma_DE_get drops ierr=-1/log10E and wrappers omit handle/error/partial channels; Tracked by #1161 and #1162."
 [files.routine_map]
 "eosDT_get" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get"
 "eosDT_get_Rho" = "crates/spyres-eos/src/inverse.rs::eos_dt_get_rho"
@@ -3695,8 +3966,8 @@ module = "eos"
 upstream_lines = 646
 upstream_sha256 = "aa7a931c1ac888f6bc4ecb21039e670f909efd276a694e7a65dbecd37d00dc1f"
 status = "partial"
-spyres_files = ["crates/spyres-eos/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-eos/src/helm/mod.rs", "crates/spyres-eos/src/helm/table.rs"]
+notes = "0/0 routines; HELM result index constants (`NUM_HELM_RESULTS`, `H_*`) and `HelmTable` grid bounds/deltas are ported in `helm/mod.rs` and `helm/table.rs`."
 
 [[files]]
 upstream_path = "gyre/gyre/src/ad/ad_bound_m.fypp"
@@ -5926,8 +6197,18 @@ module = "ionization"
 upstream_lines = 576
 upstream_sha256 = "5657dd763216fc6b65dbc9eeddf275377d8c754f03d930b4a76f8efa3f84575f"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
+routine_map_partial = ["Do_ion_Interpolations", "Get_ion_Results", "Get_ion_XTable_Results", "Get_ion_ZResults", "Get_ion_ZResults::do_interp2", "Get_ion_for_X", "Locate_logQ", "Locate_logT"]
+notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)) and saturate NaN to cell 0 instead of boundary-clamping; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
+[files.routine_map]
+"Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
+"Get_ion_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval+IonTableGrid::eval_generic"
+"Get_ion_XTable_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
+"Get_ion_ZResults" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_generic+quad_3pt"
+"Get_ion_ZResults::do_interp2" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::interp2_z"
+"Get_ion_for_X" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_for_x+quad_3pt"
+"Locate_logQ" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
+"Locate_logT" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
 
 [[files]]
 upstream_path = "ionization/private/ion_tables_load.f90"
@@ -5935,8 +6216,24 @@ module = "ionization"
 upstream_lines = 556
 upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305fcb"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
+routine_map_partial = ["Get_ion_Table_Filenames", "Get_ion_Table_Filenames::setstr", "Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Make_ion_Interpolation_Data", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
+notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, non-finite fields via Result instead of mesa_error/stop); parse_ion_ascii_table rejects non-finite table entries; build_table_splines inlines Check_ion_Interpolation_Data 0.0 replacement after interp_mkbicub_db; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
+[files.routine_map]
+"Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
+"Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
+"Init_ion_tables" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::builtin_checked+IonTableGrid::load_or_verify_cache_in"
+"Load1_ion_Table" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table+read_ion_ascii_header+validate_ion_headers"
+"Load1_ion_Table::Check_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
+"Load1_ion_Table::failed" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table"
+"Load_ion_Table" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir+IonTableGrid::load_or_verify_cache_in"
+"Load_ion_Table::do_read" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir"
+"Load_ion_Table::read_one" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table+ion_table_filename"
+"Make_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
+"Read_ion_Cache" = "crates/spyres-ionization/src/ion_cache.rs::IonTableGrid::decode_cache_payload"
+"check_for_error_in_ion_data" = "crates/spyres-ionization/src/ion_cache.rs::validate_ion_data_dir"
+"ion_read_sizes" = "crates/spyres-ionization/src/ion_ascii.rs::read_ion_ascii_header+parse_ion_header_line+read_and_validate_ion_headers"
+"request_user_to_reinstall" = "crates/spyres-ionization/src/ion_ascii.rs::validate_ion_headers"
 
 [[files]]
 upstream_path = "ionization/private/mod_ionization.f90"
@@ -5944,8 +6241,17 @@ module = "ionization"
 upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
+routine_map_partial = ["charge_of_Fe56_in_He4", "chi_effective", "create_interpolants", "do_load", "do_load::load_table_summary", "do_load::openfile"]
+notes = "1/8 full (chi_info exact match in typical_charge.rs using ONE_THIRD and spyres_math::{log10,pow}); 6/8 partial; 1/8 N/A (do_init_ionization Fortran global flag reset in port_status_na/ionization.toml). chi_effective uses 'if branch_a.val() < branch_b.val()' which swallows branch_a=NaN and propagates branch_b=NaN (reverse of IEEE f64::min / Fortran b < a); Fe56He4Table::builtin embeds static MESA 26.4.1 arrays instead of reading mesa_data_dir at runtime; from_files/parse_float_tokens read explicit paths with Result; from_grid constructs owned Fe56He4Table; eval rejects NaN/out-of-range via interp_evbicub_prevalidated_db instead of 0.0+ierr=1 and uses Fast f64 basis unless NumericsMode::Strict. Tracked by #1154 and #1155."
+[files.routine_map]
+"charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::eval+eval_charge_of_fe56_in_he4"
+"chi_effective" = "crates/spyres-ionization/src/typical_charge.rs::chi_effective"
+"chi_info" = "crates/spyres-ionization/src/typical_charge.rs::chi_info"
+"create_interpolants" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::from_grid"
+"do_load" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::builtin+Fe56He4Table::from_files"
+"do_load::load_table_summary" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::from_files+parse_float_tokens"
+"do_load::openfile" = "crates/spyres-ionization/src/fe56_he4.rs::parse_float_tokens"
 
 [[files]]
 upstream_path = "ionization/public/ionization_def.f90"
@@ -5953,8 +6259,8 @@ module = "ionization"
 upstream_lines = 172
 upstream_sha256 = "f0ddf2d3a763472a3b7f0a8984d06603a531ad77ad1beefd8366b242deabbd7c"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
+notes = "0/1 mapped; ion_def_init Fortran module-global initialization declared N/A in port_status_na/ionization.toml. Ion channel indices, grid arrays, result names, and ION_MIN_VERSION=49 are exposed as compile-time constants in lib.rs and ion_table_load.rs."
 
 [[files]]
 upstream_path = "ionization/public/ionization_lib.f90"
@@ -5962,8 +6268,13 @@ module = "ionization"
 upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
+routine_map_partial = ["eval_charge_of_Fe56_in_He4", "eval_ionization", "ionization_init"]
+notes = "3/5 mapped partial; 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'; eval_ionization propagates Get_ion_Results/Locate_* divergences; eval_charge_of_Fe56_in_He4 rejects NaN/out-of-range and defaults to Fast mode unless Strict. Tracked by #1154 and #1155."
+[files.routine_map]
+"eval_charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::eval_charge_of_fe56_in_he4"
+"eval_ionization" = "crates/spyres-ionization/src/ion_table.rs::eval_ionization+IonTableGrid::eval"
+"ionization_init" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::builtin_checked+IonTableGrid::load_or_verify_cache_in"
 
 [[files]]
 upstream_path = "kap/other/other_compton_opacity.f90"
@@ -6099,9 +6410,9 @@ module = "kap"
 upstream_lines = 449
 upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa1475d"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["init_potekhin"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/conduction.rs"]
+routine_map_partial = ["do_electron_conduction", "do_electron_conduction_blouin", "do_electron_conduction_potekhin", "init_potekhin"]
+notes = "embedded condtabl.data and NaN clamping / error conversions in conduction.rs; do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
 [files.routine_map]
 "do_electron_conduction" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
 "do_electron_conduction_blouin" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction_blouin"
@@ -6115,8 +6426,15 @@ module = "kap"
 upstream_lines = 185
 upstream_sha256 = "91f835e6748c4129893142e875df756a5d76356eaff5388891a7f8ea322fe297"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/op_mono/cubic_interpolator.rs"]
+routine_map_partial = ["add_point", "evaluate", "evaluate_deriv", "solve_matrix"]
+notes = "OP mombarg 4x4 bicubic solver ported via Interpolator; bounds checks return typed OpMonoError instead of OOB/stop; Tracked by #286."
+[files.routine_map]
+"add_point" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::add_point"
+"evaluate" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::evaluate"
+"evaluate_deriv" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::evaluate_deriv"
+"initialize" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::new"
+"solve_matrix" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::solve_matrix"
 
 [[files]]
 upstream_path = "kap/private/kap_aesopus.f90"
@@ -6124,9 +6442,9 @@ module = "kap"
 upstream_lines = 608
 upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36ff71"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["kap_aesopus_init", "read_kap_aesopus_tables", "AESOPUS_interp_fixedZref::clipped_linear_weights", "AESOPUS_get"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
+routine_map_partial = ["AESOPUS_get", "AESOPUS_interp", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref", "AESOPUS_interp_fixedZref::clipped_linear_weights", "kap_aesopus_init", "outside_R_and_T_bounds", "read_kap_aesopus_tables"]
+notes = "AESOPUS HDF5 reader and bicubic/linear interpolator with strict NaN/error propagation; kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -6143,9 +6461,9 @@ module = "kap"
 upstream_lines = 527
 upstream_sha256 = "5fdec2f58ad1c46ed2d437a3c4f98f4df46f65a3b19bd1b3e046fe0c3b62fe37"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
+spyres_files = ["crates/spyres-kap/src/types.rs", "crates/spyres-star/src/inlist/populate_micro.rs"]
 routine_map_partial = ["set_default_controls", "store_controls"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+notes = "defaults and inlist population ported; Fortran namelist file IO routines remain unported"
 [files.routine_map]
 "set_default_controls" = "crates/spyres-kap/src/types.rs::KapConfig::default"
 "store_controls" = "crates/spyres-star/src/inlist/populate_micro.rs::populate_kap_section"
@@ -6156,9 +6474,9 @@ module = "kap"
 upstream_lines = 874
 upstream_sha256 = "c7ddba42f54f7b6fa32969b1e7b802fd76d013ec920613bc52bdcbddf9340d93"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["get_kap_Results", "get_kap_Results_blend_T", "get_kap_highT_Results", "combine_rad_with_conduction"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/eval.rs"]
+routine_map_partial = ["combine_rad_with_conduction", "get_kap_Results", "get_kap_Results_blend_T", "get_kap_highT_Results", "get_kap_lowT_Results"]
+notes = "Compton_Opacity matches verbatim; top-level evaluators convert errors/non-finite inputs and omit user lowT hook dispatch; Tracked by #700, #924, and #1164."
 [files.routine_map]
 "Compton_Opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
 "combine_rad_with_conduction" = "crates/spyres-kap/src/eval.rs::combine_rad_with_conduction"
@@ -6173,9 +6491,9 @@ module = "kap"
 upstream_lines = 1241
 upstream_sha256 = "0b2f6a93e7f822709cae496511f0686c0ecb75e7e76afa1ab4d66451275dfc39"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["Get1_kap_CO_Results", "Get_Kap_for_CO_X", "Get_Kap_for_dXCO", "Get_Kap_for_dXCO::matches_table", "Find_CO_Tables::matches_table"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/co.rs", "crates/spyres-kap/src/co_find.rs"]
+routine_map_partial = ["Find_CO_Tables", "Find_CO_Tables::matches_table", "Find_CO_Tables::on_diagonal", "Find_CO_Tables::on_midline", "Get1_kap_CO_Results", "Get_CO_Kap_for_logRho_logT", "Get_Kap_for_CO_X", "Get_Kap_for_CO_X_cubic", "Get_Kap_for_CO_X_cubic::interp1", "Get_Kap_for_CO_X_linear", "Get_Kap_for_CO_Z_cubic", "Get_Kap_for_CO_Z_cubic::interp1", "Get_Kap_for_CO_Z_linear", "Get_Kap_for_dXCO", "Get_Kap_for_dXCO::Get_Kap_at_dXC", "Get_Kap_for_dXCO::Get_Kap_at_dXO", "Get_Kap_for_dXCO::matches_table"]
+notes = "All CO interpolation and table lookup routines (including Get_Kap_at_dXC/dXO lerp_co_pair (+/-inf - +/-inf).abs() == NaN guard vs upstream ==) reject NaN X/T or Inf-coord inputs and return typed errors; Tracked by #703 and #1164."
 [files.routine_map]
 "Find_CO_Tables" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
 "Find_CO_Tables::matches_table" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
@@ -6201,9 +6519,9 @@ module = "kap"
 upstream_lines = 762
 upstream_sha256 = "d7b85d22a82e28595b56e8030e38f4f7934842a576dee5b7403c399322149e8a"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["Get1_kap_fixed_metal_Results", "Get_Kap_for_X"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/fixed.rs"]
+routine_map_partial = ["Get1_kap_fixed_metal_Results", "Get_Kap_for_X", "Get_Kap_for_X_cubic", "Get_Kap_for_X_cubic::interp1", "Get_Kap_for_X_linear", "Get_Kap_for_Z_cubic", "Get_Kap_for_Z_cubic::interp1", "Get_Kap_for_Z_linear", "Get_Kap_for_logRho_logT"]
+notes = "fixed-metal X/Z/logRho-logT interpolation rejects NaN X and missing splines with typed KapError instead of Fortran error/fallback; Tracked by #700 and #1164."
 [files.routine_map]
 "Get1_kap_fixed_metal_Results" = "crates/spyres-kap/src/fixed.rs::get1_kap_fixed_metal_results"
 "Get_Kap_for_X" = "crates/spyres-kap/src/fixed.rs::get_kap_for_x"
@@ -6221,9 +6539,9 @@ module = "kap"
 upstream_lines = 311
 upstream_sha256 = "f0196024c55e5c86683c5f8e0226c74e8aefcf1c70e2d4720b8df98624fe05cc"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["locate_log", "locate_logT", "locate_logR"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/spline.rs"]
+routine_map_partial = ["locate_log", "locate_logR", "locate_logT"]
+notes = "do_kap_interpolations matches verbatim; locate_log family shares one binary-search helper with NaN fallback; Tracked by #701."
 [files.routine_map]
 "do_kap_interpolations" = "crates/spyres-kap/src/spline.rs::do_kap_interpolations"
 "locate_log" = "crates/spyres-kap/src/spline.rs::locate_log"
@@ -6236,9 +6554,9 @@ module = "kap"
 upstream_lines = 441
 upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04b1f"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["kapCN_init", "read_kapCN_tables", "read_one_kapCN_table"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
+routine_map_partial = ["kapCN_get", "kapCN_init", "kapCN_interp", "kapCN_interp_RT", "kapCN_interp_fixedZ", "outside_R_and_T_bounds", "read_kapCN_tables", "read_one_kapCN_table"]
+notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; interpolators propagate errors/NaN checks and kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -6256,9 +6574,9 @@ module = "kap"
 upstream_lines = 913
 upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e8505e"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["Setup_Kap_CO_Tables", "load_one_CO", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Read_Kap_CO_Table", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Get_CO_Filenames", "Create_fname"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
+routine_map_partial = ["Create_fname", "Get_CO_Filenames", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::find_next_dXC_table", "Prepare_Kap_CO_X_Table::find_next_dXO_table", "Read_Kap_CO_Table", "Setup_Kap_CO_Tables", "find_in_dXs", "load_one_CO"]
+notes = "get_dX_lookup matches verbatim; CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
@@ -6281,9 +6599,9 @@ module = "kap"
 upstream_lines = 765
 upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd73e"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT", "load_one", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Get_Filenames", "create_fname"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
+routine_map_partial = ["Get_Filenames", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "create_fname", "load_one", "setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT"]
+notes = "fixed-metal loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
@@ -6302,8 +6620,20 @@ upstream_path = "kap/private/op_common.f"
 module = "kap"
 upstream_lines = 312
 upstream_sha256 = "74e8da94715c8e698af9f33c08acf4eef5e72101988463e2c9882d2ae3bc6c2f"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
+routine_map_partial = ["findne", "jrange", "scatt", "screen1", "xindex", "yindex"]
+notes = "findux, fint, fintp match verbatim; xindex/yindex specialize i3=2 and lookup/screen helpers add bounds guards returning OpMonoError; Tracked by #286."
+[files.routine_map]
+"findne" = "crates/spyres-kap/src/op_mono/hu.rs::findne"
+"findux" = "crates/spyres-kap/src/op_mono/hu.rs::findux"
+"fint" = "crates/spyres-kap/src/op_mono/hu.rs::fint"
+"fintp" = "crates/spyres-kap/src/op_mono/hu.rs::fintp"
+"jrange" = "crates/spyres-kap/src/op_mono/hu.rs::jrange"
+"scatt" = "crates/spyres-kap/src/op_mono/hu.rs::scatt"
+"screen1" = "crates/spyres-kap/src/op_mono/hu.rs::screen1"
+"xindex" = "crates/spyres-kap/src/op_mono/hu.rs::xindex"
+"yindex" = "crates/spyres-kap/src/op_mono/hu.rs::yindex"
 
 [[files]]
 upstream_path = "kap/private/op_def.f90"
@@ -6311,47 +6641,84 @@ module = "kap"
 upstream_lines = 76
 upstream_sha256 = "c2980c5d7f2bc5216e3d590ff2533bd428b3cd425d91adbc1dec6479ae67f65e"
 status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+notes = "Fortran module-variable state and constants (0 routines); constants duplicated in op_mono modules"
 
 [[files]]
 upstream_path = "kap/private/op_ev.f90"
 module = "kap"
 upstream_lines = 229
 upstream_sha256 = "6b327809ea571c18421e9239a3c59cb8417df5747d98981058543d21f8704f8a"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
+routine_map_partial = ["abund", "interp", "mix", "rd"]
+notes = "ross matches verbatim; rd and mix fuse in rd_mix over 0..ntot with bounds checks, abund returns OpMonoError on missing kz, interp specializes i3=2; Tracked by #286."
+[files.routine_map]
+"abund" = "crates/spyres-kap/src/op_mono/hu.rs::abund"
+"interp" = "crates/spyres-kap/src/op_mono/hu.rs::interp"
+"mix" = "crates/spyres-kap/src/op_mono/hu.rs::rd_mix"
+"rd" = "crates/spyres-kap/src/op_mono/hu.rs::rd_mix"
+"ross" = "crates/spyres-kap/src/op_mono/hu.rs::ross"
 
 [[files]]
 upstream_path = "kap/private/op_eval.f90"
 module = "kap"
 upstream_lines = 534
 upstream_sha256 = "19616f56cd1cb89bec1483fa820d6843f42ff31313b4686cdd088efbea6c7b0f"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
+routine_map_partial = ["eval_op_ev", "eval_op_radacc"]
+notes = "eval_op_ev and eval_op_radacc ported with explicit OpMonoError bounds checks; eval_alt_op remains unported; Tracked by #286 and #1164."
+[files.routine_map]
+"eval_op_ev" = "crates/spyres-kap/src/op_mono/hu.rs::eval_op_ev"
+"eval_op_radacc" = "crates/spyres-kap/src/op_mono/radacc.rs::op_mono_get_radacc"
 
 [[files]]
 upstream_path = "kap/private/op_eval_mombarg.f90"
 module = "kap"
 upstream_lines = 1171
 upstream_sha256 = "5327093fb10ee6661b77699adac0071ac7a03744e73ae75456536e0117ac9c27"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/mombarg.rs"]
+routine_map_partial = ["compute_kappa", "compute_kappa_fast", "compute_kappa_grid", "interpolate_kappa"]
+notes = "kappa and kappa_grid paths ported with dimension and stencil checks; compute_grad, compute_gamma_grid, compute_grad_fast remain unported; Tracked by #286, #903, and #1164."
+[files.routine_map]
+"compute_kappa" = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa"
+"compute_kappa_fast" = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa_fast"
+"compute_kappa_grid" = "crates/spyres-kap/src/op_mono/mombarg.rs::compute_kappa_grid"
+"interpolate_kappa" = "crates/spyres-kap/src/op_mono/mombarg.rs::interpolate_kappa"
 
 [[files]]
 upstream_path = "kap/private/op_load.f"
 module = "kap"
 upstream_lines = 766
 upstream_sha256 = "3945690db9be8c57879fbe0fe07d322935199c53d06eccb28ae7bf757df8815c"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/op4stars.rs"]
+routine_map_partial = ["BRCKR", "IMESH", "msh", "op_dload", "screen2"]
+notes = "solve, FUNS, FMH, FDETA, FDF1F2 match verbatim; op_dload omits Fortran cache read/write and guards add typed OpMonoError checks; Tracked by #286."
+[files.routine_map]
+"BRCKR" = "crates/spyres-kap/src/op_mono/hu.rs::brckr"
+"FDETA" = "crates/spyres-kap/src/op_mono/hu.rs::fdeta"
+"FDF1F2" = "crates/spyres-kap/src/op_mono/hu.rs::fdf1f2"
+"FMH" = "crates/spyres-kap/src/op_mono/hu.rs::fmh"
+"FUNS" = "crates/spyres-kap/src/op_mono/hu.rs::funs"
+"IMESH" = "crates/spyres-kap/src/op_mono/op4stars.rs::imesh"
+"msh" = "crates/spyres-kap/src/op_mono/op4stars.rs::Op4Stars::msh"
+"op_dload" = "crates/spyres-kap/src/op_mono/op4stars.rs::op_dload"
+"screen2" = "crates/spyres-kap/src/op_mono/hu.rs::screen2"
+"solve" = "crates/spyres-kap/src/op_mono/hu.rs::solve"
 
 [[files]]
 upstream_path = "kap/private/op_load_master.f90"
 module = "kap"
 upstream_lines = 80
 upstream_sha256 = "509edb1c75eeba94555319d6615169fa77ddbc26f499cff158863f45003b19b8"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/master_grid.rs"]
+routine_map_partial = ["load_op_master"]
+notes = "validates record lengths/trailing bytes cleanly and leaves cache empty on failed load instead of aborting; Tracked by #286."
+[files.routine_map]
+"load_op_master" = "crates/spyres-kap/src/op_mono/master_grid.rs::load_master_grid+call_load_op_master"
 
 [[files]]
 upstream_path = "kap/private/op_osc.f"
@@ -6359,15 +6726,23 @@ module = "kap"
 upstream_lines = 846
 upstream_sha256 = "39493dc23304d280cb9e60af408585032460e6c480cab7c8e3e9fa026bc41ce4"
 status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+notes = "OP alternative oscillator-strength opacity module remains unported (use_op_mono_alt_get_kap returns not_ported error)"
 
 [[files]]
 upstream_path = "kap/private/op_radacc.f90"
 module = "kap"
 upstream_lines = 310
 upstream_sha256 = "4f94569eb1a5de46bd4fc92b9870828c57810f54fb8baaa9e6f5ca5bd441fc6c"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-kap/src/op_mono/radacc.rs"]
+routine_map_partial = ["abund", "rd"]
+notes = "mix, ross, interp match verbatim; abund and rd add explicit OpMonoError bounds/index guards; Tracked by #286 and #931."
+[files.routine_map]
+"abund" = "crates/spyres-kap/src/op_mono/radacc.rs::abund"
+"interp" = "crates/spyres-kap/src/op_mono/radacc.rs::interp"
+"mix" = "crates/spyres-kap/src/op_mono/radacc.rs::mix"
+"rd" = "crates/spyres-kap/src/op_mono/radacc.rs::rd"
+"ross" = "crates/spyres-kap/src/op_mono/radacc.rs::ross"
 
 [[files]]
 upstream_path = "kap/public/kap_def.f90"
@@ -6375,8 +6750,9 @@ module = "kap"
 upstream_lines = 834
 upstream_sha256 = "c4271ed5c4fd16b01cf1570b190b54a1ad2ebad32c8d2dd0538b993b3b309651"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/spline.rs"]
+routine_map_partial = ["get_output_string"]
+notes = "get_output_string rejects NaN X unlike upstream; handle allocators and table deallocators are fortran_mem N/A, kap_def_init unmapped; Tracked by #1163."
 [files.routine_map]
 "get_output_string" = "crates/spyres-kap/src/spline.rs::get_output_string"
 
@@ -6386,15 +6762,23 @@ module = "kap"
 upstream_lines = 868
 upstream_sha256 = "7ced181ca4636da7c161f8ae7ba177c9de1a8ff9d76bea8f87915d25b096b749"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/lib.rs"]
-routine_map_partial = ["kap_setup_tables", "kap_get", "kap_get_elect_cond_opacity", "kap_get_compton_opacity", "kap_get_radiative_opacity"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/eval.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/master_grid.rs", "crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/op4stars.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
+routine_map_partial = ["call_compute_kappa_grid_mombarg", "call_compute_kappa_mombarg", "call_load_op_master", "get_op_mono_args", "kap_get", "kap_get_compton_opacity", "kap_get_elect_cond_opacity", "kap_get_op_mono", "kap_get_radiative_opacity", "kap_setup_tables", "load_op_mono_data", "op_mono_get_kap", "op_mono_get_radacc"]
+notes = "public kap and OP mono/mombarg entry points ported without global Fortran handle state; kap_shutdown/alloc_kap_handle/free_kap_handle/kap_ptr are fortran_mem N/A; hooks/namelist/grad/alt_op unported; Tracked by #286, #700, #924, #1163, and #1164."
 [files.routine_map]
+"call_compute_kappa_grid_mombarg" = "crates/spyres-kap/src/op_mono/mombarg.rs::MombargKap::call_compute_kappa_grid_mombarg"
+"call_compute_kappa_mombarg" = "crates/spyres-kap/src/op_mono/mombarg.rs::MombargKap::call_compute_kappa_mombarg"
+"call_load_op_master" = "crates/spyres-kap/src/op_mono/master_grid.rs::call_load_op_master"
+"get_op_mono_args" = "crates/spyres-kap/src/op_mono/hu.rs::get_op_mono_args"
 "kap_get" = "crates/spyres-kap/src/eval.rs::kap_get"
 "kap_get_compton_opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
 "kap_get_elect_cond_opacity" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
+"kap_get_op_mono" = "crates/spyres-kap/src/op_mono/hu.rs::kap_get_op_mono"
 "kap_get_radiative_opacity" = "crates/spyres-kap/src/blend.rs::get_kap_results_blend_t"
 "kap_setup_tables" = "crates/spyres-kap/src/loader.rs::kap_tables"
+"load_op_mono_data" = "crates/spyres-kap/src/op_mono/op4stars.rs::load_op_mono_data"
+"op_mono_get_kap" = "crates/spyres-kap/src/op_mono/hu.rs::op_mono_get_kap"
+"op_mono_get_radacc" = "crates/spyres-kap/src/op_mono/radacc.rs::op_mono_get_radacc"
 
 [[files]]
 upstream_path = "math/private/math_io.f90"
@@ -7089,18 +7473,20 @@ upstream_lines = 1715
 upstream_sha256 = "fb50de57b05940aa105f1dd5d4da0c5cf48f59beec2d744b2f33dbd335f2bf47"
 status = "ported_unverified"
 spyres_files = ["crates/spyres-neu/src/brem.rs", "crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs", "crates/spyres-neu/src/pair_plas.rs", "crates/spyres-neu/src/phot.rs", "crates/spyres-neu/src/reco.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+routine_map_partial = ["neutrinos"]
+notes = "12/12 routines mapped (11 full: ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos::store; 1 partial: neutrinos). neutrinos (lib.rs::neu_get) validates density, abar<=0, zbar<=0, and bad log10_tlim before the T<=TMIN_NEU/logtemp<=LOG10_TMIN_NEU zero return and rejects invalid abar/zbar/log10_tlim at all temperatures instead of returning 0 or waiting for is_bad(snu). Tracked by #1153."
 [files.routine_map]
 "brem_neu" = "crates/spyres-neu/src/brem.rs::brem_neu"
-"brem_neu_liquid_metal" = "crates/spyres-neu/src/brem.rs::brem_neu_liquid_metal"
+"brem_neu_liquid_metal" = "crates/spyres-neu/src/brem.rs::brem_neu_liquid_metal+eval_liq_fourier"
 "brem_neu_weak_degen" = "crates/spyres-neu/src/brem.rs::brem_neu_weak_degen"
 "ifermi12" = "crates/spyres-neu/src/reco.rs::ifermi12"
 "neutrinos" = "crates/spyres-neu/src/lib.rs::neu_get"
+"neutrinos::store" = "crates/spyres-neu/src/lib.rs::neu_get+NeuRate::to_array"
 "pair_neu" = "crates/spyres-neu/src/pair_plas.rs::pair_neu"
-"phot_neu" = "crates/spyres-neu/src/phot.rs::phot_neu"
+"phot_neu" = "crates/spyres-neu/src/phot.rs::phot_neu+eval_fourier_row"
 "plas_neu" = "crates/spyres-neu/src/pair_plas.rs::plas_neu"
 "reco_neu" = "crates/spyres-neu/src/reco.rs::reco_neu"
-"set_inputs" = "crates/spyres-neu/src/inputs.rs::new"
+"set_inputs" = "crates/spyres-neu/src/inputs.rs::NeuInputs::new"
 "zfermim12" = "crates/spyres-neu/src/reco.rs::zfermim12"
 
 [[files]]
@@ -7109,8 +7495,8 @@ module = "neu"
 upstream_lines = 46
 upstream_sha256 = "2c75fae860b2159783568a72f43c51661c233d1bc8afae32b8838842fbe4e506"
 status = "ported_unverified"
-spyres_files = ["crates/spyres-neu/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+spyres_files = ["crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs"]
+notes = "neu_def constants (Tmin_neu, log10Tmin_neu, num_neu_types, num_neu_rvs, channel indices) ported in inputs.rs and lib.rs (0 subroutines/functions in upstream file)."
 
 [[files]]
 upstream_path = "neu/public/neu_lib.f90"
@@ -7119,7 +7505,8 @@ upstream_lines = 71
 upstream_sha256 = "55370ec0fa797356a7accd53dfc64454a558b4c278b03816a1f29f252db3f06d"
 status = "ported_unverified"
 spyres_files = ["crates/spyres-neu/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+routine_map_partial = ["neu_get"]
+notes = "neu_get delegates to lib.rs::neu_get; partial under Rule 6 because density, abar, zbar, and log10_tlim validation precedes the T<=TMIN_NEU/log10_T<=7 early zero return and enforces extra abar/zbar/log10_tlim checks across all temperatures. Tracked by #1153."
 [files.routine_map]
 "neu_get" = "crates/spyres-neu/src/lib.rs::neu_get"
 

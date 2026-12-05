@@ -56,14 +56,14 @@ flowchart TB
         direction TB
         chem["<b>chem</b><br/>0% ported<br/>91% started"]:::partial
         eos["<b>eos</b><br/>0% ported<br/>73% started"]:::partial
-        kap["<b>kap</b><br/>0% ported<br/>39% started"]:::started
+        kap["<b>kap</b><br/>0% ported<br/>54% started"]:::partial
         rates["<b>rates</b><br/>0% ported<br/>99% started"]:::partial
         net["<b>net</b><br/>0% ported<br/>100% started"]:::partial
         neu["<b>neu</b><br/>84% ported<br/>84% started"]:::ported
         atm["<b>atm</b><br/>0% ported<br/>64% started"]:::partial
         turb["<b>turb</b><br/>67% ported<br/>100% started"]:::ported
         ionization["<b>ionization</b><br/>0% ported<br/>42% started"]:::started
-        colors["<b>colors</b><br/>0% ported<br/>89% started"]:::partial
+        colors["<b>colors</b><br/>0% ported<br/>100% started"]:::partial
         chem ~~~ neu
         eos ~~~ atm
         kap ~~~ turb
@@ -106,17 +106,17 @@ Colour: green = at least half ported; yellow = at least half started; pale = sta
 | `interp_1d` | `▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░` | 0% | 59% | 4,969 |
 | `interp_2d` | `▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░` | 1% | 51% | 13,565 |
 | `num` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░` | 0% | 83% | 20,045 |
-| **Microphysics** | `█▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 3% | 74% | 104,712 |
+| **Microphysics** | `█▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░` | 3% | 78% | 104,712 |
 | `chem` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░` | 0% | 91% | 4,195 |
 | `eos` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 0% | 73% | 28,666 |
-| `kap` | `▒▒▒▒▒▒▒▒░░░░░░░░░░░░` | 0% | 39% | 22,430 |
+| `kap` | `▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░` | 0% | 54% | 22,430 |
 | `rates` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒` | 0% | 99% | 17,217 |
 | `net` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒` | 0% | 100% | 13,452 |
 | `neu` | `█████████████████░░░` | 84% | 84% | 2,184 |
 | `atm` | `▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░` | 0% | 64% | 6,853 |
 | `turb` | `█████████████▒▒▒▒▒▒▒` | 67% | 100% | 2,033 |
 | `ionization` | `▒▒▒▒▒▒▒▒░░░░░░░░░░░░` | 0% | 42% | 3,859 |
-| `colors` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░` | 0% | 89% | 3,823 |
+| `colors` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒` | 0% | 100% | 3,823 |
 | **Stellar evolution** | `██████▒▒▒▒▒▒▒▒▒▒▒░░░` | 31% | 85% | 144,952 |
 | `star_data` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒` | 0% | 99% | 4,870 |
 | `star` | `███████▒▒▒▒▒▒▒▒▒▒░░░` | 36% | 86% | 120,509 |
