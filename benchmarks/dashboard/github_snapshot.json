@@ -403,7 +403,13 @@
       ]
     }
   ],
-  "open_pull_requests": [],
+  "open_pull_requests": [
+    {
+      "number": 1147,
+      "title": "fix(testing): resolve aliased Type::method and cross-file ref ctors in _routine_call_gate",
+      "draft": false
+    }
+  ],
   "deferred_169": [
     {
       "number": 175,
@@ -4085,6 +4091,24 @@
     {
       "number": 1141,
       "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, and zero right preconditioner vs infallible upstream",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1148,
+      "title": "[Parity] auto_diff: f64::max/min in DualOrder1 and support::f_max/f_min swallow single-NaN inputs",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1149,
+      "title": "[Parity] auto_diff: DualOrder1<15> formula differences on div_self, pow_self, tan_self, tanh_self",
       "state": "open",
       "labels": [
         "area: numerics",

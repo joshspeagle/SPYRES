@@ -2461,7 +2461,13 @@
         ]
       }
     ],
-    "open_pull_requests": [],
+    "open_pull_requests": [
+      {
+        "number": 1147,
+        "title": "fix(testing): resolve aliased Type::method and cross-file ref ctors in _routine_call_gate",
+        "draft": false
+      }
+    ],
     "deferred_169": [
       {
         "number": 175,
@@ -6148,6 +6154,24 @@
           "area: numerics",
           "bug"
         ]
+      },
+      {
+        "number": 1148,
+        "title": "[Parity] auto_diff: f64::max/min in DualOrder1 and support::f_max/f_min swallow single-NaN inputs",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1149,
+        "title": "[Parity] auto_diff: DualOrder1<15> formula differences on div_self, pow_self, tan_self, tanh_self",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
       }
     ]
   },
@@ -9301,6 +9325,19 @@
     {
       "date_utc": "2026-12-05",
       "commit": "89f1fe38",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "b653e88a",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_verified_pct": "1.1",
