@@ -1088,3 +1088,165 @@ def test_dashboard_and_cli_report_file_only_taxonomy_labels(
     assert "test functions" in cli_out
     assert "routines with a listed oracle test=" in cli_out
     assert "oracle tests" not in cli_out
+
+
+def _write_alias_ctor_fixture(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Create a mini repo with aliased `Type::method` and cross-file ctors."""
+    repo = _write_mini_repo(tmp_path)
+    man_path = repo / "benchmarks" / "dashboard" / "port_manifest.toml"
+    alias_target = "crates/spyres-turb/src/mlt_ops.rs::BaseSolver::step"
+    cube_target = "crates/spyres-turb/src/photometry.rs::SedCube::eval_colors"
+    man_path.write_text(
+        man_path.read_text(encoding="utf-8")
+        + "\n"
+        + "[[files]]\n"
+        + 'upstream_path = "turb/private/mlt_ext.f90"\n'
+        + 'module = "turb"\n'
+        + "upstream_lines = 20\n"
+        + f'upstream_sha256 = "{"3" * 64}"\n'
+        + 'status = "ported_unverified"\n'
+        + 'notes = "alias and cross-file ctor fixture"\n'
+        + "[files.routine_map]\n"
+        + f'run_alias = "{alias_target}"\n'
+        + f'run_cube = "{cube_target}"\n',
+        encoding="utf-8",
+    )
+    turb_src = repo / "crates" / "spyres-turb" / "src"
+    turb_src.mkdir(parents=True)
+    (turb_src / "lib.rs").write_text(
+        "pub type SolverAlias = BaseSolver;\n"
+        "pub type SolverSecondAlias = SolverAlias;\n",
+        encoding="utf-8",
+    )
+    (turb_src / "mlt_ops.rs").write_text(
+        "pub struct BaseSolver;\n"
+        "impl BaseSolver {\n"
+        "    pub fn new() -> Self { Self }\n"
+        "    pub fn step(&self) {}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (turb_src / "sed_cube.rs").write_text(
+        "pub struct SedCube;\n"
+        "pub struct OtherCube;\n"
+        "pub fn builtin_sed_cube() -> &'static SedCube { todo!() }\n"
+        "pub fn builtin_other_cube() -> &'static OtherCube { todo!() }\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    use super::SedCube;\n"
+        "    pub fn test_only_cube() -> &'static SedCube { todo!() }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (turb_src / "photometry.rs").write_text(
+        "use crate::sed_cube::SedCube;\n"
+        "impl SedCube {\n"
+        "    pub fn eval_colors(&self) {}\n"
+        "}\n"
+        "pub struct Unrelated;\n"
+        "impl Unrelated {\n"
+        "    pub fn eval_colors(&self) {}\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    tax = taxonomy_types.TestTaxonomy(
+        schema_version=1,
+        entries=(
+            taxonomy_types.TestFileRecord(
+                path="crates/spyres-turb/tests/mlt_oracle_test.rs",
+                language="rust",
+                module="turb",
+                kind="oracle",
+                provenance="MESA 26.4.1 turb/private/mlt_ext.f90",
+                oracles=(
+                    _claim(
+                        "turb/private/mlt_ext.f90::run_alias",
+                        "turb/private/mlt_ext.f90::run_cube",
+                    ),
+                ),
+            ),
+            taxonomy_types.TestFileRecord(
+                path="tests/test_turb_invariants.py",
+                language="python",
+                module="turb",
+                kind="invariant",
+            ),
+        ),
+    )
+    (repo / taxonomy_types.DEFAULT_TAXONOMY_REL).write_text(
+        taxonomy_types.dump_test_taxonomy(tax), encoding="utf-8"
+    )
+    return repo
+
+
+def test_call_gate_resolves_aliased_qualified_method(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Accept qualified `Type::method` when receiver uses a crate alias."""
+    repo = _write_alias_ctor_fixture(tmp_path)
+    test_rs = repo / "crates" / "spyres-turb" / "tests" / "mlt_oracle_test.rs"
+    test_rs.write_text(
+        "// SPDX-License-Identifier: GPL-3.0-or-later\n"
+        "//! @test-kind: oracle\n"
+        "use spyres_turb::{SedCube, SolverSecondAlias};\n"
+        "#[test]\n"
+        "fn alias_qualified_method_passes() {\n"
+        "    let s = SolverSecondAlias::new();\n"
+        "    s.step();\n"
+        "    let c = SedCube;\n"
+        "    c.eval_colors();\n"
+        "    let _ = 0x3ff0_0000_0000_0000_u64;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert test_taxonomy.verify_test_taxonomy(repo) == []
+
+
+def test_call_gate_resolves_cross_file_static_ref_ctor(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Accept `&'static Type` constructor defined in a sibling `src/` file."""
+    repo = _write_alias_ctor_fixture(tmp_path)
+    test_rs = repo / "crates" / "spyres-turb" / "tests" / "mlt_oracle_test.rs"
+    test_rs.write_text(
+        "// SPDX-License-Identifier: GPL-3.0-or-later\n"
+        "//! @test-kind: oracle\n"
+        "use spyres_turb::{builtin_sed_cube, BaseSolver};\n"
+        "#[test]\n"
+        "fn cross_file_static_ref_ctor_passes() {\n"
+        "    let s = BaseSolver::new();\n"
+        "    s.step();\n"
+        "    let cube = builtin_sed_cube();\n"
+        "    cube.eval_colors();\n"
+        "    let _ = 0x3ff0_0000_0000_0000_u64;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert test_taxonomy.verify_test_taxonomy(repo) == []
+
+
+def test_call_gate_rejects_unrelated_and_cfg_test_ctors(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Reject wrong-type ctors, unrelated methods, and `#[cfg(test)]` ctors."""
+    repo = _write_alias_ctor_fixture(tmp_path)
+    test_rs = repo / "crates" / "spyres-turb" / "tests" / "mlt_oracle_test.rs"
+    test_rs.write_text(
+        "// SPDX-License-Identifier: GPL-3.0-or-later\n"
+        "//! @test-kind: oracle\n"
+        "use spyres_turb::{builtin_other_cube, test_only_cube, Unrelated};\n"
+        "#[test]\n"
+        "fn wrong_ctor_and_cfg_test_ctor_fail() {\n"
+        "    let c = builtin_other_cube();\n"
+        "    c.eval_colors();\n"
+        "    let tc = test_only_cube();\n"
+        "    tc.eval_colors();\n"
+        "    let u = Unrelated;\n"
+        "    u.eval_colors();\n"
+        "    let _ = 0x3ff0_0000_0000_0000_u64;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    errs = test_taxonomy.verify_test_taxonomy(repo)
+    assert any("run_alias" in e and "not called" in e for e in errs)
+    assert any("run_cube" in e and "not called" in e for e in errs)
