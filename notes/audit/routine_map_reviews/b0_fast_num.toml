@@ -1,0 +1,23 @@
+schema_version = 1
+lane = "B0-fast-num"
+proposal = "#1101"
+reviewed_commit = "87280daf"
+review = "notes/audit/routine_map_reviews/b0_fast_num.md"
+seed = 20261205
+sample_full = 128
+sample_partial = 26
+over_claims = 16
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+r8_interp1d_exhaustive = 30
+r8_interp1d_demoted = 30
+r8_mtx_exhaustive = 50
+r8_mtx_demoted = 50
+files = [
+  "math/private/math_io.f90",
+  "math/public/math_lib_crmath.f90",
+  "mtx/private/DGBSVX_wrapper.f90",
+  "mtx/private/pre_conditioners.f90",
+  "utils/private/utils_dict.f90",
+]

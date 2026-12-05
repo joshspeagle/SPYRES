@@ -1,0 +1,362 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'utils' (merged by merge_registries).
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "fcn"
+parent = "do_get_dict_entries"
+first = 69
+last = 80
+category = "fortran_mem"
+reason = "Internal Fortran map callback filling caller-allocated keys/values pointer arrays; replaced by IntegerDict::entries iterator collection."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "show_key_entries"
+parent = ""
+first = 85
+last = 98
+category = "debug"
+reason = "Recursive stdout diagnostic printer dumping AVL tree keys and values when dbg is enabled."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "check_dict"
+parent = ""
+first = 349
+last = 384
+category = "debug"
+reason = "Recursive dbg-only AVL tree ordering and height consistency check printing errors to stdout."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "do_integer_dict_free"
+parent = ""
+first = 413
+last = 430
+category = "fortran_mem"
+reason = "Recursively deallocates Fortran integer_dict AVL nodes and hash pointer array; Rust BTreeMap Drop frees memory automatically."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "fcn"
+parent = "do_get_idict_entries"
+first = 67
+last = 78
+category = "fortran_mem"
+reason = "Internal Fortran map callback filling caller-allocated key1s/key2s/values pointer arrays; replaced by IntegerIdict::entries iterator collection."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "show_key1_key2_entries"
+parent = ""
+first = 83
+last = 96
+category = "debug"
+reason = "Recursive stdout diagnostic printer dumping integer-pair AVL tree entries when dbg is enabled."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "check_idict"
+parent = ""
+first = 349
+last = 388
+category = "debug"
+reason = "Recursive dbg-only integer-pair AVL tree ordering and height consistency check printing errors to stdout."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "do_integer_idict_free"
+parent = ""
+first = 417
+last = 433
+category = "fortran_mem"
+reason = "Recursively deallocates Fortran integer_idict AVL nodes and hash pointer array; Rust BTreeMap Drop frees memory automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double"
+parent = ""
+first = 142
+last = 158
+category = "fortran_mem"
+reason = "Manual Fortran 1D dp pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double2"
+parent = ""
+first = 161
+last = 185
+category = "fortran_mem"
+reason = "Manual Fortran 2D dp pointer array reallocation helper; replaced by Rust Vec/heap buffer resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_quad"
+parent = ""
+first = 188
+last = 204
+category = "fortran_mem"
+reason = "Manual Fortran 1D quad-precision pointer array reallocation helper; unneeded with Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_quad2"
+parent = ""
+first = 207
+last = 231
+category = "fortran_mem"
+reason = "Manual Fortran 2D quad-precision pointer array reallocation helper; unneeded with Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double3"
+parent = ""
+first = 234
+last = 261
+category = "fortran_mem"
+reason = "Manual Fortran 3D dp pointer array reallocation helper; replaced by Rust Vec/heap buffer resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_real"
+parent = ""
+first = 264
+last = 280
+category = "fortran_mem"
+reason = "Manual Fortran 1D real pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer"
+parent = ""
+first = 283
+last = 299
+category = "fortran_mem"
+reason = "Manual Fortran 1D integer pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer2"
+parent = ""
+first = 302
+last = 326
+category = "fortran_mem"
+reason = "Manual Fortran 2D integer pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_logical"
+parent = ""
+first = 329
+last = 345
+category = "fortran_mem"
+reason = "Manual Fortran 1D logical pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D"
+parent = ""
+first = 348
+last = 358
+category = "fortran_mem"
+reason = "Manual Fortran 1D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do2D"
+parent = ""
+first = 361
+last = 371
+category = "fortran_mem"
+reason = "Manual Fortran 2D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do3D"
+parent = ""
+first = 374
+last = 384
+category = "fortran_mem"
+reason = "Manual Fortran 3D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do4D"
+parent = ""
+first = 387
+last = 397
+category = "fortran_mem"
+reason = "Manual Fortran 4D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D_integer"
+parent = ""
+first = 400
+last = 410
+category = "fortran_mem"
+reason = "Manual Fortran 1D integer pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do2D_integer"
+parent = ""
+first = 413
+last = 423
+category = "fortran_mem"
+reason = "Manual Fortran 2D integer pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D_logical"
+parent = ""
+first = 426
+last = 436
+category = "fortran_mem"
+reason = "Manual Fortran 1D logical pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc1"
+parent = ""
+first = 439
+last = 444
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 1D dp allocatable array; replaced by Vec::with_capacity/vec!."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc2"
+parent = ""
+first = 447
+last = 452
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 2D dp allocatable array; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc3"
+parent = ""
+first = 455
+last = 460
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 3D dp allocatable array; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_if_needed_1"
+parent = ""
+first = 463
+last = 472
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D dp pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "quad_realloc_if_needed_1"
+parent = ""
+first = 475
+last = 484
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D quad-precision pointer array grow helper; unneeded in f64 Rust."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer_if_needed_1"
+parent = ""
+first = 487
+last = 496
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D integer pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_if_needed_1"
+parent = ""
+first = 499
+last = 509
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D dp pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_if_needed_2"
+parent = ""
+first = 512
+last = 522
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 2D dp pointer array grow helper; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "quad_enlarge_if_needed_1"
+parent = ""
+first = 525
+last = 535
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D quad-precision pointer grow helper; unneeded in f64 Rust."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_integer_if_needed_1"
+parent = ""
+first = 538
+last = 548
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D integer pointer grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "integer_dict_free"
+parent = ""
+first = 743
+last = 747
+category = "fortran_mem"
+reason = "Public wrapper forwarding to do_integer_dict_free to release Fortran pointer memory; Rust Drop frees automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "integer_idict_free"
+parent = ""
+first = 820
+last = 824
+category = "fortran_mem"
+reason = "Public wrapper forwarding to do_integer_idict_free to release Fortran pointer memory; Rust Drop frees automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc_iounit"
+parent = ""
+first = 934
+last = 952
+category = "fortran_io"
+reason = "Reserves a global Fortran logical unit integer in utils_def::assigned(:); Rust uses RAII std::fs::File handles."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "number_iounits_allocated"
+parent = ""
+first = 955
+last = 965
+category = "fortran_io"
+reason = "Counts active global Fortran logical units in utils_def::assigned(:); unnecessary with RAII File drops."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "free_iounit"
+parent = ""
+first = 968
+last = 984
+category = "fortran_io"
+reason = "Releases a global Fortran logical unit integer in utils_def::assigned(:); unnecessary with RAII File drops."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "mesa_error"
+parent = ""
+first = 1066
+last = 1083
+category = "fortran_io"
+reason = "Writes formatted file/line diagnostics to iso_fortran_env error_unit and executes Fortran stop/error stop; replaced by Result error propagation."

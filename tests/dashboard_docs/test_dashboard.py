@@ -218,7 +218,9 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
     )
     assert not errs_low
 
-    absent_entry = by_path["math/private/math_io.f90"]
+    absent_entry = next(
+        e for e in base.entries if e.status == port_manifest.PortStatus.ABSENT
+    )
     unver_promoted = dataclasses.replace(
         absent_entry,
         status=port_manifest.PortStatus.PARTIAL,

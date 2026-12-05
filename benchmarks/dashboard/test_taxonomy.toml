@@ -721,6 +721,20 @@ module = "interp_1d"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 interp_1d IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:interp_1d/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "interp_1d/private/interp_1d_misc.f90::do_integrate_values",
+  "interp_1d/private/interp_1d_misc.f90::do_interp_values",
+  "interp_1d/public/interp_1d_lib.f90::integrate_values",
+  "interp_1d/public/interp_1d_lib.f90::interp_3_to_2",
+  "interp_1d/public/interp_1d_lib.f90::interp_4pt_pm",
+  "interp_1d/public/interp_1d_lib.f90::interp_m3q",
+  "interp_1d/public/interp_1d_lib.f90::interp_pm",
+  "interp_1d/public/interp_1d_lib.f90::interp_values",
+]
+
 [[tests]]
 path = "crates/spyres-interp2d/tests/interp2d/interp2d_161_parity.rs"
 language = "rust"
@@ -746,8 +760,14 @@ provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 interp_2d IEEE-754 
 reference = "mesa_module_hex:interp_2d/exact_tested_values.tsv"
 precision = "exact"
 routines = [
+  "interp_2d/private/bicub_db.f::do_mkbicub_db",
+  "interp_2d/private/bicub_db.f::evbicub_db",
   "interp_2d/private/bipm_db.f90::do_evbipm_db",
   "interp_2d/private/bipm_db.f90::do_mkbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db",
 ]
 
 [[tests]]
@@ -866,8 +886,7 @@ kind = "invariant"
 path = "crates/spyres-math/tests/math/math_core.rs"
 language = "rust"
 module = "math"
-kind = "oracle"
-provenance = "Upstream MESA 26.4.1 math/test/test_output.INTRINSIC pinned 33 function outputs"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-math/tests/math/mesa_26_4_1_vectors.rs"
@@ -875,6 +894,15 @@ language = "rust"
 module = "math"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/math_hex_vectors/mesa_26_4_1_math_vectors.txt (CRMATH IEEE-754 hex)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/math_hex_vectors/mesa_26_4_1_math_vectors.txt"
+recipe = "benchmarks/fortran_mesa/math_hex_vectors/gen_math_vectors.f90"
+precision = "exact"
+routines = [
+  "math/public/math_lib_crmath.f90::math_init",
+  "math/public/math_lib_crmath.f90::pow_r_",
+]
 
 [[tests]]
 path = "crates/spyres-math/tests/math/quad.rs"
@@ -899,7 +927,31 @@ path = "crates/spyres-mtx/tests/mtx/block.rs"
 language = "rust"
 module = "mtx"
 kind = "oracle"
-provenance = "Upstream MESA 26.4.1 mtx/test/test_output block_tri_data golden outputs"
+provenance = "Upstream MESA 26.4.1 mtx/test/test_output, mtx/test/block_tri.data, and mtx/test/test_case.data golden outputs"
+
+[[tests.oracles]]
+reference = "mesa_test_inputs:mtx/test/test_case.data"
+precision = "print"
+tolerance = "1e-12"
+routines = [
+  "mtx/private/bcyclic.f90::bcyclic_factor",
+  "mtx/private/bcyclic.f90::bcyclic_solve",
+  "mtx/private/mtx_support.f90::do_block_dble_mv",
+  "mtx/public/mtx_lib.f90::block_dble_mv",
+]
+
+[[tests.oracles]]
+reference = "mesa_test_inputs:mtx/test/block_tri.data"
+precision = "print"
+tolerance = "1e-9"
+routines = [
+  "mtx/private/bcyclic.f90::bcyclic_factor",
+  "mtx/private/bcyclic.f90::bcyclic_solve",
+  "mtx/private/mtx_support.f90::do_block_dble_mv",
+  "mtx/private/mtx_support.f90::read_block_tridiagonal",
+  "mtx/public/mtx_lib.f90::block_dble_mv",
+  "mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal",
+]
 
 [[tests]]
 path = "crates/spyres-mtx/tests/mtx/lina_dgeev_oracle.rs"
@@ -913,7 +965,7 @@ path = "crates/spyres-mtx/tests/mtx/mtx_161_parity.rs"
 language = "rust"
 module = "mtx"
 kind = "oracle"
-provenance = "MESA 26.4.1 mtx/test/test_output & LAPACK IEEE-754 hex oracles (#161)"
+provenance = "MESA 26.4.1 mtx/test/test_output & mesa-module-hex-v1 inline 22 IEEE-754 hex oracles (#161)"
 
 [[tests]]
 path = "crates/spyres-mtx/tests/mtx/mtx_core.rs"
@@ -928,6 +980,21 @@ language = "rust"
 module = "mtx"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 mtx IEEE-754 hex outputs)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:mtx/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "mtx/private/mtx_support.f90::do_multiply_xa",
+  "mtx/private/my_lapack95.f90::my_getf2",
+  "mtx/private/my_lapack95.f90::my_getrs",
+  "mtx/public/mtx_lapack95.dek::my_getf2_95",
+  "mtx/public/mtx_lapack95.dek::my_getrs_95",
+  "mtx/public/mtx_lib.f90::multiply_xa",
+  "mtx/public/mtx_solve_routines.inc::my_getf2",
+  "mtx/public/mtx_solve_routines.inc::my_getrs",
+  "mtx/public/mtx_solve_routines.inc::my_getrs1",
+]
 
 [[tests]]
 path = "crates/spyres-net/tests/net/approx21_735.rs"
@@ -1057,8 +1124,8 @@ routines = [
 path = "crates/spyres-num/tests/num/interp_num_161_parity.rs"
 language = "rust"
 module = "num"
-kind = "oracle"
-provenance = "MESA 26.4.1 num/test/test_output & ODE/root IEEE-754 hex oracles (#161)"
+kind = "invariant"
+mislabel_reason = "Standalone #161 ODE parity checks use inline hex literals without a recorded MESA 26.4.1 driver or reference artifact (#563)"
 
 [[tests]]
 path = "crates/spyres-num/tests/num/newuoa_oracle.rs"
@@ -1140,6 +1207,50 @@ language = "rust"
 module = "num"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 num IEEE-754 hex outputs)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:num/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "num/private/mod_brent.f90::eval_global_min",
+  "num/private/mod_brent.f90::eval_local_min",
+  "num/private/mod_dop853.f::do_dop853",
+  "num/private/mod_dop853.f::dp86co",
+  "num/private/mod_dopri5.f::do_dopri5",
+  "num/private/mod_dopri5.f::dopcor",
+  "num/private/mod_qsort.f90::sortp_dp",
+  "num/private/mod_root.f90::do_look_for_brackets",
+  "num/private/mod_root.f90::do_safe_root_with_brackets",
+  "num/private/mod_rosenbrock.f::do_rodas",
+  "num/private/mod_rosenbrock.f::do_rodas3",
+  "num/private/mod_rosenbrock.f::do_rodas4",
+  "num/private/mod_rosenbrock.f::do_rodasp",
+  "num/private/mod_rosenbrock.f::do_ros2",
+  "num/private/mod_rosenbrock.f::do_ros3p",
+  "num/private/mod_rosenbrock.f::do_ros3pl",
+  "num/private/mod_rosenbrock.f::do_rose2",
+  "num/public/num_binary_search.dek::binary_search",
+  "num/public/num_brent.dek::brent_global_min",
+  "num/public/num_brent.dek::brent_local_min",
+  "num/public/num_dop853.dek::dop853",
+  "num/public/num_dopri5.dek::dopri5",
+  "num/public/num_lib.f90::find0_quadratic",
+  "num/public/num_lib.f90::find_max_quadratic",
+  "num/public/num_lib.f90::integrate",
+  "num/public/num_lib.f90::qsort",
+  "num/public/num_rodas3.dek::rodas3",
+  "num/public/num_rodas4.dek::rodas4",
+  "num/public/num_rodasp.dek::rodasp",
+  "num/public/num_ros2.dek::ros2",
+  "num/public/num_ros3p.dek::ros3p",
+  "num/public/num_ros3pl.dek::ros3pl",
+  "num/public/num_rose2.dek::rose2",
+  "num/public/num_safe_root.dek::look_for_brackets",
+  "num/public/num_safe_root.dek::safe_root_with_brackets",
+  "num/public/num_safe_root.dek::safe_root_without_brackets",
+  "num/public/num_safe_root_x.dek::look_for_brackets",
+  "num/public/num_safe_root_x.dek::safe_root_with_brackets",
+]
 
 [[tests]]
 path = "crates/spyres-num/tests/num/ode_benchmarks.rs"

@@ -5,8 +5,8 @@
 path = "crates/spyres-num/tests/num/interp_num_161_parity.rs"
 language = "rust"
 module = "num"
-kind = "oracle"
-provenance = "MESA 26.4.1 num/test/test_output & ODE/root IEEE-754 hex oracles (#161)"
+kind = "invariant"
+mislabel_reason = "Standalone #161 ODE parity checks use inline hex literals without a recorded MESA 26.4.1 driver or reference artifact (#563)"
 
 [[tests]]
 path = "crates/spyres-num/tests/num/newuoa_oracle.rs"
@@ -88,6 +88,50 @@ language = "rust"
 module = "num"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 num IEEE-754 hex outputs)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:num/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "num/private/mod_brent.f90::eval_global_min",
+  "num/private/mod_brent.f90::eval_local_min",
+  "num/private/mod_dop853.f::do_dop853",
+  "num/private/mod_dop853.f::dp86co",
+  "num/private/mod_dopri5.f::do_dopri5",
+  "num/private/mod_dopri5.f::dopcor",
+  "num/private/mod_qsort.f90::sortp_dp",
+  "num/private/mod_root.f90::do_look_for_brackets",
+  "num/private/mod_root.f90::do_safe_root_with_brackets",
+  "num/private/mod_rosenbrock.f::do_rodas",
+  "num/private/mod_rosenbrock.f::do_rodas3",
+  "num/private/mod_rosenbrock.f::do_rodas4",
+  "num/private/mod_rosenbrock.f::do_rodasp",
+  "num/private/mod_rosenbrock.f::do_ros2",
+  "num/private/mod_rosenbrock.f::do_ros3p",
+  "num/private/mod_rosenbrock.f::do_ros3pl",
+  "num/private/mod_rosenbrock.f::do_rose2",
+  "num/public/num_binary_search.dek::binary_search",
+  "num/public/num_brent.dek::brent_global_min",
+  "num/public/num_brent.dek::brent_local_min",
+  "num/public/num_dop853.dek::dop853",
+  "num/public/num_dopri5.dek::dopri5",
+  "num/public/num_lib.f90::find0_quadratic",
+  "num/public/num_lib.f90::find_max_quadratic",
+  "num/public/num_lib.f90::integrate",
+  "num/public/num_lib.f90::qsort",
+  "num/public/num_rodas3.dek::rodas3",
+  "num/public/num_rodas4.dek::rodas4",
+  "num/public/num_rodasp.dek::rodasp",
+  "num/public/num_ros2.dek::ros2",
+  "num/public/num_ros3p.dek::ros3p",
+  "num/public/num_ros3pl.dek::ros3pl",
+  "num/public/num_rose2.dek::rose2",
+  "num/public/num_safe_root.dek::look_for_brackets",
+  "num/public/num_safe_root.dek::safe_root_with_brackets",
+  "num/public/num_safe_root.dek::safe_root_without_brackets",
+  "num/public/num_safe_root_x.dek::look_for_brackets",
+  "num/public/num_safe_root_x.dek::safe_root_with_brackets",
+]
 
 [[tests]]
 path = "crates/spyres-num/tests/num/ode_benchmarks.rs"

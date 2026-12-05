@@ -22,6 +22,20 @@ module = "interp_1d"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 interp_1d IEEE-754 hex outputs)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:interp_1d/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "interp_1d/private/interp_1d_misc.f90::do_integrate_values",
+  "interp_1d/private/interp_1d_misc.f90::do_interp_values",
+  "interp_1d/public/interp_1d_lib.f90::integrate_values",
+  "interp_1d/public/interp_1d_lib.f90::interp_3_to_2",
+  "interp_1d/public/interp_1d_lib.f90::interp_4pt_pm",
+  "interp_1d/public/interp_1d_lib.f90::interp_m3q",
+  "interp_1d/public/interp_1d_lib.f90::interp_pm",
+  "interp_1d/public/interp_1d_lib.f90::interp_values",
+]
+
 [[tests]]
 path = "tests/physics/test_interp_1d.py"
 language = "python"
