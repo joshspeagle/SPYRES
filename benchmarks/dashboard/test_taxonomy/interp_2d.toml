@@ -26,8 +26,14 @@ provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 interp_2d IEEE-754 
 reference = "mesa_module_hex:interp_2d/exact_tested_values.tsv"
 precision = "exact"
 routines = [
+  "interp_2d/private/bicub_db.f::do_mkbicub_db",
+  "interp_2d/private/bicub_db.f::evbicub_db",
   "interp_2d/private/bipm_db.f90::do_evbipm_db",
   "interp_2d/private/bipm_db.f90::do_mkbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db",
 ]
 
 [[tests]]

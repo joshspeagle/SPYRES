@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'num' (merged by merge_registries).
+
+[[na]]
+upstream_path = "num/private/mod_rosenbrock.f"
+routine = "null_mas"
+parent = ""
+first = 35
+last = 41
+category = "stub"
+reason = "No-op Fortran mas mass-matrix stub for implicit Rosenbrock wrappers when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass APIs."
+
+[[na]]
+upstream_path = "num/private/mod_rosenbrock.f"
+routine = "calculate_work_sizes"
+parent = ""
+first = 575
+last = 599
+category = "fortran_mem"
+reason = "Computes Fortran rwork/iwork array dimensions for MESA Rosenbrock solvers; rosenbrock.rs allocates typed Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/accurate_sum.f90"
+routine = "set_acc_acc"
+parent = ""
+first = 172
+last = 177
+category = "fortran_mem"
+reason = "Fortran assignment(=) helper copying sum and compensator fields between accurate_real values; replaced by Rust derived Copy/Clone assignment."
+
+[[na]]
+upstream_path = "num/public/num_dop853.dek"
+routine = "dop853_work_sizes"
+parent = ""
+first = 148
+last = 155
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace array lengths for dop853; dop853.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_dopri5.dek"
+routine = "dopri5_work_sizes"
+parent = ""
+first = 148
+last = 155
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace array lengths for dopri5; rk.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_fcn"
+parent = ""
+first = 302
+last = 312
+category = "stub"
+reason = "No-op Fortran ODE RHS callback stub for unconfigured callers; Rust ODE integrators require explicit FnMut closures."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_fcn_blk_dble"
+parent = ""
+first = 314
+last = 324
+category = "stub"
+reason = "No-op Fortran block-tridiagonal ODE RHS callback stub; unported block-tridiagonal solver hooks are omitted in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_jac"
+parent = ""
+first = 326
+last = 336
+category = "stub"
+reason = "No-op Fortran ODE Jacobian callback stub used when ijac = 0; rosenbrock.rs distinguishes numerical and analytical Jacobian entrypoints."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_jac_blk_dble"
+parent = ""
+first = 338
+last = 348
+category = "stub"
+reason = "No-op Fortran block-tridiagonal Jacobian callback stub; unported block-tridiagonal solver hooks are omitted in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_sjac"
+parent = ""
+first = 350
+last = 363
+category = "stub"
+reason = "No-op Fortran sparse ODE Jacobian callback stub; sparse linear-algebra hooks are unported in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_mas"
+parent = ""
+first = 365
+last = 371
+category = "stub"
+reason = "No-op Fortran ODE mass-matrix callback stub when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass entrypoints."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_solout"
+parent = ""
+first = 373
+last = 394
+category = "stub"
+reason = "No-op Fortran step-output callback stub when iout = 0; solout hooks are omitted in spyres-num ODE integrators."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_dfx"
+parent = ""
+first = 396
+last = 405
+category = "stub"
+reason = "No-op Fortran analytical df/dx callback stub when idfx = 0; rosenbrock.rs omits analytical dfx callbacks."
+
+[[na]]
+upstream_path = "num/public/num_rodas3.dek"
+routine = "rodas3_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodas3; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rodas4.dek"
+routine = "rodas4_work_sizes"
+parent = ""
+first = 292
+last = 316
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodas4; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rodasp.dek"
+routine = "rodasp_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodasp; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros2.dek"
+routine = "ros2_work_sizes"
+parent = ""
+first = 289
+last = 313
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros2; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros3p.dek"
+routine = "ros3p_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros3p; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros3pl.dek"
+routine = "ros3pl_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros3pl; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rose2.dek"
+routine = "rose2_work_sizes"
+parent = ""
+first = 292
+last = 316
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rose2; rosenbrock.rs allocates Vec buffers internally."

@@ -282,6 +282,330 @@ category = "stub"
 reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."
 
 [[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_factor"
+first = 160
+last = 162
+category = "fortran_mem"
+reason = "Contained helper deallocating temporary Fortran nslevel(:) work array inside bcyclic_factor; replaced by Rust Vec Drop."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_solve"
+first = 265
+last = 267
+category = "fortran_mem"
+reason = "Contained helper deallocating temporary Fortran nslevel(:) work array inside bcyclic_solve; replaced by Rust Vec Drop."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "clear_storage"
+parent = ""
+first = 273
+last = 285
+category = "fortran_mem"
+reason = "Deallocates and nullifies module-global Fortran odd_storage(:) pointer buffers; replaced by owned BcyclicFactorization structs."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "bcyclic_deallocate"
+parent = ""
+first = 585
+last = 601
+category = "stub"
+reason = "Empty Fortran decsol deallocate callback stub setting ierr = 0; replaced by automatic Rust Drop."
+
+[[na]]
+upstream_path = "mtx/private/my_lapack95.f90"
+routine = "my_getrs_dbg"
+parent = ""
+first = 1312
+last = 1341
+category = "debug"
+reason = "Diagnostic duplicate of my_getrs forwarding to stdout-printing my_laswp_dbg."
+
+[[na]]
+upstream_path = "mtx/private/my_lapack95.f90"
+routine = "my_laswp_dbg"
+parent = ""
+first = 1344
+last = 1412
+category = "debug"
+reason = "Diagnostic duplicate of my_laswp printing n, incx, k1, k2, and ipiv(:) to Fortran stdout."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsol"
+parent = ""
+first = 3
+last = 29
+category = "debug"
+reason = "Diagnostic Fortran callback writing dense/banded matrix a2 to unit ipar(1) and returning ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsolc"
+parent = ""
+first = 32
+last = 42
+category = "stub"
+reason = "Empty complex decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsolcs"
+parent = ""
+first = 45
+last = 55
+category = "stub"
+reason = "Empty complex sparse decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsols"
+parent = ""
+first = 58
+last = 68
+category = "stub"
+reason = "Empty real sparse decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_jac.dek"
+routine = "write_3point_jacobian_info"
+parent = ""
+first = 49
+last = 137
+category = "debug"
+reason = "Diagnostic Fortran unit I/O dumper writing Jacobian slice *.data files to data_dir for plotting."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsol"
+parent = ""
+first = 1
+last = 10
+category = "stub"
+reason = "No-op dense/banded decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolblk"
+parent = ""
+first = 13
+last = 22
+category = "stub"
+reason = "No-op block-tridiagonal decsol placeholder callback setting ierr = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolc"
+parent = ""
+first = 25
+last = 35
+category = "stub"
+reason = "No-op complex decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolcs"
+parent = ""
+first = 38
+last = 48
+category = "stub"
+reason = "No-op complex sparse decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsols"
+parent = ""
+first = 51
+last = 61
+category = "stub"
+reason = "No-op sparse decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "num/private/mod_rosenbrock.f"
+routine = "null_mas"
+parent = ""
+first = 35
+last = 41
+category = "stub"
+reason = "No-op Fortran mas mass-matrix stub for implicit Rosenbrock wrappers when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass APIs."
+
+[[na]]
+upstream_path = "num/private/mod_rosenbrock.f"
+routine = "calculate_work_sizes"
+parent = ""
+first = 575
+last = 599
+category = "fortran_mem"
+reason = "Computes Fortran rwork/iwork array dimensions for MESA Rosenbrock solvers; rosenbrock.rs allocates typed Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/accurate_sum.f90"
+routine = "set_acc_acc"
+parent = ""
+first = 172
+last = 177
+category = "fortran_mem"
+reason = "Fortran assignment(=) helper copying sum and compensator fields between accurate_real values; replaced by Rust derived Copy/Clone assignment."
+
+[[na]]
+upstream_path = "num/public/num_dop853.dek"
+routine = "dop853_work_sizes"
+parent = ""
+first = 148
+last = 155
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace array lengths for dop853; dop853.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_dopri5.dek"
+routine = "dopri5_work_sizes"
+parent = ""
+first = 148
+last = 155
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace array lengths for dopri5; rk.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_fcn"
+parent = ""
+first = 302
+last = 312
+category = "stub"
+reason = "No-op Fortran ODE RHS callback stub for unconfigured callers; Rust ODE integrators require explicit FnMut closures."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_fcn_blk_dble"
+parent = ""
+first = 314
+last = 324
+category = "stub"
+reason = "No-op Fortran block-tridiagonal ODE RHS callback stub; unported block-tridiagonal solver hooks are omitted in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_jac"
+parent = ""
+first = 326
+last = 336
+category = "stub"
+reason = "No-op Fortran ODE Jacobian callback stub used when ijac = 0; rosenbrock.rs distinguishes numerical and analytical Jacobian entrypoints."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_jac_blk_dble"
+parent = ""
+first = 338
+last = 348
+category = "stub"
+reason = "No-op Fortran block-tridiagonal Jacobian callback stub; unported block-tridiagonal solver hooks are omitted in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_sjac"
+parent = ""
+first = 350
+last = 363
+category = "stub"
+reason = "No-op Fortran sparse ODE Jacobian callback stub; sparse linear-algebra hooks are unported in rosenbrock.rs."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_mas"
+parent = ""
+first = 365
+last = 371
+category = "stub"
+reason = "No-op Fortran ODE mass-matrix callback stub when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass entrypoints."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_solout"
+parent = ""
+first = 373
+last = 394
+category = "stub"
+reason = "No-op Fortran step-output callback stub when iout = 0; solout hooks are omitted in spyres-num ODE integrators."
+
+[[na]]
+upstream_path = "num/public/num_lib.f90"
+routine = "null_dfx"
+parent = ""
+first = 396
+last = 405
+category = "stub"
+reason = "No-op Fortran analytical df/dx callback stub when idfx = 0; rosenbrock.rs omits analytical dfx callbacks."
+
+[[na]]
+upstream_path = "num/public/num_rodas3.dek"
+routine = "rodas3_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodas3; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rodas4.dek"
+routine = "rodas4_work_sizes"
+parent = ""
+first = 292
+last = 316
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodas4; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rodasp.dek"
+routine = "rodasp_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rodasp; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros2.dek"
+routine = "ros2_work_sizes"
+parent = ""
+first = 289
+last = 313
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros2; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros3p.dek"
+routine = "ros3p_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros3p; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_ros3pl.dek"
+routine = "ros3pl_work_sizes"
+parent = ""
+first = 295
+last = 319
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for ros3pl; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/public/num_rose2.dek"
+routine = "rose2_work_sizes"
+parent = ""
+first = 292
+last = 316
+category = "fortran_mem"
+reason = "Computes Fortran liwork and lwork workspace lengths for rose2; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
 upstream_path = "star/job/other_extras.f90"
 routine = "warn_run_star_extras"
 parent = ""
@@ -964,3 +1288,363 @@ first = 154
 last = 159
 category = "fortran_global"
 reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str table."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "fcn"
+parent = "do_get_dict_entries"
+first = 69
+last = 80
+category = "fortran_mem"
+reason = "Internal Fortran map callback filling caller-allocated keys/values pointer arrays; replaced by IntegerDict::entries iterator collection."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "show_key_entries"
+parent = ""
+first = 85
+last = 98
+category = "debug"
+reason = "Recursive stdout diagnostic printer dumping AVL tree keys and values when dbg is enabled."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "check_dict"
+parent = ""
+first = 349
+last = 384
+category = "debug"
+reason = "Recursive dbg-only AVL tree ordering and height consistency check printing errors to stdout."
+
+[[na]]
+upstream_path = "utils/private/utils_dict.f90"
+routine = "do_integer_dict_free"
+parent = ""
+first = 413
+last = 430
+category = "fortran_mem"
+reason = "Recursively deallocates Fortran integer_dict AVL nodes and hash pointer array; Rust BTreeMap Drop frees memory automatically."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "fcn"
+parent = "do_get_idict_entries"
+first = 67
+last = 78
+category = "fortran_mem"
+reason = "Internal Fortran map callback filling caller-allocated key1s/key2s/values pointer arrays; replaced by IntegerIdict::entries iterator collection."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "show_key1_key2_entries"
+parent = ""
+first = 83
+last = 96
+category = "debug"
+reason = "Recursive stdout diagnostic printer dumping integer-pair AVL tree entries when dbg is enabled."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "check_idict"
+parent = ""
+first = 349
+last = 388
+category = "debug"
+reason = "Recursive dbg-only integer-pair AVL tree ordering and height consistency check printing errors to stdout."
+
+[[na]]
+upstream_path = "utils/private/utils_idict.f90"
+routine = "do_integer_idict_free"
+parent = ""
+first = 417
+last = 433
+category = "fortran_mem"
+reason = "Recursively deallocates Fortran integer_idict AVL nodes and hash pointer array; Rust BTreeMap Drop frees memory automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double"
+parent = ""
+first = 142
+last = 158
+category = "fortran_mem"
+reason = "Manual Fortran 1D dp pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double2"
+parent = ""
+first = 161
+last = 185
+category = "fortran_mem"
+reason = "Manual Fortran 2D dp pointer array reallocation helper; replaced by Rust Vec/heap buffer resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_quad"
+parent = ""
+first = 188
+last = 204
+category = "fortran_mem"
+reason = "Manual Fortran 1D quad-precision pointer array reallocation helper; unneeded with Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_quad2"
+parent = ""
+first = 207
+last = 231
+category = "fortran_mem"
+reason = "Manual Fortran 2D quad-precision pointer array reallocation helper; unneeded with Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_double3"
+parent = ""
+first = 234
+last = 261
+category = "fortran_mem"
+reason = "Manual Fortran 3D dp pointer array reallocation helper; replaced by Rust Vec/heap buffer resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_real"
+parent = ""
+first = 264
+last = 280
+category = "fortran_mem"
+reason = "Manual Fortran 1D real pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer"
+parent = ""
+first = 283
+last = 299
+category = "fortran_mem"
+reason = "Manual Fortran 1D integer pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer2"
+parent = ""
+first = 302
+last = 326
+category = "fortran_mem"
+reason = "Manual Fortran 2D integer pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_logical"
+parent = ""
+first = 329
+last = 345
+category = "fortran_mem"
+reason = "Manual Fortran 1D logical pointer array reallocation helper; replaced by Rust Vec resizing."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D"
+parent = ""
+first = 348
+last = 358
+category = "fortran_mem"
+reason = "Manual Fortran 1D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do2D"
+parent = ""
+first = 361
+last = 371
+category = "fortran_mem"
+reason = "Manual Fortran 2D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do3D"
+parent = ""
+first = 374
+last = 384
+category = "fortran_mem"
+reason = "Manual Fortran 3D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do4D"
+parent = ""
+first = 387
+last = 397
+category = "fortran_mem"
+reason = "Manual Fortran 4D dp pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D_integer"
+parent = ""
+first = 400
+last = 410
+category = "fortran_mem"
+reason = "Manual Fortran 1D integer pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do2D_integer"
+parent = ""
+first = 413
+last = 423
+category = "fortran_mem"
+reason = "Manual Fortran 2D integer pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "do1D_logical"
+parent = ""
+first = 426
+last = 436
+category = "fortran_mem"
+reason = "Manual Fortran 1D logical pointer allocate/deallocate helper; replaced by Rust Vec and Drop."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc1"
+parent = ""
+first = 439
+last = 444
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 1D dp allocatable array; replaced by Vec::with_capacity/vec!."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc2"
+parent = ""
+first = 447
+last = 452
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 2D dp allocatable array; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc3"
+parent = ""
+first = 455
+last = 460
+category = "fortran_mem"
+reason = "Thin wrapper calling Fortran allocate on a 3D dp allocatable array; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_if_needed_1"
+parent = ""
+first = 463
+last = 472
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D dp pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "quad_realloc_if_needed_1"
+parent = ""
+first = 475
+last = 484
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D quad-precision pointer array grow helper; unneeded in f64 Rust."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "realloc_integer_if_needed_1"
+parent = ""
+first = 487
+last = 496
+category = "fortran_mem"
+reason = "Capacity-preserving Fortran 1D integer pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_if_needed_1"
+parent = ""
+first = 499
+last = 509
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D dp pointer array grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_if_needed_2"
+parent = ""
+first = 512
+last = 522
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 2D dp pointer array grow helper; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "quad_enlarge_if_needed_1"
+parent = ""
+first = 525
+last = 535
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D quad-precision pointer grow helper; unneeded in f64 Rust."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "enlarge_integer_if_needed_1"
+parent = ""
+first = 538
+last = 548
+category = "fortran_mem"
+reason = "Deallocate-and-allocate Fortran 1D integer pointer grow helper; replaced by Rust Vec::resize."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "integer_dict_free"
+parent = ""
+first = 743
+last = 747
+category = "fortran_mem"
+reason = "Public wrapper forwarding to do_integer_dict_free to release Fortran pointer memory; Rust Drop frees automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "integer_idict_free"
+parent = ""
+first = 820
+last = 824
+category = "fortran_mem"
+reason = "Public wrapper forwarding to do_integer_idict_free to release Fortran pointer memory; Rust Drop frees automatically."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "alloc_iounit"
+parent = ""
+first = 934
+last = 952
+category = "fortran_io"
+reason = "Reserves a global Fortran logical unit integer in utils_def::assigned(:); Rust uses RAII std::fs::File handles."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "number_iounits_allocated"
+parent = ""
+first = 955
+last = 965
+category = "fortran_io"
+reason = "Counts active global Fortran logical units in utils_def::assigned(:); unnecessary with RAII File drops."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "free_iounit"
+parent = ""
+first = 968
+last = 984
+category = "fortran_io"
+reason = "Releases a global Fortran logical unit integer in utils_def::assigned(:); unnecessary with RAII File drops."
+
+[[na]]
+upstream_path = "utils/public/utils_lib.f90"
+routine = "mesa_error"
+parent = ""
+first = 1066
+last = 1083
+category = "fortran_io"
+reason = "Writes formatted file/line diagnostics to iso_fortran_env error_unit and executes Fortran stop/error stop; replaced by Result error propagation."

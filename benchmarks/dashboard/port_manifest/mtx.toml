@@ -6,8 +6,13 @@ upstream_path = "mtx/private/DGBSVX_wrapper.f90"
 module = "mtx"
 upstream_lines = 294
 upstream_sha256 = "4e8e0884151241294563ec06c85c6cac8be38920732e68238eb095994c4baaff"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-mtx/src/dgbsvx.rs"]
+routine_map_partial = ["DGBSVX_banded_wrapper", "DGBSVX_tridiagonal_wrapper"]
+notes = "Raised absent -> partial for DECISIONS #79 review; 2/2 routines mapped as partial. `DGBSVX_banded_wrapper` (`dgbsvx.rs::dgbsvx_banded_from_bands`) rejects `kl >= 2` (`#695` upstream OOB read, DECISIONS #43), uses `dgbtrf`/`dgbtrs`/`rcond_banded` rather than `DGBSVX`/`DGBRFS`, and omits `bands.data` dumps; `DGBSVX_tridiagonal_wrapper` (`dgbsvx.rs::dgbsvx_block_tridiagonal`) uses 0-padded `lblk` `[nz, nvar, nvar]`, rejects zero pivots (`#752`, DECISIONS #43) and zero/non-finite inputs explicitly, and omits `.data` dumps."
+[files.routine_map]
+"DGBSVX_banded_wrapper" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
+"DGBSVX_tridiagonal_wrapper" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_block_tridiagonal"
 
 [[files]]
 upstream_path = "mtx/private/bcyclic.f90"
@@ -15,8 +20,15 @@ module = "mtx"
 upstream_lines = 603
 upstream_sha256 = "ce0347809cfc8be32756ce97ea971f27c3fa711a868c082759949201d9bb799e"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/bcyclic.rs"]
+routine_map_partial = ["bcyclic_factor", "bcyclic_solve", "cycle_onestep", "cycle_rhs", "cycle_solve"]
+notes = "5/9 routines mapped as partial; 4 Fortran memory/callback routines declared N/A in `port_status_na/mtx.toml` (`bcyclic_factor::dealloc`, `bcyclic_solve::dealloc`, `clear_storage`, `bcyclic_deallocate`). All 5 mapped routines omit upstream's `sparse` flag (`ierr = -1`), global `odd_storage`, and `rpar`/`ipar` buffers in favor of owned `BcyclicFactorization` / `solve_block_tridiag_bcyclic` and `dense::{dgetrf, dgetrs, dgetrs_multi}` (`SingularMatrix` on zero pivot); `cycle_rhs` inlines even normalization inside `BcyclicFactorization::solve` and omits dual-operand zero-skip inside `update_even_rhs`."
+[files.routine_map]
+"bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+solve_block_tridiag_bcyclic"
+"bcyclic_solve" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_solve+BcyclicFactorization::solve+solve_block_tridiag_bcyclic"
+"cycle_onestep" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_row+update_even_matrix+update_even_row"
+"cycle_rhs" = "crates/spyres-mtx/src/bcyclic.rs::update_even_rhs+BcyclicFactorization::solve"
+"cycle_solve" = "crates/spyres-mtx/src/bcyclic.rs::back_substitute_bcyclic"
 
 [[files]]
 upstream_path = "mtx/private/mtx_support.f90"
@@ -24,8 +36,67 @@ module = "mtx"
 upstream_lines = 1099
 upstream_sha256 = "6d7789243a9782d00e9bbebddd156fa406eb7d7904ffcf13592de47ab1ddc64f"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/sparse.rs", "crates/spyres-mtx/src/sparse_band.rs"]
+routine_map_partial = [
+  "do_LU_factored_block_dble_mv",
+  "do_LU_factored_square_mm",
+  "do_LU_factored_square_mv",
+  "do_band_multiply_xa",
+  "do_band_to_column_sparse",
+  "do_band_to_dense",
+  "do_band_to_row_sparse",
+  "do_block_dble_mv",
+  "do_block_multiply_xa",
+  "do_clip_block",
+  "do_clip_blocks",
+  "do_col_sparse_0_based_to_dense",
+  "do_column_sparse_to_band",
+  "do_column_sparse_to_dense",
+  "do_dense_to_band",
+  "do_dense_to_col_sparse_0_based",
+  "do_dense_to_column_sparse",
+  "do_dense_to_row_sparse",
+  "do_dense_to_row_sparse_0_based",
+  "do_multiply_xa",
+  "do_multiply_xa_plus_c",
+  "do_row_sparse_0_based_to_dense",
+  "do_row_sparse_to_band",
+  "do_row_sparse_to_dense",
+  "read1_sparse_block",
+  "read_block_tridiagonal",
+  "write1_sparse_block",
+  "write_block_tridiagonal",
+]
+notes = "28/32 routines mapped as partial; 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). Block/LU MV routines reject zero dims/oversized slices, omit `lda`, and preserve `#362` (`#1135`); band conversions reject `n==0`/`ndim<n`/`ldab`, use row-major layout, and zero slice ranges (`#1136`); `do_band_to_row_sparse` substitutes serial loop (`#1137`); `do_band_multiply_xa`/`do_multiply_xa*`/`do_clip_block*` enforce exact slices and forbid aliasing (`#1138`); sparse conversions enforce `#674`, reject `n==0`/bounds, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
+[files.routine_map]
+"do_LU_factored_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::lu_factored_block_dble_mv"
+"do_LU_factored_square_mm" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mm"
+"do_LU_factored_square_mv" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mv"
+"do_band_multiply_xa" = "crates/spyres-mtx/src/band.rs::band_multiply_xa"
+"do_band_to_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_column_sparse+band_to_col_sparse_with_diag+band_to_compressed_impl"
+"do_band_to_dense" = "crates/spyres-mtx/src/band.rs::band_to_dense"
+"do_band_to_row_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_row_sparse+band_to_row_sparse_with_diag+band_to_compressed_impl"
+"do_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::block_dble_mv"
+"do_block_multiply_xa" = "crates/spyres-mtx/src/block_tridiag.rs::block_multiply_xa"
+"do_clip_block" = "crates/spyres-mtx/src/block_tridiag.rs::clip_block"
+"do_clip_blocks" = "crates/spyres-mtx/src/block_tridiag.rs::clip_blocks"
+"do_col_sparse_0_based_to_dense" = "crates/spyres-mtx/src/sparse.rs::col_sparse_0_based_to_dense+compressed_to_dense_impl"
+"do_column_sparse_to_band" = "crates/spyres-mtx/src/sparse_band.rs::column_sparse_to_band+compressed_to_band_impl"
+"do_column_sparse_to_dense" = "crates/spyres-mtx/src/sparse.rs::column_sparse_to_dense+compressed_to_dense_impl"
+"do_dense_to_band" = "crates/spyres-mtx/src/band.rs::dense_to_band"
+"do_dense_to_col_sparse_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_col_0_based+dense_to_col_with_diag_0_based+dense_to_compressed_impl"
+"do_dense_to_column_sparse" = "crates/spyres-mtx/src/sparse.rs::dense_to_col_sparse+dense_to_col_sparse_with_diag+dense_to_compressed_impl"
+"do_dense_to_row_sparse" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_sparse+dense_to_row_sparse_with_diag+dense_to_compressed_impl"
+"do_dense_to_row_sparse_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_0_based+dense_to_row_with_diag_0_based+dense_to_compressed_impl"
+"do_multiply_xa" = "crates/spyres-mtx/src/dense_ops.rs::multiply_xa"
+"do_multiply_xa_plus_c" = "crates/spyres-mtx/src/dense_ops.rs::multiply_xa_plus_c"
+"do_row_sparse_0_based_to_dense" = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
+"do_row_sparse_to_band" = "crates/spyres-mtx/src/sparse_band.rs::row_sparse_to_band+compressed_to_band_impl"
+"do_row_sparse_to_dense" = "crates/spyres-mtx/src/sparse.rs::row_sparse_to_dense+compressed_to_dense_impl"
+"read1_sparse_block" = "crates/spyres-mtx/src/block_io.rs::parse_one_hb_block"
+"read_block_tridiagonal" = "crates/spyres-mtx/src/block_io.rs::parse_block_tridiagonal_text"
+"write1_sparse_block" = "crates/spyres-mtx/src/block_io.rs::write_one_hb_block"
+"write_block_tridiagonal" = "crates/spyres-mtx/src/block_io.rs::write_block_tridiagonal_text"
 
 [[files]]
 upstream_path = "mtx/private/my_lapack95.f90"
@@ -33,97 +104,106 @@ module = "mtx"
 upstream_lines = 1414
 upstream_sha256 = "deef7570abb4c42e4c7d343c6afebf7ee5904a2efc2905bc096736814722f700"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/bcyclic.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense.rs"]
+routine_map_partial = ["my_gemm", "my_gemm0_p1", "my_gemm_p1", "my_gemm_plus_mm", "my_gemv", "my_gemv_mv", "my_gemv_p1", "my_gemv_p_mv", "my_getf2", "my_getrs"]
+notes = "10/24 routines mapped as partial; 2 debug variants (`my_getrs_dbg`, `my_laswp_dbg`) declared N/A in `port_status_na/mtx.toml`; 12 unmapped (`my_gemm0` negate-only, `my_laswp*`, and fixed `4x4`/`5x5` / `4x1`/`5x1` unrolled specializations). All `my_gemv*`/`my_gemm*` targets in `block_tridiag.rs` and `bcyclic.rs` specialize square `n x n` row-major blocks omitting rectangular `(m, n)` / `lda` strides; `my_getf2`/`my_getrs` (`dense.rs::dgetrf`/`dgetrs_multi+dgetrs`) omit `4x4`/`5x5` dispatch and `lda`/`ldb` strides, check NaN/Inf and pivot bounds, and stop early with `SingularMatrix` on zero pivots."
+[files.routine_map]
+"my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
+"my_gemm0_p1" = "crates/spyres-mtx/src/bcyclic.rs::zero_then_add_block_mm"
+"my_gemm_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mm"
+"my_gemm_plus_mm" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mm"
+"my_gemv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mv"
+"my_gemv_mv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_two_block_mv"
+"my_gemv_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mv"
+"my_gemv_p_mv" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mv"
+"my_getf2" = "crates/spyres-mtx/src/dense.rs::dgetrf"
+"my_getrs" = "crates/spyres-mtx/src/dense.rs::dgetrs_multi+dgetrs"
 
 [[files]]
 upstream_path = "mtx/private/pre_conditioners.f90"
 module = "mtx"
 upstream_lines = 136
 upstream_sha256 = "6a2158f33887b6c20340bde7920b1e1ade79b78a3d2c5650a4230b1579f123ba"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-mtx/src/precond.rs"]
+routine_map_partial = ["compute_band_preconditioner", "compute_block_left_preconditioner", "compute_block_preconditioner"]
+notes = "Raised absent -> partial for DECISIONS #79; 3/3 routines mapped as partial (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`): add `InvalidParameter`/`DimensionMismatch`/`NonFiniteInput`/`SingularMatrix` guards on inputs where upstream has no `ierr` (#1141, DECISIONS #43)."
+[files.routine_map]
+"compute_band_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_band_preconditioner"
+"compute_block_left_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_block_left_preconditioner"
+"compute_block_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_block_preconditioner"
 
 [[files]]
 upstream_path = "mtx/public/mtx_bcyclic_dble_decsol.dek"
 module = "mtx"
 upstream_lines = 45
 upstream_sha256 = "427056c79261eec03034f9c11b8fd81c4bb92ca608aa34f3718d851e42382218"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/2 routines mapped); `bcyclic_dble_decsolblk` (`iop` callback wrapper) and `bcyclic_dble_work_sizes` (`rpar_decsol`/`ipar_decsol` sizer) are unported `decsol` callback wrappers (underlying solver lives in `bcyclic.rs`)."
 
 [[files]]
 upstream_path = "mtx/public/mtx_dble_decsol.dek"
 module = "mtx"
 upstream_lines = 264
 upstream_sha256 = "8e3786e5ab32d21eb590615791e413843f873f25d13c9038c2e03921f0711e77"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/8 routines mapped); `lapack_decsol`, `lapack_work_sizes`, `lapack_zwork_sizes`, and complex `lapack_{decsolc,decc,decbc,solc,solbc}` are unported `decsol` callback wrappers and workspace helpers."
 
 [[files]]
 upstream_path = "mtx/public/mtx_debug_decsol.dek"
 module = "mtx"
 upstream_lines = 68
 upstream_sha256 = "ae938faf32bc77b3a0f9edb23dbc065b39497ce747597c8f16bad3da3e3163fc"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/4 routines mapped); all 4 routines (`debug_decsol`, `debug_decsolc`, `debug_decsolcs`, `debug_decsols`) are Fortran unit dump / `ier = -1` callback stubs declared N/A in `port_status_na/mtx.toml`."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsol.dek"
 module = "mtx"
 upstream_lines = 21
 upstream_sha256 = "c7b5e94a88e278771df06ee35402f05f071f5665d4cd4e765d14a872fd25fe4b"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); `decsol` Fortran callback interface specification is not ported."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsolblk.dek"
 module = "mtx"
 upstream_lines = 1
 upstream_sha256 = "089f3b04e61730b8f678fb6fdc2088e090637f58446078e4aa37ea18dab47b64"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/0 routines); obsolete single-line `.dek` placeholder."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsolblk_dble.dek"
 module = "mtx"
 upstream_lines = 12
 upstream_sha256 = "012cd008e7663c1abb02ba07e02469540dea1992e4173858a418f49aba7e2071"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); `decsolblk` Fortran callback interface specification is not ported."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsolc.dek"
 module = "mtx"
 upstream_lines = 19
 upstream_sha256 = "71c0586d8d33989efc1e5744bf33a28ff4c29e6f1f9ba7fd68b137b1d5278579"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); complex `decsolc` Fortran callback interface specification is not ported."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsolcs.dek"
 module = "mtx"
 upstream_lines = 13
 upstream_sha256 = "0d3d2cdedaefab4a5bfd0264319512317f458a19c2574e49f9af9cab1bd39ab6"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); complex sparse `decsolcs` Fortran callback interface specification is not ported."
 
 [[files]]
 upstream_path = "mtx/public/mtx_decsols.dek"
 module = "mtx"
 upstream_lines = 14
 upstream_sha256 = "59072ee4644d77dce75c6d9ebe41d688413844518b81880b86de2fed1b0bf222"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/1 routines mapped); sparse `decsols` Fortran callback interface specification is not ported."
 
 [[files]]
 upstream_path = "mtx/public/mtx_def.f90"
@@ -132,7 +212,7 @@ upstream_lines = 39
 upstream_sha256 = "91832a446af5e8987133e4b2e45614139021eb030da3cade27cb9364f95312ea"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+notes = "0/0 routines; `DecsolOption`, `SparseFormat`, and `MatrixType` constants are ported in `crates/spyres-mtx/src/lib.rs`."
 
 [[files]]
 upstream_path = "mtx/public/mtx_formats.dek"
@@ -140,17 +220,65 @@ module = "mtx"
 upstream_lines = 429
 upstream_sha256 = "cbbaaa0e9aca1a18cb09f23a451d26ab47c6cb1e7880acc0e162a7527ed71dec"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/sparse.rs", "crates/spyres-mtx/src/sparse_band.rs"]
+routine_map_partial = [
+  "band_to_col_sparse_with_diag",
+  "band_to_column_sparse",
+  "band_to_dense",
+  "band_to_row_sparse",
+  "band_to_row_sparse_with_diag",
+  "col_sparse_0_based_to_dense",
+  "column_sparse_to_band",
+  "column_sparse_to_dense",
+  "dense_to_band",
+  "dense_to_col_0_based",
+  "dense_to_col_sparse_with_diag",
+  "dense_to_col_with_diag_0_based",
+  "dense_to_row_0_based",
+  "dense_to_row_sparse",
+  "dense_to_row_sparse_with_diag",
+  "dense_to_row_with_diag_0_based",
+  "dense_to_sparse_with_diag",
+  "find_loc_in_column_0_based",
+  "find_loc_in_column_sparse",
+  "find_loc_in_row_0_based",
+  "find_loc_in_row_sparse",
+  "find_loc_in_sparse",
+  "row_sparse_0_based_to_dense",
+]
+notes = "23/24 routines mapped as partial; 1 unmapped (`dense_to_col_with_diag_0_based_qp` quad precision). Band/dense conversions add `n==0`/`ndim<n`/`ldab` errors and row-major layout (`#1136`); `band_to_row_sparse*` run serially (`#1137`); sparse conversions add `#674` DECISIONS #43 guards, reject `n==0`/bounds, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
+[files.routine_map]
+"band_to_col_sparse_with_diag" = "crates/spyres-mtx/src/sparse_band.rs::band_to_col_sparse_with_diag"
+"band_to_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_column_sparse"
+"band_to_dense" = "crates/spyres-mtx/src/band.rs::band_to_dense"
+"band_to_row_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_row_sparse"
+"band_to_row_sparse_with_diag" = "crates/spyres-mtx/src/sparse_band.rs::band_to_row_sparse_with_diag"
+"col_sparse_0_based_to_dense" = "crates/spyres-mtx/src/sparse.rs::col_sparse_0_based_to_dense"
+"column_sparse_to_band" = "crates/spyres-mtx/src/sparse_band.rs::column_sparse_to_band"
+"column_sparse_to_dense" = "crates/spyres-mtx/src/sparse.rs::column_sparse_to_dense"
+"dense_to_band" = "crates/spyres-mtx/src/band.rs::dense_to_band"
+"dense_to_col_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_col_0_based"
+"dense_to_col_sparse_with_diag" = "crates/spyres-mtx/src/sparse.rs::dense_to_col_sparse_with_diag"
+"dense_to_col_with_diag_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_col_with_diag_0_based"
+"dense_to_row_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_0_based"
+"dense_to_row_sparse" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_sparse"
+"dense_to_row_sparse_with_diag" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_sparse_with_diag"
+"dense_to_row_with_diag_0_based" = "crates/spyres-mtx/src/sparse.rs::dense_to_row_with_diag_0_based"
+"dense_to_sparse_with_diag" = "crates/spyres-mtx/src/sparse.rs::dense_to_sparse_with_diag"
+"find_loc_in_column_0_based" = "crates/spyres-mtx/src/sparse_band.rs::find_loc_in_column_0_based"
+"find_loc_in_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::find_loc_in_sparse"
+"find_loc_in_row_0_based" = "crates/spyres-mtx/src/sparse_band.rs::find_loc_in_sparse"
+"find_loc_in_row_sparse" = "crates/spyres-mtx/src/sparse_band.rs::find_loc_in_sparse"
+"find_loc_in_sparse" = "crates/spyres-mtx/src/sparse_band.rs::find_loc_in_sparse+find_loc_in_column_0_based"
+"row_sparse_0_based_to_dense" = "crates/spyres-mtx/src/sparse.rs::row_sparse_0_based_to_dense"
 
 [[files]]
 upstream_path = "mtx/public/mtx_jac.dek"
 module = "mtx"
 upstream_lines = 137
 upstream_sha256 = "0712a2ab71f9c63a0eea2d28261614b1508c933952ada59f473b305e732d7b5b"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/3 routines mapped); `copy_all_to_3point_jacobian` and `copy_one_to_3point_jacobian` are unported, and `write_3point_jacobian_info` diagnostic file writer is declared N/A in `port_status_na/mtx.toml`."
 
 [[files]]
 upstream_path = "mtx/public/mtx_lapack95.dek"
@@ -158,8 +286,12 @@ module = "mtx"
 upstream_lines = 16
 upstream_sha256 = "ac0018a1a6b703f1884d30e8e409f0c674ef48808f4371f474bdc6ecea5eb471"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/dense.rs"]
+routine_map_partial = ["my_getf2_95", "my_getrs_95"]
+notes = "2/2 routines mapped as partial via `dense.rs::{dgetrf, dgetrs_multi, dgetrs}` (omits `4x4`/`5x5` dispatch and `lda`/`ldb` strides, adds NaN/Inf and pivot checks, stops early on zero pivot)."
+[files.routine_map]
+"my_getf2_95" = "crates/spyres-mtx/src/dense.rs::dgetrf"
+"my_getrs_95" = "crates/spyres-mtx/src/dense.rs::dgetrs_multi+dgetrs"
 
 [[files]]
 upstream_path = "mtx/public/mtx_lib.f90"
@@ -167,17 +299,47 @@ module = "mtx"
 upstream_lines = 340
 upstream_sha256 = "190e4d4bb71638225b263ba5232bff6fc3daa425138cec5d66b4a8fbb35ae769"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/dgbsvx.rs", "crates/spyres-mtx/src/lib.rs"]
+routine_map_partial = [
+  "DGBSVX_banded",
+  "DGBSVX_banded_pc",
+  "DGBSVX_block_tridiagonal",
+  "DGBSVX_block_tridiagonal_pc",
+  "DGBSVX_block_tridiagonal_padded",
+  "band_multiply_xa",
+  "block_dble_mv",
+  "block_multiply_xa",
+  "decsol_option",
+  "decsol_option_str",
+  "is_block_tridiagonal_decsol",
+  "mtx_read_block_tridiagonal",
+  "mtx_write_block_tridiagonal",
+  "multiply_xa",
+]
+notes = "14/15 routines mapped as partial; 1 unmapped (`mtx_write_hbcode1` arbitrary sparse unit I/O). `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim/exact-slice checks and preserve `#362` (`#1135`); `band_multiply_xa`/`multiply_xa` enforce exact/non-zero dims and row-major storage (`#1138`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
+[files.routine_map]
+"DGBSVX_banded" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
+"DGBSVX_banded_pc" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
+"DGBSVX_block_tridiagonal" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_block_tridiagonal"
+"DGBSVX_block_tridiagonal_padded" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_block_tridiagonal"
+"DGBSVX_block_tridiagonal_pc" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_block_tridiagonal"
+"band_multiply_xa" = "crates/spyres-mtx/src/band.rs::band_multiply_xa"
+"block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::block_dble_mv"
+"block_multiply_xa" = "crates/spyres-mtx/src/block_tridiag.rs::block_multiply_xa"
+"decsol_option" = "crates/spyres-mtx/src/lib.rs::decsol_option"
+"decsol_option_str" = "crates/spyres-mtx/src/lib.rs::decsol_option_str"
+"is_block_tridiagonal_decsol" = "crates/spyres-mtx/src/lib.rs::is_block_tridiagonal_decsol"
+"mtx_read_block_tridiagonal" = "crates/spyres-mtx/src/block_io.rs::parse_block_tridiagonal_text"
+"mtx_write_block_tridiagonal" = "crates/spyres-mtx/src/block_io.rs::write_block_tridiagonal_text"
+"multiply_xa" = "crates/spyres-mtx/src/dense_ops.rs::multiply_xa"
 
 [[files]]
 upstream_path = "mtx/public/mtx_null_decsol.dek"
 module = "mtx"
 upstream_lines = 63
 upstream_sha256 = "93df3613cb7ad43849ebbb8d43861b09c8c7ade98f96654346acb14c9b8c9c33"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/5 routines mapped); all 5 placeholder `null_decsol*` callback stubs returning `ier = -1` are declared N/A in `port_status_na/mtx.toml`."
 
 [[files]]
 upstream_path = "mtx/public/mtx_rcond.dek"
@@ -185,8 +347,12 @@ module = "mtx"
 upstream_lines = 62
 upstream_sha256 = "71db6efd19dfdbaceab4bf79ca53b2b07ced8cf766fd38c748f106960a69832f"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/dense.rs"]
+routine_map_partial = ["mtx_rcond", "mtx_rcond_banded"]
+notes = "2/2 routines mapped as partial (`dense.rs::rcond_dense`, `band.rs::rcond_banded`); take pre-factored square `lu`/`lu_ab` instead of running `dgetrf`/`dgbtrf` inside, estimate 1-norm (`trans = 'N'`) only without `'T'/'C'` infinity-norm branch, and use `hager_rcond_1norm` rather than `dgecon`/`dgbcon` overflow scaling."
+[files.routine_map]
+"mtx_rcond" = "crates/spyres-mtx/src/dense.rs::rcond_dense+hager_rcond_1norm"
+"mtx_rcond_banded" = "crates/spyres-mtx/src/band.rs::rcond_banded"
 
 [[files]]
 upstream_path = "mtx/public/mtx_solve_routines.inc"
@@ -194,14 +360,26 @@ module = "mtx"
 upstream_lines = 694
 upstream_sha256 = "e359cab779a6b6e1b3af4069539d7d595f118415933be3c83e4ef90e21d049ca"
 status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-mtx/src/bcyclic.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense.rs"]
+routine_map_partial = ["my_gemm", "my_gemm0_p1", "my_gemm_p1", "my_gemm_plus_mm", "my_gemv", "my_gemv_mv", "my_gemv_p1", "my_gemv_p_mv", "my_getf2", "my_getrs", "my_getrs1"]
+notes = "11/21 routines mapped as partial; 10 unmapped (`my_getf2_n4`, `my_getf2_n5`, `my_laswp`, `my_getrs1_n4`, `my_getrs1_n5`, `my_getf2_no_pivot`, `my_getrs_no_pivot`, `my_getrs1_no_pivot`, `qrdcmp`, `qrsolv`). All `my_gemv*`/`my_gemm*` targets specialize square `n x n` row-major blocks omitting `(m, n)` / `lda` strides; `my_getf2`/`my_getrs`/`my_getrs1` (`dense.rs::{dgetrf, dgetrs_multi, dgetrs}`) omit `lda`/`ldb`, validate non-finite/pivots, and error immediately on zero pivots."
+[files.routine_map]
+"my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
+"my_gemm0_p1" = "crates/spyres-mtx/src/bcyclic.rs::zero_then_add_block_mm"
+"my_gemm_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mm"
+"my_gemm_plus_mm" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mm"
+"my_gemv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mv"
+"my_gemv_mv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_two_block_mv"
+"my_gemv_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mv"
+"my_gemv_p_mv" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mv"
+"my_getf2" = "crates/spyres-mtx/src/dense.rs::dgetrf"
+"my_getrs" = "crates/spyres-mtx/src/dense.rs::dgetrs_multi"
+"my_getrs1" = "crates/spyres-mtx/src/dense.rs::dgetrs"
 
 [[files]]
 upstream_path = "mtx/public/mtx_tridiag_decsol.dek"
 module = "mtx"
 upstream_lines = 19
 upstream_sha256 = "1f3746e43aeb881e259d82be695d3eedece8b252958d8be53dfe0b17b0744b8a"
-status = "partial"
-spyres_files = ["crates/spyres-mtx/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Lowered partial -> absent (0/2 routines mapped); `tridiag_work_sizes` and `tridiag_zwork_sizes` workspace-sizing helpers for Fortran `decsol` arrays are unported."
