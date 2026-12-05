@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1103).
+
+schema_version = 1
+
+[recipe]
+id = "module_hex"
+kind = "tap"
+description = "LD_PRELOAD libgfortran_hex_tap capture across MESA 26.4.1 module test suites for mesa_module_hex bundle."
+modules = [
+  "const",
+  "utils",
+  "math",
+  "mtx",
+  "auto_diff",
+  "num",
+  "interp_1d",
+  "interp_2d",
+  "chem",
+  "colors",
+  "eos",
+  "kap",
+  "rates",
+  "neu",
+  "net",
+  "ionization",
+  "atm",
+  "turb",
+  "star_data",
+  "gyre",
+  "adipls",
+  "star",
+  "binary",
+  "astero",
+]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "."
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "scripts/mesa_reference/run_module_hex_tests.py",
+  "scripts/mesa_reference/gfortran_hex_tap.c",
+  "scripts/mesa_reference/env_mesa.sh",
+]
+commands = ["python3 scripts/mesa_reference/run_module_hex_tests.py"]
+bundle_outputs = ["mesa_module_hex:*"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"

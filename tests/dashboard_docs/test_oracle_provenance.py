@@ -15,6 +15,7 @@ import pathlib
 import pytest
 
 from spyres.testing.inventory import _oracle_provenance as op
+from spyres.testing.inventory import taxonomy_types
 
 pytestmark = pytest.mark.invariant
 
@@ -359,3 +360,443 @@ def test_structural_errors_name_missing_fields() -> None:
         "x.rs", op.OracleEntry(reference="", precision="ulp", routines=())
     )
     assert len(errs) == 3
+    bad_toml = op.structural_errors(
+        "x.rs",
+        op.OracleEntry(
+            reference=REF_REL,
+            precision="exact",
+            routines=("m/f.f90::f",),
+            recipe="benchmarks/fortran_mesa/not_recipes/bad.toml",
+        ),
+    )
+    assert any("must live under" in err for err in bad_toml)
+
+
+def _sample_recipe_toml(
+    *,
+    recipe_id: str = "mlt_oracles",
+    kind: str = "driver",
+    mesa_version: str = "r26.4.1",
+    sdk_version: str = "x86_64-linux-26.6.1",
+    math_backend: str = "CRMATH",
+    pristine_mesa_safe: bool = True,
+    workdir: str = "benchmarks/fortran_mesa/mlt_oracles",
+    source: str = "benchmarks/fortran_mesa/mlt_oracles/gen_mlt_oracles.f90",
+    command: str = 'make MESA_DIR="${MESA_DIR}" all generate clean',
+    outputs: tuple[str, ...] = (REF_REL,),
+    bundle_outputs: tuple[str, ...] = (),
+) -> str:
+    """Return a TOML declarative recipe fixture string."""
+    out_items = ", ".join(f'"{item}"' for item in outputs)
+    bout_items = ", ".join(f'"{item}"' for item in bundle_outputs)
+    safe_s = "true" if pristine_mesa_safe else "false"
+    lines = [
+        "schema_version = 1",
+        "",
+        "[recipe]",
+        f'id = "{recipe_id}"',
+        f'kind = "{kind}"',
+        'description = "MLT reference oracle fixture."',
+        'modules = ["turb"]',
+        f'mesa_version = "{mesa_version}"',
+        'mesa_git_commit = "c8c2026"',
+    ]
+    if sdk_version:
+        lines.append(f'sdk_version = "{sdk_version}"')
+    if math_backend:
+        lines.append(f'math_backend = "{math_backend}"')
+    lines.extend(
+        [
+            f'workdir = "{workdir}"',
+            "requires_mesa = true",
+            f"pristine_mesa_safe = {safe_s}",
+            "deterministic = true",
+            f'sources = ["{source}"]',
+            f"commands = ['{command}']",
+        ]
+    )
+    if outputs:
+        lines.append(f"outputs = [{out_items}]")
+    if bundle_outputs:
+        lines.append(f"bundle_outputs = [{bout_items}]")
+    return "\n".join(lines) + "\n"
+
+
+def test_live_declarative_recipes_are_valid_and_round_trip() -> None:
+    """All committed declarative recipes pass checks and round-trip cleanly."""
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    assert not op.validate_recipes(repo_root)
+    recipes, parse_errs = op.load_recipes(repo_root)
+    assert not parse_errs
+    assert len(recipes) >= 24
+    for recipe in recipes.values():
+        re_parsed = op.parse_recipe(op.dump_recipe(recipe))
+        assert re_parsed == recipe
+    newuoa = op.recipes_for_reference(
+        recipes,
+        "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_bigden.hex",
+    )
+    assert [r.id for r in newuoa] == ["newuoa"]
+    mod_hex = op.recipes_for_reference(
+        recipes, "mesa_module_hex:eos/exact_tested_values.tsv"
+    )
+    assert [r.id for r in mod_hex] == ["module_hex"]
+    assert op.main(["--repo-root", str(repo_root), "--check-recipes"]) == 0
+
+
+def test_declarative_recipe_claim_checks_linkage_and_location(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Declarative recipes must live under recipes/ and cover the ref."""
+    root = _repo(tmp_path)
+    good_recipe = "benchmarks/fortran_mesa/recipes/mlt_oracles.toml"
+    other_recipe = "benchmarks/fortran_mesa/recipes/other_oracles.toml"
+    outside_recipe = "benchmarks/fortran_mesa/mlt_oracles/mlt_oracles.toml"
+    other_out = "benchmarks/fortran_mesa/mlt_oracles/other.tsv"
+    _write(root, good_recipe, _sample_recipe_toml())
+    _write(
+        root,
+        other_recipe,
+        _sample_recipe_toml(recipe_id="other_oracles", outputs=(other_out,)),
+    )
+    _write(root, outside_recipe, _sample_recipe_toml())
+    assert not _run(root, _entry(recipe=good_recipe)).failures
+    assert _checks(_run(root, _entry(recipe=other_recipe))) == {"recipe"}
+    assert _checks(_run(root, _entry(recipe=outside_recipe))) == {"recipe"}
+
+
+def _invalid_recipe_cases() -> list[tuple[str, str]]:
+    """Build invalid declarative recipe fixtures for schema gate tests."""
+    leaked = "/" + "tmp/local_build"
+    return [
+        (
+            "missing_src.toml",
+            _sample_recipe_toml(
+                recipe_id="missing_src",
+                source="benchmarks/fortran_mesa/mlt_oracles/absent.f90",
+            ),
+        ),
+        (
+            "unsafe.toml",
+            _sample_recipe_toml(recipe_id="unsafe", pristine_mesa_safe=False),
+        ),
+        (
+            "bad_ver.toml",
+            _sample_recipe_toml(recipe_id="bad_ver", mesa_version="25.1.0"),
+        ),
+        (
+            "bad_kind.toml",
+            _sample_recipe_toml(recipe_id="bad_kind", kind="snapshot"),
+        ),
+        (
+            "no_sdk.toml",
+            _sample_recipe_toml(recipe_id="no_sdk", sdk_version=""),
+        ),
+        (
+            "no_math.toml",
+            _sample_recipe_toml(recipe_id="no_math", math_backend=""),
+        ),
+        ("wrong_stem.toml", _sample_recipe_toml(recipe_id="other_id")),
+        (
+            "bad_dir.toml",
+            _sample_recipe_toml(
+                recipe_id="bad_dir", workdir="benchmarks/fortran_mesa/missing"
+            ),
+        ),
+        (
+            "leak.toml",
+            _sample_recipe_toml(
+                recipe_id="leak", command=f"python3 {leaked}/gen.py"
+            ),
+        ),
+    ]
+
+
+def test_declarative_recipe_validation_rejects_bad_schema_and_leaks(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Schema, missing sources, unsafe mutation, and path leaks fail."""
+    root = _repo(tmp_path)
+    for name, body in _invalid_recipe_cases():
+        rel = f"benchmarks/fortran_mesa/recipes/{name}"
+        _write(root, rel, body)
+        recipe = op.parse_recipe(body, source=rel)
+        errs = op.validate_recipe(root, rel, recipe, check_outputs_exist=True)
+        assert errs, f"{name} unexpectedly validated"
+        assert _checks(_run(root, _entry(recipe=rel))) == {"recipe"}
+
+
+def test_validate_recipes_flags_missing_outputs_and_duplicates(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Registry check rejects absent outputs and colliding output claims."""
+    root = _repo(tmp_path)
+    rel_a = "benchmarks/fortran_mesa/recipes/mlt_a.toml"
+    rel_b = "benchmarks/fortran_mesa/recipes/mlt_b.toml"
+    missing = "benchmarks/fortran_mesa/mlt_oracles/not_generated.tsv"
+    _write(
+        root,
+        rel_a,
+        _sample_recipe_toml(recipe_id="mlt_a", outputs=(REF_REL, missing)),
+    )
+    assert any("does not exist" in e for e in op.validate_recipes(root))
+    assert not op.validate_recipes(root, check_outputs_exist=False)
+    _write(root, rel_a, _sample_recipe_toml(recipe_id="mlt_a"))
+    _write(root, rel_b, _sample_recipe_toml(recipe_id="mlt_b"))
+    assert any("already claimed" in e for e in op.validate_recipes(root))
+
+
+def test_bundle_claim_checks_optional_declarative_recipe(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Bundle claims validate optional declarative recipe bundle_outputs."""
+    bundle_ref = "mesa_replay:mesa_replay/star/ns_c.replay"
+    code = EXACT_RS.replace(
+        "../../../benchmarks/fortran_mesa/mlt_oracles/"
+        "mesa_26_4_1_mlt_oracles.tsv",
+        "mesa_replay/star/ns_c.replay",
+    )
+    root = _repo(tmp_path, code=code)
+    _write(
+        root,
+        "src/spyres/data/bundles.toml",
+        '[[bundles]]\nname = "mesa_replay"\n'
+        'manifest_file = "bundle_hashes/mesa_replay.sha256.tsv"\n',
+    )
+    _write(
+        root,
+        "src/spyres/data/bundle_hashes/mesa_replay.sha256.tsv",
+        "0\t0\tmesa_replay/star/ns_c.replay\n",
+    )
+    replay_recipe = "benchmarks/fortran_mesa/recipes/replay_capture.toml"
+    driver_recipe = "benchmarks/fortran_mesa/recipes/mlt_oracles.toml"
+    _write(
+        root,
+        replay_recipe,
+        _sample_recipe_toml(
+            recipe_id="replay_capture",
+            kind="replay",
+            outputs=(),
+            bundle_outputs=("mesa_replay:*",),
+        ),
+    )
+    _write(root, driver_recipe, _sample_recipe_toml())
+    assert not _run(
+        root, _entry(reference=bundle_ref, recipe=replay_recipe)
+    ).failures
+    assert _checks(
+        _run(root, _entry(reference=bundle_ref, recipe=driver_recipe))
+    ) == {"recipe"}
+
+
+def test_taxonomy_oracle_reason_round_trips() -> None:
+    """Optional print reason round-trips through taxonomy serialization."""
+    entry = op.OracleEntry(
+        reference=REF_REL,
+        recipe="benchmarks/fortran_mesa/recipes/mlt_oracles.toml",
+        precision="print",
+        tolerance="1e-10",
+        reason="MESA writes 17-digit decimals to stdout.",
+        routines=("turb/private/mlt.f90::calc_MLT",),
+    )
+    tax = taxonomy_types.TestTaxonomy(
+        schema_version=1,
+        entries=(
+            taxonomy_types.TestFileRecord(
+                path=TEST_REL,
+                language="rust",
+                module="turb",
+                kind="oracle",
+                provenance=REF_REL,
+                oracles=(entry,),
+            ),
+        ),
+    )
+    rendered = taxonomy_types.dump_test_taxonomy(tax)
+    assert 'reason = "MESA writes 17-digit decimals to stdout."' in rendered
+    parsed = op.parse_oracles(
+        {
+            "oracles": [
+                {
+                    "reference": REF_REL,
+                    "recipe": entry.recipe,
+                    "precision": "print",
+                    "tolerance": "1e-10",
+                    "reason": entry.reason,
+                    "routines": ["turb/private/mlt.f90::calc_MLT"],
+                }
+            ]
+        }
+    )
+    assert parsed == (entry,)
+
+
+def test_parse_oracles_rejects_unknown_keys() -> None:
+    """Unknown keys inside ``[[tests.oracles]]`` raise ValueError."""
+    with pytest.raises(ValueError, match="unsupported key"):
+        op.parse_oracles(
+            {"oracles": [{"reference": REF_REL, "recipes": "typo"}]}
+        )
+
+
+def _sample_probes_toml() -> str:
+    """Return a valid ``probes.toml`` manifest fixture covering all modes."""
+    return "\n".join(
+        [
+            "version = 1",
+            'marker = "SPYRES_REPLAY"',
+            'context = "site:i id:i model:i solver_iter:i k:i"',
+            'key_fields = ["site", "model", "solver_iter", "k"]',
+            "max_line_len = 65536",
+            "",
+            "[[probes]]",
+            'family = "EOS_KAP"',
+            'kind = "kernel"',
+            "rank = 1",
+            'key_fields = ["site", "model", "solver_iter", "k"]',
+            'schema = "site:i id:i model:i solver_iter:i k:i '
+            'idx:iv xa:sv out_res:v out_jac:v"',
+            "[probes.config]",
+            'fields = [{ name = "use_skye", type = "l" }, '
+            '{ name = "eos_ctrl", type = "r", count = 10 }]',
+            "[probes.element_labels.res]",
+            'kind = "named"',
+            'names = ["lnPgas", "lnE"]',
+            "[probes.element_labels.jac]",
+            'kind = "grouped"',
+            'groups = ["lnPgas", "lnE"]',
+            'group_label = "species"',
+            "[probes.fortran]",
+            'file = "micro.f90"',
+            'subroutine = "fm_replay_eos_kap"',
+            'call_mode = "explicit"',
+            "sites = [{ id = 1 }]",
+            "",
+            "[[probes]]",
+            'family = "GETR"',
+            'kind = "compare_only"',
+            "rank = 0",
+            'key_fields = ["site", "model", "solver_iter", "k"]',
+            'schema = "site:i id:i model:i solver_iter:i k:i out_ierr:i"',
+            "[probes.fortran]",
+            'file = "turb_support.f90"',
+            'subroutine = "fm_replay_getr"',
+            'call_mode = "wrapper"',
+            "sites = [{ id = 2 }]",
+            "",
+        ]
+    )
+
+
+def test_probe_manifest_accepts_valid_specs() -> None:
+    """Valid ``probes.toml`` manifests validate with zero errors."""
+    families, errs = op.validate_probe_manifest(
+        _sample_probes_toml(), source=op.DEFAULT_PROBE_MANIFEST_REL
+    )
+    assert not errs
+    assert families == frozenset({"EOS_KAP", "GETR"})
+
+
+def _invalid_probe_manifests() -> list[tuple[str, str]]:
+    """Build invalid ``probes.toml`` snippets with expected error hints."""
+    base = _sample_probes_toml()
+    leaked = "/" + "tmp/local_replay"
+    return [
+        ("unsupported field type", base.replace("idx:iv", "idx:zz")),
+        (
+            "duplicate family",
+            base.replace('family = "GETR"', 'family = "EOS_KAP"'),
+        ),
+        ("invalid call_mode", base.replace('"explicit"', '"inline"')),
+        ("invalid kind", base.replace('kind = "kernel"', 'kind = "caller"')),
+        ("rank", base.replace("rank = 0", "rank = -1")),
+        ("missing from schema", base.replace('"solver_iter"', '"missing_key"')),
+        ("invalid config type", base.replace('type = "l"', 'type = "zz"')),
+        ("invalid kind", base.replace('kind = "named"', 'kind = "flat"')),
+        (
+            "forbidden machine-path",
+            base.replace('marker = "SPYRES_REPLAY"', f'marker = "{leaked}"'),
+        ),
+    ]
+
+
+def test_probe_manifest_rejects_invalid_specs_and_leaks() -> None:
+    """Bad types, duplicates, bad call modes, and path leaks fail."""
+    for expected_msg, body in _invalid_probe_manifests():
+        _, errs = op.validate_probe_manifest(body, source="probes.toml")
+        assert any(expected_msg in e for e in errs), (
+            f"expected {expected_msg!r} in {errs}"
+        )
+
+
+def _seed_replay_probe_repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Create a minimal repo with a replay recipe and ``probes.toml``."""
+    root = _repo(tmp_path)
+    _write(root, op.DEFAULT_PROBE_MANIFEST_REL, _sample_probes_toml())
+    replay_body = (
+        _sample_recipe_toml(
+            recipe_id="replay_ok",
+            kind="replay",
+            outputs=(),
+            bundle_outputs=("mesa_replay:*",),
+        )
+        + f'probe_manifest = "{op.DEFAULT_PROBE_MANIFEST_REL}"\n'
+        + 'probe_families = ["EOS_KAP", "GETR"]\n'
+    )
+    _write(root, "benchmarks/fortran_mesa/recipes/replay_ok.toml", replay_body)
+    return root
+
+
+def test_recipe_probe_manifest_linkage_and_auto_gate(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Replay recipes validate ``probe_manifest`` and ``probe_families``."""
+    root = _seed_replay_probe_repo(tmp_path)
+    ok_rel = "benchmarks/fortran_mesa/recipes/replay_ok.toml"
+    ok_recipe = op.parse_recipe((root / ok_rel).read_text(encoding="utf-8"))
+    assert op.parse_recipe(op.dump_recipe(ok_recipe)) == ok_recipe
+    assert not op.validate_recipe(root, ok_rel, ok_recipe)
+    assert not op.validate_recipes(root, check_outputs_exist=False)
+
+    bad_fam = ok_recipe.probe_manifest
+    bad_fam_body = (
+        _sample_recipe_toml(
+            recipe_id="bad_fam",
+            kind="replay",
+            outputs=(),
+            bundle_outputs=("mesa_replay:*",),
+        )
+        + f'probe_manifest = "{bad_fam}"\n'
+        + 'probe_families = ["NO_SUCH_FAMILY"]\n'
+    )
+    bad_rel = "benchmarks/fortran_mesa/recipes/bad_fam.toml"
+    assert any(
+        "NO_SUCH_FAMILY" in e
+        for e in op.validate_recipe(
+            root, bad_rel, op.parse_recipe(bad_fam_body)
+        )
+    )
+
+    non_replay = _sample_recipe_toml(recipe_id="mlt_probe") + (
+        f'probe_manifest = "{bad_fam}"\n'
+    )
+    assert any(
+        "require kind='replay'" in e
+        for e in op.validate_recipe(
+            root,
+            "benchmarks/fortran_mesa/recipes/mlt_probe.toml",
+            op.parse_recipe(non_replay),
+        )
+    )
+
+    _write(
+        root,
+        op.DEFAULT_PROBE_MANIFEST_REL,
+        _sample_probes_toml().replace(
+            'call_mode = "wrapper"', 'call_mode = "bad"'
+        ),
+    )
+    assert any(
+        "invalid call_mode" in e
+        for e in op.validate_recipes(root, check_outputs_exist=False)
+    )
