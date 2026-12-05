@@ -38,4 +38,4 @@ Composite Simpson quadrature integrates each filter passband $T_f(\lambda)$ in p
 
 *Figure: Left panel plots Safe Rust Kurucz (2003) emergent flux $\log_{10} F_\lambda$ with scaled Johnson $B$, $V$, and $R$ passbands. Right panel plots synthetic $B - V$ color indices across $T_{\mathrm{eff}}$ at $\log g = 4.25$. Generated from Safe Rust evaluations by `scripts/docs/figures/build_docs_figures.py` (`wave2.py`) on 2026-12-05.*
 
-For callable interfaces and atmosphere controls, consult the [`opacity-atm-colors` API](../api/opacity-atm-colors.md) and [defaults reference](../reference/defaults.md).
+For callable interfaces and atmosphere controls, consult the [`opacity-atm-colors` API](../reference/api/opacity-atm-colors.md) and [defaults reference](../reference/defaults.md).

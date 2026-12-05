@@ -18,4 +18,4 @@ For initial setup, start with [Install](../start/install.md) and [Quickstart](..
 
 - **Parameters and conventions:** [Defaults](../reference/defaults.md), [Warnings](../reference/warnings.md), [Notation](../reference/notation.md), and [Glossary](../reference/glossary.md).
 - **Acceptance criteria and benchmarks:** [Validation](../how-it-works/validation.md), [Benchmarks Overview](../benchmarks/overview.md), [Known Gaps](../benchmarks/known-gaps.md), and [Case Status History](../benchmarks/case-status-history.md).
-- **Module signatures:** [API Reference](../api/index.md).
+- **Module signatures:** [API Reference](../reference/api/index.md).

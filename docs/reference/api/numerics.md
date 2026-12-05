@@ -2,27 +2,34 @@
 
 This reference page covers the nine foundational numerical, spline interpolation, linear algebra, nonlinear solver, and convective mixing subpackages in `SPYRES`.
 
-For architectural details on hybrid dispatch, dual-number automatic differentiation, and block-tridiagonal solvers (`bcyclic` vs. `PCR`), see [Architecture & Solvers](../how-it-works/architecture.md) and [Mixing & Rotation](../concepts/mixing-and-rotation.md).
+For architectural details on dispatch, dual-number automatic differentiation, and block-tridiagonal solvers (`thomas` vs. `bcyclic`), see [Engine Architecture & Splines](../../how-it-works/architecture.md) and [Mixing & Rotation](../../concepts/mixing-and-rotation.md).
 
 ---
 
 ## Quick Usage Example
 
 ```python
-import jax
-import jax.numpy as jnp
 import spyres.turb as turb
 from spyres import constants
 
-# Differentiate Mixing Length Theory (MLT) temperature gradient wrt gradr
-d_gradt_d_gradr = jax.grad(
-    lambda gradr: turb.set_mlt_jax(
-        1.0, 1.0, 2.0e8, 2.7e4, 1.5e9, 1.0e-5, 1.0e8, 1.0e5, 1.0, gradr, 0.40, 0.40
-    )[1]
-)(jnp.float64(0.45))
-print(
-    f"MSUN={constants.MSUN:.6e} g, d(grad_T)/d(grad_r)={float(d_gradt_d_gradr):.6f}"
+# Evaluate Cox (1968) Mixing-Length Theory (MLT) on CPU in Safe Rust
+params = turb.MltParams.cox(mixing_length_alpha=2.0)
+inp = turb.MltInputs(
+    chi_t=1.0,
+    chi_rho=1.0,
+    cp=2.0e8,
+    grav=2.7e4,
+    lambda_=1.5e9,
+    rho=1.0e-5,
+    p=1.0e8,
+    t=1.0e5,
+    opacity=1.0,
+    gradr=0.45,
+    grada=0.40,
+    gradl=0.40,
 )
+out = turb.set_mlt(params, inp, backend="rust")
+print(f"MSUN={constants.MSUN:.6e} g, grad_T={out.grad_t:.6f}, v_conv={out.conv_vel:.3e} cm/s")
 ```
 
 ---
@@ -39,13 +46,13 @@ CODATA physical constants and IAU/MESA solar reference quantities in CGS units (
 
 `spyres.math` (backed in Rust by `crates/spyres-math` and `crates/spyres-crlibm-sys`) provides the single arithmetic layer called by all physics crates (`#165`). Two run-level numerics modes are compiled from the same Rust physics source and selected via `spyres.set_numerics_mode`, `spyres.numerics_mode_context`, or `--numerics-mode {strict,fast}` on the CLI:
 
-- **`"strict"` (default)**: Evaluates vendored `crlibm 1.0beta4` (`CRMATH 1.2` from MESA SDK `26.6.1`, encapsulated in `spyres-crlibm-sys`, the sole workspace crate permitted to use `unsafe` FFI under `#![deny(unsafe_op_in_unsafe_fn)]`). Its contract is `"correctly rounded toward zero as CRMATH does it"` (`*_rz`, with `*_rd` for `exp`, `acos`, and `acospi`, plus `*_rn` on `atan2` and `intrinsic_{log,log10,exp,pow}` for upstream platform-`libm` call sites tracked in `#196` and `#198`), explicit multiplication chains for `pow2` through `pow8` and `pow_i_`/`pow_r_`/`exp10_`, and `a * b + c` with no fused multiply-add contraction. `"strict"` is the **only** mode judged against MESA `26.4.1`, across three fidelity levels:
+- **`"strict"` (default)**: Evaluates vendored `crlibm 1.0beta4` (`CRMATH 1.2` from MESA SDK `26.6.1`, encapsulated in `spyres-crlibm-sys`, the sole workspace crate permitted to use `unsafe` FFI under `#![deny(unsafe_op_in_unsafe_fn)]`). Its contract matches `"correctly rounded toward zero as CRMATH does it"` (`*_rz`, with `*_rd` for `exp`, `acos`, and `acospi`, plus `*_rn` on `atan2` and `intrinsic_{log,log10,exp,pow}` for upstream platform-`libm` call sites tracked in `#196` and `#198`), uses explicit multiplication chains for `pow2` through `pow8` and `pow_i_`/`pow_r_`/`exp10_`, and computes `a * b + c` without fused multiply-add contraction. `"strict"` is the **only** mode judged against MESA `26.4.1`, across three fidelity levels:
   1. **Level 1**: `"strict"` mode is bit-identical across machines (`x86_64` and `aarch64`) and thread counts (`1` vs. `4` `rayon` threads), enforced in CI.
   2. **Level 2**: `"strict"` kernels are bit-identical to MESA `26.4.1` against exact hexadecimal reference outputs wherever operations and evaluation order match (`474,062` tested inputs across `47` math sections in `mesa_26_4_1_vectors.rs`).
-  3. **Level 3**: Uncapped evolutionary trajectories in `"strict"` mode reproduce real MESA `26.4.1` full histories bit-for-bit across every column, row, part, and non-provenance header scalar with exact per-stage step counts, upstream termination, and byte-equal declared artifacts (`DECISIONS #103`), while `#143` and `#969` track manifest tolerances as the separate `"tolerance pass"` milestone (`notes/audit/case_table.md`).
-- **`"fast"`**: Evaluates platform `std` `f64` intrinsics with hardware `mul_add` permitted. `"fast"` results are hardware-dependent, are validated exclusively against `"strict"` (`notes/audit/fast_vs_strict.md`), and are never compared against MESA.
+  3. **Level 3**: Uncapped evolutionary trajectories in `"strict"` mode reproduce real MESA `26.4.1` full histories bit-for-bit across every column, row, part, and non-provenance header scalar with exact per-stage step counts, upstream termination, and byte-equal declared artifacts, while `#143` and `#969` track manifest tolerances as the separate `"tolerance pass"` milestone (`notes/audit/case_table.md`).
+- **`"fast"`**: Evaluates platform `std` `f64` intrinsics with hardware `mul_add` permitted. `"fast"` results are hardware-dependent, are checked exclusively against `"strict"` (`notes/audit/fast_vs_strict.md`), and are never compared against MESA.
 
-Upstream `real(qp)` (IEEE-754 `binary128` under `gfortran` on `x86_64`) is represented in Rust by `spyres_math::Quad`, a software `binary128` type with round-to-nearest-even `+`, `-`, `*`, `/`, integer powers, comparisons, and conversions to and from `f64` (`DECISIONS #46`). It uses integer arithmetic only, so it gives the same bits in both numerics modes and on every machine. It is checked against test vectors computed with exact rational arithmetic, which is a check of the arithmetic and not a comparison with MESA. It has no Python binding. Upstream's compensated-summation type built on it, `accurate_real` (`num/public/accurate_sum.f90`), is `spyres_num::AccurateReal`. Both are used for the mass-change bookkeeping (`mass_utils.f90`) and the mass-change heating term (`eps_mdot.f90`), which upstream evaluates entirely in `real(qp)`. Its first use is the cell-specific kinetic and potential energy of the `star` energy equation, remesh energy bookkeeping and total-energy diagnostics (`crates/spyres-star/src/cell_energy.rs`, after `cell_specific_KE_qp`, `cell_specific_PE_qp` and `get_dke_dt_dpe_dt` in `star/private/star_utils.f90:2147-2370`).
+Upstream `real(qp)` (IEEE-754 `binary128` under `gfortran` on `x86_64`) is represented in Rust by `spyres_math::Quad`, a software `binary128` type with round-to-nearest-even `+`, `-`, `*`, `/`, integer powers, comparisons, and conversions to and from `f64`. It uses integer arithmetic only, so it gives the same bits in both numerics modes and on every machine. It is checked against test vectors computed with exact rational arithmetic, which checks the arithmetic rather than comparing with MESA. It has no Python binding. Upstream's compensated-summation type built on it, `accurate_real` (`num/public/accurate_sum.f90`), is `spyres_num::AccurateReal`. Both support mass-change bookkeeping (`mass_utils.f90`) and mass-change heating (`eps_mdot.f90`), plus cell-specific kinetic and potential energy in `star` (`crates/spyres-star/src/cell_energy.rs`, after `cell_specific_KE_qp`, `cell_specific_PE_qp` and `get_dke_dt_dpe_dt` in `star/private/star_utils.f90:2147-2370`).
 
 ```python
 import spyres
@@ -131,15 +138,13 @@ Steffen (1990) piecewise-monotonic (`interp_pm`) and Huynh (1993) monotonicity-p
 
 ## Dense, Banded & Block-Tridiagonal Linear Solvers (`spyres.mtx`)
 
-Dense LU with partial pivoting, banded Gaussian elimination, sequential block-Thomas (`solve_block_tridiagonal`), Hirshman et al. (2010) parallel odd-even block cyclic reduction (`solve_block_tridiag_bcyclic`), native GPU $\lceil\log_2 N\rceil$ Parallel Cyclic Reduction (`solve_block_tridiag_pcr`), and `@jax.custom_vjp` adjoint solvers (`solve_block_tridiagonal_jax`).
+Dense LU with partial pivoting, banded Gaussian elimination, sequential block-Thomas (`solve_block_tridiagonal`), and Hirshman et al. (2010) parallel odd-even block cyclic reduction (`solve_block_tridiag_bcyclic`) on CPU.
 
 ::: spyres.mtx.dense
 
 ::: spyres.mtx.band
 
 ::: spyres.mtx.block_tridiag
-
-::: spyres.mtx.pcr
 
 ::: spyres.mtx.sparse
 
@@ -173,7 +178,7 @@ Brent's method (`safe_root_with_brackets`), 1D/multi-D Newton-Raphson, adaptive 
 
 ## Turbulent Convection & Mixing (`spyres.turb`)
 
-Local Mixing Length Theory (`set_mlt`, Cox & Giuli 1968, Henyey 1965, Mihalas 1978), implicit Kuhfuss (1986) Time-Dependent Convection (`set_tdc`, carrying partial derivatives through the Newton iteration on `AutoDiffRealTdc` in both Safe Rust and Python/JAX, matching `turb/private/tdc.f90:253-345`), Langer (1983) semiconvection (`set_semiconvection`), and Kippenhahn (1980) / Brown (2013) thermohaline mixing (`set_thermohaline`).
+Local Mixing Length Theory (`set_mlt`, Cox & Giuli 1968, Henyey 1965, Mihalas 1978), implicit Kuhfuss (1986) Time-Dependent Convection (`set_tdc`, carrying partial derivatives through the Newton iteration on `AutoDiffRealTdc` in Safe Rust, matching `turb/private/tdc.f90:253-345`), Langer (1983) semiconvection (`set_semiconvection`), and Kippenhahn (1980) / Brown (2013) thermohaline mixing (`set_thermohaline`).
 
 ::: spyres.turb.types
 

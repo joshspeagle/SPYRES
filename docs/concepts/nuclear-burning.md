@@ -39,4 +39,4 @@ Smooth cosine turn-on curves near reaction thresholds prevent derivative jumps d
 
 *Figure: Left panel plots total and channel-decomposed Itoh et al. (1996) thermal neutrino loss rates at $\rho = 10^6\,\mathrm{g\,cm^{-3}}$, $\bar{A} = 12$, $\bar{Z} = 6$. Right panel compares analytic first-order AD sensitivity $\partial \ln \epsilon_\nu / \partial \ln T$ against centered finite differences. Generated from Safe Rust evaluations by `scripts/docs/figures/build_docs_figures.py` on 2026-12-05.*
 
-For network catalogs, rate tables, and screening controls, see the [`nuclear` API](../api/nuclear.md) and [defaults reference](../reference/defaults.md).
+For network catalogs, rate tables, and screening controls, see the [`nuclear` API](../reference/api/nuclear.md) and [defaults reference](../reference/defaults.md).

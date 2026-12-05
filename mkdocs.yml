@@ -113,15 +113,17 @@ nav:
       - MESA 26.4.1 Validation: how-it-works/validation.md
   - Reference:
       - API Reference:
-          - Package Overview & Dispatch: api/index.md
-          - 1D Stellar Structure & Evolution (star): api/star.md
-          - Interacting Binaries & Accretors (binary): api/binary.md
-          - Asteroseismology & Optimization (astero): api/astero.md
-          - Equations of State (eos): api/eos.md
-          - Opacity, Atmospheres & Photometry (kap, atm, colors): api/opacity-atm-colors.md
-          - Nuclear Networks, Rates & Neutrinos (chem, ionization, neu, rates, net): api/nuclear.md
-          - Foundational Numerics & Convection (constants, math, interp, mtx, num, turb): api/numerics.md
-          - I/O, Schemas, Plotting & Benchmarks (schema, data, testing, plotting, bench): api/io-plotting-bench.md
+          - Package Overview & Dispatch: reference/api/index.md
+          - 1D Stellar Structure & Evolution (star): reference/api/star.md
+          - Interacting Binaries & Accretors (binary): reference/api/binary.md
+          - Asteroseismology & Optimization (astero): reference/api/astero.md
+          - Equations of State (eos): reference/api/eos.md
+          - Opacity, Atmospheres & Photometry (kap, atm, colors): reference/api/opacity-atm-colors.md
+          - Nuclear Networks, Rates & Neutrinos (chem, ionization, neu, rates, net): reference/api/nuclear.md
+          - Foundational Numerics & Convection (constants, math, interp, mtx, num, turb): reference/api/numerics.md
+          - I/O, Schemas & Plotting (schema, data, plotting): reference/api/io-plotting.md
+      - Internal Testing & Benchmark API: reference/api/internal-testing-bench.md
+      - Rust Crates: reference/rust-crates.md
       - Validation Ledgers:
           - Live Progress Dashboard: benchmarks/progress-dashboard.md
           - Overview & Speedup Synthesis: benchmarks/overview.md

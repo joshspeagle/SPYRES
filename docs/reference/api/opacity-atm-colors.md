@@ -2,7 +2,7 @@
 
 This reference page covers the radiative and conductive opacity subpackage (`spyres.kap`), the surface boundary condition and model atmosphere subpackage (`spyres.atm`), and the synthetic spectral energy distribution and filter photometry subpackage (`spyres.colors`).
 
-For physical derivations and diagnostic plots, see [Opacities & Atmospheres](../concepts/opacities-and-atmospheres.md).
+For physical derivations and diagnostic plots, see [Opacities & Atmospheres](../../concepts/opacities-and-atmospheres.md).
 
 ---
 
@@ -52,21 +52,11 @@ print(
 
 ## Radiative, Conductive & Compton Opacities (`spyres.kap`)
 
-`spyres.kap` combines low-temperature molecular (`Ferguson`/`AESOPUS`/`kapCN`) and high-temperature atomic (`OPAL` Type 1/Type 2 and `Opacity Project`) Rosseland mean radiative opacities $\kappa_{\mathrm{rad}}(\log_{10} R, \log_{10} T, X, Z)$ with Poutanen (2017) relativistic Compton scattering and Cassisi et al. (2007) / Blouin et al. (2020) degenerate electron thermal conduction $\kappa_{\mathrm{cond}}$ via harmonic blending $\kappa^{-1} = \kappa_{\mathrm{rad}}^{-1} + \kappa_{\mathrm{cond}}^{-1}$. Matching MESA `26.4.1` `kap.defaults` and `kap_eval.f90` (`#149`, `#161`), `kap_get_results` and `kap_get_results_jax` default to `use_type2_opacities=True`, `use_zbase_for_type1=True`, `use_blouin_conductive_opacities=True`, `kap_co_option="gs98_co"`, and `kap_type2_full_off_x=1.0e-3` / `kap_type2_full_on_x=1.0e-6`, derive Compton and low-$T$/high-$T$ blend boundaries dynamically from the loaded table headers (`7.99` on `OP_a09` vs. `8.69` on `gs98`/`a09`/`OP_gs98`), and require an explicit `zbase >= 0.0` whenever Type 2, `kapCN`, or `AESOPUS` opacities are active.
+`spyres.kap` combines low-temperature molecular (`Ferguson`/`AESOPUS`/`kapCN`) and high-temperature atomic (`OPAL` Type 1/Type 2 and `Opacity Project`) Rosseland mean radiative opacities $\kappa_{\mathrm{rad}}(\log_{10} R, \log_{10} T, X, Z)$ with Poutanen (2017) relativistic Compton scattering and Cassisi et al. (2007) / Blouin et al. (2020) degenerate electron thermal conduction $\kappa_{\mathrm{cond}}$ via harmonic blending $\kappa^{-1} = \kappa_{\mathrm{rad}}^{-1} + \kappa_{\mathrm{cond}}^{-1}$. Matching MESA `26.4.1` `kap.defaults` and `kap_eval.f90` (`#149`, `#161`), `kap_get_results` defaults to `use_type2_opacities=True`, `use_zbase_for_type1=True`, `use_blouin_conductive_opacities=True`, `kap_co_option="gs98_co"`, and `kap_type2_full_off_x=1.0e-3` / `kap_type2_full_on_x=1.0e-6`, derives Compton and low-$T$/high-$T$ blend boundaries dynamically from loaded table headers (`7.99` on `OP_a09` vs. `8.69` on `gs98`/`a09`/`OP_gs98`), and requires an explicit `zbase >= 0.0` whenever Type 2, `kapCN`, or `AESOPUS` opacities are active.
 
 ::: spyres.kap.core
 
 ::: spyres.kap.submodels
-
-::: spyres.kap.jax_kernels
-
-::: spyres.kap.jax_interp
-
-::: spyres.kap.jax_co_lowt
-
-::: spyres.kap.tables_jax
-
-::: spyres.kap.tables_co_lowt_jax
 
 ---
 
@@ -75,8 +65,6 @@ print(
 `spyres.atm` evaluates outer photospheric boundary conditions $(\ln P_{\mathrm{surf}}, \ln T_{\mathrm{surf}})$ and their exact $(L, \ln R, \ln M, \ln \kappa)$ partial derivatives using grey $T(\tau)$ relations (`Eddington`, `solar_Hopf`, `Krishna_Swamy`, `Trampedach_solar` via `get_t_tau_id` and `eval_t_tau_atm` across `'fixed'`, `'iterated'`, and `'varying'` opacity modes with `pextra_factor`), Guillot (2010) irradiated planetary atmospheres (`eval_irradiated`), adaptive Dormand-Prince 5(4) (`dopri5`) optical-depth integration (`eval_t_tau_varying`), and pre-validated 2D bicubic spline atmosphere tables (`photosphere`, `tau_100`, `tau_10`, `tau_1`, `tau_1m1`, `WD_tau_25`, `DB_WD_tau_25` via `get_table_id`, `eval_table`, and off-table `'T_tau'` boundary blending in `eval_table_atm` using `get_table_alfa_beta`).
 
 ::: spyres.atm._core
-
-::: spyres.atm._jax
 
 ---
 
@@ -134,7 +122,7 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for opacities, atmo
 
 ### `colors_py`
 
-- **`py_colors_builtin_grid`** (`() -> tuple[_ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrI64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64]`): Returns the built-in `Kurucz2003all` + `Johnson` grid arrays for `@jax.jit`: `(teff_grid, logg_grid, meta_grid, wavelengths, slot_map, sed_table, filters_on_sed_grid, filter_norm_integrals, vega_zp, ab_zp, st_zp)`.
+- **`py_colors_builtin_grid`** (`() -> tuple[_ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrI64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64, _ArrF64]`): Returns the built-in `Kurucz2003all` + `Johnson` grid arrays `(teff_grid, logg_grid, meta_grid, wavelengths, slot_map, sed_table, filters_on_sed_grid, filter_norm_integrals, vega_zp, ab_zp, st_zp)`.
 - **`py_colors_calculate_bolometric_phot`** (`(wavelengths: _ArrF64, fluxes: _ArrF64) -> tuple[float, float]`): Computes `(bol_mag, bol_flux)` from `(wavelengths, fluxes)`.
 - **`py_colors_calculate_synthetic`** (`(wavelengths: _ArrF64, fluxes: _ArrF64, filter_wavelengths: _ArrF64, filter_trans: _ArrF64, zero_point_flux: float) -> float`): Computes synthetic filter magnitude `calculate_synthetic` from an SED and filter transmission curve.
 - **`py_colors_column_names`** (`() -> list[str]`): Returns the ordered 10 `colors` history output column names: `["Mag_bol", "Flux_bol", "Interp_rad", "B", "I", "J", "M", "R", "U", "V"]`.

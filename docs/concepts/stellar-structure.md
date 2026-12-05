@@ -63,4 +63,4 @@ Stellar runs enter evolution through four initialization paths before remeshing 
 | Implicit shocks | Well-balanced HLLC Riemann momentum fluxes for supersonic envelopes | [Solvers and remeshing](../how-it-works/solvers-and-remeshing.md) |
 | Radial pulsation | Nonlinear `RSP` and `RSP2` turbulent convection envelope models | [Asteroseismology](asteroseismology.md) |
 
-To inspect control parameters or Python hooks, see the [defaults reference](../reference/defaults.md) and [`star` API](../api/star.md).
+To inspect control parameters or Python hooks, see the [defaults reference](../reference/defaults.md) and [`star` API](../reference/api/star.md).

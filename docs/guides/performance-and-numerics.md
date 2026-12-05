@@ -98,7 +98,7 @@ Inverting the block-tridiagonal Henyey Jacobian is the main linear-algebra step 
 | **`method="thomas"`** | `mtx.solve_block_tridiagonal(..., method="thomas")` | Sequential Gaussian elimination with partial pivoting | Small grids ($N_{\mathrm{zones}} \lesssim 256$) or single-core runs |
 | **`method="bcyclic"`** | `mtx.solve_block_tridiagonal(..., method="bcyclic")` | Hirshman et al. (2010) parallel cyclic reduction on `rayon` | Stellar grids ($N_{\mathrm{zones}} \ge 512$) across multiple CPU cores |
 
-Single-zone Safe Rust microphysics kernels propagate exact forward-mode dual numbers or implicit-function tangents (for example in `eos.eos_pt_get`). In time-dependent convection (`turb.set_tdc`), nested dual types carry derivatives through the Newton iteration just as MESA `26.4.1` does. See [Solvers and Remeshing](../how-it-works/solvers-and-remeshing.md) and [Numerics API](../api/numerics.md).
+Single-zone Safe Rust microphysics kernels propagate exact forward-mode dual numbers or implicit-function tangents (for example in `eos.eos_pt_get`). In time-dependent convection (`turb.set_tdc`), nested dual types carry derivatives through the Newton iteration just as MESA `26.4.1` does. See [Solvers and Remeshing](../how-it-works/solvers-and-remeshing.md) and [Numerics API](../reference/api/numerics.md).
 
 ```python
 import numpy as np

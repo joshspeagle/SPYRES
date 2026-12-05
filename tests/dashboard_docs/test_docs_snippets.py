@@ -30,7 +30,8 @@ EXPECTED_API_PAGES: tuple[str, ...] = (
     "opacity-atm-colors.md",
     "nuclear.md",
     "numerics.md",
-    "io-plotting-bench.md",
+    "io-plotting.md",
+    "internal-testing-bench.md",
 )
 
 INTERNAL_REEXPORTED_HELPERS: frozenset[str] = frozenset(
@@ -38,7 +39,31 @@ INTERNAL_REEXPORTED_HELPERS: frozenset[str] = frozenset(
         "spyres.bench.bicub_fast",
         "spyres.bench.tdc_fast",
         "spyres.bench.tridiag_fast",
+    }
+)
+
+# Experimental JAX and PCR submodules frozen pre-v0.5.0 (#166) and omitted
+# from CPU user-facing API reference pages until autodiff parity work resumes.
+DEFERRED_EXPERIMENTAL_SUBMODULES: frozenset[str] = frozenset(
+    {
+        "spyres.astero.jax_kernels",
+        "spyres.binary.jax_jdot_tides",
         "spyres.binary.jax_kernels",
+        "spyres.binary.jax_orbit_mdot",
+        "spyres.kap.jax_co_lowt",
+        "spyres.kap.jax_interp",
+        "spyres.kap.jax_kernels",
+        "spyres.kap.tables_co_lowt_jax",
+        "spyres.kap.tables_jax",
+        "spyres.mtx.pcr",
+        "spyres.rates.jax_kernels",
+        "spyres.rates.jax_screening",
+        "spyres.star.jax_diffusion_rot",
+        "spyres.star.jax_evolve",
+        "spyres.star.jax_hydro_pulse",
+        "spyres.star.jax_kernels",
+        "spyres.star.jax_rsp",
+        "spyres.star.jax_winds_mix",
     }
 )
 
@@ -57,7 +82,7 @@ def _iter_user_facing_doc_files() -> list[pathlib.Path]:
         "concepts",
         "guides",
         "how-it-works",
-        "api",
+        "reference/api",
         "benchmarks",
         "reference",
     ):
@@ -74,7 +99,7 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
     nav_entries = re.findall(
         r":\s+([a-zA-Z0-9_./-]+\.md)\s*$", nav_section, flags=re.MULTILINE
     )
-    assert len(nav_entries) >= 51
+    assert len(nav_entries) >= 53
 
     for rel_md in nav_entries:
         target_md = DOCS_DIR / rel_md
@@ -100,8 +125,8 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
 
 
 def test_api_reference_covers_all_public_submodules() -> None:
-    """All 8 domain API pages and ::: directives must import and cover src/."""
-    api_dir = DOCS_DIR / "api"
+    """All 10 API pages and ::: directives must import and cover src/."""
+    api_dir = DOCS_DIR / "reference" / "api"
     for page_name in EXPECTED_API_PAGES:
         assert (api_dir / page_name).is_file(), f"Missing API page: {page_name}"
 
@@ -124,18 +149,24 @@ def test_api_reference_covers_all_public_submodules() -> None:
         assert any(
             mod == pkg_name or mod.startswith(f"{pkg_name}.")
             for mod in documented_modules
-        ), f"Public subpackage {pkg_name} has no ::: directive in docs/api/*.md"
+        ), (
+            f"Public subpackage {pkg_name} has no ::: directive in "
+            "docs/reference/api/*.md"
+        )
 
     for py_path in sorted(src_pkg_root.rglob("*.py")):
         if py_path.name == "__init__.py" or py_path.name.startswith("_"):
             continue
         rel_parts = py_path.relative_to(REPO_ROOT / "src").with_suffix("").parts
         mod_name = ".".join(rel_parts)
-        if mod_name in INTERNAL_REEXPORTED_HELPERS:
+        if (
+            mod_name in INTERNAL_REEXPORTED_HELPERS
+            or mod_name in DEFERRED_EXPERIMENTAL_SUBMODULES
+        ):
             continue
         assert mod_name in documented_modules, (
             f"Public submodule {mod_name} is missing a '::: {mod_name}' "
-            f"directive in docs/api/*.md"
+            f"directive in docs/reference/api/*.md"
         )
 
 
@@ -231,6 +262,7 @@ def test_docs_writing_structural_gates() -> None:
         *sorted((DOCS_DIR / "guides").glob("*.md")),
         *sorted((DOCS_DIR / "how-it-works").glob("*.md")),
         *sorted((DOCS_DIR / "reference").glob("*.md")),
+        *sorted((DOCS_DIR / "reference" / "api").glob("*.md")),
         *(
             DOCS_DIR / "benchmarks" / name
             for name in (

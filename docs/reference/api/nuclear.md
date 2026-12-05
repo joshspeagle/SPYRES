@@ -2,7 +2,7 @@
 
 This reference page documents the five nuclear and microphysical reaction subpackages: nuclide catalogs and solar abundance scales (`spyres.chem`), partial ionization and effective ionic charges (`spyres.ionization`), thermal neutrino cooling (`spyres.neu`), thermonuclear REACLIB rates and plasma screening (`spyres.rates`), and nuclear reaction networks and stiff 1-zone burners (`spyres.net`).
 
-For governing equations and diagnostic plots, see [Nuclear Burning](../concepts/nuclear-burning.md).
+For governing equations and diagnostic plots, see [Nuclear Burning](../../concepts/nuclear-burning.md).
 
 ---
 
@@ -91,10 +91,6 @@ print(
 
 ::: spyres.rates.weak
 
-::: spyres.rates.jax_kernels
-
-::: spyres.rates.jax_screening
-
 ---
 
 ## Nuclear Reaction Networks & Stiff Burners (`spyres.net`)
@@ -102,8 +98,6 @@ print(
 `spyres.net` constructs arbitrary reaction topologies (`basic.net`, `pp_and_cno_extras.net`, `co_burn.net`, `approx21.net`, `mesa_80.net`), evaluates specific nuclear energy generation $\epsilon_{\mathrm{nuc}}$, reaction neutrino losses $\epsilon_{\nu,\mathrm{nuc}}$, molar abundance derivatives $dY_i/dt$, and exact analytical sparse/dense Jacobians $\partial(dY_i/dt)/\partial Y_j$ backed by deterministic `NetGeneralInfo::identity_id`-keyed thread-local `NetWorkState` buffers, and integrates stiff 1-zone prescribed-trajectory (`burn_1_zone`), constant-density variable-temperature (`burn_1_zone_const_density`), and constant-pressure (`burn_1_zone_const_p`) networks via semi-implicit Bader-Deuflhard and Rosenbrock time stepping.
 
 ::: spyres.net._core
-
-::: spyres.net._jax
 
 ---
 
