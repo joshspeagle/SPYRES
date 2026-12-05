@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from spyres.testing.dashboard import _scorecard
+from spyres.testing.dashboard import _coverage, _scorecard
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "docs" / "render_module_scorecard.py"
@@ -40,7 +40,7 @@ def test_committed_module_scorecard_matches_regeneration() -> None:
 
 
 def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
-    """Live scorecard reconciles with `routine_table.json` and prose gates."""
+    """Live scorecard reconciles routine, coverage, parity, and prose gates."""
     snap = _scorecard.collect_scorecard_snapshot(REPO_ROOT)
     rt = json.loads(
         (REPO_ROOT / _scorecard.ROUTINE_TABLE_JSON_REL).read_text(
@@ -55,8 +55,14 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
     bl = json.loads(
         (REPO_ROOT / _scorecard.BASELINE_JSON_REL).read_text(encoding="utf-8")
     )
+    cov = json.loads(
+        (REPO_ROOT / _scorecard.COVERAGE_SUMMARY_JSON_REL).read_text(
+            encoding="utf-8"
+        )
+    )
 
     assert len(snap.modules) == len(rt["modules"])
+    by_mod = {row.module: row for row in snap.modules}
     for row in snap.modules:
         assert (
             row.routines_full
@@ -83,19 +89,49 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
     assert snap.oracle_claims_verified == op["claims_verified"]
     assert snap.baseline_passing == bl["summary"]["passing_mesa_26_4_1"]
     assert snap.baseline_total == bl["summary"]["total_cases"]
+    assert snap.coverage_run_date != "unknown"
+    assert snap.coverage_rust_overall[1] == cov["rust"]["overall"]["lines"]
+    assert (
+        snap.coverage_python_overall[1]
+        == cov["python"]["overall"]["statements"]
+    )
+    assert (
+        all_m.open_parity_issues + snap.open_parity_unassigned
+        == snap.open_parity_total
+    )
+    assert snap.open_parity_total > 0
+
+    # Multi-crate & N/A coverage aggregation checks.
+    assert by_mod["math"].rust_lines_total == 1537 + 78
+    assert by_mod["math"].rust_lines_covered == 1377 + 78
+    assert by_mod["utils"].rust_lines_total == 1427 + 790 + 1032
+    assert by_mod["utils"].python_statements_total == 90 + 137 + 725
+    assert by_mod["plotting"].rust_lines_total is None
+    assert by_mod["plotting"].python_statements_total == 4386
+    assert by_mod["gyre"].rust_lines_total == 10385
+    assert by_mod["adipls"].rust_lines_total == 6321
+    assert by_mod["stella"].rust_lines_total is None
+    assert by_mod["stella"].python_statements_total is None
 
     text = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
         encoding="utf-8"
     )
+    assert text.splitlines()[1] == "# Phase B Module Scorecard"
+    assert "Verification Scorecard" not in text
+    assert "unmapped" not in text.lower()
     for required_col in (
         "Full",
         "Partial",
         "Deferred Scope",
         "Out-of-Scope N/A",
-        "Unmapped",
+        "Not Yet Mapped",
         "Oracle (`exact` / `print`)",
+        "Open `[Parity]`",
+        "Rust Cov",
+        "Py Cov",
     ):
         assert required_col in text
+    assert snap.coverage_run_date in text
     assert not re.search(r"DECISIONS?\s*#\d+", text)
     assert "\u2014" not in text
 
@@ -106,6 +142,89 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
         for sent in re.split(r"(?<=[.!?])\s+", plain):
             if sent.strip():
                 assert len(sent.split()) <= 25, sent
+
+
+def test_parity_label_and_title_fallback_and_coverage_timestamp(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Parity classifier reads labels or titles; coverage stamps UTC."""
+    assert (
+        _scorecard.classify_parity_issue_module(
+            {"title": "[Parity] generic", "labels": ["parity", "eos"]}
+        )
+        == "eos"
+    )
+    assert (
+        _scorecard.classify_parity_issue_module(
+            {"title": "[Parity] kap_eval: bug", "labels": []}
+        )
+        == "kap"
+    )
+    assert (
+        _scorecard.classify_parity_issue_module(
+            {
+                "title": (
+                    "[Parity] AESOPUS: extra binary_search guards vs "
+                    "kap_aesopus.f90"
+                )
+            }
+        )
+        == "kap"
+    )
+    assert (
+        _scorecard.classify_parity_issue_module(
+            {"title": "[Parity] star: atm eos_proc clamp"}
+        )
+        == "star"
+    )
+
+    rust_raw = tmp_path / "rust.json"
+    py_raw = tmp_path / "py.json"
+    out = tmp_path / "coverage_summary.json"
+    rust_raw.write_text(
+        json.dumps(
+            {
+                "data": [
+                    {
+                        "files": [
+                            {
+                                "filename": (
+                                    "/repo/crates/spyres-math/src/lib.rs"
+                                ),
+                                "summary": {
+                                    "lines": {"count": 10, "covered": 9}
+                                },
+                            }
+                        ]
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    py_raw.write_text(
+        json.dumps(
+            {
+                "files": {
+                    "src/spyres/math/ops.py": {
+                        "summary": {"num_statements": 5, "covered_lines": 5}
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    summary = _coverage.write_coverage_summary(
+        rust_raw,
+        py_raw,
+        out,
+        measured_at_utc="2026-12-05T14:00:00Z",
+        measured_commit="deadbeef",
+    )
+    assert summary["measured_at_utc"] == "2026-12-05T14:00:00Z"
+    assert summary["measured_commit"] == "deadbeef"
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert saved["measured_at_utc"] == "2026-12-05T14:00:00Z"
 
 
 @pytest.mark.parametrize("nested_deferred", [False, True])
@@ -182,6 +301,8 @@ def test_scorecard_handles_optional_deferred_scope_and_missing_extras(
     assert snap.all_modules.routines_deferred_scope == 238
     assert snap.all_modules.lines_deferred_scope == 39716
     assert snap.deferred_scope_declared == 238
+    assert snap.coverage_run_date == "unknown"
+    assert snap.open_parity_total == 0
 
     md = _scorecard.render_module_scorecard_markdown(tmp_path)
     assert (
@@ -191,6 +312,7 @@ def test_scorecard_handles_optional_deferred_scope_and_missing_extras(
         "39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172))"
         in md
     )
+    assert "unmapped" not in md.lower()
 
 
 def test_renderer_cli_output_and_drift_detection(
