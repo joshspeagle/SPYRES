@@ -42,6 +42,7 @@ _RUST_LET_VAR_RE = re.compile(r"\blet\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)\b")
 _RUST_DISABLED_ATTR_RE = re.compile(
     r"(?<!\w)#\[\s*(?:ignore(?:\s*=[^\]\n]*)?|cfg\s*\(\s*any\s*\(\s*\)\s*\))\s*\]"
 )
+_RUST_CFG_TEST_ATTR_RE = re.compile(r"(?<!\w)#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 _RUST_DOT_MEMBER_RE = re.compile(r"(?<!\.)\.\s*([A-Za-z_][A-Za-z0-9_]*)")
 _RUST_METHOD_CALL_RE = re.compile(
     r"(?<!\.)\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:::<[^;{}]*?>)?\s*\("
@@ -72,11 +73,28 @@ _RUST_TYPE_ALIAS_RE = re.compile(
     r"\s*(?:<[^>]*>)?\s*=\s*(?:[A-Za-z0-9_]+::)*([A-Za-z_][A-Za-z0-9_]*)"
 )
 _RUST_RET_TYPE_RE = re.compile(
-    r"->\s*(?:Result<|Option<)?(?:[A-Za-z0-9_]+::)*([A-Z][A-Za-z0-9_]*)"
+    r"->\s*(?:Result<|Option<)?"
+    r"(?:&(?:'[A-Za-z_][A-Za-z0-9_]*\s+)?(?:mut\s+)?)?"
+    r"(?:[A-Za-z0-9_]+::)*([A-Z][A-Za-z0-9_]*)"
 )
+_RUST_PUB_CTOR_RE = re.compile(r"\bpub\s+(?:const\s+|async\s+|unsafe\s+)*fn\b")
 _RUST_MACRO_CALL_RE = re.compile(
     r"^[A-Za-z_][A-Za-z0-9_]*!\s*\(\s*([a-z_][A-Za-z0-9_]*)\b"
 )
+
+
+@dataclass(frozen=True)
+class _CrateSymbolMeta:
+    """Crate-wide Rust type aliases and free-function return constructors."""
+
+    alias_to_base: dict[str, str]
+    base_to_aliases: dict[str, set[str]]
+    ctors_by_type: dict[str, set[str]]
+
+
+_CRATE_META_CACHE: dict[
+    tuple[str, tuple[tuple[str, int, int], ...]], _CrateSymbolMeta
+] = {}
 
 
 @dataclass
@@ -179,12 +197,12 @@ def _expand_rust_use_tree(
     return [(full, local)]
 
 
-def _strip_disabled_rust_items(code: str) -> str:
-    """Strip Rust items annotated with `#[ignore]` or `#[cfg(any())]`."""
+def _strip_attributed_items(code: str, attr_re: re.Pattern[str]) -> str:
+    """Strip Rust items preceded by an attribute matching ``attr_re``."""
     out: list[str] = []
     pos = 0
     n = len(code)
-    for match in _RUST_DISABLED_ATTR_RE.finditer(code):
+    for match in attr_re.finditer(code):
         start = match.start()
         if start < pos:
             continue
@@ -227,6 +245,11 @@ def _strip_disabled_rust_items(code: str) -> str:
             pos = match.end()
     out.append(code[pos:])
     return "".join(out)
+
+
+def _strip_disabled_rust_items(code: str) -> str:
+    """Strip Rust items annotated with `#[ignore]` or `#[cfg(any())]`."""
+    return _strip_attributed_items(code, _RUST_DISABLED_ATTR_RE)
 
 
 def extract_rust_evidence(code: str) -> RustCallEvidence:
@@ -412,6 +435,121 @@ def extract_python_evidence(path: pathlib.Path) -> PythonCallEvidence:
     )
 
 
+def _extract_file_aliases_and_ctors(
+    code: str,
+    raw_aliases: dict[str, str],
+    raw_ctors: dict[str, set[str]],
+    *,
+    require_pub_ctor: bool,
+) -> None:
+    """Collect `pub type` aliases and top-level free constructors from code."""
+    active_code = _strip_attributed_items(code, _RUST_CFG_TEST_ATTR_RE)
+    for tm in _RUST_TYPE_ALIAS_RE.finditer(active_code):
+        raw_aliases[tm.group(1)] = tm.group(2)
+
+    lines = active_code.splitlines()
+    cur_impl: str | None = None
+    brace_depth = 0
+    impl_depth: int | None = None
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if cur_impl is None:
+            impl_m = _RUST_IMPL_RE.match(stripped)
+            if impl_m is not None and not stripped.endswith(";"):
+                cur_impl = impl_m.group(1)
+                impl_depth = brace_depth
+
+        if cur_impl is None:
+            fn_m = _RUST_SRC_FN_RE.search(stripped)
+            if fn_m is not None and (
+                not require_pub_ctor or _RUST_PUB_CTOR_RE.search(stripped)
+            ):
+                sig = " ".join(lines[idx : min(len(lines), idx + 6)])
+                ret_m = _RUST_RET_TYPE_RE.search(sig)
+                if ret_m is not None:
+                    raw_ctors.setdefault(ret_m.group(1), set()).add(
+                        fn_m.group(1)
+                    )
+
+        brace_depth += line.count("{") - line.count("}")
+        if (
+            cur_impl is not None
+            and impl_depth is not None
+            and brace_depth <= impl_depth
+            and "}" in line
+        ):
+            cur_impl = None
+            impl_depth = None
+
+
+def _inspect_crate_aliases_and_ctors(
+    repo_root: pathlib.Path,
+    rel_path: str,
+    scan_rust_fn: Callable[[str], str],
+) -> _CrateSymbolMeta:
+    """Scan crate `src/**/*.rs` for type aliases and free constructors."""
+    src_path = repo_root / rel_path
+    cm = _RUST_TARGET_CRATE_RE.match(rel_path)
+    if cm is not None:
+        crate_dir = repo_root / "crates" / cm.group(1) / "src"
+        crate_files = (
+            sorted(crate_dir.rglob("*.rs"))
+            if crate_dir.is_dir()
+            else ([src_path] if src_path.is_file() else [])
+        )
+    else:
+        crate_dir = src_path.parent
+        crate_files = [src_path] if src_path.is_file() else []
+
+    fingerprint: tuple[tuple[str, int, int], ...] = tuple(
+        (str(p), p.stat().st_mtime_ns, p.stat().st_size)
+        for p in crate_files
+        if p.is_file()
+    )
+    cache_key = (str(crate_dir.resolve()), fingerprint)
+    cached = _CRATE_META_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    raw_aliases: dict[str, str] = {}
+    raw_ctors: dict[str, set[str]] = {}
+    for rf in crate_files:
+        if not rf.is_file():
+            continue
+        code = scan_rust_fn(rf.read_text(encoding="utf-8"))
+        _extract_file_aliases_and_ctors(
+            code,
+            raw_aliases,
+            raw_ctors,
+            require_pub_ctor=True,
+        )
+
+    alias_to_base: dict[str, str] = {}
+    base_to_aliases: dict[str, set[str]] = {}
+    for alias_name, target_name in raw_aliases.items():
+        base_name = target_name
+        seen = {alias_name}
+        while base_name in raw_aliases and base_name not in seen:
+            seen.add(base_name)
+            base_name = raw_aliases[base_name]
+        alias_to_base[alias_name] = base_name
+        base_to_aliases.setdefault(base_name, set()).add(alias_name)
+
+    ctors_by_type: dict[str, set[str]] = {}
+    for rt, syms in raw_ctors.items():
+        base = alias_to_base.get(rt, rt)
+        for target_t in {rt, base} | base_to_aliases.get(base, set()):
+            ctors_by_type.setdefault(target_t, set()).update(syms)
+
+    meta = _CrateSymbolMeta(
+        alias_to_base=alias_to_base,
+        base_to_aliases=base_to_aliases,
+        ctors_by_type=ctors_by_type,
+    )
+    _CRATE_META_CACHE[cache_key] = meta
+    return meta
+
+
 def inspect_rust_source_symbols(
     repo_root: pathlib.Path,
     rel_path: str,
@@ -422,25 +560,19 @@ def inspect_rust_source_symbols(
     if not src_path.is_file():
         return {}
 
-    alias_to_base: dict[str, str] = {}
-    base_to_aliases: dict[str, set[str]] = {}
-    alias_files = [src_path]
-    cm = _RUST_TARGET_CRATE_RE.match(rel_path)
-    if cm is not None:
-        lib_rs = repo_root / "crates" / cm.group(1) / "src" / "lib.rs"
-        if lib_rs.is_file() and lib_rs != src_path:
-            alias_files.append(lib_rs)
-    for af in alias_files:
-        acode = scan_rust_fn(af.read_text(encoding="utf-8"))
-        for tm in _RUST_TYPE_ALIAS_RE.finditer(acode):
-            alias_name, base_name = tm.group(1), tm.group(2)
-            alias_to_base[alias_name] = base_name
-            base_to_aliases.setdefault(base_name, set()).add(alias_name)
+    meta = _inspect_crate_aliases_and_ctors(repo_root, rel_path, scan_rust_fn)
+    alias_to_base = meta.alias_to_base
+    base_to_aliases = meta.base_to_aliases
+    ctors_by_type: dict[str, set[str]] = {
+        k: set(v) for k, v in meta.ctors_by_type.items()
+    }
 
-    code = scan_rust_fn(src_path.read_text(encoding="utf-8"))
+    code = _strip_attributed_items(
+        scan_rust_fn(src_path.read_text(encoding="utf-8")),
+        _RUST_CFG_TEST_ATTR_RE,
+    )
     lines = code.splitlines()
     info: dict[str, RustSymbolInfo] = {}
-    ctors_by_type: dict[str, set[str]] = {}
     cur_impl: str | None = None
     brace_depth = 0
     impl_depth: int | None = None
@@ -456,7 +588,7 @@ def inspect_rust_source_symbols(
         fn_m = _RUST_SRC_FN_RE.search(stripped)
         if fn_m is not None:
             sym = fn_m.group(1)
-            sig = " ".join(lines[idx : min(len(lines), idx + 4)])
+            sig = " ".join(lines[idx : min(len(lines), idx + 6)])
             is_method = bool(
                 re.search(
                     rf"fn\s+{re.escape(sym)}\s*(?:<[^>]*>)?\s*\("
@@ -466,7 +598,10 @@ def inspect_rust_source_symbols(
             )
             rec = info.setdefault(sym, RustSymbolInfo())
             if cur_impl is not None:
-                types = {cur_impl} | base_to_aliases.get(cur_impl, set())
+                base_impl = alias_to_base.get(cur_impl, cur_impl)
+                types = {cur_impl, base_impl} | base_to_aliases.get(
+                    base_impl, set()
+                )
                 if is_method:
                     rec.method_types.update(types)
                 else:
@@ -490,7 +625,10 @@ def inspect_rust_source_symbols(
             mac_m = _RUST_MACRO_CALL_RE.match(stripped)
             if mac_m is not None:
                 sym = mac_m.group(1)
-                types = {cur_impl} | base_to_aliases.get(cur_impl, set())
+                base_impl = alias_to_base.get(cur_impl, cur_impl)
+                types = {cur_impl, base_impl} | base_to_aliases.get(
+                    base_impl, set()
+                )
                 info.setdefault(sym, RustSymbolInfo()).method_types.update(
                     types
                 )
@@ -662,12 +800,18 @@ def check_rust_routine_claim(
 
     if not rel_fm:
         file_syms: dict[str, RustSymbolInfo] = {}
+        crate_meta = _CrateSymbolMeta(
+            alias_to_base={}, base_to_aliases={}, ctors_by_type={}
+        )
     else:
         if rel_fm not in source_cache:
             source_cache[rel_fm] = inspect_rust_source_symbols(
                 repo_root, rel_fm, scan_rust_fn
             )
         file_syms = source_cache[rel_fm]
+        crate_meta = _inspect_crate_aliases_and_ctors(
+            repo_root, rel_fm, scan_rust_fn
+        )
 
     matched = False
     for raw_item in syms_raw.split("+"):
@@ -676,10 +820,24 @@ def check_rust_routine_claim(
             continue
         if "::" in item:
             owner_type, sym = (s.strip() for s in item.split("::", 1))
+            base = crate_meta.alias_to_base.get(owner_type, owner_type)
+            owner_types = {owner_type, base} | crate_meta.base_to_aliases.get(
+                base, set()
+            )
+            ctor_fns: set[str] = set()
+            for tname in owner_types:
+                ctor_fns.update(crate_meta.ctors_by_type.get(tname, set()))
+            existing = file_syms.get(sym)
+            has_assoc_only = (
+                existing is not None
+                and bool(existing.assoc_types & owner_types)
+                and not bool(existing.method_types & owner_types)
+            )
             sinfo = RustSymbolInfo(
                 is_free_or_const=False,
-                method_types={owner_type},
-                assoc_types={owner_type},
+                method_types=set() if has_assoc_only else owner_types,
+                assoc_types=owner_types,
+                ctor_fns=ctor_fns,
             )
         else:
             sym = item
