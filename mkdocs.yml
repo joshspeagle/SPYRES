@@ -130,6 +130,7 @@ nav:
           - Declared Known Gaps (106 Cases): benchmarks/known-gaps.md
           - Per-Case Status History: benchmarks/case-status-history.md
           - Port Coverage Map (26 Modules): benchmarks/coverage-map.md
+          - Phase B Module Scorecard: benchmarks/module-scorecard.md
           - PGSTAR & PGBINARY Coverage: benchmarks/pgstar-coverage.md
           - MESA I-VI Comparison Roadmap: benchmarks/mesa_paper_figures.md
           - Kernel Performance Scorecards: benchmarks/kernel-scorecards.md

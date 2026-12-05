@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 from typing import Any
@@ -139,14 +140,25 @@ def write_coverage_summary(
     rust_json_path: pathlib.Path,
     python_json_path: pathlib.Path,
     out_path: pathlib.Path,
+    *,
+    measured_at_utc: str | None = None,
+    measured_commit: str | None = None,
 ) -> dict[str, Any]:
     """Combine Rust and Python JSON reports into ``coverage_summary.json``."""
     rust_raw = json.loads(rust_json_path.read_text(encoding="utf-8"))
     py_raw = json.loads(python_json_path.read_text(encoding="utf-8"))
-    summary = {
+    stamp = (
+        measured_at_utc
+        if measured_at_utc is not None
+        else datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+    summary: dict[str, Any] = {
+        "measured_at_utc": stamp,
         "rust": parse_llvm_cov_summary(rust_raw),
         "python": parse_pytest_cov_json(py_raw),
     }
+    if measured_commit:
+        summary["measured_commit"] = measured_commit
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
