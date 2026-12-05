@@ -42,9 +42,7 @@ _RUST_LET_VAR_RE = re.compile(r"\blet\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)\b")
 _RUST_DISABLED_ATTR_RE = re.compile(
     r"(?<!\w)#\[\s*(?:ignore(?:\s*=[^\]\n]*)?|cfg\s*\(\s*any\s*\(\s*\)\s*\))\s*\]"
 )
-_RUST_CFG_TEST_ATTR_RE = re.compile(
-    r"(?<!\w)#\[\s*cfg\s*\(\s*test\s*\)\s*\]"
-)
+_RUST_CFG_TEST_ATTR_RE = re.compile(r"(?<!\w)#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 _RUST_DOT_MEMBER_RE = re.compile(r"(?<!\.)\.\s*([A-Za-z_][A-Za-z0-9_]*)")
 _RUST_METHOD_CALL_RE = re.compile(
     r"(?<!\.)\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:::<[^;{}]*?>)?\s*\("
