@@ -65,7 +65,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `mtx` | 23 | 163 | 17 | 83 | 0 | 16 | 47 | 2 / 0 | 5,802 | 367 | 2,479 | 0 | 337 | 1,964 | 655 | 6.3% | 42.7% | 0.0% | 6.7% | 0.4% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% | 18.6% | 0.0% | 16.5% | 2.4% / 0.0% | 0.9% |
-| `auto_diff` | 10 | 927 | 0 | 0 | 0 | 0 | 927 | 0 / 0 | 14,353 | 0 | 0 | 0 | 0 | 10,306 | 4,047 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
+| `auto_diff` | 10 | 927 | 498 | 36 | 0 | 0 | 393 | 0 / 61 | 14,353 | 6,250 | 398 | 0 | 0 | 3,658 | 4,047 | 43.5% | 2.8% | 0.0% | 43.5% | 0.0% / 3.5% | 0.0% |
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
@@ -180,14 +180,15 @@ Candidates for a reviewed raise to `ported_unverified`. Largest ten:
 | `atm/private/table_atm.f90` | `atm` | partial | - | 684 | 8 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 644 | 40 |
 | `atm/public/atm_def.f90` | `atm` | partial | - | 146 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 146 |
 | `atm/public/atm_lib.f90` | `atm` | partial | - | 93 | 3 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 16 | 77 |
-| `auto_diff/private/auto_diff_real_15var_order1_module.f90` | `auto_diff` | partial | - | 1,132 | 101 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 714 | 418 |
-| `auto_diff/private/auto_diff_real_1var_order1_module.f90` | `auto_diff` | partial | - | 1,319 | 116 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 820 | 499 |
-| `auto_diff/private/auto_diff_real_2var_order1_module.f90` | `auto_diff` | partial | - | 1,545 | 117 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 1,039 | 506 |
-| `auto_diff/private/auto_diff_real_2var_order2_module.f90` | `auto_diff` | partial | - | 2,009 | 117 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 1,500 | 509 |
-| `auto_diff/private/auto_diff_real_2var_order3_module.f90` | `auto_diff` | partial | - | 3,410 | 117 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 2,897 | 513 |
-| `auto_diff/private/auto_diff_real_4var_order1_module.f90` | `auto_diff` | partial | - | 1,751 | 119 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 1,231 | 520 |
-| `auto_diff/private/auto_diff_real_star_order1_module.f90` | `auto_diff` | partial | - | 1,307 | 115 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 814 | 493 |
-| `auto_diff/private/support_functions.f90` | `auto_diff` | partial | - | 135 | 9 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 77 | 58 |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90` | `auto_diff` | partial | partial | 1,132 | 101 | 52 | 8 | 0 | 0 / 0 | 352 | 58 | 0 | 304 | 418 |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90` | `auto_diff` | partial | partial | 1,319 | 116 | 70 | 4 | 0 | 0 / 29 | 482 | 28 | 0 | 310 | 499 |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90` | `auto_diff` | partial | partial | 1,545 | 117 | 70 | 4 | 0 | 0 / 30 | 634 | 44 | 0 | 361 | 506 |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90` | `auto_diff` | partial | partial | 2,009 | 117 | 73 | 6 | 0 | 0 / 0 | 1,037 | 82 | 0 | 381 | 509 |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90` | `auto_diff` | partial | partial | 3,410 | 117 | 73 | 6 | 0 | 0 / 0 | 2,296 | 106 | 0 | 495 | 513 |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90` | `auto_diff` | partial | partial | 1,751 | 119 | 70 | 4 | 0 | 0 / 0 | 754 | 52 | 0 | 425 | 520 |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90` | `auto_diff` | partial | partial | 1,307 | 115 | 70 | 4 | 0 | 0 / 2 | 482 | 28 | 0 | 304 | 493 |
+| `auto_diff/private/auto_diff_real_tdc_module.f90` | `auto_diff` | partial | partial | 1,715 | 116 | 18 | 0 | 0 | 0 / 0 | 193 | 0 | 0 | 1,021 | 501 |
+| `auto_diff/private/support_functions.f90` | `auto_diff` | partial | partial | 135 | 9 | 2 | 0 | 0 | 0 / 0 | 20 | 0 | 0 | 57 | 58 |
 | `auto_diff/public/auto_diff.f90` | `auto_diff` | partial | - | 30 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 30 |
 | `binary/job/run_binary.f90` | `binary` | ported_unverified | ported_unverified | 44 | 1 | 1 | 0 | 0 | 0 / 0 | 17 | 0 | 0 | 0 | 27 |
 | `binary/other/pgbinary_decorator.f90` | `plotting` | absent | - | 47 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 10 | 0 | 37 |

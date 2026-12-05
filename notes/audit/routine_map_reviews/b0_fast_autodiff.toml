@@ -1,0 +1,18 @@
+# Independent review record for the #1145 B0-fast-autodiff routine map
+# (`DECISIONS #79`; format in README.md). `files` lists every manifest entry
+# raised from `absent` to `partial` without modifying `spyres_files`.
+schema_version = 1
+lane = "A"
+proposal = "#1145"
+reviewed_commit = "bc7bc8fa"
+review = "notes/audit/routine_map_reviews/b0_fast_autodiff.md"
+seed = 20261205
+sample_full = 31
+sample_partial = 6
+over_claims = 0
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+files = [
+  "auto_diff/private/auto_diff_real_tdc_module.f90",
+]
