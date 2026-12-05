@@ -52,7 +52,7 @@ Inspect the Safe Rust solver pipeline, automatic differentiation, remeshing, and
 ### Verification, Reference & Design
 Inspect automated MESA `26.4.1` comparisons, Python API references, glossary terms, citations, and documentation rules.
 
-- [Progress Dashboard](benchmarks/progress-dashboard.md) | [Benchmark Overview](benchmarks/overview.md) | [Tolerance Ledger](benchmarks/tolerance-and-discrepancy-ledger.md) | [API Reference](api/index.md)
+- [Progress Dashboard](benchmarks/progress-dashboard.md) | [Benchmark Overview](benchmarks/overview.md) | [Tolerance Ledger](benchmarks/tolerance-and-discrepancy-ledger.md) | [API Reference](reference/api/index.md)
 - [Glossary](reference/glossary.md) | [Notation](reference/notation.md) | [Defaults](reference/defaults.md) | [Citing SPYRES](reference/citing.md) | [Visual Brand](design/brand.md) | [Writing Guide](writing.md)
 
 </div>

@@ -38,4 +38,4 @@ Shellular rotation modifies local gravity and radiative flux through centrifugal
 - **Shear instabilities:** Dynamical shear (`D_DSI`), Solberg-Hoiland (`D_SH`), secular shear (`D_SSI`), and Goldreich-Schubert-Fricke (`D_GSF`).
 - **Meridional and magnetic transport:** Eddington-Sweet circulation (`D_ES`) and Spruit-Tayler dynamo viscosity (`D_ST`, `nu_ST`).
 
-For transport controls and mixing hooks, consult the [defaults reference](../reference/defaults.md) and [`star` API](../api/star.md).
+For transport controls and mixing hooks, consult the [defaults reference](../reference/defaults.md) and [`star` API](../reference/api/star.md).

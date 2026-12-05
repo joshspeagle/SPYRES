@@ -10,12 +10,12 @@ Reads the crate-to-page and subpackage-to-page mapping table in
 2. every top-level function and class stub in ``src/spyres/_rust.pyi``,
    grouped by the ``crates/spyres-py/src/*.rs`` PyO3 module that exports it.
 
-For each collected symbol, checks that its mapped ``docs/api/*.md`` page either
-includes a ``::: spyres...`` directive that renders that symbol or has an API
-bullet for it (a list item that starts ``- **`name`**``), or, for a submodule
-name in a package ``__all__``, has a ``::: <package>.<name>`` directive. A
-whole-word mention in prose, a table or a code snippet does not count. Symbols
-undocumented at the P1.4 baseline are tracked in
+For each collected symbol, checks that its mapped ``docs/reference/api/*.md``
+page either includes a ``::: spyres...`` directive that renders that symbol
+or has an API bullet for it (a list item that starts ``- **`name`**``), or,
+for a submodule name in a package ``__all__``, has a ``::: <package>.<name>``
+directive. A whole-word mention in prose, a table or a code snippet does not
+count. Symbols explicitly deferred from the API reference are tracked in
 ``docs/api_coverage_allowlist.toml``; ``--check`` fails on any undocumented
 symbol outside the allowlist and on any stale allowlist entry.
 """
@@ -36,7 +36,7 @@ ALLOWLIST_RELPATH = pathlib.Path("docs") / "api_coverage_allowlist.toml"
 PYI_RELPATH = pathlib.Path("src") / "spyres" / "_rust.pyi"
 PY_SRC_RELPATH = pathlib.Path("crates") / "spyres-py" / "src"
 
-BASELINE_REASON = "undocumented as of 2026-11-28 (P1.4)"
+BASELINE_REASON = "deferred experimental API symbol (#166)"
 
 # Static PyO3 module -> owning Rust crate mapping for crates/spyres-py/src/.
 PYO3_MODULE_TO_CRATE: dict[str, str] = {
@@ -114,7 +114,7 @@ class ApiSymbol:
     """One public Python or Rust PyO3 symbol mapped to an API docs page.
 
     Attributes:
-        page: Repo-relative docs page path (e.g. ``docs/api/star.md``).
+        page: Repo-relative docs page (e.g. ``docs/reference/api/star.md``).
         source: Origin category (``python`` or ``rust_pyi``).
         group: Python subpackage name or PyO3 module stem.
         name: Public symbol identifier.
@@ -137,7 +137,7 @@ class CoverageSnapshot:
     Attributes:
         symbols: Sorted tuple of all mapped public symbols.
         missing: Sorted tuple of symbols missing from their mapped docs page.
-        pages: Sorted tuple of all mapped ``docs/api/*.md`` page paths.
+        pages: Sorted tuple of mapped ``docs/reference/api/*.md`` page paths.
         structural_errors: Unallowlistable structural mapping/file errors.
     """
 
@@ -157,7 +157,7 @@ def parse_upkeep_table(
 
     Returns:
         Tuple ``(crate_to_page, pkg_to_page)`` mapping crate names and dotted
-        Python package names to repo-relative ``docs/api/*.md`` paths.
+        Python package names to repo-relative ``docs/reference/api/*.md`` paths.
     """
     upkeep_path = repo_root / UPKEEP_RELPATH
     text = upkeep_path.read_text(encoding="utf-8")
@@ -482,7 +482,7 @@ def inspect_repo(repo_root: pathlib.Path) -> CoverageSnapshot:
 
     Args:
         repo_root: Repository root containing ``.claude/rules/docs-upkeep.md``,
-            ``src/``, ``crates/``, and ``docs/api/``.
+            ``src/``, ``crates/``, and ``docs/reference/api/``.
 
     Returns:
         :class:`CoverageSnapshot` with sorted symbols, missing symbols, page
@@ -610,10 +610,10 @@ def write_allowlist(
     lines: list[str] = [
         "# SPDX-License-Identifier: GPL-3.0-or-later",
         "# GENERATED VIA python scripts/docs/check_api_coverage.py "
-        "--write-allowlist (P1.4).",
-        "# API symbols undocumented as of 2026-11-28 (P1.4). The gate fails on",
-        "# any missing symbol outside this file and on any stale entry here,",
-        "# so this file only shrinks.",
+        "--write-allowlist.",
+        "# Explicitly deferred experimental API symbols (frozen pre-v0.5.0",
+        "# JAX interfaces or experimental PCR solvers, #166). The gate",
+        "# fails on any missing symbol outside this file and on stale ones.",
         "",
         "[counts]",
         f"python = {py_count}",
@@ -741,7 +741,10 @@ def main(argv: list[str] | None = None) -> int:
         Exit status code (``0`` on clean pass/report/write, ``1`` on failure).
     """
     parser = argparse.ArgumentParser(
-        description="Verify docs/api coverage of Python __all__ and _rust.pyi."
+        description=(
+            "Verify docs/reference/api coverage of Python __all__ and "
+            "_rust.pyi."
+        )
     )
     parser.add_argument(
         "--repo-root",

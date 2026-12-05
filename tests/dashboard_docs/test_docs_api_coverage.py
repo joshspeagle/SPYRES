@@ -31,7 +31,7 @@ def _write_synthetic_repo(root: pathlib.Path, *, documented: bool) -> None:
     upkeep = root / ".claude" / "rules" / "docs-upkeep.md"
     upkeep.parent.mkdir(parents=True, exist_ok=True)
     upkeep.write_text(
-        "| `spyres-eos` | `eos` | c | t | `api/eos.md` | b |\n",
+        "| `spyres-eos` | `eos` | c | t | `reference/api/eos.md` | b |\n",
         encoding="utf-8",
     )
 
@@ -67,7 +67,7 @@ def _write_synthetic_repo(root: pathlib.Path, *, documented: bool) -> None:
         encoding="utf-8",
     )
 
-    api_md = root / "docs" / "api" / "eos.md"
+    api_md = root / "docs" / "reference" / "api" / "eos.md"
     api_md.parent.mkdir(parents=True, exist_ok=True)
     if documented:
         api_md.write_text(
@@ -90,6 +90,21 @@ def test_docs_api_coverage_check_passes_on_repo(
     assert code == 0, captured.err
     assert "API coverage gate passed" in captured.out
 
+    allow_entries, allow_counts, allow_errors = mod.load_allowlist(
+        REPO_ROOT / mod.ALLOWLIST_RELPATH
+    )
+    assert not allow_errors
+    assert allow_counts.get("total") == len(allow_entries)
+    assert allow_counts.get("rust_pyi") == 0
+    for (page, source, group, name), reason in allow_entries.items():
+        assert reason.strip(), f"Empty allowlist reason for {group}::{name}"
+        assert group not in {"spyres.testing", "spyres.bench"}
+        assert not page.endswith("internal-testing-bench.md")
+        assert source == "python"
+        assert group == "spyres.mtx" or "jax" in name.lower(), (
+            f"Unexpected CPU allowlist entry: {page} {group}::{name}"
+        )
+
 
 def test_docs_api_coverage_report_lists_all_api_pages(
     capsys: pytest.CaptureFixture[str],
@@ -100,15 +115,16 @@ def test_docs_api_coverage_report_lists_all_api_pages(
     captured = capsys.readouterr()
     assert code == 0, captured.err
     for page in (
-        "docs/api/astero.md",
-        "docs/api/binary.md",
-        "docs/api/eos.md",
-        "docs/api/index.md",
-        "docs/api/io-plotting-bench.md",
-        "docs/api/nuclear.md",
-        "docs/api/numerics.md",
-        "docs/api/opacity-atm-colors.md",
-        "docs/api/star.md",
+        "docs/reference/api/astero.md",
+        "docs/reference/api/binary.md",
+        "docs/reference/api/eos.md",
+        "docs/reference/api/index.md",
+        "docs/reference/api/internal-testing-bench.md",
+        "docs/reference/api/io-plotting.md",
+        "docs/reference/api/nuclear.md",
+        "docs/reference/api/numerics.md",
+        "docs/reference/api/opacity-atm-colors.md",
+        "docs/reference/api/star.md",
     ):
         assert page in captured.out
 
@@ -152,7 +168,7 @@ def test_docs_api_coverage_ignores_prose_mentions(
     """A whole-word mention in prose or a snippet does not document a symbol."""
     mod = _load_checker()
     _write_synthetic_repo(tmp_path, documented=False)
-    api_md = tmp_path / "docs" / "api" / "eos.md"
+    api_md = tmp_path / "docs" / "reference" / "api" / "eos.md"
     api_md.write_text(
         "::: spyres.eos.core\n\n"
         "Prose names extra_py_sym and eos_rust_fn but has no bullet.\n\n"

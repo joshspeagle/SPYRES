@@ -1,19 +1,13 @@
 # Asteroseismology & Optimization (`spyres.astero`)
 
-!!! warning "Frozen & Unverified JAX Astero Helpers (`#166`)"
-    `spyres.astero.jax_kernels` is **frozen and unverified**
-    (`JAX_ENGINE_STATUS = "frozen-unverified-until-#143"`) until the canonical
-    Safe Rust engine passes the upstream MESA `26.4.1` history harness
-    (`#143`), and must not be modified before `#143` passes.
-
-The `spyres.astero` subpackage implements upstream MESA's `astero/` diagnostic, surface-correction, and seismic model-fitting suite in canonical Safe Rust (`crates/spyres-astero`) with frozen (`float64`) JAX helper kernels. In Rust, `crates/spyres-astero::adipls_support::AsteroAdipls` bridges `spyres_star::pulse_fgong` and `spyres-adipls` for `"adipls"` mode evaluation in `eval_model_astero_sample` (supporting `do_redistribute_mesh` startup parsing of `redistrb.c.pruned.in`). For test-side extras, `spyres._rust.AsteroAdipls` exposes both `get_one_el_info` (`do_adipls_get_one_el_info`) and `get_astero_one_el_info` (`astero/private/astero_support.f90:55-315`), alongside `astero_interpolate_l0_inertia` (`astero/private/astero_support.f90:702-724`) and `astero_parse_search_controls` (`astero/private/astero_run_support.f90:70-155`). It provides:
+The `spyres.astero` subpackage implements upstream MESA's `astero/` diagnostic, surface-correction, and seismic model-fitting suite in canonical Safe Rust (`crates/spyres-astero`). In Rust, `crates/spyres-astero::adipls_support::AsteroAdipls` bridges `spyres_star::pulse_fgong` and `spyres-adipls` for `"adipls"` mode evaluation in `eval_model_astero_sample` (supporting `do_redistribute_mesh` startup parsing of `redistrb.c.pruned.in`). For test-side extras, `spyres._rust.AsteroAdipls` exposes both `get_one_el_info` (`do_adipls_get_one_el_info`) and `get_astero_one_el_info` (`astero/private/astero_support.f90:55-315`), alongside `astero_interpolate_l0_inertia` (`astero/private/astero_support.f90:702-724`) and `astero_parse_search_controls` (`astero/private/astero_run_support.f90:70-155`). It provides:
 
 - **Acoustic Profiles & Global Scaling Relations**: Cumulative acoustic radius $\tau(r) = \int_0^r dr'/c_s(r')$, acoustic depth $\tau_0 - \tau(r)$, asymptotic and solar-calibrated $\Delta\nu$, $\nu_{\max}$, and acoustic cutoff frequency $\nu_{\mathrm{ac}}$, traditional asymptotic dipole g-mode period spacing $\Delta\Pi_1$ (with optional rotation modification), and acoustic glitch locations ($\tau_{\mathrm{He\,II}}$, $\tau_{\mathrm{BCZ}}$).
 - **Empirical Surface-Effect Corrections**: Five empirical frequency-shift schemes accounting for near-surface superadiabatic convection and non-adiabatic wave physics (`"none"`, `"kjeldsen"` / `"power_law"`, `"cubic"` / `"bg14_1"`, `"combined"` / `"bg14_2"`, and `"sonoi"`).
 - **Frequency-Separation Ratios & Seismic Likelihoods**: Roxburgh & Vorontsov (2003) 5-point small-to-large frequency separation ratios $(r_{01}, r_{10}, r_{02})$ insensitive to outer surface layers, mode-by-mode $\chi^2_{\mathrm{seism}}$, spectroscopic $\chi^2_{\mathrm{spec}}$, and weighted total $\chi^2_{\mathrm{tot}}$.
-- **Derivative-Free & Gradient-Based Optimization**: Standalone Nelder-Mead simplex (`nelder_mead_minimize`), Powell quadratic direction-set (`powell_quadratic_minimize`), Cartesian grid-search drivers (`scan_cartesian_grid`), and multi-stage `astero/test_suite` runner (`run_astero_test_suite_case`), alongside end-to-end differentiable JAX seismic loss functions (`jax.grad`, `jax.hessian`).
+- **Optimization Drivers**: Standalone Nelder-Mead simplex (`nelder_mead_minimize`), Powell quadratic direction-set (`powell_quadratic_minimize`), Cartesian grid-search drivers (`scan_cartesian_grid`), and multi-stage `astero/test_suite` runner (`run_astero_test_suite_case`).
 
-For theoretical background, see [Asteroseismology & Pulsation Exports](../concepts/asteroseismology.md).
+For theoretical background, see [Asteroseismology](../../concepts/asteroseismology.md).
 
 ---
 
@@ -43,12 +37,6 @@ print(f"Solar scaling: dnu={dnu:.2f} uHz, nu_max={numax:.1f} uHz")
 ## Scaling Relations & Surface-Correction Wrappers (`spyres.astero.scaling_corr`)
 
 ::: spyres.astero.scaling_corr
-
----
-
-## Differentiable Acoustic & Surface-Correction Kernels (`spyres.astero.jax_kernels`)
-
-::: spyres.astero.jax_kernels
 
 ---
 
@@ -94,8 +82,3 @@ Low-level Safe Rust PyO3 bindings exposed via `spyres._rust` for asteroseismolog
 - **`astero_parse_search_controls`** (`(case_dir: str, allow_unsupported_controls: bool = False) -> dict[str, Any]`): Parses `&astero_search_controls` in `case_dir` into a dictionary (`astero/private/astero_run_support.f90:70-155`).
 - **`astero_powell_quadratic_minimize`** (`(objective: Any, x_first: list[float], x_lower: list[float], x_upper: list[float], max_evals: int, rhobeg: float, rhoend: float) -> dict[str, Any]`): Minimizes `objective(x_vec) -> float` via Powell's quadratic trust-region method.
 - **`astero_scan_cartesian_grid`** (`(objective: Any, x_lower: list[float], x_upper: list[float], x_delta: list[float]) -> dict[str, Any]`): Scans a Cartesian parameter grid using `objective(x_vec) -> float`.
-
-
-## Frozen JAX Engine Status (`spyres.astero.JAX_ENGINE_STATUS`)
-
-- **`JAX_ENGINE_STATUS`** (`str`, `"frozen-unverified-until-#143"`): Marks the derived JAX `astero` engine twins as frozen and not an upstream parity oracle until the canonical Rust engine passes the upstream-history harness (`#143`, `#166`).

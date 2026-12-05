@@ -274,7 +274,7 @@ impl BinaryExtras for ConstantWindExtras {
 }
 ```
 
-From Python, step `binary.BinarySystem` inside a loop and inspect orbital parameters or evaluate standalone Roche-lobe and RLOF kernels (`binary.eval_rlobe`, `binary.eval_ritter_mdot_thin`). See [Binaries](../concepts/binaries.md) and [Binary API](../api/binary.md).
+From Python, step `binary.BinarySystem` inside a loop and inspect orbital parameters or evaluate standalone Roche-lobe and RLOF kernels (`binary.eval_rlobe`, `binary.eval_ritter_mdot_thin`). See [Binaries](../concepts/binaries.md) and [Binary API](../reference/api/binary.md).
 
 ```python
 from spyres import binary, constants, star

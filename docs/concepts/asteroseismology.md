@@ -35,4 +35,4 @@ $$r_{02}(n) = \frac{\nu_{n,0} - \nu_{n-1,2}}{\nu_{n,1} - \nu_{n-1,1}}$$
 
 Stellar model fitting minimizes a combined $\chi^2$ across spectroscopic constraints ($T_{\mathrm{eff}}, \log g, [\mathrm{Fe/H}], R, L$) and matched radial plus non-radial mode frequencies. Derivative-free optimizers including Nelder-Mead simplex, BOBYQA bounded trust-region search, and parameter grids locate best-fit evolutionary tracks.
 
-For pulsation driver hooks and $\chi^2$ options, see the [`astero` API](../api/astero.md) and [defaults reference](../reference/defaults.md).
+For pulsation driver hooks and $\chi^2$ options, see the [`astero` API](../reference/api/astero.md) and [defaults reference](../reference/defaults.md).

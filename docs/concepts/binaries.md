@@ -37,8 +37,8 @@ Orbital angular momentum updates across each step (`binary/private/binary_evolve
 | Mechanism | Physical effect | Source module |
 | :--- | :--- | :--- |
 | Gravitational radiation | Peters quadrupole decay of $a$ and $e$ | `binary/private/binary_jdot.f90:95-111` |
-| Magnetic braking | Rappaport convective-envelope spin-down torque | [`binary` API](../api/binary.md) |
+| Magnetic braking | Rappaport convective-envelope spin-down torque | [`binary` API](../reference/api/binary.md) |
 | Mass-loss carry-off | Specific angular momentum loss via donor wind and isotropic re-emission | `binary/private/binary_jdot.f90:136-199` |
 | Tidal dissipation | Equilibrium and radiative damping torques plus tidal heating | `binary/private/binary_edot.f90:93` |
 
-To configure binary runs and implicit transfer schemes, inspect the [`binary` API](../api/binary.md) and [defaults reference](../reference/defaults.md).
+To configure binary runs and implicit transfer schemes, inspect the [`binary` API](../reference/api/binary.md) and [defaults reference](../reference/defaults.md).

@@ -1,10 +1,472 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GENERATED VIA python scripts/docs/check_api_coverage.py --write-allowlist (P1.4).
-# API symbols undocumented as of 2026-11-28 (P1.4). The gate fails on
-# any missing symbol outside this file and on any stale entry here,
-# so this file only shrinks.
+# GENERATED VIA python scripts/docs/check_api_coverage.py --write-allowlist.
+# Explicitly deferred experimental API symbols (frozen pre-v0.5.0
+# JAX interfaces or experimental PCR solvers, #166). The gate
+# fails on any missing symbol outside this file and on stale ones.
 
 [counts]
-python = 0
+python = 66
 rust_pyi = 0
-total = 0
+total = 66
+
+[[allow]]
+page = "docs/reference/api/astero.md"
+source = "python"
+group = "spyres.astero"
+name = "JAX_ENGINE_STATUS"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/astero.md"
+source = "python"
+group = "spyres.astero"
+name = "jax_kernels"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "JAX_ENGINE_STATUS"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_bh_spin_and_edd_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_edot_tidal_hut_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_j_orb_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_jdot_gr_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_jdot_mb_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_ritter_mdot_thin_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_rl_relative_gap_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "eval_rlobe_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "period_from_separation_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "separation_from_j_orb_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "separation_from_period_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/binary.md"
+source = "python"
+group = "spyres.binary"
+name = "solve_roche_lobe_mdot_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.net"
+name = "eval_net_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "eval_fl_epsnuc_3alf_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "eval_reaclib_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "jax_kernels"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "screen_chugunov_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "screen_extended_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/nuclear.md"
+source = "python"
+group = "spyres.rates"
+name = "screen_salpeter_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/numerics.md"
+source = "python"
+group = "spyres.mtx"
+name = "SolverMode"
+reason = "Experimental JAX Parallel Cyclic Reduction solver (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/numerics.md"
+source = "python"
+group = "spyres.mtx"
+name = "pcr"
+reason = "Experimental JAX Parallel Cyclic Reduction solver (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/numerics.md"
+source = "python"
+group = "spyres.mtx"
+name = "solve_block_tridiag_pcr"
+reason = "Experimental JAX Parallel Cyclic Reduction solver (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/numerics.md"
+source = "python"
+group = "spyres.mtx"
+name = "solve_block_tridiag_rust_ffi"
+reason = "Experimental JAX Parallel Cyclic Reduction solver (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/opacity-atm-colors.md"
+source = "python"
+group = "spyres.atm"
+name = "eval_paczynski_gradr_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/opacity-atm-colors.md"
+source = "python"
+group = "spyres.atm"
+name = "eval_t_tau_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/opacity-atm-colors.md"
+source = "python"
+group = "spyres.atm"
+name = "eval_table_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "JAX_ENGINE_STATUS"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "compute_rsp2_uq_face_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "compute_staggered_grid_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_burgers_velocities_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_caplan_ocp_dstar_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_convection_sigmas_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_dxdt_mix_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_dziembowski_variables_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_face_mlt_and_brunt_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_h211_timestep_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_hllc_face_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_hllc_surface_face_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_hydro_residuals_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_mesh_gval_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_omega_crit_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_optical_depth_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_phase_separation_shift_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_riemann_momentum_residual_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rotation_fp_ft_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rotational_mixing_zone_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rsp2_face_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rsp2_turbulent_eqn_residual_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rsp2_zone_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_rsp_hyd_fluxes_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_sobolev_feii_5169_tau_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_varcontrol_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "eval_winds_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "face_weights_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_diffusion_rot"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_evolve"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_hydro_pulse"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_kernels"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_rsp"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "jax_winds_mix"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "rsp2_flux_limiter_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "solve_henyey_linear_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."
+
+[[allow]]
+page = "docs/reference/api/star.md"
+source = "python"
+group = "spyres.star"
+name = "solve_stationary_rsp2_w_jax"
+reason = "Frozen pre-v0.5.0 JAX interface (#166); omitted from CPU user API docs."

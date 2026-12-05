@@ -271,4 +271,4 @@ with tempfile.TemporaryDirectory() as tmp:
     print(f"Emitted {len(plotter.frames)} live frame(s), latest={plotter.frames[0].latest_path.name}")
 ```
 
-For the full mapping of upstream `pgstar.defaults`, `pgbinary.defaults`, and `astero_pgstar.defaults` panels, see [PGSTAR Coverage](../benchmarks/pgstar-coverage.md) and [I/O, Plotting, and Benchmark API](../api/io-plotting-bench.md).
+For the full mapping of upstream `pgstar.defaults`, `pgbinary.defaults`, and `astero_pgstar.defaults` panels, see [PGSTAR Coverage](../benchmarks/pgstar-coverage.md) and [I/O, Plotting, and Benchmark API](../reference/api/io-plotting.md).

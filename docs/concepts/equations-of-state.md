@@ -52,4 +52,4 @@ Hydrostatic surface boundaries, mass-loss remapping, and shock Riemann solvers o
 - **$(P_{\mathrm{gas}}, T)$ inversion:** Solves for $\ln \rho$ at fixed gas pressure and temperature while holding $P_{\mathrm{rad}} = a T^4 / 3$ separate.
 - **$(\gamma, e)$ inversion:** Solves simultaneously for $(\ln \rho, \ln T)$ from specific internal energy and $\gamma \equiv P_{\mathrm{gas}} / (\rho e)$ for implicit hydrodynamics.
 
-To inspect function signatures and EOS configuration controls, see the [`eos` API](../api/eos.md) and [defaults reference](../reference/defaults.md).
+To inspect function signatures and EOS configuration controls, see the [`eos` API](../reference/api/eos.md) and [defaults reference](../reference/defaults.md).

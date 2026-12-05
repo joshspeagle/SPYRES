@@ -9,13 +9,13 @@ Stellar evolution couples hydrostatic force balance, thermodynamics, energy tran
 
 | Domain | Core physics | Key models and equations | API reference |
 | :--- | :--- | :--- | :--- |
-| [Stellar structure](stellar-structure.md) | 1D Lagrangian shell equations | Hydrostatics, energy balance, mesh, HLLC hydrodynamics | [`star`](../api/star.md) |
-| [Equations of state](equations-of-state.md) | Helmholtz free energy derivatives | Ideal, `HELM`, `PC`, `Skye`, `OPAL-SCVH`, `FreeEOS`, `CMS` | [`eos`](../api/eos.md) |
-| [Opacities and atmospheres](opacities-and-atmospheres.md) | Radiative transport and boundaries | Rosseland `kap`, `op_mono`, `atm` $T(\tau)$, Kurucz `colors` | [`opacity-atm-colors`](../api/opacity-atm-colors.md) |
-| [Nuclear burning](nuclear-burning.md) | Reactions, screening, and neutrinos | `chem`, `ionization`, REACLIB `rates`, `net`, Itoh `neu` | [`nuclear`](../api/nuclear.md) |
-| [Mixing and rotation](mixing-and-rotation.md) | Turbulent transport and settling | Cox MLT, Kuhfuss TDC, Burgers diffusion, Spruit-Tayler | [`star`](../api/star.md) |
-| [Binary evolution](binaries.md) | Mass transfer and orbital torques | Eggleton, Ritter, Kolb, tides, GR, magnetic braking | [`binary`](../api/binary.md) |
-| [Asteroseismology](asteroseismology.md) | Pulsation modes and fitting | ADIPLS, GYRE, surface corrections, separation ratios | [`astero`](../api/astero.md) |
+| [Stellar structure](stellar-structure.md) | 1D Lagrangian shell equations | Hydrostatics, energy balance, mesh, HLLC hydrodynamics | [`star`](../reference/api/star.md) |
+| [Equations of state](equations-of-state.md) | Helmholtz free energy derivatives | Ideal, `HELM`, `PC`, `Skye`, `OPAL-SCVH`, `FreeEOS`, `CMS` | [`eos`](../reference/api/eos.md) |
+| [Opacities and atmospheres](opacities-and-atmospheres.md) | Radiative transport and boundaries | Rosseland `kap`, `op_mono`, `atm` $T(\tau)$, Kurucz `colors` | [`opacity-atm-colors`](../reference/api/opacity-atm-colors.md) |
+| [Nuclear burning](nuclear-burning.md) | Reactions, screening, and neutrinos | `chem`, `ionization`, REACLIB `rates`, `net`, Itoh `neu` | [`nuclear`](../reference/api/nuclear.md) |
+| [Mixing and rotation](mixing-and-rotation.md) | Turbulent transport and settling | Cox MLT, Kuhfuss TDC, Burgers diffusion, Spruit-Tayler | [`star`](../reference/api/star.md) |
+| [Binary evolution](binaries.md) | Mass transfer and orbital torques | Eggleton, Ritter, Kolb, tides, GR, magnetic braking | [`binary`](../reference/api/binary.md) |
+| [Asteroseismology](asteroseismology.md) | Pulsation modes and fitting | ADIPLS, GYRE, surface corrections, separation ratios | [`astero`](../reference/api/astero.md) |
 
 ## How the physics couples
 
