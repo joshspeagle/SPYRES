@@ -11,6 +11,8 @@ from typing import Any
 from spyres.testing.harness import case_manifest, gap_markers, report_inventory
 from spyres.testing.inventory import (
     port_manifest,
+    routine_inventory,
+    routine_table,
     taxonomy_types,
     test_taxonomy,
 )
@@ -143,10 +145,25 @@ def collect_module_coverage(
         counts[entry.module][entry.status.value] += entry.upstream_lines
         file_counts[entry.module] += 1
 
+    inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+    rt_modules: dict[str, dict[str, Any]] = {}
+    if inv_path.is_file():
+        inv = routine_inventory.load_inventory(inv_path)
+        rt = routine_table.build_table(
+            manifest,
+            inv,
+            repo_root,
+            oracle_ids=(set(), set()),
+            gaps=[],
+        )
+        rt_modules = rt["modules"]
+
     rows: list[dict[str, Any]] = []
     for mod in port_manifest.MODULE_ORDER:
         d = counts[mod]
         up_loc = sum(d.values())
+        is_deferred = mod in port_manifest.DEFERRED_SCOPE_MODULES
+        rt_mod = rt_modules.get(mod, {})
         ported_loc = (
             d[st_enum.PORTED_UNVERIFIED.value]
             + d[st_enum.KERNEL_REFERENCE_VECTORS.value]
@@ -170,6 +187,17 @@ def collect_module_coverage(
                     st_enum.KERNEL_REFERENCE_VECTORS.value
                 ],
                 "case_level_evidence": d[st_enum.CASE_LEVEL_EVIDENCE.value],
+                "deferred_scope": up_loc if is_deferred else 0,
+                "routines_total": int(rt_mod.get("routines", 0)),
+                "routines_deferred_scope": int(
+                    rt_mod.get("routines_deferred_scope", 0)
+                ),
+                "lines_deferred_scope": int(
+                    rt_mod.get("lines_deferred_scope", 0)
+                ),
+                "routines_na": int(rt_mod.get("routines_na", 0)),
+                "lines_na": int(rt_mod.get("lines_na", 0)),
+                "routines_unmapped": int(rt_mod.get("routines_unmapped", 0)),
                 "ported_total": ported_loc,
                 "verified_total": verified_loc,
                 "pct_ported": (
@@ -199,6 +227,8 @@ def collect_module_coverage(
     )
     return {
         "rows": rows,
+        "deferred_scope_modules": sorted(port_manifest.DEFERRED_SCOPE_MODULES),
+        "deferred_scope_issues": dict(port_manifest.DEFERRED_SCOPE_ISSUES),
         "plotting_panels": _collect_plotting_panel_counts(manifest, repo_root),
         "infrastructure_lines": {
             "rust_bridge_testing_bench": infra_rs,

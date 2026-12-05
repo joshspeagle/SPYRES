@@ -1,12 +1,12 @@
 {
- "claims": 114,
- "claims_verified": 100,
+ "claims": 112,
+ "claims_verified": 98,
  "not_counted_only_on_scope_or_precision": [
   "neu/private/mod_neu.f90::ifermi12",
   "neu/private/mod_neu.f90::zfermim12",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 67,
+ "routines_claimed": 65,
  "routines_exact": [
   "eos/private/eos_blend.f90::is_contained",
   "eos/private/eos_blend.f90::min_distance_to_polygon",
@@ -109,8 +109,6 @@
   ]
  },
  "routines_print": [
-  "const/public/const_def.f90::do_const_init",
-  "const/public/const_lib.f90::const_init",
   "eos/private/eos_helm_eval.f90::get_helm_for_eosdt",
   "eos/private/eoscms_eval.f90::get_CMS_for_eosdt",
   "eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results",

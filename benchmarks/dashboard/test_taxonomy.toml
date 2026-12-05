@@ -331,16 +331,6 @@ module = "const"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 const/test/test_output pinned double-precision constants"
 
-[[tests.oracles]]
-reference = "tests/fixtures/golden/const/test_output.txt"
-precision = "print"
-tolerance = "1e-15"
-consts = ["expected"]
-routines = [
-  "const/public/const_def.f90::do_const_init",
-  "const/public/const_lib.f90::const_init",
-]
-
 [[tests]]
 path = "crates/spyres-crlibm-sys/tests/vendored_hashes/main.rs"
 language = "rust"

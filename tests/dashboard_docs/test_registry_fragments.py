@@ -396,3 +396,24 @@ def test_star_unit_test_and_case_gap_routing() -> None:
     rendered = merge_registries.dump_known_gaps(entries)
     assert 'suite = "binary"' in rendered
     assert 'gap_kind = "diverged"' in rendered
+
+
+def test_port_status_na_fragments_and_allowlist_shrink() -> None:
+    """N/A fragments include const/plotting/star_data; allowlist clears."""
+    na_dir = _REPO_ROOT / "benchmarks" / "dashboard" / "port_status_na"
+    for stem in ("const", "plotting", "star_data"):
+        assert (na_dir / f"{stem}.toml").is_file()
+    allow_const = (
+        _REPO_ROOT
+        / "benchmarks"
+        / "dashboard"
+        / "routine_map_allowlist"
+        / "const.toml"
+    )
+    assert not allow_const.exists()
+    assert (
+        merge_registries.merge_registry(
+            "port_status_na", _REPO_ROOT, check=True, quiet=True
+        )
+        == 0
+    )
