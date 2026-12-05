@@ -403,18 +403,7 @@
       ]
     }
   ],
-  "open_pull_requests": [
-    {
-      "number": 1129,
-      "title": "[Phase B / B0-fast-num] Audit and map numeric and utility routines (#1101)",
-      "draft": false
-    },
-    {
-      "number": 1142,
-      "title": "[Phase B / B0-fast-scope] Add deferred-scope category and N/A declarations (#1105)",
-      "draft": false
-    }
-  ],
+  "open_pull_requests": [],
   "deferred_169": [
     {
       "number": 175,
