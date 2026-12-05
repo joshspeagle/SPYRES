@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from spyres.testing.inventory import _oracle_provenance, port_manifest
@@ -45,7 +45,7 @@ PARSER_UNIT_ALLOWLIST: frozenset[str] = frozenset(
 )
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class TestFileRecord:
     """Single classified test file entry in `test_taxonomy.toml`."""
 
@@ -68,7 +68,7 @@ class TestFileRecord:
         return tuple(seen)
 
 
-@dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True)
 class TestTaxonomy:
     """Parsed `test_taxonomy.toml` catalog."""
 
@@ -241,6 +241,8 @@ def _dump_oracle(oracle: _oracle_provenance.OracleEntry) -> list[str]:
     lines.append(f"precision = {_toml_quote(oracle.precision)}")
     if oracle.tolerance:
         lines.append(f"tolerance = {_toml_quote(oracle.tolerance)}")
+    if oracle.reason:
+        lines.append(f"reason = {_toml_quote(oracle.reason)}")
     if oracle.consts:
         lines.extend(_toml_list("consts", oracle.consts))
     lines.extend(_toml_list("routines", tuple(sorted(oracle.routines))))

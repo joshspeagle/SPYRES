@@ -17,13 +17,6 @@
         "ported_unverified": 37306,
         "kernel_reference_vectors": 5640,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 2176,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 73,
-        "lines_na": 1858,
-        "routines_unmapped": 910,
         "ported_total": 42946,
         "verified_total": 5640,
         "pct_ported": 35.6,
@@ -41,13 +34,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 5,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 5,
-        "lines_na": 49,
-        "routines_unmapped": 0,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -65,13 +51,6 @@
         "ported_unverified": 2181,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 218,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 11,
-        "lines_na": 367,
-        "routines_unmapped": 91,
         "ported_total": 2181,
         "verified_total": 0,
         "pct_ported": 18.7,
@@ -89,13 +68,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 189,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 20,
-        "lines_na": 302,
-        "routines_unmapped": 76,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -113,13 +85,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 326,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 218,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -137,13 +102,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 311,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 220,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -161,13 +119,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 195,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 76,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -185,13 +136,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 477,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 281,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -209,13 +153,6 @@
         "ported_unverified": 1832,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 15,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 3,
         "ported_total": 1832,
         "verified_total": 0,
         "pct_ported": 83.9,
@@ -233,13 +170,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 93,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 93,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -257,13 +187,6 @@
         "ported_unverified": 1352,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 25,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 0,
         "ported_total": 1352,
         "verified_total": 0,
         "pct_ported": 66.5,
@@ -281,13 +204,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 67,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 67,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -305,13 +221,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 67,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 67,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -329,13 +238,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 89,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 89,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -353,13 +255,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 273,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 266,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -377,13 +272,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 163,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 163,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -401,13 +289,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 111,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 111,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -425,13 +306,6 @@
         "ported_unverified": 120,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 82,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 80,
         "ported_total": 120,
         "verified_total": 0,
         "pct_ported": 0.9,
@@ -449,13 +323,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 927,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 927,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -473,13 +340,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 35,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 35,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -497,13 +357,6 @@
         "ported_unverified": 256,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 2,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 2,
-        "lines_na": 48,
-        "routines_unmapped": 0,
         "ported_total": 256,
         "verified_total": 0,
         "pct_ported": 100.0,
@@ -521,13 +374,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 150,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 150,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -545,13 +391,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 983,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 700,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -569,13 +408,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 221,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 175,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -593,13 +425,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 62117,
-        "routines_total": 238,
-        "routines_deferred_scope": 238,
-        "lines_deferred_scope": 39716,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 0,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -617,13 +442,6 @@
         "ported_unverified": 0,
         "kernel_reference_vectors": 0,
         "case_level_evidence": 0,
-        "deferred_scope": 0,
-        "routines_total": 559,
-        "routines_deferred_scope": 0,
-        "lines_deferred_scope": 0,
-        "routines_na": 559,
-        "lines_na": 25133,
-        "routines_unmapped": 0,
         "ported_total": 0,
         "verified_total": 0,
         "pct_ported": 0.0,
@@ -632,19 +450,13 @@
         "python_jax_lines": 12579
       }
     ],
-    "deferred_scope_modules": [
-      "stella"
-    ],
-    "deferred_scope_issues": {
-      "stella": "#172"
-    },
     "plotting_panels": {
       "spyres_plot_builders": 34,
       "upstream_panel_modules": 46
     },
     "infrastructure_lines": {
       "rust_bridge_testing_bench": 25374,
-      "python_testing_bench": 42562
+      "python_testing_bench": 43625
     }
   },
   "numerics": {
@@ -1504,7 +1316,7 @@
   },
   "test_taxonomy": {
     "total_files": 398,
-    "total_tests": 2620,
+    "total_tests": 2626,
     "by_kind": {
       "oracle": {
         "files": 146
@@ -1523,7 +1335,7 @@
       },
       "python": {
         "files": 129,
-        "tests": 1223
+        "tests": 1229
       }
     },
     "mislabeled_count": 2,
@@ -1541,10 +1353,12 @@
         "mislabel_reason": "#563: W4 audit found no real-MESA 26.4.1 oracle comparison; rename away from restricted vocabulary under W4 (#563)"
       }
     ],
-    "mapped_routines_total": 2295,
-    "listed_oracle_routines_total": 65,
-    "listed_oracle_routines_pct": 2.8,
+    "mapped_routines_total": 2297,
+    "listed_oracle_routines_total": 67,
+    "listed_oracle_routines_pct": 2.9,
     "listed_oracle_routine_ids": [
+      "const/public/const_def.f90::do_const_init",
+      "const/public/const_lib.f90::const_init",
       "eos/private/eos_blend.f90::is_contained",
       "eos/private/eos_blend.f90::min_distance_to_polygon",
       "eos/private/eos_helm_eval.f90::get_helm_for_eosdt",
@@ -1848,9 +1662,9 @@
         "total_files": 2,
         "total_tests": 9,
         "mislabeled_files": 0,
-        "mapped_routines": 0,
-        "listed_oracle_routines": 0,
-        "listed_oracle_routines_pct": 0.0
+        "mapped_routines": 2,
+        "listed_oracle_routines": 2,
+        "listed_oracle_routines_pct": 100.0
       },
       {
         "module": "utils",
@@ -1906,7 +1720,7 @@
         "invariant_files": 64,
         "regression_files": 1,
         "total_files": 67,
-        "total_tests": 761,
+        "total_tests": 767,
         "mislabeled_files": 0,
         "mapped_routines": 0,
         "listed_oracle_routines": 0,
@@ -2326,8 +2140,8 @@
         "draft": false
       },
       {
-        "number": 1130,
-        "title": "[Phase B / BX-2] Declarative oracle recipe schema and provenance gate (#1103)",
+        "number": 1142,
+        "title": "[Phase B / B0-fast-scope] Add deferred-scope category and N/A declarations (#1105)",
         "draft": false
       }
     ],
@@ -5918,6 +5732,105 @@
           "area: numerics",
           "bug"
         ]
+      },
+      {
+        "number": 1131,
+        "title": "[Parity] interp_1d eval (interp_value*, interp_values*, remesh wrappers): locate_clamped_interval binary search and validate_eval_inputs reject non-monotonic/NaN inputs accepted upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1132,
+        "title": "[Parity] interp_1d integrate_values adds validate_eval_inputs/IntegrationDomainError checks and poly_antideriv reassociates quartic term",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1133,
+        "title": "[Parity] interp_1d Steffen builders (interp_pm*, mk_pm*, interp_4pt_pm) reject nx<2, non-finite values, and sign reversals accepted upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1134,
+        "title": "[Parity] interp_1d mp limiters (minmod1, median1, interp_m3*) swallow NaN via f64::min and reject nx<2/non-finite grids",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1135,
+        "title": "[Parity] mtx block_tridiag and lu_factored_square_* reject zero dims/oversized slices, drop lda stride, and mutate before 0-based pivot error",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1136,
+        "title": "[Parity] mtx band conversions (dense_to_band, band_to_dense, band_to_col_sparse*) reject n==0/ndim<n/ldab and truncate buffer zeroing",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1137,
+        "title": "[Parity] mtx band_to_row_sparse* substitutes serial single-pass loop for 4-chunk OpenMP do_chunk_band_to_row_sparse",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1138,
+        "title": "[Parity] mtx band_multiply_xa, multiply_xa*, and clip_block* reject n==0/small-n bands/oversized slices and forbid c/b aliasing",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1139,
+        "title": "[Parity] mtx sparse<->dense/band conversions reject n==0/ndim<n/ml+mu+1>n, drop failing ierr=j/i index, and omit invalid-format fallback",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1140,
+        "title": "[Parity] mtx find_loc_in_* rejects out-of-range inner/ptr bounds instead of ierr=-1 and probes hint=0",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1141,
+        "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, zero right preconditioner, and oversized slices vs infallible upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
       }
     ]
   },
@@ -9019,6 +8932,19 @@
     {
       "date_utc": "2026-12-05",
       "commit": "4aaf25b7",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "110a5aa3",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_verified_pct": "1.1",
