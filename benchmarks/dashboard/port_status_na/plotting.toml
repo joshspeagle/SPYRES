@@ -1,0 +1,5033 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'plotting' (merged by merge_registries).
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "astero_pgstar_plots_info"
+parent = ""
+first = 30
+last = 82
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "echelle_plot"
+parent = ""
+first = 85
+last = 106
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "do_echelle_plot_in_grid"
+parent = ""
+first = 109
+last = 116
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "do_echelle_plot"
+parent = ""
+first = 119
+last = 356
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "show_obs"
+parent = "do_echelle_plot"
+first = 307
+last = 315
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "show_model"
+parent = "do_echelle_plot"
+first = 317
+last = 354
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "ratios_plot"
+parent = ""
+first = 359
+last = 380
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "do_ratios_plot_in_grid"
+parent = ""
+first = 383
+last = 390
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "do_ratios_plot"
+parent = ""
+first = 393
+last = 611
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "show_r01"
+parent = "do_ratios_plot"
+first = 550
+last = 568
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "show_r10"
+parent = "do_ratios_plot"
+first = 570
+last = 588
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "show_r02"
+parent = "do_ratios_plot"
+first = 590
+last = 609
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots.f90"
+routine = "write_plot_to_file"
+parent = ""
+first = 614
+last = 643
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots_stub.f90"
+routine = "astero_pgstar_plots_info"
+parent = ""
+first = 29
+last = 33
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "astero/private/pgstar_astero_plots_stub.f90"
+routine = "write_plot_to_file"
+parent = ""
+first = 36
+last = 43
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/other/pgbinary_decorator.f90"
+routine = "null_pgbinary_decorator"
+parent = ""
+first = 36
+last = 45
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY decorator callback hook for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_ctrls_io.f90"
+routine = "read_pgbinary"
+parent = ""
+first = 1367
+last = 1378
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_ctrls_io.f90"
+routine = "read_pgbinary_file"
+parent = ""
+first = 1381
+last = 1437
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_ctrls_io.f90"
+routine = "store_pgbinary_controls"
+parent = ""
+first = 1440
+last = 2835
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_ctrls_io.f90"
+routine = "set_default_pgbinary_controls"
+parent = ""
+first = 2838
+last = 2842
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "start_new_run_for_pgbinary"
+parent = ""
+first = 35
+last = 40
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "restart_run_for_pgbinary"
+parent = ""
+first = 43
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "read_pgbinary_controls"
+parent = ""
+first = 51
+last = 56
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "read_pgbinary_inlist"
+parent = ""
+first = 59
+last = 65
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "update_pgbinary_plots"
+parent = ""
+first = 67
+last = 75
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_create_file_name"
+parent = ""
+first = 78
+last = 84
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_write_plot_to_file"
+parent = ""
+first = 87
+last = 95
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_show_pgbinary_annotations"
+parent = ""
+first = 98
+last = 106
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_start_new_run_for_pgbinary"
+parent = ""
+first = 109
+last = 124
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_restart_run_for_pgbinary"
+parent = ""
+first = 127
+last = 154
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_read_pgbinary_controls"
+parent = ""
+first = 157
+last = 169
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "set_win_file_data"
+parent = ""
+first = 172
+last = 770
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "do_pgbinary_plots"
+parent = ""
+first = 773
+last = 823
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "failed"
+parent = "do_pgbinary_plots"
+first = 815
+last = 821
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "onScreen_Plots"
+parent = ""
+first = 827
+last = 907
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "failed"
+parent = "onScreen_Plots"
+first = 899
+last = 905
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "update_pgbinary_history_file"
+parent = ""
+first = 910
+last = 951
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "read_pgbinary_data"
+parent = ""
+first = 954
+last = 1011
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "update_pgbinary_data"
+parent = ""
+first = 1014
+last = 1059
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "get_hist_values"
+parent = "update_pgbinary_data"
+first = 1042
+last = 1056
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_full.f90"
+routine = "shutdown_pgbinary"
+parent = ""
+first = 1061
+last = 1069
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid1_plot"
+parent = ""
+first = 32
+last = 56
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid2_plot"
+parent = ""
+first = 59
+last = 83
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid3_plot"
+parent = ""
+first = 86
+last = 110
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid4_plot"
+parent = ""
+first = 113
+last = 137
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid5_plot"
+parent = ""
+first = 140
+last = 164
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid6_plot"
+parent = ""
+first = 167
+last = 191
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid7_plot"
+parent = ""
+first = 194
+last = 218
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid8_plot"
+parent = ""
+first = 221
+last = 245
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "grid9_plot"
+parent = ""
+first = 248
+last = 272
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_grid.f90"
+routine = "Grid_plot"
+parent = ""
+first = 275
+last = 572
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track1_plot"
+parent = ""
+first = 32
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track1_plot"
+parent = ""
+first = 51
+last = 92
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track2_plot"
+parent = ""
+first = 95
+last = 111
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track2_plot"
+parent = ""
+first = 114
+last = 155
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track3_plot"
+parent = ""
+first = 158
+last = 174
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track3_plot"
+parent = ""
+first = 177
+last = 218
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track4_plot"
+parent = ""
+first = 221
+last = 237
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track4_plot"
+parent = ""
+first = 240
+last = 281
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track5_plot"
+parent = ""
+first = 284
+last = 300
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track5_plot"
+parent = ""
+first = 303
+last = 344
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track6_plot"
+parent = ""
+first = 347
+last = 363
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track6_plot"
+parent = ""
+first = 366
+last = 407
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track7_plot"
+parent = ""
+first = 410
+last = 426
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track7_plot"
+parent = ""
+first = 429
+last = 470
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track8_plot"
+parent = ""
+first = 473
+last = 489
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track8_plot"
+parent = ""
+first = 492
+last = 533
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "History_Track9_plot"
+parent = ""
+first = 536
+last = 552
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_History_Track9_plot"
+parent = ""
+first = 555
+last = 596
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "null_decorate"
+parent = ""
+first = 599
+last = 603
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "do_Hist_Track"
+parent = ""
+first = 606
+last = 823
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_hist_track.f90"
+routine = "show_file_track"
+parent = "do_Hist_Track"
+first = 798
+last = 820
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels1_plot"
+parent = ""
+first = 32
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels1_plot"
+parent = ""
+first = 51
+last = 89
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels2_plot"
+parent = ""
+first = 92
+last = 108
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels2_plot"
+parent = ""
+first = 111
+last = 149
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels3_plot"
+parent = ""
+first = 152
+last = 168
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels3_plot"
+parent = ""
+first = 171
+last = 209
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels4_plot"
+parent = ""
+first = 212
+last = 228
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels4_plot"
+parent = ""
+first = 231
+last = 269
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels5_plot"
+parent = ""
+first = 272
+last = 288
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels5_plot"
+parent = ""
+first = 291
+last = 329
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels6_plot"
+parent = ""
+first = 332
+last = 348
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels6_plot"
+parent = ""
+first = 351
+last = 389
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels7_plot"
+parent = ""
+first = 392
+last = 408
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels7_plot"
+parent = ""
+first = 411
+last = 449
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels8_plot"
+parent = ""
+first = 452
+last = 468
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels8_plot"
+parent = ""
+first = 471
+last = 509
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "History_Panels9_plot"
+parent = ""
+first = 512
+last = 528
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_History_Panels9_plot"
+parent = ""
+first = 531
+last = 569
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "do_history_panels_plot"
+parent = ""
+first = 572
+last = 911
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_history_panels.f90"
+routine = "get1_yvec"
+parent = "do_history_panels_plot"
+first = 904
+last = 908
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "create_pgbinary_file_name"
+parent = ""
+first = 26
+last = 33
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_write_plot_to_file"
+parent = ""
+first = 36
+last = 44
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "show_pgbinary_annotations"
+parent = ""
+first = 47
+last = 56
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_box"
+parent = ""
+first = 59
+last = 65
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_title"
+parent = ""
+first = 68
+last = 79
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_xaxis_label"
+parent = ""
+first = 82
+last = 93
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_left_yaxis_label"
+parent = ""
+first = 96
+last = 107
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_right_yaxis_label"
+parent = ""
+first = 110
+last = 121
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_left_axis_label_pgmtxt"
+parent = ""
+first = 124
+last = 137
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_right_axis_label_pgmtxt"
+parent = ""
+first = 140
+last = 153
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_model_number"
+parent = ""
+first = 156
+last = 161
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "pgbinary_show_age"
+parent = ""
+first = 164
+last = 169
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_lib.f90"
+routine = "binary_shutdown_pgbinary"
+parent = ""
+first = 172
+last = 182
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "Orbit_plot"
+parent = ""
+first = 31
+last = 47
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "do_Orbit_plot"
+parent = ""
+first = 50
+last = 60
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "orbit_panel"
+parent = ""
+first = 63
+last = 296
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "xl1_fit"
+parent = "orbit_panel"
+first = 250
+last = 261
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "Psi_fit"
+parent = "orbit_panel"
+first = 263
+last = 271
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "roche"
+parent = "orbit_panel"
+first = 273
+last = 279
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_orbit.f90"
+routine = "f"
+parent = "orbit_panel"
+first = 281
+last = 294
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "Star1_plot"
+parent = ""
+first = 31
+last = 46
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "do_Star1_plot"
+parent = ""
+first = 48
+last = 60
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "Star2_plot"
+parent = ""
+first = 62
+last = 77
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "do_Star2_plot"
+parent = ""
+first = 79
+last = 91
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "do_star_plot"
+parent = ""
+first = 93
+last = 615
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_star.f90"
+routine = "plot_case"
+parent = "do_star_plot"
+first = 225
+last = 613
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "start_new_run_for_pgbinary"
+parent = ""
+first = 32
+last = 37
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "restart_run_for_pgbinary"
+parent = ""
+first = 40
+last = 45
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "read_pgbinary_controls"
+parent = ""
+first = 48
+last = 53
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "read_pgbinary_inlist"
+parent = ""
+first = 56
+last = 62
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "update_pgbinary_plots"
+parent = ""
+first = 64
+last = 70
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_create_file_name"
+parent = ""
+first = 73
+last = 78
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_write_plot_to_file"
+parent = ""
+first = 82
+last = 89
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_show_pgbinary_annotations"
+parent = ""
+first = 92
+last = 98
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_start_new_run_for_pgbinary"
+parent = ""
+first = 101
+last = 109
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_restart_run_for_pgbinary"
+parent = ""
+first = 112
+last = 118
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_read_pgbinary_controls"
+parent = ""
+first = 121
+last = 127
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "set_win_file_data"
+parent = ""
+first = 130
+last = 135
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "do_pgbinary_plots"
+parent = ""
+first = 138
+last = 151
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "onScreen_Plots"
+parent = ""
+first = 155
+last = 170
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "update_pgbinary_history_file"
+parent = ""
+first = 173
+last = 187
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "read_pgbinary_data"
+parent = ""
+first = 190
+last = 204
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "update_pgbinary_data"
+parent = ""
+first = 207
+last = 218
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_stub.f90"
+routine = "shutdown_pgbinary"
+parent = ""
+first = 220
+last = 223
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary1_plot"
+parent = ""
+first = 32
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary1_plot"
+parent = ""
+first = 51
+last = 63
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary2_plot"
+parent = ""
+first = 66
+last = 82
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary2_plot"
+parent = ""
+first = 85
+last = 97
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary3_plot"
+parent = ""
+first = 100
+last = 116
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary3_plot"
+parent = ""
+first = 119
+last = 131
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary4_plot"
+parent = ""
+first = 134
+last = 150
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary4_plot"
+parent = ""
+first = 153
+last = 165
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary5_plot"
+parent = ""
+first = 168
+last = 184
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary5_plot"
+parent = ""
+first = 187
+last = 199
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary6_plot"
+parent = ""
+first = 202
+last = 218
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary6_plot"
+parent = ""
+first = 221
+last = 233
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary7_plot"
+parent = ""
+first = 236
+last = 252
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary7_plot"
+parent = ""
+first = 255
+last = 267
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary8_plot"
+parent = ""
+first = 270
+last = 286
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary8_plot"
+parent = ""
+first = 289
+last = 301
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Text_Summary9_plot"
+parent = ""
+first = 304
+last = 320
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "do_Text_Summary9_plot"
+parent = ""
+first = 323
+last = 335
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "Summary_plot"
+parent = ""
+first = 338
+last = 444
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary.f90"
+routine = "show_column"
+parent = "Summary_plot"
+first = 387
+last = 441
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "summary_history_plot"
+parent = ""
+first = 32
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "do_summary_history_plot"
+parent = ""
+first = 55
+last = 282
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "plot"
+parent = "do_summary_history_plot"
+first = 140
+last = 236
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "get1_yvec"
+parent = "do_summary_history_plot"
+first = 239
+last = 243
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "summary_history_line"
+parent = "do_summary_history_plot"
+first = 246
+last = 254
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_summary_history.f90"
+routine = "summary_history_line_legend"
+parent = "do_summary_history_plot"
+first = 257
+last = 279
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "add_to_pgbinary_hist"
+parent = ""
+first = 37
+last = 60
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "pgbinary_clear"
+parent = ""
+first = 63
+last = 83
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "init_pgbinary"
+parent = ""
+first = 86
+last = 98
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "check_window"
+parent = ""
+first = 100
+last = 125
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "check_file"
+parent = ""
+first = 128
+last = 153
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "create_file_name"
+parent = ""
+first = 156
+last = 176
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "write_plot_to_file"
+parent = ""
+first = 179
+last = 198
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "open_device"
+parent = ""
+first = 201
+last = 239
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "count_hist_points"
+parent = ""
+first = 242
+last = 255
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "get1_hist_yvec"
+parent = ""
+first = 258
+last = 286
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "set_hist_points_steps"
+parent = ""
+first = 289
+last = 317
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "get_hist_index"
+parent = ""
+first = 320
+last = 333
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "get_hist_points"
+parent = ""
+first = 336
+last = 363
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_annotations"
+parent = ""
+first = 366
+last = 390
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_box_pgbinary"
+parent = ""
+first = 393
+last = 405
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "draw_rect"
+parent = ""
+first = 408
+last = 419
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_grid_title_pgbinary"
+parent = ""
+first = 422
+last = 436
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_title_pgbinary"
+parent = ""
+first = 439
+last = 453
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_title_label_pgmtxt_pgbinary"
+parent = ""
+first = 456
+last = 466
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_xaxis_label_pgbinary"
+parent = ""
+first = 469
+last = 480
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_xaxis_label_pgmtxt_pgbinary"
+parent = ""
+first = 483
+last = 493
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_left_yaxis_label_pgbinary"
+parent = ""
+first = 496
+last = 507
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_right_yaxis_label_pgbinary"
+parent = ""
+first = 510
+last = 521
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_left_yaxis_label_pgmtxt_pgbinary"
+parent = ""
+first = 524
+last = 537
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_right_yaxis_label_pgmtxt_pgbinary"
+parent = ""
+first = 540
+last = 553
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_model_number_pgbinary"
+parent = ""
+first = 556
+last = 568
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_age_pgbinary"
+parent = ""
+first = 571
+last = 653
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "read_values_from_file"
+parent = ""
+first = 656
+last = 686
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/pgbinary_support.f90"
+routine = "show_pgbinary_decorator"
+parent = ""
+first = 689
+last = 708
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/pgstar_decorator.f90"
+routine = "null_pgstar_decorator"
+parent = ""
+first = 36
+last = 45
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY decorator callback hook for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "abundance_plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "do_abundance_plot"
+parent = ""
+first = 55
+last = 71
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "do_abundance_panel"
+parent = ""
+first = 74
+last = 401
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "plot"
+parent = "do_abundance_panel"
+first = 142
+last = 268
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "do_all"
+parent = "do_abundance_panel"
+first = 271
+last = 297
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "do1"
+parent = "do_abundance_panel"
+first = 300
+last = 325
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "set_line_style"
+parent = "do_abundance_panel"
+first = 328
+last = 339
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "abundance_line"
+parent = "do_abundance_panel"
+first = 342
+last = 372
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_abundance.f90"
+routine = "abundance_line_legend"
+parent = "do_abundance_panel"
+first = 375
+last = 399
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude1_plot"
+parent = ""
+first = 31
+last = 47
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude1_plot"
+parent = ""
+first = 50
+last = 90
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude2_plot"
+parent = ""
+first = 93
+last = 109
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude2_plot"
+parent = ""
+first = 112
+last = 152
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude3_plot"
+parent = ""
+first = 155
+last = 171
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude3_plot"
+parent = ""
+first = 174
+last = 214
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude4_plot"
+parent = ""
+first = 217
+last = 233
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude4_plot"
+parent = ""
+first = 236
+last = 276
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude5_plot"
+parent = ""
+first = 279
+last = 295
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude5_plot"
+parent = ""
+first = 298
+last = 338
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude6_plot"
+parent = ""
+first = 341
+last = 357
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude6_plot"
+parent = ""
+first = 360
+last = 400
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude7_plot"
+parent = ""
+first = 403
+last = 419
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude7_plot"
+parent = ""
+first = 422
+last = 462
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude8_plot"
+parent = ""
+first = 465
+last = 481
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude8_plot"
+parent = ""
+first = 484
+last = 524
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "Color_Magnitude9_plot"
+parent = ""
+first = 527
+last = 543
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude9_plot"
+parent = ""
+first = 546
+last = 586
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "do_Color_Magnitude_plot"
+parent = ""
+first = 589
+last = 922
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "dealloc"
+parent = "do_Color_Magnitude_plot"
+first = 877
+last = 879
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "get1_yvec"
+parent = "do_Color_Magnitude_plot"
+first = 881
+last = 885
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_color_magnitude.f90"
+routine = "create_label"
+parent = "do_Color_Magnitude_plot"
+first = 887
+last = 920
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_colors.f90"
+routine = "set_device_colors"
+parent = ""
+first = 87
+last = 204
+category = "pgstar_plotting"
+reason = "PGPLOT colormap setup helper; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_ctrls_io.f90"
+routine = "read_pgstar"
+parent = ""
+first = 3062
+last = 3073
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_ctrls_io.f90"
+routine = "read_pgstar_file"
+parent = ""
+first = 3076
+last = 3135
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_ctrls_io.f90"
+routine = "store_pgstar_controls"
+parent = ""
+first = 3138
+last = 6240
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_ctrls_io.f90"
+routine = "set_default_pgstar_controls"
+parent = ""
+first = 6243
+last = 6692
+category = "pgstar_plotting"
+reason = "Reads and stores Fortran PGSTAR/PGBINARY controls for PGPLOT plotting; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dpg_dnu.f90"
+routine = "dPg_dnu_Plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dpg_dnu.f90"
+routine = "do_dPg_dnu_Plot"
+parent = ""
+first = 55
+last = 84
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dynamo.f90"
+routine = "Dynamo_plot"
+parent = ""
+first = 33
+last = 54
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dynamo.f90"
+routine = "do_Dynamo_plot"
+parent = ""
+first = 57
+last = 72
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dynamo.f90"
+routine = "do_Dynamo_panel"
+parent = ""
+first = 75
+last = 96
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dynamo.f90"
+routine = "Dyn_plot"
+parent = ""
+first = 99
+last = 312
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_dynamo.f90"
+routine = "plot"
+parent = "Dyn_plot"
+first = 158
+last = 309
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_create_file_name"
+parent = ""
+first = 33
+last = 39
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_write_plot_to_file"
+parent = ""
+first = 42
+last = 50
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_show_pgstar_annotations"
+parent = ""
+first = 53
+last = 61
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_start_new_run_for_pgstar"
+parent = ""
+first = 64
+last = 80
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_restart_run_for_pgstar"
+parent = ""
+first = 83
+last = 94
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_read_pgstar_controls"
+parent = ""
+first = 97
+last = 111
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "set_win_file_data"
+parent = ""
+first = 114
+last = 1274
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_pgstar_plots"
+parent = ""
+first = 1277
+last = 1338
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "failed"
+parent = "do_pgstar_plots"
+first = 1330
+last = 1336
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "onScreen_Plots"
+parent = ""
+first = 1342
+last = 1461
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "failed"
+parent = "onScreen_Plots"
+first = 1453
+last = 1459
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "update_pgstar_history_file"
+parent = ""
+first = 1464
+last = 1507
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "read_pgstar_data"
+parent = ""
+first = 1510
+last = 1567
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "update_pgstar_data"
+parent = ""
+first = 1570
+last = 1615
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "get_hist_values"
+parent = "update_pgstar_data"
+first = 1597
+last = 1613
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_set_xaxis_bounds"
+parent = ""
+first = 1618
+last = 1633
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "do_show_xaxis_by"
+parent = ""
+first = 1636
+last = 1641
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "shutdown_pgstar"
+parent = ""
+first = 1643
+last = 1685
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_full.f90"
+routine = "dealloc"
+parent = "shutdown_pgstar"
+first = 1676
+last = 1683
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid1_plot"
+parent = ""
+first = 30
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid1_plot"
+parent = ""
+first = 50
+last = 79
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid2_plot"
+parent = ""
+first = 81
+last = 99
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid2_plot"
+parent = ""
+first = 102
+last = 131
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid3_plot"
+parent = ""
+first = 134
+last = 152
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid3_plot"
+parent = ""
+first = 155
+last = 184
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid4_plot"
+parent = ""
+first = 187
+last = 205
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid4_plot"
+parent = ""
+first = 208
+last = 237
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid5_plot"
+parent = ""
+first = 240
+last = 258
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid5_plot"
+parent = ""
+first = 261
+last = 290
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid6_plot"
+parent = ""
+first = 293
+last = 311
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid6_plot"
+parent = ""
+first = 314
+last = 343
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid7_plot"
+parent = ""
+first = 346
+last = 364
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid7_plot"
+parent = ""
+first = 367
+last = 396
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid8_plot"
+parent = ""
+first = 399
+last = 417
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid8_plot"
+parent = ""
+first = 420
+last = 449
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "grid9_plot"
+parent = ""
+first = 451
+last = 469
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "do_grid9_plot"
+parent = ""
+first = 472
+last = 501
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_grid.f90"
+routine = "Grid_plot"
+parent = ""
+first = 504
+last = 1016
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track1_plot"
+parent = ""
+first = 31
+last = 47
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track1_plot"
+parent = ""
+first = 50
+last = 91
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track2_plot"
+parent = ""
+first = 94
+last = 110
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track2_plot"
+parent = ""
+first = 113
+last = 154
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track3_plot"
+parent = ""
+first = 157
+last = 173
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track3_plot"
+parent = ""
+first = 176
+last = 217
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track4_plot"
+parent = ""
+first = 220
+last = 236
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track4_plot"
+parent = ""
+first = 239
+last = 280
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track5_plot"
+parent = ""
+first = 283
+last = 299
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track5_plot"
+parent = ""
+first = 302
+last = 343
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track6_plot"
+parent = ""
+first = 346
+last = 362
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track6_plot"
+parent = ""
+first = 365
+last = 406
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track7_plot"
+parent = ""
+first = 409
+last = 425
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track7_plot"
+parent = ""
+first = 428
+last = 469
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track8_plot"
+parent = ""
+first = 472
+last = 488
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track8_plot"
+parent = ""
+first = 491
+last = 532
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "History_Track9_plot"
+parent = ""
+first = 535
+last = 551
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_History_Track9_plot"
+parent = ""
+first = 554
+last = 595
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "null_decorate"
+parent = ""
+first = 598
+last = 602
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "do_Hist_Track"
+parent = ""
+first = 605
+last = 836
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hist_track.f90"
+routine = "show_file_track"
+parent = "do_Hist_Track"
+first = 810
+last = 833
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels1_plot"
+parent = ""
+first = 31
+last = 47
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels1_plot"
+parent = ""
+first = 50
+last = 90
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels2_plot"
+parent = ""
+first = 93
+last = 110
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels2_plot"
+parent = ""
+first = 113
+last = 153
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels3_plot"
+parent = ""
+first = 156
+last = 172
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels3_plot"
+parent = ""
+first = 175
+last = 215
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels4_plot"
+parent = ""
+first = 218
+last = 234
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels4_plot"
+parent = ""
+first = 237
+last = 277
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels5_plot"
+parent = ""
+first = 280
+last = 296
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels5_plot"
+parent = ""
+first = 299
+last = 339
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels6_plot"
+parent = ""
+first = 342
+last = 358
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels6_plot"
+parent = ""
+first = 361
+last = 401
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels7_plot"
+parent = ""
+first = 404
+last = 420
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels7_plot"
+parent = ""
+first = 423
+last = 463
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels8_plot"
+parent = ""
+first = 466
+last = 482
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels8_plot"
+parent = ""
+first = 485
+last = 525
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "History_Panels9_plot"
+parent = ""
+first = 528
+last = 544
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_History_Panels9_plot"
+parent = ""
+first = 547
+last = 587
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "do_history_panels_plot"
+parent = ""
+first = 590
+last = 964
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_history_panels.f90"
+routine = "get1_yvec"
+parent = "do_history_panels_plot"
+first = 958
+last = 962
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hr.f90"
+routine = "HR_Plot"
+parent = ""
+first = 33
+last = 53
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hr.f90"
+routine = "HR_decorate"
+parent = ""
+first = 56
+last = 137
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_hr.f90"
+routine = "do_HR_Plot"
+parent = ""
+first = 140
+last = 173
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "Kipp_Plot"
+parent = ""
+first = 35
+last = 56
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "do_Kipp_Plot"
+parent = ""
+first = 59
+last = 814
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "dealloc"
+parent = "do_Kipp_Plot"
+first = 284
+last = 298
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "init_Kipp_plot"
+parent = "do_Kipp_Plot"
+first = 300
+last = 302
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "finish_Kipp_plot"
+parent = "do_Kipp_Plot"
+first = 305
+last = 350
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "get1_yvec"
+parent = "do_Kipp_Plot"
+first = 353
+last = 357
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "setup_L_yaxis"
+parent = "do_Kipp_Plot"
+first = 360
+last = 378
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "setup_mass_yaxis"
+parent = "do_Kipp_Plot"
+first = 381
+last = 396
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_burn_data"
+parent = "do_Kipp_Plot"
+first = 399
+last = 472
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "draw_burn_for_step"
+parent = "do_Kipp_Plot"
+first = 475
+last = 512
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_L_lines"
+parent = "do_Kipp_Plot"
+first = 515
+last = 586
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_total_mass_line"
+parent = "do_Kipp_Plot"
+first = 589
+last = 602
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_mass_lines"
+parent = "do_Kipp_Plot"
+first = 605
+last = 645
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "show_mix_legend"
+parent = "do_Kipp_Plot"
+first = 648
+last = 680
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "show_burn_legend"
+parent = "do_Kipp_Plot"
+first = 683
+last = 699
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_mass_line"
+parent = "do_Kipp_Plot"
+first = 702
+last = 710
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_L_line"
+parent = "do_Kipp_Plot"
+first = 713
+last = 721
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "plot_mix_data"
+parent = "do_Kipp_Plot"
+first = 724
+last = 771
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "draw_mix_for_step"
+parent = "do_Kipp_Plot"
+first = 774
+last = 796
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_kipp.f90"
+routine = "draw1"
+parent = "do_Kipp_Plot"
+first = 799
+last = 812
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_r.f90"
+routine = "L_r_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_r.f90"
+routine = "do_L_r_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_teff.f90"
+routine = "L_Teff_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_teff.f90"
+routine = "do_L_Teff_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_v.f90"
+routine = "L_v_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_l_v.f90"
+routine = "do_L_v_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logg_logt.f90"
+routine = "logg_logT_Plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logg_logt.f90"
+routine = "do_logg_logT_Plot"
+parent = ""
+first = 55
+last = 88
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logg_teff.f90"
+routine = "logg_Teff_Plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logg_teff.f90"
+routine = "do_logg_Teff_Plot"
+parent = ""
+first = 55
+last = 88
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_r.f90"
+routine = "logL_R_Plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_r.f90"
+routine = "do_logL_R_Plot"
+parent = ""
+first = 55
+last = 96
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_teff.f90"
+routine = "logL_Teff_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_teff.f90"
+routine = "do_logL_Teff_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_v.f90"
+routine = "logL_v_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_logl_v.f90"
+routine = "do_logL_v_Plot"
+parent = ""
+first = 54
+last = 93
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "Mixing_plot"
+parent = ""
+first = 32
+last = 53
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "do_Mixing_plot"
+parent = ""
+first = 56
+last = 71
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "do_Mixing_panel"
+parent = ""
+first = 74
+last = 102
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "MixDs_plot"
+parent = ""
+first = 106
+last = 561
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "plot"
+parent = "MixDs_plot"
+first = 185
+last = 535
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mixing_ds.f90"
+routine = "mixing_line_legend"
+parent = "MixDs_plot"
+first = 538
+last = 559
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "mode_propagation_plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "do_mode_propagation_plot"
+parent = ""
+first = 54
+last = 68
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "do_mode_propagation_panel"
+parent = ""
+first = 71
+last = 289
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "plot"
+parent = "do_mode_propagation_panel"
+first = 146
+last = 251
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "mode_propagation_line"
+parent = "do_mode_propagation_panel"
+first = 254
+last = 262
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_mode_prop.f90"
+routine = "mode_propagation_line_legend"
+parent = "do_mode_propagation_panel"
+first = 265
+last = 287
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_network.f90"
+routine = "network_plot"
+parent = ""
+first = 34
+last = 55
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_network.f90"
+routine = "do_network_plot"
+parent = ""
+first = 58
+last = 71
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_network.f90"
+routine = "do_network_panel"
+parent = ""
+first = 74
+last = 233
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_network.f90"
+routine = "plot"
+parent = "do_network_panel"
+first = 104
+last = 230
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_network.f90"
+routine = "network_colorbar_legend"
+parent = ""
+first = 236
+last = 282
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "power_plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "do_power_plot"
+parent = ""
+first = 55
+last = 70
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "do_power_panel"
+parent = ""
+first = 73
+last = 278
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "plot"
+parent = "do_power_panel"
+first = 141
+last = 229
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "power_line"
+parent = "do_power_panel"
+first = 232
+last = 246
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_power.f90"
+routine = "power_line_legend"
+parent = "do_power_panel"
+first = 249
+last = 275
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_production.f90"
+routine = "production_plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_production.f90"
+routine = "do_production_plot"
+parent = ""
+first = 55
+last = 68
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_production.f90"
+routine = "do_production_panel"
+parent = ""
+first = 71
+last = 349
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_production.f90"
+routine = "plot"
+parent = "do_production_panel"
+first = 108
+last = 334
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_production.f90"
+routine = "set_line_style"
+parent = "do_production_panel"
+first = 336
+last = 347
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels1_plot"
+parent = ""
+first = 32
+last = 48
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_profile_panels1_plot"
+parent = ""
+first = 51
+last = 83
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels2_plot"
+parent = ""
+first = 86
+last = 102
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_profile_Panels2_plot"
+parent = ""
+first = 105
+last = 137
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels3_plot"
+parent = ""
+first = 140
+last = 156
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_profile_Panels3_plot"
+parent = ""
+first = 159
+last = 191
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels4_plot"
+parent = ""
+first = 194
+last = 210
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels4_plot"
+parent = ""
+first = 213
+last = 245
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels5_plot"
+parent = ""
+first = 248
+last = 264
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels5_plot"
+parent = ""
+first = 267
+last = 299
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels6_plot"
+parent = ""
+first = 302
+last = 318
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels6_plot"
+parent = ""
+first = 321
+last = 353
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels7_plot"
+parent = ""
+first = 356
+last = 372
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels7_plot"
+parent = ""
+first = 375
+last = 407
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels8_plot"
+parent = ""
+first = 410
+last = 426
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels8_plot"
+parent = ""
+first = 429
+last = 461
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Profile_Panels9_plot"
+parent = ""
+first = 464
+last = 480
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "do_Profile_Panels9_plot"
+parent = ""
+first = 483
+last = 515
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_profile_panels.f90"
+routine = "Pro_panels_plot"
+parent = ""
+first = 518
+last = 1006
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_r_l.f90"
+routine = "R_L_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_r_l.f90"
+routine = "do_R_L_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_r_teff.f90"
+routine = "R_Teff_Plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_r_teff.f90"
+routine = "do_R_Teff_Plot"
+parent = ""
+first = 54
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "rti_Plot"
+parent = ""
+first = 31
+last = 52
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "do_rti_Plot"
+parent = ""
+first = 55
+last = 481
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "dealloc"
+parent = "do_rti_Plot"
+first = 225
+last = 233
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "plot_total_mass_line"
+parent = "do_rti_Plot"
+first = 235
+last = 245
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "plot_mass_line"
+parent = "do_rti_Plot"
+first = 248
+last = 256
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "setup_mass_yaxis"
+parent = "do_rti_Plot"
+first = 259
+last = 275
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "init_rti_plot"
+parent = "do_rti_Plot"
+first = 278
+last = 280
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "finish_rti_plot"
+parent = "do_rti_Plot"
+first = 283
+last = 316
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "get1_yvec"
+parent = "do_rti_Plot"
+first = 319
+last = 323
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "plot_rti_data"
+parent = "do_rti_Plot"
+first = 326
+last = 375
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "draw_rti_for_step"
+parent = "do_rti_Plot"
+first = 378
+last = 400
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "draw1"
+parent = "do_rti_Plot"
+first = 403
+last = 416
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_rti.f90"
+routine = "plot_mass_lines"
+parent = "do_rti_Plot"
+first = 419
+last = 479
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_create_file_name"
+parent = ""
+first = 30
+last = 35
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_write_plot_to_file"
+parent = ""
+first = 38
+last = 44
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_show_pgstar_annotations"
+parent = ""
+first = 47
+last = 52
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_start_new_run_for_pgstar"
+parent = ""
+first = 55
+last = 59
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_restart_run_for_pgstar"
+parent = ""
+first = 62
+last = 66
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_read_pgstar_controls"
+parent = ""
+first = 69
+last = 74
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_pgstar_plots"
+parent = ""
+first = 77
+last = 85
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_set_xaxis_bounds"
+parent = ""
+first = 88
+last = 101
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "do_show_xaxis_by"
+parent = ""
+first = 104
+last = 109
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_box_pgstar"
+parent = ""
+first = 112
+last = 115
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_title_pgstar"
+parent = ""
+first = 118
+last = 123
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_xaxis_label_pgstar"
+parent = ""
+first = 126
+last = 131
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_left_yaxis_label_pgstar"
+parent = ""
+first = 134
+last = 139
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_right_yaxis_label_pgstar"
+parent = ""
+first = 142
+last = 147
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_left_yaxis_label_pgmtxt_pgstar"
+parent = ""
+first = 150
+last = 156
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_right_yaxis_label_pgmtxt_pgstar"
+parent = ""
+first = 159
+last = 165
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_model_number_pgstar"
+parent = ""
+first = 168
+last = 170
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "show_age_pgstar"
+parent = ""
+first = 173
+last = 175
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "update_pgstar_data"
+parent = ""
+first = 177
+last = 181
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_stub.f90"
+routine = "shutdown_pgstar"
+parent = ""
+first = 183
+last = 185
+category = "pgstar_plotting"
+reason = "Fortran PGSTAR/PGBINARY no-op stub when PGPLOT is disabled; plotting superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary1_plot"
+parent = ""
+first = 31
+last = 47
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary1_plot"
+parent = ""
+first = 50
+last = 62
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary2_plot"
+parent = ""
+first = 65
+last = 81
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary2_plot"
+parent = ""
+first = 84
+last = 96
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary3_plot"
+parent = ""
+first = 99
+last = 115
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary3_plot"
+parent = ""
+first = 118
+last = 130
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary4_plot"
+parent = ""
+first = 133
+last = 149
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary4_plot"
+parent = ""
+first = 152
+last = 164
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary5_plot"
+parent = ""
+first = 167
+last = 183
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary5_plot"
+parent = ""
+first = 186
+last = 198
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary6_plot"
+parent = ""
+first = 201
+last = 217
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary6_plot"
+parent = ""
+first = 220
+last = 232
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary7_plot"
+parent = ""
+first = 235
+last = 251
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary7_plot"
+parent = ""
+first = 254
+last = 266
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary8_plot"
+parent = ""
+first = 269
+last = 285
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary8_plot"
+parent = ""
+first = 288
+last = 300
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Text_Summary9_plot"
+parent = ""
+first = 303
+last = 319
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "do_Text_Summary9_plot"
+parent = ""
+first = 322
+last = 334
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "Summary_plot"
+parent = ""
+first = 337
+last = 447
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary.f90"
+routine = "show_column"
+parent = "Summary_plot"
+first = 386
+last = 445
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_burn.f90"
+routine = "summary_burn_plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_burn.f90"
+routine = "do_summary_burn_plot"
+parent = ""
+first = 54
+last = 301
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_burn.f90"
+routine = "plot"
+parent = "do_summary_burn_plot"
+first = 117
+last = 299
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "summary_history_plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "do_summary_history_plot"
+parent = ""
+first = 54
+last = 281
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "plot"
+parent = "do_summary_history_plot"
+first = 139
+last = 236
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "get1_yvec"
+parent = "do_summary_history_plot"
+first = 239
+last = 243
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "summary_history_line"
+parent = "do_summary_history_plot"
+first = 246
+last = 254
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_history.f90"
+routine = "summary_history_line_legend"
+parent = "do_summary_history_plot"
+first = 257
+last = 279
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "summary_profile_plot"
+parent = ""
+first = 31
+last = 51
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "do_summary_profile_plot"
+parent = ""
+first = 54
+last = 69
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "do_summary_profile_panel"
+parent = ""
+first = 72
+last = 305
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "plot"
+parent = "do_summary_profile_panel"
+first = 146
+last = 267
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "summary_profile_line"
+parent = "do_summary_profile_panel"
+first = 270
+last = 278
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_summary_profile.f90"
+routine = "summary_profile_line_legend"
+parent = "do_summary_profile_panel"
+first = 281
+last = 303
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "add_to_pgstar_hist"
+parent = ""
+first = 62
+last = 85
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "pgstar_clear"
+parent = ""
+first = 88
+last = 108
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "init_pgstar"
+parent = ""
+first = 111
+last = 132
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "failed"
+parent = "init_pgstar"
+first = 124
+last = 130
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "check_window"
+parent = ""
+first = 134
+last = 159
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "check_file"
+parent = ""
+first = 162
+last = 187
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "create_file_name"
+parent = ""
+first = 190
+last = 210
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_plot_to_file"
+parent = ""
+first = 213
+last = 232
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "open_device"
+parent = ""
+first = 235
+last = 273
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "read_support_info"
+parent = ""
+first = 276
+last = 351
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "read_TRho_data"
+parent = ""
+first = 353
+last = 404
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "done"
+parent = "read_TRho_data"
+first = 400
+last = 402
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_info_line_str"
+parent = ""
+first = 407
+last = 415
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_info_line_int"
+parent = ""
+first = 418
+last = 434
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_info_line_flt"
+parent = ""
+first = 437
+last = 466
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_info_line_flt2"
+parent = ""
+first = 469
+last = 498
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "write_info_line_exp"
+parent = ""
+first = 501
+last = 518
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "count_hist_points"
+parent = ""
+first = 521
+last = 535
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "get1_hist_yvec"
+parent = ""
+first = 538
+last = 571
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "set_hist_points_steps"
+parent = ""
+first = 574
+last = 602
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "get_hist_index"
+parent = ""
+first = 605
+last = 618
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "get_hist_points"
+parent = ""
+first = 621
+last = 662
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "find_shock"
+parent = ""
+first = 665
+last = 719
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "set_grid_minmax"
+parent = ""
+first = 722
+last = 817
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "set_xleft_xright"
+parent = ""
+first = 820
+last = 832
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "set_ytop_ybot"
+parent = ""
+first = 835
+last = 906
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do1_pgmtxt"
+parent = ""
+first = 909
+last = 922
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_annotations"
+parent = ""
+first = 925
+last = 949
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "set_xaxis_bounds"
+parent = ""
+first = 951
+last = 1010
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_xaxis_name"
+parent = ""
+first = 1013
+last = 1045
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_mix_regions_on_xaxis"
+parent = ""
+first = 1048
+last = 1062
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_no_mixing_section"
+parent = ""
+first = 1065
+last = 1072
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_convective_section"
+parent = ""
+first = 1075
+last = 1083
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_leftover_convective_section"
+parent = ""
+first = 1086
+last = 1094
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_semiconvective_section"
+parent = ""
+first = 1097
+last = 1105
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_thermohaline_section"
+parent = ""
+first = 1108
+last = 1116
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_rotation_section"
+parent = ""
+first = 1119
+last = 1127
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_overshoot_section"
+parent = ""
+first = 1130
+last = 1138
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_mixing_section"
+parent = ""
+first = 1141
+last = 1173
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_profile_line"
+parent = ""
+first = 1176
+last = 1372
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_legend_text"
+parent = "show_profile_line"
+first = 1273
+last = 1278
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_eps_nuc_section"
+parent = "show_profile_line"
+first = 1281
+last = 1305
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_convective_section"
+parent = "show_profile_line"
+first = 1308
+last = 1310
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_leftover_convective_section"
+parent = "show_profile_line"
+first = 1313
+last = 1315
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_semiconvective_section"
+parent = "show_profile_line"
+first = 1318
+last = 1320
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_thermohaline_section"
+parent = "show_profile_line"
+first = 1323
+last = 1325
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_rotation_section"
+parent = "show_profile_line"
+first = 1328
+last = 1330
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_overshoot_section"
+parent = "show_profile_line"
+first = 1333
+last = 1335
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "do_show_mixing_section"
+parent = "show_profile_line"
+first = 1338
+last = 1369
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_mass_points"
+parent = ""
+first = 1375
+last = 1390
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_mass_point"
+parent = ""
+first = 1393
+last = 1435
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "find0"
+parent = ""
+first = 1438
+last = 1451
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_box_pgstar"
+parent = ""
+first = 1454
+last = 1466
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_grid_title_pgstar"
+parent = ""
+first = 1469
+last = 1483
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_title_pgstar"
+parent = ""
+first = 1486
+last = 1500
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_title_label_pgmtxt_pgstar"
+parent = ""
+first = 1503
+last = 1513
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_xaxis_label_pgstar"
+parent = ""
+first = 1516
+last = 1527
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_xaxis_label_pgmtxt_pgstar"
+parent = ""
+first = 1530
+last = 1540
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_left_yaxis_label_pgstar"
+parent = ""
+first = 1543
+last = 1554
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_right_yaxis_label_pgstar"
+parent = ""
+first = 1557
+last = 1568
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_left_yaxis_label_pgmtxt_pgstar"
+parent = ""
+first = 1571
+last = 1584
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_right_yaxis_label_pgmtxt_pgstar"
+parent = ""
+first = 1587
+last = 1600
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_model_number_pgstar"
+parent = ""
+first = 1603
+last = 1615
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_age_pgstar"
+parent = ""
+first = 1618
+last = 1700
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "read_values_from_file"
+parent = ""
+first = 1703
+last = 1733
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_support.f90"
+routine = "show_pgstar_decorator"
+parent = ""
+first = 1736
+last = 1755
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_tmaxrho.f90"
+routine = "TmaxRho_Plot"
+parent = ""
+first = 33
+last = 54
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_tmaxrho.f90"
+routine = "do_TmaxRho_Plot"
+parent = ""
+first = 57
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_tmaxrho.f90"
+routine = "do_degeneracy_line"
+parent = ""
+first = 90
+last = 105
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho.f90"
+routine = "TRho_Plot"
+parent = ""
+first = 33
+last = 54
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho.f90"
+routine = "do_TRho_Plot"
+parent = ""
+first = 57
+last = 87
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho.f90"
+routine = "do_degeneracy_line"
+parent = ""
+first = 90
+last = 105
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "TRho_Profile_plot"
+parent = ""
+first = 33
+last = 53
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_TRho_Profile_plot"
+parent = ""
+first = 56
+last = 474
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_accretion_mesh_borders"
+parent = "do_TRho_Profile_plot"
+first = 215
+last = 225
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_degeneracy_line"
+parent = "do_TRho_Profile_plot"
+first = 229
+last = 240
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "add_TR_line"
+parent = "do_TRho_Profile_plot"
+first = 243
+last = 250
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "show_label"
+parent = "do_TRho_Profile_plot"
+first = 253
+last = 257
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_kap_regions"
+parent = "do_TRho_Profile_plot"
+first = 260
+last = 322
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_eos_regions"
+parent = "do_TRho_Profile_plot"
+first = 325
+last = 394
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_gamma1_4_3rd"
+parent = "do_TRho_Profile_plot"
+first = 397
+last = 407
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "stroke_line"
+parent = "do_TRho_Profile_plot"
+first = 410
+last = 414
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_Pgas_Prad_line"
+parent = "do_TRho_Profile_plot"
+first = 417
+last = 431
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_burn_lines"
+parent = "do_TRho_Profile_plot"
+first = 434
+last = 445
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "inside"
+parent = "do_TRho_Profile_plot"
+first = 448
+last = 454
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "write_burn_line"
+parent = "do_TRho_Profile_plot"
+first = 457
+last = 471
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/pgstar_trho_profile.f90"
+routine = "do_show_Profile_text_info"
+parent = ""
+first = 477
+last = 562
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR/PGBINARY graphical plotting routine superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."

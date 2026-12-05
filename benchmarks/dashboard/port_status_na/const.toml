@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'const' (merged by merge_registries).
+
+[[na]]
+upstream_path = "const/public/const_def.f90"
+routine = "do_const_init"
+parent = ""
+first = 175
+last = 216
+category = "fortran_global"
+reason = "Environment and cache-directory setup (MESA_DIR/mesa_data_dir, MESA_CACHES_DIR, MESA_TEMP_CACHES_DIR, MESA_TEMP_CACHES_DISABLE); SPYRES resolves data through spyres.data bundles and keeps no MESA temp caches."
+
+[[na]]
+upstream_path = "const/public/const_lib.f90"
+routine = "const_init"
+parent = ""
+first = 31
+last = 36
+category = "fortran_global"
+reason = "Thin Fortran library wrapper calling do_const_init for MESA environment and cache-directory setup; SPYRES resolves data through spyres.data bundles and keeps no MESA temp caches."

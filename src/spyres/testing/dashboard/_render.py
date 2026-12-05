@@ -38,12 +38,21 @@ def _sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "ported_unverified",
         "kernel_reference_vectors",
         "case_level_evidence",
+        "deferred_scope",
+        "routines_total",
+        "routines_deferred_scope",
+        "lines_deferred_scope",
+        "routines_na",
+        "lines_na",
+        "routines_unmapped",
         "ported_total",
         "verified_total",
         "rust_lines",
         "python_jax_lines",
     )
-    out: dict[str, Any] = {k: sum(int(r[k]) for r in rows) for k in int_keys}
+    out: dict[str, Any] = {
+        k: sum(int(r.get(k, 0)) for r in rows) for k in int_keys
+    }
     up = int(out["upstream_lines"])
     out["pct_ported"] = (
         round(100.0 * int(out["ported_total"]) / up, 1) if up else 0.0
@@ -60,6 +69,8 @@ def _fmt_mod_row(label: str, r: dict[str, Any], bold: bool = False) -> str:
         f"| {tag} | {r['upstream_lines']:,} | {r['absent']:,} | "
         f"{r['stub']:,} | {r['partial']:,} | {r['ported_unverified']:,} | "
         f"{r['kernel_reference_vectors']:,} | {r['case_level_evidence']:,} | "
+        f"{int(r.get('deferred_scope', 0)):,} | "
+        f"{int(r.get('routines_na', 0)):,} | "
         f"{r['rust_lines']:,} | {r['python_jax_lines']:,} | "
         f"{r['pct_ported']:.1f}% | {r['pct_verified']:.1f}% |"
     )
@@ -107,12 +118,25 @@ def summarize_headline(data: dict[str, Any]) -> dict[str, Any]:
         [r for r in rows if r["module"] in {"star", "binary", "astero"}]
     )
     all_tot = _sum_rows(rows)
+    in_scope_tot = _sum_rows(
+        [
+            r
+            for r in rows
+            if r["module"] != "plotting"
+            and r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+        ]
+    )
+    deferred_tot = _sum_rows(
+        [r for r in rows if r["module"] in port_manifest.DEFERRED_SCOPE_MODULES]
+    )
     hh_tot = _summarize_harness(data["harness"]["by_suite"])
     closed_140, open_140 = _unique_140_counts(data["github"])
     return {
         "engine_tot": engine_tot,
         "non_plot_engine": non_plot_engine,
         "all_tot": all_tot,
+        "in_scope_tot": in_scope_tot,
+        "deferred_tot": deferred_tot,
         "hh_tot": hh_tot,
         "closed_140": closed_140,
         "open_140": open_140,
@@ -137,10 +161,12 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
     mod_cov = data["module_coverage"]
     rows: list[dict[str, Any]] = mod_cov["rows"]
     head = summarize_headline(data)
-    eng, non_plot, all_tot, hh_tot = (
+    eng, non_plot, all_tot, in_scope_tot, deferred_tot, hh_tot = (
         head["engine_tot"],
         head["non_plot_engine"],
         head["all_tot"],
+        head["in_scope_tot"],
+        head["deferred_tot"],
         head["hh_tot"],
     )
     hh_suites = data["harness"]["by_suite"]
@@ -194,6 +220,18 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         f"(all {len(rows)} modules) | "
         f"{all_tot['verified_total']:,} / {all_tot['upstream_lines']:,} "
         f"({all_tot['pct_verified']:.1f}%) | {pm_link} |",
+        f"| In-scope `v0.1.0` ported (excl. `stella` `#172` and "
+        f"`plotting` `#173`) | "
+        f"{in_scope_tot['ported_total']:,} / "
+        f"{in_scope_tot['upstream_lines']:,} "
+        f"({in_scope_tot['pct_ported']:.1f}%) | {pm_link} |",
+        f"| Deferred post-`v0.1.0` scope (`stella`, {_issue_link(172)}) | "
+        f"{deferred_tot['upstream_lines']:,} LOC "
+        f"({deferred_tot['routines_deferred_scope']:,} routines; "
+        f"neither N/A nor unmapped) | {pm_link} |",
+        "| Out-of-scope N/A routines (`port_status_na.toml`) | "
+        f"{all_tot['routines_na']:,} routines ({all_tot['lines_na']:,} "
+        f"routine lines) | {pm_link} |",
         f"| End-to-end MESA `26.4.1` cases passing ({suite_split}) | "
         f"{hh_tot['passing']} / {hh_tot['total']} ({hh_tot['tolerance_pass']} "
         f"tolerance pass, {hh_tot['declared_gaps']} declared gaps, "
@@ -227,12 +265,18 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "",
         "| Module | Upstream LOC | Absent | Stub | Partial | "
         "Ported (unverified) | Kernel ref. vectors | Case-level evidence | "
+        "Deferred (#172) | N/A routines | "
         "Rust LOC | Python/JAX LOC | % Ported | % With Evidence |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: | ---: | ---: | ---: |",
+        "---: | ---: | ---: | ---: | ---: | ---: |",
         *(_fmt_mod_row(str(r["module"]), r) for r in rows),
         _fmt_mod_row(
             "Subtotal: star + star_data + binary + astero", eng, bold=True
+        ),
+        _fmt_mod_row(
+            "Subtotal: in-scope v0.1.0 (excl. #172 & #173)",
+            in_scope_tot,
+            bold=True,
         ),
         _fmt_mod_row(f"Total (all {len(rows)} modules)", all_tot, bold=True),
     ]
@@ -243,7 +287,11 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         [
             "",
             "*Notes*: `star_data` state structs reside in "
-            "`crates/spyres-star`. Bridge, testing, and benchmark "
+            "`crates/spyres-star`. `stella` (`#172`, "
+            f"`{deferred_tot['routines_deferred_scope']:,}` routines, "
+            f"`{deferred_tot['upstream_lines']:,}` upstream LOC) is tracked "
+            "as deferred post-`v0.1.0` work (`deferred_scope`), never N/A and "
+            "never unmapped. Bridge, testing, and benchmark "
             "infrastructure account for an additional "
             f"`{infra['rust_bridge_testing_bench']:,}` Rust lines "
             "(`spyres-py`, `spyres-testing`, `spyres-bench`) and "

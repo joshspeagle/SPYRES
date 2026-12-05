@@ -577,3 +577,47 @@ def test_own_lines_of_all_routines_plus_outside_lines_equal_file_lines() -> (
         own = routine_table.own_lines(rec["routines"])
         assert min(own, default=1) >= 0, path
         assert sum(own) + rec["outside"] == rec["lines"], path
+
+
+def test_routine_table_separates_deferred_scope_from_na_and_unmapped() -> None:
+    """Stella (#172) is deferred_scope; plotting/const/star_data are N/A."""
+    manifest = port_manifest.load_port_manifest(
+        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
+    )
+    inv = routine_inventory.load_inventory(
+        REPO_ROOT / routine_inventory.INVENTORY_RELPATH
+    )
+    table = routine_table.build_table(manifest, inv, REPO_ROOT)
+
+    assert "deferred_scope" in table["header"]["evidence_levels"]
+    assert table["header"]["deferred_scope_modules"] == ["stella"]
+    assert table["engine"]["routines_deferred_scope"] == 0
+
+    stella = table["modules"]["stella"]
+    assert stella["routines"] == 238
+    assert stella["routines_deferred_scope"] == 238
+    assert stella["lines_deferred_scope"] == 39716
+    assert stella["routines_na"] == 0
+    assert stella["routines_unmapped"] == 0
+    assert stella["lines_unmapped"] == 0
+
+    plotting = table["modules"]["plotting"]
+    assert plotting["routines"] == 559
+    assert plotting["routines_na"] == 559
+    assert plotting["routines_unmapped"] == 0
+    assert plotting["routines_deferred_scope"] == 0
+
+    const_mod = table["modules"]["const"]
+    assert const_mod["routines"] == 2
+    assert const_mod["routines_na"] == 2
+    assert const_mod["routines_unmapped"] == 0
+
+    star_data = table["modules"]["star_data"]
+    assert star_data["routines"] == 5
+    assert star_data["routines_na"] == 5
+    assert star_data["routines_unmapped"] == 0
+
+    assert all(
+        not item["upstream_path"].startswith("stella/")
+        for item in table["backlog"]
+    )

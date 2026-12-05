@@ -6,11 +6,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 187 |
-| Claims verified | 173 |
-| Routines claimed | 136 |
+| Claims (test, reference, routine) | 185 |
+| Claims verified | 171 |
+| Routines claimed | 134 |
 | Routines verified exact (0 ULP) | 108 |
-| Routines verified at print precision only | 24 |
+| Routines verified at print precision only | 22 |
 | Routines not counted | 4 |
 | Not counted only because of `scope` or `precision` | 3 |
 
@@ -135,8 +135,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `turb/public/turb.f90::set_TDC` | exact |
 | `turb/public/turb.f90::set_semiconvection` | exact |
 | `turb/public/turb.f90::set_thermohaline` | exact |
-| `const/public/const_def.f90::do_const_init` | print |
-| `const/public/const_lib.f90::const_init` | print |
 | `eos/private/eos_helm_eval.f90::get_helm_for_eosdt` | print |
 | `eos/private/eoscms_eval.f90::get_CMS_for_eosdt` | print |
 | `eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results` | print |

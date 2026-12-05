@@ -2512,9 +2512,7 @@ upstream_lines = 218
 upstream_sha256 = "a709c4c5f757a0dc4cdc5451929ee566efc39d4b30be2f7d09c321e13cba827d"
 status = "ported_unverified"
 spyres_files = ["crates/spyres-const/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
-[files.routine_map]
-"do_const_init" = "crates/spyres-const/src/lib.rs::PI"
+notes = "compile-time Rust constants; do_const_init cache global N/A"
 
 [[files]]
 upstream_path = "const/public/const_lib.f90"
@@ -2523,9 +2521,7 @@ upstream_lines = 38
 upstream_sha256 = "b5c3946c0865ae5066dcfbe9e4e8cae1a0438b460a2cf023e22a0cb1a6388bfa"
 status = "ported_unverified"
 spyres_files = ["crates/spyres-const/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
-[files.routine_map]
-"const_init" = "crates/spyres-const/src/lib.rs::PI"
+notes = "compile-time Rust constants; const_init Fortran cache wrapper N/A"
 
 [[files]]
 upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
@@ -11023,7 +11019,7 @@ module = "star_data"
 upstream_lines = 34
 upstream_sha256 = "9f4c4628566fd0395b75453e03fc0ca41d8d55861b19971e4e4ad3d16c1f7d71"
 status = "absent"
-notes = "seeded from coverage-map.md (ported): trivial"
+notes = "star_data_init Fortran global init wrapper declared N/A"
 
 [[files]]
 upstream_path = "star_data/public/star_data_procedures.inc"

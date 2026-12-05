@@ -67,7 +67,15 @@ GENERATOR = "scripts/dashboard/build_routine_table.py"
 BACKLOG_MARKDOWN_ROWS = 40
 ATTRIBUTED_MARKDOWN_ROWS = 40
 CEILING_MARKDOWN_ROWS = 10
-LEVELS = ("full", "partial", "na", "unmapped", "oracle_exact", "oracle_print")
+LEVELS = (
+    "full",
+    "partial",
+    "deferred_scope",
+    "na",
+    "unmapped",
+    "oracle_exact",
+    "oracle_print",
+)
 
 
 def _union_lines(spans: list[tuple[int, int]]) -> int:
@@ -255,15 +263,19 @@ def build_table(
         )
         print_here &= full_ids
         print_here -= exact_here
+        is_deferred = entry.module in port_manifest.DEFERRED_SCOPE_MODULES
+        unaccounted = {id(r) for r in routines} - mapped_ids - na_ids
+        deferred_ids = unaccounted if is_deferred else set()
+        unmapped_ids = set() if is_deferred else unaccounted
         levels = {
             "full": full_ids,
             "partial": partial_ids,
+            "deferred_scope": deferred_ids,
             "na": na_ids,
             "oracle_exact": exact_here,
             "oracle_print": print_here,
+            "unmapped": unmapped_ids,
         }
-        unmapped_ids = {id(r) for r in routines} - mapped_ids - na_ids
-        levels["unmapped"] = unmapped_ids
         count = {k: len(v) for k, v in levels.items()}
         lines = {k: sum(own[i] for i in v) for k, v in levels.items()}
         n_applicable = len(routines) - count["na"]
@@ -330,6 +342,10 @@ def build_table(
             "mesa_version": manifest.upstream_version,
             "upstream_commit": manifest.upstream_commit,
             "evidence_levels": list(LEVELS),
+            "deferred_scope_modules": sorted(
+                port_manifest.DEFERRED_SCOPE_MODULES
+            ),
+            "deferred_scope_issues": dict(port_manifest.DEFERRED_SCOPE_ISSUES),
             "na_declared": len(na_entries),
             "gap_cases": len(gaps),
             "inventory": routine_inventory.INVENTORY_RELPATH,
@@ -393,6 +409,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["lines_in_whole_file_ported"] = whole
     out["pct_lines_full"] = _pct(out["lines_full"], total)
     out["pct_lines_partial"] = _pct(out["lines_partial"], total)
+    out["pct_lines_deferred_scope"] = _pct(out["lines_deferred_scope"], total)
     out["pct_lines_na"] = _pct(out["lines_na"], total)
     out["pct_lines_full_excl_na"] = _pct(out["lines_full"], applicable)
     out["pct_lines_partial_excl_na"] = _pct(out["lines_partial"], applicable)
@@ -422,13 +439,16 @@ def _mod_row(label: str, m: dict[str, Any]) -> str:
     return (
         f"| {label} | {m['files']:,} | {m['routines']:,} | "
         f"{m['routines_full']:,} | {m['routines_partial']:,} | "
+        f"{m['routines_deferred_scope']:,} | "
         f"{m['routines_na']:,} | {m['routines_unmapped']:,} | "
         f"{m['routines_oracle_exact']:,} / {m['routines_oracle_print']:,} | "
         f"{m['upstream_lines']:,} | "
         f"{m['lines_full']:,} | {m['lines_partial']:,} | "
+        f"{m['lines_deferred_scope']:,} | "
         f"{m['lines_na']:,} | {m['lines_unmapped']:,} | "
         f"{m['lines_outside_routines']:,} | {m['pct_lines_full']:.1f}% | "
         f"{m['pct_lines_partial']:.1f}% | "
+        f"{m['pct_lines_deferred_scope']:.1f}% | "
         f"{m['pct_lines_full_excl_na']:.1f}% | "
         f"{m['pct_lines_oracle_exact']:.1f}% / "
         f"{m['pct_lines_oracle_print']:.1f}% | "
@@ -504,6 +524,9 @@ def render_markdown(table: dict[str, Any]) -> str:
         "* `partial`: mapped as above and listed in the file's "
         "`routine_map_partial`, because the Rust counterpart implements only "
         "part of the upstream routine.",
+        "* `deferred_scope`: deferred post-`v0.1.0` target module scope "
+        "(`stella`, `#172`); counted separately as in-scope deferred work, "
+        "never `N/A` and never `unmapped`.",
         "* `N/A`: declared not applicable to a Rust port in "
         f"`benchmarks/dashboard/port_status_na.toml` ({head['na_declared']:,} "
         "declared). Never counted as mapped and never removed from a "
@@ -531,6 +554,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"| Upstream lines | {eng['upstream_lines']:,} |",
         f"| Lines in routines mapped in full | {eng['lines_full']:,} |",
         f"| Lines in routines mapped in part | {eng['lines_partial']:,} |",
+        "| Lines in deferred-scope routines | "
+        f"{eng['lines_deferred_scope']:,} |",
         f"| Lines in not-applicable routines | {eng['lines_na']:,} |",
         f"| Lines in unmapped routines | {eng['lines_unmapped']:,} |",
         f"| Lines outside routines | {eng['lines_outside_routines']:,} |",
@@ -553,8 +578,9 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"{eng['pct_lines_oracle_print']:.1f}% |",
         f"| Whole-file ported fraction (existing headline) | "
         f"{eng['pct_whole_file_ported']:.1f}% |",
-        f"| Routines (full / partial / N/A / unmapped / total) | "
+        f"| Routines (full / partial / deferred / N/A / unmapped / total) | "
         f"{eng['routines_full']:,} / {eng['routines_partial']:,} / "
+        f"{eng['routines_deferred_scope']:,} / "
         f"{eng['routines_na']:,} / {eng['routines_unmapped']:,} / "
         f"{eng['routines']:,} |",
         f"| Routines with oracle evidence (exact / print) | "
@@ -569,14 +595,14 @@ def render_markdown(table: dict[str, Any]) -> str:
         "",
         "## Per module",
         "",
-        "| Module | Files | Routines | Full | Partial | N/A | Unmapped | "
-        "Oracle (exact / print) | Upstream lines | Lines full | "
-        "Lines partial | Lines N/A | "
-        "Lines unmapped | Outside routines | Full | Partial | Full excl. "
-        "N/A | Oracle (exact / print) | Whole-file ported |",
+        "| Module | Files | Routines | Full | Partial | Deferred (#172) | "
+        "N/A | Unmapped | Oracle (exact / print) | Upstream lines | "
+        "Lines full | Lines partial | Lines deferred | Lines N/A | "
+        "Lines unmapped | Outside routines | Full | Partial | Deferred | "
+        "Full excl. N/A | Oracle (exact / print) | Whole-file ported |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
         "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: |",
+        "---: | ---: | ---: | ---: |",
     ]
     lines.extend(_mod_row(f"`{m}`", row) for m, row in table["modules"].items())
     lines += [

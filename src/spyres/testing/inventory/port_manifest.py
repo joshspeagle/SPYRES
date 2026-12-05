@@ -58,6 +58,8 @@ CORE_ENGINE_MODULES: frozenset[str] = frozenset(
     {"star", "star_data", "binary", "astero"}
 )
 BUNDLED_MODULES: frozenset[str] = frozenset({"gyre", "adipls", "stella"})
+DEFERRED_SCOPE_MODULES: frozenset[str] = frozenset({"stella"})
+DEFERRED_SCOPE_ISSUES: dict[str, str] = {"stella": "#172"}
 
 
 class PortStatus(enum.StrEnum):

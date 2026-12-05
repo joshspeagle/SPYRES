@@ -6,21 +6,7 @@
 
 [counts]
 routine_key = 0
-fn_item = 6
-
-[[allow]]
-check = "fn_item"
-upstream_path = "const/public/const_def.f90"
-routine = "do_const_init"
-target = "crates/spyres-const/src/lib.rs::PI"
-detail = "PI"
-
-[[allow]]
-check = "fn_item"
-upstream_path = "const/public/const_lib.f90"
-routine = "const_init"
-target = "crates/spyres-const/src/lib.rs::PI"
-detail = "PI"
+fn_item = 4
 
 [[allow]]
 check = "fn_item"

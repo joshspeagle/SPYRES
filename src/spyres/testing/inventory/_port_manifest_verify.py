@@ -16,6 +16,7 @@ from spyres.testing.inventory import (
     port_manifest,
     routine_gate,
     routine_inventory,
+    routine_na,
 )
 
 # Independent routine-map review records that evidence a raise from
@@ -133,6 +134,7 @@ def _verify_entry_upstream_and_routines(
     mesa_dir: pathlib.Path | None,
     sym_cache: dict[str, set[str]],
     errors: list[str],
+    na_by_path: collections.abc.Mapping[str, frozenset[str]] | None = None,
 ) -> None:
     up = entry.upstream_path
     if mesa_dir is not None:
@@ -159,8 +161,13 @@ def _verify_entry_upstream_and_routines(
                     ),
                 )
                 rmap = entry.routine_dict()
+                na_here = (
+                    na_by_path.get(up, frozenset())
+                    if na_by_path is not None
+                    else frozenset()
+                )
                 for proc in pubs:
-                    if proc not in rmap:
+                    if proc not in rmap and proc.lower() not in na_here:
                         errors.append(
                             f"{up}: status={entry.status.value} missing "
                             f"public routine {proc!r} in routine_map"
@@ -532,6 +539,13 @@ def verify_port_manifest_impl(
     valid_modules = frozenset(port_manifest.MODULE_ORDER)
     seen_paths: set[str] = set()
     sym_cache: dict[str, set[str]] = {}
+    na_groups: dict[str, set[str]] = {}
+    for na in routine_na.load_na(repo_root / routine_na.NA_RELPATH):
+        if not na.parent:
+            na_groups.setdefault(na.upstream_path, set()).add(
+                na.routine.lower()
+            )
+    na_by_path = {k: frozenset(v) for k, v in na_groups.items()}
     tracked = _git_tracked_files(repo_root)
 
     passing_cases: set[str] = set()
@@ -582,7 +596,7 @@ def verify_port_manifest_impl(
 
         _verify_entry_spyres_files(entry, repo_root, tracked, errors)
         _verify_entry_upstream_and_routines(
-            entry, repo_root, mesa_dir, sym_cache, errors
+            entry, repo_root, mesa_dir, sym_cache, errors, na_by_path
         )
         _verify_entry_evidence(entry, repo_root, tracked, passing_cases, errors)
 

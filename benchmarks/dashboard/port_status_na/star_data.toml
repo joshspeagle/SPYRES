@@ -21,9 +21,27 @@ reason = "Looks up star_info pointer from Fortran global star_handles(:); replac
 
 [[na]]
 upstream_path = "star_data/public/star_data_def.f90"
+routine = "result_reason_init"
+parent = ""
+first = 134
+last = 152
+category = "fortran_global"
+reason = "Populates Fortran global result_reason_str(:) lookup array; strings are not written to history/terminal output compared by the harness (SPYRES uses LimitCheckOutcome and typed termination enums)."
+
+[[na]]
+upstream_path = "star_data/public/star_data_def.f90"
 routine = "do_star_def_init"
 parent = ""
 first = 154
 last = 159
 category = "fortran_global"
-reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str table."
+reason = "Sets ierr = 0 and calls result_reason_init to populate Fortran global result_reason_str(:); strings are not written to history/terminal output compared by the harness."
+
+[[na]]
+upstream_path = "star_data/public/star_data_lib.f90"
+routine = "star_data_init"
+parent = ""
+first = 26
+last = 32
+category = "fortran_global"
+reason = "Thin Fortran wrapper setting ierr = 0 and calling do_star_def_init to initialize star_data globals."

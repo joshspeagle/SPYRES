@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import pathlib
 import re
@@ -691,3 +692,116 @@ def test_dashboard_separates_pass_and_tolerance_pass_and_surfaces_first_diff(
     docs_page = _render.render_docs_page(real_data)
     assert "`m2 extra_col`" in docs_page
     assert "`extra_col` (5.000e-07)" in docs_page
+
+
+def test_port_manifest_accepts_na_routines_without_routine_map_entry(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Ported entries may omit routine_map entries declared N/A."""
+    src_text = (
+        "module mod_const\ncontains\n"
+        "subroutine do_init()\nend subroutine do_init\n"
+        "end module mod_const\n"
+    )
+    up_rel = "const/public/const_lib.f90"
+    mesa_dir = tmp_path / "mesa"
+    mesa_file = mesa_dir / up_rel
+    mesa_file.parent.mkdir(parents=True)
+    mesa_file.write_text(src_text, encoding="utf-8")
+    raw = mesa_file.read_bytes()
+
+    repo = tmp_path / "repo"
+    rust_file = repo / "crates" / "spyres-const" / "src" / "lib.rs"
+    rust_file.parent.mkdir(parents=True)
+    rust_file.write_text("pub const PI: f64 = 3.0;\n", encoding="utf-8")
+
+    man_path = repo / "benchmarks" / "dashboard" / "port_manifest.toml"
+    man_path.parent.mkdir(parents=True, exist_ok=True)
+    entry = port_manifest.PortManifestEntry(
+        upstream_path=up_rel,
+        module="const",
+        upstream_lines=len(raw.splitlines()),
+        upstream_sha256=hashlib.sha256(raw).hexdigest(),
+        status=port_manifest.PortStatus.PORTED_UNVERIFIED,
+        spyres_files=("crates/spyres-const/src/lib.rs",),
+        notes="init routine declared N/A",
+    )
+    manifest = port_manifest.PortManifest(
+        schema_version=1,
+        upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+        upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+        archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+        entries=(entry,),
+    )
+
+    errs = port_manifest.verify_port_manifest(
+        manifest=manifest,
+        repo_root=repo,
+        mesa_dir=mesa_dir,
+    )
+    assert any("missing public routine 'do_init'" in e for e in errs)
+
+    na_path = repo / "benchmarks" / "dashboard" / "port_status_na.toml"
+    na_path.write_text(
+        "[[na]]\n"
+        f'upstream_path = "{up_rel}"\n'
+        'routine = "do_init"\n'
+        'parent = "nested_only"\n'
+        "first = 3\nlast = 4\n"
+        'category = "fortran_global"\n'
+        'reason = "nested only must not exempt top-level public"\n',
+        encoding="utf-8",
+    )
+    errs_nested = port_manifest.verify_port_manifest(
+        manifest=manifest,
+        repo_root=repo,
+        mesa_dir=mesa_dir,
+    )
+    assert any("missing public routine 'do_init'" in e for e in errs_nested)
+
+    na_path.write_text(
+        "[[na]]\n"
+        f'upstream_path = "{up_rel}"\n'
+        'routine = "DO_INIT"\n'
+        'parent = ""\n'
+        "first = 3\nlast = 4\n"
+        'category = "fortran_global"\n'
+        'reason = "Fortran cache init global N/A"\n',
+        encoding="utf-8",
+    )
+    assert (
+        port_manifest.verify_port_manifest(
+            manifest=manifest,
+            repo_root=repo,
+            mesa_dir=mesa_dir,
+        )
+        == []
+    )
+
+
+def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
+    """Module coverage separates deferred stella (#172) and N/A counts."""
+    manifest = port_manifest.load_port_manifest(
+        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
+    )
+    mod_cov = _collect.collect_module_coverage(manifest, REPO_ROOT)
+    by_mod = {str(r["module"]): r for r in mod_cov["rows"]}
+
+    assert (
+        by_mod["stella"]["deferred_scope"]
+        == (by_mod["stella"]["upstream_lines"])
+    )
+    assert by_mod["stella"]["routines_deferred_scope"] == 238
+    assert by_mod["stella"]["routines_na"] == 0
+    assert by_mod["stella"]["routines_unmapped"] == 0
+    assert by_mod["plotting"]["deferred_scope"] == 0
+    assert by_mod["plotting"]["routines_na"] == 559
+    assert by_mod["const"]["routines_na"] == 2
+    assert by_mod["star_data"]["routines_na"] == 5
+
+    dash_doc = (
+        REPO_ROOT / "docs" / "benchmarks" / "progress-dashboard.md"
+    ).read_text(encoding="utf-8")
+    assert "Deferred (#172)" in dash_doc
+    assert "N/A routines" in dash_doc
+    assert "stella" in dash_doc and "238 routines" in dash_doc

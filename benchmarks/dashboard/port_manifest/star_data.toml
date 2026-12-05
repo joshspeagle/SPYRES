@@ -79,7 +79,7 @@ module = "star_data"
 upstream_lines = 34
 upstream_sha256 = "9f4c4628566fd0395b75453e03fc0ca41d8d55861b19971e4e4ad3d16c1f7d71"
 status = "absent"
-notes = "seeded from coverage-map.md (ported): trivial"
+notes = "star_data_init Fortran global init wrapper declared N/A"
 
 [[files]]
 upstream_path = "star_data/public/star_data_procedures.inc"

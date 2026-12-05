@@ -106,6 +106,21 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
     core = _render._sum_rows(
         [r for r in modules if r["module"] in port_manifest.CORE_ENGINE_MODULES]
     )
+    in_scope = _render._sum_rows(
+        [
+            r
+            for r in modules
+            if r["module"] != "plotting"
+            and r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+        ]
+    )
+    deferred = _render._sum_rows(
+        [
+            r
+            for r in modules
+            if r["module"] in port_manifest.DEFERRED_SCOPE_MODULES
+        ]
+    )
 
     hh = _collect.collect_harness_summary(repo_root)
     hh_tot = _render._summarize_harness(hh["by_suite"])
@@ -156,6 +171,18 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
     )
     t_unver = f"{totals['ported_unverified']:,} ({t_unver_pct:.1f}%)"
     t_ver = f"{totals['verified_total']:,} ({totals['pct_verified']:.1f}%)"
+    s_loc = f"{in_scope['upstream_lines']:,}"
+    s_unver_pct = (
+        100.0 * in_scope["ported_unverified"] / in_scope["upstream_lines"]
+        if in_scope["upstream_lines"]
+        else 0.0
+    )
+    s_unver = f"{in_scope['ported_unverified']:,} ({s_unver_pct:.1f}%)"
+    s_ver = f"{in_scope['verified_total']:,} ({in_scope['pct_verified']:.1f}%)"
+    d_loc = f"{deferred['upstream_lines']:,}"
+    d_routines = int(deferred.get("routines_deferred_scope", 0))
+    na_routines = int(totals.get("routines_na", 0))
+    na_lines = int(totals.get("lines_na", 0))
     s_unimp = (
         f"{star_ctrl['unimplemented']:,} / {star_ctrl['upstream_scalars']:,}"
     )
@@ -199,7 +226,26 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             f"| All `{len(modules)}` MESA `26.4.1` modules (incl. `gyre`, "
             "`adipls`, `stella`, `plotting`) | "
             f"{t_loc} | {t_unver} | {t_ver} | "
-            "Full `v0.1.0` target denominator (`notes/SCOPE.md`) |"
+            "Full upstream MESA denominator (`notes/SCOPE.md`) |"
+        ),
+        (
+            "| In-scope `v0.1.0` modules (excl. `stella` `#172` and "
+            "`plotting` `#173`) | "
+            f"{s_loc} | {s_unver} | {s_ver} | "
+            f"Excludes deferred `stella` (`{d_loc}` LOC) and N/A `plotting` |"
+        ),
+        (
+            "| Deferred post-`v0.1.0` scope (`stella`, `#172`) | "
+            f"{d_loc} (`{d_routines:,}` routines) | 0 (0.0%) | 0 (0.0%) | "
+            "In-scope post-`v0.1.0` target (`deferred_scope`); never N/A "
+            "or unmapped |"
+        ),
+        (
+            "| Out-of-scope N/A routines (`port_status_na.toml`) | "
+            f"{na_lines:,} routine lines (`{na_routines:,}` routines) | "
+            "N/A | N/A | "
+            "`plotting` (`#173`), `const` init, `star_data` globals, and "
+            "Fortran I/O/debug |"
         ),
         (
             "| Pre-rebaseline non-plotting `star`+`binary`+`astero` audit "
@@ -235,9 +281,11 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         f"## Per-Module Port Status (`{len(modules)}` MESA `26.4.1` Modules)",
         "",
         "| Module | Upstream LOC | Absent | Stub | Partial | "
-        "Ported (Unverified) | LOC With MESA Evidence | % Ported | "
+        "Ported (Unverified) | LOC With MESA Evidence | Deferred (#172) | "
+        "Deferred Routines | N/A Routines | % Ported | "
         "% With MESA Evidence |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
+        "---: | ---: | ---: |",
     ]
 
     for row in modules:
@@ -245,6 +293,9 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             f"| `{row['module']}` | {row['upstream_lines']:,} | "
             f"{row['absent']:,} | {row['stub']:,} | {row['partial']:,} | "
             f"{row['ported_unverified']:,} | {row['verified_total']:,} | "
+            f"{int(row.get('deferred_scope', 0)):,} | "
+            f"{int(row.get('routines_deferred_scope', 0)):,} | "
+            f"{int(row.get('routines_na', 0)):,} | "
             f"{row['pct_ported']:.1f}% | {row['pct_verified']:.1f}% |"
         )
 
@@ -256,8 +307,24 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
                 f"**{core['partial']:,}** | "
                 f"**{core['ported_unverified']:,}** | "
                 f"**{core['verified_total']:,}** | "
+                f"**{int(core.get('deferred_scope', 0)):,}** | "
+                f"**{int(core.get('routines_deferred_scope', 0)):,}** | "
+                f"**{int(core.get('routines_na', 0)):,}** | "
                 f"**{core['pct_ported']:.1f}%** | "
                 f"**{core['pct_verified']:.1f}%** |"
+            ),
+            (
+                "| **In-Scope v0.1.0 Subtotal (excl. #172 & #173)** | "
+                f"**{s_loc}** | "
+                f"**{in_scope['absent']:,}** | **{in_scope['stub']:,}** | "
+                f"**{in_scope['partial']:,}** | "
+                f"**{in_scope['ported_unverified']:,}** | "
+                f"**{in_scope['verified_total']:,}** | "
+                f"**{int(in_scope.get('deferred_scope', 0)):,}** | "
+                f"**{int(in_scope.get('routines_deferred_scope', 0)):,}** | "
+                f"**{int(in_scope.get('routines_na', 0)):,}** | "
+                f"**{in_scope['pct_ported']:.1f}%** | "
+                f"**{in_scope['pct_verified']:.1f}%** |"
             ),
             (
                 f"| **All {len(modules)} Modules Total** | **{t_loc}** | "
@@ -265,6 +332,9 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
                 f"**{totals['partial']:,}** | "
                 f"**{totals['ported_unverified']:,}** | "
                 f"**{totals['verified_total']:,}** | "
+                f"**{int(totals.get('deferred_scope', 0)):,}** | "
+                f"**{int(totals.get('routines_deferred_scope', 0)):,}** | "
+                f"**{int(totals.get('routines_na', 0)):,}** | "
                 f"**{totals['pct_ported']:.1f}%** | "
                 f"**{totals['pct_verified']:.1f}%** |"
             ),
@@ -327,8 +397,11 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             f"`ADIPLS`, and `STELLA` (`{bundled_loc:,}` combined upstream LOC) "
             "are the bundled codes: `GYRE` and `ADIPLS` are partly ported to "
             "Safe Rust (`spyres-gyre`, `spyres-adipls`; per-routine "
-            "status in `notes/audit/routine_table.md`), `STELLA` follows "
-            "`v0.1.0` (`#172`), and `spyres.plotting` provides "
+            "status in `notes/audit/routine_table.md`), while `STELLA` follows "
+            "`v0.1.0` (`#172`) as deferred in-scope work (`deferred_scope`, "
+            "neither N/A nor unmapped), and `spyres.plotting` (`#173`) "
+            "replaces upstream PGPLOT/PGSTAR/PGBINARY (`N/A` in "
+            "`port_status_na.toml`) with "
             f"`{plot_counts['spyres_plot_builders']}` Matplotlib builders "
             f"against `{plot_counts['upstream_panel_modules']}` upstream "
             "`PGSTAR`/`PGBINARY` panel modules.",
