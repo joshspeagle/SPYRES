@@ -6,11 +6,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 114 |
-| Claims verified | 100 |
-| Routines claimed | 67 |
-| Routines verified exact (0 ULP) | 45 |
-| Routines verified at print precision only | 18 |
+| Claims (test, reference, routine) | 187 |
+| Claims verified | 173 |
+| Routines claimed | 136 |
+| Routines verified exact (0 ULP) | 108 |
+| Routines verified at print precision only | 24 |
 | Routines not counted | 4 |
 | Not counted only because of `scope` or `precision` | 3 |
 
@@ -45,13 +45,76 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/public/eos_lib.f90::eosDT_get_T` | exact |
 | `eos/public/eos_lib.f90::eosPT_get` | exact |
 | `eos/public/eos_lib.f90::helmeos2_eval` | exact |
+| `interp_1d/private/interp_1d_misc.f90::do_integrate_values` | exact |
+| `interp_1d/private/interp_1d_misc.f90::do_interp_values` | exact |
+| `interp_1d/public/interp_1d_lib.f90::integrate_values` | exact |
+| `interp_1d/public/interp_1d_lib.f90::interp_3_to_2` | exact |
+| `interp_1d/public/interp_1d_lib.f90::interp_4pt_pm` | exact |
+| `interp_1d/public/interp_1d_lib.f90::interp_m3q` | exact |
+| `interp_1d/public/interp_1d_lib.f90::interp_pm` | exact |
+| `interp_1d/public/interp_1d_lib.f90::interp_values` | exact |
+| `interp_2d/private/bicub_db.f::do_mkbicub_db` | exact |
+| `interp_2d/private/bicub_db.f::evbicub_db` | exact |
 | `interp_2d/private/bipm_db.f90::do_evbipm_db` | exact |
 | `interp_2d/private/bipm_db.f90::do_mkbipm_db` | exact |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db` | exact |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db` | exact |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db` | exact |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db` | exact |
+| `math/public/math_lib_crmath.f90::math_init` | exact |
+| `math/public/math_lib_crmath.f90::pow_r_` | exact |
+| `mtx/private/mtx_support.f90::do_multiply_xa` | exact |
+| `mtx/private/my_lapack95.f90::my_getf2` | exact |
+| `mtx/private/my_lapack95.f90::my_getrs` | exact |
+| `mtx/public/mtx_lapack95.dek::my_getf2_95` | exact |
+| `mtx/public/mtx_lapack95.dek::my_getrs_95` | exact |
+| `mtx/public/mtx_lib.f90::multiply_xa` | exact |
+| `mtx/public/mtx_solve_routines.inc::my_getf2` | exact |
+| `mtx/public/mtx_solve_routines.inc::my_getrs` | exact |
+| `mtx/public/mtx_solve_routines.inc::my_getrs1` | exact |
 | `neu/private/mod_neu.f90::neutrinos` | exact |
 | `neu/public/neu_lib.f90::neu_get` | exact |
+| `num/private/mod_brent.f90::eval_global_min` | exact |
+| `num/private/mod_brent.f90::eval_local_min` | exact |
+| `num/private/mod_dop853.f::do_dop853` | exact |
+| `num/private/mod_dop853.f::dp86co` | exact |
+| `num/private/mod_dopri5.f::do_dopri5` | exact |
+| `num/private/mod_dopri5.f::dopcor` | exact |
 | `num/private/mod_newuoa.f::BIGDEN` | exact |
 | `num/private/mod_newuoa.f::do_newuoa` | exact |
+| `num/private/mod_qsort.f90::sortp_dp` | exact |
+| `num/private/mod_root.f90::do_look_for_brackets` | exact |
+| `num/private/mod_root.f90::do_safe_root_with_brackets` | exact |
+| `num/private/mod_rosenbrock.f::do_rodas` | exact |
+| `num/private/mod_rosenbrock.f::do_rodas3` | exact |
+| `num/private/mod_rosenbrock.f::do_rodas4` | exact |
+| `num/private/mod_rosenbrock.f::do_rodasp` | exact |
+| `num/private/mod_rosenbrock.f::do_ros2` | exact |
+| `num/private/mod_rosenbrock.f::do_ros3p` | exact |
+| `num/private/mod_rosenbrock.f::do_ros3pl` | exact |
+| `num/private/mod_rosenbrock.f::do_rose2` | exact |
+| `num/public/num_binary_search.dek::binary_search` | exact |
+| `num/public/num_brent.dek::brent_global_min` | exact |
+| `num/public/num_brent.dek::brent_local_min` | exact |
+| `num/public/num_dop853.dek::dop853` | exact |
+| `num/public/num_dopri5.dek::dopri5` | exact |
+| `num/public/num_lib.f90::find0_quadratic` | exact |
+| `num/public/num_lib.f90::find_max_quadratic` | exact |
+| `num/public/num_lib.f90::integrate` | exact |
+| `num/public/num_lib.f90::qsort` | exact |
 | `num/public/num_newuoa.dek::newuoa` | exact |
+| `num/public/num_rodas3.dek::rodas3` | exact |
+| `num/public/num_rodas4.dek::rodas4` | exact |
+| `num/public/num_rodasp.dek::rodasp` | exact |
+| `num/public/num_ros2.dek::ros2` | exact |
+| `num/public/num_ros3p.dek::ros3p` | exact |
+| `num/public/num_ros3pl.dek::ros3pl` | exact |
+| `num/public/num_rose2.dek::rose2` | exact |
+| `num/public/num_safe_root.dek::look_for_brackets` | exact |
+| `num/public/num_safe_root.dek::safe_root_with_brackets` | exact |
+| `num/public/num_safe_root.dek::safe_root_without_brackets` | exact |
+| `num/public/num_safe_root_x.dek::look_for_brackets` | exact |
+| `num/public/num_safe_root_x.dek::safe_root_with_brackets` | exact |
 | `star/private/diffusion_support.f90::get_matrix_coeffs` | exact |
 | `star/private/eps_mdot.f90::calculate_eps_mdot` | exact |
 | `star/private/init_model.f90::get_zams_model` | exact |
@@ -86,6 +149,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/public/eos_lib.f90::eosPT_get_T` | print |
 | `eos/public/eos_lib.f90::eos_fermi_dirac_integral` | print |
 | `eos/public/eos_lib.f90::eos_gamma_DE_get` | print |
+| `mtx/private/bcyclic.f90::bcyclic_factor` | print |
+| `mtx/private/bcyclic.f90::bcyclic_solve` | print |
+| `mtx/private/mtx_support.f90::do_block_dble_mv` | print |
+| `mtx/private/mtx_support.f90::read_block_tridiagonal` | print |
+| `mtx/public/mtx_lib.f90::block_dble_mv` | print |
+| `mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal` | print |
 | `star/private/diffusion.f90::do_solve_diffusion` | print |
 | `star/private/phase_separation.f90::do_phase_separation` | print |
 | `star/private/rsp.f90::build_rsp_model` | print |

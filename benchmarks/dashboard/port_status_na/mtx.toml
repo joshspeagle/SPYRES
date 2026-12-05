@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'mtx' (merged by merge_registries).
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_factor"
+first = 160
+last = 162
+category = "fortran_mem"
+reason = "Contained helper deallocating temporary Fortran nslevel(:) work array inside bcyclic_factor; replaced by Rust Vec Drop."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_solve"
+first = 265
+last = 267
+category = "fortran_mem"
+reason = "Contained helper deallocating temporary Fortran nslevel(:) work array inside bcyclic_solve; replaced by Rust Vec Drop."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "clear_storage"
+parent = ""
+first = 273
+last = 285
+category = "fortran_mem"
+reason = "Deallocates and nullifies module-global Fortran odd_storage(:) pointer buffers; replaced by owned BcyclicFactorization structs."
+
+[[na]]
+upstream_path = "mtx/private/bcyclic.f90"
+routine = "bcyclic_deallocate"
+parent = ""
+first = 585
+last = 601
+category = "stub"
+reason = "Empty Fortran decsol deallocate callback stub setting ierr = 0; replaced by automatic Rust Drop."
+
+[[na]]
+upstream_path = "mtx/private/my_lapack95.f90"
+routine = "my_getrs_dbg"
+parent = ""
+first = 1312
+last = 1341
+category = "debug"
+reason = "Diagnostic duplicate of my_getrs forwarding to stdout-printing my_laswp_dbg."
+
+[[na]]
+upstream_path = "mtx/private/my_lapack95.f90"
+routine = "my_laswp_dbg"
+parent = ""
+first = 1344
+last = 1412
+category = "debug"
+reason = "Diagnostic duplicate of my_laswp printing n, incx, k1, k2, and ipiv(:) to Fortran stdout."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsol"
+parent = ""
+first = 3
+last = 29
+category = "debug"
+reason = "Diagnostic Fortran callback writing dense/banded matrix a2 to unit ipar(1) and returning ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsolc"
+parent = ""
+first = 32
+last = 42
+category = "stub"
+reason = "Empty complex decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsolcs"
+parent = ""
+first = 45
+last = 55
+category = "stub"
+reason = "Empty complex sparse decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_debug_decsol.dek"
+routine = "debug_decsols"
+parent = ""
+first = 58
+last = 68
+category = "stub"
+reason = "Empty real sparse decsol debug placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_jac.dek"
+routine = "write_3point_jacobian_info"
+parent = ""
+first = 49
+last = 137
+category = "debug"
+reason = "Diagnostic Fortran unit I/O dumper writing Jacobian slice *.data files to data_dir for plotting."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsol"
+parent = ""
+first = 1
+last = 10
+category = "stub"
+reason = "No-op dense/banded decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolblk"
+parent = ""
+first = 13
+last = 22
+category = "stub"
+reason = "No-op block-tridiagonal decsol placeholder callback setting ierr = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolc"
+parent = ""
+first = 25
+last = 35
+category = "stub"
+reason = "No-op complex decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsolcs"
+parent = ""
+first = 38
+last = 48
+category = "stub"
+reason = "No-op complex sparse decsol placeholder callback setting ier = -1."
+
+[[na]]
+upstream_path = "mtx/public/mtx_null_decsol.dek"
+routine = "null_decsols"
+parent = ""
+first = 51
+last = 61
+category = "stub"
+reason = "No-op sparse decsol placeholder callback setting ier = -1."

@@ -6,27 +6,24 @@ upstream_path = "num/private/decomc.dek"
 module = "num"
 upstream_lines = 429
 upstream_sha256 = "2ba79be3c5b29c651a7300c7fd3079b50b0b7aff0a1aee17b8615e372c61f74e"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "RADAU5 complex matrix LU decomposition (decomc, decsolc_done); unported in spyres-num."
 
 [[files]]
 upstream_path = "num/private/decomr.dek"
 module = "num"
 upstream_lines = 349
 upstream_sha256 = "2af9ad49aa0cbf5b81332565b9f83c1c566609b1727ff45b8fa61c23fb4585d5"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "RADAU5/SEULEX/RODAS real matrix LU decomposition (decomr); unported in spyres-num (rosenbrock.rs uses spyres-mtx)."
 
 [[files]]
 upstream_path = "num/private/decsol_done.dek"
 module = "num"
 upstream_lines = 138
 upstream_sha256 = "8febf0be558a4feb67dd976d180ba65140b22d4d4cb8a52ae9b59c750aa6b4ea"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "RADAU5/SEULEX/RODAS linear-solver teardown helper (decsol_done); unported in spyres-num."
 
 [[files]]
 upstream_path = "num/private/estrad.dek"
@@ -42,8 +39,8 @@ module = "num"
 upstream_lines = 2243
 upstream_sha256 = "fe535f20c8fd23d0066236359bd0cbbcda297c3270a2000a059d526f133f5c4a"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/bobyqa.rs"]
+notes = "Constrained trust-region stand-in optimizer in bobyqa.rs rather than direct port of Powell's 7 mod_bobyqa.f routines (RESCUE/ALTMOV/PRELIM omitted)."
 
 [[files]]
 upstream_path = "num/private/mod_brent.f90"
@@ -51,17 +48,22 @@ module = "num"
 upstream_lines = 707
 upstream_sha256 = "0d840b4586e73c9522906f78c96a00d3c9a5e975fd2ae2d0f18dcb107342296f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/brent.rs"]
+routine_map_partial = ["eval_global_min", "eval_local_min"]
+notes = "All 3 Brent 1D optimization and zero-finding core routines ported in brent.rs; eval_global_min/eval_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries==0."
+
+[files.routine_map]
+"eval_brent_safe_zero" = "crates/spyres-num/src/brent.rs::eval_brent_safe_zero"
+"eval_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
+"eval_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
 
 [[files]]
 upstream_path = "num/private/mod_dc_decsol.f"
 module = "num"
 upstream_lines = 14
 upstream_sha256 = "0ca7399c507b0a9c5fc1786a85d26bdc36cdce399a1a221d7723be85d04c4276"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Interface wrapper module for Hairer decomr/decomc/slvrad/slvrod/slvseu/estrad/decsol_done; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/private/mod_dop853.f"
@@ -69,8 +71,14 @@ module = "num"
 upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/dop853.rs", "crates/spyres-num/src/rk.rs"]
+routine_map_partial = ["do_dop853", "dp86co", "hinit"]
+notes = "dop853.rs inlines dp86co and calls rk.rs::hinit_step with scalar atol/rtol; omits solout, stiffness test, vector itol, and dense contd8."
+
+[files.routine_map]
+"do_dop853" = "crates/spyres-num/src/dop853.rs::dop853"
+"dp86co" = "crates/spyres-num/src/dop853.rs::dop853"
+"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
 
 [[files]]
 upstream_path = "num/private/mod_dopri5.f"
@@ -78,8 +86,18 @@ module = "num"
 upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-num/src/rk.rs",
+  "crates/spyres-num/src/rk_tableau.rs",
+]
+routine_map_partial = ["contd5", "do_dopri5", "dopcor", "hinit"]
+notes = "dopri5/hinit_step omit solout, stiffness detection, and vector itol; dense_eval evaluates full stored history without icomp selection; cdopri tables are consts."
+
+[files.routine_map]
+"contd5" = "crates/spyres-num/src/rk_tableau.rs::DopriResult::dense_eval"
+"do_dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
+"dopcor" = "crates/spyres-num/src/rk.rs::dopri5"
+"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
 
 [[files]]
 upstream_path = "num/private/mod_integrate.f90"
@@ -87,8 +105,13 @@ module = "num"
 upstream_lines = 114
 upstream_sha256 = "565d13064576bb37f64df9e4c99de969ec0fae580cf9bcbe41bfe7de1a255a27"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/quadrature.rs"]
+routine_map_partial = ["integrator", "simp38"]
+notes = "simp38 matches upstream; integrator_rec caps recursion depth at 55 and collapses separate atol/rtol into a single eps."
+
+[files.routine_map]
+"integrator" = "crates/spyres-num/src/quadrature.rs::integrator_rec"
+"simp38" = "crates/spyres-num/src/quadrature.rs::simp38"
 
 [[files]]
 upstream_path = "num/private/mod_newton.f90"
@@ -96,8 +119,8 @@ module = "num"
 upstream_lines = 1536
 upstream_sha256 = "cf5de4c774368d2acb2e614767eb6dad818ebfcc3c31510ff11510e5cb2f00a7"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/newton.rs"]
+notes = "Simplified Armijo damped-Newton stand-in in newton.rs; mod_newton.f90 primaries/secondaries/xscale/domain/cubic-line-search unported."
 
 [[files]]
 upstream_path = "num/private/mod_newuoa.f"
@@ -107,6 +130,7 @@ upstream_sha256 = "a3058f944be98d7f4595b79f8b2b5ec9e008cc5b9271b615f364bebf655a0
 status = "partial"
 spyres_files = ["crates/spyres-num/src/newuoa.rs"]
 notes = "line-by-line transcription (package G2); CALFUN sequences of six MESA runs and BIGDEN unit cases match bit for bit (crates/spyres-num/tests/newuoa_oracle_test.rs, benchmarks/fortran_mesa/newuoa/)"
+
 [files.routine_map]
 "BIGDEN" = "crates/spyres-num/src/newuoa.rs::bigden"
 "BIGLAG" = "crates/spyres-num/src/newuoa.rs::biglag"
@@ -121,8 +145,12 @@ module = "num"
 upstream_lines = 160
 upstream_sha256 = "b72abf53588d0d54b038f2b5879abb7f8881dba020ab8a4fbe4d3614d3566822"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/search.rs"]
+routine_map_partial = ["sortp_dp"]
+notes = "qsort_index returns 0-based permutation via slice::sort_by with total_cmp instead of 1-based Fortran inline qsort; string sorts unported."
+
+[files.routine_map]
+"sortp_dp" = "crates/spyres-num/src/search.rs::qsort_index"
 
 [[files]]
 upstream_path = "num/private/mod_random.f90"
@@ -130,8 +158,14 @@ module = "num"
 upstream_lines = 376
 upstream_sha256 = "5bae0dd70ed8ea755d450f7fc4bb1130715c32be5402127b26ff67e446e32a7d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/simplex.rs"]
+routine_map_partial = ["i4_uniform", "perm_uniform"]
+notes = "i4_uniform, perm_uniform, and r8_uniform_01 LCG PRNG helpers ported in simplex.rs; wall-clock get_seed unported."
+
+[files.routine_map]
+"i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
+"perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
+"r8_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
 
 [[files]]
 upstream_path = "num/private/mod_root.f90"
@@ -139,8 +173,14 @@ module = "num"
 upstream_lines = 277
 upstream_sha256 = "797a6faadefd27f3d92ecc582f8fdec43e10848f382a97075cd03f5a8d6d54d1"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/root.rs"]
+routine_map_partial = ["do_look_for_brackets"]
+notes = "Core 1D bracketing and Brent-Newton safe root helpers ported in root.rs; do_safe_root dispatcher omitted in favor of split functions; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under DECISIONS #43 (deferred #669) vs upstream 32-bit 2**i wrap."
+
+[files.routine_map]
+"do_look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
+"do_safe_root_with_brackets" = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
+"do_safe_root_with_guess" = "crates/spyres-num/src/root.rs::safe_root_with_guess"
 
 [[files]]
 upstream_path = "num/private/mod_rosenbrock.f"
@@ -148,8 +188,47 @@ module = "num"
 upstream_lines = 1862
 upstream_sha256 = "a60e6ce7270ed30523b33fbdc4d627c4665d4d7f4daa6488281c0b5f3917525f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-num/src/rosenbrock.rs",
+  "crates/spyres-num/src/rosenbrock_coeffs.rs",
+]
+routine_map_partial = [
+  "do_rodas",
+  "do_rodas3",
+  "do_rodas4",
+  "do_rodasp",
+  "do_ros2",
+  "do_ros3p",
+  "do_ros3pl",
+  "do_rose2",
+  "rodas3_coeffs",
+  "rodas4_coeffs",
+  "rodasp_coeffs",
+  "ros2_coeffs",
+  "ros3p_coeffs",
+  "ros3pl_coeffs",
+  "roscor",
+  "rose2_coeffs",
+]
+notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A."
+
+[files.routine_map]
+"do_rodas" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_impl+rosenbrock_banded+rosenbrock_banded_impl+rosenbrock_dae_diag"
+"do_rodas3" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_rodas4" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_rodasp" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_ros2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_ros3p" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_ros3pl" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"do_rose2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"rodas3_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"rodas4_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"rodasp_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"ros2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"ros3p_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"ros3pl_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"roscor" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_core"
+"rose2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
 
 [[files]]
 upstream_path = "num/private/mod_simplex.f90"
@@ -157,35 +236,44 @@ module = "num"
 upstream_lines = 386
 upstream_sha256 = "4a956ff9675680096d72bf1c987b834c9583a80fcfb5286310fce4421c60a3f6"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/simplex.rs"]
+routine_map_partial = ["do_simplex", "do_simplex::ARS", "do_simplex::get_point_for_ars", "do_simplex::set_initial_simplex", "do_simplex::shrink"]
+notes = "nm_simplex_with_op inlines all 8 Nelder-Mead steps; omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; do_simplex ARS/get_point_for_ars omit num_accepted_for_ars, num_fcn_calls_for_ars, and updated seed output; do_simplex::shrink propagates callback error via ? out of nm_simplex_with_op instead of continuing like mod_simplex.f90:191."
+
+[files.routine_map]
+"do_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::ARS" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::contract" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::expand" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::get_point_for_ars" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::get_val" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::reflect" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::set_initial_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex::shrink" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
 
 [[files]]
 upstream_path = "num/private/mod_solout_root.f90"
 module = "num"
 upstream_lines = 248
 upstream_sha256 = "033229e299eeeedbfebc334da9e1af3839a44f59cd1279862cb0c88f5256f3e7"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "ODE solout zero-crossing root finder (do_solout_root, do_solout_brackets); unported in spyres-num."
 
 [[files]]
 upstream_path = "num/private/qsort_inline.inc"
 module = "num"
 upstream_lines = 194
 upstream_sha256 = "1ee57107400057a6fcb646d49900efe550cb1ffdf19422fbe3f0e11954d364f8"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Inline Fortran template included by mod_qsort.f90; Rust uses slice::sort_by in search.rs."
 
 [[files]]
 upstream_path = "num/private/rodas_args.dek"
 module = "num"
 upstream_lines = 55
 upstream_sha256 = "985bbb7974e2e88bec807437c8861be3fea14e26e0c2dab243960ca85cbdd67d"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran Rosenbrock dummy-argument declaration include fragment; Rust uses explicit function signatures in rosenbrock.rs."
 
 [[files]]
 upstream_path = "num/private/slvrad.dek"
@@ -200,9 +288,8 @@ upstream_path = "num/private/slvrod.dek"
 module = "num"
 upstream_lines = 395
 upstream_sha256 = "748020257c4b6ccd44a2bc552beb9d804f1cd6a7660da1dc77f431b73462e7cf"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran Rosenbrock decsol/decsols/decsolblk dispatch helper; rosenbrock.rs calls spyres-mtx directly."
 
 [[files]]
 upstream_path = "num/private/slvseu.dek"
@@ -218,26 +305,41 @@ module = "num"
 upstream_lines = 285
 upstream_sha256 = "b7e88113362ad35056b9c5c0d69aef4d8f1a325da700e458245951a08e1cdb8e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/accurate_sum.rs"]
+notes = "Neumaier AccurateReal arithmetic ported in accurate_sum.rs; reverse-operand Quad lhs helpers (add/mult/lt/gt/set_num) unported; set_acc_acc is N/A."
+
+[files.routine_map]
+"acc_greater_than_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::gt"
+"acc_less_than_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::lt"
+"add_accurate_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::add"
+"add_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::add"
+"div_acc_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::div"
+"div_acc_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::div"
+"div_real_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::rdiv"
+"mult_acc_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::mul"
+"mult_acc_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::mul"
+"neumaier_sum" = "crates/spyres-num/src/accurate_sum.rs::neumaier_sum_qp"
+"set_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::from_quad"
+"sub_accurate_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::sub"
+"sub_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::sub"
+"sub_accurate_real_num_rev" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::rsub"
+"value" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::value"
 
 [[files]]
 upstream_path = "num/public/accurate_sum_auto_diff_star_order1.f90"
 module = "num"
 upstream_lines = 325
 upstream_sha256 = "16cceb812f4372c7fbb1e50689b1a1fed885826d3e17c9d7b5c43ba447a26c39"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Auto-diff order-1 Neumaier compensated arithmetic (25 routines); unported (momentum.rs uses zero compensator)."
 
 [[files]]
 upstream_path = "num/public/newton_procs.dek"
 module = "num"
 upstream_lines = 260
 upstream_sha256 = "719c78203f79438acb4955b8ee4b43a311e2c2254991373a00ed1593ee1bf065"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran callback procedure interfaces (13 specs) for mod_newton.f90; newton.rs uses Rust FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_binary_search.dek"
@@ -245,8 +347,12 @@ module = "num"
 upstream_lines = 259
 upstream_sha256 = "aa04c7f457f5bd9d36fe9f2de62ed3d97707d86ae7a91313e9222de786644b03"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/search.rs"]
+routine_map_partial = ["binary_search"]
+notes = "f64 binary_search and 1-based wrapper ported in search.rs; single- and quad-precision variants unported."
+
+[files.routine_map]
+"binary_search" = "crates/spyres-num/src/search.rs::binary_search+binary_search_1based"
 
 [[files]]
 upstream_path = "num/public/num_bobyqa.dek"
@@ -254,17 +360,16 @@ module = "num"
 upstream_lines = 106
 upstream_sha256 = "e2e4b4b81f6d1321d4c5145ca94d28697d37a3b52e5e243ec717deb3c8f4a79c"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/bobyqa.rs"]
+notes = "bobyqa.rs::bobyqa provides a simplified trust-region stand-in API rather than a direct port of MESA's bobyqa wrapper."
 
 [[files]]
 upstream_path = "num/public/num_bobyqa_proc.dek"
 module = "num"
 upstream_lines = 7
 upstream_sha256 = "db290c891cf1ee52676182c0cb8576a1517746f712a887705b7a620705f17a09"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran calfun callback interface for BOBYQA; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_brent.dek"
@@ -272,8 +377,14 @@ module = "num"
 upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/brent.rs"]
+routine_map_partial = ["brent_global_min", "brent_local_min", "brent_safe_zero"]
+notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0; brent_safe_zero adds max_iter/BracketingFailed/NonFiniteValue guards vs eval_brent_safe_zero."
+
+[files.routine_map]
+"brent_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
+"brent_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
+"brent_safe_zero" = "crates/spyres-num/src/brent.rs::brent_safe_zero"
 
 [[files]]
 upstream_path = "num/public/num_def.f90"
@@ -281,8 +392,12 @@ module = "num"
 upstream_lines = 220
 upstream_sha256 = "32e234244357ab4e9c984ed4064a7c0df3df9f01953fec1d869b54bc252f7689"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-num/src/rosenbrock_coeffs.rs",
+  "crates/spyres-num/src/simplex.rs",
+  "crates/spyres-star/src/diffusion/diffusion.rs",
+]
+notes = "Solver and simplex enums ported as RosMethod, SimplexOp, and IsolveSolver; newton work/iwork parameter indices unported."
 
 [[files]]
 upstream_path = "num/public/num_dfridr.dek"
@@ -290,17 +405,20 @@ module = "num"
 upstream_lines = 55
 upstream_sha256 = "84bb49c36d580e72d38b2b9b6cb77a284fddc9b5f0672745044e36e36d11e0b8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/quadrature.rs"]
+routine_map_partial = ["dfridr"]
+notes = "Ridders numerical derivative extrapolation ported in quadrature.rs; dfridr uses NTAB=10 and CON=1.4 instead of upstream ntab=20 and con=sqrt(2)/con2=2."
+
+[files.routine_map]
+"dfridr" = "crates/spyres-num/src/quadrature.rs::dfridr"
 
 [[files]]
 upstream_path = "num/public/num_dfx.dek"
 module = "num"
 upstream_lines = 10
 upstream_sha256 = "aad675fc456b11f75ba47dbd4c8138b5e8810331d531d68f568e6aba82bfd2e5"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran dfx analytical df/dx callback interface; rosenbrock.rs computes numerical df/dx differences only."
 
 [[files]]
 upstream_path = "num/public/num_dop853.dek"
@@ -308,8 +426,12 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "3351fbcb0a451772ca3977253817f8c75acd6cad8aa42759890f1905d59c3ecd"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/dop853.rs"]
+routine_map_partial = ["dop853"]
+notes = "dop853 ported in dop853.rs without solout, dense output, stiffness detection, or vector itol; dop853_work_sizes is N/A."
+
+[files.routine_map]
+"dop853" = "crates/spyres-num/src/dop853.rs::dop853"
 
 [[files]]
 upstream_path = "num/public/num_dopri5.dek"
@@ -317,35 +439,36 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "0ab3c564de0080b174cbd3fa4aa290a383fe96b831416f31bed2db7bb49d927e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rk.rs"]
+routine_map_partial = ["dopri5"]
+notes = "dopri5 ported in rk.rs without solout, stiffness detection, or vector itol; dopri5_work_sizes is N/A."
+
+[files.routine_map]
+"dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
 
 [[files]]
 upstream_path = "num/public/num_fcn.dek"
 module = "num"
 upstream_lines = 12
 upstream_sha256 = "f818cd6e5267dc8e26c0b75a8ee90c9602feff571cd5af092b9a669032c69aa1"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran fcn ODE right-hand-side callback interface; Rust integrators accept FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_fcn_blk_dble.dek"
 module = "num"
 upstream_lines = 11
 upstream_sha256 = "52c52e5deaccc6244510c221061bf0c49921a4753550efd9b3282bed5434669d"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran fcn_blk_dble block-tridiagonal ODE callback interface; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_interp_y.dek"
 module = "num"
 upstream_lines = 11
 upstream_sha256 = "87c06db7fc127d432fa57ea61ee41aafe90c776db8e0fedf65048dc1d59d3ec9"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran interp_y solout dense-output callback interface; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_isolve.dek"
@@ -353,26 +476,28 @@ module = "num"
 upstream_lines = 357
 upstream_sha256 = "297bdf59dc787d1bcda8b75ee39192c3e733b78de590e84b554db22d49fd0e0f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-star/src/diffusion/diffusion.rs"]
+routine_map_partial = ["isolve"]
+notes = "Block-tridiagonal Rosenbrock diffusion path of isolve inlined in do_solve_diffusion+ros_table; other solvers, modes, isolve_name, and isolve_work_sizes unported."
+
+[files.routine_map]
+"isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table"
 
 [[files]]
 upstream_path = "num/public/num_jac.dek"
 module = "num"
 upstream_lines = 19
 upstream_sha256 = "ca72fca5ae3c4f0ad88cf8c20276ac025f8f96dde4369507f98068c0e319bd0e"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran jac ODE Jacobian callback interface; rosenbrock.rs accepts FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_jac_blk_dble.dek"
 module = "num"
 upstream_lines = 12
 upstream_sha256 = "537c3ae893d503ca705403859cba1943923cdfd2b2fc09d4bcb30a8c56752f1d"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran jac_blk_dble block-tridiagonal Jacobian callback interface; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_lib.f90"
@@ -380,17 +505,33 @@ module = "num"
 upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-num/src/quadrature.rs",
+  "crates/spyres-num/src/search.rs",
+  "crates/spyres-num/src/simplex.rs",
+]
+routine_map_partial = ["find0", "find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
+notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0 rejects unbracketed extrapolation; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
+
+[files.routine_map]
+"find0" = "crates/spyres-num/src/search.rs::find0"
+"find0_quadratic" = "crates/spyres-num/src/search.rs::find0_quadratic"
+"find_max_quadratic" = "crates/spyres-num/src/search.rs::find_max_quadratic"
+"get_dp_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
+"get_i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
+"get_perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
+"integrate" = "crates/spyres-num/src/quadrature.rs::integrate"
+"linear_interp" = "crates/spyres-num/src/search.rs::linear_interp"
+"qsort" = "crates/spyres-num/src/search.rs::qsort_index"
+"two_piece_linear_coeffs" = "crates/spyres-num/src/search.rs::two_piece_linear_coeffs"
 
 [[files]]
 upstream_path = "num/public/num_mas.dek"
 module = "num"
 upstream_lines = 8
 upstream_sha256 = "c8ad9cdcc7de062ae2c8b9a06016a97087506c90f066523dd442d3c6a2459d32"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran mas ODE mass-matrix callback interface; rosenbrock.rs supports identity or diagonal mass vectors only."
 
 [[files]]
 upstream_path = "num/public/num_newton.dek"
@@ -398,8 +539,8 @@ module = "num"
 upstream_lines = 322
 upstream_sha256 = "8d664f8a2d7278b09bfe35b8d92cbd5cacd82c294a8e14c43d355a3487f94f65"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/newton.rs"]
+notes = "newton.rs exposes a simplified NewtonConfig stand-in API rather than MESA's newton wrapper and default_* hooks."
 
 [[files]]
 upstream_path = "num/public/num_newuoa.dek"
@@ -409,6 +550,7 @@ upstream_sha256 = "6a6eea132002e97549e672457f84f82b42b12efdec97b68a634fcc125d84e
 status = "partial"
 spyres_files = ["crates/spyres-num/src/newuoa.rs"]
 notes = "newuoa wrapper (package G2): newuoa allocates the documented W length, newuoa_with_workspace takes the caller's W"
+
 [files.routine_map]
 "newuoa" = "crates/spyres-num/src/newuoa.rs::newuoa+newuoa_with_workspace"
 
@@ -417,9 +559,8 @@ upstream_path = "num/public/num_newuoa_proc.dek"
 module = "num"
 upstream_lines = 7
 upstream_sha256 = "db290c891cf1ee52676182c0cb8576a1517746f712a887705b7a620705f17a09"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran calfun callback interface for NEWUOA; newuoa.rs accepts generic FnMut(&[f64]) -> f64 closures."
 
 [[files]]
 upstream_path = "num/public/num_radau5_debug_routine.dek"
@@ -435,8 +576,12 @@ module = "num"
 upstream_lines = 41
 upstream_sha256 = "9d083c9aaaed49003dbb9e89389de71b246a27001e25fdfcf7f0a9ad98ea7258"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rk.rs"]
+routine_map_partial = ["rk2"]
+notes = "Single-step explicit midpoint RK2 ported in rk.rs; rk2 drops caller dydx input, evaluates derivs twice per step instead of once, and adds derivative-length check."
+
+[files.routine_map]
+"rk2" = "crates/spyres-num/src/rk.rs::rk2"
 
 [[files]]
 upstream_path = "num/public/num_rk4.dek"
@@ -444,8 +589,12 @@ module = "num"
 upstream_lines = 53
 upstream_sha256 = "dc1f4835ce0dc9120139c3c6e962777609adcee67898c23c9b048e45d08693b8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rk.rs"]
+routine_map_partial = ["rk4"]
+notes = "Single-step classical RK4 ported in rk.rs; rk4 drops caller dydx input (4 vs 3 derivs calls/step) and reassociates weighted sum."
+
+[files.routine_map]
+"rk4" = "crates/spyres-num/src/rk.rs::rk4"
 
 [[files]]
 upstream_path = "num/public/num_rodas3.dek"
@@ -453,8 +602,12 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "fc7105f91451aa236a7bd99b1aaf1c1a7927ffa2135747927c61ab9247b1eaad"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["rodas3"]
+notes = "rodas3 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodas3_work_sizes is N/A."
+
+[files.routine_map]
+"rodas3" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_rodas4.dek"
@@ -462,8 +615,12 @@ module = "num"
 upstream_lines = 344
 upstream_sha256 = "27079a11481dfaf07d56b5e991e0b0af290924c66450d9f11baa00db65aadecb"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["rodas4"]
+notes = "rodas4 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodas4_work_sizes is N/A."
+
+[files.routine_map]
+"rodas4" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_rodasp.dek"
@@ -471,17 +628,20 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "678cdb0886def6ea57ad7a766056d0548b726570f9c77c2ca67768679b634b51"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["rodasp"]
+notes = "rodasp dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodasp_work_sizes is N/A."
+
+[files.routine_map]
+"rodasp" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_root_fcn.dek"
 module = "num"
 upstream_lines = 11
 upstream_sha256 = "f06e4e635d3e56db59a3e06196f92c7542aced9cdedd4062886ff81226b057dc"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran f root-finding callback interface; brent.rs and root.rs accept FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_ros2.dek"
@@ -489,8 +649,12 @@ module = "num"
 upstream_lines = 341
 upstream_sha256 = "8ac4b284bf85e0f049d6d349b3eaa0d90e8edae6a760d06b615a47f20609a5be"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["ros2"]
+notes = "ros2 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros2_work_sizes is N/A."
+
+[files.routine_map]
+"ros2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_ros3p.dek"
@@ -498,8 +662,12 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "e4608f2086d52e1ef0fc25166c22450e082a61e051e3b32d0b209374645bd063"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["ros3p"]
+notes = "ros3p dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros3p_work_sizes is N/A."
+
+[files.routine_map]
+"ros3p" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_ros3pl.dek"
@@ -507,8 +675,12 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "d462c915f715308eac90efd6dfe2ac7b7e5a6369eed8e23b78e548d1b9435f41"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["ros3pl"]
+notes = "ros3pl dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros3pl_work_sizes is N/A."
+
+[files.routine_map]
+"ros3pl" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_rose2.dek"
@@ -516,8 +688,12 @@ module = "num"
 upstream_lines = 344
 upstream_sha256 = "f067f72e4b4008bb3f8a6d2f359afbb8c7c08687f9f8e452dabb0af1ce9b74f8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["rose2"]
+notes = "rose2 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rose2_work_sizes is N/A."
+
+[files.routine_map]
+"rose2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 
 [[files]]
 upstream_path = "num/public/num_safe_root.dek"
@@ -525,8 +701,15 @@ module = "num"
 upstream_lines = 144
 upstream_sha256 = "c2ba456234ab2291d34ec5f042ad0cf126bdc440a5c4659bd695e8815eb5cb6c"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/root.rs"]
+routine_map_partial = ["look_for_brackets"]
+notes = "Root wrappers ported in root.rs; thin arg_not_provided aliases safe_root and safe_root_with_initial_guess subsumed by split functions; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, DECISIONS #43)."
+
+[files.routine_map]
+"look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
+"safe_root_with_brackets" = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
+"safe_root_with_guess" = "crates/spyres-num/src/root.rs::safe_root_with_guess"
+"safe_root_without_brackets" = "crates/spyres-num/src/root.rs::safe_root_without_brackets"
 
 [[files]]
 upstream_path = "num/public/num_safe_root_x.dek"
@@ -534,8 +717,14 @@ module = "num"
 upstream_lines = 76
 upstream_sha256 = "4a35a0129ed0b8df967ae66cac3d2118c7d54f0b1002eba4d7ba0e50209aecdf"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/root.rs"]
+routine_map_partial = ["look_for_brackets"]
+notes = "All 3 num_safe_root_x bracketing and root entrypoints ported in root.rs; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, DECISIONS #43)."
+
+[files.routine_map]
+"look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
+"safe_root_with_brackets" = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
+"safe_root_with_guess" = "crates/spyres-num/src/root.rs::safe_root_with_guess"
 
 [[files]]
 upstream_path = "num/public/num_simplex.dek"
@@ -543,53 +732,54 @@ module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-num/src/simplex.rs"]
+routine_map_partial = ["NM_simplex", "simplex_info_str", "simplex_op_code"]
+notes = "SimplexOp helpers match upstream; NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::from_info_str uses .trim() stripping leading/non-space whitespace vs Fortran trailing ASCII spaces only; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
+
+[files.routine_map]
+"NM_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex+nm_simplex_with_op"
+"simplex_info_str" = "crates/spyres-num/src/simplex.rs::SimplexOp::info_str"
+"simplex_op_code" = "crates/spyres-num/src/simplex.rs::SimplexOp::from_info_str"
 
 [[files]]
 upstream_path = "num/public/num_simplex_fcn.dek"
 module = "num"
 upstream_lines = 11
 upstream_sha256 = "4dfb23292aafb6546580cbe9b8ce85daee214d4c75a3c18d2fb4b96d85e535b8"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran fcn simplex objective callback interface; simplex.rs accepts FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_sjac.dek"
 module = "num"
 upstream_lines = 14
 upstream_sha256 = "4f3ce35cd8531597b601dc96a439c1182d409fc439f129b25a4e86b976299071"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran sjac sparse ODE Jacobian callback interface; sparse Jacobians are unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_solout.dek"
 module = "num"
 upstream_lines = 21
 upstream_sha256 = "3503f6a78c73244e9cab178c77168fb456bf73ef9ff5bc32b5013b5b855db673"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran solout per-step output callback interface; solout hooks are unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_solout_root.dek"
 module = "num"
 upstream_lines = 85
 upstream_sha256 = "534e82219777165e35fb9cb8c3043f90df8c066ff9391635d3498477ca717ed8"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Public wrappers for ODE solout root-finding (solout_root, solout_root_with_initial_guess, look_for_solout_brackets); unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_solout_root_fcn.dek"
 module = "num"
 upstream_lines = 16
 upstream_sha256 = "5e5eb82907691fa23dee269e125136830ff6719f1bf7b43de0ed4a65dae340f9"
-status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "Fortran f root-finding callback interface for solout_root; unported in spyres-num."
 
 [[files]]
 upstream_path = "num/public/num_solvers_options.dek"
@@ -597,5 +787,9 @@ module = "num"
 upstream_lines = 51
 upstream_sha256 = "ee50699c7b6ddf0fa01645c4dec22c88d366712b5bcfe168737edef5e67d0dec"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-star/src/diffusion/diffusion.rs"]
+routine_map_partial = ["solver_option"]
+notes = "solver_option ported as IsolveSolver::from_name in diffusion.rs; solver_option_str unported; IsolveSolver::from_name uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only."
+
+[files.routine_map]
+"solver_option" = "crates/spyres-star/src/diffusion/diffusion.rs::IsolveSolver::from_name"

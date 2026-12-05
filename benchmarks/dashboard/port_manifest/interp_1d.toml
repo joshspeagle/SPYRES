@@ -7,8 +7,22 @@ module = "interp_1d"
 upstream_lines = 712
 upstream_sha256 = "752d1c35e83158fba96415c2b4377cd0016d30a38678d43bbb3228c0d4a67740"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp1d/src/eval.rs",
+  "crates/spyres-interp1d/src/mp.rs",
+  "crates/spyres-interp1d/src/remesh.rs",
+]
+routine_map_partial = ["minmod4"]
+notes = "eval.rs/remesh.rs/mp.rs port single-array eval, integrate (#218), autodiff eval, minmod1/median1 (binary search replaces k_old in f64 eval); minmod4 scalar-only; multi-array interp{2,3,6}, array minmod/median, mp *_autodiff unported"
+[files.routine_map]
+"do_integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
+"do_integrate_values::add_to_integral" = "crates/spyres-interp1d/src/eval.rs::accum_segment"
+"do_interp_values" = "crates/spyres-interp1d/src/eval.rs::interp_values"
+"do_interp_values_and_slopes" = "crates/spyres-interp1d/src/eval.rs::interp_values_and_slopes"
+"do_interp_values_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interp_values_autodiff"
+"median1" = "crates/spyres-interp1d/src/mp.rs::median"
+"minmod1" = "crates/spyres-interp1d/src/mp.rs::minmod"
+"minmod4" = "crates/spyres-interp1d/src/mp.rs::minmod4"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_misc_sg.f90"
@@ -24,17 +38,19 @@ module = "interp_1d"
 upstream_lines = 388
 upstream_sha256 = "f95b4438390f5050e0f25839de0b176d24ed2be95cce4004c3787aea0594c715"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-interp1d/src/mp.rs"]
+routine_map_partial = ["m3"]
+notes = "mp.rs::interp_m3 ports non-uniform m3 (average/quartic/super_bee) without slope_only=true early return; m3_on_uniform_grid unported"
+[files.routine_map]
+"m3" = "crates/spyres-interp1d/src/mp.rs::interp_m3"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_mp_autodiff.f90"
 module = "interp_1d"
 upstream_lines = 391
 upstream_sha256 = "5718f47d2160c9d3f3999adc799abc33e27bb34f7cdc027e24456c6d90d4a93c"
-status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+status = "absent"
+notes = "m3_autodiff and m3_on_uniform_grid_autodiff are unported in spyres-interp1d"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_mp_sg.f90"
@@ -50,8 +66,13 @@ module = "interp_1d"
 upstream_lines = 458
 upstream_sha256 = "9e93c7177155d712717485326a6ceb4189a06d339d705ea0008c6dcf97e613da"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-interp1d/src/pm.rs"]
+notes = "pm.rs::mk_pmcub handles n=2 (mk_pmlinear) through general n (mk_pmquad/mk_pmcub4/mk_pmcub) and slope_only; mk_pmcub_uniform unported"
+[files.routine_map]
+"mk_pmcub" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
+"mk_pmcub4" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
+"mk_pmlinear" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
+"mk_pmquad" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_pm_autodiff.f90"
@@ -59,8 +80,14 @@ module = "interp_1d"
 upstream_lines = 468
 upstream_sha256 = "1293b31f268c031c2f907cb4a940dbef7aa755b13ae2b43c91d619f536fbd658"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-interp1d/src/pm.rs"]
+routine_map_partial = ["mk_pmcub4", "mk_pmcub_autodiff", "mk_pmlinear", "mk_pmquad"]
+notes = "pm.rs::interp_pm_autodiff handles n=2 through general n without slope_only=true early return; mk_pmcub_uniform unported"
+[files.routine_map]
+"mk_pmcub4" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
+"mk_pmcub_autodiff" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
+"mk_pmlinear" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
+"mk_pmquad" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_pm_sg.f90"
@@ -77,7 +104,7 @@ upstream_lines = 34
 upstream_sha256 = "188a821d65d3e3e16ed72d05056f31ebac8648cbdb6aea6c74fc343dee549649"
 status = "partial"
 spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+notes = "lib.rs::MpLimiter ports average/quartic/super_bee limiter options; pm/mp work-size constants omitted"
 
 [[files]]
 upstream_path = "interp_1d/public/interp_1d_lib.f90"
@@ -85,8 +112,35 @@ module = "interp_1d"
 upstream_lines = 894
 upstream_sha256 = "dbf373701198dff432271fa90d0dd6c8a1f98ef561269cc84e5442aaeebabe0d"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp1d/src/eval.rs",
+  "crates/spyres-interp1d/src/mp.rs",
+  "crates/spyres-interp1d/src/pm.rs",
+  "crates/spyres-interp1d/src/remesh.rs",
+]
+routine_map_partial = ["interpolate_vector_autodiff"]
+notes = "non-uniform Steffen/Huynh builders, eval, integrate (#218), and remesh ported; interpolate_vector_autodiff fixed to Steffen PM; uniform, m3_autodiff, interp{2,3,6}, and lp{3,4} unported"
+[files.routine_map]
+"integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
+"interp_3_to_1" = "crates/spyres-interp1d/src/remesh.rs::interp_3_to_1"
+"interp_3_to_2" = "crates/spyres-interp1d/src/remesh.rs::interp_3_to_2"
+"interp_4_to_1" = "crates/spyres-interp1d/src/remesh.rs::interp_4_to_1"
+"interp_4pt_pm" = "crates/spyres-interp1d/src/pm.rs::interp_4pt_pm"
+"interp_m3" = "crates/spyres-interp1d/src/mp.rs::interp_m3"
+"interp_m3a" = "crates/spyres-interp1d/src/mp.rs::interp_m3a"
+"interp_m3b" = "crates/spyres-interp1d/src/mp.rs::interp_m3b"
+"interp_m3q" = "crates/spyres-interp1d/src/mp.rs::interp_m3q"
+"interp_pm" = "crates/spyres-interp1d/src/pm.rs::interp_pm"
+"interp_pm_autodiff" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
+"interp_pm_slopes_only" = "crates/spyres-interp1d/src/pm.rs::interp_pm_slopes_only"
+"interp_value" = "crates/spyres-interp1d/src/eval.rs::interp_value"
+"interp_value_and_slope" = "crates/spyres-interp1d/src/eval.rs::interp_value_and_slope"
+"interp_values" = "crates/spyres-interp1d/src/eval.rs::interp_values"
+"interp_values_and_slopes" = "crates/spyres-interp1d/src/eval.rs::interp_values_and_slopes"
+"interp_values_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interp_values_autodiff"
+"interpolate_vector" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector"
+"interpolate_vector_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector_pm_autodiff"
+"interpolate_vector_pm" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector_pm"
 
 [[files]]
 upstream_path = "interp_1d/public/interp_1d_lib_sg.f90"

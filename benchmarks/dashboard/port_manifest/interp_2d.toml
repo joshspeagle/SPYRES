@@ -7,8 +7,17 @@ module = "interp_2d"
 upstream_lines = 1217
 upstream_sha256 = "180ee58d08a1d8d6af6836682214c22e6b7e0956cfff291c110917de1b00bbe1"
 status = "partial"
-spyres_files = ["crates/spyres-interp2d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp2d/src/akima.rs",
+  "crates/spyres-interp2d/src/akima_pd.rs",
+]
+routine_map_partial = ["do_RGBI3P_db", "do_RGSF3P_db"]
+notes = "akima_pd.rs/akima.rs port RGPD3P_db (preserving 1e-12_f32 eps_scale) and RGPLNL_db; do_RGBI3P_db/do_RGSF3P_db omit MD=2 cached wk reuse; RGLCTN_db replaced by partition_point in locate_akima_interval"
+[files.routine_map]
+"RGPD3P_db" = "crates/spyres-interp2d/src/akima_pd.rs::rgpd3p_db"
+"RGPLNL_db" = "crates/spyres-interp2d/src/akima.rs::eval_akima_point"
+"do_RGBI3P_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgbi3p_db"
+"do_RGSF3P_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgsf3p_db"
 
 [[files]]
 upstream_path = "interp_2d/private/akima760_sg.f"
@@ -24,8 +33,23 @@ module = "interp_2d"
 upstream_lines = 3487
 upstream_sha256 = "a0bf0b9e66ad9bad79a143861ae736b15e26805810d884247e6fb7455e1b1f73"
 status = "partial"
-spyres_files = ["crates/spyres-interp2d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp2d/src/bicub.rs",
+  "crates/spyres-interp2d/src/bicub_eval.rs",
+  "crates/spyres-interp2d/src/lib.rs",
+  "crates/spyres-interp2d/src/spline1d.rs",
+]
+routine_map_partial = ["V_SPLINE_db", "evbicub_db", "fvbicub_db", "ibc_ck_db"]
+notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
+[files.routine_map]
+"V_SPLINE_db" = "crates/spyres-interp2d/src/spline1d.rs::v_spline_db"
+"do_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
+"evbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::interp_evbicub_db+interp_evbicub_mask_db"
+"fvbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::eval_fvbicub_strict+interp_evbicub_prevalidated_db"
+"herm2xy_db" = "crates/spyres-interp2d/src/bicub_eval.rs::herm2xy_db"
+"ibc_ck_db" = "crates/spyres-interp2d/src/lib.rs::BicubicBc::from_code"
+"mkspline_db" = "crates/spyres-interp2d/src/spline1d.rs::mkspline_db"
+"splinck_db" = "crates/spyres-interp2d/src/spline1d.rs::splinck_db"
 
 [[files]]
 upstream_path = "interp_2d/private/bicub_sg.f"
@@ -42,7 +66,8 @@ upstream_lines = 120
 upstream_sha256 = "3e19197248e26f05b2cf7390d3096656017cba3f44b049948f399118d872fca7"
 status = "ported_unverified"
 spyres_files = ["crates/spyres-interp2d/src/bipm.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+routine_map_partial = ["do_evbipm_db", "do_mkbipm_db"]
+notes = "seeded from coverage-map.md section 7 (unverified); bipm.rs requires nx>=4/ny>=4 and ascending splinck_db, whereas upstream bipm_db supports nx=2,3 and descending x."
 [files.routine_map]
 "do_evbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
 "do_mkbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"
@@ -61,8 +86,22 @@ module = "interp_2d"
 upstream_lines = 1854
 upstream_sha256 = "5166eb9b4b109e204531b35849d3ef95f3a321fed71fb4d4ce13677052ab0f54"
 status = "partial"
-spyres_files = ["crates/spyres-interp2d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp2d/src/renka790.rs",
+  "crates/spyres-interp2d/src/renka790_support.rs",
+]
+routine_map_partial = ["CS2HES_db", "do_CS2GRD_db", "do_CSHEP2_db"]
+notes = "all 9 ACM 790 routines ported in renka790.rs/renka790_support.rs (fit merges collinear ier=3 into DuplicateNodes; eval_grad/eval_hess return zero tuple instead of ier=2 when outside all node radii; status kept partial pending PR code/review gate); do_CSHEP2_db uses DTOL=0.01 vs 1e-5 and merges ier=2/3; do_CS2GRD_db/CS2HES_db omit Result/ier=2 when sw<=0."
+[files.routine_map]
+"CS2HES_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval_hess"
+"GETNP2_db" = "crates/spyres-interp2d/src/renka790_support.rs::getnp2"
+"GIVENS_db" = "crates/spyres-interp2d/src/renka790_support.rs::givens"
+"ROTATE_db" = "crates/spyres-interp2d/src/renka790_support.rs::rotate"
+"SETUP2_db" = "crates/spyres-interp2d/src/renka790_support.rs::setup2"
+"STORE2_db" = "crates/spyres-interp2d/src/renka790_support.rs::store2"
+"do_CS2GRD_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval_grad+interp_cs2grd_db"
+"do_CS2VAL_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval+interp_cs2val_db"
+"do_CSHEP2_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::fit+interp_cshep2_db"
 
 [[files]]
 upstream_path = "interp_2d/private/renka790_sg.f"
@@ -78,8 +117,27 @@ module = "interp_2d"
 upstream_lines = 226
 upstream_sha256 = "86a7c0a2a979ebf89ea556be8142928aeb7c5f15731b7ec805e0a26acfd822e8"
 status = "partial"
-spyres_files = ["crates/spyres-interp2d/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = [
+  "crates/spyres-interp2d/src/akima.rs",
+  "crates/spyres-interp2d/src/bicub.rs",
+  "crates/spyres-interp2d/src/bicub_eval.rs",
+  "crates/spyres-interp2d/src/bipm.rs",
+  "crates/spyres-interp2d/src/renka790.rs",
+  "crates/spyres-interp2d/src/spline1d.rs",
+]
+routine_map_partial = ["interp_cs2grd_db", "interp_cshep2_db", "interp_evbicub_db", "interp_evbipm_db", "interp_mkbipm_db", "interp_rgbi3p_db", "interp_rgsf3p_db"]
+notes = "all 10 public _db entrypoints wired; Akima entrypoints omit MD=2 cached wk mode; interp_evbicub_db omits ict(1) in 3..6 higher derivs (#680 f32 basis in Strict); interp_cs2grd_db returns zero tuple without ier=2; interp_cshep2_db uses DTOL=0.01 and merged ier; interp_cs2grd_db omits ier=2 on sw<=0; interp_mkbipm_db/interp_evbipm_db require nx>=4/ny>=4 and ascending splinck_db vs upstream nx>=2 and descending x."
+[files.routine_map]
+"interp_cs2grd_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cs2grd_db+Cshep2Interpolant::eval_grad"
+"interp_cs2val_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cs2val_db+Cshep2Interpolant::eval"
+"interp_cshep2_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cshep2_db+Cshep2Interpolant::fit"
+"interp_evbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::interp_evbicub_db+interp_evbicub_mask_db"
+"interp_evbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
+"interp_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
+"interp_mkbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"
+"interp_mkspline_db" = "crates/spyres-interp2d/src/spline1d.rs::mkspline_db"
+"interp_rgbi3p_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgbi3p_db"
+"interp_rgsf3p_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgsf3p_db"
 
 [[files]]
 upstream_path = "interp_2d/public/interp_2d_lib_sg.f90"
