@@ -101,17 +101,49 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
     )
     assert snap.open_parity_total > 0
 
+    rust_by_crate = {entry["crate"]: entry for entry in cov["rust"]["by_crate"]}
+    py_by_pkg = {
+        entry["subpackage"]: entry for entry in cov["python"]["by_subpackage"]
+    }
+
     # Multi-crate & N/A coverage aggregation checks.
-    assert by_mod["math"].rust_lines_total == 1537 + 78
-    assert by_mod["math"].rust_lines_covered == 1377 + 78
-    assert by_mod["utils"].rust_lines_total == 1427 + 790 + 1032
-    assert by_mod["utils"].python_statements_total == 90 + 137 + 725
+    assert by_mod["math"].rust_lines_total == (
+        rust_by_crate["spyres-math"]["lines"]
+        + rust_by_crate["spyres-crlibm-sys"]["lines"]
+    )
+    assert by_mod["math"].rust_lines_covered == (
+        rust_by_crate["spyres-math"]["covered"]
+        + rust_by_crate["spyres-crlibm-sys"]["covered"]
+    )
+    assert by_mod["utils"].rust_lines_total == (
+        rust_by_crate["spyres-utils"]["lines"]
+        + rust_by_crate["spyres-schema"]["lines"]
+        + rust_by_crate["spyres-data"]["lines"]
+    )
+    assert by_mod["utils"].python_statements_total == (
+        py_by_pkg["spyres.utils"]["statements"]
+        + py_by_pkg["spyres.schema"]["statements"]
+        + py_by_pkg["spyres.data"]["statements"]
+    )
     assert by_mod["plotting"].rust_lines_total is None
-    assert by_mod["plotting"].python_statements_total == 4386
-    assert by_mod["gyre"].rust_lines_total == 10385
-    assert by_mod["adipls"].rust_lines_total == 6321
+    assert (
+        by_mod["plotting"].python_statements_total
+        == py_by_pkg["spyres.plotting"]["statements"]
+    )
+    assert (
+        by_mod["gyre"].rust_lines_total == rust_by_crate["spyres-gyre"]["lines"]
+    )
+    assert (
+        by_mod["adipls"].rust_lines_total
+        == rust_by_crate["spyres-adipls"]["lines"]
+    )
     assert by_mod["stella"].rust_lines_total is None
     assert by_mod["stella"].python_statements_total is None
+    assert all_m.rust_lines_total == sum(
+        r.rust_lines_total
+        for r in snap.modules
+        if r.rust_lines_total is not None
+    )
 
     text = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
         encoding="utf-8"
