@@ -12,8 +12,8 @@ spyres_files = [
   "crates/spyres-interp1d/src/mp.rs",
   "crates/spyres-interp1d/src/remesh.rs",
 ]
-routine_map_partial = ["minmod4"]
-notes = "eval.rs/remesh.rs/mp.rs port single-array eval, integrate (#218), autodiff eval, minmod1/median1 (binary search replaces k_old in f64 eval); minmod4 scalar-only; multi-array interp{2,3,6}, array minmod/median, mp *_autodiff unported"
+routine_map_partial = ["do_integrate_values", "do_integrate_values::add_to_integral", "do_interp_values", "do_interp_values_and_slopes", "do_interp_values_autodiff", "median1", "minmod1", "minmod4"]
+notes = "eval.rs/remesh.rs/mp.rs port single-array eval, integrate (#218, #1132), autodiff eval (#668 DECISIONS #43), minmod1/median1 (#1134 f64::min NaN / sign(-NaN)): locate_clamped_interval binary search and validate_eval_inputs reject NaN/Inf and non-monotonic inputs accepted upstream (#1131); minmod4 scalar-only; multi-array interp{2,3,6}, array minmod/median, mp *_autodiff unported"
 [files.routine_map]
 "do_integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
 "do_integrate_values::add_to_integral" = "crates/spyres-interp1d/src/eval.rs::accum_segment"
@@ -40,7 +40,7 @@ upstream_sha256 = "f95b4438390f5050e0f25839de0b176d24ed2be95cce4004c3787aea0594c
 status = "partial"
 spyres_files = ["crates/spyres-interp1d/src/mp.rs"]
 routine_map_partial = ["m3"]
-notes = "mp.rs::interp_m3 ports non-uniform m3 (average/quartic/super_bee) without slope_only=true early return; m3_on_uniform_grid unported"
+notes = "mp.rs::interp_m3 ports non-uniform m3 (average/quartic/super_bee) without slope_only=true early return and adds validate_grid_and_widths Err returns (#1134); m3_on_uniform_grid unported"
 [files.routine_map]
 "m3" = "crates/spyres-interp1d/src/mp.rs::interp_m3"
 
@@ -67,7 +67,8 @@ upstream_lines = 458
 upstream_sha256 = "9e93c7177155d712717485326a6ceb4189a06d339d705ea0008c6dcf97e613da"
 status = "partial"
 spyres_files = ["crates/spyres-interp1d/src/pm.rs"]
-notes = "pm.rs::mk_pmcub handles n=2 (mk_pmlinear) through general n (mk_pmquad/mk_pmcub4/mk_pmcub) and slope_only; mk_pmcub_uniform unported"
+routine_map_partial = ["mk_pmcub", "mk_pmcub4", "mk_pmlinear", "mk_pmquad"]
+notes = "pm.rs::mk_pmcub handles n=2 (mk_pmlinear) through general n (mk_pmquad/mk_pmcub4/mk_pmcub) and slope_only, rejecting nx<2, non-finite values, and sign reversals accepted upstream (#1133); mk_pmcub_uniform unported"
 [files.routine_map]
 "mk_pmcub" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
 "mk_pmcub4" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
@@ -118,8 +119,29 @@ spyres_files = [
   "crates/spyres-interp1d/src/pm.rs",
   "crates/spyres-interp1d/src/remesh.rs",
 ]
-routine_map_partial = ["interpolate_vector_autodiff"]
-notes = "non-uniform Steffen/Huynh builders, eval, integrate (#218), and remesh ported; interpolate_vector_autodiff fixed to Steffen PM; uniform, m3_autodiff, interp{2,3,6}, and lp{3,4} unported"
+routine_map_partial = [
+  "integrate_values",
+  "interp_3_to_1",
+  "interp_3_to_2",
+  "interp_4_to_1",
+  "interp_4pt_pm",
+  "interp_m3",
+  "interp_m3a",
+  "interp_m3b",
+  "interp_m3q",
+  "interp_pm",
+  "interp_pm_autodiff",
+  "interp_pm_slopes_only",
+  "interp_value",
+  "interp_value_and_slope",
+  "interp_values",
+  "interp_values_and_slopes",
+  "interp_values_autodiff",
+  "interpolate_vector",
+  "interpolate_vector_autodiff",
+  "interpolate_vector_pm",
+]
+notes = "non-uniform Steffen/Huynh builders, eval, integrate, and remesh mapped partial: eval/remesh substitute locate_clamped_interval binary search and validate_eval_inputs (#1131), integrate adds input/domain guards and poly_antideriv reassociation (#218, #1132), pm/interp_4pt_pm reject nx<2/non-finite/sign-reversed grids (#1133), mp limiters swallow NaN and add grid validation (#1134), interp_values_autodiff carries #668 DECISIONS #43 guard, interpolate_vector_autodiff fixed to Steffen PM; uniform, m3_autodiff, interp{2,3,6}, and lp{3,4} unported"
 [files.routine_map]
 "integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
 "interp_3_to_1" = "crates/spyres-interp1d/src/remesh.rs::interp_3_to_1"

@@ -37,8 +37,37 @@ upstream_lines = 1099
 upstream_sha256 = "6d7789243a9782d00e9bbebddd156fa406eb7d7904ffcf13592de47ab1ddc64f"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/sparse.rs", "crates/spyres-mtx/src/sparse_band.rs"]
-routine_map_partial = ["do_row_sparse_0_based_to_dense", "read1_sparse_block", "read_block_tridiagonal", "write1_sparse_block", "write_block_tridiagonal"]
-notes = "28/32 routines mapped (23 full, 5 partial); 4 unmapped (`do_chunk_band_to_row_sparse` internal 4-chunk OMP helper omitted in serial `band_to_compressed_impl`; `do_dense_to_col_sparse_0_based_qp` quad precision; standalone `read_hbcode1`/`write_hbcode1` arbitrary sparse unit I/O). `do_row_sparse_0_based_to_dense` zeroes `a` for `n == 0` and errors on `n >= 1` (`#674` OOB `rowptr(n+1)`, DECISIONS #43); `read_block_tridiagonal`/`write_block_tridiagonal`/`read1_sparse_block`/`write1_sparse_block` operate on `&str`/`String` dense `(nz, nvar, nvar)` buffers instead of Fortran `iounit` and `read1_sparse_block` requires square `RUA` blocks."
+routine_map_partial = [
+  "do_LU_factored_block_dble_mv",
+  "do_LU_factored_square_mm",
+  "do_LU_factored_square_mv",
+  "do_band_multiply_xa",
+  "do_band_to_column_sparse",
+  "do_band_to_dense",
+  "do_band_to_row_sparse",
+  "do_block_dble_mv",
+  "do_block_multiply_xa",
+  "do_clip_block",
+  "do_clip_blocks",
+  "do_col_sparse_0_based_to_dense",
+  "do_column_sparse_to_band",
+  "do_column_sparse_to_dense",
+  "do_dense_to_band",
+  "do_dense_to_col_sparse_0_based",
+  "do_dense_to_column_sparse",
+  "do_dense_to_row_sparse",
+  "do_dense_to_row_sparse_0_based",
+  "do_multiply_xa",
+  "do_multiply_xa_plus_c",
+  "do_row_sparse_0_based_to_dense",
+  "do_row_sparse_to_band",
+  "do_row_sparse_to_dense",
+  "read1_sparse_block",
+  "read_block_tridiagonal",
+  "write1_sparse_block",
+  "write_block_tridiagonal",
+]
+notes = "28/32 routines mapped as partial; 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). Block/LU MV routines reject zero dims/oversized slices, omit `lda`, and preserve `#362` (`#1135`); band conversions reject `n==0`/`ndim<n`/`ldab`, use row-major layout, and zero slice ranges (`#1136`); `do_band_to_row_sparse` substitutes serial loop (`#1137`); `do_band_multiply_xa`/`do_multiply_xa*`/`do_clip_block*` enforce exact slices and forbid aliasing (`#1138`); sparse conversions enforce `#674`, reject `n==0`/bounds, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
 [files.routine_map]
 "do_LU_factored_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::lu_factored_block_dble_mv"
 "do_LU_factored_square_mm" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mm"
@@ -97,7 +126,8 @@ upstream_lines = 136
 upstream_sha256 = "6a2158f33887b6c20340bde7920b1e1ade79b78a3d2c5650a4230b1579f123ba"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/precond.rs"]
-notes = "Raised absent -> partial for DECISIONS #79 review; 3/3 routines ported in full (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`), adding `DimensionMismatch`/`NonFiniteInput` guards and zero-`right_pre_conditioner` `SingularMatrix` check (DECISIONS #43)."
+routine_map_partial = ["compute_band_preconditioner", "compute_block_left_preconditioner", "compute_block_preconditioner"]
+notes = "Raised absent -> partial for DECISIONS #79; 3/3 routines mapped as partial (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`): add `InvalidParameter`/`DimensionMismatch`/`NonFiniteInput`/`SingularMatrix` guards on inputs where upstream has no `ierr` (#1141, DECISIONS #43)."
 [files.routine_map]
 "compute_band_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_band_preconditioner"
 "compute_block_left_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_block_left_preconditioner"
@@ -191,8 +221,32 @@ upstream_lines = 429
 upstream_sha256 = "cbbaaa0e9aca1a18cb09f23a451d26ab47c6cb1e7880acc0e162a7527ed71dec"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/sparse.rs", "crates/spyres-mtx/src/sparse_band.rs"]
-routine_map_partial = ["find_loc_in_column_0_based", "find_loc_in_sparse", "row_sparse_0_based_to_dense"]
-notes = "23/24 routines mapped (20 full, 3 partial); 1 unmapped (`dense_to_col_with_diag_0_based_qp` quad precision). `row_sparse_0_based_to_dense`, `find_loc_in_column_0_based`, and `find_loc_in_sparse` (`CompressedColSparse0Based`) return explicit `#674` errors on upstream OOB reads instead of reading past buffer bounds (DECISIONS #43); `band_to_row_sparse*` execute serially."
+routine_map_partial = [
+  "band_to_col_sparse_with_diag",
+  "band_to_column_sparse",
+  "band_to_dense",
+  "band_to_row_sparse",
+  "band_to_row_sparse_with_diag",
+  "col_sparse_0_based_to_dense",
+  "column_sparse_to_band",
+  "column_sparse_to_dense",
+  "dense_to_band",
+  "dense_to_col_0_based",
+  "dense_to_col_sparse_with_diag",
+  "dense_to_col_with_diag_0_based",
+  "dense_to_row_0_based",
+  "dense_to_row_sparse",
+  "dense_to_row_sparse_with_diag",
+  "dense_to_row_with_diag_0_based",
+  "dense_to_sparse_with_diag",
+  "find_loc_in_column_0_based",
+  "find_loc_in_column_sparse",
+  "find_loc_in_row_0_based",
+  "find_loc_in_row_sparse",
+  "find_loc_in_sparse",
+  "row_sparse_0_based_to_dense",
+]
+notes = "23/24 routines mapped as partial; 1 unmapped (`dense_to_col_with_diag_0_based_qp` quad precision). Band/dense conversions add `n==0`/`ndim<n`/`ldab` errors and row-major layout (`#1136`); `band_to_row_sparse*` run serially (`#1137`); sparse conversions add `#674` DECISIONS #43 guards, reject `n==0`/bounds, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
 [files.routine_map]
 "band_to_col_sparse_with_diag" = "crates/spyres-mtx/src/sparse_band.rs::band_to_col_sparse_with_diag"
 "band_to_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_column_sparse"
@@ -246,8 +300,23 @@ upstream_lines = 340
 upstream_sha256 = "190e4d4bb71638225b263ba5232bff6fc3daa425138cec5d66b4a8fbb35ae769"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/dgbsvx.rs", "crates/spyres-mtx/src/lib.rs"]
-routine_map_partial = ["DGBSVX_banded", "DGBSVX_banded_pc", "DGBSVX_block_tridiagonal", "DGBSVX_block_tridiagonal_pc", "DGBSVX_block_tridiagonal_padded", "decsol_option", "decsol_option_str", "is_block_tridiagonal_decsol", "mtx_read_block_tridiagonal", "mtx_write_block_tridiagonal"]
-notes = "14/15 routines mapped (4 full, 10 partial); 1 unmapped (`mtx_write_hbcode1` arbitrary sparse unit I/O). `DGBSVX_*` targets enforce `#695`/`#752` explicit errors and omit file dumps (`DGBSVX_banded*` uses `dgbtrf`/`dgbtrs`/`rcond_banded`); `mtx_{read,write}_block_tridiagonal` take text/`String` instead of Fortran units; `decsol_option*`/`is_block_tridiagonal_decsol` also recognize `block_thomas_dble` and `block_thomas_refine`."
+routine_map_partial = [
+  "DGBSVX_banded",
+  "DGBSVX_banded_pc",
+  "DGBSVX_block_tridiagonal",
+  "DGBSVX_block_tridiagonal_pc",
+  "DGBSVX_block_tridiagonal_padded",
+  "band_multiply_xa",
+  "block_dble_mv",
+  "block_multiply_xa",
+  "decsol_option",
+  "decsol_option_str",
+  "is_block_tridiagonal_decsol",
+  "mtx_read_block_tridiagonal",
+  "mtx_write_block_tridiagonal",
+  "multiply_xa",
+]
+notes = "14/15 routines mapped as partial; 1 unmapped (`mtx_write_hbcode1` arbitrary sparse unit I/O). `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim/exact-slice checks and preserve `#362` (`#1135`); `band_multiply_xa`/`multiply_xa` enforce exact/non-zero dims and row-major storage (`#1138`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
 [files.routine_map]
 "DGBSVX_banded" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
 "DGBSVX_banded_pc" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"

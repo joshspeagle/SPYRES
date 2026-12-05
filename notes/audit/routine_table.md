@@ -60,8 +60,8 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `ionization` | 22 | 67 | 0 | 0 | 0 | 67 | 0 / 0 | 3,859 | 0 | 0 | 0 | 3,055 | 804 | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 0 | 0 | 0 | 89 | 0 / 0 | 3,823 | 0 | 0 | 0 | 3,155 | 668 | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 37 | 67 | 20 | 149 | 8 / 0 | 20,045 | 2,355 | 7,089 | 326 | 7,678 | 2,597 | 11.7% | 35.4% | 11.9% | 2.7% / 0.0% | 0.0% |
-| `mtx` | 23 | 163 | 50 | 50 | 16 | 47 | 2 / 2 | 5,802 | 1,119 | 1,727 | 337 | 1,964 | 655 | 19.3% | 29.8% | 20.5% | 0.4% / 0.5% | 0.0% |
-| `interp_1d` | 11 | 111 | 30 | 7 | 0 | 74 | 8 / 0 | 4,969 | 972 | 555 | 0 | 2,824 | 618 | 19.6% | 11.2% | 19.6% | 4.7% / 0.0% | 0.0% |
+| `mtx` | 23 | 163 | 0 | 100 | 16 | 47 | 0 / 0 | 5,802 | 0 | 2,846 | 337 | 1,964 | 655 | 0.0% | 49.1% | 0.0% | 0.0% / 0.0% | 0.0% |
+| `interp_1d` | 11 | 111 | 0 | 37 | 0 | 74 | 0 / 0 | 4,969 | 0 | 1,527 | 0 | 2,824 | 618 | 0.0% | 30.7% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 8,289 | 510 | 16.5% | 18.6% | 16.5% | 2.4% / 0.0% | 0.9% |
 | `auto_diff` | 10 | 927 | 0 | 0 | 0 | 927 | 0 / 0 | 14,353 | 0 | 0 | 0 | 10,306 | 4,047 | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `math` | 6 | 35 | 18 | 1 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 164 | 451 | 31.6% | 2.7% | 31.6% | 4.8% / 0.0% | 0.0% |
@@ -100,7 +100,7 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `star/private/solver_support.f90` | ported_unverified | partial | 1,547 | 21 | 9 | 3 | 0 | 0 / 0 |
 | `star/private/adjust_mesh_split_merge.f90` | ported_unverified | partial | 1,461 | 22 | 12 | 6 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (65 files)
+### `partial` files with every applicable routine mapped in full (64 files)
 
 Candidates for a reviewed raise to `ported_unverified`. Largest ten:
 
@@ -323,12 +323,12 @@ Candidates for a reviewed raise to `ported_unverified`. Largest ten:
 | `gyre/gyre/src/search/discrim_m.fypp` | `gyre` | partial | ported_unverified | 77 | 1 | 1 | 0 | 0 | 0 / 0 | 18 | 0 | 0 | 0 | 59 |
 | `gyre/gyre/src/search/prox_search_m.fypp` | `gyre` | partial | partial | 352 | 4 | 2 | 1 | 0 | 0 / 0 | 87 | 168 | 0 | 31 | 66 |
 | `gyre/gyre/src/search/scan_m.fypp` | `gyre` | partial | partial | 336 | 4 | 2 | 1 | 0 | 0 / 0 | 160 | 52 | 0 | 62 | 62 |
-| `interp_1d/private/interp_1d_misc.f90` | `interp_1d` | partial | partial | 712 | 18 | 7 | 1 | 0 | 2 / 0 | 293 | 8 | 0 | 352 | 59 |
+| `interp_1d/private/interp_1d_misc.f90` | `interp_1d` | partial | partial | 712 | 18 | 0 | 8 | 0 | 0 / 0 | 0 | 301 | 0 | 352 | 59 |
 | `interp_1d/private/interp_1d_mp.f90` | `interp_1d` | partial | partial | 388 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 181 | 0 | 172 | 35 |
-| `interp_1d/private/interp_1d_pm.f90` | `interp_1d` | partial | partial | 458 | 5 | 4 | 0 | 0 | 0 / 0 | 317 | 0 | 0 | 93 | 48 |
+| `interp_1d/private/interp_1d_pm.f90` | `interp_1d` | partial | partial | 458 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 317 | 0 | 93 | 48 |
 | `interp_1d/private/interp_1d_pm_autodiff.f90` | `interp_1d` | partial | partial | 468 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 323 | 0 | 96 | 49 |
 | `interp_1d/public/interp_1d_def.f90` | `interp_1d` | partial | - | 34 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 34 |
-| `interp_1d/public/interp_1d_lib.f90` | `interp_1d` | partial | partial | 894 | 41 | 19 | 1 | 0 | 6 / 0 | 362 | 43 | 0 | 352 | 137 |
+| `interp_1d/public/interp_1d_lib.f90` | `interp_1d` | partial | partial | 894 | 41 | 0 | 20 | 0 | 0 / 0 | 0 | 405 | 0 | 352 | 137 |
 | `interp_2d/private/akima760_db.f` | `interp_2d` | partial | partial | 1,217 | 5 | 2 | 2 | 0 | 0 / 0 | 733 | 341 | 0 | 135 | 8 |
 | `interp_2d/private/bicub_db.f` | `interp_2d` | partial | partial | 3,487 | 17 | 4 | 4 | 0 | 1 / 0 | 616 | 1,018 | 0 | 1,729 | 124 |
 | `interp_2d/private/bipm_db.f90` | `interp_2d` | ported_unverified | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 90 | 0 | 0 | 30 |
@@ -360,15 +360,15 @@ Candidates for a reviewed raise to `ported_unverified`. Largest ten:
 | `math/public/precompute_zs.inc` | `math` | partial | ported_unverified | 52 | 1 | 1 | 0 | 0 | 0 / 0 | 52 | 0 | 0 | 0 | 0 |
 | `mtx/private/DGBSVX_wrapper.f90` | `mtx` | partial | partial | 294 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 256 | 0 | 0 | 38 |
 | `mtx/private/bcyclic.f90` | `mtx` | partial | partial | 603 | 9 | 0 | 5 | 4 | 0 / 0 | 0 | 503 | 36 | 0 | 64 |
-| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 23 | 5 | 0 | 1 / 1 | 664 | 93 | 0 | 241 | 101 |
+| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 0 | 28 | 0 | 0 / 0 | 0 | 757 | 0 | 241 | 101 |
 | `mtx/private/my_lapack95.f90` | `mtx` | partial | partial | 1,414 | 24 | 0 | 10 | 2 | 0 / 0 | 0 | 301 | 99 | 938 | 76 |
-| `mtx/private/pre_conditioners.f90` | `mtx` | partial | ported_unverified | 136 | 3 | 3 | 0 | 0 | 0 / 0 | 89 | 0 | 0 | 0 | 47 |
+| `mtx/private/pre_conditioners.f90` | `mtx` | partial | partial | 136 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 89 | 0 | 0 | 47 |
 | `mtx/public/mtx_debug_decsol.dek` | `mtx` | absent | - | 68 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 60 | 0 | 8 |
 | `mtx/public/mtx_def.f90` | `mtx` | partial | - | 39 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 39 |
-| `mtx/public/mtx_formats.dek` | `mtx` | partial | partial | 429 | 24 | 20 | 3 | 0 | 0 / 0 | 316 | 50 | 0 | 12 | 51 |
+| `mtx/public/mtx_formats.dek` | `mtx` | partial | partial | 429 | 24 | 0 | 23 | 0 | 0 / 0 | 0 | 366 | 0 | 12 | 51 |
 | `mtx/public/mtx_jac.dek` | `mtx` | absent | - | 137 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 89 | 44 | 4 |
 | `mtx/public/mtx_lapack95.dek` | `mtx` | partial | partial | 16 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 15 | 0 | 0 | 1 |
-| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 4 | 10 | 0 | 1 / 1 | 50 | 148 | 0 | 9 | 133 |
+| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 0 | 14 | 0 | 0 / 0 | 0 | 198 | 0 | 9 | 133 |
 | `mtx/public/mtx_null_decsol.dek` | `mtx` | absent | - | 63 | 5 | 0 | 0 | 5 | 0 / 0 | 0 | 0 | 53 | 0 | 10 |
 | `mtx/public/mtx_rcond.dek` | `mtx` | partial | partial | 62 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 5 |
 | `mtx/public/mtx_solve_routines.inc` | `mtx` | partial | partial | 694 | 21 | 0 | 11 | 0 | 0 / 0 | 0 | 304 | 0 | 346 | 44 |

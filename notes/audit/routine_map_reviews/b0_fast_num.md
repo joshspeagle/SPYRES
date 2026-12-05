@@ -7,20 +7,20 @@
 
 ## Summary
 
-Across 7 independent review rounds, every discrepancy surfaced in `full` claims was demoted to `routine_map_partial` with its specific upstream departure documented, and each new departure was filed as a `[Parity]` issue (or linked to its pre-existing OPEN `[Deferred bug]` issue `#669` / `#696` under `DECISIONS #43`). No `wrong_target` or `not_ported` mapping was found in any round (`0` across all 373 audited mappings).
+Across 8 independent review rounds (with Round 8 applying the extended 6-item input-contract/substituted-loop checklist exhaustively across all `30` `interp_1d` and `50` `mtx` `full` entries), every discrepancy surfaced in `full` claims was demoted to `routine_map_partial` with its specific upstream departure documented, and each distinct departure was filed as a `[Parity]` issue (or linked to pre-existing OPEN `[Deferred bug]` issues `#218`, `#362`, `#662`, `#668`, `#669`, `#674`, `#696` under `DECISIONS #43`). No `wrong_target` or `not_ported` mapping was found in any round (`0` across all 453 audited mappings).
 
 | Module | Before (`full` / `partial`) | After (`full` / `partial`) | Raised `absent -> partial` files | Independent Confirmation |
 | :--- | ---: | ---: | ---: | :--- |
 | `math` | `0` / `0` | `18` / `1` | 2 | R1: `18/18` full, `0/18` over-claims (PASS) |
 | `utils` | `0` / `0` | `17` / `10` | 1 | R1 `4/22`, R3 `1/18` -> R4: `17/17` full, `0` over-claims (PASS) |
-| `mtx` | `0` / `0` | `50` / `50` | 2 | R1: `22/22` full, `0/22` over-claims (PASS) |
-| `interp_1d` | `0` / `0` | `30` / `7` | 0 | R1: `22/22` full, `0/22` over-claims (PASS) |
+| `mtx` | `0` / `0` | `0` / `100` | 2 | R1: `22/22` sample -> R8 exhaustive `50/50` audited against 6-item checklist; all `50` demoted to `partial` across `#1135..#1141` + `#362`/`#662`/`#674` (PASS) |
+| `interp_1d` | `0` / `0` | `0` / `37` | 0 | R1: `22/22` sample -> R8 exhaustive `30/30` audited against 6-item checklist; all `30` demoted to `partial` across `#1131..#1134` + `#218`/`#668` (PASS) |
 | `interp_2d` | `2` / `0` | `15` / `18` | 0 | R1 `6/22`, R2 `0/1`, R3 `2/17` -> R4: `15/15` full, `0` over-claims (PASS) |
 | `num` | `7` / `0` | `37` / `67` | 0 | R1 `6/22`, R2 `10/35`, R3 `1/22`, R4 `3/22`, R5 `3/25`, R6 `3/22` -> R7 exhaustive `30/30` full, `0` over-claims (PASS) |
 | `turb` | `23` / `2` | `23` / `2` | 0 | Unchanged; `tests/physics/test_turb.py` kept `oracle` |
-| **Total (7 checked)** | **`32` / `2`** | **`190` / `155`** | **5** | **`math`, `utils`, `mtx`, `interp_1d`, `interp_2d`, `num` all `0` over-claims** |
+| **Total (7 checked)** | **`32` / `2`** | **`110` / `235`** | **5** | **All 6 audited modules exhaustively cleared (`utils`, `interp_2d`, `num`, `interp_1d`, `mtx`, `math`)** |
 
-## Audit Progression (Rounds 1-7)
+## Audit Progression (Rounds 1-8)
 
 | Round | Seed | Scope | Sample / Exhaustive | Result | Action |
 | :--- | :--- | :--- | ---: | :--- | :--- |
@@ -30,7 +30,8 @@ Across 7 independent review rounds, every discrepancy surfaced in `full` claims 
 | Round 4 | `20261207` | Fresh confirmation across `utils`, `interp_2d`, `num` | `54` | **`utils` `0/17` (PASS)**, **`interp_2d` `0/15` (PASS)**, `num` `3/22` (`solver_option`, `rk2`, `rk4`) | Demoted 3 |
 | Round 5 | `20261208` | Fresh sample + targeted checks in `num` | `25` (`22` + `3`) | `2/22` random (`linear_interp`, `simplex_info_str`) + `1/3` (`do_simplex::shrink`) | Demoted 3 |
 | Round 6 | `20261209` | Fresh confirmation in `num` | `22` | `3/22` `DECISIONS #43` UB guards (`do_look_for_brackets`, `num_safe_root_x::look_for_brackets` `#669`; `two_piece_linear_coeffs` `#696`) + sibling `num_safe_root::look_for_brackets` | Demoted 4 referencing `#669`/`#696` |
-| Round 7 | `20261210` | Exhaustive remaining `num` `new_full` | `30 / 30` | **`30/30` `exact_match`, `0` over-claims (PASS)** | Ready for PR |
+| Round 7 | `20261210` | Exhaustive remaining `num` `new_full` | `30 / 30` | **`30/30` `exact_match`, `0` over-claims (PASS)** | Ready for Round 8 extended checklist |
+| Round 8 | - | Exhaustive `interp_1d` (`30`) + `mtx` (`50`) against extended 6-item checklist | `30 + 50` | `interp_1d`: `28` `eval`/`integrate`/`pm`/`mp`/`remesh` over-claims (`#1131..#1134`, `#218`) + `2` `#668` `DECISIONS #43` autodiff eval guards; `mtx`: `50` over-claims across `#1135..#1141` + `#362`/`#662`/`#674` | Demoted all `30` `interp_1d` and `50` `mtx` entries to `partial`; filed `#1131..#1141` |
 
 ## Newly Filed `[Parity]` Issues & Existing `[Deferred bug]` Links
 
@@ -59,6 +60,18 @@ Across 7 independent review rounds, every discrepancy surfaced in `full` claims 
 | `#1127` | `[Parity] num nm_simplex_with_op aborts on do_simplex::shrink callback error instead of continuing like mod_simplex.f90:191` | `nm_simplex_with_op` is reached by `2/106` simplex cases (`astero/fast_simplex`, `star/simplex_solar_calibration`); `0/106` hit a failing shrink callback. |
 | `#669` | `[Deferred bug] do_look_for_brackets computes 2**i in default integer, which overflows for i >= 31` (`num/private/mod_root.f90`, `num_safe_root{,_x}.dek`) | Pre-MS cases reach `spyres_num::look_for_brackets` via `crates/spyres-star/src/init/pre_ms.rs:964` (`i < 31` for finite inputs; guard only fires at `i >= 31`). |
 | `#696` | `[Deferred bug] two_piece_linear_coeffs: a NaN x falls through every branch and leaves a0, a1, a2 unassigned with ierr = 0` (`num/public/num_lib.f90`) | Overshoot cases reach `spyres_num::two_piece_linear_coeffs` via `crates/spyres-star/src/mix/overshoot.rs:169` (`Err` only when `x` is NaN). |
+| `#1131` | `[Parity] interp_1d eval (interp_value*, interp_values*, remesh wrappers): locate_clamped_interval binary search and validate_eval_inputs reject non-monotonic/NaN inputs accepted upstream` | Reached by `star` (`relax_entropy.rs`, `relax_comp.rs`, `mesh/remap.rs`, `rsp2_remesh.rs`, `pulse/`), `net` (`burn.rs`), `atm` (`table.rs`, `utils.rs`), `rates` (`raw_rates.rs`), and `kap` (`low_t.rs`); `0/106` pass `NaN` or non-monotonic `x`. |
+| `#1132` | `[Parity] interp_1d integrate_values adds validate_eval_inputs/IntegrationDomainError checks and poly_antideriv reassociates quartic term` (plus `#218`) | `0/106` cases (no engine crate calls `integrate_values` or `accum_segment`). |
+| `#1133` | `[Parity] interp_1d Steffen builders (interp_pm*, mk_pm*, interp_4pt_pm) reject nx<2, non-finite values, and sign reversals accepted upstream` | Reached by `star`, `eos` (`cms/mod.rs`), `kap`, `net`, `atm`, `rates`; `0/106` pass `nx<2` or non-finite/reversed grids. |
+| `#1134` | `[Parity] interp_1d mp limiters (minmod1, median1, interp_m3*) swallow NaN via f64::min and reject nx<2/non-finite grids` | `interp_m3q` called by `crates/spyres-net/src/rate_cache.rs:196` on finite monotonic rate tables (`0` engine callers for `minmod`, `median`, `interp_m3{,a,b}`). |
+| `#1135` | `[Parity] mtx block_tridiag and lu_factored_square_* reject zero dims/oversized slices, drop lda stride, and mutate before 0-based pivot error` (plus `#362`) | `block_multiply_xa` reached by `crates/spyres-star/src/solver/henyey.rs:934` (`min_corr_coeff < 1.0`); `0/106` pass `nvar==0`/`nz==0`. `0` engine callers for other entries. |
+| `#1136` | `[Parity] mtx band conversions (dense_to_band, band_to_dense, band_to_col_sparse*) reject n==0/ndim<n/ldab and truncate buffer zeroing` | `0/106` cases. |
+| `#1137` | `[Parity] mtx band_to_row_sparse* substitutes serial single-pass loop for 4-chunk OpenMP do_chunk_band_to_row_sparse` | `0/106` cases. |
+| `#1138` | `[Parity] mtx band_multiply_xa, multiply_xa*, and clip_block* reject n==0/small-n bands/oversized slices and forbid c/b aliasing` | `multiply_xa*` reached transitively by `henyey.rs:934` via `block_multiply_xa`; `0/106` pass mismatched/aliased buffers. `0` engine callers for `band_multiply_xa`/`clip_block*`. |
+| `#1139` | `[Parity] mtx sparse<->dense/band conversions reject n==0/ndim<n/ml+mu+1>n, drop failing ierr=j/i index, and omit invalid-format fallback` (plus `#674`) | `0/106` cases. |
+| `#1140` | `[Parity] mtx find_loc_in_* rejects out-of-range inner/ptr bounds instead of ierr=-1 and probes hint=0` (plus `#674`) | `0/106` cases. |
+| `#1141` | `[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, zero right preconditioner, and oversized slices vs infallible upstream` (plus `#662`) | `0/106` cases. |
+| `#668` | `[Deferred bug] do_interp_values_autodiff reads increasing unset when init_x(1) >= init_x(nx)` (`interp_1d_misc.f90:179-246`) | Reached transitively by `spyres-kap/src/{co.rs,fixed.rs}` via `interpolate_vector_pm_autodiff` on strictly increasing grids. |
 
 ## Round 1 Baseline Stratified Sample (`seed = 20261205`, `154` items)
 
