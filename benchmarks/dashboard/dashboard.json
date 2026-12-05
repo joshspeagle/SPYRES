@@ -456,7 +456,7 @@
     },
     "infrastructure_lines": {
       "rust_bridge_testing_bench": 25374,
-      "python_testing_bench": 42442
+      "python_testing_bench": 43625
     }
   },
   "numerics": {
@@ -1316,7 +1316,7 @@
   },
   "test_taxonomy": {
     "total_files": 398,
-    "total_tests": 2616,
+    "total_tests": 2626,
     "by_kind": {
       "oracle": {
         "files": 146
@@ -1335,7 +1335,7 @@
       },
       "python": {
         "files": 129,
-        "tests": 1219
+        "tests": 1229
       }
     },
     "mislabeled_count": 2,
@@ -1720,7 +1720,7 @@
         "invariant_files": 64,
         "regression_files": 1,
         "total_files": 67,
-        "total_tests": 757,
+        "total_tests": 767,
         "mislabeled_files": 0,
         "mapped_routines": 0,
         "listed_oracle_routines": 0,
@@ -2140,8 +2140,8 @@
         "draft": false
       },
       {
-        "number": 1130,
-        "title": "[Phase B / BX-2] Declarative oracle recipe schema and provenance gate (#1103)",
+        "number": 1142,
+        "title": "[Phase B / B0-fast-scope] Add deferred-scope category and N/A declarations (#1105)",
         "draft": false
       }
     ],
@@ -5732,6 +5732,105 @@
           "area: numerics",
           "bug"
         ]
+      },
+      {
+        "number": 1131,
+        "title": "[Parity] interp_1d eval (interp_value*, interp_values*, remesh wrappers): locate_clamped_interval binary search and validate_eval_inputs reject non-monotonic/NaN inputs accepted upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1132,
+        "title": "[Parity] interp_1d integrate_values adds validate_eval_inputs/IntegrationDomainError checks and poly_antideriv reassociates quartic term",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1133,
+        "title": "[Parity] interp_1d Steffen builders (interp_pm*, mk_pm*, interp_4pt_pm) reject nx<2, non-finite values, and sign reversals accepted upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1134,
+        "title": "[Parity] interp_1d mp limiters (minmod1, median1, interp_m3*) swallow NaN via f64::min and reject nx<2/non-finite grids",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1135,
+        "title": "[Parity] mtx block_tridiag and lu_factored_square_* reject zero dims/oversized slices, drop lda stride, and mutate before 0-based pivot error",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1136,
+        "title": "[Parity] mtx band conversions (dense_to_band, band_to_dense, band_to_col_sparse*) reject n==0/ndim<n/ldab and truncate buffer zeroing",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1137,
+        "title": "[Parity] mtx band_to_row_sparse* substitutes serial single-pass loop for 4-chunk OpenMP do_chunk_band_to_row_sparse",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1138,
+        "title": "[Parity] mtx band_multiply_xa, multiply_xa*, and clip_block* reject n==0/small-n bands/oversized slices and forbid c/b aliasing",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1139,
+        "title": "[Parity] mtx sparse<->dense/band conversions reject n==0/ndim<n/ml+mu+1>n, drop failing ierr=j/i index, and omit invalid-format fallback",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1140,
+        "title": "[Parity] mtx find_loc_in_* rejects out-of-range inner/ptr bounds instead of ierr=-1 and probes hint=0",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1141,
+        "title": "[Parity] mtx pre_conditioners reject zero dims, NaN/Inf, zero right preconditioner, and oversized slices vs infallible upstream",
+        "state": "open",
+        "labels": [
+          "area: numerics",
+          "bug"
+        ]
       }
     ]
   },
@@ -8833,6 +8932,19 @@
     {
       "date_utc": "2026-12-05",
       "commit": "4aaf25b7",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "110a5aa3",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_verified_pct": "1.1",
