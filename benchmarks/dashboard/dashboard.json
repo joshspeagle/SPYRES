@@ -1316,7 +1316,7 @@
   },
   "test_taxonomy": {
     "total_files": 397,
-    "total_tests": 2606,
+    "total_tests": 2611,
     "by_kind": {
       "oracle": {
         "files": 146
@@ -1331,7 +1331,7 @@
     "by_language": {
       "rust": {
         "files": 269,
-        "tests": 1392
+        "tests": 1397
       },
       "python": {
         "files": 128,
@@ -1720,7 +1720,7 @@
         "invariant_files": 63,
         "regression_files": 1,
         "total_files": 66,
-        "total_tests": 747,
+        "total_tests": 752,
         "mislabeled_files": 0,
         "mapped_routines": 0,
         "listed_oracle_routines": 0,
@@ -2133,7 +2133,13 @@
         ]
       }
     ],
-    "open_pull_requests": [],
+    "open_pull_requests": [
+      {
+        "number": 1124,
+        "title": "[Phase B / BX-3] Generated per-module Phase B scorecard (#1104)",
+        "draft": false
+      }
+    ],
     "deferred_169": [
       {
         "number": 175,
@@ -4565,6 +4571,111 @@
       {
         "number": 1058,
         "title": "[Parity] astero: uninitialized module surf_coefs read before first get_freq_corr (measured 0.0 emulation)",
+        "state": "open"
+      },
+      {
+        "number": 1106,
+        "title": "[Parity] interp_2d cshep2 uses DTOL = 0.01 instead of upstream 1.0e-5 and merges ier = 2/3 errors",
+        "state": "open"
+      },
+      {
+        "number": 1107,
+        "title": "[Parity] interp_2d cs2grd/cs2hes omit Result / ier = 2 error signal when sw <= 0",
+        "state": "open"
+      },
+      {
+        "number": 1108,
+        "title": "[Parity] interp_2d V_SPLINE_db omits n == 2 and n == 3 branches and underflows for n < 4",
+        "state": "open"
+      },
+      {
+        "number": 1109,
+        "title": "[Parity] utils IntegerDict/IntegerIdict entries emit ascending BTreeMap order instead of upstream descending order",
+        "state": "open"
+      },
+      {
+        "number": 1110,
+        "title": "[Parity] num brent_global_min & brent_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries == 0",
+        "state": "open"
+      },
+      {
+        "number": 1111,
+        "title": "[Parity] num::find0_quadratic enforces extra bracketing/monotonicity and uses shifted formula vs upstream",
+        "state": "open"
+      },
+      {
+        "number": 1112,
+        "title": "[Parity] num nm_simplex_with_op ARS drops num_accepted_for_ars, num_fcn_calls_for_ars, and seed output",
+        "state": "open"
+      },
+      {
+        "number": 1113,
+        "title": "[Parity] num i4_uniform uses f64 floor vs f32 nint and perm_uniform drops base = 0 param",
+        "state": "open"
+      },
+      {
+        "number": 1114,
+        "title": "[Parity] num::brent_safe_zero adds max_iter cap, BracketingFailed, NonFiniteValue, and fa==0/fb==0 early returns vs eval_brent_safe_zero",
+        "state": "open"
+      },
+      {
+        "number": 1115,
+        "title": "[Parity] num::simp38 drops all 4 callback ierr != 0 early-return paths",
+        "state": "open"
+      },
+      {
+        "number": 1116,
+        "title": "[Parity] num::dfridr uses NTAB=10 and CON=1.4 instead of upstream ntab=20, con=sqrt(2), con2=2.0",
+        "state": "open"
+      },
+      {
+        "number": 1117,
+        "title": "[Parity] num::binary_search omits val==vec(1) fast path, drops loc=-1 on NaN/unsorted queries, and alters hint window",
+        "state": "open"
+      },
+      {
+        "number": 1118,
+        "title": "[Parity] num::find0 rejects unbracketed y1*y2 > 0 linear extrapolation and y1 == y2 != 0 midpoint fallback",
+        "state": "open"
+      },
+      {
+        "number": 1119,
+        "title": "[Parity] utils::remove_underbars strips all Unicode whitespace via trim_end() instead of Fortran trailing ASCII spaces only",
+        "state": "open"
+      },
+      {
+        "number": 1120,
+        "title": "[Parity] interp_2d bipm_db enforces nx>=4, ny>=4, and ascending grids vs upstream nx>=2 and descending x",
+        "state": "open"
+      },
+      {
+        "number": 1121,
+        "title": "[Parity] num::simplex_op_code (from_info_str) trims leading/non-space whitespace vs Fortran trailing ASCII spaces only",
+        "state": "open"
+      },
+      {
+        "number": 1122,
+        "title": "[Parity] num::solver_option (IsolveSolver::from_name) uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only",
+        "state": "open"
+      },
+      {
+        "number": 1123,
+        "title": "[Parity] num::rk2 & num::rk4 drop caller dydx argument and rk4 reassociates weighted sum",
+        "state": "open"
+      },
+      {
+        "number": 1125,
+        "title": "[Parity] num::linear_interp uses f64::midpoint on x2 == x1 avoiding (y1 + y2) / 2 overflow",
+        "state": "open"
+      },
+      {
+        "number": 1126,
+        "title": "[Parity] num::simplex_info_str (SimplexOp::info_str) omits invalid op_code ierr = -1 path",
+        "state": "open"
+      },
+      {
+        "number": 1127,
+        "title": "[Parity] num nm_simplex_with_op aborts on do_simplex::shrink callback error instead of continuing like mod_simplex.f90:191",
         "state": "open"
       }
     ]
@@ -7647,6 +7758,19 @@
       "cases_passing": "106",
       "rust_cov_pct": "82.8",
       "python_cov_pct": "88.3",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "d917dd36",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
       "closed_140": "36",
       "total_140": "69",
       "deferred_169": "140"
