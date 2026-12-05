@@ -644,7 +644,7 @@
     },
     "infrastructure_lines": {
       "rust_bridge_testing_bench": 25374,
-      "python_testing_bench": 43745
+      "python_testing_bench": 43903
     }
   },
   "numerics": {
@@ -1504,7 +1504,7 @@
   },
   "test_taxonomy": {
     "total_files": 398,
-    "total_tests": 2630,
+    "total_tests": 2633,
     "by_kind": {
       "oracle": {
         "files": 144
@@ -1523,7 +1523,7 @@
       },
       "python": {
         "files": 129,
-        "tests": 1233
+        "tests": 1236
       }
     },
     "mislabeled_count": 3,
@@ -2048,7 +2048,7 @@
         "invariant_files": 64,
         "regression_files": 1,
         "total_files": 67,
-        "total_tests": 771,
+        "total_tests": 774,
         "mislabeled_files": 0,
         "mapped_routines": 0,
         "listed_oracle_routines": 0,
@@ -2461,13 +2461,7 @@
         ]
       }
     ],
-    "open_pull_requests": [
-      {
-        "number": 1147,
-        "title": "fix(testing): resolve aliased Type::method and cross-file ref ctors in _routine_call_gate",
-        "draft": false
-      }
-    ],
+    "open_pull_requests": [],
     "deferred_169": [
       {
         "number": 175,
@@ -6172,6 +6166,132 @@
           "area: numerics",
           "bug"
         ]
+      },
+      {
+        "number": 1151,
+        "title": "[Parity] chem: reconcile isotopes.data parser validation, whitespace/case lookup semantics, and init lifecycle",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1152,
+        "title": "[Parity] chem: reconcile composition validation, solar-scale missing-weight errors, and edge-input semantics",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1153,
+        "title": "[Parity] neu: neu_get validates Rho/abar/zbar/log10_tlim before T <= Tmin_neu zero cutoff",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1154,
+        "title": "[Parity] ionization: locate_axis .floor() vs Fortran int(), validation/error mapping, chi_effective NaN asymmetry, and fe56_he4 bounds",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1155,
+        "title": "[Parity] ionization: IonTableGrid upfront header/body validation, trailing X slot cloning, FMCENV01 cache, and setstr overflow formatting",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1156,
+        "title": "[Parity] colors: synthetic/bolometric/history sentinels (-1.0 vs huge(1.0_dp)/ierr=1) and cleaned_flux_at filtering",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1157,
+        "title": "[Parity] colors: grid search endpoints, is_dummy_axis 1e-30 tolerance, NaN clamps in trilinear/radius, remove_dat trimming, and strict inlist validation",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1158,
+        "title": "[Parity] atm: eval_E2 and table_atm/atm_table add extra finiteness/positivity guards (overriding pure_grey fallthrough)",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1159,
+        "title": "[Parity] atm: irradiated and T(tau) drivers add extra guards, dopri5 error remaps, post-hoc dopri.history build loops, and whitespace/case option parsing",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1160,
+        "title": "[Parity] eos: NaN-swallowing .min/.max/clamp in blend weights, Skye, HELM electron-positron, and PC FERMI10",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1161,
+        "title": "[Parity] eos: eoscms_eval::include_radiation T^4 reassociation, format_xz_str edge formatting, table/DT guards, and 2- vs 26-channel d_dxa",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1162,
+        "title": "[Parity] eos: gamma_DE and PC (ELECT11*/SOMMERF, FERINV7/CHEMFIT, BLIN9b, HLfit12/FHARM12) dropped ierr/mesa_error guards and inout clamps",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1163,
+        "title": "[Parity] kap: get_output_string NaN rejection and Potekhin conduction NaN zbar clamp direction / missing hook dispatch",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
+      },
+      {
+        "number": 1164,
+        "title": "[Parity] kap: Get_Kap_at_dXC/dXO lerp_co_pair +/-inf degeneracy and low-T/fixed/OP-mono gaps beyond #700-#704 & #903-#931",
+        "state": "open",
+        "labels": [
+          "area: microphysics",
+          "bug"
+        ]
       }
     ]
   },
@@ -9338,6 +9458,19 @@
     {
       "date_utc": "2026-12-05",
       "commit": "b653e88a",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-05",
+      "commit": "67c08b8b",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_verified_pct": "1.1",
