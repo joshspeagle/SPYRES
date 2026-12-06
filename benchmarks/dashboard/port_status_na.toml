@@ -2559,6 +2559,33 @@ reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1.
 
 [[na]]
 upstream_path = "chem/public/chem_def.f90"
+routine = "init_chem_tables"
+parent = ""
+first = 525
+last = 597
+category = "fortran_global"
+reason = "Populates Fortran module-global Tpart, element/category dictionaries, and all solar zfrac arrays during chem_init; SPYRES exposes compile-time constants (T_PART, EL_NAME, MAIN_ISO_NAME, CATEGORY_NAME) and immutable stateless lookups."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "init_chem_element_names"
+parent = ""
+first = 871
+last = 885
+category = "fortran_global"
+reason = "Copies el_name into Fortran module-global chem_element_name array; SPYRES exposes compile-time constant EL_NAME directly in elements.rs."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "init_chem_element_main_iso_names"
+parent = ""
+first = 888
+last = 1027
+category = "fortran_global"
+reason = "Populates Fortran module-global chem_element_main_iso_name array; SPYRES exposes compile-time constant MAIN_ISO_NAME directly in elements.rs."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
 routine = "allocate_nuclide_data"
 parent = ""
 first = 2039
@@ -2582,7 +2609,7 @@ parent = ""
 first = 2063
 last = 2068
 category = "fortran_mem"
-reason = "Explicitly deallocates Fortran lodders03_tab6 isotopic_percent and integer_dict pointers; superseded by static const AG89_TABLE."
+reason = "Explicitly deallocates Fortran lodders03_tab6 isotopic_percent and integer_dict pointers; superseded by static const AG89_TABLE and owned Lodders03Table Drop."
 
 [[na]]
 upstream_path = "chem/public/chem_def.f90"
@@ -2592,6 +2619,15 @@ first = 2088
 last = 2576
 category = "fortran_global"
 reason = "Populates Fortran module-global scalar isotope ID cache variables (ih1 through iprot); Rust callers look up IDs directly via NuclideCatalog::get_nuclide_index."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "set_category_names"
+parent = ""
+first = 2603
+last = 2652
+category = "fortran_global"
+reason = "Populates Fortran module-global category_name array; SPYRES exposes compile-time constant CATEGORY_NAME directly in elements.rs."
 
 [[na]]
 upstream_path = "chem/public/chem_lib.f90"

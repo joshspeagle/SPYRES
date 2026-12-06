@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 696 |
-| Claims verified | 683 |
-| Routines claimed | 544 |
-| Routines verified exact (0 ULP) | 430 |
+| Claims (test, reference, routine) | 742 |
+| Claims verified | 729 |
+| Routines claimed | 582 |
+| Routines verified exact (0 ULP) | 468 |
 | Routines verified at print precision only | 111 |
 | Routines not counted | 3 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -93,13 +93,51 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self` | exact |
 | `auto_diff/private/auto_diff_real_tdc_module.f90::min_self` | exact |
 | `auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real` | exact |
+| `chem/private/chem_isos_io.f90::do_create_nuclides_dict` | exact |
+| `chem/private/chem_isos_io.f90::do_read_chem_isos` | exact |
+| `chem/private/chem_isos_io.f90::do_read_chem_isos::get_isomeric_state` | exact |
+| `chem/private/chem_isos_io.f90::do_read_chem_isos::parse_line` | exact |
 | `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
+| `chem/private/lodders_mod.f90::read_lodders03_data` | exact |
+| `chem/private/nuclide_set_mod.f90::rank_in_set` | exact |
+| `chem/private/nuclide_set_mod.f90::sort_nuclide_set` | exact |
+| `chem/private/nuclide_set_mod.f90::sort_nuclide_set::compare_lt` | exact |
+| `chem/public/chem_def.f90::category_id` | exact |
 | `chem/public/chem_def.f90::get_nuclide_index` | exact |
+| `chem/public/chem_def.f90::init_A09_Przybilla_data` | exact |
+| `chem/public/chem_def.f90::init_AAG21_photospheric_data` | exact |
+| `chem/public/chem_def.f90::init_AG89_data` | exact |
+| `chem/public/chem_def.f90::init_AGS05_data` | exact |
+| `chem/public/chem_def.f90::init_AGSS09_data` | exact |
+| `chem/public/chem_def.f90::init_GN93_data` | exact |
+| `chem/public/chem_def.f90::init_GS98_data` | exact |
+| `chem/public/chem_def.f90::init_L03_data` | exact |
+| `chem/public/chem_def.f90::init_L09_data` | exact |
+| `chem/public/chem_def.f90::init_MB22_photospheric_data` | exact |
 | `chem/public/chem_def.f90::init_ag_data` | exact |
+| `chem/public/chem_def.f90::init_element_atomic_weights` | exact |
+| `chem/public/chem_lib.f90::basic_composition_info` | exact |
+| `chem/public/chem_lib.f90::binding_energy` | exact |
+| `chem/public/chem_lib.f90::chem_M_div_h` | exact |
 | `chem/public/chem_lib.f90::chem_Xsol` | exact |
+| `chem/public/chem_lib.f90::chem_get_element_id` | exact |
+| `chem/public/chem_lib.f90::chem_get_iso_id` | exact |
+| `chem/public/chem_lib.f90::chem_get_solar` | exact |
+| `chem/public/chem_lib.f90::chem_init` | exact |
 | `chem/public/chem_lib.f90::composition_info` | exact |
+| `chem/public/chem_lib.f90::generate_long_nuclide_names` | exact |
+| `chem/public/chem_lib.f90::generate_nuclide_names` | exact |
+| `chem/public/chem_lib.f90::generate_nuclide_set` | exact |
+| `chem/public/chem_lib.f90::get_Q` | exact |
 | `chem/public/chem_lib.f90::get_composition_info` | exact |
+| `chem/public/chem_lib.f90::get_mass_excess` | exact |
+| `chem/public/chem_lib.f90::get_nuclide_index_in_set` | exact |
+| `chem/public/chem_lib.f90::get_partition_fcn_indx` | exact |
+| `chem/public/chem_lib.f90::get_stable_mass_frac` | exact |
 | `chem/public/chem_lib.f90::lodders03_element_atom_percent` | exact |
+| `chem/public/chem_lib.f90::lookup_ZN` | exact |
+| `chem/public/chem_lib.f90::lookup_ZN_isomeric_state` | exact |
+| `chem/public/chem_lib.f90::rates_category_id` | exact |
 | `chem/public/chem_lib.f90::reaction_Qtotal` | exact |
 | `colors/private/bolometric.f90::calculate_bolometric` | exact |
 | `colors/private/hermite_interp.f90::construct_sed_hermite` | exact |

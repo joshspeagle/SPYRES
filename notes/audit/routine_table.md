@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,232 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,236 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -58,7 +58,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `neu` | 4 | 15 | 13 | 0 | 0 | 0 | 2 | 2 / 0 | 2,184 | 1,662 | 0 | 0 | 0 | 352 | 170 | 76.1% | 0.0% | 0.0% | 76.1% | 13.3% / 0.0% | 83.9% |
 | `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
-| `chem` | 7 | 67 | 7 | 38 | 0 | 5 | 17 | 1 / 0 | 4,195 | 228 | 1,918 | 0 | 535 | 649 | 865 | 5.4% | 45.7% | 0.0% | 6.2% | 0.4% / 0.0% | 0.0% |
+| `chem` | 7 | 67 | 46 | 0 | 0 | 9 | 12 | 46 / 0 | 4,195 | 2,199 | 0 | 0 | 813 | 318 | 865 | 52.4% | 0.0% | 0.0% | 65.0% | 52.4% / 0.0% | 91.1% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
@@ -251,11 +251,11 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `binary/public/binary_data.inc` | `binary` | partial | - | 326 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 326 |
 | `binary/public/binary_def.f90` | `binary` | absent | - | 292 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 25 | 0 | 267 |
 | `binary/public/binary_lib.f90` | `binary` | partial | partial | 272 | 17 | 1 | 12 | 0 | 0 / 1 | 8 | 156 | 0 | 60 | 48 |
-| `chem/private/chem_isos_io.f90` | `chem` | partial | partial | 233 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 200 | 0 | 0 | 33 |
-| `chem/private/lodders_mod.f90` | `chem` | partial | partial | 106 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 23 | 0 | 53 | 30 |
-| `chem/private/nuclide_set_mod.f90` | `chem` | partial | partial | 112 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 80 | 0 | 0 | 32 |
-| `chem/public/chem_def.f90` | `chem` | partial | partial | 2,654 | 22 | 2 | 12 | 4 | 0 / 0 | 140 | 1,154 | 515 | 278 | 567 |
-| `chem/public/chem_lib.f90` | `chem` | partial | partial | 717 | 24 | 5 | 18 | 1 | 1 / 0 | 88 | 461 | 20 | 0 | 148 |
+| `chem/private/chem_isos_io.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 233 | 4 | 4 | 0 | 0 | 4 / 0 | 200 | 0 | 0 | 0 | 33 |
+| `chem/private/lodders_mod.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 106 | 2 | 2 | 0 | 0 | 2 / 0 | 76 | 0 | 0 | 0 | 30 |
+| `chem/private/nuclide_set_mod.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 112 | 3 | 3 | 0 | 0 | 3 / 0 | 80 | 0 | 0 | 0 | 32 |
+| `chem/public/chem_def.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 2,654 | 22 | 14 | 0 | 8 | 14 / 0 | 1,294 | 0 | 793 | 0 | 567 |
+| `chem/public/chem_lib.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 717 | 24 | 23 | 0 | 1 | 23 / 0 | 549 | 0 | 20 | 0 | 148 |
 | `colors/private/bolometric.f90` | `colors` | partial | partial | 191 | 4 | 1 | 3 | 0 | 0 / 0 | 9 | 140 | 0 | 0 | 42 |
 | `colors/private/colors_ctrls_io.f90` | `colors` | partial | partial | 271 | 8 | 0 | 4 | 0 | 0 / 0 | 0 | 103 | 0 | 98 | 70 |
 | `colors/private/colors_history.f90` | `colors` | partial | partial | 157 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 122 | 0 | 0 | 35 |
