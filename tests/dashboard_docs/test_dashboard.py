@@ -45,7 +45,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         ),
     )
     assert not errs
-    verified_entries = [e for e in manifest.entries if e.status.is_verified]
+    verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
     expected_kernel_verified = {
         "star/private/diffusion.f90",
         "star/private/diffusion_support.f90",
@@ -69,7 +69,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
 
 
 def test_port_manifest_rejects_ported_without_routine_counterpart() -> None:
-    """Raising an entry to ported_unverified without routine_map must fail."""
+    """Raising an entry to ported_unchecked without routine_map must fail."""
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
     manifest = port_manifest.load_port_manifest(
         REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
@@ -722,7 +722,7 @@ def test_port_manifest_accepts_na_routines_without_routine_map_entry(
         module="const",
         upstream_lines=len(raw.splitlines()),
         upstream_sha256=hashlib.sha256(raw).hexdigest(),
-        status=port_manifest.PortStatus.PORTED_UNVERIFIED,
+        status=port_manifest.PortStatus.PORTED_UNCHECKED,
         spyres_files=("crates/spyres-const/src/lib.rs",),
         notes="init routine declared N/A",
     )

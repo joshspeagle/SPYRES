@@ -76,7 +76,7 @@ def _shares(row: dict[str, Any]) -> tuple[float, float, float]:
     adds lines whose file is partially ported or a stub.
     """
     up = int(row["upstream_lines"])
-    evidence = int(row["verified_total"])
+    evidence = int(row["mesa_checked_total"])
     ported = int(row["ported_total"])
     started = ported + int(row["partial"]) + int(row["stub"])
     return _pct(evidence, up), _pct(ported, up), _pct(started, up)
@@ -111,9 +111,9 @@ def _sum(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "absent",
         "stub",
         "partial",
-        "ported_unverified",
+        "ported_unchecked",
         "ported_total",
-        "verified_total",
+        "mesa_checked_total",
     )
     return {k: sum(int(r[k]) for r in rows) for k in keys}
 
@@ -137,9 +137,9 @@ def _mermaid_pie(total: dict[str, Any]) -> list[str]:
         "'pieSectionTextColor': '#000000', 'pieStrokeColor': '#57606a'}}}%%",
         "pie showData",
         "    title Engine upstream lines by status (thousands)",
-        f'    "Ported, with MESA reference evidence" : {k("verified_total")}',
-        f'    "Ported, not yet checked against MESA" : '
-        f"{k('ported_unverified')}",
+        f'    "Ported, with MESA reference evidence" : '
+        f"{k('mesa_checked_total')}",
+        f'    "Ported, not yet checked against MESA" : {k("ported_unchecked")}',
         f'    "In progress (file partly ported)" : '
         f"{(int(total['partial']) + int(total['stub'])) / 1000.0:.1f}",
         f'    "Not started" : {k("absent")}',

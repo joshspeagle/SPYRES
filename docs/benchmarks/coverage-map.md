@@ -3,11 +3,11 @@
 
 Routine- and line-level port tracking in `benchmarks/dashboard/port_manifest.toml` measures `SPYRES` against **MESA release `r26.4.1`** (commit `c8c2026`, archive MD5 `994fd28f38da92efc80e38ca11d8317b`), reconciled below with the pre-rebaseline structural audit in [`notes/audit/coverage-map.md`](https://github.com/joshspeagle/SPYRES/blob/main/notes/audit/coverage-map.md). Live per-commit Rust/Python line counts and test coverage appear in the [Live Progress & Verification Dashboard](progress-dashboard.md).
 
-Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and by routine-level evidence (`notes/audit/routine_table.md`), never by written Rust or Python lines (`#174`). A file's status is raised above `ported_unverified` only with committed MESA `26.4.1` vector or history evidence in a pull request.
+Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and by routine-level evidence (`notes/audit/routine_table.md`), never by written Rust or Python lines (`#174`). A file's status is raised above `ported_unchecked` only with committed MESA `26.4.1` vector or history evidence in a pull request.
 
 ## Headline Coverage Reconciliation
 
-| Denominator Scope | Upstream Lines | Ported (Unverified) | Compared Against MESA `26.4.1` | Notes |
+| Denominator Scope | Upstream Lines | Ported (Unchecked) | Compared Against MESA `26.4.1` | Notes |
 | :--- | ---: | ---: | ---: | :--- |
 | Core engines (`star` + `star_data` + `binary` + `astero`) | 144,952 | 39,487 (27.2%) | 5,640 (3.9%) | Excludes stub (`6,378`) and partial (`71,242`) lines |
 | All `26` MESA `26.4.1` modules (incl. `gyre`, `adipls`, `stella`, `plotting`) | 497,703 | 43,047 (8.6%) | 5,640 (1.1%) | Full upstream MESA denominator (`notes/SCOPE.md`) |
@@ -20,7 +20,7 @@ Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and b
 
 ## Per-Module Port Status (`26` MESA `26.4.1` Modules)
 
-| Module | Upstream LOC | Absent | Stub | Partial | Ported (Unverified) | LOC With MESA Evidence | Deferred (#172) | Deferred Routines | N/A Routines | % Ported | % With MESA Evidence |
+| Module | Upstream LOC | Absent | Stub | Partial | Ported (Unchecked) | LOC With MESA Evidence | Deferred (#172) | Deferred Routines | N/A Routines | % Ported | % With MESA Evidence |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 120,509 | 17,101 | 6,378 | 54,084 | 37,306 | 5,640 | 0 | 0 | 73 | 35.6% | 4.7% |
 | `star_data` | 4,870 | 34 | 0 | 4,836 | 0 | 0 | 0 | 0 | 5 | 0.0% | 0.0% |

@@ -24,7 +24,7 @@ from spyres.testing.harness import case_manifest
 from spyres.testing.inventory import port_manifest, routine_gate, test_taxonomy
 
 HISTORY_HEADER = (
-    "date_utc\tcommit\tevent\tengine_ported_pct\tall_verified_pct\t"
+    "date_utc\tcommit\tevent\tengine_ported_pct\tall_mesa_checked_pct\t"
     "cases_passing\trust_cov_pct\tpython_cov_pct\tclosed_140\ttotal_140\t"
     "deferred_169"
 )
@@ -285,7 +285,7 @@ def record_history_entry(
         "commit": commit_short,
         "event": event_label,
         "engine_ported_pct": f"{head['engine_tot']['pct_ported']:.1f}",
-        "all_verified_pct": f"{head['all_tot']['pct_verified']:.1f}",
+        "all_mesa_checked_pct": f"{head['all_tot']['pct_mesa_checked']:.1f}",
         "cases_passing": str(head["hh_tot"]["passing"]),
         "rust_cov_pct": f"{cov['rust']['overall']['percent']:.1f}",
         "python_cov_pct": f"{cov['python']['overall']['percent']:.1f}",

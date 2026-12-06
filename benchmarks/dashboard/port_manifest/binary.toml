@@ -22,7 +22,7 @@ upstream_path = "binary/job/run_binary.f90"
 module = "binary"
 upstream_lines = 44
 upstream_sha256 = "2cea489da4659c9e2491d151c0431f1910f9f160db3297642f466a96f38c59d4"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/step/e2e.rs"]
 notes = "seeded from coverage-map.md (ported): trivial driver"
 [files.routine_map]
@@ -185,7 +185,7 @@ upstream_path = "binary/private/binary_disk.f90"
 module = "binary"
 upstream_lines = 318
 upstream_sha256 = "9592fac6c1dd54fd6436298e4e6a894fbdd7f9f8b673e0a029e91149ac584bd2"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/disk.rs"]
 notes = "seeded from coverage-map.md (ported): quick. 4/7 names"
 [files.routine_map]
@@ -210,7 +210,7 @@ upstream_path = "binary/private/binary_edot.f90"
 module = "binary"
 upstream_lines = 231
 upstream_sha256 = "ba74424a61377d837a3fb0e1100cee44b4553278e01b28b0488a0fb61b37bf4e"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/mdot.rs", "crates/spyres-binary/src/system/edot.rs"]
 notes = "seeded from coverage-map.md (ported): quick. 4/4 names"
 [files.routine_map]
@@ -283,7 +283,7 @@ upstream_path = "binary/private/binary_irradiation.f90"
 module = "binary"
 upstream_lines = 62
 upstream_sha256 = "200cf59fae1a2f1b39f83bef6dd69f6f7b4d731cb57f8641ef8513961c559dd7"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/step/irradiation.rs"]
 notes = "ported in #160: adjust_irradiation donor column-depth heating"
 [files.routine_map]
@@ -294,7 +294,7 @@ upstream_path = "binary/private/binary_jdot.f90"
 module = "binary"
 upstream_lines = 330
 upstream_sha256 = "1d7fc221915e79d12397e852ddffe9d7a3cefaf6e86b6b70e21c5c2bb3caad75"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/system/jdot.rs"]
 notes = "seeded from coverage-map.md (ported): quick. 7/7 names"
 [files.routine_map]
@@ -335,7 +335,7 @@ upstream_path = "binary/private/binary_mdot.f90"
 module = "binary"
 upstream_lines = 1023
 upstream_sha256 = "3c5f33ed6afdaf11fbd7b19c5242fc028e4d2c9303ce818e81e3e3289e152eaa"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/mdot.rs", "crates/spyres-binary/src/physics/mdot_implicit.rs", "crates/spyres-binary/src/system/rlof.rs"]
 routine_map_partial = ["adjust_mdots", "calculate_kolb_mdot_thick", "check_implicit_rlo", "eval_mdot_edd", "pick_mdot_for_implicit_rlo", "rlo_mdot", "set_accretion_composition"]
 notes = "seeded from coverage-map.md (ported): quick. 11/14 names"
@@ -446,7 +446,7 @@ upstream_path = "binary/private/binary_wind.f90"
 module = "binary"
 upstream_lines = 173
 upstream_sha256 = "fd72022ce07cc18d9721aa9304014443a7d53cf1fc95cfe57d589b02a940b10e"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/system/wind.rs"]
 notes = "seeded from coverage-map.md (ported): quick. 2/3 names"
 [files.routine_map]

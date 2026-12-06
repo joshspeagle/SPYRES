@@ -128,7 +128,7 @@ def status_ceiling(
 
     * no routines, or none mapped in full or in part: ``None``;
     * any routine partial or unmapped: ``partial``;
-    * all routines mapped in full: ``ported_unverified``;
+    * all routines mapped in full: ``ported_unchecked``;
     * all routines mapped in full and each also has exact (0-ULP) oracle
       evidence: ``kernel_reference_vectors``. Print-precision oracles do not
       count toward this ceiling.
@@ -152,7 +152,7 @@ def status_ceiling(
         return port_manifest.PortStatus.PARTIAL
     if oracle == routines:
         return port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
-    return port_manifest.PortStatus.PORTED_UNVERIFIED
+    return port_manifest.PortStatus.PORTED_UNCHECKED
 
 
 def _credited(keys: list[str], routines: list[list[Any]]) -> set[int]:
@@ -378,7 +378,7 @@ def _ceiling_report(files: list[dict[str, Any]]) -> dict[str, Any]:
             exceed.append(f)
         elif (
             f["status"] == "partial"
-            and rank[f["ceiling"]] >= rank["ported_unverified"]
+            and rank[f["ceiling"]] >= rank["ported_unchecked"]
         ):
             candidates.append(f)
     order = lambda f: (-f["upstream_lines"], f["upstream_path"])  # noqa: E731
@@ -617,7 +617,7 @@ def render_markdown(table: dict[str, Any]) -> str:
         "ceiling claim;",
         "* any applicable routine partial or unmapped: `partial`, and the "
         "file is not eligible for a raise;",
-        "* all applicable routines mapped in full: `ported_unverified`;",
+        "* all applicable routines mapped in full: `ported_unchecked`;",
         "* all mapped in full and each has exact (0-ULP) oracle evidence: "
         "`kernel_reference_vectors` (print-precision evidence does not "
         "count).",
@@ -641,7 +641,7 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"### `partial` files with every applicable routine mapped in full "
         f"({len(ceil['raise_candidates']):,} files)",
         "",
-        "Candidates for a reviewed raise to `ported_unverified`. Largest ten:",
+        "Candidates for a reviewed raise to `ported_unchecked`. Largest ten:",
         "",
         *_ceiling_rows(ceil["raise_candidates"]),
         "",

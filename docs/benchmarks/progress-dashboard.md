@@ -7,7 +7,7 @@ Generated mechanically by `spyres dashboard render` from [`port_manifest.toml`](
 
 | Metric | Value | Source |
 | :--- | ---: | :--- |
-| `star` + `star_data` + `binary` + `astero` ported (unverified) | 45,127 / 144,952 (31.1%; `star`+`binary`+`astero`: 32.2%) | [`port_manifest.toml`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/port_manifest.toml) |
+| `star` + `star_data` + `binary` + `astero` ported (unchecked) | 45,127 / 144,952 (31.1%; `star`+`binary`+`astero`: 32.2%) | [`port_manifest.toml`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/port_manifest.toml) |
 | Upstream lines with MESA reference evidence (all 26 modules) | 5,640 / 497,703 (1.1%) | [`port_manifest.toml`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/port_manifest.toml) |
 | In-scope `v0.1.0` ported (excl. `stella` `#172` and `plotting` `#173`) | 48,687 / 399,854 (12.2%) | [`port_manifest.toml`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/port_manifest.toml) |
 | Deferred post-`v0.1.0` scope (`stella`, [#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 62,117 LOC (238 routines; neither N/A nor unmapped) | [`port_manifest.toml`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/port_manifest.toml) |
@@ -23,7 +23,7 @@ Generated mechanically by `spyres dashboard render` from [`port_manifest.toml`](
 
 Progress is measured by **upstream MESA `26.4.1` source lines by status**, never by lines of Rust or Python written. No file starts with MESA reference evidence; raising a status requires a pull request that supplies the corresponding routine counterparts or generated MESA `26.4.1` evidence. A raise from absent to partial may instead rest on a sampled independent review of the file's routine map, recorded in `notes/audit/routine_map_reviews/`.
 
-| Module | Upstream LOC | Absent | Stub | Partial | Ported (unverified) | Kernel ref. vectors | Case-level evidence | Deferred (#172) | N/A routines | Rust LOC | Python/JAX LOC | % Ported | % With Evidence |
+| Module | Upstream LOC | Absent | Stub | Partial | Ported (unchecked) | Kernel ref. vectors | Case-level evidence | Deferred (#172) | N/A routines | Rust LOC | Python/JAX LOC | % Ported | % With Evidence |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 120,509 | 17,101 | 6,378 | 54,084 | 37,306 | 5,640 | 0 | 0 | 73 | 134,887 | 4,009 | 35.6% | 4.7% |
 | `star_data` | 4,870 | 34 | 0 | 4,836 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0.0% | 0.0% |
@@ -55,7 +55,7 @@ Progress is measured by **upstream MESA `26.4.1` source lines by status**, never
 | **Subtotal: in-scope v0.1.0 (excl. #172 & #173)** | 399,854 | 109,890 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 0 | 256 | 279,542 | 45,172 | 12.2% | 1.4% |
 | **Total (all 26 modules)** | 497,703 | 207,739 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 62,117 | 815 | 279,542 | 57,751 | 9.8% | 1.1% |
 
-*Notes*: `star_data` state structs reside in `crates/spyres-star`. `stella` (`#172`, `238` routines, `62,117` upstream LOC) is tracked as deferred post-`v0.1.0` work (`deferred_scope`), never N/A and never unmapped. Bridge, testing, and benchmark infrastructure account for an additional `25,374` Rust lines (`spyres-py`, `spyres-testing`, `spyres-bench`) and `43,903` Python lines (`spyres.testing`, `spyres.bench`). For plotting ([#173](https://github.com/joshspeagle/SPYRES/issues/173)), `spyres.plotting` currently provides `34` `plot_*` builders against `46` upstream `pgstar`/`pgbinary` panel modules.
+*Notes*: `star_data` state structs reside in `crates/spyres-star`. `stella` (`#172`, `238` routines, `62,117` upstream LOC) is tracked as deferred post-`v0.1.0` work (`deferred_scope`), never N/A and never unmapped. Bridge, testing, and benchmark infrastructure account for an additional `25,374` Rust lines (`spyres-py`, `spyres-testing`, `spyres-bench`) and `43,904` Python lines (`spyres.testing`, `spyres.bench`). For plotting ([#173](https://github.com/joshspeagle/SPYRES/issues/173)), `spyres.plotting` currently provides `34` `plot_*` builders against `46` upstream `pgstar`/`pgbinary` panel modules.
 
 ### 2. Verification & Numerics Status
 
@@ -126,13 +126,13 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 - **Python package statement coverage (`pytest --cov`)**: **90.2%** (`32,373` / `35,885` statements across `27` subpackages).
 - **Ignored / skipped tests**: `21` Rust `#[ignore]` ([#143](https://github.com/joshspeagle/SPYRES/issues/143), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#160](https://github.com/joshspeagle/SPYRES/issues/160), [#162](https://github.com/joshspeagle/SPYRES/issues/162), [#286](https://github.com/joshspeagle/SPYRES/issues/286)) and `24` Python `xfail`/`skip` ([#43](https://github.com/joshspeagle/SPYRES/issues/43), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#156](https://github.com/joshspeagle/SPYRES/issues/156), [#161](https://github.com/joshspeagle/SPYRES/issues/161), [#291](https://github.com/joshspeagle/SPYRES/issues/291), [#295](https://github.com/joshspeagle/SPYRES/issues/295), [#340](https://github.com/joshspeagle/SPYRES/issues/340), [#349](https://github.com/joshspeagle/SPYRES/issues/349), [#358](https://github.com/joshspeagle/SPYRES/issues/358), [#402](https://github.com/joshspeagle/SPYRES/issues/402), [#413](https://github.com/joshspeagle/SPYRES/issues/413), [#420](https://github.com/joshspeagle/SPYRES/issues/420), [#433](https://github.com/joshspeagle/SPYRES/issues/433), [#672](https://github.com/joshspeagle/SPYRES/issues/672), [#680](https://github.com/joshspeagle/SPYRES/issues/680); `0` unlinked).
 - **Static & documentation gates**: `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS='-D warnings' cargo doc`, `ruff check`, `ruff format --check`, `mypy --strict`, `mkdocs build --strict`, and MESA `26.4.1` `file:line` citation resolution enforced in CI.
-- **Test classification & listed routine oracles (`W4`, `#563`)**: `144` oracle files, `252` invariant files, `2` regression files (out of `398` test files totaling `2,633` test functions); `3` tracked mislabeled files; `229` / `3423` mapped MESA routines (`6.7%`) have a listed oracle test.
+- **Test classification & listed routine oracles (`W4`, `#563`)**: `144` oracle files, `252` invariant files, `2` regression files (out of `398` test files totaling `2,633` test functions); `0` tracked mislabeled files; `229` / `3423` mapped MESA routines (`6.7%`) have a listed oracle test.
 
 #### Test Classification & Routines with a Listed Oracle Test (W4)
 
 | Module | Oracle Files | Invariant Files | Regression Files | Tracked Mislabeled | Routines with Listed Oracle Test |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `star` | `43` | `103` | `1` | `2` | `20/1197` (`1.7%`) |
+| `star` | `43` | `103` | `1` | `0` | `20/1197` (`1.7%`) |
 | `binary` | `5` | `17` | `0` | `0` | `0/116` (`0.0%`) |
 | `astero` | `1` | `11` | `0` | `0` | `0/93` (`0.0%`) |
 | `eos` | `16` | `6` | `0` | `0` | `31/169` (`18.3%`) |
@@ -145,7 +145,7 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 | `chem` | `3` | `1` | `0` | `0` | `8/45` (`17.8%`) |
 | `ionization` | `2` | `2` | `0` | `0` | `0/32` (`0.0%`) |
 | `colors` | `3` | `0` | `0` | `0` | `3/52` (`5.8%`) |
-| `num` | `5` | `2` | `0` | `1` | `41/104` (`39.4%`) |
+| `num` | `5` | `2` | `0` | `0` | `41/104` (`39.4%`) |
 | `mtx` | `6` | `1` | `0` | `0` | `15/100` (`15.0%`) |
 | `interp_1d` | `4` | `0` | `0` | `0` | `8/37` (`21.6%`) |
 | `interp_2d` | `4` | `1` | `0` | `0` | `8/33` (`24.2%`) |

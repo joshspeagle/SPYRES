@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Standalone, zero-`$MESA_DIR` MESA `26.4.1` parity tests for nonlinear `RSP`
+//! Standalone, zero-`$MESA_DIR` upstream-derived checks for nonlinear `RSP`
 //! hydrodynamics/turbulence equations, banded Jacobian assembly/solve,
 //! turbulent partials, and driver setup/step logic (`#162`).
 //!

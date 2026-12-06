@@ -2,11 +2,10 @@
 # Test taxonomy fragment for 'star' (merged by merge_registries).
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/pulse_rsp2_162_parity.rs"
+path = "crates/spyres-star/tests/rsp/pulse_rsp2_162_upstream_derived.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
-mislabel_reason = "#563: W4 audit found no real-MESA 26.4.1 oracle comparison; rename away from restricted vocabulary under W4 (#563)"
 
 [[tests]]
 path = "crates/spyres-star/tests/rsp/rsp2.rs"
@@ -39,11 +38,10 @@ kind = "oracle"
 provenance = "tests/fixtures/golden/rsp/{crossing_5m_26_4_1.tsv,7B_2nd_crossing_26_4_1.data} (#5, #141)"
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_eqns_162_parity.rs"
+path = "crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
-mislabel_reason = "#563: W4 audit found no real-MESA 26.4.1 oracle comparison; rename away from restricted vocabulary under W4 (#563)"
 
 [[tests]]
 path = "crates/spyres-star/tests/rsp/rsp_hyd_step.rs"

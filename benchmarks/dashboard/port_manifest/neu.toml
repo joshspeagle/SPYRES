@@ -14,7 +14,7 @@ upstream_path = "neu/private/mod_neu.f90"
 module = "neu"
 upstream_lines = 1715
 upstream_sha256 = "fb50de57b05940aa105f1dd5d4da0c5cf48f59beec2d744b2f33dbd335f2bf47"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/brem.rs", "crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs", "crates/spyres-neu/src/pair_plas.rs", "crates/spyres-neu/src/phot.rs", "crates/spyres-neu/src/reco.rs"]
 routine_map_partial = ["neutrinos"]
 notes = "12/12 routines mapped (11 full: ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos::store; 1 partial: neutrinos). neutrinos (lib.rs::neu_get) validates density, abar<=0, zbar<=0, and bad log10_tlim before the T<=TMIN_NEU/logtemp<=LOG10_TMIN_NEU zero return and rejects invalid abar/zbar/log10_tlim at all temperatures instead of returning 0 or waiting for is_bad(snu). Tracked by #1153."
@@ -37,7 +37,7 @@ upstream_path = "neu/public/neu_def.f90"
 module = "neu"
 upstream_lines = 46
 upstream_sha256 = "2c75fae860b2159783568a72f43c51661c233d1bc8afae32b8838842fbe4e506"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs"]
 notes = "neu_def constants (Tmin_neu, log10Tmin_neu, num_neu_types, num_neu_rvs, channel indices) ported in inputs.rs and lib.rs (0 subroutines/functions in upstream file)."
 
@@ -46,7 +46,7 @@ upstream_path = "neu/public/neu_lib.f90"
 module = "neu"
 upstream_lines = 71
 upstream_sha256 = "55370ec0fa797356a7accd53dfc64454a558b4c278b03816a1f29f252db3f06d"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/lib.rs"]
 routine_map_partial = ["neu_get"]
 notes = "neu_get delegates to lib.rs::neu_get; partial under Rule 6 because density, abar, zbar, and log10_tlim validation precedes the T<=TMIN_NEU/log10_T<=7 early zero return and enforces extra abar/zbar/log10_tlim checks across all temperatures. Tracked by #1153."

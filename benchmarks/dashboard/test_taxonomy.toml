@@ -1259,11 +1259,10 @@ routines = [
 ]
 
 [[tests]]
-path = "crates/spyres-num/tests/num/interp_num_161_parity.rs"
+path = "crates/spyres-num/tests/num/interp_num_161_upstream_derived.rs"
 language = "rust"
 module = "num"
 kind = "invariant"
-mislabel_reason = "Standalone #161 ODE parity checks use inline hex literals without a recorded MESA 26.4.1 driver or reference artifact (#563)"
 
 [[tests]]
 path = "crates/spyres-num/tests/num/newuoa_oracle.rs"
@@ -2226,11 +2225,10 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/pulse_rsp2_162_parity.rs"
+path = "crates/spyres-star/tests/rsp/pulse_rsp2_162_upstream_derived.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
-mislabel_reason = "#563: W4 audit found no real-MESA 26.4.1 oracle comparison; rename away from restricted vocabulary under W4 (#563)"
 
 [[tests]]
 path = "crates/spyres-star/tests/rsp/rsp2.rs"
@@ -2263,11 +2261,10 @@ kind = "oracle"
 provenance = "tests/fixtures/golden/rsp/{crossing_5m_26_4_1.tsv,7B_2nd_crossing_26_4_1.data} (#5, #141)"
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_eqns_162_parity.rs"
+path = "crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
-mislabel_reason = "#563: W4 audit found no real-MESA 26.4.1 oracle comparison; rename away from restricted vocabulary under W4 (#563)"
 
 [[tests]]
 path = "crates/spyres-star/tests/rsp/rsp_hyd_step.rs"

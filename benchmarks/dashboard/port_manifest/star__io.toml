@@ -26,7 +26,7 @@ upstream_path = "star/job/run_star.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "2ef4df5340d13912b531ad0423740d9721f49aab7e6648ebea92beef9b741aab"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs"]
 notes = "seeded from coverage-map.md (ported): trivial driver"
 [files.routine_map]
@@ -273,7 +273,7 @@ upstream_path = "star/private/write_model.f90"
 module = "star"
 upstream_lines = 281
 upstream_sha256 = "b2b21d7bf7ed221170548e81c5d0b698e8d8fd7684e86f3beaaa4e0c3e1e4e70"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/model_io.rs"]
 notes = "seeded from coverage-map.md (ported): quick"
 [files.routine_map]

@@ -64,10 +64,10 @@ upstream_path = "interp_2d/private/bipm_db.f90"
 module = "interp_2d"
 upstream_lines = 120
 upstream_sha256 = "3e19197248e26f05b2cf7390d3096656017cba3f44b049948f399118d872fca7"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-interp2d/src/bipm.rs"]
 routine_map_partial = ["do_evbipm_db", "do_mkbipm_db"]
-notes = "seeded from coverage-map.md section 7 (unverified); bipm.rs requires nx>=4/ny>=4 and ascending splinck_db, whereas upstream bipm_db supports nx=2,3 and descending x."
+notes = "seeded from coverage-map.md section 7 (unchecked); bipm.rs requires nx>=4/ny>=4 and ascending splinck_db, whereas upstream bipm_db supports nx=2,3 and descending x."
 [files.routine_map]
 "do_evbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
 "do_mkbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"

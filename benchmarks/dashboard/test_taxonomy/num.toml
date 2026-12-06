@@ -2,11 +2,10 @@
 # Test taxonomy fragment for 'num' (merged by merge_registries).
 
 [[tests]]
-path = "crates/spyres-num/tests/num/interp_num_161_parity.rs"
+path = "crates/spyres-num/tests/num/interp_num_161_upstream_derived.rs"
 language = "rust"
 module = "num"
 kind = "invariant"
-mislabel_reason = "Standalone #161 ODE parity checks use inline hex literals without a recorded MESA 26.4.1 driver or reference artifact (#563)"
 
 [[tests]]
 path = "crates/spyres-num/tests/num/newuoa_oracle.rs"

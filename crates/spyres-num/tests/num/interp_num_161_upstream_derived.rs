@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![forbid(unsafe_code)]
 
-//! Standalone MESA `26.4.1` `num` ODE solver parity tests (#161).
+//! Standalone upstream-derived checks for `num` ODE solvers (#161).
 //!
 //! Verifies that [`dopri5`], [`dop853`], [`rosenbrock_dense`], and
 //! [`rosenbrock_dae_diag`] match upstream `num/private/mod_dopri5.f`,

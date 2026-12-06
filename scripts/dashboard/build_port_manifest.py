@@ -136,7 +136,7 @@ def _parse_coverage_map() -> dict[
         "ABSENT": port_manifest.PortStatus.ABSENT,
         "STUB": port_manifest.PortStatus.STUB,
         "PARTIAL": port_manifest.PortStatus.PARTIAL,
-        "PORTED": port_manifest.PortStatus.PORTED_UNVERIFIED,
+        "PORTED": port_manifest.PortStatus.PORTED_UNCHECKED,
     }
     parsed: dict[str, tuple[port_manifest.PortStatus, list[str], str]] = {}
     for line in cm_path.read_text(encoding="utf-8").splitlines():
@@ -278,7 +278,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
             )
 
         routine_pairs: tuple[tuple[str, str], ...] = ()
-        if status == port_manifest.PortStatus.PORTED_UNVERIFIED:
+        if status == port_manifest.PortStatus.PORTED_UNCHECKED:
             hinted_files = {
                 t.split("::", 1)[0]
                 for t in _seed_mappings.ROUTINE_COUNTERPART_HINTS.get(

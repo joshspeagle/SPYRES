@@ -237,21 +237,21 @@ def _verify_entry_evidence(
 ) -> None:
     up = entry.upstream_path
     st = port_manifest.PortStatus
-    if not entry.status.is_verified:
+    if not entry.status.is_mesa_checked:
         if (
             entry.evidence_artifacts
             or entry.evidence_tests
             or entry.harness_cases
         ):
             errors.append(
-                f"{up}: unverified status={entry.status.value} must not "
+                f"{up}: unchecked status={entry.status.value} must not "
                 "populate evidence_artifacts, evidence_tests, or harness_cases"
             )
         return
 
     if not entry.evidence_artifacts:
         errors.append(
-            f"{up}: verified status={entry.status.value} requires "
+            f"{up}: mesa-checked status={entry.status.value} requires "
             "non-empty evidence_artifacts"
         )
     for art_rel in entry.evidence_artifacts:

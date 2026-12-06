@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-mod interp_num_161_parity;
+mod interp_num_161_upstream_derived;
 mod newuoa_oracle;
 mod num_core;
 mod num_module_hex;
