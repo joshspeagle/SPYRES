@@ -14,7 +14,12 @@ use std::fmt::{self, Display};
 pub const NUM_EOS_BASIC_RESULTS: usize = 26;
 
 /// Number of partial derivatives with respect to species mass fractions $X_k$
-/// (`i_lnPgas` and `i_lnE`, `num_eos_d_dxa_results = 2`).
+/// exposed on public EOS outputs (`i_lnPgas` and `i_lnE`,
+/// `num_eos_d_dxa_results = 2` in `eos/public/eos_def.f90:168`).
+///
+/// Upstream `eos_lib.f90` (`eosDT_get*`, `eosPT_get*`) evaluates
+/// `26 x species` composition derivatives internally and copies only slots
+/// `1..=2` (`i_lnPgas`, `i_lnE`) back to callers (`#1161`).
 pub const NUM_EOS_D_DXA_RESULTS: usize = 2;
 
 /// Number of EOS component blend-fraction channels
