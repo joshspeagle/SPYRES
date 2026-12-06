@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod band_lapack;
+mod band_multiply_xa_oracle;
 mod block;
 mod lina_dgeev_oracle;
 mod mtx_161_parity;
