@@ -305,30 +305,6 @@ impl WeakRateEval {
     };
 }
 
-/// Matches `gfortran` `max(a, b)` semantics: propagates `NaN` if either operand
-/// is `NaN`, avoiding IEEE `f64::max` swallowing.
-#[inline]
-#[must_use]
-pub(crate) fn mesa_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        a + b
-    } else {
-        a.max(b)
-    }
-}
-
-/// Matches `gfortran` `min(a, b)` semantics: propagates `NaN` if either operand
-/// is `NaN`, avoiding IEEE `f64::min` swallowing.
-#[inline]
-#[must_use]
-pub(crate) fn mesa_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        a + b
-    } else {
-        a.min(b)
-    }
-}
-
 /// Error type for nuclear reaction rate (`rates`) operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RatesError {

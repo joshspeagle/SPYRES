@@ -8,6 +8,8 @@
 
 program gen_rates_extended_oracles
    use, intrinsic :: iso_fortran_env, only: int64
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, &
+      ieee_positive_inf, ieee_negative_inf
    use auto_diff, only: auto_diff_real_2var_order1
    use chem_def, only: chem_isos, nuclide_data, &
       ih1, ih2, ihe3, ihe4, ic12, in14, io16, isi28, ineut
@@ -241,11 +243,15 @@ contains
       real(dp) :: y(3), z158(3), xfrac(3), aiso(3), ziso(3)
       real(dp) :: lt, lr, t, d, zb, ab, z2b, ytot
       real(dp) :: a1, z1, a2, z2, zs13, zhat, zhat2, lzav, aznut, zs13inv
-      real(dp) :: scor, scordt, scordd
+      real(dp) :: scor, scordt, scordd, nanv, pinf
       integer :: k, j, ierr
       integer :: p1(6), p2(6)
       character(len=16), parameter :: plbls(6) = [ &
          character(len=16) :: 'h1_h1', 'he4_c12', 'h1_n14', 'c12_c12', 'o16_o16', 'neut_si28']
+      character(len=32) :: lbl_az, lbl_sc
+
+      nanv = ieee_value(1.0_dp, ieee_quiet_nan)
+      pinf = ieee_value(1.0_dp, ieee_positive_inf)
 
       p1 = [ih1, ihe4, ih1, ic12, io16, ineut]
       p2 = [ih1, ic12, in14, ic12, io16, isi28]
@@ -307,6 +313,27 @@ contains
          call write_row(u, row_id, 'screen5_az', trim(plbls(k)), a1, z1, a2, z2, 0.0_dp, 'zs13inv', zs13inv)
       end do
 
+      ! 2b. screen5_init_AZ_info NaN/Inf/underflow max(1d-99, z1*z2/(z1+z2)) edge cases
+      do k = 1, 3
+         if (k == 1) then
+            a1 = 16.0_dp; z1 = pinf; a2 = 16.0_dp; z2 = pinf
+            lbl_az = 'nan_inf_z_posinf'
+         else if (k == 2) then
+            a1 = 16.0_dp; z1 = nanv; a2 = 16.0_dp; z2 = 8.0_dp
+            lbl_az = 'nan_z1'
+         else
+            a1 = 16.0_dp; z1 = 1.0e-120_dp; a2 = 16.0_dp; z2 = 8.0_dp
+            lbl_az = 'underflow_z1'
+         end if
+         call screen5_init_AZ_info(zs13, zhat, zhat2, lzav, aznut, zs13inv, a1, z1, a2, z2, ierr)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'zs13', zs13)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'zhat', zhat)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'zhat2', zhat2)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'lzav', lzav)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'aznut', aznut)
+         call write_row(u, row_id, 'screen5_az', trim(lbl_az), a1, z1, a2, z2, 0.0_dp, 'zs13inv', zs13inv)
+      end do
+
       ! 3. Screening edge branches (h12 clamp, direct Salpeter, Chugunov zbar<=1, gam>=600)
       ! a) extended h12 > 300 clamp (cold dense O16+O16)
       lt = 6.30_dp; lr = 10.80_dp
@@ -347,6 +374,34 @@ contains
       call write_row(u, row_id, 'screen_edge', 'chugunov:high_gam:o16_o16', t, d, 8.0_dp, 16.0_dp, 64.0_dp, 'scor', scor)
       call write_row(u, row_id, 'screen_edge', 'chugunov:high_gam:o16_o16', t, d, 8.0_dp, 16.0_dp, 64.0_dp, 'dscor_dt', scordt)
       call write_row(u, row_id, 'screen_edge', 'chugunov:high_gam:o16_o16', t, d, 8.0_dp, 16.0_dp, 64.0_dp, 'dscor_dd', scordd)
+
+      ! d) fxt_screen5 h12 = max(min(h12, 300.0), 0.0) on NaN, +Inf, -Inf, -0.0, +0.0
+      a1 = chem_isos%W(io16); z1 = dble(chem_isos%Z(io16))
+      call screen5_init_AZ_info(zs13, zhat, zhat2, lzav, aznut, zs13inv, a1, z1, a1, z1, ierr)
+      do k = 1, 5
+         if (k == 1) then
+            t = nanv; d = 1.0e5_dp; zb = 8.0_dp; ab = 16.0_dp; z2b = 64.0_dp; lt = 8.0_dp; lr = 5.0_dp
+            lbl_sc = 'extended:h12_nan:o16_o16'
+         else if (k == 2) then
+            t = 1.0e9_dp; d = 1.0e2_dp; zb = 8.0_dp; ab = 16.0_dp; z2b = pinf; lt = 9.0_dp; lr = 2.0_dp
+            lbl_sc = 'extended:h12_pinf:o16_o16'
+         else if (k == 3) then
+            t = -1.0e-300_dp; d = 1.0_dp; zb = 8.0_dp; ab = 16.0_dp; z2b = -100.0_dp; lt = 8.0_dp; lr = 0.0_dp
+            lbl_sc = 'extended:h12_ninf:o16_o16'
+         else if (k == 4) then
+            t = 1.0e8_dp; d = -0.0_dp; zb = 8.0_dp; ab = 16.0_dp; z2b = 64.0_dp; lt = 8.0_dp; lr = -300.0_dp
+            lbl_sc = 'extended:h12_nzero:o16_o16'
+         else
+            t = 1.0e8_dp; d = 0.0_dp; zb = 8.0_dp; ab = 16.0_dp; z2b = 64.0_dp; lt = 8.0_dp; lr = -300.0_dp
+            lbl_sc = 'extended:h12_pzero:o16_o16'
+         end if
+         call screen_set_context(sc, t, d, lt, lr, zb, ab, z2b, extended_screening, 3, y, z158)
+         call screen_pair(sc, a1, z1, a1, z1, extended_screening, zs13, zhat, zhat2, lzav, aznut, zs13inv, &
+            rattab_tlo, scor, scordt, scordd, ierr)
+         call write_row(u, row_id, 'screen_edge', trim(lbl_sc), t, d, zb, ab, z2b, 'scor', scor)
+         call write_row(u, row_id, 'screen_edge', trim(lbl_sc), t, d, zb, ab, z2b, 'dscor_dt', scordt)
+         call write_row(u, row_id, 'screen_edge', trim(lbl_sc), t, d, zb, ab, z2b, 'dscor_dd', scordd)
+      end do
    end subroutine emit_screening_extended
 
    subroutine emit_eval_psi_section(u, row_id)
@@ -570,14 +625,20 @@ contains
       integer, intent(inout) :: row_id
       type(T_Factors), target :: tf_rec
       type(T_Factors), pointer :: tf
-      real(dp) :: lt, temp
+      real(dp) :: lt, temp, nanv, pinf, ninf
       integer :: k
-      real(dp), parameter :: lts(2) = [8.35_dp, -2.0_dp]
-      real(dp), parameter :: ts(2) = [2.238721138568340e8_dp, 0.25_dp]
-      character(len=16), parameter :: lbls(2) = [character(len=16) :: 'burn_he', 'clamped_floor']
+      real(dp) :: lts(7), ts(7)
+      character(len=16), parameter :: lbls(7) = [character(len=16) :: &
+         'burn_he', 'clamped_floor', 'nan_logt', 'nan_temp', 'nzero_logt', 'ninf_both', 'pinf_both']
+
+      nanv = ieee_value(1.0_dp, ieee_quiet_nan)
+      pinf = ieee_value(1.0_dp, ieee_positive_inf)
+      ninf = ieee_value(1.0_dp, ieee_negative_inf)
+      lts = [8.35_dp, -2.0_dp, nanv, 8.0_dp, -0.0_dp, ninf, pinf]
+      ts = [2.238721138568340e8_dp, 0.25_dp, 1.0e8_dp, nanv, 1.0e8_dp, ninf, pinf]
 
       tf => tf_rec
-      do k = 1, 2
+      do k = 1, 7
          lt = lts(k); temp = ts(k)
          if (k == 1) then
             call eval_tfactors(tf, lt, temp)
@@ -731,14 +792,21 @@ contains
       integer, intent(inout) :: row_id
       integer :: lo, hi, num_l, ierr, k, j, idx_e, ir
       integer :: nin(2), nout(1)
-      real(dp) :: t9, lam, dlam, rlam, drlam
-      real(dp) :: ln_l(20), l_a(20), dl_a(20), inv_a(20), dinv_a(20)
+      real(dp) :: t9, lam, dlam, rlam, drlam, nanv, pinf, ninf
+      real(dp) :: ln_l(20), l_a(20), dl_a(20), inv_a(20), dinv_a(20), edge_vals(5)
       character(len=max_id_length) :: e_handle
+      character(len=16), parameter :: edge_lbls(5) = [ &
+         character(len=16) :: 'nan', 'pinf', 'ninf', 'nzero', 'pzero']
       character(len=32), parameter :: inv_handles(3) = [ &
          character(len=32) :: 'r_c12_ag_o16', 'r_he4_he4_he4_to_c12', 'r_p31_pa_si28']
       character(len=32), parameter :: rev_handles(3) = [ &
          character(len=32) :: 'r_c12_ag_o16', 'r_neut_neut_he4_to_he6', 'r_p31_pa_si28']
       real(dp), parameter :: t9_list(4) = [0.005_dp, 0.25_dp, 2.50_dp, 11.50_dp]
+
+      nanv = ieee_value(1.0_dp, ieee_quiet_nan)
+      pinf = ieee_value(1.0_dp, ieee_positive_inf)
+      ninf = ieee_value(1.0_dp, ieee_negative_inf)
+      edge_vals = [nanv, pinf, ninf, -0.0_dp, 0.0_dp]
 
       ! Find first 'e' flag reaction handle in reaclib_rates for reaclib_rate_for_handle check_e_flag branch
       e_handle = ''
@@ -797,6 +865,28 @@ contains
          call reaclib_reaction_rates(lo, hi, t9, reaclib_rates, chem_isos, .false., lam, dlam, rlam, drlam, ierr)
          call write_row(u, row_id, 'reaclib_api', 'full_eval:r_c12_ag_o16', t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'lambda', lam)
          call write_row(u, row_id, 'reaclib_api', 'full_eval:r_c12_ag_o16', t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'rlambda', rlam)
+      end do
+
+      ! 2b. reaclib_eval NaN/+Inf/-Inf/+-0 edge inputs (reaclib_reaction_rates + compute_some_inverse_lambdas)
+      do k = 1, 5
+         t9 = edge_vals(k)
+         call reaclib_reaction_rates(lo, hi, t9, reaclib_rates, chem_isos, .false., lam, dlam, rlam, drlam, ierr)
+         call write_row(u, row_id, 'reaclib_api', 'full_eval_edge:'//trim(edge_lbls(k))//':r_c12_ag_o16', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'lambda', lam)
+         call write_row(u, row_id, 'reaclib_api', 'full_eval_edge:'//trim(edge_lbls(k))//':r_c12_ag_o16', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'dlambda', dlam)
+         call write_row(u, row_id, 'reaclib_api', 'full_eval_edge:'//trim(edge_lbls(k))//':r_c12_ag_o16', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'rlambda', rlam)
+         call write_row(u, row_id, 'reaclib_api', 'full_eval_edge:'//trim(edge_lbls(k))//':r_c12_ag_o16', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'drlambda', drlam)
+
+         ln_l(1) = 0.0_dp; l_a(1) = edge_vals(k); dl_a(1) = 1.0_dp
+         call compute_some_inverse_lambdas(1, lo, lo, 2.5_dp, reaclib_rates, &
+            ln_l(1:1), l_a(1:1), dl_a(1:1), inv_a(1:1), dinv_a(1:1))
+         call write_row(u, row_id, 'reaclib_inv_lam', trim(edge_lbls(k))//':r_c12_ag_o16', &
+            2.5_dp, 0.0_dp, edge_vals(k), 1.0_dp, 0.0_dp, 'inv_lambda', inv_a(1))
+         call write_row(u, row_id, 'reaclib_inv_lam', trim(edge_lbls(k))//':r_c12_ag_o16', &
+            2.5_dp, 0.0_dp, edge_vals(k), 1.0_dp, 0.0_dp, 'dinv_lambda_dlnT', dinv_a(1))
       end do
 
       ! 3. compute_some_lambdas & get_reaclib_rate_and_dlnT (forward + reverse reaction id)

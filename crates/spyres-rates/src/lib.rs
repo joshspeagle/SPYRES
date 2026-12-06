@@ -75,7 +75,8 @@ pub use screen::{
 };
 pub use screen_chugunov::screen_chugunov;
 pub use tfactors::{
-    compute_rev_ratio_coeff1, eval_reaclib_inverse_ratio, eval_reaclib_terms,
+    compute_rev_ratio_coeff1, eval_reaclib_inverse_ratio,
+    eval_reaclib_inverse_term, eval_reaclib_terms,
     eval_reaclib_terms_with_mode, get_partition_fcn_indx, TFactors, TPART,
 };
 pub use types::{

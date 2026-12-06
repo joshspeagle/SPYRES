@@ -43,8 +43,8 @@ use spyres_rates::{
     eval_ecapture_pair_with_derivs, eval_ecapture_pair_with_tables,
     eval_fl_epsnuc_3alf, eval_fl_epsnuc_3alf_with_derivs,
     eval_interp_rate_table, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
-    eval_reaclib_handle, eval_reaclib_inverse_ratio, eval_reaclib_terms,
-    eval_reaclib_terms_with_mode, eval_reaction_raw,
+    eval_reaclib_handle, eval_reaclib_inverse_ratio, eval_reaclib_inverse_term,
+    eval_reaclib_terms, eval_reaclib_terms_with_mode, eval_reaction_raw,
     eval_reaction_raw_with_overrides, eval_vs_coulomb,
     eval_vs_coulomb_with_derivs, eval_weak_reaction_pair, screen5_init_az_info,
     screen_chugunov, screen_extended, screen_pair, screen_salpeter,
@@ -428,10 +428,22 @@ fn load_tsv_rows(filename: &str, expected_count: usize) -> Vec<OracleRow> {
 }
 
 fn load_extended_oracles() -> Vec<OracleRow> {
-    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2039)
+    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2392)
 }
 
 fn assert_zero_ulp(row: &OracleRow, got: f64) {
+    if row.expected.is_nan() {
+        assert!(
+            got.is_nan(),
+            "extended row {} ({}:{} {}) expected NaN, got={got:.17e} (0x{:016x})",
+            row.row_id,
+            row.section,
+            row.label,
+            row.out_name,
+            got.to_bits()
+        );
+        return;
+    }
     let ulp = ulp_distance(got, row.expected);
     assert_eq!(
         ulp,
@@ -743,6 +755,9 @@ fn test_extended_screening_context_and_az_oracles_match_zero_ulp() {
                         "dscor_dd" => ev.dscor_dd,
                         other => panic!("unexpected screen_edge field {other}"),
                     };
+                    if parts[1].starts_with("h12_") && !row.expected.is_nan() {
+                        assert_eq!(got.to_bits(), row.expected.to_bits());
+                    }
                     assert_zero_ulp(row, got);
                 }
                 _ => {}
@@ -1025,6 +1040,16 @@ fn test_extended_ecapnuc_pycno_tfactors_and_analytic_oracles_match_zero_ulp() {
                         "T9i58" => tf.t9i58,
                         other => panic!("unexpected tfactors field {other}"),
                     };
+                    if row.label == "nzero_logt" && row.out_name == "lnT9" {
+                        assert_eq!(
+                            tf.log_t.to_bits(),
+                            (-0.0_f64).to_bits(),
+                            "ratelib.o:0x3ef5 must preserve -0.0 in log_t"
+                        );
+                    }
+                    if !row.expected.is_nan() && row.expected == 0.0 {
+                        assert_eq!(got.to_bits(), row.expected.to_bits());
+                    }
                     assert_zero_ulp(row, got);
                 }
                 "ratelib_analytic" => {
@@ -1073,8 +1098,13 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
             let x = row.inputs;
             match row.section.as_str() {
                 "reaclib_api" => {
-                    let (kind, handle) =
+                    let (kind, rest) =
                         row.label.split_once(':').expect("reaclib lbl");
+                    let handle = if kind == "full_eval_edge" {
+                        rest.split_once(':').expect("edge handle").1
+                    } else {
+                        rest
+                    };
                     let (is_rev, terms) =
                         cat.reaclib_terms(handle).expect("reaclib_terms");
                     let got = match kind {
@@ -1129,6 +1159,21 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                                 other => panic!("unexpected {other}"),
                             }
                         }
+                        "full_eval_edge" => {
+                            let (lam, dlam, rlam, drlam) = eval_reaclib_terms(
+                                terms,
+                                x[0],
+                                f64::NEG_INFINITY,
+                                false,
+                            );
+                            match row.out_name.as_str() {
+                                "lambda" => lam,
+                                "dlambda" => dlam,
+                                "rlambda" => rlam,
+                                "drlambda" => drlam,
+                                other => panic!("unexpected {other}"),
+                            }
+                        }
                         other => panic!("unexpected reaclib_api kind {other}"),
                     };
                     assert_zero_ulp(row, got);
@@ -1137,6 +1182,24 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                     let (_, terms) =
                         cat.reaclib_terms(&row.label).expect("inv terms");
                     let got = eval_reaclib_inverse_ratio(&terms[0], x[0]);
+                    assert_zero_ulp(row, got);
+                }
+                "reaclib_inv_lam" => {
+                    let (_, handle) =
+                        row.label.split_once(':').expect("inv_lam lbl");
+                    let (_, terms) =
+                        cat.reaclib_terms(handle).expect("inv_lam terms");
+                    let (inv_lam, dinv_lam) = eval_reaclib_inverse_term(
+                        &terms[0], x[0], x[1], x[2], x[3],
+                    );
+                    let got = match row.out_name.as_str() {
+                        "inv_lambda" => inv_lam,
+                        "dinv_lambda_dlnT" => dinv_lam,
+                        other => panic!("unexpected inv_lam col {other}"),
+                    };
+                    if !row.expected.is_nan() && row.expected == 0.0 {
+                        assert_eq!(got.to_bits(), row.expected.to_bits());
+                    }
                     assert_zero_ulp(row, got);
                 }
                 "rev_coeff" => {

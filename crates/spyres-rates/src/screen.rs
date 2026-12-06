@@ -3,10 +3,11 @@
 //! `extended_screening`, and `chugunov_screening`) ported from
 //! `rates/private/screen.f90` and `rates/private/screen5.f90`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{ONE_THIRD, TWO_13};
 
 use crate::screen_chugunov::screen_chugunov;
-use crate::types::{mesa_max, mesa_min, ScreenEval, ScreeningMode};
+use crate::types::{ScreenEval, ScreeningMode};
 
 /// Evaluates plasma electrostatic screening for a reacting pair `(a1, z1)` +
 /// `(a2, z2)` at `(temp, den, zbar, abar, z2bar)` under the specified
@@ -91,7 +92,9 @@ pub fn screen5_init_az_info(
     let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
         - spyres_math::pow(z1, 5.0 / 12.0)
         - spyres_math::pow(z2, 5.0 / 12.0);
-    let lzav = (5.0 / 3.0) * spyres_math::log(mesa_max(1.0e-99, z1 * z2 / z12));
+    // `screen5.f90:65` (`screen5.o:0x9bc`: `maxsd .LC27(1e-99),%xmm0`, `DECISIONS #108`).
+    let lzav =
+        (5.0 / 3.0) * spyres_math::log(f_max_mesa(z1 * z2 / z12, 1.0e-99));
     let aznut =
         spyres_math::pow(z1 * z1 * z2 * z2 * a1 * a2 / (a1 + a2), ONE_THIRD);
     (zs13, zhat, zhat2, lzav, aznut, zs13inv)
@@ -264,7 +267,8 @@ pub fn screen_extended(
         }
     }
 
-    h12 = mesa_max(mesa_min(h12, 300.0), 0.0);
+    // `screen5.f90:377` (`screen5.o:0x6a9` `minsd 300.0,%xmm1`, `0x6bd` `maxsd 0.0,%xmm1`, `DECISIONS #108`).
+    h12 = f_max_mesa(f_min_mesa(h12, 300.0), 0.0);
     let scor = spyres_math::exp(h12);
     let (dscor_dt, dscor_dd) = if h12 == 300.0 {
         (0.0, 0.0)

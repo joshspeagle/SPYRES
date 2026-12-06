@@ -374,7 +374,7 @@ status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs"]
 notes = "Audited under PR-B (#1198/#1262): 6 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
-"compute_some_inverse_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_inverse_ratio"
+"compute_some_inverse_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_inverse_ratio+eval_reaclib_inverse_term"
 "compute_some_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_terms_with_mode"
 "do_reaclib_indices_for_reaction" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 "do_reaclib_lookup" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
