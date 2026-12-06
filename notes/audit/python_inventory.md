@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **441** `mirror-current`, **206** `mirror-stale`, **44** `python-only`), plus **1694** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **438** `mirror-current`, **209** `mirror-stale`, **44** `python-only`), plus **1708** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -22,7 +22,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `bench` | 48 | 15 | 23 | 10 | 0 | 31 | 7 | 10 | 34 | 6 |
 | `binary` | 24 | 0 | 12 | 0 | 12 | 14 | 10 | 0 | 67 | 0 |
 | `chem` | 29 | 2 | 24 | 3 | 0 | 26 | 3 | 0 | 22 | 0 |
-| `colors` | 34 | 1 | 14 | 19 | 0 | 24 | 10 | 0 | 15 | 0 |
+| `colors` | 34 | 1 | 14 | 19 | 0 | 21 | 13 | 0 | 29 | 0 |
 | `constants` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `data` | 39 | 33 | 6 | 0 | 0 | 9 | 10 | 20 | 3 | 0 |
 | `eos` | 37 | 0 | 23 | 14 | 0 | 28 | 6 | 3 | 158 | 3 |
@@ -42,7 +42,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 730 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **441** | **206** | **44** | **1694** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **438** | **209** | **44** | **1708** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -293,40 +293,40 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/chem/composition.py:334` (`basic_composition_info`) | `crates/spyres-chem/src/composition.rs:302` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/chem/composition.py:358` (`composition_info`) | `crates/spyres-chem/src/composition.rs:302` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/chem/composition.py:382` (`get_composition_info_zones`) | `crates/spyres-chem/src/composition.rs:102` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/photometry.py:98` (`eval_colors_jax`) | `crates/spyres-colors/src/photometry.rs:295` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/photometry.py:98` (`eval_colors_jax`) | `crates/spyres-colors/src/photometry.rs:443` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:137` (`eval_colors`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:208` (`eval_colors_dual`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:295` (`eval_colors_zones`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/sed.py:26` (`h00`) | `crates/spyres-colors/src/interp.rs:31` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:31` (`h10`) | `crates/spyres-colors/src/interp.rs:41` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:36` (`h01`) | `crates/spyres-colors/src/interp.rs:51` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:41` (`h11`) | `crates/spyres-colors/src/interp.rs:61` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:101` (`compute_interp_radius_jax`) | `crates/spyres-colors/src/utils.rs:283` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:208` (`eval_sed_hermite_jax`) | `crates/spyres-colors/src/interp.rs:139` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/sed.py:237` (`eval_sed_linear_jax`) | `crates/spyres-colors/src/interp.rs:295` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:288` (`eval_sed_knn_jax`) | `crates/spyres-colors/src/interp.rs:377` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:26` (`h00`) | `crates/spyres-colors/src/interp.rs:34` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:31` (`h10`) | `crates/spyres-colors/src/interp.rs:44` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:36` (`h01`) | `crates/spyres-colors/src/interp.rs:54` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:41` (`h11`) | `crates/spyres-colors/src/interp.rs:64` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:101` (`compute_interp_radius_jax`) | `crates/spyres-colors/src/utils.rs:541` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:208` (`eval_sed_hermite_jax`) | `crates/spyres-colors/src/interp.rs:142` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/sed.py:237` (`eval_sed_linear_jax`) | `crates/spyres-colors/src/interp.rs:309` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:288` (`eval_sed_knn_jax`) | `crates/spyres-colors/src/interp.rs:385` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/sed.py:360` (`eval_sed`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:24` (`flux_to_magnitude`) | `crates/spyres-colors/src/photometry.rs:47` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:24` (`flux_to_magnitude`) | `crates/spyres-colors/src/photometry.rs:67` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/synthetic.py:40` (`clean_sed_fluxes_jax`) | `crates/spyres-colors/src/photometry.rs:29` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:55` (`calculate_bolometric_phot_jax`) | `crates/spyres-colors/src/photometry.rs:65` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:77` (`calculate_bolometric_phot`) | `crates/spyres-colors/src/photometry.rs:65` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:109` (`calculate_synthetic_flux_jax`) | `crates/spyres-colors/src/photometry.rs:91` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/synthetic.py:135` (`calculate_synthetic_jax`) | `crates/spyres-colors/src/photometry.rs:131` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/synthetic.py:166` (`calculate_synthetic`) | `crates/spyres-colors/src/photometry.rs:131` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:216` (`compute_vega_zero_point`) | `crates/spyres-colors/src/photometry.rs:175` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:256` (`compute_ab_zero_point`) | `crates/spyres-colors/src/photometry.rs:197` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/synthetic.py:286` (`compute_st_zero_point`) | `crates/spyres-colors/src/photometry.rs:231` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:55` (`calculate_bolometric_phot_jax`) | `crates/spyres-colors/src/photometry.rs:114` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:77` (`calculate_bolometric_phot`) | `crates/spyres-colors/src/photometry.rs:114` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:109` (`calculate_synthetic_flux_jax`) | `crates/spyres-colors/src/photometry.rs:141` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/synthetic.py:135` (`calculate_synthetic_jax`) | `crates/spyres-colors/src/photometry.rs:213` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/synthetic.py:166` (`calculate_synthetic`) | `crates/spyres-colors/src/photometry.rs:213` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:216` (`compute_vega_zero_point`) | `crates/spyres-colors/src/photometry.rs:321` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:256` (`compute_ab_zero_point`) | `crates/spyres-colors/src/photometry.rs:344` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/synthetic.py:286` (`compute_st_zero_point`) | `crates/spyres-colors/src/photometry.rs:379` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/colors/utils.py:30` (`ColorsBuiltinGrid`) | `crates/spyres-colors/src/sed_cube.rs:54` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/utils.py:65` (`get_builtin_colors_grid`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:100` (`remove_dat`) | `crates/spyres-colors/src/utils.rs:18` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:115` (`dilute_flux_jax`) | `crates/spyres-colors/src/utils.rs:29` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:138` (`dilute_flux`) | `crates/spyres-colors/src/utils.rs:29` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:168` (`trapezoidal_integration_jax`) | `crates/spyres-colors/src/utils.rs:40` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:184` (`trapezoidal_integration`) | `crates/spyres-colors/src/utils.rs:40` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:215` (`simpson_integration_jax`) | `crates/spyres-colors/src/utils.rs:126` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:259` (`simpson_integration`) | `crates/spyres-colors/src/utils.rs:126` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:290` (`interpolate_array_jax`) | `crates/spyres-colors/src/utils.rs:182` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/colors/utils.py:311` (`interpolate_array`) | `crates/spyres-colors/src/utils.rs:182` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:100` (`remove_dat`) | `crates/spyres-colors/src/utils.rs:67` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/colors/utils.py:115` (`dilute_flux_jax`) | `crates/spyres-colors/src/utils.rs:118` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/utils.py:138` (`dilute_flux`) | `crates/spyres-colors/src/utils.rs:118` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:168` (`trapezoidal_integration_jax`) | `crates/spyres-colors/src/utils.rs:143` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:184` (`trapezoidal_integration`) | `crates/spyres-colors/src/utils.rs:143` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:215` (`simpson_integration_jax`) | `crates/spyres-colors/src/utils.rs:253` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:259` (`simpson_integration`) | `crates/spyres-colors/src/utils.rs:253` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:290` (`interpolate_array_jax`) | `crates/spyres-colors/src/utils.rs:390` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/colors/utils.py:311` (`interpolate_array`) | `crates/spyres-colors/src/utils.rs:390` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/constants/__init__.py:296` (`MixingType`) | `crates/spyres-const/src/lib.rs:315` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/data/cli.py:42` (`build_parser`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/data/cli.py:160` (`main`) | - | `pure-python mirror` | `python-only` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1694)
+## Public Rust Items With No Python Access (1708)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1138,20 +1138,34 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-chem` | `crates/spyres-chem/src/solar_scales.rs:232` | `fn` | `try_solar_cno_fraction` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/solar_scales.rs:279` | `fn` | `chem_m_div_h_by_id` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/filters_data.rs:55` | `struct` | `FilterCurve` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:27` | `struct` | `LoadedFilter` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:59` | `struct` | `ColorsEvalOutput` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:73` | `struct` | `ColorsContext` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:136` | `struct` | `ColorsLoadConfig` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/interp.rs:537` | `fn` | `hermite_tensor_interp3d` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/interp.rs:620` | `fn` | `trilinear_interp` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/file_stencil.rs:24` | `struct` | `SedFileGrid` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/file_stencil.rs:403` | `fn` | `get_closest_stellar_models` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:43` | `fn` | `how_many_colors_history_columns` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:61` | `fn` | `colors_history_column_names` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:80` | `struct` | `LoadedFilter` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:112` | `struct` | `ColorsEvalOutput` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:126` | `struct` | `ColorsContext` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:189` | `struct` | `ColorsLoadConfig` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/photometry.rs:83` | `fn` | `calculate_bolometric_phot_mut` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/photometry.rs:252` | `fn` | `calculate_synthetic_with_csv` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/sed_cube.rs:571` | `fn` | `builtin_sed_cube_arc` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/types.rs:13` | `trait` | `RealScalar` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/types.rs:122` | `enum` | `ColorsError` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:74` | `fn` | `simpson_integration_fn` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:139` | `fn` | `linear_interpolate` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:203` | `fn` | `is_dummy_axis` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:213` | `fn` | `find_interval` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:247` | `fn` | `find_bracket_index` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:264` | `fn` | `find_nearest_point` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:323` | `fn` | `compute_interp_radius_lookup` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/types.rs:123` | `enum` | `ColorsError` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:26` | `fn` | `mesa_min` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:39` | `fn` | `mesa_max` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:78` | `fn` | `basename` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:93` | `fn` | `resolve_path` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:177` | `fn` | `simpson_integration_fn` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:266` | `fn` | `linear_interpolate` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:332` | `fn` | `interp_linear_internal` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:411` | `fn` | `is_dummy_axis` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:420` | `fn` | `find_interval` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:462` | `fn` | `find_containing_cell` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:480` | `fn` | `find_bracket_index` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:522` | `fn` | `find_nearest_point` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:590` | `fn` | `compute_interp_radius_lookup` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/converters.rs:98` | `fn` | `convert_ascii_table_file` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/error.rs:8` | `enum` | `DataError` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/safetensors.rs:304` | `fn` | `decode_safetensors_bytes` | `rust-only` |

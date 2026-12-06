@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 868 |
-| Claims verified | 840 |
-| Routines claimed | 687 |
-| Routines verified exact (0 ULP) | 570 |
+| Claims (test, reference, routine) | 916 |
+| Claims verified | 888 |
+| Routines claimed | 732 |
+| Routines verified exact (0 ULP) | 615 |
 | Routines verified at print precision only | 108 |
 | Routines not counted | 9 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -146,8 +146,53 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `chem/public/chem_lib.f90::rates_category_id` | exact |
 | `chem/public/chem_lib.f90::reaction_Qtotal` | exact |
 | `colors/private/bolometric.f90::calculate_bolometric` | exact |
+| `colors/private/bolometric.f90::calculate_bolometric_phot` | exact |
+| `colors/private/bolometric.f90::compute_interp_radius` | exact |
+| `colors/private/bolometric.f90::flux_to_magnitude` | exact |
+| `colors/private/colors_history.f90::data_for_colors_history_columns` | exact |
+| `colors/private/colors_history.f90::how_many_colors_history_columns` | exact |
+| `colors/private/colors_utils.f90::basename` | exact |
+| `colors/private/colors_utils.f90::build_grid_to_lu_map` | exact |
+| `colors/private/colors_utils.f90::build_unique_grids` | exact |
+| `colors/private/colors_utils.f90::build_unique_grids::extract_unique_sorted` | exact |
+| `colors/private/colors_utils.f90::dilute_flux` | exact |
+| `colors/private/colors_utils.f90::find_bracket_index` | exact |
+| `colors/private/colors_utils.f90::find_containing_cell` | exact |
+| `colors/private/colors_utils.f90::find_interval` | exact |
+| `colors/private/colors_utils.f90::find_nearest_point` | exact |
+| `colors/private/colors_utils.f90::interp_linear_internal` | exact |
+| `colors/private/colors_utils.f90::load_sed_cached` | exact |
+| `colors/private/colors_utils.f90::load_stencil` | exact |
+| `colors/private/colors_utils.f90::remove_dat` | exact |
+| `colors/private/colors_utils.f90::resolve_path` | exact |
+| `colors/private/colors_utils.f90::simpson_integration` | exact |
+| `colors/private/colors_utils.f90::trapezoidal_integration` | exact |
+| `colors/private/hermite_interp.f90::compute_derivatives_at_point` | exact |
+| `colors/private/hermite_interp.f90::compute_derivatives_at_point_4d` | exact |
+| `colors/private/hermite_interp.f90::construct_sed_from_files` | exact |
 | `colors/private/hermite_interp.f90::construct_sed_hermite` | exact |
+| `colors/private/hermite_interp.f90::h00` | exact |
+| `colors/private/hermite_interp.f90::h01` | exact |
+| `colors/private/hermite_interp.f90::h10` | exact |
+| `colors/private/hermite_interp.f90::h11` | exact |
 | `colors/private/hermite_interp.f90::hermite_interp_vector` | exact |
+| `colors/private/hermite_interp.f90::hermite_tensor_interp3d` | exact |
+| `colors/private/knn_interp.f90::construct_sed_from_cube` | exact |
+| `colors/private/knn_interp.f90::construct_sed_from_files` | exact |
+| `colors/private/knn_interp.f90::construct_sed_knn` | exact |
+| `colors/private/knn_interp.f90::get_closest_grid_points` | exact |
+| `colors/private/knn_interp.f90::get_closest_stellar_models` | exact |
+| `colors/private/knn_interp.f90::interpolate_array` | exact |
+| `colors/private/knn_interp.f90::linear_interpolate` | exact |
+| `colors/private/linear_interp.f90::construct_sed_from_files` | exact |
+| `colors/private/linear_interp.f90::construct_sed_linear` | exact |
+| `colors/private/linear_interp.f90::trilinear_interp` | exact |
+| `colors/private/linear_interp.f90::trilinear_interp_vector` | exact |
+| `colors/private/synthetic.f90::calculate_synthetic` | exact |
+| `colors/private/synthetic.f90::calculate_synthetic_flux` | exact |
+| `colors/private/synthetic.f90::compute_ab_zero_point` | exact |
+| `colors/private/synthetic.f90::compute_st_zero_point` | exact |
+| `colors/private/synthetic.f90::compute_vega_zero_point` | exact |
 | `eos/private/eos_blend.f90::is_contained` | exact |
 | `eos/private/eos_blend.f90::min_distance_to_polygon` | exact |
 | `eos/private/eos_helm_eval.f90::Get_HELM_Results` | exact |

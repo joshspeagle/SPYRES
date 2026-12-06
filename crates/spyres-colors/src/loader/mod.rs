@@ -3,15 +3,20 @@
 //! dynamic multi-filter photometry context (`colors_lib.f90`,
 //! `colors_utils.f90`, `colors_history.f90`, `synthetic.f90`).
 
+pub use crate::photometry::calculate_bolometric_phot;
+
 mod atmosphere;
-mod filters_csv;
+pub mod file_stencil;
+pub(crate) mod filters_csv;
 mod paths;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::photometry::flux_to_magnitude;
+use crate::photometry::{
+    calculate_bolometric_phot_mut, calculate_synthetic_flux, mesa_neg_2p5_log10,
+};
 use crate::sed_cube::SedCube;
 use crate::types::{ColorsError, MagSystem};
 use crate::utils::{
@@ -19,8 +24,56 @@ use crate::utils::{
 };
 
 use atmosphere::{load_optional_vega, load_stellar_atmosphere};
-use filters_csv::{load_instrument_filters, write_sed_csv};
+pub use atmosphere::{load_sed_file, load_vega_file, VegaSpectrum};
+pub use file_stencil::{get_closest_stellar_models, SedFileGrid};
+pub use filters_csv::load_filter_file;
+use filters_csv::{
+    load_instrument_filters, read_instrument_filter_names, write_sed_csv,
+};
 use paths::normalize_rel_key;
+
+/// Returns the number of `colors` history columns (`3 + num_color_filters`, or
+/// `0` when `use_colors` is `false`) by reading only the instrument filter index
+/// without loading Vega spectra, filter curves, or SED cubes
+/// (`colors/private/colors_history.f90:33-53`, `#1157`).
+///
+/// # Errors
+/// Returns [`ColorsError`] if `use_colors` is `true` and the instrument
+/// directory or filter index cannot be resolved.
+pub fn how_many_colors_history_columns(
+    use_colors: bool,
+    instrument: &str,
+    case_dir: Option<&Path>,
+) -> Result<usize, ColorsError> {
+    if !use_colors {
+        return Ok(0);
+    }
+    let names = read_instrument_filter_names(instrument, case_dir)?;
+    Ok(3 + names.len())
+}
+
+/// Returns the ordered `colors` history column names (`["Mag_bol", "Flux_bol",
+/// "Interp_rad", <filter stems...>]`) without loading SED cubes or Vega files.
+///
+/// # Errors
+/// Returns [`ColorsError`] if `use_colors` is `true` and the instrument index
+/// cannot be read.
+pub fn colors_history_column_names(
+    use_colors: bool,
+    instrument: &str,
+    case_dir: Option<&Path>,
+) -> Result<Vec<String>, ColorsError> {
+    if !use_colors {
+        return Ok(Vec::new());
+    }
+    let mut names = vec![
+        String::from("Mag_bol"),
+        String::from("Flux_bol"),
+        String::from("Interp_rad"),
+    ];
+    names.extend(read_instrument_filter_names(instrument, case_dir)?);
+    Ok(names)
+}
 
 /// Single photometric filter loaded from disk or built-in Johnson tables.
 #[derive(Debug, Clone, PartialEq)]
@@ -310,54 +363,91 @@ impl ColorsContext {
             &self.lu_logg,
             &self.lu_meta,
         )?;
-        let fluxes = self.cube.eval_sed_hermite_generic(
+        let _ = interp_rad;
+        self.data_for_colors_history_columns(
             t_eff,
             log_g,
             m_div_h,
+            r_cm,
+            model_number,
+            write_csv,
+        )
+    }
+
+    /// Direct MESA `colors_history.f90:55-155` evaluator taking metallicity
+    /// `[M/H]` explicitly (without abundance clamp or `phot_x/phot_z` logging).
+    ///
+    /// Returns [`ColorsError::HistoryEvalFailed`] (carrying populated
+    /// `Mag_bol`, `Flux_bol`, `Interp_rad`, and `-1.0` sentinel filter mags)
+    /// when `!(t_eff >= 0.0)` or any CSV write fails (`colors_history.f90:140-144`,
+    /// `#1156`).
+    ///
+    /// # Errors
+    /// Returns [`ColorsError`] on invalid array lengths, negative/NaN `t_eff`,
+    /// or CSV filesystem I/O failure.
+    pub fn data_for_colors_history_columns(
+        &self,
+        t_eff: f64,
+        log_g: f64,
+        metallicity: f64,
+        r_cm: f64,
+        model_number: usize,
+        write_csv: bool,
+    ) -> Result<ColorsEvalOutput, ColorsError> {
+        let interp_rad = compute_interp_radius_lookup(
+            t_eff,
+            log_g,
+            metallicity,
+            &self.lu_teff,
+            &self.lu_logg,
+            &self.lu_meta,
+        )?;
+        let mut cleaned = self.cube.eval_sed_hermite_generic(
+            t_eff,
+            log_g,
+            metallicity,
             r_cm,
             self.distance,
         );
         let w = &self.cube.wavelengths;
         let n = w.len();
-        if fluxes.len() != n || n < 2 {
+        if cleaned.len() != n || n < 2 {
             return Err(ColorsError::InvalidArrayLength {
-                context: "ColorsContext::eval_and_maybe_write_csv",
-                got: fluxes.len(),
+                context: "ColorsContext::data_for_colors_history_columns",
+                got: cleaned.len(),
                 expected: n.max(2),
             });
         }
 
-        // Match `bolometric.f90:calculate_bolometric_phot`: clamp negative or
-        // non-positive-wavelength entries on `0..n-1` before bolometric and
-        // synthetic filter integration.
-        let mut cleaned = fluxes;
-        for i in 0..(n - 1) {
-            if w[i] <= 0.0 || cleaned[i] < 0.0 {
-                cleaned[i] = 0.0;
-            }
-        }
-
-        let bol_flux = simpson_integration_fn(w, n, |i| cleaned[i])?;
-        let mag_bol = flux_to_magnitude(bol_flux);
+        // Match `bolometric.f90:75-98`: clean negative / non-positive-wave
+        // entries in `0..n-1` in-place before bolometric & synthetic integrals.
+        let (mag_bol, bol_flux) =
+            calculate_bolometric_phot_mut(w, &mut cleaned)?;
 
         let mut filter_mags = Vec::with_capacity(self.filters.len());
-        if write_csv && self.make_csv {
-            fs::create_dir_all(&self.results_dir).map_err(|e| {
-                ColorsError::IoError {
-                    path: self.results_dir.display().to_string(),
-                    detail: e.to_string(),
-                }
-            })?;
+        if !(t_eff >= 0.0) {
+            filter_mags.resize(self.filters.len(), -1.0);
+            return Err(ColorsError::HistoryEvalFailed {
+                output: Box::new(ColorsEvalOutput {
+                    mag_bol,
+                    flux_bol: bol_flux,
+                    interp_rad,
+                    filter_mags,
+                }),
+                is_io: false,
+                reason: format!("t_eff ({t_eff}) must be >= 0"),
+            });
         }
 
+        if write_csv && self.make_csv && !self.results_dir.exists() {
+            let _ = fs::create_dir_all(&self.results_dir);
+        }
+
+        let mut csv_err: Option<String> = None;
         for (idx, filt) in self.filters.iter().enumerate() {
-            if t_eff < 0.0 {
-                filter_mags.push(-1.0);
-                continue;
-            }
             let f_on_sed = &self.filters_on_sed_grid[idx];
             if write_csv && self.make_csv {
-                write_sed_csv(
+                if let Err(err) = write_sed_csv(
                     &self.results_dir,
                     filt,
                     w,
@@ -365,26 +455,48 @@ impl ColorsContext {
                     f_on_sed,
                     self.sed_per_model,
                     model_number,
-                )?;
+                ) {
+                    filter_mags.push(-1.0);
+                    if csv_err.is_none() {
+                        csv_err = Some(err.to_string());
+                    }
+                    continue;
+                }
             }
-            let int_flux = simpson_integration_fn(w, n, |i| {
-                (cleaned[i] * f_on_sed[i]) * w[i]
-            })?;
-            let syn_flux = int_flux / self.filter_norm_integrals[idx];
+            let convolved: Vec<f64> =
+                (0..n).map(|i| cleaned[i] * f_on_sed[i]).collect();
+            let norm = self.filter_norm_integrals[idx];
+            let syn_flux = if norm > 0.0 {
+                let int_flux =
+                    crate::utils::simpson_integration_fn(w, n, |i| {
+                        convolved[i] * w[i]
+                    })?;
+                int_flux / norm
+            } else {
+                calculate_synthetic_flux(w, &convolved, f_on_sed)?
+            };
             let zp = filt.zero_point(self.mag_system);
             if zp > 0.0 && syn_flux > 0.0 {
-                filter_mags.push(-2.5 * spyres_math::libm_log10(syn_flux / zp));
+                filter_mags.push(mesa_neg_2p5_log10(syn_flux / zp));
             } else {
                 filter_mags.push(f64::MAX);
             }
         }
 
-        Ok(ColorsEvalOutput {
+        let output = ColorsEvalOutput {
             mag_bol,
             flux_bol: bol_flux,
             interp_rad,
             filter_mags,
-        })
+        };
+        if let Some(reason) = csv_err {
+            return Err(ColorsError::HistoryEvalFailed {
+                output: Box::new(output),
+                is_io: true,
+                reason,
+            });
+        }
+        Ok(output)
     }
 }
 

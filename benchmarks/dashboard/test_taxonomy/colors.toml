@@ -25,8 +25,77 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-colors/tests/colors/colors_oracles.rs"
+language = "rust"
+module = "colors"
+kind = "oracle"
+provenance = "Upstream MESA 26.4.1 benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv (libcolors.a CRMATH 64-bit IEEE-754 oracles across 7 colors/private/ files, #1286)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"
+precision = "exact"
+recipe = "benchmarks/fortran_mesa/recipes/colors_oracles.toml"
+routines = [
+  "colors/private/bolometric.f90::calculate_bolometric",
+  "colors/private/bolometric.f90::calculate_bolometric_phot",
+  "colors/private/bolometric.f90::compute_interp_radius",
+  "colors/private/bolometric.f90::flux_to_magnitude",
+  "colors/private/colors_history.f90::data_for_colors_history_columns",
+  "colors/private/colors_history.f90::how_many_colors_history_columns",
+  "colors/private/colors_utils.f90::basename",
+  "colors/private/colors_utils.f90::build_grid_to_lu_map",
+  "colors/private/colors_utils.f90::build_unique_grids",
+  "colors/private/colors_utils.f90::build_unique_grids::extract_unique_sorted",
+  "colors/private/colors_utils.f90::dilute_flux",
+  "colors/private/colors_utils.f90::find_bracket_index",
+  "colors/private/colors_utils.f90::find_containing_cell",
+  "colors/private/colors_utils.f90::find_interval",
+  "colors/private/colors_utils.f90::find_nearest_point",
+  "colors/private/colors_utils.f90::interp_linear_internal",
+  "colors/private/colors_utils.f90::load_sed_cached",
+  "colors/private/colors_utils.f90::load_stencil",
+  "colors/private/colors_utils.f90::remove_dat",
+  "colors/private/colors_utils.f90::resolve_path",
+  "colors/private/colors_utils.f90::simpson_integration",
+  "colors/private/colors_utils.f90::trapezoidal_integration",
+  "colors/private/hermite_interp.f90::compute_derivatives_at_point",
+  "colors/private/hermite_interp.f90::compute_derivatives_at_point_4d",
+  "colors/private/hermite_interp.f90::construct_sed_from_files",
+  "colors/private/hermite_interp.f90::construct_sed_hermite",
+  "colors/private/hermite_interp.f90::h00",
+  "colors/private/hermite_interp.f90::h01",
+  "colors/private/hermite_interp.f90::h10",
+  "colors/private/hermite_interp.f90::h11",
+  "colors/private/hermite_interp.f90::hermite_interp_vector",
+  "colors/private/hermite_interp.f90::hermite_tensor_interp3d",
+  "colors/private/knn_interp.f90::construct_sed_from_cube",
+  "colors/private/knn_interp.f90::construct_sed_from_files",
+  "colors/private/knn_interp.f90::construct_sed_knn",
+  "colors/private/knn_interp.f90::get_closest_grid_points",
+  "colors/private/knn_interp.f90::get_closest_stellar_models",
+  "colors/private/knn_interp.f90::interpolate_array",
+  "colors/private/knn_interp.f90::linear_interpolate",
+  "colors/private/linear_interp.f90::construct_sed_from_files",
+  "colors/private/linear_interp.f90::construct_sed_linear",
+  "colors/private/linear_interp.f90::trilinear_interp",
+  "colors/private/linear_interp.f90::trilinear_interp_vector",
+  "colors/private/synthetic.f90::calculate_synthetic",
+  "colors/private/synthetic.f90::calculate_synthetic_flux",
+  "colors/private/synthetic.f90::compute_ab_zero_point",
+  "colors/private/synthetic.f90::compute_st_zero_point",
+  "colors/private/synthetic.f90::compute_vega_zero_point",
+]
+
+[[tests]]
 path = "tests/physics/test_colors.py"
 language = "python"
 module = "colors"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 colors/test/test_output pinned 14 SED/BC golden cases"
+
+[[tests]]
+path = "tests/physics/test_colors_oracles.py"
+language = "python"
+module = "colors"
+kind = "oracle"
+provenance = "Upstream MESA 26.4.1 benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv (Python PyO3 64-bit IEEE-754 oracle parity against colors/private/*.f90, #1286)"

@@ -1,7 +1,8 @@
 # Declared Level-2 module-hex gaps against upstream MESA 26.4.1 (#144).
 # Clean 0-ULP modules (const: 23/23, math: 99/99, auto_diff: 387/387,
 # binary: 5/5, chem: 1102/1102, eos: 391/391, neu: 300000/300000,
-# rates: 3639/3639, ionization: 31/31, atm: 39/39, kap: 21/21, turb: 71/71)
+# rates: 3639/3639, ionization: 31/31, atm: 39/39, kap: 21/21, turb: 71/71,
+# colors: 234/234)
 # are omitted here and fail if any regression occurs. Remaining packages must
 # declare open issues and ULP ceilings; improving a nonzero_ulp module to
 # 0 ULP fails as a stale gap.
@@ -57,15 +58,6 @@ max_declared_ulp = 0
 min_zero_ulp_count = 4
 expect_nonzero_ulp = false
 reason = "All 4 interior midpoint bicubic spline coefficients match at 0 ULP; remaining 100 evaluated grid/derivative rows await probe wiring."
-
-[[gaps]]
-module = "colors"
-status = "partial_0_ulp"
-issue = "#365"
-max_declared_ulp = 0
-min_zero_ulp_count = 10
-expect_nonzero_ulp = false
-reason = "All 10 Group 1 solar outputs match at 0 ULP, J through the glibc 2.39 log10 transcription (#198, DECISIONS #82); the probe checks 10 of the 234 TSV rows, and colors_hex_test.rs checks all 234 at 0 ULP."
 
 [[gaps]]
 module = "num"

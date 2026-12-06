@@ -2264,7 +2264,11 @@ pub(super) fn eval_colors_for_model(
             write_csv,
         )
         .map_err(|e| match e {
-            ColorsError::IoError { .. } => StarError::IoError(e.to_string()),
+            ColorsError::IoError { .. }
+            | ColorsError::HistoryEvalFailed { is_io: true, .. }
+            | ColorsError::SyntheticCsvIo { .. } => {
+                StarError::IoError(e.to_string())
+            }
             other => StarError::InvalidInput(other.to_string()),
         })
 }

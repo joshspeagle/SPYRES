@@ -39,17 +39,66 @@ fn cleaned_flux_at<T: RealScalar>(
     }
 }
 
+/// Evaluates `-2.5 * log10(x)` matching gfortran's `mulsd [2.5]; xorpd [signbit]`
+/// (`colors/private/bolometric.o:0x16d,0x175`, `DECISIONS #108`), preventing
+/// LLVM `-O3` from folding `-(2.5 * y)` into `(-2.5) * y` and dropping the
+/// quiet-`NaN` sign flip.
+#[inline]
+pub(crate) fn mesa_neg_2p5_log10<T: RealScalar>(x: T) -> T {
+    if x.val().is_nan() {
+        // `bolometric.o:0x16d,0x175` (`DECISIONS #108`): gfortran emits
+        // `mulsd [2.5]; xorpd [signbit]`, whereas LLVM `-O3` folds
+        // `-(2.5 * log10(x))` into `(-2.5) * log10(x)` (and eliminates any
+        // `-(2.5 * ...)` vs `^ signbit` branch on the same expression).
+        // Computing `log10(x)` directly and flipping bit 63 guarantees the
+        // exact x86-64 gfortran `NaN` sign bit.
+        let q = spyres_math::libm_log10(x.val());
+        T::from_f64(f64::from_bits(q.to_bits() ^ (1_u64 << 63)))
+    } else {
+        T::from_f64(-2.5) * x.log10()
+    }
+}
+
 /// Converts an integrated flux $F > 0$ into a Pogson magnitude
 /// $m = -2.5 \log_{10}(F)$, returning `99.0` if $F \le 0$
-/// (`bolometric.f90:flux_to_magnitude`).
+/// (`colors/private/bolometric.f90:100-108`).
 #[inline]
 #[must_use]
 pub fn flux_to_magnitude<T: RealScalar>(flux: T) -> T {
     if flux.val() <= 0.0 {
         T::from_f64(99.0)
     } else {
-        T::from_f64(-2.5) * flux.log10()
+        mesa_neg_2p5_log10(flux)
     }
+}
+
+/// Integrates bolometric flux $F_{\mathrm{bol}} = \int F_\lambda\,d\lambda$
+/// in-place, zeroing negative or non-positive-wavelength entries in
+/// `fluxes[0..n-1]` before quadrature and returning `(bol_mag, bol_flux)`
+/// (`colors/private/bolometric.f90:75-98`).
+///
+/// # Errors
+/// Returns [`ColorsError::InvalidArrayLength`] if `wavelengths` and `fluxes`
+/// differ in length or have fewer than 2 points.
+pub fn calculate_bolometric_phot_mut<T: RealScalar>(
+    wavelengths: &[f64],
+    fluxes: &mut [T],
+) -> Result<(T, T), ColorsError> {
+    let n = wavelengths.len();
+    if fluxes.len() != n || n < 2 {
+        return Err(ColorsError::InvalidArrayLength {
+            context: "calculate_bolometric_phot_mut",
+            got: fluxes.len(),
+            expected: n.max(2),
+        });
+    }
+    for i in 0..(n - 1) {
+        if wavelengths[i] <= 0.0 || fluxes[i].val() < 0.0 {
+            fluxes[i] = T::zero();
+        }
+    }
+    let bol_flux = simpson_integration_fn(wavelengths, n, |i| fluxes[i])?;
+    Ok((flux_to_magnitude(bol_flux), bol_flux))
 }
 
 /// Integrates bolometric flux $F_{\mathrm{bol}} = \int F_\lambda\,d\lambda$
@@ -83,11 +132,12 @@ pub fn calculate_bolometric_phot<T: RealScalar>(
 /// Computes the photon-counting synthetic filter flux
 /// $F_{\mathrm{syn}} = \int F_{\mathrm{conv}}(\lambda)\,\lambda\,d\lambda /
 /// \int S_\lambda(\lambda)\,\lambda\,d\lambda$
-/// (`synthetic.f90:calculate_synthetic_flux`).
+/// (`synthetic.f90:126-142`), returning `-1.0` when the integrated filter
+/// transmission is not strictly positive (`#1156`).
 ///
 /// # Errors
-/// Returns [`ColorsError`] if array lengths are invalid or the integrated
-/// filter transmission is non-positive.
+/// Returns [`ColorsError::InvalidArrayLength`] if array lengths are mismatched
+/// or shorter than `2` (`DECISIONS #43`, `#1288`).
 pub fn calculate_synthetic_flux<T: RealScalar>(
     wavelengths: &[f64],
     convolved_flux: &[T],
@@ -112,22 +162,54 @@ pub fn calculate_synthetic_flux<T: RealScalar>(
     let int_filt = simpson_integration_fn(wavelengths, n, |i| {
         filter_on_sed_grid[i] * wavelengths[i]
     })?;
-    if int_filt <= 0.0 {
-        return Err(ColorsError::NonPositiveFlux {
-            context: "calculate_synthetic_flux (filter integral)",
-            flux: int_filt,
-        });
+    if int_filt > 0.0 {
+        Ok(int_flux.div_f64(int_filt))
+    } else {
+        // `synthetic.f90:136-141`: non-positive or NaN filter integral -> `-1.0`.
+        Ok(T::from_f64(-1.0))
     }
-    Ok(int_flux.div_f64(int_filt))
 }
 
 /// Computes the synthetic filter magnitude
 /// $m = -2.5 \log_{10}(F_{\mathrm{syn}} / F_0)$ for a given SED and filter
-/// transmission curve (`synthetic.f90:calculate_synthetic`).
+/// transmission curve (`synthetic.f90:36-123`).
+///
+/// Matches upstream MESA by multiplying uncleaned `fluxes * f_on_sed` directly
+/// and returning `f64::MAX` (`huge(1.0_dp)`) whenever `zero_point_flux <= 0`,
+/// `synthetic_flux <= 0`, or either is `NaN` (`#1156`).
 ///
 /// # Errors
-/// Returns [`ColorsError`] if resampling fails or if `zero_point_flux` or
-/// `synthetic_flux` is non-positive.
+/// Returns [`ColorsError::InvalidArrayLength`] if input slices differ in length
+/// or have fewer than 2 points (`DECISIONS #43`, `#1288`).
+/// Shared helper evaluating uncleaned convolution and synthetic magnitude
+/// (`synthetic.f90:66, 108-120`).
+fn synthetic_mag_from_convolved<T: RealScalar>(
+    wavelengths: &[f64],
+    convolved: &[T],
+    filter_on_sed_grid: &[f64],
+    zero_point_flux: f64,
+) -> Result<T, ColorsError> {
+    let syn_flux =
+        calculate_synthetic_flux(wavelengths, convolved, filter_on_sed_grid)?;
+    if zero_point_flux > 0.0 && syn_flux.val() > 0.0 {
+        Ok(mesa_neg_2p5_log10(syn_flux.div_f64(zero_point_flux)))
+    } else {
+        Ok(T::from_f64(f64::MAX))
+    }
+}
+
+/// Computes the synthetic filter magnitude
+/// $m = -2.5 \log_{10}(F_{\mathrm{syn}} / F_0)$ for a given SED and filter
+/// transmission curve without zero-point/CSV diagnostics
+/// (`colors/private/synthetic.f90:36-123`).
+///
+/// Matches upstream MESA by multiplying uncleaned `fluxes * f_on_sed` directly
+/// and returning `f64::MAX` (`huge(1.0_dp)`) whenever `!(zero_point_flux > 0)`
+/// or `!(syn_flux > 0)` (`#1156`).
+///
+/// # Errors
+/// Returns [`ColorsError::InvalidArrayLength`] if slices differ in length or
+/// have fewer than 2 points (`DECISIONS #43`, `#1288`).
 pub fn calculate_synthetic<T: RealScalar>(
     wavelengths: &[f64],
     fluxes: &[T],
@@ -135,12 +217,6 @@ pub fn calculate_synthetic<T: RealScalar>(
     filter_trans: &[f64],
     zero_point_flux: f64,
 ) -> Result<T, ColorsError> {
-    if zero_point_flux <= 0.0 {
-        return Err(ColorsError::NonPositiveFlux {
-            context: "calculate_synthetic (zero_point_flux)",
-            flux: zero_point_flux,
-        });
-    }
     let n = wavelengths.len();
     if fluxes.len() != n || n < 2 {
         return Err(ColorsError::InvalidArrayLength {
@@ -152,26 +228,96 @@ pub fn calculate_synthetic<T: RealScalar>(
     let f_on_sed =
         interpolate_array(filter_wavelengths, filter_trans, wavelengths)?;
     let convolved: Vec<T> = (0..n)
-        .map(|i| {
-            cleaned_flux_at(wavelengths, fluxes, i) * T::from_f64(f_on_sed[i])
-        })
+        .map(|i| fluxes[i] * T::from_f64(f_on_sed[i]))
         .collect();
-    let syn_flux =
-        calculate_synthetic_flux(wavelengths, &convolved, &f_on_sed)?;
-    if syn_flux.val() <= 0.0 {
-        return Err(ColorsError::NonPositiveFlux {
-            context: "calculate_synthetic (synthetic_flux)",
-            flux: syn_flux.val(),
+    synthetic_mag_from_convolved(
+        wavelengths,
+        &convolved,
+        &f_on_sed,
+        zero_point_flux,
+    )
+}
+
+/// Full MESA-parity synthetic magnitude evaluator including optional SED CSV
+/// export (`synthetic.f90:36-123`).
+///
+/// When `make_sed` is `true`, creates `colors_results_directory` if missing and
+/// writes `<remove_dat(filter_name)>_SED[_<model_number:08>].csv` in `ES14.6`
+/// format.
+///
+/// # Errors
+/// Returns [`ColorsError::InvalidArrayLength`] on mismatched or short input
+/// slices (`DECISIONS #43`, `#1288`), or [`ColorsError::SyntheticCsvIo`]
+/// (carrying `fallback_mag = f64::MAX`) if CSV creation/writing fails.
+pub fn calculate_synthetic_with_csv(
+    wavelengths: &[f64],
+    fluxes: &[f64],
+    filter_wavelengths: &[f64],
+    filter_trans: &[f64],
+    zero_point_flux: f64,
+    filter_name: &str,
+    make_sed: bool,
+    sed_per_model: bool,
+    colors_results_directory: &str,
+    model_number: usize,
+) -> Result<f64, ColorsError> {
+    let n = wavelengths.len();
+    if fluxes.len() != n || n < 2 {
+        return Err(ColorsError::InvalidArrayLength {
+            context: "calculate_synthetic_with_csv",
+            got: fluxes.len(),
+            expected: n.max(2),
         });
     }
-    Ok(T::from_f64(-2.5) * syn_flux.div_f64(zero_point_flux).log10())
+    let f_on_sed =
+        interpolate_array(filter_wavelengths, filter_trans, wavelengths)?;
+    let convolved: Vec<f64> = (0..n).map(|i| fluxes[i] * f_on_sed[i]).collect();
+
+    if make_sed {
+        let dir = std::path::Path::new(colors_results_directory);
+        if !dir.exists() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(err) = crate::loader::filters_csv::write_sed_csv_arrays(
+            dir,
+            crate::utils::remove_dat(filter_name),
+            wavelengths,
+            fluxes,
+            filter_wavelengths,
+            filter_trans,
+            &convolved,
+            sed_per_model,
+            model_number,
+        ) {
+            let (path, detail) = match err {
+                ColorsError::IoError { path, detail } => (path, detail),
+                other => {
+                    (colors_results_directory.to_string(), other.to_string())
+                }
+            };
+            return Err(ColorsError::SyntheticCsvIo {
+                fallback_mag: f64::MAX,
+                path,
+                detail,
+            });
+        }
+    }
+
+    synthetic_mag_from_convolved(
+        wavelengths,
+        &convolved,
+        &f_on_sed,
+        zero_point_flux,
+    )
 }
 
 /// Computes the Vega photon-counting zero-point flux for a filter curve
-/// (`synthetic.f90:compute_vega_zero_point`).
+/// (`synthetic.f90:145-170`), returning `-1.0` if integrated filter
+/// transmission is non-positive (`#1156`).
 ///
 /// # Errors
-/// Returns [`ColorsError`] if filter interpolation or quadrature fails.
+/// Returns [`ColorsError::InvalidArrayLength`] if filter interpolation or
+/// quadrature inputs have invalid lengths (`DECISIONS #43`, `#1288`).
 pub fn compute_vega_zero_point(
     vega_wave: &[f64],
     vega_flux: &[f64],
@@ -189,11 +335,12 @@ pub fn compute_vega_zero_point(
 
 /// Computes the AB photon-counting zero-point flux ($f_\nu = 3631\,$Jy,
 /// $f_\lambda = 3.631 \times 10^{-20} (c \cdot 10^8) / \lambda^2$) on the
-/// filter wavelength grid (`synthetic.f90:compute_ab_zero_point`).
+/// filter wavelength grid (`synthetic.f90:174-204`), returning `-1.0` if
+/// integrated filter transmission is non-positive (`#1156`).
 ///
 /// # Errors
-/// Returns [`ColorsError`] if `filt_wave` and `filt_trans` have invalid
-/// lengths.
+/// Returns [`ColorsError::InvalidArrayLength`] if `filt_wave` and `filt_trans`
+/// have invalid lengths (`DECISIONS #43`, `#1288`).
 pub fn compute_ab_zero_point(
     filt_wave: &[f64],
     filt_trans: &[f64],
@@ -223,11 +370,12 @@ pub fn compute_ab_zero_point(
 
 /// Computes the ST photon-counting zero-point flux
 /// ($f_\lambda = 3.63 \times 10^{-9}$) on the filter wavelength grid
-/// (`synthetic.f90:compute_st_zero_point`).
+/// (`synthetic.f90:208-228`), returning `-1.0` if integrated filter
+/// transmission is non-positive (`#1156`).
 ///
 /// # Errors
-/// Returns [`ColorsError`] if `filt_wave` and `filt_trans` have invalid
-/// lengths.
+/// Returns [`ColorsError::InvalidArrayLength`] if `filt_wave` and `filt_trans`
+/// have invalid lengths (`DECISIONS #43`, `#1288`).
 pub fn compute_st_zero_point(
     filt_wave: &[f64],
     filt_trans: &[f64],
@@ -405,7 +553,7 @@ impl SedCube {
             // Match `colors/private/synthetic.f90:110-120`: return `huge(1.0_dp)`
             // (`f64::MAX`) when `zero_point_flux <= 0` or `synthetic_flux <= 0`.
             out[3 + f_idx] = if zp > 0.0 && syn_flux.val() > 0.0 {
-                T::from_f64(-2.5) * syn_flux.div_f64(zp).log10()
+                mesa_neg_2p5_log10(syn_flux.div_f64(zp))
             } else {
                 T::from_f64(f64::MAX)
             };

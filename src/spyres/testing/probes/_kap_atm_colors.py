@@ -300,18 +300,110 @@ def _probe_atm(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
 
 def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     rows = _hex_helpers.load_tsv_rows(hex_root, "colors")
-    c_vals = colors.eval_colors(
-        5778.0, 4.44, 0.0, constants.RSUN, colors.D_10PC_CM, backend="rust"
+    grid = colors.get_builtin_colors_grid()
+    ulps: list[int] = []
+    cursor = 0
+
+    def _check(expected_label: str, actual: float) -> None:
+        nonlocal cursor
+        row = rows[cursor]
+        if row["label"] != expected_label:
+            raise AssertionError(
+                f"colors TSV row {cursor} label mismatch: "
+                f"{row['label']!r} != {expected_label!r}"
+            )
+        ulps.append(
+            _hex_helpers.ulp_distance(float(actual), row["raw_bits_hex"])
+        )
+        cursor += 1
+
+    # 0: Flux cube size in MiB (`colors/private/colors_utils.f90:664-668`).
+    nt = float(len(grid.teff_grid))
+    ng = float(len(grid.logg_grid))
+    nm = float(len(grid.meta_grid))
+    nlam = float(len(grid.wavelengths))
+    cube_mb = (((nt * ng) * nm) * nlam) * 8.0 / (1024.0 * 1024.0)
+    _check("colors: flux cube loaded ( x x x ,", cube_mb)
+
+    col_names = _rust.py_colors_column_names()
+
+    def _check_eval(teff: float, log_g: float, feh: float, r_cm: float) -> None:
+        vals = _rust.py_colors_eval_colors(
+            teff, log_g, feh, r_cm, colors.D_10PC_CM, "Vega", "Hermite"
+        )
+        for j, cname in enumerate(col_names):
+            _check(cname, float(vals[j]))
+
+    # Group 1: representative stellar types.
+    for teff, log_g, feh, radius in (
+        (5778.0, 4.44, 0.0, constants.RSUN),
+        (15000.0, 4.0, 0.0, 5.0 * constants.RSUN),
+        (4000.0, 2.0, 0.0, 20.0 * constants.RSUN),
+    ):
+        _check_eval(teff, log_g, feh, radius)
+
+    # Group 2a: vary [M/H].
+    for meta in (-2.0, -1.0, 0.0, 0.5):
+        _check("# MH=", meta)
+        _check_eval(5778.0, 4.44, meta, constants.RSUN)
+
+    # Group 2b: vary log g.
+    for log_g in (1.0, 2.5, 4.0, 5.0):
+        _check("# logg=", log_g)
+        _check_eval(5778.0, log_g, 0.0, constants.RSUN)
+
+    # Group 2c: vary Teff.
+    sweep_teff = (3500.0, 6000.0, 10000.0, 20000.0)
+    for teff in sweep_teff:
+        _check("# Teff=", teff)
+        _check_eval(teff, 4.0, 0.0, constants.RSUN)
+
+    # Group 3a: solar SED sample.
+    wav_sed, sed = _rust.py_colors_eval_sed(
+        5778.0, 4.44, 0.0, constants.RSUN, colors.D_10PC_CM, "Hermite"
     )
-    ulps = [
-        _hex_helpers.ulp_distance(float(c_vals[j]), rows[1 + j]["raw_bits_hex"])
-        for j in range(10)
-    ]
+    n_wav = len(wav_sed)
+    stride = max(1, n_wav // 20)
+    for idx in range(0, n_wav, stride):
+        _check("-", float(wav_sed[idx]))
+        _check("-", float(sed[idx]))
+
+    # Group 3b: wavelength coverage (`colors/test/src/test_colors.f90:279-339`).
+    _check("# wavelength_coverage_sanity  logg=4.0  FeH=0.0  rel_tol=", 5.0e-3)
+    wav_min = float(np.min(grid.wavelengths))
+    wav_max = float(np.max(grid.wavelengths))
+    r_over_d = constants.RSUN / colors.D_10PC_CM
+    r_over_d2 = r_over_d * r_over_d
+    for teff in sweep_teff:
+        vals = _rust.py_colors_eval_colors(
+            teff, 4.0, 0.0, constants.RSUN, colors.D_10PC_CM, "Vega", "Hermite"
+        )
+        local_flux = float(vals[1])
+        t2 = teff * teff
+        t4 = t2 * t2
+        expected_flux = constants.BOLTZ_SIGMA * t4 * r_over_d2
+        abs_err = abs(local_flux - expected_flux)
+        rel_err = abs_err / expected_flux
+        _check("# case: Teff =", teff)
+        _check("Wav_min_AA", wav_min)
+        _check("Wav_max_AA", wav_max)
+        _check("Flux_actual", local_flux)
+        _check("Flux_expected", expected_flux)
+        _check("Flux_abserr", abs_err)
+        _check("Flux_relerr", rel_err)
+
+    if cursor != len(rows):
+        raise AssertionError(
+            f"Expected all {len(rows)} colors rows, consumed {cursor}"
+        )
     checked, zeros, max_u = _hex_helpers._summarize_ulps(ulps)
     return (
         len(rows),
         checked,
         zeros,
         max_u,
-        "Group 1 solar bolometric and UBVRIJM outputs.",
+        (
+            "All 234 colors outputs across cube MiB, Groups 1-2, stride SED, "
+            "solar SED, and wavelength-coverage bolometric checks."
+        ),
     )

@@ -845,9 +845,9 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
             "missing corner lookup Interp_rad",
         );
 
-        // `t_eff < 0.0` sentinel returns `-1.0` for all filter bands
-        // (`colors_history.f90:119-129`).
-        let out_neg_t = ctx_st
+        // `t_eff < 0.0` sentinel sets `-1.0` for all filter bands and returns
+        // `Err(HistoryEvalFailed)` (`ierr = 1`) (`colors_history.f90:141-144`, `#1156`).
+        let err_neg_t = ctx_st
             .eval_and_maybe_write_csv(
                 -10.0,
                 1.0,
@@ -857,7 +857,15 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
                 44,
                 false,
             )
-            .expect("eval negative Teff should succeed");
+            .expect_err("eval negative Teff must error with HistoryEvalFailed");
+        let ColorsError::HistoryEvalFailed {
+            output: out_neg_t,
+            is_io: false,
+            ..
+        } = err_neg_t
+        else {
+            panic!("expected non-IO HistoryEvalFailed, got {err_neg_t:?}");
+        };
         assert_eq!(out_neg_t.filter_mags[0].to_bits(), (-1.0_f64).to_bits());
         assert_eq!(out_neg_t.filter_mags[1].to_bits(), (-1.0_f64).to_bits());
 

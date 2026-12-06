@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::sed_cube::{builtin_sed_cube_arc, SedCube};
 use crate::types::ColorsError;
-use crate::utils::interpolate_array;
+use crate::utils::interp_linear_internal;
 
 use super::paths::{
     is_canon_builtin_key, resolve_colors_path, CANON_KURUCZ_ATM, CANON_VEGA_SED,
@@ -139,7 +139,7 @@ fn load_or_cached_flux_cube(path: &Path) -> Result<Arc<SedCube>, ColorsError> {
 
 #[derive(Debug, Clone)]
 pub(super) struct LookupRow {
-    file_name: String,
+    pub(super) file_name: String,
     pub(super) teff: f64,
     pub(super) logg: f64,
     pub(super) meta: f64,
@@ -273,15 +273,48 @@ fn iter_min_max(vals: impl Iterator<Item = f64>) -> (f64, f64) {
     (min_v, max_v)
 }
 
-fn unique_sorted_axis(values: impl Iterator<Item = f64>) -> Vec<f64> {
-    let mut out: Vec<f64> = values.collect();
-    out.sort_by(f64::total_cmp);
-    // Match `colors/private/colors_utils.f90:714` (`1.0e-10_dp` uniqueness tol).
-    out.dedup_by(|a, b| (*a - *b).abs() < 1.0e-10);
+pub(super) fn parse_fortran_f64(
+    tok: &str,
+) -> Result<f64, std::num::ParseFloatError> {
+    if tok.contains(['d', 'D']) {
+        let owned = tok.replace(['d', 'D'], "e");
+        owned.parse::<f64>()
+    } else {
+        tok.parse::<f64>()
+    }
+}
+
+pub(super) fn unique_sorted_axis(
+    values: impl Iterator<Item = f64>,
+) -> Vec<f64> {
+    // Match `colors/private/colors_utils.f90:700-739` (`extract_unique_sorted`):
+    // preserve first-seen representatives within `1e-10`, then insertion-sort
+    // ascending.
+    let mut out = Vec::<f64>::new();
+    for v in values {
+        if !out.iter().any(|&u| (v - u).abs() < 1.0e-10) {
+            out.push(v);
+        }
+    }
+    for i in 1..out.len() {
+        let key = out[i];
+        let mut j = i;
+        while j > 0 && out[j - 1] > key {
+            out[j] = out[j - 1];
+            j -= 1;
+        }
+        out[j] = key;
+    }
     out
 }
 
-fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
+/// Parses a stellar SED spectrum file `(wavelength, flux)` skipping blank
+/// lines and `#` comments (`colors/private/colors_utils.f90:406-458`).
+///
+/// # Errors
+/// Returns [`ColorsError::IoError`] if the file cannot be read or
+/// [`ColorsError::InvalidData`] if fewer than 2 rows are parsed.
+pub fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
@@ -299,7 +332,9 @@ fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
         let (Some(w_str), Some(f_str)) = (toks.next(), toks.next()) else {
             continue;
         };
-        if let (Ok(w), Ok(fl)) = (w_str.parse::<f64>(), f_str.parse::<f64>()) {
+        if let (Ok(w), Ok(fl)) =
+            (parse_fortran_f64(w_str), parse_fortran_f64(f_str))
+        {
             waves.push(w);
             fluxes.push(fl);
         }
@@ -372,7 +407,7 @@ fn load_atmosphere_from_sed_files(
             let resampled = if w_row == first_wave {
                 f_row
             } else {
-                interpolate_array(&w_row, &f_row, &first_wave)?
+                interp_linear_internal(&first_wave, &w_row, &f_row)?
             };
             sed_table.extend_from_slice(&resampled);
             let assigned = next_slot;
@@ -388,9 +423,13 @@ fn load_atmosphere_from_sed_files(
     )
 }
 
-pub(super) struct VegaSpectrum {
-    pub(super) wavelengths: Vec<f64>,
-    pub(super) fluxes: Vec<f64>,
+/// Reference Vega stellar spectrum $(\lambda, F_\lambda)$.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegaSpectrum {
+    /// Wavelength grid in Angstroms ($\mathrm{\AA}$).
+    pub wavelengths: Vec<f64>,
+    /// Flux density $F_\lambda$ ($\mathrm{erg\,s^{-1}\,cm^{-2}\,\AA^{-1}}$).
+    pub fluxes: Vec<f64>,
 }
 
 pub(super) fn load_optional_vega(
@@ -409,52 +448,51 @@ pub(super) fn load_optional_vega(
     }
 }
 
-pub(super) fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
+/// Parses a reference Vega SED file `(wavelength, flux)` unconditionally
+/// skipping physical line 1 (`colors/private/colors_utils.f90:121-163`).
+///
+/// # Errors
+/// Returns [`ColorsError::IoError`] if the file cannot be read or
+/// [`ColorsError::InvalidData`] if numeric parsing fails or fewer than 2 rows
+/// remain.
+pub fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
-    let mut lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .peekable();
-    let Some(&first) = lines.peek() else {
-        return Err(ColorsError::InvalidData {
-            context: "load_vega_file",
-            detail: format!("empty Vega SED file '{}'", path.display()),
-        });
-    };
-    let first_tok = first
-        .split(|c: char| c == ',' || c.is_ascii_whitespace())
-        .find(|t| !t.is_empty())
-        .unwrap_or("");
-    if first_tok.parse::<f64>().is_err() {
-        lines.next();
-    }
+    // Match `colors/private/colors_utils.f90:134,148`: unconditionally skip
+    // physical line 1, then parse rows with Fortran `d`/`D` exponents.
+    let mut lines = text.lines();
+    let _header = lines.next();
     let mut wavelengths = Vec::new();
     let mut fluxes = Vec::new();
-    for line in lines {
+    for raw in lines {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         let mut toks = line
             .split(|c: char| c == ',' || c.is_ascii_whitespace())
             .filter(|t| !t.is_empty());
         let (Some(w_s), Some(f_s)) = (toks.next(), toks.next()) else {
             continue;
         };
-        let w = w_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_vega_file",
-            detail: format!(
-                "invalid wavelength '{w_s}' in '{}': {e}",
-                path.display()
-            ),
-        })?;
-        let fl = f_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_vega_file",
-            detail: format!(
-                "invalid flux '{f_s}' in '{}': {e}",
-                path.display()
-            ),
-        })?;
+        let w =
+            parse_fortran_f64(w_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_vega_file",
+                detail: format!(
+                    "invalid wavelength '{w_s}' in '{}': {e}",
+                    path.display()
+                ),
+            })?;
+        let fl =
+            parse_fortran_f64(f_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_vega_file",
+                detail: format!(
+                    "invalid flux '{f_s}' in '{}': {e}",
+                    path.display()
+                ),
+            })?;
         wavelengths.push(w);
         fluxes.push(fl);
     }

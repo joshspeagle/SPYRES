@@ -60,7 +60,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
 | `chem` | 7 | 67 | 46 | 0 | 0 | 9 | 12 | 46 / 0 | 4,195 | 2,199 | 0 | 0 | 813 | 318 | 865 | 52.4% | 0.0% | 0.0% | 65.0% | 52.4% / 0.0% | 91.1% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
-| `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
+| `colors` | 10 | 89 | 48 | 14 | 0 | 23 | 4 | 48 / 0 | 3,823 | 2,053 | 658 | 0 | 346 | 98 | 668 | 53.7% | 17.2% | 0.0% | 59.0% | 53.7% / 0.0% | 47.1% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
 | `mtx` | 23 | 163 | 19 | 81 | 0 | 16 | 47 | 4 / 0 | 5,802 | 421 | 2,425 | 0 | 337 | 1,964 | 655 | 7.3% | 41.8% | 0.0% | 7.7% | 1.3% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
@@ -256,14 +256,14 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `chem/private/nuclide_set_mod.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 112 | 3 | 3 | 0 | 0 | 3 / 0 | 80 | 0 | 0 | 0 | 32 |
 | `chem/public/chem_def.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 2,654 | 22 | 14 | 0 | 8 | 14 / 0 | 1,294 | 0 | 793 | 0 | 567 |
 | `chem/public/chem_lib.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 717 | 24 | 23 | 0 | 1 | 23 / 0 | 549 | 0 | 20 | 0 | 148 |
-| `colors/private/bolometric.f90` | `colors` | partial | partial | 191 | 4 | 1 | 3 | 0 | 0 / 0 | 9 | 140 | 0 | 0 | 42 |
+| `colors/private/bolometric.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 191 | 4 | 4 | 0 | 0 | 4 / 0 | 149 | 0 | 0 | 0 | 42 |
 | `colors/private/colors_ctrls_io.f90` | `colors` | partial | partial | 271 | 8 | 0 | 4 | 0 | 0 / 0 | 0 | 103 | 0 | 98 | 70 |
-| `colors/private/colors_history.f90` | `colors` | partial | partial | 157 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 122 | 0 | 0 | 35 |
-| `colors/private/colors_utils.f90` | `colors` | partial | partial | 1,111 | 25 | 3 | 18 | 1 | 0 / 0 | 82 | 721 | 20 | 196 | 92 |
-| `colors/private/hermite_interp.f90` | `colors` | partial | partial | 443 | 10 | 4 | 3 | 0 | 0 / 0 | 20 | 162 | 0 | 202 | 59 |
-| `colors/private/knn_interp.f90` | `colors` | partial | partial | 438 | 7 | 0 | 5 | 0 | 0 / 0 | 0 | 223 | 0 | 162 | 53 |
-| `colors/private/linear_interp.f90` | `colors` | partial | partial | 342 | 4 | 0 | 2 | 0 | 0 / 0 | 0 | 125 | 0 | 165 | 52 |
-| `colors/private/synthetic.f90` | `colors` | partial | partial | 230 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 183 | 0 | 0 | 47 |
+| `colors/private/colors_history.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 157 | 2 | 2 | 0 | 0 | 2 / 0 | 122 | 0 | 0 | 0 | 35 |
+| `colors/private/colors_utils.f90` | `colors` | partial | partial | 1,111 | 25 | 16 | 8 | 1 | 16 / 0 | 540 | 459 | 20 | 0 | 92 |
+| `colors/private/hermite_interp.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 443 | 10 | 10 | 0 | 0 | 10 / 0 | 384 | 0 | 0 | 0 | 59 |
+| `colors/private/knn_interp.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 438 | 7 | 7 | 0 | 0 | 7 / 0 | 385 | 0 | 0 | 0 | 53 |
+| `colors/private/linear_interp.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 342 | 4 | 4 | 0 | 0 | 4 / 0 | 290 | 0 | 0 | 0 | 52 |
+| `colors/private/synthetic.f90` | `colors` | kernel_reference_vectors | kernel_reference_vectors | 230 | 5 | 5 | 0 | 0 | 5 / 0 | 183 | 0 | 0 | 0 | 47 |
 | `colors/public/colors_def.f90` | `colors` | partial | - | 319 | 6 | 0 | 0 | 6 | 0 / 0 | 0 | 0 | 176 | 0 | 143 |
 | `colors/public/colors_lib.f90` | `colors` | partial | partial | 321 | 18 | 0 | 2 | 16 | 0 / 0 | 0 | 96 | 150 | 0 | 75 |
 | `const/public/const_def.f90` | `const` | ported_unchecked | - | 218 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 42 | 0 | 176 |
