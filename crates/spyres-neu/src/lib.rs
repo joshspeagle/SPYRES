@@ -44,7 +44,7 @@ pub mod phot;
 pub mod reco;
 
 use spyres_const::{LN10, PI};
-use spyres_math::{cospi, exp10, log10, sinpi};
+use spyres_math::{cospi, log10, sinpi};
 use spyres_utils::is_bad;
 use std::fmt;
 
@@ -267,10 +267,36 @@ impl NeuResult {
 /// Accepts `Some(T)` and/or `Some(log10_T)` (computing whichever is `None` via
 /// `log10` or `exp10`), and similarly `Some(Rho)` and/or `Some(log10_Rho)`.
 ///
+/// Follows MESA `26.4.1` (`neu/private/mod_neu.f90:223-448`) cutoff and
+/// validation order:
+/// 1. Returns `Ok(NeuResult::default())` (`info = 0`) immediately if
+///    `T <= TMIN_NEU` or `log10_T <= LOG10_TMIN_NEU`, before inspecting density,
+///    `abar`, `zbar`, or `log10_tlim` (including `T <= 0`, `T = -inf`, and
+///    `log10_T = -inf`).
+/// 2. Requires at least one of `t_opt` or `log10_t_opt`
+///    ([`NeuError::MissingTemperature`], `info = -2`). Reproducing upstream
+///    `#1194` (`mod_neu.f90:240`), passing `t_opt = None` with
+///    `log10_t_opt = Some(_)` past cutoff rejects `T <= 0` (`-9d99`
+///    `arg_not_provided` dummy -> [`NeuError::InvalidInput`], `info = -1`).
+///    Otherwise checks `T <= 0.0`, computes `logtemp = log10(T)` if `log10_t_opt`
+///    is `None`, and rejects `logtemp > 20.0` (`info = -1`).
+/// 3. Requires at least one of `rho_opt` or `log10_rho_opt`
+///    ([`NeuError::MissingDensity`], `info = -3`). Reproducing `#1194`
+///    (`mod_neu.f90:266`), passing `rho_opt = None` with
+///    `log10_rho_opt = Some(_)` rejects `Rho <= 0` (`-9d99` dummy ->
+///    [`NeuError::InvalidInput`], `info = -1`). Otherwise checks `Rho <= 0.0`,
+///    computes `logden = log10(Rho)` if `log10_rho_opt` is `None`, and rejects
+///    `logden > 20.0` (`info = -1`).
+/// 4. Evaluates enabled channels, applies the smooth cosine cutoff when
+///    `logtemp <= log10_tlim && log10_tlim > LOG10_TMIN_NEU`, sums totals, and
+///    rejects `is_bad(total.val)` (`info = -1`) without upfront `abar`,
+///    `zbar`, or `log10_tlim` checks.
+///
 /// # Errors
 ///
-/// Returns [`NeuError`] if both linear and log inputs are `None` or if
-/// thermodynamic/composition inputs are non-positive or out of bounds.
+/// Returns [`NeuError::MissingTemperature`] (`info = -2`),
+/// [`NeuError::MissingDensity`] (`info = -3`), or [`NeuError::InvalidInput`]
+/// (`info = -1`).
 pub fn neu_get(
     t_opt: Option<f64>,
     log10_t_opt: Option<f64>,
@@ -281,66 +307,51 @@ pub fn neu_get(
     log10_tlim: f64,
     flags: NeuFlags,
 ) -> Result<NeuResult, NeuError> {
-    let (temp, logtemp) = match (t_opt, log10_t_opt) {
+    // `mod_neu.f90:223-228`: early zero return before Rho/abar/zbar/log10_Tlim.
+    if t_opt.is_some_and(|t| t <= TMIN_NEU)
+        || log10_t_opt.is_some_and(|lt| lt <= LOG10_TMIN_NEU)
+    {
+        return Ok(NeuResult::default());
+    }
+
+    // `mod_neu.f90:230-254` (reproduces #1194: omitting `T` while passing
+    // `log10_T` above cutoff fails `:240` (`T <= 0`) on the `-9d99` dummy).
+    let temp = match (t_opt, log10_t_opt) {
+        (Some(t), _) if t <= 0.0 => {
+            return Err(NeuError::InvalidInput("T must be positive"));
+        }
+        (Some(t), _) => t,
+        (None, Some(_)) => {
+            return Err(NeuError::InvalidInput("T must be positive"));
+        }
         (None, None) => return Err(NeuError::MissingTemperature),
-        (Some(t), _) if t <= 0.0 || is_bad(t) => {
-            return Err(NeuError::InvalidInput(
-                "T must be positive and finite",
-            ));
-        }
-        (_, Some(lt)) if lt > 20.0 || is_bad(lt) => {
-            return Err(NeuError::InvalidInput("log10_T exceeds 20 or is NaN"));
-        }
-        (Some(t), Some(lt)) => (t, lt),
-        (Some(t), None) => {
-            let lt = log10(t);
-            if lt > 20.0 || is_bad(lt) {
-                return Err(NeuError::InvalidInput(
-                    "log10_T exceeds 20 or is NaN",
-                ));
-            }
-            (t, lt)
-        }
-        (None, Some(lt)) if lt <= LOG10_TMIN_NEU => {
-            // `mod_neu.f90:223-228` returns zero for `logT <= log10Tmin_neu`
-            // before `exp10(logT)`, avoiding false errors when `exp10`
-            // underflows `f64` on strongly negative `log10_T`.
-            (0.0, lt)
-        }
-        (None, Some(lt)) => {
-            let t = exp10(lt);
-            if t <= 0.0 || is_bad(t) {
-                return Err(NeuError::InvalidInput(
-                    "T must be positive and finite",
-                ));
-            }
-            (t, lt)
-        }
     };
+    let logtemp = match log10_t_opt {
+        Some(lt) => lt,
+        None => log10(temp),
+    };
+    if logtemp > 20.0 {
+        return Err(NeuError::InvalidInput("log10_T exceeds 20"));
+    }
+
+    // `mod_neu.f90:256-280` (reproduces #1194: omitting `Rho` while passing
+    // `log10_Rho` fails `:266` (`Rho <= 0`) on the `-9d99` dummy).
     let den = match (rho_opt, log10_rho_opt) {
+        (Some(r), _) if r <= 0.0 => {
+            return Err(NeuError::InvalidInput("Rho must be positive"));
+        }
         (Some(r), _) => r,
-        (None, Some(lr)) => exp10(lr),
+        (None, Some(_)) => {
+            return Err(NeuError::InvalidInput("Rho must be positive"));
+        }
         (None, None) => return Err(NeuError::MissingDensity),
     };
-    if den <= 0.0 || is_bad(den) {
-        return Err(NeuError::InvalidInput("Rho must be positive and finite"));
-    }
-    let logden = log10_rho_opt.unwrap_or_else(|| log10(den));
-    if logden > 20.0 || is_bad(logden) {
-        return Err(NeuError::InvalidInput("log10_Rho exceeds 20 or is NaN"));
-    }
-    if abar <= 0.0
-        || zbar <= 0.0
-        || is_bad(abar)
-        || is_bad(zbar)
-        || is_bad(log10_tlim)
-    {
-        return Err(NeuError::InvalidInput(
-            "abar, zbar, and log10_tlim must be valid",
-        ));
-    }
-    if temp <= TMIN_NEU || logtemp <= LOG10_TMIN_NEU {
-        return Ok(NeuResult::default());
+    let logden = match log10_rho_opt {
+        Some(lr) => lr,
+        None => log10(den),
+    };
+    if logden > 20.0 {
+        return Err(NeuError::InvalidInput("log10_Rho exceeds 20"));
     }
 
     let input = NeuInputs::new(temp, logtemp, den, logden, abar, zbar);

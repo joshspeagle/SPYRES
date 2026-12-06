@@ -23,23 +23,23 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 | Measure | Value |
 | :--- | ---: |
 | Upstream lines | 144,952 |
-| Lines in routines mapped in full | 2,619 |
-| Lines in routines mapped in part | 95,499 |
+| Lines in routines mapped in full | 2,937 |
+| Lines in routines mapped in part | 95,181 |
 | Lines in deferred-scope routines | 0 |
 | Lines in not-applicable routines | 8,606 |
 | Lines in unmapped routines | 16,610 |
 | Lines outside routines | 21,618 |
-| Lines in routines with exact oracle evidence | 121 |
+| Lines in routines with exact oracle evidence | 296 |
 | Lines in routines with print-precision oracle evidence only | 17 |
-| Line-weighted full-mapping fraction (all lines) | 1.8% |
-| Line-weighted partial-mapping fraction (all lines) | 65.9% |
-| Full-mapping fraction excluding not-applicable lines | 1.9% |
-| Partial-mapping fraction excluding not-applicable lines | 70.0% |
+| Line-weighted full-mapping fraction (all lines) | 2.0% |
+| Line-weighted partial-mapping fraction (all lines) | 65.7% |
+| Full-mapping fraction excluding not-applicable lines | 2.2% |
+| Partial-mapping fraction excluding not-applicable lines | 69.8% |
 | Not-applicable fraction of all lines | 5.9% |
-| Line-weighted oracle fraction (exact / print) | 0.1% / 0.0% |
+| Line-weighted oracle fraction (exact / print) | 0.2% / 0.0% |
 | Whole-file ported fraction (existing headline) | 3.9% |
-| Routines (full / partial / deferred / N/A / unmapped / total) | 93 / 1,546 / 0 / 391 / 558 / 2,588 |
-| Routines with oracle evidence (exact / print) | 3 / 2 |
+| Routines (full / partial / deferred / N/A / unmapped / total) | 96 / 1,543 / 0 / 391 / 558 / 2,588 |
+| Routines with oracle evidence (exact / print) | 5 / 2 |
 
 The fractions answer different questions. The whole-file figure counts every line of a file whose hand-set status is ported; the line-weighted figures count only the own lines of routines that carry the named evidence. Neither is a statement about agreement with MESA.
 
@@ -47,30 +47,30 @@ The fractions answer different questions. The whole-file figure counts every lin
 
 | Module | Files | Routines | Full | Partial | Deferred (#172) | N/A | Unmapped | Oracle (exact / print) | Upstream lines | Lines full | Lines partial | Lines deferred | Lines N/A | Lines unmapped | Outside routines | Full | Partial | Deferred | Full excl. N/A | Oracle (exact / print) | Whole-file ported |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 86 | 1,310 | 0 | 322 | 458 | 3 / 0 | 120,509 | 2,478 | 84,055 | 0 | 7,146 | 14,172 | 12,658 | 2.1% | 69.7% | 0.0% | 2.2% | 0.1% / 0.0% | 4.7% |
+| `star` | 173 | 2,176 | 89 | 1,307 | 0 | 322 | 458 | 5 / 0 | 120,509 | 2,796 | 83,737 | 0 | 7,146 | 14,172 | 12,658 | 2.3% | 69.5% | 0.0% | 2.5% | 0.2% / 0.0% | 4.7% |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
-| `eos` | 57 | 326 | 66 | 103 | 0 | 19 | 138 | 3 / 2 | 28,666 | 3,084 | 8,841 | 0 | 352 | 9,238 | 7,151 | 10.8% | 30.8% | 0.0% | 10.9% | 0.5% / 0.5% | 0.0% |
+| `eos` | 57 | 326 | 68 | 102 | 0 | 19 | 137 | 5 / 2 | 28,666 | 3,250 | 8,754 | 0 | 352 | 9,159 | 7,151 | 11.3% | 30.5% | 0.0% | 11.5% | 0.7% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 17 | 209 | 0 | 45 | 206 | 0 / 0 | 17,217 | 736 | 7,839 | 0 | 742 | 4,959 | 2,941 | 4.3% | 45.5% | 0.0% | 4.5% | 0.0% / 0.0% | 0.0% |
-| `neu` | 4 | 15 | 11 | 2 | 0 | 0 | 2 | 0 / 0 | 2,184 | 1,371 | 291 | 0 | 0 | 352 | 170 | 62.8% | 13.3% | 0.0% | 62.8% | 0.0% / 0.0% | 83.9% |
+| `neu` | 4 | 15 | 13 | 0 | 0 | 0 | 2 | 2 / 0 | 2,184 | 1,662 | 0 | 0 | 0 | 352 | 170 | 76.1% | 0.0% | 0.0% | 76.1% | 13.3% / 0.0% | 83.9% |
 | `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
 | `chem` | 7 | 67 | 7 | 38 | 0 | 5 | 17 | 1 / 0 | 4,195 | 228 | 1,918 | 0 | 535 | 649 | 865 | 5.4% | 45.7% | 0.0% | 6.2% | 0.4% / 0.0% | 0.0% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
-| `mtx` | 23 | 163 | 17 | 83 | 0 | 16 | 47 | 2 / 0 | 5,802 | 367 | 2,479 | 0 | 337 | 1,964 | 655 | 6.3% | 42.7% | 0.0% | 6.7% | 0.4% / 0.0% | 0.0% |
+| `mtx` | 23 | 163 | 19 | 81 | 0 | 16 | 47 | 4 / 0 | 5,802 | 421 | 2,425 | 0 | 337 | 1,964 | 655 | 7.3% | 41.8% | 0.0% | 7.7% | 1.3% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% | 18.6% | 0.0% | 16.5% | 2.4% / 0.0% | 0.9% |
-| `auto_diff` | 10 | 927 | 540 | 4 | 0 | 0 | 383 | 42 / 61 | 14,353 | 6,704 | 30 | 0 | 0 | 3,572 | 4,047 | 46.7% | 0.2% | 0.0% | 46.7% | 3.2% / 3.5% | 0.0% |
+| `auto_diff` | 10 | 927 | 546 | 4 | 0 | 0 | 377 | 48 / 61 | 14,353 | 6,774 | 30 | 0 | 0 | 3,502 | 4,047 | 47.2% | 0.2% | 0.0% | 47.2% | 3.7% / 3.5% | 0.0% |
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
-| `gyre` | 171 | 983 | 37 | 247 | 0 | 25 | 674 | 17 / 0 | 55,708 | 750 | 12,048 | 0 | 435 | 27,508 | 14,967 | 1.3% | 21.6% | 0.0% | 1.4% | 0.6% / 0.0% | 0.0% |
-| `adipls` | 133 | 221 | 8 | 40 | 0 | 32 | 141 | 0 / 0 | 30,923 | 570 | 10,450 | 0 | 1,172 | 18,572 | 159 | 1.8% | 33.8% | 0.0% | 1.9% | 0.0% / 0.0% | 0.0% |
+| `gyre` | 171 | 983 | 39 | 245 | 0 | 25 | 674 | 19 / 0 | 55,708 | 792 | 12,006 | 0 | 435 | 27,508 | 14,967 | 1.4% | 21.6% | 0.0% | 1.4% | 0.7% / 0.0% | 0.0% |
+| `adipls` | 133 | 221 | 9 | 39 | 0 | 32 | 141 | 1 / 0 | 30,923 | 655 | 10,365 | 0 | 1,172 | 18,572 | 159 | 2.1% | 33.5% | 0.0% | 2.2% | 0.3% / 0.0% | 0.0% |
 | `stella` | 109 | 238 | 0 | 0 | 238 | 0 | 0 | 0 / 0 | 45,351 | 0 | 0 | 39,716 | 0 | 0 | 5,635 | 0.0% | 0.0% | 87.6% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 
@@ -85,7 +85,7 @@ The ceiling is the highest status that the routine evidence of a file supports. 
 
 `case_level_evidence` is never a ceiling because the `exercised` level is not derived. Contained procedures count as routines. A ceiling over the hand-set status is a candidate for review, not a raise: the table reads no status as evidence and changes none, and nothing gates on this section.
 
-### Hand-set status above the ceiling (10 files)
+### Hand-set status above the ceiling (8 files)
 
 Files whose status needs more than the routine evidence gives. Files with no ceiling claim are not listed; 3 files with a ported status have no ceiling claim. Largest ten:
 
@@ -93,16 +93,14 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star/private/diffusion.f90` | kernel_reference_vectors | partial | 2,050 | 30 | 1 | 17 | 9 | 0 / 0 |
 | `star/private/diffusion_support.f90` | kernel_reference_vectors | partial | 1,800 | 16 | 2 | 14 | 0 | 0 / 0 |
-| `neu/private/mod_neu.f90` | ported_unchecked | partial | 1,715 | 12 | 11 | 1 | 0 | 0 / 0 |
 | `star/private/paquette_coeffs.f90` | kernel_reference_vectors | partial | 721 | 3 | 0 | 2 | 1 | 0 / 0 |
 | `star/private/solve_omega_mix.f90` | kernel_reference_vectors | partial | 669 | 7 | 1 | 3 | 3 | 0 / 0 |
 | `star/private/phase_separation.f90` | kernel_reference_vectors | partial | 400 | 7 | 2 | 5 | 0 | 0 / 0 |
 | `turb/private/tdc.f90` | ported_unchecked | partial | 381 | 2 | 1 | 1 | 0 | 0 / 0 |
 | `turb/private/thermohaline.f90` | ported_unchecked | partial | 363 | 6 | 5 | 1 | 0 | 0 / 0 |
 | `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
-| `neu/public/neu_lib.f90` | ported_unchecked | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (18 files)
+### `partial` files with every applicable routine mapped in full (19 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
@@ -135,7 +133,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `adipls/adipack.c/adipls/dmpsum.d.f` | `adipls` | absent | - | 26 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 24 | 0 | 2 |
 | `adipls/adipack.c/adipls/dump_obs.c.d.f` | `adipls` | absent | - | 93 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 93 | 0 | 0 |
 | `adipls/adipack.c/adipls/geninh.d.f` | `adipls` | partial | partial | 60 | 2 | 0 | 1 | 1 | 0 / 0 | 0 | 51 | 9 | 0 | 0 |
-| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | partial | 87 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 85 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | kernel_reference_vectors | 87 | 1 | 1 | 0 | 0 | 1 / 0 | 85 | 0 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchcff.d.f` | `adipls` | partial | partial | 151 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 149 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchsol.n.d.f` | `adipls` | partial | partial | 166 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 166 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/nrtssl.d.f` | `adipls` | absent | - | 144 | 2 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 25 | 119 | 0 |
@@ -210,7 +208,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `auto_diff/private/auto_diff_real_2var_order3_module.f90` | `auto_diff` | partial | partial | 3,410 | 117 | 79 | 0 | 0 | 6 / 0 | 2,402 | 0 | 0 | 495 | 513 |
 | `auto_diff/private/auto_diff_real_4var_order1_module.f90` | `auto_diff` | partial | partial | 1,751 | 119 | 76 | 0 | 0 | 6 / 0 | 830 | 0 | 0 | 401 | 520 |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90` | `auto_diff` | partial | partial | 1,307 | 115 | 76 | 0 | 0 | 6 / 2 | 524 | 0 | 0 | 290 | 493 |
-| `auto_diff/private/auto_diff_real_tdc_module.f90` | `auto_diff` | partial | partial | 1,715 | 116 | 18 | 0 | 0 | 0 / 0 | 193 | 0 | 0 | 1,021 | 501 |
+| `auto_diff/private/auto_diff_real_tdc_module.f90` | `auto_diff` | partial | partial | 1,715 | 116 | 24 | 0 | 0 | 6 / 0 | 263 | 0 | 0 | 951 | 501 |
 | `auto_diff/private/support_functions.f90` | `auto_diff` | partial | partial | 135 | 9 | 2 | 0 | 0 | 0 / 0 | 20 | 0 | 0 | 57 | 58 |
 | `auto_diff/public/auto_diff.f90` | `auto_diff` | partial | - | 30 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 30 |
 | `binary/job/run_binary.f90` | `binary` | partial | partial | 44 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 17 | 0 | 0 | 27 |
@@ -274,13 +272,13 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `eos/private/eos_blend.f90` | `eos` | partial | partial | 208 | 5 | 4 | 1 | 0 | 1 / 0 | 113 | 27 | 0 | 0 | 68 |
 | `eos/private/eos_ctrls_io.f90` | `eos` | partial | partial | 697 | 8 | 0 | 2 | 0 | 0 / 0 | 0 | 121 | 0 | 293 | 283 |
 | `eos/private/eos_helm_eval.f90` | `eos` | partial | partial | 361 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 272 | 0 | 47 | 42 |
-| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 4 | 3 | 0 | 0 / 0 | 174 | 450 | 0 | 5 | 74 |
+| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 5 | 2 | 0 | 0 / 0 | 329 | 295 | 0 | 5 | 74 |
 | `eos/private/eosde_eval.f90` | `eos` | partial | partial | 113 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 82 | 0 | 0 | 31 |
-| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 4 | 23 | 0 | 0 / 0 | 368 | 1,829 | 0 | 218 | 122 |
-| `eos/private/eosdt_load_tables.f90` | `eos` | partial | partial | 643 | 12 | 0 | 6 | 0 | 0 / 0 | 0 | 425 | 0 | 154 | 64 |
+| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 4 | 23 | 0 | 2 / 0 | 368 | 1,829 | 0 | 218 | 122 |
+| `eos/private/eosdt_load_tables.f90` | `eos` | partial | partial | 643 | 12 | 1 | 5 | 0 | 0 / 0 | 11 | 414 | 0 | 154 | 64 |
 | `eos/private/eosdt_support.f90` | `eos` | partial | partial | 241 | 2 | 1 | 1 | 0 | 0 / 0 | 141 | 65 | 0 | 0 | 35 |
 | `eos/private/eospc_eval.f90` | `eos` | partial | partial | 365 | 4 | 1 | 3 | 0 | 1 / 0 | 66 | 263 | 0 | 0 | 36 |
-| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 0 | 6 | 0 | 0 / 0 | 0 | 454 | 0 | 108 | 44 |
+| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 533 | 0 | 29 | 44 |
 | `eos/private/gauss_fermi.f90` | `eos` | partial | partial | 1,199 | 11 | 5 | 0 | 0 | 0 / 1 | 373 | 0 | 0 | 768 | 58 |
 | `eos/private/helm.f90` | `eos` | partial | partial | 350 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 265 | 44 | 0 | 41 |
 | `eos/private/helm_alloc.f90` | `eos` | partial | partial | 468 | 8 | 0 | 2 | 6 | 0 / 0 | 0 | 288 | 144 | 0 | 36 |
@@ -324,8 +322,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `gyre/gyre/src/diff/colloc_diff_m.fypp` | `gyre` | partial | partial | 391 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 231 | 0 | 21 | 139 |
 | `gyre/gyre/src/diff/diff_factory_m.fypp` | `gyre` | partial | partial | 102 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 36 | 0 | 0 | 66 |
 | `gyre/gyre/src/diff/magnus_diff_m.fypp` | `gyre` | partial | partial | 358 | 5 | 0 | 3 | 0 | 0 / 0 | 0 | 182 | 0 | 66 | 110 |
-| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 6 | 18 | 0 | 6 / 0 | 103 | 422 | 0 | 133 | 263 |
-| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 11 | 13 | 0 | 11 / 0 | 231 | 304 | 0 | 44 | 231 |
+| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 7 | 17 | 0 | 7 / 0 | 124 | 401 | 0 | 133 | 263 |
+| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 12 | 12 | 0 | 12 / 0 | 252 | 283 | 0 | 44 | 231 |
 | `gyre/gyre/src/forum/src/include/forum.inc` | `gyre` | absent | - | 223 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 74 | 0 | 149 |
 | `gyre/gyre/src/forum/src/lib/cinter_m.fypp` | `gyre` | absent | - | 246 | 6 | 0 | 0 | 6 | 0 / 0 | 0 | 0 | 167 | 0 | 79 |
 | `gyre/gyre/src/forum/src/lib/order_m.fypp` | `gyre` | partial | partial | 554 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 418 | 0 | 42 | 94 |
@@ -419,7 +417,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `math/public/precompute_zs.inc` | `math` | partial | ported_unchecked | 52 | 1 | 1 | 0 | 0 | 0 / 0 | 52 | 0 | 0 | 0 | 0 |
 | `mtx/private/DGBSVX_wrapper.f90` | `mtx` | partial | partial | 294 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 256 | 0 | 0 | 38 |
 | `mtx/private/bcyclic.f90` | `mtx` | partial | partial | 603 | 9 | 0 | 5 | 4 | 0 / 0 | 0 | 503 | 36 | 0 | 64 |
-| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 10 | 18 | 0 | 1 / 0 | 304 | 453 | 0 | 241 | 101 |
+| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 11 | 17 | 0 | 2 / 0 | 335 | 422 | 0 | 241 | 101 |
 | `mtx/private/my_lapack95.f90` | `mtx` | partial | partial | 1,414 | 24 | 0 | 10 | 2 | 0 / 0 | 0 | 301 | 99 | 938 | 76 |
 | `mtx/private/pre_conditioners.f90` | `mtx` | partial | partial | 136 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 89 | 0 | 0 | 47 |
 | `mtx/public/mtx_debug_decsol.dek` | `mtx` | absent | - | 68 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 60 | 0 | 8 |
@@ -427,7 +425,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `mtx/public/mtx_formats.dek` | `mtx` | partial | partial | 429 | 24 | 6 | 17 | 0 | 0 / 0 | 54 | 312 | 0 | 12 | 51 |
 | `mtx/public/mtx_jac.dek` | `mtx` | absent | - | 137 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 89 | 44 | 4 |
 | `mtx/public/mtx_lapack95.dek` | `mtx` | partial | partial | 16 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 15 | 0 | 0 | 1 |
-| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 1 | 13 | 0 | 1 / 0 | 9 | 189 | 0 | 9 | 133 |
+| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 2 | 12 | 0 | 2 / 0 | 32 | 166 | 0 | 9 | 133 |
 | `mtx/public/mtx_null_decsol.dek` | `mtx` | absent | - | 63 | 5 | 0 | 0 | 5 | 0 / 0 | 0 | 0 | 53 | 0 | 10 |
 | `mtx/public/mtx_rcond.dek` | `mtx` | partial | partial | 62 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 5 |
 | `mtx/public/mtx_solve_routines.inc` | `mtx` | partial | partial | 694 | 21 | 0 | 11 | 0 | 0 / 0 | 0 | 304 | 0 | 346 | 44 |
@@ -443,9 +441,9 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `net/private/net_screen.f90` | `net` | partial | partial | 566 | 10 | 0 | 10 | 0 | 0 / 0 | 0 | 525 | 0 | 0 | 41 |
 | `net/public/net_def.f90` | `net` | absent | - | 625 | 11 | 0 | 0 | 8 | 0 / 0 | 0 | 0 | 233 | 43 | 349 |
 | `net/public/net_lib.f90` | `net` | partial | partial | 1,210 | 45 | 0 | 11 | 12 | 0 / 0 | 0 | 573 | 185 | 305 | 147 |
-| `neu/private/mod_neu.f90` | `neu` | ported_unchecked | partial | 1,715 | 12 | 11 | 1 | 0 | 0 / 0 | 1,371 | 257 | 0 | 0 | 87 |
+| `neu/private/mod_neu.f90` | `neu` | ported_unchecked | ported_unchecked | 1,715 | 12 | 12 | 0 | 0 | 1 / 0 | 1,628 | 0 | 0 | 0 | 87 |
 | `neu/public/neu_def.f90` | `neu` | ported_unchecked | - | 46 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 46 |
-| `neu/public/neu_lib.f90` | `neu` | ported_unchecked | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 34 | 0 | 0 | 37 |
+| `neu/public/neu_lib.f90` | `neu` | ported_unchecked | kernel_reference_vectors | 71 | 1 | 1 | 0 | 0 | 1 / 0 | 34 | 0 | 0 | 0 | 37 |
 | `num/private/mod_bobyqa.f` | `num` | partial | - | 2,243 | 7 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 2,224 | 19 |
 | `num/private/mod_brent.f90` | `num` | partial | partial | 707 | 3 | 1 | 2 | 0 | 1 / 0 | 193 | 495 | 0 | 0 | 19 |
 | `num/private/mod_dop853.f` | `num` | partial | partial | 836 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 760 | 0 | 42 | 34 |
@@ -562,7 +560,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/mass_utils.f90` | `star` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 | 441 | 0 | 0 | 0 | 153 |
 | `star/private/mesh_adjust.f90` | `star` | partial | partial | 2,889 | 39 | 0 | 29 | 9 | 0 / 0 | 0 | 2,618 | 108 | 53 | 110 |
 | `star/private/mesh_functions.f90` | `star` | partial | partial | 327 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 283 | 0 | 0 | 44 |
-| `star/private/mesh_plan.f90` | `star` | partial | partial | 1,301 | 14 | 2 | 8 | 2 | 0 / 0 | 20 | 1,077 | 26 | 132 | 46 |
+| `star/private/mesh_plan.f90` | `star` | partial | partial | 1,301 | 14 | 3 | 7 | 2 | 0 / 0 | 163 | 934 | 26 | 132 | 46 |
 | `star/private/micro.f90` | `star` | partial | partial | 766 | 12 | 0 | 9 | 3 | 0 / 0 | 0 | 617 | 93 | 0 | 56 |
 | `star/private/mix_info.f90` | `star` | partial | partial | 2,438 | 37 | 1 | 30 | 3 | 0 / 0 | 49 | 2,140 | 84 | 65 | 100 |
 | `star/private/mod_typical_charge.f90` | `star` | partial | partial | 111 | 4 | 1 | 3 | 0 | 0 / 0 | 10 | 41 | 0 | 0 | 60 |
@@ -638,7 +636,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/rsp_eval_eos_and_kap.f90` | `star` | partial | partial | 1,047 | 16 | 0 | 16 | 0 | 0 / 0 | 0 | 972 | 0 | 0 | 75 |
 | `star/private/rsp_lina.f90` | `star` | partial | partial | 1,269 | 3 | 1 | 2 | 0 | 0 / 0 | 55 | 1,170 | 0 | 0 | 44 |
 | `star/private/rsp_relax_env.f90` | `star` | partial | partial | 1,335 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 1,296 | 0 | 0 | 39 |
-| `star/private/rsp_step.f90` | `star` | partial | partial | 3,834 | 53 | 11 | 33 | 7 | 0 / 0 | 679 | 2,374 | 274 | 220 | 287 |
+| `star/private/rsp_step.f90` | `star` | partial | partial | 3,834 | 53 | 13 | 31 | 7 | 2 / 0 | 854 | 2,199 | 274 | 220 | 287 |
 | `star/private/set_flags.f90` | `star` | stub | partial | 806 | 30 | 0 | 13 | 1 | 0 / 0 | 0 | 527 | 5 | 223 | 51 |
 | `star/private/solve_omega_mix.f90` | `star` | kernel_reference_vectors | partial | 669 | 7 | 1 | 3 | 3 | 0 / 0 | 142 | 428 | 66 | 0 | 33 |
 | `star/private/solver_support.f90` | `star` | partial | partial | 1,547 | 21 | 3 | 10 | 8 | 3 / 0 | 121 | 1,221 | 131 | 0 | 74 |

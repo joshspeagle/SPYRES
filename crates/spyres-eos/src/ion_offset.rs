@@ -65,9 +65,6 @@ pub fn compute_ion_offset_from_za(xa: &[f64], z: &[usize], a: &[f64]) -> f64 {
             norm += xa[k] / a[k];
         }
     }
-    if norm == 0.0 {
-        return 0.0;
-    }
     let mut offset_ev = 0.0_f64;
     for k in 0..n {
         let zk = z[k];
@@ -115,9 +112,6 @@ pub fn compute_ion_offset(
                     detail: format!("unknown chem_id {cid}"),
                 })?;
         norm += xk / (entry.z_plus_n as f64);
-    }
-    if norm == 0.0 {
-        return Ok(0.0);
     }
     let mut offset_ev = 0.0_f64;
     for (&xk, &cid) in xa.iter().zip(chem_id.iter()) {

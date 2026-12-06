@@ -7,7 +7,9 @@
 
 use crate::blend_dt::EosConfig;
 use crate::helm::HelmTable;
-use crate::inverse::{brent_safe_zero, eos_dt_get_rho, look_for_brackets};
+use crate::inverse::{
+    brent_safe_zero, eos_dt_get_rho_with_xz, look_for_brackets,
+};
 use crate::types::{
     EosError, EosEvalOutput, I_CHI_RHO, I_CHI_T, I_LN_PGAS,
     NUM_EOS_BASIC_RESULTS,
@@ -15,6 +17,7 @@ use crate::types::{
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{CRAD, KERG, LN10, MP};
 use spyres_math::exp10;
+use spyres_utils::is_bad;
 
 /// Result of a `(P_gas, T)` equation of state evaluation (`eos_pt_get`).
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +86,28 @@ pub fn eos_pt_get_with_linear(
                 detail: e.to_string(),
             }
         })?;
+    if is_bad(comp.xh) || is_bad(comp.xz) {
+        return Err(EosError::InvalidState {
+            context: "eos_pt_get_with_linear",
+            detail: format!(
+                "non-finite composition (X={}, Z={})",
+                comp.xh, comp.xz
+            ),
+        });
+    }
+    let tiny = cfg.free_eos.tiny_fuzz;
+    let mut x = if comp.xh < tiny { 0.0 } else { comp.xh };
+    let z = if comp.xz < tiny { 0.0 } else { comp.xz };
+    if x > 1.0 {
+        if x > 1.0001 {
+            return Err(EosError::InvalidState {
+                context: "eos_pt_get_with_linear",
+                detail: format!("X={x} > 1.0001"),
+            });
+        }
+        x = 1.0;
+    }
+
     let pgas = linear_pgas.unwrap_or_else(|| exp10(log_pgas));
     let t = linear_t.unwrap_or_else(|| exp10(log_t));
     if !(pgas > 0.0 && t > 0.0 && pgas.is_finite() && t.is_finite()) {
@@ -98,10 +123,12 @@ pub fn eos_pt_get_with_linear(
     let log_rho_guess = spyres_math::log10(rho_guess);
     let target_ln_pgas = log_pgas * LN10;
 
-    let inv = eos_dt_get_rho(
+    let inv = eos_dt_get_rho_with_xz(
         ht,
         chem_id,
         xa,
+        x,
+        z,
         log_t,
         I_LN_PGAS as isize,
         target_ln_pgas,

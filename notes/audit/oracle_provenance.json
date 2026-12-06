@@ -1,12 +1,14 @@
 {
- "claims": 516,
- "claims_verified": 504,
+ "claims": 543,
+ "claims_verified": 530,
  "not_counted_only_on_scope_or_precision": [
+  "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 378,
+ "routines_claimed": 397,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+  "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
   "atm/private/atm_irradiated.f90::eval_irradiated",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau",
@@ -66,6 +68,12 @@
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self",
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self",
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real",
   "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
   "chem/public/chem_def.f90::get_nuclide_index",
   "chem/public/chem_def.f90::init_ag_data",
@@ -79,7 +87,13 @@
   "colors/private/hermite_interp.f90::hermite_interp_vector",
   "eos/private/eos_blend.f90::is_contained",
   "eos/private/eos_blend.f90::min_distance_to_polygon",
+  "eos/private/eos_helm_eval.f90::do_convert_helm_results",
+  "eos/private/eoscms_eval.f90::get_CMS_for_eosdt",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_Results",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_for_X",
   "eos/private/eosdt_eval.f90::Get_eosDT_Results",
+  "eos/private/eosdt_eval.f90::Locate_logQ",
+  "eos/private/eosdt_eval.f90::Locate_logT",
   "eos/private/eosdt_eval.f90::get1_for_eosdt",
   "eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt",
   "eos/private/eosdt_eval.f90::get_Rho",
@@ -87,6 +101,7 @@
   "eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt",
   "eos/private/eospc_eval.f90::Get_PC_alfa",
   "eos/private/eospt_eval.f90::Get_PT_Results_using_DT",
+  "eos/private/eospt_eval.f90::Get_eosPT_Results",
   "eos/private/eospt_eval.f90::get_Pgas",
   "eos/private/helm.f90::helmeos2",
   "eos/private/ideal.f90::get_ideal_eos_results",
@@ -176,11 +191,13 @@
   "kap/private/kap_eval.f90::get_kap_Results",
   "math/public/math_lib_crmath.f90::math_init",
   "math/public/math_lib_crmath.f90::pow_r_",
+  "mtx/private/mtx_support.f90::do_band_multiply_xa",
   "mtx/private/mtx_support.f90::do_multiply_xa",
   "mtx/private/my_lapack95.f90::my_getf2",
   "mtx/private/my_lapack95.f90::my_getrs",
   "mtx/public/mtx_lapack95.dek::my_getf2_95",
   "mtx/public/mtx_lapack95.dek::my_getrs_95",
+  "mtx/public/mtx_lib.f90::band_multiply_xa",
   "mtx/public/mtx_lib.f90::multiply_xa",
   "mtx/public/mtx_solve_routines.inc::my_getf2",
   "mtx/public/mtx_solve_routines.inc::my_getrs",
@@ -244,6 +261,7 @@
   "star/private/diffusion_support.f90::get_matrix_coeffs",
   "star/private/eps_mdot.f90::calculate_eps_mdot",
   "star/private/init_model.f90::get_zams_model",
+  "star/private/mesh_plan.f90::do_mesh_plan",
   "star/private/mix_info.f90::update_rotation_mixing_info",
   "star/private/neu.f90::do_neu_for_cell",
   "star/private/overshoot_utils.f90::eval_conv_bdy_Hp",
@@ -251,6 +269,8 @@
   "star/private/paquette_coeffs.f90::initialise_collision_integrals",
   "star/private/paquette_coeffs.f90::paquette_coefficients",
   "star/private/pre_ms_model.f90::pre_ms_f",
+  "star/private/rsp_step.f90::calc_Hp_face",
+  "star/private/rsp_step.f90::calc_Lc",
   "star/private/solve_omega_mix.f90::do_solve_omega_mix",
   "star/private/solver_support.f90::check1_chem",
   "star/private/solver_support.f90::edit_lnR",
@@ -272,6 +292,19 @@
   "turb/public/turb.f90::set_thermohaline"
  ],
  "routines_not_counted": {
+  "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr": [
+   {
+    "failures": [
+     [
+      "precision",
+      "exact entry shows no 0-ULP comparison on a qualifying test path"
+     ]
+    ],
+    "precision": "exact",
+    "reference": "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv",
+    "test": "crates/spyres-eos/tests/eos/parity_1161_oracles.rs"
+   }
+  ],
   "star/private/hydro_chem_eqns.f90::do1_chem_eqns": [
    {
     "failures": [
@@ -366,7 +399,6 @@
   "binary/private/binary_utils.f90::set_angular_momentum_j",
   "binary/public/binary_lib.f90::binary_eval_rlobe",
   "eos/private/eos_helm_eval.f90::get_helm_for_eosdt",
-  "eos/private/eoscms_eval.f90::get_CMS_for_eosdt",
   "eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results",
   "eos/private/eospc_eval.f90::get_PC_for_eosdt",
   "eos/private/eospt_eval.f90::get_T",
