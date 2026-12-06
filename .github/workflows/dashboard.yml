@@ -416,7 +416,7 @@ jobs:
           for attempt in 1 2 3; do
             git fetch origin main
             git checkout -f -B main origin/main
-            PYTHONPATH=src python3 -m spyres.cli dashboard collect-coverage --rust-json "$RUST_JSON" --python-json "$PY_JSON"
+            PYTHONPATH=src python3 -m spyres.cli dashboard collect-coverage --rust-json "$RUST_JSON" --python-json "$PY_JSON" --measured-commit "${{ github.sha }}"
             # The commit these numbers measured; the daily gate compares main
             # with it (#345).
             echo "${{ github.sha }}" > benchmarks/dashboard/coverage_commit.txt
