@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Standalone IEEE-754 hex parity test for `#537` (`hb_2M` model 64 zone 1810
+//! Standalone upstream-derived IEEE-754 hex check for `#537` (`hb_2M` model 64 zone 1810
 //! `d_epsnuc_dlnd` / `d_eps_nuc_drho` on `pp_and_cno_extras.net`).
 //!
 //! Uses only hardcoded IEEE-754 hex constants so no runtime paths or

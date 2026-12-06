@@ -1076,6 +1076,7 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Keeping the code-edit rule*: the raise then waits for an unrelated code change, or invites no-op edits that satisfy the gate while hiding the actual evidence.
   - *Allowing mapping-only raises up to `ported_unverified`*: that tier claims the whole public interface of the file is ported, which a sampled review cannot establish file by file.
 - **Note**: the first record is the `#610b` review (`notes/audit/routine_map_reviews/610b.md`); its `files` list stays empty until the corrected maps are converted.
+- **Note (L28, PR #1166)**: `ported_unverified` was renamed to `ported_unchecked` (`is_verified` -> `is_mesa_checked`, `verified_total` -> `mesa_checked_total`, `pct_verified` -> `pct_mesa_checked`, `all_verified_pct` -> `all_mesa_checked_pct`); earlier `DECISIONS` entries preserve the historical names.
 
 ## DECISIONS #80: An Oracle Claim Names Its MESA Artifact and Is Checked per Routine; Only 0-ULP Evidence Raises the Ceiling (`#563`, `#174`)
 

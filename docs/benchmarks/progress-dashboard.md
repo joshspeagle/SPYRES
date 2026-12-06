@@ -126,19 +126,19 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 - **Python package statement coverage (`pytest --cov`)**: **90.2%** (`32,373` / `35,885` statements across `27` subpackages).
 - **Ignored / skipped tests**: `21` Rust `#[ignore]` ([#143](https://github.com/joshspeagle/SPYRES/issues/143), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#160](https://github.com/joshspeagle/SPYRES/issues/160), [#162](https://github.com/joshspeagle/SPYRES/issues/162), [#286](https://github.com/joshspeagle/SPYRES/issues/286)) and `24` Python `xfail`/`skip` ([#43](https://github.com/joshspeagle/SPYRES/issues/43), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#156](https://github.com/joshspeagle/SPYRES/issues/156), [#161](https://github.com/joshspeagle/SPYRES/issues/161), [#291](https://github.com/joshspeagle/SPYRES/issues/291), [#295](https://github.com/joshspeagle/SPYRES/issues/295), [#340](https://github.com/joshspeagle/SPYRES/issues/340), [#349](https://github.com/joshspeagle/SPYRES/issues/349), [#358](https://github.com/joshspeagle/SPYRES/issues/358), [#402](https://github.com/joshspeagle/SPYRES/issues/402), [#413](https://github.com/joshspeagle/SPYRES/issues/413), [#420](https://github.com/joshspeagle/SPYRES/issues/420), [#433](https://github.com/joshspeagle/SPYRES/issues/433), [#672](https://github.com/joshspeagle/SPYRES/issues/672), [#680](https://github.com/joshspeagle/SPYRES/issues/680); `0` unlinked).
 - **Static & documentation gates**: `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS='-D warnings' cargo doc`, `ruff check`, `ruff format --check`, `mypy --strict`, `mkdocs build --strict`, and MESA `26.4.1` `file:line` citation resolution enforced in CI.
-- **Test classification & listed routine oracles (`W4`, `#563`)**: `144` oracle files, `252` invariant files, `2` regression files (out of `398` test files totaling `2,634` test functions); `0` tracked mislabeled files; `229` / `3423` mapped MESA routines (`6.7%`) have a listed oracle test.
+- **Test classification & listed routine oracles (`W4`, `#563`)**: `138` oracle files, `258` invariant files, `2` regression files (out of `398` test files totaling `2,634` test functions); `0` tracked mislabeled files; `333` / `3423` mapped MESA routines (`9.7%`) have a listed oracle test.
 
 #### Test Classification & Routines with a Listed Oracle Test (W4)
 
 | Module | Oracle Files | Invariant Files | Regression Files | Tracked Mislabeled | Routines with Listed Oracle Test |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `star` | `43` | `103` | `1` | `0` | `20/1197` (`1.7%`) |
-| `binary` | `5` | `17` | `0` | `0` | `0/116` (`0.0%`) |
+| `star` | `41` | `105` | `1` | `0` | `34/1197` (`2.8%`) |
+| `binary` | `5` | `17` | `0` | `0` | `4/116` (`3.4%`) |
 | `astero` | `1` | `11` | `0` | `0` | `0/93` (`0.0%`) |
-| `eos` | `16` | `6` | `0` | `0` | `31/169` (`18.3%`) |
+| `eos` | `16` | `6` | `0` | `0` | `33/169` (`19.5%`) |
 | `kap` | `10` | `2` | `0` | `0` | `1/140` (`0.7%`) |
-| `net` | `7` | `7` | `0` | `0` | `0/119` (`0.0%`) |
-| `rates` | `6` | `1` | `0` | `0` | `0/196` (`0.0%`) |
+| `net` | `4` | `10` | `0` | `0` | `11/119` (`9.2%`) |
+| `rates` | `5` | `2` | `0` | `0` | `13/196` (`6.6%`) |
 | `neu` | `3` | `1` | `0` | `0` | `2/13` (`15.4%`) |
 | `atm` | `4` | `1` | `0` | `0` | `17/43` (`39.5%`) |
 | `turb` | `4` | `3` | `0` | `0` | `6/25` (`24.0%`) |
@@ -147,14 +147,14 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 | `colors` | `3` | `0` | `0` | `0` | `3/52` (`5.8%`) |
 | `num` | `5` | `2` | `0` | `0` | `41/104` (`39.4%`) |
 | `mtx` | `6` | `1` | `0` | `0` | `15/100` (`15.0%`) |
-| `interp_1d` | `4` | `0` | `0` | `0` | `8/37` (`21.6%`) |
+| `interp_1d` | `4` | `0` | `0` | `0` | `9/37` (`24.3%`) |
 | `interp_2d` | `4` | `1` | `0` | `0` | `8/33` (`24.2%`) |
 | `auto_diff` | `1` | `2` | `0` | `0` | `67/534` (`12.5%`) |
 | `math` | `2` | `8` | `0` | `0` | `2/19` (`10.5%`) |
 | `const` | `2` | `0` | `0` | `0` | `-` |
 | `utils` | `0` | `8` | `0` | `0` | `0/27` (`0.0%`) |
-| `gyre` | `8` | `3` | `0` | `0` | `0/283` (`0.0%`) |
-| `adipls` | `3` | `4` | `0` | `0` | `0/46` (`0.0%`) |
+| `gyre` | `8` | `3` | `0` | `0` | `58/283` (`20.5%`) |
+| `adipls` | `3` | `4` | `0` | `0` | `1/46` (`2.2%`) |
 | `plotting` | `0` | `4` | `0` | `0` | `-` |
 | `tooling` | `2` | `64` | `1` | `0` | `-` |
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Exact MESA 26.4.1 IEEE-754 hex oracle parity tests for `spyres-net`.
+//! Standalone upstream-derived IEEE-754 hex checks for `spyres-net`.
 //!
 //! Covers `net_get`, `net_get_symbolic_d_dxdt_dx`, screening modes, pycnonuclear
 //! screening, FL87 triple-alpha and Suzuki flag forwarding, `eval_single_weak_blended`
