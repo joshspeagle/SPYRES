@@ -12,6 +12,7 @@ use crate::types::{
     ATM_TABLE_WD_TAU_25,
 };
 use crate::utils::radiation_pressure;
+use spyres_autodiff::f_min_mesa;
 use spyres_const::LN10;
 use spyres_interp1d::{interp_pm, interp_value};
 use spyres_interp2d::interp_evbicub_prevalidated_db;
@@ -56,7 +57,7 @@ pub struct AtmTableInfo {
 
 /// Embedded atmosphere tables and $E_2(x)$ Steffen spline coefficients.
 pub struct AtmTables {
-    /// 571 $x$ nodes for $E_2(x)$ (`[0.0, 10.0]`).
+    /// 571 $x$ nodes for $E_2(x)$ (`[0.0, 30.0]`).
     pub e2_x: Vec<f64>,
     /// Fitted 1D Steffen cubic spline coefficients for $\log_{10} E_2(x)$.
     pub e2_f: Vec<[f64; 4]>,
@@ -97,18 +98,6 @@ pub fn get_table_values(
     new_logg_in: f64,
     new_teff_in: f64,
 ) -> Result<(f64, f64, f64, f64, f64, f64), AtmError> {
-    if !new_z.is_finite()
-        || new_z < 0.0
-        || !new_logg_in.is_finite()
-        || !new_teff_in.is_finite()
-    {
-        return Err(AtmError::InvalidArgument {
-            context: "get_table_values",
-            detail: format!(
-                "require finite Z >= 0, logg, Teff, got Z={new_z}, logg={new_logg_in}, Teff={new_teff_in}"
-            ),
-        });
-    }
     let ai = AtmTables::builtin().get_info(id)?;
     let nz = ai.nz;
     let nt = ai.nt;
@@ -279,24 +268,10 @@ pub fn eval_table(
     skip_partials: bool,
     teff: f64,
 ) -> Result<AtmEvalOutput, AtmError> {
-    if !l.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || !cgrav.is_finite()
-        || !teff.is_finite()
-        || !z.is_finite()
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || cgrav <= 0.0
-        || teff <= 0.0
-        || z < 0.0
-    {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "eval_table",
-            detail: format!(
-                "require finite L, R, M, cgrav, Teff > 0 and Z >= 0, got L={l}, R={r}, M={m}, Teff={teff}, Z={z}"
-            ),
+            detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
     let g = cgrav * m / (r * r);
@@ -310,14 +285,13 @@ pub fn eval_table(
     let p = pgas + prad;
     let ln_p = spyres_math::log(p);
 
-    if is_bad(ln_p) || is_bad(ln_t) {
-        return Err(AtmError::CallbackError {
-            context: "eval_table",
-            detail: "non-finite lnP or lnT".to_string(),
-        });
-    }
-
     if skip_partials {
+        if is_bad(ln_p) || is_bad(ln_t) {
+            return Err(AtmError::CallbackError {
+                context: "eval_table",
+                detail: "non-finite lnP or lnT".to_string(),
+            });
+        }
         return Ok(AtmEvalOutput {
             ln_t,
             dln_t_dl: 0.0,
@@ -358,6 +332,13 @@ pub fn eval_table(
     let dln_t_dln_r = dt_dln_r / t;
     let dln_t_dln_m = dt_dln_m / t;
 
+    if is_bad(ln_p) || is_bad(ln_t) {
+        return Err(AtmError::CallbackError {
+            context: "eval_table",
+            detail: "non-finite lnP or lnT".to_string(),
+        });
+    }
+
     Ok(AtmEvalOutput {
         ln_t,
         dln_t_dl,
@@ -386,28 +367,16 @@ pub fn get_table_alfa_beta(
     cgrav: f64,
     id: i32,
 ) -> Result<(f64, f64), AtmError> {
-    if !l.is_finite()
-        || !teff.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || !cgrav.is_finite()
-        || l <= 0.0
-        || teff <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || cgrav <= 0.0
-    {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "get_table_alfa_beta",
-            detail: format!(
-                "require finite L, Teff, R, M, cgrav > 0, got L={l}, Teff={teff}, R={r}, M={m}, cgrav={cgrav}"
-            ),
+            detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
-    let ai = AtmTables::builtin().get_info(id)?;
     let g = cgrav * m / (r * r);
     let log_teff = spyres_math::log10(teff);
     let logg = spyres_math::log10(g);
+    let ai = AtmTables::builtin().get_info(id)?;
 
     let ng = ai.ng;
     let logg_max = ai.logg_array[ng - 1];
@@ -440,29 +409,32 @@ pub fn get_table_alfa_beta(
     let log_teff2 = log_teff_max - 0.01;
     let log_teff3 = log_teff_min;
 
-    let alfa = if logg < logg4
-        || logg > logg1
-        || log_teff > log_teff1
-        || log_teff < log_teff3
-    {
+    // `atm/private/atm_table.f90:345-400`: `log_teff3 == log_teff4 == log_teff_min`
+    // and non-finite `log_teff` falls through the `else` branch to `pure_grey` (`1.0`).
+    // `atm_table.o:0x3c8` uses `minsd %xmm1(=1.0), %xmm0(=sqrt)` -> `f_min_mesa(sqrt, 1.0)`.
+    let alfa = if logg < logg4 || logg > logg1 || log_teff > log_teff1 {
         1.0
     } else if log_teff > log_teff2 {
         let c_dy = (log_teff - log_teff2) / (log_teff1 - log_teff2);
         if logg > logg2 {
             let c_dx = (logg - logg2) / (logg1 - logg2);
-            (c_dx * c_dx + c_dy * c_dy).sqrt().min(1.0)
+            f_min_mesa((c_dx * c_dx + c_dy * c_dy).sqrt(), 1.0)
         } else if logg > logg3 {
             c_dy
         } else {
             let c_dx = (logg - logg3) / (logg4 - logg3);
-            (c_dx * c_dx + c_dy * c_dy).sqrt().min(1.0)
+            f_min_mesa((c_dx * c_dx + c_dy * c_dy).sqrt(), 1.0)
         }
-    } else if logg > logg2 {
-        (logg - logg2) / (logg1 - logg2)
-    } else if logg > logg3 {
-        0.0
+    } else if log_teff >= log_teff3 {
+        if logg > logg2 {
+            (logg - logg2) / (logg1 - logg2)
+        } else if logg > logg3 {
+            0.0
+        } else {
+            (logg - logg3) / (logg4 - logg3)
+        }
     } else {
-        (logg - logg3) / (logg4 - logg3)
+        1.0
     };
 
     Ok((alfa, 1.0 - alfa))

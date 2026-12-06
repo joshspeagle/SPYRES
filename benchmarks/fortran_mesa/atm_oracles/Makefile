@@ -51,5 +51,5 @@ generate: $(BIN)
 run: generate
 
 clean:
-	rm -f $(BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod
+	rm -f $(BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod $(BUILD_DIR)/*.smod
 	rmdir $(BUILD_DIR) 2>/dev/null || true
