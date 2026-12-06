@@ -1,11 +1,11 @@
 {
- "claims": 696,
+ "claims": 711,
  "claims_verified": 683,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 544,
+ "routines_claimed": 551,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
@@ -450,6 +450,101 @@
     "precision": "exact",
     "reference": "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv",
     "test": "crates/spyres-eos/tests/eos/parity_1161_oracles.rs"
+   }
+  ],
+  "interp_2d/private/akima760_db.f::do_RGBI3P_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "print",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/private/akima760_db.f::do_RGSF3P_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "print",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/private/bicub_db.f::fvbicub_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ],
+     [
+      "scope",
+      "no #[test] function reaches both a call to ['eval_fvbicub_strict', 'interp_evbicub_prevalidated_db'] and the reference data"
+     ]
+    ],
+    "precision": "exact",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/private/bicub_db.f::herm2xy_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "exact",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/private/bicub_db.f::zonfind_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "exact",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/public/interp_2d_lib_db.f90::interp_rgbi3p_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "print",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+   }
+  ],
+  "interp_2d/public/interp_2d_lib_db.f90::interp_rgsf3p_db": [
+   {
+    "failures": [
+     [
+      "origin",
+      "'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header"
+     ]
+    ],
+    "precision": "print",
+    "reference": "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+    "test": "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
    }
   ],
   "star/private/hydro_chem_eqns.f90::do1_chem_eqns": [

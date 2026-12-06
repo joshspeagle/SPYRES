@@ -24,8 +24,8 @@
 //! # Grid Lookup Complexity
 //!
 //! When `ilinx` or `iliny` is `true`, cell lookup uses $O(1)$ direct index
-//! calculation with adjacent-knot verification; otherwise, it falls back to
-//! $O(\log N)$ binary search via `slice::partition_point`.
+//! calculation with adjacent-knot verification; otherwise, it uses the exact
+//! `zonfind_db` binary search (`interp_2d/private/bicub_db.f:3397-3485`).
 
 use crate::spline1d::splinck_db;
 use crate::{BicubicEval, Interp2dError};
@@ -150,16 +150,57 @@ pub fn herm2xy_prevalidated_db(
     Ok((i, j, xparam, yparam, hx, hxi, hy, hyi))
 }
 
+/// Ports upstream `zonfind_db` (`interp_2d/private/bicub_db.f:3397-3485`)
+/// starting from an uncached search (`i1 = 1`, `i2 = nx - 1`), returning the
+/// 0-based cell index `k` satisfying `axis[k] <= val <= axis[k + 1]`.
+///
+/// Preserves Fortran's exact midpoint `(i1 + i2) / 2` order and tie-breaking
+/// rule so exact-knot left/right interval selection matches MESA `26.4.1`
+/// bit-for-bit. Requires `axis.len() >= 2` and `axis[0] <= val <= axis[n - 1]`.
+///
+/// # Panics
+///
+/// Panics if `axis.len() < 2`.
+#[must_use]
+#[inline]
+pub fn zonfind_db(axis: &[f64], val: f64) -> usize {
+    assert!(
+        axis.len() >= 2,
+        "zonfind_db requires at least 2 axis points"
+    );
+    let mut i1 = 1_usize;
+    let mut i2 = axis.len() - 1;
+    loop {
+        if i1 == i2 {
+            return i1 - 1;
+        }
+        // Exact integer bisection `(i1 + i2) / 2` from `zonfind_db`
+        // (`interp_2d/private/bicub_db.f:3470`); do not rewrite tie structure.
+        #[allow(clippy::manual_midpoint)]
+        let ii = (i1 + i2) / 2;
+        if val < axis[ii - 1] {
+            i2 = ii.saturating_sub(1).max(i1);
+        } else if val > axis[ii] {
+            i1 = ii + 1;
+        } else {
+            return ii - 1;
+        }
+    }
+}
+
 /// Locates the 0-based cell index along `axis` in $O(1)$ for uniform grids or
-/// $O(\log N)$ via binary search for non-uniform grids.
+/// $O(\log N)$ via [`zonfind_db`] for non-uniform grids.
 #[inline]
 fn locate_axis_cell(axis: &[f64], val: f64, uniform: bool) -> usize {
     let n = axis.len();
     let nm = n - 1;
     if uniform {
-        let raw =
-            ((nm as f64) * (val - axis[0]) / (axis[nm] - axis[0])) as usize;
-        let mut idx = raw.min(nm - 1);
+        // Match `bicub_db.f:2132,2152`: Fortran adds `1` after promoting `nm` to
+        // `f64`, then truncates (`cvttsd2si`) and clamps `min(nxm)`.
+        let ii = (1.0_f64
+            + (nm as f64) * (val - axis[0]) / (axis[nm] - axis[0]))
+            as usize;
+        let mut idx = ii.min(nm).saturating_sub(1);
         if val < axis[idx] && idx > 0 {
             idx -= 1;
         } else if val > axis[idx + 1] && idx + 1 < nm {
@@ -167,14 +208,7 @@ fn locate_axis_cell(axis: &[f64], val: f64, uniform: bool) -> usize {
         }
         idx
     } else {
-        let pos = axis.partition_point(|&xk| xk < val);
-        if pos == 0 {
-            0
-        } else if pos >= n {
-            nm - 1
-        } else {
-            pos - 1
-        }
+        zonfind_db(axis, val)
     }
 }
 
@@ -534,4 +568,38 @@ pub fn interp_evbicub_mask_db(
         }
     }
     Ok(fval)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{locate_axis_cell, zonfind_db};
+
+    #[test]
+    fn test_zonfind_db_matches_mesa_binary_search_order_and_ties() {
+        let axis6 = [-1.0_f64, -0.5, 0.0, 0.7, 1.8, 3.5];
+        // n=6 => i1=1, i2=5 -> ii=3 checks axis[2]=0.0, axis[3]=0.7;
+        // knot 1 (-0.5) lands LEFT [0,1]; knot 2 (0.0) & 3 (0.7) land on 2; knot 4 (1.8) -> 3.
+        let expected6 = [0usize, 0, 2, 2, 3, 4];
+        for (k, &exp) in expected6.iter().enumerate() {
+            assert_eq!(zonfind_db(&axis6, axis6[k]), exp, "axis6 knot {k}");
+        }
+
+        let axis2 = [10.0_f64, 20.0];
+        assert_eq!(zonfind_db(&axis2, 10.0), 0);
+        assert_eq!(zonfind_db(&axis2, 20.0), 0);
+
+        // ATM 82-knot Teff grid picks RIGHT [5500, 5750] (idx=14) on Teff=5500.0 (idx=14).
+        let mut teff = Vec::with_capacity(82);
+        for j in 0..21_i32 {
+            teff.push(2000.0 + 250.0 * f64::from(j));
+        }
+        for j in 21..51_i32 {
+            teff.push(7500.0 + 500.0 * f64::from(j - 21));
+        }
+        for j in 51..82_i32 {
+            teff.push(23000.0 + 900.0 * f64::from(j - 51));
+        }
+        assert_eq!(zonfind_db(&teff, 5500.0), 14);
+        assert_eq!(locate_axis_cell(&teff, 5500.0, false), 14);
+    }
 }

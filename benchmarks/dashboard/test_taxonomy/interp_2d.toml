@@ -37,6 +37,43 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs"
+language = "rust"
+module = "interp_2d"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv (libinterp_2d.a zonfind_db/bicub_db/bipm_db/akima760_db, #1255)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/interp2d_zonfind_oracles.toml"
+precision = "exact"
+routines = [
+  "interp_2d/private/bicub_db.f::do_mkbicub_db",
+  "interp_2d/private/bicub_db.f::evbicub_db",
+  "interp_2d/private/bicub_db.f::fvbicub_db",
+  "interp_2d/private/bicub_db.f::herm2xy_db",
+  "interp_2d/private/bicub_db.f::zonfind_db",
+  "interp_2d/private/bipm_db.f90::do_evbipm_db",
+  "interp_2d/private/bipm_db.f90::do_mkbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/interp2d_zonfind_oracles.toml"
+precision = "print"
+tolerance = "1e-14"
+routines = [
+  "interp_2d/private/akima760_db.f::do_RGBI3P_db",
+  "interp_2d/private/akima760_db.f::do_RGSF3P_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_rgbi3p_db",
+  "interp_2d/public/interp_2d_lib_db.f90::interp_rgsf3p_db",
+]
+
+[[tests]]
 path = "crates/spyres-interp2d/tests/interp2d_numerics_mode_test/main.rs"
 language = "rust"
 module = "interp_2d"

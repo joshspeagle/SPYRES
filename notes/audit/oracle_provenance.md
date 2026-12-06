@@ -6,12 +6,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 696 |
+| Claims (test, reference, routine) | 711 |
 | Claims verified | 683 |
-| Routines claimed | 544 |
+| Routines claimed | 551 |
 | Routines verified exact (0 ULP) | 430 |
 | Routines verified at print precision only | 111 |
-| Routines not counted | 3 |
+| Routines not counted | 10 |
 | Not counted only because of `scope` or `precision` | 2 |
 
 ## Routines claimed but not counted
@@ -19,6 +19,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | Routine | Test | Reference | Failing checks |
 | :--- | :--- | :--- | :--- |
 | `eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr` | `crates/spyres-eos/tests/eos/parity_1161_oracles.rs` | `benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv` | `precision`: exact entry shows no 0-ULP comparison on a qualifying test path |
+| `interp_2d/private/akima760_db.f::do_RGBI3P_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
+| `interp_2d/private/akima760_db.f::do_RGSF3P_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
+| `interp_2d/private/bicub_db.f::fvbicub_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header; `scope`: no #[test] function reaches both a call to ['eval_fvbicub_strict', 'interp_evbicub_prevalidated_db'] and the reference data |
+| `interp_2d/private/bicub_db.f::herm2xy_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
+| `interp_2d/private/bicub_db.f::zonfind_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_rgbi3p_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
+| `interp_2d/public/interp_2d_lib_db.f90::interp_rgsf3p_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
 | `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | `crates/spyres-star/tests/micro/equ_he3_parity.rs` | `mesa_stepdumps:mesa_stepdumps/star/1.3M_ms_high_Z.stepdump` | `consts`: embedded values need a committed repository reference, not a bundle member |
 | `star/private/rsp_lina.f90::do_LINA` | `crates/spyres-star/tests/rsp/rsp_parity.rs` | `tests/fixtures/golden/rsp/lina_26_4_1.tsv` | `scope`: no #[test] function reaches both a call to ['do_lina'] and the reference data |
 
