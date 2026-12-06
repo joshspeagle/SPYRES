@@ -131,8 +131,8 @@ impl IonTableGrid {
     /// Checked Stage 2 interpolation in $X$ at fixed `iz` (`Get_ion_for_X`).
     ///
     /// # Errors
-    /// Returns [`IonError::InvalidInput`] if `x` is `NaN`, matching the `#43`
-    /// guard against `Get_ion_for_X`'s `ix_hi = -1` abort.
+    /// Returns [`IonError::InvalidInput`] if `x` is `NaN` (`#43`, `#1242`,
+    /// where upstream `Get_ion_for_X` aborts with `ix_hi = -1`).
     pub fn try_eval_for_x(
         &self,
         iz: usize,
@@ -142,7 +142,7 @@ impl IonTableGrid {
         if x.is_nan() {
             return Err(IonError::InvalidInput {
                 context: "Get_ion_for_X",
-                detail: "X must not be NaN (#43)".to_string(),
+                detail: "X must not be NaN (#43, #1242)".to_string(),
             });
         }
         Ok(self.eval_for_x(iz, x, qt))
@@ -154,7 +154,7 @@ impl IonTableGrid {
     /// (`X <= 0.2`) and high-$X$ (`X >= X[num_xs - 2]`) boundaries, and a
     /// 4-point blended quadratic-cubic stencil across interior intervals.
     #[must_use]
-    pub fn eval_for_x<T: IonScalar>(
+    fn eval_for_x<T: IonScalar>(
         &self,
         iz: usize,
         x: T,

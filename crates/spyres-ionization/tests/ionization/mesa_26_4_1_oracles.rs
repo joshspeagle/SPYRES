@@ -357,16 +357,7 @@ fn verify_stage1_and_stage2_and_stage3(
         let lr = row_f64(inp["logRho"]);
         let lt = row_f64(inp["logT"]);
         let qt = grid.prepare_qt_basis(lr, lt);
-        let res = grid.eval_for_x(iz, x, &qt);
-        let res_checked =
-            grid.try_eval_for_x(iz, x, &qt).expect("finite X succeeds");
-        for (k, (&a, &b)) in res.iter().zip(res_checked.iter()).enumerate() {
-            assert_eq!(
-                a.to_bits(),
-                b.to_bits(),
-                "X {cid} checked mismatch k={k}"
-            );
-        }
+        let res = grid.try_eval_for_x(iz, x, &qt).expect("finite X succeeds");
         verify_vec28(&format!("X {cid}"), &res, &x_out[cid], consumed);
         consume_group(consumed, &x_in, cid);
     }
@@ -391,9 +382,9 @@ fn verify_stage1_and_stage2_and_stage3(
                 assert_eq!(a.to_bits(), b.to_bits(), "interp2_z {cid} k={k}");
             }
         } else if (1.0e-6..=ION_ZS[2]).contains(&z) {
-            let r0 = grid.eval_for_x(0, x_clamped, &qt);
-            let r1 = grid.eval_for_x(1, x_clamped, &qt);
-            let r2 = grid.eval_for_x(2, x_clamped, &qt);
+            let r0 = grid.try_eval_for_x(0, x_clamped, &qt).expect("finite X");
+            let r1 = grid.try_eval_for_x(1, x_clamped, &qt).expect("finite X");
+            let r2 = grid.try_eval_for_x(2, x_clamped, &qt).expect("finite X");
             let rq = quad_3pt(ION_ZS[1] - ION_ZS[0], z, &r0, &r1, &r2);
             for (k, (&a, &b)) in res.iter().zip(rq.iter()).enumerate() {
                 assert_eq!(a.to_bits(), b.to_bits(), "quad_3pt {cid} k={k}");

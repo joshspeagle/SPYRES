@@ -6340,14 +6340,14 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
 evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
-notes = "8/8 routines full with 0-ULP libionization.a hex/edge oracle parity (#1154, #1277): Locate_logQ/Locate_logT use fortran_cvttsd2si+1 overflow/NaN clamping (DECISIONS #108) while retaining #43 validate_eval_axes (#1242), Get_ion_Results preserves exact -1/-2/-3 ierr precedence via IonError::mesa_ierr and allows unused non-finite log10_rho/log10_t when positive finite Rho/T are passed, Get_ion_for_X matches c1 unary-negation -0.0 and exposes try_eval_for_x (#43 on NaN), and Get_ion_ZResults preserves x86 quiet-NaN bits explicitly."
+notes = "8/8 routines full with 0-ULP libionization.a hex/edge oracle parity (#1154, #1277): Locate_logQ/Locate_logT use fortran_cvttsd2si+1 overflow/NaN clamping (DECISIONS #108) while retaining #43 validate_eval_axes (#1242), Get_ion_Results preserves exact -1/-2/-3 ierr precedence via IonError::mesa_ierr and allows unused non-finite log10_rho/log10_t when positive finite Rho/T are passed, Get_ion_for_X matches c1 unary-negation -0.0 and exposes fallible try_eval_for_x (#43, #1242 on NaN) with private eval_for_x, and Get_ion_ZResults preserves x86 quiet-NaN bits explicitly."
 [files.routine_map]
 "Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::do_ion_interpolations+IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval+IonTableGrid::eval_generic"
 "Get_ion_XTable_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_ZResults" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_generic+quad_3pt"
 "Get_ion_ZResults::do_interp2" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::interp2_z"
-"Get_ion_for_X" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_for_x+IonTableGrid::try_eval_for_x+quad_3pt"
+"Get_ion_for_X" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::try_eval_for_x+quad_3pt"
 "Locate_logQ" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
 "Locate_logT" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
 
