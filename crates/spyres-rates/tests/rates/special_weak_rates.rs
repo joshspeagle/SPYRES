@@ -92,7 +92,7 @@ fn ecapture_stop_condition_zeta_above_minus_beta_is_an_error_884() {
         CoulombVsOption::None,
     );
     with_numerics_mode(NumericsMode::Strict, || {
-        let cc = coulomb_set_context(1.0e9, 1.0e10, 11.0, 24.0);
+        let cc = coulomb_set_context(1.0e9, 1.0e10, 9.0, 10.0, 11.0, 24.0, 0.0);
         // eta_k = 50 at T9 = 1 passes the `eta < 2*beta` gate (beta ~ 5.9).
         let err = sw
             .eval_reaction(&cc, "na24", "ne24", 1.0, 50.0, 0.0, 0.0)
@@ -113,7 +113,7 @@ fn ecapture_stop_condition_zeta_below_beta_is_an_error_884() {
     .expect("decay tables");
     let sw = special(tables, CoulombMuiOption::None, CoulombVsOption::None);
     with_numerics_mode(NumericsMode::Strict, || {
-        let cc = coulomb_set_context(1.0e9, 1.0e10, 11.0, 24.0);
+        let cc = coulomb_set_context(1.0e9, 1.0e10, 9.0, 10.0, 11.0, 24.0, 0.0);
         let err = sw
             .eval_reaction(&cc, "ne24", "na24", 1.0, 50.0, 0.0, 0.0)
             .expect_err("eval_psi.f90:114 stop must be an error");
@@ -131,7 +131,7 @@ fn ecapture_leaves_weaklib_values_when_not_degenerate_or_not_listed() {
         CoulombVsOption::None,
     );
     with_numerics_mode(NumericsMode::Strict, || {
-        let cc = coulomb_set_context(1.0e9, 1.0e10, 11.0, 24.0);
+        let cc = coulomb_set_context(1.0e9, 1.0e10, 9.0, 10.0, 11.0, 24.0, 0.0);
         // `if (eta < 2*beta) return` (`eval_ecapture.f90:114`): eta_k = 0
         // gives eta = beta < 2*beta, so even the stop-condition pair is
         // never evaluated.
@@ -159,7 +159,7 @@ fn ecapture_pair_without_states_entry_is_an_error() {
     .expect("tables");
     let sw = special(tables, CoulombMuiOption::None, CoulombVsOption::None);
     with_numerics_mode(NumericsMode::Strict, || {
-        let cc = coulomb_set_context(1.0e9, 1.0e10, 11.0, 24.0);
+        let cc = coulomb_set_context(1.0e9, 1.0e10, 9.0, 10.0, 11.0, 24.0, 0.0);
         let err = sw
             .eval_reaction(&cc, "na24", "ne24", 1.0, 50.0, 0.0, 0.0)
             .expect_err("missing rhs states must be an error");
@@ -222,7 +222,10 @@ fn special_weak_rates_match_mesa_26_4_1_rates_test_output() {
         .expect("eos_dt_get");
         let eta = eos.res[I_ETA];
         let t9 = temp * 1.0e-9;
-        let cc = coulomb_set_context(temp, rho, zbar, abar);
+        let z_sq_bar = abar * (ya[0] * 100.0_f64 + ya[1] * 144.0_f64);
+        let cc = coulomb_set_context(
+            temp, rho, 8.3_f64, 9.8_f64, zbar, abar, z_sq_bar,
+        );
         // `aic.states` / `aic.transitions` list the same `mg24` / `na24`
         // levels and transitions as upstream `rates/test/test_special.*`.
         let sw = special(

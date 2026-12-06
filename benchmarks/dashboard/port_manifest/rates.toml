@@ -80,7 +80,7 @@ routine_map_partial = ["do_eval_weak_reaction_info", "do_eval_weaklib_reaction_i
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 2 partial, 1 N/A, 0 unmapped."
 [files.routine_map]
 "do_eval_weak_reaction_info" = "crates/spyres-net/src/weak_eval.rs::eval_single_weak_blended+eval_single_weak_blended_with_table+eval_weak_blended_no_special"
-"do_eval_weaklib_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_pair+eval_weak_reaction_with_table"
+"do_eval_weaklib_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_pair+try_eval_weak_reaction_with_table"
 
 [[files]]
 upstream_path = "rates/private/load_ecapture.f90"
@@ -574,10 +574,10 @@ routine_map_partial = [
 ]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 5 partial, 4 N/A, 1 unmapped."
 [files.routine_map]
-"interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::eval_suzuki_one"
-"interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d"
+"interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::try_eval_suzuki_one"
+"interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_suzuki_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location"
-"interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d"
+"interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "private_load_suzuki_tables" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::parse_builtin"
 
 [[files]]
@@ -608,10 +608,10 @@ routine_map_partial = [
 ]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 3 N/A, 5 unmapped."
 [files.routine_map]
-"interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::eval_weaklib_one"
-"interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d"
+"interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::try_eval_weaklib_one"
+"interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location"
-"interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d"
+"interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 
 [[files]]
 upstream_path = "rates/public/rates_def.f90"

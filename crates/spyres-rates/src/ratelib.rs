@@ -32,13 +32,15 @@ fn rnacre(
 ) -> f64 {
     let aa =
         a0 * tf.t9i23 * spyres_math::exp(-a1 * tf.t9i13 - tf.t92 * (a2 * a2));
-    let bb = (1.0
+    let mut bb = 1.0
         + b0 * tf.t9
         + b1 * tf.t92
         + b2 * tf.t93
         + b3 * tf.t94
-        + b4 * tf.t95)
-        .max(0.0);
+        + b4 * tf.t95;
+    if bb < 0.0 {
+        bb = 0.0;
+    }
     let cc = c0 * tf.t9i32 * spyres_math::exp(-c1 * tf.t9i);
     let dd = d0 * tf.t9i32 * spyres_math::exp(-d1 * tf.t9i);
     let ee = e0 * spyres_math::pow(tf.t9, e1) * spyres_math::exp(-e2 * tf.t9i);
@@ -126,7 +128,10 @@ fn rate_c12ag_nacre(tf: &TFactors) -> (f64, f64) {
     let aa1 = 6.66e7
         * tf.t9i2
         * spyres_math::exp(-32.123 * tf.t9i13 - tf.t92 / (4.6 * 4.6));
-    let bb1 = (1.0 + 2.54 * tf.t9 + 1.04 * tf.t92 - 0.226 * tf.t93).max(0.0);
+    let mut bb1 = 1.0 + 2.54 * tf.t9 + 1.04 * tf.t92 - 0.226 * tf.t93;
+    if bb1 < 0.0 {
+        bb1 = 0.0;
+    }
     let cc1 = 1.39e3 * tf.t9i32 * spyres_math::exp(-28.930 * tf.t9i);
     let term_e1 = aa1 * bb1 + cc1;
 
@@ -170,40 +175,46 @@ fn rate_c12c12_fxt_multi(tf: &TFactors) -> (f64, f64) {
         (bp, bp)
     };
     let fr1 = aa * b24n;
-    let rr1 = if tf.t9 > 0.1 {
-        3.93 * spyres_math::exp(30.16100515 * tf.t9i) * fr1
+    let rev1 = if tf.t9 > 0.1 {
+        3.93 * spyres_math::exp(30.16100515 * tf.t9i)
     } else {
         0.0
     };
+    let rr1 = rev1 * fr1;
     let fr2 = aa * b24p;
-    let rr2 = if tf.t9 > 0.1 {
-        3.93 * spyres_math::exp(-25.98325915 * tf.t9i) * fr2
+    let rev2 = if tf.t9 > 0.1 {
+        3.93 * spyres_math::exp(-25.98325915 * tf.t9i)
     } else {
         0.0
     };
+    let rr2 = rev2 * fr2;
     let fr3 = aa * b24a;
-    let rr3 = if tf.t9 > 0.1 {
-        2.42 * spyres_math::exp(-53.576110995 * tf.t9i) * fr3
+    let rev3 = if tf.t9 > 0.1 {
+        2.42 * spyres_math::exp(-53.576110995 * tf.t9i)
     } else {
         0.0
     };
+    let rr3 = rev3 * fr3;
     (fr3 + fr1 + fr2, rr3 + rr1 + rr2)
 }
 
 #[inline]
 fn rate_c12o16_fxt(tf: &TFactors) -> (f64, f64) {
-    if tf.t9 < LOW_T9_CUTOFF || tf.t9 < 0.5 {
+    if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let t9a = tf.t9 / (1.0 + 0.055 * tf.t9);
-    let t9a13 = spyres_math::pow(t9a, ONE_THIRD);
-    let t9a23 = t9a13 * t9a13;
-    let t9a56 = spyres_math::pow(t9a, FIVE_SIXTHS);
-    let aa = spyres_math::exp(-0.18 * t9a * t9a);
-    let bb = 1.06e-3 * spyres_math::exp(2.562 * t9a23);
-    let cc = aa + bb;
-    let term =
-        1.72e31 * t9a56 * tf.t9i32 * spyres_math::exp(-106.594 / t9a13) / cc;
+    let term = if tf.t9 >= 0.5 {
+        let t9a = tf.t9 / (1.0 + 0.055 * tf.t9);
+        let t9a13 = spyres_math::pow(t9a, ONE_THIRD);
+        let t9a23 = t9a13 * t9a13;
+        let t9a56 = spyres_math::pow(t9a, FIVE_SIXTHS);
+        let aa = spyres_math::exp(-0.18 * t9a * t9a);
+        let bb = 1.06e-3 * spyres_math::exp(2.562 * t9a23);
+        let cc = aa + bb;
+        1.72e31 * t9a56 * tf.t9i32 * spyres_math::exp(-106.594 / t9a13) / cc
+    } else {
+        0.0
+    };
     (term, 0.0)
 }
 
@@ -243,7 +254,10 @@ fn rate_c13pg_nacre(tf: &TFactors) -> (f64, f64) {
         tf, 9.57e7, 13.72, 1.0, 3.56, 0.0, 0.0, 0.0, 0.0, 1.50e6, 5.930, 0.0,
         0.0, 6.83e5, -0.864, 12.057,
     );
-    let bb = (2.070 * spyres_math::exp(-37.938 * tf.t9i)).min(1.0);
+    let mut bb = 2.070 * spyres_math::exp(-37.938 * tf.t9i);
+    if bb > 1.0 {
+        bb = 1.0;
+    }
     let term = gs * (1.0 - bb);
     let rev = rnacre_rev(tf, 1.190e10, 87.619);
     (term, rev * term)
@@ -458,8 +472,10 @@ fn rate_ne20pg_nacre(tf: &TFactors) -> (f64, f64) {
         + 6.76e4
             * spyres_math::pow(tf.t9, -0.641)
             * spyres_math::exp(-11.922 * tf.t9i);
-    let bb =
-        (7.929 * spyres_math::exp(-20.108 * tf.t9i - 0.327 * tf.t9)).min(1.0);
+    let mut bb = 7.929 * spyres_math::exp(-20.108 * tf.t9i - 0.327 * tf.t9);
+    if bb > 1.0 {
+        bb = 1.0;
+    }
     let term = gs * (1.0 - bb);
     let rev = 4.637e9 * tf.t932 * spyres_math::exp(-28.214 * tf.t9i);
     (term, rev * term)
@@ -544,8 +560,10 @@ fn rate_o18pa_nacre(tf: &TFactors) -> (f64, f64) {
         -0.378,
         6.395,
     );
-    let bb =
-        (1.968 * spyres_math::exp(-25.673 * tf.t9i - 0.083 * tf.t9)).min(1.0);
+    let mut bb = 1.968 * spyres_math::exp(-25.673 * tf.t9i - 0.083 * tf.t9);
+    if bb > 1.0 {
+        bb = 1.0;
+    }
     let term = gs * (1.0 - bb);
     let rev = rnacre_rev(tf, 1.660e-1, 46.192);
     (term, rev * term)

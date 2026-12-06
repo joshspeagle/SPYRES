@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use spyres_const::MISSING_VALUE;
 use spyres_interp1d::{interp_pm, interp_value_and_slope, CubicCoeffs};
 use spyres_utils::is_bad;
 
@@ -401,6 +402,16 @@ pub fn eval_reaction_raw(
         2 => Ok(-1.0),
         3..=28 => {
             let (fr, rr) = eval_analytic_rate(info.op_code, tf);
+            if fr < 0.0
+                || rr < 0.0
+                || fr == MISSING_VALUE
+                || rr == MISSING_VALUE
+            {
+                return Err(RatesError::InvalidTableData(format!(
+                    "invalid or missing raw rate for '{}' (op_code {}): fr={fr}, rr={rr}",
+                    info.name, info.op_code
+                )));
+            }
             Ok(if info.is_reverse { rr } else { fr })
         }
         29 => {
