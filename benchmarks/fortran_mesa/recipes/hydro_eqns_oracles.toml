@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Declarative MESA 26.4.1 oracle recipe (W2-star-1b, #1247).
+# Declarative MESA 26.4.1 oracle recipe (#1247).
 
 schema_version = 1
 

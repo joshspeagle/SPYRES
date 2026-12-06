@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and run the MESA 26.4.1 hydro equations, Riemann, eps_grav, and RTI
-# oracle generator (`W2-star-1b`, #1247).
+# oracle generator (#1247).
 #
 # Prerequisites:
 #   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)

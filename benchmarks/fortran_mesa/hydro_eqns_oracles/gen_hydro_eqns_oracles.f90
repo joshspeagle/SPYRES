@@ -1,6 +1,6 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Generate IEEE-754 hex reference vectors against compiled MESA 26.4.1 (`libstar.a`)
-! for W2-star-1b (#1247):
+! for `star` hydro equations (#1247):
 !   - eps_grav.f90
 !   - hydro_eqns.f90
 !   - hydro_energy.f90
@@ -602,7 +602,7 @@ contains
       integer :: idx
       call emit_real(cid, role, trim(prefix)//'_val', ad%val)
       do idx = 1, 33
-         if (ad%d1Array(idx) /= 0d0 .or. (ad%d1Array(idx) /= ad%d1Array(idx))) then
+         if (transfer(ad%d1Array(idx), 0_int64) /= 0_int64 .or. (ad%d1Array(idx) /= ad%d1Array(idx))) then
             call emit_real(cid, role, idx1(trim(prefix)//'_d1_', idx - 1), ad%d1Array(idx))
          end if
       end do

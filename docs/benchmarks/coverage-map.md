@@ -9,9 +9,9 @@ Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and b
 
 | Denominator Scope | Upstream Lines | Ported (Unchecked) | Compared Against MESA `26.4.1` | Notes |
 | :--- | ---: | ---: | ---: | :--- |
-| Core engines (`star` + `star_data` + `binary` + `astero`) | 144,952 | 0 (0.0%) | 6,467 (4.5%) | Excludes stub (`6,378`) and partial (`120,911`) lines |
-| All `26` MESA `26.4.1` modules (incl. `gyre`, `adipls`, `stella`, `plotting`) | 497,703 | 3,560 (0.7%) | 6,467 (1.3%) | Full upstream MESA denominator (`notes/SCOPE.md`) |
-| In-scope `v0.1.0` modules (excl. `stella` `#172` and `plotting` `#173`) | 399,854 | 3,560 (0.9%) | 6,467 (1.6%) | Excludes deferred `stella` (`62,117` LOC) and N/A `plotting` |
+| Core engines (`star` + `star_data` + `binary` + `astero`) | 144,952 | 632 (0.4%) | 5,835 (4.0%) | Excludes stub (`6,378`) and partial (`120,911`) lines |
+| All `26` MESA `26.4.1` modules (incl. `gyre`, `adipls`, `stella`, `plotting`) | 497,703 | 4,192 (0.8%) | 5,835 (1.2%) | Full upstream MESA denominator (`notes/SCOPE.md`) |
+| In-scope `v0.1.0` modules (excl. `stella` `#172` and `plotting` `#173`) | 399,854 | 4,192 (1.0%) | 5,835 (1.5%) | Excludes deferred `stella` (`62,117` LOC) and N/A `plotting` |
 | Deferred post-`v0.1.0` scope (`stella`, `#172`) | 62,117 (`238` routines) | 0 (0.0%) | 0 (0.0%) | In-scope post-`v0.1.0` target (`deferred_scope`); never N/A or unmapped |
 | Out-of-scope N/A routines (`port_status_na.toml`) | 39,867 routine lines (`1,233` routines) | N/A | N/A | `plotting` (`#173`), `const` init, `star_data` globals, and Fortran I/O/debug |
 | Pre-rebaseline non-plotting `star`+`binary`+`astero` audit (`0b2e6bb`) | 134,940 | 21,493 `PORTED` (16%) / 66,685 `PARTIAL` (49%) | not compared pre-audit | `17%` `STUB` (23,259 LOC), `17%` `ABSENT` (23,503 LOC) |
@@ -22,7 +22,7 @@ Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and b
 
 | Module | Upstream LOC | Absent | Stub | Partial | Ported (Unchecked) | LOC With MESA Evidence | Deferred (#172) | Deferred Routines | N/A Routines | % Ported | % With MESA Evidence |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 120,509 | 7,742 | 6,378 | 99,922 | 0 | 6,467 | 0 | 0 | 324 | 5.4% | 5.4% |
+| `star` | 120,509 | 7,742 | 6,378 | 99,922 | 632 | 5,835 | 0 | 0 | 324 | 5.4% | 4.8% |
 | `star_data` | 4,870 | 34 | 0 | 4,836 | 0 | 0 | 0 | 0 | 5 | 0.0% | 0.0% |
 | `binary` | 11,638 | 2,691 | 0 | 8,947 | 0 | 0 | 0 | 0 | 24 | 0.0% | 0.0% |
 | `astero` | 7,935 | 729 | 0 | 7,206 | 0 | 0 | 0 | 0 | 40 | 0.0% | 0.0% |
@@ -48,9 +48,9 @@ Progress is tracked by **upstream MESA `26.4.1` lines by manifest status** and b
 | `adipls` | 30,923 | 18,636 | 0 | 12,287 | 0 | 0 | 0 | 0 | 32 | 0.0% | 0.0% |
 | `stella` | 62,117 | 62,117 | 0 | 0 | 0 | 0 | 62,117 | 238 | 0 | 0.0% | 0.0% |
 | `plotting` | 35,732 | 35,732 | 0 | 0 | 0 | 0 | 0 | 0 | 559 | 0.0% | 0.0% |
-| **Core Engine Subtotal** | **144,952** | **11,196** | **6,378** | **120,911** | **0** | **6,467** | **0** | **0** | **393** | **4.5%** | **4.5%** |
-| **In-Scope v0.1.0 Subtotal (excl. #172 & #173)** | **399,854** | **97,523** | **6,378** | **285,926** | **3,560** | **6,467** | **0** | **0** | **674** | **2.5%** | **1.6%** |
-| **All 26 Modules Total** | **497,703** | **195,372** | **6,378** | **285,926** | **3,560** | **6,467** | **62,117** | **238** | **1,233** | **2.0%** | **1.3%** |
+| **Core Engine Subtotal** | **144,952** | **11,196** | **6,378** | **120,911** | **632** | **5,835** | **0** | **0** | **393** | **4.5%** | **4.0%** |
+| **In-Scope v0.1.0 Subtotal (excl. #172 & #173)** | **399,854** | **97,523** | **6,378** | **285,926** | **4,192** | **5,835** | **0** | **0** | **674** | **2.5%** | **1.5%** |
+| **All 26 Modules Total** | **497,703** | **195,372** | **6,378** | **285,926** | **4,192** | **5,835** | **62,117** | **238** | **1,233** | **2.0%** | **1.2%** |
 
 ## Namelist Controls & Defaults Alignment
 

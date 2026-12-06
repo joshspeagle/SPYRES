@@ -9889,11 +9889,11 @@ upstream_path = "star/private/eps_grav.f90"
 module = "star"
 upstream_lines = 408
 upstream_sha256 = "9f76d4460b067e0dd485628664cf5d63afc6ea4bee52287a5c967d611be89726"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/eps_grav.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/hydro_solver/hydro_parity_oracles.rs"]
-notes = "Verified 0-ULP parity across MESA 26.4.1 hydro_eqns_oracles (#1247): std, time-centered, lnS, PC linear blend, and EOS re-evaluation at xa_start for eval_eps_grav_composition."
+notes = "Verified 0-ULP parity across MESA 26.4.1 hydro_eqns_oracles (#1247) for std, time-centered, lnS, PC blend, and eval_eps_grav_composition; zero_eps_grav_and_partials has no standalone oracle rows and use_other_eps_grav is an unported extras hook."
 [files.routine_map]
 "do_lnS_eps_grav" = "crates/spyres-star/src/hydro/eps_grav.rs::eval_eps_grav+eval_eps_grav_lns_cell+do_ln_s_eps_grav"
 "do_std_eps_grav" = "crates/spyres-star/src/hydro/eps_grav.rs::eval_eps_grav+eval_eps_grav_std_cell+eval_eps_grav_std_cell_with_ctx"
@@ -10064,11 +10064,11 @@ upstream_path = "star/private/hydro_chem_eqns.f90"
 module = "star"
 upstream_lines = 224
 upstream_sha256 = "327a97afbfd4acaf3b7801d5d66adcb315cd13d4a6bce86f6e25d8938d9f7ac3"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/eqns.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/hydro_solver/hydro_parity_oracles.rs"]
-notes = "Verified 0-ULP parity across MESA 26.4.1 hydro_eqns_oracles (#1247): coupled burn, op_split_burn residual/Jacobian split (hydro_chem_eqns.f90:114, 157), and DECISIONS #108 f_max_mesa(x_scale/dt, min_chem_eqn_scale)."
+notes = "Verified 0-ULP parity for do1_chem_eqns across MESA 26.4.1 hydro_eqns_oracles (#1247): coupled burn, op_split_burn residual/Jacobian split (hydro_chem_eqns.f90:114, 157), and DECISIONS #108 f_max_mesa(x_scale/dt, min_chem_eqn_scale); do_chem_eqns loop wrapper has no standalone oracle rows."
 [files.routine_map]
 "do1_chem_eqns" = "crates/spyres-star/src/hydro/eqns.rs::do1_chem_eqns+try_do1_chem_eqns"
 "do_chem_eqns" = "crates/spyres-star/src/hydro/eqns.rs::assemble_henyey_system"

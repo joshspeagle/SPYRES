@@ -534,7 +534,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/do_one_utils.f90` | `star` | partial | partial | 1,544 | 16 | 0 | 7 | 9 | 0 / 0 | 0 | 1,025 | 452 | 0 | 67 |
 | `star/private/element_diffusion.f90` | `star` | partial | partial | 582 | 6 | 1 | 3 | 2 | 0 / 0 | 10 | 442 | 94 | 0 | 36 |
 | `star/private/eos_support.f90` | `star` | partial | partial | 413 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 298 | 0 | 38 | 77 |
-| `star/private/eps_grav.f90` | `star` | kernel_reference_vectors | kernel_reference_vectors | 408 | 6 | 6 | 0 | 0 | 6 / 0 | 361 | 0 | 0 | 0 | 47 |
+| `star/private/eps_grav.f90` | `star` | ported_unchecked | kernel_reference_vectors | 408 | 6 | 6 | 0 | 0 | 6 / 0 | 361 | 0 | 0 | 0 | 47 |
 | `star/private/eps_mdot.f90` | `star` | partial | partial | 706 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 634 | 0 | 0 | 72 |
 | `star/private/evolve.f90` | `star` | partial | partial | 2,403 | 26 | 0 | 16 | 9 | 0 / 0 | 0 | 2,004 | 315 | 12 | 72 |
 | `star/private/evolve_support.f90` | `star` | partial | partial | 305 | 5 | 0 | 4 | 1 | 0 / 0 | 0 | 248 | 19 | 0 | 38 |
@@ -542,7 +542,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/history.f90` | `star` | partial | partial | 3,449 | 43 | 0 | 39 | 2 | 0 / 0 | 0 | 3,227 | 43 | 119 | 60 |
 | `star/private/history_specs.f90` | `star` | partial | partial | 783 | 15 | 0 | 9 | 4 | 0 / 0 | 0 | 637 | 34 | 35 | 77 |
 | `star/private/hydro_alpha_rti_eqns.f90` | `star` | kernel_reference_vectors | kernel_reference_vectors | 195 | 1 | 1 | 0 | 0 | 1 / 0 | 161 | 0 | 0 | 0 | 34 |
-| `star/private/hydro_chem_eqns.f90` | `star` | kernel_reference_vectors | kernel_reference_vectors | 224 | 3 | 2 | 0 | 1 | 2 / 0 | 175 | 0 | 13 | 0 | 36 |
+| `star/private/hydro_chem_eqns.f90` | `star` | ported_unchecked | kernel_reference_vectors | 224 | 3 | 2 | 0 | 1 | 2 / 0 | 175 | 0 | 13 | 0 | 36 |
 | `star/private/hydro_energy.f90` | `star` | partial | partial | 879 | 17 | 10 | 6 | 1 | 8 / 0 | 312 | 512 | 7 | 0 | 48 |
 | `star/private/hydro_eqns.f90` | `star` | partial | partial | 1,164 | 18 | 11 | 2 | 4 | 6 / 0 | 887 | 79 | 94 | 53 | 51 |
 | `star/private/hydro_momentum.f90` | `star` | partial | partial | 603 | 15 | 9 | 5 | 1 | 8 / 0 | 295 | 239 | 15 | 0 | 54 |

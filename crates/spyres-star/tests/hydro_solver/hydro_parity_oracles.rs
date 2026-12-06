@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! MESA `26.4.1` IEEE-754 0-ULP oracles and behavioral parity tests for
-//! `W2-star-1b` (`#1247`: `#622`, `#623`, `#637`, `#720`, `#742`, `#743`,
+//! `star` hydro equations, Riemann, `eps_grav`, and RTI (`#1247`: `#622`, `#623`, `#637`, `#720`, `#742`, `#743`,
 //! `#885`, `#933`):
 //! - `hydro_eqns`: `eval_henyey_equations_into` (`do_uface_and_pface` +
 //!   `use_mass_corrections` rejection), `PT_eqns_surf` (`set_Psurf_BC`,
@@ -176,20 +176,12 @@ fn basic_net_chem_ids() -> Vec<usize> {
 
 fn assert_bits_eq(label: &str, actual: f64, expected_bits: u64) {
     let expected = f64::from_bits(expected_bits);
-    if expected.is_nan() {
-        assert!(
-            actual.is_nan(),
-            "{label}: expected NaN (0x{expected_bits:016X}), got {actual} (0x{:016X})",
-            actual.to_bits()
-        );
-    } else {
-        assert_eq!(
-            actual.to_bits(),
-            expected_bits,
-            "{label}: bit mismatch actual={actual:e} (0x{:016X}) vs expected={expected:e} (0x{expected_bits:016X})",
-            actual.to_bits()
-        );
-    }
+    assert_eq!(
+        actual.to_bits(),
+        expected_bits,
+        "{label}: bit mismatch actual={actual:e} (0x{:016X}) vs expected={expected:e} (0x{expected_bits:016X})",
+        actual.to_bits()
+    );
 }
 
 fn assert_case_out_bits(case: &OracleCase, field: &str, actual: f64) {
@@ -211,17 +203,34 @@ fn assert_ad_oracle(case: &OracleCase, prefix: &str, actual: StarAdOrder1) {
             assert_bits_eq(&key, d1_val, exp_bits);
         } else {
             assert_eq!(
-                d1_val, 0.0,
-                "{key}: expected 0.0 when absent in oracle, got {d1_val}"
+                d1_val.to_bits(),
+                0_u64,
+                "{key}: expected +0.0 (0x0000000000000000) when absent in oracle, got {d1_val} (0x{:016X})",
+                d1_val.to_bits()
             );
         }
     }
+    // `StarAdOrder1` stores `NUM_STAR_AD_VARS = 24` slots (`star_ad.rs:17`),
+    // whereas MESA `auto_diff_real_star_order1` stores `d1Array(33)`
+    // (`auto_diff_real_star_order1_module.f90:87`). Upstream slots `25..33`
+    // (0-based `24..32`, `star_data_def.inc:279-287`) are `i_jrot_m1`,
+    // `i_jrot_00`, `i_jrot_p1`, `i_xtra1_m1`, `i_xtra1_00`, `i_xtra1_p1`,
+    // `i_xtra2_m1`, `i_xtra2_00`, and `i_xtra2_p1`. No SPYRES-supported path
+    // reads slots `25..33` (`j_rot_flag` is unsupported and `xtra1`/`xtra2`
+    // solver vars are unported; e.g. `eps_grav.f90:225-229` wraps only
+    // `wrap_T_00`/`wrap_s_00`, while `unary_minus_self` at
+    // `auto_diff_real_star_order1_module.f90:649` flips unused `+0.0` to `-0.0`).
+    // Skip `+-0.0` sign comparison in `24..33`, while still failing if any
+    // non-zero or NaN value ever appears.
     for mesa_idx in MESA_TO_SPYRES_D1.len()..33 {
         let key = format!("out:{prefix}_d1_{mesa_idx}");
-        assert!(
-            !case.bits.contains_key(&key),
-            "{key}: unsupported MESA AD derivative slot present in oracle"
-        );
+        if let Some(&bits) = case.bits.get(&key) {
+            let v = f64::from_bits(bits);
+            assert!(
+                !v.is_nan() && v == 0.0,
+                "{key}: non-zero or NaN unsupported MESA AD derivative slot present in oracle: {v} (0x{bits:016X})"
+            );
+        }
     }
 }
 
