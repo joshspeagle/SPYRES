@@ -323,6 +323,8 @@ fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_
 
     model.controls.calculate_brunt_b = true;
     model.controls.calculate_brunt_n2 = true;
+    model.controls.use_mass_corrections = false;
+    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
 
     // Make composition strictly uniform across all cells so `xa_00 == xa_m1`
     // at every interior face.
@@ -331,19 +333,37 @@ fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_
         model.xa[k * nc..(k + 1) * nc].copy_from_slice(&cell0);
     }
 
-    // 1. `do_brunt_b` must leave `brunt_n2_composition_term` untouched (`brunt.f90:53-81`).
+    // 1. `do_brunt_b` must leave `brunt_n2_composition_term` untouched (`brunt.f90:53-81`)
+    //    and populate both `brunt_b` and `unsmoothed_brunt_b` from the real EOS difference.
     let sentinel = 7.75;
     model.aux.brunt_n2_composition_term[k_mid] = sentinel;
+    model.brunt_b.fill(99.0);
+    model.aux.mixing.unsmoothed_brunt_b.fill(99.0);
     crate::hydro::vars::do_brunt_b(&mut model)
         .expect("uniform do_brunt_b succeeds");
     assert_eq!(
         model.aux.brunt_n2_composition_term[k_mid], sentinel,
         "do_brunt_b must not clear or overwrite brunt_n2_composition_term"
     );
-    assert_eq!(
-        model.aux.mixing.unsmoothed_brunt_b[nz - 1].to_bits(),
-        model.aux.mixing.unsmoothed_brunt_b[nz - 1].to_bits()
-    );
+    for k in 0..nz {
+        // `brunt.f90:306`: `(lnP1 - lnP2) / delta_lnP / chiT_face` divides `+0.0`
+        // by negative `delta_lnP` on interior faces `k >= 1`, yielding `-0.0`.
+        let want_bits = if k == 0 {
+            0.0_f64.to_bits()
+        } else {
+            (-0.0_f64).to_bits()
+        };
+        assert_eq!(
+            model.aux.mixing.unsmoothed_brunt_b[k].to_bits(),
+            want_bits,
+            "uniform xa without mass corrections must yield zero brunt_B at face {k}"
+        );
+        assert_eq!(
+            model.brunt_b[k].to_bits(),
+            model.aux.mixing.unsmoothed_brunt_b[k].to_bits(),
+            "num_cells_for_smooth_brunt_b=0 must preserve unsmoothed_brunt_b at face {k}"
+        );
+    }
 
     // 2. Removed `xa_00 == xa_m1` short-circuit: EOS cutoff `logRho < -25`
     //    must fail even on a uniform-composition face (`brunt.f90:282-296`).
@@ -370,7 +390,7 @@ fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_
         "failing do_brunt_b must not overwrite unsmoothed_brunt_b"
     );
 
-    // 3. `stop_for_bad_nums` triggers `fatal_bad_num_error` on non-finite `B` (`brunt.f90:318-323`).
+    // 3. `stop_for_bad_nums` triggers `fatal_bad_num_error` on non-finite `B` (`star/private/brunt.f90:327-330`).
     let mut bad_b = model.clone();
     bad_b.controls.stop_for_bad_nums = true;
     bad_b.chi_t[k_mid - 1] = 0.0;

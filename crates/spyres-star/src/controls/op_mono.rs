@@ -57,7 +57,7 @@ impl OpMonoMethod {
     /// # Errors
     /// [`StarError::InvalidInput`] when `name` is not `'hu'` or `'mombarg'`.
     pub fn from_control(name: &str) -> Result<Self, StarError> {
-        match name.trim_end() {
+        match name.trim_end_matches(' ') {
             "hu" => Ok(Self::Hu),
             "mombarg" => Ok(Self::Mombarg),
             other => Err(StarError::InvalidInput(format!(
@@ -153,13 +153,13 @@ impl OpMonoControls {
     /// Whether `op_mono_method` equals `'hu'` (ignoring trailing blanks).
     #[must_use]
     pub fn is_hu(&self) -> bool {
-        self.op_mono_method.trim_end() == "hu"
+        self.op_mono_method.trim_end_matches(' ') == "hu"
     }
 
     /// Whether `op_mono_method` equals `'mombarg'` (ignoring trailing blanks).
     #[must_use]
     pub fn is_mombarg(&self) -> bool {
-        self.op_mono_method.trim_end() == "mombarg"
+        self.op_mono_method.trim_end_matches(' ') == "mombarg"
     }
 
     /// Fills blank data paths from the environment, as
@@ -194,12 +194,12 @@ impl OpMonoControls {
                 ENV_OP_MONO_MASTER_GRID,
             ),
         ] {
-            if dst.trim_end().is_empty() {
+            if dst.trim_end_matches(' ').is_empty() {
                 *dst = lookup(var).map_or_else(String::new, |v| {
                     v.to_string_lossy().into_owned()
                 });
             }
-            let trimmed = dst.trim_end();
+            let trimmed = dst.trim_end_matches(' ');
             if !trimmed.is_empty() && Path::new(trimmed).is_relative() {
                 *dst = case_dir.join(trimmed).to_string_lossy().into_owned();
             }
@@ -232,7 +232,7 @@ pub(crate) fn populate_op_mono_controls(
         ctrl.try_str_into("controls", dst, key)?;
     }
     if let Some(name) = ctrl.try_get_str("controls", "op_mono_method")? {
-        o.op_mono_method = name.trim_end().to_string();
+        o.op_mono_method = name.trim_end_matches(' ').to_string();
     }
     for (dst, key) in [
         (

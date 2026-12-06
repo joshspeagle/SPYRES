@@ -67,6 +67,59 @@ fn test_brunt_b_brassard_eos_finite_difference() {
     model.controls.calculate_brunt_n2 = true;
     model.controls.use_ledoux_criterion = true;
 
+    let expected_brunt_b_mhm = |m: &crate::StarModel, k: usize| {
+        let eos_ctx = crate::micro::micro::EosZoneContext::new(&m.chem_id)
+            .expect("EosZoneContext");
+        let rho_f = m.get_face_value(&m.rho, k);
+        let t_f = m.get_face_value(&m.t, k);
+        let chi_t_f = m.get_face_value(&m.chi_t, k);
+        let chi_rho_f = m.get_face_value(&m.chi_rho, k);
+        let log_t_face = spyres_math::log10(t_f);
+        let log_rho_face = spyres_math::log10(rho_f);
+        let prad_f = spyres_const::CRAD * t_f * t_f * t_f * t_f / 3.0;
+        let xa_00 = &m.xa[k * nc..(k + 1) * nc];
+        let xa_m1 = &m.xa[(k - 1) * nc..k * nc];
+        let out_00 = eos_ctx
+            .eval_cell(
+                0,
+                xa_00,
+                rho_f,
+                log_rho_face,
+                t_f,
+                log_t_face,
+                &m.eos_config,
+            )
+            .expect("eos_00");
+        let ln_p1 = spyres_math::log(
+            prad_f + spyres_math::exp(out_00.res[spyres_eos::I_LN_PGAS]),
+        );
+        let out_m1 = eos_ctx
+            .eval_cell(
+                0,
+                xa_m1,
+                rho_f,
+                log_rho_face,
+                t_f,
+                log_t_face,
+                &m.eos_config,
+            )
+            .expect("eos_m1");
+        let ln_p2 = spyres_math::log(
+            prad_f + spyres_math::exp(out_m1.res[spyres_eos::I_LN_PGAS]),
+        );
+        let delta_lnp = m.ln_peos[k - 1] - m.ln_peos[k];
+        assert!(delta_lnp <= -1.0e-50);
+        let mut b = (ln_p1 - ln_p2) / delta_lnp / chi_t_f;
+        if m.controls.use_mass_corrections {
+            let delta_ln_mbar = spyres_math::log(m.aux.mass_correction[k - 1])
+                - spyres_math::log(m.aux.mass_correction[k]);
+            b -= chi_rho_f * delta_ln_mbar / delta_lnp / chi_t_f;
+        }
+        b
+    };
+
+    // #146 qualitative sanity estimate for fully ionized / radiation-significant
+    // grad_mu regimes (not an exact upstream oracle).
     let gradmux_approx = |m: &crate::StarModel, k: usize| {
         let chi_t_f = m.get_face_value(&m.chi_t, k);
         let chi_rho_f = m.get_face_value(&m.chi_rho, k);
@@ -76,13 +129,18 @@ fn test_brunt_b_brassard_eos_finite_difference() {
     };
 
     // 1. Upstream Brassard et al. (1991) MHM finite-difference EOS form
-    //    must leave `brunt_n2_composition_term` untouched (`#685`). Compare the
-    //    unsmoothed `B` value against the unsmoothed analytical `grad_mu` estimate
-    //    (default `num_cells_for_smooth_brunt_b = 2` smooths `model.brunt_b`).
+    //    must match direct `eos_dt_get` finite differencing (`brunt.f90:282-312`)
+    //    to 0 ULP and leave `brunt_n2_composition_term` untouched (`#685`).
     let sentinel = 1.23456789;
     model.aux.brunt_n2_composition_term[k_test] = sentinel;
     do_brunt_b(&mut model).expect("do_brunt_b Brassard");
     let b_brassard = model.aux.mixing.unsmoothed_brunt_b[k_test];
+    let b_oracle = expected_brunt_b_mhm(&model, k_test);
+    assert_eq!(
+        b_brassard.to_bits(),
+        b_oracle.to_bits(),
+        "unsmoothed_brunt_b must match brunt.f90:282-312 EOS oracle to 0 ULP"
+    );
     assert!(
         b_brassard > 0.0 && model.brunt_b[k_test] > 0.0,
         "stabilizing He gradient must give B > 0 in Brassard form, got unsmoothed={b_brassard}, smoothed={}",
@@ -97,7 +155,7 @@ fn test_brunt_b_brassard_eos_finite_difference() {
         (b_brassard - b_gradmux).abs() / b_gradmux.abs().max(1.0e-12);
     assert!(
         rel_diff < 0.15,
-        "Brassard ({b_brassard}) and grad_mu ({b_gradmux}) forms should agree closely in fully ionized interior (rel_diff={rel_diff})"
+        "Brassard ({b_brassard}) and #146 grad_mu sanity estimate ({b_gradmux}) should stay in the same regime (rel_diff={rel_diff})"
     );
 
     // 2. Verify `do_brunt_n2` populates `model.aux.brunt_n2_composition_term`
@@ -115,12 +173,18 @@ fn test_brunt_b_brassard_eos_finite_difference() {
     crate::micro::micro::do_eos(&mut model).expect("do_eos high-T");
     do_brunt_b(&mut model).expect("do_brunt_b Brassard high-T");
     let b_mhm_rad = model.aux.mixing.unsmoothed_brunt_b[k_test];
+    let b_oracle_rad = expected_brunt_b_mhm(&model, k_test);
+    assert_eq!(
+        b_mhm_rad.to_bits(),
+        b_oracle_rad.to_bits(),
+        "high-T unsmoothed_brunt_b must match brunt.f90:282-312 EOS oracle to 0 ULP"
+    );
     let b_gradmu_rad = gradmux_approx(&model, k_test);
     let rel_diff_rad =
         (b_mhm_rad - b_gradmu_rad).abs() / b_gradmu_rad.abs().max(1.0e-12);
     assert!(
         rel_diff_rad < 0.15,
-        "MHM ({b_mhm_rad}) and grad_mu ({b_gradmu_rad}) must agree in radiation-significant regime (rel_diff={rel_diff_rad})"
+        "MHM ({b_mhm_rad}) and #146 grad_mu sanity estimate ({b_gradmu_rad}) must stay in the same regime (rel_diff={rel_diff_rad})"
     );
 }
 
@@ -528,8 +592,9 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
             .expect("load 1 Msun ZAMS");
     set_hydro_vars(&mut model, false, false).expect("init set_hydro_vars");
 
-    // 1. `#627` (`micro.f90:90-102`): `set_micro_face_values` populates
-    //    `p_face_ad[..].val` when `!u_flag` and leaves it untouched when `u_flag`.
+    // 1. `#627` (`star/private/micro.f90:90-102`): `set_micro_face_values`
+    //    uses `alfa * v[k] + (1 - alfa) * v[k-1]` (`face_value_alfa_beta`) when
+    //    `!u_flag` and leaves `p_face_ad` untouched when `u_flag`.
     model.aux.p_face_ad.iter_mut().for_each(|v| v.val = -1.0);
     model.controls.u_flag = false;
     crate::micro::micro::set_micro_face_values(&mut model);
@@ -537,7 +602,19 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
         model.aux.p_face_ad[0].val.to_bits(),
         model.peos[0].to_bits()
     );
-    assert!(model.aux.p_face_ad[1].val > 0.0);
+    let k_asym = (1..model.nz)
+        .find(|&k| {
+            (model.dq[k - 1] - model.dq[k]).abs() > 1.0e-12 * model.dq[k]
+        })
+        .expect("asymmetric face in 1 Msun ZAMS");
+    let alfa = model.dq[k_asym - 1] / (model.dq[k_asym - 1] + model.dq[k_asym]);
+    let expected_p_face =
+        alfa * model.peos[k_asym] + (1.0 - alfa) * model.peos[k_asym - 1];
+    assert_eq!(
+        model.aux.p_face_ad[k_asym].val.to_bits(),
+        expected_p_face.to_bits(),
+        "set_micro_face_values must match alfa * Peos(k) + (1 - alfa) * Peos(k-1) to 0 ULP"
+    );
 
     model.aux.p_face_ad[1].val = -9.0;
     model.controls.u_flag = true;
@@ -545,36 +622,122 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     assert_eq!(model.aux.p_face_ad[1].val, -9.0);
     model.controls.u_flag = false;
 
-    // 2. `#627` (`hydro_vars.f90:527`): `do_get_tau` runs even with `micro` skip.
+    // 2. `#627` (`star/private/hydro_vars.f90:527`): `do_get_tau` runs even
+    //    when `skip_micro_vars` is true (`SetHydroVarsSkips::micro = true`).
     let mut m_skip = model.clone();
     m_skip.tau.fill(-5.0);
-    set_hydro_vars(&mut m_skip, true, true)
-        .expect("set_hydro_vars skip_micro=true still computes tau");
+    m_skip.aux.p_face_ad.iter_mut().for_each(|v| v.val = -1.0);
+    crate::hydro::vars::set_hydro_vars_with_skips(
+        &mut m_skip,
+        true,
+        true,
+        crate::hydro::vars::SetHydroVarsSkips {
+            micro: true,
+            ..crate::hydro::vars::SetHydroVarsSkips::default()
+        },
+    )
+    .expect("set_hydro_vars_with_skips skip_micro=true still computes tau");
+    assert_eq!(m_skip.aux.p_face_ad[1].val, -1.0);
     assert!(m_skip.tau[0] > 0.0 && m_skip.tau[m_skip.nz - 1] > m_skip.tau[0]);
 
-    // 3. `#630` / `#719` (`micro.f90:568-602`): `get_tau_checked_inner` stops at
-    //    first non-finite `dtau` without mutating subsequent `tau[k_bad + 1..]` cells.
+    // 2b. `#627` (`star/private/micro.f90:104-105, 221-236`): `do1_neu_kap`
+    //     only skips `do_neu` when `skip_kap && skip_neu` are both true.
+    let k_hot = model
+        .t
+        .iter()
+        .position(|&t| t >= 1.0e7)
+        .expect("1 Msun ZAMS has T >= Tmin_neu zone");
+    let mut m_kap_active = model.clone();
+    m_kap_active.non_nuc_neu[k_hot] = -99.0;
+    crate::micro::cache::eval_raw_microphysics(
+        &mut m_kap_active,
+        true,
+        true,
+        true,
+        false,
+        true,
+    )
+    .expect("skip_kap=false, skip_neu=true runs do_neu");
+    assert!(
+        m_kap_active.non_nuc_neu[k_hot] > 0.0,
+        "do1_neu_kap must ignore skip_neu when skip_kap=false"
+    );
+
+    let mut m_skip_both = model.clone();
+    m_skip_both.non_nuc_neu[k_hot] = -99.0;
+    crate::micro::cache::eval_raw_microphysics(
+        &mut m_skip_both,
+        true,
+        true,
+        true,
+        true,
+        true,
+    )
+    .expect("skip_kap=true, skip_neu=true skips do1_neu_kap");
+    assert_eq!(
+        m_skip_both.non_nuc_neu[k_hot].to_bits(),
+        (-99.0_f64).to_bits()
+    );
+
+    // 3. `#630` / `#719` (`star/private/star_utils.f90:871-902`): `get_tau` and
+    //    `get_tau_checked_inner` return `Ok(())` on valid models, stop at first
+    //    non-finite `dtau` without mutating subsequent `tau[k_bad + 1..]` cells,
+    //    and return fatal non-retriable `InvalidInput` when `report_ierr` is true
+    //    (`star/private/star_utils.f90:866, 895`).
+    let mut m_ok_tau = model.clone();
+    m_ok_tau.tau.fill(-5.0);
+    crate::micro::micro::get_tau(&mut m_ok_tau)
+        .expect("public get_tau returns Ok on valid model");
+    assert!(m_ok_tau.tau[0] > 0.0);
+
     let mut m_bad_tau = model.clone();
     let k_bad = m_bad_tau.nz / 2;
     let tau0_orig = m_bad_tau.tau[0];
     m_bad_tau.opacity[k_bad] = f64::NAN;
     m_bad_tau.tau[k_bad + 1] = -77.0;
-    let tau_err = crate::micro::micro::get_tau_checked_inner(&mut m_bad_tau)
-        .expect_err("NaN opacity must fail get_tau_checked_inner");
+    let tau_err = crate::micro::micro::get_tau(&mut m_bad_tau)
+        .expect_err("NaN opacity must fail get_tau");
     assert!(
-        tau_err.to_string().contains("tau")
-            || tau_err.to_string().contains("dtau"),
-        "unexpected tau error: {tau_err}"
+        tau_err.is_retriable()
+            && (tau_err.to_string().contains("tau")
+                || tau_err.to_string().contains("dtau")),
+        "expected retriable tau error with report_ierr=false: {tau_err}"
     );
     assert_eq!(m_bad_tau.tau[k_bad + 1], -77.0);
     assert_eq!(m_bad_tau.tau[0].to_bits(), tau0_orig.to_bits());
 
-    // Error on `get_dtau1` rejects bad surface cell without modifying model.
+    let mut m_bad_tau_report = model.clone();
+    m_bad_tau_report.controls.output.report_ierr = true;
+    m_bad_tau_report.opacity[k_bad] = f64::NAN;
+    let tau_fatal = crate::micro::micro::do_get_tau(&mut m_bad_tau_report)
+        .expect_err("report_ierr=true must abort fatally on non-finite dtau");
+    assert!(
+        !tau_fatal.is_retriable()
+            && matches!(tau_fatal, crate::controls::StarError::InvalidInput(_))
+            && tau_fatal.to_string().contains("mesa_error (report_ierr)"),
+        "expected non-retriable mesa_error for report_ierr=true, got: {tau_fatal}"
+    );
+
+    // Error on `get_dtau1` rejects bad surface cell without modifying model,
+    // and respects `report_ierr` fatal vs retriable split (`star_utils.f90:866`).
     let mut m_bad_surf = model.clone();
     m_bad_surf.opacity[0] = f64::NAN;
-    assert!(crate::micro::micro::get_dtau1(&m_bad_surf).is_err());
+    let dtau1_err = crate::micro::micro::get_dtau1(&m_bad_surf)
+        .expect_err("get_dtau1 fails on NaN surface opacity");
+    assert!(dtau1_err.is_retriable());
 
-    // 4. `#688` (`micro.f90:191-235`): `set_basic_vars` lets non-finite
+    m_bad_surf.controls.output.report_ierr = true;
+    let dtau1_fatal = crate::micro::micro::get_tau(&mut m_bad_surf).expect_err(
+        "get_tau aborts fatally on bad dtau1 when report_ierr=true",
+    );
+    assert!(
+        !dtau1_fatal.is_retriable()
+            && matches!(dtau1_fatal, crate::controls::StarError::InvalidInput(_))
+            && dtau1_fatal.to_string().contains("mesa_error (report_ierr)"),
+        "expected non-retriable mesa_error for dtau1 report_ierr=true, got: {dtau1_fatal}"
+    );
+
+    // 4. `#688` (`star/private/hydro_vars.f90:696-760`): `set_basic_vars` lets non-finite
     //    `lnd`/`ln_t` pass through `exp` cleanly; `do_eos` rejects non-finite rho.
     let mut m_inf = model.clone();
     m_inf.lnd[0] = f64::INFINITY;
@@ -605,7 +768,9 @@ fn test_888_eval_superad_reduction_uses_powf_half_and_preserves_ad() {
     let mut t_f = StarAdOrder1::constant(1.0e6);
     t_f.d1[I_LNT_00] = 1.0e6;
     let p_f = StarAdOrder1::constant(1.0e12);
-    let mut beta_ad = StarAdOrder1::constant(0.37);
+    // At beta = 0.0274, IEEE-754 pow(beta, -0.5) and 1/sqrt(beta) differ by
+    // 1 ULP in `d1[I_LND_00]`, catching any drift away from `beta_ad.powf(0.5)`.
+    let mut beta_ad = StarAdOrder1::constant(0.0274);
     beta_ad.d1[I_LND_00] = 0.19;
     let grad_t_f = StarAdOrder1::constant(0.45);
     let gradr_ad = StarAdOrder1::constant(0.55);
@@ -621,28 +786,44 @@ fn test_888_eval_superad_reduction_uses_powf_half_and_preserves_ad() {
             gradr_ad,
             gradl_f,
         );
-    assert!(gamma_factor.val > 1.0);
-    assert!((gamma_factor.val - 1.0).is_finite());
-    assert!(gradr_scaled.val < gradr_ad.val);
-    // Verify `beta_ad.powf(0.5)` (`turb_support.f90:494`) drives `gamma_factor`:
-    // since `t_f`, `p_f`, `gradr_ad`, `gradl_f` all have zero `d1[I_LND_00]`,
-    // `(gamma_factor - 1.0) * beta_ad.powf(0.5)` recovers a pure constant in `I_LND_00`.
-    let recovered_gamma_term = (gamma_factor - 1.0) * beta_ad.powf(0.5);
-    assert!(
-        recovered_gamma_term.d1[I_LND_00].abs() <= 1.0e-14,
-        "gamma_factor * beta^0.5 must cancel beta_ad.d1[I_LND_00], got {}",
-        recovered_gamma_term.d1[I_LND_00]
-    );
-    let expected_gamma_factor =
-        StarAdOrder1::constant(recovered_gamma_term.val) / beta_ad.powf(0.5)
-            + 1.0;
-    assert_eq!(
-        gamma_factor.val.to_bits(),
-        expected_gamma_factor.val.to_bits()
-    );
+
+    let expected_from = |beta_half: StarAdOrder1| {
+        let lrad_div_ledd =
+            (4.0 * spyres_const::CRAD / 3.0) * t_f.pow4() / p_f * grad_t_f;
+        let gamma_inv_threshold = (StarAdOrder1::constant(1.0) - beta_ad) * 4.0
+            / (StarAdOrder1::constant(4.0) - beta_ad * 3.0);
+        assert!(grad_t_f.val > gradl_f.val);
+        assert!(lrad_div_ledd.val > 1.0e-3);
+        assert!(lrad_div_ledd.val <= gamma_inv_threshold.val);
+        let a = lrad_div_ledd / 1.0e-3 - 1.0;
+        assert!(a.val >= 1.0);
+        let gamma_term = (a - 0.5) * 1.0;
+        // alfa0 = (0.45 - 0.40) / 1e-3 = 50 >= 1 => diff_grads_factor = 1.
+        let exp_gf = gamma_term / beta_half + 1.0;
+        let exp_gs = ((gradr_ad - gradl_f) / (exp_gf * gradr_ad)
+            + gradl_f / gradr_ad)
+            * gradr_ad;
+        (exp_gf, exp_gs)
+    };
+
+    let (exp_gf_powf, exp_gs_powf) = expected_from(beta_ad.powf(0.5));
+    let (exp_gf_sqrt, _) = expected_from(beta_ad.sqrt());
+    assert_eq!(gamma_factor.val.to_bits(), exp_gf_powf.val.to_bits());
     assert_eq!(
         gamma_factor.d1[I_LND_00].to_bits(),
-        expected_gamma_factor.d1[I_LND_00].to_bits()
+        exp_gf_powf.d1[I_LND_00].to_bits(),
+        "gamma_factor d1[I_LND_00] must match turb_support.f90:494 beta^0.5 formula to 0 ULP"
+    );
+    assert_eq!(gradr_scaled.val.to_bits(), exp_gs_powf.val.to_bits());
+    assert_eq!(
+        gradr_scaled.d1[I_LND_00].to_bits(),
+        exp_gs_powf.d1[I_LND_00].to_bits(),
+        "gradr_scaled d1[I_LND_00] must match turb_support.f90:501-505 formula to 0 ULP"
+    );
+    assert_ne!(
+        gamma_factor.d1[I_LND_00].to_bits(),
+        exp_gf_sqrt.d1[I_LND_00].to_bits(),
+        "beta = 0.0274 must separate beta_ad.powf(0.5) from beta_ad.sqrt() at 1 ULP"
     );
 }
 
@@ -653,6 +834,15 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
             .expect("load 1 Msun ZAMS");
     let nz = model.nz;
     set_hydro_vars(&mut model, false, false).expect("init set_hydro_vars");
+    let k_mlt = model
+        .aux
+        .mixing
+        .mlt_mixing_type
+        .iter()
+        .position(|&mt| mt == MixingType::ConvectiveMixing)
+        .expect("1 Msun ZAMS has a convective MLT face");
+    let want_mlt_gradt = model.gradt[k_mlt].to_bits();
+
     model.save_start_values().expect("save_start_values");
     model.layout = crate::VarLayout::with_rsp2(1, true, false, true);
     model.xh = vec![0.0; nz * model.layout.nvar_hydro];
@@ -660,7 +850,11 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     model.pack_xh();
     model.xh_start.copy_from_slice(&model.xh);
     model.controls.rsp2_flag = true;
-    model.aux.rsp.et_rsp = vec![1.0e10; nz];
+    // Zero turbulent energy (`et_rsp = 0.0`) so `conv_vel` and `d_mix` are zero:
+    // `set_mixing_info` still classifies `mixing_type` from `Lc`/`Lt`
+    // (`mix_info.f90:131-147`), and `set_RSP2_vars` (`hydro_rsp2.f90:53-111`)
+    // must not clobber `mixing_type`, `mlt_mixing_type`, `gradt`, or `gradt_sub_grada`.
+    model.aux.rsp.et_rsp = vec![0.0; nz];
     model.aux.rsp.hp_face = vec![1.0e9; nz];
     model.aux.rsp.lc_rsp = vec![0.0; nz];
     model.aux.rsp.lt_rsp = vec![0.0; nz];
@@ -673,6 +867,46 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     assert_eq!(
         model.mixing_type[k_conv],
         MixingType::ConvectiveMixing,
-        "set_mixing_info must execute when rsp2_flag is true (#634)"
+        "set_mixing_info must keep ConvectiveMixing from Lc even with et_rsp=0 (#634)"
+    );
+    assert_eq!(model.conv_vel[k_conv].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(model.d_mix[k_conv].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        model.aux.mixing.mlt_mixing_type[k_mlt],
+        MixingType::ConvectiveMixing,
+        "set_RSP2_vars must not overwrite mlt_mixing_type when et_rsp=0 (#634)"
+    );
+    assert_eq!(
+        model.gradt[k_mlt].to_bits(),
+        want_mlt_gradt,
+        "set_RSP2_vars must not overwrite MLT gradt with gradr (#634)"
+    );
+
+    // When `skips.mlt = true`, `set_RSP2_vars` must leave `mlt_mixing_type`,
+    // `gradt`, and `gradt_sub_grada` sentinels untouched (`hydro_rsp2.f90:53-111`).
+    model.aux.rsp.lc_rsp[k_conv] = model.lum[k_conv].abs().max(1.0);
+    model.mixing_type.fill(MixingType::NoMixing);
+    model.aux.mixing.mlt_mixing_type[k_conv] = MixingType::ThermohalineMixing;
+    model.gradt[k_conv] = 0.314159;
+    model.aux.mixing.gradt_sub_grada[k_conv] = 0.271828;
+    crate::hydro::vars::set_hydro_vars_with_skips(
+        &mut model,
+        true,
+        true,
+        crate::hydro::vars::SetHydroVarsSkips {
+            mlt: true,
+            ..crate::hydro::vars::SetHydroVarsSkips::default()
+        },
+    )
+    .expect("rsp2 set_hydro_vars_with_skips(mlt=true) succeeds");
+    assert_eq!(model.mixing_type[k_conv], MixingType::ConvectiveMixing);
+    assert_eq!(
+        model.aux.mixing.mlt_mixing_type[k_conv],
+        MixingType::ThermohalineMixing
+    );
+    assert_eq!(model.gradt[k_conv].to_bits(), 0.314159_f64.to_bits());
+    assert_eq!(
+        model.aux.mixing.gradt_sub_grada[k_conv].to_bits(),
+        0.271828_f64.to_bits()
     );
 }

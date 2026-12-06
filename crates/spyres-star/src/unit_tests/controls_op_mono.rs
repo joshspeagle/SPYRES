@@ -9,9 +9,24 @@ use std::path::Path;
 fn method_accepts_upstream_values_and_ignores_trailing_blanks() {
     assert_eq!(OpMonoMethod::from_control("hu").unwrap(), OpMonoMethod::Hu);
     assert_eq!(
+        OpMonoMethod::from_control("hu   ").unwrap(),
+        OpMonoMethod::Hu
+    );
+    assert_eq!(
         OpMonoMethod::from_control("mombarg  ").unwrap(),
         OpMonoMethod::Mombarg
     );
+    let mut c = OpMonoControls {
+        op_mono_method: String::from("hu   "),
+        ..OpMonoControls::default()
+    };
+    assert!(c.is_hu());
+    assert!(!c.is_mombarg());
+    assert_eq!(c.method().unwrap(), OpMonoMethod::Hu);
+    c.op_mono_method = String::from("mombarg   ");
+    assert!(!c.is_hu());
+    assert!(c.is_mombarg());
+    assert_eq!(c.method().unwrap(), OpMonoMethod::Mombarg);
     for (m, s) in [(OpMonoMethod::Hu, "hu"), (OpMonoMethod::Mombarg, "mombarg")]
     {
         assert_eq!(m.as_str(), s);
@@ -21,7 +36,17 @@ fn method_accepts_upstream_values_and_ignores_trailing_blanks() {
 
 #[test]
 fn unknown_or_differently_cased_method_is_an_explicit_error() {
-    for bad in ["HU", "Mombarg", "seaton", "", " hu"] {
+    for bad in [
+        "HU",
+        "Mombarg",
+        "seaton",
+        "",
+        " hu",
+        "hu\t",
+        "hu\n",
+        "mombarg\t",
+        "mombarg\r",
+    ] {
         let err = OpMonoMethod::from_control(bad).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("'hu', 'mombarg'"), "{msg}");
@@ -29,6 +54,13 @@ fn unknown_or_differently_cased_method_is_an_explicit_error() {
             msg.contains("star/private/diffusion_procs.f90:1160-1162"),
             "{msg}"
         );
+        let c = OpMonoControls {
+            op_mono_method: String::from(bad),
+            ..OpMonoControls::default()
+        };
+        assert!(!c.is_hu(), "is_hu must reject {bad:?}");
+        assert!(!c.is_mombarg(), "is_mombarg must reject {bad:?}");
+        assert!(c.method().is_err(), "method() must reject {bad:?}");
     }
 }
 
@@ -79,4 +111,30 @@ fn relative_paths_resolve_against_the_case_directory() {
     };
     c.resolve_environment_defaults_with(Path::new("/case"), |_| None);
     assert_eq!(c.op_mono_data_path, "/case/OP4STARS_1.3/mono");
+}
+
+#[test]
+fn populate_and_env_defaults_trim_only_ascii_spaces() {
+    let env = |name: &str| match name {
+        ENV_OP_MONO_DATA_PATH => Some(OsString::from("/data/mono")),
+        _ => None,
+    };
+    let mut c = OpMonoControls {
+        // Tab is non-blank in Fortran `len_trim`, unlike ASCII `' '`.
+        op_mono_data_path: String::from("\t"),
+        ..OpMonoControls::default()
+    };
+    c.resolve_environment_defaults_with(Path::new("/case"), env);
+    assert_eq!(c.op_mono_data_path, "/case/\t");
+
+    let mut ctrl = crate::inlist::parser::SectionControls::default();
+    ctrl.scalars.insert(
+        String::from("op_mono_method"),
+        spyres_schema::ControlValue::String(String::from("hu\t")),
+    );
+    let mut parsed = OpMonoControls::default();
+    populate_op_mono_controls(&ctrl, &mut parsed)
+        .expect("unknown/tabbed op_mono_method allowed at parse");
+    assert_eq!(parsed.op_mono_method, "hu\t");
+    assert!(!parsed.is_hu());
 }

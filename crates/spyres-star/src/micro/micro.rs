@@ -960,8 +960,9 @@ pub(crate) fn clamp_and_renormalize_xa(xa: &mut [f64]) {
 /// `nz` zones (`set_basic_vars` in `star/private/hydro_vars.f90:696-760`).
 ///
 /// # Errors
-/// Returns [`StarError`] if any zone contains non-finite state or invalid
-/// composition.
+/// Returns [`StarError`] if gravitational mass computation or composition
+/// lookup fails (non-finite `lnd`/`ln_t` propagate cleanly into `do_eos` as in
+/// upstream `star/private/hydro_vars.f90:696-760`).
 pub fn set_basic_vars(model: &mut StarModel) -> Result<(), StarError> {
     set_basic_vars_with(model, true)
 }
@@ -1364,7 +1365,7 @@ pub(crate) fn set_micro_face_values(model: &mut StarModel) {
     }
     model.aux.p_face_ad[0].val = model.peos[0];
     for k in 1..nz {
-        model.aux.p_face_ad[k].val = model.get_face_value(&model.peos, k);
+        model.aux.p_face_ad[k].val = model.face_value_alfa_beta(&model.peos, k);
     }
 }
 
@@ -1810,20 +1811,8 @@ fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
 /// Returns [`StarError::InvalidInput`] if `use_other_kap` is active without a
 /// hook, or [`StarError::MicrophysicsError`] if opacity evaluation fails.
 pub fn do_kap(model: &mut StarModel) -> Result<(), StarError> {
-    let report = model.controls.output.report_ierr;
-    let res = (|| {
-        if model.nz > 0 {
-            eval_kap_for_range(model, 0, model.nz - 1)?;
-        } else if model.controls.use_other_kap
-            && model.aux.other_kap_get.is_none()
-        {
-            return Err(StarError::InvalidInput(String::from(
-                crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
-            )));
-        }
-        get_tau_checked_inner(model).map(|_| ())
-    })();
-    crate::controls::output::report_result_ierr(report, res)
+    eval_kap_all_cells(model)?;
+    do_get_tau(model)
 }
 
 /// Opacity for every zone without touching `tau` (the `do_kap_for_cell` part
@@ -1848,11 +1837,21 @@ pub(crate) fn eval_kap_all_cells(
     crate::controls::output::report_result_ierr(report, res)
 }
 
+fn tau_bad_value_error(report_ierr: bool, detail: String) -> StarError {
+    if report_ierr {
+        StarError::InvalidInput(format!("mesa_error (report_ierr) in {detail}"))
+    } else {
+        StarError::MicrophysicsError(detail)
+    }
+}
+
 /// Evaluates surface-cell optical-depth increment $\Delta\tau_1$ (`get_dtau1`
 /// in `star/private/star_utils.f90:846-868`).
 ///
 /// # Errors
-/// Returns [`StarError::MicrophysicsError`] when `dm(0)*opacity(0)/(pi4*rmid(0)^2)`
+/// Returns non-retriable [`StarError::InvalidInput`] when `report_ierr` is
+/// active (matching `mesa_error` at `star_utils.f90:866`) or retriable
+/// [`StarError::MicrophysicsError`] when `dm(0)*opacity(0)/(pi4*rmid(0)^2)`
 /// is non-finite (`#719`).
 pub fn get_dtau1(model: &StarModel) -> Result<f64, StarError> {
     if model.nz == 0 {
@@ -1861,7 +1860,8 @@ pub fn get_dtau1(model: &StarModel) -> Result<f64, StarError> {
     let dtau1 = model.dm[0] * model.opacity[0]
         / (FOUR_PI * model.rmid[0] * model.rmid[0]);
     if is_bad(dtau1) {
-        if model.controls.output.report_ierr {
+        let report = model.controls.output.report_ierr;
+        if report {
             let r2 = model.r.get(1).copied().unwrap_or(model.r_center);
             eprintln!(
                 "get_dtau1 error: dtau1 = {dtau1:.16e}, dm(1) = {:.16e}, \
@@ -1869,9 +1869,12 @@ pub fn get_dtau1(model: &StarModel) -> Result<f64, StarError> {
                 model.dm[0], model.opacity[0], model.rmid[0], model.r[0]
             );
         }
-        return Err(StarError::MicrophysicsError(format!(
-            "get_dtau1 failed at surface cell 0: non-finite dtau1 ({dtau1})"
-        )));
+        return Err(tau_bad_value_error(
+            report,
+            format!(
+                "get_dtau1 failed at surface cell 0: non-finite dtau1 ({dtau1})"
+            ),
+        ));
     }
     Ok(dtau1)
 }
@@ -1902,9 +1905,10 @@ pub(crate) fn get_tau_checked_inner(
                     model.dm[k], model.opacity[k], model.rmid[k]
                 );
             }
-            return Err(StarError::MicrophysicsError(format!(
-                "get_tau failed at zone {k}: non-finite dtau ({dtau})"
-            )));
+            return Err(tau_bad_value_error(
+                report,
+                format!("get_tau failed at zone {k}: non-finite dtau ({dtau})"),
+            ));
         }
         if k + 1 == nz {
             tau_center = model.tau[k] + dtau;
@@ -1917,12 +1921,16 @@ pub(crate) fn get_tau_checked_inner(
 /// `set_hydro_vars` calls it after `set_micro_vars`
 /// (`star/private/hydro_vars.f90:527`, `star_utils.f90:846-902`).
 ///
+/// Diagnostics are already printed inside [`get_dtau1`] and
+/// [`get_tau_checked_inner`] when `report_ierr` is active, so this wrapper
+/// forwards their result directly without duplicate logging.
+///
 /// # Errors
-/// [`StarError::MicrophysicsError`] on a non-finite `dtau`.
+/// Returns non-retriable [`StarError::InvalidInput`] on a non-finite `dtau`
+/// when `report_ierr` is active (`star_utils.f90:866, 895`), else retriable
+/// [`StarError::MicrophysicsError`].
 pub(crate) fn do_get_tau(model: &mut StarModel) -> Result<(), StarError> {
-    let report = model.controls.output.report_ierr;
-    let res = get_tau_checked_inner(model).map(|_| ());
-    crate::controls::output::report_result_ierr(report, res)
+    get_tau_checked_inner(model).map(|_| ())
 }
 
 /// Validates optical-depth increments against non-finite values, emitting
@@ -2318,8 +2326,13 @@ pub(crate) fn eval_kap_for_range(
 /// Integrates optical depth $\tau_k$ inward from $\tau_0 = \tau_{\mathrm{factor}} \tau_{\mathrm{base}}$
 /// (`get_tau` in `star/private/star_utils.f90:871-902`), stopping early if
 /// `get_dtau1` or any cell `dtau` is non-finite.
-pub fn get_tau(model: &mut StarModel) {
-    let _ = get_tau_checked_inner(model);
+///
+/// # Errors
+/// Returns non-retriable [`StarError::InvalidInput`] on a non-finite `dtau`
+/// when `report_ierr` is active (`star_utils.f90:866, 895`), else retriable
+/// [`StarError::MicrophysicsError`].
+pub fn get_tau(model: &mut StarModel) -> Result<(), StarError> {
+    get_tau_checked_inner(model).map(|_| ())
 }
 
 #[cfg(test)]

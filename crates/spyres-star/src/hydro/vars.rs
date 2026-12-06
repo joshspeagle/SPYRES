@@ -1458,7 +1458,9 @@ pub(crate) struct SetHydroVarsSkips {
     /// `skip_neu`, `skip_net`): keep the basic and microphysics variables of
     /// the last evaluation.
     pub(crate) micro: bool,
-    /// `skip_neu`: skip `do_neu` even when `micro` runs (`hydro_vars.f90:520`).
+    /// `skip_neu`: forwarded to `set_micro_vars`, where `do1_neu_kap` is
+    /// skipped only when both `skip_kap` and `skip_neu` are `true`
+    /// (`star/private/micro.f90:104-105, 221-236`).
     pub(crate) neu: bool,
     /// `skip_mlt`: keep the MLT/TDC results of the last evaluation, including
     /// `alpha_mlt`, `gradr_factor` and `mlt_vc`.
@@ -1746,7 +1748,7 @@ pub(crate) fn check_other_cgrav_step_call_points(
 /// (`star/private/hydro_vars.f90:249-266`): `other_momentum` and
 /// `set_irradiation_heat`.
 fn run_update_vars_post_hooks(model: &mut StarModel) -> Result<(), StarError> {
-    if model.nz == 0 || model.aux.doing_struct_burn_mix {
+    if model.nz == 0 {
         return Ok(());
     }
     if model.controls.use_other_momentum {
@@ -1977,57 +1979,8 @@ pub(crate) fn set_hydro_vars_with_skips(
     // `assemble_henyey_system`, and in `set_Teff` for `RSP`
     // (`star/private/rsp.f90:65, 317`).
     if model.controls.rsp2_flag {
-        // `set_vars` does not evaluate `eps_grav`; the energy equation does
-        // (`star/private/hydro_vars.f90`, `star/private/hydro_energy.f90:389-418`).
         crate::hydro::eqns::check_start_of_step_arrays(model)?;
         crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
-        let update_mixing = !skips.mixing_info;
-        let update_gradt = !skips.mlt;
-        if update_mixing || update_gradt {
-            let alpha = model.controls.mixing_length_alpha;
-            for k in 0..nz {
-                if k == 0
-                    || crate::rsp::rsp2_eqns::is_nonturbulent_cell(model, k)
-                {
-                    if update_mixing {
-                        model.conv_vel[k] = 0.0;
-                        model.d_mix[k] = 0.0;
-                        model.mixing_type[k] = MixingType::NoMixing;
-                    }
-                    if update_gradt {
-                        model.aux.mixing.mlt_mixing_type[k] =
-                            MixingType::NoMixing;
-                        model.gradt[k] = model.gradr[k];
-                    }
-                } else {
-                    let (alfa, beta) =
-                        crate::rsp::rsp2_eqns::rsp2_face_weights(model, k);
-                    let w_00 = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
-                    let w_m1 = model.aux.rsp.et_rsp[k - 1].max(0.0).sqrt();
-                    let vc = spyres_const::SQRT_2_DIV_3
-                        * (alfa * w_00 + beta * w_m1);
-                    let d_mix = vc * alpha * model.aux.rsp.hp_face[k] / 3.0;
-                    let mt = if d_mix > 0.0 {
-                        MixingType::ConvectiveMixing
-                    } else {
-                        MixingType::NoMixing
-                    };
-                    if update_mixing {
-                        model.conv_vel[k] = vc;
-                        model.d_mix[k] = d_mix;
-                        model.mixing_type[k] = mt;
-                    }
-                    if update_gradt {
-                        model.aux.mixing.mlt_mixing_type[k] = mt;
-                        let grada_f =
-                            alfa * model.grada[k] + beta * model.grada[k - 1];
-                        model.gradt[k] = model.aux.rsp.y_face_rsp[k] + grada_f;
-                        model.aux.mixing.gradt_sub_grada[k] =
-                            model.gradt[k] - grada_f;
-                    }
-                }
-            }
-        }
     }
     // `set_vars` does not evaluate `eps_grav`; the energy equation does
     // (`star/private/hydro_vars.f90`, `star/private/hydro_energy.f90:389-418`).
