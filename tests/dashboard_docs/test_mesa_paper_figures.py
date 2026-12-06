@@ -22,6 +22,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import subprocess
 import sys
 from typing import Protocol, cast
 
@@ -220,7 +221,7 @@ def test_mesa_paper_figures_page_is_non_synthetic_roadmap() -> None:
 
 
 def test_generated_known_gaps_and_coverage_map_pages_are_fresh() -> None:
-    """Generated `known-gaps.md` and `coverage-map.md` match repo data."""
+    """Committed `known-gaps.md` and generated `coverage-map.md` stay valid."""
     gaps_mod = cast(
         _KnownGapsRenderer,
         _load_renderer_module(
@@ -237,16 +238,28 @@ def test_generated_known_gaps_and_coverage_map_pages_are_fresh() -> None:
     )
 
     gaps_path = ROOT / "docs" / "benchmarks" / "known-gaps.md"
-    cov_path = ROOT / "docs" / "benchmarks" / "coverage-map.md"
     assert gaps_path.is_file()
-    assert cov_path.is_file()
 
     expected_gaps = gaps_mod.render_known_gaps_markdown(ROOT)
     expected_cov = cov_mod.render_coverage_map_markdown(ROOT)
+    assert expected_cov.strip()
     assert gaps_path.read_text(encoding="utf-8") == expected_gaps
-    assert cov_path.read_text(encoding="utf-8") == expected_cov
     assert gaps_mod.main(["--repo-root", str(ROOT), "--check"]) == 0
     assert cov_mod.main(["--repo-root", str(ROOT), "--check"]) == 0
+    if (ROOT / ".git").exists():
+        proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(ROOT),
+                "ls-files",
+                "--error-unmatch",
+                "docs/benchmarks/coverage-map.md",
+            ],
+            check=False,
+            capture_output=True,
+        )
+        assert proc.returncode != 0
 
 
 def test_coverage_map_column_sums_and_no_dashboard_json(
@@ -438,16 +451,56 @@ def test_renderer_cli_check_exit_codes(tmp_path: pathlib.Path) -> None:
             "render_coverage_map_page",
         ),
     )
-    for mod, fname in (
-        (gaps_mod, "known-gaps.md"),
-        (cov_mod, "coverage-map.md"),
-    ):
-        out = tmp_path / "docs" / "benchmarks" / fname
-        assert mod.main(["--repo-root", str(tmp_path), "--check"]) == 1
-        assert mod.main(["--repo-root", str(tmp_path)]) == 0
-        assert mod.main(["--repo-root", str(tmp_path), "--check"]) == 0
-        out.write_text("stale\n", encoding="utf-8")
-        assert mod.main(["--repo-root", str(tmp_path), "--check"]) == 1
+    gaps_out = tmp_path / "docs" / "benchmarks" / "known-gaps.md"
+    assert gaps_mod.main(["--repo-root", str(tmp_path), "--check"]) == 1
+    assert gaps_mod.main(["--repo-root", str(tmp_path)]) == 0
+    assert gaps_mod.main(["--repo-root", str(tmp_path), "--check"]) == 0
+    gaps_out.write_text("stale\n", encoding="utf-8")
+    assert gaps_mod.main(["--repo-root", str(tmp_path), "--check"]) == 1
+
+    cov_out = tmp_path / "preview" / "coverage-map.md"
+    assert cov_mod.main(["--repo-root", str(tmp_path), "--check"]) == 0
+    assert (
+        cov_mod.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--output",
+                str(cov_out),
+                "--check",
+            ]
+        )
+        == 1
+    )
+    assert (
+        cov_mod.main(["--repo-root", str(tmp_path), "--output", str(cov_out)])
+        == 0
+    )
+    assert (
+        cov_mod.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--output",
+                str(cov_out),
+                "--check",
+            ]
+        )
+        == 0
+    )
+    cov_out.write_text("stale\n", encoding="utf-8")
+    assert (
+        cov_mod.main(
+            [
+                "--repo-root",
+                str(tmp_path),
+                "--output",
+                str(cov_out),
+                "--check",
+            ]
+        )
+        == 1
+    )
 
 
 def test_known_gaps_renderer_separates_tolerance_pass_from_pass(

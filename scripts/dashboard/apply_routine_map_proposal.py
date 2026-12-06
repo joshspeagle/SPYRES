@@ -31,7 +31,7 @@ from spyres.testing.inventory import (
     port_manifest,
 )
 
-MANIFEST = pathlib.Path("benchmarks/dashboard/port_manifest.toml")
+MANIFEST = pathlib.Path("benchmarks/dashboard/port_manifest")
 _BLOCK_SEP = "\n[[files]]\n"
 
 
@@ -176,7 +176,10 @@ def apply_proposal_to_fragments(
         raised.extend(stem_raised)
 
     merge_registries.merge_registry(
-        "port_manifest", repo_root, check=False, quiet=True
+        "port_manifest",
+        repo_root,
+        check=not merge_registries.PORT_MANIFEST_SPEC.committed_composite,
+        quiet=True,
     )
     return sorted(raised)
 
@@ -207,15 +210,19 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--record must be a path relative to the repository root")
     record_rel = args.record.as_posix()
     resolved_manifest = args.manifest.resolve()
-    frag_dir = resolved_manifest.parent / "port_manifest"
+    frag_dir = (
+        resolved_manifest
+        if resolved_manifest.name == "port_manifest"
+        else resolved_manifest.parent / "port_manifest"
+    )
     if (
-        resolved_manifest.name == "port_manifest.toml"
-        and resolved_manifest.parent.name == "dashboard"
-        and resolved_manifest.parents[1].name == "benchmarks"
+        resolved_manifest.name in {"port_manifest", "port_manifest.toml"}
+        and frag_dir.parent.name == "dashboard"
+        and frag_dir.parents[1].name == "benchmarks"
         and frag_dir.is_dir()
     ):
         raised = apply_proposal_to_fragments(
-            resolved_manifest.parents[2], proposal, record_rel
+            frag_dir.parents[2], proposal, record_rel
         )
     else:
         text, raised = apply_proposal(

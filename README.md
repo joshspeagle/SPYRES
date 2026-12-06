@@ -13,7 +13,7 @@
 
 1. **Canonical Safe Rust Engine (`strict` and `fast` Modes)**: Physics and evolution algorithms live in Safe Rust (`crates/`), with a default hardware-independent `strict` numerics mode (`crlibm 1.0beta4` matching `CRMATH`, no FMA) judged directly against MESA `26.4.1` and a `fast` mode validated against `strict` (`#165`).
 2. **Python Front End and NumPy Bindings**: Python (`src/spyres/`) drives model configuration, namelist parsing, harness diagnostics, and `matplotlib` plotting (`spyres.plotting`) over contiguous `numpy.float64` views into `spyres._rust`.
-3. **Evidence-Gated Reference Comparison**: Every status table, end-to-end trajectory comparison (`notes/audit/case_table.md`), and dashboard counter below is generated mechanically from the repository, `benchmarks/dashboard/port_manifest.toml`, `benchmarks/history_harness/`, coverage reports, and the GitHub API (`#143`, `#145`, `#174`).
+3. **Evidence-Gated Reference Comparison**: Every status table, end-to-end trajectory comparison (`notes/audit/case_table.md`), and dashboard counter below is generated mechanically from the repository, `benchmarks/dashboard/port_manifest/`, `benchmarks/history_harness/`, coverage reports, and the GitHub API (`#143`, `#145`, `#174`).
 
 ## Development Progress Dashboard
 

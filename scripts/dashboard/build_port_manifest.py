@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Seed or refresh ``benchmarks/dashboard/port_manifest.toml`` from MESA 26.4.1.
+"""Seed or refresh ``benchmarks/dashboard/port_manifest/`` from MESA 26.4.1.
 
 Counts exact upstream line counts and SHA-256 digests directly from
 ``mesa-26.04.1.zip`` (including bundled ``gyre-8.1.tar.gz``, ``ADIPLS``,
@@ -320,7 +320,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
         entries=tuple(entries),
     )
     if (
-        out_path.name == "port_manifest.toml"
+        out_path.name in {"port_manifest", "port_manifest.toml"}
         and out_path.parent.name == "dashboard"
         and out_path.parents[1].name == "benchmarks"
     ):
@@ -341,7 +341,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
 
 
 def main() -> None:
-    """Parse CLI arguments and generate ``port_manifest.toml``."""
+    """Parse CLI arguments and refresh ``port_manifest/`` fragments."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mesa-zip",
@@ -352,8 +352,8 @@ def main() -> None:
     parser.add_argument(
         "--out",
         type=pathlib.Path,
-        default=REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml",
-        help="Output path for port_manifest.toml.",
+        default=REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest",
+        help="Output fragment directory or standalone TOML path.",
     )
     args = parser.parse_args()
     build_manifest(args.mesa_zip.resolve(), args.out.resolve())
