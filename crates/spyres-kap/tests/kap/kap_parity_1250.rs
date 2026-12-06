@@ -1549,6 +1549,18 @@ fn test_kap_hooks_and_conduction_badness_contracts() {
 #[test]
 fn test_dec43_nonfinite_fortran_sigsegv_or_oob_guards() {
     let cfg = base_cfg();
+    let unif = [-8.0, -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0];
+    let nonunif = [-8.0, -6.5, -5.0, -3.5, -2.0, -1.0];
+    // Upstream `locate_log` (`kap_eval_support.f90:77-103`, `#701`, `#1242`):
+    // `NaN log_find` fails in both evenly-spaced (`ili = true`) and `binary_search` (`ili = false`) branches.
+    assert!(matches!(
+        locate_log(-8.0, -1.0, true, &unif, f64::NAN, true),
+        Err(KapError::OutOfBounds(_))
+    ));
+    assert!(matches!(
+        locate_log(-8.0, -1.0, false, &nonunif, f64::NAN, true),
+        Err(KapError::OutOfBounds(_))
+    ));
     // Upstream `locate_log(ili=1)` hits `int(NaN)` SIGSEGV (`#1242`, `--probe eval_logrho_nan`).
     assert!(get_kap_results(
         &cfg,

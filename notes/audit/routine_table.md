@@ -52,7 +52,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
 | `eos` | 57 | 326 | 68 | 102 | 0 | 19 | 137 | 5 / 2 | 28,666 | 3,250 | 8,754 | 0 | 352 | 9,159 | 7,151 | 11.3% | 30.5% | 0.0% | 11.5% | 0.7% / 0.5% | 0.0% |
-| `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
+| `kap` | 38 | 311 | 51 | 89 | 0 | 15 | 156 | 4 / 0 | 22,430 | 2,796 | 6,158 | 0 | 183 | 10,848 | 2,445 | 12.5% | 27.5% | 0.0% | 12.6% | 1.3% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
 | `neu` | 4 | 15 | 13 | 0 | 0 | 0 | 2 | 2 / 0 | 2,184 | 1,662 | 0 | 0 | 0 | 352 | 170 | 76.1% | 0.0% | 0.0% | 76.1% | 13.3% / 0.0% | 83.9% |
@@ -391,11 +391,11 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `ionization/public/ionization_lib.f90` | `ionization` | partial | partial | 92 | 5 | 0 | 3 | 1 | 0 / 0 | 0 | 37 | 9 | 4 | 42 |
 | `kap/private/condint.f90` | `kap` | partial | partial | 449 | 5 | 1 | 4 | 0 | 0 / 0 | 45 | 355 | 0 | 0 | 49 |
 | `kap/private/cubic_interpolator.f90` | `kap` | partial | partial | 185 | 5 | 1 | 4 | 0 | 0 / 0 | 5 | 125 | 0 | 0 | 55 |
-| `kap/private/kap_aesopus.f90` | `kap` | partial | partial | 608 | 9 | 0 | 8 | 1 | 0 / 0 | 0 | 548 | 4 | 0 | 56 |
+| `kap/private/kap_aesopus.f90` | `kap` | partial | partial | 608 | 9 | 5 | 3 | 1 | 0 / 0 | 458 | 90 | 4 | 0 | 56 |
 | `kap/private/kap_ctrls_io.f90` | `kap` | partial | partial | 527 | 8 | 0 | 2 | 0 | 0 / 0 | 0 | 169 | 0 | 205 | 153 |
-| `kap/private/kap_eval.f90` | `kap` | partial | partial | 874 | 6 | 1 | 5 | 0 | 0 / 0 | 80 | 746 | 0 | 0 | 48 |
-| `kap/private/kap_eval_co.f90` | `kap` | partial | partial | 1,241 | 17 | 0 | 17 | 0 | 0 / 0 | 0 | 1,189 | 0 | 0 | 52 |
-| `kap/private/kap_eval_fixed.f90` | `kap` | partial | partial | 762 | 9 | 0 | 9 | 0 | 0 / 0 | 0 | 712 | 0 | 0 | 50 |
+| `kap/private/kap_eval.f90` | `kap` | partial | partial | 874 | 6 | 2 | 4 | 0 | 2 / 0 | 232 | 594 | 0 | 0 | 48 |
+| `kap/private/kap_eval_co.f90` | `kap` | partial | partial | 1,241 | 17 | 14 | 3 | 0 | 0 / 0 | 847 | 342 | 0 | 0 | 52 |
+| `kap/private/kap_eval_fixed.f90` | `kap` | partial | partial | 762 | 9 | 8 | 1 | 0 | 0 / 0 | 579 | 133 | 0 | 0 | 50 |
 | `kap/private/kap_eval_support.f90` | `kap` | partial | partial | 311 | 4 | 1 | 3 | 0 | 0 / 0 | 138 | 132 | 0 | 0 | 41 |
 | `kap/private/kapcn.f90` | `kap` | partial | partial | 441 | 10 | 1 | 8 | 1 | 0 / 0 | 17 | 349 | 4 | 0 | 71 |
 | `kap/private/load_co_kap.f90` | `kap` | partial | partial | 913 | 15 | 1 | 13 | 0 | 0 / 0 | 4 | 797 | 0 | 53 | 59 |
@@ -407,8 +407,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `kap/private/op_load.f` | `kap` | partial | partial | 766 | 10 | 5 | 5 | 0 | 0 / 0 | 159 | 559 | 0 | 0 | 48 |
 | `kap/private/op_load_master.f90` | `kap` | partial | partial | 80 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 46 | 0 | 0 | 34 |
 | `kap/private/op_radacc.f90` | `kap` | partial | partial | 310 | 5 | 3 | 2 | 0 | 0 / 0 | 97 | 168 | 0 | 0 | 45 |
-| `kap/public/kap_def.f90` | `kap` | partial | partial | 834 | 11 | 0 | 1 | 9 | 0 / 0 | 0 | 22 | 148 | 150 | 514 |
-| `kap/public/kap_lib.f90` | `kap` | partial | partial | 868 | 26 | 0 | 13 | 4 | 0 / 0 | 0 | 507 | 27 | 163 | 171 |
+| `kap/public/kap_def.f90` | `kap` | partial | partial | 834 | 11 | 1 | 0 | 9 | 1 / 0 | 22 | 0 | 148 | 150 | 514 |
+| `kap/public/kap_lib.f90` | `kap` | partial | partial | 868 | 26 | 4 | 9 | 4 | 1 / 0 | 127 | 380 | 27 | 163 | 171 |
 | `math/private/math_io.f90` | `math` | partial | ported_unchecked | 107 | 3 | 3 | 0 | 0 | 0 / 0 | 68 | 0 | 0 | 0 | 39 |
 | `math/private/math_pown.f90` | `math` | partial | ported_unchecked | 143 | 8 | 8 | 0 | 0 | 0 / 0 | 64 | 0 | 0 | 0 | 79 |
 | `math/public/math_def.f90` | `math` | partial | - | 49 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 49 |

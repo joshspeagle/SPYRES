@@ -196,13 +196,8 @@ pub fn load_aesopus_hdf5_bytes(bytes: &[u8]) -> Result<AesopusData, KapError> {
     let zs = read_1d(&root, "Zs", "")?;
     let log_rs = read_1d(&root, "logRs", "")?;
     let log_ts = read_1d(&root, "logTs", "")?;
-    for (label, grid) in [("Zs", &zs), ("logRs", &log_rs), ("logTs", &log_ts)] {
-        if grid.windows(2).any(|w| w[1] <= w[0]) {
-            return Err(io_err(format!(
-                "AESOPUS grid '{label}' must be strictly increasing"
-            )));
-        }
-    }
+    // `kap/private/kap_aesopus.f90:120-292` performs no monotonicity check on
+    // `Zs`, `logRs`, or `logTs` at HDF5 load time (`#702`, `DECISIONS #109`).
     let log_zs: Vec<f64> = zs.iter().map(|&z| safe_log10(z)).collect();
 
     let n_lt = log_ts.len();

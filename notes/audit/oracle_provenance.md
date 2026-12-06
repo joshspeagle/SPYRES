@@ -6,19 +6,20 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 696 |
-| Claims verified | 683 |
-| Routines claimed | 544 |
-| Routines verified exact (0 ULP) | 430 |
+| Claims (test, reference, routine) | 711 |
+| Claims verified | 697 |
+| Routines claimed | 558 |
+| Routines verified exact (0 ULP) | 443 |
 | Routines verified at print precision only | 111 |
-| Routines not counted | 3 |
-| Not counted only because of `scope` or `precision` | 2 |
+| Routines not counted | 4 |
+| Not counted only because of `scope` or `precision` | 3 |
 
 ## Routines claimed but not counted
 
 | Routine | Test | Reference | Failing checks |
 | :--- | :--- | :--- | :--- |
 | `eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr` | `crates/spyres-eos/tests/eos/parity_1161_oracles.rs` | `benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv` | `precision`: exact entry shows no 0-ULP comparison on a qualifying test path |
+| `kap/private/kap_eval.f90::get_kap_lowT_Results` | `crates/spyres-kap/tests/kap/kap_parity_1250.rs` | `benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv` | `scope`: no #[test] function reaches both a call to ['get_kap_low_t_results', 'get_kap_low_t_results_with_hooks'] and the reference data |
 | `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | `crates/spyres-star/tests/micro/equ_he3_parity.rs` | `mesa_stepdumps:mesa_stepdumps/star/1.3M_ms_high_Z.stepdump` | `consts`: embedded values need a committed repository reference, not a bundle member |
 | `star/private/rsp_lina.f90::do_LINA` | `crates/spyres-star/tests/rsp/rsp_parity.rs` | `tests/fixtures/golden/rsp/lina_26_4_1.tsv` | `scope`: no #[test] function reaches both a call to ['do_lina'] and the reference data |
 
@@ -207,7 +208,20 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db` | exact |
+| `kap/private/condint.f90::do_electron_conduction` | exact |
+| `kap/private/kap_aesopus.f90::AESOPUS_get` | exact |
+| `kap/private/kap_eval.f90::Compton_Opacity` | exact |
+| `kap/private/kap_eval.f90::combine_rad_with_conduction` | exact |
 | `kap/private/kap_eval.f90::get_kap_Results` | exact |
+| `kap/private/kap_eval.f90::get_kap_Results_blend_T` | exact |
+| `kap/private/kap_eval_co.f90::Get1_kap_CO_Results` | exact |
+| `kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results` | exact |
+| `kap/private/kap_eval_support.f90::locate_log` | exact |
+| `kap/private/kapcn.f90::kapCN_get` | exact |
+| `kap/public/kap_def.f90::get_output_string` | exact |
+| `kap/public/kap_lib.f90::kap_get_compton_opacity` | exact |
+| `kap/public/kap_lib.f90::kap_get_elect_cond_opacity` | exact |
+| `kap/public/kap_lib.f90::kap_get_radiative_opacity` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
 | `mtx/private/mtx_support.f90::do_band_multiply_xa` | exact |

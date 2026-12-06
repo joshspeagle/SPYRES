@@ -1,11 +1,12 @@
 {
- "claims": 696,
- "claims_verified": 683,
+ "claims": 711,
+ "claims_verified": 697,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
+  "kap/private/kap_eval.f90::get_kap_lowT_Results",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 544,
+ "routines_claimed": 558,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
@@ -188,7 +189,20 @@
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db",
+  "kap/private/condint.f90::do_electron_conduction",
+  "kap/private/kap_aesopus.f90::AESOPUS_get",
+  "kap/private/kap_eval.f90::Compton_Opacity",
+  "kap/private/kap_eval.f90::combine_rad_with_conduction",
   "kap/private/kap_eval.f90::get_kap_Results",
+  "kap/private/kap_eval.f90::get_kap_Results_blend_T",
+  "kap/private/kap_eval_co.f90::Get1_kap_CO_Results",
+  "kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results",
+  "kap/private/kap_eval_support.f90::locate_log",
+  "kap/private/kapcn.f90::kapCN_get",
+  "kap/public/kap_def.f90::get_output_string",
+  "kap/public/kap_lib.f90::kap_get_compton_opacity",
+  "kap/public/kap_lib.f90::kap_get_elect_cond_opacity",
+  "kap/public/kap_lib.f90::kap_get_radiative_opacity",
   "math/public/math_lib_crmath.f90::math_init",
   "math/public/math_lib_crmath.f90::pow_r_",
   "mtx/private/mtx_support.f90::do_band_multiply_xa",
@@ -450,6 +464,19 @@
     "precision": "exact",
     "reference": "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv",
     "test": "crates/spyres-eos/tests/eos/parity_1161_oracles.rs"
+   }
+  ],
+  "kap/private/kap_eval.f90::get_kap_lowT_Results": [
+   {
+    "failures": [
+     [
+      "scope",
+      "no #[test] function reaches both a call to ['get_kap_low_t_results', 'get_kap_low_t_results_with_hooks'] and the reference data"
+     ]
+    ],
+    "precision": "exact",
+    "reference": "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
+    "test": "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
    }
   ],
   "star/private/hydro_chem_eqns.f90::do1_chem_eqns": [
