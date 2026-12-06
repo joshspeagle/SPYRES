@@ -20,17 +20,7 @@ upstream_lines = 350
 upstream_sha256 = "a0ded3b7226d3634e2dccb724b08fc17a0d4c856b349333f98e4ad17ad2e94fe"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/coulomb.rs"]
-routine_map_partial = [
-  "Vs_coulomb_Itoh",
-  "Vs_coulomb_TF",
-  "do_Vs_coulomb",
-  "do_mui_coulomb",
-  "mui_coulomb_DGC1973",
-  "mui_coulomb_I1993",
-  "mui_coulomb_PCR2009",
-  "mui_coulomb_PCR2009::fie",
-  "mui_coulomb_PCR2009::fii",
-]
+routine_map_partial = ["Vs_coulomb_Itoh", "Vs_coulomb_TF", "do_Vs_coulomb", "do_mui_coulomb", "mui_coulomb_DGC1973", "mui_coulomb_I1993", "mui_coulomb_PCR2009", "mui_coulomb_PCR2009::fie", "mui_coulomb_PCR2009::fii"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 9 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "Vs_coulomb_Itoh" = "crates/spyres-rates/src/coulomb.rs::eval_vs_coulomb_ad"
@@ -103,13 +93,7 @@ upstream_lines = 710
 upstream_sha256 = "ea78103bb68b1b487312969bc23ac673b0fb3a917686202e7fb79802f61287a4"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/user_tables.rs"]
-routine_map_partial = [
-  "load_user_weak_tables",
-  "load_user_weak_tables::read_hd5_file",
-  "load_weak_data",
-  "load_weak_info_list",
-  "private_load_weak_tables",
-]
+routine_map_partial = ["load_user_weak_tables", "load_user_weak_tables::read_hd5_file", "load_weak_data", "load_weak_info_list", "private_load_weak_tables"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 5 partial, 6 N/A, 5 unmapped."
 [files.routine_map]
 "load_user_weak_tables" = "crates/spyres-rates/src/user_tables.rs::load_user_weak_tables"
@@ -136,105 +120,7 @@ upstream_lines = 4619
 upstream_sha256 = "0a2fee330c11988740fb2f7a903942e5d1311300dcf3c2c4ea2351fed74a9961"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/ratelib.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/tfactors.rs"]
-routine_map_partial = [
-  "jina_reaclib_1_1",
-  "jina_reaclib_1_2",
-  "jina_reaclib_1_3",
-  "jina_reaclib_1_4",
-  "jina_reaclib_2_1",
-  "jina_reaclib_2_2",
-  "jina_reaclib_2_3",
-  "jina_reaclib_2_4",
-  "jina_reaclib_3_1",
-  "jina_reaclib_3_2",
-  "jina_reaclib_4_2",
-  "rate_al27pg_jina",
-  "rate_ar36ap_jina",
-  "rate_be7dp_jina",
-  "rate_be7he3_jina",
-  "rate_be7pg_nacre",
-  "rate_c12_c12_to_h1_na23_jina",
-  "rate_c12ag_jina",
-  "rate_c12ag_nacre",
-  "rate_c12c12_fxt_multi",
-  "rate_c12c12npa",
-  "rate_c12o16_fxt",
-  "rate_c12o16a_jina",
-  "rate_c12o16p_jina",
-  "rate_c12pg_nacre",
-  "rate_c13pg_nacre",
-  "rate_ca40ap_jina",
-  "rate_cl35pg_jina",
-  "rate_co55pg_jina",
-  "rate_cr48ap_jina",
-  "rate_ddg_jina",
-  "rate_dpg_nacre",
-  "rate_f19pa_nacre",
-  "rate_f19pg_jina",
-  "rate_fe52ap_jina",
-  "rate_fe52ng_jina",
-  "rate_fe53ng_jina",
-  "rate_fe54a_jina",
-  "rate_fe54ag_jina",
-  "rate_fe54an_jina",
-  "rate_fe54ap_jina",
-  "rate_fe54ng_jina",
-  "rate_fe54pg_jina",
-  "rate_fe55ng_jina",
-  "rate_he3d_jina",
-  "rate_he3he3_nacre",
-  "rate_he3he4_nacre",
-  "rate_he4_mg24_to_c12_o16_jina",
-  "rate_he4_ne20_to_c12_c12_jina",
-  "rate_k39pg_jina",
-  "rate_li7pa_nacre",
-  "rate_mg24ap_jina",
-  "rate_mn51pg_jina",
-  "rate_n13pg_nacre",
-  "rate_n14ag_jina",
-  "rate_n14pg_nacre",
-  "rate_n15pa_jina",
-  "rate_n15pg_jina",
-  "rate_na23pa_jina",
-  "rate_na23pg_jina",
-  "rate_ne18ag_jina",
-  "rate_ne18ap_jina",
-  "rate_ne19pg_jina",
-  "rate_ne20ap_jina",
-  "rate_o16ag_nacre",
-  "rate_o16o16_fxt",
-  "rate_o16o16_jina",
-  "rate_o16o16a_jina",
-  "rate_o16o16p_jina",
-  "rate_o17pg_jina",
-  "rate_o18pa_nacre",
-  "rate_p31pg_jina",
-  "rate_pp_nacre",
-  "rate_s32ap_jina",
-  "rate_sc43pg_jina",
-  "rate_si28ap_jina",
-  "rate_ti44ap_jina",
-  "rate_tripalf_jina",
-  "rate_v47pg_jina",
-  "reaclib_rate",
-  "reaclib_rate_and_dlnT",
-  "reaclib_rate_and_dlnT_for_handle",
-  "reaclib_rate_for_handle",
-  "rnacre",
-  "rnacre_rev",
-  "tfactors",
-  "try1_reaclib_1_1",
-  "try1_reaclib_1_2",
-  "try1_reaclib_1_3",
-  "try1_reaclib_1_4",
-  "try1_reaclib_2_1",
-  "try1_reaclib_2_2",
-  "try1_reaclib_2_3",
-  "try1_reaclib_2_4",
-  "try1_reaclib_3_1",
-  "try1_reaclib_3_2",
-  "try1_reaclib_4_2",
-]
+routine_map_partial = ["jina_reaclib_1_1", "jina_reaclib_1_2", "jina_reaclib_1_3", "jina_reaclib_1_4", "jina_reaclib_2_1", "jina_reaclib_2_2", "jina_reaclib_2_3", "jina_reaclib_2_4", "jina_reaclib_3_1", "jina_reaclib_3_2", "jina_reaclib_4_2", "rate_al27pg_jina", "rate_ar36ap_jina", "rate_be7dp_jina", "rate_be7he3_jina", "rate_be7pg_nacre", "rate_c12_c12_to_h1_na23_jina", "rate_c12ag_jina", "rate_c12ag_nacre", "rate_c12c12_fxt_multi", "rate_c12c12npa", "rate_c12o16_fxt", "rate_c12o16a_jina", "rate_c12o16p_jina", "rate_c12pg_nacre", "rate_c13pg_nacre", "rate_ca40ap_jina", "rate_cl35pg_jina", "rate_co55pg_jina", "rate_cr48ap_jina", "rate_ddg_jina", "rate_dpg_nacre", "rate_f19pa_nacre", "rate_f19pg_jina", "rate_fe52ap_jina", "rate_fe52ng_jina", "rate_fe53ng_jina", "rate_fe54a_jina", "rate_fe54ag_jina", "rate_fe54an_jina", "rate_fe54ap_jina", "rate_fe54ng_jina", "rate_fe54pg_jina", "rate_fe55ng_jina", "rate_he3d_jina", "rate_he3he3_nacre", "rate_he3he4_nacre", "rate_he4_mg24_to_c12_o16_jina", "rate_he4_ne20_to_c12_c12_jina", "rate_k39pg_jina", "rate_li7pa_nacre", "rate_mg24ap_jina", "rate_mn51pg_jina", "rate_n13pg_nacre", "rate_n14ag_jina", "rate_n14pg_nacre", "rate_n15pa_jina", "rate_n15pg_jina", "rate_na23pa_jina", "rate_na23pg_jina", "rate_ne18ag_jina", "rate_ne18ap_jina", "rate_ne19pg_jina", "rate_ne20ap_jina", "rate_o16ag_nacre", "rate_o16o16_fxt", "rate_o16o16_jina", "rate_o16o16a_jina", "rate_o16o16p_jina", "rate_o17pg_jina", "rate_o18pa_nacre", "rate_p31pg_jina", "rate_pp_nacre", "rate_s32ap_jina", "rate_sc43pg_jina", "rate_si28ap_jina", "rate_ti44ap_jina", "rate_tripalf_jina", "rate_v47pg_jina", "reaclib_rate", "reaclib_rate_and_dlnT", "reaclib_rate_and_dlnT_for_handle", "reaclib_rate_for_handle", "rnacre", "rnacre_rev", "tfactors", "try1_reaclib_1_1", "try1_reaclib_1_2", "try1_reaclib_1_3", "try1_reaclib_1_4", "try1_reaclib_2_1", "try1_reaclib_2_2", "try1_reaclib_2_3", "try1_reaclib_2_4", "try1_reaclib_3_1", "try1_reaclib_3_2", "try1_reaclib_4_2"]
 notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 110 unmapped."
 [files.routine_map]
 "ecapnuc" = "crates/spyres-rates/src/ecapnuc.rs::eval_ecapnuc_rate"
@@ -354,20 +240,7 @@ upstream_lines = 1422
 upstream_sha256 = "2b967697cc5859cdfc310a762d0e60a4edc8b9c638fb3b86bbf1177f9cdb920e"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = [
-  "do_add_reaction_for_handle",
-  "do_add_reaction_for_handle::setup",
-  "do_add_reaction_from_reaclib",
-  "do_add_reaction_from_reaclib::setup",
-  "get_Qtotal",
-  "init_raw_rates_records",
-  "is_cno_reaction",
-  "is_pp_reaction",
-  "lookup_rate_name",
-  "rate_from_file",
-  "set_reaction_info",
-  "set_weak_lowT_rate",
-]
+routine_map_partial = ["do_add_reaction_for_handle", "do_add_reaction_for_handle::setup", "do_add_reaction_from_reaclib", "do_add_reaction_from_reaclib::setup", "get_Qtotal", "init_raw_rates_records", "is_cno_reaction", "is_pp_reaction", "lookup_rate_name", "rate_from_file", "set_reaction_info", "set_weak_lowT_rate"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 12 partial, 9 N/A, 23 unmapped."
 [files.routine_map]
 "do_add_reaction_for_handle" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
@@ -410,12 +283,7 @@ upstream_lines = 706
 upstream_sha256 = "95f988449a1af9be3e3cc3c18cb08b29cdd5f518a611d4bbf4b7b6b6031f3a96"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/rate_cache.rs"]
-routine_map_partial = [
-  "do_get_raw_rates",
-  "do_get_raw_rates::get_rates_from_table",
-  "do_make_rate_tables",
-  "get_net_rates_for_tables",
-]
+routine_map_partial = ["do_get_raw_rates", "do_get_raw_rates::get_rates_from_table", "do_make_rate_tables", "get_net_rates_for_tables"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 1 N/A, 5 unmapped."
 [files.routine_map]
 "do_get_raw_rates" = "crates/spyres-net/src/rate_cache.rs::NetGeneralInfo::eval_raw_rates_from_tables"
@@ -430,22 +298,7 @@ upstream_lines = 1140
 upstream_sha256 = "5bf45a46436eb4d83f721e364ee37a4b61f8c8e5ad5fe7f930e50898ff5d53d2"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = [
-  "eval_raw_rate",
-  "eval_table",
-  "eval_table_reverse",
-  "eval_which_raw_rate",
-  "get_interp_table",
-  "get_reaclib_rate_and_dlnT",
-  "get_reaclib_rate_and_dlnT::do_jina_reaclib",
-  "get_reaclib_rate_and_dlnT::do_jina_reaclib_reverse",
-  "get_reaclib_rate_and_dlnT::get_reaclib_lo_hi",
-  "set_raw_rate",
-  "set_raw_rate::do1",
-  "set_raw_rate::do1_reverse",
-  "set_raw_rate::do_default",
-  "set_raw_rates",
-]
+routine_map_partial = ["eval_raw_rate", "eval_table", "eval_table_reverse", "eval_which_raw_rate", "get_interp_table", "get_reaclib_rate_and_dlnT", "get_reaclib_rate_and_dlnT::do_jina_reaclib", "get_reaclib_rate_and_dlnT::do_jina_reaclib_reverse", "get_reaclib_rate_and_dlnT::get_reaclib_lo_hi", "set_raw_rate", "set_raw_rate::do1", "set_raw_rate::do1_reverse", "set_raw_rate::do_default", "set_raw_rates"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 14 partial, 2 N/A, 0 unmapped."
 [files.routine_map]
 "eval_raw_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -470,14 +323,7 @@ upstream_lines = 292
 upstream_sha256 = "42348b6f3c68c82d3019cb993d0249190e49723eb5b8c377892dab8f83d96bb1"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = [
-  "compute_some_inverse_lambdas",
-  "compute_some_lambdas",
-  "do_reaclib_indices_for_reaction",
-  "do_reaclib_lookup",
-  "do_reaclib_reaction_rates",
-  "reaction_rates",
-]
+routine_map_partial = ["compute_some_inverse_lambdas", "compute_some_lambdas", "do_reaclib_indices_for_reaction", "do_reaclib_lookup", "do_reaclib_reaction_rates", "reaction_rates"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 6 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "compute_some_inverse_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_inverse_ratio"
@@ -565,13 +411,7 @@ upstream_lines = 553
 upstream_sha256 = "1a2cad2ad9a8f4028bcfdebdadbd9b649ed5a98dc66ba9956b8d31e99d5c4096"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = [
-  "interpolate_suzuki_table",
-  "interpolate_suzuki_table::do_linear_interp",
-  "interpolate_suzuki_table::find_location",
-  "interpolate_suzuki_table::setup_for_linear_interp",
-  "private_load_suzuki_tables",
-]
+routine_map_partial = ["interpolate_suzuki_table", "interpolate_suzuki_table::do_linear_interp", "interpolate_suzuki_table::find_location", "interpolate_suzuki_table::setup_for_linear_interp", "private_load_suzuki_tables"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 5 partial, 4 N/A, 1 unmapped."
 [files.routine_map]
 "interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::eval_suzuki_one"
@@ -600,12 +440,7 @@ upstream_lines = 514
 upstream_sha256 = "7f5d625c8ddfc0f6fc968dec469e9d9e97779bcf984a8a31749924a018e463d8"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = [
-  "interpolate_weaklib_table",
-  "interpolate_weaklib_table::do_linear_interp",
-  "interpolate_weaklib_table::find_location",
-  "interpolate_weaklib_table::setup_for_linear_interp",
-]
+routine_map_partial = ["interpolate_weaklib_table", "interpolate_weaklib_table::do_linear_interp", "interpolate_weaklib_table::find_location", "interpolate_weaklib_table::setup_for_linear_interp"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 3 N/A, 5 unmapped."
 [files.routine_map]
 "interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::eval_weaklib_one"
@@ -620,12 +455,7 @@ upstream_lines = 1295
 upstream_sha256 = "72c529b586398278a046145cfea663229c172cc06a11dcf17d30bb4120bb3d6b"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = [
-  "do_get_weak_info_list_id",
-  "do_get_weak_rate_id",
-  "get_rates_reaction_id",
-  "reaclib_index",
-]
+routine_map_partial = ["do_get_weak_info_list_id", "do_get_weak_rate_id", "get_rates_reaction_id", "reaclib_index"]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 13 N/A, 7 unmapped."
 [files.routine_map]
 "do_get_weak_info_list_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_info_by_ids"
@@ -640,37 +470,7 @@ upstream_lines = 974
 upstream_sha256 = "b79b9ef58c4ffdf1055df4015f150659612f54faa0c07fdb07daa2d52fbf0c27"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs"]
-routine_map_partial = [
-  "add_reaction_for_handle",
-  "add_reaction_from_reaclib",
-  "coulomb_set_context",
-  "eval_ecapture_reaction_info",
-  "eval_tfactors",
-  "eval_using_rate_tables",
-  "eval_weak_reaction_info",
-  "get_ecapture_info_list_id",
-  "get_ecapture_rate_id",
-  "get_mui_value",
-  "get_raw_rate",
-  "get_raw_rates",
-  "get_vs_value",
-  "get_weak_info_list_id",
-  "get_weak_rate_id",
-  "is_weak_reaction",
-  "make_rate_tables",
-  "rates_reaction_id",
-  "reaclib_indices_for_reaction",
-  "reaclib_lookup",
-  "reaclib_parse_handle",
-  "reaclib_reaction_rates",
-  "read_rate_from_file",
-  "read_rates_from_files",
-  "read_raw_rates_records",
-  "screen_init_AZ_info",
-  "screen_pair",
-  "screen_set_context",
-  "screening_option",
-]
+routine_map_partial = ["add_reaction_for_handle", "add_reaction_from_reaclib", "coulomb_set_context", "eval_ecapture_reaction_info", "eval_tfactors", "eval_using_rate_tables", "eval_weak_reaction_info", "get_ecapture_info_list_id", "get_ecapture_rate_id", "get_mui_value", "get_raw_rate", "get_raw_rates", "get_vs_value", "get_weak_info_list_id", "get_weak_rate_id", "is_weak_reaction", "make_rate_tables", "rates_reaction_id", "reaclib_indices_for_reaction", "reaclib_lookup", "reaclib_parse_handle", "reaclib_reaction_rates", "read_rate_from_file", "read_rates_from_files", "read_raw_rates_records", "screen_init_AZ_info", "screen_pair", "screen_set_context", "screening_option"]
 notes = "Audited under B0-fast-rates-net (#1169): 3 full, 29 partial, 2 N/A, 21 unmapped."
 [files.routine_map]
 "add_reaction_for_handle" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"

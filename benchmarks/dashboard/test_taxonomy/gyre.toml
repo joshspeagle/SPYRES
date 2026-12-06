@@ -215,11 +215,11 @@ reference = "mesa_histories:runs/star/gyre_in_mesa_bcep/pulse_tap/modes.tsv"
 precision = "exact"
 routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
   "gyre/gyre/src/mode/wave_m.fypp::E_norm",
   "gyre/gyre/src/mode/wave_m.fypp::freq",
-  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
 ]
 
 [[tests.oracles]]
@@ -227,11 +227,11 @@ reference = "mesa_histories:runs/star/gyre_in_mesa_envelope/pulse_tap/modes.tsv"
 precision = "exact"
 routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
   "gyre/gyre/src/mode/wave_m.fypp::E_norm",
   "gyre/gyre/src/mode/wave_m.fypp::freq",
-  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
 ]
 
 [[tests.oracles]]
@@ -239,11 +239,11 @@ reference = "mesa_histories:runs/star/gyre_in_mesa_rsg/pulse_tap/modes.tsv"
 precision = "exact"
 routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
   "gyre/gyre/src/mode/wave_m.fypp::E_norm",
   "gyre/gyre/src/mode/wave_m.fypp::freq",
-  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
 ]
 
 [[tests.oracles]]
@@ -251,11 +251,11 @@ reference = "mesa_histories:runs/star/gyre_in_mesa_spb/pulse_tap/modes.tsv"
 precision = "exact"
 routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
   "gyre/gyre/src/mode/wave_m.fypp::E_norm",
   "gyre/gyre/src/mode/wave_m.fypp::freq",
-  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
 ]
 
 [[tests.oracles]]
@@ -263,11 +263,11 @@ reference = "mesa_histories:runs/star/rsp_gyre/pulse_tap/modes.tsv"
 precision = "exact"
 routines = [
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
   "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
   "gyre/gyre/src/mode/wave_m.fypp::E_norm",
   "gyre/gyre/src/mode/wave_m.fypp::freq",
-  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
 ]
 
 [[tests.oracles]]

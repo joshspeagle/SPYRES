@@ -7,11 +7,7 @@ module = "interp_1d"
 upstream_lines = 712
 upstream_sha256 = "752d1c35e83158fba96415c2b4377cd0016d30a38678d43bbb3228c0d4a67740"
 status = "partial"
-spyres_files = [
-  "crates/spyres-interp1d/src/eval.rs",
-  "crates/spyres-interp1d/src/mp.rs",
-  "crates/spyres-interp1d/src/remesh.rs",
-]
+spyres_files = ["crates/spyres-interp1d/src/eval.rs", "crates/spyres-interp1d/src/mp.rs", "crates/spyres-interp1d/src/remesh.rs"]
 routine_map_partial = ["do_integrate_values", "do_integrate_values::add_to_integral", "do_interp_values", "do_interp_values_and_slopes", "median1", "minmod1", "minmod4"]
 notes = "eval.rs/remesh.rs/mp.rs port single-array eval, integrate (#218, #1132), autodiff eval (do_interp_values_autodiff full; cites #668 DECISIONS #43 guard on non-ascending endpoints and nx==0 OOB guard), minmod1/median1 (#1134 f64::min NaN / sign(-NaN)): locate_clamped_interval binary search and validate_eval_inputs reject NaN/Inf and non-monotonic inputs accepted upstream (#1131); minmod4 scalar-only; multi-array interp{2,3,6}, array minmod/median, mp *_autodiff unported"
 [files.routine_map]
@@ -113,33 +109,8 @@ module = "interp_1d"
 upstream_lines = 894
 upstream_sha256 = "dbf373701198dff432271fa90d0dd6c8a1f98ef561269cc84e5442aaeebabe0d"
 status = "partial"
-spyres_files = [
-  "crates/spyres-interp1d/src/eval.rs",
-  "crates/spyres-interp1d/src/mp.rs",
-  "crates/spyres-interp1d/src/pm.rs",
-  "crates/spyres-interp1d/src/remesh.rs",
-]
-routine_map_partial = [
-  "integrate_values",
-  "interp_3_to_1",
-  "interp_3_to_2",
-  "interp_4_to_1",
-  "interp_4pt_pm",
-  "interp_m3",
-  "interp_m3a",
-  "interp_m3b",
-  "interp_m3q",
-  "interp_pm",
-  "interp_pm_autodiff",
-  "interp_pm_slopes_only",
-  "interp_value",
-  "interp_value_and_slope",
-  "interp_values",
-  "interp_values_and_slopes",
-  "interpolate_vector",
-  "interpolate_vector_autodiff",
-  "interpolate_vector_pm",
-]
+spyres_files = ["crates/spyres-interp1d/src/eval.rs", "crates/spyres-interp1d/src/mp.rs", "crates/spyres-interp1d/src/pm.rs", "crates/spyres-interp1d/src/remesh.rs"]
+routine_map_partial = ["integrate_values", "interp_3_to_1", "interp_3_to_2", "interp_4_to_1", "interp_4pt_pm", "interp_m3", "interp_m3a", "interp_m3b", "interp_m3q", "interp_pm", "interp_pm_autodiff", "interp_pm_slopes_only", "interp_value", "interp_value_and_slope", "interp_values", "interp_values_and_slopes", "interpolate_vector", "interpolate_vector_autodiff", "interpolate_vector_pm"]
 notes = "interp_values_autodiff mapped full (#668 DECISIONS #43 guard on non-ascending endpoints); remaining 19 non-uniform Steffen/Huynh builders, eval, integrate, and remesh mapped partial: eval/remesh substitute locate_clamped_interval binary search and validate_eval_inputs (#1131), integrate adds input/domain guards and poly_antideriv reassociation (#218, #1132), pm/interp_4pt_pm reject nx<2/non-finite/sign-reversed grids (#1133), mp limiters swallow NaN and add grid validation (#1134), interpolate_vector_autodiff fixed to Steffen PM; uniform, m3_autodiff, interp{2,3,6}, and lp{3,4} unported"
 [files.routine_map]
 "integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"

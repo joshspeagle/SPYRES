@@ -73,9 +73,7 @@ provenance = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/{zams_mod
 reference = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/first_call_state_26_4_1.tsv"
 recipe = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py"
 precision = "exact"
-routines = [
-  "star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV",
-]
+routines = ["star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV"]
 
 [[tests]]
 path = "crates/spyres-binary/tests/binary_evolve/checkpoint_child_process_restart.rs"
@@ -145,14 +143,14 @@ module = "binary"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_e2e_5_tier5.py"
+language = "python"
+module = "binary"
+kind = "invariant"
+
+[[tests]]
 path = "tests/physics/test_binary_wave5_3.py"
 language = "python"
 module = "binary"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 binary/test/test_output (pick_next_timestep_rl & eval_L2_mass_loss_fraction)"
-
-[[tests]]
-path = "tests/harness/test_e2e_5_tier5.py"
-language = "python"
-module = "binary"
-kind = "invariant"

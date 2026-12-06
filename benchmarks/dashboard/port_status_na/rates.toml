@@ -85,6 +85,7 @@ reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; r
 [[na]]
 upstream_path = "rates/private/ratelib.f90"
 routine = "show_nacre_terms"
+parent = ""
 first = 3609
 last = 3630
 category = "fortran_io"
@@ -93,6 +94,7 @@ reason = "Stdout-only diagnostic printing helper (write(*,1) for aa, bb, aa*bb, 
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "alloc_reaction_ir"
+parent = ""
 first = 242
 last = 269
 category = "fortran_mem"
@@ -101,6 +103,7 @@ reason = "Reserves a 1-based global Fortran SoA slot via increase_num_reactions 
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "free_raw_rates_records"
+parent = ""
 first = 505
 last = 516
 category = "fortran_mem"
@@ -136,6 +139,7 @@ reason = "Nested file-unit cleanup helper inside init_raw_rates_records (sets ie
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "increase_num_reactions"
+parent = ""
 first = 1133
 last = 1168
 category = "fortran_mem"
@@ -144,6 +148,7 @@ reason = "Increments rates_reaction_id_max and manually reallocates raw_rates_re
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "alloc_and_init_reaction_parameters"
+parent = ""
 first = 1171
 last = 1207
 category = "fortran_mem"
@@ -152,6 +157,7 @@ reason = "Allocates 14 module-global reaction SoA arrays and writes Fortran sent
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "grow_reactions_arrays"
+parent = ""
 first = 1305
 last = 1370
 category = "fortran_mem"
@@ -160,6 +166,7 @@ reason = "Manually allocates larger pointer arrays, copies elements, deallocates
 [[na]]
 upstream_path = "rates/private/rates_initialize.f90"
 routine = "free_reaction_arrays"
+parent = ""
 first = 1373
 last = 1410
 category = "fortran_mem"
@@ -168,6 +175,7 @@ reason = "Manually deallocates and nullifies 15 module-global reaction pointer a
 [[na]]
 upstream_path = "rates/private/rates_support.f90"
 routine = "do_show_reaction_from_cache"
+parent = ""
 first = 517
 last = 564
 category = "debug"
@@ -176,6 +184,7 @@ reason = "Standalone diagnostic routine dumping T8 and rate records from a Fortr
 [[na]]
 upstream_path = "rates/private/raw_rates.f90"
 routine = "rate_fcn_null"
+parent = ""
 first = 788
 last = 794
 category = "stub"
@@ -202,6 +211,7 @@ reason = "Contained Fortran ierr /= 0 check and stdout print helper inside do_ex
 [[na]]
 upstream_path = "rates/private/suzuki_tables.f90"
 routine = "new_suzuki_rate_table"
+parent = ""
 first = 87
 last = 100
 category = "fortran_mem"
@@ -210,6 +220,7 @@ reason = "Fortran constructor allocating logTs, lYeRhos, and data(1, num_T, num_
 [[na]]
 upstream_path = "rates/private/suzuki_tables.f90"
 routine = "setup_suzuki_table"
+parent = ""
 first = 103
 last = 108
 category = "stub"
@@ -236,6 +247,7 @@ reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; r
 [[na]]
 upstream_path = "rates/private/weaklib_tables.f90"
 routine = "new_weaklib_rate_table"
+parent = ""
 first = 50
 last = 65
 category = "fortran_mem"
@@ -244,6 +256,7 @@ reason = "Fortran constructor allocating T9s, lYeRhos, and data(4, num_T9, num_l
 [[na]]
 upstream_path = "rates/private/weaklib_tables.f90"
 routine = "deallocate_weaklib_rate_table"
+parent = ""
 first = 498
 last = 503
 category = "fortran_mem"
@@ -252,6 +265,7 @@ reason = "Fortran type finalizer explicitly deallocating T9s, lYeRhos, and data 
 [[na]]
 upstream_path = "rates/private/weaklib_tables.f90"
 routine = "deallocate_weaklib_rate_table_array"
+parent = ""
 first = 505
 last = 511
 category = "fortran_mem"
@@ -260,6 +274,7 @@ reason = "Fortran array finalizer explicitly deallocating each weaklib_rate_tabl
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "set_rates_cache_dir"
+parent = ""
 first = 871
 last = 890
 category = "fortran_global"
@@ -277,6 +292,7 @@ reason = "Nested file-unit cleanup helper inside create_skip_warnings_dict (sets
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "weaklib_init"
+parent = ""
 first = 996
 last = 1003
 category = "fortran_global"
@@ -285,6 +301,7 @@ reason = "Sets module-global weak_data_dir string and nullifies weak_reactions_d
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "free_weak_info"
+parent = ""
 first = 1006
 last = 1031
 category = "fortran_mem"
@@ -293,6 +310,7 @@ reason = "Manually deallocates global weaklib pointer arrays (weak_reactions_tab
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "ecapture_init"
+parent = ""
 first = 1034
 last = 1046
 category = "fortran_global"
@@ -301,6 +319,7 @@ reason = "Nullifies 5 module-global Fortran ecapture integer_dict pointers; SPYR
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "free_ecapture_info"
+parent = ""
 first = 1049
 last = 1069
 category = "fortran_mem"
@@ -309,6 +328,7 @@ reason = "Manually deallocates global ecapture pointer arrays and frees 5 intege
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "reaclib_init"
+parent = ""
 first = 1072
 last = 1080
 category = "fortran_global"
@@ -317,6 +337,7 @@ reason = "Sets module-global reaclib_dir and default jina_reaclib_filename strin
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "allocate_reaclib_data"
+parent = ""
 first = 1083
 last = 1092
 category = "fortran_mem"
@@ -325,6 +346,7 @@ reason = "Allocates Fortran struct-of-arrays allocatable buffers on type(reaclib
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "free_reaclib_data"
+parent = ""
 first = 1095
 last = 1101
 category = "fortran_mem"
@@ -333,6 +355,7 @@ reason = "Deallocates type(reaclib_data) allocatable arrays; Rust frees via Drop
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "allocate_reaction_data"
+parent = ""
 first = 1104
 last = 1119
 category = "fortran_mem"
@@ -341,6 +364,7 @@ reason = "Allocates Fortran pointer fields and nullifies reaction_dict/reverse_d
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "free_reaction_data"
+parent = ""
 first = 1122
 last = 1134
 category = "fortran_mem"
@@ -349,6 +373,7 @@ reason = "Manually deallocates type(reaction_data) pointer arrays and calls inte
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "create_ecapture_dict_key"
+parent = ""
 first = 1188
 last = 1192
 category = "fortran_mem"
@@ -357,6 +382,7 @@ reason = "Joins 'lhs rhs' into a single Fortran string key for integer_dict link
 [[na]]
 upstream_path = "rates/public/rates_def.f90"
 routine = "create_weak_dict_key"
+parent = ""
 first = 1195
 last = 1199
 category = "fortran_mem"
@@ -365,6 +391,7 @@ reason = "Joins 'lhs rhs' into a single Fortran string key for integer_dict look
 [[na]]
 upstream_path = "rates/public/rates_lib.f90"
 routine = "rates_shutdown"
+parent = ""
 first = 153
 last = 170
 category = "fortran_mem"
@@ -373,6 +400,7 @@ reason = "Frees module-global Fortran dicts (skip_warnings_dict, reaction_names_
 [[na]]
 upstream_path = "rates/public/rates_lib.f90"
 routine = "show_reaction_rates_from_cache"
+parent = ""
 first = 206
 last = 211
 category = "debug"

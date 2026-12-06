@@ -2,105 +2,6 @@
 # Port-status N/A fragment for 'binary' (merged by merge_registries).
 
 [[na]]
-upstream_path = "binary/private/binary_ctrls_io.f90"
-routine = "set_binary_controls_for_writing"
-parent = ""
-first = 549
-last = 745
-category = "fortran_global"
-reason = "Copies fields from binary_info back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
-
-[[na]]
-upstream_path = "binary/private/binary_evolve.f90"
-routine = "binary_after_evolve"
-parent = ""
-first = 643
-last = 696
-category = "fortran_mem"
-reason = "Deallocates and nullifies 12 Fortran pointer arrays (theta_co, time_co, mdot_donor_theta, edot_theta, e1, e2, CE_*) on binary_info after evolution ends, which Rust RAII handles automatically."
-
-[[na]]
-upstream_path = "binary/private/binary_history.f90"
-routine = "dealloc"
-parent = "do_binary_history_info"
-first = 347
-last = 352
-category = "fortran_mem"
-reason = "Deallocates four temporary Fortran pointer arrays (extra_header_item_*, extra_col_*) inside do_binary_history_info, which Rust Vec drop semantics replace."
-
-[[na]]
-upstream_path = "binary/private/binary_history_specs.f90"
-routine = "count_specs"
-parent = "add_binary_history_columns"
-first = 141
-last = 149
-category = "fortran_mem"
-reason = "Scans the fixed-capacity Fortran integer pointer array spec(:) for its first zero sentinel to compute active count, whereas Rust Vec tracks length directly."
-
-[[na]]
-upstream_path = "binary/private/binary_history_specs.f90"
-routine = "make_room"
-parent = "add_binary_history_columns"
-first = 152
-last = 158
-category = "fortran_mem"
-reason = "Manually reallocates and zero-pads the Fortran spec(:) integer buffer via realloc_integer, which Rust Vec::push replaces automatically."
-
-[[na]]
-upstream_path = "binary/private/binary_history_specs.f90"
-routine = "error"
-parent = "add_binary_history_columns"
-first = 178
-last = 181
-category = "fortran_io"
-reason = "Closes the open Fortran file unit iounit and sets ierr = -1 on parse failure, which is replaced by Rust Result/StarError propagation and RAII file handles."
-
-[[na]]
-upstream_path = "binary/private/binary_job_ctrls_io.f90"
-routine = "set_binary_job_controls_for_writing"
-parent = ""
-first = 197
-last = 242
-category = "fortran_global"
-reason = "Copies b% job fields back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
-
-[[na]]
-upstream_path = "binary/private/binary_roche_deformation.f90"
-routine = "assign_stars"
-parent = ""
-first = 338
-last = 361
-category = "fortran_global"
-reason = "Dereferences global star_ptr/binary_ptr handle tables to test b% s1% id == s% id and return (this_star, other_star) indices, whereas Rust BinarySystem binds BinaryTidalDeformationHook per component directly."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "binary_ptr"
-parent = ""
-first = 261
-last = 266
-category = "fortran_global"
-reason = "Delegates binary_id to get_binary_ptr to index the global Fortran binary_handles(:) array into a pointer, whereas Rust passes &BinarySystem / &mut BinarySystem directly."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "get_binary_ptr"
-parent = ""
-first = 269
-last = 279
-category = "fortran_global"
-reason = "Validates binary_id bounds against max_binary_handles and returns a pointer into global binary_handles(:), which Rust ownership eliminates."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "init_binary_data"
-parent = ""
-first = 288
-last = 290
-category = "stub"
-reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."
-
-[[na]]
 upstream_path = "binary/other/mod_other_binary_extras.f90"
 routine = "warn_run_star_extras"
 parent = ""
@@ -117,6 +18,15 @@ first = 33
 last = 38
 category = "pgstar_plotting"
 reason = "Empty PGPLOT/PGSTAR/PGBINARY other-plots callback stub setting ierr = 0 only; graphical plotting is superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/binary_ctrls_io.f90"
+routine = "set_binary_controls_for_writing"
+parent = ""
+first = 549
+last = 745
+category = "fortran_global"
+reason = "Copies fields from binary_info back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
 
 [[na]]
 upstream_path = "binary/private/binary_do_one_utils.f90"
@@ -173,6 +83,60 @@ category = "terminal_output"
 reason = "Formats 3-line ASCII binary terminal step summaries onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
 
 [[na]]
+upstream_path = "binary/private/binary_evolve.f90"
+routine = "binary_after_evolve"
+parent = ""
+first = 643
+last = 696
+category = "fortran_mem"
+reason = "Deallocates and nullifies 12 Fortran pointer arrays (theta_co, time_co, mdot_donor_theta, edot_theta, e1, e2, CE_*) on binary_info after evolution ends, which Rust RAII handles automatically."
+
+[[na]]
+upstream_path = "binary/private/binary_history.f90"
+routine = "dealloc"
+parent = "do_binary_history_info"
+first = 347
+last = 352
+category = "fortran_mem"
+reason = "Deallocates four temporary Fortran pointer arrays (extra_header_item_*, extra_col_*) inside do_binary_history_info, which Rust Vec drop semantics replace."
+
+[[na]]
+upstream_path = "binary/private/binary_history_specs.f90"
+routine = "count_specs"
+parent = "add_binary_history_columns"
+first = 141
+last = 149
+category = "fortran_mem"
+reason = "Scans the fixed-capacity Fortran integer pointer array spec(:) for its first zero sentinel to compute active count, whereas Rust Vec tracks length directly."
+
+[[na]]
+upstream_path = "binary/private/binary_history_specs.f90"
+routine = "make_room"
+parent = "add_binary_history_columns"
+first = 152
+last = 158
+category = "fortran_mem"
+reason = "Manually reallocates and zero-pads the Fortran spec(:) integer buffer via realloc_integer, which Rust Vec::push replaces automatically."
+
+[[na]]
+upstream_path = "binary/private/binary_history_specs.f90"
+routine = "error"
+parent = "add_binary_history_columns"
+first = 178
+last = 181
+category = "fortran_io"
+reason = "Closes the open Fortran file unit iounit and sets ierr = -1 on parse failure, which is replaced by Rust Result/StarError propagation and RAII file handles."
+
+[[na]]
+upstream_path = "binary/private/binary_job_ctrls_io.f90"
+routine = "set_binary_job_controls_for_writing"
+parent = ""
+first = 197
+last = 242
+category = "fortran_global"
+reason = "Copies b% job fields back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
+
+[[na]]
 upstream_path = "binary/private/binary_photos.f90"
 routine = "failed"
 parent = "binary_photo_read"
@@ -209,6 +173,33 @@ category = "fortran_global"
 reason = "Marks a slot unused in the global Fortran binary_handles(:) table; replaced by Rust RAII ownership/Drop."
 
 [[na]]
+upstream_path = "binary/private/binary_roche_deformation.f90"
+routine = "assign_stars"
+parent = ""
+first = 338
+last = 361
+category = "fortran_global"
+reason = "Dereferences global star_ptr/binary_ptr handle tables to test b% s1% id == s% id and return (this_star, other_star) indices, whereas Rust BinarySystem binds BinaryTidalDeformationHook per component directly."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "binary_ptr"
+parent = ""
+first = 261
+last = 266
+category = "fortran_global"
+reason = "Delegates binary_id to get_binary_ptr to index the global Fortran binary_handles(:) array into a pointer, whereas Rust passes &BinarySystem / &mut BinarySystem directly."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "get_binary_ptr"
+parent = ""
+first = 269
+last = 279
+category = "fortran_global"
+reason = "Validates binary_id bounds against max_binary_handles and returns a pointer into global binary_handles(:), which Rust ownership eliminates."
+
+[[na]]
 upstream_path = "binary/public/binary_def.f90"
 routine = "is_donor"
 parent = ""
@@ -216,3 +207,12 @@ first = 282
 last = 286
 category = "fortran_global"
 reason = "Compares Fortran star handle identity s% id == b% d_i across global binary_info/star_info pointers (parallel to binary_roche_deformation.f90::assign_stars); Rust BinarySystem owns donor vs companion directly and binds is_donor: star_idx == self.donor_i on BinarySpinOrbitTorqueHook in system/init.rs:557."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "init_binary_data"
+parent = ""
+first = 288
+last = 290
+category = "stub"
+reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."

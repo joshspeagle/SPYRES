@@ -43,41 +43,31 @@ provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv (MESA 26.4.
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/taps_parity.rs"
@@ -90,38 +80,28 @@ provenance = "MESA 26.4.1 Package A0 ADIPLS boundary tap vectors (SPYRES_ADIPLS_
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__example_astero__c000029.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__fast_scan_grid__c000211.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000002.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__surface_effects__c000004.taps.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
-routines = [
-  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
-]
+routines = ["adipls/adipack.c/adipls/adipls.c.d.f::adipls"]

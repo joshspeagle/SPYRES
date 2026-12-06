@@ -55,9 +55,7 @@ provenance = "benchmarks/fortran_mesa/net_oracles/mesa_26_4_1_net_oracles.tsv (#
 reference = "benchmarks/fortran_mesa/net_oracles/mesa_26_4_1_net_oracles.tsv"
 recipe = "benchmarks/fortran_mesa/recipes/net_oracles.toml"
 precision = "exact"
-routines = [
-  "net/public/net_lib.f90::net_get",
-]
+routines = ["net/public/net_lib.f90::net_get"]
 
 [[tests]]
 path = "crates/spyres-net/tests/net/net_jacobian.rs"
@@ -76,9 +74,7 @@ provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 net IEEE-754 hex ou
 reference = "mesa_module_hex:net/exact_tested_values.tsv"
 recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
 precision = "exact"
-routines = [
-  "net/public/net_lib.f90::net_get",
-]
+routines = ["net/public/net_lib.f90::net_get"]
 
 [[tests.oracles]]
 reference = "mesa_module_hex:net/exact_tested_values.tsv"

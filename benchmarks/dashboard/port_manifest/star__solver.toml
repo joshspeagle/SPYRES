@@ -12,22 +12,22 @@ routine_map_partial = ["build_T_tau", "build_T_tau::eos_proc_for_build_T_tau", "
 notes = "seeded from coverage-map.md (partial): deep. Has `T_tau` with fixed opacity (4 relations), `table` (7 tables, off-table blend), `simple_photosphere`. Missing: `irradiated_grey`, `Paczynski_grey`, `fixed_Teff/Tsurf/Psurf/Psurf_and_Tsurf`, `atm_T_tau_opacity = varying/iterated`, `build_atm` (atmosphere structure for pulse output), `T_tau_gradr_factor`. Adds a non-upstream table proxy (C1-15)"
 [files.routine_map]
 "build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
+"build_T_tau::eos_proc_for_build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
+"build_T_tau::kap_proc_for_build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
 "build_atm" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
 "eos_proc" = "crates/spyres-star/src/hydro/brunt_surf.rs::atm_eos_proc"
 "get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
+"get_T_tau::eos_proc_for_get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
+"get_T_tau::kap_proc_for_get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
 "get_T_tau_id" = "crates/spyres-atm/src/types.rs::get_t_tau_id"
 "get_atm_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
 "get_atm_tau_base" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_atm_tau_base"
 "get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
+"get_irradiated::eos_proc_for_get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
+"get_irradiated::kap_proc_for_get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
 "get_table" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_table"
 "get_table_id" = "crates/spyres-atm/src/types.rs::get_table_id"
 "kap_proc" = "crates/spyres-star/src/hydro/brunt_surf.rs::atm_kap_proc"
-"get_T_tau::eos_proc_for_get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
-"get_T_tau::kap_proc_for_get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
-"get_irradiated::eos_proc_for_get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
-"get_irradiated::kap_proc_for_get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
-"build_T_tau::eos_proc_for_build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
-"build_T_tau::kap_proc_for_build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
 
 [[files]]
 upstream_path = "star/private/auto_diff_support.f90"
@@ -44,6 +44,7 @@ notes = "seeded from coverage-map.md (partial): quick. 3/118 wrapper names; Rust
 "get_face_weights_ad_support" = "crates/spyres-star/src/mesh/mesh.rs::StarModel::get_face_weights"
 "shift_m1" = "crates/spyres-star/src/state/star_ad.rs::StarAdOrder1::shift_m1"
 "shift_p1" = "crates/spyres-star/src/state/star_ad.rs::StarAdOrder1::shift_p1"
+"wrap" = "crates/spyres-star/src/hydro/eqns.rs::wrap_surf_bc"
 "wrap_ChiRho_00" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_eos_00"
 "wrap_ChiRho_m1" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_eos_m1"
 "wrap_ChiT_00" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_eos_00"
@@ -77,7 +78,6 @@ notes = "seeded from coverage-map.md (partial): quick. 3/118 wrapper names; Rust
 "wrap_v_p1" = "crates/spyres-star/src/hydro/tdc_hydro.rs::wrap_v_p1"
 "wrap_w_00" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_w"
 "wrap_w_m1" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_w"
-"wrap" = "crates/spyres-star/src/hydro/eqns.rs::wrap_surf_bc"
 
 [[files]]
 upstream_path = "star/private/brunt.f90"
@@ -192,18 +192,18 @@ routine_map_partial = ["PT_eqns_surf", "PT_eqns_surf::get_PT_bc_ad", "PT_eqns_su
 notes = "seeded from coverage-map.md (partial): quick+. `do1_density_eqn`, surface boundary equations (`set_compression_BC`, `set_fixed_vsurf_outer_BC`, `set_momentum_BC`, `set_Psurf_BC`, `set_Tsurf_BC`), `fix_d_eos_dxa_partials` (in `micro.rs`), chem and assembly present. Missing: `do1_w_div_wc_eqn`, `do1_dj_rot_dt_eqn` (rotation variables are not solver unknowns), `equ_extra_profile_columns`, `equ_data_for_extra_profile_columns`, the `other_energy_implicit` and `other_momentum_implicit` hooks (setting them is an error)"
 [files.routine_map]
 "PT_eqns_surf" = "crates/spyres-star/src/hydro/eqns.rs::do_surf_bc_eqns"
-"do1_density_eqn" = "crates/spyres-star/src/hydro/eqns.rs::do1_density_eqn"
-"eval_equ" = "crates/spyres-star/src/hydro/eqns.rs::eval_henyey_equations_into"
-"eval_equ_for_solver" = "crates/spyres-star/src/hydro/eqns.rs::assemble_henyey_system"
-"eval_equ_for_solver::fix_d_eos_dxa_partials" = "crates/spyres-star/src/micro/micro.rs::fix_d_eos_dxa_partials"
-"eval_equ_for_solver::check_dxa" = "crates/spyres-star/src/micro/micro.rs::fix_d_eos_dxa_partials"
-"do1_w_div_wc_eqn" = "crates/spyres-star/src/hydro/rotation.rs::do1_w_div_wc_eqn+w_div_wc_residual"
 "PT_eqns_surf::get_PT_bc_ad" = "crates/spyres-star/src/hydro/eqns.rs::get_pt_bc_ad"
-"PT_eqns_surf::set_Tsurf_BC" = "crates/spyres-star/src/hydro/eqns.rs::do_surf_bc_eqns"
 "PT_eqns_surf::set_Psurf_BC" = "crates/spyres-star/src/hydro/eqns.rs::do_surf_bc_eqns"
-"PT_eqns_surf::set_momentum_BC" = "crates/spyres-star/src/hydro/eqns.rs::set_momentum_bc"
+"PT_eqns_surf::set_Tsurf_BC" = "crates/spyres-star/src/hydro/eqns.rs::do_surf_bc_eqns"
 "PT_eqns_surf::set_compression_BC" = "crates/spyres-star/src/hydro/eqns.rs::set_compression_bc"
 "PT_eqns_surf::set_fixed_vsurf_outer_BC" = "crates/spyres-star/src/hydro/eqns.rs::set_fixed_vsurf_outer_bc"
+"PT_eqns_surf::set_momentum_BC" = "crates/spyres-star/src/hydro/eqns.rs::set_momentum_bc"
+"do1_density_eqn" = "crates/spyres-star/src/hydro/eqns.rs::do1_density_eqn"
+"do1_w_div_wc_eqn" = "crates/spyres-star/src/hydro/rotation.rs::do1_w_div_wc_eqn+w_div_wc_residual"
+"eval_equ" = "crates/spyres-star/src/hydro/eqns.rs::eval_henyey_equations_into"
+"eval_equ_for_solver" = "crates/spyres-star/src/hydro/eqns.rs::assemble_henyey_system"
+"eval_equ_for_solver::check_dxa" = "crates/spyres-star/src/micro/micro.rs::fix_d_eos_dxa_partials"
+"eval_equ_for_solver::fix_d_eos_dxa_partials" = "crates/spyres-star/src/micro/micro.rs::fix_d_eos_dxa_partials"
 
 [[files]]
 upstream_path = "star/private/hydro_momentum.f90"
@@ -242,14 +242,14 @@ notes = "seeded from coverage-map.md (partial): quick. HLLC faces present; PPM/f
 [files.routine_map]
 "do1_Riemann_momentum_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
 "do1_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
+"do1_dudt_eqn::setup_diffusion_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
+"do1_dudt_eqn::setup_geometry_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
+"do1_dudt_eqn::setup_gravity_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
+"do1_dudt_eqn::setup_momentum_flux" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
 "do1_uface_and_Pface" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
 "do_surf_Riemann_dudt_eqn" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
 "do_uface_and_Pface" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
 "get_G" = "crates/spyres-star/src/hydro/riemann_ad.rs::do_uface_and_pface"
-"do1_dudt_eqn::setup_momentum_flux" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
-"do1_dudt_eqn::setup_geometry_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
-"do1_dudt_eqn::setup_gravity_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
-"do1_dudt_eqn::setup_diffusion_source" = "crates/spyres-star/src/hydro/riemann_eqns.rs::do1_riemann_momentum_eqn"
 
 [[files]]
 upstream_path = "star/private/hydro_temperature.f90"
@@ -284,13 +284,13 @@ notes = "seeded from coverage-map.md (partial): deep. `set_hydro_vars` order of 
 "set_cgrav" = "crates/spyres-star/src/hydro/vars.rs::set_cgrav"
 "set_final_vars" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::do_struct_burn_mix"
 "set_grads" = "crates/spyres-star/src/mix/mixing_state.rs::set_grads"
+"set_grads::compute_smoothed_brunt_B" = "crates/spyres-star/src/mix/mixing_state.rs::set_grads"
 "set_hydro_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars+set_hydro_vars_with_skips"
 "set_some_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars_with_skips"
 "set_vars" = "crates/spyres-star/src/hydro/vars.rs::set_vars"
 "set_vars_if_needed" = "crates/spyres-star/src/evolve/support.rs::set_vars_for_new_step+set_vars_for_new_try"
 "unpack_xh" = "crates/spyres-star/src/mesh/mesh.rs::unpack_xh"
 "update_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars_with_skips+set_irradiation_heat"
-"set_grads::compute_smoothed_brunt_B" = "crates/spyres-star/src/mix/mixing_state.rs::set_grads"
 
 [[files]]
 upstream_path = "star/private/ionization_potentials.f90"
@@ -314,11 +314,11 @@ spyres_files = ["crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src
 routine_map_partial = ["frac_op_mono", "fraction_of_op_mono", "get_kap", "prepare_kap", "setup_for_op_mono"]
 notes = "seeded from coverage-map.md (partial): quick. Single `kap_get`; `op_mono`, `use_other_kap`, compton/`kap_frac_*` bookkeeping not found (0/5 names)"
 [files.routine_map]
+"frac_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::frac_op_mono"
+"fraction_of_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::op_mono_beta_for_cell"
 "get_kap" = "crates/spyres-star/src/micro/micro.rs::eval_kap_for_range"
 "prepare_kap" = "crates/spyres-star/src/micro/op_mono.rs::prepare_op_mono"
 "setup_for_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::prepare_op_mono+load_op_mono_data"
-"fraction_of_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::op_mono_beta_for_cell"
-"frac_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::frac_op_mono"
 
 [[files]]
 upstream_path = "star/private/micro.f90"
@@ -350,9 +350,9 @@ spyres_files = ["crates/spyres-ionization/src/typical_charge.rs"]
 routine_map_partial = ["chi_effective", "eval_typical_charge", "get_typical_charge"]
 notes = "seeded from coverage-map.md (ported): quick"
 [files.routine_map]
-"eval_typical_charge" = "crates/spyres-ionization/src/typical_charge.rs::eval_typical_charge"
-"chi_info" = "crates/spyres-ionization/src/typical_charge.rs::chi_info"
 "chi_effective" = "crates/spyres-ionization/src/typical_charge.rs::chi_effective"
+"chi_info" = "crates/spyres-ionization/src/typical_charge.rs::chi_info"
+"eval_typical_charge" = "crates/spyres-ionization/src/typical_charge.rs::eval_typical_charge"
 "get_typical_charge" = "crates/spyres-ionization/src/typical_charge.rs::get_typical_charge"
 
 [[files]]
@@ -365,6 +365,7 @@ spyres_files = ["crates/spyres-star/src/inlist/populate.rs", "crates/spyres-star
 routine_map_partial = ["default_set_op_mono_factors", "default_set_rate_factors", "do1_net", "do_micro_change_net", "do_net", "get_screening_mode", "net_tables", "set_net"]
 notes = "seeded from coverage-map.md (partial): quick. `do_net` present; `set_rate_factors`/`other_net_get`, `op_mono_factors`, `net_tables`, weak-rate options, `save_rates` absent; adds non-upstream `min_logt_for_net` (C1-9)"
 [files.routine_map]
+"default_set_op_mono_factors" = "crates/spyres-star/src/micro/other_hooks.rs::op_mono_factors"
 "default_set_rate_factors" = "crates/spyres-star/src/micro/net.rs::build_rate_factors"
 "do1_net" = "crates/spyres-star/src/micro/net.rs::do_net_inner+scale_eps_nuc_categories+eval_zone_eps_nuc_categories"
 "do_micro_change_net" = "crates/spyres-star/src/micro/micro.rs::change_model_network+change_model_network_with_adjust+resolve_model_net"
@@ -372,7 +373,6 @@ notes = "seeded from coverage-map.md (partial): quick. `do_net` present; `set_ra
 "get_screening_mode" = "crates/spyres-star/src/inlist/populate.rs::populate_controls_physics"
 "net_tables" = "crates/spyres-star/src/micro/micro.rs::get_or_load_net_with_canonical_dir+resolve_model_net"
 "set_net" = "crates/spyres-star/src/micro/micro.rs::resolve_model_net+get_or_load_net+get_or_load_net_with_fe56ec+get_or_load_net_with_star_params+get_or_load_net_with_canonical_dir+change_model_network_with_adjust"
-"default_set_op_mono_factors" = "crates/spyres-star/src/micro/other_hooks.rs::op_mono_factors"
 
 [[files]]
 upstream_path = "star/private/neu.f90"

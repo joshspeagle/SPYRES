@@ -30,9 +30,7 @@ provenance = "benchmarks/fortran_mesa/relax_154_oracles/samples/create_initial_m
 reference = "benchmarks/fortran_mesa/relax_154_oracles/samples/pre_ms_15m_dynamo.sample"
 recipe = "benchmarks/fortran_mesa/relax_154_oracles/run_relax154_oracles.py"
 precision = "exact"
-routines = [
-  "star/private/pre_ms_model.f90::pre_ms_f",
-]
+routines = ["star/private/pre_ms_model.f90::pre_ms_f"]
 
 [[tests]]
 path = "crates/spyres-star/tests/init_relax/relax_comp_parity.rs"

@@ -13,6 +13,7 @@ reason = "dead debugging helper only referenced inside unreachable `if (reduced_
 [[na]]
 upstream_path = "net/private/net_approx21.f90"
 routine = "init_approx21"
+parent = ""
 first = 3163
 last = 3326
 category = "fortran_global"
@@ -21,6 +22,7 @@ reason = "populates Fortran module-global ratnam(:) character array (net_approx2
 [[na]]
 upstream_path = "net/private/net_burn.f90"
 routine = "get_pointers"
+parent = ""
 first = 42
 last = 72
 category = "fortran_mem"
@@ -29,6 +31,7 @@ reason = "allocates Fortran allocatable burner workspaces (dratdumdy1, dratdumdy
 [[na]]
 upstream_path = "net/private/net_burn_const_density.f90"
 routine = "get_pointers"
+parent = ""
 first = 42
 last = 71
 category = "fortran_mem"
@@ -64,6 +67,7 @@ reason = "uncalled contained debug printer inside get_derivs checking deriv_flgs
 [[na]]
 upstream_path = "net/private/net_derivs_support.f90"
 routine = "isoB"
+parent = ""
 first = 56
 last = 62
 category = "debug"
@@ -72,6 +76,7 @@ reason = "helper inside net_derivs_support only called inside compile-time disab
 [[na]]
 upstream_path = "net/private/net_eval.f90"
 routine = "get_T_limit_factor"
+parent = ""
 first = 733
 last = 754
 category = "dead_code"
@@ -80,6 +85,7 @@ reason = "uncalled internal helper in net/private/net_eval.f90:733-754 with zero
 [[na]]
 upstream_path = "net/private/net_initialize.f90"
 routine = "set_ptrs_for_approx21"
+parent = ""
 first = 42
 last = 77
 category = "fortran_mem"
@@ -88,6 +94,7 @@ reason = "Allocates and optionally NaN-fills Fortran allocatable approx21 worksp
 [[na]]
 upstream_path = "net/private/net_initialize.f90"
 routine = "setup_net_info"
+parent = ""
 first = 80
 last = 171
 category = "fortran_mem"
@@ -96,6 +103,7 @@ reason = "Allocates and optionally NaN-fills Fortran allocatable network evaluat
 [[na]]
 upstream_path = "net/private/net_initialize.f90"
 routine = "show_scr3"
+parent = ""
 first = 1221
 last = 1236
 category = "debug"
@@ -104,6 +112,7 @@ reason = "Uncalled stdout diagnostic routine dumping 3-body screening reaction s
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "do_net_def_init"
+parent = ""
 first = 332
 last = 362
 category = "fortran_global"
@@ -121,6 +130,7 @@ reason = "Contained helper inside do_net_def_init populating module-global weak_
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "do_alloc_net"
+parent = ""
 first = 365
 last = 388
 category = "fortran_mem"
@@ -129,6 +139,7 @@ reason = "OpenMP-guarded allocator reserving an integer handle slot in Fortran n
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "init_net_handle_data"
+parent = ""
 first = 391
 last = 409
 category = "fortran_mem"
@@ -137,6 +148,7 @@ reason = "Clears a Fortran net_handles(:) slot via do_free_net and resets handle
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "do_free_net"
+parent = ""
 first = 411
 last = 517
 category = "fortran_mem"
@@ -145,6 +157,7 @@ reason = "Manually deallocates and nullifies Fortran pointer/allocatable arrays 
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "get_net_ptr"
+parent = ""
 first = 520
 last = 530
 category = "fortran_mem"
@@ -153,6 +166,7 @@ reason = "Validates integer net handle bounds and resolves Net_General_Info poin
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "get_net_timing_total"
+parent = ""
 first = 533
 last = 551
 category = "debug"
@@ -161,6 +175,7 @@ reason = "Sums internal Fortran system_clock profiling counters (clock_net_*) ga
 [[na]]
 upstream_path = "net/public/net_def.f90"
 routine = "zero_net_timing"
+parent = ""
 first = 554
 last = 575
 category = "debug"
@@ -169,6 +184,7 @@ reason = "Zeroes internal Fortran system_clock profiling counters (clock_net_* /
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "net_shutdown"
+parent = ""
 first = 47
 last = 48
 category = "stub"
@@ -177,6 +193,7 @@ reason = "Empty Fortran subroutine with no executable statements in MESA 26.4.1.
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "alloc_net_handle"
+parent = ""
 first = 53
 last = 58
 category = "fortran_mem"
@@ -185,6 +202,7 @@ reason = "Public wrapper around do_alloc_net allocating an integer slot in globa
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "free_net_handle"
+parent = ""
 first = 60
 last = 65
 category = "fortran_mem"
@@ -193,6 +211,7 @@ reason = "Public wrapper around do_free_net releasing an integer Fortran net han
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "net_ptr"
+parent = ""
 first = 69
 last = 75
 category = "fortran_mem"
@@ -201,6 +220,7 @@ reason = "Public wrapper around get_net_ptr resolving an integer handle to a For
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "show_net_reactions"
+parent = ""
 first = 193
 last = 208
 category = "fortran_io"
@@ -209,6 +229,7 @@ reason = "Prints net reaction names to Fortran I/O unit iounit."
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "show_net_reactions_and_info"
+parent = ""
 first = 211
 last = 258
 category = "fortran_io"
@@ -217,6 +238,7 @@ reason = "Formats and prints net reaction Q-values, categories, and metadata to 
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "show_net_species"
+parent = ""
 first = 261
 last = 276
 category = "fortran_io"
@@ -225,6 +247,7 @@ reason = "Prints net species indices and names to Fortran I/O unit iounit."
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "show_net_params"
+parent = ""
 first = 279
 last = 292
 category = "fortran_io"
@@ -233,6 +256,7 @@ reason = "Prints logTcut_lo and logTcut_lim parameters to Fortran I/O unit iouni
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "get_chem_id_table_ptr"
+parent = ""
 first = 407
 last = 422
 category = "fortran_mem"
@@ -241,6 +265,7 @@ reason = "Handle-based Fortran integer pointer alias (chem_id_ptr => g% chem_id)
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "get_net_iso_table_ptr"
+parent = ""
 first = 443
 last = 460
 category = "fortran_mem"
@@ -249,6 +274,7 @@ reason = "Handle-based Fortran integer pointer alias (net_iso_ptr => g% net_iso)
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "get_reaction_id_table_ptr"
+parent = ""
 first = 487
 last = 502
 category = "fortran_mem"
@@ -257,6 +283,7 @@ reason = "Handle-based Fortran integer pointer alias (reaction_id_ptr => g% reac
 [[na]]
 upstream_path = "net/public/net_lib.f90"
 routine = "get_net_reaction_table_ptr"
+parent = ""
 first = 526
 last = 545
 category = "fortran_mem"
