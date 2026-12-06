@@ -25,11 +25,7 @@ pub fn screen_pair(
     a2: f64,
     z2: f64,
 ) -> ScreenEval {
-    if mode == ScreeningMode::NoScreening
-        || zbar == 0.0
-        || z1 <= 0.0
-        || z2 <= 0.0
-    {
+    if mode == ScreeningMode::NoScreening || zbar == 0.0 {
         return ScreenEval::UNSCREENED;
     }
     match mode {
@@ -91,6 +87,10 @@ pub fn screen_extended(
     const CO2: f64 = ONE_THIRD * 4.248_719e3;
     const FACT: f64 = TWO_13;
 
+    if z1 <= 0.0 || z2 <= 0.0 {
+        return ScreenEval::UNSCREENED;
+    }
+
     let ytot = 1.0 / abar;
     let rr = den * ytot;
     let tempi = 1.0 / temp;
@@ -120,7 +120,8 @@ pub fn screen_extended(
     let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
         - spyres_math::pow(z1, 5.0 / 12.0)
         - spyres_math::pow(z2, 5.0 / 12.0);
-    let lzav = (5.0 / 3.0) * spyres_math::log((z1 * z2 / z12).max(1.0e-99));
+    let lzav = (5.0 / 3.0)
+        * spyres_math::log(crate::types::mesa_max(1.0e-99, z1 * z2 / z12));
     let aznut =
         spyres_math::pow(z1 * z1 * z2 * z2 * a1 * a2 / (a1 + a2), ONE_THIRD);
 

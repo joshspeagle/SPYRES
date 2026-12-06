@@ -5,6 +5,8 @@
 use spyres_chem::{NuclideCatalog, NuclideEntry};
 use spyres_const::{BOLTZM, MEV_TO_ERGS};
 
+use crate::tfactors::compute_rev_ratio_c1_with_fac;
+
 pub(crate) fn parse_reaclib_handle<'a>(
     nuclides: &'a NuclideCatalog,
     handle: &str,
@@ -77,14 +79,11 @@ pub(crate) fn compute_reaclib_rev_coeffs(
     let m_out: f64 = out_isos.iter().map(|e| e.w).product();
     let g_in: f64 = in_isos.iter().map(|e| 2.0 * e.spin + 1.0).product();
     let g_out: f64 = out_isos.iter().map(|e| 2.0 * e.spin + 1.0).product();
-    let tmp = m_in / m_out;
-    let mut c1 = spyres_math::pow_strict(tmp, 1.5) * (g_in / g_out);
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let inv_exp = (in_isos.len() as i32) - (out_isos.len() as i32);
-    if inv_exp != 0 {
-        c1 *= spyres_math::powi_strict(fac, inv_exp);
-    }
-    let inv_c1 = spyres_math::log_strict(c1);
+    let inv_c1 = compute_rev_ratio_c1_with_fac(
+        m_in, g_in, m_out, g_out, inv_exp, fac, true,
+    );
 
     let sum1: f64 = in_isos.iter().map(|e| e.binding_energy).sum();
     let sum2: f64 = out_isos.iter().map(|e| e.binding_energy).sum();

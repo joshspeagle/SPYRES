@@ -7342,18 +7342,25 @@ fn test_all_316_raw_rates_four_temperatures_parity() {
 }
 
 #[test]
-fn test_ecapture_custom_tables_aliases_and_bounds() {
+fn test_ecapture_custom_tables_and_bounds() {
     math_init();
     with_numerics_mode(NumericsMode::Strict, || {
+        // `#738`: `load_ecapture.f90:112,257` resolves names strictly via
+        // `chem_get_iso_id`, rejecting REACLIB short names `al-6` / `al*6`.
+        assert!(EcaptureTables::from_str_pair(
+            "al-6 1\n0.0 5.0\n",
+            "al-6 mg26 1\n1 1 5.0\n",
+        )
+        .is_err());
         let states_src = concat!(
-            "! custom states with Fortran D exponents and al26 isomer alias\n",
-            "al-6 2\n",
+            "! custom states with Fortran D exponents\n",
+            "al26-1 2\n",
             "0.0d0 5.0d0\n",
             "0.228D0 0.0D0\n",
             "mg26 1\n",
             "0.0 0.0\n",
         );
-        let trans_src = "al-6 mg26 1\n2 1 5.0d0\n";
+        let trans_src = "al26-1 mg26 1\n2 1 5.0d0\n";
         let custom =
             EcaptureTables::from_str_pair(states_src, trans_src).unwrap();
         let (_, _, tr, zl, zr, _) = custom.pair_data("al26-1", "mg26").unwrap();
@@ -7379,7 +7386,7 @@ fn test_ecapture_custom_tables_aliases_and_bounds() {
         let err =
             ev.expect_err("exothermic capture must hit the eval_psi stop");
         assert!(err.to_string().contains("eval_psi.f90:68"), "{err}");
-        let bad_trans = "al-6 mg26 1\n9 1 5.0\n";
+        let bad_trans = "al26-1 mg26 1\n9 1 5.0\n";
         assert!(EcaptureTables::from_str_pair(states_src, bad_trans).is_err());
     });
 }

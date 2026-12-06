@@ -6,7 +6,8 @@
 
 use crate::state::aux_hooks::{
     BinaryOtherTorqueHandle, OtherAdjustMltGradtFractionHandle,
-    OtherBeforeStructBurnMixHandle, OtherOvershootingSchemeHandle,
+    OtherAfterSolverSetmatrixHandle, OtherBeforeStructBurnMixHandle,
+    OtherOvershootingSchemeHandle, OtherSolverMonitorHandle,
     OtherSurfacePtHandle, StarModelHookHandle, StepHistoryScalars,
     TidalDeformationHandle,
 };
@@ -69,6 +70,10 @@ pub struct HydroAuxState {
     /// `struct_burn_mix.f90:207` and `evolve.f90:2009,2019`.
     #[serde(default)]
     pub solver_iter: usize,
+    /// Cumulative count of `set_solver_vars` invocations (`num_solver_setvars`,
+    /// `star/private/solver_support.f90:804`).
+    #[serde(default)]
+    pub num_solver_setvars: usize,
     /// Total integrated model energy $E_{\mathrm{tot}}$ in $\mathrm{erg}$
     /// (`total_energy` in `star_data_step_work.inc`).
     pub total_energy: f64,
@@ -433,6 +438,18 @@ pub struct HydroAuxState {
     /// `star/private/struct_burn_mix.f90:64-67`).
     #[serde(skip)]
     pub other_before_struct_burn_mix: Option<OtherBeforeStructBurnMixHandle>,
+    /// Optional custom explicit momentum source hook (`other_momentum`,
+    /// `star/private/hydro_vars.f90:249-256`).
+    #[serde(skip)]
+    pub other_momentum: Option<StarModelHookHandle>,
+    /// Optional hook invoked right after `eval_equations` in the solver
+    /// (`other_after_solver_setmatrix`, `star/private/star_solver.f90:718`).
+    #[serde(skip)]
+    pub other_after_solver_setmatrix: Option<OtherAfterSolverSetmatrixHandle>,
+    /// Optional per-iteration solver monitor hook (`other_solver_monitor`,
+    /// `star/private/star_solver.f90:597-607`).
+    #[serde(skip)]
+    pub other_solver_monitor: Option<OtherSolverMonitorHandle>,
     /// Brunt-Väisälä composition buoyancy term $N_{\mu,k}^2$ in $\mathrm{s^{-2}}$ (`brunt_N2_composition_term`).
     pub brunt_n2_composition_term: Vec<f64>,
     /// Binomial-smoothed Ledoux composition buoyancy term $B_{\mathrm{smooth},k}$ (`smoothed_brunt_B`).
@@ -565,6 +582,7 @@ impl HydroAuxState {
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
             solver_iter: 0,
+            num_solver_setvars: 0,
             total_energy: 0.0,
             total_internal_energy_start: None,
             cumulative_energy_error: 0.0,
@@ -679,6 +697,9 @@ impl HydroAuxState {
             op_mono_factors: None,
             other_surface_pt: None,
             other_before_struct_burn_mix: None,
+            other_momentum: None,
+            other_after_solver_setmatrix: None,
+            other_solver_monitor: None,
             brunt_n2_composition_term: vec![0.0; nz],
             smoothed_brunt_b: vec![0.0; nz],
             mass_correction: vec![1.0; nz],

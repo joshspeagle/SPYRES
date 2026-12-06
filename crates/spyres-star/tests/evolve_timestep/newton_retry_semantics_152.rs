@@ -363,23 +363,18 @@ fn bad_lnd_in_zone_5(include_chem: bool) -> Result<(), StarError> {
 #[test]
 fn test_check1_chem_clears_the_zones_bad_number_error_as_upstream_900() {
     // Upstream `check1_chem` declares `ierr` `intent(out)` and starts with
-    // `ierr = 0` (`solver_support.f90:1374-1376, 1399`, deferred #900): with
-    // chemistry solved, a zone whose abundances pass returns no error for its
-    // bad lnd. Without chemistry the bad number fails the call.
-    let without = bad_lnd_in_zone_5(false).expect_err("bad lnd fails");
+    // `ierr = 0` (`solver_support.f90:1374-1376, 1399`, deferred #900; #901):
+    // without chemistry the zone fails with `bad num for rho`; with chemistry
+    // solved and passing abundances, `check1_chem` clears `ierr` and `edit_lnR`
+    // propagates IEEE `NaN` through `lnR`, `r`, `grav`, and `rmid` without error.
+    let without = bad_lnd_in_zone_5(false).expect_err("bad rho fails");
     let StarError::ConvergenceFailure(msg) = without else {
         panic!("expected ConvergenceFailure");
     };
-    assert!(msg.contains("bad num for lnd at zone 5"), "got: {msg}");
-    // The cleared NaN reaches `edit_lnR`, whose non-positive-volume error is
-    // an existing departure (#901), not the zone's bad-number error.
-    let with = bad_lnd_in_zone_5(true).expect_err("edit_lnR fails");
-    let msg = format!("{with:?}");
-    assert!(
-        !msg.contains("bad num for lnd") && !msg.contains("bad num for rho"),
-        "check1_chem must clear the zone's bad-number error, got: {msg}"
-    );
-    assert!(msg.contains("non-positive volume"), "got: {msg}");
+    assert!(msg.contains("bad num for rho at zone 5"), "got: {msg}");
+
+    bad_lnd_in_zone_5(true)
+        .expect("check1_chem clears zone bad num and edit_lnR propagates NaN");
 }
 
 #[test]

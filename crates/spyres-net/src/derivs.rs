@@ -2,6 +2,7 @@
 //! General reaction-network RHS, analytical Jacobians, and energy generation
 //! (`net_derivs.f90` and `net_eval.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::QCONV;
 use spyres_rates::Screening;
@@ -43,8 +44,10 @@ fn eval_net_setup(
     temp: &mut f64,
     log_t: &mut f64,
     rho: f64,
+    log_rho: f64,
     abar: f64,
     zbar: f64,
+    z2bar: f64,
     ye: f64,
     eta: f64,
     d_eta_dln_t: f64,
@@ -67,17 +70,24 @@ fn eval_net_setup(
     let nuclides = NuclideCatalog::builtin_ref();
     for (i, &cid) in g.chem_id.iter().enumerate() {
         let a = nuclide_aion(nuclides, cid)?;
-        w.y[i] = x[i].clamp(0.0, 1.0) / a;
+        // Emulate `libnet.a` `net_eval.o` (`net_eval.f90:779`:
+        // `min(1d0, max(n% x(i), 0d0)) / chem_isos% Z_plus_N(ci)`), whose
+        // disassembly is `maxsd (%x), %xmm0(=0.0)` then `minsd %xmm2(=1.0), %xmm0`
+        // (`NaN -> 1.0`, `-0.0 -> -0.0`; `DECISIONS #108`).
+        w.y[i] = f_min_mesa(f_max_mesa(0.0, x[i]), 1.0) / a;
     }
     if g.num_wk_reactions > 0 {
         get_weaklib_rates(
             g,
             w,
             *temp,
+            *log_t,
             rho,
+            log_rho,
             ye,
             abar,
             zbar,
+            z2bar,
             eta,
             d_eta_dln_t,
             d_eta_dln_rho,
@@ -123,9 +133,65 @@ pub fn eval_net<'s>(
     use_suzuki: bool,
     symbolic: bool,
 ) -> Result<NetEvalResult, NetError> {
+    eval_net_with_qs(
+        g,
+        rates_only,
+        just_dxdt,
+        x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        z2bar,
+        ye,
+        eta,
+        d_eta_dln_t,
+        d_eta_dln_rho,
+        rate_factors,
+        weak_rate_factor,
+        &[],
+        &[],
+        screening,
+        use_3a_fl87,
+        use_suzuki,
+        symbolic,
+    )
+}
+
+/// Evaluates a nuclear reaction network with optional caller-supplied
+/// `reaction_qs` and `reaction_neu_qs` arrays (`eval_net` in
+/// `net/private/net_eval.f90`, `#731`).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_net_with_qs<'s>(
+    g: &NetGeneralInfo,
+    rates_only: bool,
+    just_dxdt: bool,
+    x: &[f64],
+    temp: f64,
+    log_t: f64,
+    rho: f64,
+    log_rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    ye: f64,
+    eta: f64,
+    d_eta_dln_t: f64,
+    d_eta_dln_rho: f64,
+    rate_factors: &[f64],
+    weak_rate_factor: f64,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+    screening: impl Into<Screening<'s>>,
+    use_3a_fl87: bool,
+    use_suzuki: bool,
+    symbolic: bool,
+) -> Result<NetEvalResult, NetError> {
     let screening: Screening<'s> = screening.into();
     let mut w = NetWorkState::new(g);
-    eval_net_result_with_work(
+    eval_net_result_with_work_and_qs(
         g,
         &mut w,
         rates_only,
@@ -144,6 +210,8 @@ pub fn eval_net<'s>(
         d_eta_dln_rho,
         rate_factors,
         weak_rate_factor,
+        reaction_qs,
+        reaction_neu_qs,
         screening,
         use_3a_fl87,
         use_suzuki,
@@ -151,10 +219,37 @@ pub fn eval_net<'s>(
     )
 }
 
-/// Evaluates `eval_net` into a reusable [`NetWorkState`] without converting
-/// `NetEvalResult` quantities back to molar `Y`-units.
+/// Collects `(actual_Qs, actual_neuQs, from_weaklib)` matching
+/// `net/private/net_eval.f90:173-188` (`net_get_with_Qs`).
+pub(crate) fn collect_actual_qs(
+    g: &NetGeneralInfo,
+    w: &NetWorkState,
+) -> Result<(Vec<f64>, Vec<f64>, Vec<bool>), NetError> {
+    let nr = g.num_reactions;
+    let mut actual_qs = Vec::with_capacity(nr);
+    let mut actual_neu_qs = Vec::with_capacity(nr);
+    let mut from_weaklib = Vec::with_capacity(nr);
+    for i in 0..nr {
+        let (mut q, mut qneu) = w.reaction_q_pair(g, i)?;
+        let mut is_weaklib = false;
+        let weak_id = g.weak_reaction_index[i];
+        if weak_id > 0 && g.weaklib_ids[weak_id - 1] > 0 {
+            let wk = weak_id - 1;
+            is_weaklib = true;
+            q = w.wk_q[wk];
+            qneu = w.wk_qneu[wk];
+        }
+        actual_qs.push(q);
+        actual_neu_qs.push(qneu);
+        from_weaklib.push(is_weaklib);
+    }
+    Ok((actual_qs, actual_neu_qs, from_weaklib))
+}
+
+/// Evaluates `eval_net` with explicit caller `reaction_qs` and
+/// `reaction_neu_qs` into a reusable [`NetWorkState`].
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eval_net_result_with_work(
+pub(crate) fn eval_net_result_with_work_and_qs(
     g: &NetGeneralInfo,
     w: &mut NetWorkState,
     rates_only: bool,
@@ -173,12 +268,15 @@ pub(crate) fn eval_net_result_with_work(
     d_eta_dln_rho: f64,
     rate_factors: &[f64],
     weak_rate_factor: f64,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
     screening: Screening<'_>,
     use_3a_fl87: bool,
     use_suzuki: bool,
     symbolic: bool,
 ) -> Result<NetEvalResult, NetError> {
     w.reset(g);
+    w.set_caller_qs(reaction_qs, reaction_neu_qs);
     eval_net_setup(
         g,
         w,
@@ -186,8 +284,10 @@ pub(crate) fn eval_net_result_with_work(
         &mut temp,
         &mut log_t,
         rho,
+        log_rho,
         abar,
         zbar,
+        z2bar,
         ye,
         eta,
         d_eta_dln_t,
@@ -198,6 +298,8 @@ pub(crate) fn eval_net_result_with_work(
     )?;
 
     if g.doing_approx21 {
+        // Upstream `net_eval.f90:218-238, 350-440` does not pass `symbolic`
+        // into `eval_net_approx21_procs` (`#1170` item 1 non-departure).
         return eval_net_approx21_procs(
             g,
             w,
@@ -371,8 +473,8 @@ pub fn eval_net_with_work<'s>(
     dydt: &mut [[Quad; NUM_RVS]],
     just_dxdt: bool,
     x: &[f64],
-    mut temp: f64,
-    mut log_t: f64,
+    temp: f64,
+    log_t: f64,
     rho: f64,
     log_rho: f64,
     abar: f64,
@@ -388,8 +490,65 @@ pub fn eval_net_with_work<'s>(
     use_3a_fl87: bool,
     use_suzuki: bool,
 ) -> Result<(f64, f64, f64, f64), NetError> {
+    eval_net_with_work_and_qs(
+        g,
+        w,
+        dydt,
+        just_dxdt,
+        x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        z2bar,
+        ye,
+        eta,
+        d_eta_dln_t,
+        d_eta_dln_rho,
+        rate_factors,
+        weak_rate_factor,
+        &[],
+        &[],
+        screening,
+        use_3a_fl87,
+        use_suzuki,
+    )
+}
+
+/// Evaluates a nuclear reaction network in place using a reusable
+/// [`NetWorkState`] with optional caller `reaction_qs` / `reaction_neu_qs`
+/// overrides (`#731`).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_net_with_work_and_qs<'s>(
+    g: &NetGeneralInfo,
+    w: &mut NetWorkState,
+    dydt: &mut [[Quad; NUM_RVS]],
+    just_dxdt: bool,
+    x: &[f64],
+    mut temp: f64,
+    mut log_t: f64,
+    rho: f64,
+    log_rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    ye: f64,
+    eta: f64,
+    d_eta_dln_t: f64,
+    d_eta_dln_rho: f64,
+    rate_factors: &[f64],
+    weak_rate_factor: f64,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+    screening: impl Into<Screening<'s>>,
+    use_3a_fl87: bool,
+    use_suzuki: bool,
+) -> Result<(f64, f64, f64, f64), NetError> {
     let screening: Screening<'s> = screening.into();
     w.reset(g);
+    w.set_caller_qs(reaction_qs, reaction_neu_qs);
     let ni = g.num_isos;
     if g.doing_approx21 {
         dydt[..ni].fill([Quad::NAN; NUM_RVS]);
@@ -403,8 +562,10 @@ pub fn eval_net_with_work<'s>(
         &mut temp,
         &mut log_t,
         rho,
+        log_rho,
         abar,
         zbar,
+        z2bar,
         ye,
         eta,
         d_eta_dln_t,
@@ -508,7 +669,7 @@ pub fn get_derivs(
             use_3a_fl87,
             symbolic,
             just_dydt,
-        );
+        )?;
     }
 
     let mut i = 0;
@@ -538,7 +699,7 @@ pub fn get_derivs(
                     i,
                     symbolic,
                     just_dydt,
-                );
+                )?;
                 i += 2;
             }
             ReaclibKind::Pn | ReaclibKind::Ap | ReaclibKind::An => {
@@ -550,7 +711,7 @@ pub fn get_derivs(
                     i,
                     symbolic,
                     just_dydt,
-                );
+                )?;
                 i += 2;
             }
             ReaclibKind::GeneralOneOne => {
@@ -562,7 +723,7 @@ pub fn get_derivs(
                     i,
                     symbolic,
                     just_dydt,
-                );
+                )?;
                 i += 2;
             }
             ReaclibKind::GeneralTwoOne => {
@@ -574,7 +735,7 @@ pub fn get_derivs(
                     i,
                     symbolic,
                     just_dydt,
-                );
+                )?;
                 i += 2;
             }
             ReaclibKind::GeneralTwoTwo => {
@@ -586,7 +747,7 @@ pub fn get_derivs(
                     i,
                     symbolic,
                     just_dydt,
-                );
+                )?;
                 i += 2;
             }
         }
@@ -823,7 +984,7 @@ fn get1_derivs(
                 w.wk_dqneu_dln_rho[wk] / den,
                 symbolic,
                 just_dydt,
-            );
+            )?;
             return Ok(());
         }
     }
@@ -845,8 +1006,7 @@ fn get1_derivs(
         dr,
         symbolic,
         just_dydt,
-    );
-    Ok(())
+    )
 }
 
 #[cfg(test)]

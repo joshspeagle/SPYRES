@@ -17,7 +17,8 @@ use crate::rotation::mix_info::StStartInfo;
 use crate::rsp::def::RspState;
 use crate::state::aux_hooks::{
     BinaryOtherTorqueHandle, OtherAdjustMltGradtFractionHandle,
-    OtherOvershootingSchemeHandle, StarModelHookHandle, StepHistoryScalars,
+    OtherAfterSolverSetmatrixHandle, OtherOvershootingSchemeHandle,
+    OtherSolverMonitorHandle, StarModelHookHandle, StepHistoryScalars,
     TidalDeformationHandle,
 };
 use crate::state::star_ad::StarAdOrder1;
@@ -85,6 +86,8 @@ pub struct PrimaryStateBuffer {
     pub(crate) why_tlim: usize,
     pub(crate) solver_skip_global_corr_coeff_limit: bool,
     pub(crate) solver_first_try_of_step: bool,
+    pub(crate) residual_norm: f64,
+    pub(crate) max_residual: f64,
     pub(crate) adjust_j_q: f64,
     pub(crate) tau_base: f64,
     // Upstream `set_current_to_old` (`star/private/evolve_support.f90:147-240`)
@@ -244,7 +247,11 @@ pub struct PrimaryStateBuffer {
         Option<OtherAdjustMltGradtFractionHandle>,
     pub(crate) other_cgrav: Option<StarModelHookHandle>,
     pub(crate) other_alpha_mlt: Option<StarModelHookHandle>,
+    pub(crate) other_momentum: Option<StarModelHookHandle>,
     pub(crate) other_surface_pt:
         Option<crate::state::aux_hooks::OtherSurfacePtHandle>,
+    pub(crate) other_after_solver_setmatrix:
+        Option<OtherAfterSolverSetmatrixHandle>,
+    pub(crate) other_solver_monitor: Option<OtherSolverMonitorHandle>,
     pub(crate) extra_grav_if_nonzero: Option<Vec<StarAdOrder1>>,
 }

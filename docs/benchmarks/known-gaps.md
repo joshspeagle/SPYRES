@@ -109,7 +109,7 @@ Every Rust `#[ignore]` and Python `xfail`/`skip` marker in the repository is tra
 | `colors` | `partial_0_ulp` | 10 / 234 | 10 | 0 | [#365](https://github.com/joshspeagle/SPYRES/issues/365) | Group 1 solar bolometric and UBVRIJM outputs. |
 | `eos` | `pass_0_ulp` | 391 / 391 | 391 | 0 | none | All 391 eos/test outputs at 0 ULP (320 Do_One, 16 get_Rho_T, 40 test1_eosPT_for_ck, 15 do_test_eos_blend). |
 | `kap` | `pass_0_ulp` | 21 / 21 | 21 | 0 | none | All 21 gs98, CO-enhanced, and AESOPUS outputs at 0 ULP. |
-| `rates` | `pass_0_ulp` | 3,639 / 3,639 | 3,639 | 0 | none | 3,636/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 845/846 weak, 4 Coulomb, 4 Suzuki/weaklib, pycno, r3, 4 rev_c1); 3 Fermi-Dirac ecapture within 29 ULP. |
+| `rates` | `pass_0_ulp` | 3,639 / 3,639 | 3,639 | 0 | none | 3,639/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 2 weak_info, 846 weak, 4 Coulomb, 6 Suzuki/ecapture, pycno, r3, 4 rev_c1 test_rates). |
 | `neu` | `pass_0_ulp` | 300,000 / 300,000 | 300,000 | 0 | none | All 10,000 records (300,000 outputs) of neu at 0 ULP. |
 | `net` | `partial_0_ulp` | 116 / 124 | 116 | 0 | [#161](https://github.com/joshspeagle/SPYRES/issues/161) | 116/116 net_get outputs at 0 ULP across 7 networks (max_ulp=0); 8 one-zone burn rows remain unchecked. |
 | `ionization` | `pass_0_ulp` | 31 / 31 | 31 | 0 | none | 28/28 eval_ionization channels at 0 ULP; 3 Fe56-in-He4 table offsets. |

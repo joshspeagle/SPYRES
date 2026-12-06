@@ -255,6 +255,10 @@ impl InlistBundle {
                 convergence_ignore_alpha_rti_residuals,
                 use_gold_tolerances,
                 use_gold2_tolerances,
+                stop_for_bad_nums,
+                use_dgesvx_in_bcyclic,
+                use_equilibration_in_dgesvx,
+                report_min_rcond_from_dgesxv,
             ]
         );
         ctrl.try_usize_into(

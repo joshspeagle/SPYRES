@@ -644,3 +644,118 @@ impl std::fmt::Debug for OtherBeforeStructBurnMixHandle {
         f.write_str("OtherBeforeStructBurnMixHandle(..)")
     }
 }
+
+/// Callback trait for `other_after_solver_setmatrix(id, ierr)` called right
+/// after `eval_equations` inside `do_equations` (`star/private/star_solver.f90:718`,
+/// `star/other/other_after_solver_setmatrix.f90:26-30`).
+pub trait OtherAfterSolverSetmatrix: Send + Sync {
+    /// Inspects or modifies `model` and the assembled [`crate::hydro::eqns::HenyeySystem`]
+    /// right after equation and Jacobian evaluation.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails (`ierr /= 0`).
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        sys: &mut crate::hydro::eqns::HenyeySystem,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable reference-counted handle wrapping an [`OtherAfterSolverSetmatrix`].
+#[derive(Clone)]
+pub struct OtherAfterSolverSetmatrixHandle(
+    pub std::sync::Arc<dyn OtherAfterSolverSetmatrix>,
+);
+
+impl OtherAfterSolverSetmatrixHandle {
+    /// Wraps an [`OtherAfterSolverSetmatrix`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherAfterSolverSetmatrix + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        sys: &mut crate::hydro::eqns::HenyeySystem,
+    ) -> Result<(), crate::controls::StarError> {
+        self.0.call(model, sys)
+    }
+}
+
+impl std::fmt::Debug for OtherAfterSolverSetmatrixHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherAfterSolverSetmatrixHandle(..)")
+    }
+}
+
+/// Callback trait for `other_solver_monitor(id, iter, passed_tol_tests, ...)`
+/// called at the end of each Newton iteration when `use_other_solver_monitor`
+/// is true (`star/private/star_solver.f90:597-607`,
+/// `star/other/other_solver_monitor.f90:30-45`).
+pub trait OtherSolverMonitor: Send + Sync {
+    /// Observes solver progress for iteration `iter`; returning `Err` aborts
+    /// the iteration loop via `oops('other_solver_monitor')`.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the monitor requests abort (`ierr /= 0`).
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        iter: usize,
+        passed_tol_tests: bool,
+        correction_norm: f64,
+        max_correction: f64,
+        residual_norm: f64,
+        max_residual: f64,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable reference-counted handle wrapping an [`OtherSolverMonitor`].
+#[derive(Clone)]
+pub struct OtherSolverMonitorHandle(pub std::sync::Arc<dyn OtherSolverMonitor>);
+
+impl OtherSolverMonitorHandle {
+    /// Wraps an [`OtherSolverMonitor`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherSolverMonitor + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    #[allow(clippy::too_many_arguments)]
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        iter: usize,
+        passed_tol_tests: bool,
+        correction_norm: f64,
+        max_correction: f64,
+        residual_norm: f64,
+        max_residual: f64,
+    ) -> Result<(), crate::controls::StarError> {
+        self.0.call(
+            model,
+            iter,
+            passed_tol_tests,
+            correction_norm,
+            max_correction,
+            residual_norm,
+            max_residual,
+        )
+    }
+}
+
+impl std::fmt::Debug for OtherSolverMonitorHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherSolverMonitorHandle(..)")
+    }
+}

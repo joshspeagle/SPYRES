@@ -146,6 +146,10 @@ pub const TLIM_BINARY: usize = tlim::BINARY;
 /// `star_data/public/star_data_def.inc:84`).
 pub const TLIM_NEG_X: usize = tlim::NEG_X;
 
+/// Bad abundance sum hard limit reason code (`Tlim_bad_Xsum`, 1-based;
+/// `star_data/public/star_data_def.inc:85`).
+pub const TLIM_BAD_XSUM: usize = tlim::BAD_XSUM;
+
 /// The `dt_limit_ratio(1:numTlim)` array of `do_timestep_limits`.
 pub(crate) type DtLimitRatios = [f64; tlim::NUM_TLIM];
 

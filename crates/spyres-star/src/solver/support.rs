@@ -7,10 +7,26 @@
 //! `star/private/solver_support.f90`, `star/private/star_utils.f90`, and
 //! `star/private/struct_burn_mix.f90` at MESA `26.4.1`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{FOUR_THIRDS_PI, LN10};
 
 use crate::controls::StarError;
+use crate::evolve::timestep::{TLIM_BAD_XSUM, TLIM_NEG_X};
 use crate::state::model::StarModel;
+
+/// Non-retriable fatal abort error used when `&controls::stop_for_bad_nums` is
+/// `true` and upstream calls `mesa_error` on a `NaN` or `Inf`
+/// (`star/private/solver_support.f90`, `star/private/star_solver.f90`).
+#[inline]
+#[must_use]
+pub(crate) fn fatal_bad_num_error(
+    site: &str,
+    detail: impl std::fmt::Display,
+) -> StarError {
+    StarError::InvalidInput(format!(
+        "mesa_error (stop_for_bad_nums) in {site}: {detail}"
+    ))
+}
 
 /// Evaluates the active negative mass-fraction hard limit interpolated by
 /// central $\log_{10} T_c$ (`current_min_xa_hard_limit` in
@@ -229,6 +245,22 @@ pub fn force_another_iteration(
     false
 }
 
+/// Increments `num_solver_setvars` and updates solver variables via
+/// [`set_vars_for_solver`] (`set_solver_vars` in
+/// `star/private/solver_support.f90:799-806`).
+///
+/// # Errors
+/// Propagates any [`StarError`] from [`set_vars_for_solver`].
+pub fn set_solver_vars(
+    model: &mut StarModel,
+    include_chem: bool,
+    xh_start: &[f64],
+    solver_dx: &mut [f64],
+) -> Result<(), StarError> {
+    model.aux.num_solver_setvars += 1;
+    set_vars_for_solver(model, include_chem, xh_start, solver_dx)
+}
+
 /// Synchronizes `model` structure and composition arrays from
 /// `xh_start + solver_dx` and `xa_start + solver_dx`, enforces `hydro_mtx_*`
 /// and `check1_chem` hard limits, projects outer face radii via `edit_lnR`, and
@@ -236,9 +268,10 @@ pub fn force_another_iteration(
 /// `edit_lnR` in `star/private/solver_support.f90:809-1534`).
 ///
 /// # Errors
-/// Returns [`StarError::ConvergenceFailure`] if any state variable is
-/// non-finite or violates `hydro_mtx_*`, `min_xa_hard_limit`, or
-/// `sum_xa_hard_limit`.
+/// Returns [`StarError::ConvergenceFailure`] if any state variable fails
+/// `is_bad_num` or violates `hydro_mtx_*`, `min_xa_hard_limit`, or
+/// `sum_xa_hard_limit`, or [`StarError::InvalidInput`] if `stop_for_bad_nums`
+/// is true on a bad number.
 pub fn set_vars_for_solver(
     model: &mut StarModel,
     include_chem: bool,
@@ -253,6 +286,7 @@ pub fn set_vars_for_solver(
     let nvar = model.layout.nvar(include_chem);
     let min_xa_hard_limit = current_min_xa_hard_limit(model);
     let sum_xa_hard_limit = current_sum_xa_hard_limit(model);
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
 
     if include_chem && model.species > 0 {
         let species = model.species;
@@ -332,11 +366,14 @@ pub fn set_vars_for_solver(
         }
 
         // `lnT` update and `hydro_mtx_*_logT` domain checks (`solver_support.f90:1138-1187`).
+        // Upstream stores `lnT`, `T = exp(lnT)`, and `dxh_lnT` before checking
+        // `hydro_mtx_*` bounds (`:1140-1142`) and checks `is_bad_num(T)` (`:1177`).
         let lnt_k = model.xh[h_base + i_lnt];
+        let t_k = spyres_math::exp(lnt_k);
+        model.ln_t[k] = lnt_k;
+        model.t[k] = t_k;
+        model.aux.dxh_lnt[k] = solver_dx[s_base + i_lnt];
         let lnt_start_k = model.ln_t_start.get(k).copied().unwrap_or(lnt_k);
-        if !lnt_k.is_finite() {
-            fail!(format!("bad num for lnT at zone {k}"));
-        }
         // Upstream MESA `26.4.1` `set_vars_for_solver` (`solver_support.f90:1145-1146,
         // 1157-1158, 1339-1340, 1351-1352`, `#252` under `#169`): compares
         // `min_logT_for_hydro_mtx_max_allowed < ln10 * min(lnT(k), lnT_start(k))`
@@ -348,6 +385,8 @@ pub fn set_vars_for_solver(
             > LN10 * model.controls.hydro_mtx_max_allowed_abs_dlogt
             && high_t_mtx_gate
         {
+            model.retry_message =
+                format!("abs(dlogT) > hydro_mtx_max_allowed_abs_dlogT {k}");
             fail_zone!('zones, format!(
                 "abs(dlogT) > hydro_mtx_max_allowed_abs_dlogT at zone {k}"
             ));
@@ -355,31 +394,43 @@ pub fn set_vars_for_solver(
         if lnt_k > LN10 * model.controls.hydro_mtx_max_allowed_logt
             && high_t_mtx_gate
         {
+            model.retry_message =
+                format!("logT > hydro_mtx_max_allowed_logT {k}");
             fail_zone!('zones, format!(
                 "logT > hydro_mtx_max_allowed_logT at zone {k}"
             ));
         }
         if lnt_k < LN10 * model.controls.hydro_mtx_min_allowed_logt {
+            model.retry_message =
+                format!("logT < hydro_mtx_min_allowed_logT {k}");
             fail_zone!('zones, format!(
                 "logT < hydro_mtx_min_allowed_logT at zone {k}"
             ));
         }
-        let t_k = spyres_math::exp(lnt_k);
         if !t_k.is_finite() {
+            model.retry_message = String::from("bad num for T");
+            if stop_for_bad_nums {
+                return Err(fatal_bad_num_error(
+                    "set_vars_for_solver",
+                    format!("bad num for T at zone {k}: {t_k}"),
+                ));
+            }
             fail!(format!("bad num for T at zone {k}"));
         }
-        model.ln_t[k] = lnt_k;
-        model.t[k] = t_k;
-        // `s% dxh_lnT(k) = s% solver_dx(i_lnT,k)`
-        // (`star/private/solver_support.f90:1142`).
-        model.aux.dxh_lnt[k] = solver_dx[s_base + i_lnt];
 
         // `L` check (`solver_support.f90:1189-1200, 1033-1049`).
         let lum_k = model.xh[h_base + i_lum];
+        model.lum[k] = lum_k;
         if !lum_k.is_finite() {
+            model.retry_message = String::from("bad num for L");
+            if stop_for_bad_nums {
+                return Err(fatal_bad_num_error(
+                    "set_vars_for_solver",
+                    format!("bad num for L at zone {k}: {lum_k}"),
+                ));
+            }
             fail!(format!("bad num for L at zone {k}"));
         }
-        model.lum[k] = lum_k;
 
         // Optional `RSP2` `w` and `Hp_face` (`solver_support.f90:1202-1228`).
         if let Some(iw) = i_w {
@@ -390,6 +441,13 @@ pub fn set_vars_for_solver(
                 model.xh[h_base + iw] = w_k;
             }
             if !w_k.is_finite() {
+                model.retry_message = String::from("bad num for w");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for w at zone {k}: {w_k}"),
+                    ));
+                }
                 fail!(format!("bad num for w at zone {k}"));
             }
             let et = w_k * w_k;
@@ -398,63 +456,91 @@ pub fn set_vars_for_solver(
         }
         if let Some(ihp) = i_hp {
             let hp_k = model.xh[h_base + ihp];
+            model.aux.rsp.hp_face[k] = hp_k;
             if !hp_k.is_finite() {
+                model.retry_message = String::from("bad num for Hp_face");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for Hp_face at zone {k}: {hp_k}"),
+                    ));
+                }
                 fail!(format!("bad num for Hp_face at zone {k}"));
             }
-            model.aux.rsp.hp_face[k] = hp_k;
         }
 
         // Optional `v` and `u` (`solver_support.f90:1230-1256`).
         if let Some(iv) = i_v {
             let v_k = model.xh[h_base + iv];
+            model.v[k] = v_k;
+            model.aux.dxh_v[k] = solver_dx[s_base + iv];
             if !v_k.is_finite() {
+                model.retry_message = String::from("bad num for v");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for v at zone {k}: {v_k}"),
+                    ));
+                }
                 fail!(format!("bad num for v at zone {k}"));
             }
-            model.v[k] = v_k;
-            // `s% dxh_v(k) = s% solver_dx(i_v,k)`
-            // (`star/private/solver_support.f90:1232`).
-            model.aux.dxh_v[k] = solver_dx[s_base + iv];
         }
         if let Some(iu) = i_u {
             let u_k = model.xh[h_base + iu];
+            model.u[k] = u_k;
+            model.aux.dxh_u[k] = solver_dx[s_base + iu];
             if !u_k.is_finite() {
+                model.retry_message = String::from("bad num for u");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for u at zone {k}: {u_k}"),
+                    ));
+                }
                 fail!(format!("bad num for u at zone {k}"));
             }
-            model.u[k] = u_k;
-            // `s% dxh_u(k) = s% solver_dx(i_u,k)`
-            // (`star/private/solver_support.f90:1246`).
-            model.aux.dxh_u[k] = solver_dx[s_base + iu];
         }
 
         // Optional `alpha_RTI` (`solver_support.f90:1258-1274`).
+        // `DECISIONS #108`: `solver_support.o` compiles `max(0d0, x(i_alpha_RTI))`
+        // (`solver_support.f90:1259`) to `pxor xmm0; maxsd mem(x), xmm0`, keeping
+        // `NaN` (flagged as bad num below) and `-0.0`.
         if let Some(ia) = i_alpha_rti {
             let raw_a = model.xh[h_base + ia];
-            // `s% alpha_RTI(k) = max(0d0, x(i_alpha_RTI))` with `x` local, so
-            // `xh` keeps `xh_start + solver_dx` unclamped; the following
-            // `if (alpha_RTI(k) < 0) x(i_alpha_RTI) = 0` never fires
-            // (`star/private/solver_support.f90:1258-1274`). gfortran's
-            // `max(0d0, NaN)` is 0, as is `f64::max`, so only an infinite
-            // `x` makes `alpha_RTI` bad (`is_bad_num(s% alpha_RTI(k))`,
-            // `:1263`).
-            let a_k = raw_a.max(0.0);
+            let a_k = f_max_mesa(0.0, raw_a);
             model.aux.alpha_rti_xh[k] = raw_a;
             model.aux.alpha_rti[k] = a_k;
+            model.aux.dxh_alpha_rti[k] = solver_dx[s_base + ia];
             if !a_k.is_finite() {
+                model.retry_message = String::from("bad num for alpha_RTI");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for alpha_RTI at zone {k}: {a_k}"),
+                    ));
+                }
                 fail!(format!("bad num for alpha_RTI at zone {k}"));
             }
-            // `s% dxh_alpha_RTI(k) = s% solver_dx(i_alpha_RTI,k)`
-            // (`star/private/solver_support.f90:1260`).
-            model.aux.dxh_alpha_rti[k] = solver_dx[s_base + ia];
         }
 
         // Optional `w_div_wc` (`solver_support.f90:1276-1293`): the clip to
         // `[-0.99, 0.99]` applies to `w_div_w_crit_roche`, not to `x`.
         if let Some(iwc) = i_w_div_wc {
             let w_k = model.xh[h_base + iwc].clamp(-0.99, 0.99);
+            model.aux.w_div_wc[k] = w_k;
             if !w_k.is_finite() {
+                model.retry_message =
+                    String::from("bad num for w_div_w_crit_roche");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!(
+                            "bad num for w_div_w_crit_roche at zone {k}: {w_k}"
+                        ),
+                    ));
+                }
                 fail!(format!("bad num for w_div_w_crit_roche at zone {k}"));
             }
-            model.aux.w_div_wc[k] = w_k;
         }
 
         // `lnR` check (`solver_support.f90:1308-1323`).
@@ -463,19 +549,31 @@ pub fn set_vars_for_solver(
         // replaces `lnR` and `solver_dx(i_lnR,:)` but not `dxh_lnR`
         // (`star/private/solver_support.f90:1311, 1071-1072, 1516-1534`).
         model.aux.dxh_lnr[k] = solver_dx[s_base + i_lnr];
-        if !lnr_k.is_finite() {
-            fail!(format!("bad num for lnR at zone {k}"));
-        }
         model.ln_r[k] = lnr_k;
         model.r[k] = spyres_math::exp(lnr_k);
+        if !lnr_k.is_finite() {
+            model.retry_message = String::from("bad num for lnR");
+            if stop_for_bad_nums {
+                return Err(fatal_bad_num_error(
+                    "set_vars_for_solver",
+                    format!("bad num for lnR at zone {k}: {lnr_k}"),
+                ));
+            }
+            fail!(format!("bad num for lnR at zone {k}"));
+        }
 
         // `lnd` update and `hydro_mtx_*_logRho` domain checks (`solver_support.f90:1325-1372`).
+        // Upstream stores `lnd`, `rho = exp(lnd)`, and `dxh_lnd` before
+        // `hydro_mtx_*` bounds (`:1326-1328`) and checks `is_bad_num(rho)` (`:1363`).
         let lnd_k = model.xh[h_base + i_lnd];
+        let rho_k = spyres_math::exp(lnd_k);
+        model.lnd[k] = lnd_k;
+        model.rho[k] = rho_k;
+        model.aux.dxh_lnd[k] = solver_dx[s_base + i_lnd];
         let lnd_start_k = model.lnd_start.get(k).copied().unwrap_or(lnd_k);
-        if !lnd_k.is_finite() {
-            fail!(format!("bad num for lnd at zone {k}"));
-        }
         if lnd_k < LN10 * model.controls.hydro_mtx_min_allowed_logrho {
+            model.retry_message =
+                format!("logRho < hydro_mtx_min_allowed_logRho {k}");
             fail_zone!('zones, format!(
                 "logRho < hydro_mtx_min_allowed_logRho at zone {k}"
             ));
@@ -483,6 +581,8 @@ pub fn set_vars_for_solver(
         if lnd_k > LN10 * model.controls.hydro_mtx_max_allowed_logrho
             && high_t_mtx_gate
         {
+            model.retry_message =
+                format!("logRho > hydro_mtx_max_allowed_logRho {k}");
             fail_zone!('zones, format!(
                 "logRho > hydro_mtx_max_allowed_logRho at zone {k}"
             ));
@@ -491,19 +591,22 @@ pub fn set_vars_for_solver(
             > LN10 * model.controls.hydro_mtx_max_allowed_abs_dlogrho
             && high_t_mtx_gate
         {
+            model.retry_message =
+                format!("abs(dlogRho) > hydro_mtx_max_allowed_abs_dlogRho {k}");
             fail_zone!('zones, format!(
                 "abs(dlogRho) > hydro_mtx_max_allowed_abs_dlogRho at zone {k}"
             ));
         }
-        let rho_k = spyres_math::exp(lnd_k);
-        if !rho_k.is_finite() || rho_k <= 0.0 {
+        if !rho_k.is_finite() {
+            model.retry_message = format!("bad num for rho {k}");
+            if stop_for_bad_nums {
+                return Err(fatal_bad_num_error(
+                    "set_vars_for_solver",
+                    format!("bad num for rho at zone {k}: {rho_k}"),
+                ));
+            }
             fail!(format!("bad num for rho at zone {k}"));
         }
-        model.lnd[k] = lnd_k;
-        model.rho[k] = rho_k;
-        // `s% dxh_lnd(k) = s% solver_dx(i_lnd,k)`
-        // (`star/private/solver_support.f90:1328`).
-        model.aux.dxh_lnd[k] = solver_dx[s_base + i_lnd];
 
         // `check1_chem` (`solver_support.f90:1374-1477`).
         if include_chem && model.species > 0 {
@@ -513,37 +616,53 @@ pub fn set_vars_for_solver(
             if min_xa_hard_limit > -1.0e50 {
                 for j in 0..species {
                     if model.xa[c_base + j] < min_xa_hard_limit {
+                        model.retry_message =
+                            String::from("some xa < min_xa_hard_limit");
                         model.why_tlim_neg_x = true;
-                        model.why_tlim = crate::evolve::timestep::TLIM_NEG_X;
+                        model.why_tlim = TLIM_NEG_X;
                         fail_zone!('zones, format!(
                             "some xa < min_xa_hard_limit at zone {k}"
                         ));
                     }
                 }
             }
+            // `DECISIONS #108`: match upstream `s% xa(j,k) = max(0d0, min(1d0, s% xa(j,k)))`
+            // (`solver_support.f90:1423`; SSE2 `minsd`/`maxsd` under
+            // `gfortran 15.2 -O2` maps `NaN -> 1.0`, recorded for `#728`).
             let mut sum_xa = 0.0_f64;
             for j in 0..species {
-                let x = model.xa[c_base + j];
-                if !x.is_finite() {
-                    fail_zone!('zones, format!(
-                        "bad num for mass fractions at zone {k}"
-                    ));
-                }
-                let x_clamped = x.clamp(0.0, 1.0);
+                let x_clamped =
+                    f_max_mesa(f_min_mesa(model.xa[c_base + j], 1.0), 0.0);
                 model.xa[c_base + j] = x_clamped;
                 sum_xa += x_clamped;
             }
             if !sum_xa.is_finite() {
+                model.retry_message =
+                    String::from("bad num for mass fractions");
+                if stop_for_bad_nums {
+                    return Err(fatal_bad_num_error(
+                        "set_vars_for_solver",
+                        format!("bad num for sum_xa at zone {k}: {sum_xa}"),
+                    ));
+                }
+                if model.why_tlim != TLIM_NEG_X {
+                    model.why_tlim = TLIM_BAD_XSUM;
+                }
                 fail_zone!('zones, format!(
                     "bad num for mass fractions at zone {k}"
                 ));
             }
             if (sum_xa - 1.0).abs() > sum_xa_hard_limit {
+                model.retry_message =
+                    String::from("mass fractions > sum_xa_hard_limit");
+                if model.why_tlim != TLIM_NEG_X {
+                    model.why_tlim = TLIM_BAD_XSUM;
+                }
                 fail_zone!('zones, format!(
                     "mass fractions > sum_xa_hard_limit at zone {k}: sum_xa = {sum_xa}"
                 ));
             }
-            if sum_xa > 0.0 && (sum_xa - 1.0).abs() > 1.0e-12 {
+            if (sum_xa - 1.0).abs() > 1.0e-12 {
                 for j in 0..species {
                     model.xa[c_base + j] /= sum_xa;
                 }
@@ -566,26 +685,26 @@ pub fn set_vars_for_solver(
     }
     // `do_lum` check after the loop (`solver_support.f90:1033-1049`).
     if let Some(k) = (0..nz).find(|&k| !model.lum[k].is_finite()) {
+        model.retry_message = String::from("bad num for some L");
+        if stop_for_bad_nums {
+            return Err(fatal_bad_num_error(
+                "set_vars_for_solver",
+                format!("bad num for some L at zone {k}: {}", model.lum[k]),
+            ));
+        }
         return Err(StarError::ConvergenceFailure(format!(
             "bad num for some L at zone {k}"
         )));
     }
 
     // `edit_lnR` (`solver_support.f90:1075-1090, 1516-1534`): project `ln_r`
-    // from `R_center`, `dm`, and `rho`, and hold `m_grav` constant during
-    // Newton iterations.
-    // Left-to-right product as upstream `solver_support.f90:1524`:
-    // `four_thirds_pi*R_center*R_center*R_center`.
+    // from `R_center`, `dm`, and `rho`, holding `m_grav` fixed, allowing IEEE
+    // `-Inf`/`NaN` radius propagation to reach upstream's `is_bad`/retry checks.
     let mut vol00 =
         FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
     for k in (0..nz).rev() {
         let cell_vol = model.dm[k] / model.rho[k];
         vol00 += cell_vol;
-        if vol00 <= 0.0 || !vol00.is_finite() {
-            return Err(StarError::ConvergenceFailure(format!(
-                "non-positive volume in edit_lnR at zone {k}: {vol00}"
-            )));
-        }
         let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
         model.ln_r[k] = lnr_k;
         model.xh[k * nvar_hydro + i_lnr] = lnr_k;
@@ -594,11 +713,6 @@ pub fn set_vars_for_solver(
 
     for k in 0..nz {
         let r_k = spyres_math::exp(model.ln_r[k]);
-        if !r_k.is_finite() || r_k <= 0.0 {
-            return Err(StarError::ConvergenceFailure(format!(
-                "bad radius in set_vars_for_solver at zone {k}: {r_k}"
-            )));
-        }
         model.r[k] = r_k;
         model.grav[k] = model.cgrav[k] * model.m_grav[k] / (r_k * r_k);
     }

@@ -172,6 +172,21 @@ pub struct StarModel {
     pub solver_first_try_of_step: bool,
     /// Retry counter within the active step (`retry_cnt` for `set_max_tries`).
     pub step_retry_cnt: usize,
+    /// Last line-search trial index reached inside `adjust_correction` (`solver_adjust_iter`, `star_solver.f90:813`).
+    #[serde(default)]
+    pub solver_adjust_iter: usize,
+    /// Mean normalized residual norm from the latest solver iteration (`residual_norm`, `star_solver.f90:487`).
+    #[serde(default)]
+    pub residual_norm: f64,
+    /// Maximum normalized absolute residual from the latest solver iteration (`max_residual`, `star_solver.f90:488`).
+    #[serde(default)]
+    pub max_residual: f64,
+    /// Diagnostic reason recorded before a retry or solver failure (`retry_message`, `star_solver.f90:515, 706`).
+    #[serde(default)]
+    pub retry_message: String,
+    /// Sequential 1-based counter of `do_solver_converge` invocations (`solver_call_number`, `struct_burn_mix.f90:390`).
+    #[serde(default)]
+    pub solver_call_number: usize,
     /// Mass fraction $q$ down to which `adjust_J_lost` modified `j_rot` (`adjust_J_q`, `1.0` default).
     pub adjust_j_q: f64,
     /// Cumulative Newton solver iterations across run (`total_num_solver_iterations`).
@@ -593,6 +608,11 @@ impl StarModel {
             solver_skip_global_corr_coeff_limit: false,
             solver_first_try_of_step: true,
             step_retry_cnt: 0,
+            solver_adjust_iter: 0,
+            residual_norm: 0.0,
+            max_residual: 0.0,
+            retry_message: String::new(),
+            solver_call_number: 0,
             adjust_j_q: 1.0,
             total_num_solver_iterations: 0,
             total_num_solver_calls: 0,

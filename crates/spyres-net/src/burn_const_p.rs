@@ -18,7 +18,7 @@ use spyres_rates::ScreeningMode;
 use spyres_utils::is_bad;
 
 use crate::burn_stepper::tableau_for;
-use crate::derivs::{eval_net_result_with_work, with_thread_local_work};
+use crate::derivs::{eval_net_result_with_work_and_qs, with_thread_local_work};
 use crate::types::{NetError, NetGeneralInfo};
 
 /// Configuration inputs for [`burn_1_zone_const_p`].
@@ -191,7 +191,7 @@ pub fn burn_1_zone_const_p(
         // not requested, because paired reactions skip eps_nuc_mev(1) when just_dydt=.true.
         let just_dxdt = false;
         with_thread_local_work(g, |w| {
-            let res = eval_net_result_with_work(
+            let res = eval_net_result_with_work_and_qs(
                 g,
                 w,
                 false,
@@ -210,6 +210,8 @@ pub fn burn_1_zone_const_p(
                 d_eta_dlnrho,
                 input.rate_factors,
                 input.weak_rate_factor,
+                input.reaction_qs,
+                input.reaction_neu_qs,
                 input.screening_mode.into(),
                 g.use_3a_fl87,
                 g.use_suzuki_weak_rates,

@@ -15,13 +15,20 @@ use crate::rate_cache::{
 };
 use crate::reaction_synth::mesa_reaction_qtotal;
 use crate::reverse_pairs::build_reverse_id_map;
-use crate::screen::init_screening_tables;
+use crate::screen::try_init_screening_tables;
 use crate::types::{
     NetError, NetGeneralInfo, ReaclibKind, ReactionKind, ScreenPairParams,
     MAX_SAFE_LOGT_FOR_RATES, RATTAB_TLO,
 };
 
 pub use crate::rate_cache::{global_logttab, global_ttab};
+
+/// Returns `true` when `rxn` is any weak reaction matching upstream
+/// `is_weak_reaction` (`rates/public/rates_lib.f90:428-434`).
+#[must_use]
+pub(crate) fn is_weak_reaction(rxn: &ReactionInfo) -> bool {
+    (rxn.weak_isos[0] > 0 && rxn.weak_isos[1] > 0) || rxn.std_qneu > 0.0
+}
 
 fn classify_reaclib_kinds(
     reactions: &[ReactionInfo],
@@ -44,7 +51,7 @@ fn classify_reaclib_kinds(
 
     for (i, rxn) in reactions.iter().enumerate() {
         let ir = rxn.id;
-        if rxn.weak_isos[0] > 0 || !rxn.name.starts_with("r_") {
+        if is_weak_reaction(rxn) || !rxn.name.starts_with("r_") {
             continue;
         }
         let Some(&r_ir) = rev_map.get(&ir) else {
@@ -369,7 +376,7 @@ impl NetGeneralInfo {
             reaction_max_z.push(max_z);
             reaction_max_z_plus_n.push(max_a);
 
-            if rxn.weak_isos[0] > 0 {
+            if is_weak_reaction(rxn) {
                 reaction_kind.push(ReactionKind::Weak);
                 weak_reaction_num.push(k + 1);
                 weak_reaction_index[k] = weak_reaction_num.len();
@@ -488,7 +495,7 @@ impl NetGeneralInfo {
             max_safe_logt_for_rates: MAX_SAFE_LOGT_FOR_RATES,
             user_weak_tables: HashMap::new(),
         };
-        init_screening_tables(&mut info);
+        try_init_screening_tables(&mut info)?;
         Ok(info)
     }
 }

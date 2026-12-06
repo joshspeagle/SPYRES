@@ -801,6 +801,7 @@ name = "spyres-net"
 version = "0.1.0"
 dependencies = [
  "rayon",
+ "spyres-autodiff",
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
