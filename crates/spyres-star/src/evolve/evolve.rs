@@ -416,12 +416,8 @@ pub fn star_evolve_step_part1(
     }
 
     let has_prev_generation = !model.lnd_old.is_empty();
-    let prev_dt_old = model.dt_old;
-    let prev_mstar_dot_old = if model.controls.use_other_adjust_mdot {
-        model.aux.step_hist.mstar_dot_old
-    } else {
-        model.mstar_dot
-    };
+    let pre_step_dt_old = model.dt_old;
+    let pre_step_mstar_dot_old = model.aux.step_hist.mstar_dot_old;
     let explicit_step_mdot = model.mstar_dot;
 
     model.aux.okay_to_set_mlt_vc = false;
@@ -438,8 +434,9 @@ pub fn star_evolve_step_part1(
             (0, 0, None)
         };
 
-    // `set_vars_if_needed(s, s% dt_next, 'prepare_for_new_step')`
-    // (`star/private/evolve.f90:1891`), on the first try only.
+    // `set_vars_if_needed(s, s% dt_next, 'prepare_for_new_step')` and
+    // `new_generation` (`star/private/evolve.f90:376, 1891-1897`), on the
+    // first try only (`#841`: retries/redos must not rewrite `*_old`).
     if first_try {
         if let Err(e) = set_vars_for_new_step(model) {
             model.aux.okay_to_set_mlt_vc = true;
@@ -449,26 +446,26 @@ pub fn star_evolve_step_part1(
         // (`star/private/evolve.f90:1893`), before `new_generation` copies
         // `Teff` to `Teff_old` (`evolve_support.f90:94`).
         crate::io::report::set_phot_info(model);
-    }
-    snapshot_step_old_extras(model);
-    // `new_generation`, once per step: `gradT_excess_alpha_old =
-    // gradT_excess_alpha` and `crystal_core_boundary_mass_old =
-    // crystal_core_boundary_mass` (`star/private/evolve_support.f90:104-105`;
-    // #777: not on every try, so retries keep the step's `alpha_old`).
-    if first_try {
+        snapshot_step_old_extras(model);
+        // `new_generation`, once per step: `gradT_excess_alpha_old =
+        // gradT_excess_alpha` and `crystal_core_boundary_mass_old =
+        // crystal_core_boundary_mass` (`star/private/evolve_support.f90:104-105`;
+        // #777: not on every try, so retries keep the step's `alpha_old`).
         model.aux.mixing.gradt_excess_alpha_old =
             model.aux.mixing.gradt_excess_alpha;
         model.aux.mixing.crystal_core_boundary_mass_old =
             model.aux.crystal_core_boundary_mass;
+        // `new_generation` stores `model_number_old = model_number`,
+        // `dt_old = dt`, `mstar_dot_old = mstar_dot`, and `power_*_old = power_*`
+        // (`star/private/evolve_support.f90:80-100`).
+        model.save_old_values();
+        // `prepare_for_new_step` (`star/private/evolve.f90:1897`).
+        model.generations = 2;
+        model.time_old_sec = model.time_sec;
     }
-    // `new_generation` stores `model_number_old = model_number` and
-    // `power_*_old = power_*` (`star/private/evolve_support.f90:80, 94-99`).
-    model.save_old_values();
     // `new_generation` ends with `need_to_setvars = .true.`
     // (`star/private/evolve_support.f90:121`).
     model.aux.need_to_setvars = true;
-    // `prepare_for_new_step` (`star/private/evolve.f90:1897`).
-    model.generations = 2;
     // The energy integrals are evaluated per try, after `set_start_of_step_info`
     // and `set_mdot` (`evolve.f90:409, 427-436`); RSP2 reads `total_energy_old`
     // before the try loop.
@@ -477,9 +474,6 @@ pub fn star_evolve_step_part1(
     }
     snapshot_step_start_extras(model);
     model.aux.okay_to_set_mlt_vc = true;
-    model.aux.step_hist.mstar_dot_old = prev_mstar_dot_old;
-    model.time_old_sec = model.time_sec;
-    model.dt_old = prev_dt_old;
     let rsp2_e_old = if model.controls.rsp2_flag {
         model.aux.step_hist.total_energy_old
     } else {
@@ -490,8 +484,8 @@ pub fn star_evolve_step_part1(
     let prev_dt_limit_ratio_old = model.dt_limit_ratio_old;
     let prev_was_in_limit = model.aux.step_hist.was_in_implicit_wind_limit;
     let saved = PreAttemptScalars {
-        dt_old: prev_dt_old,
-        mstar_dot_old: prev_mstar_dot_old,
+        dt_old: pre_step_dt_old,
+        mstar_dot_old: pre_step_mstar_dot_old,
         dt_limit_ratio_old: prev_dt_limit_ratio_old,
         was_in_limit: prev_was_in_limit,
         time_sec: pre_step_time_sec,
@@ -711,7 +705,7 @@ pub fn star_evolve_step_part2(
             .and_then(|()| do_adjust_mass_step(model, dt_try))
             .and_then(|()| {
                 if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                    refresh_mixing_state(model, dt_try.max(1.0), &[])?;
+                    refresh_mixing_state(model, dt_try, &[])?;
                 }
                 apply_step_pre_physics_with_extras(model, dt_try, extras)
             })
@@ -1163,12 +1157,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
     });
 
     let has_prev_generation = !model.lnd_old.is_empty();
-    let prev_dt_old = model.dt_old;
-    let prev_mstar_dot_old = if model.controls.use_other_adjust_mdot {
-        model.aux.step_hist.mstar_dot_old
-    } else {
-        model.mstar_dot
-    };
+    let pre_step_dt_old = model.dt_old;
+    let pre_step_mstar_dot_old = model.aux.step_hist.mstar_dot_old;
     let explicit_step_mdot = model.mstar_dot;
 
     // Keep `okay_to_set_mlt_vc = false` across `remesh_star_before_step` until
@@ -1205,8 +1195,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
         model.aux.mixing.gradt_excess_alpha;
     model.aux.mixing.crystal_core_boundary_mass_old =
         model.aux.crystal_core_boundary_mass;
-    // `new_generation` stores `model_number_old = model_number` and
-    // `power_*_old = power_*` (`star/private/evolve_support.f90:80, 94-99`).
+    // `new_generation` stores `model_number_old = model_number`,
+    // `dt_old = dt`, `mstar_dot_old = mstar_dot`, and `power_*_old = power_*`
+    // (`star/private/evolve_support.f90:80-100`).
     model.save_old_values();
     // `new_generation` ends with `need_to_setvars = .true.`
     // (`star/private/evolve_support.f90:121`).
@@ -1221,9 +1212,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
     }
     snapshot_step_start_extras(model);
     model.aux.okay_to_set_mlt_vc = true;
-    model.aux.step_hist.mstar_dot_old = prev_mstar_dot_old;
     model.time_old_sec = model.time_sec;
-    model.dt_old = prev_dt_old;
     let rsp2_e_old = if model.controls.rsp2_flag {
         model.aux.step_hist.total_energy_old
     } else {
@@ -1234,8 +1223,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
     let prev_dt_limit_ratio_old = model.dt_limit_ratio_old;
     let prev_was_in_limit = model.aux.step_hist.was_in_implicit_wind_limit;
     let saved = PreAttemptScalars {
-        dt_old: prev_dt_old,
-        mstar_dot_old: prev_mstar_dot_old,
+        dt_old: pre_step_dt_old,
+        mstar_dot_old: pre_step_mstar_dot_old,
         dt_limit_ratio_old: prev_dt_limit_ratio_old,
         was_in_limit: prev_was_in_limit,
         time_sec: pre_step_time_sec,
@@ -1345,6 +1334,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             }
         }
 
+        let dt_old_for_step = model.dt_old;
         let mut mdot_redo =
             crate::winds::mdot_redo::MdotRedoState::setup_with_generation(
                 model,
@@ -1356,7 +1346,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 reset_state_for_mdot_redo(
                     m,
                     dt_try,
-                    prev_dt_old,
+                    dt_old_for_step,
                     prev_dt_limit_ratio_old,
                     next_mdot,
                 )
@@ -1383,7 +1373,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 .and_then(|()| do_adjust_mass_step(model, dt_try))
                 .and_then(|()| {
                     if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                        refresh_mixing_state(model, dt_try.max(1.0), &[])?;
+                        refresh_mixing_state(model, dt_try, &[])?;
                     }
                     apply_step_pre_physics_with_extras(model, dt_try, extras)
                 })
@@ -2166,12 +2156,6 @@ fn do_evolve_one_step_rsp(
             reason: String::from("min_timestep_limit"),
         });
     }
-    let prev_dt_old = model.dt_old;
-    let prev_mstar_dot_old = if model.controls.use_other_adjust_mdot {
-        model.aux.step_hist.mstar_dot_old
-    } else {
-        model.mstar_dot
-    };
 
     // `do_step_part1` -> `prepare_for_new_step` (`evolve.f90:376-385, 1882-1897`).
     model.aux.need_to_setvars = true;
@@ -2230,9 +2214,7 @@ fn do_evolve_one_step_rsp(
     model.step_retry_cnt = 0;
 
     set_step_switches_for_new_step(model);
-    model.aux.step_hist.mstar_dot_old = prev_mstar_dot_old;
     model.time_old_sec = model.time_sec;
-    model.dt_old = prev_dt_old;
     snapshot_step_start_extras(model);
     model.aux.okay_to_set_mlt_vc = true;
     model.aux.step_hist.need_to_update_history_now =
@@ -2349,12 +2331,16 @@ fn abandon_step(
     saved: PreAttemptScalars,
     dt_prev: f64,
 ) -> Result<bool, StarError> {
+    let saved_dt_old = saved.dt_old;
+    let saved_mdot_old = saved.mstar_dot_old;
     let restored_remesh = restore_attempt_state(model, snap, saved, false)?;
     model.controls.max_years_for_timestep = saved.max_years_for_timestep;
     model.controls.ts_stop.max_timestep = saved.max_timestep;
     model.aux.step_hist.using_revised_max_yr_dt = saved.using_revised_max_yr_dt;
     model.aux.step_hist.revised_max_yr_dt = saved.revised_max_yr_dt;
     model.dt = dt_prev;
+    model.dt_old = saved_dt_old;
+    model.aux.step_hist.mstar_dot_old = saved_mdot_old;
     model.model_number = model.model_number_old;
     Ok(restored_remesh)
 }
@@ -2389,7 +2375,6 @@ fn restore_attempt_state(
         record_start_of_step_energy_integrals(model);
         snapshot_step_start_extras(model);
         model.aux.okay_to_set_mlt_vc = true;
-        model.aux.step_hist.mstar_dot_old = saved.mstar_dot_old;
         true
     } else {
         if prev_mesh_retry {
@@ -2398,7 +2383,6 @@ fn restore_attempt_state(
         restore_from_old(model)?;
         false
     };
-    model.dt_old = saved.dt_old;
     model.dt_limit_ratio_old = saved.dt_limit_ratio_old;
     // `rotational_mdot_boost` is not restored: upstream resets it to zero at
     // the start of every try (`star/private/evolve.f90:316`), which the next
@@ -2494,6 +2478,89 @@ pub fn restore_prev_mesh_dq_on_retry(
     model.normalize_dqs()?;
     do_step_part1_set_qs_m_and_dm(model);
     Ok(())
+}
+
+/// Syncs Step `N`'s `new_generation` (`*_old` generation fields, `generations`,
+/// and `time_old_sec`) from `model` into a pre-trial [`crate::PrimaryStateBuffer`]
+/// after `star_evolve_step_part1(..., first_try = true)` has committed them.
+///
+/// When `copy_mesh_old` is `true` (`post_mesh_snap` / `trial_snap`), the `*_old`
+/// mesh arrays are cloned from `model`'s post-remesh `*_old` state. When
+/// `copy_mesh_old` is `false` (`pre_mesh_snap` for `restore_mesh_on_retry`),
+/// the buffer's pre-remesh current mesh arrays populate its own `*_old` vectors
+/// while scalar generation metadata comes from `model` (`evolve.f90:2191-2209`).
+pub fn sync_snapshot_step_generation(
+    buf: &mut crate::PrimaryStateBuffer,
+    model: &StarModel,
+    copy_mesh_old: bool,
+) {
+    buf.model_number_old = model.model_number_old;
+    buf.generations = model.generations;
+    buf.star_age_old = model.star_age_old;
+    buf.time_old_sec = model.time_old_sec;
+    buf.dt_old = model.dt_old;
+    buf.mstar_old = model.mstar_old;
+    buf.xmstar_old = model.xmstar_old;
+    buf.m_center_old = model.m_center_old;
+    buf.r_center_old = model.r_center_old;
+    buf.l_center_old = model.l_center_old;
+    buf.v_center_old = model.v_center_old;
+
+    let sh_src = &model.aux.step_hist;
+    let sh_dst = &mut buf.step_hist;
+    sh_dst.total_angular_momentum_old = sh_src.total_angular_momentum_old;
+    sh_dst.teff_old = sh_src.teff_old;
+    sh_dst.l_surf_old = sh_src.l_surf_old;
+    sh_dst.mstar_dot_old = sh_src.mstar_dot_old;
+    sh_dst.power_h_burn_old = sh_src.power_h_burn_old;
+    sh_dst.power_he_burn_old = sh_src.power_he_burn_old;
+    sh_dst.power_z_burn_old = sh_src.power_z_burn_old;
+    sh_dst.power_photo_old = sh_src.power_photo_old;
+    sh_dst.power_nuc_burn_old = sh_src.power_nuc_burn_old;
+    sh_dst.total_energy_old = sh_src.total_energy_old;
+    sh_dst.cumulative_energy_error_old = sh_src.cumulative_energy_error_old;
+
+    buf.mixing.gradt_excess_alpha_old = model.aux.mixing.gradt_excess_alpha_old;
+    buf.mixing.crystal_core_boundary_mass_old =
+        model.aux.mixing.crystal_core_boundary_mass_old;
+    buf.mixing.have_new_generation = model.aux.mixing.have_new_generation;
+
+    if copy_mesh_old {
+        buf.teff = sh_src.teff_old;
+        buf.lnd_old.clone_from(&model.lnd_old);
+        buf.ln_t_old.clone_from(&model.ln_t_old);
+        buf.ln_r_old.clone_from(&model.ln_r_old);
+        buf.lum_old.clone_from(&model.lum_old);
+        buf.v_old.clone_from(&model.v_old);
+        buf.u_old.clone_from(&model.u_old);
+        buf.xa_old.clone_from(&model.xa_old);
+        buf.dq_old.clone_from(&model.dq_old);
+        buf.et_rsp_old.clone_from(&model.aux.et_rsp_old);
+        buf.hp_face_old.clone_from(&model.aux.hp_face_old);
+        buf.alpha_rti_old.clone_from(&model.aux.alpha_rti_old);
+        buf.alpha_rti_xh_old.clone_from(&model.aux.alpha_rti_xh_old);
+        buf.mlt_vc_old.clone_from(&model.aux.mlt_vc_old);
+        buf.omega_old.clone_from(&model.aux.omega_old);
+        buf.j_rot_old.clone_from(&model.aux.j_rot_old);
+        buf.eps_mdot_old.clone_from(&model.aux.eps_mdot_old);
+    } else {
+        buf.lnd_old.clone_from(&buf.lnd);
+        buf.ln_t_old.clone_from(&buf.ln_t);
+        buf.ln_r_old.clone_from(&buf.ln_r);
+        buf.lum_old.clone_from(&buf.lum);
+        buf.v_old.clone_from(&buf.v);
+        buf.u_old.clone_from(&buf.u);
+        buf.xa_old.clone_from(&buf.xa);
+        buf.dq_old.clone_from(&buf.dq);
+        buf.et_rsp_old.clone_from(&buf.rsp.et_rsp);
+        buf.hp_face_old.clone_from(&buf.rsp.hp_face);
+        buf.alpha_rti_old.clone_from(&buf.alpha_rti);
+        buf.alpha_rti_xh_old.clone_from(&buf.alpha_rti_xh);
+        buf.mlt_vc_old.clone_from(&buf.mlt_vc);
+        buf.omega_old.clone_from(&buf.omega);
+        buf.j_rot_old.clone_from(&buf.j_rot);
+        buf.eps_mdot_old.clone_from(&buf.eps_mdot);
+    }
 }
 
 /// The rotation block at the start of every try of `do_step_part1`
@@ -2666,8 +2733,9 @@ fn finalize_accepted_step(
         model.dt_next
     };
 
-    model.dt_old = dt_try;
-    model.aux.step_hist.mstar_dot_old = model.mstar_dot;
+    // Upstream sets `dt_old = dt` and `mstar_dot_old = mstar_dot` only at step
+    // start in `new_generation` (`star/private/evolve_support.f90:83,100`), not
+    // in `finish_step`.
     if clear_first_model {
         model.doing_first_model_of_run = false;
     }
@@ -2828,7 +2896,6 @@ pub fn star_evolve(
         if is_at_or_past_max_age(model) {
             break;
         }
-        let was_first_model = model.doing_first_model_of_run;
         let rep = match star_evolve_step(
             model,
             do_remesh,
@@ -2840,16 +2907,18 @@ pub fn star_evolve(
             Err(e) => return Err(e),
         };
         reports.push(rep);
-        if model.aux.step_hist.termination_code.is_some()
-            || matches!(
-                do_check_limits(model, None, was_first_model)?,
-                LimitCheckOutcome::Terminate { .. }
-            )
-        {
+        if model.aux.step_hist.termination_code.is_some() {
             break;
         }
     }
     Ok(reports)
+}
+
+/// Sets the stellar clock (`s% time` in seconds and `s% star_age` in years)
+/// from an age in years (`set_age` in `star/private/evolve.f90:2390-2401`).
+pub fn set_age(model: &mut StarModel, age_years: f64) {
+    model.time_sec = age_years * SECYER;
+    model.star_age = age_years;
 }
 
 #[cfg(test)]

@@ -35,6 +35,7 @@ fn zams_model(mass_msun: f64) -> StarModel {
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
     model.save_old_values();
+    model.aux.step_hist.total_energy_end = -1.0e48;
     model
 }
 

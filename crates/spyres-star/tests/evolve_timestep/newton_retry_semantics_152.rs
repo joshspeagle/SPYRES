@@ -583,6 +583,7 @@ fn test_redo_limit_terminates_and_delta_mdot_hard_limit_retries() {
     // `finish_load_model` -> `do_report` -> `set_phot_info` (`init.f90:1046`,
     // `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut mdot_model);
+    mdot_model.aux.step_hist.total_energy_end = -1.0e48;
     mdot_model.doing_first_model_of_run = false;
     mdot_model.aux.step_hist.mstar_dot_old = -1.0e-8 * M_SUN / SECYER;
     mdot_model.mstar_dot = -1.0e-6 * M_SUN / SECYER;
@@ -612,6 +613,7 @@ fn test_timestep_checks_match_177_and_253() {
     // `finish_load_model` -> `do_report` -> `set_phot_info` (`init.f90:1046`,
     // `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut ts_model);
+    ts_model.aux.step_hist.total_energy_end = -1.0e48;
     ts_model.doing_first_model_of_run = false;
     ts_model.d_mix.fill(0.0);
     ts_model
@@ -970,6 +972,7 @@ fn test_check_dx_hard_limit_retries_without_positivity_guard() {
     // `finish_load_model` -> `do_report` -> `set_phot_info` (`init.f90:1046`,
     // `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut m);
+    m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     m.d_mix.fill(0.0);
     m.mixing_type.fill(spyres_const::MixingType::NoMixing);
@@ -1019,6 +1022,7 @@ fn test_gold_solver_iters_timestep_limit_overrides_relax_limit() {
     // `finish_load_model` -> `do_report` -> `set_phot_info` (`init.f90:1046`,
     // `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut m);
+    m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     m.save_old_values();
     m.dt = 100.0;
