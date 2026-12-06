@@ -11,14 +11,14 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1599** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1602** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `adipls` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 127 | 0 |
 | `astero` | 30 | 0 | 18 | 0 | 12 | 24 | 6 | 0 | 41 | 0 |
 | `atm` | 20 | 2 | 15 | 3 | 0 | 19 | 1 | 0 | 9 | 0 |
-| `auto_diff` | 43 | 4 | 0 | 39 | 0 | 35 | 7 | 1 | 38 | 0 |
+| `auto_diff` | 43 | 4 | 0 | 39 | 0 | 35 | 7 | 1 | 41 | 0 |
 | `bench` | 48 | 15 | 23 | 10 | 0 | 31 | 7 | 10 | 34 | 6 |
 | `binary` | 24 | 0 | 12 | 0 | 12 | 14 | 10 | 0 | 67 | 0 |
 | `chem` | 29 | 2 | 24 | 3 | 0 | 29 | 0 | 0 | 11 | 0 |
@@ -42,7 +42,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 710 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1599** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1602** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -187,10 +187,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/auto_diff/kernels.py:292` (`unary_rpow_scalar`) | `crates/spyres-autodiff/src/kernels.rs:381` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/auto_diff/kernels.py:303` (`binary_pow`) | `crates/spyres-autodiff/src/kernels.rs:392` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/auto_diff/order1.py:25` (`DualOrder1`) | `crates/spyres-autodiff/src/order1.rs:33` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/auto_diff/order1.py:242` (`AutoDiffReal1VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:45` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/auto_diff/order1.py:250` (`AutoDiffReal2VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:48` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/auto_diff/order1.py:258` (`AutoDiffReal4VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:51` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/auto_diff/order1.py:266` (`AutoDiffRealStarOrder1`) | `crates/spyres-autodiff/src/lib.rs:57` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/auto_diff/order1.py:242` (`AutoDiffReal1VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:46` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/auto_diff/order1.py:250` (`AutoDiffReal2VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:49` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/auto_diff/order1.py:258` (`AutoDiffReal4VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:52` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/auto_diff/order1.py:266` (`AutoDiffRealStarOrder1`) | `crates/spyres-autodiff/src/lib.rs:58` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/auto_diff/order2.py:30` (`AutoDiffReal2VarOrder2`) | `crates/spyres-autodiff/src/order2.rs:35` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/bench/bicub_fast.py:16` (`locate_uniform_cell_jax`) | `crates/spyres-interp2d/src/bicub_eval.rs:116` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/bench/bicub_fast.py:43` (`eval_bicub_point_jax`) | `crates/spyres-bench/src/bicub_fast.rs:28` | `JAX kernel` | `mirror-current` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1599)
+## Public Rust Items With No Python Access (1602)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1007,9 +1007,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-autodiff` | `crates/spyres-autodiff/src/kernels3.rs:337` | `fn` | `unary3_pown` | `rust-only` |
 | `spyres-autodiff` | `crates/spyres-autodiff/src/kernels3.rs:363` | `fn` | `unary3_pow_scalar` | `rust-only` |
 | `spyres-autodiff` | `crates/spyres-autodiff/src/kernels3.rs:372` | `fn` | `unary3_rpow_scalar` | `rust-only` |
-| `spyres-autodiff` | `crates/spyres-autodiff/src/lib.rs:54` | `type` | `AutoDiffReal4Coeff` | `rust-only` |
-| `spyres-autodiff` | `crates/spyres-autodiff/src/lib.rs:60` | `type` | `AutoDiffReal2ndOrder` | `rust-only` |
+| `spyres-autodiff` | `crates/spyres-autodiff/src/lib.rs:55` | `type` | `AutoDiffReal4Coeff` | `rust-only` |
+| `spyres-autodiff` | `crates/spyres-autodiff/src/lib.rs:61` | `type` | `AutoDiffReal2ndOrder` | `rust-only` |
 | `spyres-autodiff` | `crates/spyres-autodiff/src/order3.rs:16` | `struct` | `AutoDiffReal2VarOrder3` | `rust-only` |
+| `spyres-autodiff` | `crates/spyres-autodiff/src/support.rs:27` | `fn` | `heaviside` | `rust-only` |
+| `spyres-autodiff` | `crates/spyres-autodiff/src/support.rs:59` | `fn` | `f_max_mesa` | `rust-only` |
+| `spyres-autodiff` | `crates/spyres-autodiff/src/support.rs:71` | `fn` | `f_min_mesa` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_chem_colors.rs:50` | `fn` | `make_chem_bench_composition_profile` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_chem_colors.rs:80` | `fn` | `bench_chem_comp` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_chem_colors.rs:136` | `fn` | `bench_ion_fe56` | `rust-only` |
@@ -2377,7 +2380,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/winds/winds.rs:295` | `fn` | `eval_nugis_lamers_wind` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/winds/winds.rs:315` | `fn` | `eval_dutch_wind` | `rust-only` |
 | `spyres-turb` | `crates/spyres-turb/src/lib.rs:112` | `type` | `TurbResult` | `rust-only` |
-| `spyres-turb` | `crates/spyres-turb/src/tdc_dual.rs:69` | `trait` | `TdcLift` | `rust-only` |
+| `spyres-turb` | `crates/spyres-turb/src/tdc_dual.rs:158` | `trait` | `TdcLift` | `rust-only` |
 | `spyres-utils` | `crates/spyres-utils/src/bin_codec/mod.rs:18` | `enum` | `BinCodecError` | `rust-only` |
 | `spyres-utils` | `crates/spyres-utils/src/bin_codec/mod.rs:74` | `fn` | `to_bytes` | `rust-only` |
 | `spyres-utils` | `crates/spyres-utils/src/bin_codec/mod.rs:89` | `fn` | `from_bytes` | `rust-only` |

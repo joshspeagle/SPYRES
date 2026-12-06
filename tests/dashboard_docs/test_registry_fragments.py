@@ -92,11 +92,12 @@ def test_star_upstream_subarea_partition_counts() -> None:
             )
             counts[stem] += 1
     assert counts == {
-        "star": 88,
+        "star": 68,
         "star__solver": 25,
         "star__init": 19,
         "star__step": 26,
         "star__io": 15,
+        "star__rsp": 20,
     }
 
 
@@ -308,11 +309,11 @@ def test_routine_gate_write_allowlist_deletes_emptied_fragment(
     merge_registries.write_and_merge_allowlist(tmp_path, [v1, v2])
     allow_dir = tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist"
     assert (allow_dir / "const.toml").is_file()
-    assert (allow_dir / "star.toml").is_file()
+    assert (allow_dir / "star__rsp.toml").is_file()
 
     merge_registries.write_and_merge_allowlist(tmp_path, [v2])
     assert not (allow_dir / "const.toml").exists()
-    assert (allow_dir / "star.toml").is_file()
+    assert (allow_dir / "star__rsp.toml").is_file()
     merged = tomllib.loads(
         (
             tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist.toml"
@@ -384,6 +385,16 @@ def test_star_unit_test_and_case_gap_routing() -> None:
             "crates/spyres-star/src/unit_tests/inlist_inventory.rs"
         )
         == "star"
+    )
+    assert (
+        _toml_fragments.star_path_subarea(
+            "crates/spyres-star/src/unit_tests/rsp_step_tests.rs"
+        )
+        == "star__rsp"
+    )
+    assert (
+        _toml_fragments.star_path_subarea("crates/spyres-star/src/rsp/rsp2.rs")
+        == "star__rsp"
     )
     gap = case_manifest.KnownGapSpec(
         suite="binary",

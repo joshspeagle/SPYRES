@@ -24,7 +24,7 @@ pub(crate) fn sgn(x: f64) -> f64 {
 /// `NaN` argument takes the last branch.
 #[inline]
 #[must_use]
-pub(crate) fn heaviside(x: f64) -> f64 {
+pub fn heaviside(x: f64) -> f64 {
     if x < 0.0 {
         0.0
     } else if x == 0.0 {
@@ -56,16 +56,24 @@ pub(crate) fn f_sqrt(x: f64) -> f64 {
 /// operand is `NaN` or on zero ties) is preserved without LLVM `maxnum` CSE.
 #[inline]
 #[must_use]
-pub(crate) fn f_max_mesa(dst: f64, src: f64) -> f64 {
-    if dst > src { dst } else { src }
+pub fn f_max_mesa(dst: f64, src: f64) -> f64 {
+    if dst > src {
+        dst
+    } else {
+        src
+    }
 }
 
 /// Fortran `Min(dst, src)` matching MESA `26.4.1` `libauto_diff.a`
 /// (`minsd dst, src`; `DECISIONS #108`, `#1148`, `#1176`).
 #[inline]
 #[must_use]
-pub(crate) fn f_min_mesa(dst: f64, src: f64) -> f64 {
-    if dst < src { dst } else { src }
+pub fn f_min_mesa(dst: f64, src: f64) -> f64 {
+    if dst < src {
+        dst
+    } else {
+        src
+    }
 }
 
 /// Fortran `Max(a, b)` for `order2_gen`/`order3_gen` (`maxsd dst=a, src=b`).
