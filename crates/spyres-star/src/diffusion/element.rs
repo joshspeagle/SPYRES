@@ -403,27 +403,25 @@ pub fn do_element_diffusion_step(
     // `s% op_mono_factors(net_iso(class_chem_id(i)))` per class, read by
     // `set1_g_rad_hu` (`star/private/diffusion_procs.f90:1632-1639`) when
     // `'hu'` radiative accelerations can be computed.
-    let class_op_mono_fac: Option<Vec<Option<f64>>> = if op_mono.op_mono_method
-        == crate::controls::op_mono::OpMonoMethod::Hu
-        && dctrl.diffusion_max_t_for_radaccel > 0.0
-    {
-        let f = crate::micro::other_hooks::op_mono_factors(model)?;
-        Some(
-            class_chem_id
-                .iter()
-                .map(|&cid| {
-                    model
-                        .net_iso
-                        .get(cid)
-                        .copied()
-                        .flatten()
-                        .and_then(|j| f.get(j).copied())
-                })
-                .collect(),
-        )
-    } else {
-        None
-    };
+    let class_op_mono_fac: Option<Vec<Option<f64>>> =
+        if op_mono.is_hu() && dctrl.diffusion_max_t_for_radaccel > 0.0 {
+            let f = crate::micro::other_hooks::op_mono_factors(model)?;
+            Some(
+                class_chem_id
+                    .iter()
+                    .map(|&cid| {
+                        model
+                            .net_iso
+                            .get(cid)
+                            .copied()
+                            .flatten()
+                            .and_then(|j| f.get(j).copied())
+                    })
+                    .collect(),
+            )
+        } else {
+            None
+        };
 
     let solve_inp = SolveDiffusionInput {
         nz,

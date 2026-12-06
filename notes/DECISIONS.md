@@ -111,7 +111,7 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 95 | Multi-Star Runs Use a Library Port of `do_run_multi_stars` on a Resumable Per-Star Stepper | In force | below |
 | 96 | `set_vars_for_solver` Checks Every Zone and Reports the First Failure in Zone Order, Where Upstream's Retry Message Depends on Thread Order (`#157`) | In force | below |
 | 97 | Case Rate Tables in HDF5 Are Read by a Minimal Pure-Rust Reader That Errors on Any Feature Outside the Subset MESA's Files Use (`#161`) | In force | below |
-| 98 | An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`) | In force | below |
+| 98 | An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`) | Superseded by `#1199` (`WORKFLOW.md` `L32` parity reversion) | below |
 | 99 | OP4STARS Data Are Parsed From Text on Every Load; MESA's OP Cache Is Neither Read Nor Written (`#286`) | Superseded by decision 110 (#1207, #1250) | [archive](archive/DECISIONS-archive.md) |
 | 100 | A Failed 'hu' OP Mono Evaluation in `get_kap` Returns `ierr = 1`, as MESA 26.4.1's `-finit-real=snan` Reference Build Does (`#286`, `#918`) | In force | below |
 | 101 | Extras Hooks Request Mid-Routine `star_lib` Calls as an Ordered `ops` List With a Named Continuation | In force | below |
@@ -1304,6 +1304,8 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Converted text copies of the tables in a bundle*: the case would no longer read its own inputs, and a user's own HDF5 tables would not load.
 
 ## DECISIONS #98: An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`)
+
+> **[SUPERSEDED by `#1199` under `WORKFLOW.md` rule `L32`]:** `&controls::op_mono_method` now stores the raw trimmed string at inlist load (`star/private/ctrls_io.f90:1791`) and validates `'hu'` / `'mombarg'` only at OP mono dispatch (`star/private/kap_support.f90:442-444`, `star/private/diffusion_procs.f90:1160-1162`).
 
 - **Date**: 2026-11-30 (lane A)
 - **Decision**: `&controls::op_mono_method` must be `'hu'` or `'mombarg'` when the inlist is read; any other value is an `InvalidInput` error then. Upstream copies the string unchecked and stops with "Invalid argument for op_mono_method." only where it dispatches on it (`star/private/kap_support.f90:442-444`, `star/private/diffusion_procs.f90:1160-1162`), which happens only when OP mono is active.

@@ -29,7 +29,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_kap::op_mono::mombarg::mixture_fk;
 use spyres_kap::op_mono::{call_load_op_master, mombarg_state};
 use spyres_kap::KapConfig;
-use spyres_star::controls::op_mono::{OpMonoControls, OpMonoMethod};
+use spyres_star::controls::op_mono::OpMonoControls;
 use spyres_star::controls::StarError;
 use spyres_star::micro::op_mono::{
     blend_op_mono, frac_op_mono, get_kap_op_mono, species_names_and_weights,
@@ -115,7 +115,7 @@ fn get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit() {
         .collect();
     let species = species_names_and_weights(&chem_id).unwrap();
     let controls = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         high_logt_op_mono_full_off: 6.3,
         high_logt_op_mono_full_on: 5.8,
         low_logt_op_mono_full_off: -99.0,

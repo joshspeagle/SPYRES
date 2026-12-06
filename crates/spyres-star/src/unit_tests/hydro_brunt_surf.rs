@@ -312,3 +312,114 @@ fn test_eval_surf_bc_refreshes_photosphere_after_surface_pt_for_tau_below_one()
     assert_ne!(after_other.t_phot.to_bits(), stale_other.t_phot.to_bits());
     assert_eq!(after_other.t_phot.to_bits(), live_other.t_phot.to_bits());
 }
+
+#[test]
+fn test_685_do_brunt_b_evaluates_uniform_faces_checks_logrho_and_preserves_comp_term(
+) {
+    let mut model = load_1m_zams_with_hydro();
+    let nz = model.nz;
+    let nc = model.species;
+    let k_mid = nz / 2;
+
+    model.controls.calculate_brunt_b = true;
+    model.controls.calculate_brunt_n2 = true;
+
+    // Make composition strictly uniform across all cells so `xa_00 == xa_m1`
+    // at every interior face.
+    let cell0 = model.xa[..nc].to_vec();
+    for k in 1..nz {
+        model.xa[k * nc..(k + 1) * nc].copy_from_slice(&cell0);
+    }
+
+    // 1. `do_brunt_b` must leave `brunt_n2_composition_term` untouched (`brunt.f90:53-81`).
+    let sentinel = 7.75;
+    model.aux.brunt_n2_composition_term[k_mid] = sentinel;
+    crate::hydro::vars::do_brunt_b(&mut model)
+        .expect("uniform do_brunt_b succeeds");
+    assert_eq!(
+        model.aux.brunt_n2_composition_term[k_mid], sentinel,
+        "do_brunt_b must not clear or overwrite brunt_n2_composition_term"
+    );
+    assert_eq!(
+        model.aux.mixing.unsmoothed_brunt_b[nz - 1].to_bits(),
+        model.aux.mixing.unsmoothed_brunt_b[nz - 1].to_bits()
+    );
+
+    // 2. Removed `xa_00 == xa_m1` short-circuit: EOS cutoff `logRho < -25`
+    //    must fail even on a uniform-composition face (`brunt.f90:282-296`).
+    let mut low_rho = model.clone();
+    let sentinel_unsmoothed = -123.45;
+    low_rho.aux.mixing.unsmoothed_brunt_b[nz - 1] = sentinel_unsmoothed;
+    let bad_lnd = -26.0 * spyres_const::LN10;
+    let bad_rho = spyres_math::exp(bad_lnd);
+    low_rho.lnd[k_mid - 1] = bad_lnd;
+    low_rho.lnd[k_mid] = bad_lnd;
+    low_rho.rho[k_mid - 1] = bad_rho;
+    low_rho.rho[k_mid] = bad_rho;
+    let err = crate::hydro::vars::do_brunt_b(&mut low_rho)
+        .expect_err("uniform face with logRho < -25 must fail in get_eos");
+    assert!(
+        err.to_string().contains("logRho")
+            || err.to_string().contains("get_eos"),
+        "unexpected error: {err}"
+    );
+    // `unsmoothed_brunt_b` must only be saved after the loop succeeds (`brunt.f90:75-81`).
+    assert_eq!(
+        low_rho.aux.mixing.unsmoothed_brunt_b[nz - 1],
+        sentinel_unsmoothed,
+        "failing do_brunt_b must not overwrite unsmoothed_brunt_b"
+    );
+
+    // 3. `stop_for_bad_nums` triggers `fatal_bad_num_error` on non-finite `B` (`brunt.f90:318-323`).
+    let mut bad_b = model.clone();
+    bad_b.controls.stop_for_bad_nums = true;
+    bad_b.chi_t[k_mid - 1] = 0.0;
+    bad_b.chi_t[k_mid] = 0.0;
+    let stop_err = crate::hydro::vars::do_brunt_b(&mut bad_b)
+        .expect_err("stop_for_bad_nums must abort on non-finite brunt_B");
+    assert!(
+        matches!(stop_err, crate::StarError::InvalidInput(_))
+            && stop_err.to_string().contains("do_brunt_B_MHM_form"),
+        "expected fatal_bad_num_error, got: {stop_err}"
+    );
+}
+
+#[test]
+fn test_857_atm_eos_proc_passes_unclamped_density_guess() {
+    let model = load_1m_zams_with_hydro();
+    let ht = crate::micro::micro::builtin_helm_table().expect("helm table");
+    let chem = crate::rsp::eos_kap::RspChemCache::from_model_zone0(&model)
+        .expect("chem cache");
+
+    // 1. Valid photosphere `(lnP, lnT)` succeeds cleanly.
+    let ln_p_ok = model.ln_peos[0];
+    let ln_t_ok = model.ln_t[0];
+    let ok_res = crate::hydro::brunt_surf::atm_eos_proc(
+        ht,
+        &chem,
+        &model.eos_config,
+        ln_p_ok,
+        ln_t_ok,
+        "test_857_ok",
+    )
+    .expect("valid photosphere atm_eos_proc succeeds");
+    assert!(ok_res.ln_rho.is_finite());
+
+    // 2. Underflowed pressure `exp(ln_p) = 0.0` gives `rho_guess = 0.0`;
+    //    without the non-upstream `1e-40` clamp (`atm_support.f90:1211-1219`),
+    //    `log10(0.0) = -inf` reaches `eos_dt_get_rho` and returns `Err` cleanly.
+    let err = crate::hydro::brunt_surf::atm_eos_proc(
+        ht,
+        &chem,
+        &model.eos_config,
+        -800.0,
+        8.3,
+        "test_857_underflow",
+    )
+    .expect_err("underflowed p = 0 must not clamp rho_guess to 1e-40");
+    assert!(
+        err.to_string().contains("rho=0e0")
+            || err.to_string().contains("non-positive"),
+        "unexpected error message: {err}"
+    );
+}

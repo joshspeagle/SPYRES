@@ -986,14 +986,6 @@ pub(crate) fn set_basic_vars_with(
     for k in 0..nz {
         let lnd_k = model.lnd[k];
         let lnt_k = model.ln_t[k];
-        if !lnd_k.is_finite()
-            || !lnt_k.is_finite()
-            || !model.ln_r[k].is_finite()
-        {
-            return Err(StarError::MicrophysicsError(format!(
-                "non-finite primary state at zone {k}: lnd={lnd_k}, lnT={lnt_k}"
-            )));
-        }
         model.rho[k] = spyres_math::exp(lnd_k);
         model.t[k] = spyres_math::exp(lnt_k);
 
@@ -1360,6 +1352,22 @@ pub(crate) fn latch_csound_start(model: &mut StarModel) {
     }
 }
 
+/// Populates post-EOS face pressure values in `aux.p_face_ad[..nz].val` when
+/// `!controls.u_flag` (`star/private/micro.f90:90-102`).
+pub(crate) fn set_micro_face_values(model: &mut StarModel) {
+    let nz = model.nz;
+    if nz == 0 || model.controls.u_flag {
+        return;
+    }
+    if model.aux.p_face_ad.len() != nz {
+        model.aux.p_face_ad.resize(nz, StarAdOrder1::ZERO);
+    }
+    model.aux.p_face_ad[0].val = model.peos[0];
+    for k in 1..nz {
+        model.aux.p_face_ad[k].val = model.get_face_value(&model.peos, k);
+    }
+}
+
 /// Evaluates the equation of state (`do_eos`, `do_eos_for_cell`, and
 /// `store_eos_for_cell` in `star/private/micro.f90:292-545`) across all zones.
 ///
@@ -1368,7 +1376,8 @@ pub(crate) fn latch_csound_start(model: &mut StarModel) {
 ///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if EOS evaluation fails or yields
-/// non-physical thermodynamic derivatives in any zone.
+/// non-physical thermodynamic derivatives in any zone, or fatal
+/// [`StarError::InvalidInput`] when `stop_for_bad_nums` triggers (`micro.f90:367,407`).
 pub fn do_eos(model: &mut StarModel) -> Result<(), StarError> {
     let report = model.controls.output.report_ierr;
     let res = do_eos_inner(model);
@@ -1377,36 +1386,51 @@ pub fn do_eos(model: &mut StarModel) -> Result<(), StarError> {
 
 fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
-    let mut log_rho_zones = Vec::with_capacity(nz);
-    let mut log_t_zones = Vec::with_capacity(nz);
-    for k in 0..nz {
-        let log_rho = model.lnd[k] / LN10;
-        let log_t = model.ln_t[k] / LN10;
-        if log_rho < -25.0 {
-            return Err(StarError::MicrophysicsError(format!(
-                "do_eos failed at zone {k}: logRho ({log_rho}) < -25"
-            )));
-        }
-        log_rho_zones.push(log_rho);
-        log_t_zones.push(log_t);
-    }
-
-    let ht = builtin_helm_table()?;
-    let eos_outputs = eos_dt_get_zones_with_logs(
-        ht,
-        &model.rho,
-        &log_rho_zones,
-        &model.t,
-        &log_t_zones,
-        &model.chem_id,
-        &model.xa,
-        &model.eos_config,
-    )
-    .map_err(|e| StarError::MicrophysicsError(format!("do_eos failed: {e}")))?;
+    let species = model.species;
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
+    let eos_ctx = EosZoneContext::new(&model.chem_id)?;
+    let eos_cfg = &model.eos_config;
+    let cell_outputs: Vec<Result<EosEvalOutput, StarError>> = (0..nz)
+        .into_par_iter()
+        .map(|k| {
+            let log_rho = model.lnd[k] / LN10;
+            let log_t = model.ln_t[k] / LN10;
+            let xa_k = &model.xa[k * species..(k + 1) * species];
+            eos_ctx.eval_cell(
+                k,
+                xa_k,
+                model.rho[k],
+                log_rho,
+                model.t[k],
+                log_t,
+                eos_cfg,
+            )
+        })
+        .collect();
 
     ensure_eos_aux_len(model);
-    for (k, out) in eos_outputs.iter().enumerate() {
-        store_eos_for_cell(model, k, out)?;
+    for (k, cell_res) in cell_outputs.into_iter().enumerate() {
+        let out = match cell_res {
+            Ok(out) => out,
+            Err(err) => {
+                if stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "do_eos_for_cell",
+                        err,
+                    ));
+                }
+                return Err(err);
+            }
+        };
+        if let Err(err) = store_eos_for_cell(model, k, &out) {
+            if stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "do_eos_for_cell",
+                    err,
+                ));
+            }
+            return Err(err);
+        }
     }
     Ok(())
 }
@@ -1797,8 +1821,7 @@ pub fn do_kap(model: &mut StarModel) -> Result<(), StarError> {
                 crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
             )));
         }
-        get_tau(model);
-        check_tau_with_report_ierr(model)
+        get_tau_checked_inner(model).map(|_| ())
     })();
     crate::controls::output::report_result_ierr(report, res)
 }
@@ -1825,15 +1848,80 @@ pub(crate) fn eval_kap_all_cells(
     crate::controls::output::report_result_ierr(report, res)
 }
 
-/// `get_tau` followed by its non-finite check, as `set_hydro_vars` calls it
-/// after `set_micro_vars` (`star/private/hydro_vars.f90:527`).
+/// Evaluates surface-cell optical-depth increment $\Delta\tau_1$ (`get_dtau1`
+/// in `star/private/star_utils.f90:846-868`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] when `dm(0)*opacity(0)/(pi4*rmid(0)^2)`
+/// is non-finite (`#719`).
+pub fn get_dtau1(model: &StarModel) -> Result<f64, StarError> {
+    if model.nz == 0 {
+        return Ok(0.0);
+    }
+    let dtau1 = model.dm[0] * model.opacity[0]
+        / (FOUR_PI * model.rmid[0] * model.rmid[0]);
+    if is_bad(dtau1) {
+        if model.controls.output.report_ierr {
+            let r2 = model.r.get(1).copied().unwrap_or(model.r_center);
+            eprintln!(
+                "get_dtau1 error: dtau1 = {dtau1:.16e}, dm(1) = {:.16e}, \
+                 opacity(1) = {:.16e}, rmid(1) = {:.16e}, r(1) = {:.16e}, r(2) = {r2:.16e}",
+                model.dm[0], model.opacity[0], model.rmid[0], model.r[0]
+            );
+        }
+        return Err(StarError::MicrophysicsError(format!(
+            "get_dtau1 failed at surface cell 0: non-finite dtau1 ({dtau1})"
+        )));
+    }
+    Ok(dtau1)
+}
+
+/// Checked optical-depth integration returning `tau_center`
+/// (`get_tau` in `star/private/star_utils.f90:871-902`).
+pub(crate) fn get_tau_checked_inner(
+    model: &mut StarModel,
+) -> Result<f64, StarError> {
+    let nz = model.nz;
+    if nz == 0 {
+        return Ok(0.0);
+    }
+    let report = model.controls.output.report_ierr;
+    let mut dtau = get_dtau1(model)?;
+    model.tau[0] = model.controls.tau_factor * model.tau_base;
+    let mut tau_center = model.tau[0] + dtau;
+    for k in 1..nz {
+        model.tau[k] = model.tau[k - 1] + dtau;
+        dtau = model.dm[k] * model.opacity[k]
+            / (FOUR_PI * model.rmid[k] * model.rmid[k]);
+        if is_bad(dtau) {
+            let zone1 = k + 1;
+            if report {
+                eprintln!(
+                    "get_tau error: dtau({zone1}) = {dtau:.16e}, dm = {:.16e}, \
+                     opacity = {:.16e}, rmid = {:.16e}",
+                    model.dm[k], model.opacity[k], model.rmid[k]
+                );
+            }
+            return Err(StarError::MicrophysicsError(format!(
+                "get_tau failed at zone {k}: non-finite dtau ({dtau})"
+            )));
+        }
+        if k + 1 == nz {
+            tau_center = model.tau[k] + dtau;
+        }
+    }
+    Ok(tau_center)
+}
+
+/// `get_tau` with early error on `get_dtau1` or bad `dtau(k)`, as
+/// `set_hydro_vars` calls it after `set_micro_vars`
+/// (`star/private/hydro_vars.f90:527`, `star_utils.f90:846-902`).
 ///
 /// # Errors
 /// [`StarError::MicrophysicsError`] on a non-finite `dtau`.
 pub(crate) fn do_get_tau(model: &mut StarModel) -> Result<(), StarError> {
     let report = model.controls.output.report_ierr;
-    get_tau(model);
-    let res = check_tau_with_report_ierr(model);
+    let res = get_tau_checked_inner(model).map(|_| ());
     crate::controls::output::report_result_ierr(report, res)
 }
 
@@ -1885,8 +1973,7 @@ pub(crate) fn eval_kap_for_range(
 ) -> Result<(), StarError> {
     // `s% op_mono_factors` (`star/private/net.f90:676-683`), which the
     // `'hu'` OP mono opacity reads (`star/private/kap_support.f90:320-322`).
-    let op_mono_factors = if model.controls.op_mono.op_mono_method
-        == crate::controls::op_mono::OpMonoMethod::Hu
+    let op_mono_factors = if model.controls.op_mono.is_hu()
         && crate::micro::op_mono::op_mono_may_be_active(&model.controls.op_mono)
     {
         crate::micro::other_hooks::op_mono_factors(model)?
@@ -2148,6 +2235,12 @@ pub(crate) fn eval_kap_for_range(
             };
 
         if is_bad(kap_raw) {
+            if model_ref.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "do_kap_for_cell",
+                    format_args!("non-finite opacity ({kap_raw}) at zone {k}"),
+                ));
+            }
             return Err(StarError::MicrophysicsError(format!(
                 "do_kap_for_cell: non-finite opacity ({kap_raw}) at zone {k}"
             )));
@@ -2185,6 +2278,14 @@ pub(crate) fn eval_kap_for_range(
             dlnt = 0.0;
         }
         if is_bad(kap) {
+            if model_ref.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "do_kap_for_cell",
+                    format_args!(
+                        "non-finite scaled opacity ({kap}) at zone {k}"
+                    ),
+                ));
+            }
             return Err(StarError::MicrophysicsError(format!(
                 "do_kap_for_cell: non-finite scaled opacity ({kap}) at zone {k}"
             )));
@@ -2215,18 +2316,10 @@ pub(crate) fn eval_kap_for_range(
 }
 
 /// Integrates optical depth $\tau_k$ inward from $\tau_0 = \tau_{\mathrm{factor}} \tau_{\mathrm{base}}$
-/// (`get_tau` in `star/private/star_utils.f90:871-902`).
+/// (`get_tau` in `star/private/star_utils.f90:871-902`), stopping early if
+/// `get_dtau1` or any cell `dtau` is non-finite.
 pub fn get_tau(model: &mut StarModel) {
-    let nz = model.nz;
-    if nz == 0 {
-        return;
-    }
-    model.tau[0] = model.controls.tau_factor * model.tau_base;
-    for k in 1..nz {
-        let dtau = model.dm[k - 1] * model.opacity[k - 1]
-            / (FOUR_PI * model.rmid[k - 1] * model.rmid[k - 1]);
-        model.tau[k] = model.tau[k - 1] + dtau;
-    }
+    let _ = get_tau_checked_inner(model);
 }
 
 #[cfg(test)]

@@ -10,8 +10,7 @@ use spyres_atm::{
 };
 use spyres_const::{BOLTZ_SIGMA, CRAD, FOUR_PI, LN10};
 use spyres_eos::{
-    eos_dt_get, eos_dt_get_rho, EosConfig, HelmTable, I_ETA, I_LN_FREE_E,
-    I_LN_PGAS,
+    eos_dt_get_rho, EosConfig, HelmTable, I_ETA, I_LN_FREE_E, I_LN_PGAS,
 };
 use spyres_kap::{get_kap_results, KapConfig};
 
@@ -28,14 +27,14 @@ use crate::state::star_ad::{
 /// in `star/private/brunt.f90:37-106,184-333`), stores `unsmoothed_brunt_B`,
 /// and applies `threshold_smoothing` to `model.brunt_b`.
 ///
-/// Supports both the default Brassard et al. (1991) finite-difference EOS
-/// formulation (`!model.controls.use_brunt_gradmux_form`, `brunt.f90:231-333`)
-/// and the explicit mean-molecular-weight logarithmic derivative form
-/// (`model.controls.use_brunt_gradmux_form`).
+/// Uses the Brassard et al. (1991) finite-difference EOS formulation
+/// (`do_brunt_B_MHM_form` / `get_brunt_B` in `brunt.f90:184-333`).
 ///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if face EOS evaluation fails or
-/// produces non-finite $B_k$ (`star/private/brunt.f90:258-331`).
+/// produces non-finite $B_k$ (`star/private/brunt.f90:258-331`), or fatal
+/// [`StarError::InvalidInput`] when `stop_for_bad_nums` triggers on a bad
+/// `brunt_B(k)` (`brunt.f90:327-330`).
 pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     if nz == 0 {
@@ -50,21 +49,58 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.mixing.unsmoothed_brunt_b.fill(f64::NAN);
         return Ok(());
     }
-    model.brunt_b.fill(0.0);
-    model.aux.mixing.unsmoothed_brunt_b.fill(0.0);
-    model.aux.brunt_n2_composition_term.fill(0.0);
+    model.brunt_b[0] = 0.0;
 
     let species = model.species;
-    let use_gradmux = model.controls.use_brunt_gradmux_form || species == 0;
     let use_mc = model.controls.use_mass_corrections;
-    let ht = crate::micro::micro::builtin_helm_table()?;
+    let eos_ctx = crate::micro::micro::EosZoneContext::new(&model.chem_id)?;
 
     for k in 1..nz {
-        // `get_face_values` (`brunt.f90:207-216`).
+        // `get_face_values` (`brunt.f90:207-217`).
         let rho_f = model.get_face_value(&model.rho, k);
         let t_f = model.get_face_value(&model.t, k);
         let chi_t_f = model.get_face_value(&model.chi_t, k);
         let chi_rho_f = model.get_face_value(&model.chi_rho, k);
+
+        // `get_brunt_B` (`brunt.f90:254-260`).
+        let log_t_face = spyres_math::log10(t_f);
+        let log_rho_face = spyres_math::log10(rho_f);
+        let prad_f = CRAD * t_f * t_f * t_f * t_f / 3.0;
+        if spyres_utils::is_bad(log_t_face)
+            || spyres_utils::is_bad(log_rho_face)
+        {
+            return Err(StarError::MicrophysicsError(format!(
+                "get_brunt_B bad face logT/logRho at face {k}: \
+                 logT={log_t_face}, logRho={log_rho_face}"
+            )));
+        }
+
+        // `brunt.f90:282-296`: unconditional `eos_support::get_eos` calls on
+        // `s% xa(:, k)` and `s% xa(:, k-1)` even when compositions match.
+        let xa_00 = &model.xa[k * species..(k + 1) * species];
+        let xa_m1 = &model.xa[(k - 1) * species..k * species];
+        let out_00 = eos_ctx.eval_cell(
+            0,
+            xa_00,
+            rho_f,
+            log_rho_face,
+            t_f,
+            log_t_face,
+            &model.eos_config,
+        )?;
+        let ln_p1 =
+            spyres_math::log(prad_f + spyres_math::exp(out_00.res[I_LN_PGAS]));
+        let out_m1 = eos_ctx.eval_cell(
+            0,
+            xa_m1,
+            rho_f,
+            log_rho_face,
+            t_f,
+            log_t_face,
+            &model.eos_config,
+        )?;
+        let ln_p2 =
+            spyres_math::log(prad_f + spyres_math::exp(out_m1.res[I_LN_PGAS]));
 
         let mut delta_lnp = model.ln_peos[k - 1] - model.ln_peos[k];
         if delta_lnp > -1.0e-50 {
@@ -77,56 +113,7 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
             delta_lnp = dlnp_dm * model.dm_bar[k];
         }
 
-        let mut b_k = if use_gradmux {
-            eval_gradmux_brunt_b(model, k, delta_lnp, chi_t_f, chi_rho_f)
-        } else {
-            let xa_00 = &model.xa[k * species..(k + 1) * species];
-            let xa_m1 = &model.xa[(k - 1) * species..k * species];
-            if !(rho_f > 0.0 && t_f > 0.0) {
-                return Err(StarError::MicrophysicsError(format!(
-                    "do_brunt_b invalid face rho/T at face {k}: rho={rho_f}, T={t_f}"
-                )));
-            }
-            if xa_00 == xa_m1 {
-                0.0
-            } else {
-                let prad_f = CRAD * t_f * t_f * t_f * t_f / 3.0;
-                let out_00 = eos_dt_get(
-                    ht,
-                    rho_f,
-                    t_f,
-                    &model.chem_id,
-                    xa_00,
-                    &model.eos_config,
-                )
-                .map_err(|e| {
-                    StarError::MicrophysicsError(format!(
-                        "do_brunt_b EOS call (zone {k}) failed: {e}"
-                    ))
-                })?;
-                let out_m1 = eos_dt_get(
-                    ht,
-                    rho_f,
-                    t_f,
-                    &model.chem_id,
-                    xa_m1,
-                    &model.eos_config,
-                )
-                .map_err(|e| {
-                    StarError::MicrophysicsError(format!(
-                        "do_brunt_b EOS call (zone {}) failed: {e}",
-                        k - 1
-                    ))
-                })?;
-                let ln_p1 = spyres_math::log(
-                    prad_f + spyres_math::exp(out_00.res[I_LN_PGAS]),
-                );
-                let ln_p2 = spyres_math::log(
-                    prad_f + spyres_math::exp(out_m1.res[I_LN_PGAS]),
-                );
-                (ln_p1 - ln_p2) / delta_lnp / chi_t_f
-            }
-        };
+        let mut b_k = (ln_p1 - ln_p2) / delta_lnp / chi_t_f;
 
         if use_mc {
             let delta_ln_mbar =
@@ -135,14 +122,22 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
             b_k -= chi_rho_f * delta_ln_mbar / delta_lnp / chi_t_f;
         }
 
-        if !b_k.is_finite() {
+        if spyres_utils::is_bad(b_k) {
+            if model.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "do_brunt_B_MHM_form",
+                    format_args!("brunt_B({k}) = {b_k}"),
+                ));
+            }
             return Err(StarError::MicrophysicsError(format!(
-                "non-finite brunt_B at face {k}: {b_k}"
+                "bad num for brunt_B at face {k}: {b_k}"
             )));
         }
         model.brunt_b[k] = b_k;
     }
 
+    // `brunt.f90:75-81`: save unsmoothed values only after `do_brunt_B_MHM_form`
+    // succeeds (`if (ierr /= 0) return`).
     model
         .aux
         .mixing
@@ -162,20 +157,6 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
         );
     }
     Ok(())
-}
-
-#[inline]
-fn eval_gradmux_brunt_b(
-    model: &StarModel,
-    k: usize,
-    dlnp: f64,
-    chi_t_f: f64,
-    chi_rho_f: f64,
-) -> f64 {
-    let mu_m1 = model.mu[k - 1].max(1.0e-10);
-    let mu_00 = model.mu[k].max(1.0e-10);
-    let dln_mu = spyres_math::log1p((mu_m1 - mu_00) / mu_00);
-    (chi_rho_f / chi_t_f) * (dln_mu / dlnp)
 }
 
 /// Evaluates the Brunt-Väisälä buoyancy frequency squared $N_k^2$ and its
@@ -640,7 +621,7 @@ fn atm_callback_chem(model: &StarModel) -> Result<RspChemCache, StarError> {
     Ok(chem)
 }
 
-fn atm_eos_proc(
+pub(crate) fn atm_eos_proc(
     ht: &HelmTable,
     chem: &RspChemCache,
     eos_config: &EosConfig,
@@ -654,8 +635,9 @@ fn atm_eos_proc(
     // `eos/public/eos_lib.f90:91`: `crad*T*T*T*T/3d0`).
     let prad = CRAD * t * t * t * t / 3.0;
     let pgas = (p - prad).max(1.0e-99);
-    let rho_guess =
-        crate::rsp::eos_inv::eval1_gamma_pt_get_rho(chem, p, t).max(1.0e-40);
+    // `star/private/atm_support.f90:1211-1219`: unclamped ideal density
+    // guess passed directly to `log10(rho)` (`#857`).
+    let rho_guess = crate::rsp::eos_inv::eval1_gamma_pt_get_rho(chem, p, t);
     let inv = eos_dt_get_rho(
         ht,
         &chem.chem_id,

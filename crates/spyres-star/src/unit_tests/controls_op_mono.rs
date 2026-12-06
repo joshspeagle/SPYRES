@@ -35,7 +35,10 @@ fn unknown_or_differently_cased_method_is_an_explicit_error() {
 #[test]
 fn defaults_match_controls_defaults() {
     let d = OpMonoControls::default();
-    assert_eq!(d.op_mono_method, OpMonoMethod::Hu);
+    assert_eq!(d.op_mono_method, "hu");
+    assert!(d.is_hu());
+    assert!(!d.is_mombarg());
+    assert_eq!(d.method().unwrap(), OpMonoMethod::Hu);
     assert_eq!(d.op_mono_data_path, "");
     assert_eq!(d.op_mono_data_cache_filename, "");
     assert_eq!(d.emesh_data_for_op_mono_path, "");

@@ -289,7 +289,7 @@ pub fn op_mono_beta_for_cell(
     k: usize,
     log_t: f64,
 ) -> Result<Ad2, StarError> {
-    if c.op_mono_method == OpMonoMethod::Mombarg && k < 2 {
+    if c.is_mombarg() && k < 2 {
         return Ok(Ad2::constant(0.0));
     }
     frac_op_mono(c, log_t)
@@ -313,7 +313,8 @@ pub fn check_get_kap_op_mono(
 ) -> Result<(), StarError> {
     let beta = op_mono_beta_for_cell(c, k, log_t)?.val;
     if beta > 0.0 {
-        let call = match c.op_mono_method {
+        let method = c.method()?;
+        let call = match method {
             OpMonoMethod::Hu => {
                 "kap_get_op_mono (star/private/kap_support.f90:319-411), which \
                  needs the cell composition (s% xa(:,1), atm_support.f90:1263)"
@@ -326,7 +327,7 @@ pub fn check_get_kap_op_mono(
         return Err(not_ported(&format!(
             "get_kap at cell {k}, logT = {log_t}: op_mono_method = '{}' \
              blends OP mono with fraction {beta} through {call}",
-            c.op_mono_method.as_str()
+            method.as_str()
         )));
     }
     Ok(())
@@ -407,7 +408,7 @@ pub fn get_kap_op_mono(
     if beta.val.is_nan() || beta.val <= 0.0 {
         return Ok(OpMonoKap::Standard);
     }
-    match c.op_mono_method {
+    match c.method()? {
         OpMonoMethod::Hu => get_kap_op_mono_hu(c, kap_cfg, cell, beta),
         OpMonoMethod::Mombarg => {
             // `:414`: only `3.5 < logT < 8` sets `kap_op`; outside it
@@ -784,7 +785,7 @@ pub fn species_z_and_a(
 /// in for an evaluation.
 #[must_use]
 pub fn op_mono_may_be_active(c: &OpMonoControls) -> bool {
-    (c.op_mono_method == OpMonoMethod::Mombarg
+    (c.is_mombarg()
         && c.high_logt_op_mono_full_on - c.low_logt_op_mono_full_on > 0.0)
         // The negation of frac_op_mono's early return
         // (`star/private/kap_support.f90:167-170`), so a NaN limit, which
@@ -827,37 +828,38 @@ static MICRO_GRID: Mutex<MicroGridState> = Mutex::new(MicroGridState {
 /// bundle) or fail to load.
 pub fn prepare_op_mono(model: &StarModel) -> Result<(), StarError> {
     let c = &model.controls.op_mono;
-    match c.op_mono_method {
-        OpMonoMethod::Hu => {
-            // `star/private/kap_support.f90:68-80`.
-            if c.high_logt_op_mono_full_off < 0.0
-                || c.low_logt_op_mono_full_off > 99.0
-            {
-                return Ok(());
-            }
-            let mut need_op = false;
-            for k in 0..model.nz {
-                // `fraction_of_op_mono(s, k)` with
-                // `frac_op_mono(s, s% lnd(k)/ln10, s% lnT(k)/ln10)`
-                // (`star/private/kap_support.f90:120-135`).
-                if frac_op_mono(c, model.ln_t[k] / LN10)?.val > 0.0 {
-                    need_op = true;
-                    break;
-                }
-            }
-            if !need_op {
-                return Ok(());
-            }
-            load_op_mono_data(c, "prepare_kap (star/private/micro.f90:106-109)")
-                .map(|_| ())
+    if c.is_hu() {
+        // `star/private/kap_support.f90:68-80`.
+        if c.high_logt_op_mono_full_off < 0.0
+            || c.low_logt_op_mono_full_off > 99.0
+        {
+            return Ok(());
         }
-        OpMonoMethod::Mombarg => {
-            if c.high_logt_op_mono_full_on - c.low_logt_op_mono_full_on > 0.0 {
-                prepare_mombarg_grid(model)
-            } else {
-                Ok(())
+        let mut need_op = false;
+        for k in 0..model.nz {
+            // `fraction_of_op_mono(s, k)` with
+            // `frac_op_mono(s, s% lnd(k)/ln10, s% lnT(k)/ln10)`
+            // (`star/private/kap_support.f90:120-135`).
+            if frac_op_mono(c, model.ln_t[k] / LN10)?.val > 0.0 {
+                need_op = true;
+                break;
             }
         }
+        if !need_op {
+            return Ok(());
+        }
+        load_op_mono_data(c, "prepare_kap (star/private/micro.f90:106-109)")
+            .map(|_| ())
+    } else if c.is_mombarg() {
+        if c.high_logt_op_mono_full_on - c.low_logt_op_mono_full_on > 0.0 {
+            prepare_mombarg_grid(model)
+        } else {
+            Ok(())
+        }
+    } else {
+        // `star/private/micro.f90:106-150`: unknown `op_mono_method` skips
+        // OP mono setup here and fails only if `get_kap` reaches dispatch.
+        Ok(())
     }
 }
 
@@ -936,7 +938,7 @@ pub fn check_diffusion_op_mono_load(
     t_surface: f64,
     max_t_for_radaccel: f64,
 ) -> Result<(), StarError> {
-    if t_surface <= max_t_for_radaccel && c.op_mono_method == OpMonoMethod::Hu {
+    if t_surface <= max_t_for_radaccel && c.is_hu() {
         return load_op_mono_data(
             c,
             "do_solve_diffusion (star/private/diffusion.f90:192-201)",
@@ -958,9 +960,10 @@ pub fn calc_g_rad_not_ported(
     c: &OpMonoControls,
     kmax_rad_accel: usize,
 ) -> StarError {
-    let routine = match c.op_mono_method {
-        OpMonoMethod::Mombarg => "calc_g_rad_mombarg",
-        OpMonoMethod::Hu => "calc_g_rad_hu",
+    let routine = match c.method() {
+        Ok(OpMonoMethod::Mombarg) => "calc_g_rad_mombarg",
+        Ok(OpMonoMethod::Hu) => "calc_g_rad_hu",
+        Err(err) => return err,
     };
     not_ported(&format!(
         "radiative accelerations for diffusion through {routine} \

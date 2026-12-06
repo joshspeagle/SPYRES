@@ -155,7 +155,14 @@ fn test_use_other_momentum_default_noop_and_custom_hook() {
     m_hook.aux.other_momentum = Some(
         crate::state::aux_hooks::StarModelHookHandle::new(ConstExtraGrav),
     );
-    set_hydro_vars(&mut m_hook, false, false).expect("custom other_momentum");
+    // `other_momentum` runs in `update_vars` (`set_vars` /
+    // `set_hydro_vars_keep_rotation_info`), not `set_hydro_vars`
+    // (`star/private/hydro_vars.f90:249-266`, `#634`).
+    set_hydro_vars(&mut m_hook, false, false)
+        .expect("set_hydro_vars ignores other_momentum");
+    assert_eq!(m_hook.aux.extra_grav[0].val, 0.0);
+
+    crate::hydro::vars::set_vars(&mut m_hook).expect("custom other_momentum");
     assert_eq!(m_hook.aux.extra_grav[0].val, -42.0);
 }
 

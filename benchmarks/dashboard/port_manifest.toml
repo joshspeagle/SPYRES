@@ -9620,7 +9620,7 @@ upstream_sha256 = "4dbef8bf57a9ad88aa531b5b21c587b116e498b0b85fb38a7f8ad1d126212
 status = "partial"
 spyres_files = ["crates/spyres-atm/src/types.rs", "crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/pulse/fgong.rs"]
 routine_map_partial = ["build_T_tau", "build_T_tau::eos_proc_for_build_T_tau", "build_T_tau::kap_proc_for_build_T_tau", "build_atm", "eos_proc", "get_T_tau", "get_T_tau::eos_proc_for_get_T_tau", "get_T_tau::kap_proc_for_get_T_tau", "get_T_tau_id", "get_atm_PT", "get_atm_tau_base", "get_irradiated", "get_irradiated::eos_proc_for_get_irradiated", "get_irradiated::kap_proc_for_get_irradiated", "get_table", "get_table_id", "kap_proc"]
-notes = "seeded from coverage-map.md (partial): deep. Has `T_tau` with fixed opacity (4 relations), `table` (7 tables, off-table blend), `simple_photosphere`. Missing: `irradiated_grey`, `Paczynski_grey`, `fixed_Teff/Tsurf/Psurf/Psurf_and_Tsurf`, `atm_T_tau_opacity = varying/iterated`, `build_atm` (atmosphere structure for pulse output), `T_tau_gradr_factor`. Adds a non-upstream table proxy (C1-15)"
+notes = "Updated for #1275 (#634, #857): `T_tau` with fixed/varying/iterated opacity (4 relations), `table` (7 tables, off-table blend), `simple_photosphere`, `atm_eos_proc` passes unclamped `rho_guess` to `log10(rho)` (`atm_support.f90:1211-1219`), and loud rejection on null `use_other_surface_pt`/`use_other_kap` hooks. Missing: `irradiated_grey`, `Paczynski_grey`, `fixed_Teff/Tsurf/Psurf/Psurf_and_Tsurf`, `build_atm`, `T_tau_gradr_factor`. Adds a non-upstream table proxy (C1-15)"
 [files.routine_map]
 "build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
 "build_T_tau::eos_proc_for_build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure"
@@ -9698,7 +9698,7 @@ upstream_sha256 = "95520f5f1b4a0d740f56a60a890e82fef0ed4efc1460605454fda9e46ba3d
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/mix/mixing_state.rs"]
 routine_map_partial = ["do_brunt_B", "do_brunt_B::smooth_brunt_B", "do_brunt_B_MHM_form", "do_brunt_N2", "get_brunt_B"]
-notes = "Ported under #155: verbatim do_brunt_B (Brassard/MHM, unsmoothed_brunt_B retention, weighted/threshold smoothing) and do_brunt_N2 with rotational f_T/f_P and brunt_N2_composition_term."
+notes = "Updated for #1275 (#685): verbatim Brassard/MHM `do_brunt_b` (removed non-upstream `use_brunt_gradmux_form` and `xa_00 == xa_m1` short-circuit, calls `eos_support::get_eos` via `EosZoneContext::eval_cell`, preserves `brunt_N2_composition_term`, saves `unsmoothed_brunt_B` only on success, honors `stop_for_bad_nums`) and `do_brunt_N2` with rotational `f_T`/`f_P` and `brunt_N2_composition_term`; `use_other_brunt*` hooks remain unported."
 [files.routine_map]
 "do_brunt_B" = "crates/spyres-star/src/hydro/brunt_surf.rs::do_brunt_b"
 "do_brunt_B::smooth_brunt_B" = "crates/spyres-star/src/hydro/brunt_surf.rs::do_brunt_b"
@@ -10312,7 +10312,7 @@ upstream_sha256 = "8ff7fb41bb28819f649e6842fb97d98678876de7298fa3a24cd57463f70b9
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/struct_burn_mix.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mixing_state.rs"]
 routine_map_partial = ["get_surf_PT", "set_Teff", "set_Teff_info_for_eqns", "set_basic_vars", "set_cgrav", "set_final_vars", "set_grads", "set_grads::compute_smoothed_brunt_B", "set_hydro_vars", "set_some_vars", "set_vars", "set_vars_if_needed", "unpack_xh", "update_vars"]
-notes = "seeded from coverage-map.md (partial): deep. `set_hydro_vars` order of micro/MLT/brunt/surf present; `set_vars_if_needed`/`update_vars` skip logic, `set_Teff` variants, `set_cgrav`/`other_cgrav` flow simplified"
+notes = "Updated for #1275 (#627, #634, #888): verbatim `set_vars`/`update_vars`/`set_hydro_vars` ordering (unconditional `do_get_tau` after `set_cgrav`, `set_micro_face_values` after `latch_csound_start`, `set_abs_du_div_cs` + `set_mixing_info` before `set_RSP2_vars`, `other_momentum` + `set_irradiation_heat` in `update_vars`/`set_hydro_vars_keep_rotation_info`); defers `use_other_opacity_factor`/`use_other_brunt*`/`use_other_gradr_factor` hooks and `include_mlt_in_velocity_time_centering` (#628)."
 [files.routine_map]
 "get_surf_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
 "set_Teff" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
@@ -10327,7 +10327,7 @@ notes = "seeded from coverage-map.md (partial): deep. `set_hydro_vars` order of 
 "set_vars" = "crates/spyres-star/src/hydro/vars.rs::set_vars"
 "set_vars_if_needed" = "crates/spyres-star/src/evolve/support.rs::set_vars_for_new_step+set_vars_for_new_try"
 "unpack_xh" = "crates/spyres-star/src/mesh/mesh.rs::unpack_xh"
-"update_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars_with_skips+set_irradiation_heat"
+"update_vars" = "crates/spyres-star/src/hydro/vars.rs::set_vars+set_hydro_vars_keep_rotation_info+run_update_vars_post_hooks+set_irradiation_heat"
 
 [[files]]
 upstream_path = "star/private/init.f90"
@@ -10386,7 +10386,7 @@ upstream_sha256 = "c69ddb86cbacf2a9445cf22ade171dbb2b8920fe3c1621428c6ef1f580a6b
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/micro/op_mono.rs"]
 routine_map_partial = ["frac_op_mono", "fraction_of_op_mono", "get_kap", "prepare_kap", "setup_for_op_mono"]
-notes = "seeded from coverage-map.md (partial): quick. Single `kap_get`; `op_mono`, `use_other_kap`, compton/`kap_frac_*` bookkeeping not found (0/5 names)"
+notes = "Updated for #1275 (#1199): `get_kap` with `op_mono` ('hu'/'mombarg' validated at dispatch time per `kap_support.f90:442-444`, DECISIONS #98 superseded), compton/`kap_frac_*`, and loud rejection on null `use_other_kap` hooks."
 [files.routine_map]
 "frac_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::frac_op_mono"
 "fraction_of_op_mono" = "crates/spyres-star/src/micro/op_mono.rs::op_mono_beta_for_cell"
@@ -10515,7 +10515,7 @@ upstream_sha256 = "5a75a4c4540996446a4f7d1f99a173f72864a175f5b61f6ecfb6a332b591c
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/cache.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/state/star_lib.rs"]
 routine_map_partial = ["do_eos", "do_eos_for_cell", "do_eos_for_cell::store_stuff", "do_kap_for_cell", "set_eos_with_mask", "set_micro_vars", "set_micro_vars::do1_neu_kap", "set_micro_vars::set_eos", "store_eos_for_cell"]
-notes = "seeded from coverage-map.md (partial): quick. `set_micro_vars` sequence present; `set_eos_with_mask`, `shutdown_microphys`, `other_*` hooks absent"
+notes = "Updated for #1275 (#627, #688, #630, #719): `set_basic_vars` lets non-finite state propagate to EOS; per-cell `EosZoneContext::eval_cell` (`logRho < -25` & `stop_for_bad_nums`); `set_micro_face_values` when `!u_flag`; `stop_for_bad_nums` in `eval_kap_for_range`; `get_dtau1` & `get_tau_checked_inner` early exit; removed non-upstream `min_t_for_neu`; `set_eos_with_mask`, `shutdown_microphys` (N/A), `other_*` hooks absent."
 [files.routine_map]
 "do_eos" = "crates/spyres-star/src/micro/micro.rs::do_eos+do_eos_inner"
 "do_eos_for_cell" = "crates/spyres-star/src/state/star_lib.rs::star_do_eos_for_cell"
@@ -12074,7 +12074,7 @@ upstream_sha256 = "4fc87a16c865370ecb0205a68ba7f79b5a9ac4e915a6e8c07e2d4ce3fcc33
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/init/pre_ms.rs"]
 routine_map_partial = ["Get_results", "Get_results::set_superad_reduction", "check_if_must_fall_back_to_MLT", "do1_mlt_eval", "get_gradT"]
-notes = "Ported under #155: verbatim get_results, set_superad_reduction (reproducing #267), check_if_must_fall_back_to_MLT, alt scale height, and removal of invented F4-3 latch and F2-19 surface gradr factor."
+notes = "Updated for #1275 (#888): verbatim `Get_results` (`wrap_r_00` when `!include_mlt_in_velocity_time_centering`), `set_superad_reduction` (`beta_ad.powf(0.5)` matching `pow(beta, 0.5d0)`, reproducing #267), `check_if_must_fall_back_to_MLT`, alt scale height, and removal of invented F4-3 latch and F2-19 surface `gradr` factor."
 [files.routine_map]
 "Get_results" = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2+eval_superad_reduction+thermohaline_xh1+tap_get_results"
 "Get_results::set_superad_reduction" = "crates/spyres-star/src/hydro/vars.rs::eval_superad_reduction"
