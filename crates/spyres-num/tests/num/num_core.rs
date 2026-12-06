@@ -258,16 +258,16 @@ fn test_dfridr_and_integrate_match_upstream_simp38_oracles() {
 #[test]
 fn test_brent_safe_zero_and_minimization_match_analytical_oracles() {
     // Exact root of x - 3*sin(1 - x) = 0 is 0.7480061107481244
+    let f = |x: f64| x - 3.0 * spyres_math::sin(1.0 - x);
     let (xz, fz) = brent_safe_zero(
         0.0,
         10.0,
         1e-14,
         1e-14,
         1e-14,
-        |x| Ok(x - 3.0 * spyres_math::sin(1.0 - x)),
-        None,
-        None,
-        200,
+        |x| Ok(f(x)),
+        f(0.0),
+        f(10.0),
     )
     .unwrap();
     assert!((xz - 0.748_006_110_748_124_4).abs() <= 1e-12);
@@ -385,7 +385,6 @@ fn test_safe_root_dual_matches_implicit_function_theorem_derivatives() {
         },
         0.0,
         3.0,
-        100,
         1e-14,
         1e-14,
     )
@@ -687,9 +686,8 @@ fn test_brent_all_ten_minimization_and_five_root_functions() {
             machep,
             0.0,
             |x| Ok(f(x)),
-            Some(f(a)),
-            Some(f(b)),
-            500,
+            f(a),
+            f(b),
         )
         .unwrap();
         assert!(fz.abs() < 1e-14);
@@ -751,9 +749,8 @@ proptest! {
             1e-13,
             1e-13,
             |x| Ok(f(x)),
-            None,
-            None,
-            200,
+            f(-5.0),
+            f(5.0),
         )
         .unwrap();
         let (xs, fs) = safe_root_with_brackets(

@@ -28,7 +28,7 @@
         "mesa_checked_total": 5640,
         "pct_ported": 35.6,
         "pct_mesa_checked": 4.7,
-        "rust_lines": 134887,
+        "rust_lines": 134884,
         "python_jax_lines": 4009
       },
       {
@@ -364,8 +364,8 @@
         "mesa_checked_total": 0,
         "pct_ported": 0.0,
         "pct_mesa_checked": 0.0,
-        "rust_lines": 7426,
-        "python_jax_lines": 3744
+        "rust_lines": 7308,
+        "python_jax_lines": 3657
       },
       {
         "module": "mtx",
@@ -1503,11 +1503,11 @@
     "unlinked_locations": []
   },
   "test_taxonomy": {
-    "total_files": 398,
-    "total_tests": 2634,
+    "total_files": 399,
+    "total_tests": 2636,
     "by_kind": {
       "oracle": {
-        "files": 138
+        "files": 139
       },
       "invariant": {
         "files": 258
@@ -1518,19 +1518,19 @@
     },
     "by_language": {
       "rust": {
-        "files": 269,
-        "tests": 1397
+        "files": 270,
+        "tests": 1398
       },
       "python": {
         "files": 129,
-        "tests": 1237
+        "tests": 1238
       }
     },
     "mislabeled_count": 0,
     "mislabeled_files": [],
     "mapped_routines_total": 3423,
-    "listed_oracle_routines_total": 333,
-    "listed_oracle_routines_pct": 9.7,
+    "listed_oracle_routines_total": 335,
+    "listed_oracle_routines_pct": 9.8,
     "listed_oracle_routine_ids": [
       "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
       "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -1771,6 +1771,7 @@
       "net/public/net_lib.f90::net_get",
       "neu/private/mod_neu.f90::neutrinos",
       "neu/public/neu_lib.f90::neu_get",
+      "num/private/mod_brent.f90::eval_brent_safe_zero",
       "num/private/mod_brent.f90::eval_global_min",
       "num/private/mod_brent.f90::eval_local_min",
       "num/private/mod_dop853.f::do_dop853",
@@ -1793,6 +1794,7 @@
       "num/public/num_binary_search.dek::binary_search",
       "num/public/num_brent.dek::brent_global_min",
       "num/public/num_brent.dek::brent_local_min",
+      "num/public/num_brent.dek::brent_safe_zero",
       "num/public/num_dop853.dek::dop853",
       "num/public/num_dopri5.dek::dopri5",
       "num/public/num_lib.f90::find0_quadratic",
@@ -2025,15 +2027,15 @@
       },
       {
         "module": "num",
-        "oracle_files": 5,
+        "oracle_files": 6,
         "invariant_files": 2,
         "regression_files": 0,
-        "total_files": 7,
-        "total_tests": 57,
+        "total_files": 8,
+        "total_tests": 59,
         "mislabeled_files": 0,
         "mapped_routines": 104,
-        "listed_oracle_routines": 41,
-        "listed_oracle_routines_pct": 39.4
+        "listed_oracle_routines": 43,
+        "listed_oracle_routines_pct": 41.3
       },
       {
         "module": "mtx",

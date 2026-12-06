@@ -2,6 +2,22 @@
 # Test taxonomy fragment for 'num' (merged by merge_registries).
 
 [[tests]]
+path = "crates/spyres-num/tests/num/brent_safe_zero_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 brent_safe_zero IEEE-754 hex oracles (benchmarks/fortran_mesa/brent_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/brent_oracles/mesa_26_4_1_brent_safe_zero.hex"
+recipe = "benchmarks/fortran_mesa/brent_oracles/Makefile"
+precision = "exact"
+routines = [
+  "num/private/mod_brent.f90::eval_brent_safe_zero",
+  "num/public/num_brent.dek::brent_safe_zero",
+]
+
+[[tests]]
 path = "crates/spyres-num/tests/num/interp_num_161_upstream_derived.rs"
 language = "rust"
 module = "num"

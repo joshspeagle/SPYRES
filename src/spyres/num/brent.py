@@ -21,15 +21,15 @@ def brent_safe_zero(
     t: float,
     epsy: float,
     func: Callable[[float], float],
-    df_a: float | None = None,
-    df_b: float | None = None,
-    max_iter: int = 200,
+    fa: float,
+    fb: float,
 ) -> tuple[float, float]:
     """Finds a root $x \\in [a, b]$ of $f(x) = 0$ via Brent's (1973) method.
 
-    Combines bisection, linear secant interpolation, and inverse quadratic
-    interpolation so that the bracket contracts superlinearly on smooth
-    functions while never converging slower than bisection.
+    Ports ``num/public/num_brent.dek:163-175`` by taking required endpoint
+    values ``fa = f(a)`` and ``fb = f(b)`` and delegating directly to
+    :func:`eval_brent_safe_zero` (unbounded loop, no upfront sign-change check,
+    and no finiteness check).
 
     Args:
         a: Lower or first bracket endpoint.
@@ -38,100 +38,13 @@ def brent_safe_zero(
         t: Absolute abscissa tolerance ($\\ge 0$).
         epsy: Residual stopping tolerance on $|f(x)|$.
         func: Scalar callable ``func(x)`` returning $f(x)$ in ``float64``.
-        df_a: Optional pre-evaluated $f(a)$.
-        df_b: Optional pre-evaluated $f(b)$.
-        max_iter: Maximum Brent iterations allowed.
+        fa: Function value $f(a)$ at ``a``.
+        fb: Function value $f(b)$ at ``b``.
 
     Returns:
         Tuple ``(root_x, f_at_root)`` in ``float64``.
-
-    Raises:
-        ValueError: If $f(a)$ and $f(b)$ have the same strict sign.
-        RuntimeError: If ``max_iter`` is exceeded.
     """
-    sa = float(a)
-    sb = float(b)
-    fa = float(func(sa) if df_a is None else df_a)
-    fb = float(func(sb) if df_b is None else df_b)
-    if not (
-        math.isfinite(sa)
-        and math.isfinite(sb)
-        and math.isfinite(fa)
-        and math.isfinite(fb)
-    ):
-        raise ValueError("non-finite endpoint or value in brent_safe_zero")
-    if fa == 0.0:
-        return sa, 0.0
-    if fb == 0.0:
-        return sb, 0.0
-    if (fa > 0.0 and fb > 0.0) or (fa < 0.0 and fb < 0.0):
-        raise ValueError("f(a) and f(b) must have opposite signs")
-
-    c = sa
-    fc = fa
-    e = sb - sa
-    d = e
-    limit = 200 if max_iter <= 0 else max_iter
-
-    for _ in range(limit):
-        if abs(fc) < abs(fb):
-            sa = sb
-            sb = c
-            c = sa
-            fa = fb
-            fb = fc
-            fc = fa
-        tol = 2.0 * eps * abs(sb) + t
-        m = 0.5 * (c - sb)
-        if abs(m) <= tol or fb == 0.0:
-            return sb, fb
-        if abs(e) < tol or abs(fa) <= abs(fb):
-            e = m
-            d = e
-        else:
-            s = fb / fa
-            if sa == c:
-                p = 2.0 * m * s
-                q = 1.0 - s
-            else:
-                q0 = fa / fc
-                r = fb / fc
-                # Reproduces num/private/mod_brent.f90:653 at tag 26.4.1 (#194).
-                p = s * (2.0 * m * float(a) * (q0 - r) - (sb - sa) * (r - 1.0))
-                q = (q0 - 1.0) * (r - 1.0) * (s - 1.0)
-            if p > 0.0:
-                q = -q
-            else:
-                p = -p
-            s_old = e
-            e = d
-            if 2.0 * p < 3.0 * m * q - abs(tol * q) and p < abs(
-                0.5 * s_old * q
-            ):
-                d = p / q
-            else:
-                e = m
-                d = e
-        sa = sb
-        fa = fb
-        if abs(d) > tol:
-            sb += d
-        elif m > 0.0:
-            sb += tol
-        else:
-            sb -= tol
-        fb = float(func(sb))
-        if not math.isfinite(fb):
-            raise ValueError("non-finite f(x) in brent_safe_zero")
-        if abs(fb) < epsy:
-            return sb, fb
-        if (fb > 0.0 and fc > 0.0) or (fb <= 0.0 and fc <= 0.0):
-            c = sa
-            fc = fa
-            e = sb - sa
-            d = e
-
-    raise RuntimeError("brent_safe_zero exceeded max_iter")
+    return eval_brent_safe_zero(a, b, eps, t, epsy, func, fa, fb)
 
 
 def eval_brent_safe_zero(

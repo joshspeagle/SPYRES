@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod brent_safe_zero_oracle;
 mod interp_num_161_upstream_derived;
 mod newuoa_oracle;
 mod num_core;

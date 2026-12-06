@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 464 |
-| Claims verified | 452 |
-| Routines claimed | 333 |
-| Routines verified exact (0 ULP) | 213 |
+| Claims (test, reference, routine) | 466 |
+| Claims verified | 454 |
+| Routines claimed | 335 |
+| Routines verified exact (0 ULP) | 215 |
 | Routines verified at print precision only | 118 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -165,6 +165,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `net/public/net_lib.f90::net_get` | exact |
 | `neu/private/mod_neu.f90::neutrinos` | exact |
 | `neu/public/neu_lib.f90::neu_get` | exact |
+| `num/private/mod_brent.f90::eval_brent_safe_zero` | exact |
 | `num/private/mod_brent.f90::eval_global_min` | exact |
 | `num/private/mod_brent.f90::eval_local_min` | exact |
 | `num/private/mod_dop853.f::do_dop853` | exact |
@@ -187,6 +188,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_binary_search.dek::binary_search` | exact |
 | `num/public/num_brent.dek::brent_global_min` | exact |
 | `num/public/num_brent.dek::brent_local_min` | exact |
+| `num/public/num_brent.dek::brent_safe_zero` | exact |
 | `num/public/num_dop853.dek::dop853` | exact |
 | `num/public/num_dopri5.dek::dopri5` | exact |
 | `num/public/num_lib.f90::find0_quadratic` | exact |
