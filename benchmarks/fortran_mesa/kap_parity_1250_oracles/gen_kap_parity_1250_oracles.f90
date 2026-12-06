@@ -4,7 +4,7 @@
 !
 ! Generates `mesa_26_4_1_kap_parity_1250_oracles.tsv` directly from compiled
 ! upstream Fortran MESA release 26.4.1 (`libkap.a` and dependencies) for
-! Phase B Wave 2 `W2-micro-kap` (`#1250`: `#700`-`#704`, `#924`, `#1163`,
+! Phase B Wave 2 kap parity (`#1250`: `#700`-`#704`, `#924`, `#1163`,
 ! `#1164`, `#1215`, `DECISIONS #108`).
 !
 ! Optional CLI modes:
