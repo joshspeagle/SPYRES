@@ -1136,7 +1136,9 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                                 other => panic!("unexpected {other}"),
                             }
                         }
-                        // `gen_rates_extended_oracles.f90:859,865,873` calls
+                        // The extended oracle driver
+                        // (`benchmarks/fortran_mesa/rates_oracles/gen_rates_extended_oracles.f90`,
+                        // lines 859, 865, 873) calls
                         // `do_reaclib_reaction_rates` / `reaclib_reaction_rates`
                         // (`rates/public/rates_lib.f90:585-605` ->
                         // `rates/private/reaclib_eval.f90:270-288`
