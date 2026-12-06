@@ -32,14 +32,22 @@ def _load_renderer() -> Any:
     return mod
 
 
-def test_committed_module_scorecard_matches_regeneration() -> None:
-    """Committed `module-scorecard.md` matches deterministic regeneration."""
+def test_module_scorecard_render_is_deterministic(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two renders agree, and the CLI's `--check` accepts its own output.
+
+    The page is generated when the site is built and is not committed
+    (`#1179`), so there is no committed copy to compare with.
+    """
     renderer = _load_renderer()
-    doc_path = REPO_ROOT / _scorecard.SCORECARD_DOC_REL
-    assert doc_path.is_file()
     expected = _scorecard.render_module_scorecard_markdown(REPO_ROOT)
-    assert doc_path.read_text(encoding="utf-8") == expected
-    assert renderer.main(["--repo-root", str(REPO_ROOT), "--check"]) == 0
+    assert expected == _scorecard.render_module_scorecard_markdown(REPO_ROOT)
+    out = tmp_path / "module-scorecard.md"
+    args = ["--repo-root", str(REPO_ROOT), "--output", str(out)]
+    assert renderer.main(args) == 0
+    assert out.read_text(encoding="utf-8") == expected
+    assert renderer.main([*args, "--check"]) == 0
 
 
 def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
@@ -148,9 +156,7 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
         if r.rust_lines_total is not None
     )
 
-    text = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
-        encoding="utf-8"
-    )
+    text = _scorecard.render_module_scorecard_markdown(REPO_ROOT)
     assert text.splitlines()[1] == "# Phase B Module Scorecard"
     assert "Verification Scorecard" not in text
     assert "unmapped" not in text.lower()
@@ -498,10 +504,14 @@ def test_scorecard_coverage_date_reads_file_only_no_git_fallback(
     assert snap_no_ts.coverage_run_date == "unknown"
 
 
-def test_committed_scorecard_matches_in_shallow_clone_across_utc_day(
+def test_scorecard_renders_identically_in_shallow_clone_across_utc_day(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Shallow checkout across UTC day boundary reproduces scorecard (#1174)."""
+    """A shallow clone a UTC day later renders the same scorecard (#1174).
+
+    The coverage date comes from `coverage_summary.json`, not from git, so
+    the build-time render (`#1179`) does not depend on clone depth.
+    """
     src_repo = tmp_path / "src_repo"
     rels = (
         _scorecard.ROUTINE_TABLE_JSON_REL,
@@ -510,9 +520,7 @@ def test_committed_scorecard_matches_in_shallow_clone_across_utc_day(
         _scorecard.BASELINE_JSON_REL,
         _scorecard.COVERAGE_SUMMARY_JSON_REL,
         _scorecard.COVERAGE_COMMIT_REL,
-        _scorecard.DASHBOARD_JSON_REL,
         _scorecard.GITHUB_SNAPSHOT_JSON_REL,
-        _scorecard.SCORECARD_DOC_REL,
     )
     for rel in rels:
         dst = src_repo / rel
@@ -547,19 +555,16 @@ def test_committed_scorecard_matches_in_shallow_clone_across_utc_day(
         ],
     )
 
+    measured_at = json.loads(
+        (REPO_ROOT / _scorecard.COVERAGE_SUMMARY_JSON_REL).read_text(
+            encoding="utf-8"
+        )
+    )["measured_at_utc"]
     snap = _scorecard.collect_scorecard_snapshot(shallow_repo)
-    assert snap.coverage_run_date == "2026-12-05"
-    committed_md = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
-        encoding="utf-8"
-    )
-    assert (
-        _scorecard.render_module_scorecard_markdown(shallow_repo)
-        == committed_md
-    )
-    assert (
-        _load_renderer().main(["--repo-root", str(shallow_repo), "--check"])
-        == 0
-    )
+    assert snap.coverage_run_date == measured_at[:10]
+    assert _scorecard.render_module_scorecard_markdown(
+        shallow_repo
+    ) == _scorecard.render_module_scorecard_markdown(REPO_ROOT)
 
 
 def test_dashboard_collect_coverage_cli_writes_measured_metadata(

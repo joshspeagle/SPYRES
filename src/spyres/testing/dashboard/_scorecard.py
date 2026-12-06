@@ -36,7 +36,6 @@ COVERAGE_SUMMARY_JSON_REL = (
 COVERAGE_COMMIT_REL = (
     pathlib.Path("benchmarks") / "dashboard" / "coverage_commit.txt"
 )
-DASHBOARD_JSON_REL = pathlib.Path("benchmarks") / "dashboard" / "dashboard.json"
 GITHUB_SNAPSHOT_JSON_REL = (
     pathlib.Path("benchmarks") / "dashboard" / "github_snapshot.json"
 )
@@ -424,14 +423,11 @@ def _module_code_targets() -> dict[
 def _resolve_coverage_source(
     repo_root: pathlib.Path,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    # dashboard.json is no longer committed (#1179); coverage comes only from
+    # the committed coverage_summary.json.
     cov_payload = _load_json_if_present(repo_root / COVERAGE_SUMMARY_JSON_REL)
     if cov_payload:
         return cov_payload, cov_payload
-    dash_cov = _load_json_if_present(repo_root / DASHBOARD_JSON_REL).get(
-        "coverage", {}
-    )
-    if isinstance(dash_cov, dict) and dash_cov:
-        return dash_cov, {}
     return {}, {}
 
 
