@@ -432,7 +432,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/interp_2d/akima.py:152` (`interp_rgbi3p_db`) | `crates/spyres-interp2d/src/akima.rs:174` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/akima.py:196` (`interp_rgsf3p_db`) | `crates/spyres-interp2d/src/akima.rs:212` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/akima_pd.py:189` (`rgpd3p_db`) | `crates/spyres-interp2d/src/akima_pd.rs:174` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/interp_2d/bicub.py:60` (`interp_mkbicub_db`) | `crates/spyres-interp2d/src/bicub.rs:76` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/interp_2d/bicub.py:63` (`interp_mkbicub_db`) | `crates/spyres-interp2d/src/bicub.rs:74` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_2d/bicub_eval.py:22` (`BicubicEval`) | `crates/spyres-interp2d/src/lib.rs:102` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/bicub_eval.py:60` (`herm2xy_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:47` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/interp_2d/bicub_eval.py:146` (`interp_evbicub_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:179` | `PyO3 wrapper` | `mirror-current` | - |
@@ -447,7 +447,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/interp_2d/spline1d.py:17` (`BicubicBc`) | `crates/spyres-interp2d/src/lib.rs:55` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/interp_2d/spline1d.py:43` (`splinck_db`) | `crates/spyres-interp2d/src/spline1d.rs:38` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/spline1d.py:77` (`reshape_grid_2d`) | - | `JAX kernel` | `python-only` | - |
-| `src/spyres/interp_2d/spline1d.py:313` (`interp_mkspline_db`) | `crates/spyres-interp2d/src/spline1d.rs:76` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/interp_2d/spline1d.py:313` (`interp_mkspline_db`) | `crates/spyres-interp2d/src/spline1d.rs:78` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/ionization/fe56_he4.py:140` (`eval_charge_of_fe56_in_he4_jax`) | `crates/spyres-ionization/src/fe56_he4.rs:271` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/ionization/fe56_he4.py:166` (`eval_charge_of_fe56_in_he4`) | `crates/spyres-ionization/src/fe56_he4.rs:40` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:174::test_wave2_ion_fe56_stages_agree`, `tests/physics/test_ionization.py:98::test_fe56_in_he4_golden_rust_vs_jax` |
 | `src/spyres/ionization/fe56_he4.py:210` (`eval_charge_of_fe56_in_he4_zones`) | `crates/spyres-ionization/src/fe56_he4.rs:40` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_ionization.py:171::test_fe56_in_he4_zones_rust_vs_jax_parity` |
@@ -475,29 +475,29 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/kap/jax_interp.py:308` (`eval_fixed_metal_jax`) | `crates/spyres-kap/src/fixed.rs:20` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/jax_kernels.py:45` (`compton_opacity_jax`) | `crates/spyres-kap/src/compton.rs:29` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/jax_kernels.py:106` (`combine_rad_with_conduction_jax`) | `crates/spyres-kap/src/eval.rs:172` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/jax_kernels.py:128` (`electron_conduction_potekhin_jax`) | `crates/spyres-kap/src/conduction.rs:168` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/kap/jax_kernels.py:205` (`electron_conduction_jax`) | `crates/spyres-kap/src/conduction.rs:340` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/jax_kernels.py:128` (`electron_conduction_potekhin_jax`) | `crates/spyres-kap/src/conduction.rs:176` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/kap/jax_kernels.py:205` (`electron_conduction_jax`) | `crates/spyres-kap/src/conduction.rs:348` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/jax_kernels.py:368` (`kap_get_results_jax`) | `crates/spyres-kap/src/eval.rs:28` | `JAX kernel` | `mirror-stale` | `tests/physics/test_kap_wave3b2.py:335::test_rust_strict_vs_jax_backend_consistency_across_all_regimes` |
 | `src/spyres/kap/jax_kernels.py:634` (`make_differentiable_kap`) | - | `JAX kernel` | `python-only` | - |
-| `src/spyres/kap/submodels.py:20` (`kap_get_elect_cond_opacity`) | `crates/spyres-kap/src/conduction.rs:340` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/kap/submodels.py:20` (`kap_get_elect_cond_opacity`) | `crates/spyres-kap/src/conduction.rs:348` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/submodels.py:55` (`kap_get_compton_opacity`) | `crates/spyres-kap/src/compton.rs:29` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/submodels.py:113` (`kap_get_fixed_metal`) | `crates/spyres-kap/src/fixed.rs:20` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/submodels.py:164` (`kap_get_co`) | `crates/spyres-kap/src/co.rs:23` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/submodels.py:224` (`kap_get_aesopus`) | `crates/spyres-kap/src/low_t.rs:21` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/submodels.py:269` (`kap_get_kapcn`) | `crates/spyres-kap/src/eval.rs:200` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_kap_wave3b2_jax.py:112::test_kapcn_knot_and_multi_zone_batch_consistency` |
-| `src/spyres/kap/tables_co_lowt_jax.py:23` (`get_co_meta_jax`) | `crates/spyres-kap/src/loader.rs:230` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/tables_co_lowt_jax.py:134` (`get_co_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:214` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/tables_co_lowt_jax.py:172` (`get_co_all_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:230` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/tables_co_lowt_jax.py:184` (`get_aesopus_meta_jax`) | `crates/spyres-kap/src/loader.rs:292` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/tables_co_lowt_jax.py:190` (`get_aesopus_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:278` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/tables_co_lowt_jax.py:221` (`get_aesopus_all_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:292` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:23` (`get_co_meta_jax`) | `crates/spyres-kap/src/loader.rs:219` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:134` (`get_co_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:203` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:172` (`get_co_all_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:219` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:184` (`get_aesopus_meta_jax`) | `crates/spyres-kap/src/loader.rs:281` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:190` (`get_aesopus_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:267` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_co_lowt_jax.py:221` (`get_aesopus_all_z_coeffs_jax`) | `crates/spyres-kap/src/loader.rs:281` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/tables_co_lowt_jax.py:235` (`get_kapcn_jax`) | `crates/spyres-kap/src/low_t.rs:255` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/tables_jax.py:49` (`splinck`) | `crates/spyres-kap/src/spline.rs:218` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/tables_jax.py:118` (`fit_bicubic_batch`) | `crates/spyres-kap/src/spline.rs:353` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/tables_jax.py:174` (`reset_index_cache`) | - | `JAX kernel` | `python-only` | - |
 | `src/spyres/kap/tables_jax.py:193` (`ensure_indexed`) | - | `JAX kernel` | `python-only` | - |
-| `src/spyres/kap/tables_jax.py:500` (`get_kap_blend_bounds_jax`) | `crates/spyres-kap/src/loader.rs:430` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/kap/tables_jax.py:528` (`get_fixed_set_jax`) | `crates/spyres-kap/src/loader.rs:123` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/tables_jax.py:500` (`get_kap_blend_bounds_jax`) | `crates/spyres-kap/src/loader.rs:418` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/kap/tables_jax.py:528` (`get_fixed_set_jax`) | `crates/spyres-kap/src/loader.rs:113` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/tables_jax.py:618` (`get_potekhin_jax`) | `crates/spyres-kap/src/conduction.rs:40` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/math/intrinsics.py:27` (`as_f64`) | - | `JAX kernel` | `python-only` | - |
 | `src/spyres/math/intrinsics.py:46` (`safe_sqrt`) | `crates/spyres-math/src/scalar_ops.rs:55` | `JAX kernel` | `mirror-stale` | - |
@@ -1154,7 +1154,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:50` | `fn` | `eval_cms_fixed_x` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:139` | `fn` | `include_cms_radiation` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:215` | `fn` | `eval_cms_eos_from_weights` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/cms/table.rs:31` | `struct` | `CmsXTable` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/cms/table.rs:30` | `struct` | `CmsXTable` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:21` | `struct` | `EosPtOutput` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:38` | `struct` | `EosPtInverseOutput` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/free_energy.rs:25` | `fn` | `sifac_constant` | `rust-only` |
@@ -1202,11 +1202,11 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-eos` | `crates/spyres-eos/src/helm/table.rs:41` | `struct` | `HelmVertex` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/table.rs:54` | `struct` | `HelmCell` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:75` | `fn` | `load_or_build_helm_vertices_in` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:226` | `fn` | `decode_helm_full_bytes` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:265` | `fn` | `encode_helm_full_bytes` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:282` | `fn` | `read_helm_full_bin` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:290` | `fn` | `read_mesa_helm_cache_bin` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:337` | `fn` | `parse_helm_ascii_reader` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:209` | `fn` | `decode_helm_full_bytes` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:248` | `fn` | `encode_helm_full_bytes` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:265` | `fn` | `read_helm_full_bin` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:273` | `fn` | `read_mesa_helm_cache_bin` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/table_io.rs:320` | `fn` | `parse_helm_ascii_reader` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/inverse.rs:30` | `struct` | `EosInverseOutput` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/pc/blin.rs:13` | `struct` | `BlinSeries` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/pc/blin.rs:30` | `struct` | `Blin9Output` | `rust-only` |
@@ -1398,18 +1398,18 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-kap` | `crates/spyres-kap/src/blend.rs:128` | `fn` | `get_kap_high_t_results` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/blend.rs:238` | `fn` | `get_kap_low_t_results` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/conduction.rs:22` | `struct` | `PotekhinTable` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/conduction.rs:242` | `fn` | `do_electron_conduction_blouin` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/conduction.rs:250` | `fn` | `do_electron_conduction_blouin` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/eval.rs:260` | `fn` | `kap_get_zones` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/loader.rs:19` | `fn` | `get_dx_lookup` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:61` | `struct` | `KapXTable` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:115` | `struct` | `KapZTable` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:131` | `struct` | `KapCoSubTable` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:180` | `struct` | `KapCoXTable` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:238` | `struct` | `AesopusSlice` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:314` | `struct` | `KapCnZSet` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:364` | `struct` | `KapCnData` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader.rs:496` | `fn` | `kap_tables` | `rust-only` |
-| `spyres-kap` | `crates/spyres-kap/src/loader_ascii.rs:442` | `fn` | `build_full_kap_tables_bytes` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:52` | `struct` | `KapXTable` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:105` | `struct` | `KapZTable` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:121` | `struct` | `KapCoSubTable` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:169` | `struct` | `KapCoXTable` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:227` | `struct` | `AesopusSlice` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:303` | `struct` | `KapCnZSet` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:352` | `struct` | `KapCnData` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader.rs:484` | `fn` | `kap_tables` | `rust-only` |
+| `spyres-kap` | `crates/spyres-kap/src/loader_ascii.rs:478` | `fn` | `build_full_kap_tables_bytes` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/low_t.rs:43` | `fn` | `aesopus_get_with_data` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/op_mono/cubic_interpolator.rs:33` | `struct` | `Interpolator` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/op_mono/fortran_write.rs:15` | `fn` | `real4` | `rust-only` |
