@@ -8175,9 +8175,9 @@
       "py_last_ts": 1795083014,
       "py_last_date": "2026-11-19T10:10Z",
       "py_last_sha": "e8d916fb",
-      "rs_last_ts": 1796578579,
-      "rs_last_date": "2026-12-06T17:36Z",
-      "rs_last_sha": "00000000",
+      "rs_last_ts": 1796578696,
+      "rs_last_date": "2026-12-06T17:38Z",
+      "rs_last_sha": "c6d8a64f",
       "xfail_295": []
     },
     {
@@ -8223,9 +8223,9 @@
       "py_last_ts": 1794420442,
       "py_last_date": "2026-11-11T18:07Z",
       "py_last_sha": "bd33084b",
-      "rs_last_ts": 1796578579,
-      "rs_last_date": "2026-12-06T17:36Z",
-      "rs_last_sha": "00000000",
+      "rs_last_ts": 1796578696,
+      "rs_last_date": "2026-12-06T17:38Z",
+      "rs_last_sha": "c6d8a64f",
       "xfail_295": []
     },
     {
