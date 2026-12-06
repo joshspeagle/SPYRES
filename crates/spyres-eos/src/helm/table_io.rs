@@ -6,10 +6,10 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use crate::helm::table::{HelmVertex, HELM_IMAX, HELM_JMAX};
+use spyres_math::str_to_double;
 use spyres_utils::cache_envelope::{
     read_verified_cache, write_verified_cache_atomic,
 };
-use spyres_utils::is_bad;
 use spyres_utils::resolve_spyres_cache_dir;
 use spyres_utils::sha256::compute_sha256_file;
 
@@ -58,7 +58,7 @@ pub(crate) fn resolve_mesa_data_dir() -> Option<PathBuf> {
 /// # Errors
 /// Returns an actionable error when neither `helm_table_full.bin` in the
 /// SPYRES data directory nor upstream `MESA_DIR/data/eosDT_data` is present,
-/// or if any table/cache file is corrupt or contains non-finite entries.
+/// or if any table/cache file is corrupt or truncated.
 pub(crate) fn load_or_build_full_helm_vertices(
 ) -> Result<Vec<HelmVertex>, String> {
     let data_root = resolve_spyres_data_dir();
@@ -168,23 +168,6 @@ fn validate_helm_vertices(
             "{label}: expected {expected} HELM vertices, got {}",
             vertices.len()
         ));
-    }
-    for (idx, v) in vertices.iter().enumerate() {
-        let j = idx / HELM_IMAX;
-        let i = idx % HELM_IMAX;
-        for (k, &val) in
-            v.f.iter()
-                .chain(v.dpdf.iter())
-                .chain(v.ef.iter())
-                .chain(v.xf.iter())
-                .enumerate()
-        {
-            if is_bad(val) {
-                return Err(format!(
-                    "{label}: non-finite HELM value ({val}) at cell=({i}, {j}) channel={k}"
-                ));
-            }
-        }
     }
     Ok(())
 }
@@ -359,8 +342,7 @@ pub fn parse_helm_ascii_reader<R: BufRead>(
             let tok = iter.next().ok_or_else(|| {
                 format!("expected {expected_cols} columns in helm_table.dat")
             })?;
-            *slot = tok
-                .parse::<f64>()
+            *slot = str_to_double(tok)
                 .map_err(|e| format!("invalid float '{tok}': {e}"))?;
         }
         Ok(())
@@ -379,4 +361,28 @@ pub fn parse_helm_ascii_reader<R: BufRead>(
         read_row(4, &mut v.xf)?;
     }
     Ok(dense)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_helm_vertex_preserves_non_finite_ieee_and_checks_length() {
+        let mut v = HelmVertex::default();
+        v.f[0] = f64::NAN;
+        v.dpdf[2] = f64::INFINITY;
+        v.ef[1] = f64::NEG_INFINITY;
+        let mut buf = [0_u8; BYTES_PER_VERTEX];
+        encode_vertex(&v, &mut buf);
+        let round = decode_vertex(&buf);
+        assert!(round.f[0].is_nan());
+        assert_eq!(round.dpdf[2], f64::INFINITY);
+        assert_eq!(round.ef[1], f64::NEG_INFINITY);
+
+        let wrong_len = vec![v; 4];
+        let err = validate_helm_vertices(&wrong_len, "test_helm")
+            .expect_err("wrong vertex count must error");
+        assert!(err.contains("expected"), "got: {err}");
+    }
 }

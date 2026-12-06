@@ -3569,7 +3569,7 @@ upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
 routine_map_partial = ["get_CMS_for_eosdt", "load_eosCMS_table"]
-notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table enforces DECISIONS #33 non-finite errors. Tracked by #1161."
+notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity on valid axes, #43 eval guard on non-finite axes/deltas #1242), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table preserves raw IEEE headers/payloads without Check_XEoS zeroing. Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
@@ -3637,7 +3637,7 @@ upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9d
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
 routine_map_partial = ["Get_eosDT_Table_Filenames", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
-notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); Load1_eosDT_Table and Check_XEoS_Interpolation_Data enforce loud Err on non-finite raw inputs and fitted bicubic spline entries per DECISIONS #33 (vs upstream zeroing is_bad spline slots; all 116 pinned MESA 26.4.1 slices fit with 0 non-finite entries per raw_slices_fit_finite.rs)."
+notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); build_4d_slice_vertices mirrors Check_XEoS_Interpolation_Data post-fit 0.0 zeroing after interp_mkbicub_db (DECISIONS #109, #1195) with #43 evaluation-time non-finite axis guards (#1242) and FMDT4D01 post-Check_* cache guards (parse_dt_slice_header, validate_dense_vertices)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -3728,7 +3728,7 @@ upstream_sha256 = "b0eee07cbd93ea9afc2b3360c09e2c2f626072e1a3aca962fb1d70a8e2644
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/helm/table.rs", "crates/spyres-eos/src/helm/table_io.rs"]
 routine_map_partial = ["read_helm_table", "setup_td_deltas"]
-notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, validates non-finite entries, and never writes into `SPYRES_DATA_DIR`."
+notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, preserves raw IEEE vertex floats without non-finite rejection (#1195), validates vertex count (#43), and never writes into `SPYRES_DATA_DIR`."
 [files.routine_map]
 "read_helm_table" = "crates/spyres-eos/src/helm/table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader"
 "setup_td_deltas" = "crates/spyres-eos/src/helm/table.rs::HelmTable::with_dense_vertices"
@@ -6080,7 +6080,7 @@ upstream_sha256 = "a0bf0b9e66ad9bad79a143861ae736b15e26805810d884247e6fb7455e1b1
 status = "partial"
 spyres_files = ["crates/spyres-interp2d/src/bicub.rs", "crates/spyres-interp2d/src/bicub_eval.rs", "crates/spyres-interp2d/src/lib.rs", "crates/spyres-interp2d/src/spline1d.rs"]
 routine_map_partial = ["V_SPLINE_db", "evbicub_db", "fvbicub_db", "ibc_ck_db"]
-notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
+notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); do_mkbicub_db, mkspline_db, and splinck_db propagate IEEE non-finite x/y/z/bc values matching upstream bicub_db.f:2620-3093 (DECISIONS #109, #1211) while herm2xy_prevalidated_db keeps #43 evaluation-time non-finite axis int(NaN) UB guards (#1242); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
 [files.routine_map]
 "V_SPLINE_db" = "crates/spyres-interp2d/src/spline1d.rs::v_spline_db"
 "do_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
@@ -6321,7 +6321,7 @@ upstream_sha256 = "5657dd763216fc6b65dbc9eeddf275377d8c754f03d930b4a76f8efa3f845
 status = "partial"
 spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
 routine_map_partial = ["Do_ion_Interpolations", "Get_ion_Results", "Get_ion_XTable_Results", "Get_ion_ZResults", "Get_ion_ZResults::do_interp2", "Get_ion_for_X", "Locate_logQ", "Locate_logT"]
-notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)) and saturate NaN to cell 0 instead of boundary-clamping; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
+notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)), saturate NaN queries in eval_generic, and enforce #43 evaluation-time non-finite axis guards via IonTableGrid::validate_eval_axes (#1242) in eval/eval_zones; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
 [files.routine_map]
 "Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval+IonTableGrid::eval_generic"
@@ -6340,7 +6340,7 @@ upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305
 status = "partial"
 spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
 routine_map_partial = ["Get_ion_Table_Filenames", "Get_ion_Table_Filenames::setstr", "Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Make_ion_Interpolation_Data", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
-notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, non-finite fields via Result instead of mesa_error/stop); parse_ion_ascii_table rejects non-finite table entries; build_table_splines inlines Check_ion_Interpolation_Data 0.0 replacement after interp_mkbicub_db; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
+notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, and tolerance mismatches via Result while allowing IEEE NaN headers matching upstream abs(X-X_in) > tiny); parse_ion_ascii_table accepts IEEE non-finite table entries (IOSTAT=0, #1195); build_table_splines calls interp_mkbicub_db (#1211) and Check_ion_Interpolation_Data 0.0 replacement post-fit; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
 [files.routine_map]
 "Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
 "Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
@@ -6534,7 +6534,7 @@ upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa14
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/conduction.rs"]
 routine_map_partial = ["do_electron_conduction", "do_electron_conduction_blouin", "do_electron_conduction_potekhin", "init_potekhin"]
-notes = "embedded condtabl.data and NaN clamping / error conversions in conduction.rs; do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
+notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
 [files.routine_map]
 "do_electron_conduction" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
 "do_electron_conduction_blouin" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction_blouin"
@@ -6566,7 +6566,7 @@ upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36f
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["AESOPUS_get", "AESOPUS_interp", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref", "AESOPUS_interp_fixedZref::clipped_linear_weights", "kap_aesopus_init", "outside_R_and_T_bounds", "read_kap_aesopus_tables"]
-notes = "AESOPUS HDF5 reader and bicubic/linear interpolator with strict NaN/error propagation; kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
+notes = "AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities without Check_* zeroing (kap_aesopus.f90:120-292, #1195); interpolator keeps evaluation-time int(NaN) axis guards (#1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -6678,7 +6678,7 @@ upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["kapCN_get", "kapCN_init", "kapCN_interp", "kapCN_interp_RT", "kapCN_interp_fixedZ", "outside_R_and_T_bounds", "read_kapCN_tables", "read_one_kapCN_table"]
-notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; interpolators propagate errors/NaN checks and kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
+notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -6698,7 +6698,7 @@ upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e85
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
 routine_map_partial = ["Create_fname", "Get_CO_Filenames", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::find_next_dXC_table", "Prepare_Kap_CO_X_Table::find_next_dXO_table", "Read_Kap_CO_Table", "Setup_Kap_CO_Tables", "find_in_dXs", "load_one_CO"]
-notes = "get_dX_lookup matches verbatim; CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
+notes = "get_dX_lookup matches verbatim; CO fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
@@ -6723,7 +6723,7 @@ upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
 routine_map_partial = ["Get_Filenames", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "create_fname", "load_one", "setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT"]
-notes = "fixed-metal loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
+notes = "fixed-metal fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"

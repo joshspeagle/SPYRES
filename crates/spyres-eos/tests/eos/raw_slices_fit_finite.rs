@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Every pinned raw 4-D EOS slice fits without a non-finite value (`#164`).
+//! Every pinned raw 4-D EOS slice fits without a non-finite value (`#164`, `#1195`).
 //!
-//! Upstream `Check_XEoS_Interpolation_Data`
-//! (`eos/private/eosdt_load_tables.f90:408-424`) replaces non-finite spline
-//! entries with zero after the fit. `SPYRES` raises an error on them instead
-//! (`DECISIONS #33`), which reproduces upstream only while no pinned slice
-//! produces one. This test is that check: it fits all slices in the
-//! `eos_4d_raw` bundle from the raw files, with no runtime cache involved, and
-//! fails if any fit reports an error.
+//! [`EosDtXzTable::from_raw_bin`] applies upstream MESA's
+//! `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`)
+//! post-fit zeroing (`DECISIONS #109`). This invariant check fits all `116`
+//! pinned slices in the `eos_4d_raw` bundle *without* `Check_XEoS` masking
+//! (and verifies all `CMS` vertices, which have no `Check_XEoS` pass) to prove
+//! that no pinned table relies on zero-substitution for finite coefficients.
 
 use std::path::PathBuf;
 
@@ -41,9 +40,24 @@ fn test_all_pinned_raw_eos_slices_fit_without_non_finite_entries() {
             .and_then(|s| s.to_str())
             .expect("utf-8 file name");
         let outcome = if name.starts_with("mesa-CMS_") {
-            CmsXTable::from_raw_bin(path).map(|_| ())
+            CmsXTable::from_raw_bin(path).and_then(|tbl| {
+                let dense = tbl.dense.as_deref().unwrap_or(&[]);
+                if dense
+                    .iter()
+                    .any(|v| v.coeffs.iter().any(|c| !c.is_finite()))
+                {
+                    Err(spyres_eos::EosError::InvalidState {
+                        context: "raw_slices_fit_finite",
+                        detail: format!(
+                            "{name} produced non-finite CMS spline entries"
+                        ),
+                    })
+                } else {
+                    Ok(())
+                }
+            })
         } else {
-            EosDtXzTable::from_raw_bin(path).map(|_| ())
+            EosDtXzTable::check_raw_bin_fits_strictly(path)
         };
         if let Err(e) = outcome {
             failures.push(format!("{name}: {e}"));
@@ -51,7 +65,7 @@ fn test_all_pinned_raw_eos_slices_fit_without_non_finite_entries() {
     }
     assert!(
         failures.is_empty(),
-        "{} of {} raw slices failed to fit:\n{}",
+        "{} of {} raw slices failed to fit finitely:\n{}",
         failures.len(),
         paths.len(),
         failures.join("\n")

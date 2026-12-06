@@ -261,12 +261,45 @@ impl IonTableGrid {
         out
     }
 
+    /// Guard against non-finite grid axes before evaluation derives
+    /// `(log Q, log T)` cell indices (`Locate_logQ`/`Locate_logT`
+    /// `int(...)` in `ion_tables_eval.f90:387,420`; `DECISIONS #43`, `#1242`).
+    ///
+    /// # Errors
+    /// Returns [`IonError::InvalidInput`] if grid origin bounds or steps are
+    /// non-finite or non-positive.
+    pub fn validate_eval_axes(
+        &self,
+        context: &'static str,
+    ) -> Result<(), IonError> {
+        if is_bad(self.log_q_min)
+            || is_bad(self.del_log_q)
+            || is_bad(self.log_t_min)
+            || is_bad(self.del_log_t)
+            || self.del_log_q <= 0.0
+            || self.del_log_t <= 0.0
+        {
+            return Err(IonError::InvalidInput {
+                context,
+                detail: format!(
+                    "ionization grid axes must be finite with positive steps \
+                     (logQ_min={}, del_logQ={}, logT_min={}, del_logT={}, #1242)",
+                    self.log_q_min,
+                    self.del_log_q,
+                    self.log_t_min,
+                    self.del_log_t,
+                ),
+            });
+        }
+        Ok(())
+    }
+
     /// Evaluate `eval_ionization` at $(Z, X, \rho, \log_{10}\rho, T,
     /// \log_{10} T)$, matching `Get_ion_Results` in `ion_tables_eval.f90`.
     ///
     /// # Errors
     /// Returns [`IonError::InvalidInput`] if inputs are non-finite or
-    /// non-positive.
+    /// non-positive, or if table axes are non-finite at evaluation (`#1242`).
     pub fn eval(
         &self,
         z: f64,
@@ -276,6 +309,7 @@ impl IonTableGrid {
         t: Option<f64>,
         log10_t: Option<f64>,
     ) -> Result<[f64; NUM_ION_VALS], IonError> {
+        self.validate_eval_axes("eval_ionization")?;
         if is_bad(z) || is_bad(x) {
             return Err(IonError::InvalidInput {
                 context: "eval_ionization",
@@ -311,6 +345,7 @@ impl IonTableGrid {
         log10_rho: &[f64],
         log10_t: &[f64],
     ) -> Result<Vec<[f64; NUM_ION_VALS]>, IonError> {
+        self.validate_eval_axes("IonTableGrid::eval_zones")?;
         let n = z.len();
         if x.len() != n || log10_rho.len() != n || log10_t.len() != n {
             return Err(IonError::InvalidInput {
