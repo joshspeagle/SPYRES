@@ -1,0 +1,2752 @@
+# SPYRES MESA 26.4.1 chem parity oracle vectors (#1249, #1151, #1152)
+# mesa_version: r26.4.1
+# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd
+# compiler: GCC version 15.2.0
+# mesasdk_version: x86_64-linux-26.6.1
+# math_backend: CRMATH
+category	case_id	arg1	arg2	int_val	str_val	hex_bits	decimal
+uninit	get_nuclide_index_h1	h1		-1		-	-
+uninit	chem_get_element_id_he	he		-1		-	-
+uninit	chem_Xsol_h1	h1		0		0xBFF0000000000000	-1.00000000000000000E+000
+uninit	chem_get_solar_h1	h1		-1		0x0000000000000000	 0.00000000000000000E+000
+uninit	lodders03_fe56	fe56		0		0xBFF0000000000000	-1.00000000000000000E+000
+uninit	get_lodders03_fe56	fe56		-9		0x0000000000000000	 0.00000000000000000E+000
+catalog_meta	num_chem_isos			7856		-	-
+catalog_meta	del_Mp			0		0x401D27E7E1FC08FA	 7.28897049999999957E+000
+catalog_meta	del_Mn			0		0x40202483ACC84A87	 8.07131709999999991E+000
+nuclide	neut	chem_id		1	neut	-	-
+nuclide	neut	Z		0		-	-
+nuclide	neut	N		1		-	-
+nuclide	neut	isomeric_state		0		-	-
+nuclide	neut	W		1		0x3FF0237DD25FABA2	 1.00866491486770160E+000
+nuclide	neut	mass_excess		1		0x40202483ACC84A87	 8.07131709999999991E+000
+nuclide	neut	binding_energy		1		0x0000000000000000	 0.00000000000000000E+000
+nuclide	neut	Z53		1		0x0000000000000000	 0.00000000000000000E+000
+nuclide	neut	pfcn_1		1		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	neut	pfcn_24		1		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h1	chem_id		2	h1	-	-
+nuclide	h1	Z		1		-	-
+nuclide	h1	N		0		-	-
+nuclide	h1	isomeric_state		0		-	-
+nuclide	h1	W		2		0x3FF0200D23D7A9D0	 1.00782503128958822E+000
+nuclide	h1	mass_excess		2		0x401D27E7E1FC08FA	 7.28897049999999957E+000
+nuclide	h1	binding_energy		2		0x0000000000000000	 0.00000000000000000E+000
+nuclide	h1	Z53		2		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h1	pfcn_1		2		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h1	pfcn_24		2		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	prot	chem_id		3	prot	-	-
+nuclide	prot	Z		1		-	-
+nuclide	prot	N		0		-	-
+nuclide	prot	isomeric_state		0		-	-
+nuclide	prot	W		3		0x3FF0200D23D7A9D0	 1.00782503128958822E+000
+nuclide	prot	mass_excess		3		0x401D27E7E1FC08FA	 7.28897049999999957E+000
+nuclide	prot	binding_energy		3		0x0000000000000000	 0.00000000000000000E+000
+nuclide	prot	Z53		3		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	prot	pfcn_1		3		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	prot	pfcn_24		3		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h2	chem_id		4	h2	-	-
+nuclide	h2	Z		1		-	-
+nuclide	h2	N		1		-	-
+nuclide	h2	isomeric_state		0		-	-
+nuclide	h2	W		4		0x40001CE164648F43	 2.01410177642711252E+000
+nuclide	h2	mass_excess		4		0x402A457D4C86EC43	 1.31357215800000002E+001
+nuclide	h2	binding_energy		4		0x4001CBE944FD8B04	 2.22456601999999926E+000
+nuclide	h2	Z53		4		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h2	pfcn_1		4		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	h2	pfcn_24		4		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	he3	chem_id		6	he3	-	-
+nuclide	he3	Z		2		-	-
+nuclide	he3	N		1		-	-
+nuclide	he3	isomeric_state		0		-	-
+nuclide	he3	W		6		0x400820D3FA948B32	 3.01602931752986425E+000
+nuclide	he3	mass_excess		6		0x402DDCC82E019B0B	 1.49312147500000005E+001
+nuclide	he3	binding_energy		6		0x401EDF46C18570EA	 7.71804334999999675E+000
+nuclide	he3	Z53		6		0x400965FEA53D6E3C	 3.17480210393639872E+000
+nuclide	he3	pfcn_1		6		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	he3	pfcn_24		6		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	he4	chem_id		7	he4	-	-
+nuclide	he4	Z		2		-	-
+nuclide	he4	N		2		-	-
+nuclide	he4	isomeric_state		0		-	-
+nuclide	he4	W		7		0x401002AA6D69591C	 4.00260325389379190E+000
+nuclide	he4	mass_excess		7		0x4003663A2D2277FA	 2.42491564999999998E+000
+nuclide	he4	binding_energy		7		0x403C4BB058220005	 2.82956595499999999E+001
+nuclide	he4	Z53		7		0x400965FEA53D6E3C	 3.17480210393639872E+000
+nuclide	he4	pfcn_1		7		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	he4	pfcn_24		7		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	c10	chem_id		38	c10	-	-
+nuclide	c10	Z		6		-	-
+nuclide	c10	N		4		-	-
+nuclide	c10	isomeric_state		0		-	-
+nuclide	c10	W		38		0x402408A0FC79A0A3	 1.00168532274695448E+001
+nuclide	c10	mass_excess		38		0x402F65B9A5A89B95	 1.56986819999999998E+001
+nuclide	c10	binding_energy		38		0x404E29032CDB2A5F	 6.03204094000000097E+001
+nuclide	c10	Z53		38		0x4033CFC2A006A45D	 1.98115634933677605E+001
+nuclide	c10	pfcn_1		38		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	c10	pfcn_24		38		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	c12	chem_id		40	c12	-	-
+nuclide	c12	Z		6		-	-
+nuclide	c12	N		6		-	-
+nuclide	c12	isomeric_state		0		-	-
+nuclide	c12	W		40		0x4028000000000000	 1.20000000000000000E+001
+nuclide	c12	mass_excess		40		0x0000000000000000	 0.00000000000000000E+000
+nuclide	c12	binding_energy		40		0x40570A59B654BB43	 9.21617255999999969E+001
+nuclide	c12	Z53		40		0x4033CFC2A006A45D	 1.98115634933677605E+001
+nuclide	c12	pfcn_1		40		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	c12	pfcn_24		40		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	n11	chem_id		50	n11	-	-
+nuclide	n11	Z		7		-	-
+nuclide	n11	N		4		-	-
+nuclide	n11	isomeric_state		0		-	-
+nuclide	n11	W		50		0x40260D5BCB1D0E60	 1.10260909531563698E+001
+nuclide	n11	mass_excess		50		0x40384DB6B2AF1455	 2.43035689999999995E+001
+nuclide	n11	binding_energy		50		0x404D8093392D4838	 5.90044929000000025E+001
+nuclide	n11	Z53		50		0x40399D79D0264D94	 2.56151399701607971E+001
+nuclide	n11	pfcn_1		50		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	n11	pfcn_24		50		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	n14	chem_id		53	n14	-	-
+nuclide	n14	Z		7		-	-
+nuclide	n14	N		7		-	-
+nuclide	n14	isomeric_state		0		-	-
+nuclide	n14	W		53		0x402C0192EA795F97	 1.40030740044747244E+001
+nuclide	n14	mass_excess		53		0x4006E847316CDF7C	 2.86341703999999986E+000
+nuclide	n14	binding_energy		53		0x405A2A2670821E28	 1.04658596160000002E+002
+nuclide	n14	Z53		53		0x40399D79D0264D94	 2.56151399701607971E+001
+nuclide	n14	pfcn_1		53		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	n14	pfcn_24		53		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	o16	chem_id		66	o16	-	-
+nuclide	o16	Z		8		-	-
+nuclide	o16	N		8		-	-
+nuclide	o16	isomeric_state		0		-	-
+nuclide	o16	W		66		0x402FFD6572F71260	 1.59949146200753489E+001
+nuclide	o16	mass_excess		66		0xC012F2B07F64393B	-4.73700141000000041E+000
+nuclide	o16	binding_energy		66		0x405FE7A2A5BC9298	 1.27619302210000001E+002
+nuclide	o16	Z53		66		0x403FFFFFFFFFFFFF	 3.19999999999999964E+001
+nuclide	o16	pfcn_1		66		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	o16	pfcn_24		66		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	al26	chem_id		185	al26	-	-
+nuclide	al26	Z		13		-	-
+nuclide	al26	N		13		-	-
+nuclide	al26	isomeric_state		0		-	-
+nuclide	al26	W		185		0x4039FCA4EF21D131	 2.59868916947900210E+001
+nuclide	al26	mass_excess		185		0xC0286BAD9F0A1BE3	-1.22103090000000005E+001
+nuclide	al26	binding_energy		185		0x406A7C9C0A21C1F1	 2.11894047799999981E+002
+nuclide	al26	Z53		185		0x4051F7F0CE1C05C5	 7.18740725778253164E+001
+nuclide	al26	pfcn_1		185		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	al26	pfcn_24		185		0x4000B8088509BF9C	 2.08985999999999983E+000
+nuclide	al26-1	chem_id		186	al26-1	-	-
+nuclide	al26-1	Z		13		-	-
+nuclide	al26-1	N		13		-	-
+nuclide	al26-1	isomeric_state		1		-	-
+nuclide	al26-1	W		186		0x4039FCA4F4B290D3	 2.59868920265151466E+001
+nuclide	al26-1	mass_excess		186		0xC0286B851EB851EC	-1.22100000000000009E+001
+nuclide	al26-1	binding_energy		186		0x406A7C99821CA552	 2.11893738799999994E+002
+nuclide	al26-1	Z53		186		0x4051F7F0CE1C05C5	 7.18740725778253164E+001
+nuclide	al26-1	pfcn_1		186		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	al26-1	pfcn_24		186		0x3FF20E5604189375	 1.12850000000000006E+000
+nuclide	al26-2	chem_id		187	al26-2	-	-
+nuclide	al26-2	Z		13		-	-
+nuclide	al26-2	N		13		-	-
+nuclide	al26-2	isomeric_state		2		-	-
+nuclide	al26-2	W		187		0x4039FCB4FF395BAD	 2.59871367945703931E+001
+nuclide	al26-2	mass_excess		187		0xC027F6C8B4395810	-1.19819999999999993E+001
+nuclide	al26-2	binding_energy		187		0x406A754DBB74B5B4	 2.11665738799999986E+002
+nuclide	al26-2	Z53		187		0x4051F7F0CE1C05C5	 7.18740725778253164E+001
+nuclide	al26-2	pfcn_1		187		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	al26-2	pfcn_24		187		0x3FF6096BB98C7E28	 1.37729999999999997E+000
+nuclide	fe56	chem_id		737	fe56	-	-
+nuclide	fe56	Z		26		-	-
+nuclide	fe56	N		30		-	-
+nuclide	fe56	isomeric_state		0		-	-
+nuclide	fe56	W		737		0x404BF7AC080A18D3	 5.59349374818135843E+001
+nuclide	fe56	mass_excess		737		0xC04E4D7C2CA148BB	-6.06053520000000034E+001
+nuclide	fe56	binding_energy		737		0x407EC4212B5E529B	 4.92258097999999961E+002
+nuclide	fe56	Z53		737		0x406C85F35BC18242	 2.28185956838557161E+002
+nuclide	fe56	pfcn_1		737		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	fe56	pfcn_24		737		0x4020D1EB851EB852	 8.41000000000000014E+000
+nuclide	cn336	chem_id		7854	cn336	-	-
+nuclide	cn336	Z		112		-	-
+nuclide	cn336	N		224		-	-
+nuclide	cn336	isomeric_state		0		-	-
+nuclide	cn336	W		7854		0x4075069126C98B43	 3.36410437381058898E+002
+nuclide	cn336	mass_excess		7854		0x4077E51EB851EB85	 3.82319999999999993E+002
+nuclide	cn336	binding_energy		7854		0x40A1840A199425BC	 2.24201972639999985E+003
+nuclide	cn336	Z53		7854		0x40A454AC0952F238	 2.60233600863653919E+003
+nuclide	cn336	pfcn_1		7854		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	cn336	pfcn_24		7854		0x41F338F5A0000000	 5.16000000000000000E+009
+nuclide	xtra1	chem_id		7855	xtra1	-	-
+nuclide	xtra1	Z		0		-	-
+nuclide	xtra1	N		100		-	-
+nuclide	xtra1	isomeric_state		0		-	-
+nuclide	xtra1	W		7855		0x4059000000000000	 1.00000000000000000E+002
+nuclide	xtra1	mass_excess		7855		0x0000000000000000	 0.00000000000000000E+000
+nuclide	xtra1	binding_energy		7855		0x4089390DBDF8F473	 8.07131709999999998E+002
+nuclide	xtra1	Z53		7855		0x0000000000000000	 0.00000000000000000E+000
+nuclide	xtra1	pfcn_1		7855		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	xtra1	pfcn_24		7855		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	xtra2	chem_id		7856	xtra2	-	-
+nuclide	xtra2	Z		0		-	-
+nuclide	xtra2	N		200		-	-
+nuclide	xtra2	isomeric_state		0		-	-
+nuclide	xtra2	W		7856		0x4069000000000000	 2.00000000000000000E+002
+nuclide	xtra2	mass_excess		7856		0x0000000000000000	 0.00000000000000000E+000
+nuclide	xtra2	binding_energy		7856		0x4099390DBDF8F473	 1.61426342000000000E+003
+nuclide	xtra2	Z53		7856		0x0000000000000000	 0.00000000000000000E+000
+nuclide	xtra2	pfcn_1		7856		0x3FF0000000000000	 1.00000000000000000E+000
+nuclide	xtra2	pfcn_24		7856		0x3FF0000000000000	 1.00000000000000000E+000
+el_bounds	min_max_N	0		1		-	-
+el_bounds	max_N	0		200		-	-
+el_bounds	min_max_N	1		0		-	-
+el_bounds	max_N	1		2		-	-
+el_bounds	min_max_N	2		1		-	-
+el_bounds	max_N	2		8		-	-
+el_bounds	min_max_N	3		3		-	-
+el_bounds	max_N	3		8		-	-
+el_bounds	min_max_N	4		3		-	-
+el_bounds	max_N	4		10		-	-
+el_bounds	min_max_N	5		3		-	-
+el_bounds	max_N	5		14		-	-
+el_bounds	min_max_N	6		3		-	-
+el_bounds	max_N	6		16		-	-
+el_bounds	min_max_N	7		4		-	-
+el_bounds	max_N	7		16		-	-
+el_bounds	min_max_N	8		5		-	-
+el_bounds	max_N	8		22		-	-
+el_bounds	min_max_N	9		5		-	-
+el_bounds	max_N	9		28		-	-
+el_bounds	min_max_N	10		6		-	-
+el_bounds	max_N	10		31		-	-
+el_bounds	min_max_N	11		7		-	-
+el_bounds	max_N	11		33		-	-
+el_bounds	min_max_N	12		7		-	-
+el_bounds	max_N	12		35		-	-
+el_bounds	min_max_N	13		8		-	-
+el_bounds	max_N	13		38		-	-
+el_bounds	min_max_N	14		8		-	-
+el_bounds	max_N	14		40		-	-
+el_bounds	min_max_N	15		8		-	-
+el_bounds	max_N	15		42		-	-
+el_bounds	min_max_N	16		8		-	-
+el_bounds	max_N	16		44		-	-
+el_bounds	min_max_N	17		8		-	-
+el_bounds	max_N	17		46		-	-
+el_bounds	min_max_N	18		9		-	-
+el_bounds	max_N	18		49		-	-
+el_bounds	min_max_N	19		10		-	-
+el_bounds	max_N	19		51		-	-
+el_bounds	min_max_N	20		10		-	-
+el_bounds	max_N	20		53		-	-
+el_bounds	min_max_N	21		11		-	-
+el_bounds	max_N	21		55		-	-
+el_bounds	min_max_N	22		12		-	-
+el_bounds	max_N	22		58		-	-
+el_bounds	min_max_N	23		13		-	-
+el_bounds	max_N	23		60		-	-
+el_bounds	min_max_N	24		14		-	-
+el_bounds	max_N	24		62		-	-
+el_bounds	min_max_N	25		15		-	-
+el_bounds	max_N	25		64		-	-
+el_bounds	min_max_N	26		16		-	-
+el_bounds	max_N	26		66		-	-
+el_bounds	min_max_N	27		17		-	-
+el_bounds	max_N	27		69		-	-
+el_bounds	min_max_N	28		18		-	-
+el_bounds	max_N	28		71		-	-
+el_bounds	min_max_N	29		19		-	-
+el_bounds	max_N	29		73		-	-
+el_bounds	min_max_N	30		21		-	-
+el_bounds	max_N	30		75		-	-
+el_bounds	min_max_N	31		22		-	-
+el_bounds	max_N	31		77		-	-
+el_bounds	min_max_N	32		23		-	-
+el_bounds	max_N	32		80		-	-
+el_bounds	min_max_N	33		24		-	-
+el_bounds	max_N	33		82		-	-
+el_bounds	min_max_N	34		25		-	-
+el_bounds	max_N	34		84		-	-
+el_bounds	min_max_N	35		26		-	-
+el_bounds	max_N	35		86		-	-
+el_bounds	min_max_N	36		27		-	-
+el_bounds	max_N	36		88		-	-
+el_bounds	min_max_N	37		29		-	-
+el_bounds	max_N	37		91		-	-
+el_bounds	min_max_N	38		30		-	-
+el_bounds	max_N	38		93		-	-
+el_bounds	min_max_N	39		31		-	-
+el_bounds	max_N	39		95		-	-
+el_bounds	min_max_N	40		32		-	-
+el_bounds	max_N	40		97		-	-
+el_bounds	min_max_N	41		33		-	-
+el_bounds	max_N	41		99		-	-
+el_bounds	min_max_N	42		35		-	-
+el_bounds	max_N	42		102		-	-
+el_bounds	min_max_N	43		36		-	-
+el_bounds	max_N	43		104		-	-
+el_bounds	min_max_N	44		37		-	-
+el_bounds	max_N	44		106		-	-
+el_bounds	min_max_N	45		38		-	-
+el_bounds	max_N	45		108		-	-
+el_bounds	min_max_N	46		40		-	-
+el_bounds	max_N	46		110		-	-
+el_bounds	min_max_N	47		41		-	-
+el_bounds	max_N	47		113		-	-
+el_bounds	min_max_N	48		42		-	-
+el_bounds	max_N	48		115		-	-
+el_bounds	min_max_N	49		43		-	-
+el_bounds	max_N	49		117		-	-
+el_bounds	min_max_N	50		44		-	-
+el_bounds	max_N	50		119		-	-
+el_bounds	min_max_N	51		46		-	-
+el_bounds	max_N	51		121		-	-
+el_bounds	min_max_N	52		47		-	-
+el_bounds	max_N	52		124		-	-
+el_bounds	min_max_N	53		48		-	-
+el_bounds	max_N	53		126		-	-
+el_bounds	min_max_N	54		49		-	-
+el_bounds	max_N	54		128		-	-
+el_bounds	min_max_N	55		51		-	-
+el_bounds	max_N	55		130		-	-
+el_bounds	min_max_N	56		52		-	-
+el_bounds	max_N	56		133		-	-
+el_bounds	min_max_N	57		53		-	-
+el_bounds	max_N	57		135		-	-
+el_bounds	min_max_N	58		55		-	-
+el_bounds	max_N	58		137		-	-
+el_bounds	min_max_N	59		56		-	-
+el_bounds	max_N	59		139		-	-
+el_bounds	min_max_N	60		58		-	-
+el_bounds	max_N	60		141		-	-
+el_bounds	min_max_N	61		59		-	-
+el_bounds	max_N	61		144		-	-
+el_bounds	min_max_N	62		61		-	-
+el_bounds	max_N	62		146		-	-
+el_bounds	min_max_N	63		62		-	-
+el_bounds	max_N	63		148		-	-
+el_bounds	min_max_N	64		64		-	-
+el_bounds	max_N	64		150		-	-
+el_bounds	min_max_N	65		65		-	-
+el_bounds	max_N	65		153		-	-
+el_bounds	min_max_N	66		67		-	-
+el_bounds	max_N	66		155		-	-
+el_bounds	min_max_N	67		69		-	-
+el_bounds	max_N	67		157		-	-
+el_bounds	min_max_N	68		70		-	-
+el_bounds	max_N	68		159		-	-
+el_bounds	min_max_N	69		72		-	-
+el_bounds	max_N	69		161		-	-
+el_bounds	min_max_N	70		73		-	-
+el_bounds	max_N	70		164		-	-
+el_bounds	min_max_N	71		75		-	-
+el_bounds	max_N	71		166		-	-
+el_bounds	min_max_N	72		77		-	-
+el_bounds	max_N	72		168		-	-
+el_bounds	min_max_N	73		78		-	-
+el_bounds	max_N	73		170		-	-
+el_bounds	min_max_N	74		80		-	-
+el_bounds	max_N	74		173		-	-
+el_bounds	min_max_N	75		81		-	-
+el_bounds	max_N	75		175		-	-
+el_bounds	min_max_N	76		83		-	-
+el_bounds	max_N	76		177		-	-
+el_bounds	min_max_N	77		85		-	-
+el_bounds	max_N	77		179		-	-
+el_bounds	min_max_N	78		87		-	-
+el_bounds	max_N	78		182		-	-
+el_bounds	min_max_N	79		88		-	-
+el_bounds	max_N	79		184		-	-
+el_bounds	min_max_N	80		90		-	-
+el_bounds	max_N	80		186		-	-
+el_bounds	min_max_N	81		92		-	-
+el_bounds	max_N	81		188		-	-
+el_bounds	min_max_N	82		93		-	-
+el_bounds	max_N	82		191		-	-
+el_bounds	min_max_N	83		95		-	-
+el_bounds	max_N	83		193		-	-
+el_bounds	min_max_N	84		97		-	-
+el_bounds	max_N	84		192		-	-
+el_bounds	min_max_N	85		99		-	-
+el_bounds	max_N	85		194		-	-
+el_bounds	min_max_N	86		102		-	-
+el_bounds	max_N	86		183		-	-
+el_bounds	min_max_N	87		104		-	-
+el_bounds	max_N	87		193		-	-
+el_bounds	min_max_N	88		106		-	-
+el_bounds	max_N	88		195		-	-
+el_bounds	min_max_N	89		108		-	-
+el_bounds	max_N	89		199		-	-
+el_bounds	min_max_N	90		110		-	-
+el_bounds	max_N	90		203		-	-
+el_bounds	min_max_N	91		122		-	-
+el_bounds	max_N	91		205		-	-
+el_bounds	min_max_N	92		113		-	-
+el_bounds	max_N	92		203		-	-
+el_bounds	min_max_N	93		128		-	-
+el_bounds	max_N	93		209		-	-
+el_bounds	min_max_N	94		117		-	-
+el_bounds	max_N	94		209		-	-
+el_bounds	min_max_N	95		121		-	-
+el_bounds	max_N	95		214		-	-
+el_bounds	min_max_N	96		121		-	-
+el_bounds	max_N	96		216		-	-
+el_bounds	min_max_N	97		129		-	-
+el_bounds	max_N	97		218		-	-
+el_bounds	min_max_N	98		125		-	-
+el_bounds	max_N	98		221		-	-
+el_bounds	min_max_N	99		127		-	-
+el_bounds	max_N	99		223		-	-
+el_bounds	min_max_N	100		128		-	-
+el_bounds	max_N	100		225		-	-
+el_bounds	min_max_N	101		139		-	-
+el_bounds	max_N	101		227		-	-
+el_bounds	min_max_N	102		132		-	-
+el_bounds	max_N	102		230		-	-
+el_bounds	min_max_N	103		138		-	-
+el_bounds	max_N	103		232		-	-
+el_bounds	min_max_N	104		136		-	-
+el_bounds	max_N	104		233		-	-
+el_bounds	min_max_N	105		138		-	-
+el_bounds	max_N	105		232		-	-
+el_bounds	min_max_N	106		138		-	-
+el_bounds	max_N	106		231		-	-
+el_bounds	min_max_N	107		140		-	-
+el_bounds	max_N	107		230		-	-
+el_bounds	min_max_N	108		142		-	-
+el_bounds	max_N	108		229		-	-
+el_bounds	min_max_N	109		144		-	-
+el_bounds	max_N	109		228		-	-
+el_bounds	min_max_N	110		146		-	-
+el_bounds	max_N	110		227		-	-
+el_bounds	min_max_N	111		148		-	-
+el_bounds	max_N	111		226		-	-
+el_bounds	min_max_N	112		150		-	-
+el_bounds	max_N	112		224		-	-
+lookup_iso	get_nuclide_index	h1                              		2		-	-
+lookup_iso	chem_get_iso_id	h1                              		2		-	-
+lookup_iso	get_nuclide_index	h1                              		2		-	-
+lookup_iso	chem_get_iso_id	h1                              		2		-	-
+lookup_iso	get_nuclide_index	 h1                             		-1		-	-
+lookup_iso	chem_get_iso_id	 h1                             		-1		-	-
+lookup_iso	get_nuclide_index	 h1                             		-1		-	-
+lookup_iso	chem_get_iso_id	 h1                             		-1		-	-
+lookup_iso	get_nuclide_index	H1                              		-1		-	-
+lookup_iso	chem_get_iso_id	H1                              		-1		-	-
+lookup_iso	get_nuclide_index	neut                            		1		-	-
+lookup_iso	chem_get_iso_id	neut                            		1		-	-
+lookup_iso	get_nuclide_index	prot                            		3		-	-
+lookup_iso	chem_get_iso_id	prot                            		3		-	-
+lookup_iso	get_nuclide_index	al26-1                          		186		-	-
+lookup_iso	chem_get_iso_id	al26-1                          		186		-	-
+lookup_iso	get_nuclide_index	al26-1                          		186		-	-
+lookup_iso	chem_get_iso_id	al26-1                          		186		-	-
+lookup_iso	get_nuclide_index	al26_1                          		-1		-	-
+lookup_iso	chem_get_iso_id	al26_1                          		-1		-	-
+lookup_iso	get_nuclide_index	                                		-1		-	-
+lookup_iso	chem_get_iso_id	                                		-1		-	-
+lookup_iso	get_nuclide_index	does_not_exist                  		-1		-	-
+lookup_iso	chem_get_iso_id	does_not_exist                  		-1		-	-
+lookup_el	chem_get_element_id	h                               		1		-	-
+lookup_el	chem_get_element_id	he                              		2		-	-
+lookup_el	chem_get_element_id	he                              		2		-	-
+lookup_el	chem_get_element_id	 he                             		-1		-	-
+lookup_el	chem_get_element_id	 he                             		-1		-	-
+lookup_el	chem_get_element_id	FE                              		-1		-	-
+lookup_el	chem_get_element_id	Fe                              		-1		-	-
+lookup_el	chem_get_element_id	neut                            		-1		-	-
+lookup_el	chem_get_element_id	cn                              		112		-	-
+lookup_el	chem_get_element_id	unobtainium                     		-1		-	-
+lookup_cat	category_id	pp                              		1		-	-
+lookup_cat	rates_category_id	pp                              		1		-	-
+lookup_cat	category_id	pp                              		1		-	-
+lookup_cat	rates_category_id	pp                              		1		-	-
+lookup_cat	category_id	 pp                             		0		-	-
+lookup_cat	rates_category_id	 pp                             		0		-	-
+lookup_cat	category_id	  pnhe4                         		0		-	-
+lookup_cat	rates_category_id	  pnhe4                         		0		-	-
+lookup_cat	category_id	pnhe4                           		20		-	-
+lookup_cat	rates_category_id	pnhe4                           		20		-	-
+lookup_cat	category_id	photo                           		21		-	-
+lookup_cat	rates_category_id	photo                           		21		-	-
+lookup_cat	category_id	PP                              		0		-	-
+lookup_cat	rates_category_id	PP                              		0		-	-
+lookup_cat	category_id	other                           		24		-	-
+lookup_cat	rates_category_id	other                           		24		-	-
+lookup_cat	category_id	ni56_co56                       		22		-	-
+lookup_cat	rates_category_id	ni56_co56                       		22		-	-
+lookup_cat	category_id	c_alpha_extra1234               		0		-	-
+lookup_cat	rates_category_id	c_alpha_extra1234               		0		-	-
+lookup_cat	category_id	ni56_co56_extra_                		0		-	-
+lookup_cat	rates_category_id	ni56_co56_extra_                		0		-	-
+lookup_cat	category_id	pp              X               		1		-	-
+lookup_cat	rates_category_id	pp              X               		0		-	-
+lookup_cat_all	pp			1	pp	-	-
+lookup_cat_all	cno			2	cno	-	-
+lookup_cat_all	tri_alpha			3	tri_alpha	-	-
+lookup_cat_all	c_alpha			4	c_alpha	-	-
+lookup_cat_all	n_alpha			5	n_alpha	-	-
+lookup_cat_all	o_alpha			6	o_alpha	-	-
+lookup_cat_all	ne_alpha			7	ne_alpha	-	-
+lookup_cat_all	na_alpha			8	na_alpha	-	-
+lookup_cat_all	mg_alpha			9	mg_alpha	-	-
+lookup_cat_all	si_alpha			10	si_alpha	-	-
+lookup_cat_all	s_alpha			11	s_alpha	-	-
+lookup_cat_all	ar_alpha			12	ar_alpha	-	-
+lookup_cat_all	ca_alpha			13	ca_alpha	-	-
+lookup_cat_all	ti_alpha			14	ti_alpha	-	-
+lookup_cat_all	cr_alpha			15	cr_alpha	-	-
+lookup_cat_all	fe_co_ni			16	fe_co_ni	-	-
+lookup_cat_all	c12_c12			17	c12_c12	-	-
+lookup_cat_all	c12_o16			18	c12_o16	-	-
+lookup_cat_all	o16_o16			19	o16_o16	-	-
+lookup_cat_all	pnhe4			20	pnhe4	-	-
+lookup_cat_all	photo			21	photo	-	-
+lookup_cat_all	ni56_co56			22	ni56_co56	-	-
+lookup_cat_all	co56_fe56			23	co56_fe56	-	-
+lookup_cat_all	other			24	other	-	-
+lookup_zn	zn_0_1	0	1	1		-	-
+lookup_zn	zn_1_0	1	0	2		-	-
+lookup_zn	zn_8_8	8	8	66		-	-
+lookup_zn	zn_26_30	26	30	737		-	-
+lookup_zn	zn_0_100	0	100	7855		-	-
+lookup_zn	zn_200_200	200	200	0		-	-
+lookup_zn	iso_13_13_0	13,13	0	185		-	-
+lookup_zn	iso_13_13_1	13,13	1	186		-	-
+lookup_zn	iso_13_13_2	13,13	2	187		-	-
+lookup_zn	iso_13_13_3	13,13	3	0		-	-
+names_short	single	0:1		1	    neut	-	-
+names_short	single	13:26		2	    al26	-	-
+names_short	single	120:300		3	   *****	-	-
+names_short	dual_al26	13:26		1	    al-6	-	-
+names_short	dual_al26	13:26		2	    al*6	-	-
+names_short	std_neg	1:1		1	      h1	-	-
+names_short	std_neg	26:56		2	    fe56	-	-
+names_short	std_neg	-1:1		3	   *****	-	-
+names_long	dual_al26	0:1		1	neutron	-	-
+names_long	dual_al26	13:26		2	Aluminum-gs	-	-
+names_long	dual_al26	13:26		3	Aluminum-ex	-	-
+names_long	dual_al26	120:300		4	********	-	-
+nuclide_set	sorted	1		9	12345678	-	-
+nuclide_set	sorted	2		7	al26    	-	-
+nuclide_set	sorted	3		6	al26-1  	-	-
+nuclide_set	sorted	4		4	c12     	-	-
+nuclide_set	sorted	5		5	fe56    	-	-
+nuclide_set	sorted	6		2	h1      	-	-
+nuclide_set	sorted	7		3	he4     	-	-
+nuclide_set	sorted	8		8	neut    	-	-
+nuclide_set	sorted	9		1	o16     	-	-
+nuclide_set	sorted	10		10	  sp2   	-	-
+nuclide_set	rank_in_set	o16             		1		-	-
+nuclide_set	rank_in_set	h1              		2		-	-
+nuclide_set	rank_in_set	  h1            		2		-	-
+nuclide_set	rank_in_set	h1              		2		-	-
+nuclide_set	rank_in_set	al26            		7		-	-
+nuclide_set	rank_in_set	al26-1          		6		-	-
+nuclide_set	rank_in_set	H1              		-1		-	-
+nuclide_set	rank_in_set	a1              		-1		-	-
+nuclide_set	rank_in_set	h2              		-1		-	-
+nuclide_set	rank_in_set	123456789       		9		-	-
+nuclide_set	dup_c12	c12		3		-	-
+pfcn_indx	grid_1			1		0x3FB999999999999A	 1.00000000000000006E-001
+pfcn_indx	grid_2			2		0x3FC3333333333333	 1.49999999999999994E-001
+pfcn_indx	grid_2_minus			1		0x3FC333333332A676	 1.49999999998999989E-001
+pfcn_indx	grid_3			3		0x3FC999999999999A	 2.00000000000000011E-001
+pfcn_indx	grid_3_minus			2		0x3FC9999999990CDD	 1.99999999999000005E-001
+pfcn_indx	grid_4			4		0x3FD3333333333333	 2.99999999999999989E-001
+pfcn_indx	grid_4_minus			3		0x3FD333333332ECD5	 2.99999999999000011E-001
+pfcn_indx	grid_5			5		0x3FD999999999999A	 4.00000000000000022E-001
+pfcn_indx	grid_5_minus			4		0x3FD999999999533C	 3.99999999999000044E-001
+pfcn_indx	grid_6			6		0x3FE0000000000000	 5.00000000000000000E-001
+pfcn_indx	grid_6_minus			5		0x3FDFFFFFFFFFB9A2	 4.99999999999000022E-001
+pfcn_indx	grid_7			7		0x3FE3333333333333	 5.99999999999999978E-001
+pfcn_indx	grid_7_minus			6		0x3FE3333333331004	 5.99999999999000000E-001
+pfcn_indx	grid_8			8		0x3FE6666666666666	 6.99999999999999956E-001
+pfcn_indx	grid_8_minus			7		0x3FE6666666664337	 6.99999999998999978E-001
+pfcn_indx	grid_9			9		0x3FE999999999999A	 8.00000000000000044E-001
+pfcn_indx	grid_9_minus			8		0x3FE999999999766B	 7.99999999999000067E-001
+pfcn_indx	grid_10			10		0x3FECCCCCCCCCCCCD	 9.00000000000000022E-001
+pfcn_indx	grid_10_minus			9		0x3FECCCCCCCCCA99E	 8.99999999999000044E-001
+pfcn_indx	grid_11			11		0x3FF0000000000000	 1.00000000000000000E+000
+pfcn_indx	grid_11_minus			10		0x3FEFFFFFFFFFDCD1	 9.99999999999000022E-001
+pfcn_indx	grid_12			12		0x3FF8000000000000	 1.50000000000000000E+000
+pfcn_indx	grid_12_minus			11		0x3FF7FFFFFFFFEE68	 1.49999999999899991E+000
+pfcn_indx	grid_13			13		0x4000000000000000	 2.00000000000000000E+000
+pfcn_indx	grid_13_minus			12		0x3FFFFFFFFFFFEE68	 1.99999999999899991E+000
+pfcn_indx	grid_14			14		0x4004000000000000	 2.50000000000000000E+000
+pfcn_indx	grid_14_minus			13		0x4003FFFFFFFFF734	 2.49999999999899991E+000
+pfcn_indx	grid_15			15		0x4008000000000000	 3.00000000000000000E+000
+pfcn_indx	grid_15_minus			14		0x4007FFFFFFFFF734	 2.99999999999899991E+000
+pfcn_indx	grid_16			16		0x400C000000000000	 3.50000000000000000E+000
+pfcn_indx	grid_16_minus			15		0x400BFFFFFFFFF734	 3.49999999999899991E+000
+pfcn_indx	grid_17			17		0x4010000000000000	 4.00000000000000000E+000
+pfcn_indx	grid_17_minus			16		0x400FFFFFFFFFF734	 3.99999999999899991E+000
+pfcn_indx	grid_18			18		0x4012000000000000	 4.50000000000000000E+000
+pfcn_indx	grid_18_minus			17		0x4011FFFFFFFFFB9A	 4.49999999999899991E+000
+pfcn_indx	grid_19			19		0x4014000000000000	 5.00000000000000000E+000
+pfcn_indx	grid_19_minus			18		0x4013FFFFFFFFFB9A	 4.99999999999899991E+000
+pfcn_indx	grid_20			20		0x4018000000000000	 6.00000000000000000E+000
+pfcn_indx	grid_20_minus			19		0x4017FFFFFFFFFB9A	 5.99999999999899991E+000
+pfcn_indx	grid_21			21		0x401C000000000000	 7.00000000000000000E+000
+pfcn_indx	grid_21_minus			20		0x401BFFFFFFFFFB9A	 6.99999999999899991E+000
+pfcn_indx	grid_22			22		0x4020000000000000	 8.00000000000000000E+000
+pfcn_indx	grid_22_minus			21		0x401FFFFFFFFFFB9A	 7.99999999999899991E+000
+pfcn_indx	grid_23			23		0x4022000000000000	 9.00000000000000000E+000
+pfcn_indx	grid_23_minus			22		0x4021FFFFFFFFFDCD	 8.99999999999899991E+000
+pfcn_indx	grid_24			23		0x4024000000000000	 1.00000000000000000E+001
+pfcn_indx	grid_24_minus			23		0x4023FFFFFFFFFDCD	 9.99999999999899991E+000
+pfcn_indx	neg1			0		0xBFF0000000000000	-1.00000000000000000E+000
+pfcn_indx	zero			0		0x0000000000000000	 0.00000000000000000E+000
+pfcn_indx	0p05			0		0x3FA999999999999A	 5.00000000000000028E-002
+pfcn_indx	9p99			23		0x4023FAE147AE147B	 9.99000000000000021E+000
+pfcn_indx	25			23		0x4039000000000000	 2.50000000000000000E+001
+pfcn_indx	pinf			23		0x7FF0000000000000	                 Infinity
+pfcn_indx	ninf			0		0xFFF0000000000000	                -Infinity
+pfcn_indx	qnan			23		0x7FF8000000000000	                      NaN
+ag89	zsol			0		0x3F93715B5BA87DB0	 1.89871096318918187E-002
+ag89	yesol			0		0x3FEB4A273AA6AB8D	 8.52801909020273308E-001
+ag89	chem_Xsol	h1                      		0		0x3FE6954DD4C929BA	 7.05725589368106698E-001
+ag89	chem_get_solar_z	h1                      		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_a	h1                      		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_x	h1                      		0		0x3FE6954DD4C929BA	 7.05725589368106698E-001
+ag89	chem_Xsol	p                       		0		0x3FE6954DD4C929BA	 7.05725589368106698E-001
+ag89	chem_get_solar_z	p                       		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_a	p                       		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_x	p                       		0		0x3FE6954DD4C929BA	 7.05725589368106698E-001
+ag89	chem_Xsol	d                       		0		0x3F092BCB09FF075D	 4.80100000000000028E-005
+ag89	chem_get_solar_z	d                       		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_a	d                       		0		0x4000000000000000	 2.00000000000000000E+000
+ag89	chem_get_solar_x	d                       		0		0x3F092BCB09FF075D	 4.80100000000000028E-005
+ag89	chem_Xsol	d                       		0		0x3F092BCB09FF075D	 4.80100000000000028E-005
+ag89	chem_get_solar_z	d                       		0		0x3FF0000000000000	 1.00000000000000000E+000
+ag89	chem_get_solar_a	d                       		0		0x4000000000000000	 2.00000000000000000E+000
+ag89	chem_get_solar_x	d                       		0		0x3F092BCB09FF075D	 4.80100000000000028E-005
+ag89	chem_Xsol	 d                      		0		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_z	 d                      		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_a	 d                      		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_x	 d                      		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_Xsol	he4                     		0		0x3FD19D0A67620EE9	 2.75210000000000010E-001
+ag89	chem_get_solar_z	he4                     		0		0x4000000000000000	 2.00000000000000000E+000
+ag89	chem_get_solar_a	he4                     		0		0x4010000000000000	 4.00000000000000000E+000
+ag89	chem_get_solar_x	he4                     		0		0x3FD19D0A67620EE9	 2.75210000000000010E-001
+ag89	chem_Xsol	c12                     		0		0x3F68D7675A822C96	 3.03240000000000020E-003
+ag89	chem_get_solar_z	c12                     		0		0x4018000000000000	 6.00000000000000000E+000
+ag89	chem_get_solar_a	c12                     		0		0x4028000000000000	 1.20000000000000000E+001
+ag89	chem_get_solar_x	c12                     		0		0x3F68D7675A822C96	 3.03240000000000020E-003
+ag89	chem_Xsol	n14                     		0		0x3F521A495761E6A5	 1.10490000000000002E-003
+ag89	chem_get_solar_z	n14                     		0		0x401C000000000000	 7.00000000000000000E+000
+ag89	chem_get_solar_a	n14                     		0		0x402C000000000000	 1.40000000000000000E+001
+ag89	chem_get_solar_x	n14                     		0		0x3F521A495761E6A5	 1.10490000000000002E-003
+ag89	chem_Xsol	o16                     		0		0x3F83A4DD9A7A6A29	 9.59179999999999928E-003
+ag89	chem_get_solar_z	o16                     		0		0x4020000000000000	 8.00000000000000000E+000
+ag89	chem_get_solar_a	o16                     		0		0x4030000000000000	 1.60000000000000000E+001
+ag89	chem_get_solar_x	o16                     		0		0x3F83A4DD9A7A6A29	 9.59179999999999928E-003
+ag89	chem_Xsol	fe56                    		0		0x3F532576B20E04A6	 1.16860000000000011E-003
+ag89	chem_get_solar_z	fe56                    		0		0x403A000000000000	 2.60000000000000000E+001
+ag89	chem_get_solar_a	fe56                    		0		0x404C000000000000	 5.60000000000000000E+001
+ag89	chem_get_solar_x	fe56                    		0		0x3F532576B20E04A6	 1.16860000000000011E-003
+ag89	chem_Xsol	FE56                    		0		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_z	FE56                    		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_a	FE56                    		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_x	FE56                    		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_Xsol	does_not_exist          		0		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_z	does_not_exist          		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_a	does_not_exist          		-1		0x0000000000000000	 0.00000000000000000E+000
+ag89	chem_get_solar_x	does_not_exist          		-1		0x0000000000000000	 0.00000000000000000E+000
+lodders03_all	h1			1		0x4058FFE0370CDC87	 9.99980599999999953E+001
+lodders03_all	h2			2		0x3F5FC8F32378AB0D	 1.94000000000000010E-003
+lodders03_all	he3			3		0x3F90FECDD0D8CB08	 1.65970000000000006E-002
+lodders03_all	he4			4		0x4058FEF01322F273	 9.99834029999999956E+001
+lodders03_all	li6			5		0x401E5B22D0E56042	 7.58900000000000041E+000
+lodders03_all	li7			6		0x40571A4DD2F1A9FC	 9.24110000000000014E+001
+lodders03_all	be9			7		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	b10			8		0x4033D1EB851EB852	 1.98200000000000003E+001
+lodders03_all	b11			9		0x40540B851EB851EC	 8.01800000000000068E+001
+lodders03_all	c12			10		0x4058B919CE075F70	 9.88922000000000025E+001
+lodders03_all	c13			11		0x3FF1B98C7E28240B	 1.10779999999999990E+000
+lodders03_all	n14			12		0x4058E88E8A71DE6A	 9.96337000000000046E+001
+lodders03_all	n15			13		0x3FD771758E219653	 3.66300000000000014E-001
+lodders03_all	o16			14		0x4058F0D1B71758E2	 9.97627999999999986E+001
+lodders03_all	o17			15		0x3FA30BE0DED288CE	 3.71999999999999970E-002
+lodders03_all	o18			16		0x3FC99AE924F227D0	 2.00039999999999996E-001
+lodders03_all	f19			17		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	ne20			18		0x40573C5BC01A36E3	 9.29431000000000012E+001
+lodders03_all	ne21			19		0x3FCC84B5DCC63F14	 2.22799999999999998E-001
+lodders03_all	ne22			20		0x401B561E4F765FD9	 6.83410000000000029E+000
+lodders03_all	na23			21		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	mg24			22		0x4053BF7CED916873	 7.89920000000000044E+001
+lodders03_all	mg25			23		0x40240189374BC6A8	 1.00030000000000001E+001
+lodders03_all	mg26			24		0x4026028F5C28F5C3	 1.10050000000000008E+001
+lodders03_all	al27			25		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	si28			26		0x40570EB313BE22E6	 9.22296800000000019E+001
+lodders03_all	si29			27		0x4012BB8E4B87BDCF	 4.68315999999999999E+000
+lodders03_all	si30			28		0x4008B280F12C27A6	 3.08715999999999990E+000
+lodders03_all	p31			29		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	s32			30		0x4057C126E978D4FE	 9.50180000000000007E+001
+lodders03_all	s33			31		0x3FE8000000000000	 7.50000000000000000E-001
+lodders03_all	s34			32		0x4010DC28F5C28F5C	 4.21499999999999986E+000
+lodders03_all	s36			33		0x3F916872B020C49C	 1.70000000000000012E-002
+lodders03_all	cl35			34		0x4052F15810624DD3	 7.57710000000000008E+001
+lodders03_all	cl37			35		0x40383A9FBE76C8B4	 2.42289999999999992E+001
+lodders03_all	ar36			36		0x4055260DED288CE7	 8.45945999999999998E+001
+lodders03_all	ar38			37		0x402EC2F837B4A234	 1.53808000000000007E+001
+lodders03_all	ar40			38		0x3F9930BE0DED288D	 2.46000000000000003E-002
+lodders03_all	k39			39		0x40575084DFCE3151	 9.32581100000000021E+001
+lodders03_all	k40			40		0x3F87E77D523B3637	 1.16720000000000001E-002
+lodders03_all	k41			41		0x401AEBBECAAB8A5D	 6.73022000000000009E+000
+lodders03_all	ca40			42		0x40583C395810624E	 9.69410000000000025E+001
+lodders03_all	ca42			43		0x3FE4B4395810624E	 6.47000000000000020E-001
+lodders03_all	ca43			44		0x3FC147AE147AE148	 1.35000000000000009E-001
+lodders03_all	ca44			45		0x4000B020C49BA5E3	 2.08599999999999985E+000
+lodders03_all	ca46			46		0x3F70624DD2F1A9FC	 4.00000000000000008E-003
+lodders03_all	ca48			47		0x3FC7EF9DB22D0E56	 1.87000000000000000E-001
+lodders03_all	sc45			48		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	ti46			49		0x40207F7CED916873	 8.24900000000000055E+000
+lodders03_all	ti47			50		0x401DBF7CED916873	 7.43700000000000028E+000
+lodders03_all	ti48			51		0x40526E147AE147AE	 7.37199999999999989E+001
+lodders03_all	ti49			52		0x4015A2D0E5604189	 5.40899999999999981E+000
+lodders03_all	ti50			53		0x4014BD70A3D70A3D	 5.18499999999999961E+000
+lodders03_all	v50			54		0x3FCFF62B6AE7D567	 2.49700000000000005E-001
+lodders03_all	v51			55		0x4058F004EA4A8C15	 9.97502999999999957E+001
+lodders03_all	cr50			56		0x4011617C1BDA511A	 4.34520000000000017E+000
+lodders03_all	cr52			57		0x4054F2872B020C4A	 8.37895000000000039E+001
+lodders03_all	cr53			58		0x4023004EA4A8C155	 9.50060000000000038E+000
+lodders03_all	cr54			59		0x4002EAE7D566CF42	 2.36470000000000002E+000
+lodders03_all	mn55			60		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	fe54			61		0x40176147AE147AE1	 5.84499999999999975E+000
+lodders03_all	fe56			62		0x4056F04189374BC7	 9.17540000000000049E+001
+lodders03_all	fe57			63		0x4000F3B645A1CAC1	 2.11900000000000022E+000
+lodders03_all	fe58			64		0x3FD20C49BA5E353F	 2.81999999999999973E-001
+lodders03_all	co59			65		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	ni58			66		0x405104EBEDFA43FE	 6.80768999999999949E+001
+lodders03_all	ni60			67		0x403A391D14E3BCD3	 2.62230999999999987E+001
+lodders03_all	ni61			68		0x3FF23D07C84B5DCC	 1.13989999999999991E+000
+lodders03_all	ni62			69		0x400D1374BC6A7EFA	 3.63450000000000006E+000
+lodders03_all	ni64			70		0x3FED9E83E425AEE6	 9.25599999999999978E-001
+lodders03_all	cu63			71		0x40514B22D0E56042	 6.91740000000000066E+001
+lodders03_all	cu65			72		0x403ED374BC6A7EFA	 3.08260000000000005E+001
+lodders03_all	zn64			73		0x404850A3D70A3D71	 4.86300000000000026E+001
+lodders03_all	zn66			74		0x403BE66666666666	 2.78999999999999986E+001
+lodders03_all	zn67			75		0x4010666666666666	 4.09999999999999964E+000
+lodders03_all	zn68			76		0x4032C00000000000	 1.87500000000000000E+001
+lodders03_all	zn70			77		0x3FE3D70A3D70A3D7	 6.19999999999999996E-001
+lodders03_all	ga69			78		0x404E0DCFAACD9E84	 6.01079000000000008E+001
+lodders03_all	ga71			79		0x4043F2305532617C	 3.98920999999999992E+001
+lodders03_all	ge70			80		0x40353BE76C8B4396	 2.12340000000000018E+001
+lodders03_all	ge72			81		0x403BA978D4FDF3B6	 2.76619999999999990E+001
+lodders03_all	ge73			82		0x401EDE353F7CED91	 7.71699999999999964E+000
+lodders03_all	ge74			83		0x4041F8B439581062	 3.59429999999999978E+001
+lodders03_all	ge76			84		0x401DC6A7EF9DB22D	 7.44399999999999995E+000
+lodders03_all	as75			85		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	se74			86		0x3FEC72B020C49BA6	 8.89000000000000012E-001
+lodders03_all	se76			87		0x4022BB645A1CAC08	 9.36599999999999966E+000
+lodders03_all	se77			88		0x401E8A3D70A3D70A	 7.63499999999999979E+000
+lodders03_all	se78			89		0x4037C5A1CAC08312	 2.37719999999999985E+001
+lodders03_all	se80			90		0x4048CDB22D0E5604	 4.96069999999999993E+001
+lodders03_all	se82			91		0x40217645A1CAC083	 8.73099999999999987E+000
+lodders03_all	br79			92		0x404957CED916872B	 5.06859999999999999E+001
+lodders03_all	br81			93		0x4048A83126E978D5	 4.93140000000000001E+001
+lodders03_all	kr78			94		0x3FD72B020C49BA5E	 3.61999999999999988E-001
+lodders03_all	kr80			95		0x4002A3D70A3D70A4	 2.33000000000000007E+000
+lodders03_all	kr82			96		0x40274CCCCCCCCCCD	 1.16500000000000004E+001
+lodders03_all	kr83			97		0x402719999999999A	 1.15500000000000007E+001
+lodders03_all	kr84			98		0x404C733333333333	 5.68999999999999986E+001
+lodders03_all	kr86			99		0x403135C28F5C28F6	 1.72100000000000009E+001
+lodders03_all	rb85			100		0x40520A95E9E1B08A	 7.21654000000000053E+001
+lodders03_all	rb87			101		0x403BD5A858793DD9	 2.78345999999999982E+001
+lodders03_all	sr84			102		0x3FE1C36113404EA5	 5.55100000000000038E-001
+lodders03_all	sr86			103		0x4023A2339C0EBEE0	 9.81680000000000064E+000
+lodders03_all	sr87			104		0x401D8226809D4952	 7.37710000000000043E+000
+lodders03_all	sr88			105		0x40549010624DD2F2	 8.22510000000000048E+001
+lodders03_all	y89			106		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	zr90			107		0x4049B9DB22D0E560	 5.14519999999999982E+001
+lodders03_all	zr91			108		0x4026722D0E560419	 1.12230000000000008E+001
+lodders03_all	zr92			109		0x403125604189374C	 1.71460000000000008E+001
+lodders03_all	zr94			110		0x40316147AE147AE1	 1.73799999999999990E+001
+lodders03_all	zr96			111		0x4006645A1CAC0831	 2.79899999999999993E+000
+lodders03_all	nb93			112		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	mo92			113		0x402DAC226809D495	 1.48361999999999998E+001
+lodders03_all	mo94			114		0x40227E425AEE6320	 9.24660000000000082E+000
+lodders03_all	mo95			115		0x402FD71758E21965	 1.59200999999999997E+001
+lodders03_all	mo96			116		0x4030ACF41F212D77	 1.66755999999999993E+001
+lodders03_all	mo97			117		0x40231C36113404EA	 9.55509999999999948E+000
+lodders03_all	mo98			118		0x40382205BC01A36E	 2.41328999999999994E+001
+lodders03_all	mo100			119		0x4023445A1CAC0831	 9.63349999999999973E+000
+lodders03_all	ru96			120		0x40162B020C49BA5E	 5.54199999999999982E+000
+lodders03_all	ru98			121		0x3FFDE69AD42C3C9F	 1.86880000000000002E+000
+lodders03_all	ru99			122		0x4029840B780346DC	 1.27578999999999994E+001
+lodders03_all	ru100			123		0x4029326E978D4FDF	 1.25984999999999996E+001
+lodders03_all	ru101			124		0x40310F5C28F5C28F	 1.70599999999999987E+001
+lodders03_all	ru102			125		0x403F8D495182A993	 3.15518999999999998E+001
+lodders03_all	ru104			126		0x40329EF9DB22D0E5	 1.86209999999999987E+001
+lodders03_all	rh103			127		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	pd102			128		0x3FF051EB851EB852	 1.02000000000000002E+000
+lodders03_all	pd104			129		0x402647AE147AE148	 1.11400000000000006E+001
+lodders03_all	pd105			130		0x4036547AE147AE14	 2.23299999999999983E+001
+lodders03_all	pd106			131		0x403B547AE147AE14	 2.73299999999999983E+001
+lodders03_all	pd108			132		0x403A75C28F5C28F6	 2.64600000000000009E+001
+lodders03_all	pd110			133		0x402770A3D70A3D71	 1.17200000000000006E+001
+lodders03_all	ag107			134		0x4049EB6AE7D566CF	 5.18391999999999982E+001
+lodders03_all	ag109			135		0x40481495182A9931	 4.81608000000000018E+001
+lodders03_all	cd106			136		0x3FF4000000000000	 1.25000000000000000E+000
+lodders03_all	cd108			137		0x3FEC7AE147AE147B	 8.90000000000000013E-001
+lodders03_all	cd110			138		0x4028FAE147AE147B	 1.24900000000000002E+001
+lodders03_all	cd111			139		0x402999999999999A	 1.28000000000000007E+001
+lodders03_all	cd112			140		0x40382147AE147AE1	 2.41299999999999990E+001
+lodders03_all	cd113			141		0x402870A3D70A3D71	 1.22200000000000006E+001
+lodders03_all	cd114			142		0x403CBAE147AE147B	 2.87300000000000004E+001
+lodders03_all	cd116			143		0x401DF5C28F5C28F6	 7.49000000000000021E+000
+lodders03_all	in113			144		0x401126E978D4FDF4	 4.28800000000000026E+000
+lodders03_all	in115			145		0x4057ED916872B021	 9.57120000000000033E+001
+lodders03_all	sn112			146		0x3FEF126E978D4FDF	 9.70999999999999974E-001
+lodders03_all	sn114			147		0x3FE516872B020C4A	 6.59000000000000030E-001
+lodders03_all	sn115			148		0x3FD5B22D0E560419	 3.39000000000000024E-001
+lodders03_all	sn116			149		0x402D126E978D4FDF	 1.45359999999999996E+001
+lodders03_all	sn117			150		0x401EB4395810624E	 7.67600000000000016E+000
+lodders03_all	sn118			151		0x40383916872B020C	 2.42229999999999990E+001
+lodders03_all	sn119			152		0x40212B851EB851EC	 8.58500000000000085E+000
+lodders03_all	sn120			153		0x40404BE76C8B4396	 3.25930000000000035E+001
+lodders03_all	sn122			154		0x401284189374BC6A	 4.62899999999999956E+000
+lodders03_all	sn124			155		0x401727EF9DB22D0E	 5.78899999999999970E+000
+lodders03_all	sb121			156		0x404C9B4395810625	 5.72130000000000010E+001
+lodders03_all	sb123			157		0x404564BC6A7EF9DB	 4.27869999999999990E+001
+lodders03_all	te120			158		0x3FB89374BC6A7EFA	 9.60000000000000020E-002
+lodders03_all	te122			159		0x4004D2F1A9FBE76D	 2.60300000000000020E+000
+lodders03_all	te123			160		0x3FED0E5604189375	 9.08000000000000029E-001
+lodders03_all	te124			161		0x40134395810624DD	 4.81599999999999984E+000
+lodders03_all	te125			162		0x401C8E5604189375	 7.13900000000000023E+000
+lodders03_all	te126			163		0x4032F3B645A1CAC1	 1.89520000000000017E+001
+lodders03_all	te128			164		0x403FAFDF3B645A1D	 3.16870000000000012E+001
+lodders03_all	te130			165		0x4040E645A1CAC083	 3.37989999999999995E+001
+lodders03_all	i127			166		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	xe124			167		0x3FC083126E978D50	 1.29000000000000004E-001
+lodders03_all	xe126			168		0x3FBCAC083126E979	 1.12000000000000002E-001
+lodders03_all	xe128			169		0x4001D70A3D70A3D7	 2.22999999999999998E+000
+lodders03_all	xe129			170		0x403B75C28F5C28F6	 2.74600000000000009E+001
+lodders03_all	xe130			171		0x4011851EB851EB85	 4.37999999999999989E+000
+lodders03_all	xe131			172		0x4035CCCCCCCCCCCD	 2.18000000000000007E+001
+lodders03_all	xe132			173		0x403A5C28F5C28F5C	 2.63599999999999994E+001
+lodders03_all	xe134			174		0x402351EB851EB852	 9.66000000000000014E+000
+lodders03_all	xe136			175		0x401F7AE147AE147B	 7.87000000000000011E+000
+lodders03_all	cs133			176		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	ba130			177		0x3FBB15B573EAB368	 1.05800000000000005E-001
+lodders03_all	ba132			178		0x3FB9E83E425AEE63	 1.01199999999999998E-001
+lodders03_all	ba134			179		0x40035604189374BC	 2.41699999999999982E+000
+lodders03_all	ba135			180		0x401A5E353F7CED91	 6.59199999999999964E+000
+lodders03_all	ba136			181		0x401F6978D4FDF3B6	 7.85299999999999976E+000
+lodders03_all	ba137			182		0x402676C8B4395810	 1.12319999999999993E+001
+lodders03_all	ba138			183		0x4051ECBC6A7EF9DB	 7.16989999999999981E+001
+lodders03_all	la138			184		0x3FB7156191148FDA	 9.01700000000000002E-002
+lodders03_all	la139			185		0x4058FA3AA79BBADC	 9.99098299999999995E+001
+lodders03_all	ce136			186		0x3FC7CED916872B02	 1.85999999999999999E-001
+lodders03_all	ce138			187		0x3FD010624DD2F1AA	 2.51000000000000001E-001
+lodders03_all	ce140			188		0x40561CBC6A7EF9DB	 8.84489999999999981E+001
+lodders03_all	ce142			189		0x40263A5E353F7CEE	 1.11140000000000008E+001
+lodders03_all	pr141			190		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	nd142			191		0x403B28F5C28F5C29	 2.71600000000000001E+001
+lodders03_all	nd143			192		0x40286147AE147AE1	 1.21899999999999995E+001
+lodders03_all	nd144			193		0x4037D47AE147AE14	 2.38299999999999983E+001
+lodders03_all	nd145			194		0x402099999999999A	 8.30000000000000071E+000
+lodders03_all	nd146			195		0x40312B851EB851EC	 1.71700000000000017E+001
+lodders03_all	nd148			196		0x4016F5C28F5C28F6	 5.74000000000000021E+000
+lodders03_all	nd150			197		0x40167AE147AE147B	 5.62000000000000011E+000
+lodders03_all	sm144			198		0x40089652BD3C3611	 3.07339999999999991E+000
+lodders03_all	sm147			199		0x402DFC9EECBFB15B	 1.49933999999999994E+001
+lodders03_all	sm148			200		0x40267B2FEC56D5D0	 1.12406000000000006E+001
+lodders03_all	sm149			201		0x402BA346DC5D6388	 1.38188999999999993E+001
+lodders03_all	sm150			202		0x401D84B5DCC63F14	 7.37959999999999994E+000
+lodders03_all	sm152			203		0x403ABDFA43FE5C92	 2.67421000000000006E+001
+lodders03_all	sm154			204		0x4036C083126E978D	 2.27519999999999989E+001
+lodders03_all	eu151			205		0x4047E7AE147AE148	 4.78100000000000023E+001
+lodders03_all	eu153			206		0x404A1851EB851EB8	 5.21899999999999977E+001
+lodders03_all	gd152			207		0x3FC9F8A0902DE00D	 2.02899999999999997E-001
+lodders03_all	gd154			208		0x4001727BB2FEC56D	 2.18089999999999984E+000
+lodders03_all	gd155			209		0x402D997F62B6AE7D	 1.47997999999999994E+001
+lodders03_all	gd156			210		0x40347765FD8ADABA	 2.04664000000000001E+001
+lodders03_all	gd157			211		0x402F4DB8BAC710CB	 1.56517999999999997E+001
+lodders03_all	gd158			212		0x4038D5AEE631F8A1	 2.48347000000000016E+001
+lodders03_all	gd160			213		0x4035DD0E56041893	 2.18634999999999984E+001
+lodders03_all	tb159			214		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	dy156			215		0x3FACAC083126E979	 5.60000000000000012E-002
+lodders03_all	dy158			216		0x3FB89374BC6A7EFA	 9.60000000000000020E-002
+lodders03_all	dy160			217		0x4002B851EB851EB8	 2.33999999999999986E+000
+lodders03_all	dy161			218		0x4032E8F5C28F5C29	 1.89100000000000001E+001
+lodders03_all	dy162			219		0x4039828F5C28F5C3	 2.55100000000000016E+001
+lodders03_all	dy163			220		0x4038E66666666666	 2.48999999999999986E+001
+lodders03_all	dy164			221		0x403C30A3D70A3D71	 2.81900000000000013E+001
+lodders03_all	ho165			222		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	er162			223		0x3FC189374BC6A7F0	 1.37000000000000011E-001
+lodders03_all	er164			224		0x3FF9BE76C8B43958	 1.60899999999999999E+000
+lodders03_all	er166			225		0x4040CE147AE147AE	 3.36099999999999994E+001
+lodders03_all	er167			226		0x4036EE147AE147AE	 2.29299999999999997E+001
+lodders03_all	er168			227		0x403ACA3D70A3D70A	 2.67899999999999991E+001
+lodders03_all	er170			228		0x402DDC28F5C28F5C	 1.49299999999999997E+001
+lodders03_all	tm169			229		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	yb168			230		0x3FC0A3D70A3D70A4	 1.30000000000000004E-001
+lodders03_all	yb170			231		0x400851EB851EB852	 3.04000000000000004E+000
+lodders03_all	yb171			232		0x402C8F5C28F5C28F	 1.42799999999999994E+001
+lodders03_all	yb172			233		0x4035D47AE147AE14	 2.18299999999999983E+001
+lodders03_all	yb173			234		0x40302147AE147AE1	 1.61299999999999990E+001
+lodders03_all	yb174			235		0x403FD47AE147AE14	 3.18299999999999983E+001
+lodders03_all	yb176			236		0x4029851EB851EB85	 1.27599999999999998E+001
+lodders03_all	lu175			237		0x40585A9FBE76C8B4	 9.74159999999999968E+001
+lodders03_all	lu176			238		0x4004AC083126E979	 2.58400000000000007E+000
+lodders03_all	hf174			239		0x3FC4BC6A7EF9DB23	 1.62000000000000005E-001
+lodders03_all	hf176			240		0x401500346DC5D639	 5.25020000000000042E+000
+lodders03_all	hf177			241		0x403298E8A71DE69B	 1.85973000000000006E+001
+lodders03_all	hf178			242		0x403B48B439581062	 2.72839999999999989E+001
+lodders03_all	hf179			243		0x402B3EB851EB851F	 1.36225000000000005E+001
+lodders03_all	hf180			244		0x40418AC083126E98	 3.50840000000000032E+001
+lodders03_all	ta180			245		0x3F8930BE0DED288D	 1.23000000000000002E-002
+lodders03_all	ta181			246		0x4058FF367A0F9097	 9.99877000000000038E+001
+lodders03_all	w180			247		0x3FBEAB367A0F9097	 1.19800000000000004E-001
+lodders03_all	w182			248		0x403A7F9DB22D0E56	 2.64984999999999999E+001
+lodders03_all	w183			249		0x402CA0902DE00D1B	 1.43135999999999992E+001
+lodders03_all	w184			250		0x403EA467381D7DBF	 3.06421999999999990E+001
+lodders03_all	w186			251		0x403C6D07C84B5DCC	 2.84258999999999986E+001
+lodders03_all	re185			252		0x4042B2F1A9FBE76D	 3.73980000000000032E+001
+lodders03_all	re187			253		0x404F4D0E56041893	 6.26019999999999968E+001
+lodders03_all	os184			254		0x3F94467381D7DBF5	 1.98000000000000016E-002
+lodders03_all	os186			255		0x3FF979A6B50B0F28	 1.59220000000000006E+000
+lodders03_all	os187			256		0x3FFA4DD2F1A9FBE7	 1.64399999999999991E+000
+lodders03_all	os188			257		0x402A92B020C49BA6	 1.32865000000000002E+001
+lodders03_all	os189			258		0x403032FEC56D5CFB	 1.61992000000000012E+001
+lodders03_all	os190			259		0x403A580346DC5D64	 2.63438000000000017E+001
+lodders03_all	os192			260		0x40447504816F0069	 4.09142000000000010E+001
+lodders03_all	ir191			261		0x4042A2D0E5604189	 3.72719999999999985E+001
+lodders03_all	ir193			262		0x404F5D2F1A9FBE77	 6.27280000000000015E+001
+lodders03_all	pt190			263		0x3F8BEC2480E8C8AC	 1.36340000000000003E-002
+lodders03_all	pt192			264		0x3FE90B8CFBFC6541	 7.82660000000000022E-001
+lodders03_all	pt194			265		0x40407BC6A7EF9DB2	 3.29669999999999987E+001
+lodders03_all	pt195			266		0x4040EA708EDE54B5	 3.38315600000000032E+001
+lodders03_all	pt196			267		0x40393DDD6E04C059	 2.52416599999999995E+001
+lodders03_all	pt198			268		0x401CA769EC2CE465	 7.16349000000000036E+000
+lodders03_all	au197			269		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	hg196			270		0x3FC3A3EC02F2F987	 1.53439999999999993E-001
+lodders03_all	hg198			271		0x4023EF9DB22D0E56	 9.96799999999999997E+000
+lodders03_all	hg199			272		0x4030DF7CED916873	 1.68730000000000011E+001
+lodders03_all	hg200			273		0x4037189374BC6A7F	 2.30960000000000001E+001
+lodders03_all	hg201			274		0x402A5CAC083126E9	 1.31809999999999992E+001
+lodders03_all	hg202			275		0x403DDCED916872B0	 2.98629999999999995E+001
+lodders03_all	hg204			276		0x401B75C28F5C28F6	 6.86500000000000021E+000
+lodders03_all	tl203			277		0x403D8624DD2F1AA0	 2.95240000000000009E+001
+lodders03_all	tl205			278		0x40519E76C8B43958	 7.04759999999999991E+001
+lodders03_all	pb204			279		0x3FFFB645A1CAC083	 1.98199999999999998E+000
+lodders03_all	pb206			280		0x4032BC2F837B4A23	 1.87350999999999992E+001
+lodders03_all	pb207			281		0x4036970A3D70A3D7	 2.25899999999999999E+001
+lodders03_all	pb208			282		0x404D58B0F27BB2FF	 5.86929000000000016E+001
+lodders03_all	bi209			283		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	th232			284		0x4059000000000000	 1.00000000000000000E+002
+lodders03_all	u235			285		0x3FE70A3D70A3D70A	 7.19999999999999973E-001
+lodders03_all	u238			286		0x4058D1916872B021	 9.92745000000000033E+001
+lodders03_edge	h1	fn		0		0x4058FFE0370CDC87	 9.99980599999999953E+001
+lodders03_edge	h1	raw		0		0x4058FFE0370CDC87	 9.99980599999999953E+001
+lodders03_edge	p	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	p	raw		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	d	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	d	raw		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	d	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	d	raw		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	 d	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	 d	raw		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	he4	fn		0		0x4058FEF01322F273	 9.99834029999999956E+001
+lodders03_edge	he4	raw		0		0x4058FEF01322F273	 9.99834029999999956E+001
+lodders03_edge	c12	fn		0		0x4058B919CE075F70	 9.88922000000000025E+001
+lodders03_edge	c12	raw		0		0x4058B919CE075F70	 9.88922000000000025E+001
+lodders03_edge	n14	fn		0		0x4058E88E8A71DE6A	 9.96337000000000046E+001
+lodders03_edge	n14	raw		0		0x4058E88E8A71DE6A	 9.96337000000000046E+001
+lodders03_edge	o16	fn		0		0x4058F0D1B71758E2	 9.97627999999999986E+001
+lodders03_edge	o16	raw		0		0x4058F0D1B71758E2	 9.97627999999999986E+001
+lodders03_edge	fe56	fn		0		0x4056F04189374BC7	 9.17540000000000049E+001
+lodders03_edge	fe56	raw		0		0x4056F04189374BC7	 9.17540000000000049E+001
+lodders03_edge	FE56	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	FE56	raw		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	does_not_exist	fn		0		0x0000000000000000	 0.00000000000000000E+000
+lodders03_edge	does_not_exist	raw		0		0x0000000000000000	 0.00000000000000000E+000
+atomic_weight	element_atomic_weight	1		1	h1	0x3FF0200D23D7A9D0	 1.00782503128958822E+000
+solar_zfrac	AG89	1		1		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	1		1		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	1		1		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	1		1		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	2		2	he4	0x401002AA6D69591C	 4.00260325389379190E+000
+solar_zfrac	AG89	2		2		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	2		2		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	2		2		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	2		2		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	3		3	li7	0x401C10637EF516AF	 7.01600454684164188E+000
+solar_zfrac	AG89	3		3		0x3EA1ABC0BF1E817A	 5.26634151610428979E-007
+solar_zfrac	GN93	3		3		0x3EA399EE95A23131	 5.84164165277846161E-007
+solar_zfrac	GS98	3		3		0x3EA4D8F945EFD6E0	 6.21305513591736660E-007
+solar_zfrac	L03	3		3		0x3EA95D07B23D5BC1	 7.55888184471020891E-007
+solar_zfrac	AGS05	3		3		0x3EA92E820E92F478	 7.50472307540737655E-007
+solar_zfrac	AGSS09	3		3		0x3EA7802E337A0BDE	 7.00375585930046148E-007
+solar_zfrac	L09	3		3		0x3EA6F4135FF94243	 6.84065241738216165E-007
+solar_zfrac	A09_Prz	3		3		0x3EA5D8B1A33B1310	 6.51075259893402639E-007
+solar_zfrac	MB22_photospheric	3		3		0x3EA2F19DEDB5B86A	 5.64569713130405378E-007
+solar_zfrac	AAG21_photospheric	3		3		0x3E2D498FF0FDD7E8	 3.40949658083883138E-009
+atomic_weight	element_atomic_weight	4		4	be9	0x4022063CBED22E65	 9.01218220058144404E+000
+solar_zfrac	AG89	4		4		0x3E42CC3960925C59	 8.75338469962576619E-009
+solar_zfrac	GN93	4		4		0x3E44C248F853A069	 9.66662817366199564E-009
+solar_zfrac	GS98	4		4		0x3E46142B44AD22E9	 1.02812355483681821E-008
+solar_zfrac	L03	4		4		0x3E4C2094850DD50C	 1.30977790017703401E-008
+solar_zfrac	AGS05	4		4		0x3E4BECFD141DBEA0	 1.30039344880036866E-008
+solar_zfrac	AGSS09	4		4		0x3E4977E662F521DA	 1.18596289166313868E-008
+solar_zfrac	L09	4		4		0x3E450439F9FE265F	 9.78657493912940536E-009
+solar_zfrac	A09_Prz	4		4		0x3E47ACF4B714AF25	 1.10248145912760635E-008
+solar_zfrac	MB22_photospheric	4		4		0x3E4487A9B96C7281	 9.55999527939627699E-009
+solar_zfrac	AAG21_photospheric	4		4		0x3E48BCDD4BE88554	 1.15194133095765213E-008
+atomic_weight	element_atomic_weight	5		5	b11	0x402604C3AD9E9EC6	 1.10093054062011895E+001
+solar_zfrac	AG89	5		5		0x3E947E0AAC38024A	 3.05359815849812691E-007
+solar_zfrac	GN93	5		5		0x3E9293D046B8ECED	 2.76824784182108275E-007
+solar_zfrac	GS98	5		5		0x3E93C230940A47C1	 2.94425394322812453E-007
+solar_zfrac	L03	5		5		0x3E992BE15DE66362	 3.75083201742357951E-007
+solar_zfrac	AGS05	5		5		0x3E9645F727EFC9A4	 3.31898071636401097E-007
+solar_zfrac	AGSS09	5		5		0x3E945035D7C1803D	 3.02692079184530459E-007
+solar_zfrac	L09	5		5		0x3E9837A43362D7E8	 3.60866624925388429E-007
+solar_zfrac	A09_Prz	5		5		0x3E92E2293225814D	 2.81385199715437494E-007
+solar_zfrac	MB22_photospheric	5		5		0x3E905FDDEE7EBB1D	 2.43998768296764920E-007
+solar_zfrac	AAG21_photospheric	5		5		0x3E93BB0856FBE53E	 2.94008791520609510E-007
+atomic_weight	element_atomic_weight	6		6	c12	0x4028000000000000	 1.20000000000000000E+001
+solar_zfrac	AG89	6		6		0x3FC4B0AEB8DAC833	 1.61641922246020892E-001
+solar_zfrac	GN93	6		6		0x3FC63987247CFC06	 1.73630612198366119E-001
+solar_zfrac	GS98	6		6		0x3FC60F5FAAB14CBF	 1.72344168039307605E-001
+solar_zfrac	L03	6		6		0x3FC5519082292B1B	 1.66551650576672511E-001
+solar_zfrac	AGS05	6		6		0x3FC6ADFC70059E62	 1.77184633920876300E-001
+solar_zfrac	AGSS09	6		6		0x3FC6ADEFDE597E86	 1.77183135575422479E-001
+solar_zfrac	L09	6		6		0x3FC3A3F8C1F4B35C	 1.53441519455919884E-001
+solar_zfrac	A09_Prz	6		6		0x3FC0BF30163F8513	 1.30834589827863640E-001
+solar_zfrac	MB22_photospheric	6		6		0x3FC8A955FC94D811	 1.92667721110126894E-001
+solar_zfrac	AAG21_photospheric	6		6		0x3FC79AB5241D8DAC	 1.84408800730222366E-001
+atomic_weight	element_atomic_weight	7		7	n14	0x402C0192EA795F97	 1.40030740044747244E+001
+solar_zfrac	AG89	7		7		0x3FADEA01B234C1BE	 5.84259538685531904E-002
+solar_zfrac	GN93	7		7		0x3FAB4931346C7EDC	 5.32927872175130435E-002
+solar_zfrac	GS98	7		7		0x3FA9DD61D7018EB3	 5.05171370466802813E-002
+solar_zfrac	L03	7		7		0x3FAB682F40129EF1	 5.35292401994506076E-002
+solar_zfrac	AGS05	7		7		0x3FA9FC657A7C4B87	 5.07537567156282551E-002
+solar_zfrac	AGSS09	7		7		0x3FAA974B057D15D7	 5.19355243873566505E-002
+solar_zfrac	L09	7		7		0x3FAB1B49A20C772D	 5.29425630868288546E-002
+solar_zfrac	A09_Prz	7		7		0x3FA68B502C2AFF71	 4.40316251674620698E-002
+solar_zfrac	MB22_photospheric	7		7		0x3FAE470F05AF5545	 5.91358847083634301E-002
+solar_zfrac	AAG21_photospheric	7		7		0x3FA9D4035CEA6BCE	 5.04456568644041509E-002
+atomic_weight	element_atomic_weight	8		8	o16	0x402FFD6572F71260	 1.59949146200753489E+001
+solar_zfrac	AG89	8		8		0x3FE035B3D432F184	 5.06555475665252164E-001
+solar_zfrac	GN93	8		8		0x3FDEF23866ABDC67	 4.83533954873058780E-001
+solar_zfrac	GS98	8		8		0x3FDE04873B30739E	 4.69026382257476615E-001
+solar_zfrac	L03	8		8		0x3FDC593534596C62	 4.42944813845036589E-001
+solar_zfrac	AGS05	8		8		0x3FDC2535E550FFCC	 4.39771150533485367E-001
+solar_zfrac	AGSS09	8		8		0x3FDB8123EF684882	 4.29757102771994082E-001
+solar_zfrac	L09	8		8		0x3FDCA41A3556054F	 4.47516014181094712E-001
+solar_zfrac	A09_Prz	8		8		0x3FDE0A4C69B40AB1	 4.69378569818370173E-001
+solar_zfrac	MB22_photospheric	8		8		0x3FDAA7DA09129AF0	 4.16494854793582725E-001
+solar_zfrac	AAG21_photospheric	8		8		0x3FDAB726F098AEF5	 4.17428717572632835E-001
+atomic_weight	element_atomic_weight	9		9	f19	0x4032FF975A91E1E8	 1.89984032255323712E+001
+solar_zfrac	AG89	9		9		0x3EF660507F52453C	 2.13396342201900173E-005
+solar_zfrac	GN93	9		9		0x3EF8889CEA0320D3	 2.33971064751710633E-005
+solar_zfrac	GS98	9		9		0x3EFA17EFB5BF12DE	 2.48847021422524017E-005
+solar_zfrac	L03	9		9		0x3F003E18FC40BB45	 3.09802412917699151E-005
+solar_zfrac	AGS05	9		9		0x3F05C0EE317FFD8C	 4.14917651028147893E-005
+solar_zfrac	AGSS09	9		9		0x3F03D6E1C94F763A	 3.78406195193744843E-005
+solar_zfrac	L09	9		9		0x3EFC75F3C8DDBCC9	 2.71422873576149120E-005
+solar_zfrac	A09_Prz	9		9		0x3F02715F7F093094	 3.51769703042802454E-005
+solar_zfrac	MB22_photospheric	9		9		0x3EF620CD2D208B06	 2.11030299582899562E-005
+solar_zfrac	AAG21_photospheric	9		9		0x3EFAA9DC2970720B	 2.54283100639008897E-005
+atomic_weight	element_atomic_weight	10		10	ne20	0x4033FE108F33E957	 1.99924401761757871E+001
+solar_zfrac	AG89	10		10		0x3FB7A3EF6289BF3B	 9.23452010699720577E-002
+solar_zfrac	GN93	10		10		0x3FB917C8297E61F6	 9.80191327383933275E-002
+solar_zfrac	GS98	10		10		0x3FBAB035419860B6	 1.04251221193751714E-001
+solar_zfrac	L03	10		10		0x3FB573C8A66252FC	 8.37979704104547252E-002
+solar_zfrac	AGS05	10		10		0x3FB54C6F83FDD25F	 8.31975648159839348E-002
+solar_zfrac	AGSS09	10		10		0x3FB7E5AE7FE0FDE8	 9.33484136776240314E-002
+solar_zfrac	L09	10		10		0x3FBE28B019003F89	 1.17808347800972282E-001
+solar_zfrac	A09_Prz	10		10		0x3FC00E24F1F5DD22	 1.25431650299767716E-001
+solar_zfrac	MB22_photospheric	10		10		0x3FBFF825C575A668	 1.24880181033995563E-001
+solar_zfrac	AAG21_photospheric	10		10		0x3FBF4FC94E511D72	 1.22311193104101240E-001
+atomic_weight	element_atomic_weight	11		11	na23	0x4036FD61850854EF	 2.29897692818967094E+001
+solar_zfrac	AG89	11		11		0x3F5CD155A16A1FA4	 1.75889360767376383E-003
+solar_zfrac	GN93	11		11		0x3F606B7C5588134D	 2.00437816625013152E-003
+solar_zfrac	GS98	11		11		0x3F6110FA64AC3612	 2.08329110080885619E-003
+solar_zfrac	L03	11		11		0x3F653F2A2FA8794D	 2.59359588132138672E-003
+solar_zfrac	AGS05	11		11		0x3F60C186B94C7AAF	 2.04540551420902923E-003
+solar_zfrac	AGSS09	11		11		0x3F61F4457634B7D5	 2.19167296167819626E-003
+solar_zfrac	L09	11		11		0x3F63510BD31409A8	 2.35798177220765751E-003
+solar_zfrac	A09_Prz	11		11		0x3F60B0BBE5196D85	 2.03739832140365168E-003
+solar_zfrac	MB22_photospheric	11		11		0x3F603D1DEC8FFB7D	 1.98226780457794053E-003
+solar_zfrac	AAG21_photospheric	11		11		0x3F60A77C9CAEF990	 2.03298891344089877E-003
+atomic_weight	element_atomic_weight	12		12	mg24	0x4037FC2BB164665D	 2.39850417013279760E+001
+solar_zfrac	AG89	12		12		0x3FA1CCE8CC1E326A	 3.47664593856265719E-002
+solar_zfrac	GN93	12		12		0x3FA30A1C876AC851	 3.71865191749668547E-002
+solar_zfrac	GS98	12		12		0x3FA44002504C9989	 3.95508502027040534E-002
+solar_zfrac	L03	12		12		0x3FA8A2EE688C7E2D	 4.81180670378730038E-002
+solar_zfrac	AGS05	12		12		0x3FA90798EC8F63A9	 4.88860882539435340E-002
+solar_zfrac	AGSS09	12		12		0x3FAAD1CE63CF5366	 5.23819443548408231E-002
+solar_zfrac	L09	12		12		0x3FA6B33FC0F1395A	 4.43363116288419540E-002
+solar_zfrac	A09_Prz	12		12		0x3FA6BCEBE1213D6C	 4.44101059261992892E-002
+solar_zfrac	MB22_photospheric	12		12		0x3FA344A00E18837D	 3.76329438406690434E-002
+solar_zfrac	AAG21_photospheric	12		12		0x3FA7379DE6A0899E	 4.53461975123616717E-002
+atomic_weight	element_atomic_weight	13		13	al27	0x403AFB461D984E91	 2.69815386292307871E+001
+solar_zfrac	AG89	13		13		0x3F690C5D654BDE25	 3.05765382142532622E-003
+solar_zfrac	GN93	13		13		0x3F6A99EA28ECE935	 3.24722036694171734E-003
+solar_zfrac	GS98	13		13		0x3F6DA03CFD037176	 3.61644660743659207E-003
+solar_zfrac	L03	13		13		0x3F72058A52201BDD	 4.39981490672544402E-003
+solar_zfrac	AGS05	13		13		0x3F6F2ADEE9E27082	 3.80462205710158183E-003
+solar_zfrac	AGSS09	13		13		0x3F71164ABB0100DE	 4.17164985270820736E-003
+solar_zfrac	L09	13		13		0x3F709FB2C5B9BB36	 4.05855019526662163E-003
+solar_zfrac	A09_Prz	13		13		0x3F667D8D97DED38D	 2.74541525774413828E-003
+solar_zfrac	MB22_photospheric	13		13		0x3F6A4ECB56D03347	 3.21140017195490094E-003
+solar_zfrac	AAG21_photospheric	13		13		0x3F6FB328A1A4320A	 3.86960922072022030E-003
+atomic_weight	element_atomic_weight	14		14	si28	0x403BFA17DB7D7C1A	 2.79769265347823435E+001
+solar_zfrac	AG89	14		14		0x3FA32B1401517BDF	 3.74380351647614004E-002
+solar_zfrac	GN93	14		14		0x3FA4B9D9A2891459	 4.04804240138580476E-002
+solar_zfrac	GS98	14		14		0x3FA68EA510838FD5	 4.40570433291040189E-002
+solar_zfrac	L03	14		14		0x3FAC1526BB9A9BD9	 5.48488716133800971E-002
+solar_zfrac	AGS05	14		14		0x3FABE1A441333C74	 5.44558839406982520E-002
+solar_zfrac	AGSS09	14		14		0x3FA96D8D2D96B84B	 4.96639364385918700E-002
+solar_zfrac	L09	14		14		0x3FA9903188B5B941	 4.99282340414191131E-002
+solar_zfrac	A09_Prz	14		14		0x3FA719973607BEBB	 4.51171163039112075E-002
+solar_zfrac	MB22_photospheric	14		14		0x3FA8A4AAE5DA271F	 4.81313138562440221E-002
+solar_zfrac	AAG21_photospheric	14		14		0x3FA8B2D015E5D362	 4.82392336588535336E-002
+atomic_weight	element_atomic_weight	15		15	p31	0x403EF948713BCE01	 3.09737616320617271E+001
+solar_zfrac	AG89	15		15		0x3F3C266EAEF5ECEF	 4.29536840748047843E-004
+solar_zfrac	GN93	15		15		0x3F375489A54191B1	 3.55990986696387449E-004
+solar_zfrac	GS98	15		15		0x3F3FF75046F3D565	 4.87763499179413786E-004
+solar_zfrac	L03	15		15		0x3F408CEEB985A71C	 5.05081715386188328E-004
+solar_zfrac	AGS05	15		15		0x3F3BF8C09D5E411D	 4.26814103200905310E-004
+solar_zfrac	AGSS09	15		15		0x3F3C9F7C5C882D1B	 4.36752187426407777E-004
+solar_zfrac	L09	15		15		0x3F3DF60507BD00D2	 4.57168796618401545E-004
+solar_zfrac	A09_Prz	15		15		0x3F3A9BB1DC3369D5	 4.06008646860603784E-004
+solar_zfrac	MB22_photospheric	15		15		0x3F3712A787EB504C	 3.52064038378734024E-004
+solar_zfrac	AAG21_photospheric	15		15		0x3F3BCD487DE0C7DE	 4.24223135158217457E-004
+atomic_weight	element_atomic_weight	16		16	s32	0x403FF8D9A52AAB16	 3.19720710019274392E+001
+solar_zfrac	AG89	16		16		0x3F9687459E302119	 2.20003965187355079E-002
+solar_zfrac	GN93	16		16		0x3F9528F61E8560AB	 2.06640678528350712E-002
+solar_zfrac	GS98	16		16		0x3F96815FA2C5B964	 2.19778960321773825E-002
+solar_zfrac	L03	16		16		0x3F9CABB3880A94A1	 2.79987384589232037E-002
+solar_zfrac	AGS05	16		16		0x3F9B2F238A305BE8	 2.65470078557789313E-002
+solar_zfrac	AGSS09	16		16		0x3F97AD1AF3A8FD47	 2.31212817400295000E-002
+solar_zfrac	L09	16		16		0x3F989597DB28504A	 2.40081527245623941E-002
+solar_zfrac	A09_Prz	16		16		0x3F970C00091B9965	 2.25067143973317792E-002
+solar_zfrac	MB22_photospheric	16		16		0x3F94ED34EBD120AB	 2.04361218386856329E-002
+solar_zfrac	AAG21_photospheric	16		16		0x3F96FF3B2CF07CAB	 2.24580045870623017E-002
+atomic_weight	element_atomic_weight	17		17	cl35	0x40417C035D62E89A	 3.49688526852562092E+001
+solar_zfrac	AG89	17		17		0x3F27611780EA4CE6	 1.78369635666620469E-004
+solar_zfrac	GN93	17		17		0x3F31CEC17CD370E1	 2.71723020728987781E-004
+solar_zfrac	GS98	17		17		0x3F32F09A5DC810F4	 2.88999259084001718E-004
+solar_zfrac	L03	17		17		0x3F3794463F89088F	 3.59789991794320343E-004
+solar_zfrac	AGS05	17		17		0x3F45CBC472CC43E8	 6.65160104832304873E-004
+solar_zfrac	AGSS09	17		17		0x3F43E0C3EA693512	 6.06628095576463309E-004
+solar_zfrac	L09	17		17		0x3F355C93F40EC1C3	 3.25952645705587264E-004
+solar_zfrac	A09_Prz	17		17		0x3F427A8F86CA223C	 5.63926774320106915E-004
+solar_zfrac	MB22_photospheric	17		17		0x3F32057BD621547C	 2.74985059268324566E-004
+solar_zfrac	AAG21_photospheric	17		17		0x3F38EEA8D569C5AF	 3.80436152602826644E-004
+atomic_weight	element_atomic_weight	18		18	ar36	0x4041FBD884A34AC7	 3.59675451085400297E+001
+solar_zfrac	AG89	18		18		0x3F74043F5619CF3E	 4.88686314348624022E-003
+solar_zfrac	GN93	18		18		0x3F73E4CA376D70FA	 4.85686293435727036E-003
+solar_zfrac	GS98	18		18		0x3F700CE792AC25C2	 3.91855676822089501E-003
+solar_zfrac	L03	18		18		0x3F7D8E35D2D64742	 7.21570038639801799E-003
+solar_zfrac	AGS05	18		18		0x3F6AD34AC1DE1445	 3.27458001169359187E-003
+solar_zfrac	AGSS09	18		18		0x3F744CFD560611DD	 4.95623549830212246E-003
+solar_zfrac	L09	18		18		0x3F78807826411854	 5.98189290400881826E-003
+solar_zfrac	A09_Prz	18		18		0x3F77C2142B1E7209	 5.80032232565176002E-003
+solar_zfrac	MB22_photospheric	18		18		0x3F7499FAB6747A74	 5.02965864805436993E-003
+solar_zfrac	AAG21_photospheric	18		18		0x3F72D4B60C412162	 4.59738838623766251E-003
+atomic_weight	element_atomic_weight	19		19	k39	0x40437B5ABD96A4FC	 3.89637066827362730E+001
+solar_zfrac	AG89	19		19		0x3F27F919DDFE5064	 1.82899863827248811E-004
+solar_zfrac	GN93	19		19		0x3F2B74612B34B407	 2.09462033674695703E-004
+solar_zfrac	GS98	19		19		0x3F2DE15DF94DBB9D	 2.27968903938583026E-004
+solar_zfrac	L03	19		19		0x3F32998B6AA9F8E6	 2.83810174245403813E-004
+solar_zfrac	AGS05	19		19		0x3F32776DB3707957	 2.81776697592569234E-004
+solar_zfrac	AGSS09	19		19		0x3F2E05219F59E122	 2.29034761719545488E-004
+solar_zfrac	L09	19		19		0x3F3121629997544A	 2.61389324433484852E-004
+solar_zfrac	A09_Prz	19		19		0x3F2BE82A4A170174	 2.12912714273382300E-004
+solar_zfrac	MB22_photospheric	19		19		0x3F2F2CA48CB141EA	 2.37841688746089866E-004
+solar_zfrac	AAG21_photospheric	19		19		0x3F2FF8D8C73A8250	 2.43927442729068803E-004
+atomic_weight	element_atomic_weight	20		20	ca40	0x4043FB362E744AB9	 3.99625909869986984E+001
+solar_zfrac	AG89	20		20		0x3F6B05E0CE621357	 3.29870135743918656E-003
+solar_zfrac	GN93	20		20		0x3F6E9566EF6DD6C1	 3.73334984345316577E-003
+solar_zfrac	GS98	20		20		0x3F6FC9A5DA5465D5	 3.88033288130594034E-003
+solar_zfrac	L03	20		20		0x3F743F7A53D4D78D	 4.94334968725763674E-003
+solar_zfrac	AGS05	20		20		0x3F741A56B19A055C	 4.90793099163630217E-003
+solar_zfrac	AGSS09	20		20		0x3F73A526B1B45C3B	 4.79617228417966290E-003
+solar_zfrac	L09	20		20		0x3F719E645192F26F	 4.30144488308013741E-003
+solar_zfrac	A09_Prz	20		20		0x3F7243248FCF39C9	 4.45856363235325962E-003
+solar_zfrac	MB22_photospheric	20		20		0x3F70F7EA1AE41EC7	 4.14267966539911322E-003
+solar_zfrac	AAG21_photospheric	20		20		0x3F7167106348D17C	 4.24868012901346778E-003
+atomic_weight	element_atomic_weight	21		21	sc45	0x40467A5B52547F42	 4.49559119141181469E+001
+solar_zfrac	AG89	21		21		0x3EC13342543E8840	 2.05042729990812596E-006
+solar_zfrac	GN93	21		21		0x3EC6BF3345E452AF	 2.71163894106427002E-006
+solar_zfrac	GS98	21		21		0x3EC49779339ED5FD	 2.45472110990229952E-006
+solar_zfrac	L03	21		21		0x3EC90D5772814365	 2.98644490118913530E-006
+solar_zfrac	AGS05	21		21		0x3EC973B4C31AD876	 3.03411209120600796E-006
+solar_zfrac	AGSS09	21		21		0x3ECD38F7E22F17D9	 3.48359732657824591E-006
+solar_zfrac	L09	21		21		0x3EC71299CADCD3AB	 2.75047530964375253E-006
+solar_zfrac	A09_Prz	21		21		0x3ECB2A5F9A268DCC	 3.23838249123725425E-006
+solar_zfrac	MB22_photospheric	21		21		0x3EC397D9290FBD52	 2.33568636830826327E-006
+solar_zfrac	AAG21_photospheric	21		21		0x3ECBBCF5CB8651C1	 3.30664223841868197E-006
+atomic_weight	element_atomic_weight	22		22	ti48	0x4047F9564DCDC9FC	 4.79479462866620167E+001
+solar_zfrac	AG89	22		22		0x3F241475E85EABD9	 1.53197663334963039E-004
+solar_zfrac	GN93	22		22		0x3F2AD62144B56FE1	 2.04745827754203850E-004
+solar_zfrac	GS98	22		22		0x3F27BDA4D40ACD83	 1.81127901688432012E-004
+solar_zfrac	L03	22		22		0x3F2D8E5ED16EFE1E	 2.25495409464913346E-004
+solar_zfrac	AGS05	22		22		0x3F2E07237B0F3A80	 2.29094582691453247E-004
+solar_zfrac	AGSS09	22		22		0x3F2EBA20E7C8713B	 2.34428898594604907E-004
+solar_zfrac	L09	22		22		0x3F2B906B071FC3B5	 2.10297646446670116E-004
+solar_zfrac	A09_Prz	22		22		0x3F2C906BF91691D3	 2.17927151010445687E-004
+solar_zfrac	MB22_photospheric	22		22		0x3F2834843EBC5BD1	 1.84670584865569257E-004
+solar_zfrac	AAG21_photospheric	22		22		0x3F2F408EF2B205A8	 2.38435220442351605E-004
+atomic_weight	element_atomic_weight	23		23	v51	0x404978D3AA52E630	 5.09439595131665328E+001
+solar_zfrac	AG89	23		23		0x3EF4DB03E02ACAAB	 1.98893813016613289E-005
+solar_zfrac	GN93	23		23		0x3EF5C8B454431FE5	 2.07748428387165758E-005
+solar_zfrac	GS98	23		23		0x3EF842CE2DD31968	 2.31370530528128267E-005
+solar_zfrac	L03	23		23		0x3EFE342665F254C2	 2.88045033554798125E-005
+solar_zfrac	AGS05	23		23		0x3F0010E48DF21ECC	 3.06434392252620481E-005
+solar_zfrac	AGSS09	23		23		0x3EF8F130374AEE32	 2.37866801906362225E-005
+solar_zfrac	L09	23		23		0x3EFB3D8C1AF0F745	 2.59784880507409658E-005
+solar_zfrac	A09_Prz	23		23		0x3EF72FBA11E46266	 2.21123055946535738E-005
+solar_zfrac	MB22_photospheric	23		23		0x3EF2562F9AB77B73	 1.74872053956237002E-005
+solar_zfrac	AAG21_photospheric	23		23		0x3EF69C0F2EE40356	 2.15622011916523151E-005
+atomic_weight	element_atomic_weight	24		24	cr52	0x4049F8628C8EBFC2	 5.19405074784294953E+001
+solar_zfrac	AG89	24		24		0x3F4EA5BCEEAC7964	 9.35284854992873577E-004
+solar_zfrac	GN93	24		24		0x3F503B624185754C	 9.90720704144481927E-004
+solar_zfrac	GS98	24		24		0x3F5213DF818E309A	 1.10337092175697435E-003
+solar_zfrac	L03	24		24		0x3F557E2AD1608D07	 1.31181889947457205E-003
+solar_zfrac	AGS05	24		24		0x3F56583226CFDC53	 1.36380097978674032E-003
+solar_zfrac	AGSS09	24		24		0x3F5460D6284A4634	 1.24379075819937030E-003
+solar_zfrac	L09	24		24		0x3F53E0EC22A2143F	 1.21329364859092104E-003
+solar_zfrac	A09_Prz	24		24		0x3F52F19DE730C90B	 1.15623874877407678E-003
+solar_zfrac	MB22_photospheric	24		24		0x3F54AE1ECD88DFA0	 1.26221664517165572E-003
+solar_zfrac	AAG21_photospheric	24		24		0x3F52E71F006F6F8C	 1.15373637685587099E-003
+atomic_weight	element_atomic_weight	25		25	mn55	0x404B7811DD06BDFF	 5.49380451472206843E+001
+solar_zfrac	AG89	25		25		0x3F46EE3B6DB80E72	 6.99786203256681652E-004
+solar_zfrac	GN93	25		25		0x3F420543291851F4	 5.49943726755373983E-004
+solar_zfrac	GS98	25		25		0x3F4A74F58276F402	 8.07399633167116488E-004
+solar_zfrac	L03	25		25		0x3F501808B52A60EE	 9.82292655555435084E-004
+solar_zfrac	AGS05	25		25		0x3F4A94AEE7117A0F	 8.11181451478239462E-004
+solar_zfrac	AGSS09	25		25		0x3F4A94A02BEB3924	 8.11174591797390616E-004
+solar_zfrac	L09	25		25		0x3F4D863BC7500C36	 9.01011646988420260E-004
+solar_zfrac	A09_Prz	25		25		0x3F48B5A3B21B09FE	 7.54074983170760276E-004
+solar_zfrac	MB22_photospheric	25		25		0x3F4A5C3E9EF6A91E	 8.04453446041439790E-004
+solar_zfrac	AAG21_photospheric	25		25		0x3F493AF9344B9E2F	 7.69969636704231452E-004
+atomic_weight	element_atomic_weight	26		26	fe56	0x404BF7AC080A18D3	 5.59349374818135843E+001
+solar_zfrac	AG89	26		26		0x3FB1273FB4BA14AF	 6.70051399448137047E-002
+solar_zfrac	GN93	26		26		0x3FB2773ECB885D3F	 7.21320387750567921E-002
+solar_zfrac	GS98	26		26		0x3FB3A3CE1A823891	 7.67182173460432409E-002
+solar_zfrac	L03	26		26		0x3FB7E4E43E649ABE	 9.33363582922579205E-002
+solar_zfrac	AGS05	26		26		0x3FB846863EC9ED78	 9.48261168759269024E-002
+solar_zfrac	AGSS09	26		26		0x3FB8D739B98FD5A1	 9.70340803176754779E-002
+solar_zfrac	L09	26		26		0x3FB590B94E1C6B6D	 8.42395606709211570E-002
+solar_zfrac	A09_Prz	26		26		0x3FB82E323E57100C	 9.44548990437967251E-002
+solar_zfrac	MB22_photospheric	26		26		0x3FB40624DD594435	 7.82187500383465101E-002
+solar_zfrac	AAG21_photospheric	26		26		0x3FB6014ECF14C1CE	 8.59574561661766434E-002
+atomic_weight	element_atomic_weight	27		27	co59	0x404D7772EF81B39C	 5.89331950553234662E+001
+solar_zfrac	AG89	27		27		0x3F272E903E86DF9D	 1.76863773288846263E-004
+solar_zfrac	GN93	27		27		0x3F2A336941AAAFAE	 1.99896429724841782E-004
+solar_zfrac	GS98	27		27		0x3F2B3B7BDC4A4214	 2.07766408625534847E-004
+solar_zfrac	L03	27		27		0x3F31C018CA5622A2	 2.70849277818766454E-004
+solar_zfrac	AGS05	27		27		0x3F3352CDCADDBB89	 2.94852487846713129E-004
+solar_zfrac	AGSS09	27		27		0x3F34B48D103F2714	 3.15937461206604016E-004
+solar_zfrac	L09	27		27		0x3F30251B2FB3EEAF	 2.46352326669567240E-004
+solar_zfrac	A09_Prz	27		27		0x3F333F7042B02E00	 2.93698222493005145E-004
+solar_zfrac	MB22_photospheric	27		27		0x3F2E719737008D1A	 2.32267102092988825E-004
+solar_zfrac	AAG21_photospheric	27		27		0x3F31EC99D0AE73E4	 2.73501923112649684E-004
+atomic_weight	element_atomic_weight	28		28	ni58	0x404CF7B9510DCCFC	 5.79353429143320398E+001
+solar_zfrac	AG89	28		28		0x3F6FA99D1F55D982	 3.86505783051943694E-003
+solar_zfrac	GN93	28		28		0x3F71356EB47C5B52	 4.20134777211596429E-003
+solar_zfrac	GS98	28		28		0x3F724D8801956F3C	 4.46847083489015570E-003
+solar_zfrac	L03	28		28		0x3F76447A161F5D3E	 5.43639841085702229E-003
+solar_zfrac	AGS05	28		28		0x3F783DAA2835D389	 5.91818301778780035E-003
+solar_zfrac	AGSS09	28		28		0x3F759AC1F83447D6	 5.27454156260095085E-003
+solar_zfrac	L09	28		28		0x3F74FE84EBBA42CE	 5.12554094497437267E-003
+solar_zfrac	A09_Prz	28		28		0x3F741570CDF79B60	 4.90325989037540544E-003
+solar_zfrac	MB22_photospheric	28		28		0x3F723C6F10F67014	 4.45216546304651531E-003
+solar_zfrac	AAG21_photospheric	28		28		0x3F740A50384C02D7	 4.89264808561592265E-003
+atomic_weight	element_atomic_weight	29		29	cu63	0x404F76FD0CDE48A9	 6.29295974812860734E+001
+solar_zfrac	AG89	29		29		0x3F0732344547BF48	 4.42430688599713983E-005
+solar_zfrac	GN93	29		29		0x3F05D21D7D5B0068	 4.16198014767672872E-005
+solar_zfrac	GS98	29		29		0x3F0BE6FE0816F5BC	 5.32194399158569364E-005
+solar_zfrac	L03	29		29		0x3F10F920AB69B40C	 6.47474470071991953E-005
+solar_zfrac	AGS05	29		29		0x3F1017D5578EA5C1	 6.13903010974392382E-005
+solar_zfrac	AGSS09	29		29		0x3F0C0863979CBAAA	 5.34682648790548305E-005
+solar_zfrac	L09	29		29		0x3F1007D548324CF1	 6.11518790257119992E-005
+solar_zfrac	A09_Prz	29		29		0x3F0A0F3BE11DBE3F	 4.97045658808229035E-005
+solar_zfrac	MB22_photospheric	29		29		0x3F0698DB2191E3A6	 4.31005357279309339E-005
+solar_zfrac	AAG21_photospheric	29		29		0x3F0A9BDA3C37D4F9	 5.07522559266923798E-005
+atomic_weight	element_atomic_weight	30		30	zn64	0x404FF6EE21F15567	 6.39291422298800214E+001
+solar_zfrac	AG89	30		30		0x3F1CD23C5FFACE52	 1.09944281571122405E-004
+solar_zfrac	GN93	30		30		0x3F1B350B0FCC90EE	 1.03787231591715329E-004
+solar_zfrac	GS98	30		30		0x3F20FFC07414CCB5	 1.29692309238293356E-004
+solar_zfrac	L03	30		30		0x3F2435E19F458222	 1.54193679587259303E-004
+solar_zfrac	AGS05	30		30		0x3F2410CF972D693E	 1.53088894502337607E-004
+solar_zfrac	AGSS09	30		30		0x3F20B093BB31CA6A	 1.27332719418743565E-004
+solar_zfrac	L09	30		30		0x3F23C2843E2BA896	 1.50755541731332945E-004
+solar_zfrac	A09_Prz	30		30		0x3F1F07A6606998E4	 1.18369607756105592E-004
+solar_zfrac	MB22_photospheric	30		30		0x3F1AE8362AA88A90	 1.02642351216301062E-004
+solar_zfrac	AAG21_photospheric	30		30		0x3F2036029DDD8016	 1.23679942528376926E-004
+atomic_weight	element_atomic_weight	31		31	ga69	0x40513B3C9907631D	 6.89255735942974326E+001
+solar_zfrac	AG89	31		31		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	31		31		0x3ECFCE742E9F38DA	 3.79162553529938319E-006
+solar_zfrac	GS98	31		31		0x3ED0EA13ACBE4DE7	 4.03269832451337884E-006
+solar_zfrac	L03	31		31		0x3ED49406CB07A35B	 4.90623203617469069E-006
+solar_zfrac	AGS05	31		31		0x3ECA61E824DC1B3B	 3.14503294063534969E-006
+solar_zfrac	AGSS09	31		31		0x3ED163A7687EC46D	 4.14592580704016768E-006
+solar_zfrac	L09	31		31		0x3ED309B5706E7285	 4.53899497801209761E-006
+solar_zfrac	A09_Prz	31		31		0x3ED02A4BDEE4E5E4	 3.85408882968552081E-006
+solar_zfrac	MB22_photospheric	31		31		0x3ECC08EAF19B42E2	 3.34201275795812550E-006
+solar_zfrac	AAG21_photospheric	31		31		0x3ED021571278DC3E	 3.84574767724800820E-006
+atomic_weight	element_atomic_weight	32		32	ge74	0x40527AF493A13952	 7.39211777758075925E+001
+solar_zfrac	AG89	32		32		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	32		32		0x3EE03FE8A2C78AD8	 7.74843382428862064E-006
+solar_zfrac	GS98	32		32		0x3EECAEABE6425764	 1.36767914187642525E-005
+solar_zfrac	L03	32		32		0x3EF2451909825037	 1.74235470643132249E-005
+solar_zfrac	AGS05	32		32		0x3EF1B9E2C655F874	 1.69049420910495396E-005
+solar_zfrac	AGSS09	32		32		0x3EF2FE64233B6AF1	 1.81138186253577116E-005
+solar_zfrac	L09	32		32		0x3EEF01171421284C	 1.47839824685866327E-005
+solar_zfrac	A09_Prz	32		32		0x3EF1A81F0C33441E	 1.68387639519243144E-005
+solar_zfrac	MB22_photospheric	32		32		0x3EEE9F1ACF818584	 1.46014703973930732E-005
+solar_zfrac	AAG21_photospheric	32		32		0x3EF137ABBBCB84E6	 1.64198533977353588E-005
+atomic_weight	element_atomic_weight	33		33	as75	0x4052BAFB6FD4EF98	 7.49215964869930531E+001
+solar_zfrac	AG89	33		33		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	33		33		0x3EA8085CD9E017C2	 7.16229283659974874E-007
+solar_zfrac	GS98	33		33		0x3EA98F882C72D649	 7.61767375309898100E-007
+solar_zfrac	L03	33		33		0x3EADB2A481A5EC3A	 8.85064085395256550E-007
+solar_zfrac	AGS05	33		33		0x3EAD7C2B983CF79C	 8.78722673715076786E-007
+solar_zfrac	AGSS09	33		33		0x3EAB844D85794553	 8.20064779591891930E-007
+solar_zfrac	L09	33		33		0x3EAB469C02A8BC7C	 8.12882722305953897E-007
+solar_zfrac	A09_Prz	33		33		0x3EA99472061B35F1	 7.62339379367723479E-007
+solar_zfrac	MB22_photospheric	33		33		0x3EA62E61C176488B	 6.61050651483997630E-007
+solar_zfrac	AAG21_photospheric	33		33		0x3EAABA394D31597E	 7.96539689660796655E-007
+atomic_weight	element_atomic_weight	34		34	se80	0x4053FAA848DE3652	 7.99165212793389230E+001
+solar_zfrac	AG89	34		34		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	34		34		0x3EE0651EFDA2AB65	 7.81774717880318158E-006
+solar_zfrac	GS98	34		34		0x3EE2AF3C5D902D12	 8.90947096545425320E-006
+solar_zfrac	L03	34		34		0x3EE5B56E892B1477	 1.03515233481710146E-005
+solar_zfrac	AGS05	34		34		0x3EE58D9CFD199790	 1.02773555312287758E-005
+solar_zfrac	AGSS09	34		34		0x3EE41D4AF0EC0910	 9.59130514166910424E-006
+solar_zfrac	L09	34		34		0x3EE3DE7A5F13E259	 9.47430359808756012E-006
+solar_zfrac	A09_Prz	34		34		0x3EE2B2D3D66399DD	 8.91616100457970667E-006
+solar_zfrac	MB22_photospheric	34		34		0x3EE036D28DD76601	 7.73150935178251206E-006
+solar_zfrac	AAG21_photospheric	34		34		0x3EE389935E5BCD31	 9.31616063890600465E-006
+atomic_weight	element_atomic_weight	35		35	br79	0x4053BAC608F3EA96	 7.89183370954509371E+001
+solar_zfrac	AG89	35		35		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	35		35		0x3EB70858261B4FB9	 1.37284964589911319E-006
+solar_zfrac	GS98	35		35		0x3EB87F3C5F462D02	 1.46013587451720733E-006
+solar_zfrac	L03	35		35		0x3EBD1FFE2A3690E5	 1.73598361006507821E-006
+solar_zfrac	AGS05	35		35		0x3EBCEA923DAE379E	 1.72354542968568634E-006
+solar_zfrac	AGSS09	35		35		0x3EB92F50C56BEDEE	 1.50113262059505555E-006
+solar_zfrac	L09	35		35		0x3EEDCDEE80915E99	 1.42118551755132130E-005
+solar_zfrac	A09_Prz	35		35		0x3EB7697B1550D55E	 1.39546599099473569E-006
+solar_zfrac	MB22_photospheric	35		35		0x3EB44D272A3CB5B7	 1.21005647541902217E-006
+solar_zfrac	AAG21_photospheric	35		35		0x3EB8765CBABF979B	 1.45806982753671500E-006
+atomic_weight	element_atomic_weight	36		36	kr84	0x4054FA56202E213B	 8.39115066957937614E+001
+solar_zfrac	AG89	36		36		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	36		36		0x3ED85FBD3DBBFA0B	 5.81120999831745313E-006
+solar_zfrac	GS98	36		36		0x3EDF2AC8D49F9AF9	 7.43082211760478295E-006
+solar_zfrac	L03	36		36		0x3EE2F58B9992BFEC	 9.04043263214023783E-006
+solar_zfrac	AGS05	36		36		0x3EE42B67B7859D6E	 9.61759154512075828E-006
+solar_zfrac	AGSS09	36		36		0x3EE12ABBBD888B5A	 8.18582877665722708E-006
+solar_zfrac	L09	36		36		0x3EE1766CC608457F	 8.32681524890149451E-006
+solar_zfrac	A09_Prz	36		36		0x3EDFEAC3D7933770	 7.60961790398176645E-006
+solar_zfrac	MB22_photospheric	36		36		0x3EDBAD26A0B07311	 6.59856096787700287E-006
+solar_zfrac	AAG21_photospheric	36		36		0x3ED8B8CE593EE3D4	 5.89415994405817232E-006
+atomic_weight	element_atomic_weight	37		37	rb85	0x40553A5AC3617024	 8.49117897464316798E+001
+solar_zfrac	AG89	37		37		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	37		37		0x3EADDD7285F87C7B	 8.90047214544597092E-007
+solar_zfrac	GS98	37		37		0x3EAFC38C2219BAFF	 9.46636706978604508E-007
+solar_zfrac	L03	37		37		0x3EB273D8134CD2F6	 1.09985564940051720E-006
+solar_zfrac	AGS05	37		37		0x3EC10E97B1C17D3F	 2.03335311081657262E-006
+solar_zfrac	AGSS09	37		37		0x3EB9E0BE0B7B10E9	 1.54244302834430435E-006
+solar_zfrac	L09	37		37		0x3EB271FFC8B79779	 1.09942610292945289E-006
+solar_zfrac	A09_Prz	37		37		0x3EB80E6B1889F6D7	 1.43386850673338531E-006
+solar_zfrac	MB22_photospheric	37		37		0x3EB4DC2D0E5D06B3	 1.24335661540223253E-006
+solar_zfrac	AAG21_photospheric	37		37		0x3EAFB80AA043C18B	 9.45297245395465746E-007
+atomic_weight	element_atomic_weight	38		38	sr88	0x4055F9F58C993B0D	 8.79056121345895036E+001
+solar_zfrac	AG89	38		38		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	38		38		0x3ECC106AB21CF62C	 3.34550476646549047E-006
+solar_zfrac	GS98	38		38		0x3ECA9A3B04B1AB0F	 3.17126072029350608E-006
+solar_zfrac	L03	38		38		0x3ED0F1F23E06DD51	 4.04002727843269611E-006
+solar_zfrac	AGS05	38		38		0x3ED2726241DFE476	 4.39806265539146732E-006
+solar_zfrac	AGSS09	38		38		0x3ECDFCEE30CF4881	 3.57484930766602866E-006
+solar_zfrac	L09	38		38		0x3ECE5E6E004FD0DD	 3.62025093858009051E-006
+solar_zfrac	A09_Prz	38		38		0x3ECBE08AA3A7CE6F	 3.32321112960793866E-006
+solar_zfrac	MB22_photospheric	38		38		0x3EC82C571910C42A	 2.88167047603944032E-006
+solar_zfrac	AAG21_photospheric	38		38		0x3ECA9098226E1519	 3.16677348472189681E-006
+atomic_weight	element_atomic_weight	39		39	y89	0x405639F96B2AE17A	 8.89058483046300410E+001
+solar_zfrac	AG89	39		39		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	39		39		0x3EA52417C40A0CDD	 6.30050529152119726E-007
+solar_zfrac	GS98	39		39		0x3EA5F92B201BA76E	 6.54855796447903636E-007
+solar_zfrac	L03	39		39		0x3EAABBA6C4DB45C1	 7.96705885009411059E-007
+solar_zfrac	AGS05	39		39		0x3EAD1A264FB90F10	 8.67311569626292008E-007
+solar_zfrac	AGSS09	39		39		0x3EAA8A8F4DD20DC9	 7.90990863600389895E-007
+solar_zfrac	L09	39		39		0x3EA8913B8429563A	 7.32163023829229976E-007
+solar_zfrac	A09_Prz	39		39		0x3EA8AC483795E6F8	 7.35312013207965893E-007
+solar_zfrac	MB22_photospheric	39		39		0x3EA56510A9439664	 6.37614294277024258E-007
+solar_zfrac	AAG21_photospheric	39		39		0x3EA9C7A52815C55E	 7.68299813254179103E-007
+atomic_weight	element_atomic_weight	40		40	zr90	0x405679E6AD64C852	 8.99047044262127031E+001
+solar_zfrac	AG89	40		40		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	40		40		0x3EB87CD7924CF00C	 1.45957853554725796E-006
+solar_zfrac	GS98	40		40		0x3EBAA6B8A058DEB3	 1.58853856769933131E-006
+solar_zfrac	L03	40		40		0x3EC0F9E709DB3A6C	 2.02371854993799756E-006
+solar_zfrac	AGS05	40		40		0x3EC1A61CF06052D5	 2.10391033573574700E-006
+solar_zfrac	AGSS09	40		40		0x3EBF757A1448C1FC	 1.87509620376221863E-006
+solar_zfrac	L09	40		40		0x3EBD599BB5EB151D	 1.74939824375389788E-006
+solar_zfrac	A09_Prz	40		40		0x3EBD3E9519557DB3	 1.74310580310770031E-006
+solar_zfrac	MB22_photospheric	40		40		0x3EB95BDF67842E49	 1.51150689303964915E-006
+solar_zfrac	AAG21_photospheric	40		40		0x3EBF44A7F3BBB761	 1.86372922333527985E-006
+atomic_weight	element_atomic_weight	41		41	nb93	0x40573A0219277188	 9.29063780675115822E+001
+solar_zfrac	AG89	41		41		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	41		41		0x3E7AC01AEF00E040	 9.96530464821669478E-008
+solar_zfrac	GS98	41		41		0x3E7B2BB2B1CABA5D	 1.01218728019582244E-007
+solar_zfrac	L03	41		41		0x3E828B7AAE5EA938	 1.38169830408050120E-007
+solar_zfrac	AGS05	41		41		0x3E83BA914D79F249	 1.46990862804387325E-007
+solar_zfrac	AGSS09	41		41		0x3E83BA865E74CD2C	 1.46989619789763848E-007
+solar_zfrac	L09	41		41		0x3E814C93B20DD845	 1.28888552299458175E-007
+solar_zfrac	A09_Prz	41		41		0x3E825703141458EF	 1.36642833971959207E-007
+solar_zfrac	MB22_photospheric	41		41		0x3E7FCE698A7A093A	 1.18487693096348165E-007
+solar_zfrac	AAG21_photospheric	41		41		0x3E839BE87FD20D75	 1.46098557172410643E-007
+atomic_weight	element_atomic_weight	42		42	mo98	0x405879F23526140C	 9.79054081794603803E+001
+solar_zfrac	AG89	42		42		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	42		42		0x3E96493598157D9C	 3.32086891393810554E-007
+solar_zfrac	GS98	42		42		0x3E9A9859A0F698AE	 3.96298134720100854E-007
+solar_zfrac	L03	42		42		0x3EA0F0BF9BF40FA3	 5.04863969214432724E-007
+solar_zfrac	AGS05	42		42		0x3EA06FAAB83D9F59	 4.89836893252815568E-007
+solar_zfrac	AGSS09	42		42		0x3E9B5782B2DD690E	 4.07425136175096243E-007
+solar_zfrac	L09	42		42		0x3E9D31D96E86860B	 4.35035288260261795E-007
+solar_zfrac	A09_Prz	42		42		0x3E996ACE5D88266E	 3.78745963953118894E-007
+solar_zfrac	MB22_photospheric	42		42		0x3E960A46665AB679	 3.28423629939986139E-007
+solar_zfrac	AAG21_photospheric	42		42		0x3E9A8EB76D12F173	 3.95737385149527585E-007
+atomic_weight	element_atomic_weight	43		43	tc97	0x40583A01E3E2E4C4	 9.69063653674848524E+001
+solar_zfrac	AG89	43		43		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	43		43		0x3A090C329055F2E1	 3.95182182503978065E-029
+solar_zfrac	GS98	43		43		0x3A0AA3E31AB0402E	 4.20307994664747272E-029
+solar_zfrac	L03	43		43		0x3A115D48C6F907D8	 5.47923591544478354E-029
+solar_zfrac	AGS05	43		43		0x3A12791476A0D801	 5.82904106013211985E-029
+solar_zfrac	AGSS09	43		43		0x3A10D8EF894C8072	 5.31610367437241558E-029
+solar_zfrac	L09	43		43		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	43		43		0x3A0F52AF72F5EB4B	 4.94189639237081843E-029
+solar_zfrac	MB22_photospheric	43		43		0x3A0B2947034EBD61	 4.28528804645069509E-029
+solar_zfrac	AAG21_photospheric	43		43		0x3A105D3608DD741A	 5.16360131098000825E-029
+atomic_weight	element_atomic_weight	44		44	ru102	0x405979E0DBF9F022	 1.01904349321441742E+002
+solar_zfrac	AG89	44		44		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	44		44		0x3E934B3624DEBCED	 2.87499948177290213E-007
+solar_zfrac	GS98	44		44		0x3E940DAB6E4FCBF7	 2.98818902343805709E-007
+solar_zfrac	L03	44		44		0x3E998C09B6852B8F	 3.80680310847654991E-007
+solar_zfrac	AGS05	44		44		0x3E9C75777F177303	 4.24069980102003088E-007
+solar_zfrac	AGSS09	44		44		0x3E9518BED6F73511	 3.14364760858912610E-007
+solar_zfrac	L09	44		44		0x3E957B9C29DA2B98	 3.20119434828771865E-007
+solar_zfrac	A09_Prz	44		44		0x3E939C948436721B	 2.92236226518019936E-007
+solar_zfrac	MB22_photospheric	44		44		0x3E9101847625B97D	 2.53408066217419027E-007
+solar_zfrac	AAG21_photospheric	44		44		0x3E947DD0A398C6F5	 3.05346620518763462E-007
+atomic_weight	element_atomic_weight	45		45	rh103	0x4059B9F3C8515AD8	 1.02905504302452186E+002
+solar_zfrac	AG89	45		45		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	45		45		0x3E6DB3261DCEEE60	 5.53201890749837959E-008
+solar_zfrac	GS98	45		45		0x3E6E2A9ABCFA039F	 5.61893426205959116E-008
+solar_zfrac	L03	45		45		0x3E741EEF9636BEFF	 7.49559823573724125E-008
+solar_zfrac	AGS05	45		45		0x3E75E76C1715D257	 8.15987329006430742E-008
+solar_zfrac	AGSS09	45		45		0x3E68A28464B0DD1B	 4.58859515596181435E-008
+solar_zfrac	L09	45		45		0x3E722D3DCF00E8FE	 6.77135749701640985E-008
+solar_zfrac	A09_Prz	45		45		0x3E66E697EA369B6F	 4.26559812153680916E-008
+solar_zfrac	MB22_photospheric	45		45		0x3E63DBA7F2E44FAB	 3.69884659447806282E-008
+solar_zfrac	AAG21_photospheric	45		45		0x3E61BCF8E18B28EB	 3.30399211927005064E-008
+atomic_weight	element_atomic_weight	46		46	pd106	0x405A79D2B5CA4F9C	 1.05903485724992095E+002
+solar_zfrac	AG89	46		46		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	46		46		0x3E8C63D62A1FAAD5	 2.11521883619037094E-007
+solar_zfrac	GS98	46		46		0x3E8EE5FB2D05762B	 2.30210750472063785E-007
+solar_zfrac	L03	46		46		0x3E9423D216B1BC0B	 3.00108260637333364E-007
+solar_zfrac	AGS05	46		46		0x3E94F01FFF604B50	 3.12000337899708649E-007
+solar_zfrac	AGSS09	46		46		0x3E8CF889C9C53D5E	 2.15849671367992552E-007
+solar_zfrac	L09	46		46		0x3E913BA121835B53	 2.56790629216674168E-007
+solar_zfrac	A09_Prz	46		46		0x3E8AEE7A8C0DAFF6	 2.00655739159157332E-007
+solar_zfrac	MB22_photospheric	46		46		0x3E875A706FFBE166	 1.73995481127024146E-007
+solar_zfrac	AAG21_photospheric	46		46		0x3E8C23C7EE811B78	 2.09657620377756877E-007
+atomic_weight	element_atomic_weight	47		47	ag107	0x405AB9ED1B415B02	 1.06905096830199938E+002
+solar_zfrac	AG89	47		47		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	47		47		0x3E74563ABE150E1A	 7.57606098039090676E-008
+solar_zfrac	GS98	47		47		0x3E75A13E446D6803	 8.05774941053645983E-008
+solar_zfrac	L03	47		47		0x3E7B8E2BA373DF9E	 1.02651690581685635E-007
+solar_zfrac	AGS05	47		47		0x3E6E118F4221CBCC	 5.60071174029470535E-008
+solar_zfrac	AGSS09	47		47		0x3E6B6C32CC3124FC	 5.10786662069018889E-008
+solar_zfrac	L09	47		47		0x3E793B5943DD7D52	 9.39958945934001835E-008
+solar_zfrac	A09_Prz	47		47		0x3E697E09AA489024	 4.74831740908065360E-008
+solar_zfrac	MB22_photospheric	47		47		0x3E661AF38FE8015C	 4.11742906332469286E-008
+solar_zfrac	AAG21_photospheric	47		47		0x3E6BE42BECCEF4CD	 5.19515857897915171E-008
+atomic_weight	element_atomic_weight	48		48	cd114	0x405C79D0A060EBB7	 1.13903358549737149E+002
+solar_zfrac	AG89	48		48		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	48		48		0x3E925AF4E30EB43F	 2.73515271815794347E-007
+solar_zfrac	GS98	48		48		0x3E9313F4B1C97A7E	 2.84283645323868701E-007
+solar_zfrac	L03	48		48		0x3E97C04977329C68	 3.53919282501013184E-007
+solar_zfrac	AGS05	48		48		0x3E9B1315A02C5811	 4.03442214900823248E-007
+solar_zfrac	AGSS09	48		48		0x3E9581827121E748	 3.20462832388233318E-007
+solar_zfrac	L09	48		48		0x3E951D8820ED5D73	 3.14643359302386447E-007
+solar_zfrac	A09_Prz	48		48		0x3E93FDF840BA6FBB	 2.97905047055972868E-007
+solar_zfrac	MB22_photospheric	48		48		0x3E9155F7A04E0525	 2.58323695150123100E-007
+solar_zfrac	AAG21_photospheric	48		48		0x3E94E392DEF2048F	 3.11269757476202055E-007
+atomic_weight	element_atomic_weight	49		49	in115	0x405CB9D9252ECE1B	 1.14903878493984323E+002
+solar_zfrac	AG89	49		49		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	49		49		0x3E609EE6F410C313	 3.09584877806164501E-008
+solar_zfrac	GS98	49		49		0x3E61AD6E238D6546	 3.29268385393184992E-008
+solar_zfrac	L03	49		49		0x3E6601F0A8483551	 4.09923091340206929E-008
+solar_zfrac	AGS05	49		49		0x3E9277264EDBBA11	 2.75156323377874566E-007
+solar_zfrac	AGSS09	49		49		0x3E655A33AC6AB711	 3.97718529684238788E-008
+solar_zfrac	L09	49		49		0x3E6382E0C50346F2	 3.63425206609592532E-008
+solar_zfrac	A09_Prz	49		49		0x3E63D96DD0C1FBE0	 3.69722617807599138E-008
+solar_zfrac	MB22_photospheric	49		49		0x3E6136481284EC95	 3.20599176672192682E-008
+solar_zfrac	AAG21_photospheric	49		49		0x3E64BD64C5929115	 3.86309230795996190E-008
+atomic_weight	element_atomic_weight	50		50	sn120	0x405DF9BD8EC7FCEC	 1.19902194686222799E+002
+solar_zfrac	AG89	50		50		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	50		50		0x3EA6A5C8BB9DAF09	 6.74950903373798060E-007
+solar_zfrac	GS98	50		50		0x3EA81668BC099168	 7.17864502130849355E-007
+solar_zfrac	L03	50		50		0x3EAD4E21B79C908C	 8.73363077167931241E-007
+solar_zfrac	AGS05	50		50		0x3EA8334AD1AF7CF2	 7.21226942498099291E-007
+solar_zfrac	AGSS09	50		50		0x3EA8333D68428F52	 7.21220843509228250E-007
+solar_zfrac	L09	50		50		0x3EA9922977F239BD	 7.62073554387742853E-007
+solar_zfrac	A09_Prz	50		50		0x3EA67F2629F71A80	 6.70453193345906776E-007
+solar_zfrac	MB22_photospheric	50		50		0x3EA381F4B697E7F0	 5.81372984586506255E-007
+solar_zfrac	AAG21_photospheric	50		50		0x3EA672AF57724AF3	 6.69002175340083011E-007
+atomic_weight	element_atomic_weight	51		51	sb121	0x405E39D81DCB1490	 1.20903815697022083E+002
+solar_zfrac	AG89	51		51		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	51		51		0x3E6C5CF969449728	 5.28305409717079690E-008
+solar_zfrac	GS98	51		51		0x3E6E2AA11ECDD38E	 5.61895240118747495E-008
+solar_zfrac	L03	51		51		0x3E7511B59D05E615	 7.84888023515155682E-008
+solar_zfrac	AGS05	51		51		0x3E7385A2EEA54AD9	 7.27251820199888620E-008
+solar_zfrac	AGSS09	51		51		0x3E723806B9D78A0C	 6.78705149508185675E-008
+solar_zfrac	L09	51		51		0x3E723106CBDC826C	 6.77686555453338624E-008
+solar_zfrac	A09_Prz	51		51		0x3E70EFB834375DF0	 6.30930232983833156E-008
+solar_zfrac	MB22_photospheric	51		51		0x3E6D5F4D75E10D39	 5.47101268598813042E-008
+solar_zfrac	AAG21_photospheric	51		51		0x3E71B23ADF2F8380	 6.59235224599542048E-008
+atomic_weight	element_atomic_weight	52		52	te130	0x40603CFFCA54EF5A	 1.29906224408997161E+002
+solar_zfrac	AG89	52		52		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	52		52		0x3EAEE3F7A4CB2DEF	 9.20608565013604691E-007
+solar_zfrac	GS98	52		52		0x3EB06D6116AB3787	 9.79141158086406556E-007
+solar_zfrac	L03	52		52		0x3EB4737E00CAE50D	 1.21898301867616090E-006
+solar_zfrac	AGS05	52		52		0x3EB44DFAF6B27691	 1.21024910518884241E-006
+solar_zfrac	AGSS09	52		52		0x3EB218AA6920AF69	 1.07862652899256001E-006
+solar_zfrac	L09	52		52		0x3EB1E391B63C0B53	 1.06626404144999680E-006
+solar_zfrac	A09_Prz	52		52		0x3EB0D29103110152	 1.00270063919945470E-006
+solar_zfrac	MB22_photospheric	52		52		0x3EAD2CBE47C86E8D	 8.69476152912328486E-007
+solar_zfrac	AAG21_photospheric	52		52		0x3EB193C4DD1E98BB	 1.04768411233464314E-006
+atomic_weight	element_atomic_weight	53		53	i127	0x405FB9E2E16CF960	 1.26904472690982857E+002
+solar_zfrac	AG89	53		53		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	53		53		0x3E867A06AE90057C	 1.67464200090431918E-007
+solar_zfrac	GS98	53		53		0x3E87E7DE7416C9DB	 1.78111628596607816E-007
+solar_zfrac	L03	53		53		0x3E90B24B7AA81D74	 2.48796704710851397E-007
+solar_zfrac	AGS05	53		53		0x3E9093AB7C7673FC	 2.47014096699433666E-007
+solar_zfrac	AGSS09	53		53		0x3E9093A24C9FE6B1	 2.47012007847592427E-007
+solar_zfrac	L09	53		53		0x3E90A85A211461C1	 2.48217959146416517E-007
+solar_zfrac	A09_Prz	53		53		0x3E8ED1D6A1A40690	 2.29624519239346519E-007
+solar_zfrac	MB22_photospheric	53		53		0x3E8AB98CBEB61D19	 1.99115305004663010E-007
+solar_zfrac	AAG21_photospheric	53		53		0x3E9019E5BCF6D511	 2.39926007029990127E-007
+atomic_weight	element_atomic_weight	54		54	xe132	0x40607CEED340908D	 1.31904153467276416E+002
+solar_zfrac	AG89	54		54		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	54		54		0x3EAEA6D07A2F55DC	 9.13489419547104582E-007
+solar_zfrac	GS98	54		54		0x3EAC64D0E39699A9	 8.46201550765148212E-007
+solar_zfrac	L03	54		54		0x3EB74CAA22C1E61A	 1.38875669633413182E-006
+solar_zfrac	AGS05	54		54		0x3EB8C975E0569829	 1.47741764187351265E-006
+solar_zfrac	AGSS09	54		54		0x3EB518D12CDBC4BD	 1.25747571949286914E-006
+solar_zfrac	L09	54		54		0x3EB55D4C726578CE	 1.27342031815791253E-006
+solar_zfrac	A09_Prz	54		54		0x3EB39CA58FB248F1	 1.16896040828047453E-006
+solar_zfrac	MB22_photospheric	54		54		0x3EB101933DDFBAB6	 1.01364570736685782E-006
+solar_zfrac	AAG21_photospheric	54		54		0x3EB391C7E6DD892B	 1.16643050370645890E-006
+atomic_weight	element_atomic_weight	55		55	cs133	0x40609CF9765A226D	 1.32905451942485712E+002
+solar_zfrac	AG89	55		55		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	55		55		0x3E73A0357C56B480	 7.31118624172503643E-008
+solar_zfrac	GS98	55		55		0x3E74DFA65778AD3C	 7.77603384952459613E-008
+solar_zfrac	L03	55		55		0x3E796526F87FD68E	 9.46042161274735160E-008
+solar_zfrac	AGS05	55		55		0x3E7936926EFD2C3A	 9.39263846675322464E-008
+solar_zfrac	AGSS09	55		55		0x3E7787B4C5ED1461	 8.76564611842694424E-008
+solar_zfrac	L09	55		55		0x3E7788CB3793975D	 8.76722888901789444E-008
+solar_zfrac	A09_Prz	55		55		0x3E75DFB09888B385	 8.14862116746948863E-008
+solar_zfrac	MB22_photospheric	55		55		0x3E72F7AEEE0F0D48	 7.06594920482742430E-008
+solar_zfrac	AAG21_photospheric	55		55		0x3E76DAE7A66C8444	 8.51418718692305483E-008
+atomic_weight	element_atomic_weight	56		56	ba138	0x40613CF7C912DFA5	 1.37905247246611140E+002
+solar_zfrac	AG89	56		56		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	56		56		0x3EA97484FD67BB95	 7.58622713812695126E-007
+solar_zfrac	GS98	56		56		0x3EB0A766314D3234	 9.92649977510308506E-007
+solar_zfrac	L03	56		56		0x3EB3CCD65646E069	 1.18018064042097751E-006
+solar_zfrac	AGS05	56		56		0x3EB495B1DD6D27A5	 1.22694642863900390E-006
+solar_zfrac	AGSS09	56		56		0x3EB335EC79CE81A7	 1.14504334833990327E-006
+solar_zfrac	L09	56		56		0x3EB255F831F649D4	 1.09289994285455815E-006
+solar_zfrac	A09_Prz	56		56		0x3EB1DBBEAE04AB2F	 1.06444229437214607E-006
+solar_zfrac	MB22_photospheric	56		56		0x3EAEF8A2446DF19D	 9.23014462069936272E-007
+solar_zfrac	AAG21_photospheric	56		56		0x3EB6F4CD4802D3FE	 1.36829956435863396E-006
+atomic_weight	element_atomic_weight	57		57	la139	0x40615D00D895F706	 1.38906353276157631E+002
+solar_zfrac	AG89	57		57		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	57		57		0x3E767DAC50E18E31	 8.37851709969585731E-008
+solar_zfrac	GS98	57		57		0x3E7AD6F5457B055D	 9.99855996842825750E-008
+solar_zfrac	L03	57		57		0x3E7FE9039FE3437C	 1.18874801532997338E-007
+solar_zfrac	AGS05	57		57		0x3E7E4173B2296D6A	 1.12711159996742477E-007
+solar_zfrac	AGSS09	57		57		0x3E79C0649CDB8ED8	 9.59319443566749303E-008
+solar_zfrac	L09	57		57		0x3E7E4C2CFAC03F25	 1.12867211299541805E-007
+solar_zfrac	A09_Prz	57		57		0x3E77F0589AAFF13F	 8.91791730877666551E-008
+solar_zfrac	MB22_photospheric	57		57		0x3E74C2196E00BD27	 7.73303230345603855E-008
+solar_zfrac	AAG21_photospheric	57		57		0x3E79986DEE18CC94	 9.53503973770412326E-008
+atomic_weight	element_atomic_weight	58		58	ce140	0x40617CF95A9D721F	 1.39905438716422367E+002
+solar_zfrac	AG89	58		58		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	58		58		0x3E8D1CF8DC9628D4	 2.16910036859445871E-007
+solar_zfrac	GS98	58		58		0x3E915F06FD7E1113	 2.58851057470764118E-007
+solar_zfrac	L03	58		58		0x3E95A0550E3688DB	 3.22256950203070990E-007
+solar_zfrac	AGS05	58		58		0x3E9578AA35A48611	 3.19948005549504702E-007
+solar_zfrac	AGSS09	58		58		0x3E9394F9BE476BEE	 2.91793581545177206E-007
+solar_zfrac	L09	58		58		0x3E93A937AD90A649	 2.92971817086351392E-007
+solar_zfrac	A09_Prz	58		58		0x3E92341B19004B5D	 2.71253861151476940E-007
+solar_zfrac	MB22_photospheric	58		58		0x3E8F91E0264008EA	 2.35213536758987382E-007
+solar_zfrac	AAG21_photospheric	58		58		0x3E93052B4316B1C3	 2.83422937642407938E-007
+atomic_weight	element_atomic_weight	59		59	pr141	0x40619D0B7DD71B2A	 1.40907652778748627E+002
+solar_zfrac	AG89	59		59		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	59		59		0x3E5FA4A47AF3F2F9	 2.94699657428746497E-008
+solar_zfrac	GS98	59		59		0x3E64B3CDB0D4B9F0	 3.85611454801717747E-008
+solar_zfrac	L03	59		59		0x3E69C5FF3CBDFD43	 4.80067466604056877E-008
+solar_zfrac	AGS05	59		59		0x3E6756548EA6D07D	 4.34689740482351071E-008
+solar_zfrac	AGSS09	59		59		0x3E65C785B5659F5F	 4.05672639255353418E-008
+solar_zfrac	L09	59		59		0x3E67225A0828BE34	 4.30907798508908556E-008
+solar_zfrac	A09_Prz	59		59		0x3E643F0DE0C634AC	 3.77116827514890850E-008
+solar_zfrac	MB22_photospheric	59		59		0x3E618E677E547436	 3.27010949796478199E-008
+solar_zfrac	AAG21_photospheric	59		59		0x3E66AAE57ADCB675	 4.22216282893915854E-008
+atomic_weight	element_atomic_weight	60		60	nd142	0x4061BD0C11BFDFD4	 1.41907723307375477E+002
+solar_zfrac	AG89	60		60		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	60		60		0x3E888FD4FF800488	 1.82999997155905599E-007
+solar_zfrac	GS98	60		60		0x3E898762C04763A0	 1.90204758733820215E-007
+solar_zfrac	L03	60		60		0x3E8F0F088A6D184F	 2.31405526929751990E-007
+solar_zfrac	AGS05	60		60		0x3E90250CE2E684E1	 2.40575192567562609E-007
+solar_zfrac	AGSS09	60		60		0x3E8B7B8880D4A076	 2.04760965885319308E-007
+solar_zfrac	L09	60		60		0x3E9959C06CCA7A4D	 3.77753264038930203E-007
+solar_zfrac	A09_Prz	60		60		0x3E898C4B090F56A3	 1.90347581723278357E-007
+solar_zfrac	MB22_photospheric	60		60		0x3E8627500E6D63E0	 1.65056923874165139E-007
+solar_zfrac	AAG21_photospheric	60		60		0x3E8AB1B4AF9978BA	 1.98887015123493778E-007
+atomic_weight	element_atomic_weight	61		61	pm145	0x40621D353D7552D5	 1.44912749032161315E+002
+solar_zfrac	AG89	61		61		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	61		61		0x3A12BA5DB30F93B5	 5.90951236464344814E-029
+solar_zfrac	GS98	61		61		0x3A13EB3180AC332A	 6.28524108979739555E-029
+solar_zfrac	L03	61		61		0x3A19F76E4E7FB9A4	 8.19359116495427127E-029
+solar_zfrac	AGS05	61		61		0x3A1B9FD0DDB9259A	 8.71668606124932304E-029
+solar_zfrac	AGSS09	61		61		0x3A193184A8B437F1	 7.94964494511693041E-029
+solar_zfrac	L09	61		61		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	61		61		0x3A176B87473F25BE	 7.39005935198210023E-029
+solar_zfrac	MB22_photospheric	61		61		0x3A144EEDB666FE42	 6.40817420869024919E-029
+solar_zfrac	AAG21_photospheric	61		61		0x3A18788070EE0CC8	 7.72159453140788014E-029
+atomic_weight	element_atomic_weight	62		62	sm152	0x4062FD6E72B6464B	 1.51919732433323901E+002
+solar_zfrac	AG89	62		62		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	62		62		0x3E7104837FEF6C81	 6.33956176299686787E-008
+solar_zfrac	GS98	62		62		0x3E70E43C6304E1CB	 6.29259140392402666E-008
+solar_zfrac	L03	62		62		0x3E748CEB9B51D396	 7.65564667925288756E-008
+solar_zfrac	AGS05	62		62		0x3E7919F8E01A1C10	 9.35102022707724911E-008
+solar_zfrac	AGSS09	62		62		0x3E74672E9E7A5B4A	 7.60073032242026737E-008
+solar_zfrac	L09	62		62		0x3E7328091020C327	 7.13631074518112448E-008
+solar_zfrac	A09_Prz	62		62		0x3E72F784044FB7CB	 7.06570527223334040E-008
+solar_zfrac	MB22_photospheric	62		62		0x3E70726266580E9A	 6.12691564913998126E-008
+solar_zfrac	AAG21_photospheric	62		62		0x3E735DDCA788758F	 7.21463865389723850E-008
+atomic_weight	element_atomic_weight	63		63	eu153	0x40631D7AB810B260	 1.52921230347262281E+002
+solar_zfrac	AG89	63		63		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	63		63		0x3E55AAEE07089943	 2.01796130379954579E-008
+solar_zfrac	GS98	63		63		0x3E5944C9E7850350	 2.35333161579854730E-008
+solar_zfrac	L03	63		63		0x3E5EBE02B276D9E4	 2.86309315402778623E-008
+solar_zfrac	AGS05	63		63		0x3E605A3944C5B44D	 3.04587862456664939E-008
+solar_zfrac	AGSS09	63		63		0x3E5DD3B2BE89E276	 2.77785083013022277E-008
+solar_zfrac	L09	63		63		0x3E5C9270FB052957	 2.66097825452150686E-008
+solar_zfrac	A09_Prz	63		63		0x3E5BBA3634446FC6	 2.58231438603112888E-008
+solar_zfrac	MB22_photospheric	63		63		0x3E580B1A6604B0C7	 2.23921347030266120E-008
+solar_zfrac	AAG21_photospheric	63		63		0x3E5CF8A7698E0000	 2.69816299055918030E-008
+atomic_weight	element_atomic_weight	64		64	gd158	0x4063BD9242624778	 1.57924103919936670E+002
+solar_zfrac	AG89	64		64		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	64		64		0x3E76CA17B28FB105	 8.48972204894981827E-008
+solar_zfrac	GS98	64		64		0x3E769EDE05ACEBC3	 8.42682096714392067E-008
+solar_zfrac	L03	64		64		0x3E7B853E234C9B32	 1.02521774913820328E-007
+solar_zfrac	AGS05	64		64		0x3E80CEB84DF84E58	 1.25225631628620629E-007
+solar_zfrac	AGSS09	64		64		0x3E7B52B47A1FACCD	 1.01786354039508194E-007
+solar_zfrac	L09	64		64		0x3E7AFFBAEED266B5	 1.00578912048261345E-007
+solar_zfrac	A09_Prz	64		64		0x3E796656BD96629B	 9.46214834457319798E-008
+solar_zfrac	MB22_photospheric	64		64		0x3E760666B937A118	 8.20495372127587265E-008
+solar_zfrac	AAG21_photospheric	64		64		0x3E7B284D731A2572	 1.01169317168666477E-007
+atomic_weight	element_atomic_weight	65		65	tb159	0x4063DD9C70D1BADC	 1.58925346765164136E+002
+solar_zfrac	AG89	65		65		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	65		65		0x3E4F286BAF9B92C4	 1.45090246375020386E-008
+solar_zfrac	GS98	65		65		0x3E5091C833AB68E2	 1.54315131600562613E-008
+solar_zfrac	L03	65		65		0x3E53B322DE79035F	 1.83468226429399466E-008
+solar_zfrac	AGS05	65		65		0x3E538F00A7122B3F	 1.82153691614102211E-008
+solar_zfrac	AGSS09	65		65		0x3E52AD9C20E95720	 1.73953953969955095E-008
+solar_zfrac	L09	65		65		0x3E533B6047291ACA	 1.79111378595700487E-008
+solar_zfrac	A09_Prz	65		65		0x3E515D06BB0CF52D	 1.61709114460459927E-008
+solar_zfrac	MB22_photospheric	65		65		0x3E4E1CDEAE0C4879	 1.40223525582067422E-008
+solar_zfrac	AAG21_photospheric	65		65		0x3E52909F96014314	 1.72899431441458796E-008
+atomic_weight	element_atomic_weight	66		66	dy164	0x40647DBBCCB47444	 1.63929174759339844E+002
+solar_zfrac	AG89	66		66		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	66		66		0x3E78C557716CB5BB	 9.22786650258462486E-008
+solar_zfrac	GS98	66		66		0x3E7C3AE3D4C8773F	 1.05165090143592888E-007
+solar_zfrac	L03	66		66		0x3E80C8181DAEA178	 1.25032797307756435E-007
+solar_zfrac	AGS05	66		66		0x3E8244D29F9B193B	 1.36113456330845811E-007
+solar_zfrac	AGSS09	66		66		0x3E7E63F52936107B	 1.13213284349808812E-007
+solar_zfrac	L09	66		66		0x3E7F5767842FF4CA	 1.16755900100813145E-007
+solar_zfrac	A09_Prz	66		66		0x3E7C40510ABEEDC1	 1.05244057634527119E-007
+solar_zfrac	MB22_photospheric	66		66		0x3E787F63D8C4C5F9	 9.12607360278640696E-008
+solar_zfrac	AAG21_photospheric	66		66		0x3E7D84C669395176	 1.09965549826873509E-007
+atomic_weight	element_atomic_weight	67		67	ho165	0x40649DC532CE24B9	 1.64930322077392503E+002
+solar_zfrac	AG89	67		67		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	67		67		0x3E575E897863387C	 2.17643427939718044E-008
+solar_zfrac	GS98	67		67		0x3E58DAE89D29596A	 2.31481268132283424E-008
+solar_zfrac	L03	67		67		0x3E5EF182DA12339D	 2.88182896474642489E-008
+solar_zfrac	AGS05	67		67		0x3E613C331C842EF9	 3.21029776669081441E-008
+solar_zfrac	AGSS09	67		67		0x3E5D56B7E91EBF4B	 2.73238343684371276E-008
+solar_zfrac	L09	67		67		0x3E5CA557AAFAB88D	 2.66785444280258922E-008
+solar_zfrac	A09_Prz	67		67		0x3E5B46078706077A	 2.54004750024101380E-008
+solar_zfrac	MB22_photospheric	67		67		0x3E57A65B8094D2EE	 2.20256240236107199E-008
+solar_zfrac	AAG21_photospheric	67		67		0x3E5C7F4269043F83	 2.65399991437372869E-008
+atomic_weight	element_atomic_weight	68		68	er166	0x4064BDC4F5F8773C	 1.65930293069157301E+002
+solar_zfrac	AG89	68		68		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	68		68		0x3E6EEB8A58326D7C	 5.75931365039953457E-008
+solar_zfrac	GS98	68		68		0x3E720785C0DC2226	 6.71646917771209359E-008
+solar_zfrac	L03	68		68		0x3E767219BBB760B5	 8.36167676690634259E-008
+solar_zfrac	AGS05	68		68		0x3E76CDD0A8CC3971	 8.49513900997304031E-008
+solar_zfrac	AGSS09	68		68		0x3E7452EA06AF1A7A	 7.57123658621234320E-008
+solar_zfrac	L09	68		68		0x3E74F50985B80A59	 7.80715664825199813E-008
+solar_zfrac	A09_Prz	68		68		0x3E72E4ACA7D13958	 7.03828763753480682E-008
+solar_zfrac	MB22_photospheric	68		68		0x3E70620BE5C7BA14	 6.10314087668280163E-008
+solar_zfrac	AAG21_photospheric	68		68		0x3E74335FAA2A685E	 7.52533915550424075E-008
+atomic_weight	element_atomic_weight	69		69	tm169	0x40651DE513335ED6	 1.68934213257153431E+002
+solar_zfrac	AG89	69		69		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	69		69		0x3E44E5BCDECDB619	 9.73111632395106784E-009
+solar_zfrac	GS98	69		69		0x3E4639E0379F10FD	 1.03498238763031483E-008
+solar_zfrac	L03	69		69		0x3E4A6CCD82B37BDA	 1.23051045658769835E-008
+solar_zfrac	AGS05	69		69		0x3E45D267241BEC58	 1.01616076694531507E-008
+solar_zfrac	AGSS09	69		69		0x3E490DFE95E87B94	 1.16669879842750027E-008
+solar_zfrac	L09	69		69		0x3E4A2E3B05C62BFB	 1.21912863630421361E-008
+solar_zfrac	A09_Prz	69		69		0x3E474A81592702D0	 1.08457338985453362E-008
+solar_zfrac	MB22_photospheric	69		69		0x3E44324B04FCE8D6	 9.40470826182670512E-009
+solar_zfrac	AAG21_photospheric	69		69		0x3E48E71CC21A0EEE	 1.15962617869777659E-008
+atomic_weight	element_atomic_weight	70		70	yb174	0x4065BE0B2885299F	 1.73938862094958466E+002
+solar_zfrac	AG89	70		70		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	70		70		0x3E76E45291A6A2DD	 8.52789167395779027E-008
+solar_zfrac	GS98	70		70		0x3E727827FBE1DDEC	 6.88037280221581746E-008
+solar_zfrac	L03	70		70		0x3E76FE52F1E73FE2	 8.56572879078406678E-008
+solar_zfrac	AGS05	70		70		0x3E80E2109C4A1705	 1.25788643629848873E-007
+solar_zfrac	AGSS09	70		70		0x3E71B8772648AB88	 6.60142603434426787E-008
+solar_zfrac	L09	70		70		0x3E7529909270E2AF	 7.88359427608040602E-008
+solar_zfrac	A09_Prz	70		70		0x3E7079234B869D80	 6.13674328077886154E-008
+solar_zfrac	MB22_photospheric	70		70		0x3E6C91A66C9F2B65	 5.32138080957262780E-008
+solar_zfrac	AAG21_photospheric	70		70		0x3E719CF70B6FF920	 6.56140767135482629E-008
+atomic_weight	element_atomic_weight	71		71	lu175	0x4065DE1ACD84176E	 1.74940771825782065E+002
+solar_zfrac	AG89	71		71		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	71		71		0x3E44AA9CB19AD039	 9.62356732094714966E-009
+solar_zfrac	GS98	71		71		0x3E45FAFDAD7B8FBD	 1.02354368725816053E-008
+solar_zfrac	L03	71		71		0x3E4A2209A5B87B03	 1.21691076582393923E-008
+solar_zfrac	AGS05	71		71		0x3E49F21AA7245B45	 1.20819169985857861E-008
+solar_zfrac	AGSS09	71		71		0x3E49F20C46180235	 1.20818148289731829E-008
+solar_zfrac	L09	71		71		0x3E4971E7312CD84B	 1.18487207038990674E-008
+solar_zfrac	A09_Prz	71		71		0x3E481E8179B237BB	 1.12313605553682993E-008
+solar_zfrac	MB22_photospheric	71		71		0x3E44EA203E90D6D7	 9.73909837680914647E-009
+solar_zfrac	AAG21_photospheric	71		71		0x3E493382260DA22C	 1.17352254040208269E-008
+atomic_weight	element_atomic_weight	72		72	hf180	0x40667E4A2323BB5E	 1.79946549958981393E+002
+solar_zfrac	AG89	72		72		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	72		72		0x3E6DE2A6C2E87663	 5.56658153914098495E-008
+solar_zfrac	GS98	72		72		0x3E67901A3AF89629	 4.38893218403003951E-008
+solar_zfrac	L03	72		72		0x3E701518BEBE7A05	 5.99116415909260725E-008
+solar_zfrac	AGS05	72		72		0x3E760A74B9C22655	 8.21085408016835939E-008
+solar_zfrac	AGSS09	72		72		0x3E72C277E175C0C7	 6.98851113556326451E-008
+solar_zfrac	L09	72		72		0x3E6A88D436B79413	 4.94243355927518539E-008
+solar_zfrac	A09_Prz	72		72		0x3E71706A9C62B7DA	 6.49658097064116041E-008
+solar_zfrac	MB22_photospheric	72		72		0x3E6E3E7F61BF1D92	 5.63340842581522236E-008
+solar_zfrac	AAG21_photospheric	72		72		0x3E7238B354B2E8B7	 6.78803264040047531E-008
+atomic_weight	element_atomic_weight	73		73	ta181	0x40669E55FB395C21	 1.80947995769530309E+002
+solar_zfrac	AG89	73		73		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	73		73		0x3E377E7CE5C41ED7	 5.47014486160368156E-009
+solar_zfrac	GS98	73		73		0x3E38FCE41781FC16	 5.81793845749402039E-009
+solar_zfrac	L03	73		73		0x3E3FD55191CB5193	 7.41176211785673325E-009
+solar_zfrac	AGS05	73		73		0x3E3F9AEDEF2632BC	 7.35865744934687878E-009
+solar_zfrac	AGSS09	73		73		0x3E402BA922C21A44	 7.52999892323395153E-009
+solar_zfrac	L09	73		73		0x3E3D0290861A593D	 6.75442110718743838E-009
+solar_zfrac	A09_Prz	73		73		0x3E3E10878940F981	 6.99995274597030492E-009
+solar_zfrac	MB22_photospheric	73		73		0x3E3A11ECC9153049	 6.06989937594293348E-009
+solar_zfrac	AAG21_photospheric	73		73		0x3E3D510E9E76A92D	 6.82580967392042045E-009
+atomic_weight	element_atomic_weight	74		74	w184	0x4066FE6E07410949	 1.83950931193374601E+002
+solar_zfrac	AG89	74		74		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	74		74		0x3E63B999500F7038	 3.67406674040344852E-008
+solar_zfrac	GS98	74		74		0x3E64FAA76E0A7B4E	 3.90766510306388404E-008
+solar_zfrac	L03	74		74		0x3E68F146186DF535	 4.64589815984431734E-008
+solar_zfrac	AGS05	74		74		0x3E8321C019FFBE49	 1.42543297165341652E-007
+solar_zfrac	AGSS09	74		74		0x3E732D56A347541B	 7.14402766452131516E-008
+solar_zfrac	L09	74		74		0x3E680CA33FD2DC81	 4.47954348974019115E-008
+solar_zfrac	A09_Prz	74		74		0x3E71D3C38CE4A35E	 6.64115049382724777E-008
+solar_zfrac	MB22_photospheric	74		74		0x3E6EEACAEE979243	 5.75876962329941485E-008
+solar_zfrac	AAG21_photospheric	74		74		0x3E703931B2CD5CD2	 6.04369289729950355E-008
+atomic_weight	element_atomic_weight	75		75	re187	0x40675E95878D9956	 1.86955753113327489E+002
+solar_zfrac	AG89	75		75		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	75		75		0x3E4F3272E8EB42AF	 1.45272658602365118E-008
+solar_zfrac	GS98	75		75		0x3E50971D6D1DD186	 1.54509141656865758E-008
+solar_zfrac	L03	75		75		0x3E54A7737B96574A	 1.92356350618577379E-008
+solar_zfrac	AGS05	75		75		0x3E54819123AA27FF	 1.90978133121451505E-008
+solar_zfrac	AGSS09	75		75		0x3E540A0761CA1790	 1.86629361847668893E-008
+solar_zfrac	L09	75		75		0x3E54A61C907A9BAD	 1.92307618984109931E-008
+solar_zfrac	A09_Prz	75		75		0x3E52A0EB6AC3A813	 1.73492284296796395E-008
+solar_zfrac	MB22_photospheric	75		75		0x3E50274B3EE78D4F	 1.50441116733290829E-008
+solar_zfrac	AAG21_photospheric	75		75		0x3E5376DD47CC49EE	 1.81275550014127805E-008
+atomic_weight	element_atomic_weight	76		76	os192	0x4067FEC47329470C	 1.91961480694408579E+002
+solar_zfrac	AG89	76		76		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	76		76		0x3E8D9CB1C4E1F0E2	 2.20627244865748398E-007
+solar_zfrac	GS98	76		76		0x3E8B6E4C6971B790	 2.04375784493485565E-007
+solar_zfrac	L03	76		76		0x3E911335AD2A9103	 2.54437890460113184E-007
+solar_zfrac	AGS05	76		76		0x3E95D6DC9BC368D1	 3.25430985060498054E-007
+solar_zfrac	AGSS09	76		76		0x3E91C062761005C2	 2.64517998671632044E-007
+solar_zfrac	L09	76		76		0x3E8EB7A91B44E0A3	 2.28862644066764125E-007
+solar_zfrac	A09_Prz	76		76		0x3E90807FE6D098AD	 2.45898241160018258E-007
+solar_zfrac	MB22_photospheric	76		76		0x3E8C9E6AD6A6F011	 2.13226808055511362E-007
+solar_zfrac	AAG21_photospheric	76		76		0x3E8EBBFFEEF3519E	 2.28988930462065867E-007
+atomic_weight	element_atomic_weight	77		77	ir193	0x40681ED04B18DDB9	 1.92962926434103593E+002
+solar_zfrac	AG89	77		77		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	77		77		0x3E88C23DCC33C9C5	 1.84467103015916182E-007
+solar_zfrac	GS98	77		77		0x3E8A553A962EF39D	 1.96195581640259295E-007
+solar_zfrac	L03	77		77		0x3E9064402C796D6C	 2.44253936609274098E-007
+solar_zfrac	AGS05	77		77		0x3E92AF6B967B6F4F	 2.78431704787400477E-007
+solar_zfrac	AGSS09	77		77		0x3E910A7E867A4800	 2.53930585427807227E-007
+solar_zfrac	L09	77		77		0x3E8EC3A69C158043	 2.29211606177054769E-007
+solar_zfrac	A09_Prz	77		77		0x3E8FAED3520DEA1B	 2.36056089366322571E-007
+solar_zfrac	MB22_photospheric	77		77		0x3E8B792CDDBD9FB4	 2.04692340295728193E-007
+solar_zfrac	AAG21_photospheric	77		77		0x3E8CD526CC41599C	 2.14819783408547940E-007
+atomic_weight	element_atomic_weight	78		78	pt195	0x40685EDF91AA5493	 1.94964791138340473E+002
+solar_zfrac	AG89	78		78		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	78		78		0x3E9A21EC2E335B38	 3.89404745071973435E-007
+solar_zfrac	GS98	78		78		0x3E9BCB45216E2253	 4.14163225874918380E-007
+solar_zfrac	L03	78		78		0x3EA14D150B36502E	 5.15613029982661688E-007
+solar_zfrac	AGS05	78		78		0x3EA12D59230DA478	 5.11918704854414209E-007
+solar_zfrac	AGSS09	78		78		0x3E9DEBCBA9BD01D8	 4.45858782550265239E-007
+solar_zfrac	L09	78		78		0x3E9DA4EDC92DC203	 4.41733797255087554E-007
+solar_zfrac	A09_Prz	78		78		0x3E9BD09CE288E009	 4.14474217200460964E-007
+solar_zfrac	MB22_photospheric	78		78		0x3E981E8723177E2C	 3.59404825093684526E-007
+solar_zfrac	AAG21_photospheric	78		78		0x3E9C66B41D6A8203	 4.23210648229185368E-007
+atomic_weight	element_atomic_weight	79		79	au197	0x40689EEE2168EB54	 1.96966568665428554E+002
+solar_zfrac	AG89	79		79		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	79		79		0x3E6FF7A8259218CA	 5.95439401752318743E-008
+solar_zfrac	GS98	79		79		0x3E703C1DD089A3E4	 6.04794544529012651E-008
+solar_zfrac	L03	79		79		0x3E74362994EA3EFB	 7.52939730375209461E-008
+solar_zfrac	AGS05	79		79		0x3E8045B133F5A8C4	 1.21237599497273156E-007
+solar_zfrac	AGSS09	79		79		0x3E7820169E258701	 8.98739141212059880E-008
+solar_zfrac	L09	79		79		0x3E72527B65E00C7F	 6.82554967823968795E-008
+solar_zfrac	A09_Prz	79		79		0x3E766D587CED35E9	 8.35475752861922446E-008
+solar_zfrac	MB22_photospheric	79		79		0x3E73728498910018	 7.24469712146475332E-008
+solar_zfrac	AAG21_photospheric	79		79		0x3E76E65D1D3E0A50	 8.53086199997454511E-008
+atomic_weight	element_atomic_weight	80		80	hg202	0x40693F0F81F0583B	 2.01970643014357705E+002
+solar_zfrac	AG89	80		80		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	80		80		0x3E8059D8549FBE49	 1.21824124398982501E-007
+solar_zfrac	GS98	80		80		0x3E7FB88331950C4D	 1.18169009151673819E-007
+solar_zfrac	L03	80		80		0x3E86279A42A8A0D7	 1.65065359895557249E-007
+solar_zfrac	AGS05	80		80		0x3E85FEF74C8AADD3	 1.63882680111677658E-007
+solar_zfrac	AGSS09	80		80		0x3E85FEEB1BDD85DA	 1.63881294252964899E-007
+solar_zfrac	L09	80		80		0x3E85E9978284ABC5	 1.63260609706060043E-007
+solar_zfrac	A09_Prz	80		80		0x3E84728D0812B005	 1.52345482039794409E-007
+solar_zfrac	MB22_photospheric	80		80		0x3E81BB0F0EFC8EF6	 1.32103998401048100E-007
+solar_zfrac	AAG21_photospheric	80		80		0x3E855D628E333ED3	 1.59180053227537753E-007
+atomic_weight	element_atomic_weight	81		81	tl205	0x40699F2E82AC333E	 2.04974427543953368E+002
+solar_zfrac	AG89	81		81		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	81		81		0x3E6E5705CD11976B	 5.65125276651109126E-008
+solar_zfrac	GS98	81		81		0x3E70226D1E9A79B2	 6.01056126211351012E-008
+solar_zfrac	L03	81		81		0x3E74162DEABA146F	 7.48285581779471558E-008
+solar_zfrac	AGS05	81		81		0x3E7A4A24C7EA63B3	 9.79364802401647226E-008
+solar_zfrac	AGSS09	81		81		0x3E77F9E97DE6521D	 8.93183762284289638E-008
+solar_zfrac	L09	81		81		0x3E71D767AA9D237A	 6.64644896039729048E-008
+solar_zfrac	A09_Prz	81		81		0x3E7649DB4E051DBA	 8.30311424104801169E-008
+solar_zfrac	MB22_photospheric	81		81		0x3E7353BE8589F71E	 7.19991545359126481E-008
+solar_zfrac	AAG21_photospheric	81		81		0x3E7862CEA58C3EAC	 9.08448013587540119E-008
+atomic_weight	element_atomic_weight	82		82	pb208	0x4069FF40BBD9E4EA	 2.07976652074408150E+002
+solar_zfrac	AG89	82		82		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	82		82		0x3EB056576E967812	 9.73777270686218897E-007
+solar_zfrac	GS98	82		82		0x3EB16041946B7B40	 1.03569034742125650E-006
+solar_zfrac	L03	82		82		0x3EB622DB02684F8E	 1.31941761483554355E-006
+solar_zfrac	AGS05	82		82		0x3EB4FD07A487868C	 1.25100599934099240E-006
+solar_zfrac	AGSS09	82		82		0x3EA58731445B57EB	 6.41587242634518645E-007
+solar_zfrac	L09	82		82		0x3EB4756651209C4C	 1.21942713749726615E-006
+solar_zfrac	A09_Prz	82		82		0x3EA40340ABC3C38B	 5.96425102665247840E-007
+solar_zfrac	MB22_photospheric	82		82		0x3EA15A8C5AB81137	 5.17180685333707184E-007
+solar_zfrac	AAG21_photospheric	82		82		0x3EB0920A720A735C	 9.87677090481123601E-007
+atomic_weight	element_atomic_weight	83		83	bi209	0x406A1F5F6D2BFE6E	 2.08980398736882705E+002
+solar_zfrac	AG89	83		83		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	83		83		0x3E677709F49BAFD0	 4.37069603407448865E-008
+solar_zfrac	GS98	83		83		0x3E68F4F7E7E30249	 4.64858631462343318E-008
+solar_zfrac	L03	83		83		0x3E6E5CE66F4C6EBF	 5.65552919272255096E-008
+solar_zfrac	AGS05	83		83		0x3E6E25353BBFD35E	 5.61500778927602703E-008
+solar_zfrac	AGSS09	83		83		0x3E6B7E1E268EBA7B	 5.12090466206519508E-008
+solar_zfrac	L09	83		83		0x3E6B833B71934604	 5.12462589669401396E-008
+solar_zfrac	A09_Prz	83		83		0x3E698EB21BCACF4D	 4.76043768618234674E-008
+solar_zfrac	MB22_photospheric	83		83		0x3E662965684CF30E	 4.12793897176059988E-008
+solar_zfrac	AAG21_photospheric	83		83		0x3E6AB4375A4B9547	 4.97400194693627442E-008
+atomic_weight	element_atomic_weight	84		84	po210	0x406A3F73B37E20AF	 2.09982873674719912E+002
+solar_zfrac	AG89	84		84		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	84		84		0x3A1B232DBA8C33E4	 8.56305878283160064E-029
+solar_zfrac	GS98	84		84		0x3A1CDCE1EC58E5EF	 9.10750085543664819E-029
+solar_zfrac	L03	84		84		0x3A22D0298D0E77C4	 1.18727567451711952E-028
+solar_zfrac	AGS05	84		84		0x3A2403A2B284B4C3	 1.26307367728928207E-028
+solar_zfrac	AGSS09	84		84		0x3A2240C5899B9AD8	 1.15192714334533068E-028
+solar_zfrac	L09	84		84		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	84		84		0x3A20F7D96C3A7DA9	 1.07084153031390156E-028
+solar_zfrac	MB22_photospheric	84		84		0x3A1D6D66DA5FDEBB	 9.28563459278772315E-029
+solar_zfrac	AAG21_photospheric	84		84		0x3A21BAB9757B454E	 1.11888196165278859E-028
+atomic_weight	element_atomic_weight	85		85	at210	0x406A3F96B6CCB231	 2.09987147712513917E+002
+solar_zfrac	AG89	85		85		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	85		85		0x3A1B2351EDA0814A	 8.56323307722156596E-029
+solar_zfrac	GS98	85		85		0x3A1CDD086CA167E9	 9.10768623152082148E-029
+solar_zfrac	L03	85		85		0x3A22D042A5800F00	 1.18729984058845670E-028
+solar_zfrac	AGS05	85		85		0x3A2403BD651C74D3	 1.26309938616991077E-028
+solar_zfrac	AGSS09	85		85		0x3A2240DDE2C71ECB	 1.15195058992485617E-028
+solar_zfrac	L09	85		85		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	85		85		0x3A20F7F00EA34191	 1.07086332645894841E-028
+solar_zfrac	MB22_photospheric	85		85		0x3A1D6D8E1B6FD934	 9.28582359464533384E-029
+solar_zfrac	AAG21_photospheric	85		85		0x3A21BAD11BD76503	 1.11890473562338660E-028
+atomic_weight	element_atomic_weight	86		86	rn222	0x406BC08FFF2F7D4F	 2.22017577736618904E+002
+solar_zfrac	AG89	86		86		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	86		86		0x3A1CB1573F357C2E	 9.05383156116619101E-029
+solar_zfrac	GS98	86		86		0x3A1E845C274A6E82	 9.62947712721803489E-029
+solar_zfrac	L03	86		86		0x3A23E430A3EA9264	 1.25532175433617710E-028
+solar_zfrac	AGS05	86		86		0x3A2529490E7A59D1	 1.33546395202234519E-028
+solar_zfrac	AGSS09	86		86		0x3A234C94C9C8044A	 1.21794730026777014E-028
+solar_zfrac	L09	86		86		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	86		86		0x3A21F0CEB3685BFE	 1.13221444463301073E-028
+solar_zfrac	MB22_photospheric	86		86		0x3A1F1D297B018389	 9.81782020581177273E-029
+solar_zfrac	AAG21_photospheric	86		86		0x3A22BED9F59D173A	 1.18300820706053244E-028
+atomic_weight	element_atomic_weight	87		87	fr223	0x406BE0A1AD16BC35	 2.23019735855488449E+002
+solar_zfrac	AG89	87		87		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	87		87		0x3A1CD27F285DBAA0	 9.09469936496082386E-029
+solar_zfrac	GS98	87		87		0x3A1EA79FBA77963B	 9.67294331931818467E-029
+solar_zfrac	L03	87		87		0x3A23FB2CEC06CA03	 1.26098811148107830E-028
+solar_zfrac	AGS05	87		87		0x3A2541BD0096580D	 1.34149206049745200E-028
+solar_zfrac	AGSS09	87		87		0x3A2362E1E0D81FD4	 1.22344495404708726E-028
+solar_zfrac	L09	87		87		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	87		87		0x3A220589EBB9F6F5	 1.13732511158811250E-028
+solar_zfrac	MB22_photospheric	87		87		0x3A1F411DA038A358	 9.86213655377466916E-029
+solar_zfrac	AAG21_photospheric	87		87		0x3A22D483460AFB2F	 1.18834815037259501E-028
+atomic_weight	element_atomic_weight	88		88	ra226	0x406C40D028421CBD	 2.26025409821630006E+002
+solar_zfrac	AG89	88		88		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	88		88		0x3A1D35F01C691171	 9.21727013658464061E-029
+solar_zfrac	GS98	88		88		0x3A1F11633E3ADDE0	 9.80330718061195339E-029
+solar_zfrac	L03	88		88		0x3A24401D1143B837	 1.27798265738417536E-028
+solar_zfrac	AGS05	88		88		0x3A258B13D703CEC1	 1.35957157147237071E-028
+solar_zfrac	AGSS09	88		88		0x3A23A5C496C28117	 1.23993352459121790E-028
+solar_zfrac	L09	88		88		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	88		88		0x3A2243B757934B28	 1.15265303073314526E-028
+solar_zfrac	MB22_photospheric	88		88		0x3A1FACF2B5FFDFDC	 9.99505020366537327E-029
+solar_zfrac	AAG21_photospheric	88		88		0x3A23157AC98AF9AF	 1.20436371547308380E-028
+atomic_weight	element_atomic_weight	89		89	ac227	0x406C60E3586CC9AE	 2.27027752125240511E+002
+solar_zfrac	AG89	89		89		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	89		89		0x3A1D571994EBF77D	 9.25814545139546412E-029
+solar_zfrac	GS98	89		89		0x3A1F34A87A26CA0E	 9.84678136128115498E-029
+solar_zfrac	L03	89		89		0x3A24571A6E3A9039	 1.28365005593811505E-028
+solar_zfrac	AGS05	89		89		0x3A25A388EFA733BE	 1.36560078784210728E-028
+solar_zfrac	AGSS09	89		89		0x3A23BC12BA6F1A07	 1.24543218877390179E-028
+solar_zfrac	L09	89		89		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	89		89		0x3A2258738998F815	 1.15776463696803897E-028
+solar_zfrac	MB22_photospheric	89		89		0x3A1FD0E88C4482CF	 1.00393746964458569E-028
+solar_zfrac	AAG21_photospheric	89		89		0x3A232B251EE0B7C1	 1.20970464020320527E-028
+atomic_weight	element_atomic_weight	90		90	th232	0x406D0137BFCAD719	 2.32038055320904078E+002
+solar_zfrac	AG89	90		90		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	90		90		0x3E48FFE9D58F5F18	 1.16413746853462276E-008
+solar_zfrac	GS98	90		90		0x3E4A96D26E858CD0	 1.23815370878710384E-008
+solar_zfrac	L03	90		90		0x3E5154C4ADF64A52	 1.61408689726178799E-008
+solar_zfrac	AGS05	90		90		0x3E5134FAACBA7040	 1.60252209684561164E-008
+solar_zfrac	AGSS09	90		90		0x3E4C9FBE043A85EC	 1.33290855083458278E-008
+solar_zfrac	L09	90		90		0x3E5379992FC7230D	 1.81375012663286585E-008
+solar_zfrac	A09_Prz	90		90		0x3E4A9BEEE4C84BFE	 1.23908342692494053E-008
+solar_zfrac	MB22_photospheric	90		90		0x3E4712DC7487C5DF	 1.07445178457278030E-008
+solar_zfrac	AAG21_photospheric	90		90		0x3E4C735226B47194	 1.32482835453434107E-008
+atomic_weight	element_atomic_weight	91		91	pa231	0x406CE125F62CAB5D	 2.31035883986706637E+002
+solar_zfrac	AG89	91		91		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	91		91		0x3A1DDBB4FC1B36DC	 9.42159625163663928E-029
+solar_zfrac	GS98	91		91		0x3A1FC1B244666124	 1.00206244167560183E-028
+solar_zfrac	L03	91		91		0x3A24B3089E2E3DCF	 1.30631265396859745E-028
+solar_zfrac	AGS05	91		91		0x3A260555978FA5F0	 1.38971021048561588E-028
+solar_zfrac	AGSS09	91		91		0x3A2415443C99B0F0	 1.26742005761544496E-028
+solar_zfrac	L09	91		91		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	91		91		0x3A22AB5DC42DCEAD	 1.17820475182655384E-028
+solar_zfrac	MB22_photospheric	91		91		0x3A20305A440BBE3F	 1.02166179506882852E-028
+solar_zfrac	AAG21_photospheric	91		91		0x3A2381C79B741134	 1.23106174595777874E-028
+atomic_weight	element_atomic_weight	92		92	u238	0x406DC1A00EA9DA39	 2.38050788242095024E+002
+solar_zfrac	AG89	92		92		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	92		92		0x3E2A5EA20AB818BB	 3.06983246267050312E-009
+solar_zfrac	GS98	92		92		0x3E2C0BD7260B31A0	 3.26501341271577516E-009
+solar_zfrac	L03	92		92		0x3E32B4EA498884D5	 4.35549298756883274E-009
+solar_zfrac	AGS05	92		92		0x3E32929A5E2C5D01	 4.32428623705202918E-009
+solar_zfrac	AGSS09	92		92		0x3E302D0D137B6BF4	 3.76626401568819191E-009
+solar_zfrac	L09	92		92		0x3E458C0081759574	 1.00335491431766600E-008
+solar_zfrac	A09_Prz	92		92		0x3E2E131D4E7EB1A1	 3.50115191349099840E-009
+solar_zfrac	MB22_photospheric	92		92		0x3E2A142AA11EFF13	 3.03596903950736646E-009
+solar_zfrac	AAG21_photospheric	92		92		0x3E2F6C83BBFD5E4E	 3.65822169771740247E-009
+atomic_weight	element_atomic_weight	93		93	np237	0x406DA18AA306831B	 2.37048173439711576E+002
+solar_zfrac	AG89	93		93		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	93		93		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	93		93		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	93		93		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	94		94	pu244	0x406E820DF556CB7D	 2.44064203900834315E+002
+solar_zfrac	AG89	94		94		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	94		94		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	94		94		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	94		94		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	95		95	am243	0x406E61F6D5717E95	 2.43061381074589605E+002
+solar_zfrac	AG89	95		95		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	95		95		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	95		95		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	95		95		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	96		96	cm247	0x406EE240560D5E5C	 2.47070353532896547E+002
+solar_zfrac	AG89	96		96		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	96		96		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	96		96		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	96		96		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	97		97	bk247	0x406EE23FF49E7874	 2.47070307073128447E+002
+solar_zfrac	AG89	97		97		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	97		97		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	97		97		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	97		97		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	98		98	cf251	0x406F628BF9939B9C	 2.51079586780830937E+002
+solar_zfrac	AG89	98		98		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	98		98		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	98		98		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	98		98		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	99		99	es252	0x406F82A7C2890B3C	 2.52082978503860318E+002
+solar_zfrac	AG89	99		99		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	99		99		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	99		99		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	99		99		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	100		100	fm257	0x407011858C857DBE	 2.57095104714822696E+002
+solar_zfrac	AG89	100		100		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	100		100		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	100		100		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	100		100		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	101		101	md258	0x407021932CB55B5E	 2.58098431309152033E+002
+solar_zfrac	AG89	101		101		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	101		101		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	101		101		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	101		101		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	102		102	no259	0x4070319DD1CD93AF	 2.59101030161890719E+002
+solar_zfrac	AG89	102		102		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	102		102		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	102		102		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	102		102		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	103		103	lr262	0x407061C10F1A76A5	 2.62109633544323799E+002
+solar_zfrac	AG89	103		103		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	103		103		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	103		103		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	103		103		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	104		104	rf261	0x407051BD81FD08DF	 2.61108766544739353E+002
+solar_zfrac	AG89	104		104		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	104		104		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	104		104		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	104		104		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	105		105	db268	0x4070C201D24DBEF1	 2.68125444701857361E+002
+solar_zfrac	AG89	105		105		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	105		105		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	105		105		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	105		105		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	106		106	sg271	0x4070F222B43B996E	 2.71133472664651777E+002
+solar_zfrac	AG89	106		106		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	106		106		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	106		106		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	106		106		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	107		107	bh274	0x407122476F24973D	 2.74142439978535378E+002
+solar_zfrac	AG89	107		107		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	107		107		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	107		107		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	107		107		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	108		108	hs270	0x4070E227871E1919	 2.70134650342531643E+002
+solar_zfrac	AG89	108		108		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	108		108		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	108		108		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	108		108		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	109		109	mt278	0x4071627A1CBFFAC4	 2.78154812574310426E+002
+solar_zfrac	AG89	109		109		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	109		109		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	109		109		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	109		109		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	110		110	ds281	0x40719297CD6D1CE2	 2.81162061144086806E+002
+solar_zfrac	AG89	110		110		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	110		110		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	110		110		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	110		110		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	111		111	rg281	0x407192A55D0FE85F	 2.81165371954097225E+002
+solar_zfrac	AG89	111		111		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	111		111		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	111		111		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	111		111		0xC034000000000000	-2.00000000000000000E+001
+atomic_weight	element_atomic_weight	112		112	cn285	0x4071D2C921721201	 2.85174104161822527E+002
+solar_zfrac	AG89	112		112		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	GN93	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	GS98	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L03	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGS05	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AGSS09	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	L09	112		112		0x0000000000000000	 0.00000000000000000E+000
+solar_zfrac	A09_Prz	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	MB22_photospheric	112		112		0xC034000000000000	-2.00000000000000000E+001
+solar_zfrac	AAG21_photospheric	112		112		0xC034000000000000	-2.00000000000000000E+001
+m_div_h	scale_1_solar	0x3FE767A0F9096BBA	0x3F9495182A9930BE	1		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_1_10x	0x3FE767A0F9096BBA	0x3FC9BA5E353F7CEE	1		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_2_solar	0x3FE779A6B50B0F28	0x3F925460AA64C2F8	2		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_2_10x	0x3FE779A6B50B0F28	0x3FC6E978D4FDF3B6	2		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_3_solar	0x3FE781D7DBF487FC	0x3F914E3BCD35A858	3		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_3_10x	0x3FE781D7DBF487FC	0x3FC5A1CAC083126E	3		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_4_solar	0x3FE7F7CED916872B	0x3F8B3D07C84B5DCC	4		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_4_10x	0x3FE7F7CED916872B	0x3FC10624DD2F1AA0	4		0x3FF0000000000000	 1.00000000000000000E+000
+m_div_h	scale_5_solar	0x3FE7A858793DD980	0x3F88FC504816F007	5		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_5_10x	0x3FE7A858793DD980	0x3FBF3B645A1CAC09	5		0x3FF0000000000000	 1.00000000000000000E+000
+m_div_h	scale_6_solar	0x3FE79E83E425AEE6	0x3F8B71758E219653	6		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_6_10x	0x3FE79E83E425AEE6	0x3FC126E978D4FDF4	6		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_7_solar	0x3FE6B4395810624E	0x3F8F8A0902DE00D2	7		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_7_10x	0x3FE6B4395810624E	0x3FC3B645A1CAC083	7		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_8_solar	0x3FE6B851EB851EB8	0x3F8CAC083126E979	8		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_8_10x	0x3FE6B851EB851EB8	0x3FC1EB851EB851EC	8		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_9_solar	0x3FE781D7DBF487FC	0x3F914E3BCD35A858	9		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_9_10x	0x3FE781D7DBF487FC	0x3FC5A1CAC083126E	9		0x3FEFFFFFFFFFFFFF	 9.99999999999999889E-001
+m_div_h	scale_10_solar	0x3FE79A6B50B0F27C	0x3F8C779A6B50B0F2	10		0x0000000000000000	 0.00000000000000000E+000
+m_div_h	scale_10_10x	0x3FE79A6B50B0F27C	0x3FC1CAC083126E97	10		0x3FF0000000000000	 1.00000000000000000E+000
+m_div_h_edge	gs98_z_zero	0x3FE6666666666666	0x0000000000000000	3		0xFFF0000000000000	                -Infinity
+m_div_h_edge	gs98_x_zero	0x0000000000000000	0x3F947AE147AE147B	3		0x7FF0000000000000	                 Infinity
+m_div_h_edge	gs98_both_zero	0x0000000000000000	0x0000000000000000	3		0xFFF8000000000000	                      NaN
+m_div_h_edge	gs98_x_neg	0xBFB999999999999A	0x3F947AE147AE147B	3		0xFFF8000000000000	                      NaN
+m_div_h_edge	gs98_z_neg	0x3FE6666666666666	0xBF947AE147AE147B	3		0xFFF8000000000000	                      NaN
+m_div_h_edge	gs98_x_nzero	0x8000000000000000	0x3F947AE147AE147B	3		0xFFF8000000000000	                      NaN
+m_div_h_edge	gs98_z_nzero	0x3FE6666666666666	0x8000000000000000	3		0xFFF0000000000000	                -Infinity
+m_div_h_edge	gs98_x_nan	0x7FF8000000000000	0x3F947AE147AE147B	3		0x7FF8000000000000	                      NaN
+m_div_h_edge	gs98_z_nan	0x3FE6666666666666	0x7FF8000000000000	3		0x7FF8000000000000	                      NaN
+m_div_h_edge	gs98_x_pinf	0x7FF0000000000000	0x3F947AE147AE147B	3		0xFFF0000000000000	                -Infinity
+m_div_h_edge	gs98_x_ninf	0xFFF0000000000000	0x3F947AE147AE147B	3		0xFFF0000000000000	                -Infinity
+m_div_h_edge	gs98_z_pinf	0x3FE6666666666666	0x7FF0000000000000	3		0x7FF0000000000000	                 Infinity
+m_div_h_edge	gs98_z_ninf	0x3FE6666666666666	0xFFF0000000000000	3		0xFFF8000000000000	                      NaN
+stable_decay	ni56	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	ni56	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	ni56	fe56		62		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	be8_bug	h2		2		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	be8_bug	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	k40	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	k40	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	k40	k40		40		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	cl40	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cl40	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cl40	ar40		38		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	sc40	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc40	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc40	ca40		42		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	cl36	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cl36	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cl36	ar36		36		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	sc46	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc46	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc46	ti46		49		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	sc48	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc48	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	sc48	ti48		51		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	mn54	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	mn54	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	mn54	cr54		59		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	co58	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	co58	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	co58	fe58		64		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	cu64	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cu64	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	cu64	ni64		70		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	ga70	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	ga70	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	ga70	ge70		80		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	as74	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	as74	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	as74	ge74		83		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	as76	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	as76	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	as76	se76		87		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	br78	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br78	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br78	se78		89		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	br80	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br80	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br80	kr80		95		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	br82	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br82	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	br82	kr82		96		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	rb84	h2		2		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	rb84	he4		4		0x0000000000000000	 0.00000000000000000E+000
+stable_decay	rb84	kr84		98		0x3FF0000000000000	 1.00000000000000000E+000
+stable_decay	mix_multi	h1		1		0x3FDD1745D1745D17	 4.54545454545454530E-001
+stable_decay	mix_multi	h2		2		0x3FC745D1745D1746	 1.81818181818181823E-001
+stable_decay	mix_multi	c12		10		0x3FC1745D1745D174	 1.36363636363636354E-001
+stable_decay	mix_multi	cr54		59		0x3FA745D1745D1746	 4.54545454545454558E-002
+stable_decay	mix_multi	fe56		62		0x3FC745D1745D1746	 1.81818181818181823E-001
+stable_decay	zero_sum	h1		1		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	h2		2		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	he3		3		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	he4		4		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	li6		5		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	li7		6		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	be9		7		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	b10		8		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	b11		9		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	c12		10		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	c13		11		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	n14		12		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	n15		13		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	o16		14		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	o17		15		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	o18		16		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	f19		17		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ne20		18		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ne21		19		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ne22		20		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	na23		21		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mg24		22		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mg25		23		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mg26		24		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	al27		25		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	si28		26		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	si29		27		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	si30		28		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	p31		29		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	s32		30		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	s33		31		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	s34		32		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	s36		33		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cl35		34		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cl37		35		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ar36		36		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ar38		37		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ar40		38		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	k39		39		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	k40		40		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	k41		41		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca40		42		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca42		43		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca43		44		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca44		45		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca46		46		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ca48		47		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sc45		48		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ti46		49		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ti47		50		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ti48		51		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ti49		52		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ti50		53		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	v50		54		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	v51		55		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cr50		56		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cr52		57		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cr53		58		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cr54		59		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mn55		60		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	fe54		61		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	fe56		62		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	fe57		63		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	fe58		64		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	co59		65		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ni58		66		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ni60		67		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ni61		68		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ni62		69		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ni64		70		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cu63		71		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cu65		72		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zn64		73		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zn66		74		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zn67		75		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zn68		76		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zn70		77		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ga69		78		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ga71		79		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ge70		80		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ge72		81		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ge73		82		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ge74		83		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ge76		84		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	as75		85		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se74		86		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se76		87		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se77		88		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se78		89		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se80		90		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	se82		91		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	br79		92		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	br81		93		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr78		94		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr80		95		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr82		96		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr83		97		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr84		98		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	kr86		99		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	rb85		100		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	rb87		101		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sr84		102		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sr86		103		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sr87		104		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sr88		105		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	y89		106		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zr90		107		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zr91		108		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zr92		109		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zr94		110		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	zr96		111		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nb93		112		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo92		113		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo94		114		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo95		115		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo96		116		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo97		117		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo98		118		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	mo100		119		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru96		120		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru98		121		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru99		122		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru100		123		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru101		124		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru102		125		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ru104		126		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	rh103		127		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd102		128		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd104		129		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd105		130		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd106		131		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd108		132		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pd110		133		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ag107		134		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ag109		135		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd106		136		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd108		137		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd110		138		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd111		139		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd112		140		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd113		141		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd114		142		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cd116		143		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	in113		144		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	in115		145		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn112		146		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn114		147		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn115		148		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn116		149		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn117		150		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn118		151		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn119		152		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn120		153		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn122		154		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sn124		155		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sb121		156		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sb123		157		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te120		158		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te122		159		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te123		160		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te124		161		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te125		162		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te126		163		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te128		164		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	te130		165		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	i127		166		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe124		167		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe126		168		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe128		169		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe129		170		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe130		171		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe131		172		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe132		173		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe134		174		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	xe136		175		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	cs133		176		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba130		177		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba132		178		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba134		179		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba135		180		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba136		181		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba137		182		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ba138		183		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	la138		184		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	la139		185		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ce136		186		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ce138		187		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ce140		188		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ce142		189		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pr141		190		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd142		191		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd143		192		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd144		193		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd145		194		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd146		195		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd148		196		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	nd150		197		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm144		198		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm147		199		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm148		200		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm149		201		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm150		202		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm152		203		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	sm154		204		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	eu151		205		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	eu153		206		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd152		207		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd154		208		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd155		209		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd156		210		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd157		211		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd158		212		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	gd160		213		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	tb159		214		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy156		215		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy158		216		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy160		217		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy161		218		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy162		219		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy163		220		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	dy164		221		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ho165		222		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er162		223		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er164		224		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er166		225		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er167		226		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er168		227		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	er170		228		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	tm169		229		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb168		230		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb170		231		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb171		232		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb172		233		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb173		234		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb174		235		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	yb176		236		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	lu175		237		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	lu176		238		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf174		239		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf176		240		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf177		241		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf178		242		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf179		243		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hf180		244		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ta180		245		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ta181		246		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	w180		247		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	w182		248		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	w183		249		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	w184		250		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	w186		251		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	re185		252		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	re187		253		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os184		254		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os186		255		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os187		256		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os188		257		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os189		258		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os190		259		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	os192		260		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ir191		261		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	ir193		262		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt190		263		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt192		264		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt194		265		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt195		266		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt196		267		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pt198		268		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	au197		269		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg196		270		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg198		271		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg199		272		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg200		273		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg201		274		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg202		275		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	hg204		276		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	tl203		277		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	tl205		278		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pb204		279		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pb206		280		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pb207		281		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	pb208		282		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	bi209		283		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	th232		284		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	u235		285		0xFFF8000000000000	                      NaN
+stable_decay	zero_sum	u238		286		0xFFF8000000000000	                      NaN
+energetics	mass_excess_o16	o16		66		0xC012F2B07F643940	-4.73700141000000485E+000
+energetics	get_Q_o16	o16		66		0x4012F2B07F643940	 4.73700141000000485E+000
+energetics	get_Q_c12	c12		40		0x8000000000000000	 0.00000000000000000E+000
+energetics	qtotal_he3_he3			5		0x4029B819EEBE8F1F	 1.28595728500000046E+001
+energetics	qtotal_3alpha			4		0x401D195743B3B3F4	 7.27474694999999727E+000
+energetics	qtotal_c12_ag			3		0x401CA5CD95F5753C	 7.16191706000000394E+000
+energetics	qtotal_empty			0		0x0000000000000000	 0.00000000000000000E+000
+energetics	binding_energy_c12_o16			0		0x405DB05069E29CC3	 1.18754908057500003E+002
+energetics	binding_energy_neg			0		0x405B127FC508CCF2	 1.08289048441500000E+002
+energetics	binding_energy_nan			0		0x7FF8000000000000	                      NaN
+composition	c12_fe56_50_50	xh		2		0x0000000000000000	 0.00000000000000000E+000
+composition	c12_fe56_50_50	xhe		2		0x0000000000000000	 0.00000000000000000E+000
+composition	c12_fe56_50_50	xz		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	c12_fe56_50_50	abar		2		0x4033C3C3C3C3C3C4	 1.97647058823529420E+001
+composition	c12_fe56_50_50	zbar		2		0x40230F0F0F0F0F0F	 9.52941176470588225E+000
+composition	c12_fe56_50_50	z2bar		2		0x40629E1E1E1E1E1E	 1.48941176470588232E+002
+composition	c12_fe56_50_50	z53bar		2		0x404C4AB0A0C79092	 5.65835152601658962E+001
+composition	c12_fe56_50_50	ye		2		0x3FDEDB6DB6DB6DB6	 4.82142857142857095E-001
+composition	c12_fe56_50_50	mass_correction		2		0x3FEFFB3DBB737BE6	 9.99419084659049828E-001
+composition	c12_fe56_50_50	sumx		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	c12_fe56_50_50	dabar_dx_1		1		0xC02993EE48A2FD59	-1.27889273356401407E+001
+composition	c12_fe56_50_50	dzbar_dx_1		1		0xC01740AA137CE650	-5.81314878892733589E+000
+composition	c12_fe56_50_50	dmc_dx_1		1		0x3F43091232106800	 5.80915340950172165E-004
+composition	c12_fe56_50_50	dabar_dx_2		2		0x402993EE48A2FD58	 1.27889273356401389E+001
+composition	c12_fe56_50_50	dzbar_dx_2		2		0x401740AA137CE64F	 5.81314878892733500E+000
+composition	c12_fe56_50_50	dmc_dx_2		2		0xBF43091232106400	-5.80915340950061143E-004
+composition	c12_fe56_basic	xh		2		0x0000000000000000	 0.00000000000000000E+000
+composition	c12_fe56_basic	xhe		2		0x0000000000000000	 0.00000000000000000E+000
+composition	c12_fe56_basic	xz		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	c12_fe56_basic	abar		2		0x4033C3C3C3C3C3C4	 1.97647058823529420E+001
+composition	c12_fe56_basic	zbar		2		0x40230F0F0F0F0F0F	 9.52941176470588225E+000
+composition	c12_fe56_basic	z2bar		2		0x40629E1E1E1E1E1E	 1.48941176470588232E+002
+composition	c12_fe56_basic	z53bar		2		0x404C4AB0A0C79092	 5.65835152601658962E+001
+composition	c12_fe56_basic	ye		2		0x3FDEDB6DB6DB6DB6	 4.82142857142857095E-001
+composition	c12_fe56_basic	mass_correction		2		0x3FEFFB3DBB737BE6	 9.99419084659049828E-001
+composition	c12_fe56_basic	sumx		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	mix8_stellar	xh		8		0x3FE5C28F5C28F5C3	 6.80000000000000049E-001
+composition	mix8_stellar	xhe		8		0x3FD1EC02F2F98740	 2.80030000000000001E-001
+composition	mix8_stellar	xz		8		0x3FA476F2A5A469D0	 3.99699999999999500E-002
+composition	mix8_stellar	abar		8		0x3FF5437722C45C83	 1.32897103863595656E+000
+composition	mix8_stellar	zbar		8		0x3FF1DBC42DF20DA7	 1.11615388820141859E+000
+composition	mix8_stellar	z2bar		8		0x3FF8662D9FC77D5C	 1.52494585431835272E+000
+composition	mix8_stellar	z53bar		8		0x3FF506336422CD4B	 1.31401385417560124E+000
+composition	mix8_stellar	ye		8		0x3FEAE028D1CF0F03	 8.39863214285714199E-001
+composition	mix8_stellar	mass_correction		8		0x3FF0167DF32AE40B	 1.00549120890923649E+000
+composition	mix8_stellar	sumx		8		0x3FF0000000000000	 1.00000000000000000E+000
+composition	mix8_stellar	dabar_dx_1		1		0xBFDBFAF846E56140	-4.37192982897176563E-001
+composition	mix8_stellar	dzbar_dx_1		1		0xBFC3C23CC2D7E803	-1.54365153444644049E-001
+composition	mix8_stellar	dmc_dx_1		1		0x3F631E61598B8A00	 2.33382238035173550E-003
+composition	mix8_stellar	dabar_dx_2		2		0x3FE7B020228A4079	 7.40249698124912148E-001
+composition	mix8_stellar	dzbar_dx_2		2		0x3FD90EEA0DE1D4AF	 3.91535295063770883E-001
+composition	mix8_stellar	dmc_dx_2		2		0xBF236983A63D4000	-1.48103065948479440E-004
+composition	mix8_stellar	dabar_dx_3		3		0x3FEC65D3AB49DE9C	 8.87430033252673223E-001
+composition	mix8_stellar	dzbar_dx_3		3		0x3FD2CB2F8A695F83	 2.93651471297828148E-001
+composition	mix8_stellar	dmc_dx_3		3		0xBF73D385C18AEF00	-4.84039543578851372E-003
+composition	mix8_stellar	dabar_dx_4		4		0x3FF2E89D5E648D72	 1.18179070350819559E+000
+composition	mix8_stellar	dzbar_dx_4		4		0x3FE14ED758E9CD97	 5.40874169977928143E-001
+composition	mix8_stellar	dmc_dx_4		4		0xBF767DF32AE40B00	-5.49120890923648908E-003
+composition	mix8_stellar	dabar_dx_5		5		0x3FF33EBC7A723D50	 1.20281646566930434E+000
+composition	mix8_stellar	dzbar_dx_5		5		0x3FE1DF8075BFE202	 5.58532934169363893E-001
+composition	mix8_stellar	dmc_dx_5		5		0xBF7597B6533FB500	-5.27163716104195323E-003
+composition	mix8_stellar	dabar_dx_6		6		0x3FF37F53CF7C8136	 1.21858578729013578E+000
+composition	mix8_stellar	dzbar_dx_6		6		0x3FE24BFF4B607152	 5.71777007312940677E-001
+composition	mix8_stellar	dmc_dx_6		6		0xBF77CB39AF5ADB00	-5.80904515452718151E-003
+composition	mix8_stellar	dabar_dx_7		7		0x3FF3D9C1468AE046	 1.24066283755930007E+000
+composition	mix8_stellar	dzbar_dx_7		7		0x3FE2E3E4100E06C2	 5.90318709713948175E-001
+composition	mix8_stellar	dmc_dx_7		7		0xBF780A4D67C2F880	-5.86920010044711393E-003
+composition	mix8_stellar	dabar_dx_8		8		0x3FF4C24878AFD4B6	 1.29743239539429345E+000
+composition	mix8_stellar	dzbar_dx_8		8		0x3FE2E5A7D0753748	 5.90534121650969190E-001
+composition	mix8_stellar	dmc_dx_8		8		0xBF7B4037B7682480	-6.65303959113672239E-003
+composition	single_c10	xh		1		0x0000000000000000	 0.00000000000000000E+000
+composition	single_c10	xhe		1		0x0000000000000000	 0.00000000000000000E+000
+composition	single_c10	xz		1		0x3FF0000000000000	 1.00000000000000000E+000
+composition	single_c10	abar		1		0x4024000000000000	 1.00000000000000000E+001
+composition	single_c10	zbar		1		0x4018000000000001	 6.00000000000000089E+000
+composition	single_c10	z2bar		1		0x4042000000000001	 3.60000000000000071E+001
+composition	single_c10	z53bar		1		0x4033CFC2A006A45D	 1.98115634933677605E+001
+composition	single_c10	ye		1		0x3FE3333333333334	 6.00000000000000089E-001
+composition	single_c10	mass_correction		1		0x3FF006E730614D4F	 1.00168532274695443E+000
+composition	single_c10	sumx		1		0x3FF0000000000000	 1.00000000000000000E+000
+composition	single_n11	xh		1		0x0000000000000000	 0.00000000000000000E+000
+composition	single_n11	xhe		1		0x0000000000000000	 0.00000000000000000E+000
+composition	single_n11	xz		1		0x3FF0000000000000	 1.00000000000000000E+000
+composition	single_n11	abar		1		0x4026000000000000	 1.10000000000000000E+001
+composition	single_n11	zbar		1		0x401C000000000000	 7.00000000000000000E+000
+composition	single_n11	z2bar		1		0x40487FFFFFFFFFFF	 4.89999999999999929E+001
+composition	single_n11	z53bar		1		0x40399D79D0264D95	 2.56151399701608007E+001
+composition	single_n11	ye		1		0x3FE45D1745D1745D	 6.36363636363636354E-001
+composition	single_n11	mass_correction		1		0x3FF009B71F5AF32F	 1.00237190483239735E+000
+composition	single_n11	sumx		1		0x3FF0000000000000	 1.00000000000000000E+000
+composition	empty_num_isos_0	xh		0		0x0000000000000000	 0.00000000000000000E+000
+composition	empty_num_isos_0	xhe		0		0x0000000000000000	 0.00000000000000000E+000
+composition	empty_num_isos_0	xz		0		0x3FF0000000000000	 1.00000000000000000E+000
+composition	empty_num_isos_0	abar		0		0xFFF8000000000000	                      NaN
+composition	empty_num_isos_0	zbar		0		0xFFF8000000000000	                      NaN
+composition	empty_num_isos_0	z2bar		0		0xFFF8000000000000	                      NaN
+composition	empty_num_isos_0	z53bar		0		0xFFF8000000000000	                      NaN
+composition	empty_num_isos_0	ye		0		0xFFF8000000000000	                      NaN
+composition	empty_num_isos_0	mass_correction		0		0x0000000000000000	 0.00000000000000000E+000
+composition	empty_num_isos_0	sumx		0		0x0000000000000000	 0.00000000000000000E+000
+composition	raw_xz_neg	xh		2		0x3FE6666666666666	 6.99999999999999956E-001
+composition	raw_xz_neg	xhe		2		0x3FE0000000000000	 5.00000000000000000E-001
+composition	raw_xz_neg	xz		2		0x0000000000000000	 0.00000000000000000E+000
+composition	raw_xz_neg	abar		2		0x3FF745D1745D1746	 1.45454545454545459E+000
+composition	raw_xz_neg	zbar		2		0x3FF61BED61BED61C	 1.38181818181818183E+000
+composition	raw_xz_neg	z2bar		2		0x3FFBED61BED61BED	 1.74545454545454537E+000
+composition	raw_xz_neg	z53bar		2		0x3FF986D59DD52CBD	 1.59541856435207241E+000
+composition	raw_xz_neg	ye		2		0x3FEE666666666666	 9.49999999999999956E-001
+composition	raw_xz_neg	mass_correction		2		0x3FF34AF802FED6A0	 1.20580292863943583E+000
+composition	raw_xz_neg	sumx		2		0x3FF3333333333333	 1.19999999999999996E+000
+composition	raw_xz_gt_one	xh		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_gt_one	xhe		2		0x0000000000000000	 0.00000000000000000E+000
+composition	raw_xz_gt_one	xz		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_gt_one	abar		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_gt_one	zbar		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_gt_one	z2bar		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_gt_one	z53bar		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_gt_one	ye		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_gt_one	mass_correction		2		0xBFB9CCE1D2F2A94D	-1.00782503128958825E-001
+composition	raw_xz_gt_one	sumx		2		0xBFB999999999999A	-1.00000000000000006E-001
+composition	raw_xz_nzero	xh		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	xhe		2		0x0000000000000000	 0.00000000000000000E+000
+composition	raw_xz_nzero	xz		2		0x0000000000000000	 0.00000000000000000E+000
+composition	raw_xz_nzero	abar		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	zbar		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	z2bar		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	z53bar		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	ye		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	raw_xz_nzero	mass_correction		2		0x3FF0200D23D7A9D0	 1.00782503128958822E+000
+composition	raw_xz_nzero	sumx		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	nan_in_h1	xh		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	xhe		2		0x3FD0000000000000	 2.50000000000000000E-001
+composition	nan_in_h1	xz		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	nan_in_h1	abar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	zbar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	z2bar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	z53bar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	ye		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	mass_correction		2		0x7FF8000000000000	                      NaN
+composition	nan_in_h1	sumx		2		0x7FF8000000000000	                      NaN
+composition	pinf_in_h1	xh		2		0x7FF0000000000000	                 Infinity
+composition	pinf_in_h1	xhe		2		0x3FD0000000000000	 2.50000000000000000E-001
+composition	pinf_in_h1	xz		2		0x0000000000000000	 0.00000000000000000E+000
+composition	pinf_in_h1	abar		2		0xFFF8000000000000	                      NaN
+composition	pinf_in_h1	zbar		2		0xFFF8000000000000	                      NaN
+composition	pinf_in_h1	z2bar		2		0xFFF8000000000000	                      NaN
+composition	pinf_in_h1	z53bar		2		0xFFF8000000000000	                      NaN
+composition	pinf_in_h1	ye		2		0xFFF8000000000000	                      NaN
+composition	pinf_in_h1	mass_correction		2		0x7FF0000000000000	                 Infinity
+composition	pinf_in_h1	sumx		2		0x7FF0000000000000	                 Infinity
+composition	ninf_in_h1	xh		2		0xFFF0000000000000	                -Infinity
+composition	ninf_in_h1	xhe		2		0x3FD0000000000000	 2.50000000000000000E-001
+composition	ninf_in_h1	xz		2		0x3FF0000000000000	 1.00000000000000000E+000
+composition	ninf_in_h1	abar		2		0xFFF8000000000000	                      NaN
+composition	ninf_in_h1	zbar		2		0xFFF8000000000000	                      NaN
+composition	ninf_in_h1	z2bar		2		0xFFF8000000000000	                      NaN
+composition	ninf_in_h1	z53bar		2		0xFFF8000000000000	                      NaN
+composition	ninf_in_h1	ye		2		0xFFF8000000000000	                      NaN
+composition	ninf_in_h1	mass_correction		2		0xFFF0000000000000	                -Infinity
+composition	ninf_in_h1	sumx		2		0xFFF0000000000000	                -Infinity
+composition	nan_in_c12	xh		2		0x3FE6666666666666	 6.99999999999999956E-001
+composition	nan_in_c12	xhe		2		0x0000000000000000	 0.00000000000000000E+000
+composition	nan_in_c12	xz		2		0x3FD3333333333334	 3.00000000000000044E-001
+composition	nan_in_c12	abar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	zbar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	z2bar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	z53bar		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	ye		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	mass_correction		2		0x7FF8000000000000	                      NaN
+composition	nan_in_c12	sumx		2		0x7FF8000000000000	                      NaN
+custom_io	custom_a_ierr			0		-	-
+custom_io	custom_a_n			3		-	-
+custom_io	custom_a_del_Mp			0		0x401E000000000000	 7.50000000000000000E+000
+custom_io	custom_a_del_Mn			0		0x4021000000000000	 8.50000000000000000E+000
+custom_io	custom_a_d2_be			1		0x4008000000000000	 3.00000000000000000E+000
+custom_io	custom_a_h1_spin			2		0x7FF0000000000000	                 Infinity
+custom_io	custom_a_d2_pf2			1		0x4000000000000000	 2.00000000000000000E+000
+custom_io	custom_mid_blank_ierr			-1		-	-
+custom_io	noncontig_ierr			0		-	-
+custom_io	noncontig_iso1	13,13	1	1		-	-
+custom_io	noncontig_iso2	13,13	2	0		-	-

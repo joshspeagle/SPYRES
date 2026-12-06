@@ -12,6 +12,8 @@
 //!   `"Aluminum-gs"`, `"Aluminum-ex"`) when multiple $Z = 13, A = 26$ entries
 //!   appear in the same network list.
 
+use crate::ChemError;
+
 /// Maximum atomic number $Z$ in the nuclear database (`Cn`, $Z = 112$).
 pub const MAX_EL_Z: usize = 112;
 
@@ -100,16 +102,18 @@ pub const CATEGORY_NAME: [&str; NUM_CATEGORIES] = [
 
 /// Return the 1-based element ID ($Z \in [1, 112]$) for a short symbol.
 ///
-/// Performs a case-insensitive trimmed lookup matching `chem_get_element_id`
-/// in `chem_lib.f90`. Returns `None` if `name` is not found.
+/// Performs an exact-case lookup trimming trailing spaces only, matching
+/// `chem_get_element_id` (`chem/public/chem_lib.f90:320-339`) and
+/// `integer_dict_lookup` (`utils/private/utils_dict.f90:101-141`).
+/// Returns `None` if `name` is not found.
 #[must_use]
 pub fn chem_get_element_id(name: &str) -> Option<usize> {
-    let target = name.trim();
+    let target = name.trim_end_matches(' ');
     EL_NAME
         .iter()
         .enumerate()
         .skip(1)
-        .find_map(|(z, &sym)| sym.eq_ignore_ascii_case(target).then_some(z))
+        .find_map(|(z, &sym)| (sym == target).then_some(z))
 }
 
 /// Return the short element symbol for $Z \in [0, 112]$.
@@ -139,10 +143,27 @@ pub fn element_main_iso_name(z: usize) -> Option<&'static str> {
 
 /// Return the 1-based reaction category ID ($1..=24$) for `cname`, or `0`.
 ///
-/// Matches `category_id(cname)` in `chem_lib.f90`.
+/// Matches `category_id` (`chem/public/chem_def.f90:2579-2600`): exact-case,
+/// trims trailing spaces only, and copies up to `maxlen_category_name = 16`
+/// characters before matching.
 #[must_use]
 pub fn category_id(cname: &str) -> usize {
-    let target = cname.trim();
+    const MAXLEN_CATEGORY_NAME: usize = 16;
+    let trimmed = cname.trim_end_matches(' ');
+    let prefix16: String = trimmed.chars().take(MAXLEN_CATEGORY_NAME).collect();
+    let target = prefix16.trim_end_matches(' ');
+    CATEGORY_NAME
+        .iter()
+        .position(|&cat| cat == target)
+        .map_or(0, |idx| idx + 1)
+}
+
+/// Return the 1-based reaction category ID ($1..=24$) for `cname`, or `0`,
+/// matching `rates_category_id` (`chem/public/chem_lib.f90:503-513` via
+/// `integer_dict_lookup`: exact-case, trims trailing spaces, no 16-char cap).
+#[must_use]
+pub fn rates_category_id(cname: &str) -> usize {
+    let target = cname.trim_end_matches(' ');
     CATEGORY_NAME
         .iter()
         .position(|&cat| cat == target)
@@ -164,7 +185,7 @@ pub fn category_name(id: usize) -> Option<&'static str> {
 /// Performs an 8-step binary search over [`T_PART`], matching
 /// `get_partition_fcn_indx(T9)` in `chem/public/chem_lib.f90:560-593`
 /// (returning `0` for $T_9 < 0.10$, `1..=23` on $[0.10, 10.0)$, and `23` for
-/// $T_9 \ge 10.0$ where upstream falls through the missing early return).
+/// $T_9 \ge 10.0$ where upstream falls through the `T9 >= 10` check `#1257`).
 #[must_use]
 pub fn get_partition_fcn_indx(t9: f64) -> usize {
     let mut low: usize = 1;
@@ -186,52 +207,171 @@ pub fn get_partition_fcn_indx(t9: f64) -> usize {
     low - 1
 }
 
-/// Shared formatter for [`generate_nuclide_names`] and
-/// [`generate_long_nuclide_names`].
+/// Shared formatter for [`try_generate_nuclide_names`],
+/// [`try_generate_long_nuclide_names`], [`generate_nuclide_names_fortran`],
+/// and [`generate_nuclide_names_fortran_signed`].
+#[allow(clippy::too_many_arguments)]
 fn format_nuclide_names(
-    z: &[usize],
+    z_len: usize,
+    z_at: impl Fn(usize) -> Option<usize>,
     a: &[usize],
     table: &[&str; MAX_EL_Z + 1],
     sep: &str,
     al26_gs: &str,
     al26_ex: &str,
     out_of_range: &str,
-) -> Vec<String> {
-    let n = z.len().min(a.len());
-    let use_al26_isomers =
-        (0..n).filter(|&i| z[i] == 13 && a[i] == 26).count() > 1;
+) -> Result<Vec<String>, ChemError> {
+    if z_len != a.len() {
+        return Err(ChemError::InvalidInput {
+            context: "generate_nuclide_names",
+            detail: format!(
+                "z length ({z_len}) != a length ({}) (#1249, #1263)",
+                a.len()
+            ),
+        });
+    }
+    let use_al26_isomers = (0..z_len)
+        .filter(|&i| z_at(i) == Some(13) && a[i] == 26)
+        .count()
+        > 1;
     let mut isomer_idx = 0usize;
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        match z[i] {
-            0 => out.push(table[0].to_string()),
-            13 if a[i] == 26 && use_al26_isomers => {
-                let label = if isomer_idx == 0 { al26_gs } else { al26_ex };
+    let mut out = Vec::with_capacity(z_len);
+    for (i, &a_i) in a.iter().enumerate() {
+        match z_at(i) {
+            Some(0) => out.push(table[0].to_string()),
+            Some(13) if a_i == 26 && use_al26_isomers => {
+                let label = match isomer_idx {
+                    0 => al26_gs,
+                    1 => al26_ex,
+                    _ => {
+                        return Err(ChemError::InvalidInput {
+                            context: "generate_nuclide_names",
+                            detail: format!(
+                                "more than two al26 entries (entry {i}): \
+                                 upstream chem/public/chem_def.f90:118 and \
+                                 chem_lib.f90:414-416,453-455 read \
+                                 al_isomers(2:3) out of bounds (`DECISIONS \
+                                 #43`, `#1263`)"
+                            ),
+                        });
+                    }
+                };
                 isomer_idx += 1;
                 out.push(label.to_string());
             }
-            zi if zi <= MAX_EL_Z => {
-                out.push(format!("{}{sep}{}", table[zi], a[i]));
+            Some(zi) if zi <= MAX_EL_Z => {
+                out.push(format!("{}{sep}{a_i}", table[zi]));
             }
-            _ => out.push(out_of_range.to_string()),
+            None | Some(_) => out.push(out_of_range.to_string()),
         }
     }
-    out
+    Ok(out)
 }
 
-/// Generate short nuclide names (such as `"fe56"` or `"al-6"`, `"al*6"`)
-/// from parallel $(Z, A)$ arrays, matching `generate_nuclide_names`.
+/// Apply Fortran 8-character `adjustr` padding after truncation (`chem_lib.f90:423`).
+fn pad_fortran_char8(names: Vec<String>) -> Vec<String> {
+    const ISO_NAME_LEN: usize = 8;
+    names
+        .into_iter()
+        .map(|name| {
+            let trunc: String = name.chars().take(ISO_NAME_LEN).collect();
+            format!("{trunc:>ISO_NAME_LEN$}")
+        })
+        .collect()
+}
+
+/// Fallible trimmed short nuclide name generator (`"fe56"`, `"al-6"`, `"al*6"`).
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
+/// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
+/// `chem_lib.f90:414-416`, `DECISIONS #43`, `#1263`).
+pub fn try_generate_nuclide_names(
+    z: &[usize],
+    a: &[usize],
+) -> Result<Vec<String>, ChemError> {
+    format_nuclide_names(
+        z.len(),
+        |i| Some(z[i]),
+        a,
+        &EL_NAME,
+        "",
+        "al-6",
+        "al*6",
+        "*****",
+    )
+}
+
+/// Generate trimmed short nuclide names (such as `"fe56"` or `"al-6"`,
+/// `"al*6"`) from parallel $(Z, A)$ arrays.
+///
+/// Preserves trimmed names for downstream Python callers; see
+/// [`try_generate_nuclide_names`] and [`generate_nuclide_names_fortran`] for
+/// fallible `Result` error propagation (`DECISIONS #43`, `#1263`).
+///
+/// # Panics
+/// Panics if [`try_generate_nuclide_names`] returns [`ChemError`] (e.g.
+/// `z.len() != a.len()` or more than two `al26` entries per `#1263`).
 #[must_use]
 pub fn generate_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
-    format_nuclide_names(z, a, &EL_NAME, "", "al-6", "al*6", "*****")
+    try_generate_nuclide_names(z, a).unwrap_or_else(|err| panic!("{err}"))
 }
 
-/// Generate long nuclide names (such as `"iron-56"`) from parallel $(Z, A)$
-/// arrays, matching `generate_long_nuclide_names`.
-#[must_use]
-pub fn generate_long_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
+/// Generate fixed 8-character right-justified (`adjustr`) nuclide names from
+/// parallel $(Z, A)$ arrays, matching `generate_nuclide_names` in
+/// `chem/public/chem_lib.f90:392-425` (without stdout warnings for $Z > 112$,
+/// `chem_lib.f90:418-420`, `#1151`).
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
+/// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
+/// `chem_lib.f90:414-416`, `DECISIONS #43`, `#1263`).
+pub fn generate_nuclide_names_fortran(
+    z: &[usize],
+    a: &[usize],
+) -> Result<Vec<String>, ChemError> {
+    try_generate_nuclide_names(z, a).map(pad_fortran_char8)
+}
+
+/// Signed-$Z$ variant of [`generate_nuclide_names_fortran`] matching Fortran
+/// `integer, intent(in) :: Z(:)` (`chem_lib.f90:393,417-420`) where $Z < 0$ or
+/// $Z > 112$ formats as `"   *****"`.
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
+/// two `(Z = 13, A = 26)` entries appear (`DECISIONS #43`, `#1263`).
+pub fn generate_nuclide_names_fortran_signed(
+    z: &[isize],
+    a: &[usize],
+) -> Result<Vec<String>, ChemError> {
     format_nuclide_names(
-        z,
+        z.len(),
+        |i| usize::try_from(z[i]).ok(),
+        a,
+        &EL_NAME,
+        "",
+        "al-6",
+        "al*6",
+        "*****",
+    )
+    .map(pad_fortran_char8)
+}
+
+/// Fallible long nuclide name generator (`"iron-56"`, `"Aluminum-gs"`,
+/// `"Aluminum-ex"`), matching `generate_long_nuclide_names` in
+/// `chem/public/chem_lib.f90:428-462`.
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
+/// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
+/// `chem_lib.f90:453-455`, `DECISIONS #43`, `#1263`).
+pub fn try_generate_long_nuclide_names(
+    z: &[usize],
+    a: &[usize],
+) -> Result<Vec<String>, ChemError> {
+    format_nuclide_names(
+        z.len(),
+        |i| Some(z[i]),
         a,
         &EL_LONG_NAME,
         "-",
@@ -239,4 +379,15 @@ pub fn generate_long_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
         "Aluminum-ex",
         "********",
     )
+}
+
+/// Generate long nuclide names (such as `"iron-56"`) from parallel $(Z, A)$
+/// arrays, matching `generate_long_nuclide_names`.
+///
+/// # Panics
+/// Panics if [`try_generate_long_nuclide_names`] returns [`ChemError`] (e.g.
+/// `z.len() != a.len()` or more than two `al26` entries per `#1263`).
+#[must_use]
+pub fn generate_long_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
+    try_generate_long_nuclide_names(z, a).unwrap_or_else(|err| panic!("{err}"))
 }
