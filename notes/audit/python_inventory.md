@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **439** `mirror-current`, **208** `mirror-stale`, **44** `python-only`), plus **1695** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **438** `mirror-current`, **209** `mirror-stale`, **44** `python-only`), plus **1695** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,10 +39,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 34 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
-| `star` | 46 | 0 | 15 | 0 | 31 | 24 | 19 | 3 | 731 | 8 |
+| `star` | 46 | 0 | 15 | 0 | 31 | 23 | 20 | 3 | 731 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **439** | **208** | **44** | **1695** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **438** | **209** | **44** | **1695** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -713,8 +713,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/star/jax_hydro_pulse.py:294` (`solve_adipls_fgong_modes`) | `crates/spyres-star/src/pulse/modes.rs:236` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/star/jax_hydro_pulse.py:324` (`run_stella_from_hyd_abn`) | `crates/spyres-star/src/pulse/stella.rs:581` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/star/jax_kernels.py:25` (`compute_staggered_grid_jax`) | `crates/spyres-star/src/mesh/mesh.rs:319` | `JAX engine twin (frozen)` | `mirror-stale` | - |
-| `src/spyres/star/jax_kernels.py:87` (`face_weights_jax`) | `crates/spyres-star/src/mesh/mesh.rs:351` | `JAX engine twin (frozen)` | `mirror-current` | - |
-| `src/spyres/star/jax_kernels.py:108` (`interp_cell_to_face_jax`) | `crates/spyres-star/src/mesh/mesh.rs:390` | `JAX engine twin (frozen)` | `mirror-stale` | - |
+| `src/spyres/star/jax_kernels.py:87` (`face_weights_jax`) | `crates/spyres-star/src/mesh/mesh.rs:351` | `JAX engine twin (frozen)` | `mirror-stale` | - |
+| `src/spyres/star/jax_kernels.py:108` (`interp_cell_to_face_jax`) | `crates/spyres-star/src/mesh/mesh.rs:385` | `JAX engine twin (frozen)` | `mirror-stale` | - |
 | `src/spyres/star/jax_kernels.py:127` (`eval_optical_depth_jax`) | `crates/spyres-star/src/micro/micro.rs:2334` | `JAX engine twin (frozen)` | `mirror-stale` | - |
 | `src/spyres/star/jax_kernels.py:268` (`eval_face_mlt_and_brunt_jax`) | `crates/spyres-star/src/hydro/vars.rs:44` | `JAX engine twin (frozen)` | `mirror-stale` | `tests/physics/test_star_wave4_1.py:102::test_star_jax_face_gradr_and_gradt_match_rust`, `tests/physics/test_wave4_bench.py:163::test_wave4_star_micro_vars_rust_matches_frozen_jax` |
 | `src/spyres/star/jax_kernels.py:347` (`eval_hydro_residuals_jax`) | `crates/spyres-star/src/hydro/eqns.rs:1156` | `JAX engine twin (frozen)` | `mirror-current` | `tests/physics/test_star_wave4_2.py:46::test_eval_equations_rust_jax_residual_consistency`, `tests/physics/test_wave4_bench.py:178::test_wave4_star_hydro_eqns_rust_matches_frozen_jax` |
