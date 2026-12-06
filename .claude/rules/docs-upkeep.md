@@ -52,7 +52,7 @@ Before opening or merging any pull request that touches code or documentation:
 4. **Preserve Domain Framing & Public-Facing Prose Hygiene**:
    - User-facing documentation (`docs/index.md`, `docs/start/`, `docs/concepts/`, `docs/guides/`, `docs/how-it-works/`, `docs/benchmarks/`, `docs/reference/`, including `docs/reference/api/`) must organize content by astrophysical and numerical domain rather than historical porting wave labels (`notes/archive/design/`), and must contain zero prose em-dashes and zero machine-specific filesystem paths.
 5. **Pass the Automated Snippet & Strict MkDocs Gates**:
-   - Run and pass both the automated documentation test suite and the strict MkDocs site build before merging:
+   - Both the automated documentation test suite and the strict MkDocs site build must pass before merging; PR CI runs both (`DECISIONS #112`), and they can be run locally with:
      ```bash
      pytest tests/dashboard_docs/test_docs_snippets.py -v
      mkdocs build --strict
