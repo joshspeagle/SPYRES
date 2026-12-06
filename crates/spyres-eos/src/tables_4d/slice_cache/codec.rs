@@ -104,6 +104,22 @@ fn parse_dt_slice_header(
     let log_q_max = header_f64(header, 68, table_label).map_err(&err)?;
     let del_log_q = header_f64(header, 76, table_label).map_err(&err)?;
 
+    for (label, val) in [
+        ("x", x),
+        ("z", z),
+        ("log_t_min", log_t_min),
+        ("log_t_max", log_t_max),
+        ("del_log_t", del_log_t),
+        ("log_q_min", log_q_min),
+        ("log_q_max", log_q_max),
+        ("del_log_q", del_log_q),
+    ] {
+        if is_bad(val) {
+            return Err(err(format!(
+                "non-finite FMDT4D01 header {label} ({val})"
+            )));
+        }
+    }
     let ngrid = validate_4d_grid_header(
         context,
         table_label,
@@ -302,6 +318,22 @@ pub(crate) fn read_mesa_eosdt_cache_bin(
         .map_err(|_| err(format!("negative num_log_ts={num_log_ts_i}")))?;
     let num_log_qs = usize::try_from(num_log_qs_i)
         .map_err(|_| err(format!("negative num_log_qs={num_log_qs_i}")))?;
+    for (label, val) in [
+        ("x", x),
+        ("z", z),
+        ("log_t_min", log_t_min),
+        ("log_t_max", log_t_max),
+        ("del_log_t", del_log_t),
+        ("log_q_min", log_q_min),
+        ("log_q_max", log_q_max),
+        ("del_log_q", del_log_q),
+    ] {
+        if is_bad(val) {
+            return Err(err(format!(
+                "non-finite FMDT4D01 header {label} ({val})"
+            )));
+        }
+    }
     let ngrid = validate_4d_grid_header(
         "read_mesa_eosdt_cache_bin",
         &table_label,
@@ -425,13 +457,8 @@ pub(crate) fn decode_cms_slice_bytes(
         .iter()
         .map(decode_dt_vertex)
         .collect();
-    validate_dense_vertices(
-        "decode_cms_slice_bytes",
-        table_label,
-        num_log_ts,
-        num_log_rhos,
-        &dense,
-    )?;
+    // Upstream `eoscms_eval.f90:685-697` does not apply `Check_XEoS_Interpolation_Data`
+    // to CMS splines, so `FMCMS001` caches preserve non-finite payload entries (`#1195`).
     Ok(CmsXTable {
         version,
         x,
