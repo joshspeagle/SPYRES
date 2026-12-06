@@ -69,8 +69,8 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
-| `gyre` | 171 | 983 | 37 | 247 | 0 | 25 | 674 | 17 / 0 | 55,708 | 750 | 12,048 | 0 | 435 | 27,508 | 14,967 | 1.3% | 21.6% | 0.0% | 1.4% | 0.6% / 0.0% | 0.0% |
-| `adipls` | 133 | 221 | 8 | 40 | 0 | 32 | 141 | 0 / 0 | 30,923 | 570 | 10,450 | 0 | 1,172 | 18,572 | 159 | 1.8% | 33.8% | 0.0% | 1.9% | 0.0% / 0.0% | 0.0% |
+| `gyre` | 171 | 983 | 39 | 245 | 0 | 25 | 674 | 19 / 0 | 55,708 | 792 | 12,006 | 0 | 435 | 27,508 | 14,967 | 1.4% | 21.6% | 0.0% | 1.4% | 0.7% / 0.0% | 0.0% |
+| `adipls` | 133 | 221 | 9 | 39 | 0 | 32 | 141 | 1 / 0 | 30,923 | 655 | 10,365 | 0 | 1,172 | 18,572 | 159 | 2.1% | 33.5% | 0.0% | 2.2% | 0.3% / 0.0% | 0.0% |
 | `stella` | 109 | 238 | 0 | 0 | 238 | 0 | 0 | 0 / 0 | 45,351 | 0 | 0 | 39,716 | 0 | 0 | 5,635 | 0.0% | 0.0% | 87.6% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 
@@ -100,7 +100,7 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `turb/private/thermohaline.f90` | ported_unchecked | partial | 363 | 6 | 5 | 1 | 0 | 0 / 0 |
 | `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (18 files)
+### `partial` files with every applicable routine mapped in full (19 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
@@ -133,7 +133,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `adipls/adipack.c/adipls/dmpsum.d.f` | `adipls` | absent | - | 26 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 24 | 0 | 2 |
 | `adipls/adipack.c/adipls/dump_obs.c.d.f` | `adipls` | absent | - | 93 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 93 | 0 | 0 |
 | `adipls/adipack.c/adipls/geninh.d.f` | `adipls` | partial | partial | 60 | 2 | 0 | 1 | 1 | 0 / 0 | 0 | 51 | 9 | 0 | 0 |
-| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | partial | 87 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 85 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | kernel_reference_vectors | 87 | 1 | 1 | 0 | 0 | 1 / 0 | 85 | 0 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchcff.d.f` | `adipls` | partial | partial | 151 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 149 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchsol.n.d.f` | `adipls` | partial | partial | 166 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 166 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/nrtssl.d.f` | `adipls` | absent | - | 144 | 2 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 25 | 119 | 0 |
@@ -322,8 +322,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `gyre/gyre/src/diff/colloc_diff_m.fypp` | `gyre` | partial | partial | 391 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 231 | 0 | 21 | 139 |
 | `gyre/gyre/src/diff/diff_factory_m.fypp` | `gyre` | partial | partial | 102 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 36 | 0 | 0 | 66 |
 | `gyre/gyre/src/diff/magnus_diff_m.fypp` | `gyre` | partial | partial | 358 | 5 | 0 | 3 | 0 | 0 / 0 | 0 | 182 | 0 | 66 | 110 |
-| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 6 | 18 | 0 | 6 / 0 | 103 | 422 | 0 | 133 | 263 |
-| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 11 | 13 | 0 | 11 / 0 | 231 | 304 | 0 | 44 | 231 |
+| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 7 | 17 | 0 | 7 / 0 | 124 | 401 | 0 | 133 | 263 |
+| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 12 | 12 | 0 | 12 / 0 | 252 | 283 | 0 | 44 | 231 |
 | `gyre/gyre/src/forum/src/include/forum.inc` | `gyre` | absent | - | 223 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 74 | 0 | 149 |
 | `gyre/gyre/src/forum/src/lib/cinter_m.fypp` | `gyre` | absent | - | 246 | 6 | 0 | 0 | 6 | 0 / 0 | 0 | 0 | 167 | 0 | 79 |
 | `gyre/gyre/src/forum/src/lib/order_m.fypp` | `gyre` | partial | partial | 554 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 418 | 0 | 42 | 94 |

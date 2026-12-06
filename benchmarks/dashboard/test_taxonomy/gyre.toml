@@ -288,6 +288,22 @@ module = "gyre"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-gyre/tests/gyre/scale_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE scale_ IEEE-754 hex oracles (benchmarks/fortran_mesa/gyre_scale_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_scale_oracles/mesa_26_4_1_gyre_scale.hex"
+recipe = "benchmarks/fortran_mesa/gyre_scale_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/ext/ext_complex_m.fypp::scale_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::scale_",
+]
+
+[[tests]]
 path = "tests/physics/test_gyre_mesa_py.py"
 language = "python"
 module = "gyre"

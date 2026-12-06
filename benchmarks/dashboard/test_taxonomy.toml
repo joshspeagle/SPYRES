@@ -39,6 +39,19 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/kiner_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS kiner IEEE-754 hex oracles (benchmarks/fortran_mesa/adipls_kiner_oracles/, libadipls.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"
+recipe = "benchmarks/fortran_mesa/adipls_kiner_oracles/Makefile"
+precision = "exact"
+routines = ["adipls/adipack.c/adipls/kiner.n.d.f::kiner"]
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/modes_parity.rs"
 language = "rust"
 module = "adipls"
@@ -1190,6 +1203,22 @@ path = "crates/spyres-gyre/tests/gyre/gyre_core_170.rs"
 language = "rust"
 module = "gyre"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/scale_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE scale_ IEEE-754 hex oracles (benchmarks/fortran_mesa/gyre_scale_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_scale_oracles/mesa_26_4_1_gyre_scale.hex"
+recipe = "benchmarks/fortran_mesa/gyre_scale_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/ext/ext_complex_m.fypp::scale_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::scale_",
+]
 
 [[tests]]
 path = "crates/spyres-interp1d/tests/interp1d/interp1d_161_parity.rs"
