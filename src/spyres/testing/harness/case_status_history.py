@@ -10,9 +10,9 @@ keeping only the commits that changed at least one verdict, and
 
 Nothing is stored besides the page: the history is read from git each time,
 so it needs a clone with the baseline's full history, and a shallow clone is
-refused (:class:`ShallowCloneError`). The dashboard refresh on ``main``
-(``.github/workflows/dashboard.yml``, a full-history checkout) regenerates
-and commits the page after every merge, so no rebaseline has a manual step.
+refused (:class:`ShallowCloneError`). The page is not committed: the MkDocs
+hook (``scripts/docs/mkdocs_hooks.py``) renders it in every full-history site
+build (``#1179``), so no rebaseline has a manual step.
 """
 
 from __future__ import annotations

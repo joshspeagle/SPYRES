@@ -246,9 +246,9 @@ jobs:
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.actor != 'github-actions[bot]'
-    concurrency:
-      group: dashboard-record-history
-      cancel-in-progress: false
+    # No concurrency group: GitHub keeps only one pending run per group and
+    # cancels the rest, which would drop rows during a burst of merges. The
+    # fetch, commit and push retry loop below handles concurrent writers.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -309,7 +309,8 @@ jobs:
           PYTHONPATH=src python3 -m spyres.cli dashboard sync-github --repo "${{ github.repository }}"
           git fetch origin dashboard-data
           git worktree add --detach "$DATA_DIR" origin/dashboard-data
-          for attempt in 1 2 3; do
+          DONE="false"
+          for attempt in 1 2 3 4 5; do
             git -C "$DATA_DIR" fetch origin dashboard-data
             git -C "$DATA_DIR" checkout -q --detach origin/dashboard-data
             PYTHONPATH=src python3 -m spyres.cli dashboard record-history \
@@ -317,14 +318,21 @@ jobs:
               --date-utc "$DATE_UTC" --commit "$TRIGGER_SHA" --event "$EVENT"
             if [ -z "$(git -C "$DATA_DIR" status --porcelain)" ]; then
               echo "History already has this row."
+              DONE="true"
               break
             fi
             git -C "$DATA_DIR" commit -q -am "chore(dashboard): history row for $TRIGGER_SHA"
             if git -C "$DATA_DIR" push origin HEAD:dashboard-data; then
+              DONE="true"
               break
             fi
             echo "Non-fast-forward push on attempt $attempt; retrying on updated dashboard-data..."
+            sleep $((attempt * 5))
           done
+          if [ "$DONE" != "true" ]; then
+            echo "::error::Could not record the history row for $TRIGGER_SHA on dashboard-data."
+            exit 1
+          fi
 
   refresh-coverage:
     name: Refresh Coverage Numbers in the Dashboard on main
@@ -429,8 +437,11 @@ jobs:
 
   deploy-pages:
     # The only post-merge site deploy (docs.yml has no push trigger), so the
-    # published history includes this merge's row.
+    # published history includes this merge's row. It still deploys when
+    # recording the row fails, so a merge is never left unpublished; the
+    # failed job stays red on the run.
     needs: record-history
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.actor != 'github-actions[bot]' }}
     uses: ./.github/workflows/docs.yml
     with:
       artifact_name: github-pages-dashboard
