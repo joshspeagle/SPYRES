@@ -327,3 +327,186 @@ fn test_l32_revert_rel_energy_zero_denom_fails_fatally_in_check_change() {
         "0.0 / 0.0 in check_rel_error_in_energy must fail fatally in check_change, got {act_nan_e:?}"
     );
 }
+
+#[test]
+fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
+    // D1: `force_timestep > 0` returns before `max_dt`, `timestep_hold`, and `is_bad_num`
+    // (`timestep.f90:49-53`).
+    let mut m_d1 = base_model();
+    m_d1.dt = 1.0e4 * SECYER;
+    m_d1.dt_next = m_d1.dt;
+    m_d1.model_number = 5;
+    m_d1.controls.ts_stop.force_timestep = f64::INFINITY;
+    m_d1.controls.ts_stop.max_timestep = 100.0;
+    m_d1.aux.step_hist.timestep_hold = 1000;
+    let (act_d1, rep_d1) = timestep_controller(&mut m_d1);
+    assert_eq!(act_d1, TimestepAction::KeepGoing);
+    assert!(rep_d1.dt_next.is_infinite());
+    assert!(m_d1.dt_next.is_infinite());
+    assert_eq!(m_d1.why_tlim, 31); // Tlim_force_timestep
+
+    // D2 (a): `min_allowed_varcontrol_target` Terminate runs post-limit caps.
+    let mut m_min_vc = base_model();
+    m_min_vc.dt = 1.0e4 * SECYER;
+    m_min_vc.dt_next = 10.0 * SECYER;
+    m_min_vc.controls.varcontrol_target = 1.0e-8;
+    m_min_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
+    m_min_vc.controls.ts_stop.force_timestep = 42.0 * SECYER;
+    let (act_min_vc, rep_min_vc) = timestep_controller(&mut m_min_vc);
+    assert!(
+        matches!(act_min_vc, TimestepAction::Terminate(ref s) if s == "varcontrol_target < min_allowed_varcontrol_target"),
+        "got {act_min_vc:?}"
+    );
+    assert_eq!(m_min_vc.dt_next.to_bits(), (42.0 * SECYER).to_bits());
+    assert_eq!(rep_min_vc.dt_next.to_bits(), (42.0 * SECYER).to_bits());
+    assert_eq!(m_min_vc.why_tlim, 31);
+
+    // D2 (b): `varcontrol_dt_limit_ratio_hard_max` Retry runs post-limit caps.
+    let mut m_vc_hard = base_model();
+    m_vc_hard.dt = 1.0e4 * SECYER;
+    m_vc_hard.dt_next = 1000.0;
+    m_vc_hard.lnd[1] += 0.1;
+    m_vc_hard
+        .controls
+        .ts_stop
+        .varcontrol_dt_limit_ratio_hard_max = 1.0e-20;
+    m_vc_hard.controls.ts_stop.max_timestep = 50.0;
+    let (act_vc_hard, rep_vc_hard) = timestep_controller(&mut m_vc_hard);
+    assert!(
+        matches!(act_vc_hard, TimestepAction::Retry(ref s) if s == "varcontrol_dt_limit_ratio_hard_max"),
+        "got {act_vc_hard:?}"
+    );
+    assert_eq!(m_vc_hard.dt_next.to_bits(), 50.0_f64.to_bits());
+    assert_eq!(rep_vc_hard.dt_next.to_bits(), 50.0_f64.to_bits());
+    assert_eq!(m_vc_hard.why_tlim, 32); // Tlim_max_timestep
+
+    // D2 (c): `run!` hard-limit Retry hitting `is_bad_num(dt_next)` converts
+    // into `Terminate("timestep_controller")` (`timestep.f90:71-76`).
+    let mut m_run_nan = base_model();
+    m_run_nan.dt = 1.0e4 * SECYER;
+    m_run_nan.dt_next = f64::NAN;
+    m_run_nan.controls.ts_stop.never_skip_hard_limits = true;
+    m_run_nan
+        .controls
+        .ts_stop
+        .delta_lgt_cntr_limit_only_after_near_zams = false;
+    m_run_nan.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    let kc = m_run_nan.nz - 1;
+    m_run_nan.ln_t[kc] = m_run_nan.ln_t_start[kc] + 0.05;
+    let (act_run_nan, rep_run_nan) = timestep_controller(&mut m_run_nan);
+    assert!(
+        matches!(act_run_nan, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
+        "got {act_run_nan:?}"
+    );
+    assert!(m_run_nan.dt_next.is_nan());
+    assert!(rep_run_nan.dt_next.is_nan());
+    assert_eq!(m_run_nan.why_tlim, 23); // Tlim_dlgT_cntr
+
+    // D3: Main-path `is_bad_num(dt_next)` stores bad `model.dt_next` and
+    // current `why_tlim` before returning `Terminate("timestep_controller")`.
+    let mut m_d3 = base_model();
+    m_d3.aux.doing_relax = true;
+    m_d3.aux.step_hist.l_surf_old = 0.0;
+    m_d3.dt = f64::NAN;
+    m_d3.dt_next = 999.0;
+    m_d3.why_tlim = 1;
+    set_center(&mut m_d3, "he4", 0.25, 0.5);
+    m_d3.xa_start.clone_from(&m_d3.xa);
+    m_d3.controls.ts_stop.delta_xhe_cntr_limit = 0.1;
+    m_d3.controls.ts_stop.delta_xhe_cntr_hard_limit = -1.0;
+    m_d3.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_d3.controls.ts_stop.max_timestep_factor = 0.0;
+    m_d3.controls.ts_stop.min_timestep_factor = 0.0;
+    let (act_d3, rep_d3) = timestep_controller(&mut m_d3);
+    assert!(
+        matches!(act_d3, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
+        "got {act_d3:?}"
+    );
+    assert!(m_d3.dt_next.is_nan());
+    assert!(rep_d3.dt_next.is_nan());
+    assert_eq!(m_d3.why_tlim, TLIM_XHE_CNTR);
+}
+
+#[test]
+fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
+    // `timestep.o:0x1f6` (`maxsd 1e-99, varcontrol_target`): `NaN`, `-Inf`,
+    // and `-0.0` evaluate `vc_target = 1e-99` (NOT `NaN`); `+Inf` yields `r_vc = 0`.
+    for bad_vc in [f64::NAN, f64::NEG_INFINITY, -0.0] {
+        let mut m_vc = base_model();
+        m_vc.dt = 1.0e3;
+        m_vc.lnd[1] += 0.1;
+        m_vc.controls.varcontrol_target = bad_vc;
+        m_vc.controls.ts_stop.min_allowed_varcontrol_target = f64::NEG_INFINITY;
+        m_vc.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e200;
+        m_vc.controls.ts_stop.max_timestep_factor = 0.0;
+        m_vc.controls.ts_stop.min_timestep_factor = 0.0;
+        let (act, rep) = timestep_controller(&mut m_vc);
+        assert!(
+            rep.varcontrol.is_finite() && rep.varcontrol > 0.0,
+            "vc={bad_vc}: expected positive varcontrol, got act={act:?} rep={rep:?}"
+        );
+        let expected_ratio = rep.varcontrol / 1.0e-99;
+        assert!(
+            (rep.dt_limit_ratio - expected_ratio).abs()
+                <= 1.0e-12 * expected_ratio,
+            "vc={bad_vc}: expected ratio {expected_ratio}, got {}",
+            rep.dt_limit_ratio
+        );
+    }
+
+    let mut m_inf_vc = base_model();
+    m_inf_vc.dt = 1.0e3;
+    m_inf_vc.lnd[1] += 0.1;
+    m_inf_vc.controls.varcontrol_target = f64::INFINITY;
+    m_inf_vc.controls.ts_stop.max_timestep_factor = 0.0;
+    let (act_inf, rep_inf) = timestep_controller(&mut m_inf_vc);
+    assert_eq!(act_inf, TimestepAction::KeepGoing);
+    assert_eq!(rep_inf.dt_limit_ratio, 0.0);
+    // `timestep.o:0x2177` (`maxsd 1e-10, dt_limit_ratio_in`): `0.0` and `-0.0`
+    // floor `dt_limit_ratio_old` at `1e-10`.
+    assert_eq!(m_inf_vc.dt_limit_ratio_old.to_bits(), 1.0e-10_f64.to_bits());
+
+    // `evolve.o:0x8704-0x8738` + `timestep.o:0xd7b9-0xd7e3`:
+    // 1. `max_timestep = NaN` with `max_years_for_timestep <= 0` leaves
+    //    `max_dt = NaN` (no cap; `*dt_next > max_dt` is false).
+    let mut m_nan_max = base_model();
+    m_nan_max.dt = 1.0e4;
+    m_nan_max.controls.varcontrol_target = 1.0;
+    m_nan_max.controls.ts_stop.max_timestep_factor = 2.0;
+    m_nan_max.controls.ts_stop.max_timestep = f64::NAN;
+    m_nan_max.controls.max_years_for_timestep = -1.0;
+    let (act_nan, _rep_nan) = timestep_controller(&mut m_nan_max);
+    assert_eq!(act_nan, TimestepAction::KeepGoing);
+    assert_ne!(m_nan_max.why_tlim, 32);
+
+    // 2. `max_timestep = NaN` with `max_years_for_timestep = 1e-6` selects `SECYER * 1e-6`.
+    let mut m_yr_cap = base_model();
+    m_yr_cap.dt = 1.0e4;
+    m_yr_cap.controls.varcontrol_target = 1.0;
+    m_yr_cap.controls.ts_stop.max_timestep_factor = 2.0;
+    m_yr_cap.controls.ts_stop.max_timestep = f64::NAN;
+    m_yr_cap.controls.max_years_for_timestep = 1.0e-6;
+    let (act_yr, rep_yr) = timestep_controller(&mut m_yr_cap);
+    assert_eq!(act_yr, TimestepAction::KeepGoing);
+    assert_eq!(m_yr_cap.why_tlim, 32);
+    assert_eq!(
+        rep_yr.dt_next.to_bits(),
+        (1.0e-6 * spyres_const::SECYER).to_bits()
+    );
+
+    // 3. `max_years_for_timestep = +Inf` leaves `max_dt = +Inf` (does not clamp at `1e99`).
+    let mut m_inf_cap = base_model();
+    m_inf_cap.dt = 1.0e100;
+    m_inf_cap.controls.varcontrol_target = 1.0;
+    m_inf_cap.controls.ts_stop.max_timestep_factor = 1.5;
+    m_inf_cap.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_inf_cap.controls.ts_stop.max_timestep = -1.0;
+    m_inf_cap.controls.max_years_for_timestep = f64::INFINITY;
+    m_inf_cap.controls.max_age = -1.0;
+    m_inf_cap.controls.ts_stop.max_age_in_days = -1.0;
+    m_inf_cap.controls.max_age_in_seconds = None;
+    let (act_inf_cap, rep_inf_cap) = timestep_controller(&mut m_inf_cap);
+    assert_eq!(act_inf_cap, TimestepAction::KeepGoing);
+    assert_ne!(m_inf_cap.why_tlim, 32);
+    assert!(rep_inf_cap.dt_next > 1.0e99 && rep_inf_cap.dt_next.is_finite());
+}

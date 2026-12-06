@@ -69,59 +69,36 @@ pub(crate) fn timestep_controller_with_extras(
     let varcontrol = eval_varcontrol(model)?;
     // `check_varcontrol_limit` (`timestep.f90:2244-2290`) evaluates
     // `eval_varcontrol` before testing `min_allowed_varcontrol_target`.
+    let vc_target =
+        spyres_autodiff::f_max_mesa(model.controls.varcontrol_target, 1.0e-99);
+    let r_vc = varcontrol / vc_target;
     if model.controls.varcontrol_target
         < model.controls.ts_stop.min_allowed_varcontrol_target
     {
-        let rep = TimestepReport {
-            dt_next: model.dt,
-            varcontrol: 0.0,
-            dt_limit_ratio: 0.0,
-            reason: TimestepLimitReason::Varcontrol,
-            why_tlim: tlim::STRUC,
-        };
-        return Ok((
+        return Ok(finalize_early_timestep_limit(
+            model,
+            tlim::STRUC,
             TimestepAction::Terminate(String::from(
                 "varcontrol_target < min_allowed_varcontrol_target",
             )),
-            rep,
+            0.0,
+            0.0,
             false,
         ));
     }
 
-    let vc_target = model.controls.varcontrol_target.max(1.0e-99);
-    let r_vc = varcontrol / vc_target;
-    let retry_fac = model.controls.ts_stop.timestep_factor_for_retries;
     if r_vc > model.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max {
-        model.why_tlim = tlim::STRUC;
-        let rep = TimestepReport {
-            dt_next: model.dt * retry_fac,
-            varcontrol,
-            dt_limit_ratio: r_vc,
-            reason: TimestepLimitReason::Varcontrol,
-            why_tlim: tlim::STRUC,
-        };
-        return Ok((
+        return Ok(finalize_early_timestep_limit(
+            model,
+            tlim::STRUC,
             TimestepAction::Retry(String::from(
                 "varcontrol_dt_limit_ratio_hard_max",
             )),
-            rep,
+            varcontrol,
+            r_vc,
             false,
         ));
     }
-
-    let retry_rep = |msg: String, dt_try: f64, i_limit: usize| {
-        Ok((
-            TimestepAction::Retry(msg),
-            TimestepReport {
-                dt_next: dt_try * retry_fac,
-                varcontrol,
-                dt_limit_ratio: r_vc,
-                reason: reason_for_tlim(i_limit),
-                why_tlim: i_limit,
-            },
-            false,
-        ))
-    };
 
     // `dt_limit_ratio(1:numTlim)` (`timestep.f90:99`); `Tlim_*` is 1-based.
     let mut dt_limit_ratio: DtLimitRatios = [0.0; tlim::NUM_TLIM];
@@ -140,60 +117,39 @@ pub(crate) fn timestep_controller_with_extras(
             let (dir, r_ext) =
                 extras.other_timestep_limit(model, skip_hard_limit, dt_done);
             let why = tlim::OTHER_TIMESTEP_LIMIT;
-            let finalize_early =
-                |model: &mut StarModel,
-                 action: TimestepAction,
-                 is_redo: bool| {
-                    let mut i_limit = why;
-                    let mut dt_next = model.dt_next;
-                    let capped_action = apply_post_limit_caps(
-                        model,
-                        &mut dt_next,
-                        &mut i_limit,
-                    );
-                    model.why_tlim = i_limit;
-                    let was_capped = capped_action.is_some();
-                    let final_action = capped_action.unwrap_or(action);
-                    if model.controls.ts_stop.force_timestep > 0.0
-                        || model.dt_next != dt_next
-                    {
-                        model.dt_next = dt_next;
-                    }
-                    (
-                        final_action,
-                        TimestepReport {
-                            dt_next,
-                            varcontrol,
-                            dt_limit_ratio: r_ext,
-                            reason: reason_for_tlim(i_limit),
-                            why_tlim: i_limit,
-                        },
-                        is_redo && !was_capped,
-                    )
-                };
             match dir {
                 ExtrasDirective::KeepGoing => {
                     dt_limit_ratio[why - 1] = r_ext;
                 }
                 ExtrasDirective::Retry => {
-                    model.why_tlim = why;
-                    return retry_rep(
-                        String::from("other_timestep_limit retry"),
-                        dt_done,
+                    return Ok(finalize_early_timestep_limit(
+                        model,
                         why,
-                    );
+                        TimestepAction::Retry(String::from(
+                            "other_timestep_limit retry",
+                        )),
+                        varcontrol,
+                        r_ext,
+                        false,
+                    ));
                 }
                 ExtrasDirective::Redo => {
-                    return Ok(finalize_early(
+                    return Ok(finalize_early_timestep_limit(
                         model,
+                        why,
                         TimestepAction::KeepGoing,
+                        varcontrol,
+                        r_ext,
                         true,
                     ));
                 }
                 ExtrasDirective::Terminate(code) => {
-                    return Ok(finalize_early(
+                    return Ok(finalize_early_timestep_limit(
                         model,
+                        why,
                         TimestepAction::Terminate(code),
+                        varcontrol,
+                        r_ext,
                         false,
                     ));
                 }
@@ -216,8 +172,14 @@ pub(crate) fn timestep_controller_with_extras(
                 match $call {
                     Ok(()) => {}
                     Err(CheckFailure::Retry(m)) => {
-                        model.why_tlim = $tl;
-                        return retry_rep(m, dt_done, $tl);
+                        return Ok(finalize_early_timestep_limit(
+                            model,
+                            $tl,
+                            TimestepAction::Retry(m),
+                            varcontrol,
+                            r_vc,
+                            false,
+                        ));
                     }
                     Err(CheckFailure::Fatal(e)) => return Err(e),
                 }
@@ -494,7 +456,7 @@ pub(crate) fn timestep_controller_with_extras(
     // `filter_dt_next` (`star/private/timestep.f90:2362-2411`): the low-pass
     // controller when the previous ratio and step are available, otherwise
     // the first-order `dt*dt_limit_ratio_target/dt_limit_ratio`.
-    let ratio_floored = dt_limit_ratio.max(1.0e-10);
+    let ratio_floored = spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
     let mut dt_next = if ts.use_dt_low_pass_controller
         && model.dt_limit_ratio_old > 0.0
         && model.dt_old > 0.0
@@ -547,9 +509,11 @@ pub(crate) fn timestep_controller_with_extras(
 
     let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
     let reason = reason_for_tlim(i_limit);
+    model.dt_next = dt_next;
+    model.why_tlim = i_limit;
     if let Some(term_action) = bad_dt_next {
         let rep = TimestepReport {
-            dt_next: model.dt,
+            dt_next,
             varcontrol,
             dt_limit_ratio,
             reason,
@@ -558,9 +522,8 @@ pub(crate) fn timestep_controller_with_extras(
         return Ok((term_action, rep, false));
     }
 
-    model.dt_next = dt_next;
-    model.why_tlim = i_limit;
-    model.dt_limit_ratio_old = dt_limit_ratio.max(1.0e-10);
+    model.dt_limit_ratio_old =
+        spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
     Ok((
         TimestepAction::KeepGoing,
         TimestepReport {
@@ -574,6 +537,38 @@ pub(crate) fn timestep_controller_with_extras(
     ))
 }
 
+/// Applies `timestep_controller` post-limit caps (`force_timestep`, `max_dt`,
+/// `timestep_hold`, `is_bad_num`) to any non-`keep_going` early return from
+/// `do_timestep_limits` (`star/private/timestep.f90:49-77`).
+fn finalize_early_timestep_limit(
+    model: &mut StarModel,
+    why: usize,
+    action: TimestepAction,
+    varcontrol: f64,
+    dt_limit_ratio: f64,
+    is_redo: bool,
+) -> (TimestepAction, TimestepReport, bool) {
+    let mut i_limit = why;
+    let mut dt_next = model.dt_next;
+    let capped_action =
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
+    model.why_tlim = i_limit;
+    model.dt_next = dt_next;
+    let was_capped = capped_action.is_some();
+    let final_action = capped_action.unwrap_or(action);
+    (
+        final_action,
+        TimestepReport {
+            dt_next,
+            varcontrol,
+            dt_limit_ratio,
+            reason: reason_for_tlim(i_limit),
+            why_tlim: i_limit,
+        },
+        is_redo && !was_capped,
+    )
+}
+
 /// Applies `force_timestep`, `max_timestep` / `max_years_for_timestep`,
 /// `timestep_hold`, and the `is_bad_num(dt_next)` termination guard at the end
 /// of `timestep_controller` (`star/private/timestep.f90:49-77`).
@@ -584,24 +579,31 @@ fn apply_post_limit_caps(
 ) -> Option<TimestepAction> {
     let c = &model.controls;
     let ts = &c.ts_stop;
-    // `timestep.f90:49-53`: `timestep_controller` checks only `force_timestep > 0`;
+    // `timestep.f90:49-53`: `timestep_controller` checks only `force_timestep > 0`
+    // and returns before max_dt, timestep_hold, and `is_bad_num`;
     // `force_timestep_years` is applied at step start in `prepare_for_new_step`
     // (`evolve.f90:1925-1928`).
     if ts.force_timestep > 0.0 {
         *dt_next = ts.force_timestep;
         *i_limit = tlim::FORCE_TIMESTEP;
-        return (!dt_next.is_finite()).then(|| {
-            TimestepAction::Terminate(String::from("timestep_controller"))
-        });
+        return None;
     }
 
-    let mut max_dt = if ts.max_timestep > 0.0 {
-        ts.max_timestep
+    // `evolve.f90:2062-2068` (`evolve.o:0x8704-0x8738`) + `timestep.f90:56-57`
+    // (`timestep.o:0xd7b9-0xd7e3`): explicit `comisd` branches rather than
+    // `minsd`.
+    let mut max_dt = if c.max_years_for_timestep > 0.0 {
+        let max_yr = SECYER * c.max_years_for_timestep;
+        if ts.max_timestep > 0.0 && ts.max_timestep < max_yr {
+            ts.max_timestep
+        } else {
+            max_yr
+        }
     } else {
-        1.0e99
+        ts.max_timestep
     };
-    if c.max_years_for_timestep > 0.0 {
-        max_dt = max_dt.min(c.max_years_for_timestep * SECYER);
+    if max_dt <= 0.0 {
+        max_dt = 1.0e99;
     }
     if *dt_next > max_dt {
         *dt_next = max_dt;

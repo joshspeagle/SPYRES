@@ -276,21 +276,22 @@ pub fn apply_extra_heat_controls(
     model.aux.d_extra_heat_dlnd.fill(0.0);
     model.aux.d_extra_heat_dlnt.fill(0.0);
 
-    // `use_other_energy` replaces the uniform injection
-    // (`star/private/evolve.f90:1649-1655`); the entropy relax is the one
-    // `other_energy` routine ported (`star/private/relax.f90:919-945`).
-    if let Some(target) = model.aux.relax_entropy.clone() {
-        target.apply_other_energy(model)?;
-    }
-    if model.aux.relax_entropy.is_none() && inject_heat != 0.0 && nz > 0 {
+    // `use_other_energy` replaces uniform heating (`star/private/evolve.f90:1649-1656`);
+    // entropy relax is the `other_energy` routine wired on `StarModel`
+    // (`star/private/relax.f90:919-945`).
+    if model.controls.use_other_energy {
+        if let Some(target) = model.aux.relax_entropy.clone() {
+            target.apply_other_energy(model)?;
+        }
+    } else if inject_heat != 0.0 && nz > 0 {
         let mut qp1 = 0.0_f64;
         for k in (0..nz).rev() {
             let q00 = model.q[k];
             if qp1 >= qmin && q00 <= qmax {
                 model.aux.extra_heat[k] += inject_heat;
             } else {
-                let q_top = q00.min(qmax);
-                let q_bot = qp1.max(qmin);
+                let q_top = spyres_autodiff::f_min_mesa(qmax, q00);
+                let q_bot = spyres_autodiff::f_max_mesa(qp1, qmin);
                 if q_top > q_bot {
                     model.aux.extra_heat[k] +=
                         inject_heat * (q_top - q_bot) / model.dq[k];
@@ -306,10 +307,7 @@ pub fn apply_extra_heat_controls(
         .inject_until_reach_model_with_total_energy;
     let total_mass_msun =
         model.controls.mix_wind.total_mass_for_inject_extra_ergs_sec;
-    let mut e_init = model.aux.step_hist.total_energy_initial;
-    if !model.aux.step_hist.have_initial_energy_integrals {
-        e_init = model.aux.total_energy;
-    }
+    let e_init = model.aux.step_hist.total_energy_initial;
     if target_e <= e_init || dt <= 0.0 || total_mass_msun <= 0.0 || nz == 0 {
         return Ok(());
     }
@@ -344,13 +342,18 @@ pub fn apply_extra_heat_controls(
     let left_to_inject = target_e - model.aux.step_hist.total_energy_old;
     let base_msun = model.controls.mix_wind.base_of_inject_extra_ergs_sec;
     let xmstar = model.xmstar;
-    let qmin_inj = ((M_SUN * base_msun - model.m_center) / xmstar).max(0.0);
-    let qmax_inj = (qmin_inj + (M_SUN * total_mass_msun) / xmstar).min(1.0);
+    let qmin_inj =
+        spyres_autodiff::f_max_mesa(M_SUN * base_msun - model.m_center, 0.0)
+            / xmstar;
+    let qmax_inj = spyres_autodiff::f_min_mesa(
+        qmin_inj + (M_SUN * total_mass_msun) / xmstar,
+        1.0,
+    );
     let qspan = qmax_inj - qmin_inj;
     let mut extra = inject_ergs_sec / (xmstar * qspan);
     if model.time_sec > end_time || model.time_old_sec < start_time {
-        extra *= (model.time_sec.min(end_time)
-            - model.time_old_sec.max(start_time))
+        extra *= (spyres_autodiff::f_min_mesa(model.time_sec, end_time)
+            - spyres_autodiff::f_max_mesa(start_time, model.time_old_sec))
             / dt;
     }
     if left_to_inject < extra * dt * xmstar * qspan {
@@ -368,8 +371,8 @@ pub fn apply_extra_heat_controls(
         if qp1 >= qmin_inj && q00 <= qmax_inj {
             model.aux.extra_heat[k] += extra;
         } else {
-            let qtop = q00.min(qmax_inj);
-            let qbot = qp1.max(qmin_inj);
+            let qtop = spyres_autodiff::f_min_mesa(qmax_inj, q00);
+            let qbot = spyres_autodiff::f_max_mesa(qp1, qmin_inj);
             if qtop > qbot {
                 model.aux.extra_heat[k] += extra * (qtop - qbot) / model.dq[k];
             }
