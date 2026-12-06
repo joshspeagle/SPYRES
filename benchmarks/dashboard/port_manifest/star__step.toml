@@ -6,8 +6,9 @@ upstream_path = "star/private/conv_premix.f90"
 module = "star"
 upstream_lines = 1561
 upstream_sha256 = "e9bfe82f8ad8bfb0d8d3d2321f5acfe64ef6b70fb0f53c50a770f3d79ac007ed"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/conv_premix.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/premix.rs"]
+routine_map_partial = ["advance_bdy_", "advance_bdy_by_one_cell_", "create_zone_info_", "do_conv_premix", "dump_snapshot_", "init_zone_info_", "restore_model_", "save_model_", "set_abund_data_", "set_burn_data_", "set_penetration_velocities_", "update_model_", "update_zone_info_", "validate_zone_info_"]
 notes = "Ported under #155: verbatim do_conv_premix with per-zone ZoneInfo tracking, 1..=1024 subcell advance_bdy_by_one_cell, fixed-(Pgas,T)/(rho,T) EOS + kap + MLT re-evaluation, time_factor, avoid_increase, and dump_snapshots."
 [files.routine_map]
 "advance_bdy_" = "crates/spyres-star/src/mix/conv_premix.rs::advance_bdy"
@@ -32,7 +33,7 @@ upstream_lines = 2050
 upstream_sha256 = "3957f16470a93dc5a7456299ae9e9812af7fba94ab9023efffc3c5c09ac9a109"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/diffusion/diffusion.rs"]
-routine_map_partial = ["do_solve_diffusion::BE_solve", "do_solve_diffusion::do_step_loop", "do_solve_diffusion::solve_with_isolve", "do_solve_diffusion::update_coeffs", "factor_and_solve_matrix"]
+routine_map_partial = ["adjust_timestep", "adjust_timestep::limiter", "do_solve_diffusion", "do_solve_diffusion::BE_solve", "do_solve_diffusion::do_step_loop", "do_solve_diffusion::fcn_blk_dble", "do_solve_diffusion::jac_blk_dble", "do_solve_diffusion::solve_with_isolve", "do_solve_diffusion::update_coeffs", "do_solve_diffusion::update_for_new_vars", "factor_and_solve_matrix", "get1_dX_dt", "get1_eqn_matrix_entries", "get_dX_dt", "get_eqn_matrix_entries", "get_timescale", "set_diffusion_classes"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
 notes = "updated for #156: do_solve_diffusion tested against MESA 26.4.1 hex oracles for BE_solve (be_thoul_solar, be_cgs_caplan_wd) and all 7 Rosenbrock isolve solvers (ros2, rose2, ros3p, ros3pl, rodas3, rodas4, rodasp on the 12-zone solar profile): exact steps_used, X_final rtol=1e-12 (atol=1e-14), v_total/E_field/g_field rtol=1e-11 (atol=1e-25)"
@@ -44,7 +45,7 @@ notes = "updated for #156: do_solve_diffusion tested against MESA 26.4.1 hex ora
 "do_solve_diffusion::do_step_loop" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
 "do_solve_diffusion::fcn_blk_dble" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
 "do_solve_diffusion::jac_blk_dble" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
-"do_solve_diffusion::solve_with_isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table+from_name"
+"do_solve_diffusion::solve_with_isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table+IsolveSolver::from_name"
 "do_solve_diffusion::update_coeffs" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
 "do_solve_diffusion::update_for_new_vars" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
 "factor_and_solve_matrix" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion"
@@ -63,7 +64,7 @@ upstream_lines = 1746
 upstream_sha256 = "f303dfdb628e5fdb8ba4a6e1b9de3851313fd2a55d745865eb6af7b9395d2809"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/diffusion/procs.rs"]
-routine_map_partial = ["fix_negative_masses", "fix_single_point_extremes", "fix_species_conservation", "fixup", "redistribute_mass", "set_new_xa", "setup_struct_info", "smooth_x"]
+routine_map_partial = ["calc_g_rad_hu", "fix_negative_masses", "fix_single_point_extremes", "fix_species_conservation", "fixup", "get1_dX_dm", "get_limit_coeffs", "redistribute_mass", "redistribute_mass::integrate_mass", "set1_g_rad_hu", "set_new_xa", "setup_struct_info", "setup_struct_info::do1", "smooth_x", "update_rad_accel_face"]
 notes = "updated for #156: fixup, fix_single_point_extremes, fix_negative_masses, fix_species_conservation, smooth_x, get1_dx_dm, redistribute_mass, get_limit_coeffs, setup_struct_info (#288 2-zone smoothing guard), and set_new_xa ported; calc_g_rad_mombarg/calc_g_rad_hu/update_rad_accel_face fail loudly pending op_mono (#286)"
 [files.routine_map]
 "fix_negative_masses" = "crates/spyres-star/src/diffusion/procs.rs::fix_negative_masses"
@@ -78,6 +79,9 @@ notes = "updated for #156: fixup, fix_single_point_extremes, fix_negative_masses
 "setup_struct_info" = "crates/spyres-star/src/diffusion/procs.rs::setup_struct_info"
 "setup_struct_info::do1" = "crates/spyres-star/src/diffusion/procs.rs::setup_struct_info"
 "smooth_x" = "crates/spyres-star/src/diffusion/procs.rs::smooth_x"
+"calc_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::calc_g_rad_hu"
+"set1_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::set1_g_rad_hu"
+"update_rad_accel_face" = "crates/spyres-star/src/diffusion/procs.rs::update_rad_accel_face"
 
 [[files]]
 upstream_path = "star/private/diffusion_support.f90"
@@ -86,7 +90,7 @@ upstream_lines = 1800
 upstream_sha256 = "85042b8bd1fd19e6379a3d88f582e78f3aa5642e9527ede4f62fce84bdee7777"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/diffusion/support.rs"]
-routine_map_partial = ["do1_solve_thoul_hu", "get1_burgers_coeffs", "get1_gradient_coeffs", "solve_burgers_cgs_no_thermal", "solve_burgers_cgs_with_thermal"]
+routine_map_partial = ["do1_solve_thoul_hu", "get1_CXZn_face", "get1_burgers_coeffs", "get1_coeffs_face", "get1_diffusion_velocities", "get1_flow_coeffs", "get1_gradient_coeffs", "get_CBF_coeffs", "get_SM_coeffs", "get_matrix_coeffs", "kappa_CBF", "lam_SM", "solve_burgers_cgs_no_thermal", "solve_burgers_cgs_with_thermal"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
 notes = "updated for #156: get_matrix_coeffs tested across all 8 transport/Burgers regimes (pure_coulomb, paquette, sm thoul/cgs low/blend/high eta, caplan blend/pure) against MESA 26.4.1 hex oracles (AD_face rtol=1e-12; E/g_field, v_*, GT_face, D_self, SIG_face, sigma_lnC rtol=1e-11, atol=1e-25..1e-30); get_Dstar_OCP tested at rtol=1e-14 on 3 (Gamma, kappa) points"
@@ -114,24 +118,26 @@ module = "star"
 upstream_lines = 1544
 upstream_sha256 = "4c2ea8db6b0de26687eacbd46aa268185fe2740838d1d8d64ae55217f19e9950"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/termination.rs"]
-routine_map_partial = ["do_one_check_model", "get_history_info"]
+spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/logs_writer.rs"]
+routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_check_limits::compare_to_target", "do_check_limits::get_species_mass", "do_one_check_model", "get_history_info", "set_save_profiles_info"]
 notes = "updated for #159: full do_check_limits, compare_to_target (when_to_stop_rtol/atol), all 13 stop_at_phase_* checks, verbatim #264/#265; terminal/log formatting not ported"
 [files.routine_map]
-"compare_to_target" = "crates/spyres-star/src/evolve/termination.rs::compare_to_target"
 "do_check_limits" = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
 "do_one_check_model" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::record_step_with_extras"
 "get_history_info" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::is_history_due"
-"get_species_mass" = "crates/spyres-star/src/evolve/termination.rs::get_species_mass_msun"
+"set_save_profiles_info" = "crates/spyres-star/src/evolve/evolve.rs::latch_report_flags_after_limit_outcome"
+"do_bare_bones_check_model" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked+eval_get_history_info"
+"do_check_limits::compare_to_target" = "crates/spyres-star/src/evolve/termination.rs::compare_to_target"
+"do_check_limits::get_species_mass" = "crates/spyres-star/src/evolve/termination.rs::get_species_mass_msun"
 
 [[files]]
 upstream_path = "star/private/element_diffusion.f90"
 module = "star"
 upstream_lines = 582
 upstream_sha256 = "2c6236cad67e3f5f3fb72208e01a8b99b10e5a86cda8a0e2bc0f986abf7a43f9"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/diffusion/element.rs"]
-routine_map_partial = ["do_element_diffusion"]
+routine_map_partial = ["do_element_diffusion", "do_element_diffusion::set1_extras", "do_element_diffusion::set_extras"]
 notes = "updated for #156: do_element_diffusion_step and finish_element_diffusion (eps_diffusion, eps_WD_sedimentation, loud diffusion_dump_call_number stop, #272/#287 OOB guards, #273 verbatim early return); radiative levitation (op_mono) fails loudly pending #286"
 [files.routine_map]
 "do_element_diffusion" = "crates/spyres-star/src/diffusion/element.rs::do_element_diffusion_step+maxloc_species+do_element_diffusion"
@@ -146,7 +152,7 @@ upstream_lines = 2403
 upstream_sha256 = "101795067cd3ba193a0289d55fc2412f49c5251d38bd5240b51e68c2e868e748"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs", "crates/spyres-star/src/winds/mdot_redo.rs"]
-routine_map_partial = ["check_for_extra_heat", "do_evolve_step_part1", "do_evolve_step_part2", "do_step_part1", "do_step_part2", "do_step_part2::okay_energy_conservation", "do_step_part2::select_mdot_action", "finish_step", "pick_next_timestep", "prepare_for_new_step", "prepare_for_new_try", "prepare_to_redo", "prepare_to_retry", "set_start_of_step_info"]
+routine_map_partial = ["check_for_extra_heat", "do_evolve_step_part1", "do_evolve_step_part2", "do_mesh", "do_step_part1", "do_step_part2", "do_step_part2::okay_energy_conservation", "do_step_part2::select_mdot_action", "do_step_part2::setup_for_implicit_mdot_loop", "finish_step", "pick_next_timestep", "prepare_for_new_step", "prepare_for_new_try", "prepare_to_redo", "prepare_to_retry", "set_start_of_step_info"]
 notes = "updated for #152: retry/redo flow, restore_mesh_on_retry, select_mdot_action (#139), max_age* clipping, min_timestep_limit/max_number_retries/redo_limit terminations, and do_adjust_mesh wiring (#153). Still missing: adjust_net, remove_shells, and remaining other_* hooks (#154, #159)"
 [files.routine_map]
 "check_for_extra_heat" = "crates/spyres-star/src/evolve/support.rs::apply_extra_heat_controls"
@@ -156,15 +162,15 @@ notes = "updated for #152: retry/redo flow, restore_mesh_on_retry, select_mdot_a
 "do_step_part1" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1+star_evolve_step_outcome_checked"
 "do_step_part2" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part2+star_evolve_step_outcome_checked"
 "do_step_part2::okay_energy_conservation" = "crates/spyres-star/src/evolve/support.rs::update_step_energy_conservation"
-"do_step_part2::select_mdot_action" = "crates/spyres-star/src/winds/mdot_redo.rs::select_action+select_action_with_extras"
-"do_step_part2::setup_for_implicit_mdot_loop" = "crates/spyres-star/src/winds/mdot_redo.rs::setup+setup_with_generation"
-"finish_step" = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::run_inlist_stage_with_logs_inner"
+"do_step_part2::select_mdot_action" = "crates/spyres-star/src/winds/mdot_redo.rs::MdotRedoState::select_action+MdotRedoState::select_action_with_extras"
+"do_step_part2::setup_for_implicit_mdot_loop" = "crates/spyres-star/src/winds/mdot_redo.rs::MdotRedoState::setup+MdotRedoState::setup_with_generation"
+"finish_step" = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::StageStepper::step+run_inlist_stage_with_logs_inner"
 "pick_next_timestep" = "crates/spyres-star/src/evolve/evolve.rs::star_pick_next_timestep_after_step+apply_max_age_to_dt_next+finalize_accepted_step"
 "prepare_for_new_step" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked+star_evolve_step_part1"
 "prepare_for_new_try" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1+star_evolve_step_outcome_checked"
 "prepare_to_redo" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old+restore_attempt_state+star_evolve_step_outcome_checked"
 "prepare_to_retry" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old+restore_attempt_state+star_evolve_step_outcome_checked"
-"set_start_of_step_info" = "crates/spyres-star/src/evolve/support.rs::set_vars_for_new_try+snapshot_step_start_extras"
+"set_start_of_step_info" = "crates/spyres-star/src/evolve/support.rs::set_start_of_step_info+set_vars_for_new_try+snapshot_step_start_extras"
 
 [[files]]
 upstream_path = "star/private/evolve_support.f90"
@@ -172,20 +178,29 @@ module = "star"
 upstream_lines = 305
 upstream_sha256 = "075e367c470a7e2450e26ab861634e8e706fe40de2dce8b1469657d15a970253"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/mesh/mesh.rs"]
-routine_map_partial = ["new_generation", "set_current_to_old"]
+spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/mesh/mesh.rs"]
+routine_map_partial = ["new_generation", "output", "output_to_file", "set_current_to_old"]
 notes = "updated for #152: new_generation, set_current_to_old / restore_from_old (M/R/L/v_center, time_sec, mlt_vc), and prepare_for_new_step / prepare_for_new_try; output_to_file photo/history hooks live in inlist_runner.rs"
 [files.routine_map]
-"new_generation" = "crates/spyres-star/src/mesh/mesh.rs::save_old_values"
+"new_generation" = "crates/spyres-star/src/mesh/mesh.rs::StarModel::save_old_values"
 "set_current_to_old" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old"
+"output" = "crates/spyres-star/src/inlist/runner/helpers.rs::write_photo_to_case_dir+photo_restart_filename"
+"output_to_file" = "crates/spyres-star/src/inlist/runner/helpers.rs::write_photo_to_case_dir"
 
 [[files]]
 upstream_path = "star/private/gravity_darkening.f90"
 module = "star"
 upstream_lines = 149
 upstream_sha256 = "6b300cf7436fa4a08c645601f1a4092ce96ee6f63ae3c2c85330da74db467d85"
-status = "absent"
-notes = "seeded from coverage-map.md (absent): quick. 0/4 names; upstream table interpolation absent"
+status = "partial"
+spyres_files = ["crates/spyres-star/src/io/report/scalars.rs"]
+routine_map_partial = ["GD_coeff", "GD_init", "gravity_darkening_L_coeff", "gravity_darkening_Teff_coeff"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (4 mapped routines)."
+[files.routine_map]
+"GD_init" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_splines"
+"GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"
+"gravity_darkening_Teff_coeff" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_teff_coeff"
+"gravity_darkening_L_coeff" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_l_coeff"
 
 [[files]]
 upstream_path = "star/private/hydro_rotation.f90"
@@ -194,7 +209,7 @@ upstream_lines = 922
 upstream_sha256 = "6c45474eba5219b2c42f3985912a57a8065e298ddef27c431eac84ed6d963625"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["blend_tidal_values", "eval_fp_ft", "eval_i_rot", "set1_i_rot", "set_i_rot", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
+routine_map_partial = ["blend_tidal_values", "eval_fp_ft", "eval_i_rot", "get1_am_sig", "get_rotation_sigmas", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_j_rot", "set_omega", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
 notes = "updated for #158: w_div_w_roche_jrot/omega, roche_a/c, eval_i_rot/eval_i_rot_dual, eval_fp_ft_single/eval_fp_ft_single_dual, set1_i_rot, update1_i_rot_from_xh, set_i_rot, set_omega, set_rotation_info, get1_am_sig, get_rotation_sigmas, and total_angular_momentum match MESA 26.4.1 hex oracles at 0 ULP in omega_mix_158_test.rs; file stays partial while remaining w_div_wc/j_rot_flag solver routines (compute_j_fluxes_and_extra_jdot, set_uniform_omega, set_i_rot_from_omega_and_j_rot, use_xh_to_update_i_rot) are unported"
 [files.routine_map]
 "A" = "crates/spyres-star/src/hydro/rotation.rs::roche_a"
@@ -228,7 +243,8 @@ module = "star"
 upstream_lines = 137
 upstream_sha256 = "d4fda55a5362623282dd81f0dd66ed7d7663a92a138dabb88b71fd4d71cb2549"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/mix_info.rs"]
+spyres_files = ["crates/spyres-star/src/rotation/mix_info.rs", "crates/spyres-star/src/rotation/rotation.rs"]
+routine_map_partial = ["calc_sige"]
 notes = "seeded from coverage-map.md (partial): quick. 0/5 names; one function"
 [files.routine_map]
 "calc_eta" = "crates/spyres-star/src/rotation/mix_info.rs::calc_eta"
@@ -243,21 +259,16 @@ module = "star"
 upstream_lines = 2438
 upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a4908a0"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/mix.rs"]
-routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "do1", "end_of_convective_region", "get_RTI_sigmas", "locate_convection_boundaries", "remove_embedded_semiconvection", "remove_mixing_singletons", "remove_thermohaline_dropouts", "remove_tiny_mixing", "set_am_nu_rot", "set_cz_boundary_info", "set_mixing_info::check", "set_use_gradr"]
+spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
+routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "do_mix_envelope", "do_smoothing_by_mass", "get_RTI_sigmas", "get_convection_sigmas", "get_convection_sigmas::do1", "get_convection_sigmas::do1_region", "locate_convection_boundaries", "locate_convection_boundaries::end_of_convective_region", "locate_mixing_boundaries", "locate_mixing_boundaries::end_of_mixing_region", "remove_embedded_semiconvection", "remove_embedded_semiconvection::check", "remove_mixing_singletons", "remove_thermohaline_dropouts", "remove_tiny_mixing", "set_RTI_mixing_info", "set_cz_bdy_mass", "set_cz_boundary_info", "set_dPdr_dRhodr_info", "set_dxdt_mix", "set_mixing_info", "set_mixing_info::check", "set_use_gradr", "update_rotation_mixing_info", "update_rotation_mixing_info::set_am_nu_rot"]
 notes = "Ported under #155: verbatim set_mixing_info ordering, glitch/gap/singleton/dropout/embedded-semiconvection cleanup, do_mix_envelope, set_cz_boundary_info, set_cz_bdy_mass, locate_{convection,mixing}_boundaries, min_D_mix, D_mix_zero_region, and get_convection_sigmas (reproducing #268); updated under #158 with update_rotation_mixing_info (am_nu_omega, am_nu_j). Remaining: do_smoothing_by_mass (#158) and custom other_D_mix/other_after_set_mixing_info hooks (#231)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
-"clean_region" = "crates/spyres-star/src/mix/mix_info.rs::clean_embedded_region"
 "close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
 "close_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_gaps"
 "close_semiconvection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
 "close_thermohaline_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
-"do1" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
-"do1_region" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
 "do_mix_envelope" = "crates/spyres-star/src/mix/mix_info.rs::do_mix_envelope"
-"end_of_convective_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_convective_region"
-"end_of_mixing_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_mixing_region"
 "get_RTI_sigmas" = "crates/spyres-star/src/hydro/rti.rs::get_rti_sigmas"
 "get_convection_sigmas" = "crates/spyres-star/src/mix/mix_info.rs::compute_convection_sigmas"
 "locate_convection_boundaries" = "crates/spyres-star/src/mix/mix_info.rs::locate_convection_boundaries_in_place"
@@ -268,23 +279,30 @@ notes = "Ported under #155: verbatim set_mixing_info ordering, glitch/gap/single
 "remove_thermohaline_dropouts" = "crates/spyres-star/src/mix/mix_info.rs::remove_thermohaline_dropouts"
 "remove_tiny_mixing" = "crates/spyres-star/src/mix/mix_info.rs::remove_tiny_mixing"
 "set_RTI_mixing_info" = "crates/spyres-star/src/hydro/rti.rs::set_rti_mixing_info"
-"set_am_nu_rot" = "crates/spyres-star/src/rotation/mix.rs::set_am_nu_rot"
 "set_cz_bdy_mass" = "crates/spyres-star/src/mix/mix_info.rs::set_cz_bdy_mass"
 "set_cz_boundary_info" = "crates/spyres-star/src/mix/mix_info.rs::set_cz_boundary_info"
 "set_dPdr_dRhodr_info" = "crates/spyres-star/src/hydro/rti.rs::set_dpdr_drhodr_info"
 "set_dxdt_mix" = "crates/spyres-star/src/mix/mix_info.rs::eval_dxdt_mix"
-"set_mixing_info" = "crates/spyres-star/src/mix/mix_info.rs::set_mixing_info"
+"set_mixing_info" = "crates/spyres-star/src/mix/mix_info.rs::set_mixing_info+set_mixing_info_with_skip"
 "set_mixing_info::check" = "crates/spyres-star/src/mix/mix_info.rs::check_d_mix_finite"
 "set_use_gradr" = "crates/spyres-star/src/hydro/vars.rs::switch_to_radiative"
 "update_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix.rs::update_rotation_mixing_info"
+"locate_convection_boundaries::end_of_convective_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_convective_region"
+"locate_mixing_boundaries::end_of_mixing_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_mixing_region"
+"remove_embedded_semiconvection::clean_region" = "crates/spyres-star/src/mix/mix_info.rs::clean_embedded_region"
+"get_convection_sigmas::do1_region" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
+"get_convection_sigmas::do1" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
+"update_rotation_mixing_info::set_am_nu_rot" = "crates/spyres-star/src/rotation/mix.rs::set_am_nu_rot"
+"do_smoothing_by_mass" = "crates/spyres-star/src/hydro/rti.rs::do_smoothing_by_mass"
 
 [[files]]
 upstream_path = "star/private/overshoot.f90"
 module = "star"
 upstream_lines = 329
 upstream_sha256 = "56af12cff4a95a5d971a61dcbf58726069f2783488d6d48c70add63fd6be8874"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
+routine_map_partial = ["add_overshooting"]
 notes = "Ported under #155: verbatim add_overshooting, 16-set matching, cospi mass ramp, unsmoothed_brunt_B cutoff, and null_other_overshooting_scheme error (custom hook tracked under #231)."
 [files.routine_map]
 "add_overshooting" = "crates/spyres-star/src/mix/overshoot.rs::add_overshooting"
@@ -294,8 +312,9 @@ upstream_path = "star/private/overshoot_exp.f90"
 module = "star"
 upstream_lines = 176
 upstream_sha256 = "4a5509c97b5525e598debc65edf4da9b9244374b5e4138e6e1122e9a167a8637"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
+routine_map_partial = ["eval_overshoot_exp"]
 notes = "Ported under #155: verbatim eval_overshoot_exp without non-upstream diffusivity floor or Peclet damping."
 [files.routine_map]
 "eval_overshoot_exp" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_profile"
@@ -305,8 +324,9 @@ upstream_path = "star/private/overshoot_step.f90"
 module = "star"
 upstream_lines = 162
 upstream_sha256 = "d744b7fc79648f58853a6b46df48e5ce845c961a5dadf002ec5f1c1ce026137b"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
+routine_map_partial = ["eval_overshoot_step"]
 notes = "Ported under #155: verbatim eval_overshoot_step."
 [files.routine_map]
 "eval_overshoot_step" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_profile"
@@ -316,8 +336,9 @@ upstream_path = "star/private/overshoot_utils.f90"
 module = "star"
 upstream_lines = 376
 upstream_sha256 = "d015712605e09164801df48f68ed4936830771a5dece6c72f3db765aaceb6201"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
+routine_map_partial = ["eval_conv_bdy_Hp", "eval_conv_bdy_r", "eval_over_bdy_params"]
 notes = "Ported under #155: verbatim eval_conv_bdy_r, eval_conv_bdy_k, eval_conv_bdy_Hp (3-cell log interpolation), and eval_over_bdy_params."
 [files.routine_map]
 "eval_conv_bdy_Hp" = "crates/spyres-star/src/mix/overshoot.rs::eval_conv_bdy_hp"
@@ -332,11 +353,11 @@ upstream_lines = 721
 upstream_sha256 = "47b3db29cce213cf21166a93f9ada8febc8d3905607ea9130ad3d05a38f0847d"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/diffusion/paquette_coeffs.rs"]
+routine_map_partial = ["initialise_collision_integrals", "paquette_coefficients"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
 notes = "raised under DECISIONS #80 with exact (0-ULP) MESA 26.4.1 oracles for paquette_coefficients and initialise_collision_integrals (free_collision_integrals only deallocates and has no numerical output); updated for #156: full Paquette et al. (1986) 1,600-coefficient spline tables tested against MESA 26.4.1 hex oracles across 4 psi regimes (Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath at rtol=1e-13, atol=1e-30)"
 [files.routine_map]
-"free_collision_integrals" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
 "initialise_collision_integrals" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
 "paquette_coefficients" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
 
@@ -347,7 +368,7 @@ upstream_lines = 400
 upstream_sha256 = "ff4bde78184c84ee56e995f93b90f1ce97b1576332a0a9175abbfbb384d295f1"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/diffusion/phase_separation.rs"]
-routine_map_partial = ["update_model_"]
+routine_map_partial = ["do_2component_phase_separation", "do_phase_separation", "mix_outward", "move_one_zone", "update_model_"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
 notes = "updated for #156: blouin_delta_xo/xne tested at rtol=1e-14 (atol=1e-16) on 5 X_in points; 8-zone WD do_phase_separation_step (blouin_co, blouin_one, blouin_co_brunt via set_mlt_vars_range) tested against MESA 26.4.1 hex oracles: crystal/mixing masses and lnd/lnPgas/X_* rtol=1e-12, eps_phase_sep rtol=1e-8, grada_face rtol=1e-7, phase_init rtol=1e-5, gradr rtol=1e-11 after factoring out hydro_vars::do1_mlt_2 Prad_face discrepancy (#291); #271 OOB guards (Medin-Cumming 3-component tables absent from 26.4.1)"
@@ -365,8 +386,9 @@ upstream_path = "star/private/predictive_mix.f90"
 module = "star"
 upstream_lines = 965
 upstream_sha256 = "d75c84a0fbc17296aed6b3df39d3556aa218e26076e8055390f4dc959bf60117"
-status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/mix/predictive_mix.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/premix.rs"]
+status = "partial"
+spyres_files = ["crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/predictive_mix.rs", "crates/spyres-star/src/mix/premix.rs"]
+routine_map_partial = ["add_predictive_mixing", "do_predictive_mixing", "eval_abundances", "eval_eos", "eval_ingest_limit", "eval_mixing_coeffs"]
 notes = "Ported under #155: verbatim add_predictive_mixing and do_predictive_mixing with trial-mixed Schwarzschild EOS/kap/MLT re-evaluation, Ledoux extension, avoid_reversal, Spruit (2015) limit_ingestion, superad_thresh, cz_bdy_dq via find0, and #266 mix_mask reproduction."
 [files.routine_map]
 "add_predictive_mixing" = "crates/spyres-star/src/mix/predictive_mix.rs::add_predictive_mixing"
@@ -382,22 +404,22 @@ module = "star"
 upstream_lines = 1371
 upstream_sha256 = "359be2afe05882d1832893da456f96547e88bd0e0f5fd234374ab5c762667384"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/mix_info.rs"]
-routine_map_partial = ["set_ST", "set_rotation_mixing_info", "setup"]
+spyres_files = ["crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/mix_info.rs", "crates/spyres-star/src/rotation/rotation.rs"]
+routine_map_partial = ["set_ST", "set_rotation_mixing_info", "set_rotation_mixing_info::mix_D_omega", "set_rotation_mixing_info::set_D_DSI", "set_rotation_mixing_info::set_D_ES", "set_rotation_mixing_info::set_D_GSF", "set_rotation_mixing_info::set_D_SH", "set_rotation_mixing_info::set_D_SSI", "set_rotation_mixing_info::setup", "smooth_for_rotation", "zero_if_convective"]
 notes = "seeded from coverage-map.md (partial): quick. Heger-type DSI/SH/SSI/ES/GSF and Spruit-Tayler present by name; smoothing and `D_omega`/`am_nu` time smoothing not found (2/13 names)"
 [files.routine_map]
-"mix_D_omega" = "crates/spyres-star/src/rotation/mix_info.rs::mix_rotational_coefficient"
-"set_D_DSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_dsi"
-"set_D_ES" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_es"
-"set_D_GSF" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_gsf"
-"set_D_SH" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_sh"
-"set_D_SSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_ssi"
 "set_ST" = "crates/spyres-star/src/rotation/mix_info.rs::set_st"
 "set_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix_info.rs::set_rotation_mixing_info+do_st+set_d_omega"
-"setup" = "crates/spyres-star/src/rotation/mix_info.rs::setup"
 "smooth_for_rotation" = "crates/spyres-star/src/rotation/mix_info.rs::smooth_for_rotation"
 "zero_if_convective" = "crates/spyres-star/src/rotation/mix_info.rs::zero_if_convective"
 "zero_if_tiny" = "crates/spyres-star/src/rotation/mix_info.rs::zero_if_tiny"
+"set_rotation_mixing_info::mix_D_omega" = "crates/spyres-star/src/rotation/mix_info.rs::mix_rotational_coefficient"
+"set_rotation_mixing_info::setup" = "crates/spyres-star/src/rotation/mix_info.rs::setup"
+"set_rotation_mixing_info::set_D_DSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_dsi"
+"set_rotation_mixing_info::set_D_SH" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_sh"
+"set_rotation_mixing_info::set_D_SSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_ssi"
+"set_rotation_mixing_info::set_D_ES" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_es"
+"set_rotation_mixing_info::set_D_GSF" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_gsf"
 
 [[files]]
 upstream_path = "star/private/solve_omega_mix.f90"
@@ -406,7 +428,7 @@ upstream_lines = 669
 upstream_sha256 = "054f71eeabf92c11334548346743c2c2b75aeaabd1b5c723103d4a053c0f9b87"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/rotation/omega_mix.rs"]
-routine_map_partial = ["do_solve_omega_mix::solve_tridiag"]
+routine_map_partial = ["do_solve_omega_mix", "do_solve_omega_mix::min_mixing_timescale", "do_solve_omega_mix::solve_tridiag"]
 evidence_artifacts = ["benchmarks/fortran_mesa/omega_mix_oracles/mesa_26_4_1_omega_mix_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs"]
 notes = "updated for #158: Quad (binary128) port of do_solve_omega_mix, solve_tridiag, min_mixing_timescale, create_matrix_and_rhs (am_sig_j/d2irot), adaptive substepping (4..20), other_torque/other_torque_implicit hooks, and angular_momentum_error_retry/warn verified at 0 ULP (bit-exact) across 12 MESA 26.4.1 hex oracle regimes (diffusive shear, pure-j, mixed omega+j, 1e13 stiffness, explicit extra_jdot/extra_omegadot, 3-point nonlinear implicit torque with all 6 derivatives, adaptive substepping, max_iters retry, conservation retry triggered/passed, and simple_i_rot_flag); recalc_mixing_info_each_substep and binary_other_torque/binary_other_torque_implicit are ported in omega_mix.rs but disabled in the current oracle generator (gen_omega_mix_oracles.f90:503,514-515)"
@@ -421,8 +443,14 @@ upstream_path = "star/private/starspots.f90"
 module = "star"
 upstream_lines = 104
 upstream_sha256 = "81580b8ed3aa402e16c565d5a24079b577ad1b6eb881520ffa0390b11a6a8b5c"
-status = "absent"
-notes = "unported (#148 removed Tier1CaseExtras stub; do_starspots tracked under #161)"
+status = "partial"
+spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs"]
+routine_map_partial = ["starspot_restore_PT", "starspot_tweak_PT", "starspot_tweak_gradr"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (3 mapped routines)."
+[files.routine_map]
+"starspot_tweak_gradr" = "crates/spyres-star/src/hydro/vars.rs::starspot_tweak_gradr"
+"starspot_tweak_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
+"starspot_restore_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
 
 [[files]]
 upstream_path = "star/private/struct_burn_mix.f90"
@@ -430,8 +458,8 @@ module = "star"
 upstream_lines = 1213
 upstream_sha256 = "ef05f02cb24bb5217d13e3ff2126e96a53f36aaf533f9a8334d25ca9d0303518"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs", "crates/spyres-star/src/evolve/struct_burn_mix.rs"]
-routine_map_partial = ["RTI_check_after_converge", "burn1_zone", "check_after_converge", "do_burn", "do_mix_omega", "do_solver", "do_solver_converge", "do_struct_burn_mix", "hydro_solver_step", "hydro_solver_step::newt", "save_start_values", "set_tol_correction", "set_xh"]
+spyres_files = ["crates/spyres-net/src/burn_const_density.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/struct_burn_mix.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
+routine_map_partial = ["RTI_check_after_converge", "burn1_zone", "burn1_zone::get_eos_info_for_burn_at_const_density", "check_after_converge", "do_burn", "do_mix_omega", "do_rsp_step", "do_solver", "do_solver_converge", "do_struct_burn_mix", "hydro_solver_step", "hydro_solver_step::newt", "save_start_values", "set_surf_info", "set_tol_correction", "set_xh"]
 notes = "seeded from coverage-map.md (partial): deep-ish. `do_struct_burn_mix`, op-split `burn1_zone` loop, convergence call present; `do_mix_omega`, `set_tol_correction` by T regime, `RTI_check_after_converge`, `check_after_converge` absent"
 [files.routine_map]
 "RTI_check_after_converge" = "crates/spyres-star/src/solver/support.rs::rti_check_after_converge"
@@ -448,15 +476,17 @@ notes = "seeded from coverage-map.md (partial): deep-ish. `do_struct_burn_mix`, 
 "set_surf_info" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::run_struct_burn_mix_core"
 "set_tol_correction" = "crates/spyres-star/src/solver/norms.rs::active_correction_tolerances"
 "set_xh" = "crates/spyres-star/src/mesh/mesh.rs::pack_xh"
+"do_rsp_step" = "crates/spyres-star/src/evolve/evolve.rs::do_evolve_one_step_rsp"
+"burn1_zone::get_eos_info_for_burn_at_const_density" = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
 
 [[files]]
 upstream_path = "star/private/timestep.f90"
 module = "star"
 upstream_lines = 2432
 upstream_sha256 = "1a4419ba2e0122a462c824534aa17596902b3cc7ff62d2a3091acbadde1b8378"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/timestep.rs", "crates/spyres-star/src/evolve/timestep_checks.rs", "crates/spyres-star/src/evolve/timestep_limits.rs"]
-routine_map_partial = ["check_burn_steps_limit", "check_dX", "check_delta_HR", "do_timestep_limits", "timestep_controller"]
+routine_map_partial = ["check_XC_cntr", "check_XH_cntr", "check_XHe_cntr", "check_XNe_cntr", "check_XO_cntr", "check_XSi_cntr", "check_adjust_J_q", "check_burn_steps_limit", "check_change", "check_dL_div_L", "check_dX", "check_dX_div_X_cntr", "check_dX_nuc_drop", "check_dX_nuc_drop::do1", "check_dYe_highT_change", "check_delta_HR", "check_delta_lgL", "check_delta_mdot", "check_delta_mstar", "check_diffusion_iters_limit", "check_diffusion_steps_limit", "check_dlgE_change", "check_dlgP_change", "check_dlgP_cntr_change", "check_dlgR_change", "check_dlgRho_change", "check_dlgRho_cntr_change", "check_dlgT_change", "check_dlgT_cntr_change", "check_dlgT_max_at_high_T_change", "check_dlgT_max_change", "check_dlgTeff_change", "check_dlog_eps_nuc_change", "check_dt_div_dt_cell_collapse", "check_dt_div_min_dr_div_cs", "check_integer_limit", "check_lgL", "check_lgL_H_change", "check_lgL_He_change", "check_lgL_nuc_cat_change", "check_lgL_nuc_cat_change::do1_category", "check_lgL_nuc_change", "check_lgL_power_photo_change", "check_lgL_z_change", "check_lg_XC_cntr", "check_lg_XH_cntr", "check_lg_XHe_cntr", "check_lg_XNe_cntr", "check_lg_XO_cntr", "check_lg_XSi_cntr", "check_rel_error_in_energy", "check_solver_iters_timestep_limit", "check_varcontrol_limit", "do_timestep_limits", "do_timestep_limits::return_now", "eval_varcontrol", "filter_dt_next", "get_dlgE_info", "get_dlgP_info", "get_dlgR_info", "get_dlgRho_info", "get_dlgT_info", "timestep_controller"]
 notes = "updated for #152: H211 and first-order dt controller plus all timestep.f90 limiters including check_dYe_highT_change, check_dlog_eps_nuc_change, check_adjust_J_q, check_dX_div_X_cntr, check_lgL_nuc_cat_change, Ne/O/Si center checks, #177 X/Y check_dX, and #253 guard"
 [files.routine_map]
 "check_XC_cntr" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_x_cntr"
@@ -522,15 +552,16 @@ notes = "updated for #152: H211 and first-order dt controller plus all timestep.
 "get_dlgRho_info" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_dlg_rho_change"
 "get_dlgT_info" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_dlg_t_change"
 "timestep_controller" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller+timestep_controller_with_extras"
+"do_timestep_limits::return_now" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 
 [[files]]
 upstream_path = "star/private/turb_info.f90"
 module = "star"
 upstream_lines = 608
 upstream_sha256 = "74af2ec21c22460ccb041c904a54e9a0f228187a677b0c423875347e0ef4d5ed"
-status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/state/star_lib.rs"]
-routine_map_partial = ["check_for_redo_MLT::end_of_convective_region", "do1_mlt_2::set_no_mixing", "do1_mlt_2::store_results", "set_gradT_excess_alpha", "set_mlt_vars"]
+status = "partial"
+spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/state/star_lib.rs"]
+routine_map_partial = ["adjust_gradT_excess", "adjust_gradT_fraction", "check_for_redo_MLT", "check_for_redo_MLT::end_of_convective_region", "check_for_redo_MLT::redo1_mlt", "do1_mlt_2", "do1_mlt_2::set_no_mixing", "do1_mlt_2::store_results", "set_gradT_excess_alpha", "set_mlt_vars", "switch_to_radiative"]
 notes = "Ported under #155: verbatim set_mlt_vars, do1_mlt_2, adjust_gradT_fraction, adjust_gradT_excess, set_gradT_excess_alpha, switch_to_radiative/adiabatic, and separation of mlt_mixing_type/mlt_D from mixing_type/D_mix."
 [files.routine_map]
 "adjust_gradT_excess" = "crates/spyres-star/src/mix/mix_info.rs::adjust_gradt_excess"
@@ -550,9 +581,9 @@ upstream_path = "star/private/winds.f90"
 module = "star"
 upstream_lines = 706
 upstream_sha256 = "1d768f3e5185e8cec478b8917b858e274b9fec9b148100d6b80895a538acacde"
-status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/winds/winds.rs", "crates/spyres-star/src/winds/driver.rs", "crates/spyres-star/src/evolve/evolve.rs"]
-routine_map_partial = ["set_mdot"]
+status = "partial"
+spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/winds/driver.rs", "crates/spyres-star/src/winds/winds.rs"]
+routine_map_partial = ["do_set_mdot", "do_set_mdot::eval_Bjorklund_wind", "do_set_mdot::eval_Nieuwenhuijzen_wind", "do_set_mdot::eval_Vink_wind", "do_set_mdot::eval_blocker_wind", "do_set_mdot::eval_de_Jager_wind", "do_set_mdot::eval_highT_Dutch", "do_set_mdot::eval_lowT_Dutch", "do_set_mdot::eval_van_Loon_wind", "do_set_mdot::eval_wind_for_scheme", "do_set_mdot::rotation_enhancement", "eval_rlo_wind", "eval_super_eddington_wind", "set_mdot"]
 notes = "updated for #159: all wind schemes + 'other', eval_super_eddington_wind (0.5*vesc2, prev_Ledd), eval_rlo_wind, T_center taper, envelope/He-layer limits, dt ramp, and surface-averaged v_div_v_crit boost shared with spyres-binary"
 [files.routine_map]
 "do_set_mdot" = "crates/spyres-star/src/winds/driver.rs::do_set_mdot_with_extras+do_set_mdot+net_h1_he4_surface_center"

@@ -1964,16 +1964,16 @@ precision = "print"
 tolerance = "1e-16"
 routines = [
   "star/private/pulse_fgong.f90::get_fgong_data",
-  "star/private/pulse_fgong.f90::store_point_data_ctr",
-  "star/private/pulse_fgong.f90::store_point_data_env",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env",
   "star/private/pulse_fgong.f90::write_fgong_data",
   "star/private/pulse_gyre.f90::get_gyre_data",
-  "star/private/pulse_gyre.f90::store_point_data_ctr",
-  "star/private/pulse_gyre.f90::store_point_data_env",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_ctr",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_env",
   "star/private/pulse_gyre.f90::write_gyre_data",
   "star/private/pulse_osc.f90::get_osc_data",
-  "star/private/pulse_osc.f90::store_point_data_ctr",
-  "star/private/pulse_osc.f90::store_point_data_env",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_env",
   "star/private/pulse_osc.f90::write_osc_data",
 ]
 
@@ -2481,7 +2481,6 @@ recipe = "benchmarks/fortran_mesa/diffusion_oracles/gen_diffusion_oracles.f90"
 precision = "exact"
 routines = [
   "star/private/diffusion_support.f90::get_matrix_coeffs",
-  "star/private/paquette_coeffs.f90::free_collision_integrals",
   "star/private/paquette_coeffs.f90::initialise_collision_integrals",
   "star/private/paquette_coeffs.f90::paquette_coefficients",
 ]

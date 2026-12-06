@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (982 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,230 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -23,23 +23,23 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 | Measure | Value |
 | :--- | ---: |
 | Upstream lines | 144,952 |
-| Lines in routines mapped in full | 37,176 |
-| Lines in routines mapped in part | 54,830 |
+| Lines in routines mapped in full | 2,308 |
+| Lines in routines mapped in part | 95,612 |
 | Lines in deferred-scope routines | 0 |
-| Lines in not-applicable routines | 3,318 |
-| Lines in unmapped routines | 28,010 |
+| Lines in not-applicable routines | 8,581 |
+| Lines in unmapped routines | 16,833 |
 | Lines outside routines | 21,618 |
-| Lines in routines with exact oracle evidence | 2,261 |
-| Lines in routines with print-precision oracle evidence only | 1,173 |
-| Line-weighted full-mapping fraction (all lines) | 25.6% |
-| Line-weighted partial-mapping fraction (all lines) | 37.8% |
-| Full-mapping fraction excluding not-applicable lines | 26.2% |
-| Partial-mapping fraction excluding not-applicable lines | 38.7% |
-| Not-applicable fraction of all lines | 2.3% |
-| Line-weighted oracle fraction (exact / print) | 1.6% / 0.8% |
-| Whole-file ported fraction (existing headline) | 29.6% |
-| Routines (full / partial / deferred / N/A / unmapped / total) | 728 / 708 / 0 / 142 / 1,010 / 2,588 |
-| Routines with oracle evidence (exact / print) | 15 / 10 |
+| Lines in routines with exact oracle evidence | 0 |
+| Lines in routines with print-precision oracle evidence only | 17 |
+| Line-weighted full-mapping fraction (all lines) | 1.6% |
+| Line-weighted partial-mapping fraction (all lines) | 66.0% |
+| Full-mapping fraction excluding not-applicable lines | 1.7% |
+| Partial-mapping fraction excluding not-applicable lines | 70.1% |
+| Not-applicable fraction of all lines | 5.9% |
+| Line-weighted oracle fraction (exact / print) | 0.0% / 0.0% |
+| Whole-file ported fraction (existing headline) | 3.9% |
+| Routines (full / partial / deferred / N/A / unmapped / total) | 84 / 1,548 / 0 / 390 / 566 / 2,588 |
+| Routines with oracle evidence (exact / print) | 0 / 2 |
 
 The fractions answer different questions. The whole-file figure counts every line of a file whose hand-set status is ported; the line-weighted figures count only the own lines of routines that carry the named evidence. Neither is a statement about agreement with MESA.
 
@@ -47,7 +47,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 
 | Module | Files | Routines | Full | Partial | Deferred (#172) | N/A | Unmapped | Oracle (exact / print) | Upstream lines | Lines full | Lines partial | Lines deferred | Lines N/A | Lines unmapped | Outside routines | Full | Partial | Deferred | Full excl. N/A | Oracle (exact / print) | Whole-file ported |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 15 / 8 | 120,509 | 37,035 | 43,386 | 0 | 1,858 | 25,572 | 12,658 | 30.7% | 36.0% | 0.0% | 31.2% | 1.9% / 1.0% | 35.6% |
+| `star` | 173 | 2,176 | 77 | 1,312 | 0 | 321 | 466 | 0 / 0 | 120,509 | 2,167 | 84,168 | 0 | 7,121 | 14,395 | 12,658 | 1.8% | 69.8% | 0.0% | 1.9% | 0.0% / 0.0% | 4.7% |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
@@ -85,24 +85,24 @@ The ceiling is the highest status that the routine evidence of a file supports. 
 
 `case_level_evidence` is never a ceiling because the `exercised` level is not derived. Contained procedures count as routines. A ceiling over the hand-set status is a candidate for review, not a raise: the table reads no status as evidence and changes none, and nothing gates on this section.
 
-### Hand-set status above the ceiling (38 files)
+### Hand-set status above the ceiling (10 files)
 
-Files whose status needs more than the routine evidence gives. Files with no ceiling claim are not listed; 5 files with a ported status have no ceiling claim. Largest ten:
+Files whose status needs more than the routine evidence gives. Files with no ceiling claim are not listed; 3 files with a ported status have no ceiling claim. Largest ten:
 
 | File | Status | Ceiling | Lines | Routines | Full | Partial | N/A | Oracle (exact / print) |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star/private/rsp_step.f90` | ported_unchecked | partial | 3,834 | 53 | 39 | 6 | 0 | 0 / 0 |
-| `star/private/mesh_adjust.f90` | ported_unchecked | partial | 2,889 | 39 | 16 | 13 | 0 | 0 / 0 |
-| `star/private/timestep.f90` | ported_unchecked | partial | 2,432 | 64 | 58 | 5 | 0 | 0 / 0 |
-| `star/private/diffusion.f90` | kernel_reference_vectors | partial | 2,050 | 30 | 13 | 5 | 0 | 0 / 1 |
-| `star/private/star_solver.f90` | ported_unchecked | partial | 1,940 | 35 | 4 | 8 | 0 | 0 / 0 |
-| `star/private/diffusion_support.f90` | kernel_reference_vectors | partial | 1,800 | 16 | 11 | 5 | 0 | 1 / 0 |
+| `star/private/diffusion.f90` | kernel_reference_vectors | partial | 2,050 | 30 | 1 | 17 | 9 | 0 / 0 |
+| `star/private/diffusion_support.f90` | kernel_reference_vectors | partial | 1,800 | 16 | 2 | 14 | 0 | 0 / 0 |
 | `neu/private/mod_neu.f90` | ported_unchecked | partial | 1,715 | 12 | 11 | 1 | 0 | 0 / 0 |
-| `star/private/conv_premix.f90` | ported_unchecked | partial | 1,561 | 16 | 14 | 0 | 0 | 0 / 0 |
-| `star/private/solver_support.f90` | ported_unchecked | partial | 1,547 | 21 | 9 | 3 | 0 | 0 / 0 |
-| `star/private/adjust_mesh_split_merge.f90` | ported_unchecked | partial | 1,461 | 22 | 12 | 6 | 0 | 0 / 0 |
+| `star/private/paquette_coeffs.f90` | kernel_reference_vectors | partial | 721 | 3 | 0 | 2 | 1 | 0 / 0 |
+| `star/private/solve_omega_mix.f90` | kernel_reference_vectors | partial | 669 | 7 | 1 | 3 | 3 | 0 / 0 |
+| `star/private/phase_separation.f90` | kernel_reference_vectors | partial | 400 | 7 | 2 | 5 | 0 | 0 / 0 |
+| `turb/private/tdc.f90` | ported_unchecked | partial | 381 | 2 | 1 | 1 | 0 | 0 / 0 |
+| `turb/private/thermohaline.f90` | ported_unchecked | partial | 363 | 6 | 5 | 1 | 0 | 0 / 0 |
+| `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
+| `neu/public/neu_lib.f90` | ported_unchecked | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (19 files)
+### `partial` files with every applicable routine mapped in full (18 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
@@ -116,8 +116,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `adipls/adipack.c/adipls/adirhs.c.d.f` | partial | ported_unchecked | 252 | 1 | 1 | 0 | 0 | 0 / 0 |
 | `eos/private/helm_polynomials.f90` | partial | ported_unchecked | 185 | 22 | 22 | 0 | 0 | 0 / 0 |
 | `math/private/math_pown.f90` | partial | ported_unchecked | 143 | 8 | 8 | 0 | 0 | 0 / 0 |
-| `star/private/magnetic_diffusion.f90` | partial | ported_unchecked | 137 | 5 | 5 | 0 | 0 | 0 / 0 |
 | `adipls/adipack.c/adipls/xlmult.d.f` | partial | ported_unchecked | 124 | 1 | 1 | 0 | 0 | 0 / 0 |
+| `math/private/math_io.f90` | partial | ported_unchecked | 107 | 3 | 3 | 0 | 0 | 0 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
@@ -507,62 +507,72 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `rates/private/weaklib_tables.f90` | `rates` | partial | partial | 514 | 12 | 0 | 4 | 3 | 0 / 0 | 0 | 198 | 29 | 229 | 58 |
 | `rates/public/rates_def.f90` | `rates` | partial | partial | 1,295 | 24 | 0 | 4 | 13 | 0 / 0 | 0 | 53 | 157 | 167 | 918 |
 | `rates/public/rates_lib.f90` | `rates` | partial | partial | 974 | 55 | 3 | 29 | 2 | 0 / 0 | 64 | 440 | 24 | 300 | 146 |
-| `star/job/other_extras.f90` | `star` | partial | partial | 207 | 10 | 5 | 4 | 1 | 0 / 0 | 64 | 56 | 24 | 0 | 63 |
-| `star/job/run_star.f90` | `star` | ported_unchecked | ported_unchecked | 48 | 1 | 1 | 0 | 0 | 0 / 0 | 22 | 0 | 0 | 0 | 26 |
-| `star/job/run_star_support.f90` | `star` | partial | partial | 3,705 | 49 | 6 | 13 | 14 | 0 / 0 | 220 | 1,823 | 299 | 1,218 | 145 |
+| `star/job/multi_stars_extras.inc` | `star` | partial | partial | 173 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 171 | 0 | 0 | 2 |
+| `star/job/other_extras.f90` | `star` | partial | partial | 207 | 10 | 0 | 9 | 1 | 0 / 0 | 0 | 120 | 24 | 0 | 63 |
+| `star/job/run_star.f90` | `star` | partial | partial | 48 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 22 | 0 | 0 | 26 |
+| `star/job/run_star_support.f90` | `star` | partial | partial | 3,705 | 49 | 0 | 25 | 14 | 0 / 0 | 0 | 2,721 | 299 | 540 | 145 |
+| `star/other/other_alpha_mlt.f90` | `star` | partial | partial | 41 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 10 | 0 | 0 | 31 |
+| `star/other/other_cgrav.f90` | `star` | partial | partial | 45 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 11 | 0 | 0 | 34 |
+| `star/other/other_pgstar_plots.f90` | `star` | absent | - | 41 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 6 | 0 | 35 |
+| `star/other/other_set_pgstar_controls.f90` | `star` | absent | - | 41 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 9 | 0 | 32 |
 | `star/other/pgstar_decorator.f90` | `plotting` | absent | - | 83 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 10 | 0 | 73 |
-| `star/private/adjust_mass.f90` | `star` | partial | partial | 1,624 | 18 | 5 | 8 | 3 | 0 / 0 | 369 | 1,092 | 22 | 72 | 69 |
-| `star/private/adjust_mesh.f90` | `star` | ported_unchecked | partial | 700 | 14 | 2 | 1 | 0 | 0 / 0 | 65 | 509 | 0 | 89 | 37 |
-| `star/private/adjust_mesh_split_merge.f90` | `star` | ported_unchecked | partial | 1,461 | 22 | 12 | 6 | 0 | 0 / 0 | 259 | 1,070 | 0 | 58 | 74 |
-| `star/private/adjust_mesh_support.f90` | `star` | ported_unchecked | partial | 457 | 12 | 8 | 3 | 0 | 0 / 0 | 190 | 207 | 0 | 11 | 49 |
-| `star/private/adjust_xyz.f90` | `star` | partial | partial | 1,468 | 31 | 5 | 14 | 4 | 0 / 0 | 276 | 846 | 18 | 233 | 95 |
-| `star/private/atm_support.f90` | `star` | partial | partial | 1,289 | 19 | 6 | 11 | 0 | 0 / 0 | 178 | 904 | 0 | 145 | 62 |
-| `star/private/auto_diff_support.f90` | `star` | partial | partial | 1,460 | 118 | 22 | 16 | 0 | 0 / 0 | 208 | 195 | 0 | 883 | 174 |
-| `star/private/brunt.f90` | `star` | ported_unchecked | partial | 335 | 5 | 3 | 2 | 0 | 0 / 0 | 142 | 148 | 0 | 0 | 45 |
-| `star/private/conv_premix.f90` | `star` | ported_unchecked | partial | 1,561 | 16 | 14 | 0 | 0 | 0 / 0 | 1,399 | 0 | 0 | 49 | 113 |
+| `star/other/sample_pgstar_plot.f90` | `star` | absent | - | 423 | 6 | 0 | 0 | 6 | 0 / 0 | 0 | 0 | 329 | 0 | 94 |
+| `star/private/adjust_mass.f90` | `star` | partial | partial | 1,624 | 18 | 0 | 13 | 3 | 0 / 0 | 0 | 1,461 | 22 | 72 | 69 |
+| `star/private/adjust_mesh.f90` | `star` | partial | partial | 700 | 14 | 0 | 3 | 11 | 0 / 0 | 0 | 574 | 89 | 0 | 37 |
+| `star/private/adjust_mesh_split_merge.f90` | `star` | partial | partial | 1,461 | 22 | 4 | 14 | 1 | 0 / 0 | 55 | 1,274 | 15 | 43 | 74 |
+| `star/private/adjust_mesh_support.f90` | `star` | partial | partial | 457 | 12 | 2 | 9 | 0 | 0 / 0 | 30 | 367 | 0 | 11 | 49 |
+| `star/private/adjust_net.f90` | `star` | partial | partial | 249 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 217 | 0 | 0 | 32 |
+| `star/private/adjust_xyz.f90` | `star` | partial | partial | 1,468 | 31 | 0 | 19 | 4 | 0 / 0 | 0 | 1,122 | 18 | 233 | 95 |
+| `star/private/alloc.f90` | `star` | partial | partial | 3,218 | 77 | 0 | 4 | 73 | 0 / 0 | 0 | 1,131 | 1,900 | 0 | 187 |
+| `star/private/atm_support.f90` | `star` | partial | partial | 1,289 | 19 | 0 | 17 | 0 | 0 / 0 | 0 | 1,082 | 0 | 145 | 62 |
+| `star/private/auto_diff_support.f90` | `star` | partial | partial | 1,460 | 118 | 14 | 25 | 0 | 0 / 0 | 133 | 327 | 0 | 826 | 174 |
+| `star/private/brunt.f90` | `star` | partial | partial | 335 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 290 | 0 | 0 | 45 |
+| `star/private/conv_premix.f90` | `star` | partial | partial | 1,561 | 16 | 0 | 14 | 2 | 0 / 0 | 0 | 1,399 | 49 | 0 | 113 |
+| `star/private/create_initial_model.f90` | `star` | partial | partial | 501 | 6 | 0 | 5 | 1 | 0 / 0 | 0 | 405 | 13 | 0 | 83 |
 | `star/private/ctrls_io.f90` | `star` | partial | partial | 4,272 | 10 | 0 | 6 | 0 | 0 / 0 | 0 | 1,886 | 0 | 1,812 | 574 |
-| `star/private/diffusion.f90` | `star` | kernel_reference_vectors | partial | 2,050 | 30 | 13 | 5 | 0 | 0 / 1 | 1,126 | 509 | 0 | 345 | 70 |
-| `star/private/diffusion_procs.f90` | `star` | partial | partial | 1,746 | 17 | 4 | 8 | 0 | 0 / 0 | 285 | 898 | 0 | 494 | 69 |
-| `star/private/diffusion_support.f90` | `star` | kernel_reference_vectors | partial | 1,800 | 16 | 11 | 5 | 0 | 1 / 0 | 805 | 883 | 0 | 0 | 112 |
-| `star/private/do_one_utils.f90` | `star` | partial | partial | 1,544 | 16 | 3 | 2 | 7 | 0 / 0 | 901 | 105 | 437 | 34 | 67 |
-| `star/private/element_diffusion.f90` | `star` | ported_unchecked | partial | 582 | 6 | 3 | 1 | 0 | 0 / 0 | 38 | 414 | 0 | 94 | 36 |
-| `star/private/eos_support.f90` | `star` | partial | partial | 413 | 8 | 2 | 5 | 0 | 0 / 0 | 102 | 196 | 0 | 38 | 77 |
-| `star/private/eps_grav.f90` | `star` | ported_unchecked | partial | 408 | 6 | 5 | 1 | 0 | 0 / 0 | 223 | 138 | 0 | 0 | 47 |
-| `star/private/eps_mdot.f90` | `star` | ported_unchecked | ported_unchecked | 706 | 6 | 6 | 0 | 0 | 1 / 0 | 634 | 0 | 0 | 0 | 72 |
-| `star/private/evolve.f90` | `star` | partial | partial | 2,403 | 26 | 2 | 14 | 9 | 0 / 0 | 68 | 1,936 | 315 | 12 | 72 |
-| `star/private/evolve_support.f90` | `star` | partial | partial | 305 | 5 | 0 | 2 | 1 | 0 / 0 | 0 | 189 | 19 | 59 | 38 |
-| `star/private/history.f90` | `star` | partial | partial | 3,449 | 43 | 17 | 22 | 2 | 0 / 0 | 307 | 2,920 | 43 | 119 | 60 |
-| `star/private/history_specs.f90` | `star` | partial | partial | 783 | 15 | 4 | 5 | 4 | 0 / 0 | 55 | 582 | 34 | 35 | 77 |
-| `star/private/hydro_alpha_rti_eqns.f90` | `star` | ported_unchecked | ported_unchecked | 195 | 1 | 1 | 0 | 0 | 0 / 0 | 161 | 0 | 0 | 0 | 34 |
-| `star/private/hydro_chem_eqns.f90` | `star` | ported_unchecked | partial | 224 | 3 | 2 | 0 | 0 | 0 / 0 | 175 | 0 | 0 | 13 | 36 |
-| `star/private/hydro_energy.f90` | `star` | ported_unchecked | partial | 879 | 17 | 4 | 11 | 0 | 0 / 0 | 89 | 720 | 0 | 22 | 48 |
-| `star/private/hydro_eqns.f90` | `star` | partial | partial | 1,164 | 18 | 12 | 0 | 2 | 0 / 0 | 893 | 0 | 60 | 160 | 51 |
-| `star/private/hydro_momentum.f90` | `star` | ported_unchecked | partial | 603 | 15 | 13 | 1 | 0 | 0 / 0 | 451 | 83 | 0 | 15 | 54 |
+| `star/private/diffusion.f90` | `star` | kernel_reference_vectors | partial | 2,050 | 30 | 1 | 17 | 9 | 0 / 0 | 33 | 1,602 | 272 | 73 | 70 |
+| `star/private/diffusion_procs.f90` | `star` | partial | partial | 1,746 | 17 | 0 | 15 | 0 | 0 / 0 | 0 | 1,430 | 0 | 247 | 69 |
+| `star/private/diffusion_support.f90` | `star` | kernel_reference_vectors | partial | 1,800 | 16 | 2 | 14 | 0 | 0 / 0 | 41 | 1,647 | 0 | 0 | 112 |
+| `star/private/do_one_utils.f90` | `star` | partial | partial | 1,544 | 16 | 0 | 7 | 9 | 0 / 0 | 0 | 1,025 | 452 | 0 | 67 |
+| `star/private/element_diffusion.f90` | `star` | partial | partial | 582 | 6 | 1 | 3 | 2 | 0 / 0 | 10 | 442 | 94 | 0 | 36 |
+| `star/private/eos_support.f90` | `star` | partial | partial | 413 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 298 | 0 | 38 | 77 |
+| `star/private/eps_grav.f90` | `star` | partial | partial | 408 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 361 | 0 | 0 | 47 |
+| `star/private/eps_mdot.f90` | `star` | partial | partial | 706 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 634 | 0 | 0 | 72 |
+| `star/private/evolve.f90` | `star` | partial | partial | 2,403 | 26 | 0 | 16 | 9 | 0 / 0 | 0 | 2,004 | 315 | 12 | 72 |
+| `star/private/evolve_support.f90` | `star` | partial | partial | 305 | 5 | 0 | 4 | 1 | 0 / 0 | 0 | 248 | 19 | 0 | 38 |
+| `star/private/gravity_darkening.f90` | `star` | partial | partial | 149 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 73 | 0 | 0 | 76 |
+| `star/private/history.f90` | `star` | partial | partial | 3,449 | 43 | 0 | 39 | 2 | 0 / 0 | 0 | 3,227 | 43 | 119 | 60 |
+| `star/private/history_specs.f90` | `star` | partial | partial | 783 | 15 | 0 | 9 | 4 | 0 / 0 | 0 | 637 | 34 | 35 | 77 |
+| `star/private/hydro_alpha_rti_eqns.f90` | `star` | partial | partial | 195 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 161 | 0 | 0 | 34 |
+| `star/private/hydro_chem_eqns.f90` | `star` | partial | partial | 224 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 175 | 13 | 0 | 36 |
+| `star/private/hydro_energy.f90` | `star` | partial | partial | 879 | 17 | 0 | 15 | 2 | 0 / 0 | 0 | 809 | 22 | 0 | 48 |
+| `star/private/hydro_eqns.f90` | `star` | partial | partial | 1,164 | 18 | 0 | 13 | 2 | 0 / 0 | 0 | 966 | 60 | 87 | 51 |
+| `star/private/hydro_momentum.f90` | `star` | partial | partial | 603 | 15 | 0 | 14 | 1 | 0 / 0 | 0 | 534 | 15 | 0 | 54 |
 | `star/private/hydro_riemann.f90` | `star` | partial | partial | 459 | 10 | 0 | 10 | 0 | 0 / 0 | 0 | 396 | 0 | 0 | 63 |
-| `star/private/hydro_rotation.f90` | `star` | partial | partial | 922 | 26 | 14 | 10 | 0 | 0 / 0 | 302 | 446 | 0 | 83 | 91 |
-| `star/private/hydro_rsp2.f90` | `star` | partial | partial | 1,243 | 34 | 21 | 13 | 0 | 0 / 0 | 624 | 511 | 0 | 0 | 108 |
-| `star/private/hydro_rsp2_support.f90` | `star` | partial | partial | 445 | 14 | 9 | 5 | 0 | 0 / 0 | 165 | 242 | 0 | 0 | 38 |
+| `star/private/hydro_rotation.f90` | `star` | partial | partial | 922 | 26 | 8 | 16 | 1 | 0 / 0 | 164 | 584 | 18 | 65 | 91 |
+| `star/private/hydro_rsp2.f90` | `star` | partial | partial | 1,243 | 34 | 0 | 34 | 0 | 0 / 0 | 0 | 1,135 | 0 | 0 | 108 |
+| `star/private/hydro_rsp2_support.f90` | `star` | partial | partial | 445 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | 407 | 0 | 0 | 38 |
 | `star/private/hydro_temperature.f90` | `star` | partial | partial | 464 | 6 | 0 | 5 | 1 | 0 / 0 | 0 | 390 | 21 | 0 | 53 |
-| `star/private/hydro_vars.f90` | `star` | partial | partial | 1,163 | 19 | 2 | 12 | 3 | 0 / 0 | 26 | 1,008 | 23 | 32 | 74 |
-| `star/private/init.f90` | `star` | stub | partial | 1,232 | 27 | 2 | 9 | 0 | 0 / 0 | 16 | 893 | 0 | 221 | 102 |
-| `star/private/init_model.f90` | `star` | ported_unchecked | partial | 468 | 7 | 1 | 3 | 0 | 1 / 0 | 68 | 324 | 0 | 35 | 41 |
-| `star/private/ionization_potentials.f90` | `star` | ported_unchecked | - | 596 | 1 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 558 | 38 |
-| `star/private/kap_support.f90` | `star` | partial | partial | 526 | 5 | 0 | 1 | 0 | 0 / 0 | 0 | 321 | 0 | 159 | 46 |
-| `star/private/magnetic_diffusion.f90` | `star` | partial | ported_unchecked | 137 | 5 | 5 | 0 | 0 | 0 / 0 | 62 | 0 | 0 | 0 | 75 |
+| `star/private/hydro_vars.f90` | `star` | partial | partial | 1,163 | 19 | 0 | 14 | 4 | 0 / 0 | 0 | 1,034 | 33 | 22 | 74 |
+| `star/private/init.f90` | `star` | stub | partial | 1,232 | 27 | 0 | 11 | 14 | 0 / 0 | 0 | 909 | 209 | 12 | 102 |
+| `star/private/init_model.f90` | `star` | partial | partial | 468 | 7 | 0 | 4 | 2 | 0 / 0 | 0 | 392 | 6 | 29 | 41 |
+| `star/private/ionization_potentials.f90` | `star` | partial | - | 596 | 1 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 558 | 38 |
+| `star/private/kap_support.f90` | `star` | partial | partial | 526 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 480 | 0 | 0 | 46 |
+| `star/private/magnetic_diffusion.f90` | `star` | partial | partial | 137 | 5 | 4 | 1 | 0 | 0 / 0 | 31 | 31 | 0 | 0 | 75 |
 | `star/private/mass_utils.f90` | `star` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 | 441 | 0 | 0 | 0 | 153 |
-| `star/private/mesh_adjust.f90` | `star` | ported_unchecked | partial | 2,889 | 39 | 16 | 13 | 0 | 0 / 0 | 1,118 | 1,500 | 0 | 161 | 110 |
-| `star/private/mesh_functions.f90` | `star` | ported_unchecked | partial | 327 | 6 | 2 | 4 | 0 | 0 / 0 | 213 | 70 | 0 | 0 | 44 |
-| `star/private/mesh_plan.f90` | `star` | ported_unchecked | partial | 1,301 | 14 | 10 | 0 | 0 | 0 / 0 | 1,097 | 0 | 0 | 158 | 46 |
+| `star/private/mesh_adjust.f90` | `star` | partial | partial | 2,889 | 39 | 0 | 29 | 9 | 0 / 0 | 0 | 2,618 | 108 | 53 | 110 |
+| `star/private/mesh_functions.f90` | `star` | partial | partial | 327 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 283 | 0 | 0 | 44 |
+| `star/private/mesh_plan.f90` | `star` | partial | partial | 1,301 | 14 | 2 | 8 | 2 | 0 / 0 | 20 | 1,077 | 26 | 132 | 46 |
 | `star/private/micro.f90` | `star` | partial | partial | 766 | 12 | 0 | 9 | 3 | 0 / 0 | 0 | 617 | 93 | 0 | 56 |
-| `star/private/mix_info.f90` | `star` | partial | partial | 2,438 | 37 | 14 | 16 | 2 | 1 / 0 | 1,295 | 833 | 74 | 136 | 100 |
-| `star/private/mod_typical_charge.f90` | `star` | ported_unchecked | partial | 111 | 4 | 1 | 0 | 0 | 0 / 0 | 11 | 0 | 0 | 40 | 60 |
-| `star/private/net.f90` | `star` | partial | partial | 813 | 10 | 0 | 7 | 1 | 0 / 0 | 0 | 586 | 137 | 31 | 59 |
-| `star/private/neu.f90` | `star` | ported_unchecked | ported_unchecked | 129 | 2 | 2 | 0 | 0 | 1 / 0 | 93 | 0 | 0 | 0 | 36 |
-| `star/private/overshoot.f90` | `star` | ported_unchecked | ported_unchecked | 329 | 1 | 1 | 0 | 0 | 0 / 0 | 292 | 0 | 0 | 0 | 37 |
-| `star/private/overshoot_exp.f90` | `star` | ported_unchecked | ported_unchecked | 176 | 1 | 1 | 0 | 0 | 0 / 0 | 143 | 0 | 0 | 0 | 33 |
-| `star/private/overshoot_step.f90` | `star` | ported_unchecked | ported_unchecked | 162 | 1 | 1 | 0 | 0 | 0 / 0 | 129 | 0 | 0 | 0 | 33 |
-| `star/private/overshoot_utils.f90` | `star` | ported_unchecked | ported_unchecked | 376 | 4 | 4 | 0 | 0 | 2 / 0 | 334 | 0 | 0 | 0 | 42 |
-| `star/private/paquette_coeffs.f90` | `star` | kernel_reference_vectors | kernel_reference_vectors | 721 | 3 | 3 | 0 | 0 | 3 / 0 | 656 | 0 | 0 | 0 | 65 |
+| `star/private/mix_info.f90` | `star` | partial | partial | 2,438 | 37 | 1 | 30 | 3 | 0 / 0 | 49 | 2,140 | 84 | 65 | 100 |
+| `star/private/mod_typical_charge.f90` | `star` | partial | partial | 111 | 4 | 1 | 3 | 0 | 0 / 0 | 10 | 41 | 0 | 0 | 60 |
+| `star/private/net.f90` | `star` | partial | partial | 813 | 10 | 0 | 8 | 1 | 0 / 0 | 0 | 595 | 137 | 22 | 59 |
+| `star/private/neu.f90` | `star` | partial | partial | 129 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 93 | 0 | 0 | 36 |
+| `star/private/overshoot.f90` | `star` | partial | partial | 329 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 292 | 0 | 0 | 37 |
+| `star/private/overshoot_exp.f90` | `star` | partial | partial | 176 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 143 | 0 | 0 | 33 |
+| `star/private/overshoot_step.f90` | `star` | partial | partial | 162 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 129 | 0 | 0 | 33 |
+| `star/private/overshoot_utils.f90` | `star` | partial | partial | 376 | 4 | 1 | 3 | 0 | 0 / 0 | 27 | 307 | 0 | 0 | 42 |
+| `star/private/paquette_coeffs.f90` | `star` | kernel_reference_vectors | partial | 721 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 632 | 24 | 0 | 65 |
 | `star/private/pgstar_abundance.f90` | `plotting` | absent | - | 403 | 9 | 0 | 0 | 9 | 0 / 0 | 0 | 0 | 367 | 0 | 36 |
 | `star/private/pgstar_color_magnitude.f90` | `plotting` | absent | - | 924 | 22 | 0 | 0 | 22 | 0 / 0 | 0 | 0 | 856 | 0 | 68 |
 | `star/private/pgstar_colors.f90` | `plotting` | absent | - | 206 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 118 | 0 | 88 |
@@ -601,47 +611,54 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/pgstar_tmaxrho.f90` | `plotting` | absent | - | 109 | 3 | 0 | 0 | 3 | 0 / 0 | 0 | 0 | 69 | 0 | 40 |
 | `star/private/pgstar_trho.f90` | `plotting` | absent | - | 109 | 3 | 0 | 0 | 3 | 0 / 0 | 0 | 0 | 69 | 0 | 40 |
 | `star/private/pgstar_trho_profile.f90` | `plotting` | absent | - | 566 | 15 | 0 | 0 | 15 | 0 / 0 | 0 | 0 | 526 | 0 | 40 |
-| `star/private/phase_separation.f90` | `star` | kernel_reference_vectors | partial | 400 | 7 | 6 | 1 | 0 | 0 / 1 | 288 | 66 | 0 | 0 | 46 |
+| `star/private/phase_separation.f90` | `star` | kernel_reference_vectors | partial | 400 | 7 | 2 | 5 | 0 | 0 / 0 | 62 | 292 | 0 | 0 | 46 |
 | `star/private/photo_in.f90` | `star` | partial | partial | 320 | 3 | 0 | 1 | 2 | 0 / 0 | 0 | 269 | 19 | 0 | 32 |
 | `star/private/photo_out.f90` | `star` | partial | partial | 179 | 2 | 0 | 1 | 1 | 0 / 0 | 0 | 142 | 5 | 0 | 32 |
-| `star/private/pre_ms_model.f90` | `star` | ported_unchecked | partial | 738 | 6 | 4 | 1 | 0 | 0 / 0 | 614 | 80 | 0 | 3 | 41 |
-| `star/private/predictive_mix.f90` | `star` | ported_unchecked | ported_unchecked | 965 | 6 | 6 | 0 | 0 | 0 / 0 | 919 | 0 | 0 | 0 | 46 |
-| `star/private/profile.f90` | `star` | partial | partial | 1,186 | 23 | 3 | 14 | 4 | 0 / 0 | 75 | 984 | 23 | 38 | 66 |
-| `star/private/profile_getval.f90` | `star` | partial | partial | 2,466 | 14 | 0 | 7 | 0 | 0 / 0 | 0 | 2,217 | 0 | 177 | 72 |
+| `star/private/pre_ms_model.f90` | `star` | partial | partial | 738 | 6 | 1 | 4 | 1 | 0 / 0 | 12 | 682 | 3 | 0 | 41 |
+| `star/private/predictive_mix.f90` | `star` | partial | partial | 965 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 919 | 0 | 0 | 46 |
+| `star/private/profile.f90` | `star` | partial | partial | 1,186 | 23 | 0 | 17 | 4 | 0 / 0 | 0 | 1,059 | 23 | 38 | 66 |
+| `star/private/profile_getval.f90` | `star` | partial | partial | 2,466 | 14 | 0 | 7 | 1 | 0 / 0 | 0 | 2,217 | 9 | 168 | 72 |
 | `star/private/pulse.f90` | `star` | partial | partial | 185 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 138 | 0 | 0 | 47 |
-| `star/private/pulse_cafein.f90` | `star` | partial | partial | 722 | 6 | 2 | 3 | 0 | 0 / 0 | 99 | 479 | 0 | 102 | 42 |
-| `star/private/pulse_fgong.f90` | `star` | partial | partial | 710 | 5 | 3 | 2 | 0 | 0 / 3 | 321 | 339 | 0 | 0 | 50 |
-| `star/private/pulse_gr1d.f90` | `star` | partial | partial | 182 | 3 | 0 | 1 | 0 | 0 / 0 | 0 | 51 | 0 | 93 | 38 |
-| `star/private/pulse_gyre.f90` | `star` | partial | partial | 476 | 5 | 1 | 3 | 0 | 0 / 1 | 56 | 335 | 0 | 44 | 41 |
+| `star/private/pulse_cafein.f90` | `star` | partial | partial | 722 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 578 | 0 | 102 | 42 |
+| `star/private/pulse_fgong.f90` | `star` | partial | partial | 710 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 660 | 0 | 0 | 50 |
+| `star/private/pulse_gr1d.f90` | `star` | partial | partial | 182 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 144 | 0 | 0 | 38 |
+| `star/private/pulse_gsm.f90` | `star` | partial | partial | 130 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 97 | 0 | 0 | 33 |
+| `star/private/pulse_gyre.f90` | `star` | partial | partial | 476 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 391 | 0 | 44 | 41 |
 | `star/private/pulse_osc.f90` | `star` | partial | partial | 608 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 458 | 0 | 101 | 49 |
-| `star/private/pulse_saio.f90` | `star` | partial | partial | 347 | 4 | 1 | 3 | 0 | 0 / 0 | 48 | 259 | 0 | 0 | 40 |
-| `star/private/pulse_utils.f90` | `star` | ported_unchecked | ported_unchecked | 525 | 9 | 9 | 0 | 0 | 0 / 0 | 466 | 0 | 0 | 0 | 59 |
+| `star/private/pulse_saio.f90` | `star` | partial | partial | 347 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 307 | 0 | 0 | 40 |
+| `star/private/pulse_utils.f90` | `star` | partial | partial | 525 | 9 | 0 | 9 | 0 | 0 / 0 | 0 | 466 | 0 | 0 | 59 |
 | `star/private/read_model.f90` | `star` | partial | partial | 986 | 13 | 0 | 9 | 0 | 0 / 0 | 0 | 786 | 0 | 110 | 90 |
-| `star/private/relax.f90` | `star` | stub | partial | 4,340 | 128 | 62 | 12 | 0 | 0 / 0 | 1,959 | 814 | 0 | 1,323 | 244 |
-| `star/private/report.f90` | `star` | partial | partial | 1,419 | 23 | 14 | 3 | 1 | 0 / 0 | 693 | 406 | 7 | 253 | 60 |
-| `star/private/rotation_mix_info.f90` | `star` | partial | partial | 1,371 | 13 | 9 | 3 | 0 | 0 / 0 | 496 | 808 | 0 | 11 | 56 |
-| `star/private/rsp.f90` | `star` | ported_unchecked | partial | 1,030 | 19 | 9 | 8 | 0 | 0 / 1 | 397 | 511 | 0 | 52 | 70 |
-| `star/private/rsp_build.f90` | `star` | ported_unchecked | partial | 986 | 18 | 10 | 7 | 0 | 0 / 1 | 545 | 373 | 0 | 15 | 53 |
-| `star/private/rsp_def.f90` | `star` | ported_unchecked | partial | 863 | 22 | 18 | 1 | 0 | 0 / 0 | 543 | 51 | 0 | 85 | 184 |
-| `star/private/rsp_eval_eos_and_kap.f90` | `star` | ported_unchecked | ported_unchecked | 1,047 | 16 | 16 | 0 | 0 | 0 / 0 | 972 | 0 | 0 | 0 | 75 |
-| `star/private/rsp_lina.f90` | `star` | ported_unchecked | ported_unchecked | 1,269 | 3 | 3 | 0 | 0 | 0 / 0 | 1,225 | 0 | 0 | 0 | 44 |
-| `star/private/rsp_relax_env.f90` | `star` | ported_unchecked | ported_unchecked | 1,335 | 2 | 2 | 0 | 0 | 0 / 0 | 1,296 | 0 | 0 | 0 | 39 |
-| `star/private/rsp_step.f90` | `star` | ported_unchecked | partial | 3,834 | 53 | 39 | 6 | 0 | 0 / 0 | 2,769 | 457 | 0 | 321 | 287 |
-| `star/private/set_flags.f90` | `star` | stub | partial | 806 | 30 | 2 | 8 | 0 | 0 / 0 | 19 | 433 | 0 | 303 | 51 |
-| `star/private/solve_omega_mix.f90` | `star` | kernel_reference_vectors | partial | 669 | 7 | 3 | 1 | 0 | 1 / 0 | 534 | 36 | 0 | 66 | 33 |
-| `star/private/solver_support.f90` | `star` | ported_unchecked | partial | 1,547 | 21 | 9 | 3 | 0 | 0 / 0 | 667 | 667 | 0 | 139 | 74 |
-| `star/private/star_bcyclic.f90` | `star` | ported_unchecked | partial | 981 | 15 | 1 | 8 | 0 | 0 / 0 | 14 | 738 | 0 | 157 | 72 |
+| `star/private/relax.f90` | `star` | stub | partial | 4,340 | 128 | 2 | 72 | 6 | 0 / 0 | 23 | 2,750 | 41 | 1,282 | 244 |
+| `star/private/remove_shells.f90` | `star` | partial | partial | 1,406 | 32 | 0 | 8 | 0 | 0 / 0 | 0 | 643 | 0 | 636 | 127 |
+| `star/private/report.f90` | `star` | partial | partial | 1,419 | 23 | 0 | 17 | 1 | 0 / 0 | 0 | 1,099 | 7 | 253 | 60 |
+| `star/private/rotation_mix_info.f90` | `star` | partial | partial | 1,371 | 13 | 1 | 11 | 1 | 0 / 0 | 10 | 1,294 | 11 | 0 | 56 |
+| `star/private/rsp.f90` | `star` | partial | partial | 1,030 | 19 | 0 | 18 | 1 | 0 / 0 | 0 | 956 | 4 | 0 | 70 |
+| `star/private/rsp_build.f90` | `star` | partial | partial | 986 | 18 | 0 | 17 | 1 | 0 / 0 | 0 | 918 | 15 | 0 | 53 |
+| `star/private/rsp_def.f90` | `star` | partial | partial | 863 | 22 | 2 | 15 | 2 | 0 / 0 | 42 | 511 | 82 | 44 | 184 |
+| `star/private/rsp_eval_eos_and_kap.f90` | `star` | partial | partial | 1,047 | 16 | 0 | 16 | 0 | 0 / 0 | 0 | 972 | 0 | 0 | 75 |
+| `star/private/rsp_lina.f90` | `star` | partial | partial | 1,269 | 3 | 1 | 2 | 0 | 0 / 0 | 55 | 1,170 | 0 | 0 | 44 |
+| `star/private/rsp_relax_env.f90` | `star` | partial | partial | 1,335 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 1,296 | 0 | 0 | 39 |
+| `star/private/rsp_step.f90` | `star` | partial | partial | 3,834 | 53 | 11 | 33 | 7 | 0 / 0 | 679 | 2,374 | 274 | 220 | 287 |
+| `star/private/set_flags.f90` | `star` | stub | partial | 806 | 30 | 0 | 13 | 1 | 0 / 0 | 0 | 527 | 5 | 223 | 51 |
+| `star/private/solve_omega_mix.f90` | `star` | kernel_reference_vectors | partial | 669 | 7 | 1 | 3 | 3 | 0 / 0 | 142 | 428 | 66 | 0 | 33 |
+| `star/private/solver_support.f90` | `star` | partial | partial | 1,547 | 21 | 0 | 12 | 8 | 0 / 0 | 0 | 1,334 | 131 | 8 | 74 |
+| `star/private/star_bcyclic.f90` | `star` | partial | partial | 981 | 15 | 0 | 8 | 4 | 0 / 0 | 0 | 738 | 25 | 146 | 72 |
+| `star/private/star_history_def.f90` | `star` | absent | - | 1,385 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 4 | 700 | 681 |
 | `star/private/star_job_ctrls_io.f90` | `star` | partial | partial | 1,763 | 9 | 0 | 4 | 0 | 0 / 0 | 0 | 591 | 0 | 620 | 552 |
-| `star/private/star_solver.f90` | `star` | ported_unchecked | partial | 1,940 | 35 | 4 | 8 | 0 | 0 / 0 | 115 | 890 | 0 | 894 | 41 |
-| `star/private/star_utils.f90` | `star` | partial | partial | 4,149 | 156 | 88 | 32 | 5 | 1 / 0 | 1,964 | 1,032 | 131 | 533 | 489 |
-| `star/private/struct_burn_mix.f90` | `star` | partial | partial | 1,213 | 19 | 1 | 13 | 2 | 0 / 0 | 6 | 1,045 | 39 | 60 | 63 |
-| `star/private/tdc_hydro.f90` | `star` | ported_unchecked | partial | 658 | 16 | 7 | 5 | 1 | 0 / 0 | 229 | 267 | 15 | 84 | 63 |
-| `star/private/timestep.f90` | `star` | ported_unchecked | partial | 2,432 | 64 | 58 | 5 | 0 | 0 / 0 | 1,687 | 574 | 0 | 10 | 161 |
-| `star/private/turb_info.f90` | `star` | ported_unchecked | partial | 608 | 12 | 6 | 5 | 0 | 0 / 0 | 305 | 240 | 0 | 7 | 56 |
-| `star/private/turb_support.f90` | `star` | ported_unchecked | partial | 512 | 5 | 2 | 3 | 0 | 0 / 0 | 71 | 387 | 0 | 0 | 54 |
-| `star/private/winds.f90` | `star` | ported_unchecked | partial | 706 | 14 | 13 | 1 | 0 | 3 / 0 | 646 | 17 | 0 | 0 | 43 |
-| `star/private/write_model.f90` | `star` | ported_unchecked | partial | 281 | 4 | 1 | 0 | 0 | 0 / 0 | 207 | 0 | 0 | 39 | 35 |
-| `star/public/star_def.f90` | `star` | ported_unchecked | - | 26 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 26 |
+| `star/private/star_private_def.f90` | `star` | absent | - | 548 | 7 | 0 | 0 | 5 | 0 / 0 | 0 | 0 | 66 | 430 | 52 |
+| `star/private/star_profile_def.f90` | `star` | absent | - | 1,452 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 4 | 720 | 728 |
+| `star/private/star_solver.f90` | `star` | partial | partial | 1,940 | 35 | 3 | 9 | 20 | 0 / 0 | 63 | 942 | 847 | 47 | 41 |
+| `star/private/star_utils.f90` | `star` | partial | partial | 4,149 | 156 | 2 | 118 | 8 | 0 / 0 | 27 | 2,969 | 174 | 490 | 489 |
+| `star/private/starspots.f90` | `star` | partial | partial | 104 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 60 | 0 | 0 | 44 |
+| `star/private/struct_burn_mix.f90` | `star` | partial | partial | 1,213 | 19 | 0 | 16 | 2 | 0 / 0 | 0 | 1,103 | 39 | 8 | 63 |
+| `star/private/tdc_hydro.f90` | `star` | partial | partial | 658 | 16 | 0 | 12 | 1 | 0 / 0 | 0 | 496 | 15 | 84 | 63 |
+| `star/private/timestep.f90` | `star` | partial | partial | 2,432 | 64 | 1 | 63 | 0 | 0 / 0 | 8 | 2,263 | 0 | 0 | 161 |
+| `star/private/turb_info.f90` | `star` | partial | partial | 608 | 12 | 0 | 11 | 0 | 0 / 0 | 0 | 545 | 0 | 7 | 56 |
+| `star/private/turb_support.f90` | `star` | partial | partial | 512 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 458 | 0 | 0 | 54 |
+| `star/private/winds.f90` | `star` | partial | partial | 706 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | 663 | 0 | 0 | 43 |
+| `star/private/write_model.f90` | `star` | partial | partial | 281 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 246 | 0 | 0 | 35 |
+| `star/public/star_def.f90` | `star` | partial | - | 26 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 26 |
+| `star/public/star_lib.f90` | `star` | partial | partial | 3,343 | 244 | 0 | 133 | 38 | 0 / 0 | 0 | 1,629 | 381 | 653 | 680 |
 | `star_data/private/star_controls.inc` | `star_data` | partial | - | 1,412 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 1,412 |
 | `star_data/private/star_controls_dev.inc` | `star_data` | partial | - | 49 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 49 |
 | `star_data/private/star_job_controls.inc` | `star_data` | partial | - | 368 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 368 |
@@ -669,7 +686,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
 ## Backlog of unmapped core-engine routines
 
-889 routines in core-engine files with status `stub`, `partial`, or `absent` have no gate-checked `routine_map` entry (24,490 own lines). Partial and not-applicable routines are not in the backlog. Some may already be implemented without a map entry; the table cannot tell.
+563 routines in core-engine files with status `stub`, `partial`, or `absent` have no gate-checked `routine_map` entry (16,760 own lines). Partial and not-applicable routines are not in the backlog. Some may already be implemented without a map entry; the table cannot tell.
 
 ### How cases are attributed, and its limits
 
@@ -690,42 +707,42 @@ The 40 largest backlog routines with no case named. The full list is in the JSON
 | # | Upstream file | Routine | Cases | Lines | Basis | Cases named |
 | ---: | :--- | :--- | ---: | ---: | :--- | :--- |
 | 1 | `star/private/ctrls_io.f90` | `set_controls_for_writing` | 0 | 1,716 | - | - |
-| 2 | `star/private/alloc.f90` | `star_info_arrays` | 0 | 981 | - | - |
-| 3 | `star/private/star_profile_def.f90` | `profile_column_names_init` | 0 | 710 | - | - |
-| 4 | `star/private/star_history_def.f90` | `history_column_names_init` | 0 | 690 | - | - |
+| 2 | `star/private/star_profile_def.f90` | `profile_column_names_init` | 0 | 710 | - | - |
+| 3 | `star/private/star_history_def.f90` | `history_column_names_init` | 0 | 690 | - | - |
+| 4 | `star/private/ionization_potentials.f90` | `set_ionization_potentials` | 0 | 558 | - | - |
 | 5 | `star/private/star_job_ctrls_io.f90` | `set_star_job_controls_for_writing` | 0 | 504 | - | - |
-| 6 | `star/job/run_star_support.f90` | `do_remove_center` | 0 | 317 | - | - |
-| 7 | `star/private/star_private_def.f90` | `star_private_def_init` | 0 | 277 | - | - |
-| 8 | `star/private/remove_shells.f90` | `do_relax_to_star_cut` | 0 | 249 | - | - |
-| 9 | `star/private/adjust_net.f90` | `check_adjust_net` | 0 | 210 | - | - |
-| 10 | `star/job/run_star_support.f90` | `do_before_evolve_loop` | 0 | 186 | - | - |
-| 11 | `star/private/create_initial_model.f90` | `build_initial_model` | 0 | 176 | - | - |
-| 12 | `binary/private/binary_ce.f90` | `CE_init` | 0 | 164 | - | - |
-| 13 | `star/private/diffusion_procs.f90` | `calc_g_rad_mombarg` | 0 | 161 | - | - |
-| 14 | `star/job/gyre_in_mesa_extras_set_velocities.inc` | `gyre_in_mesa_extras_set_velocities` | 0 | 157 | - | - |
-| 15 | `star/private/remove_shells.f90` | `do_remove_surface` | 0 | 156 | - | - |
-| 16 | `star/private/star_private_def.f90` | `stardata_init` | 0 | 153 | - | - |
-| 17 | `star/other/sample_pgstar_plot.f90` | `plot` | 0 | 150 | - | - |
-| 18 | `star/private/create_initial_model.f90` | `PSerrfunc` | 0 | 141 | - | - |
-| 19 | `star/private/alloc.f90` | `set_var_info` | 0 | 137 | - | - |
-| 20 | `star/private/diffusion_procs.f90` | `calc_g_rad_hu` | 0 | 128 | - | - |
-| 21 | `star/job/run_star_support.f90` | `do_remove_initial_surface` | 0 | 123 | - | - |
-| 22 | `binary/private/binary_photos.f90` | `binary_photo_read` | 0 | 115 | - | - |
-| 23 | `star/job/multi_stars_extras.inc` | `do_run_multi_stars` | 0 | 111 | - | - |
-| 24 | `star/private/atm_support.f90` | `get_legacy` | 0 | 108 | - | - |
-| 25 | `star/job/run_star_support.f90` | `do_remove_surface` | 0 | 107 | - | - |
-| 26 | `star/private/tdc_hydro_support.f90` | `set_xm_new2` | 0 | 105 | - | - |
-| 27 | `star/private/pulse_cafein.f90` | `store_point_data_atm` | 0 | 102 | - | - |
-| 28 | `star/private/pulse_osc.f90` | `store_point_data_atm` | 0 | 101 | - | - |
-| 29 | `binary/private/binary_ce.f90` | `CE_binary_evolve_step` | 0 | 100 | - | - |
-| 30 | `star/private/remove_shells.f90` | `do_remove_fallback` | 0 | 100 | - | - |
-| 31 | `star/private/history.f90` | `get_int_k_r_dr` | 0 | 97 | - | - |
-| 32 | `star/private/pulse_gsm.f90` | `write_gsm_data` | 0 | 97 | - | - |
-| 33 | `star/job/gyre_in_mesa_extras_finish_step.inc` | `process_mode_` | 0 | 95 | - | - |
-| 34 | `star/job/run_star_support.f90` | `create_merger_model` | 0 | 94 | - | - |
-| 35 | `star/private/adjust_xyz.f90` | `read_xa` | 0 | 94 | - | - |
-| 36 | `star/private/alloc.f90` | `do4D` | 0 | 94 | - | - |
-| 37 | `star/private/diffusion_procs.f90` | `set1_g_rad_hu` | 0 | 92 | - | - |
-| 38 | `star/private/tdc_hydro_support.f90` | `revise_lnT_for_QHSE2` | 0 | 92 | - | - |
-| 39 | `binary/private/binary_photos.f90` | `binary_photo_write` | 0 | 90 | - | - |
-| 40 | `star/private/diffusion_procs.f90` | `set1_g_rad_mombarg` | 0 | 86 | - | - |
+| 6 | `star/private/star_private_def.f90` | `star_private_def_init` | 0 | 277 | - | - |
+| 7 | `star/private/rsp_step.f90` | `calc_Fr` | 0 | 173 | - | - |
+| 8 | `binary/private/binary_ce.f90` | `CE_init` | 0 | 164 | - | - |
+| 9 | `star/private/diffusion_procs.f90` | `calc_g_rad_mombarg` | 0 | 161 | - | - |
+| 10 | `star/job/gyre_in_mesa_extras_set_velocities.inc` | `gyre_in_mesa_extras_set_velocities` | 0 | 157 | - | - |
+| 11 | `star/private/star_private_def.f90` | `stardata_init` | 0 | 153 | - | - |
+| 12 | `star/job/run_star_support.f90` | `do_remove_initial_surface` | 0 | 123 | - | - |
+| 13 | `binary/private/binary_photos.f90` | `binary_photo_read` | 0 | 115 | - | - |
+| 14 | `star/private/atm_support.f90` | `get_legacy` | 0 | 108 | - | - |
+| 15 | `star/job/run_star_support.f90` | `do_remove_surface` | 0 | 107 | - | - |
+| 16 | `star/private/tdc_hydro_support.f90` | `set_xm_new2` | 0 | 105 | - | - |
+| 17 | `star/private/pulse_cafein.f90` | `store_point_data_atm` | 0 | 102 | - | - |
+| 18 | `star/private/pulse_osc.f90` | `store_point_data_atm` | 0 | 101 | - | - |
+| 19 | `binary/private/binary_ce.f90` | `CE_binary_evolve_step` | 0 | 100 | - | - |
+| 20 | `star/private/history.f90` | `get_int_k_r_dr` | 0 | 97 | - | - |
+| 21 | `star/job/gyre_in_mesa_extras_finish_step.inc` | `process_mode_` | 0 | 95 | - | - |
+| 22 | `star/job/run_star_support.f90` | `create_merger_model` | 0 | 94 | - | - |
+| 23 | `star/private/adjust_xyz.f90` | `read_xa` | 0 | 94 | - | - |
+| 24 | `star/private/tdc_hydro_support.f90` | `revise_lnT_for_QHSE2` | 0 | 92 | - | - |
+| 25 | `binary/private/binary_photos.f90` | `binary_photo_write` | 0 | 90 | - | - |
+| 26 | `star/private/diffusion_procs.f90` | `set1_g_rad_mombarg` | 0 | 86 | - | - |
+| 27 | `astero/private/adipls_support.f90` | `dump` | 0 | 85 | - | - |
+| 28 | `star/private/profile_getval.f90` | `get_k_r_integral` | 0 | 82 | - | - |
+| 29 | `star/private/mesh_plan.f90` | `check_before_smooth` | 0 | 81 | - | - |
+| 30 | `star/private/remove_shells.f90` | `do_remove_center_to_reduce_co56_ni56` | 0 | 80 | - | - |
+| 31 | `star/private/report.f90` | `get_mach1_location_info` | 0 | 80 | - | - |
+| 32 | `binary/private/binary_ce.f90` | `CE_binary_finish_step` | 0 | 79 | - | - |
+| 33 | `star/private/relax.f90` | `do_relax_to_xaccrete` | 0 | 76 | - | - |
+| 34 | `star/job/gyre_in_mesa_extras_set_velocities.inc` | `process_mode_` | 0 | 73 | - | - |
+| 35 | `star/private/tdc_hydro_support.f90` | `remesh_for_TDC_pulsations` | 0 | 72 | - | - |
+| 36 | `astero/work/src/run_star_extras.f90` | `set_param` | 0 | 70 | - | - |
+| 37 | `star/job/gyre_in_mesa_extras_finish_step.inc` | `gyre_in_mesa_extras_finish_step` | 0 | 70 | - | - |
+| 38 | `star/private/report.f90` | `volume_at_q` | 0 | 67 | - | - |
+| 39 | `binary/job/binary_test_suite_extras.inc` | `test_suite_testhub_end` | 0 | 66 | - | - |
+| 40 | `star/private/hydro_rotation.f90` | `compute_j_fluxes_and_extra_jdot` | 0 | 65 | - | - |

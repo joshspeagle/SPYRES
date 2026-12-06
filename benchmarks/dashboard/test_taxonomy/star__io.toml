@@ -63,16 +63,16 @@ precision = "print"
 tolerance = "1e-16"
 routines = [
   "star/private/pulse_gyre.f90::get_gyre_data",
-  "star/private/pulse_gyre.f90::store_point_data_ctr",
-  "star/private/pulse_gyre.f90::store_point_data_env",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_ctr",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_env",
   "star/private/pulse_gyre.f90::write_gyre_data",
   "star/private/pulse_fgong.f90::get_fgong_data",
-  "star/private/pulse_fgong.f90::store_point_data_ctr",
-  "star/private/pulse_fgong.f90::store_point_data_env",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env",
   "star/private/pulse_fgong.f90::write_fgong_data",
   "star/private/pulse_osc.f90::get_osc_data",
-  "star/private/pulse_osc.f90::store_point_data_ctr",
-  "star/private/pulse_osc.f90::store_point_data_env",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_env",
   "star/private/pulse_osc.f90::write_osc_data",
 ]
 
