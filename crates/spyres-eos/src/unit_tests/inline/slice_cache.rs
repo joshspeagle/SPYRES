@@ -156,21 +156,46 @@ fn test_eosdt_non_finite_raw_and_overflow_apply_check_xeos_post_fit() {
         assert_eq!(d[2 * 4 + 1].coeffs[base..base + 4], [0.0; 4]);
     }
 
-    // `file_vals[11]` (`logfree_e`) uses Fortran `max(-4d0, val) * ln10`:
-    // `-Inf` clamps to `-4.0`, while `NaN` stays `NaN` -> zeroed by `Check_XEoS`.
-    let ascii_ninf = build_synthetic_dt_ascii(Some((1, 2, 11, "-Inf")));
-    let t_ninf = EosDtXzTable::from_ascii_reader(ascii_ninf.as_bytes())
-        .expect("-Inf logfree_e");
+    // `file_vals[11]` (`logfree_e`) uses `f_max_mesa(file_vals[11], -4.0) * LN10`
+    // matching `eosdt_load_tables.o:0x1a2e` (`maxsd %xmm3(-4.0), %xmm1(x)`):
+    // `-Inf` and `NaN` both clamp to `-4.0 * LN10` pre-fit, `-0.0` stays `-0.0`,
+    // and `+Inf` propagates through `mkspline` then gets zeroed by `Check_XEoS`.
+    for tok in ["-Inf", "NaN"] {
+        let ascii = build_synthetic_dt_ascii(Some((1, 2, 11, tok)));
+        let tbl = EosDtXzTable::from_ascii_reader(ascii.as_bytes())
+            .unwrap_or_else(|e| panic!("{tok} logfree_e failed: {e}"));
+        let d = tbl.dense.as_ref().expect("dense");
+        assert!(d.iter().all(|v| v.coeffs.iter().all(|c| !is_bad(*c))));
+        assert_eq!(
+            d[6].coeffs[I_LN_FREE_E * 4].to_bits(),
+            (-4.0 * LN10).to_bits(),
+            "{tok} logfree_e must clamp to -4.0 * LN10"
+        );
+    }
+    let ascii_nzero = build_synthetic_dt_ascii(Some((1, 2, 11, "-0.0")));
+    let t_nzero = EosDtXzTable::from_ascii_reader(ascii_nzero.as_bytes())
+        .expect("-0.0 logfree_e");
     assert_eq!(
-        t_ninf.dense.as_ref().expect("dense")[6].coeffs[I_LN_FREE_E * 4],
-        -4.0 * LN10
+        t_nzero.dense.as_ref().expect("dense")[6].coeffs[I_LN_FREE_E * 4]
+            .to_bits(),
+        (-0.0_f64).to_bits()
     );
-    let ascii_nan = build_synthetic_dt_ascii(Some((1, 2, 11, "NaN")));
-    let t_nan = EosDtXzTable::from_ascii_reader(ascii_nan.as_bytes())
-        .expect("NaN logfree_e");
+    let ascii_pzero = build_synthetic_dt_ascii(Some((1, 2, 11, "0.0")));
+    let t_pzero = EosDtXzTable::from_ascii_reader(ascii_pzero.as_bytes())
+        .expect("+0.0 logfree_e");
     assert_eq!(
-        t_nan.dense.as_ref().expect("dense")[6].coeffs[I_LN_FREE_E * 4],
-        0.0
+        t_pzero.dense.as_ref().expect("dense")[6].coeffs[I_LN_FREE_E * 4]
+            .to_bits(),
+        0.0_f64.to_bits()
+    );
+    let ascii_pinf = build_synthetic_dt_ascii(Some((1, 2, 11, "Inf")));
+    let t_pinf = EosDtXzTable::from_ascii_reader(ascii_pinf.as_bytes())
+        .expect("+Inf logfree_e");
+    let d_pinf = t_pinf.dense.as_ref().expect("dense");
+    assert!(d_pinf.iter().all(|v| v.coeffs.iter().all(|c| !is_bad(*c))));
+    assert_eq!(
+        d_pinf[6].coeffs[I_LN_FREE_E * 4..I_LN_FREE_E * 4 + 4],
+        [0.0; 4]
     );
 
     // Finite raw inputs causing `V_SPLINE_db` overflow (`1e305`) also get zeroed post-fit.

@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::LN10;
 use spyres_math::str_to_double;
 
@@ -41,15 +42,10 @@ impl EosDtXzTable {
         raw_vars[I_DS_DT * ngrid + cell] = file_vals[8];
         raw_vars[I_DS_DRHO * ngrid + cell] = file_vals[9];
         raw_vars[I_MU * ngrid + cell] = file_vals[10];
-        // Upstream `eos/private/eosdt_load_tables.f90:521`:
-        // `max(-4d0, tbl2(jlogfree_e, i, j)) * ln10`; preserve `NaN` so
-        // `interp_mkbicub_db` + `Check_XEoS_Interpolation_Data`
-        // mirror gfortran `max(-4d0, x)` (`#1195`).
-        let log_free_e = if file_vals[11].is_nan() {
-            f64::NAN
-        } else {
-            file_vals[11].max(-4.0)
-        };
+        // Upstream `eos/private/eosdt_load_tables.f90:521` (`max(-4d0, tbl2(jlogfree_e, i, j)) * ln10`,
+        // `eosdt_load_tables.o:0x1a2e` `maxsd %xmm3(-4.0), %xmm1(x)`, `DECISIONS #108`):
+        // returns `-4.0` when `x` is `NaN` or `<= -4.0`, and preserves `-0.0`.
+        let log_free_e = f_max_mesa(file_vals[11], -4.0);
         raw_vars[I_LN_FREE_E * ngrid + cell] = log_free_e * LN10;
         raw_vars[I_GAMMA1 * ngrid + cell] = file_vals[12];
         raw_vars[I_GAMMA3 * ngrid + cell] = file_vals[13];

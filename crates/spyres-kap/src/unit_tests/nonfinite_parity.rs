@@ -163,6 +163,71 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
         ),
         Err(KapError::OutOfBounds(_))
     ));
+    assert!(matches!(
+        crate::spline::locate_log(
+            -8.0,
+            f64::NAN,
+            true,
+            &[-8.0, -7.0, -6.0, -5.0],
+            -6.5,
+            true
+        ),
+        Err(KapError::OutOfBounds(_))
+    ));
+    assert!(matches!(
+        crate::spline::locate_log(
+            -8.0,
+            -5.0,
+            true,
+            &[-8.0, -7.0, -6.0, f64::NAN],
+            -6.5,
+            true
+        ),
+        Err(KapError::OutOfBounds(_))
+    ));
+    assert!(matches!(
+        crate::spline::locate_log(
+            -8.0,
+            f64::NEG_INFINITY,
+            false,
+            &[-8.0, -7.0, -6.0, -5.0],
+            -6.5,
+            false
+        ),
+        Err(KapError::OutOfBounds(_))
+    ));
+    // `kap_eval_support.o:0x5e,0x7e`: `maxsd log_min_in, logs[0]` and
+    // `minsd log_max_in, logs[n-1]` preserve the `src` signed-zero bit on `±0.0` ties.
+    let (_, clipped_nzero, _, _) = crate::spline::locate_log(
+        -0.0,
+        1.0,
+        false,
+        &[0.0, 0.5, 1.0],
+        -0.5,
+        true,
+    )
+    .expect("locate_log -0.0 tie");
+    assert_eq!(clipped_nzero.to_bits(), (-0.0_f64).to_bits());
+    let (_, clipped_pzero, _, _) = crate::spline::locate_log(
+        0.0,
+        1.0,
+        false,
+        &[-0.0, 0.5, 1.0],
+        -0.5,
+        true,
+    )
+    .expect("locate_log +0.0 tie");
+    assert_eq!(clipped_pzero.to_bits(), 0.0_f64.to_bits());
+    let (_, clipped_max_pzero, _, _) = crate::spline::locate_log(
+        -1.0,
+        0.0,
+        false,
+        &[-1.0, -0.5, -0.0],
+        0.5,
+        true,
+    )
+    .expect("locate_log upper +0.0 tie");
+    assert_eq!(clipped_max_pzero.to_bits(), 0.0_f64.to_bits());
 }
 
 #[test]
@@ -222,4 +287,67 @@ fn test_potekhin_log_zs_loads_unvalidated_and_errors_only_without_bracket() {
     let tbl_rev = parse_condtabl_str(&build_condtabl(&zs_nan))
         .expect("non-ascending Z loads without load error");
     assert!(eval_potekhin_with_table(&tbl_rev, 2.0, 0.0, 6.0).is_ok());
+
+    // `condint.o:0x302,0x345-0x349` operand order (`f_max_mesa(f_min_mesa(inner, log_zs[14]), log_zs[0])`):
+    // with `zs[14] = NaN`, `f_min_mesa(inner, NaN)` returns `NaN`, then `f_max_mesa(NaN, log_zs[0])`
+    // returns `log_zs[0]` and succeeds cleanly (reversed `dst`/`src` order would return `Err`).
+    let mut zs_hi_nan = [
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0,
+        12.0,
+        14.0,
+        20.0,
+        30.0,
+        f64::NAN,
+    ];
+    let tbl_hi_nan = parse_condtabl_str(&build_condtabl(&zs_hi_nan))
+        .expect("condtabl with NaN zs[14] loads");
+    let out_hi_nan = eval_potekhin_with_table(&tbl_hi_nan, 3.0, 0.0, 6.0)
+        .expect("NaN log_zs[14] still clamps to log_zs[0] per condint.o:0x349");
+    let out_lo_edge = eval_potekhin_with_table(&tbl_hi_nan, 1.0, 0.0, 6.0)
+        .expect("slice 0 edge");
+    assert_eq!(out_hi_nan.0.to_bits(), out_lo_edge.0.to_bits());
+    // Whereas `zs[0] = NaN` makes `f_max_mesa(inner, NaN) = NaN`, failing lookup.
+    zs_hi_nan[14] = 60.0;
+    zs_hi_nan[0] = f64::NAN;
+    let tbl_lo_nan = parse_condtabl_str(&build_condtabl(&zs_hi_nan))
+        .expect("condtabl with NaN zs[0] loads");
+    assert!(matches!(
+        eval_potekhin_with_table(&tbl_lo_nan, 3.0, 0.0, 6.0),
+        Err(KapError::NumericalFailure("zlog lookup failed"))
+    ));
+
+    // Real `potekhin_table()`: `zbar = NaN, -Inf, -0.0, +0.0` clamp via `maxsd .LC6(1e-30)`
+    // (`condint.o:0x302`) to `1.0e-30`, while `+Inf` clamps to `log_zs[14]` matching `1.0e300`.
+    let ref_min =
+        crate::conduction::do_electron_conduction_potekhin(1.0e-30, 0.0, 6.0)
+            .expect("potekhin 1e-30");
+    for z_lo in [f64::NAN, f64::NEG_INFINITY, -0.0, 0.0] {
+        let got =
+            crate::conduction::do_electron_conduction_potekhin(z_lo, 0.0, 6.0)
+                .unwrap_or_else(|e| panic!("zbar={z_lo} failed: {e}"));
+        assert_eq!(got.0.to_bits(), ref_min.0.to_bits(), "kap zbar={z_lo}");
+        assert_eq!(got.1.to_bits(), ref_min.1.to_bits(), "dlnd zbar={z_lo}");
+        assert_eq!(got.2.to_bits(), ref_min.2.to_bits(), "dlnt zbar={z_lo}");
+    }
+    let ref_max =
+        crate::conduction::do_electron_conduction_potekhin(1.0e300, 0.0, 6.0)
+            .expect("potekhin 1e300");
+    let got_pinf = crate::conduction::do_electron_conduction_potekhin(
+        f64::INFINITY,
+        0.0,
+        6.0,
+    )
+    .expect("potekhin +Inf");
+    assert_eq!(got_pinf.0.to_bits(), ref_max.0.to_bits());
+    assert_eq!(got_pinf.1.to_bits(), ref_max.1.to_bits());
+    assert_eq!(got_pinf.2.to_bits(), ref_max.2.to_bits());
 }

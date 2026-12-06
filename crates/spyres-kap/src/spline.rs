@@ -6,6 +6,7 @@
 //! (`get_output_string`).
 
 use crate::types::KapError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::ONE_SIXTH;
 use spyres_num::binary_search;
 
@@ -49,8 +50,10 @@ pub fn locate_log(
     if num_logs == 0 {
         return Err(KapError::OutOfBounds("empty coordinate grid"));
     }
-    let log_min = log_min_in.max(logs[0]);
-    let log_max = log_max_in.min(logs[num_logs - 1]);
+    // Match `kap_eval_support.f90:51-52` (`kap_eval_support.o:0x5e,0x7e`, `DECISIONS #108`):
+    // `maxsd (%r12)(log_min_in), %xmm1(logs(1))` and `minsd (%r13)(log_max_in), %xmm0(logs(n))`.
+    let log_min = f_max_mesa(logs[0], log_min_in);
+    let log_max = f_min_mesa(logs[num_logs - 1], log_max_in);
     if num_logs == 1 {
         log_find = log_min;
         return Ok((0, log_find, log_find, log_find));
