@@ -375,7 +375,36 @@ pub fn try_eval_suzuki_one(
 /// Evaluates weak reaction rates for `(lhs_name, rhs_name)` at `(t9, ye_rho)`
 /// using either `weaklib` (`use_suzuki = false`) or `Suzuki2016` (`use_suzuki = true`),
 /// keeping the `weaklib` values when `Suzuki2016` returns `ierr /= 0`
-/// (`eval_weak.f90:168-310`, `suzuki_tables.f90:144-155`).
+/// (`eval_weak.f90:168-310`, `suzuki_tables.f90:144-155`), and returning
+/// `(eval, wk_last_ierr)` where `wk_last_ierr` is `true` iff `use_suzuki == false`
+/// and weaklib's final channel (`lneutrino`) interpolates to a non-finite value.
+///
+/// Upstream `do_eval_weaklib_reaction_info` overwrites `ierr` per reaction and
+/// only surfaces the final reaction's weaklib `ierr` after the loop ends,
+/// while checking `is_bad(Qneu)` per reaction (`eval_weak.f90:237,295`). Multi-reaction
+/// loop callers should call [`eval_weak_reaction_pair_ierr`] and raise after the
+/// loop; single-reaction callers (`n = 1`) use [`eval_weak_reaction_pair`].
+///
+/// # Errors
+/// Returns [`RatesError::UnknownWeakPair`] if `(lhs_name, rhs_name)` is not
+/// found, or [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite
+/// or the chosen `Qneu` is non-finite (`eval_weak.f90:169,295`).
+pub fn eval_weak_reaction_pair_ierr(
+    lhs_name: &str,
+    rhs_name: &str,
+    t9_in: f64,
+    ye_rho: f64,
+    use_suzuki: bool,
+) -> Result<(WeakRateEval, bool), RatesError> {
+    let cat = RatesCatalog::builtin();
+    let wtab = cat.weak_by_pair(lhs_name, rhs_name)?;
+    try_eval_weak_reaction_with_table_ierr(
+        wtab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
+    )
+}
+
+/// Evaluates weak reaction rates for `(lhs_name, rhs_name)` at `(t9, ye_rho)`
+/// for a single reaction (`n = 1`, matching `eval1_weak_rate`).
 ///
 /// # Errors
 /// Returns [`RatesError::UnknownWeakPair`] if `(lhs_name, rhs_name)` is not
@@ -396,14 +425,39 @@ pub fn eval_weak_reaction_pair(
     )
 }
 
+/// Loop-element form of [`try_eval_weak_reaction_with_table`] returning
+/// `(eval, wk_last_ierr)` (`eval_weak.f90:168-310`).
+///
+/// # Errors
+/// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
+/// table axes/cells are invalid, or the final chosen `Qneu` is non-finite.
+pub fn try_eval_weak_reaction_with_table_ierr(
+    wtab: &WeakTable,
+    lhs_name: &str,
+    rhs_name: &str,
+    t9_in: f64,
+    ye_rho: f64,
+    use_suzuki: bool,
+) -> Result<(WeakRateEval, bool), RatesError> {
+    let stab = if use_suzuki {
+        RatesCatalog::builtin().suzuki_by_pair(lhs_name, rhs_name)
+    } else {
+        None
+    };
+    eval_weak_reaction_with_tables(
+        wtab, stab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
+    )
+}
+
 /// Evaluates the weak reaction `(lhs_name, rhs_name)` from `wtab` with exact
-/// upstream `do_eval_weaklib_reaction_info` control flow (`eval_weak.f90:168-310`):
-/// rejects non-finite `log10(ye_rho)` without clamping `ye_rho`, evaluates
-/// `weaklib` first (`:237`), replaces with `Suzuki2016` only when its
-/// `interpolate` finishes with `ierr == 0` (`:258-267`), resets `ierr = 0` in
-/// both branches of `if (use_suzuki_tables)` (`:251,267`), zeros `Qneu` when
-/// `lambda < 1e-30` (`:289-293`), fails loudly if `is_bad(Qneu)` (`:295-297`),
-/// and propagates weaklib's final-channel `ierr` when `use_suzuki == false`.
+/// upstream `do_eval_weaklib_reaction_info` control flow (`eval_weak.f90:168-310`)
+/// for a single reaction (`n = 1`): rejects non-finite `log10(ye_rho)` without
+/// clamping `ye_rho`, evaluates `weaklib` first (`:237`), replaces with
+/// `Suzuki2016` only when its `interpolate` finishes with `ierr == 0`
+/// (`:258-267`), resets `ierr = 0` in both branches of `if (use_suzuki_tables)`
+/// (`:251,267`), zeros `Qneu` when `lambda < 1e-30` (`:289-293`), fails loudly
+/// if `is_bad(Qneu)` (`:295-297`), and propagates weaklib's final-channel
+/// `ierr` when `use_suzuki == false`.
 ///
 /// # Errors
 /// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
@@ -417,14 +471,16 @@ pub fn try_eval_weak_reaction_with_table(
     ye_rho: f64,
     use_suzuki: bool,
 ) -> Result<WeakRateEval, RatesError> {
-    let stab = if use_suzuki {
-        RatesCatalog::builtin().suzuki_by_pair(lhs_name, rhs_name)
-    } else {
-        None
-    };
-    eval_weak_reaction_with_tables(
-        wtab, stab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
-    )
+    let (ev, ierr_bad) = try_eval_weak_reaction_with_table_ierr(
+        wtab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
+    )?;
+    if ierr_bad {
+        return Err(RatesError::InvalidTableData(format!(
+            "non-finite weaklib final channel for '{lhs_name} -> {rhs_name}' \
+             (eval_weak.f90:237)"
+        )));
+    }
+    Ok(ev)
 }
 
 pub(crate) fn eval_weak_reaction_with_tables(
@@ -435,7 +491,7 @@ pub(crate) fn eval_weak_reaction_with_tables(
     t9_in: f64,
     ye_rho: f64,
     use_suzuki: bool,
-) -> Result<WeakRateEval, RatesError> {
+) -> Result<(WeakRateEval, bool), RatesError> {
     let l_ye_rho_raw = spyres_math::log10(ye_rho);
     if is_bad(l_ye_rho_raw) {
         return Err(RatesError::InvalidTableData(format!(
@@ -488,11 +544,5 @@ pub(crate) fn eval_weak_reaction_with_tables(
             ev.qneu
         )));
     }
-    if ierr_bad {
-        return Err(RatesError::InvalidTableData(format!(
-            "non-finite weaklib final channel for '{lhs_name} -> {rhs_name}' \
-             (eval_weak.f90:237)"
-        )));
-    }
-    Ok(ev)
+    Ok((ev, ierr_bad))
 }

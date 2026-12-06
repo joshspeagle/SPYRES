@@ -111,3 +111,107 @@ fn test_eval_weak_blended_no_special_propagates_bad_ye_rho_and_qneu() {
     .expect_err("user weak table non-finite Qneu must propagate error");
     assert!(err_user.to_string().contains("Qneu"), "{err_user}");
 }
+
+#[test]
+fn test_get_weaklib_rates_weaklib_ierr_only_from_final_weaklib_reaction() {
+    use std::sync::Arc;
+
+    // `cno_extras.net` contains multiple weak reactions with `weaklib_ids > 0`
+    // (plus `!has_weaklib` weak reactions). Upstream `do_eval_weaklib_reaction_info`
+    // (`eval_weak.f90:199-304`) overwrites `ierr` on each `ir > 0` reaction and
+    // checks weaklib `ierr` only after exiting the `do i = 1, n` loop (while
+    // `is_bad(Qneu(i))` errors immediately per reaction at `:295`).
+    let mut g = NetGeneralInfo::from_name("cno_extras.net")
+        .expect("load cno_extras.net");
+    let wk_indices: Vec<usize> = (0..g.num_wk_reactions)
+        .filter(|&k| g.weaklib_ids[k] > 0)
+        .collect();
+    assert!(
+        wk_indices.len() >= 2,
+        "expected >= 2 weaklib reactions in cno_extras.net, got {}",
+        wk_indices.len()
+    );
+    let k_first = wk_indices[0];
+    let k_last = *wk_indices.last().unwrap();
+    let isos_first = g.reactions[g.weak_reaction_num[k_first] - 1].weak_isos;
+    let isos_last = g.reactions[g.weak_reaction_num[k_last] - 1].weak_isos;
+    assert_ne!(isos_first, isos_last);
+
+    let nuclides = NuclideCatalog::builtin_ref();
+    let make_tab = |isos: [u16; 2], lneutrino: f64| {
+        let e_lhs = nuclides.get_by_id(usize::from(isos[0])).unwrap();
+        let e_rhs = nuclides.get_by_id(usize::from(isos[1])).unwrap();
+        Arc::new(WeakTable {
+            id: 1,
+            lhs_name: e_lhs.name.clone(),
+            rhs_name: e_rhs.name.clone(),
+            lhs_id: isos[0],
+            rhs_id: isos[1],
+            q_tot: 1.0,
+            t9s: vec![0.1, 1.0],
+            lyerhos: vec![0.0, 1.0],
+            lcapture: vec![-40.0; 4],
+            ldecay: vec![-40.0; 4],
+            lneutrino: vec![lneutrino; 4],
+        })
+    };
+
+    let run_eval = |net: &NetGeneralInfo, use_suzuki: bool| {
+        let mut w = NetWorkState::new(net);
+        let temp = 5.0e8;
+        let res = get_weaklib_rates(
+            net,
+            &mut w,
+            temp,
+            spyres_math::log10(temp),
+            10.0,
+            1.0,
+            0.5,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            use_suzuki,
+        );
+        (res, w)
+    };
+
+    // Case A: non-last reaction has `lambda < 1e-30` (`Qneu = 0`) and
+    // `lneutrino = NaN` with `use_suzuki = false`; later finite weaklib reaction
+    // resets `ierr = 0`, so `get_weaklib_rates` must succeed.
+    g.set_user_weak_tables(&[make_tab(isos_first, f64::NAN)]);
+    let (res_a, w_a) = run_eval(&g, false);
+    res_a.expect("non-last NaN-lneutrino weaklib reaction must not error");
+    assert_eq!(w_a.wk_qneu[k_first], 0.0);
+    assert!(w_a.wk_lambda[k_last].is_finite());
+
+    // Case B: last `ir > 0` reaction has `lneutrino = NaN` with `use_suzuki = false`
+    // (even if followed by `ir <= 0` reactions which `cycle` without touching `ierr`);
+    // loop exit must return `Err(NetError::IntegrationError(_))`.
+    g.set_user_weak_tables(&[make_tab(isos_last, f64::NAN)]);
+    let (res_b, _) = run_eval(&g, false);
+    let err_b = res_b.expect_err("last weaklib NaN-lneutrino must error");
+    assert!(matches!(err_b, NetError::IntegrationError(_)), "{err_b}");
+
+    // Case C: same last `ir > 0` NaN-lneutrino table with `use_suzuki = true`;
+    // `eval_weak.f90:251,267` resets `ierr = 0`, so it must succeed.
+    let (res_c, w_c) = run_eval(&g, true);
+    res_c.expect("use_suzuki=true must reset weaklib ierr=0 on last reaction");
+    assert_eq!(w_c.wk_qneu[k_last], 0.0);
+
+    // Case D: non-last reaction with `is_bad(Qneu)` (`lambda >= 1e-30` and
+    // overflowing `lneutrino = 400.0`) still fails immediately per reaction
+    // (`eval_weak.f90:295`).
+    let bad_qneu_first = Arc::new(WeakTable {
+        lcapture: vec![0.0; 4],
+        ldecay: vec![0.0; 4],
+        ..(*make_tab(isos_first, 400.0)).clone()
+    });
+    g.set_user_weak_tables(&[bad_qneu_first]);
+    let (res_d, _) = run_eval(&g, false);
+    let err_d = res_d.expect_err("non-last is_bad(Qneu) must still error");
+    assert!(err_d.to_string().contains("Qneu"), "{err_d}");
+}

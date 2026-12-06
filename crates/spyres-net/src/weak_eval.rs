@@ -6,9 +6,10 @@
 use spyres_chem::NuclideCatalog;
 use spyres_const::LN2;
 use spyres_rates::{
-    coulomb_set_context, eval_reaclib_terms, eval_weak_reaction_pair,
-    try_eval_weak_reaction_with_table, CoulombInfo, RatesCatalog, ReaclibTerm,
-    SpecialWeakRates, WeakRateEval, WeakTable, DEFAULT_REACLIB_MIN_T9,
+    coulomb_set_context, eval_reaclib_terms, eval_weak_reaction_pair_ierr,
+    try_eval_weak_reaction_with_table_ierr, CoulombInfo, RatesCatalog,
+    ReaclibTerm, SpecialWeakRates, WeakRateEval, WeakTable,
+    DEFAULT_REACLIB_MIN_T9,
 };
 
 use crate::types::{NetError, NetGeneralInfo};
@@ -32,20 +33,7 @@ const WEAKLIB_BLEND_HI_Z: usize = 26;
 const T9_WEAKLIB_FULL_OFF_HI_Z: f64 = 0.063;
 const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
 
-/// The weaklib and low-$T$ part of the weak rate evaluation
-/// (`do_eval_weak_reaction_info`, `rates/private/eval_weak.f90`), without the
-/// special weak-rate override.
-///
-/// `user_table` is the user weak table (`weak_rate_list.txt`) that replaces
-/// the built-in table of the pair (`rates/private/load_weak.f90:618`); the
-/// evaluation reads whichever table sits at the pair's index
-/// (`eval_weak.f90:207`).
-///
-/// # Errors
-/// Returns [`NetError::IntegrationError`] when weak table evaluation fails
-/// (such as non-finite `log10(ye_rho)` or non-finite `Qneu`, matching
-/// `eval_weak.f90:169,295`).
-pub fn eval_weak_blended_no_special(
+fn eval_weak_blended_no_special_ierr(
     rxn_name: &str,
     weak_info: [u16; 2],
     has_weaklib: bool,
@@ -53,49 +41,50 @@ pub fn eval_weak_blended_no_special(
     t9: f64,
     ye_rho: f64,
     use_suzuki: bool,
-) -> Result<WeakRateEval, NetError> {
+) -> Result<(WeakRateEval, bool), NetError> {
     let nuclides = NuclideCatalog::builtin_ref();
     let cat = RatesCatalog::builtin();
     let cid_lhs = weak_info[0] as usize;
     let cid_rhs = weak_info[1] as usize;
     if cid_lhs == 0 || cid_rhs == 0 {
-        return Ok(ZERO_WEAK);
+        return Ok((ZERO_WEAK, false));
     }
     let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
     let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
 
-    let mut ev = if let (true, Some(table)) = (has_weaklib, user_table) {
-        try_eval_weak_reaction_with_table(
-            table,
-            &e_lhs.name,
-            &e_rhs.name,
-            t9,
-            ye_rho,
-            use_suzuki,
-        )
-        .map_err(|e| {
-            NetError::IntegrationError(format!(
-                "weak reaction '{rxn_name}' ({} -> {}): {e}",
-                e_lhs.name, e_rhs.name
-            ))
-        })?
-    } else if has_weaklib {
-        eval_weak_reaction_pair(
-            &e_lhs.name,
-            &e_rhs.name,
-            t9,
-            ye_rho,
-            use_suzuki,
-        )
-        .map_err(|e| {
-            NetError::IntegrationError(format!(
-                "weak reaction '{rxn_name}' ({} -> {}): {e}",
-                e_lhs.name, e_rhs.name
-            ))
-        })?
-    } else {
-        ZERO_WEAK
-    };
+    let (mut ev, wk_ierr) =
+        if let (true, Some(table)) = (has_weaklib, user_table) {
+            try_eval_weak_reaction_with_table_ierr(
+                table,
+                &e_lhs.name,
+                &e_rhs.name,
+                t9,
+                ye_rho,
+                use_suzuki,
+            )
+            .map_err(|e| {
+                NetError::IntegrationError(format!(
+                    "weak reaction '{rxn_name}' ({} -> {}): {e}",
+                    e_lhs.name, e_rhs.name
+                ))
+            })?
+        } else if has_weaklib {
+            eval_weak_reaction_pair_ierr(
+                &e_lhs.name,
+                &e_rhs.name,
+                t9,
+                ye_rho,
+                use_suzuki,
+            )
+            .map_err(|e| {
+                NetError::IntegrationError(format!(
+                    "weak reaction '{rxn_name}' ({} -> {}): {e}",
+                    e_lhs.name, e_rhs.name
+                ))
+            })?
+        } else {
+            (ZERO_WEAK, false)
+        };
 
     let low_t_rate =
         weak_low_t_rate(cat, rxn_name, weak_info[0], weak_info[1], has_weaklib);
@@ -127,6 +116,46 @@ pub fn eval_weak_blended_no_special(
                 + d_alfa_dln_t * (ev.lambda - low_t_rate);
             ev.dlambda_dln_rho *= alfa;
         }
+    }
+    Ok((ev, wk_ierr))
+}
+
+/// The weaklib and low-$T$ part of the weak rate evaluation
+/// (`do_eval_weak_reaction_info`, `rates/private/eval_weak.f90`), without the
+/// special weak-rate override, for a single reaction (`n = 1`).
+///
+/// `user_table` is the user weak table (`weak_rate_list.txt`) that replaces
+/// the built-in table of the pair (`rates/private/load_weak.f90:618`); the
+/// evaluation reads whichever table sits at the pair's index
+/// (`eval_weak.f90:207`).
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] when weak table evaluation fails
+/// (non-finite `log10(ye_rho)`, non-finite `Qneu`, or weaklib final-channel
+/// `ierr != 0` with `use_suzuki = false`, matching `eval_weak.f90:169,237,295`).
+pub fn eval_weak_blended_no_special(
+    rxn_name: &str,
+    weak_info: [u16; 2],
+    has_weaklib: bool,
+    user_table: Option<&WeakTable>,
+    t9: f64,
+    ye_rho: f64,
+    use_suzuki: bool,
+) -> Result<WeakRateEval, NetError> {
+    let (ev, wk_ierr) = eval_weak_blended_no_special_ierr(
+        rxn_name,
+        weak_info,
+        has_weaklib,
+        user_table,
+        t9,
+        ye_rho,
+        use_suzuki,
+    )?;
+    if wk_ierr {
+        return Err(NetError::IntegrationError(format!(
+            "weak reaction '{rxn_name}' final-channel weaklib ierr!=0 \
+             (eval_weak.f90:237)"
+        )));
     }
     Ok(ev)
 }
@@ -343,35 +372,94 @@ pub fn get_weaklib_rates(
     // `net_eval.f90:710`: `T9 = n% temp*1d-9`, `YeRho = n% ye * n% rho`.
     let t9 = temp * 1.0e-9;
     let ye_rho = ye * rho;
+    // Pass 1: `do_eval_weak_reaction_info` (`eval_weak.f90:50-148, 193-310`).
+    // Each `ir > 0` reaction overwrites weaklib's `ierr` (`:237`) and
+    // `use_suzuki_tables` resets `ierr = 0` (`:251,267`); nothing checks `ierr`
+    // until the `do i = 1, n` loop ends (though `is_bad(Qneu(i))` still fails
+    // immediately per reaction at `:295`). `ir <= 0` skips via `cycle` (`:199`)
+    // without touching the previous reaction's weaklib `ierr`.
+    let mut last_wk_ierr_rxn: Option<usize> = None;
     for k in 0..g.num_wk_reactions {
         let rxn_idx = g.weak_reaction_num[k] - 1;
         let rxn = &g.reactions[rxn_idx];
         let has_weaklib = g.weaklib_ids[k] > 0;
-        let ev = eval_single_weak_blended_with_table(
+        let (ev, wk_ierr) = eval_weak_blended_no_special_ierr(
             &rxn.name,
             rxn.weak_isos,
             has_weaklib,
             g.user_weak_table(rxn.weak_isos),
             t9,
             ye_rho,
-            eta,
-            d_eta_dln_t,
-            d_eta_dln_rho,
             use_suzuki,
-            special.as_ref().map(|(sw, cc)| (*sw, cc)),
         )?;
-        let fac = if weak_rate_factor < 1.0 {
-            weak_rate_factor
-        } else {
-            1.0
-        };
-        w.wk_lambda[k] = fac * ev.lambda;
-        w.wk_dlambda_dln_t[k] = fac * ev.dlambda_dln_t;
-        w.wk_dlambda_dln_rho[k] = fac * ev.dlambda_dln_rho;
+        if has_weaklib {
+            last_wk_ierr_rxn = if wk_ierr { Some(rxn_idx) } else { None };
+        }
+        w.wk_lambda[k] = ev.lambda;
+        w.wk_dlambda_dln_t[k] = ev.dlambda_dln_t;
+        w.wk_dlambda_dln_rho[k] = ev.dlambda_dln_rho;
         w.wk_q[k] = ev.q;
         w.wk_qneu[k] = ev.qneu;
         w.wk_dqneu_dln_t[k] = ev.dqneu_dln_t;
         w.wk_dqneu_dln_rho[k] = ev.dqneu_dln_rho;
+    }
+    if let Some(bad_rxn_idx) = last_wk_ierr_rxn {
+        return Err(NetError::IntegrationError(format!(
+            "weak reaction '{}' final-channel weaklib ierr!=0 \
+             (eval_weak.f90:237)",
+            g.reactions[bad_rxn_idx].name
+        )));
+    }
+    // Pass 2: `eval_ecapture_reaction_info` (`rates_lib.f90:758-767`),
+    // only invoked after `do_eval_weak_reaction_info` returns `ierr == 0`.
+    if let Some((sw, cc)) = special.as_ref() {
+        let nuclides = NuclideCatalog::builtin_ref();
+        for k in 0..g.num_wk_reactions {
+            if g.weaklib_ids[k] == 0 {
+                continue;
+            }
+            let rxn_idx = g.weak_reaction_num[k] - 1;
+            let rxn = &g.reactions[rxn_idx];
+            let cid_lhs = rxn.weak_isos[0] as usize;
+            let cid_rhs = rxn.weak_isos[1] as usize;
+            if cid_lhs == 0 || cid_rhs == 0 {
+                continue;
+            }
+            let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
+            let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
+            if let Some(ec) = sw
+                .eval_reaction(
+                    cc,
+                    &e_lhs.name,
+                    &e_rhs.name,
+                    t9,
+                    eta,
+                    d_eta_dln_t,
+                    d_eta_dln_rho,
+                )
+                .map_err(|e| {
+                    NetError::IntegrationError(format!(
+                        "special weak rate '{}' ({} -> {}): {e}",
+                        rxn.name, e_lhs.name, e_rhs.name
+                    ))
+                })?
+            {
+                w.wk_lambda[k] = ec.lambda;
+                w.wk_dlambda_dln_t[k] = ec.dlambda_dln_t;
+                w.wk_dlambda_dln_rho[k] = ec.dlambda_dln_rho;
+                w.wk_q[k] = ec.q;
+                w.wk_qneu[k] = ec.qneu;
+                w.wk_dqneu_dln_t[k] = ec.dqneu_dln_t;
+                w.wk_dqneu_dln_rho[k] = ec.dqneu_dln_rho;
+            }
+        }
+    }
+    if weak_rate_factor < 1.0 {
+        for k in 0..g.num_wk_reactions {
+            w.wk_lambda[k] *= weak_rate_factor;
+            w.wk_dlambda_dln_t[k] *= weak_rate_factor;
+            w.wk_dlambda_dln_rho[k] *= weak_rate_factor;
+        }
     }
     Ok(())
 }

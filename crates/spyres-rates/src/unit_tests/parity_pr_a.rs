@@ -436,7 +436,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         decay_nu: vec![0.0; 4],
         ..stab_bad_qneu.clone()
     };
-    let chosen_early = eval_weak_reaction_with_tables(
+    let (chosen_early, early_ierr) = eval_weak_reaction_with_tables(
         &finite_wtab,
         Some(&suz_early_nan),
         "mg24",
@@ -446,7 +446,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         true,
     )
     .expect("last_ierr=0 selects Suzuki values rather than weaklib fallback");
-    assert!(chosen_early.lambda.is_nan());
+    assert!(!early_ierr && chosen_early.lambda.is_nan());
 
     // 2. Overflowed Qneu in Suzuki chooses Suzuki (last_ierr=0) then errors at `eval_weak.f90:295`
     //    WITHOUT falling back to finite `weaklib` values.
@@ -470,7 +470,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         decay_nu: vec![f64::NAN; 4],
         ..stab_bad_qneu
     };
-    let chosen_fallback = eval_weak_reaction_with_tables(
+    let (chosen_fallback, fb_ierr) = eval_weak_reaction_with_tables(
         &finite_wtab,
         Some(&suz_last_nan),
         "mg24",
@@ -480,18 +480,25 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         true,
     )
     .expect("final-channel Suzuki ierr!=0 falls back to finite weaklib");
-    assert!(chosen_fallback.lambda > 0.0 && chosen_fallback.qneu.is_finite());
+    assert!(
+        !fb_ierr
+            && chosen_fallback.lambda > 0.0
+            && chosen_fallback.qneu.is_finite()
+    );
 
     // 4. With `use_suzuki = false`, a weaklib table whose `lambda < 1e-30` zeros
-    //    `Qneu = 0.0` while `lneutrino = NaN` propagates `wk_last_ierr` (`eval_weak.f90:237`);
-    //    with `use_suzuki = true` and a dict miss (`stab = None`), upstream resets `ierr = 0` (`:251`).
+    //    `Qneu = 0.0` while `lneutrino = NaN` returns `wk_last_ierr = true` as data
+    //    from `eval_weak_reaction_with_tables` (`eval_weak.f90:237`), and raises
+    //    `InvalidTableData` in the single-reaction (`n=1`) wrapper; with
+    //    `use_suzuki = true` and a dict miss (`stab = None`), upstream resets
+    //    `ierr = 0` (`:251`).
     let tiny_lam_nan_nu_wtab = WeakTable {
         lcapture: vec![-40.0; 4],
         ldecay: vec![-40.0; 4],
         lneutrino: vec![f64::NAN; 4],
         ..finite_wtab
     };
-    let err_wk_ierr = eval_weak_reaction_with_tables(
+    let (ev_wk_ierr, wk_ierr) = eval_weak_reaction_with_tables(
         &tiny_lam_nan_nu_wtab,
         None,
         "mg24",
@@ -500,12 +507,23 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         1.0,
         false,
     )
-    .expect_err("use_suzuki=false must propagate weaklib final-channel ierr");
+    .expect("use_suzuki=false returns weaklib final-channel ierr flag");
+    assert!(wk_ierr);
+    assert_eq!(ev_wk_ierr.qneu, 0.0);
+    let err_wk_n1 = try_eval_weak_reaction_with_table(
+        &tiny_lam_nan_nu_wtab,
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+        false,
+    )
+    .expect_err("n=1 wrapper raises weaklib final-channel ierr");
     assert!(
-        matches!(err_wk_ierr, RatesError::InvalidTableData(_)),
-        "unexpected error: {err_wk_ierr}"
+        matches!(err_wk_n1, RatesError::InvalidTableData(_)),
+        "unexpected error: {err_wk_n1}"
     );
-    let ok_suz_miss = eval_weak_reaction_with_tables(
+    let (ok_suz_miss, suz_miss_ierr) = eval_weak_reaction_with_tables(
         &tiny_lam_nan_nu_wtab,
         None,
         "mg24",
@@ -517,6 +535,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
     .expect(
         "use_suzuki=true dict miss resets weaklib ierr=0 per eval_weak.f90:251",
     );
+    assert!(!suz_miss_ierr);
     assert_eq!(ok_suz_miss.qneu, 0.0);
 }
 
