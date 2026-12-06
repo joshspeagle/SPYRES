@@ -1,10 +1,10 @@
 {
- "claims": 511,
- "claims_verified": 499,
+ "claims": 517,
+ "claims_verified": 505,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 371,
+ "routines_claimed": 377,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
@@ -67,6 +67,12 @@
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self",
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self",
   "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real",
   "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
   "chem/public/chem_def.f90::get_nuclide_index",
   "chem/public/chem_def.f90::init_ag_data",
