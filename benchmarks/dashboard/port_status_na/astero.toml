@@ -180,3 +180,183 @@ first = 1701
 last = 1705
 category = "fortran_io"
 reason = "Contained Fortran list-directed int parser in read1_sample_from_file; replaced by split_sample_row_tokens."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_procs.f90"
+routine = "modmod"
+parent = ""
+first = 68
+last = 72
+category = "stub"
+reason = "Empty ADIPLS model-modification callback placeholder with no executable statements (adipls_support_procs.f90:68-72)."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_procs.f90"
+routine = "resdif"
+parent = ""
+first = 75
+last = 77
+category = "stub"
+reason = "Empty ADIPLS callback placeholder containing only `return` (adipls_support_procs.f90:75-77)."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_procs_stub.f90"
+routine = "spcout_adi"
+parent = ""
+first = 23
+last = 36
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty subroutine stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_procs_stub.f90"
+routine = "modmod"
+parent = ""
+first = 39
+last = 43
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty subroutine stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_procs_stub.f90"
+routine = "resdif"
+parent = ""
+first = 46
+last = 48
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty subroutine stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "do_adipls_get_one_el_info"
+parent = ""
+first = 52
+last = 85
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "adipls_mode_info"
+parent = ""
+first = 88
+last = 97
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "store_model_for_adipls"
+parent = ""
+first = 100
+last = 118
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "run_adipls"
+parent = ""
+first = 121
+last = 146
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "set_adipls_controls"
+parent = ""
+first = 149
+last = 157
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "check_arg_data"
+parent = ""
+first = 161
+last = 174
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "read_and_store"
+parent = ""
+first = 177
+last = 189
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "store_amdl"
+parent = ""
+first = 192
+last = 210
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "fgong_amdl"
+parent = ""
+first = 213
+last = 231
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "read_fgong_file"
+parent = ""
+first = 234
+last = 247
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "dump"
+parent = ""
+first = 251
+last = 259
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/adipls_support_stub.f90"
+routine = "show_adipls_results"
+parent = ""
+first = 262
+last = 264
+category = "stub"
+reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
+
+[[na]]
+upstream_path = "astero/private/gyre_support.f90"
+routine = "null_gyre_call_back"
+parent = ""
+first = 122
+last = 128
+category = "stub"
+reason = "Empty Fortran GYRE mode callback stub only setting ierr = 0 (gyre_support.f90:122-128); AsteroGyre::get_modes passes an explicit Rust closure cb directly without a null callback function."
+
+[[na]]
+upstream_path = "astero/private/gyre_support_stub.f90"
+routine = "init_gyre"
+parent = ""
+first = 31
+last = 35
+category = "stub"
+reason = "Compile-time disabled-GYRE build stub setting GYRE_IS_ENABLED = .false. and ierr = -1 (gyre_support_stub.f90:31-35); spyres-gyre is linked unconditionally in Rust without Makefile stub modules."
+
+[[na]]
+upstream_path = "astero/private/gyre_support_stub.f90"
+routine = "do_gyre_get_modes"
+parent = ""
+first = 38
+last = 46
+category = "stub"
+reason = "Compile-time disabled-GYRE build stub returning ierr = -1 (gyre_support_stub.f90:38-46); spyres-gyre is linked unconditionally in Rust without Makefile stub modules."

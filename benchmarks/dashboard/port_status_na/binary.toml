@@ -99,3 +99,120 @@ first = 288
 last = 290
 category = "stub"
 reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."
+
+[[na]]
+upstream_path = "binary/other/mod_other_binary_extras.f90"
+routine = "warn_run_star_extras"
+parent = ""
+first = 171
+last = 185
+category = "debug"
+reason = "Prints Fortran procedure-pointer and ./clean/./mk compilation diagnostics and halts; replaced by static BinaryExtras trait dispatch (matches star/job/other_extras.f90::warn_run_star_extras)."
+
+[[na]]
+upstream_path = "binary/other/mod_other_pgbinary_plots.f90"
+routine = "null_other_pgbinary_plots_info"
+parent = ""
+first = 33
+last = 38
+category = "pgstar_plotting"
+reason = "Empty PGPLOT/PGSTAR/PGBINARY other-plots callback stub setting ierr = 0 only; graphical plotting is superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "write_binary_terminal_header"
+parent = ""
+first = 30
+last = 37
+category = "fortran_io"
+reason = "Guards and emits MESA formatted ASCII binary terminal table headers omitted by SPYRES (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_show_binary_log_description"
+parent = ""
+first = 40
+last = 91
+category = "fortran_io"
+reason = "Prints explanatory binary terminal column descriptions to Fortran stdout (matches star/private/do_one_utils.f90::do_show_log_description)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_show_binary_terminal_header"
+parent = ""
+first = 94
+last = 99
+category = "fortran_io"
+reason = "Writes binary terminal column headers to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "output_binary_terminal_header"
+parent = ""
+first = 102
+last = 123
+category = "fortran_io"
+reason = "Formats multi-line ASCII binary terminal header tables onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_binary_terminal_summary"
+parent = ""
+first = 126
+last = 133
+category = "fortran_io"
+reason = "Writes per-step binary terminal summary lines to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "output_binary_terminal_summary"
+parent = ""
+first = 136
+last = 369
+category = "fortran_io"
+reason = "Formats 3-line ASCII binary terminal step summaries onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_photos.f90"
+routine = "failed"
+parent = "binary_photo_read"
+first = 311
+last = 319
+category = "fortran_io"
+reason = "Contained Fortran iostat error-printing helper inside binary_photo_read; replaced by Rust Result error propagation (matches star/private/photo_in.f90::read_star_photo::failed)."
+
+[[na]]
+upstream_path = "binary/private/binary_private_def.f90"
+routine = "binary_history_column_names_init"
+parent = ""
+first = 110
+last = 208
+category = "fortran_global"
+reason = "Populates global Fortran binary_history_column_name(:) lookup table; replaced by static CANONICAL_BINARY_HISTORY_COLUMNS slice in history/columns.rs (matches result_reason_init in star_data.toml)."
+
+[[na]]
+upstream_path = "binary/private/binary_private_def.f90"
+routine = "alloc_binary"
+parent = ""
+first = 254
+last = 287
+category = "fortran_global"
+reason = "Allocates an entry in the global Fortran binary_handles(:) table under an OpenMP critical section; Rust passes owned BinarySystem directly."
+
+[[na]]
+upstream_path = "binary/private/binary_private_def.f90"
+routine = "free_binary"
+parent = ""
+first = 290
+last = 293
+category = "fortran_global"
+reason = "Marks a slot unused in the global Fortran binary_handles(:) table; replaced by Rust RAII ownership/Drop."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "is_donor"
+parent = ""
+first = 282
+last = 286
+category = "fortran_global"
+reason = "Compares Fortran star handle identity s% id == b% d_i across global binary_info/star_info pointers (parallel to binary_roche_deformation.f90::assign_stars); Rust BinarySystem owns donor vs companion directly and binds is_donor: star_idx == self.donor_i on BinarySpinOrbitTorqueHook in system/init.rs:557."

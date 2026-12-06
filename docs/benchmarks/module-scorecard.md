@@ -11,23 +11,23 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 | :--- | ---: | ---: |
 | Inventory Files | 246 | 1,061 |
 | Total Routines | 2,588 | 7,997 |
-| Full Routines | 800 | 1,877 |
-| Partial Routines | 602 | 1,542 |
+| Full Routines | 728 | 1,805 |
+| Partial Routines | 708 | 1,648 |
 | Deferred-Scope Routines | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
-| Out-of-Scope N/A Routines | 109 | 815 |
-| Not Yet Mapped Routines | 1,077 | 3,525 |
+| Out-of-Scope N/A Routines | 142 | 848 |
+| Not Yet Mapped Routines | 1,010 | 3,458 |
 | Routines With Oracle Provenance (`exact` / `print`) | 14 / 4 | 51 / 67 |
-| Full Routines (% excl. N/A and Deferred) | 32.3% | 27.0% |
+| Full Routines (% excl. N/A and Deferred) | 29.8% | 26.1% |
 | Open `[Parity]` Issues (module-attributed) | 70 | 134 (of 167) |
 | Rust Line Coverage (2026-12-05) | 83.9% (88,688/105,647) | 84.7% (164,273/194,024) |
 | Python Statement Coverage (2026-12-05) | 91.8% (1,758/1,916) | 90.8% (18,582/20,468) |
 | Upstream Lines | 144,952 | 480,702 |
-| Lines in Full Routines | 39,420 | 75,703 |
-| Lines in Partial Routines | 50,921 | 113,138 |
+| Lines in Full Routines | 37,176 | 73,459 |
+| Lines in Partial Routines | 54,830 | 117,047 |
 | Lines in Deferred-Scope Routines | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
-| Lines in Out-of-Scope N/A Routines | 2,576 | 30,564 |
-| Lines in Not Yet Mapped Routines | 30,417 | 140,347 |
-| Lines Full (% excl. N/A and Deferred) | 27.7% | 18.4% |
+| Lines in Out-of-Scope N/A Routines | 3,318 | 31,306 |
+| Lines in Not Yet Mapped Routines | 28,010 | 137,940 |
+| Lines Full (% excl. N/A and Deferred) | 26.2% | 17.9% |
 
 ## Per-Module Routine Scorecard
 
@@ -38,8 +38,8 @@ Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/jos
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 14 / 4 | 34.3% | 60 | 83.8% (71,032/84,764) | 88.9% (1,168/1,314) |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 0.0% | 0 | - | - |
-| `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 0 | 31.4% | 8 | 86.2% (9,425/10,934) | 97.3% (322/331) |
-| `astero` | 14 | 189 | 14 | 79 | 0 | 20 | 76 | 0 / 0 | 8.3% | 2 | 82.7% (8,231/9,949) | 98.9% (268/271) |
+| `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 0 | 2.1% | 8 | 86.2% (9,425/10,934) | 97.3% (322/331) |
+| `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 2.0% | 2 | 82.7% (8,231/9,949) | 98.9% (268/271) |
 | `eos` | 57 | 326 | 66 | 103 | 0 | 19 | 138 | 3 / 2 | 21.5% | 4 | 89.1% (9,582/10,750) | 95.0% (3,338/3,514) |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 6.1% | 9 | 70.8% (6,310/8,914) | 95.9% (1,409/1,469) |
 | `net` | 16 | 195 | 35 | 84 | 0 | 0 | 76 | 0 / 0 | 17.9% | 14 | 94.9% (9,349/9,851) | 100.0% (148/148) |
@@ -62,8 +62,8 @@ Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/jos
 | `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 16.3% | 4 | 81.1% (5,110/6,300) | - |
 | `stella` | 109 | 238 | 0 | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 0 / 0 | 0.0% | 0 | - | - |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 0.0% | 0 | - | 90.1% (4,037/4,482) |
-| **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **109** | **1,077** | **14 / 4** | **32.3%** | **70** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
-| **All 26 Modules Total** | **1,061** | **7,997** | **1,877** | **1,542** | **238** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **815** | **3,525** | **51 / 67** | **27.0%** | **134** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
+| **Core Engine Subtotal** | **246** | **2,588** | **728** | **708** | **0** | **142** | **1,010** | **14 / 4** | **29.8%** | **70** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
+| **All 26 Modules Total** | **1,061** | **7,997** | **1,805** | **1,648** | **238** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **848** | **3,458** | **51 / 67** | **26.1%** | **134** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
 
 ## Per-Module Line-Weighted Breakdown
 
@@ -73,8 +73,8 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `star` | 120,509 | 37,035 | 43,386 | 0 | 1,858 | 25,572 | 12,658 | 31.2% |
 | `star_data` | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% |
-| `binary` | 11,638 | 2,124 | 3,963 | 0 | 367 | 2,427 | 2,757 | 18.8% |
-| `astero` | 7,935 | 261 | 3,572 | 0 | 302 | 2,418 | 1,382 | 3.4% |
+| `binary` | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.3% |
+| `astero` | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.5% |
 | `eos` | 28,666 | 3,084 | 8,841 | 0 | 352 | 9,238 | 7,151 | 10.9% |
 | `kap` | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% |
 | `net` | 13,452 | 1,702 | 9,068 | 0 | 0 | 1,449 | 1,233 | 12.7% |
@@ -97,8 +97,8 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | `adipls` | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% |
 | `stella` | 45,351 | 0 | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 5,635 | 0.0% |
 | `plotting` | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% |
-| **Core Engine Subtotal** | **144,952** | **39,420** | **50,921** | **0** | **2,576** | **30,417** | **21,618** | **27.7%** |
-| **All 26 Modules Total** | **480,702** | **75,703** | **113,138** | **39,716** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **30,564** | **140,347** | **81,234** | **18.4%** |
+| **Core Engine Subtotal** | **144,952** | **37,176** | **54,830** | **0** | **3,318** | **28,010** | **21,618** | **26.2%** |
+| **All 26 Modules Total** | **480,702** | **73,459** | **117,047** | **39,716** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **31,306** | **137,940** | **81,234** | **17.9%** |
 
 ## Coverage, Provenance & Known-Gaps Snapshot
 
