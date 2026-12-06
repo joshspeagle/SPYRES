@@ -1420,6 +1420,22 @@ module = "mtx"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-mtx/tests/mtx/band_multiply_xa_oracle.rs"
+language = "rust"
+module = "mtx"
+kind = "oracle"
+provenance = "MESA 26.4.1 band_multiply_xa IEEE-754 hex oracles (benchmarks/fortran_mesa/band_multiply_xa_oracles/, libmtx.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/band_multiply_xa_oracles/mesa_26_4_1_band_multiply_xa.hex"
+recipe = "benchmarks/fortran_mesa/band_multiply_xa_oracles/Makefile"
+precision = "exact"
+routines = [
+  "mtx/private/mtx_support.f90::do_band_multiply_xa",
+  "mtx/public/mtx_lib.f90::band_multiply_xa",
+]
+
+[[tests]]
 path = "crates/spyres-mtx/tests/mtx/block.rs"
 language = "rust"
 module = "mtx"
@@ -1637,6 +1653,22 @@ provenance = "Upstream MESA 26.4.1 neu/test/test_output pinned neutrino cooling 
 reference = "mesa_test_inputs:neu/test/test_output"
 precision = "print"
 tolerance = "1e-10"
+routines = [
+  "neu/private/mod_neu.f90::neutrinos",
+  "neu/public/neu_lib.f90::neu_get",
+]
+
+[[tests]]
+path = "crates/spyres-neu/tests/neu/neu_get_oracle.rs"
+language = "rust"
+module = "neu"
+kind = "oracle"
+provenance = "MESA 26.4.1 neu_get cutoff and validation IEEE-754 hex oracles (benchmarks/fortran_mesa/neu_get_oracles/, libneu.a driver, #1153)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/neu_get_oracles/mesa_26_4_1_neu_get.hex"
+recipe = "benchmarks/fortran_mesa/neu_get_oracles/Makefile"
+precision = "exact"
 routines = [
   "neu/private/mod_neu.f90::neutrinos",
   "neu/public/neu_lib.f90::neu_get",
@@ -2851,6 +2883,26 @@ reference = "benchmarks/fortran_mesa/turb_tdc_oracles/mesa_26_4_1_turb_tdc_oracl
 recipe = "benchmarks/fortran_mesa/turb_tdc_oracles/gen_turb_tdc_oracles.f90"
 precision = "exact"
 routines = ["turb/public/turb.f90::set_TDC"]
+
+[[tests]]
+path = "crates/spyres-turb/tests/turb/tdc_minmax_oracle.rs"
+language = "rust"
+module = "auto_diff"
+kind = "oracle"
+provenance = "MESA 26.4.1 auto_diff_real_tdc max/min IEEE-754 hex oracles (benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/, libauto_diff.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/mesa_26_4_1_autodiff_tdc_minmax.hex"
+recipe = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/Makefile"
+precision = "exact"
+routines = [
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real",
+]
 
 [[tests]]
 path = "crates/spyres-turb/tests/turb/turb_161.rs"

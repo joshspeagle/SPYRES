@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 508 |
-| Claims verified | 496 |
-| Routines claimed | 370 |
-| Routines verified exact (0 ULP) | 256 |
+| Claims (test, reference, routine) | 518 |
+| Claims verified | 506 |
+| Routines claimed | 378 |
+| Routines verified exact (0 ULP) | 264 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -85,6 +85,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real` | exact |
 | `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
 | `chem/public/chem_def.f90::get_nuclide_index` | exact |
 | `chem/public/chem_def.f90::init_ag_data` | exact |
@@ -195,11 +201,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `kap/private/kap_eval.f90::get_kap_Results` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
+| `mtx/private/mtx_support.f90::do_band_multiply_xa` | exact |
 | `mtx/private/mtx_support.f90::do_multiply_xa` | exact |
 | `mtx/private/my_lapack95.f90::my_getf2` | exact |
 | `mtx/private/my_lapack95.f90::my_getrs` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getf2_95` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getrs_95` | exact |
+| `mtx/public/mtx_lib.f90::band_multiply_xa` | exact |
 | `mtx/public/mtx_lib.f90::multiply_xa` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getf2` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getrs` | exact |

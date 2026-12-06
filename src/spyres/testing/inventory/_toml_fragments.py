@@ -17,6 +17,7 @@ STAR_SUBAREA_STEMS: tuple[str, ...] = (
     "star__init",
     "star__step",
     "star__io",
+    "star__rsp",
 )
 
 STAR_UPSTREAM_SUBAREA: dict[str, frozenset[str]] = {
@@ -121,6 +122,30 @@ STAR_UPSTREAM_SUBAREA: dict[str, frozenset[str]] = {
             "star/private/report.f90",
         }
     ),
+    "star__rsp": frozenset(
+        {
+            "star/other/other_rsp_build_model.f90",
+            "star/other/other_rsp_linear_analysis.f90",
+            "star/private/hydro_rsp2.f90",
+            "star/private/hydro_rsp2_support.f90",
+            "star/private/pulse.f90",
+            "star/private/pulse_cafein.f90",
+            "star/private/pulse_fgong.f90",
+            "star/private/pulse_gr1d.f90",
+            "star/private/pulse_gsm.f90",
+            "star/private/pulse_gyre.f90",
+            "star/private/pulse_osc.f90",
+            "star/private/pulse_saio.f90",
+            "star/private/pulse_utils.f90",
+            "star/private/rsp.f90",
+            "star/private/rsp_build.f90",
+            "star/private/rsp_def.f90",
+            "star/private/rsp_eval_eos_and_kap.f90",
+            "star/private/rsp_lina.f90",
+            "star/private/rsp_relax_env.f90",
+            "star/private/rsp_step.f90",
+        }
+    ),
 }
 
 STAR_TEST_DIR_TO_SUBAREA: dict[str, str] = {
@@ -135,8 +160,8 @@ STAR_TEST_DIR_TO_SUBAREA: dict[str, str] = {
     "history_numerics_mode_test": "star__io",
     "step_trace_env": "star__io",
     "stepdump_env": "star__io",
-    "rsp": "star",
-    "pulse": "star",
+    "rsp": "star__rsp",
+    "pulse": "star__rsp",
 }
 
 STAR_SRC_DIR_TO_SUBAREA: dict[str, str] = {
@@ -153,8 +178,8 @@ STAR_SRC_DIR_TO_SUBAREA: dict[str, str] = {
     "controls": "star__io",
     "inlist": "star__io",
     "io": "star__io",
-    "rsp": "star",
-    "pulse": "star",
+    "rsp": "star__rsp",
+    "pulse": "star__rsp",
     "state": "star",
 }
 
@@ -182,6 +207,8 @@ STAR_UNIT_TEST_PREFIXES: tuple[tuple[str, str], ...] = (
     ("controls_", "star__io"),
     ("inlist_", "star__io"),
     ("io_", "star__io"),
+    ("rsp_", "star__rsp"),
+    ("pulse_", "star__rsp"),
 )
 
 CRATE_TO_MODULE: dict[str, str] = {

@@ -206,6 +206,27 @@ def test_banded_lu_and_multiply_xa_match_dense() -> None:
         atol=1e-14,
     )
 
+    assert mtx.band_multiply_xa(
+        np.zeros((0, 0), dtype=np.float64),
+        2,
+        3,
+        np.zeros(0, dtype=np.float64),
+    ).shape == (0,)
+    ab_small = np.array([[np.nan, -2.3], [1.1, 3.3], [0.7, -np.inf]])
+    np.testing.assert_allclose(
+        mtx.band_multiply_xa(ab_small, 2, 1, np.array([1.3, -0.7])),
+        np.array([1.3 * 1.1 + (-0.7) * 0.7, 1.3 * (-2.3) + (-0.7) * 3.3]),
+        rtol=1e-15,
+        atol=1e-15,
+    )
+    with pytest.raises(ValueError, match="ldab"):
+        mtx.band_multiply_xa(
+            np.zeros((3, 2), dtype=np.float64),
+            1,
+            2,
+            np.ones(2, dtype=np.float64),
+        )
+
 
 def _make_diag_dom_block_tridiag(
     rng: np.random.Generator, nz: int, nvar: int = 4
