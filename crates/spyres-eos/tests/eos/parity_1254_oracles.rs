@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bit-exact verification of `#1254` (`W2-micro-eos`) fixes against compiled
+//! Bit-exact verification of `#1254` (`#886`, `#1160`, `#1162`) fixes against compiled
 //! MESA `26.4.1` `libeos.a` hex oracles
 //! (`benchmarks/fortran_mesa/eos_parity_1254_oracles/`).
 // Names mirror the upstream Fortran driver's variables.

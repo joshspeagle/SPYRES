@@ -1,4 +1,4 @@
-# MESA 26.4.1 EOS `#1254` (`W2-micro-eos`) Parity Hex Oracles
+# MESA 26.4.1 EOS `#1254` Parity Hex Oracles
 
 Generates `mesa_26_4_1_eos_parity_1254_oracles.tsv` by linking directly against
 compiled MESA `26.4.1` `libeos.a`, `libmath.a` (`CRMATH`), `libauto_diff.a`, and
