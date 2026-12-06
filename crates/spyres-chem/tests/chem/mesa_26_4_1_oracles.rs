@@ -798,7 +798,8 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
             }
         }
 
-        // Verify get_stable_mass_frac cases at 0 ULP.
+        // Verify get_stable_mass_frac cases at 0 ULP (`be8_bug` preserves
+        // `chem/public/chem_lib.f90:620-622` `be8 -> h2` verbatim per `#1257`).
         let decay_cases: [(&str, &[&str], &[f64]); 20] = [
             ("ni56", &["ni56"], &[1.0]),
             ("be8_bug", &["be8"], &[1.0]),

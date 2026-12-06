@@ -697,7 +697,7 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
     let zero_decay = get_stable_mass_frac(&[26], &[56], &[0.0]);
     assert!(zero_decay.iter().all(|v| v.is_nan()));
 
-    // `get_stable_mass_frac`: upstream `be8 -> h2` (`abun_out[1]`, `chem_lib.f90:621`),
+    // `get_stable_mass_frac`: upstream `be8 -> h2` (`abun_out[1]`, `chem_lib.f90:620-622`, `#1257`),
     // `jc == 1/2/3`, and odd-odd exceptions (`mn54 -> cr54`, `br80 -> kr80`, `rb84 -> kr84`).
     let idx_of = |nm: &str| {
         AG89_TABLE

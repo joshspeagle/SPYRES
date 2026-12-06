@@ -3102,7 +3102,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
 evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
-notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (verified bitwise against lodders03.data and AG89_TABLE) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
+notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (verified bitwise against lodders03.data and AG89_TABLE, matching Fortran list-directed comma separation on lodders03.data:67 768,900 per #1257) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
 [files.routine_map]
 "get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent+Lodders03Table::get_lodders03_isotopic_abundance"
 "read_lodders03_data" = "crates/spyres-chem/src/solar_ag89.rs::Lodders03Table::from_lodders03_str"
@@ -3157,7 +3157,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/composition.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_scales.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
 evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
-notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr, get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
+notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr, get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug #1257 and get_partition_fcn_indx T9>=10 check #1257), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
 [files.routine_map]
 "basic_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
 "binding_energy" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::binding_energy"
@@ -3575,7 +3575,7 @@ upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
 routine_map_partial = ["get_CMS_for_eosdt", "load_eosCMS_table"]
-notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table enforces DECISIONS #33 non-finite errors. Tracked by #1161."
+notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity on valid axes, #43 eval guard on non-finite axes/deltas #1242), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table preserves raw IEEE headers/payloads without Check_XEoS zeroing. Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
@@ -3643,7 +3643,7 @@ upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9d
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
 routine_map_partial = ["Get_eosDT_Table_Filenames", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
-notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); Load1_eosDT_Table and Check_XEoS_Interpolation_Data enforce loud Err on non-finite raw inputs and fitted bicubic spline entries per DECISIONS #33 (vs upstream zeroing is_bad spline slots; all 116 pinned MESA 26.4.1 slices fit with 0 non-finite entries per raw_slices_fit_finite.rs)."
+notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); build_4d_slice_vertices mirrors Check_XEoS_Interpolation_Data post-fit 0.0 zeroing after interp_mkbicub_db (DECISIONS #109, #1195) with #43 evaluation-time non-finite axis guards (#1242) and FMDT4D01 post-Check_* cache guards (parse_dt_slice_header, validate_dense_vertices)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -3734,7 +3734,7 @@ upstream_sha256 = "b0eee07cbd93ea9afc2b3360c09e2c2f626072e1a3aca962fb1d70a8e2644
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/helm/table.rs", "crates/spyres-eos/src/helm/table_io.rs"]
 routine_map_partial = ["read_helm_table", "setup_td_deltas"]
-notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, validates non-finite entries, and never writes into `SPYRES_DATA_DIR`."
+notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, preserves raw IEEE vertex floats without non-finite rejection (#1195), validates vertex count (#43), and never writes into `SPYRES_DATA_DIR`."
 [files.routine_map]
 "read_helm_table" = "crates/spyres-eos/src/helm/table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader"
 "setup_td_deltas" = "crates/spyres-eos/src/helm/table.rs::HelmTable::with_dense_vertices"
@@ -6086,7 +6086,7 @@ upstream_sha256 = "a0bf0b9e66ad9bad79a143861ae736b15e26805810d884247e6fb7455e1b1
 status = "partial"
 spyres_files = ["crates/spyres-interp2d/src/bicub.rs", "crates/spyres-interp2d/src/bicub_eval.rs", "crates/spyres-interp2d/src/lib.rs", "crates/spyres-interp2d/src/spline1d.rs"]
 routine_map_partial = ["V_SPLINE_db", "evbicub_db", "fvbicub_db", "ibc_ck_db"]
-notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
+notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); do_mkbicub_db, mkspline_db, and splinck_db propagate IEEE non-finite x/y/z/bc values matching upstream bicub_db.f:2620-3093 (DECISIONS #109, #1211) while herm2xy_prevalidated_db keeps #43 evaluation-time non-finite axis int(NaN) UB guards (#1242); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
 [files.routine_map]
 "V_SPLINE_db" = "crates/spyres-interp2d/src/spline1d.rs::v_spline_db"
 "do_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
@@ -6327,7 +6327,7 @@ upstream_sha256 = "5657dd763216fc6b65dbc9eeddf275377d8c754f03d930b4a76f8efa3f845
 status = "partial"
 spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
 routine_map_partial = ["Do_ion_Interpolations", "Get_ion_Results", "Get_ion_XTable_Results", "Get_ion_ZResults", "Get_ion_ZResults::do_interp2", "Get_ion_for_X", "Locate_logQ", "Locate_logT"]
-notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)) and saturate NaN to cell 0 instead of boundary-clamping; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
+notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)), saturate NaN queries in eval_generic, and enforce #43 evaluation-time non-finite axis guards via IonTableGrid::validate_eval_axes (#1242) in eval/eval_zones; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
 [files.routine_map]
 "Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval+IonTableGrid::eval_generic"
@@ -6346,7 +6346,7 @@ upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305
 status = "partial"
 spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
 routine_map_partial = ["Get_ion_Table_Filenames", "Get_ion_Table_Filenames::setstr", "Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Make_ion_Interpolation_Data", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
-notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, non-finite fields via Result instead of mesa_error/stop); parse_ion_ascii_table rejects non-finite table entries; build_table_splines inlines Check_ion_Interpolation_Data 0.0 replacement after interp_mkbicub_db; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
+notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, and tolerance mismatches via Result while allowing IEEE NaN headers matching upstream abs(X-X_in) > tiny); parse_ion_ascii_table accepts IEEE non-finite table entries (IOSTAT=0, #1195); build_table_splines calls interp_mkbicub_db (#1211) and Check_ion_Interpolation_Data 0.0 replacement post-fit; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
 [files.routine_map]
 "Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
 "Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
@@ -6540,7 +6540,7 @@ upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa14
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/conduction.rs"]
 routine_map_partial = ["do_electron_conduction", "do_electron_conduction_blouin", "do_electron_conduction_potekhin", "init_potekhin"]
-notes = "embedded condtabl.data and NaN clamping / error conversions in conduction.rs; do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
+notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
 [files.routine_map]
 "do_electron_conduction" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
 "do_electron_conduction_blouin" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction_blouin"
@@ -6572,7 +6572,7 @@ upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36f
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["AESOPUS_get", "AESOPUS_interp", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref", "AESOPUS_interp_fixedZref::clipped_linear_weights", "kap_aesopus_init", "outside_R_and_T_bounds", "read_kap_aesopus_tables"]
-notes = "AESOPUS HDF5 reader and bicubic/linear interpolator with strict NaN/error propagation; kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
+notes = "AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities without Check_* zeroing (kap_aesopus.f90:120-292, #1195); interpolator keeps evaluation-time int(NaN) axis guards (#1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -6684,7 +6684,7 @@ upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["kapCN_get", "kapCN_init", "kapCN_interp", "kapCN_interp_RT", "kapCN_interp_fixedZ", "outside_R_and_T_bounds", "read_kapCN_tables", "read_one_kapCN_table"]
-notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; interpolators propagate errors/NaN checks and kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
+notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -6704,7 +6704,7 @@ upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e85
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
 routine_map_partial = ["Create_fname", "Get_CO_Filenames", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::find_next_dXC_table", "Prepare_Kap_CO_X_Table::find_next_dXO_table", "Read_Kap_CO_Table", "Setup_Kap_CO_Tables", "find_in_dXs", "load_one_CO"]
-notes = "get_dX_lookup matches verbatim; CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
+notes = "get_dX_lookup matches verbatim; CO fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
@@ -6729,7 +6729,7 @@ upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
 routine_map_partial = ["Get_Filenames", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "create_fname", "load_one", "setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT"]
-notes = "fixed-metal loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
+notes = "fixed-metal fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
@@ -8372,8 +8372,7 @@ upstream_lines = 71
 upstream_sha256 = "fc617f047eb808333910f3e32b5434d1b85d451b86405d1cc59d452e3dcb7049"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/coulomb.rs"]
-routine_map_partial = ["do_coulomb_set_context"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 1 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 1 full, 0 partial, 0 N/A, 0 unmapped (cc%ye uninitialized upstream; 9 initialized context outputs match 0 ULP)."
 [files.routine_map]
 "do_coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context+coulomb_plasma_params_ad"
 
@@ -8384,18 +8383,17 @@ upstream_lines = 350
 upstream_sha256 = "a0ded3b7226d3634e2dccb724b08fc17a0d4c856b349333f98e4ad17ad2e94fe"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/coulomb.rs"]
-routine_map_partial = ["Vs_coulomb_Itoh", "Vs_coulomb_TF", "do_Vs_coulomb", "do_mui_coulomb", "mui_coulomb_DGC1973", "mui_coulomb_I1993", "mui_coulomb_PCR2009", "mui_coulomb_PCR2009::fie", "mui_coulomb_PCR2009::fii"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 9 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 9 full, 0 partial, 0 N/A, 0 unmapped (all coulomb potentials and derivatives match 0 ULP)."
 [files.routine_map]
-"Vs_coulomb_Itoh" = "crates/spyres-rates/src/coulomb.rs::eval_vs_coulomb_ad"
-"Vs_coulomb_TF" = "crates/spyres-rates/src/coulomb.rs::eval_vs_coulomb_ad"
-"do_Vs_coulomb" = "crates/spyres-rates/src/coulomb.rs::eval_vs_coulomb_ad"
-"do_mui_coulomb" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
-"mui_coulomb_DGC1973" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
-"mui_coulomb_I1993" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
-"mui_coulomb_PCR2009" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
-"mui_coulomb_PCR2009::fie" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
-"mui_coulomb_PCR2009::fii" = "crates/spyres-rates/src/coulomb.rs::eval_mui_coulomb_ad"
+"Vs_coulomb_Itoh" = "crates/spyres-rates/src/coulomb.rs::vs_coulomb_itoh"
+"Vs_coulomb_TF" = "crates/spyres-rates/src/coulomb.rs::vs_coulomb_tf"
+"do_Vs_coulomb" = "crates/spyres-rates/src/coulomb.rs::do_vs_coulomb+eval_vs_coulomb+eval_vs_coulomb_with_derivs"
+"do_mui_coulomb" = "crates/spyres-rates/src/coulomb.rs::do_mui_coulomb+eval_mui_coulomb+eval_mui_coulomb_with_derivs"
+"mui_coulomb_DGC1973" = "crates/spyres-rates/src/coulomb.rs::mui_coulomb_dcw1973"
+"mui_coulomb_I1993" = "crates/spyres-rates/src/coulomb.rs::mui_coulomb_i1993"
+"mui_coulomb_PCR2009" = "crates/spyres-rates/src/coulomb.rs::mui_coulomb_pcr2009"
+"mui_coulomb_PCR2009::fie" = "crates/spyres-rates/src/coulomb.rs::pcr2009_fie"
+"mui_coulomb_PCR2009::fii" = "crates/spyres-rates/src/coulomb.rs::pcr2009_fii"
 
 [[files]]
 upstream_path = "rates/private/eval_ecapture.f90"
@@ -8404,10 +8402,9 @@ upstream_lines = 334
 upstream_sha256 = "acb5f2195069675687e30bf7d96489b8a9d9f6de545901f048145911bf47528f"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/ecapture.rs"]
-routine_map_partial = ["do_eval_ecapture_reaction_info"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 1 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 1 full, 0 partial, 0 N/A, 0 unmapped (ecapture rates/q/qneu/partials match 0 ULP)."
 [files.routine_map]
-"do_eval_ecapture_reaction_info" = "crates/spyres-rates/src/ecapture.rs::eval_ecapture_reaction"
+"do_eval_ecapture_reaction_info" = "crates/spyres-rates/src/ecapture.rs::SpecialWeakRates::eval_reaction+eval_ecapture_pair_with_derivs"
 
 [[files]]
 upstream_path = "rates/private/eval_psi.f90"
@@ -8416,8 +8413,7 @@ upstream_lines = 163
 upstream_sha256 = "465b589f0f4806c216f56faeda13421427418bdb6eae25199b2b1133c6e814cd"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/ecapture_psi.rs"]
-routine_map_partial = ["do_psi_Iec_and_Jec", "do_psi_Iee_and_Jee"]
-notes = "Audited under B0-fast-rates-net (#1169): 1 full, 2 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 3 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "do_psi_Iec_and_Jec" = "crates/spyres-rates/src/ecapture_psi.rs::psi_iec_and_jec"
 "do_psi_Iee_and_Jee" = "crates/spyres-rates/src/ecapture_psi.rs::psi_iee_and_jee"
@@ -8430,8 +8426,8 @@ upstream_lines = 346
 upstream_sha256 = "d8afb36a1a82449ebc22762d790fb6188a66cfc6b96038e3ade4050d60b0cb53"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = ["do_eval_weak_reaction_info", "do_eval_weaklib_reaction_info"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 2 partial, 1 N/A, 0 unmapped."
+routine_map_partial = ["do_eval_weak_reaction_info"]
+notes = "Audited under PR-B (#1198/#1262): 1 full, 1 partial, 1 N/A, 0 unmapped (do_eval_weak_reaction_info lives in spyres-net)."
 [files.routine_map]
 "do_eval_weak_reaction_info" = "crates/spyres-net/src/weak_eval.rs::eval_single_weak_blended+eval_single_weak_blended_with_table+eval_weak_blended_no_special"
 "do_eval_weaklib_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_pair+try_eval_weak_reaction_with_table"
@@ -8443,12 +8439,11 @@ upstream_lines = 353
 upstream_sha256 = "bede1c81f568336ffa31b3690412a37c15e63d309911d2b71d1a4ccec7360579"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/ecapture.rs"]
-routine_map_partial = ["load_ecapture_data", "load_ecapture_states_list", "load_ecapture_transitions_list"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 3 partial, 2 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 3 full, 0 partial, 2 N/A, 0 unmapped (verified on MESA wd_aic ecapture tables at 0 ULP)."
 [files.routine_map]
 "load_ecapture_data" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::from_str_pair+EcaptureTables::from_files+EcaptureTables::load_special_weak_files"
-"load_ecapture_states_list" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::from_str_pair"
-"load_ecapture_transitions_list" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::from_str_pair"
+"load_ecapture_states_list" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::from_str_pair+EcaptureTables::lookup_states"
+"load_ecapture_transitions_list" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::from_str_pair+EcaptureTables::lookup_transitions"
 
 [[files]]
 upstream_path = "rates/private/load_weak.f90"
@@ -8484,8 +8479,8 @@ upstream_lines = 4619
 upstream_sha256 = "0a2fee330c11988740fb2f7a903942e5d1311300dcf3c2c4ea2351fed74a9961"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/ratelib.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/tfactors.rs"]
-routine_map_partial = ["jina_reaclib_1_1", "jina_reaclib_1_2", "jina_reaclib_1_3", "jina_reaclib_1_4", "jina_reaclib_2_1", "jina_reaclib_2_2", "jina_reaclib_2_3", "jina_reaclib_2_4", "jina_reaclib_3_1", "jina_reaclib_3_2", "jina_reaclib_4_2", "rate_al27pg_jina", "rate_ar36ap_jina", "rate_be7dp_jina", "rate_be7he3_jina", "rate_be7pg_nacre", "rate_c12_c12_to_h1_na23_jina", "rate_c12ag_jina", "rate_c12ag_nacre", "rate_c12c12_fxt_multi", "rate_c12c12npa", "rate_c12o16_fxt", "rate_c12o16a_jina", "rate_c12o16p_jina", "rate_c12pg_nacre", "rate_c13pg_nacre", "rate_ca40ap_jina", "rate_cl35pg_jina", "rate_co55pg_jina", "rate_cr48ap_jina", "rate_ddg_jina", "rate_dpg_nacre", "rate_f19pa_nacre", "rate_f19pg_jina", "rate_fe52ap_jina", "rate_fe52ng_jina", "rate_fe53ng_jina", "rate_fe54a_jina", "rate_fe54ag_jina", "rate_fe54an_jina", "rate_fe54ap_jina", "rate_fe54ng_jina", "rate_fe54pg_jina", "rate_fe55ng_jina", "rate_he3d_jina", "rate_he3he3_nacre", "rate_he3he4_nacre", "rate_he4_mg24_to_c12_o16_jina", "rate_he4_ne20_to_c12_c12_jina", "rate_k39pg_jina", "rate_li7pa_nacre", "rate_mg24ap_jina", "rate_mn51pg_jina", "rate_n13pg_nacre", "rate_n14ag_jina", "rate_n14pg_nacre", "rate_n15pa_jina", "rate_n15pg_jina", "rate_na23pa_jina", "rate_na23pg_jina", "rate_ne18ag_jina", "rate_ne18ap_jina", "rate_ne19pg_jina", "rate_ne20ap_jina", "rate_o16ag_nacre", "rate_o16o16_fxt", "rate_o16o16_jina", "rate_o16o16a_jina", "rate_o16o16p_jina", "rate_o17pg_jina", "rate_o18pa_nacre", "rate_p31pg_jina", "rate_pp_nacre", "rate_s32ap_jina", "rate_sc43pg_jina", "rate_si28ap_jina", "rate_ti44ap_jina", "rate_tripalf_jina", "rate_v47pg_jina", "reaclib_rate", "reaclib_rate_and_dlnT", "reaclib_rate_and_dlnT_for_handle", "reaclib_rate_for_handle", "rnacre", "rnacre_rev", "tfactors", "try1_reaclib_1_1", "try1_reaclib_1_2", "try1_reaclib_1_3", "try1_reaclib_1_4", "try1_reaclib_2_1", "try1_reaclib_2_2", "try1_reaclib_2_3", "try1_reaclib_2_4", "try1_reaclib_3_1", "try1_reaclib_3_2", "try1_reaclib_4_2"]
-notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 110 unmapped."
+routine_map_partial = ["jina_reaclib_1_1", "jina_reaclib_1_2", "jina_reaclib_1_3", "jina_reaclib_1_4", "jina_reaclib_2_1", "jina_reaclib_2_2", "jina_reaclib_2_3", "jina_reaclib_2_4", "jina_reaclib_3_1", "jina_reaclib_3_2", "jina_reaclib_4_2", "rate_c12c12npa", "rate_fe54ag_jina", "rate_o16o16_fxt", "reaclib_rate", "try1_reaclib_1_1", "try1_reaclib_1_2", "try1_reaclib_1_3", "try1_reaclib_1_4", "try1_reaclib_2_1", "try1_reaclib_2_2", "try1_reaclib_2_3", "try1_reaclib_2_4", "try1_reaclib_3_1", "try1_reaclib_3_2", "try1_reaclib_4_2"]
+notes = "Audited under PR-B (#1198/#1262): 83 full, 26 partial, 1 N/A, 110 unmapped (jina_reaclib_*/try1_reaclib_*/reaclib_rate/rate_c12c12npa/rate_o16o16_fxt/rate_fe54ag_jina remain partial)."
 [files.routine_map]
 "ecapnuc" = "crates/spyres-rates/src/ecapnuc.rs::eval_ecapnuc_rate"
 "get_partition_fcn_indx" = "crates/spyres-chem/src/elements.rs::get_partition_fcn_indx"
@@ -8502,29 +8497,29 @@ notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 11
 "jina_reaclib_4_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
 "rate_al27pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_ar36ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_b8ep" = "crates/spyres-rates/src/ratelib.rs::rate_b8ep"
+"rate_b8ep" = "crates/spyres-rates/src/ratelib.rs::rate_b8ep+eval_analytic_rate"
 "rate_be7dp_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_be7em_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_be7em_fxt"
+"rate_be7em_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_be7em_fxt+eval_analytic_rate"
 "rate_be7he3_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_be7pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_be7pg_nacre"
+"rate_be7pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_be7pg_nacre+eval_analytic_rate"
 "rate_c12_c12_to_h1_na23_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_c12ag_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_c12ag_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c12ag_nacre"
-"rate_c12c12_fxt_multi" = "crates/spyres-rates/src/ratelib.rs::rate_c12c12_fxt_multi"
+"rate_c12ag_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c12ag_nacre+eval_analytic_rate"
+"rate_c12c12_fxt_multi" = "crates/spyres-rates/src/ratelib.rs::rate_c12c12_fxt_multi+eval_analytic_rate"
 "rate_c12c12npa" = "crates/spyres-rates/src/ratelib.rs::rate_c12c12_fxt_multi"
-"rate_c12o16_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_c12o16_fxt"
+"rate_c12o16_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_c12o16_fxt+eval_analytic_rate"
 "rate_c12o16a_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_c12o16p_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_c12pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c12pg_nacre"
-"rate_c13pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c13pg_nacre"
+"rate_c12pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c12pg_nacre+eval_analytic_rate"
+"rate_c13pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_c13pg_nacre+eval_analytic_rate"
 "rate_ca40ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_cl35pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_co55pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_cr48ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_ddg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_dpg_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_dpg_fxt"
-"rate_dpg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_dpg_nacre"
-"rate_f19pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_f19pa_nacre"
+"rate_dpg_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_dpg_fxt+eval_analytic_rate"
+"rate_dpg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_dpg_nacre+eval_analytic_rate"
+"rate_f19pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_f19pa_nacre+eval_analytic_rate"
 "rate_f19pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe52ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe52ng_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -8537,19 +8532,19 @@ notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 11
 "rate_fe54pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe55ng_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_he3d_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_he3he3_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_he3he3_nacre"
-"rate_he3he4_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_he3he4_nacre"
-"rate_he3ng_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_he3ng_fxt"
+"rate_he3he3_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_he3he3_nacre+eval_analytic_rate"
+"rate_he3he4_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_he3he4_nacre+eval_analytic_rate"
+"rate_he3ng_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_he3ng_fxt+eval_analytic_rate"
 "rate_he4_mg24_to_c12_o16_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_he4_ne20_to_c12_c12_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_hep_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_hep_fxt"
+"rate_hep_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_hep_fxt+eval_analytic_rate"
 "rate_k39pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_li7pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_li7pa_nacre"
+"rate_li7pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_li7pa_nacre+eval_analytic_rate"
 "rate_mg24ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_mn51pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_n13pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_n13pg_nacre"
+"rate_n13pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_n13pg_nacre+eval_analytic_rate"
 "rate_n14ag_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_n14pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_n14pg_nacre"
+"rate_n14pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_n14pg_nacre+eval_analytic_rate"
 "rate_n15pa_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_n15pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_na23pa_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -8558,20 +8553,20 @@ notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 11
 "rate_ne18ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_ne19pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_ne20ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_ne20pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_ne20pg_nacre"
-"rate_o16ag_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o16ag_nacre"
+"rate_ne20pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_ne20pg_nacre+eval_analytic_rate"
+"rate_o16ag_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o16ag_nacre+eval_analytic_rate"
 "rate_o16o16_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_o16o16g_fxt"
 "rate_o16o16_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_o16o16a_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_o16o16g_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_o16o16g_fxt"
+"rate_o16o16g_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_o16o16g_fxt+eval_analytic_rate"
 "rate_o16o16p_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_o16pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o16pg_nacre"
+"rate_o16pg_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o16pg_nacre+eval_analytic_rate"
 "rate_o17pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_o18pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o18pa_nacre"
+"rate_o18pa_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o18pa_nacre+eval_analytic_rate"
 "rate_p31pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_pep_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_pep_fxt"
-"rate_png_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_png_fxt"
-"rate_pp_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_pp_nacre"
+"rate_pep_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_pep_fxt+eval_analytic_rate"
+"rate_png_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_png_fxt+eval_analytic_rate"
+"rate_pp_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_pp_nacre+eval_analytic_rate"
 "rate_s32ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_sc43pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_si28ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -8579,11 +8574,11 @@ notes = "Audited under B0-fast-rates-net (#1169): 12 full, 97 partial, 1 N/A, 11
 "rate_tripalf_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_v47pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "reaclib_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"reaclib_rate_and_dlnT" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"reaclib_rate_and_dlnT_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"reaclib_rate_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"rnacre" = "crates/spyres-rates/src/ratelib.rs::rnacre"
-"rnacre_rev" = "crates/spyres-rates/src/ratelib.rs::rnacre_rev"
+"reaclib_rate_and_dlnT" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
+"reaclib_rate_and_dlnT_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
+"reaclib_rate_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
+"rnacre" = "crates/spyres-rates/src/ratelib.rs::rnacre+eval_analytic_rate"
+"rnacre_rev" = "crates/spyres-rates/src/ratelib.rs::rnacre_rev+eval_analytic_rate"
 "tfactors" = "crates/spyres-rates/src/tfactors.rs::TFactors::from_log_t"
 "try1_reaclib_1_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
 "try1_reaclib_1_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
@@ -8662,17 +8657,17 @@ upstream_lines = 1140
 upstream_sha256 = "5bf45a46436eb4d83f721e364ee37a4b61f8c8e5ad5fe7f930e50898ff5d53d2"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["eval_raw_rate", "eval_table", "eval_table_reverse", "eval_which_raw_rate", "get_interp_table", "get_reaclib_rate_and_dlnT", "get_reaclib_rate_and_dlnT::do_jina_reaclib", "get_reaclib_rate_and_dlnT::do_jina_reaclib_reverse", "get_reaclib_rate_and_dlnT::get_reaclib_lo_hi", "set_raw_rate", "set_raw_rate::do1", "set_raw_rate::do1_reverse", "set_raw_rate::do_default", "set_raw_rates"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 14 partial, 2 N/A, 0 unmapped."
+routine_map_partial = ["set_raw_rate", "set_raw_rates"]
+notes = "Audited under PR-B (#1198/#1262): 12 full, 2 partial, 2 N/A, 0 unmapped (set_raw_rate/set_raw_rates omit rates_other_rate_get callback)."
 [files.routine_map]
 "eval_raw_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"eval_table" = "crates/spyres-rates/src/raw_rates.rs::eval_interp_rate_table+RateTable1D::eval+eval_reaction_raw"
+"eval_table" = "crates/spyres-rates/src/raw_rates.rs::eval_interp_rate_table+RateTable1D::eval+eval_reaction_raw_with_overrides"
 "eval_table_reverse" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw_with_overrides"
 "eval_which_raw_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "get_interp_table" = "crates/spyres-rates/src/raw_rates.rs::RateTable1D::from_str_table+RateTable1D::resolve_and_load"
 "get_reaclib_rate_and_dlnT" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
-"get_reaclib_rate_and_dlnT::do_jina_reaclib" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"get_reaclib_rate_and_dlnT::do_jina_reaclib_reverse" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
+"get_reaclib_rate_and_dlnT::do_jina_reaclib" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle+eval_reaction_raw"
+"get_reaclib_rate_and_dlnT::do_jina_reaclib_reverse" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle+eval_reaction_raw"
 "get_reaclib_rate_and_dlnT::get_reaclib_lo_hi" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 "set_raw_rate" = "crates/spyres-rates/src/raw_rates.rs::set_raw_rate+eval_reaction_raw"
 "set_raw_rate::do1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -8687,15 +8682,14 @@ upstream_lines = 292
 upstream_sha256 = "42348b6f3c68c82d3019cb993d0249190e49723eb5b8c377892dab8f83d96bb1"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["compute_some_inverse_lambdas", "compute_some_lambdas", "do_reaclib_indices_for_reaction", "do_reaclib_lookup", "do_reaclib_reaction_rates", "reaction_rates"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 6 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 6 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
-"compute_some_inverse_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_inverse_ratio"
-"compute_some_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms"
+"compute_some_inverse_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_inverse_ratio+eval_reaclib_inverse_term"
+"compute_some_lambdas" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_terms_with_mode"
 "do_reaclib_indices_for_reaction" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 "do_reaclib_lookup" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
-"do_reaclib_reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms"
-"reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms"
+"do_reaclib_reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_terms_with_mode"
+"reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_terms_with_mode"
 
 [[files]]
 upstream_path = "rates/private/reaclib_input.f90"
@@ -8738,8 +8732,7 @@ upstream_lines = 108
 upstream_sha256 = "b99b97f79fe4dd183bfcfdc19d21511d0acf6e16d87bd32281fd51a0b138883c"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/other_screening.rs"]
-routine_map_partial = ["do_screen_set_context"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 1 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 1 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "do_screen_set_context" = "crates/spyres-rates/src/other_screening.rs::ScreenInfo::set_context"
 
@@ -8750,11 +8743,10 @@ upstream_lines = 396
 upstream_sha256 = "87f978405f2bb8ae51acf6e85fc6febf14f9904af971be49f5f43a90a0d7c135"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs"]
-routine_map_partial = ["fxt_screen5", "screen5_init_AZ_info"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 2 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 2 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "fxt_screen5" = "crates/spyres-rates/src/screen.rs::screen_extended"
-"screen5_init_AZ_info" = "crates/spyres-rates/src/screen.rs::screen_extended"
+"screen5_init_AZ_info" = "crates/spyres-rates/src/screen.rs::screen5_init_az_info"
 
 [[files]]
 upstream_path = "rates/private/screen_chugunov.f90"
@@ -8763,8 +8755,7 @@ upstream_lines = 309
 upstream_sha256 = "0ae97adff443cc034f38e410ddd6efc6f487a4e85cca8f17cb9af3c28fa8614d"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen_chugunov.rs"]
-routine_map_partial = ["eval_screen_chugunov"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 1 partial, 0 N/A, 0 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 1 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
 "eval_screen_chugunov" = "crates/spyres-rates/src/screen_chugunov.rs::screen_chugunov"
 
@@ -8775,12 +8766,12 @@ upstream_lines = 553
 upstream_sha256 = "1a2cad2ad9a8f4028bcfdebdadbd9b649ed5a98dc66ba9956b8d31e99d5c4096"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["interpolate_suzuki_table", "interpolate_suzuki_table::do_linear_interp", "interpolate_suzuki_table::find_location", "interpolate_suzuki_table::setup_for_linear_interp", "private_load_suzuki_tables"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 5 partial, 4 N/A, 1 unmapped."
+routine_map_partial = ["private_load_suzuki_tables"]
+notes = "Audited under PR-B (#1198/#1262): 4 full, 1 partial, 4 N/A, 1 unmapped (private_load_suzuki_tables uses bundled binary cache)."
 [files.routine_map]
 "interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::try_eval_suzuki_one"
 "interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
-"interpolate_suzuki_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location"
+"interpolate_suzuki_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
 "interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "private_load_suzuki_tables" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::parse_builtin"
 
@@ -8804,12 +8795,12 @@ upstream_lines = 514
 upstream_sha256 = "7f5d625c8ddfc0f6fc968dec469e9d9e97779bcf984a8a31749924a018e463d8"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = ["interpolate_weaklib_table", "interpolate_weaklib_table::do_linear_interp", "interpolate_weaklib_table::find_location", "interpolate_weaklib_table::setup_for_linear_interp"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 3 N/A, 5 unmapped."
+routine_map_partial = ["interpolate_weaklib_table"]
+notes = "Audited under PR-B (#1198/#1262): 3 full, 1 partial, 3 N/A, 5 unmapped (interpolate_weaklib_table omits weak_bicubic)."
 [files.routine_map]
 "interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::try_eval_weaklib_one"
 "interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
-"interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location"
+"interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
 "interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 
 [[files]]
@@ -8819,8 +8810,7 @@ upstream_lines = 1295
 upstream_sha256 = "72c529b586398278a046145cfea663229c172cc06a11dcf17d30bb4120bb3d6b"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["do_get_weak_info_list_id", "do_get_weak_rate_id", "get_rates_reaction_id", "reaclib_index"]
-notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 13 N/A, 7 unmapped."
+notes = "Audited under PR-B (#1198/#1262): 4 full, 0 partial, 13 N/A, 7 unmapped."
 [files.routine_map]
 "do_get_weak_info_list_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_info_by_ids"
 "do_get_weak_rate_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_by_pair"
@@ -8834,15 +8824,15 @@ upstream_lines = 974
 upstream_sha256 = "b79b9ef58c4ffdf1055df4015f150659612f54faa0c07fdb07daa2d52fbf0c27"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs"]
-routine_map_partial = ["add_reaction_for_handle", "add_reaction_from_reaclib", "coulomb_set_context", "eval_ecapture_reaction_info", "eval_tfactors", "eval_using_rate_tables", "eval_weak_reaction_info", "get_ecapture_info_list_id", "get_ecapture_rate_id", "get_mui_value", "get_raw_rate", "get_raw_rates", "get_vs_value", "get_weak_info_list_id", "get_weak_rate_id", "is_weak_reaction", "make_rate_tables", "rates_reaction_id", "reaclib_indices_for_reaction", "reaclib_lookup", "reaclib_parse_handle", "reaclib_reaction_rates", "read_rate_from_file", "read_rates_from_files", "read_raw_rates_records", "screen_init_AZ_info", "screen_pair", "screen_set_context", "screening_option"]
-notes = "Audited under B0-fast-rates-net (#1169): 3 full, 29 partial, 2 N/A, 21 unmapped."
+routine_map_partial = ["add_reaction_for_handle", "add_reaction_from_reaclib", "eval_using_rate_tables", "eval_weak_reaction_info", "get_raw_rate", "get_raw_rates", "is_weak_reaction", "make_rate_tables", "reaclib_parse_handle", "read_rate_from_file", "read_rates_from_files", "read_raw_rates_records", "screen_init_AZ_info"]
+notes = "Audited under PR-B (#1198/#1262): 19 full, 13 partial, 2 N/A, 21 unmapped (9 spyres-net routines + get_raw_rate/get_raw_rates/read_rate_from_file/read_raw_rates_records remain partial)."
 [files.routine_map]
 "add_reaction_for_handle" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
 "add_reaction_from_reaclib" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
 "coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context"
 "eval_FL_epsnuc_3alf" = "crates/spyres-rates/src/pycno.rs::eval_fl_epsnuc_3alf_with_derivs"
 "eval_ecapnuc_rate" = "crates/spyres-rates/src/ecapnuc.rs::eval_ecapnuc_rate"
-"eval_ecapture_reaction_info" = "crates/spyres-rates/src/ecapture.rs::eval_ecapture_pair_with_derivs"
+"eval_ecapture_reaction_info" = "crates/spyres-rates/src/ecapture.rs::SpecialWeakRates::eval_reaction+eval_ecapture_pair_with_derivs"
 "eval_salpeter_screening" = "crates/spyres-rates/src/screen.rs::screen_salpeter"
 "eval_tfactors" = "crates/spyres-rates/src/tfactors.rs::TFactors::from_log_t"
 "eval_using_rate_tables" = "crates/spyres-net/src/rate_cache.rs::NetGeneralInfo::eval_raw_rates_from_tables"
@@ -8861,7 +8851,7 @@ notes = "Audited under B0-fast-rates-net (#1169): 3 full, 29 partial, 2 N/A, 21 
 "reaclib_indices_for_reaction" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 "reaclib_lookup" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 "reaclib_parse_handle" = "crates/spyres-net/src/reaction_synth.rs::parse_reaction_handle"
-"reaclib_reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms"
+"reaclib_reaction_rates" = "crates/spyres-rates/src/tfactors.rs::eval_reaclib_terms+eval_reaclib_terms_with_mode"
 "read_rate_from_file" = "crates/spyres-rates/src/raw_rates.rs::RateTable1D::from_file"
 "read_rates_from_files" = "crates/spyres-net/src/initialize.rs::NetGeneralInfo::from_name_or_dir_with_rate_overrides"
 "read_raw_rates_records" = "crates/spyres-rates/src/user_tables.rs::read_rate_list"

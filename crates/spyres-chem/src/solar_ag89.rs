@@ -138,7 +138,7 @@ impl Lodders03Table {
             }
             // Fortran list-directed `read(iounit, *, ...)` separates fields on both
             // ASCII whitespace and `,` (needed for upstream `lodders03.data:67`
-            // `768,900` -> `N_Si = 768.0`, matching `lodders_mod.f90:62`).
+            // `768,900` -> `N_Si = 768.0`, matching `lodders_mod.f90:62`; `#1257`).
             let toks: Vec<&str> = line
                 .split(|c: char| c.is_ascii_whitespace() || c == ',')
                 .filter(|s| !s.is_empty())
@@ -226,8 +226,9 @@ impl std::str::FromStr for Lodders03Table {
 /// Map an arbitrary nuclear network abundance vector onto the 286 stable
 /// solar isotopes assuming complete beta decay (`get_stable_mass_frac`).
 ///
-/// Special-cases ${}^8\mathrm{Be} \to 2\,{}^4\mathrm{He}$ and the 12 odd-odd
-/// branching exceptions from Frank Timmes's `decay.zip` in `chem_lib.f90`.
+/// Special-cases ${}^8\mathrm{Be} \to 2\,{}^4\mathrm{He}$ (`abun_out(2)` `h2`
+/// bug preserved verbatim from `chem/public/chem_lib.f90:620-622`, `#1257`)
+/// and the 12 odd-odd branching exceptions from Frank Timmes's `decay.zip`.
 #[must_use]
 pub fn get_stable_mass_frac(
     z_in: &[usize],
@@ -240,7 +241,9 @@ pub fn get_stable_mass_frac(
         let z = z_in[i];
         let a = a_in[i];
         if z == 4 && a == 8 {
-            // Special case in upstream chem_lib.f90: j = 2 (second table row)
+            // Upstream `chem/public/chem_lib.f90:620-622` writes `be8` decay
+            // into `abun_out(2)` (`h2`) instead of `abun_out(4)` (`he4`),
+            // preserved verbatim for `v0.1.0` parity (`#1257`).
             abun_out[1] += 2.0 * abun_in[i];
         }
         for (j, &(_, _, iz_u16, ia_u16, jc, _)) in AG89_TABLE.iter().enumerate()

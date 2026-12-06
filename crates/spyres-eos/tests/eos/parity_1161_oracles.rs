@@ -4,6 +4,8 @@
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{CRAD, ONE_THIRD};
+use spyres_eos::tables_4d::EosDtXzTable;
+use spyres_eos::types::I_LN_FREE_E;
 use spyres_eos::{
     compute_ion_offset, compute_ion_offset_from_za, do_convert_helm_results,
     eos_dt_get, eos_pt_get, eval_cms_eos_from_weights, eval_helm_eos,
@@ -315,6 +317,77 @@ fn test_item3_axis_overflow_nan_and_dt_guards() {
     )
     .expect("Z=NaN matches libeos.a returning Ok(NaN)");
     assert!(res_z_nan.res[I_LN_PGAS].is_nan());
+}
+
+fn build_logfree_e_oracle_ascii(tok: &str) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::from(
+        "   version   X   Z   num_logTs   logT_min   logT_max   del_logT   num_logQs   logQ_min   logQ_max   del_logQ\n\
+            51   0.0000   0.0000   5   3.0000   7.0000   1.0000   5   -4.0000   0.0000   1.0000\n",
+    );
+    for iq in 1..=5_u8 {
+        let lq = -4.0 + f64::from(iq - 1);
+        if iq > 1 {
+            s.push('\n');
+        }
+        let _ =
+            writeln!(s, "\n       logQ = logRho - 2*logT + 12\n{lq:15.6}\n");
+        s.push_str(
+            "logT logPgas logE logS chiRho chiT Cp Cv dE_dRho dS_dT dS_dRho mu log_free_e gamma1 gamma3 grad_ad eta\n",
+        );
+        for jt in 1..=5_u8 {
+            let lt = 3.0 + f64::from(jt - 1);
+            let _ = write!(s, "{lt:6.2}");
+            for k in 1..=16_usize {
+                if k == 12 {
+                    if iq == 2 && jt == 3 {
+                        let _ = write!(s, " {tok}");
+                    } else {
+                        let fe_val = -3.0 + 0.25 * f64::from(iq - 1)
+                            - 0.125 * f64::from(jt - 1)
+                            + 0.0625 * f64::from((iq - 1) * (jt - 1));
+                        let _ = write!(s, " {fe_val:10.4}");
+                    }
+                } else {
+                    let _ = write!(s, " {:5.1}", 2.0_f64);
+                }
+            }
+            s.push('\n');
+        }
+    }
+    s
+}
+
+#[test]
+fn test_item3_logfree_e_maxsd_and_check_xeos_matches_mesa_0ulp() {
+    let base = I_LN_FREE_E * 4;
+    for (tok, tag) in [
+        ("NaN", "nan"),
+        ("-Inf", "ninf"),
+        ("Inf", "pinf"),
+        ("-0.0", "nzero"),
+        ("0.0", "pzero"),
+    ] {
+        let ascii = build_logfree_e_oracle_ascii(tok);
+        let tbl = EosDtXzTable::from_ascii_reader(ascii.as_bytes())
+            .unwrap_or_else(|e| panic!("from_ascii_reader({tok}) failed: {e}"));
+        let dense = tbl.dense.as_ref().expect("dense vertices");
+        let case_id = format!("item3_logfree_e_{tag}");
+        for m in 0..4_usize {
+            let fld_v = format!("v12_m{}", m + 1);
+            assert_bits(
+                &format!("{case_id}.{fld_v}"),
+                dense[7].coeffs[base + m],
+                num_oracle_bits(&case_id, "out", &fld_v, "val"),
+            );
+            let fld_nb = format!("nb00_m{}", m + 1);
+            assert_bits(
+                &format!("{case_id}.{fld_nb}"),
+                dense[0].coeffs[base + m],
+                num_oracle_bits(&case_id, "out", &fld_nb, "val"),
+            );
+        }
+    }
 }
 
 fn custom_dt_table_set(tables: &EosDtTableSet) -> EosDtTableSet {
