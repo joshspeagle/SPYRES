@@ -350,9 +350,9 @@ fn test_rsp_other_lina_step1_skips_work_and_matches_gyre_rel_e_err() {
 }
 
 struct RspCheckExtras {
-    check_calls: usize,
-    start_calls: usize,
-    finish_calls: usize,
+    checks: usize,
+    starts: usize,
+    finishes: usize,
 }
 
 impl spyres_star::inlist::runner::StarExtras for RspCheckExtras {
@@ -360,7 +360,7 @@ impl spyres_star::inlist::runner::StarExtras for RspCheckExtras {
         &mut self,
         _m: &mut spyres_star::StarModel,
     ) -> spyres_star::inlist::runner::ExtrasDirective {
-        self.start_calls += 1;
+        self.starts += 1;
         spyres_star::inlist::runner::ExtrasDirective::KeepGoing
     }
 
@@ -368,7 +368,7 @@ impl spyres_star::inlist::runner::StarExtras for RspCheckExtras {
         &mut self,
         _m: &mut spyres_star::StarModel,
     ) -> spyres_star::inlist::runner::ExtrasDirective {
-        self.check_calls += 1;
+        self.checks += 1;
         spyres_star::inlist::runner::ExtrasDirective::KeepGoing
     }
 
@@ -376,7 +376,7 @@ impl spyres_star::inlist::runner::StarExtras for RspCheckExtras {
         &mut self,
         _m: &mut spyres_star::StarModel,
     ) -> spyres_star::inlist::runner::ExtrasDirective {
-        self.finish_calls += 1;
+        self.finishes += 1;
         spyres_star::inlist::runner::ExtrasDirective::KeepGoing
     }
 }
@@ -430,9 +430,9 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     rsp_setup_model(&mut model_ok, true, false).expect("rsp setup ok");
     model_ok.controls.max_model_number = Some(5);
     let mut extras = RspCheckExtras {
-        check_calls: 0,
-        start_calls: 0,
-        finish_calls: 0,
+        checks: 0,
+        starts: 0,
+        finishes: 0,
     };
     let rep = star_evolve_step_with_extras(
         &mut model_ok,
@@ -443,7 +443,7 @@ fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
     )
     .expect("rsp step 1");
     assert_eq!(rep.model_number, 1);
-    assert_eq!(extras.check_calls, 1);
+    assert_eq!(extras.checks, 1);
     assert_eq!(model_ok.why_tlim, 32);
     assert!(!model_ok.doing_first_model_of_run);
 }

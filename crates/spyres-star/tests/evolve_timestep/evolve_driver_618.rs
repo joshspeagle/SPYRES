@@ -1258,7 +1258,9 @@ fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
             .expect("pick_next_timestep");
     let rep = match out {
         spyres_star::evolve::evolve::StarPickTimestepOutcome::KeepGoing(r) => r,
-        other => panic!("expected KeepGoing, got {other:?}"),
+        other @ spyres_star::evolve::evolve::StarPickTimestepOutcome::Retry {
+            ..
+        } => panic!("expected KeepGoing, got {other:?}"),
     };
     assert_eq!(rep.dt_next.to_bits(), 1.0e9_f64.to_bits());
     assert_eq!(model.dt_next.to_bits(), 1.0e9_f64.to_bits());
