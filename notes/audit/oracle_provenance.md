@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 505 |
-| Claims verified | 493 |
-| Routines claimed | 368 |
-| Routines verified exact (0 ULP) | 254 |
+| Claims (test, reference, routine) | 506 |
+| Claims verified | 494 |
+| Routines claimed | 369 |
+| Routines verified exact (0 ULP) | 255 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -250,6 +250,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_safe_root.dek::safe_root_without_brackets` | exact |
 | `num/public/num_safe_root_x.dek::look_for_brackets` | exact |
 | `num/public/num_safe_root_x.dek::safe_root_with_brackets` | exact |
+| `num/public/num_simplex.dek::simplex_op_code` | exact |
 | `rates/private/eval_weak.f90::do_eval_weaklib_reaction_info` | exact |
 | `rates/private/ratelib.f90::tfactors` | exact |
 | `rates/private/raw_rates.f90::set_raw_rate` | exact |

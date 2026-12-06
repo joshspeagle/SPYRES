@@ -1,10 +1,10 @@
 {
- "claims": 505,
- "claims_verified": 493,
+ "claims": 506,
+ "claims_verified": 494,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 368,
+ "routines_claimed": 369,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -231,6 +231,7 @@
   "num/public/num_safe_root.dek::safe_root_without_brackets",
   "num/public/num_safe_root_x.dek::look_for_brackets",
   "num/public/num_safe_root_x.dek::safe_root_with_brackets",
+  "num/public/num_simplex.dek::simplex_op_code",
   "rates/private/eval_weak.f90::do_eval_weaklib_reaction_info",
   "rates/private/ratelib.f90::tfactors",
   "rates/private/raw_rates.f90::set_raw_rate",

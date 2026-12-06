@@ -8297,8 +8297,8 @@ upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["NM_simplex", "simplex_info_str", "simplex_op_code"]
-notes = "SimplexOp helpers match upstream; NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::from_info_str uses .trim() stripping leading/non-space whitespace vs Fortran trailing ASCII spaces only; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
+routine_map_partial = ["NM_simplex", "simplex_info_str"]
+notes = "SimplexOp::from_info_str matches upstream (#1121); NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
 [files.routine_map]
 "NM_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex+nm_simplex_with_op"
 "simplex_info_str" = "crates/spyres-num/src/simplex.rs::SimplexOp::info_str"
