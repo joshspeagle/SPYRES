@@ -6336,17 +6336,18 @@ upstream_path = "ionization/private/ion_tables_eval.f90"
 module = "ionization"
 upstream_lines = 576
 upstream_sha256 = "5657dd763216fc6b65dbc9eeddf275377d8c754f03d930b4a76f8efa3f84575f"
-status = "partial"
-spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
-routine_map_partial = ["Do_ion_Interpolations", "Get_ion_Results", "Get_ion_XTable_Results", "Get_ion_ZResults", "Get_ion_ZResults::do_interp2", "Get_ion_for_X", "Locate_logQ", "Locate_logT"]
-notes = "8/8 routines mapped partial: Locate_logQ/Locate_logT use .floor() clamping instead of Fortran int() truncation toward zero in locate_axis (avoiding un-clamped xp<0 extrapolation in [min-(1+1e-4)*delta, min-1e-4*delta)), saturate NaN queries in eval_generic, and enforce #43 evaluation-time non-finite axis guards via IonTableGrid::validate_eval_axes (#1242) in eval/eval_zones; Get_ion_Results/IonTableGrid::eval collapses ierr=-1/-2/-3 to InvalidInput, rejects non-finite log10Rho/log10T even with finite linear args, and uses owned/builtin Grid; Get_ion_for_X avoids mesa_error abort on X=NaN; Do_ion_Interpolations splits basis setup into prepare_qt_basis coupling locate_axis. Tracked by #1154."
+status = "kernel_reference_vectors"
+spyres_files = ["crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
+evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
+evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
+notes = "8/8 routines full with 0-ULP libionization.a hex/edge oracle parity (#1154, #1277): Locate_logQ/Locate_logT use fortran_cvttsd2si+1 overflow/NaN clamping (DECISIONS #108) while retaining #43 validate_eval_axes (#1242), Get_ion_Results preserves exact -1/-2/-3 ierr precedence via IonError::mesa_ierr and allows unused non-finite log10_rho/log10_t when positive finite Rho/T are passed, Get_ion_for_X matches c1 unary-negation -0.0 and exposes try_eval_for_x (#43 on NaN), and Get_ion_ZResults preserves x86 quiet-NaN bits explicitly."
 [files.routine_map]
-"Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
+"Do_ion_Interpolations" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::do_ion_interpolations+IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval+IonTableGrid::eval_generic"
 "Get_ion_XTable_Results" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_xtable+IonTableGrid::prepare_qt_basis"
 "Get_ion_ZResults" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_generic+quad_3pt"
 "Get_ion_ZResults::do_interp2" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::interp2_z"
-"Get_ion_for_X" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_for_x+quad_3pt"
+"Get_ion_for_X" = "crates/spyres-ionization/src/ion_table.rs::IonTableGrid::eval_for_x+IonTableGrid::try_eval_for_x+quad_3pt"
 "Locate_logQ" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
 "Locate_logT" = "crates/spyres-ionization/src/ion_table_load.rs::locate_axis"
 
@@ -6356,9 +6357,9 @@ module = "ionization"
 upstream_lines = 556
 upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305fcb"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs"]
-routine_map_partial = ["Get_ion_Table_Filenames", "Get_ion_Table_Filenames::setstr", "Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Make_ion_Interpolation_Data", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
-notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables replace OMP module globals with rayon-parallel owned IonTableGrid, clone n_xs-1 trailing X slots, default built-in tables to suffix '' with embedded FMION001 fallback, and use unified SHA-256-keyed FMCENV01 cache via decode_cache_payload instead of per-table unformatted .bin files; ion_read_sizes/Load1_ion_Table validate all 22 headers first (rejecting n<2, del<=0, and tolerance mismatches via Result while allowing IEEE NaN headers matching upstream abs(X-X_in) > tiny); parse_ion_ascii_table accepts IEEE non-finite table entries (IOSTAT=0, #1195); build_table_splines calls interp_mkbicub_db (#1211) and Check_ion_Interpolation_Data 0.0 replacement post-fit; setstr formats percents without Fortran i1/i2 '*' overflow on v<0 or v>=0.995. Tracked by #1155."
+spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
+routine_map_partial = ["Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
+notes = "3/14 full oracle parity (Get_ion_Table_Filenames, setstr, Make_ion_Interpolation_Data); 11/14 partial (#1155, #1277): ion_table_filename matches Fortran setstr '(i2)'/'(a,i1)' '*'-overflow formatting, build_ion_axis reproduces do_read sequential axis recurrence while build_table_splines matches Make_ion_Interpolation_Data min+i*del + Check_ion_Interpolation_Data NaN-zeroing; intentional SPYRES design keeps rayon-parallel owned IonTableGrid, trailing X slot clones, suffix '' default with FMION001 embedded table, Result header validation (rejecting n<2/del<=0), and SHA-256 FMCENV01 runtime cache."
 [files.routine_map]
 "Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
 "Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
@@ -6367,7 +6368,7 @@ notes = "14/14 routines mapped partial: Load_ion_Table/do_read/Init_ion_tables r
 "Load1_ion_Table::Check_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
 "Load1_ion_Table::failed" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table"
 "Load_ion_Table" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir+IonTableGrid::load_or_verify_cache_in"
-"Load_ion_Table::do_read" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir"
+"Load_ion_Table::do_read" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir+build_ion_axis"
 "Load_ion_Table::read_one" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table+ion_table_filename"
 "Make_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
 "Read_ion_Cache" = "crates/spyres-ionization/src/ion_cache.rs::IonTableGrid::decode_cache_payload"
@@ -6380,10 +6381,11 @@ upstream_path = "ionization/private/mod_ionization.f90"
 module = "ionization"
 upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
-routine_map_partial = ["charge_of_Fe56_in_He4", "chi_effective", "create_interpolants", "do_load", "do_load::load_table_summary", "do_load::openfile"]
-notes = "1/8 full (chi_info exact match in typical_charge.rs using ONE_THIRD and spyres_math::{log10,pow}); 6/8 partial; 1/8 N/A (do_init_ionization Fortran global flag reset in port_status_na/ionization.toml). chi_effective uses 'if branch_a.val() < branch_b.val()' which swallows branch_a=NaN and propagates branch_b=NaN (reverse of IEEE f64::min / Fortran b < a); Fe56He4Table::builtin embeds static MESA 26.4.1 arrays instead of reading mesa_data_dir at runtime; from_files/parse_float_tokens read explicit paths with Result; from_grid constructs owned Fe56He4Table; eval rejects NaN/out-of-range via interp_evbicub_prevalidated_db instead of 0.0+ierr=1 and uses Fast f64 basis unless NumericsMode::Strict. Tracked by #1154 and #1155."
+evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
+evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
+notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (#1154, #1155, #1277); 1/8 N/A (do_init_ionization Fortran global flag reset in port_status_na/ionization.toml). chi_effective matches mod_ionization.o minsd operand order via branch_b.val() < branch_a.val() and z2^6 exponentiation + dep+(term1+chi); Fe56He4Table::eval rejects OOB via #43 Err(IonError::Interp) instead of reading upstream uninitialized fval(1) = 0x7FF4000000000000 (#1285) and rejects NaN (#1242)."
 [files.routine_map]
 "charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::eval+eval_charge_of_fe56_in_he4"
 "chi_effective" = "crates/spyres-ionization/src/typical_charge.rs::chi_effective"
@@ -6409,8 +6411,8 @@ upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
 status = "partial"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
-routine_map_partial = ["eval_charge_of_Fe56_in_He4", "eval_ionization", "ionization_init"]
-notes = "3/5 mapped partial; 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'; eval_ionization propagates Get_ion_Results/Locate_* divergences; eval_charge_of_Fe56_in_He4 rejects NaN/out-of-range and defaults to Fast mode unless Strict. Tracked by #1154 and #1155."
+routine_map_partial = ["ionization_init"]
+notes = "2/5 full Strict-mode 0-ULP oracle parity (eval_ionization, eval_charge_of_Fe56_in_He4; Fast mode default for eval_charge_of_Fe56_in_He4 and #43 Err on OOB #1285 / NaN #1242); 1/5 partial (ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'); 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). Tracked by #1154, #1155, #1277."
 [files.routine_map]
 "eval_charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::eval_charge_of_fe56_in_he4"
 "eval_ionization" = "crates/spyres-ionization/src/ion_table.rs::eval_ionization+IonTableGrid::eval"

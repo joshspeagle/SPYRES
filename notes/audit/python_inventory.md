@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **441** `mirror-current`, **206** `mirror-stale`, **44** `python-only`), plus **1694** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **440** `mirror-current`, **207** `mirror-stale`, **44** `python-only`), plus **1701** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -29,7 +29,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `gyre` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 105 | 0 |
 | `interp_1d` | 25 | 10 | 5 | 10 | 0 | 23 | 2 | 0 | 1 | 0 |
 | `interp_2d` | 19 | 6 | 4 | 9 | 0 | 14 | 4 | 1 | 7 | 0 |
-| `ionization` | 13 | 1 | 7 | 5 | 0 | 11 | 2 | 0 | 3 | 2 |
+| `ionization` | 13 | 1 | 7 | 5 | 0 | 10 | 3 | 0 | 10 | 2 |
 | `kap` | 38 | 1 | 9 | 28 | 0 | 23 | 12 | 3 | 80 | 2 |
 | `math` | 44 | 1 | 0 | 43 | 0 | 0 | 43 | 1 | 20 | 0 |
 | `mtx` | 34 | 27 | 3 | 4 | 0 | 19 | 13 | 2 | 57 | 0 |
@@ -42,7 +42,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 730 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **441** | **206** | **44** | **1694** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **440** | **207** | **44** | **1701** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -448,19 +448,19 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/interp_2d/spline1d.py:43` (`splinck_db`) | `crates/spyres-interp2d/src/spline1d.rs:38` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/spline1d.py:77` (`reshape_grid_2d`) | - | `JAX kernel` | `python-only` | - |
 | `src/spyres/interp_2d/spline1d.py:313` (`interp_mkspline_db`) | `crates/spyres-interp2d/src/spline1d.rs:75` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/ionization/fe56_he4.py:140` (`eval_charge_of_fe56_in_he4_jax`) | `crates/spyres-ionization/src/fe56_he4.rs:271` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/ionization/fe56_he4.py:140` (`eval_charge_of_fe56_in_he4_jax`) | `crates/spyres-ionization/src/fe56_he4.rs:274` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/ionization/fe56_he4.py:166` (`eval_charge_of_fe56_in_he4`) | `crates/spyres-ionization/src/fe56_he4.rs:40` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:174::test_wave2_ion_fe56_stages_agree`, `tests/physics/test_ionization.py:98::test_fe56_in_he4_golden_rust_vs_jax` |
 | `src/spyres/ionization/fe56_he4.py:210` (`eval_charge_of_fe56_in_he4_zones`) | `crates/spyres-ionization/src/fe56_he4.rs:40` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_ionization.py:171::test_fe56_in_he4_zones_rust_vs_jax_parity` |
-| `src/spyres/ionization/tables.py:36` (`IonizationResult`) | `crates/spyres-ionization/src/ion_table.rs:371` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/ionization/tables.py:247` (`eval_ionization_jax`) | `crates/spyres-ionization/src/ion_table.rs:371` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/ionization/tables.py:310` (`eval_ionization`) | `crates/spyres-ionization/src/ion_table.rs:371` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/ionization/tables.py:36` (`IonizationResult`) | `crates/spyres-ionization/src/ion_table.rs:442` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/ionization/tables.py:247` (`eval_ionization_jax`) | `crates/spyres-ionization/src/ion_table.rs:442` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/ionization/tables.py:310` (`eval_ionization`) | `crates/spyres-ionization/src/ion_table.rs:442` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/ionization/tables.py:367` (`eval_ionization_zones`) | `crates/spyres-ionization/src/ion_table_load.rs:60` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/ionization/typical_charge.py:43` (`ionization_potential`) | `crates/spyres-ionization/src/typical_charge.rs:25` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/ionization/typical_charge.py:66` (`chi_info_jax`) | `crates/spyres-ionization/src/typical_charge.rs:43` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/ionization/typical_charge.py:105` (`chi_effective_jax`) | `crates/spyres-ionization/src/typical_charge.rs:70` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/ionization/typical_charge.py:105` (`chi_effective_jax`) | `crates/spyres-ionization/src/typical_charge.rs:70` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/ionization/typical_charge.py:138` (`chi_info`) | `crates/spyres-ionization/src/typical_charge.rs:43` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/ionization/typical_charge.py:189` (`chi_effective`) | `crates/spyres-ionization/src/typical_charge.rs:70` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/ionization/typical_charge.py:233` (`eval_typical_charge`) | `crates/spyres-ionization/src/typical_charge.rs:135` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/ionization/typical_charge.py:233` (`eval_typical_charge`) | `crates/spyres-ionization/src/typical_charge.rs:137` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/kap/core.py:43` (`KapEvalOutput`) | `crates/spyres-kap/src/types.rs:254` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/kap/core.py:87` (`kap_get_results`) | `crates/spyres-kap/src/eval.rs:29` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_kap_wave3b2.py:335::test_rust_strict_vs_jax_backend_consistency_across_all_regimes`, `tests/physics/test_kap_wave3b2_jax.py:112::test_kapcn_knot_and_multi_zone_batch_consistency` |
 | `src/spyres/kap/core.py:246` (`kap_get`) | `crates/spyres-kap/src/eval.rs:418` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_kap_wave3b2_jax.py:112::test_kapcn_knot_and_multi_zone_batch_consistency` |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1694)
+## Public Rust Items With No Python Access (1701)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1426,9 +1426,16 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-interp2d` | `crates/spyres-interp2d/src/renka790.rs:470` | `fn` | `qshep2` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/renka790.rs:483` | `fn` | `qs2val` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/renka790.rs:489` | `fn` | `qs2grd` | `rust-only` |
-| `spyres-ionization` | `crates/spyres-ionization/src/lib.rs:102` | `enum` | `IonError` | `rust-only` |
-| `spyres-ionization` | `crates/spyres-ionization/src/lib.rs:142` | `trait` | `IonScalar` | `rust-only` |
-| `spyres-ionization` | `crates/spyres-ionization/src/typical_charge.rs:100` | `fn` | `get_typical_charge` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/fe56_he4.rs:287` | `fn` | `parse_float_tokens` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/ion_ascii.rs:265` | `fn` | `ion_table_filename` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/ion_ascii.rs:370` | `fn` | `build_table_splines` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/ion_table.rs:38` | `struct` | `QtBasis` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/ion_table.rs:456` | `fn` | `quad_3pt` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/ion_table_load.rs:342` | `fn` | `locate_axis` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/lib.rs:104` | `enum` | `IonError` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/lib.rs:187` | `fn` | `build_ion_axis` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/lib.rs:204` | `trait` | `IonScalar` | `rust-only` |
+| `spyres-ionization` | `crates/spyres-ionization/src/typical_charge.rs:102` | `fn` | `get_typical_charge` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/aesopus_h5.rs:30` | `enum` | `AesopusRef` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/aesopus_h5.rs:77` | `fn` | `aesopus_source_exists` | `rust-only` |
 | `spyres-kap` | `crates/spyres-kap/src/aesopus_h5.rs:102` | `fn` | `resolve_aesopus_data` | `rust-only` |

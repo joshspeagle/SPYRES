@@ -233,6 +233,8 @@ impl IonTableGrid {
             )));
         }
 
+        // Match `Make_ion_Interpolation_Data` (`ion_tables_load.f90:439-445`),
+        // which uses `min + i * del` (unlike `do_read`'s sequential recurrence).
         let log_qs: Vec<f64> =
             (0..nq).map(|i| lq_min + (i as f64) * dq).collect();
         let log_ts: Vec<f64> =
@@ -327,32 +329,33 @@ impl IonTableGrid {
 }
 
 /// Locate the 0-based cell index and clamp out-of-range coordinates
-/// (`Locate_logQ` / `Locate_logT`).
+/// (`Locate_logQ` / `Locate_logT`), matching `ion_tables_eval.f90`.
 ///
-/// Applies the upstream MESA $+10^{-4}$ index bias (`INT((val - min) /
-/// delta + 1d-4)`) and clamps queries outside `[min_val, max_val]` to the
-/// boundary coordinate while preserving dual derivative tangents inside the
-/// interior.
+/// Applies MESA's $+10^{-4}$ index bias (`INT((val - min) / delta + 1d-4)`)
+/// using `fortran_cvttsd2si` (`#108`) and x86 signed-overflow clamping
+/// while preserving dual derivative tangents inside the interior.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss
 )]
-pub(crate) fn locate_axis<T: IonScalar>(
+pub fn locate_axis<T: IonScalar>(
     val: T,
     min_val: f64,
     delta: f64,
     num_pts: usize,
 ) -> (usize, f64, f64, T) {
-    let raw_idx = ((val.val() - min_val) / delta + 1.0e-4).floor() as isize;
-    if raw_idx < 0 {
+    let raw_1based =
+        crate::fortran_cvttsd2si((val.val() - min_val) / delta + 1.0e-4)
+            .wrapping_add(1);
+    if raw_1based < 1 {
         (0, min_val, min_val + delta, T::from_f64(min_val))
-    } else if (raw_idx as usize) >= num_pts - 1 {
+    } else if (raw_1based as usize) >= num_pts {
         let idx = num_pts - 2;
         let x0 = min_val + (idx as f64) * delta;
         (idx, x0, x0 + delta, T::from_f64(x0 + delta))
     } else {
-        let idx = raw_idx as usize;
+        let idx = (raw_1based - 1) as usize;
         let x0 = min_val + (idx as f64) * delta;
         (idx, x0, x0 + delta, val)
     }
@@ -379,4 +382,27 @@ pub(crate) fn resolve_pair(
             detail: format!("either {name} or log10_{name} must be provided"),
         }),
     }
+}
+
+/// Builds a uniform table axis using MESA's sequential recurrence
+/// (`axis[0] = min`, `axis[i] = axis[i - 1] + del`, `axis[n - 1] = max`).
+#[must_use]
+pub fn build_ion_axis(
+    min_val: f64,
+    max_val: f64,
+    del: f64,
+    n: usize,
+) -> Vec<f64> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut axis = vec![0.0_f64; n];
+    axis[0] = min_val;
+    for i in 1..n {
+        axis[i] = axis[i - 1] + del;
+    }
+    if n >= 2 {
+        axis[n - 1] = max_val;
+    }
+    axis
 }

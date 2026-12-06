@@ -59,7 +59,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
 | `chem` | 7 | 67 | 46 | 0 | 0 | 9 | 12 | 46 / 0 | 4,195 | 2,199 | 0 | 0 | 813 | 318 | 865 | 52.4% | 0.0% | 0.0% | 65.0% | 52.4% / 0.0% | 91.1% |
-| `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
+| `ionization` | 22 | 67 | 20 | 12 | 0 | 3 | 32 | 20 / 0 | 3,859 | 848 | 413 | 0 | 67 | 1,727 | 804 | 22.0% | 10.7% | 0.0% | 22.4% | 22.0% / 0.0% | 21.1% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
 | `mtx` | 23 | 163 | 19 | 81 | 0 | 16 | 47 | 4 / 0 | 5,802 | 421 | 2,425 | 0 | 337 | 1,964 | 655 | 7.3% | 41.8% | 0.0% | 7.7% | 1.3% / 0.0% | 0.0% |
@@ -384,11 +384,11 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `interp_2d/private/bipm_db.f90` | `interp_2d` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 90 | 0 | 0 | 30 |
 | `interp_2d/private/renka790_db.f` | `interp_2d` | partial | partial | 1,854 | 9 | 6 | 3 | 0 | 0 / 0 | 850 | 1,002 | 0 | 0 | 2 |
 | `interp_2d/public/interp_2d_lib_db.f90` | `interp_2d` | partial | partial | 226 | 10 | 3 | 7 | 0 | 1 / 0 | 43 | 73 | 0 | 0 | 110 |
-| `ionization/private/ion_tables_eval.f90` | `ionization` | partial | partial | 576 | 8 | 0 | 8 | 0 | 0 / 0 | 0 | 530 | 0 | 0 | 46 |
-| `ionization/private/ion_tables_load.f90` | `ionization` | partial | partial | 556 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | 510 | 0 | 0 | 46 |
-| `ionization/private/mod_ionization.f90` | `ionization` | partial | partial | 237 | 8 | 1 | 6 | 1 | 0 / 0 | 10 | 174 | 7 | 0 | 46 |
+| `ionization/private/ion_tables_eval.f90` | `ionization` | kernel_reference_vectors | kernel_reference_vectors | 576 | 8 | 8 | 0 | 0 | 8 / 0 | 530 | 0 | 0 | 0 | 46 |
+| `ionization/private/ion_tables_load.f90` | `ionization` | partial | partial | 556 | 14 | 3 | 11 | 0 | 3 / 0 | 112 | 398 | 0 | 0 | 46 |
+| `ionization/private/mod_ionization.f90` | `ionization` | kernel_reference_vectors | kernel_reference_vectors | 237 | 8 | 7 | 0 | 1 | 7 / 0 | 184 | 0 | 7 | 0 | 46 |
 | `ionization/public/ionization_def.f90` | `ionization` | partial | - | 172 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 51 | 0 | 121 |
-| `ionization/public/ionization_lib.f90` | `ionization` | partial | partial | 92 | 5 | 0 | 3 | 1 | 0 / 0 | 0 | 37 | 9 | 4 | 42 |
+| `ionization/public/ionization_lib.f90` | `ionization` | partial | partial | 92 | 5 | 2 | 1 | 1 | 2 / 0 | 22 | 15 | 9 | 4 | 42 |
 | `kap/private/condint.f90` | `kap` | partial | partial | 449 | 5 | 1 | 4 | 0 | 0 / 0 | 45 | 355 | 0 | 0 | 49 |
 | `kap/private/cubic_interpolator.f90` | `kap` | partial | partial | 185 | 5 | 1 | 4 | 0 | 0 / 0 | 5 | 125 | 0 | 0 | 55 |
 | `kap/private/kap_aesopus.f90` | `kap` | partial | partial | 608 | 9 | 5 | 3 | 1 | 0 / 0 | 458 | 90 | 4 | 0 | 56 |

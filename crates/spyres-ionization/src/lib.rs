@@ -50,19 +50,21 @@ pub mod typical_charge;
 
 use std::error::Error;
 use std::fmt::{self, Debug, Display};
-use std::ops::{Add, Div, Mul, Sub};
+use std::ops::{Add, Div, Mul, Neg, Sub};
 
 pub use spyres_autodiff::DualOrder1;
 use spyres_math::{cospi, log10, pow};
 
 pub use fe56_he4::{
-    eval_charge_of_fe56_in_he4, Fe56He4Table, PARALLEL_ZONE_THRESHOLD,
+    eval_charge_of_fe56_in_he4, parse_float_tokens, Fe56He4Table,
+    PARALLEL_ZONE_THRESHOLD,
 };
 pub use fe56_he4_data_a::{
     LOG_NE_FE56_HE4, LOG_T_FE56_HE4, NUM_LOG_NE_FE56_HE4, NUM_LOG_T_FE56_HE4,
 };
+pub use ion_ascii::{build_table_splines, ion_table_filename};
 pub use ion_table::eval_ionization;
-pub use ion_table_load::IonTableGrid;
+pub use ion_table_load::{build_ion_axis, IonTableGrid};
 pub use potentials_data::{IONIZATION_POTENTIALS, MAX_TYPICAL_CHARGE_Z};
 pub use typical_charge::{
     chi_effective, chi_info, eval_typical_charge, get_typical_charge,
@@ -137,6 +139,51 @@ impl Display for IonError {
 
 impl Error for IonError {}
 
+impl IonError {
+    /// Returns the MESA `ierr` error code corresponding to this error.
+    #[must_use]
+    pub fn mesa_ierr(&self) -> i32 {
+        match self {
+            IonError::InvalidInput { detail, .. } => {
+                if detail.starts_with("either T") {
+                    -2
+                } else if detail.starts_with("either Rho") {
+                    -3
+                } else {
+                    -1
+                }
+            }
+            IonError::Interp { .. } => 1,
+            _ => -1,
+        }
+    }
+}
+
+/// Converts a finite `f64` via IEEE/x86 `cvttsd2si` truncation into `i32`,
+/// returning `i32::MIN` for non-finite or out-of-range inputs (`#108`).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn fortran_cvttsd2si(pos: f64) -> i32 {
+    if !pos.is_finite() {
+        return i32::MIN;
+    }
+    let truncated = pos.trunc();
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&truncated) {
+        truncated as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// Matches gfortran `floor(pos)` (`cvttsd2si` + `sbb $0` on borrow/unordered).
+pub(crate) fn fortran_floor_i32(pos: f64) -> i32 {
+    let raw = fortran_cvttsd2si(pos);
+    if !pos.is_finite() || raw == i32::MIN || pos < f64::from(raw) {
+        raw.wrapping_sub(1)
+    } else {
+        raw
+    }
+}
+
 /// Trait abstracting over primal IEEE-754 scalars (`f64`) and first-order
 /// forward-mode dual numbers ([`DualOrder1<N>`]) for ionization kernels.
 pub trait IonScalar:
@@ -147,6 +194,7 @@ pub trait IonScalar:
     + Sub<Output = Self>
     + Mul<Output = Self>
     + Div<Output = Self>
+    + Neg<Output = Self>
 {
     /// Embed a constant `f64` scalar with zero derivatives.
     #[must_use]
