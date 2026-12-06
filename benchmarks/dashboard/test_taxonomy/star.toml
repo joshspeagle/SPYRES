@@ -37,6 +37,25 @@ module = "star"
 kind = "oracle"
 provenance = "tests/fixtures/golden/rsp/{crossing_5m_26_4_1.tsv,7B_2nd_crossing_26_4_1.data} (#5, #141)"
 
+[[tests.oracles]]
+reference = "tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_fixtures.toml"
+precision = "print"
+tolerance = "5e-6"
+routines = [
+  "star/private/rsp.f90::build_rsp_model",
+  "star/private/rsp_build.f90::do_rsp_build",
+]
+
+[[tests.oracles]]
+reference = "tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_fixtures.toml"
+precision = "print"
+tolerance = "5.0"
+routines = [
+  "interp_1d/public/interp_1d_lib.f90::interpolate_vector_pm",
+]
+
 [[tests]]
 path = "crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs"
 language = "rust"

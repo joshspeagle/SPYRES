@@ -5,7 +5,7 @@
 
 mod ecapture_hex;
 mod mesa_26_4_1_oracles;
-mod rates_161_parity;
+mod rates_161_upstream_derived;
 mod rates_golden;
 mod reaclib_handle_coverage;
 mod special_weak_rates;

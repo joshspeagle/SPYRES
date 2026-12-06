@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Issue `#161` MESA `26.4.1` `ecapture` derivative wiring, guard parity, and
+//! Issue `#161` MESA `26.4.1` `ecapture` derivative wiring, guard checks, and
 //! zero-`$MESA_DIR` target-suite network tests for `spyres-net`.
 
 #![forbid(unsafe_code)]
