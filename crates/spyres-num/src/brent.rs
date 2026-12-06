@@ -18,162 +18,48 @@
 //!
 //! # Finiteness & Bracketing Guarantees
 //!
-//! - All routines validate that input bounds and evaluated function values are
-//!   finite IEEE-754 `f64` numbers (`is_finite()`), returning
-//!   [`NumError::NonFiniteValue`] or [`NumError::InvalidParameter`] immediately
-//!   if `NaN` or `Inf` is encountered.
-//! - [`brent_safe_zero`] maintains an enclosing sign-change bracket at every
-//!   iteration and falls back to bisection whenever a secant or inverse
-//!   quadratic step jumps outside the bracket or contracts too slowly.
+//! - [`brent_safe_zero`] forwards directly to [`eval_brent_safe_zero`]
+//!   (`num/public/num_brent.dek:163-175`), matching upstream's unbounded loop,
+//!   absent sign-change rejection, and absent finiteness checks (`#1114`).
+//! - [`brent_local_min`] and [`brent_global_min`] validate that input bounds
+//!   and evaluated objective values are finite IEEE-754 `f64` numbers
+//!   (`is_finite()`), returning [`NumError::NonFiniteValue`] or
+//!   [`NumError::InvalidParameter`] if `NaN` or `Inf` is encountered.
 
 use crate::NumError;
 
 /// Finds a root $x \in [a, b]$ of $f(x) = 0$ via Brent's (1973) inverse
-/// quadratic, secant, and bisection algorithm (`eval_brent_safe_zero`).
+/// quadratic, secant, and bisection algorithm (`num/public/num_brent.dek:163-175`).
 ///
-/// Stops when the bracket half-width satisfies $|m| \le 2 \epsilon |x| + t$ or
-/// $|f(x)| \le \epsilon_y$. Optional endpoint function values `df_a` and `df_b`
-/// avoid redundant evaluations when already known by the caller.
+/// Takes pre-evaluated endpoint values `fa = f(a)` and `fb = f(b)` and
+/// delegates directly to [`eval_brent_safe_zero`] (matching upstream's unbounded
+/// loop, no upfront sign-change check, and no finiteness guard).
 ///
 /// # Errors
 ///
-/// Returns [`NumError::BracketingFailed`] if $f(a)$ and $f(b)$ have the same
-/// strict sign, or [`NumError::ConvergenceFailed`] if `max_iter` is exceeded.
+/// Propagates any error returned by `func` (`ierr /= 0` upstream).
 pub fn brent_safe_zero<F>(
     a: f64,
     b: f64,
     eps: f64,
     t: f64,
     epsy: f64,
-    mut func: F,
-    df_a: Option<f64>,
-    df_b: Option<f64>,
-    max_iter: usize,
+    func: F,
+    fa: f64,
+    fb: f64,
 ) -> Result<(f64, f64), NumError>
 where
     F: FnMut(f64) -> Result<f64, NumError>,
 {
-    let mut sa = a;
-    let mut sb = b;
-    let mut fa = match df_a {
-        Some(v) => v,
-        None => func(sa)?,
-    };
-    let mut fb = match df_b {
-        Some(v) => v,
-        None => func(sb)?,
-    };
-    if !sa.is_finite() || !sb.is_finite() || !fa.is_finite() || !fb.is_finite()
-    {
-        return Err(NumError::NonFiniteValue(
-            "non-finite endpoint or value in brent_safe_zero",
-        ));
-    }
-    if fa == 0.0 {
-        return Ok((sa, 0.0));
-    }
-    if fb == 0.0 {
-        return Ok((sb, 0.0));
-    }
-    if (fa > 0.0 && fb > 0.0) || (fa < 0.0 && fb < 0.0) {
-        return Err(NumError::BracketingFailed(
-            "f(a) and f(b) must have opposite signs in brent_safe_zero",
-        ));
-    }
-
-    let mut c = sa;
-    let mut fc = fa;
-    let mut e = sb - sa;
-    let mut d = e;
-    let iter_limit = if max_iter == 0 { 200 } else { max_iter };
-
-    for _iter in 0..iter_limit {
-        if fc.abs() < fb.abs() {
-            sa = sb;
-            sb = c;
-            c = sa;
-            fa = fb;
-            fb = fc;
-            fc = fa;
-        }
-        let tol = 2.0 * eps * sb.abs() + t;
-        let m = 0.5 * (c - sb);
-        if m.abs() <= tol || fb == 0.0 {
-            return Ok((sb, fb));
-        }
-        // Choose bisection if previous step was too small or did not improve
-        if e.abs() < tol || fa.abs() <= fb.abs() {
-            e = m;
-            d = e;
-        } else {
-            let s = fb / fa;
-            // Secant step when only two distinct points are available;
-            // inverse quadratic interpolation when sa, sb, c are all distinct.
-            // Reproduces `num/private/mod_brent.f90:653` at tag 26.4.1, which
-            // multiplies by initial endpoint `a` rather than `q0` (deferred bug #194).
-            let (mut p, mut q) = if sa == c {
-                (2.0 * m * s, 1.0 - s)
-            } else {
-                let q0 = fa / fc;
-                let r = fb / fc;
-                (
-                    s * (2.0 * m * a * (q0 - r) - (sb - sa) * (r - 1.0)),
-                    (q0 - 1.0) * (r - 1.0) * (s - 1.0),
-                )
-            };
-            if p > 0.0 {
-                q = -q;
-            } else {
-                p = -p;
-            }
-            let s_old = e;
-            e = d;
-            if 2.0 * p < 3.0 * m * q - (tol * q).abs()
-                && p < (0.5 * s_old * q).abs()
-            {
-                d = p / q;
-            } else {
-                e = m;
-                d = e;
-            }
-        }
-        sa = sb;
-        fa = fb;
-        if d.abs() > tol {
-            sb += d;
-        } else if m > 0.0 {
-            sb += tol;
-        } else {
-            sb -= tol;
-        }
-        fb = func(sb)?;
-        if !fb.is_finite() {
-            return Err(NumError::NonFiniteValue(
-                "non-finite function value in brent_safe_zero",
-            ));
-        }
-        if fb.abs() < epsy {
-            return Ok((sb, fb));
-        }
-        if (fb > 0.0 && fc > 0.0) || (fb <= 0.0 && fc <= 0.0) {
-            c = sa;
-            fc = fa;
-            e = sb - sa;
-            d = e;
-        }
-    }
-    Err(NumError::ConvergenceFailed(
-        "brent_safe_zero exceeded max_iter",
-    ))
+    eval_brent_safe_zero(a, b, eps, t, epsy, func, fa, fb)
 }
 
 /// `eval_brent_safe_zero` as upstream writes it
 /// (`num/private/mod_brent.f90:513-705`): Brent's zero on the change-of-sign
 /// interval `[a, b]` with the caller's `fa_in = f(a)` and `fb_in = f(b)`.
 ///
-/// Unlike [`brent_safe_zero`], this adds nothing to upstream: no iteration
-/// cap (the loop at `:615` is an unbounded `do`), no finiteness tests and no
-/// check that `fa_in` and `fb_in` differ in sign. It stops when
+/// No iteration cap (the loop at `:615` is an unbounded `do`), no finiteness
+/// tests, and no check that `fa_in` and `fb_in` differ in sign. It stops when
 /// `abs(m) <= tol`, `fb == 0` or `abs(fb) < epsy`, and returns `(sb, fb)`.
 /// The interpolation keeps upstream's `a` in place of `q` (`:653`, #194).
 ///

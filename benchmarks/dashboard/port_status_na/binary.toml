@@ -124,7 +124,7 @@ routine = "write_binary_terminal_header"
 parent = ""
 first = 30
 last = 37
-category = "fortran_io"
+category = "terminal_output"
 reason = "Guards and emits MESA formatted ASCII binary terminal table headers omitted by SPYRES (matches star/private/do_one_utils.f90)."
 
 [[na]]
@@ -133,7 +133,7 @@ routine = "do_show_binary_log_description"
 parent = ""
 first = 40
 last = 91
-category = "fortran_io"
+category = "terminal_output"
 reason = "Prints explanatory binary terminal column descriptions to Fortran stdout (matches star/private/do_one_utils.f90::do_show_log_description)."
 
 [[na]]
@@ -142,7 +142,7 @@ routine = "do_show_binary_terminal_header"
 parent = ""
 first = 94
 last = 99
-category = "fortran_io"
+category = "terminal_output"
 reason = "Writes binary terminal column headers to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
 
 [[na]]
@@ -151,7 +151,7 @@ routine = "output_binary_terminal_header"
 parent = ""
 first = 102
 last = 123
-category = "fortran_io"
+category = "terminal_output"
 reason = "Formats multi-line ASCII binary terminal header tables onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
 
 [[na]]
@@ -160,7 +160,7 @@ routine = "do_binary_terminal_summary"
 parent = ""
 first = 126
 last = 133
-category = "fortran_io"
+category = "terminal_output"
 reason = "Writes per-step binary terminal summary lines to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
 
 [[na]]
@@ -169,7 +169,7 @@ routine = "output_binary_terminal_summary"
 parent = ""
 first = 136
 last = 369
-category = "fortran_io"
+category = "terminal_output"
 reason = "Formats 3-line ASCII binary terminal step summaries onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
 
 [[na]]

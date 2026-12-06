@@ -57,6 +57,25 @@ module = "star"
 kind = "oracle"
 provenance = "SPYRES_PULSE_TAP_DIR & star/private/pulse_gyre.f90 (MESA 26.4.1 pulse_export_tap captures, #491)"
 
+[[tests.oracles]]
+reference = "mesa_pulse_export:mesa_pulse_export/astero/fast_from_file/call_0001.dump"
+precision = "print"
+tolerance = "1e-16"
+routines = [
+  "star/private/pulse_gyre.f90::get_gyre_data",
+  "star/private/pulse_gyre.f90::store_point_data_ctr",
+  "star/private/pulse_gyre.f90::store_point_data_env",
+  "star/private/pulse_gyre.f90::write_gyre_data",
+  "star/private/pulse_fgong.f90::get_fgong_data",
+  "star/private/pulse_fgong.f90::store_point_data_ctr",
+  "star/private/pulse_fgong.f90::store_point_data_env",
+  "star/private/pulse_fgong.f90::write_fgong_data",
+  "star/private/pulse_osc.f90::get_osc_data",
+  "star/private/pulse_osc.f90::store_point_data_ctr",
+  "star/private/pulse_osc.f90::store_point_data_env",
+  "star/private/pulse_osc.f90::write_osc_data",
+]
+
 [[tests]]
 path = "crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs"
 language = "rust"

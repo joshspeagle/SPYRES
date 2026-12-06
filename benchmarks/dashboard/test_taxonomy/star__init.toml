@@ -17,8 +17,7 @@ kind = "invariant"
 path = "crates/spyres-star/tests/init_relax/pre_ms_build_422.rs"
 language = "rust"
 module = "star"
-kind = "oracle"
-provenance = "MESA 26.4.1 star/private/pre_ms_model.f90:34-288 & star/test_suite/make_zams IEEE-754 hex zone oracle (#422)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-star/tests/init_relax/relax_154_parity.rs"
@@ -26,6 +25,14 @@ language = "rust"
 module = "star"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/relax_154_oracles/samples/create_initial_model_pp_and_cno_extras.sample, benchmarks/fortran_mesa/relax_154_oracles/samples/make_brown_dwarf_basic_net.sample, benchmarks/fortran_mesa/relax_154_oracles/samples/pre_ms_15m_dynamo.sample (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1; #154, #595)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/relax_154_oracles/samples/pre_ms_15m_dynamo.sample"
+recipe = "benchmarks/fortran_mesa/relax_154_oracles/run_relax154_oracles.py"
+precision = "exact"
+routines = [
+  "star/private/pre_ms_model.f90::pre_ms_f",
+]
 
 [[tests]]
 path = "crates/spyres-star/tests/init_relax/relax_comp_parity.rs"
@@ -50,8 +57,7 @@ kind = "invariant"
 path = "crates/spyres-star/tests/init_relax/relax_z_y.rs"
 language = "rust"
 module = "star"
-kind = "oracle"
-provenance = "MESA 26.4.1 star/private/relax.f90:3536-3873 relax_initial_Z / relax_initial_Y IEEE-754 hex zone oracles (#422)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-star/tests/init_relax/zams_360.rs"

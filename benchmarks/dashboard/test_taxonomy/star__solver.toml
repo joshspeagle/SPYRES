@@ -89,6 +89,22 @@ module = "star"
 kind = "oracle"
 provenance = "MESA 26.4.1 eos/private/eosdt_eval.f90 & neu/private/mod_neu.f90 microphysics IEEE-754 hex oracles (#161)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/eos_pgas_ion_oracles.toml"
+precision = "exact"
+consts = [
+  "OPAL_SCVH_SOLAR_1EM2_1E5_EOS",
+  "OPAL_SCVH_SOLAR_1EM2_1E5_DDXA",
+  "FREE_EOS_SOLAR_1EM2_1E6_EOS",
+  "FREE_EOS_SOLAR_1EM2_1E6_DDXA",
+]
+routines = [
+  "eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt",
+  "eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt",
+  "eos/private/eosdt_eval.f90::get1_for_eosdt",
+]
+
 [[tests]]
 path = "crates/spyres-star/tests/micro/eos_wd_aux_parity.rs"
 language = "rust"

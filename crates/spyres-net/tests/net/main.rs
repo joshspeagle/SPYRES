@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod approx21_735;
-mod burn_161_parity;
+mod burn_161_upstream_derived;
 mod burn_simpr_161;
 mod case_nets_w1;
 mod ecapture_161;

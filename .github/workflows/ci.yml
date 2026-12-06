@@ -279,9 +279,9 @@ jobs:
           python scripts/docs/brand.py --check
           python scripts/dashboard/build_routine_table.py --check
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            spyres dashboard check --no-outputs --base-ref "origin/${{ github.base_ref }}"
+            spyres dashboard check --base-ref "origin/${{ github.base_ref }}"
           else
-            spyres dashboard check --no-outputs
+            spyres dashboard check
           fi
 
       - name: Build diagnostic figures, MkDocs site, and verify snippets
