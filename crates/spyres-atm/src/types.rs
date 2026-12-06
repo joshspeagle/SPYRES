@@ -161,7 +161,7 @@ impl AtmTTauOpacity {
     /// # Errors
     /// Returns [`AtmError::InvalidOption`] if `name` is not `'fixed'`, `'iterated'`, or `'varying'`.
     pub fn from_name(name: &str) -> Result<Self, AtmError> {
-        match name.trim() {
+        match name.trim_end_matches(' ') {
             "fixed" => Ok(Self::Fixed),
             "iterated" => Ok(Self::Iterated),
             "varying" => Ok(Self::Varying),
@@ -191,7 +191,7 @@ impl AtmTTauOpacity {
 /// # Errors
 /// Returns [`AtmError::InvalidOption`] if `name` is not one of the four upstream $T(\tau)$ relations.
 pub fn get_t_tau_id(name: &str) -> Result<i32, AtmError> {
-    match name.trim() {
+    match name.trim_end_matches(' ') {
         "Eddington" => Ok(ATM_T_TAU_EDDINGTON),
         "solar_Hopf" => Ok(ATM_T_TAU_SOLAR_HOPF),
         "Krishna_Swamy" => Ok(ATM_T_TAU_KRISHNA_SWAMY),
@@ -210,7 +210,7 @@ pub fn get_t_tau_id(name: &str) -> Result<i32, AtmError> {
 /// # Errors
 /// Returns [`AtmError::InvalidOption`] if `name` is not one of the seven upstream table names.
 pub fn get_table_id(name: &str) -> Result<i32, AtmError> {
-    match name.trim() {
+    match name.trim_end_matches(' ') {
         "tau_100" => Ok(ATM_TABLE_TAU_100),
         "tau_10" => Ok(ATM_TABLE_TAU_10),
         "tau_1" => Ok(ATM_TABLE_TAU_1),

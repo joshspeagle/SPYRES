@@ -4,7 +4,7 @@
 //!
 //! Parses `benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv`
 //! (captured directly against compiled MESA `r26.4.1` `libatm.a` + `libeos.a` +
-//! `libkap.a` + `CRMATH` with `skip_partials = .false.`) and verifies all `234`
+//! `libkap.a` + `CRMATH` with `skip_partials = .false.`) and verifies all `525`
 //! rows under `NumericsMode::Strict`, plus centered finite-difference partial
 //! verification and loud error handling for `F2-23`.
 
@@ -25,12 +25,15 @@ use std::fs;
 use std::path::PathBuf;
 
 use spyres_atm::{
-    atm_teff, eval_e2, eval_irradiated, eval_paczynski_gradr, eval_t_tau,
-    eval_t_tau_atm, eval_t_tau_dq_dtau, eval_table, eval_table_atm,
+    atm_black_body_t, atm_l, atm_teff, build_t_tau_uniform,
+    build_t_tau_varying, eval_e2, eval_irradiated, eval_paczynski_gradr,
+    eval_t_tau, eval_t_tau_atm, eval_t_tau_dq_dtau, eval_t_tau_uniform,
+    eval_t_tau_varying, eval_table, eval_table_atm, eval_teff_g,
     get_t_tau_base, get_t_tau_id, get_table_alfa_beta, get_table_base,
-    get_table_id, radiation_pressure, AtmEosCallbackResult, AtmError,
-    AtmKapCallbackResult, AtmTTauOpacity, ATM_TABLE_PHOTOSPHERE,
-    ATM_TABLE_TAU_100,
+    get_table_id, get_table_values, radiation_pressure, AtmEosCallbackResult,
+    AtmError, AtmKapCallbackResult, AtmTTauOpacity, ATM_DELTA_R, ATM_GRADR,
+    ATM_LND, ATM_LNP, ATM_LNT, ATM_TABLE_PHOTOSPHERE, ATM_TABLE_TAU_100,
+    ATM_TAU, ATM_T_TAU_EDDINGTON,
 };
 use spyres_chem::NuclideCatalog;
 use spyres_const::{LN10, LSUN, MSUN, RSUN, STANDARD_CGRAV};
@@ -57,6 +60,9 @@ fn decode_hex_f64(hex_tok: &str) -> f64 {
 }
 
 fn ulp_distance(a: f64, b: f64) -> u64 {
+    if a.is_nan() && b.is_nan() {
+        return 0;
+    }
     if a == 0.0 && b == 0.0 {
         return 0;
     }
@@ -239,7 +245,7 @@ fn test_atm_oracles_bundle_records_mesa_26_4_1_provenance_and_hygiene() {
 }
 
 #[test]
-fn test_all_234_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
+fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
     let path = oracles_dir().join("mesa_26_4_1_atm_oracles.tsv");
     let text = fs::read_to_string(&path).expect("read atm oracle TSV");
 
@@ -270,10 +276,12 @@ fn test_all_234_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
             .insert(cols[8].trim().to_string(), decode_hex_f64(cols[9]));
         row_count += 1;
     }
-    assert_eq!(row_count, 234, "expected 234 atm oracle rows");
+    assert_eq!(row_count, 525, "expected 525 atm oracle rows");
+    let mut consumed_rows = 0_usize;
 
     with_numerics_mode(NumericsMode::Strict, || {
         for (key, outs) in &groups {
+            consumed_rows += outs.len();
             let v1 = f64::from_bits(key.in_bits[0]);
             let v2 = f64::from_bits(key.in_bits[1]);
             let v3 = f64::from_bits(key.in_bits[2]);
@@ -376,35 +384,14 @@ fn test_all_234_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
 
                     for (name, got) in pairs {
                         let expected = outs[name];
-                        if op_mode == "fixed" || op_mode == "iterated" {
-                            assert_eq!(
-                                ulp_distance(got, expected),
-                                0,
-                                "t_tau_atm {} {name} nonzero ULP: got={got:.17e} expected={expected:.17e}",
-                                key.label
-                            );
-                        } else {
-                            // `varying` integrates `dP/dtau` via adaptive `dopri5`
-                            // and finite-differences `lnP` in `ln Teff`.
-                            match name {
-                                "lnT" | "dlnT_dL" | "dlnT_dlnR"
-                                | "dlnT_dlnM" | "dlnT_dlnkap"
-                                | "dlnP_dlnkap" | "kap" => {
-                                    assert_eq!(
-                                        ulp_distance(got, expected),
-                                        0,
-                                        "varying {} {name} nonzero ULP",
-                                        key.label
-                                    );
-                                }
-                                "lnP" => assert_unfloored_rel_close(
-                                    got, expected, 5.0e-12, &key.label,
-                                ),
-                                _ => assert_unfloored_rel_close(
-                                    got, expected, 1.0e-7, &key.label,
-                                ),
-                            }
-                        }
+                        assert_eq!(
+                            ulp_distance(got, expected),
+                            0,
+                            "t_tau_atm {} {name} nonzero ULP: got={got:#018x} ({got:.17e}) expected={expected:#018x} ({expected:.17e})",
+                            key.label,
+                            got = got.to_bits(),
+                            expected = expected.to_bits(),
+                        );
                     }
                 }
                 "table" => {
@@ -574,10 +561,430 @@ fn test_all_234_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         );
                     }
                 }
+                "atm_lib" => {
+                    let got = match key.label.as_str() {
+                        "atm_Teff" => ("Teff", atm_teff(v1, v2)),
+                        "atm_L" => ("L", atm_l(v1, v2)),
+                        "atm_black_body_T" => ("T", atm_black_body_t(v1, v2)),
+                        other => panic!("unexpected atm_lib case {other}"),
+                    };
+                    assert_eq!(
+                        ulp_distance(got.1, outs[got.0]),
+                        0,
+                        "atm_lib {} nonzero ULP",
+                        key.label
+                    );
+                }
+                "teff_g" => {
+                    let (got_teff, got_g) = eval_teff_g(v1, v2, v3, v4);
+                    assert_eq!(ulp_distance(got_teff, outs["Teff"]), 0);
+                    assert_eq!(ulp_distance(got_g, outs["g"]), 0);
+                }
+                "e2_edge" => {
+                    let (e2_val, de2_val) = eval_e2(v1).expect("eval_e2");
+                    assert_eq!(outs["ierr"], 0.0);
+                    assert_eq!(
+                        ulp_distance(e2_val, outs["e2"]),
+                        0,
+                        "e2_edge {} e2 nonzero ULP: got={:#018x} exp={:#018x}",
+                        key.label,
+                        e2_val.to_bits(),
+                        outs["e2"].to_bits(),
+                    );
+                    assert_eq!(
+                        ulp_distance(de2_val, outs["de2_dx"]),
+                        0,
+                        "e2_edge {} de2_dx nonzero ULP: got={:#018x} exp={:#018x}",
+                        key.label,
+                        de2_val.to_bits(),
+                        outs["de2_dx"].to_bits(),
+                    );
+                }
+                "gtv" => {
+                    assert_eq!(outs["ierr"], 0.0);
+                    let tid = v1.round() as i32;
+                    let (pgas, dpgas_teff, dpgas_logg, tt, dt_teff, dt_logg) =
+                        get_table_values(tid, v2, v3, v4)
+                            .expect("get_table_values");
+                    let pairs = [
+                        ("Pgas", pgas),
+                        ("dPgas_dTeff", dpgas_teff),
+                        ("dPgas_dlogg", dpgas_logg),
+                        ("T", tt),
+                        ("dT_dTeff", dt_teff),
+                        ("dT_dlogg", dt_logg),
+                    ];
+                    for (name, got) in pairs {
+                        assert_eq!(
+                            ulp_distance(got, outs[name]),
+                            0,
+                            "gtv {} {name} nonzero ULP: got={:#018x} exp={:#018x}",
+                            key.label,
+                            got.to_bits(),
+                            outs[name].to_bits(),
+                        );
+                    }
+                }
+                "table_ab_edge" => {
+                    assert_eq!(outs["ierr"], 0.0);
+                    let (alfa, beta) = get_table_alfa_beta(
+                        v1,
+                        v2,
+                        v3,
+                        v4,
+                        v5,
+                        ATM_TABLE_TAU_100,
+                    )
+                    .expect("get_table_alfa_beta edge");
+                    assert_eq!(
+                        ulp_distance(alfa, outs["alfa"]),
+                        0,
+                        "table_ab_edge {} alfa nonzero ULP: got={:#018x} exp={:#018x}",
+                        key.label,
+                        alfa.to_bits(),
+                        outs["alfa"].to_bits(),
+                    );
+                    assert_eq!(
+                        ulp_distance(beta, outs["beta"]),
+                        0,
+                        "table_ab_edge {} beta nonzero ULP: got={:#018x} exp={:#018x}",
+                        key.label,
+                        beta.to_bits(),
+                        outs["beta"].to_bits(),
+                    );
+                }
+                "build_uniform" => {
+                    if key.label != "edd_solar" {
+                        continue;
+                    }
+                    assert_eq!(outs["ierr"], 0.0);
+                    let raw_npts = outs["npts"];
+                    assert!(
+                        raw_npts.is_finite()
+                            && raw_npts.fract() == 0.0
+                            && raw_npts >= 0.0,
+                        "expected non-negative exact integer npts, got {raw_npts}"
+                    );
+                    let exp_npts =
+                        usize::try_from(raw_npts as i64).expect("npts >= 0");
+                    let (cid, xa) = solar_species_and_xa(0.70, 0.02);
+                    let teff = atm_teff(v2, v3);
+                    let st = build_t_tau_uniform(
+                        v1,
+                        v2,
+                        v3,
+                        teff,
+                        v4,
+                        STANDARD_CGRAV,
+                        v5,
+                        1.0,
+                        1.0e-2,
+                        ATM_T_TAU_EDDINGTON,
+                        make_eos_proc(cid, xa),
+                        1.0e-5,
+                        0.25,
+                    )
+                    .expect("build_t_tau_uniform");
+                    let npts = st.points.len();
+                    assert_eq!(npts, exp_npts, "build_uniform npts");
+                    let idx_mid = npts.div_ceil(2) - 1;
+                    for (pt_lbl, pt) in [
+                        ("outmost", &st.points[0]),
+                        ("mid", &st.points[idx_mid]),
+                        ("inmost", &st.points[npts - 1]),
+                    ] {
+                        let pt_key = GroupKey {
+                            section: "build_uniform".to_string(),
+                            label: pt_lbl.to_string(),
+                            in_bits: [0; 5],
+                        };
+                        let pt_outs = &groups[&pt_key];
+                        for (name, col) in [
+                            ("tau", ATM_TAU),
+                            ("lnT", ATM_LNT),
+                            ("lnP", ATM_LNP),
+                            ("lnd", ATM_LND),
+                            ("delta_r", ATM_DELTA_R),
+                            ("gradr", ATM_GRADR),
+                        ] {
+                            assert_eq!(
+                                ulp_distance(pt[col], pt_outs[name]),
+                                0,
+                                "build_uniform {pt_lbl} {name} nonzero ULP: got={:#018x} exp={:#018x}",
+                                pt[col].to_bits(),
+                                pt_outs[name].to_bits(),
+                            );
+                        }
+                    }
+                }
+                "build_varying" => {
+                    if key.label != "edd_solar" {
+                        continue;
+                    }
+                    assert_eq!(outs["ierr"], 0.0);
+                    let raw_npts = outs["npts"];
+                    assert!(
+                        raw_npts.is_finite()
+                            && raw_npts.fract() == 0.0
+                            && raw_npts >= 0.0,
+                        "expected non-negative exact integer npts, got {raw_npts}"
+                    );
+                    let exp_npts =
+                        usize::try_from(raw_npts as i64).expect("npts >= 0");
+                    let (cid, xa) = solar_species_and_xa(0.70, 0.02);
+                    let teff = atm_teff(LSUN, RSUN);
+                    let st = build_t_tau_varying(
+                        v1,
+                        LSUN,
+                        RSUN,
+                        teff,
+                        MSUN,
+                        STANDARD_CGRAV,
+                        v2,
+                        v3,
+                        ATM_T_TAU_EDDINGTON,
+                        make_eos_proc(cid.clone(), xa.clone()),
+                        make_kap_proc(
+                            cid,
+                            xa,
+                            0.02,
+                            KapLowTOption::LowTFa05Gs98,
+                        ),
+                        v4,
+                        v5,
+                    )
+                    .expect("build_t_tau_varying");
+                    let npts = st.points.len();
+                    assert_eq!(npts, exp_npts, "build_varying npts");
+                    let idx_mid = npts.div_ceil(2) - 1;
+                    for (pt_lbl, pt) in [
+                        ("outmost", &st.points[0]),
+                        ("mid", &st.points[idx_mid]),
+                        ("inmost", &st.points[npts - 1]),
+                    ] {
+                        let pt_key = GroupKey {
+                            section: "build_varying".to_string(),
+                            label: pt_lbl.to_string(),
+                            in_bits: [0; 5],
+                        };
+                        let pt_outs = &groups[&pt_key];
+                        for (name, col) in [
+                            ("tau", ATM_TAU),
+                            ("lnT", ATM_LNT),
+                            ("lnP", ATM_LNP),
+                            ("lnd", ATM_LND),
+                            ("delta_r", ATM_DELTA_R),
+                            ("gradr", ATM_GRADR),
+                        ] {
+                            assert_eq!(
+                                ulp_distance(pt[col], pt_outs[name]),
+                                0,
+                                "build_varying {pt_lbl} {name} nonzero ULP: got={:#018x} exp={:#018x}",
+                                pt[col].to_bits(),
+                                pt_outs[name].to_bits(),
+                            );
+                        }
+                    }
+                }
+                "edge_status" => {
+                    let (cid, xa) = solar_species_and_xa(0.70, 0.02);
+                    match key.label.as_str() {
+                        "table_l_nan" | "table_teff_zero" | "table_z_neg" => {
+                            assert_eq!(outs["ierr"], 0.0);
+                            let out = eval_table(
+                                v1,
+                                v2,
+                                v3,
+                                STANDARD_CGRAV,
+                                ATM_TABLE_TAU_100,
+                                v4,
+                                true,
+                                v5,
+                            )
+                            .expect(&key.label);
+                            assert_eq!(
+                                ulp_distance(out.ln_p, outs["lnP"]),
+                                0,
+                                "{} lnP",
+                                key.label
+                            );
+                            assert_eq!(
+                                ulp_distance(out.ln_t, outs["lnT"]),
+                                0,
+                                "{} lnT",
+                                key.label
+                            );
+                        }
+                        "table_cgrav_zero" => {
+                            assert_eq!(outs["ierr"], 0.0);
+                            let out = eval_table(
+                                v1,
+                                v2,
+                                v3,
+                                v4,
+                                ATM_TABLE_TAU_100,
+                                0.02,
+                                true,
+                                v5,
+                            )
+                            .expect("table_cgrav_zero");
+                            assert_eq!(ulp_distance(out.ln_p, outs["lnP"]), 0);
+                            assert_eq!(ulp_distance(out.ln_t, outs["lnT"]), 0);
+                        }
+                        "build_uniform_dlogtau_nan" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let res = build_t_tau_uniform(
+                                v1,
+                                v2,
+                                v3,
+                                atm_teff(v2, v3),
+                                v4,
+                                STANDARD_CGRAV,
+                                0.35,
+                                1.0,
+                                1.0e-4,
+                                ATM_T_TAU_EDDINGTON,
+                                make_eos_proc(cid, xa),
+                                1.0e-4,
+                                v5,
+                            );
+                            assert!(res.is_err());
+                        }
+                        "uniform_tau_nan" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let res = eval_t_tau_uniform(
+                                v1,
+                                v2,
+                                v3,
+                                v4,
+                                STANDARD_CGRAV,
+                                0.35,
+                                1.0,
+                                ATM_T_TAU_EDDINGTON,
+                                make_eos_proc(cid.clone(), xa.clone()),
+                                make_kap_proc(
+                                    cid,
+                                    xa,
+                                    0.02,
+                                    KapLowTOption::LowTFa05Gs98,
+                                ),
+                                1.0e-4,
+                                0,
+                                true,
+                                v5,
+                            );
+                            assert!(res.is_err());
+                        }
+                        "uniform_errtol_zero" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let res = eval_t_tau_uniform(
+                                v1,
+                                v2,
+                                v3,
+                                v4,
+                                STANDARD_CGRAV,
+                                0.35,
+                                1.0,
+                                ATM_T_TAU_EDDINGTON,
+                                make_eos_proc(cid.clone(), xa.clone()),
+                                make_kap_proc(
+                                    cid,
+                                    xa,
+                                    0.02,
+                                    KapLowTOption::LowTFa05Gs98,
+                                ),
+                                0.0,
+                                10,
+                                true,
+                                v5,
+                            );
+                            assert!(res.is_err());
+                        }
+                        "varying_errtol_zero" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let res = eval_t_tau_varying(
+                                v1,
+                                v2,
+                                v3,
+                                v4,
+                                STANDARD_CGRAV,
+                                ATM_T_TAU_EDDINGTON,
+                                make_eos_proc(cid.clone(), xa.clone()),
+                                make_kap_proc(
+                                    cid,
+                                    xa,
+                                    0.02,
+                                    KapLowTOption::LowTFa05Gs98,
+                                ),
+                                0.0,
+                                100,
+                                true,
+                                atm_teff(v2, v3),
+                            );
+                            assert!(res.is_err());
+                        }
+                        "build_varying_lnp_nan" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let res = build_t_tau_varying(
+                                v1,
+                                v2,
+                                v3,
+                                atm_teff(v2, v3),
+                                v4,
+                                STANDARD_CGRAV,
+                                v5,
+                                1.0e-4,
+                                ATM_T_TAU_EDDINGTON,
+                                make_eos_proc(cid.clone(), xa.clone()),
+                                make_kap_proc(
+                                    cid,
+                                    xa,
+                                    0.02,
+                                    KapLowTOption::LowTFa05Gs98,
+                                ),
+                                1.0e-5,
+                                0.1,
+                            );
+                            assert!(res.is_err());
+                        }
+                        "irr_kapv_zero_gamma_zero" => {
+                            assert!(outs["ierr"] < 0.0);
+                            let (cid_irr, xa_irr) =
+                                solar_species_and_xa(0.70, 0.01);
+                            let res = eval_irradiated(
+                                v1,
+                                v2,
+                                v3,
+                                STANDARD_CGRAV,
+                                v4,
+                                v5,
+                                0.35,
+                                0.0,
+                                0.0,
+                                make_eos_proc(cid_irr.clone(), xa_irr.clone()),
+                                make_kap_proc(
+                                    cid_irr,
+                                    xa_irr,
+                                    0.01,
+                                    KapLowTOption::LowTFreedman11,
+                                ),
+                                1.0e-6,
+                                10,
+                                true,
+                            );
+                            assert!(res.is_err());
+                        }
+                        other => panic!("unexpected edge_status {other}"),
+                    }
+                }
                 other => panic!("unexpected atm section {other}"),
             }
         }
     });
+    assert_eq!(
+        consumed_rows, row_count,
+        "all 525 atm oracle rows must be consumed"
+    );
 }
 
 #[test]
@@ -682,8 +1089,30 @@ fn test_f2_23_invalid_options_and_callback_errors_fail_loudly() {
         })
     };
 
-    // `'iterated'` with `max_iters == 0` fails loudly.
-    let err_zero_iters = eval_t_tau_atm(
+    // `'iterated'` with `max_iters == 0` matches `atm_support.f90:309`:
+    // `atm_eval_T_tau_uniform` uses `kap_guess` cleanly without looping (`kap_proc` uncalled).
+    let (cid, xa) = solar_species_and_xa(0.70, 0.02);
+    let teff_sun = atm_teff(LSUN, RSUN);
+    let fixed_zero = eval_t_tau_atm(
+        2.0 / 3.0,
+        LSUN,
+        RSUN,
+        MSUN,
+        STANDARD_CGRAV,
+        0.4,
+        1.0,
+        "Eddington",
+        "fixed",
+        make_eos_proc(cid.clone(), xa.clone()),
+        bad_kap,
+        1.0e-6,
+        0,
+        500,
+        false,
+        teff_sun,
+    )
+    .expect("eval_t_tau_atm fixed");
+    let iter_zero = eval_t_tau_atm(
         2.0 / 3.0,
         LSUN,
         RSUN,
@@ -693,18 +1122,18 @@ fn test_f2_23_invalid_options_and_callback_errors_fail_loudly() {
         1.0,
         "Eddington",
         "iterated",
-        bad_eos,
+        make_eos_proc(cid, xa),
         bad_kap,
         1.0e-6,
         0,
         500,
         false,
-        5777.0,
-    );
-    assert!(matches!(
-        err_zero_iters,
-        Err(AtmError::InvalidArgument { .. })
-    ));
+        teff_sun,
+    )
+    .expect("eval_t_tau_atm iterated with max_iters=0");
+    assert_eq!(iter_zero.ln_t.to_bits(), fixed_zero.ln_t.to_bits());
+    assert_eq!(iter_zero.ln_p.to_bits(), fixed_zero.ln_p.to_bits());
+    assert_eq!(iter_zero.kap.to_bits(), fixed_zero.kap.to_bits());
 
     // `eval_table_atm` rejects `tau_factor != 1.0`.
     let err_tau_factor = eval_table_atm(

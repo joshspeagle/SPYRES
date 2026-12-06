@@ -54,6 +54,10 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
     assert not errs
     verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
     expected_kernel_verified = {
+        "atm/private/atm_irradiated.f90",
+        "atm/private/atm_t_tau_relations.f90",
+        "atm/private/atm_table.f90",
+        "atm/public/atm_lib.f90",
         "chem/private/chem_isos_io.f90",
         "chem/private/lodders_mod.f90",
         "chem/private/nuclide_set_mod.f90",

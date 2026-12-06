@@ -16,7 +16,7 @@ use spyres_eos::{
     I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_ETA, I_GAMMA1, I_GAMMA3, I_GRAD_AD,
     I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_math::{exp, log, log10, pow};
+use spyres_math::{exp, log, log10, pow, with_numerics_mode, NumericsMode};
 
 const L_SUN_TEST: f64 = 3.828e33;
 const R_SUN_TEST: f64 = 6.957e10;
@@ -358,7 +358,7 @@ const GTV_CASES: [GtvOracleCase; 5] = [
             0x3FF0_0000_0000_0000,
             0x0000_0000_0000_0000,
         ],
-        dpgas_teff_max_ulp: 2,
+        dpgas_teff_max_ulp: 0,
     },
     GtvOracleCase {
         name: "DB_WD",
@@ -543,10 +543,10 @@ fn make_analytic_eos(
         const R_SPEC: f64 = 8.314_462_618_153_24e7 / 0.6;
         const ARAD_THIRD: f64 = 7.565_733_250_280_005e-15 / 3.0;
 
-        if ln_p < ln_p_floor {
+        if ln_p < ln_p_floor || !ln_p.is_finite() || !ln_t.is_finite() {
             return Err(AtmError::CallbackError {
                 context: "analytic_eos",
-                detail: "lnP below mock floor".to_string(),
+                detail: "non-finite or below mock floor".to_string(),
             });
         }
 
@@ -1025,91 +1025,99 @@ fn test_eval_t_tau_varying_retry_and_dispatch() {
 
 #[test]
 fn test_get_table_values_clamping_and_z_slices_parity() {
-    let z_slices: [(u64, u64, u64, u64); 4] = [
-        (
-            0x3F5D_53CD_DD6E_04C0,
-            0x412A_F387_FFFF_FFFF,
-            0xC07F_9382_D5C7_A0B7,
-            1,
-        ),
-        (
-            0x3F77_2F70_BA51_FDAE,
-            0x4121_92D4_0000_0000,
-            0xC065_17A9_23B7_3C65,
-            0,
-        ),
-        (
-            0x3F92_5460_AA64_C2F8,
-            0x4115_3308_0000_0000,
-            0xC052_0464_B396_7BB6,
-            0,
-        ),
-        (
-            0x3FAC_FB4C_E8E6_7D17,
-            0x4108_5560_0000_0001,
-            0xC04D_1B9C_FC21_AFC8,
-            2,
-        ),
-    ];
-    for (idx, (zh, pgh, dpgh, max_ulp)) in z_slices.into_iter().enumerate() {
-        let (pgas, dpgas_teff, dpgas_logg, _, _, _) = get_table_values(
-            ATM_TABLE_PHOTOSPHERE,
-            hex_to_f64(zh),
-            7.0,
-            5500.0,
-        )
-        .expect("z_slice");
-        assert_hex_ulp(&format!("ZSLICE {} Pgas", idx + 1), pgas, pgh, 0);
-        assert_hex_ulp(
-            &format!("ZSLICE {} dPgas_dTeff", idx + 1),
-            dpgas_teff,
-            dpgh,
-            max_ulp,
-        );
-        assert_hex_ulp(
-            &format!("ZSLICE {} dPgas_dlogg", idx + 1),
-            dpgas_logg,
-            0,
-            0,
-        );
-    }
+    with_numerics_mode(NumericsMode::Strict, || {
+        let z_slices: [(u64, u64, u64, u64); 4] = [
+            (
+                0x3F5D_53CD_DD6E_04C0,
+                0x412A_F387_FFFF_FFFF,
+                0xC07F_9382_D5C7_A0B7,
+                0,
+            ),
+            (
+                0x3F77_2F70_BA51_FDAE,
+                0x4121_92D4_0000_0000,
+                0xC065_17A9_23B7_3C65,
+                0,
+            ),
+            (
+                0x3F92_5460_AA64_C2F8,
+                0x4115_3308_0000_0000,
+                0xC052_0464_B396_7BB6,
+                0,
+            ),
+            (
+                0x3FAC_FB4C_E8E6_7D17,
+                0x4108_5560_0000_0001,
+                0xC04D_1B9C_FC21_AFC8,
+                0,
+            ),
+        ];
+        for (idx, (zh, pgh, dpgh, max_ulp)) in z_slices.into_iter().enumerate()
+        {
+            let (pgas, dpgas_teff, dpgas_logg, _, _, _) = get_table_values(
+                ATM_TABLE_PHOTOSPHERE,
+                hex_to_f64(zh),
+                7.0,
+                5500.0,
+            )
+            .expect("z_slice");
+            assert_hex_ulp(&format!("ZSLICE {} Pgas", idx + 1), pgas, pgh, 0);
+            assert_hex_ulp(
+                &format!("ZSLICE {} dPgas_dTeff", idx + 1),
+                dpgas_teff,
+                dpgh,
+                max_ulp,
+            );
+            assert_hex_ulp(
+                &format!("ZSLICE {} dPgas_dlogg", idx + 1),
+                dpgas_logg,
+                0,
+                0,
+            );
+        }
 
-    for case in &GTV_CASES {
-        let (pgas, dpgas_teff, dpgas_logg, temp, dtemp_teff, dtemp_logg) =
-            get_table_values(case.tid, case.z, case.logg, case.teff)
-                .expect(case.name);
-        assert_hex_ulp(
-            &format!("{} Pgas", case.name),
-            pgas,
-            case.expected[0],
-            0,
-        );
-        assert_hex_ulp(
-            &format!("{} dPgas_dTeff", case.name),
-            dpgas_teff,
-            case.expected[1],
-            case.dpgas_teff_max_ulp,
-        );
-        assert_hex_ulp(
-            &format!("{} dPgas_dlogg", case.name),
-            dpgas_logg,
-            case.expected[2],
-            0,
-        );
-        assert_hex_ulp(&format!("{} T", case.name), temp, case.expected[3], 0);
-        assert_hex_ulp(
-            &format!("{} dT_dTeff", case.name),
-            dtemp_teff,
-            case.expected[4],
-            0,
-        );
-        assert_hex_ulp(
-            &format!("{} dT_dlogg", case.name),
-            dtemp_logg,
-            case.expected[5],
-            0,
-        );
-    }
+        for case in &GTV_CASES {
+            let (pgas, dpgas_teff, dpgas_logg, temp, dtemp_teff, dtemp_logg) =
+                get_table_values(case.tid, case.z, case.logg, case.teff)
+                    .expect(case.name);
+            assert_hex_ulp(
+                &format!("{} Pgas", case.name),
+                pgas,
+                case.expected[0],
+                0,
+            );
+            assert_hex_ulp(
+                &format!("{} dPgas_dTeff", case.name),
+                dpgas_teff,
+                case.expected[1],
+                case.dpgas_teff_max_ulp,
+            );
+            assert_hex_ulp(
+                &format!("{} dPgas_dlogg", case.name),
+                dpgas_logg,
+                case.expected[2],
+                0,
+            );
+            assert_hex_ulp(
+                &format!("{} T", case.name),
+                temp,
+                case.expected[3],
+                0,
+            );
+            assert_hex_ulp(
+                &format!("{} dT_dTeff", case.name),
+                dtemp_teff,
+                case.expected[4],
+                0,
+            );
+            assert_hex_ulp(
+                &format!("{} dT_dlogg", case.name),
+                dtemp_logg,
+                case.expected[5],
+                0,
+            );
+        }
+    });
 }
 
 #[test]
@@ -1414,7 +1422,7 @@ fn test_e2_clamped_slopes_and_t_tau_dq_dtau_parity() {
 }
 
 #[test]
-fn test_invalid_table_and_e2_inputs_fail_loudly() {
+fn test_table_and_e2_edge_inputs_match_mesa_26_4_1() {
     let teff = atm_teff(L_SUN_TEST, R_SUN_TEST);
     assert!(matches!(
         get_t_tau_id("invalid_rel"),
@@ -1432,25 +1440,75 @@ fn test_invalid_table_and_e2_inputs_fail_loudly() {
         get_table_base(999),
         Err(AtmError::UnknownId { .. })
     ));
-    assert!(matches!(
-        eval_e2(f64::NAN),
-        Err(AtmError::InvalidArgument { .. })
-    ));
-    assert!(matches!(
-        eval_e2(f64::INFINITY),
-        Err(AtmError::InvalidArgument { .. })
-    ));
-    assert!(matches!(
-        get_table_values(ATM_TABLE_PHOTOSPHERE, -0.01, 4.0, 5500.0),
-        Err(AtmError::InvalidArgument { .. })
-    ));
+
+    // Upstream interp_1d/private/interp_1d_misc.f90:278-315 passes NaN
+    // through as (NaN, NaN) and clamps +Inf/-Inf to exterior domain bounds.
+    let (e2_nan, de2_nan) = eval_e2(f64::NAN).expect("eval_e2(NaN)");
+    assert!(e2_nan.is_nan() && de2_nan.is_nan());
+    let (e2_inf, de2_inf) = eval_e2(f64::INFINITY).expect("eval_e2(Inf)");
+    let (e2_x30, de2_x30) = eval_e2(30.0).expect("eval_e2(30.0)");
+    assert_eq!(e2_inf.to_bits(), e2_x30.to_bits());
+    assert_eq!(de2_inf.to_bits(), de2_x30.to_bits());
+
+    // Upstream table_atm.f90:611-642 clamps negative Z to lowest logZ = -4.0.
+    let z_neg = get_table_values(ATM_TABLE_PHOTOSPHERE, -0.01, 4.0, 5500.0)
+        .expect("get_table_values negative Z clamps");
+    let z_zero = get_table_values(ATM_TABLE_PHOTOSPHERE, 0.0, 4.0, 5500.0)
+        .expect("get_table_values zero Z clamps");
+    assert_eq!(z_neg.0.to_bits(), z_zero.0.to_bits());
+    assert_eq!(z_neg.3.to_bits(), z_zero.3.to_bits());
+
+    // Upstream interp_2d/private/bicub_db.f:2132-2134 segfaults on logg = NaN
+    // via INT(NaN); DECISIONS #43 / #1242 converts this UB to a loud CallbackError.
     assert!(matches!(
         get_table_values(ATM_TABLE_PHOTOSPHERE, 0.02, f64::NAN, 5500.0),
-        Err(AtmError::InvalidArgument { .. })
+        Err(AtmError::CallbackError { .. })
     ));
+
+    // Upstream atm_table.f90:100-178 only rejects L <= 0, R <= 0, or M <= 0;
+    // NaN L passes upfront checks and is unused when skip_partials = true.
+    let base_table = eval_table(
+        L_SUN_TEST,
+        R_SUN_TEST,
+        M_SUN_TEST,
+        CGRAV_TEST,
+        ATM_TABLE_TAU_100,
+        0.02,
+        true,
+        teff,
+    )
+    .expect("eval_table base");
+    let l_nan = eval_table(
+        f64::NAN,
+        R_SUN_TEST,
+        M_SUN_TEST,
+        CGRAV_TEST,
+        ATM_TABLE_TAU_100,
+        0.02,
+        true,
+        teff,
+    )
+    .expect("eval_table NaN L");
+    assert_eq!(l_nan.ln_p.to_bits(), base_table.ln_p.to_bits());
+    assert_eq!(l_nan.ln_t.to_bits(), base_table.ln_t.to_bits());
+
+    // Upstream atm_table.f90:100-178 + table_atm.f90:615 clamps Teff = 0.0.
+    let teff_zero = eval_table(
+        L_SUN_TEST,
+        R_SUN_TEST,
+        M_SUN_TEST,
+        CGRAV_TEST,
+        ATM_TABLE_TAU_100,
+        0.02,
+        true,
+        0.0,
+    )
+    .expect("eval_table Teff=0.0");
+    assert!(teff_zero.ln_p.is_finite() && teff_zero.ln_t.is_finite());
+
     assert!(matches!(
         eval_table(
-            f64::NAN,
+            0.0,
             R_SUN_TEST,
             M_SUN_TEST,
             CGRAV_TEST,
@@ -1461,37 +1519,29 @@ fn test_invalid_table_and_e2_inputs_fail_loudly() {
         ),
         Err(AtmError::InvalidArgument { .. })
     ));
-    assert!(matches!(
-        eval_table(
-            L_SUN_TEST,
-            R_SUN_TEST,
-            M_SUN_TEST,
-            CGRAV_TEST,
-            ATM_TABLE_TAU_100,
-            0.02,
-            true,
-            0.0,
-        ),
-        Err(AtmError::InvalidArgument { .. })
-    ));
-    assert!(matches!(
-        get_table_alfa_beta(
-            L_SUN_TEST,
-            f64::NAN,
-            R_SUN_TEST,
-            M_SUN_TEST,
-            CGRAV_TEST,
-            ATM_TABLE_TAU_100,
-        ),
-        Err(AtmError::InvalidArgument { .. })
-    ));
+
+    // Upstream atm_table.f90:255-350 falls through Teff = NaN to pure_grey (1, 0).
+    let (alfa_nan, beta_nan) = get_table_alfa_beta(
+        L_SUN_TEST,
+        f64::NAN,
+        R_SUN_TEST,
+        M_SUN_TEST,
+        CGRAV_TEST,
+        ATM_TABLE_TAU_100,
+    )
+    .expect("get_table_alfa_beta Teff=NaN");
+    assert_eq!(alfa_nan, 1.0);
+    assert_eq!(beta_nan, 0.0);
 }
 
 #[test]
-fn test_invalid_t_tau_inputs_fail_loudly() {
+fn test_t_tau_uniform_edge_inputs_match_mesa_26_4_1() {
     let mut eos = make_analytic_eos(-1.0e99);
     let teff = atm_teff(L_SUN_TEST, R_SUN_TEST);
 
+    // Upstream atm_t_tau_uniform.f90:117-136 checks L, R, M <= 0 upfront, then
+    // rejects non-finite ln_p from eval_data as CallbackError rather than
+    // InvalidArgument on tau_surf = NaN.
     assert!(matches!(
         eval_t_tau_uniform(
             f64::NAN,
@@ -1509,8 +1559,10 @@ fn test_invalid_t_tau_inputs_fail_loudly() {
             true,
             teff,
         ),
-        Err(AtmError::InvalidArgument { .. })
+        Err(AtmError::CallbackError { .. })
     ));
+    // Upstream atm_t_tau_uniform.f90:169-194 enters iteration and exceeds
+    // max_iters when errtol = 0.0 makes relative change +Inf.
     assert!(matches!(
         eval_t_tau_uniform(
             2.0 / 3.0,
@@ -1528,8 +1580,10 @@ fn test_invalid_t_tau_inputs_fail_loudly() {
             true,
             teff,
         ),
-        Err(AtmError::InvalidArgument { .. })
+        Err(AtmError::ConvergenceFailed { .. })
     ));
+    // Upstream atm_t_tau_uniform.f90:304 checks only dlogtau <= 0 upfront;
+    // dlogtau = NaN passes into dopri5 and fails integration (idid = -2).
     assert!(matches!(
         build_t_tau_uniform(
             2.0 / 3.0,
@@ -1546,15 +1600,35 @@ fn test_invalid_t_tau_inputs_fail_loudly() {
             1.0e-4,
             f64::NAN,
         ),
+        Err(AtmError::ConvergenceFailed { .. })
+    ));
+    assert!(matches!(
+        build_t_tau_uniform(
+            2.0 / 3.0,
+            L_SUN_TEST,
+            R_SUN_TEST,
+            teff,
+            M_SUN_TEST,
+            CGRAV_TEST,
+            0.35,
+            1.0,
+            1.0e-4,
+            ATM_T_TAU_EDDINGTON,
+            &mut eos,
+            1.0e-4,
+            -0.1,
+        ),
         Err(AtmError::InvalidArgument { .. })
     ));
 }
 
 #[test]
-fn test_invalid_varying_and_irradiated_inputs_fail_loudly() {
+fn test_varying_and_irradiated_edge_inputs_match_mesa_26_4_1() {
     let mut eos = make_analytic_eos(-1.0e99);
     let teff = atm_teff(L_SUN_TEST, R_SUN_TEST);
 
+    // Upstream atm_t_tau_varying.f90:143-170 fails inside dopri5 on errtol = 0.0
+    // (idid = -3) and propagates ConvergenceFailed.
     assert!(matches!(
         eval_t_tau_varying(
             2.0 / 3.0,
@@ -1570,8 +1644,10 @@ fn test_invalid_varying_and_irradiated_inputs_fail_loudly() {
             true,
             teff,
         ),
-        Err(AtmError::InvalidArgument { .. })
+        Err(AtmError::ConvergenceFailed { .. })
     ));
+    // Upstream atm_t_tau_varying.f90:594-618 fails inside dopri5 on NaN lnP_surf
+    // (idid = -3), while dlogtau <= 0 fails upfront with InvalidArgument (:559).
     assert!(matches!(
         build_t_tau_varying(
             2.0 / 3.0,
@@ -1588,8 +1664,28 @@ fn test_invalid_varying_and_irradiated_inputs_fail_loudly() {
             1.0e-5,
             0.1,
         ),
+        Err(AtmError::ConvergenceFailed { .. })
+    ));
+    assert!(matches!(
+        build_t_tau_varying(
+            2.0 / 3.0,
+            L_SUN_TEST,
+            R_SUN_TEST,
+            teff,
+            M_SUN_TEST,
+            CGRAV_TEST,
+            10.0,
+            1.0e-4,
+            ATM_T_TAU_EDDINGTON,
+            &mut eos,
+            analytic_kap_cb,
+            1.0e-5,
+            0.0,
+        ),
         Err(AtmError::InvalidArgument { .. })
     ));
+    // Upstream atm_irradiated.f90:92-125 checks only L, R, M <= 0 upfront;
+    // kap_v = 0, gamma = 0 produces NaN lnT and fails inside eos_proc.
     assert!(matches!(
         eval_irradiated(
             L_SUN_TEST,
@@ -1601,6 +1697,25 @@ fn test_invalid_varying_and_irradiated_inputs_fail_loudly() {
             0.35,
             0.0,
             0.0,
+            &mut eos,
+            analytic_kap_cb,
+            1.0e-6,
+            10,
+            true,
+        ),
+        Err(AtmError::CallbackError { .. })
+    ));
+    assert!(matches!(
+        eval_irradiated(
+            0.0,
+            R_SUN_TEST,
+            M_SUN_TEST,
+            CGRAV_TEST,
+            1000.0,
+            1.0e5,
+            0.35,
+            1.0e-3,
+            0.5,
             &mut eos,
             analytic_kap_cb,
             1.0e-6,
