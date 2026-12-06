@@ -1,6 +1,6 @@
 # MESA 26.4.1 Nuclear Reaction Rates (`rates`) Reference Oracles (`#161`)
 
-This directory contains the standalone Fortran generator (`gen_rates_oracles.f90`), build recipe (`Makefile`), and committed IEEE-754 double-precision reference table (`mesa_26_4_1_rates_oracles.tsv`) captured directly against compiled MESA release `26.4.1` (`r26.4.1`, commit `c8c202662922a22b3efefa824473ad615c623afd`) with `MESA SDK x86_64-linux-26.6.1` (`gfortran 15.2.0`, `CRMATH 1.2` / `crlibm 1.0beta4`).
+This directory contains the standalone Fortran generators (`gen_rates_oracles.f90` and `gen_rates_extended_oracles.f90`), build recipe (`Makefile`), and committed IEEE-754 double-precision reference tables (`mesa_26_4_1_rates_oracles.tsv` and `mesa_26_4_1_rates_extended_oracles.tsv`) captured directly against compiled MESA release `26.4.1` (`r26.4.1`, commit `c8c202662922a22b3efefa824473ad615c623afd`) with `MESA SDK x86_64-linux-26.6.1` (`gfortran 15.2.0`, `CRMATH 1.2` / `crlibm 1.0beta4`).
 
 ## Regenerating the Oracles
 

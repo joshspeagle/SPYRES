@@ -7,7 +7,6 @@ use crate::loader::{
     KapTables, KapXTable, KapZTable, KAP_CO_DXS,
 };
 use crate::types::KapError;
-use spyres_utils::is_bad;
 use std::sync::OnceLock;
 
 struct Cursor<'a> {
@@ -41,19 +40,17 @@ impl<'a> Cursor<'a> {
         buf.copy_from_slice(s);
         Ok(u32::from_le_bytes(buf) as usize)
     }
-    fn f64(&mut self, label: &str) -> Result<f64, KapError> {
+    fn f64(&mut self, _label: &str) -> Result<f64, KapError> {
         let s = self.take(8)?;
         let mut buf = [0_u8; 8];
         buf.copy_from_slice(s);
-        let val = f64::from_le_bytes(buf);
-        if is_bad(val) {
-            return Err(KapError::TableIo(format!(
-                "non-finite f64 ({val}) in kap_tables.bin for {label}"
-            )));
-        }
-        Ok(val)
+        Ok(f64::from_le_bytes(buf))
     }
-    fn f64_vec(&mut self, n: usize, label: &str) -> Result<Vec<f64>, KapError> {
+    fn f64_vec(
+        &mut self,
+        n: usize,
+        _label: &str,
+    ) -> Result<Vec<f64>, KapError> {
         let total_bytes = n.checked_mul(8).ok_or_else(|| {
             KapError::TableIo(
                 "kap_tables.bin vector length overflow".to_string(),
@@ -61,17 +58,7 @@ impl<'a> Cursor<'a> {
         })?;
         let raw = self.take(total_bytes)?;
         let (chunks, _) = raw.as_chunks::<8>();
-        let mut out = Vec::with_capacity(chunks.len());
-        for (idx, chunk) in chunks.iter().enumerate() {
-            let val = f64::from_le_bytes(*chunk);
-            if is_bad(val) {
-                return Err(KapError::TableIo(format!(
-                    "non-finite f64 ({val}) in kap_tables.bin for {label}[{idx}]"
-                )));
-            }
-            out.push(val);
-        }
-        Ok(out)
+        Ok(chunks.iter().copied().map(f64::from_le_bytes).collect())
     }
     fn i16_vec(&mut self, n: usize) -> Result<Vec<i16>, KapError> {
         let total_bytes = n.checked_mul(2).ok_or_else(|| {
@@ -83,7 +70,7 @@ impl<'a> Cursor<'a> {
         let (chunks, _) = raw.as_chunks::<2>();
         Ok(chunks.iter().copied().map(i16::from_le_bytes).collect())
     }
-    fn f32_vec(&mut self, n: usize, label: &str) -> Result<Vec<f32>, KapError> {
+    fn f32_vec(&mut self, n: usize) -> Result<Vec<f32>, KapError> {
         let total_bytes = n.checked_mul(4).ok_or_else(|| {
             KapError::TableIo(
                 "kap_tables.bin vector length overflow".to_string(),
@@ -91,17 +78,7 @@ impl<'a> Cursor<'a> {
         })?;
         let raw = self.take(total_bytes)?;
         let (chunks, _) = raw.as_chunks::<4>();
-        let mut out = Vec::with_capacity(chunks.len());
-        for (idx, chunk) in chunks.iter().enumerate() {
-            let val = f32::from_le_bytes(*chunk);
-            if !val.is_finite() {
-                return Err(KapError::TableIo(format!(
-                    "non-finite f32 ({val}) in kap_tables.bin for {label}[{idx}]"
-                )));
-            }
-            out.push(val);
-        }
-        Ok(out)
+        Ok(chunks.iter().copied().map(f32::from_le_bytes).collect())
     }
     fn string(&mut self) -> Result<String, KapError> {
         let len = self.u32()?;
@@ -115,8 +92,8 @@ impl<'a> Cursor<'a> {
 /// Unpack the `FMKAP001` binary payload into [`KapTables`].
 ///
 /// # Errors
-/// Returns [`KapError::TableIo`] if the binary header, length, finiteness, or
-/// payload layout is malformed.
+/// Returns [`KapError::TableIo`] if the binary header, length, or payload
+/// layout is malformed.
 pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
     if bytes.get(..8) != Some(b"FMKAP001".as_slice()) {
         return Err(KapError::TableIo(
@@ -348,7 +325,7 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
         KapError::TableIo("AESOPUS grid size overflow".to_string())
     })?;
     let mut ts = Vec::with_capacity(num_zs.min(64));
-    for iz in 0..num_zs {
+    for _ in 0..num_zs {
         let n_x = cur.u32()?;
         let n_fco = cur.u32()?;
         let n_fc = cur.u32()?;
@@ -371,13 +348,10 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
             0
         });
         if z_present {
-            for slice_idx in 0..total_slices {
+            for _ in 0..total_slices {
                 let sp = cur.u8()? != 0;
                 let raw_f32 = if sp {
-                    Some(cur.f32_vec(
-                        aes_grid_len,
-                        &format!("aesopus.z[{iz}].slice[{slice_idx}]"),
-                    )?)
+                    Some(cur.f32_vec(aes_grid_len)?)
                 } else {
                     None
                 };

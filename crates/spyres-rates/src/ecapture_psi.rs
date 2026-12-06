@@ -12,7 +12,8 @@ use crate::types::RatesError;
 /// (`eos_fermi_dirac_integral`), carried as an `auto_diff` value whose
 /// derivatives are `dF_dy * dy`.
 #[inline]
-pub(crate) fn fd_integral(
+#[must_use]
+pub fn fd_integral(
     dk: f64,
     y: AutoDiffReal2VarOrder1,
 ) -> AutoDiffReal2VarOrder1 {
@@ -26,7 +27,7 @@ pub(crate) fn fd_integral(
 /// # Errors
 /// Returns [`RatesError::InvalidOption`] when `zeta > -beta`, where upstream
 /// executes `stop "ECAPTURE:  zeta > -beta"` (`eval_psi.f90:68`, issue `#884`).
-pub(crate) fn psi_iec_and_jec(
+pub fn psi_iec_and_jec(
     beta: AutoDiffReal2VarOrder1,
     zeta: AutoDiffReal2VarOrder1,
     eta: AutoDiffReal2VarOrder1,
@@ -57,7 +58,7 @@ pub(crate) fn psi_iec_and_jec(
 /// # Errors
 /// Returns [`RatesError::InvalidOption`] when `zeta < beta`, where upstream
 /// executes `stop "ECAPTURE:  zeta < beta"` (`eval_psi.f90:114`, issue `#884`).
-pub(crate) fn psi_iee_and_jee(
+pub fn psi_iee_and_jee(
     beta: AutoDiffReal2VarOrder1,
     zeta: AutoDiffReal2VarOrder1,
     eta: AutoDiffReal2VarOrder1,

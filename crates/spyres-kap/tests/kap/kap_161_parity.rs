@@ -5,9 +5,11 @@
 #![allow(clippy::too_many_lines, clippy::unreadable_literal)]
 
 use spyres_const::LN10;
+use spyres_kap::spline::locate_log;
 use spyres_kap::{
-    get_kap_results, get_kap_results_blend_t, KapCoOption, KapConfig,
-    KapLowTOption, KapOption, I_FRAC_COMPTON, I_FRAC_HIGH_T, I_FRAC_LOW_T,
+    do_electron_conduction_potekhin, get_kap_results, get_kap_results_blend_t,
+    KapCoOption, KapConfig, KapLowTOption, KapOption, I_FRAC_COMPTON,
+    I_FRAC_HIGH_T, I_FRAC_LOW_T,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 
@@ -697,5 +699,58 @@ fn test_type2_blend_aesopus_and_lowt_options_mesa_hex_0ulp() {
         }) {
             assert_row_zero_ulp(row);
         }
+    });
+}
+
+#[test]
+fn test_potekhin_zlog_and_locate_log_nonfinite_zero_mesa_hex_0ulp() {
+    // Compiled MESA 26.4.1 (`libkap.a`, gfortran `-O2 -fprotect-parens -fno-sign-zero`)
+    // exact IEEE-754 hex oracles at `(logRho=0.0, logT=6.0)` and `locate_log` `±0.0` ties.
+    const KAP_LO: u64 = 0x40DC44DD72EAE90F;
+    const DR_LO: u64 = 0xBFF44FC82C33AEC7;
+    const DT_LO: u64 = 0x3FF08A6111E2E502;
+    const KAP_HI: u64 = 0x412524883FC9C37E;
+    const DR_HI: u64 = 0xBFF39606970F1A55;
+    const DT_HI: u64 = 0x3FEE62DAF1485884;
+
+    with_numerics_mode(NumericsMode::Strict, || {
+        for z in [1.0e-30, f64::NAN, f64::NEG_INFINITY, -0.0, 0.0] {
+            let (kap, dr, dt) = do_electron_conduction_potekhin(z, 0.0, 6.0)
+                .unwrap_or_else(|e| panic!("potekhin z={z} failed: {e}"));
+            assert_eq!(kap.to_bits(), KAP_LO, "potekhin z={z} kap");
+            assert_eq!(dr.to_bits(), DR_LO, "potekhin z={z} dr");
+            assert_eq!(dt.to_bits(), DT_LO, "potekhin z={z} dt");
+        }
+        for z in [f64::INFINITY, 1.0e300] {
+            let (kap, dr, dt) = do_electron_conduction_potekhin(z, 0.0, 6.0)
+                .unwrap_or_else(|e| panic!("potekhin z={z} failed: {e}"));
+            assert_eq!(kap.to_bits(), KAP_HI, "potekhin z={z} kap");
+            assert_eq!(dr.to_bits(), DR_HI, "potekhin z={z} dr");
+            assert_eq!(dt.to_bits(), DT_HI, "potekhin z={z} dt");
+        }
+
+        let (i1, lf1, l0_1, l1_1) =
+            locate_log(-0.0, 1.0, false, &[0.0, 0.5, 1.0], -0.5, true)
+                .expect("locate nzero_in");
+        assert_eq!(i1, 0);
+        assert_eq!(lf1.to_bits(), 0x8000000000000000);
+        assert_eq!(l0_1.to_bits(), 0x0000000000000000);
+        assert_eq!(l1_1.to_bits(), 0x3FE0000000000000);
+
+        let (i2, lf2, l0_2, l1_2) =
+            locate_log(0.0, 1.0, false, &[-0.0, 0.5, 1.0], -0.5, true)
+                .expect("locate pzero_in");
+        assert_eq!(i2, 0);
+        assert_eq!(lf2.to_bits(), 0x0000000000000000);
+        assert_eq!(l0_2.to_bits(), 0x8000000000000000);
+        assert_eq!(l1_2.to_bits(), 0x3FE0000000000000);
+
+        let (i3, lf3, l0_3, l1_3) =
+            locate_log(-1.0, 0.0, false, &[-1.0, -0.5, -0.0], 0.5, true)
+                .expect("locate max_pzero_in");
+        assert_eq!(i3, 1);
+        assert_eq!(lf3.to_bits(), 0x0000000000000000);
+        assert_eq!(l0_3.to_bits(), 0xBFE0000000000000);
+        assert_eq!(l1_3.to_bits(), 0x8000000000000000);
     });
 }
