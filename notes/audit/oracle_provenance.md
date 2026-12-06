@@ -6,8 +6,8 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 464 |
-| Claims verified | 452 |
+| Claims (test, reference, routine) | 465 |
+| Claims verified | 453 |
 | Routines claimed | 333 |
 | Routines verified exact (0 ULP) | 213 |
 | Routines verified at print precision only | 118 |

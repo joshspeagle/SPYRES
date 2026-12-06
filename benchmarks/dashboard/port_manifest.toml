@@ -7823,8 +7823,7 @@ upstream_lines = 259
 upstream_sha256 = "aa04c7f457f5bd9d36fe9f2de62ed3d97707d86ae7a91313e9222de786644b03"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/search.rs"]
-routine_map_partial = ["binary_search"]
-notes = "f64 binary_search and 1-based wrapper ported in search.rs; single- and quad-precision variants unported."
+notes = "f64 binary_search_1based matches num_binary_search.dek verbatim (#1117), with 0-based Option wrapper binary_search; single- and quad-precision variants unported."
 [files.routine_map]
 "binary_search" = "crates/spyres-num/src/search.rs::binary_search+binary_search_1based"
 
