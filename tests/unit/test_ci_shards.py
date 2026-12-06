@@ -109,11 +109,19 @@ def test_ci_job_selection_runs_everything_unless_change_is_narrow() -> None:
 
     assert (
         sel.select(
-            ["docs/index.md", "notes/DECISIONS.md", "README.md", "mkdocs.yml"],
+            [
+                "docs/index.md",
+                "notes/DECISIONS.md",
+                "notes/decisions/README.md",
+                "notes/decisions/1279.md",
+                "README.md",
+                "mkdocs.yml",
+            ],
             "pull_request",
         )
         == nothing
     )
+    assert sel.select(["notes/decisions/9999.md"], "pull_request") == nothing
     assert sel.select(["tests/physics/test_bench.py"], "pull_request") == {
         "rust": False,
         "python": True,

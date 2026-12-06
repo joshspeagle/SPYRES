@@ -8,8 +8,10 @@ from __future__ import annotations
 import functools
 import importlib
 import importlib.util
+import os
 import pathlib
 import re
+import subprocess
 import sys
 import textwrap
 from typing import Any
@@ -142,7 +144,11 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
     link_pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
     fence_pattern = re.compile(r"```.*?```", flags=re.DOTALL)
 
-    for md_path in sorted(DOCS_DIR.rglob("*.md")):
+    link_paths = [
+        *sorted(DOCS_DIR.rglob("*.md")),
+        *sorted((REPO_ROOT / "notes" / "decisions").glob("*.md")),
+    ]
+    for md_path in link_paths:
         raw_text = md_path.read_text(encoding="utf-8")
         prose_text = fence_pattern.sub("", raw_text)
         for match in link_pattern.findall(prose_text):
@@ -250,10 +256,26 @@ def test_public_docs_prose_and_path_hygiene() -> None:
             encoding="utf-8"
         )
 
+    decisions_dir = REPO_ROOT / "notes" / "decisions"
+    assert decisions_dir.is_dir()
+    decision_entries = sorted(decisions_dir.iterdir())
+    for entry in decision_entries:
+        assert entry.is_file(), (
+            f"Unexpected directory in notes/decisions/: {entry.name}"
+        )
+        assert entry.name == "README.md" or re.fullmatch(
+            r"[1-9]\d*\.md", entry.name
+        ), f"Invalid filename in notes/decisions/: {entry.name}"
+    assert (decisions_dir / "README.md").is_file()
+    assert (decisions_dir / "1279.md").is_file()
+
     root_prose_files: tuple[pathlib.Path, ...] = (
         REPO_ROOT / "README.md",
         REPO_ROOT / "CHANGELOG.md",
         REPO_ROOT / "notes" / "DECISIONS.md",
+        REPO_ROOT / "notes" / "README.md",
+        REPO_ROOT / "notes" / "SCOPE.md",
+        *decision_entries,
     )
     doc_files = sorted(DOCS_DIR.rglob("*.md"))
     gfm_alert_re = re.compile(
@@ -420,6 +442,7 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
         REPO_ROOT / "CLAUDE.md",
         REPO_ROOT / "notes" / "DECISIONS.md",
         REPO_ROOT / "notes" / "SCOPE.md",
+        *sorted((REPO_ROOT / "notes" / "decisions").glob("*.md")),
         REPO_ROOT / "notes" / "audit" / "defaults_diff_26_4_1.md",
         *sorted((REPO_ROOT / ".claude" / "rules").glob("*.md")),
         *sorted(DOCS_DIR.rglob("*.md")),
@@ -571,6 +594,7 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
     )
     scan_paths = [
         REPO_ROOT / "notes" / "DECISIONS.md",
+        *sorted((REPO_ROOT / "notes" / "decisions").glob("*.md")),
         *sorted((REPO_ROOT / "crates").rglob("*.rs")),
     ]
     checked = 0
@@ -593,3 +617,77 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
                 )
                 checked += 1
     assert checked >= 20
+
+
+def test_per_issue_decision_files_merge_cleanly_in_both_orders(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Distinct `notes/decisions/<issue>.md` files merge cleanly either way."""
+    repo = tmp_path / "decisions_dryrun"
+    repo.mkdir()
+    git = ["git", "-C", str(repo)]
+    env = {
+        **os.environ,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Test Bot",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test Bot",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+
+    def _run_git(*args: str) -> str:
+        proc = subprocess.run(
+            [*git, *args],
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, (
+            f"git {' '.join(args)} failed:\n"
+            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+        return proc.stdout
+
+    _run_git("init", "-q", "-b", "main")
+    decisions_md = repo / "notes" / "DECISIONS.md"
+    decisions_dir = repo / "notes" / "decisions"
+    decisions_dir.mkdir(parents=True)
+    base_decisions = "# DECISIONS\n\nFrozen after #112.\n"
+    decisions_md.write_text(base_decisions, encoding="utf-8")
+    (decisions_dir / "README.md").write_text(
+        "# Per-Issue Decisions\n", encoding="utf-8"
+    )
+    _run_git("add", "notes/DECISIONS.md", "notes/decisions/README.md")
+    _run_git("commit", "-q", "-m", "base: frozen DECISIONS.md")
+
+    _run_git("checkout", "-q", "-b", "branch-a", "main")
+    (decisions_dir / "9001.md").write_text(
+        "# Decision #9001: Branch A choice\n\n- **Date**: 2026-12-06\n",
+        encoding="utf-8",
+    )
+    _run_git("add", "notes/decisions/9001.md")
+    _run_git("commit", "-q", "-m", "Add decision 9001")
+
+    _run_git("checkout", "-q", "-b", "branch-b", "main")
+    (decisions_dir / "9002.md").write_text(
+        "# `#108` Compiler Emulation (#9002): Branch B item\n",
+        encoding="utf-8",
+    )
+    _run_git("add", "notes/decisions/9002.md")
+    _run_git("commit", "-q", "-m", "Add #108 item 9002")
+
+    _run_git("checkout", "-q", "-b", "merge-ab", "branch-a")
+    _run_git("merge", "-q", "--no-edit", "branch-b")
+    assert _run_git("status", "--short") == ""
+
+    _run_git("checkout", "-q", "-b", "merge-ba", "branch-b")
+    _run_git("merge", "-q", "--no-edit", "branch-a")
+    assert _run_git("status", "--short") == ""
+
+    assert _run_git("diff", "merge-ab..merge-ba") == ""
+    for br in ("merge-ab", "merge-ba"):
+        _run_git("checkout", "-q", br)
+        assert (decisions_dir / "9001.md").is_file()
+        assert (decisions_dir / "9002.md").is_file()
+        assert decisions_md.read_text(encoding="utf-8") == base_decisions

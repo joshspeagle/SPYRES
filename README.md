@@ -31,7 +31,7 @@ The [live progress dashboard](https://joshspeagle.github.io/SPYRES/benchmarks/pr
 | [`benchmarks/`](benchmarks/) | Upstream trajectory harness (`benchmarks/history_harness/`), port manifest and dashboard data (`benchmarks/dashboard/`), and Fortran comparators (`benchmarks/fortran_mesa/`) |
 | [`docs/`](docs/) | MkDocs Material documentation website (`mkdocs.yml`) |
 | [`scripts/`](scripts/) | Reproducible MESA `26.4.1` reference builders, port-manifest builder, and figure scripts |
-| [`notes/`](notes/) | Scope and the `v0.1.0` definition ([`SCOPE.md`](notes/SCOPE.md)), decisions in force ([`DECISIONS.md`](notes/DECISIONS.md)), audit registers and generated case table ([`audit/`](notes/audit/)), and unmaintained pre-audit documents ([`archive/`](notes/archive/)) |
+| [`notes/`](notes/) | Scope and the `v0.1.0` definition ([`SCOPE.md`](notes/SCOPE.md)), frozen decisions `#1`–`#112` ([`DECISIONS.md`](notes/DECISIONS.md)), per-issue decisions ([`decisions/`](notes/decisions/README.md)), audit registers and generated case table ([`audit/`](notes/audit/)), and unmaintained pre-audit documents ([`archive/`](notes/archive/)) |
 
 ## Development Quickstart
 

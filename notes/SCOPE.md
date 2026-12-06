@@ -159,5 +159,5 @@ regression baselines and bug reports use `exact`.
 ## Changing this file
 
 Scope changes are decisions for the project lead. Record them in
-`notes/DECISIONS.md` and update this file and the tracker in the same pull
-request.
+`notes/decisions/<issue>.md` (see `notes/decisions/README.md`) and update
+this file and the tracker in the same pull request.
