@@ -65,7 +65,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `mtx` | 23 | 163 | 17 | 83 | 0 | 16 | 47 | 2 / 0 | 5,802 | 367 | 2,479 | 0 | 337 | 1,964 | 655 | 6.3% | 42.7% | 0.0% | 6.7% | 0.4% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% | 18.6% | 0.0% | 16.5% | 2.4% / 0.0% | 0.9% |
-| `auto_diff` | 10 | 927 | 540 | 4 | 0 | 0 | 383 | 42 / 61 | 14,353 | 6,704 | 30 | 0 | 0 | 3,572 | 4,047 | 46.7% | 0.2% | 0.0% | 46.7% | 3.2% / 3.5% | 0.0% |
+| `auto_diff` | 10 | 927 | 546 | 4 | 0 | 0 | 377 | 48 / 61 | 14,353 | 6,774 | 30 | 0 | 0 | 3,502 | 4,047 | 47.2% | 0.2% | 0.0% | 47.2% | 3.7% / 3.5% | 0.0% |
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
@@ -193,7 +193,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `auto_diff/private/auto_diff_real_2var_order3_module.f90` | `auto_diff` | partial | partial | 3,410 | 117 | 79 | 0 | 0 | 6 / 0 | 2,402 | 0 | 0 | 495 | 513 |
 | `auto_diff/private/auto_diff_real_4var_order1_module.f90` | `auto_diff` | partial | partial | 1,751 | 119 | 76 | 0 | 0 | 6 / 0 | 830 | 0 | 0 | 401 | 520 |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90` | `auto_diff` | partial | partial | 1,307 | 115 | 76 | 0 | 0 | 6 / 2 | 524 | 0 | 0 | 290 | 493 |
-| `auto_diff/private/auto_diff_real_tdc_module.f90` | `auto_diff` | partial | partial | 1,715 | 116 | 18 | 0 | 0 | 0 / 0 | 193 | 0 | 0 | 1,021 | 501 |
+| `auto_diff/private/auto_diff_real_tdc_module.f90` | `auto_diff` | partial | partial | 1,715 | 116 | 24 | 0 | 0 | 6 / 0 | 263 | 0 | 0 | 951 | 501 |
 | `auto_diff/private/support_functions.f90` | `auto_diff` | partial | partial | 135 | 9 | 2 | 0 | 0 | 0 / 0 | 20 | 0 | 0 | 57 | 58 |
 | `auto_diff/public/auto_diff.f90` | `auto_diff` | partial | - | 30 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 30 |
 | `binary/job/run_binary.f90` | `binary` | partial | partial | 44 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 17 | 0 | 0 | 27 |

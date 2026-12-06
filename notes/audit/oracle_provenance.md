@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 506 |
-| Claims verified | 494 |
-| Routines claimed | 369 |
-| Routines verified exact (0 ULP) | 255 |
+| Claims (test, reference, routine) | 512 |
+| Claims verified | 500 |
+| Routines claimed | 375 |
+| Routines verified exact (0 ULP) | 261 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -85,6 +85,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real` | exact |
 | `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
 | `chem/public/chem_def.f90::get_nuclide_index` | exact |
 | `chem/public/chem_def.f90::init_ag_data` | exact |

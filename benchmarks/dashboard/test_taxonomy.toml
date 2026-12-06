@@ -2809,6 +2809,26 @@ precision = "exact"
 routines = ["turb/public/turb.f90::set_TDC"]
 
 [[tests]]
+path = "crates/spyres-turb/tests/turb/tdc_minmax_oracle.rs"
+language = "rust"
+module = "auto_diff"
+kind = "oracle"
+provenance = "MESA 26.4.1 auto_diff_real_tdc max/min IEEE-754 hex oracles (benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/, libauto_diff.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/mesa_26_4_1_autodiff_tdc_minmax.hex"
+recipe = "benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/Makefile"
+precision = "exact"
+routines = [
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real",
+]
+
+[[tests]]
 path = "crates/spyres-turb/tests/turb/turb_161.rs"
 language = "rust"
 module = "turb"

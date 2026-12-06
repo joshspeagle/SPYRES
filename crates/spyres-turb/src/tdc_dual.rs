@@ -20,7 +20,7 @@
 use std::array;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use spyres_autodiff::DualOrder1;
+use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside, DualOrder1};
 use spyres_math::{
     atan, cos, cosh, exp, log, pow, pow2, pow3, pow4, tan, tanh,
 };
@@ -61,6 +61,95 @@ impl<const N: usize> AutoDiffRealTdc<N> {
             d1_array: self.d1val1_d1_array,
             d1val1_d1_array: [0.0; N],
         }
+    }
+
+    #[inline]
+    fn scale_derivs(self, q: f64, val: f64) -> Self {
+        Self {
+            val,
+            d1val1: q * self.d1val1,
+            d1_array: array::from_fn(|i| q * self.d1_array[i]),
+            d1val1_d1_array: array::from_fn(|i| q * self.d1val1_d1_array[i]),
+        }
+    }
+
+    #[inline]
+    fn combine_derivs(self, other: Self, val: f64, q0: f64, q1: f64) -> Self {
+        Self {
+            val,
+            d1val1: q0 * self.d1val1 + q1 * other.d1val1,
+            d1_array: array::from_fn(|i| {
+                q0 * self.d1_array[i] + q1 * other.d1_array[i]
+            }),
+            d1val1_d1_array: array::from_fn(|i| {
+                q0 * self.d1val1_d1_array[i] + q1 * other.d1val1_d1_array[i]
+            }),
+        }
+    }
+
+    /// `max_self` (`auto_diff/private/auto_diff_real_tdc_module.f90:1482-1494`,
+    /// `DECISIONS #108`, `#1176`).
+    #[must_use]
+    #[inline]
+    pub fn max(self, other: Self) -> Self {
+        let q0 = heaviside(self.val - other.val);
+        let q1 = heaviside(-self.val + other.val);
+        self.combine_derivs(other, f_max_mesa(self.val, other.val), q0, q1)
+    }
+
+    /// `max_self_real`
+    /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1496-1506`,
+    /// `DECISIONS #108`, `#1176`).
+    #[must_use]
+    #[inline]
+    pub fn max_scalar(self, c: f64) -> Self {
+        self.scale_derivs(heaviside(self.val - c), f_max_mesa(self.val, c))
+    }
+
+    /// `max_real_self(z, x)`
+    /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1508-1518`,
+    /// `DECISIONS #108`, `#1176`).
+    #[must_use]
+    #[inline]
+    pub fn max_real_self(z: f64, x: Self) -> Self {
+        x.scale_derivs(heaviside(x.val - z), f_max_mesa(x.val, z))
+    }
+
+    /// `min_self` (`auto_diff/private/auto_diff_real_tdc_module.f90:1548-1560`,
+    /// `DECISIONS #108`, `#1176`).
+    ///
+    /// Matches `libauto_diff.a`'s swapped `minsd dst=y%val, src=x%val`
+    /// lowering (`f_min_mesa(other.val, self.val)`).
+    #[must_use]
+    #[inline]
+    pub fn min(self, other: Self) -> Self {
+        let q0 = heaviside(-self.val + other.val);
+        let q1 = heaviside(self.val - other.val);
+        self.combine_derivs(other, f_min_mesa(other.val, self.val), q0, q1)
+    }
+
+    /// `min_self_real`
+    /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1562-1572`,
+    /// `DECISIONS #108`, `#1176`).
+    ///
+    /// Matches `libauto_diff.a`'s swapped `minsd dst=y, src=x%val`
+    /// lowering (`f_min_mesa(c, self.val)`).
+    #[must_use]
+    #[inline]
+    pub fn min_scalar(self, c: f64) -> Self {
+        self.scale_derivs(heaviside(-self.val + c), f_min_mesa(c, self.val))
+    }
+
+    /// `min_real_self(z, x)`
+    /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1574-1584`,
+    /// `DECISIONS #108`, `#1176`).
+    ///
+    /// Matches `libauto_diff.a`'s swapped `minsd dst=z, src=x%val`
+    /// lowering (`f_min_mesa(z, x.val)`).
+    #[must_use]
+    #[inline]
+    pub fn min_real_self(z: f64, x: Self) -> Self {
+        x.scale_derivs(heaviside(-x.val + z), f_min_mesa(z, x.val))
     }
 }
 
