@@ -324,15 +324,25 @@ def neu_get(
     """Evaluates specific thermal neutrino energy loss rates and derivatives.
 
     Ports `neu_get` (`neu_lib.f90`) and `neutrinos` (`mod_neu.f90`). Accepts
-    either linear or base-10 logarithmic temperature and density (computing
-    whichever is omitted via IEEE-754 `log10` or `exp10`).
+    linear and/or base-10 logarithmic temperature and density, computing
+    omitted `log10_t` or `log10_rho` via IEEE-754 `log10`.
+
+    Notes:
+        On concrete `"rust"` / `"auto"` evaluation above the
+        $T \\le 10^7\\,\\mathrm{K}$ / $\\log_{10} T \\le 7$ cutoff, omitting
+        linear `t` or `rho` reproduces upstream `#1194` (`mod_neu.f90:240,266`)
+        and raises `ValueError` (`arg_not_provided = -9d99 <= 0`). On the JAX
+        twin (`backend="jax"`), omitted linear `t` / `rho` still reconstruct
+        via `exp10` (`DECISIONS #43`).
 
     Args:
-        t: Temperature $T$ in Kelvin ($\\mathrm{K}$), or `None` if `log10_t` is
-            provided.
+        t: Temperature $T$ in Kelvin ($\\mathrm{K}$). Required above cutoff on
+            `"rust"` / `"auto"` (`#1194`), or `None` on `"jax"` / sub-cutoff
+            when `log10_t` is provided.
         log10_t: Base-10 logarithm $\\log_{10}(T / \\mathrm{K})$, or `None` if
             `t` is provided.
-        rho: Mass density $\\rho$ in $\\mathrm{g\\,cm^{-3}}$, or `None` if
+        rho: Mass density $\\rho$ in $\\mathrm{g\\,cm^{-3}}$. Required above
+            cutoff on `"rust"` / `"auto"` (`#1194`), or `None` on `"jax"` when
             `log10_rho` is provided.
         log10_rho: Base-10 logarithm
             $\\log_{10}(\\rho / \\mathrm{g\\,cm^{-3}})$, or `None` if `rho` is
@@ -350,20 +360,24 @@ def neu_get(
         row-major `float64` arrays `loss` `(5,)` and `sources` `(5, 5)`.
 
     Raises:
-        ValueError: If neither `t` nor `log10_t` is provided, neither `rho` nor
-            `log10_rho` is provided, or any input is non-positive, non-finite,
-            or exceeds $\\log_{10} = 20$.
+        ValueError: If neither `t` nor `log10_t` is provided, or (above the
+            $T \\le 10^7\\,\\mathrm{K}$ / $\\log_{10} T \\le 7$ cutoff) `t` or
+            `rho` is omitted (`"rust"`/`"auto"`, `#1194`), neither `rho` nor
+            `log10_rho` is provided, $\\rho \\le 0$, $\\log_{10} T > 20$,
+            $\\log_{10} \\rho > 20$, or the total loss rate is non-finite.
     """
     active = NeuFlags.all() if flags is None else flags
     if t is None and log10_t is None:
         raise ValueError("Neither t nor log10_t was provided to neu_get.")
-    if rho is None and log10_rho is None:
-        raise ValueError("Neither rho nor log10_rho was provided to neu_get.")
 
     resolved, has_jax = _dispatch.resolve_backend_with_jax(
         backend, t, log10_t, rho, log10_rho, abar, zbar, log10_tlim
     )
     if resolved == "jax":
+        if rho is None and log10_rho is None:
+            raise ValueError(
+                "Neither rho nor log10_rho was provided to neu_get."
+            )
         return _eval_neu_jax(
             t,
             log10_t,
@@ -376,22 +390,24 @@ def neu_get(
             has_jax=has_jax,
         )
 
-    temp, logtemp, den, logden, a_f, z_f, tl_f = _validate_concrete_neu_inputs(
-        cast("float | None", t),
-        cast("float | None", log10_t),
-        cast("float | None", rho),
-        cast("float | None", log10_rho),
-        cast(float, abar),
-        cast(float, zbar),
-        cast(float, log10_tlim),
-        use_rust_math=True,
-    )
-    if temp <= _inputs.TMIN_NEU or logtemp <= _inputs.LOG10_TMIN_NEU:
-        return _zero_result()
+    t_f = None if t is None else float(cast(float, t))
+    lt_f = None if log10_t is None else float(cast(float, log10_t))
+    rho_f = None if rho is None else float(cast(float, rho))
+    lrho_f = None if log10_rho is None else float(cast(float, log10_rho))
+    a_f = float(cast(float, abar))
+    z_f = float(cast(float, zbar))
+    tl_f = float(cast(float, log10_tlim))
 
-    loss_r, src_r = _rust.neu_get(
-        temp, logtemp, den, logden, a_f, z_f, tl_f, active.as_tuple()
-    )
+    try:
+        loss_r, src_r = _rust.neu_get(
+            t_f, lt_f, rho_f, lrho_f, a_f, z_f, tl_f, active.as_tuple()
+        )
+    except ValueError as exc:
+        if "neither Rho nor log10_Rho" in str(exc):
+            raise ValueError(
+                "Neither rho nor log10_rho was provided to neu_get."
+            ) from exc
+        raise
     return _build_neu_result(loss_r, src_r, is_jax=False)
 
 

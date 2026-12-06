@@ -1,6 +1,6 @@
 {
- "claims": 516,
- "claims_verified": 504,
+ "claims": 518,
+ "claims_verified": 506,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],

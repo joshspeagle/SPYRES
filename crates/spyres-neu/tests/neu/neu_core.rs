@@ -23,7 +23,7 @@
 use std::fs;
 
 use spyres_math::{exp10, log10};
-use spyres_neu::{neu_get, NeuChannel, NeuError, NeuFlags, NeuRate};
+use spyres_neu::{neu_get, NeuChannel, NeuError, NeuFlags, NeuRate, NeuResult};
 use spyres_utils::require_mesa_test_input_path;
 
 /// Representative golden rows from upstream `neu/test/test_output`.
@@ -409,12 +409,44 @@ fn test_invalid_inputs_return_domain_errors() {
         neu_get(Some(1.0e8), Some(8.0), None, None, 12.0, 6.0, 7.5, flags),
         Err(NeuError::MissingDensity)
     );
+    // `T <= TMIN_NEU` returns zero before density, composition, or `log10_tlim`
+    // validation (`mod_neu.f90:223-228`).
+    assert_eq!(
+        neu_get(Some(5.0e6), None, None, None, -1.0, 0.0, f64::NAN, flags),
+        Ok(NeuResult::default())
+    );
+    for t_zero in [0.0, -1.0] {
+        assert_eq!(
+            neu_get(
+                Some(t_zero),
+                Some(8.0),
+                Some(1.0e5),
+                Some(5.0),
+                12.0,
+                6.0,
+                7.5,
+                flags,
+            ),
+            Ok(NeuResult::default())
+        );
+    }
+    for bad in [f64::NAN, f64::INFINITY] {
+        let res = neu_get(
+            Some(bad),
+            Some(8.0),
+            Some(1.0e5),
+            Some(5.0),
+            12.0,
+            6.0,
+            7.5,
+            flags,
+        );
+        assert!(matches!(res, Err(NeuError::InvalidInput(_))));
+    }
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        for (t, rho, abar) in
-            [(bad, 1.0e5, 12.0), (1.0e8, bad, 12.0), (1.0e8, 1.0e5, bad)]
-        {
+        for (rho, abar) in [(bad, 12.0), (1.0e5, bad)] {
             let res = neu_get(
-                Some(t),
+                Some(1.0e8),
                 Some(8.0),
                 Some(rho),
                 Some(5.0),
