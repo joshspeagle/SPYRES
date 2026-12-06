@@ -44,7 +44,7 @@ pub mod phot;
 pub mod reco;
 
 use spyres_const::{LN10, PI};
-use spyres_math::{cospi, exp10, log10, sinpi};
+use spyres_math::{cospi, log10, sinpi};
 use spyres_utils::is_bad;
 use std::fmt;
 
@@ -274,17 +274,19 @@ impl NeuResult {
 ///    `abar`, `zbar`, or `log10_tlim` (including `T <= 0`, `T = -inf`, and
 ///    `log10_T = -inf`).
 /// 2. Requires at least one of `t_opt` or `log10_t_opt`
-///    ([`NeuError::MissingTemperature`], `info = -2`), resolves `temp` and
-///    `logtemp`, and rejects `temp <= 0.0` or `logtemp > 20.0`
-///    ([`NeuError::InvalidInput`], `info = -1`). Under Option A (`#1153`), this
-///    preserves the `Option<f64>` API where upstream `mod_neu.f90:240,246`
-///    inadvertently tests the `intent(in)` dummy `T` (`-9d99` when
-///    `arg_not_provided`) instead of `temp`.
+///    ([`NeuError::MissingTemperature`], `info = -2`). Reproducing upstream
+///    `#1194` (`mod_neu.f90:240`), passing `t_opt = None` with
+///    `log10_t_opt = Some(_)` past cutoff rejects `T <= 0` (`-9d99`
+///    `arg_not_provided` dummy -> [`NeuError::InvalidInput`], `info = -1`).
+///    Otherwise checks `T <= 0.0`, computes `logtemp = log10(T)` if `log10_t_opt`
+///    is `None`, and rejects `logtemp > 20.0` (`info = -1`).
 /// 3. Requires at least one of `rho_opt` or `log10_rho_opt`
-///    ([`NeuError::MissingDensity`], `info = -3`), resolves `den` and `logden`,
-///    and rejects `den <= 0.0` or `logden > 20.0`
-///    ([`NeuError::InvalidInput`], `info = -1`), again checking `den` rather
-///    than upstream's `mod_neu.f90:266,272` dummy `Rho` (`-9d99`).
+///    ([`NeuError::MissingDensity`], `info = -3`). Reproducing `#1194`
+///    (`mod_neu.f90:266`), passing `rho_opt = None` with
+///    `log10_rho_opt = Some(_)` rejects `Rho <= 0` (`-9d99` dummy ->
+///    [`NeuError::InvalidInput`], `info = -1`). Otherwise checks `Rho <= 0.0`,
+///    computes `logden = log10(Rho)` if `log10_rho_opt` is `None`, and rejects
+///    `logden > 20.0` (`info = -1`).
 /// 4. Evaluates enabled channels, applies the smooth cosine cutoff when
 ///    `logtemp <= log10_tlim && log10_tlim > LOG10_TMIN_NEU`, sums totals, and
 ///    rejects `is_bad(total.val)` (`info = -1`) without upfront `abar`,
@@ -312,16 +314,18 @@ pub fn neu_get(
         return Ok(NeuResult::default());
     }
 
-    // `mod_neu.f90:230-254` (Option A #1153: inspect resolved `temp`, whereas
-    // upstream checks `intent(in)` dummy `T` which is `-9d99` if omitted).
+    // `mod_neu.f90:230-254` (reproduces #1194: omitting `T` while passing
+    // `log10_T` above cutoff fails `:240` (`T <= 0`) on the `-9d99` dummy).
     let temp = match (t_opt, log10_t_opt) {
+        (Some(t), _) if t <= 0.0 => {
+            return Err(NeuError::InvalidInput("T must be positive"));
+        }
         (Some(t), _) => t,
-        (None, Some(lt)) => exp10(lt),
+        (None, Some(_)) => {
+            return Err(NeuError::InvalidInput("T must be positive"));
+        }
         (None, None) => return Err(NeuError::MissingTemperature),
     };
-    if temp <= 0.0 {
-        return Err(NeuError::InvalidInput("T must be positive"));
-    }
     let logtemp = match log10_t_opt {
         Some(lt) => lt,
         None => log10(temp),
@@ -330,16 +334,18 @@ pub fn neu_get(
         return Err(NeuError::InvalidInput("log10_T exceeds 20"));
     }
 
-    // `mod_neu.f90:256-280` (Option A #1153: inspect resolved `den`, whereas
-    // upstream checks `intent(in)` dummy `Rho` which is `-9d99` if omitted).
+    // `mod_neu.f90:256-280` (reproduces #1194: omitting `Rho` while passing
+    // `log10_Rho` fails `:266` (`Rho <= 0`) on the `-9d99` dummy).
     let den = match (rho_opt, log10_rho_opt) {
+        (Some(r), _) if r <= 0.0 => {
+            return Err(NeuError::InvalidInput("Rho must be positive"));
+        }
         (Some(r), _) => r,
-        (None, Some(lr)) => exp10(lr),
+        (None, Some(_)) => {
+            return Err(NeuError::InvalidInput("Rho must be positive"));
+        }
         (None, None) => return Err(NeuError::MissingDensity),
     };
-    if den <= 0.0 {
-        return Err(NeuError::InvalidInput("Rho must be positive"));
-    }
     let logden = match log10_rho_opt {
         Some(lr) => lr,
         None => log10(den),

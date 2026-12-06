@@ -698,6 +698,34 @@ def test_invalid_inputs_raise_value_error() -> None:
         assert res_cut.total == neu.NeuRate()
         assert np.all(res_cut.loss == 0.0)
         assert np.all(res_cut.sources == 0.0)
+    for lt_cut in (7.0, float("-inf")):
+        res_lt_cut = neu.neu_get(
+            log10_t=lt_cut, abar=-1.0, zbar=0.0, log10_tlim=float("nan")
+        )
+        assert res_lt_cut.total == neu.NeuRate()
+        assert np.all(res_lt_cut.loss == 0.0)
+        assert np.all(res_lt_cut.sources == 0.0)
+
+    # Upstream #1194 (`mod_neu.f90:240,266`): above cutoff, omitting linear
+    # `t` or `rho` triggers `T <= 0` / `Rho <= 0` on `-9d99`.
+    with pytest.raises(ValueError, match="T must be positive"):
+        neu.neu_get(log10_t=8.0, rho=1.0e5, log10_rho=5.0, abar=12.0, zbar=6.0)
+    with pytest.raises(ValueError, match="Rho must be positive"):
+        neu.neu_get(t=1.0e8, log10_t=8.0, log10_rho=5.0, abar=12.0, zbar=6.0)
+
+    # Omitting `log10_t` and `log10_rho` computes `log10(T)` / `log10(Rho)`
+    # identically (`mod_neu.f90:246,272`).
+    res_linear_only = neu.neu_get(t=1.0e8, rho=1.0e5, abar=12.0, zbar=6.0)
+    res_explicit = neu.neu_get(
+        t=1.0e8,
+        log10_t=math.log10(1.0e8),
+        rho=1.0e5,
+        log10_rho=math.log10(1.0e5),
+        abar=12.0,
+        zbar=6.0,
+    )
+    np.testing.assert_array_equal(res_linear_only.loss, res_explicit.loss)
+    np.testing.assert_array_equal(res_linear_only.sources, res_explicit.sources)
 
     for bad_t in (float("nan"), float("inf")):
         with pytest.raises(ValueError):

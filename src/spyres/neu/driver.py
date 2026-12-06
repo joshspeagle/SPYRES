@@ -324,15 +324,25 @@ def neu_get(
     """Evaluates specific thermal neutrino energy loss rates and derivatives.
 
     Ports `neu_get` (`neu_lib.f90`) and `neutrinos` (`mod_neu.f90`). Accepts
-    either linear or base-10 logarithmic temperature and density (computing
-    whichever is omitted via IEEE-754 `log10` or `exp10`).
+    linear and/or base-10 logarithmic temperature and density, computing
+    omitted `log10_t` or `log10_rho` via IEEE-754 `log10`.
+
+    Notes:
+        On concrete `"rust"` / `"auto"` evaluation above the
+        $T \\le 10^7\\,\\mathrm{K}$ / $\\log_{10} T \\le 7$ cutoff, omitting
+        linear `t` or `rho` reproduces upstream `#1194` (`mod_neu.f90:240,266`)
+        and raises `ValueError` (`arg_not_provided = -9d99 <= 0`). On the JAX
+        twin (`backend="jax"`), omitted linear `t` / `rho` still reconstruct
+        via `exp10` (`DECISIONS #43`).
 
     Args:
-        t: Temperature $T$ in Kelvin ($\\mathrm{K}$), or `None` if `log10_t` is
-            provided.
+        t: Temperature $T$ in Kelvin ($\\mathrm{K}$). Required above cutoff on
+            `"rust"` / `"auto"` (`#1194`), or `None` on `"jax"` / sub-cutoff
+            when `log10_t` is provided.
         log10_t: Base-10 logarithm $\\log_{10}(T / \\mathrm{K})$, or `None` if
             `t` is provided.
-        rho: Mass density $\\rho$ in $\\mathrm{g\\,cm^{-3}}$, or `None` if
+        rho: Mass density $\\rho$ in $\\mathrm{g\\,cm^{-3}}$. Required above
+            cutoff on `"rust"` / `"auto"` (`#1194`), or `None` on `"jax"` when
             `log10_rho` is provided.
         log10_rho: Base-10 logarithm
             $\\log_{10}(\\rho / \\mathrm{g\\,cm^{-3}})$, or `None` if `rho` is
@@ -351,10 +361,10 @@ def neu_get(
 
     Raises:
         ValueError: If neither `t` nor `log10_t` is provided, or (above the
-            $T \\le 10^7\\,\\mathrm{K}$ / $\\log_{10} T \\le 7$ cutoff) neither
-            `rho` nor `log10_rho` is provided, $\\rho \\le 0$,
-            $\\log_{10} T > 20$, $\\log_{10} \\rho > 20$, or the total loss
-            rate is non-finite.
+            $T \\le 10^7\\,\\mathrm{K}$ / $\\log_{10} T \\le 7$ cutoff) `t` or
+            `rho` is omitted (`"rust"`/`"auto"`, `#1194`), neither `rho` nor
+            `log10_rho` is provided, $\\rho \\le 0$, $\\log_{10} T > 20$,
+            $\\log_{10} \\rho > 20$, or the total loss rate is non-finite.
     """
     active = NeuFlags.all() if flags is None else flags
     if t is None and log10_t is None:

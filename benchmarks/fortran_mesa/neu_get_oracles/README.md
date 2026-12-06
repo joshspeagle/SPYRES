@@ -4,11 +4,11 @@ Reference outputs for `neu_lib::neu_get` (`neu/public/neu_lib.f90:34-67`) and `m
 
 ## Files
 
-- `neu_get_oracle.f90`: Fortran driver calling `neu_lib::neu_get` across 56 edge cases covering:
-  - Early zero cutoff (`T <= Tmin_neu` or `logT <= log10Tmin_neu`, `info = 0`) before `Rho`/`abar`/`zbar`/`log10_Tlim` validation (including `T <= 0`, `T = -Inf`, `logT = -Inf`).
+- `neu_get_oracle.f90`: Fortran driver calling `neu_lib::neu_get` across 61 edge cases covering:
+  - Early zero cutoff (`T <= Tmin_neu` or `logT <= log10Tmin_neu`, `info = 0`) before `Rho`/`abar`/`zbar`/`log10_Tlim` validation (including `T <= 0`, `T = -Inf`, `logT = -Inf`, and omitted `T` with `log10_T <= 7.0`).
   - Missing `T` & `logT` (`info = -2`) and missing `Rho` & `logRho` (`info = -3`).
-  - Temperature and density bounds (`logT > 20`, `Rho <= 0`, `logRho > 20`, non-finite inputs, unused `logden` in weak-degeneracy regime vs used `logden` in liquid-metal brem).
-  - Upstream `arg_not_provided` (`-9d99`) dummy-variable checks at `mod_neu.f90:240,266`: `omitted_T_valid_logT_8` and `omitted_Rho_valid_logRho_5` return `info = -1` in `libneu.a` because upstream tests `T <= 0` and `Rho <= 0` on the `intent(in)` arguments instead of `temp` and `den`. Under `Option A` (issue `#1153`), `spyres_neu::neu_get` preserves its `Option<f64>` API by computing `temp = exp10(log10_t)` / `den = exp10(log10_rho)` and checking `temp <= 0` / `den <= 0`, matching `ref_explicit_8_5` at `0 ULP`.
+  - Temperature and density bounds (`logT > 20`, `Rho <= 0`, `logRho > 20`, non-finite inputs, omitted `logT`/`logRho` computed via `log10(T)`/`log10(Rho)`, unused `logden` in weak-degeneracy regime vs used `logden` in liquid-metal brem).
+  - Upstream `#1194` `arg_not_provided` (`-9d99`) dummy-variable checks at `mod_neu.f90:240,266`: when `T` or `Rho` is omitted above the cutoff (`omitted_T_*`, `omitted_Rho_*`, `both_T_and_Rho_omitted_valid_logs`), `libneu.a` tests `T <= 0` / `Rho <= 0` on the `-9d99` dummy and returns `info = -1`. `spyres_neu::neu_get` reproduces this behavior verbatim across all 61 cases.
   - Unvalidated `abar`, `zbar`, `log10_Tlim` above cutoff (`all_off`, `pair_only` with `zbar = 0`, `log10_Tlim = NaN/-Inf/+Inf`) and post-kernel `is_bad(snu)` (`info = -1`).
 - `Makefile`: Links pristine `$(MESA_DIR)/lib/libneu.a` with `-ffp-contract=off`.
 - `mesa_26_4_1_neu_get.hex`: Exact IEEE-754 binary64 hexadecimal inputs, flags, `info`, `loss(1:5)`, and `sources(1:5, 1:5)`.

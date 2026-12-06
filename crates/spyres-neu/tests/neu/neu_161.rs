@@ -154,9 +154,37 @@ fn test_neu_get_extreme_negative_log10_t_and_domain_guards() {
             ),
             Ok(NeuResult::default())
         );
-        assert!(matches!(
+        // Upstream #1194 (`mod_neu.f90:240,266`): omitting linear `T` or `Rho`
+        // above cutoff fails `T <= 0` / `Rho <= 0` on the `-9d99` dummy.
+        assert_eq!(
             neu_get(
                 None,
+                Some(8.0),
+                Some(1.0e5),
+                Some(5.0),
+                12.0,
+                6.0,
+                7.5,
+                flags
+            ),
+            Err(NeuError::InvalidInput("T must be positive"))
+        );
+        assert_eq!(
+            neu_get(
+                Some(1.0e8),
+                Some(8.0),
+                None,
+                Some(5.0),
+                12.0,
+                6.0,
+                7.5,
+                flags
+            ),
+            Err(NeuError::InvalidInput("Rho must be positive"))
+        );
+        assert_eq!(
+            neu_get(
+                Some(1.0e8),
                 Some(20.01),
                 Some(1.0e5),
                 Some(5.0),
@@ -165,21 +193,21 @@ fn test_neu_get_extreme_negative_log10_t_and_domain_guards() {
                 7.5,
                 flags,
             ),
-            Err(NeuError::InvalidInput(_))
-        ));
-        assert!(matches!(
+            Err(NeuError::InvalidInput("log10_T exceeds 20"))
+        );
+        assert_eq!(
             neu_get(
                 Some(1.0e8),
                 Some(8.0),
-                None,
+                Some(1.0e5),
                 Some(20.01),
                 12.0,
                 6.0,
                 7.5,
                 flags,
             ),
-            Err(NeuError::InvalidInput(_))
-        ));
+            Err(NeuError::InvalidInput("log10_Rho exceeds 20"))
+        );
         assert!(matches!(
             neu_get(
                 Some(1.0e8),

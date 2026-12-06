@@ -72,11 +72,16 @@ program neu_get_oracle
    call run_case('cutoff_T_nan_logT_7', qnan, 7.0_dp, -1.0_dp, 5.0_dp, 0.0_dp, 0.0_dp, qnan, all_on)
    call run_case('cutoff_T_1e7_logT_nan', Tmin_neu, qnan, -1.0_dp, 5.0_dp, 0.0_dp, 0.0_dp, qnan, all_on)
 
-   ! 2. Missing T & logT (info = -2), and upstream arg_not_provided typo (mod_neu.f90:240,266)
+   ! 2. Missing T & logT (info = -2), and #1194 arg_not_provided dummy checks (mod_neu.f90:240,266)
    call run_case('missing_T_and_logT', arg_not_provided, arg_not_provided, 1.0e5_dp, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
    call run_case('missing_T_and_logT_missing_Rho', arg_not_provided, arg_not_provided, arg_not_provided, arg_not_provided, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
    call run_case('omitted_T_valid_logT_8', arg_not_provided, 8.0_dp, 1.0e5_dp, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
+   call run_case('omitted_T_nan_logT', arg_not_provided, qnan, 1.0e5_dp, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
+   call run_case('omitted_T_cutoff_logT_6p5_omitted_Rho_logRho_5', arg_not_provided, 6.5_dp, arg_not_provided, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
    call run_case('omitted_Rho_valid_logRho_5', 1.0e8_dp, 8.0_dp, arg_not_provided, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
+   call run_case('omitted_Rho_nan_logRho', 1.0e8_dp, 8.0_dp, arg_not_provided, qnan, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
+   call run_case('both_T_and_Rho_omitted_valid_logs', arg_not_provided, 8.0_dp, arg_not_provided, 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
+   call run_case('both_logs_omitted_T_1e8_Rho_1e5', 1.0e8_dp, arg_not_provided, 1.0e5_dp, arg_not_provided, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
    call run_case('ref_explicit_8_5', exp10(8.0_dp), 8.0_dp, exp10(5.0_dp), 5.0_dp, 12.0_dp, 6.0_dp, 7.5_dp, all_on)
 
    ! 3. Temperature validation above cutoff

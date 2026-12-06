@@ -6,8 +6,6 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp, clippy::too_many_lines)]
 
-use std::collections::BTreeMap;
-
 use spyres_math::{with_numerics_mode, NumericsMode};
 use spyres_neu::{neu_get, NeuError, NeuFlags};
 
@@ -127,7 +125,7 @@ fn parse_oracle_cases() -> Vec<NeuGetOracleCase> {
         }
     }
     assert!(cur.is_none(), "unterminated trailing CASE");
-    assert_eq!(cases.len(), 56, "expected 56 neu_get oracle cases");
+    assert_eq!(cases.len(), 61, "expected 61 neu_get oracle cases");
     cases
 }
 
@@ -194,10 +192,6 @@ fn test_neu_get_mesa_26_4_1_cutoff_and_validation_oracles_zero_ulp() {
     assert!(ORACLE_HEX.contains("# math backend: CRMATH"));
 
     let cases = parse_oracle_cases();
-    let by_label: BTreeMap<&str, &NeuGetOracleCase> =
-        cases.iter().map(|c| (c.label.as_str(), c)).collect();
-    let ref_explicit = by_label["ref_explicit_8_5"];
-    assert_eq!(ref_explicit.expected_info, 0);
 
     with_numerics_mode(NumericsMode::Strict, || {
         for c in &cases {
@@ -211,28 +205,6 @@ fn test_neu_get_mesa_26_4_1_cutoff_and_validation_oracles_zero_ulp() {
                 c.log10_tlim,
                 c.flags,
             );
-
-            // Option A (#1153): upstream `mod_neu.f90:240,266` checks the
-            // `intent(in)` dummies `T`/`Rho` (`-9d99` when omitted), so
-            // `libneu.a` returns `info = -1` on `omitted_T_valid_logT_8` and
-            // `omitted_Rho_valid_logRho_5`. SPYRES preserves `Option<f64>`
-            // reconstruction via `exp10` and must match `ref_explicit_8_5`
-            // at 0 ULP.
-            if matches!(
-                c.label.as_str(),
-                "omitted_T_valid_logT_8" | "omitted_Rho_valid_logRho_5"
-            ) {
-                assert_eq!(
-                    c.expected_info, -1,
-                    "expected upstream arg_not_provided -1 on {}",
-                    c.label
-                );
-                let out = res.unwrap_or_else(|e| {
-                    panic!("Option A failed on {}: {e}", c.label)
-                });
-                assert_result_matches_case(&c.label, &out, ref_explicit);
-                continue;
-            }
 
             match c.expected_info {
                 0 => {

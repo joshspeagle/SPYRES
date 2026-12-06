@@ -206,7 +206,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/bench/harness.py:351` (`make_block_tridiag_fixture`) | `crates/spyres-bench/src/tridiag_fast.rs:19` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/bench/kernels_micro.py:67` (`bench_autodiff`) | `crates/spyres-bench/src/kernels_micro.rs:175` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_micro.py:134` (`bench_interp2d`) | `crates/spyres-interp2d/src/bicub_eval.rs:116` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:115::test_wave1_interp_2d_stages_agree` |
-| `src/spyres/bench/kernels_micro.py:267` (`bench_neu`) | `crates/spyres-neu/src/lib.rs:298` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/bench/kernels_micro.py:267` (`bench_neu`) | `crates/spyres-neu/src/lib.rs:300` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:164` (`bench_turb_mlt`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:190` (`bench_turb_tdc`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:216` (`run_all_wave1_benchmarks`) | - | `pure-python mirror` | `python-only` | - |
@@ -592,8 +592,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/neu/driver.py:34` (`NeuChannel`) | `crates/spyres-neu/src/lib.rs:88` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/neu/driver.py:57` (`NeuFlags`) | `crates/spyres-neu/src/lib.rs:110` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/neu/driver.py:107` (`NeuResult`) | `crates/spyres-neu/src/lib.rs:231` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/neu/driver.py:312` (`neu_get`) | `crates/spyres-neu/src/lib.rs:298` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/neu/driver.py:404` (`neu_pair_plas_jax`) | `crates/spyres-neu/src/pair_plas.rs:48` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/neu/driver.py:312` (`neu_get`) | `crates/spyres-neu/src/lib.rs:300` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/neu/driver.py:414` (`neu_pair_plas_jax`) | `crates/spyres-neu/src/pair_plas.rs:48` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/neu/inputs.py:69` (`NeuRate`) | `crates/spyres-neu/src/lib.rs:170` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:21` (`BobyqaResult`) | `crates/spyres-num/src/bobyqa.rs:13` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:35` (`bobyqa`) | `crates/spyres-num/src/bobyqa.rs:48` | `pure-python mirror` | `mirror-stale` | - |
