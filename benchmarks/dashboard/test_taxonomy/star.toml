@@ -2,108 +2,6 @@
 # Test taxonomy fragment for 'star' (merged by merge_registries).
 
 [[tests]]
-path = "crates/spyres-star/tests/rsp/pulse_rsp2_162_upstream_derived.rs"
-language = "rust"
-module = "star"
-kind = "invariant"
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp2.rs"
-language = "rust"
-module = "star"
-kind = "invariant"
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_build_lina.rs"
-language = "rust"
-module = "star"
-kind = "oracle"
-provenance = "tests/fixtures/golden/rsp/{lina_26_4_1.tsv,rsp_*_init_26_4_1.mod,crossing_5m_26_4_1.tsv} (#5, #141)"
-
-[[tests.oracles]]
-reference = "tests/fixtures/golden/rsp/lina_26_4_1.tsv"
-recipe = "scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py"
-precision = "print"
-tolerance = "5e-8"
-routines = [
-  "star/private/rsp.f90::build_rsp_model",
-  "star/private/rsp_build.f90::do_rsp_build",
-]
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_crossing.rs"
-language = "rust"
-module = "star"
-kind = "oracle"
-provenance = "tests/fixtures/golden/rsp/{crossing_5m_26_4_1.tsv,7B_2nd_crossing_26_4_1.data} (#5, #141)"
-
-[[tests.oracles]]
-reference = "tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv"
-recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_fixtures.toml"
-precision = "print"
-tolerance = "5e-6"
-routines = [
-  "star/private/rsp.f90::build_rsp_model",
-  "star/private/rsp_build.f90::do_rsp_build",
-]
-
-[[tests.oracles]]
-reference = "tests/fixtures/golden/rsp/crossing_5m_26_4_1.tsv"
-recipe = "benchmarks/fortran_mesa/recipes/rsp_lina_fixtures.toml"
-precision = "print"
-tolerance = "5.0"
-routines = [
-  "interp_1d/public/interp_1d_lib.f90::interpolate_vector_pm",
-]
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs"
-language = "rust"
-module = "star"
-kind = "invariant"
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_hyd_step.rs"
-language = "rust"
-module = "star"
-kind = "oracle"
-provenance = "tests/fixtures/golden/rsp/rsp_*_step1_26_4_1.mod (#5, #141)"
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_io_eos.rs"
-language = "rust"
-module = "star"
-kind = "oracle"
-provenance = "tests/fixtures/golden/rsp/rsp_*_{cycle0,init_26_4_1,step1_26_4_1}.mod lossless serialization & oracle"
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_parity.rs"
-language = "rust"
-module = "star"
-kind = "oracle"
-provenance = "MESA 26.4.1 star/test_suite/rsp_Type_II_Cepheid & star/private/rsp_def.f90:440-449 IEEE-754 hex oracles (#463)"
-
-[[tests.oracles]]
-reference = "tests/fixtures/golden/rsp/lina_26_4_1.tsv"
-recipe = "scripts/mesa_reference/gen_rsp_and_star_test_fixtures.py"
-precision = "print"
-tolerance = "5e-8"
-routines = ["star/private/rsp_lina.f90::do_LINA"]
-
-[[tests]]
-path = "crates/spyres-star/tests/rsp/rsp_step_cadence.rs"
-language = "rust"
-module = "star"
-kind = "invariant"
-
-[[tests]]
-path = "tests/physics/test_adjust_mass_385.py"
-language = "python"
-module = "star"
-kind = "oracle"
-provenance = "benchmarks/fortran_mesa/adjust_mass_oracle/adjust_mass_4msun_26_4_1.tsv (#385)"
-
-[[tests]]
 path = "tests/harness/test_case_extras_batch1.py"
 language = "python"
 module = "star"
@@ -212,6 +110,19 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_other_overshoot_hook.py"
+language = "python"
+module = "star"
+kind = "invariant"
+
+[[tests]]
+path = "tests/physics/test_adjust_mass_385.py"
+language = "python"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/adjust_mass_oracle/adjust_mass_4msun_26_4_1.tsv (#385)"
+
+[[tests]]
 path = "tests/physics/test_mesa_defaults_parity.py"
 language = "python"
 module = "star"
@@ -220,12 +131,6 @@ provenance = "Upstream MESA 26.4.1 unmodified *.defaults namelist files in mesa_
 
 [[tests]]
 path = "tests/physics/test_mesh_planner_153.py"
-language = "python"
-module = "star"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_other_overshoot_hook.py"
 language = "python"
 module = "star"
 kind = "invariant"

@@ -288,8 +288,17 @@ def test_neu_and_turb_rust_strict_and_jax_consistency() -> None:
     and `_rust.set_tdc_batch`.
     """
     with spyres.numerics_mode_context("strict"):
+        # Above cutoff, Rust reproduces upstream #1194 (`mod_neu.f90:240,266`)
+        # requiring linear `t` and `rho`; pass `exp10` explicitly while
+        # keeping JAX log10-only calls on the frozen JAX twin (`DECISIONS #43`).
         res_rust = neu.neu_get(
-            log10_t=8.7, log10_rho=5.2, abar=12.0, zbar=6.0, backend="rust"
+            t=_rust.exp10(8.7),
+            log10_t=8.7,
+            rho=_rust.exp10(5.2),
+            log10_rho=5.2,
+            abar=12.0,
+            zbar=6.0,
+            backend="rust",
         )
         res_jax_f64 = neu.neu_get(
             log10_t=8.7, log10_rho=5.2, abar=12.0, zbar=6.0, backend="jax"

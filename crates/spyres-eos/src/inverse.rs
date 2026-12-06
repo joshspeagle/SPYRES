@@ -275,6 +275,8 @@ fn do_safe_get_rho_t(
     xacc: f64,
     yacc: f64,
     ntry: usize,
+    x_override: Option<f64>,
+    z_override: Option<f64>,
     cfg: &EosConfig,
 ) -> Result<EosInverseOutput, EosError> {
     if which_other < WHICH_OTHER_LOG_PTOT
@@ -298,6 +300,8 @@ fn do_safe_get_rho_t(
     let dt_tables = EosDtTableSet::builtin();
     let cms_tables = CmsTableSet::builtin();
 
+    let xh = x_override.unwrap_or(comp.xh);
+    let xz = z_override.unwrap_or(comp.xz);
     let the_other_val = exp10(the_other_log);
     let mut eos_calls = 0usize;
     let mut last_out: Option<EosEvalOutput> = None;
@@ -316,9 +320,8 @@ fn do_safe_get_rho_t(
             (the_other_val, the_other_log, exp10(x), x)
         };
         let out = eos_dt_get_from_weights_with_tables(
-            ht, dt_tables, cms_tables, comp.xh, comp.xz, rho, log_rho, t,
-            log_t, comp.abar, comp.zbar, xa, &z_int, &azion, &acmi, &a_baryon,
-            cfg,
+            ht, dt_tables, cms_tables, xh, xz, rho, log_rho, t, log_t,
+            comp.abar, comp.zbar, xa, &z_int, &azion, &acmi, &a_baryon, cfg,
         )?;
         if is_bad(out.res[I_CV]) {
             return Err(EosError::InvalidState {
@@ -429,6 +432,43 @@ pub fn eos_dt_get_rho(
         log_rho_tol,
         other_tol,
         max_iter,
+        None,
+        None,
+        cfg,
+    )
+}
+
+/// Internal `eosDT_get_Rho` entry with clamped $(X, Z)$ overrides for `Get_eosPT_Results`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eos_dt_get_rho_with_xz(
+    ht: &HelmTable,
+    chem_id: &[usize],
+    xa: &[f64],
+    x: f64,
+    z: f64,
+    log_t: f64,
+    which_other: isize,
+    other_value: f64,
+    log_rho_guess: f64,
+    log_rho_tol: f64,
+    other_tol: f64,
+    max_iter: usize,
+    cfg: &EosConfig,
+) -> Result<EosInverseOutput, EosError> {
+    do_safe_get_rho_t(
+        ht,
+        chem_id,
+        xa,
+        log_t,
+        which_other,
+        other_value,
+        true,
+        log_rho_guess,
+        log_rho_tol,
+        other_tol,
+        max_iter,
+        Some(x),
+        Some(z),
         cfg,
     )
 }
@@ -460,6 +500,8 @@ pub fn eos_dt_get_t(
         log_t_tol,
         other_tol,
         max_iter,
+        None,
+        None,
         cfg,
     )
 }

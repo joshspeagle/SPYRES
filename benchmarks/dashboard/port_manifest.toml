@@ -507,8 +507,7 @@ upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["kiner"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine mapped as partial (`kiner.n.d.f:1-85`; delegates to partial gensr::{vinta,lir} and diverges on nn=1/iekinr=1 and non-monotonic x early return, #1175)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`kiner.n.d.f:1-85`). Returns `Err(AdiplsError::InvalidModel)` per DECISIONS #43 (#1191, #1175) when `vinta_checked` hits an early exit (`common/worksp/` stale `wrk(2, nn)`) or `iekinr == 1` gets `lir` `inter < 0` (unset `SAVE yi(1:2)`)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 
@@ -2331,7 +2330,7 @@ upstream_lines = 1715
 upstream_sha256 = "1957e93ba3e9d17038782cbae4a7e4521ba456372c1bd1d012a3c893d6bbb367"
 status = "partial"
 spyres_files = ["crates/spyres-turb/src/tdc_dual.rs"]
-notes = "AutoDiffRealTdc<N> in crates/spyres-turb/src/tdc_dual.rs ports 18 TDC dual arithmetic, power, elementary, and differentiate_1 routines; remaining 98 overloads (assign, comparisons, scalar +/-/* overloads, trig/log10/pow5-8/max/min/dim, int variants) are unported (max/min tracked in #1181 under DECISIONS #108)."
+notes = "AutoDiffRealTdc<N> in crates/spyres-turb/src/tdc_dual.rs ports 24 TDC dual arithmetic, power, elementary, max/min (DECISIONS #108, #1176, #1181), and differentiate_1 routines; remaining 92 overloads (assign, comparisons, scalar +/-/* overloads, trig/log10/pow5-8/dim, int variants) are unported."
 [files.routine_map]
 "abs_self" = "crates/spyres-turb/src/tdc_dual.rs::abs"
 "add_self" = "crates/spyres-turb/src/tdc_dual.rs::add"
@@ -2341,6 +2340,12 @@ notes = "AutoDiffRealTdc<N> in crates/spyres-turb/src/tdc_dual.rs ports 18 TDC d
 "div_self_real" = "crates/spyres-turb/src/tdc_dual.rs::div_real"
 "exp_self" = "crates/spyres-turb/src/tdc_dual.rs::exp"
 "log_self" = "crates/spyres-turb/src/tdc_dual.rs::log"
+"max_real_self" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::max_real_self"
+"max_self" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::max"
+"max_self_real" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::max_scalar"
+"min_real_self" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::min_real_self"
+"min_self" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::min"
+"min_self_real" = "crates/spyres-turb/src/tdc_dual.rs::AutoDiffRealTdc::min_scalar"
 "mul_self" = "crates/spyres-turb/src/tdc_dual.rs::mul"
 "pow2_self" = "crates/spyres-turb/src/tdc_dual.rs::pow2"
 "pow3_self" = "crates/spyres-turb/src/tdc_dual.rs::pow3"
@@ -3542,7 +3547,7 @@ upstream_sha256 = "2080358c08882aa8f151a4632d58769f72e3fbeb92183de7c27df0e5a0843
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/helm/convert.rs"]
 routine_map_partial = ["Get_HELMEOS_Results", "do_convert_helm_results", "get_helm_for_eosdt"]
-notes = "3/4 routines mapped as partial; 1 unmapped (`Get_HELM_Results`). `do_convert_helm_results` sets `out.res[I_FRAC_HELM] = 1.0` (`helm/convert.rs:74`) while upstream leaves `i_phase..i_frac_*` untouched, and drops `Z/ierr`/`eos_test_partials`; `get_helm_for_eosdt` (`eval_helm_eos*`) fixes `clip=false`, returns empty `d_dxa` (`Vec::new()`), keeps `I_FRAC_HELM = 1.0`, and maps zone errors to `NaN`; `Get_HELMEOS_Results` (`eval_helm_component`) truncates `d_dxa` to 2 vs 26 channels, drops `stop_for_is_bad`/`dbg`, and returns `OffTable` rather than `off_table` + `skip=true`. Tracked by #1161."
+notes = "3/4 routines mapped as partial; 1 unmapped (`Get_HELM_Results`). `do_convert_helm_results` leaves `i_phase..i_frac_*` untouched (`out.res[I_FRAC_HELM] = 0.0` in fresh output; `eval_helm_eos*` and `eval_helm_component` set `I_FRAC_HELM = 1.0`, `#1161`), returns by value rather than mutating `&mut`, and drops `Z/ierr`/`eos_test_partials`; `get_helm_for_eosdt` (`eval_helm_eos*`) fixes `clip=false`, returns empty `d_dxa` (`Vec::new()`), sets `I_FRAC_HELM = 1.0`, and maps zone errors to `NaN`; `Get_HELMEOS_Results` (`eval_helm_component`) retains public `eos_lib` 2-channel `d_dxa` (`num_eos_d_dxa_results = 2`, `#1161`), drops `stop_for_is_bad`/`dbg`, and returns `OffTable` rather than `off_table` + `skip=true`. Tracked by #1161."
 [files.routine_map]
 "Get_HELMEOS_Results" = "crates/spyres-eos/src/blend_dt.rs::eval_helm_component"
 "do_convert_helm_results" = "crates/spyres-eos/src/helm/convert.rs::do_convert_helm_results"
@@ -3563,8 +3568,8 @@ upstream_lines = 703
 upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330257"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
-routine_map_partial = ["get_CMS_for_eosdt", "include_radiation", "load_eosCMS_table"]
-notes = "locate_logT/logRho, Get_CMS_alfa, and eval_eosCMS_fixed_X match (slots 16..25 zeroed per DECISIONS #43); include_radiation reassociates (t*t)*(t*t) vs pow4(t) (1 ULP in Prad); get_CMS_for_eosdt/load_eosCMS_table drop error guards/d_dxa channels; Tracked by #1161."
+routine_map_partial = ["get_CMS_for_eosdt", "load_eosCMS_table"]
+notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table enforces DECISIONS #33 non-finite errors. Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
@@ -3594,7 +3599,7 @@ upstream_sha256 = "0546ff85d37753dc221f6c5abe825793cd592cfff41189c580456df2600f7
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/inverse.rs", "crates/spyres-eos/src/tables_4d/blend_alfa.rs", "crates/spyres-eos/src/tables_4d/mod.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
 routine_map_partial = ["Get1_eosdt_Results", "Get1_eosdt_Results::do_interp2", "Get1_eosdt_for_X", "Get1_eosdt_for_X::do_linear", "Get_FreeEOS_alfa", "Get_eosDT_Results", "combine_for_eosdt", "do_safe_get_Rho_T", "do_safe_get_Rho_T::f", "get1_for_eosdt", "get_FreeEOS_for_eosdt", "get_HELM_alfa", "get_Rho", "get_T", "get_level1_for_eosdt", "get_level2_for_eosdt", "get_level3_for_eosdt", "get_level4_for_eosdt", "get_level5_for_eosdt", "get_level6_for_eosdt", "get_opal_scvh_alfa_and_partials::determine_region_opal_scvh", "get_opal_scvh_alfa_and_partials::set_alfa_and_partials", "get_opal_scvh_for_eosdt"]
-notes = "Get1_eosdt_XTable_Results/Locate_logT/Locate_logQ/get_opal_scvh_alfa_and_partials match; Get1_eosdt_Results/for_X omit Xs_for_Z/ix_hi/is_bad guards; get_HELM_alfa & Get_FreeEOS_alfa swallow NaN via .min/.max; other lookups differ on guards/interpolation; Tracked by #1148, #1160, and #1161."
+notes = "Get1_eosdt_XTable_Results, Locate_logT, Locate_logQ, Get1_eosdt_for_X, Get1_eosdt_Results, and get_opal_scvh_alfa_and_partials now match axis overflow/Inf/NaN OffTable guards, Xs_for_Z(1, iz)==0, ix_hi<0 (X=NaN -> Err), three is_bad(d_dX[0]) checks, min(1,max(0,coef)) without .clamp, and DtXzInfo checks (`Z=NaN -> Ok(NaN)`), #1161; public outputs retain eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`); get_HELM_alfa/Get_FreeEOS_alfa and inverse/NaN guards tracked by #1148, #1160, and #1161."
 [files.routine_map]
 "Get1_eosdt_Results" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
 "Get1_eosdt_Results::do_interp2" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
@@ -3631,8 +3636,8 @@ upstream_lines = 643
 upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9df0b"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
-routine_map_partial = ["Get_eosDT_Table_Filenames", "Get_eosDT_Table_Filenames::setstr", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
-notes = "Loaders differ on upfront validation/Strict Err; format_xz_str emits '010'/'100'/'0-1' vs Fortran '0*'/'**' on defined edge floats; Tracked by #1161."
+routine_map_partial = ["Get_eosDT_Table_Filenames", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
+notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); Load1_eosDT_Table and Check_XEoS_Interpolation_Data enforce loud Err on non-finite raw inputs and fitted bicubic spline entries per DECISIONS #33 (vs upstream zeroing is_bad spline slots; all 116 pinned MESA 26.4.1 slices fit with 0 non-finite entries per raw_slices_fit_finite.rs)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -3649,7 +3654,7 @@ upstream_sha256 = "f7914f18df279054bfe89dbf1e704f645cda0f3d5ef62bc4e0e3d9c2874cd
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
 routine_map_partial = ["Do_Blend"]
-notes = "2/2 routines mapped (1 full, 1 partial). `Do_EoS_Interpolations` -> `tables_4d/spline.rs::do_eos_interpolations` matches upstream operation-for-operation (`full`); `Do_Blend` -> `blend.rs::blend_eos_results` truncates `d_dxa` blending to 2 vs 26 channels (`partial`). Tracked by #1161."
+notes = "2/2 routines mapped (1 full, 1 partial). `Do_EoS_Interpolations` -> `tables_4d/spline.rs::do_eos_interpolations` matches upstream operation-for-operation (`full`); `Do_Blend` -> `blend.rs::blend_eos_results` blends `d_dxa` over `NUM_EOS_D_DXA_RESULTS = 2` matching public `eos_lib` (`eos_def::num_eos_d_dxa_results = 2`, vs 26 internal channels with zero internal readers of `3..26`, `#1161`)."
 [files.routine_map]
 "Do_Blend" = "crates/spyres-eos/src/blend.rs::blend_eos_results"
 "Do_EoS_Interpolations" = "crates/spyres-eos/src/tables_4d/spline.rs::do_eos_interpolations"
@@ -3676,11 +3681,12 @@ upstream_lines = 606
 upstream_sha256 = "ed13417ca82990a3e60f10e5d1af9e34c10c60b10b675abffd0a687a2696a583"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/eos_pt.rs"]
-routine_map_partial = ["Get_PT_Results_using_DT", "Get_PT_Results_using_DT::do_partials", "do_safe_get_Pgas_T", "do_safe_get_Pgas_T::get_f_df", "get_Pgas", "get_T"]
-notes = "6/8 routines mapped as partial; 2 unmapped (`Get_eosPT_Results` and `get_PT_args`, whose `X/Z < tiny_fuzz` and `X > 1.0001` clamping is unported). Mapped PT evaluators recompute composition via `get_composition_info`, return 2-channel `d_dxa`, omit caller `(xbnd1, xbnd2, other_at_bnd1, other_at_bnd2)` bracket reuse and `other_eos` hooks, reject invalid `which_other` up front, and inline `do_partials` and `get_f_df` inside `eos_pt_get_with_linear` and `do_safe_get_pgas_t`. Tracked by #1161."
+routine_map_partial = ["Get_PT_Results_using_DT", "Get_PT_Results_using_DT::do_partials", "Get_eosPT_Results", "do_safe_get_Pgas_T", "do_safe_get_Pgas_T::get_f_df", "get_Pgas", "get_T"]
+notes = "7/8 routines mapped as partial; 1 unmapped (`get_PT_args`, inlined into `eos_pt_get_with_linear`). Mapped PT evaluators apply `Get_eosPT_Results` `X/Z < tiny_fuzz -> 0.0`, `1.0 < X <= 1.0001 -> 1.0`, and `X > 1.0001`/non-finite composition rejection (`#1161`), return public `eos_lib` 2-channel `d_dxa` (`num_eos_d_dxa_results = 2`), omit caller `(xbnd1, xbnd2, other_at_bnd1, other_at_bnd2)` bracket reuse and `other_eos` hooks, reject invalid `which_other` up front, and inline `do_partials` and `get_f_df` inside `eos_pt_get_with_linear` and `do_safe_get_pgas_t`. Tracked by #1161."
 [files.routine_map]
 "Get_PT_Results_using_DT" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get+eos_pt_get_with_linear"
 "Get_PT_Results_using_DT::do_partials" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_with_linear"
+"Get_eosPT_Results" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get+eos_pt_get_with_linear"
 "do_safe_get_Pgas_T" = "crates/spyres-eos/src/eos_pt.rs::do_safe_get_pgas_t"
 "do_safe_get_Pgas_T::get_f_df" = "crates/spyres-eos/src/eos_pt.rs::do_safe_get_pgas_t"
 "get_Pgas" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_pgas"
@@ -3870,7 +3876,7 @@ upstream_sha256 = "62852dee64765956090eadec0500c88012f3b653d0a05e8cb881b62a147bb
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/ion_offset.rs"]
 routine_map_partial = ["compute_ion_offset"]
-notes = "1/1 routine mapped as partial (`compute_ion_offset` -> `ion_offset.rs::compute_ion_offset`); guards `norm <= 0.0` by returning `Ok(0.0)` instead of `0/0` `NaN` and rejects `chem_id`/`xa` length mismatches or unknown nuclide IDs explicitly while matching valid `#192` outputs bit-for-bit. Tracked by #1161."
+notes = "1/1 routine mapped as partial (`compute_ion_offset` -> `ion_offset.rs::compute_ion_offset`); matches upstream `norm == 0.0 -> NaN` when any species has `1 <= Z <= 28` and `0.0` otherwise (`#192`, `#1161`) and validates `xa`/`chem_id` lengths and known nuclide IDs explicitly via `Result`."
 [files.routine_map]
 "compute_ion_offset" = "crates/spyres-eos/src/ion_offset.rs::compute_ion_offset"
 
@@ -4040,7 +4046,7 @@ upstream_sha256 = "56d15974e89e03610b90ee96ee7df816ebe101b82f4ac027e255938a211c8
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/eos_pt.rs", "crates/spyres-eos/src/gamma_de.rs", "crates/spyres-eos/src/gauss_fermi.rs", "crates/spyres-eos/src/helm/convert.rs", "crates/spyres-eos/src/helm/eval.rs", "crates/spyres-eos/src/inverse.rs"]
 routine_map_partial = ["eosDT_get", "eosDT_get_Rho", "eosDT_get_T", "eosPT_get", "eosPT_get_T", "eos_convert_helm_results", "eos_gamma_DE_get", "helmeos2_eval"]
-notes = "eos_fermi_dirac_integral matches dfermi; eos_gamma_DE_get drops ierr=-1/log10E and wrappers omit handle/error/partial channels; Tracked by #1161 and #1162."
+notes = "eos_fermi_dirac_integral matches dfermi; public wrappers keep eos_def::num_eos_d_dxa_results = 2 (`NUM_EOS_D_DXA_RESULTS = 2`, #1161) and eos_gamma_DE_get drops ierr=-1/log10E and wrappers omit handle/error channels; Tracked by #1161 and #1162."
 [files.routine_map]
 "eosDT_get" = "crates/spyres-eos/src/blend_dt.rs::eos_dt_get"
 "eosDT_get_Rho" = "crates/spyres-eos/src/inverse.rs::eos_dt_get_rho"
@@ -4386,8 +4392,8 @@ upstream_lines = 921
 upstream_sha256 = "781df1821132ba6031823fc119f5977691e35ba874c65f20eeb5699e36ba6a18"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_complex.rs"]
-routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "scale_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
+routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC); scale_ wraps i32 exponent addition via wrapping_add (#1175). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_complex.rs::abs"
 "cmplx_" = "crates/spyres-gyre/src/ext_complex.rs::to_cplx"
@@ -4429,8 +4435,8 @@ upstream_lines = 810
 upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd0f7"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
-routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_${N}$_rx_r_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "scale_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range real arithmetic (ExtR). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
+routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_${N}$_rx_r_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"
@@ -7010,8 +7016,8 @@ upstream_lines = 1099
 upstream_sha256 = "6d7789243a9782d00e9bbebddd156fa406eb7d7904ffcf13592de47ab1ddc64f"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/sparse.rs", "crates/spyres-mtx/src/sparse_band.rs"]
-routine_map_partial = ["do_LU_factored_block_dble_mv", "do_band_multiply_xa", "do_block_dble_mv", "do_block_multiply_xa", "do_col_sparse_0_based_to_dense", "do_column_sparse_to_band", "do_column_sparse_to_dense", "do_dense_to_col_sparse_0_based", "do_dense_to_column_sparse", "do_dense_to_row_sparse", "do_dense_to_row_sparse_0_based", "do_row_sparse_0_based_to_dense", "do_row_sparse_to_band", "do_row_sparse_to_dense", "read1_sparse_block", "read_block_tridiagonal", "write1_sparse_block", "write_block_tridiagonal"]
-notes = "28/32 routines mapped (10 full, 18 partial); 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); `do_band_multiply_xa` rejects in-bounds `ldab < kl + ku + 1` (`#1138`); sparse<->dense/band conversions enforce `#674` DECISIONS #43, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
+routine_map_partial = ["do_LU_factored_block_dble_mv", "do_block_dble_mv", "do_block_multiply_xa", "do_col_sparse_0_based_to_dense", "do_column_sparse_to_band", "do_column_sparse_to_dense", "do_dense_to_col_sparse_0_based", "do_dense_to_column_sparse", "do_dense_to_row_sparse", "do_dense_to_row_sparse_0_based", "do_row_sparse_0_based_to_dense", "do_row_sparse_to_band", "do_row_sparse_to_dense", "read1_sparse_block", "read_block_tridiagonal", "write1_sparse_block", "write_block_tridiagonal"]
+notes = "28/32 routines mapped (11 full, 17 partial); 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); sparse<->dense/band conversions enforce `#674` DECISIONS #43, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
 [files.routine_map]
 "do_LU_factored_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::lu_factored_block_dble_mv"
 "do_LU_factored_square_mm" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mm"
@@ -7220,8 +7226,8 @@ upstream_lines = 340
 upstream_sha256 = "190e4d4bb71638225b263ba5232bff6fc3daa425138cec5d66b4a8fbb35ae769"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/band.rs", "crates/spyres-mtx/src/block_io.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense_ops.rs", "crates/spyres-mtx/src/dgbsvx.rs", "crates/spyres-mtx/src/lib.rs"]
-routine_map_partial = ["DGBSVX_banded", "DGBSVX_banded_pc", "DGBSVX_block_tridiagonal", "DGBSVX_block_tridiagonal_pc", "DGBSVX_block_tridiagonal_padded", "band_multiply_xa", "block_dble_mv", "block_multiply_xa", "decsol_option", "decsol_option_str", "is_block_tridiagonal_decsol", "mtx_read_block_tridiagonal", "mtx_write_block_tridiagonal"]
-notes = "14/15 routines mapped (1 full `multiply_xa`, 13 partial); 1 unmapped (`mtx_write_hbcode1` arbitrary sparse unit I/O). `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim checks and preserve `#362` (`#1135`); `band_multiply_xa` rejects in-bounds `ldab < kl + ku + 1` (`#1138`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
+routine_map_partial = ["DGBSVX_banded", "DGBSVX_banded_pc", "DGBSVX_block_tridiagonal", "DGBSVX_block_tridiagonal_pc", "DGBSVX_block_tridiagonal_padded", "block_dble_mv", "block_multiply_xa", "decsol_option", "decsol_option_str", "is_block_tridiagonal_decsol", "mtx_read_block_tridiagonal", "mtx_write_block_tridiagonal"]
+notes = "14/15 routines mapped (2 full `band_multiply_xa` and `multiply_xa`, 12 partial); 1 unmapped (`mtx_write_hbcode1` arbitrary sparse unit I/O). `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim checks and preserve `#362` (`#1135`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
 [files.routine_map]
 "DGBSVX_banded" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
 "DGBSVX_banded_pc" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
@@ -7589,8 +7595,7 @@ upstream_lines = 1715
 upstream_sha256 = "fb50de57b05940aa105f1dd5d4da0c5cf48f59beec2d744b2f33dbd335f2bf47"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/brem.rs", "crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs", "crates/spyres-neu/src/pair_plas.rs", "crates/spyres-neu/src/phot.rs", "crates/spyres-neu/src/reco.rs"]
-routine_map_partial = ["neutrinos"]
-notes = "12/12 routines mapped (11 full: ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos::store; 1 partial: neutrinos). neutrinos (lib.rs::neu_get) validates density, abar<=0, zbar<=0, and bad log10_tlim before the T<=TMIN_NEU/logtemp<=LOG10_TMIN_NEU zero return and rejects invalid abar/zbar/log10_tlim at all temperatures instead of returning 0 or waiting for is_bad(snu). Tracked by #1153."
+notes = "12/12 routines mapped (ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos, neutrinos::store). lib.rs::neu_get matches mod_neu.f90:223-448 cutoff-before-validation order, unvalidated abar/zbar/log10_Tlim, post-kernel is_bad(snu) guard, and verbatim #1194 dummy checks at :240,:266 when T or Rho is omitted above cutoff."
 [files.routine_map]
 "brem_neu" = "crates/spyres-neu/src/brem.rs::brem_neu"
 "brem_neu_liquid_metal" = "crates/spyres-neu/src/brem.rs::brem_neu_liquid_metal+eval_liq_fourier"
@@ -7621,8 +7626,7 @@ upstream_lines = 71
 upstream_sha256 = "55370ec0fa797356a7accd53dfc64454a558b4c278b03816a1f29f252db3f06d"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/lib.rs"]
-routine_map_partial = ["neu_get"]
-notes = "neu_get delegates to lib.rs::neu_get; partial under Rule 6 because density, abar, zbar, and log10_tlim validation precedes the T<=TMIN_NEU/log10_T<=7 early zero return and enforces extra abar/zbar/log10_tlim checks across all temperatures. Tracked by #1153."
+notes = "neu_get delegates to lib.rs::neu_get, aligned with mod_neu.f90:223-448 cutoff-before-validation order and #1194 dummy-argument semantics (#1153)."
 [files.routine_map]
 "neu_get" = "crates/spyres-neu/src/lib.rs::neu_get"
 
@@ -10482,8 +10486,8 @@ upstream_lines = 1301
 upstream_sha256 = "06aa29b63e7c193d7238ff47bb0a4a7c4cb6f4f3e0dc036a58fb317a31ebf75e"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/plan.rs"]
-routine_map_partial = ["do_mesh_plan", "do_mesh_plan::okay_to_split1", "do_mesh_plan::pick_new_points", "do_mesh_plan::smooth_new_points", "do_mesh_plan::split1", "pick1_dq", "pick_next_dq", "round_off_xq"]
-notes = "updated for #153: do_mesh_plan, pick_new_points, pick_next_dq, split1, smooth_new_points, and round_off_xq Pass 2 demoted do_mesh_plan::split1 to partial (#1177)."
+routine_map_partial = ["do_mesh_plan", "do_mesh_plan::okay_to_split1", "do_mesh_plan::pick_new_points", "do_mesh_plan::smooth_new_points", "pick1_dq", "pick_next_dq", "round_off_xq"]
+notes = "updated for #153 and #1177 (do_mesh_plan::split1 parity verified against libstar.a hex oracle)"
 [files.routine_map]
 "do_mesh_plan" = "crates/spyres-star/src/mesh/plan.rs::do_mesh_plan+do_mesh_plan_with_xa"
 "do_mesh_plan::is_convective_boundary" = "crates/spyres-star/src/mesh/plan.rs::PlanCtx::is_convective_boundary"
@@ -11556,8 +11560,8 @@ upstream_lines = 3834
 upstream_sha256 = "f0fc12b02bbe0c7eb3673648fcf582c89cb69a7c6afc6d548956b3ba05e4e6ba"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/eqns.rs", "crates/spyres-star/src/rsp/eqns_cell.rs", "crates/spyres-star/src/rsp/hyd.rs", "crates/spyres-star/src/rsp/hyd_flux.rs", "crates/spyres-star/src/rsp/hyd_turb.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/rsp/hyd_work.rs"]
-routine_map_partial = ["Fr_eqn", "HYD", "HYD::doing_retry", "HYD::set_min_k_for_turbulent_flux", "T_form_of_Fr_eqn", "T_form_of_calc_Fr", "acceleration_eqn", "apply_corrections", "calc_Chi", "calc_Eq", "calc_Hp_face", "calc_Lc", "calc_Lt", "calc_cell_equations", "calc_cell_equations::get_Lt", "calc_cell_equations::inner_boundary_eqn", "calc_equations", "calc_face_equations", "calc_source_sink", "calculate_energies", "check_omega", "do1_eos_and_kap", "do1_specific_volume", "eval_eqns", "eval_vars", "get_Psurf", "init_HYD", "restore_start_vars", "rsp_calc_XP", "rsp_set_Teff", "set_1st_iter_R_using_v_start", "solve_for_corrections", "total_energy_eqn"]
-notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k lines vs 3.8k Pass 2 demoted calc_Hp_face and calc_Lc to partial (#1177)."
+routine_map_partial = ["Fr_eqn", "HYD", "HYD::doing_retry", "HYD::set_min_k_for_turbulent_flux", "T_form_of_Fr_eqn", "T_form_of_calc_Fr", "acceleration_eqn", "apply_corrections", "calc_Chi", "calc_Eq", "calc_Lt", "calc_cell_equations", "calc_cell_equations::get_Lt", "calc_cell_equations::inner_boundary_eqn", "calc_equations", "calc_face_equations", "calc_source_sink", "calculate_energies", "check_omega", "do1_eos_and_kap", "do1_specific_volume", "eval_eqns", "eval_vars", "get_Psurf", "init_HYD", "restore_start_vars", "rsp_calc_XP", "rsp_set_Teff", "set_1st_iter_R_using_v_start", "solve_for_corrections", "total_energy_eqn"]
+notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k lines vs 3.8k calc_Hp_face and calc_Lc parity verified against libstar.a hex oracle (#1177)."
 [files.routine_map]
 "Fr_eqn" = "crates/spyres-star/src/rsp/eqns.rs::fr_eqn"
 "HYD" = "crates/spyres-star/src/rsp/hyd.rs::hyd"

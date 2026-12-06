@@ -8,5 +8,6 @@ mod ci_a1;
 mod ci_a2a;
 mod ci_a2b;
 mod core_171;
+mod kiner_oracle;
 mod modes_parity;
 mod taps_parity;
