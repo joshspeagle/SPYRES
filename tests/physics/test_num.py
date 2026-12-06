@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import math
+import struct
 
 import hypothesis
 import jax
@@ -111,6 +112,29 @@ def test_binary_search_qsort_and_quadratic_helpers() -> None:
     dec = inc[::-1].copy()
     assert num.binary_search(dec, 1.2, hint=None) == 2
     assert num.binary_search_1based(dec, 1.2, hint=0) == 3
+
+    # Upstream val == vec[0] fast path, single hint, and NaN loc = -1 (#1117).
+    assert num.binary_search([], 1.0) is None
+    assert num.binary_search_1based([], 1.0) == 0
+    assert num.binary_search([5.0], float("nan")) == 0
+    assert num.binary_search_1based([5.0], float("nan")) == 1
+    dup_inc = np.array([1.0, 1.0, 2.0, 3.0], dtype=np.float64)
+    assert num.binary_search(dup_inc, 1.0, hint=1) == 0
+    assert num.binary_search_1based(dup_inc, 1.0, hint=2) == 1
+    all_eq = np.array([2.0, 2.0, 2.0, 2.0], dtype=np.float64)
+    assert num.binary_search(all_eq, 2.0) == 0
+    assert num.binary_search_1based(all_eq, 2.0) == 1
+    nonmono = np.array([0.0, 5.0, 1.0, 4.0, 2.0, 10.0], dtype=np.float64)
+    assert num.binary_search_1based(nonmono, 3.0, hint=2) == 3
+    assert num.binary_search(nonmono, 3.0, hint=1) == 2
+    assert num.binary_search_1based(inc, float("nan"), hint=2) == -1
+    assert num.binary_search(inc, float("nan"), hint=1) is None
+    assert num.binary_search_1based(dec, float("nan"), hint=0) == -1
+    assert num.binary_search(dec, float("nan")) is None
+    nan_first_dec = np.array([float("nan"), 8.0, 4.0, 1.0], dtype=np.float64)
+    assert num.binary_search_1based(nan_first_dec, 5.0) == 4
+    nan_last_dec = np.array([16.0, 8.0, 4.0, float("nan")], dtype=np.float64)
+    assert num.binary_search_1based(nan_last_dec, 2.0) == 0
 
     arr = np.array([3.0, -1.0, 4.0, 1.5, -2.5], dtype=np.float64)
     assert np.all(np.diff(arr[num.qsort_index(arr)]) >= 0.0)
@@ -851,6 +875,47 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
         _fn_sin(10.0)[0],
     )
     assert r_sin == e_sin
+
+
+def test_find0_matches_upstream_edge_cases() -> None:
+    """Verifies ``find0`` reproduces MESA ``num_lib.f90:517-534`` edge cases."""
+
+    def bits(val: float) -> str:
+        return struct.pack(">d", val).hex().upper()
+
+    # Unbracketed linear extrapolation (y1*y2 > 0) and equal ordinates.
+    assert num.find0(0.0, 4.0, 2.0, 2.0) == 4.0
+    assert num.find0(0.0, 2.0, 2.0, 4.0) == -2.0
+    assert num.find0(0.0, -4.0, 2.0, -2.0) == 4.0
+    assert num.find0(5.0, 2.0, 1.0, 4.0) == 9.0
+    assert num.find0(0.0, 2.0, 4.0, 2.0) == 2.0
+    assert num.find0(4.0, -3.5, -2.0, -3.5) == 1.0
+
+    # Both zeros -> midpoint; single zero respects |a| >= |b|*1e99 and rounding.
+    assert num.find0(1.0, 0.0, 3.0, 0.0) == 2.0
+    assert bits(num.find0(-0.0, 0.0, -0.0, -0.0)) == "8000000000000000"
+    assert bits(num.find0(0.1, 0.0, 1.7, 0.1)) == "3FB999999999999B"
+    assert bits(num.find0(0.1, 0.0, 1.7, 0.37)) == "3FB999999999999A"
+    assert bits(num.find0(1e100, 0.0, 2e100, 1.0)) == "54BB6E83B85F253C"
+    assert bits(num.find0(0.0, -1.0, 2e100, 0.0)) == "54B249AD2594C37D"
+
+    # |a| >= |b|*1e99 threshold & overflow midpoint on same-sign vs bracketed.
+    assert bits(num.find0(1e100, -1.0, 2e100, 1.0)) == "54BB6E83B85F253C"
+    assert bits(num.find0(1e100, 1.0, 2e100, 3.0)) == "54A249AD2594C37E"
+    assert math.isinf(num.find0(1e308, 1.0, 1e308, 1.0))
+    assert num.find0(1e308, -1.0, 1e308, 1.0) == 1e308
+
+    # Clamping on y1*y2 <= 0 (including steep brackets & underflow to 0).
+    dq = 0.00043582941627491785
+    assert num.find0(0.0, 7.034117503949756e15 - 1e-2, dq, -1e-2) == dq
+    assert num.find0(0.0, 7.034117503949756e15 - 1e-2, -dq, -1e-2) == -dq
+    assert num.find0(0.0, 1e-200, 2.0, 2e-200) == 0.0
+
+    # Inf and NaN propagate without raising ValueError.
+    assert math.isinf(num.find0(float("inf"), -1.0, 2.0, 1.0))
+    assert bits(num.find0(0.0, -1.0, 2.0, float("inf"))) == "FFF8000000000000"
+    payload_nan = struct.unpack(">d", bytes.fromhex("7FF8000000000123"))[0]
+    assert bits(num.find0(0.0, payload_nan, 2.0, 1.0)) == "7FF8000000000123"
 
 
 def test_jax_implicit_autodiff_for_safe_root_and_newton() -> None:

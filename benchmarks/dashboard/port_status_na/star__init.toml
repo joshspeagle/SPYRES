@@ -3,55 +3,85 @@
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
-routine = "null_binary_controls"
+routine = "add_fpe_checks"
 parent = ""
-first = 278
-last = 282
+category = "debug"
+reason = "Reads MESA_FPE_CHECKS_ON environment variable to toggle NaN-filling array checks."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
+routine = "before_evolve"
+parent = ""
 category = "stub"
-reason = "No-op placeholder callback passed in place of binary_controls for single-star runs."
+reason = "Empty 5-line default callback only setting ierr = 0 (distinct from RelaxHooks::before_evolve in relax.f90)."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
 routine = "check_if_want_to_stop_warnings"
 parent = ""
-first = 1117
-last = 1134
 category = "fortran_io"
 reason = "Opens sentinel file in mesa_dir to suppress Fortran stdout energy-error warnings."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
+routine = "do_read_star_job"
+parent = ""
+category = "fortran_global"
+reason = "Global-state wrapper delegating to do_read_star_job_and_return_id."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
+routine = "do_read_star_job_and_return_id"
+parent = ""
+category = "fortran_global"
+reason = "Allocates global star_info slot via id_from_read_star_job module global for Fortran run_star interop."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
+routine = "do_report_cell_for_xm"
+parent = ""
+category = "debug"
+reason = "Diagnostic stdout dump of cell thermodynamics at exterior mass report_cell_for_xm."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
+routine = "do_report_mass_not_fe56"
+parent = ""
+category = "fortran_io"
+reason = "Diagnostic stdout dump of non-Fe56 shell mass when report_mass_not_fe56 is set."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
 routine = "failed"
 parent = ""
-first = 1151
-last = 1156
 category = "fortran_io"
 reason = "Logs Fortran ierr error message to stdout."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
+routine = "null_binary_controls"
+parent = ""
+category = "stub"
+reason = "No-op placeholder callback passed in place of binary_controls for single-star runs."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
+routine = "pgstar_env_check"
+parent = ""
+category = "pgstar_plotting"
+reason = "Reads MESA_FORCE_PGSTAR_FLAG environment variable to override pgstar_flag."
+
+[[na]]
+upstream_path = "star/job/run_star_support.f90"
 routine = "show_times"
 parent = ""
-first = 1159
-last = 1257
 category = "debug"
 reason = "Formats and sorts per-module wall-clock profiling breakdowns onto Fortran stdout."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
-routine = "save1"
-parent = "show_times"
-first = 1244
-last = 1254
-category = "debug"
-reason = "Appends a named timer entry into show_times arrays."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
 routine = "write_colors_info"
 parent = ""
-first = 1301
-last = 1310
 category = "stub"
 reason = "Empty MESA 26.4.1 '!TODO: implement me' subroutine."
 
@@ -59,133 +89,397 @@ reason = "Empty MESA 26.4.1 '!TODO: implement me' subroutine."
 upstream_path = "star/job/run_star_support.f90"
 routine = "error"
 parent = "read_items"
-first = 1375
-last = 1379
 category = "fortran_io"
 reason = "Closes Fortran iounit and sets ierr = -1 inside read_items."
 
 [[na]]
 upstream_path = "star/job/run_star_support.f90"
-routine = "do_report_mass_not_fe56"
-parent = ""
-first = 1420
-last = 1444
-category = "fortran_io"
-reason = "Diagnostic stdout dump of non-Fe56 shell mass when report_mass_not_fe56 is set."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "do_report_cell_for_xm"
-parent = ""
-first = 1447
-last = 1474
+routine = "save1"
+parent = "show_times"
 category = "debug"
-reason = "Diagnostic stdout dump of cell thermodynamics at exterior mass report_cell_for_xm."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "do_read_star_job_and_return_id"
-parent = ""
-first = 1555
-last = 1601
-category = "fortran_global"
-reason = "Allocates global star_info slot via id_from_read_star_job module global for Fortran run_star interop."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "do_read_star_job"
-parent = ""
-first = 1606
-last = 1611
-category = "fortran_global"
-reason = "Global-state wrapper delegating to do_read_star_job_and_return_id."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "before_evolve"
-parent = ""
-first = 1889
-last = 1893
-category = "stub"
-reason = "Empty 5-line default callback only setting ierr = 0 (distinct from RelaxHooks::before_evolve in relax.f90)."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "add_fpe_checks"
-parent = ""
-first = 3612
-last = 3632
-category = "debug"
-reason = "Reads MESA_FPE_CHECKS_ON environment variable to toggle NaN-filling array checks."
-
-[[na]]
-upstream_path = "star/job/run_star_support.f90"
-routine = "pgstar_env_check"
-parent = ""
-first = 3680
-last = 3703
-category = "pgstar_plotting"
-reason = "Reads MESA_FORCE_PGSTAR_FLAG environment variable to override pgstar_flag."
-
-[[na]]
-upstream_path = "star/private/adjust_mass.f90"
-routine = "do_alloc"
-parent = "do_adjust_mass"
-first = 579
-last = 585
-category = "fortran_mem"
-reason = "Allocates Fortran `allocate_work_array` pointers, replaced by Rust local `Vec`s."
+reason = "Appends a named timer entry into show_times arrays."
 
 [[na]]
 upstream_path = "star/private/adjust_mass.f90"
 routine = "dealloc"
 parent = "do_adjust_mass"
-first = 587
-last = 590
 category = "fortran_mem"
 reason = "Returns Fortran `return_work_array` pointers, replaced by automatic Rust RAII drops."
 
 [[na]]
 upstream_path = "star/private/adjust_mass.f90"
+routine = "do_alloc"
+parent = "do_adjust_mass"
+category = "fortran_mem"
+reason = "Allocates Fortran `allocate_work_array` pointers, replaced by Rust local `Vec`s."
+
+[[na]]
+upstream_path = "star/private/adjust_mass.f90"
 routine = "do_work_arrays"
 parent = "do_adjust_mass"
-first = 592
-last = 602
 category = "fortran_mem"
 reason = "Dispatches Fortran work-array allocation and deallocation around `do_adjust_mass`, unneeded in Rust."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "dealloc"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Combined cleanup calling do_dealloc1/do_dealloc2/do_dealloc3 inside remesh; replaced by automatic Rust RAII drop."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_alloc1"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Allocates Fortran mesh-planning work arrays via allocate_work_array in remesh; replaced by Rust heap Vecs."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_alloc2"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Allocates phase-2 Fortran work arrays via allocate_work_array in remesh; replaced by Rust heap Vecs."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_alloc3"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Allocates phase-3 Fortran work arrays (e.g. type/is_merged_type) in remesh; replaced by Rust heap Vecs."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_dealloc1"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Returns phase-1 Fortran work arrays via return_work_array in remesh; replaced by automatic Rust RAII drop."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_dealloc2"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Returns phase-2 Fortran work arrays via return_work_array in remesh; replaced by automatic Rust RAII drop."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_dealloc3"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Returns phase-3 Fortran work arrays in remesh; replaced by automatic Rust RAII drop."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_work_arrays1"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Dispatches phase-1 allocate/deallocate_work_array wrapper inside remesh; replaced by Rust RAII."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "do_work_arrays2"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Dispatches phase-2 allocate/deallocate_work_array wrapper inside remesh; replaced by Rust RAII."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "end_dump"
+parent = "remesh"
+category = "debug"
+reason = "Diagnostic remesh debug dump guarded by dbg printing cell counts and mesh summaries to Fortran stdout."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh.f90"
+routine = "nullify_work_ptrs"
+parent = "remesh"
+category = "fortran_mem"
+reason = "Nullifies Fortran allocatable/work pointers inside remesh before work-array setup; replaced by Rust Vec/struct ownership."
+
+[[na]]
+upstream_path = "star/private/adjust_mesh_split_merge.f90"
+routine = "report_energies"
+parent = ""
+category = "debug"
+reason = "Dead debug routine returning immediately on entry before commented-out stdout energy printouts."
 
 [[na]]
 upstream_path = "star/private/adjust_xyz.f90"
 routine = "realloc"
 parent = "do_composition_fixup"
-first = 182
-last = 186
 category = "fortran_mem"
 reason = "Reallocates 1D Fortran real pointer arrays during network change, replaced by Rust `Vec::resize`."
 
 [[na]]
 upstream_path = "star/private/adjust_xyz.f90"
-routine = "realloc_reactions"
-parent = "do_composition_fixup"
-first = 188
-last = 192
-category = "fortran_mem"
-reason = "Reallocates Fortran reaction-index pointer arrays, handled automatically by Rust `Vec` reallocation."
-
-[[na]]
-upstream_path = "star/private/adjust_xyz.f90"
 routine = "realloc_integer"
 parent = "do_composition_fixup"
-first = 194
-last = 198
 category = "fortran_mem"
 reason = "Reallocates 1D Fortran integer pointer arrays, replaced by Rust `Vec::resize`."
 
 [[na]]
 upstream_path = "star/private/adjust_xyz.f90"
+routine = "realloc_reactions"
+parent = "do_composition_fixup"
+category = "fortran_mem"
+reason = "Reallocates Fortran reaction-index pointer arrays, handled automatically by Rust `Vec` reallocation."
+
+[[na]]
+upstream_path = "star/private/adjust_xyz.f90"
 routine = "cleanup"
 parent = "read_xa"
-first = 808
-last = 810
 category = "fortran_io"
 reason = "Closes Fortran unit `iounit` opened by `read_xa`, handled automatically by RAII file drop in Rust."
+
+[[na]]
+upstream_path = "star/private/create_initial_model.f90"
+routine = "get_create_star_ptr"
+parent = ""
+category = "fortran_global"
+reason = "Maps Fortran integer star handle id to global create_star_info pointer via handles/associated; Rust passes &mut CreateStarInfo directly."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "do_garbage_collection"
+parent = ""
+category = "fortran_global"
+reason = "Calls global Fortran eos_shutdown() then eos_init() to flush module-global EOS cache."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "do_star_init"
+parent = ""
+category = "fortran_global"
+reason = "Initializes global Fortran module state (stardata_init, paquette_coeffs, init_alloc, have_done_starlib_init); Rust uses lazy static caches."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "do_starlib_shutdown"
+parent = ""
+category = "fortran_global"
+reason = "Tears down Fortran global starlib/microphysics/colors/alloc module state and clears have_done_starlib_init."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_data_for_binary_history_columns"
+parent = ""
+category = "stub"
+reason = "Empty default callback setting ierr = 0 for binary history columns; replaced by trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_data_for_extra_binary_history_columns"
+parent = ""
+category = "stub"
+reason = "Empty default callback setting ierr = 0 for extra binary history columns; replaced by trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_data_for_extra_header_items"
+parent = ""
+category = "stub"
+reason = "Empty default callback setting ierr = 0 for extra header items; replaced by StarExtras trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_how_many_binary_history_columns"
+parent = ""
+category = "stub"
+reason = "Empty default callback returning 0 for binary history columns; replaced by trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_how_many_extra_binary_history_columns"
+parent = ""
+category = "stub"
+reason = "Empty default callback returning 0 for extra binary history columns; replaced by trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_how_many_extra_header_items"
+parent = ""
+category = "stub"
+reason = "Empty default callback returning 0 for extra header items; replaced by StarExtras trait defaults."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_other_new_generation"
+parent = ""
+category = "stub"
+reason = "Empty default callback stub returning ierr = 0 for s% other_new_generation; replaced by Option<Hook> in Rust."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "null_other_set_current_to_old"
+parent = ""
+category = "stub"
+reason = "Empty default callback stub returning ierr = 0 for s% other_set_current_to_old; replaced by Option<Hook> in Rust."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "set_colors_handles"
+parent = ""
+category = "fortran_global"
+reason = "Allocates global Fortran colors_handle integer slot on star_info; unnecessary without Fortran handle tables."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "set_kap_and_eos_handles"
+parent = ""
+category = "fortran_global"
+reason = "Allocates global Fortran eos_handle/kap_handle integers on star_info; Rust StarModel holds owned EosConfig/KapConfig values directly."
+
+[[na]]
+upstream_path = "star/private/init.f90"
+routine = "check_initials"
+parent = "model_builder"
+category = "fortran_io"
+reason = "Diagnostic helper only printing WARNING -- inlist initial_mass/initial_z ignored to Fortran stdout without mutating state or ierr."
+
+[[na]]
+upstream_path = "star/private/init_model.f90"
+routine = "dealloc"
+parent = "get1_mass"
+category = "fortran_mem"
+reason = "Deallocates temporary Fortran dq/zams arrays inside get1_mass; Rust Vec drops automatically."
+
+[[na]]
+upstream_path = "star/private/init_model.f90"
+routine = "dealloc"
+parent = "get_zams_model"
+category = "fortran_mem"
+reason = "Deallocates temporary Fortran pointer arrays inside get_zams_model; Rust Vec drops automatically."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "dealloc"
+parent = "do_interp_cell_val"
+category = "fortran_mem"
+reason = "Deallocates `mid_xq_*` Fortran work arrays in `do_interp_cell_val` (`mesh_adjust.f90:942-945`); handled automatically by Rust `Drop`."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "do_alloc"
+parent = "do_interp_cell_val"
+category = "fortran_mem"
+reason = "Allocates Fortran work arrays `mid_xq_old_plus1` and `mid_xq_new` for `do_interp_cell_val` (`mesh_adjust.f90:937-940`); replaced by Rust `Vec`s."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "do_work_arrays"
+parent = "do_interp_cell_val"
+category = "fortran_mem"
+reason = "Drives `work_array` allocation/release for `do_interp_cell_val` (`mesh_adjust.f90:947-959`); unneeded in Rust."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "dealloc"
+parent = "do_mesh_adjust"
+category = "fortran_mem"
+reason = "Frees temporary Fortran work arrays inside `do_mesh_adjust` via `do_work_arrays(.false.)` (`mesh_adjust.f90:439-441`); handled automatically by Rust `Drop`."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "do_alloc"
+parent = "do_mesh_adjust"
+category = "fortran_mem"
+reason = "Allocates temporary Fortran pointer scratch arrays inside `do_mesh_adjust` (`mesh_adjust.f90:427-437`); replaced by scoped Rust `Vec`s."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "do_work_arrays"
+parent = "do_mesh_adjust"
+category = "fortran_mem"
+reason = "Allocates/deallocates Fortran `work_array` scratch buffer for `interp_1d` (`mesh_adjust.f90:443-453`); unneeded in Rust."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "failed"
+parent = "do_mesh_adjust"
+category = "fortran_io"
+reason = "Contained Fortran `ierr` check helper inside `do_mesh_adjust` calling `dealloc` and printing `dbg` stdout message (`mesh_adjust.f90:456-466`); replaced by Rust `?` propagation."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "show_errors"
+parent = "do_mesh_adjust"
+category = "debug"
+reason = "Contained diagnostic stdout printer printing cell-wise internal energy discrepancy blocks on large error (`mesh_adjust.f90:371, 389-425`)."
+
+[[na]]
+upstream_path = "star/private/mesh_adjust.f90"
+routine = "show"
+parent = "set_lnT_for_energy_with_tol"
+category = "debug"
+reason = "Contained stdout debug printer inside `set_lnT_for_energy_with_tol` printing `lnT`, `logRho`, `logT_guess`, and `energy` on failure (`mesh_adjust.f90:1687-1700`)."
+
+[[na]]
+upstream_path = "star/private/mesh_plan.f90"
+routine = "realloc"
+parent = ""
+category = "fortran_mem"
+reason = "Reallocates Fortran pointer work arrays `which_gval`, `comes_from`, `xq_new`, and `dq_new` (`mesh_plan.f90:987-1003`); replaced by Rust `Vec` capacity growth (`PlanState::ensure_1based`)."
+
+[[na]]
+upstream_path = "star/private/mesh_plan.f90"
+routine = "open_debug_file"
+parent = "do_mesh_plan"
+category = "debug"
+reason = "Debug Fortran file-I/O helper opening `plan_debug.data`, gated behind hardcoded `.false.` `write_plan_debug` (`mesh_plan.f90:84, 973-981`)."
+
+[[na]]
+upstream_path = "star/private/pre_ms_model.f90"
+routine = "dealloc"
+parent = "build_pre_ms_model"
+category = "fortran_mem"
+reason = "Deallocates temporary Fortran pointer arrays (xh, q, dq) at the end of build_pre_ms_model; replaced by automatic Rust Vec RAII drops on PreMsBuild."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "error_check"
+parent = ""
+category = "fortran_io"
+reason = "Prints `failed in ` // name or `finished doing ` // name to Fortran stdout based on `ierr`; omitted in SPYRES."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "no_extra_history_columns"
+parent = ""
+category = "stub"
+reason = "No-op Fortran callback stub returning `0` temporarily installed in `s% how_many_extra_history_columns` during `do_internal_evolve` (`relax.f90:4111`); SPYRES suppresses history via control flags without mutating `StarExtras` procedure pointers."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "no_extra_profile_columns"
+parent = ""
+category = "stub"
+reason = "No-op Fortran callback stub returning `0` temporarily installed in `s% how_many_extra_profile_columns` during `do_internal_evolve` (`relax.f90:4109`); superseded by `write_profiles_flag = false`."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "none_for_extra_history_columns"
+parent = ""
+category = "stub"
+reason = "No-op Fortran callback stub setting `ierr = 0` temporarily installed in `s% data_for_extra_history_columns` during `do_internal_evolve` (`relax.f90:4112`); superseded by `do_history_file = false`."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "none_for_extra_profile_columns"
+parent = ""
+category = "stub"
+reason = "No-op Fortran callback stub setting `ierr = 0` temporarily installed in `s% data_for_extra_profile_columns` during `do_internal_evolve` (`relax.f90:4110`); superseded by `write_profiles_flag = false`."
+
+[[na]]
+upstream_path = "star/private/relax.f90"
+routine = "failed"
+parent = "do_internal_evolve"
+category = "pgstar_plotting"
+reason = "Contained `ierr /= 0` helper called exclusively inside the PGSTAR plotting blocks of `do_internal_evolve` (`relax.f90:4090-4099`); PGSTAR plotting is N/A in headless SPYRES."
+
+[[na]]
+upstream_path = "star/private/set_flags.f90"
+routine = "zero_array"
+parent = "set_rotation_flag"
+category = "fortran_mem"
+reason = "checks associated(d) pointer and zeroes slice d(:) = 0 (set_flags.f90:798-802)."

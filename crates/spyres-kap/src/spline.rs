@@ -92,7 +92,7 @@ pub fn locate_log(
             return Err(KapError::OutOfBounds("binary_search out of range"));
         }
     } else {
-        i = 0;
+        return Err(KapError::OutOfBounds("binary_search out of range"));
     }
 
     if i >= num_logs - 1 || logs[i] > log_find || log_find > logs[i + 1] {
