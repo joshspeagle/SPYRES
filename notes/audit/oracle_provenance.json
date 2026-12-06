@@ -1,20 +1,11 @@
 {
-<<<<<<< HEAD
- "claims": 517,
- "claims_verified": 504,
-=======
- "claims": 508,
- "claims_verified": 496,
->>>>>>> origin/main
+ "claims": 519,
+ "claims_verified": 506,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
-<<<<<<< HEAD
- "routines_claimed": 376,
-=======
- "routines_claimed": 370,
->>>>>>> origin/main
+ "routines_claimed": 377,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",

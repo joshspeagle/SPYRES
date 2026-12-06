@@ -6,23 +6,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-<<<<<<< HEAD
-| Claims (test, reference, routine) | 517 |
-| Claims verified | 504 |
-| Routines claimed | 376 |
-| Routines verified exact (0 ULP) | 262 |
+| Claims (test, reference, routine) | 519 |
+| Claims verified | 506 |
+| Routines claimed | 377 |
+| Routines verified exact (0 ULP) | 263 |
 | Routines verified at print precision only | 111 |
 | Routines not counted | 3 |
 | Not counted only because of `scope` or `precision` | 2 |
-=======
-| Claims (test, reference, routine) | 508 |
-| Claims verified | 496 |
-| Routines claimed | 370 |
-| Routines verified exact (0 ULP) | 256 |
-| Routines verified at print precision only | 112 |
-| Routines not counted | 2 |
-| Not counted only because of `scope` or `precision` | 1 |
->>>>>>> origin/main
 
 ## Routines claimed but not counted
 
