@@ -2,10 +2,11 @@
 """Render or verify the public MkDocs port coverage map (`#142`, `#174`).
 
 Builds `docs/benchmarks/coverage-map.md` deterministically from
-`benchmarks/dashboard/port_manifest.toml`, `notes/audit/defaults_diff_26_4_1.md`
+`benchmarks/dashboard/port_manifest/`, `notes/audit/defaults_diff_26_4_1.md`
 tables, `benchmarks/fortran_mesa/math_hex_vectors/mesa_26_4_1_math_vectors.txt`,
 `benchmarks/history_harness/{case_manifest,known_gaps}.toml`, and
 `notes/audit/coverage-map.md` (without volatile per-merge JSON snapshots).
+Rendered into the documentation site at build time (`#1279`) and not committed.
 """
 
 from __future__ import annotations
@@ -199,7 +200,7 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         "# Upstream Port Coverage Map (MESA `26.4.1`)",
         "",
         "Routine- and line-level port tracking in "
-        "`benchmarks/dashboard/port_manifest.toml` measures `SPYRES` against "
+        "`benchmarks/dashboard/port_manifest/` measures `SPYRES` against "
         f"**MESA release `{manifest.upstream_version}`** (commit "
         f"`{manifest.upstream_commit[:7]}`, archive MD5 "
         f"`{manifest.archive_md5}`), reconciled below with the pre-rebaseline "
@@ -209,9 +210,10 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         "[Live Progress & Verification Dashboard](progress-dashboard.md).",
         "",
         "Progress is tracked by **upstream MESA `26.4.1` lines by manifest "
-        "status** and by routine-level evidence (`notes/audit/"
-        "routine_table.md`), never by written Rust or Python lines "
-        "(`#174`). A file's status is raised above "
+        "status** and by routine-level evidence on the "
+        "[Module Scorecard](module-scorecard.md) "
+        "(`scripts/dashboard/build_routine_table.py`), never by written Rust "
+        "or Python lines (`#174`). A file's status is raised above "
         "`ported_unchecked` only with committed MESA `26.4.1` vector or "
         "history evidence in a pull request.",
         "",
@@ -245,7 +247,7 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             "or unmapped |"
         ),
         (
-            "| Out-of-scope N/A routines (`port_status_na.toml`) | "
+            "| Out-of-scope N/A routines (`port_status_na/`) | "
             f"{na_lines:,} routine lines (`{na_routines:,}` routines) | "
             "N/A | N/A | "
             "`plotting` (`#173`), `const` init, `star_data` globals, and "
@@ -270,7 +272,7 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             "None against MESA: "
             f"{numerics['strict_cross_machine_identical']} | "
             f"{other_suites_verified} / {other_suites_total} remaining module "
-            "suites with MESA reference evidence in `port_manifest.toml` |"
+            "suites with MESA reference evidence in `port_manifest/` |"
         ),
         (
             f"| End-to-end `test_suite` cases | {hh_tot['total']} cases | "
@@ -401,11 +403,12 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             f"`ADIPLS`, and `STELLA` (`{bundled_loc:,}` combined upstream LOC) "
             "are the bundled codes: `GYRE` and `ADIPLS` are partly ported to "
             "Safe Rust (`spyres-gyre`, `spyres-adipls`; per-routine "
-            "status in `notes/audit/routine_table.md`), while `STELLA` follows "
+            "status in [Module Scorecard](module-scorecard.md)), while "
+            "`STELLA` follows "
             "`v0.1.0` (`#172`) as deferred in-scope work (`deferred_scope`, "
             "neither N/A nor unmapped), and `spyres.plotting` (`#173`) "
             "replaces upstream PGPLOT/PGSTAR/PGBINARY (`N/A` in "
-            "`port_status_na.toml`) with "
+            "`port_status_na/`) with "
             f"`{plot_counts['spyres_plot_builders']}` Matplotlib builders "
             f"against `{plot_counts['upstream_panel_modules']}` upstream "
             "`PGSTAR`/`PGBINARY` panel modules.",
@@ -414,16 +417,15 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
             "feature additions until canonical Safe Rust `strict` mode "
             "clears the MESA `26.4.1` trajectory harness.",
             "",
-            "## Reading `port_manifest.toml` in Python",
+            "## Reading `port_manifest/` in Python",
             "",
             "```python",
             "import collections",
             "from spyres.testing.harness import case_manifest",
             "from spyres.testing.inventory import port_manifest",
             "",
-            "m = port_manifest.load_port_manifest(",
-            '    case_manifest.repo_root() / "benchmarks" / "dashboard" '
-            '/ "port_manifest.toml"',
+            "m = port_manifest.load_port_manifest_from_repo(",
+            "    case_manifest.repo_root()",
             ")",
             'assert m.upstream_version == "r26.4.1"',
             "counts = collections.Counter(e.status.value for e in m.entries)",
@@ -451,9 +453,10 @@ def main(argv: list[str] | None = None) -> int:
         render_fn=render_coverage_map_markdown,
         regen_cmd="python scripts/docs/render_coverage_map_page.py",
         check_ok_msg=(
-            "OK: {out_path} matches port_manifest.toml, harness inputs, and "
+            "OK: {out_path} matches port_manifest/, harness inputs, and "
             "audit defaults."
         ),
+        allow_uncommitted=True,
     )
 
 

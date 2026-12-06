@@ -28,17 +28,42 @@ from spyres.testing.harness import (
     case_manifest,
     report_json,
 )
-from spyres.testing.inventory import _port_parsers, port_manifest
+from spyres.testing.inventory import (
+    _port_parsers,
+    port_manifest,
+    routine_inventory,
+    routine_table,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
+# Legacy pre-DECISIONS #80 verified entries exempted from the exact-oracle
+# routine ceiling. This set may only shrink as #156/#158 gain 0-ULP coverage.
+_LEGACY_PRE_DECISIONS_80_KERNEL_FILES: frozenset[str] = frozenset(
+    {
+        "star/private/diffusion.f90",
+        "star/private/diffusion_support.f90",
+        "star/private/paquette_coeffs.f90",
+        "star/private/phase_separation.f90",
+        "star/private/solve_omega_mix.f90",
+    }
+)
+
+
+def _has_non_comment_data_rows(path: pathlib.Path) -> bool:
+    if path.suffix == ".json":
+        return bool(json.loads(path.read_text(encoding="utf-8")))
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            return True
+    return False
+
 
 def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
-    """Committed port_manifest.toml must validate against MESA 26.4.1."""
+    """Fragment port manifest must validate against MESA 26.4.1 & oracles."""
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     assert len(manifest.entries) == 1100
     errs = port_manifest.verify_port_manifest(
         manifest=manifest,
@@ -52,45 +77,95 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         ),
     )
     assert not errs
-    verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
-    expected_kernel_verified = {
-        "atm/private/atm_irradiated.f90",
-        "atm/private/atm_t_tau_relations.f90",
-        "atm/private/atm_table.f90",
-        "atm/public/atm_lib.f90",
-        "chem/private/chem_isos_io.f90",
-        "chem/private/lodders_mod.f90",
-        "chem/private/nuclide_set_mod.f90",
-        "chem/public/chem_def.f90",
-        "chem/public/chem_lib.f90",
-        "star/private/diffusion.f90",
-        "star/private/diffusion_support.f90",
-        "star/private/hydro_alpha_rti_eqns.f90",
-        "star/private/paquette_coeffs.f90",
-        "star/private/phase_separation.f90",
-        "star/private/solve_omega_mix.f90",
-    }
-    assert {e.upstream_path for e in verified_entries} == (
-        expected_kernel_verified
+    inv = routine_inventory.load_inventory(
+        REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )
-    for entry in verified_entries:
-        assert entry.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
-        assert entry.evidence_artifacts
-        assert entry.evidence_tests
+    claims = routine_table.oracle_claims(REPO_ROOT, manifest)
+    table = routine_table.build_table(manifest, inv, REPO_ROOT)
+    by_file = {f["upstream_path"]: f for f in table["files"]}
+
+    verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
+    kernel_entries = [
+        e
+        for e in verified_entries
+        if e.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
+    ]
+    non_legacy = [
+        e
+        for e in kernel_entries
+        if e.upstream_path not in _LEGACY_PRE_DECISIONS_80_KERNEL_FILES
+    ]
+    # Regression floor: 6 non-legacy files held kernel_reference_vectors on
+    # main at base SHA 24c9069e (chem x5, hydro_alpha_rti_eqns x1).
+    assert len(non_legacy) >= 6
+
+    below_ceiling = {
+        e.upstream_path
+        for e in kernel_entries
+        if by_file[e.upstream_path]["ceiling"] != "kernel_reference_vectors"
+    }
+    assert below_ceiling <= _LEGACY_PRE_DECISIONS_80_KERNEL_FILES
+
     case_verified = [
         e
         for e in verified_entries
         if e.status == port_manifest.PortStatus.CASE_LEVEL_EVIDENCE
     ]
     assert not case_verified
+    assert len(kernel_entries) == len(verified_entries)
+    for entry in verified_entries:
+        assert entry.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
+        assert entry.evidence_artifacts
+        for art_rel in entry.evidence_artifacts:
+            assert _has_non_comment_data_rows(REPO_ROOT / art_rel), art_rel
+        assert entry.evidence_tests
+
+    for entry in non_legacy:
+        rec = by_file[entry.upstream_path]
+        applicable = rec["routines"] - rec["routines_na"]
+        assert applicable > 0, entry.upstream_path
+        assert rec["routines_full"] == applicable, entry.upstream_path
+        assert rec["routines_partial"] == 0, entry.upstream_path
+        assert rec["routines_unmapped"] == 0, entry.upstream_path
+        assert rec["routines_oracle_exact"] == applicable, entry.upstream_path
+        assert rec["ceiling"] == "kernel_reference_vectors", entry.upstream_path
+        prefix = f"{entry.upstream_path}::"
+        exact_claims = [
+            c
+            for c in claims
+            if c.routine.startswith(prefix)
+            and c.precision == "exact"
+            and c.counts
+        ]
+        matching_claims = [
+            c for c in exact_claims if c.test in set(entry.evidence_tests)
+        ]
+        assert matching_claims, entry.upstream_path
+        assert any(
+            c.reference in set(entry.evidence_artifacts)
+            for c in matching_claims
+        ), entry.upstream_path
+
+
+def test_legacy_pre_decisions_80_kernel_files_cap() -> None:
+    """Legacy exemption set is capped at 5 known #156/#158 files only."""
+    known_legacy = frozenset(
+        {
+            "star/private/diffusion.f90",
+            "star/private/diffusion_support.f90",
+            "star/private/paquette_coeffs.f90",
+            "star/private/phase_separation.f90",
+            "star/private/solve_omega_mix.f90",
+        }
+    )
+    assert len(_LEGACY_PRE_DECISIONS_80_KERNEL_FILES) <= 5
+    assert _LEGACY_PRE_DECISIONS_80_KERNEL_FILES <= known_legacy
 
 
 def test_port_manifest_rejects_ported_without_routine_counterpart() -> None:
     """Raising an entry to ported_unchecked without routine_map must fail."""
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     by_path = manifest.by_upstream_path()
     target = by_path["star/private/eps_grav.f90"]
     broken = dataclasses.replace(target, routine_map=())
@@ -113,9 +188,7 @@ def test_port_manifest_rejects_verified_without_artifact_or_test(
     tmp_path: pathlib.Path,
 ) -> None:
     """Verified status tiers must fail when artifacts or tests are missing."""
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     by_path = manifest.by_upstream_path()
     target = by_path["const/public/const_def.f90"]
 
@@ -209,9 +282,7 @@ def test_port_manifest_rejects_verified_without_artifact_or_test(
 
 def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
     """Raising status requires diffing evidence; upstream metadata is fixed."""
-    base = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    base = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     by_path = base.by_upstream_path()
 
     ported_entry = by_path["const/public/const_def.f90"]
@@ -231,7 +302,9 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
         lowered_manifest,
         repo_root=REPO_ROOT,
         base_manifest=base,
-        changed_paths=frozenset({"benchmarks/dashboard/port_manifest.toml"}),
+        changed_paths=frozenset(
+            {"benchmarks/dashboard/port_manifest/const.toml"}
+        ),
     )
     assert not errs_low
 
@@ -256,7 +329,9 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
         unver_manifest,
         repo_root=REPO_ROOT,
         base_manifest=base,
-        changed_paths=frozenset({"benchmarks/dashboard/port_manifest.toml"}),
+        changed_paths=frozenset(
+            {"benchmarks/dashboard/port_manifest/const.toml"}
+        ),
     )
     assert any("implementing spyres_files" in e for e in errs_unver_blocked)
 
@@ -276,7 +351,9 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
         tampered_manifest,
         repo_root=REPO_ROOT,
         base_manifest=base,
-        changed_paths=frozenset({"benchmarks/dashboard/port_manifest.toml"}),
+        changed_paths=frozenset(
+            {"benchmarks/dashboard/port_manifest/const.toml"}
+        ),
     )
     assert any("upstream metadata" in e for e in errs_tamper)
 
@@ -299,7 +376,7 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
         base_manifest=base,
         changed_paths=frozenset(
             {
-                "benchmarks/dashboard/port_manifest.toml",
+                "benchmarks/dashboard/port_manifest/const.toml",
                 "benchmarks/history_harness/baseline_run_26_4_1.json",
             }
         ),
@@ -314,12 +391,177 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
         base_manifest=base,
         changed_paths=frozenset(
             {
-                "benchmarks/dashboard/port_manifest.toml",
+                "benchmarks/dashboard/port_manifest/const.toml",
                 "tests/fixtures/golden/module_hex/summary.json",
             }
         ),
     )
     assert not errs_raise_ok
+
+
+def test_git_base_manifest_fragments_enforce_promotion_and_missing_error(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two-commit git repo enforces promotions & metadata; missing errors."""
+    repo = tmp_path / "git_repo"
+    frag_dir = repo / "benchmarks" / "dashboard" / "port_manifest"
+    frag_dir.mkdir(parents=True, exist_ok=True)
+    (frag_dir / "_metadata.toml").write_text(
+        port_manifest.dump_port_manifest_metadata(
+            1,
+            port_manifest.EXPECTED_UPSTREAM_VERSION,
+            port_manifest.EXPECTED_UPSTREAM_COMMIT,
+            port_manifest.EXPECTED_ARCHIVE_MD5,
+        ),
+        encoding="utf-8",
+    )
+    const_entry = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_def.f90",
+        module="const",
+        upstream_lines=42,
+        upstream_sha256="a" * 64,
+        status=port_manifest.PortStatus.ABSENT,
+    )
+    math_file = repo / "crates" / "spyres-math" / "src" / "lib.rs"
+    math_file.parent.mkdir(parents=True, exist_ok=True)
+    math_file.write_text("pub fn safe_sqrt(x: f64) -> f64 { x }\n")
+    art_file = repo / "benchmarks" / "fortran_mesa" / "math_oracles.tsv"
+    art_file.parent.mkdir(parents=True, exist_ok=True)
+    art_file.write_text("# MESA 26.4.1 oracle\nrow\t1\n", encoding="utf-8")
+    test_file = repo / "crates" / "spyres-math" / "tests" / "math_oracle.rs"
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    test_file.write_text("#[test]\nfn ok() {}\n", encoding="utf-8")
+
+    math_entry = port_manifest.PortManifestEntry(
+        upstream_path="math/public/math_lib.f90",
+        module="math",
+        upstream_lines=100,
+        upstream_sha256="b" * 64,
+        status=port_manifest.PortStatus.PORTED_UNCHECKED,
+        spyres_files=("crates/spyres-math/src/lib.rs",),
+        routine_map=(
+            ("safe_sqrt", "crates/spyres-math/src/lib.rs::safe_sqrt"),
+        ),
+    )
+    (frag_dir / "const.toml").write_text(
+        port_manifest.dump_port_manifest_entries((const_entry,), "const"),
+        encoding="utf-8",
+    )
+    (frag_dir / "math.toml").write_text(
+        port_manifest.dump_port_manifest_entries((math_entry,), "math"),
+        encoding="utf-8",
+    )
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    git("init", "-b", "base")
+    git("config", "user.name", "Test User")
+    git("config", "user.email", "test@example.com")
+    git("add", ".")
+    git("commit", "-m", "base fragment manifest")
+    git("checkout", "-b", "feat")
+
+    bad_const = dataclasses.replace(
+        const_entry,
+        status=port_manifest.PortStatus.PARTIAL,
+        spyres_files=("crates/spyres-math/src/lib.rs",),
+    )
+    bad_math = dataclasses.replace(math_entry, upstream_lines=105)
+    (frag_dir / "const.toml").write_text(
+        port_manifest.dump_port_manifest_entries((bad_const,), "const"),
+        encoding="utf-8",
+    )
+    (frag_dir / "math.toml").write_text(
+        port_manifest.dump_port_manifest_entries((bad_math,), "math"),
+        encoding="utf-8",
+    )
+    git("add", ".")
+    git("commit", "-m", "bad raise and metadata mutation")
+
+    base_m, changed = dashboard._load_git_base_manifest(repo, "base")
+    head_m = port_manifest.load_port_manifest_from_repo(repo)
+    errs = port_manifest.verify_port_manifest(
+        head_m,
+        repo_root=repo,
+        base_manifest=base_m,
+        changed_paths=changed,
+    )
+    assert any("upstream metadata" in e for e in errs)
+    assert any("without modifying implementing spyres_files" in e for e in errs)
+
+    good_math = dataclasses.replace(
+        math_entry,
+        status=port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS,
+        evidence_artifacts=("benchmarks/fortran_mesa/math_oracles.tsv",),
+        evidence_tests=("crates/spyres-math/tests/math_oracle.rs",),
+    )
+    (frag_dir / "const.toml").write_text(
+        port_manifest.dump_port_manifest_entries((const_entry,), "const"),
+        encoding="utf-8",
+    )
+    (frag_dir / "math.toml").write_text(
+        port_manifest.dump_port_manifest_entries((good_math,), "math"),
+        encoding="utf-8",
+    )
+    art_file.write_text("# MESA 26.4.1 oracle\nrow\t2\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "valid evidence promotion")
+
+    base_m2, changed2 = dashboard._load_git_base_manifest(repo, "base")
+    head_m2 = port_manifest.load_port_manifest_from_repo(repo)
+    assert (
+        port_manifest.verify_port_manifest(
+            head_m2,
+            repo_root=repo,
+            base_manifest=base_m2,
+            changed_paths=changed2,
+        )
+        == []
+    )
+
+    empty_repo = tmp_path / "empty_git_repo"
+    empty_repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(empty_repo), "init", "-b", "base"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(empty_repo), "config", "user.name", "Test User"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(empty_repo),
+            "config",
+            "user.email",
+            "test@example.com",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    (empty_repo / "README.md").write_text("hi\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(empty_repo), "add", "."],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(empty_repo), "commit", "-m", "init"],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(FileNotFoundError, match="missing both"):
+        dashboard._load_git_base_manifest(empty_repo, "base")
 
 
 def test_dashboard_renders_and_manifest_invariants_hold() -> None:
@@ -851,9 +1093,7 @@ def test_port_manifest_accepts_na_routines_without_routine_map_entry(
 
 def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
     """Module coverage separates deferred stella (#172) and N/A counts."""
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     mod_cov = _collect.collect_module_coverage(manifest, REPO_ROOT)
     by_mod = {str(r["module"]): r for r in mod_cov["rows"]}
 

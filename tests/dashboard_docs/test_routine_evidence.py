@@ -214,9 +214,7 @@ def test_attribution_by_routine_file_and_ambiguity() -> None:
 
 def test_committed_table_oracle_counts_do_not_exceed_mapped_counts() -> None:
     """Oracle evidence is a subset of mapped evidence everywhere."""
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     inv = routine_inventory.load_inventory(
         REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )

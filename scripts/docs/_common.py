@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable
 
 from spyres.testing.dashboard import _render
+from spyres.testing.inventory import check_uncommitted_outputs
 
 DEFAULT_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPO_URL = _render.REPO_URL
@@ -46,19 +47,22 @@ def run_render_cli(
     render_fn: Callable[[pathlib.Path], str],
     regen_cmd: str,
     check_ok_msg: str,
+    allow_uncommitted: bool = False,
 ) -> int:
-    """Run the shared `--repo-root` / `--output` / `--check` generator CLI.
+    """Run the shared ``--repo-root`` / ``--output`` / ``--check`` CLI.
 
     Args:
-        argv: Optional argument list overriding `sys.argv[1:]`.
+        argv: Optional argument list overriding ``sys.argv[1:]``.
         description: Argument parser description string.
         default_rel_output: Repository-relative Markdown target path.
-        render_fn: Callable rendering expected Markdown from `repo_root`.
-        regen_cmd: Command printed on drift during `--check`.
-        check_ok_msg: Template string formatted with `out_path` when fresh.
+        render_fn: Callable rendering expected Markdown from ``repo_root``.
+        regen_cmd: Command printed on drift during ``--check``.
+        check_ok_msg: Template string formatted with ``out_path`` when fresh.
+        allow_uncommitted: When ``True`` and ``--output`` is omitted, verify
+            in-memory generation and non-tracking instead of comparing disk.
 
     Returns:
-        Exit status code (`0` on success, `1` on `--check` drift or missing).
+        Exit status code (``0`` on success, ``1`` on drift or missing).
     """
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
@@ -89,6 +93,13 @@ def run_render_cli(
     expected = render_fn(repo_root)
 
     if args.check:
+        if allow_uncommitted and args.output is None:
+            rc = check_uncommitted_outputs(
+                {out_path: expected}, repo_root=repo_root, check=True
+            )
+            if rc == 0:
+                print(check_ok_msg.format(out_path=out_path))
+            return rc
         if not out_path.is_file():
             sys.stderr.write(f"Missing generated file: {out_path}\n")
             return 1

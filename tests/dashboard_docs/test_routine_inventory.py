@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import subprocess
 import textwrap
 from typing import Any
 
@@ -540,16 +541,31 @@ def test_allowlist_counts_match_entries() -> None:
 
 
 def test_routine_table_files_match_regeneration() -> None:
-    """The committed derived table equals what the script produces."""
-    for path, text in routine_table.render_outputs(REPO_ROOT).items():
-        assert path.read_text(encoding="utf-8") == text, path.name
+    """In-memory routine table outputs render cleanly and stay untracked."""
+    outputs = routine_table.render_outputs(REPO_ROOT)
+    assert len(outputs) == 4
+    for path, text in outputs.items():
+        assert text.strip(), path.name
+        if (REPO_ROOT / ".git").exists():
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            proc = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(REPO_ROOT),
+                    "ls-files",
+                    "--error-unmatch",
+                    rel,
+                ],
+                check=False,
+                capture_output=True,
+            )
+            assert proc.returncode != 0, rel
 
 
 def test_routine_table_engine_whole_file_figure_matches_the_manifest() -> None:
     """The whole-file fraction in the table uses the headline definition."""
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     core = [
         e
         for e in manifest.entries
@@ -581,9 +597,7 @@ def test_own_lines_of_all_routines_plus_outside_lines_equal_file_lines() -> (
 
 def test_routine_table_separates_deferred_scope_from_na_and_unmapped() -> None:
     """Stella (#172) is deferred_scope; plotting/const/star_data are N/A."""
-    manifest = port_manifest.load_port_manifest(
-        REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
     inv = routine_inventory.load_inventory(
         REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )

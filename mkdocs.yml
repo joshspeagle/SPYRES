@@ -135,6 +135,9 @@ nav:
           - Per-Case Status History: benchmarks/case-status-history.md
           - Port Coverage Map (26 Modules): benchmarks/coverage-map.md
           - Phase B Module Scorecard: benchmarks/module-scorecard.md
+          - Routine Port Table: benchmarks/routine-table.md
+          - Oracle Provenance Report: benchmarks/oracle-provenance.md
+          - Python & JAX Inventory: benchmarks/python-inventory.md
           - PGSTAR & PGBINARY Coverage: benchmarks/pgstar-coverage.md
           - MESA I-VI Comparison Roadmap: benchmarks/mesa_paper_figures.md
           - Kernel Performance Scorecards: benchmarks/kernel-scorecards.md
