@@ -570,6 +570,66 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"
+language = "rust"
+module = "chem"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv (libchem.a + CRMATH, #1249)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/chem_oracles.toml"
+precision = "exact"
+routines = [
+  "chem/private/chem_isos_io.f90::do_create_nuclides_dict",
+  "chem/private/chem_isos_io.f90::do_read_chem_isos",
+  "chem/private/chem_isos_io.f90::do_read_chem_isos::get_isomeric_state",
+  "chem/private/chem_isos_io.f90::do_read_chem_isos::parse_line",
+  "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
+  "chem/private/lodders_mod.f90::read_lodders03_data",
+  "chem/private/nuclide_set_mod.f90::rank_in_set",
+  "chem/private/nuclide_set_mod.f90::sort_nuclide_set",
+  "chem/private/nuclide_set_mod.f90::sort_nuclide_set::compare_lt",
+  "chem/public/chem_def.f90::category_id",
+  "chem/public/chem_def.f90::get_nuclide_index",
+  "chem/public/chem_def.f90::init_A09_Przybilla_data",
+  "chem/public/chem_def.f90::init_AAG21_photospheric_data",
+  "chem/public/chem_def.f90::init_AG89_data",
+  "chem/public/chem_def.f90::init_AGS05_data",
+  "chem/public/chem_def.f90::init_AGSS09_data",
+  "chem/public/chem_def.f90::init_GN93_data",
+  "chem/public/chem_def.f90::init_GS98_data",
+  "chem/public/chem_def.f90::init_L03_data",
+  "chem/public/chem_def.f90::init_L09_data",
+  "chem/public/chem_def.f90::init_MB22_photospheric_data",
+  "chem/public/chem_def.f90::init_ag_data",
+  "chem/public/chem_def.f90::init_element_atomic_weights",
+  "chem/public/chem_lib.f90::basic_composition_info",
+  "chem/public/chem_lib.f90::binding_energy",
+  "chem/public/chem_lib.f90::chem_M_div_h",
+  "chem/public/chem_lib.f90::chem_Xsol",
+  "chem/public/chem_lib.f90::chem_get_element_id",
+  "chem/public/chem_lib.f90::chem_get_iso_id",
+  "chem/public/chem_lib.f90::chem_get_solar",
+  "chem/public/chem_lib.f90::chem_init",
+  "chem/public/chem_lib.f90::composition_info",
+  "chem/public/chem_lib.f90::generate_long_nuclide_names",
+  "chem/public/chem_lib.f90::generate_nuclide_names",
+  "chem/public/chem_lib.f90::generate_nuclide_set",
+  "chem/public/chem_lib.f90::get_Q",
+  "chem/public/chem_lib.f90::get_composition_info",
+  "chem/public/chem_lib.f90::get_mass_excess",
+  "chem/public/chem_lib.f90::get_nuclide_index_in_set",
+  "chem/public/chem_lib.f90::get_partition_fcn_indx",
+  "chem/public/chem_lib.f90::get_stable_mass_frac",
+  "chem/public/chem_lib.f90::lodders03_element_atom_percent",
+  "chem/public/chem_lib.f90::lookup_ZN",
+  "chem/public/chem_lib.f90::lookup_ZN_isomeric_state",
+  "chem/public/chem_lib.f90::rates_category_id",
+  "chem/public/chem_lib.f90::reaction_Qtotal",
+]
+
+[[tests]]
 path = "crates/spyres-chem/tests/chem_numerics_mode_test/main.rs"
 language = "rust"
 module = "chem"
@@ -3759,7 +3819,7 @@ path = "tests/physics/test_chem.py"
 language = "python"
 module = "chem"
 kind = "oracle"
-provenance = "Upstream MESA 26.4.1 chem/test/test_output pinned nuclide & solar abundance tables"
+provenance = "Upstream MESA 26.4.1 chem/test/test_output & benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"
 
 [[tests]]
 path = "tests/physics/test_colors.py"

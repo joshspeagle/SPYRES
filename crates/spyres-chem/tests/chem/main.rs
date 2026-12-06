@@ -5,3 +5,4 @@
 
 mod chem_161_parity;
 mod chem_module_hex;
+mod mesa_26_4_1_oracles;
