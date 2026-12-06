@@ -12,6 +12,7 @@ use spyres_const::{EULERNUM, FINE, PI};
 use crate::skye::coulomb_liquid::{
     ocp_liquid_screening_free_energy_correction, ME_IN_AMU,
 };
+use crate::types::EosError;
 
 /// Prescription for multi-component solid linear-mixing-rule corrections in
 /// `Skye` (`Skye_solid_mixing_rule`).
@@ -123,25 +124,35 @@ pub fn ocp_solid_harmonic_free_energy(
 
 #[inline]
 fn safe_exp(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
-    x.min_scalar(100.0).max_scalar(-100.0).exp()
+    AutoDiffReal2VarOrder3::max_real_self(
+        -100.0,
+        AutoDiffReal2VarOrder3::min_real_self(100.0, x),
+    )
+    .exp()
 }
 
 #[inline]
 fn safe_tanh(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
-    x.min_scalar(100.0).max_scalar(-100.0).tanh()
+    AutoDiffReal2VarOrder3::max_real_self(
+        -100.0,
+        AutoDiffReal2VarOrder3::min_real_self(100.0, x),
+    )
+    .tanh()
 }
 
 /// Electron-ion screening free-energy correction per ion per `k_B T` in the
 /// solid phase (`skye_coulomb_solid.f90` lines 175-214).
-#[must_use]
 pub fn ocp_solid_screening_free_energy_correction(
     z_in: f64,
     mi: f64,
     ge: AutoDiffReal2VarOrder3,
     rs: AutoDiffReal2VarOrder3,
-) -> AutoDiffReal2VarOrder3 {
+) -> Result<AutoDiffReal2VarOrder3, EosError> {
     const ATF: f64 = 0.00352;
-    let zi = (z_in as i64) as f64;
+    let zi = crate::checked_pre_z_f64(
+        z_in,
+        "ocp_solid_screening_free_energy_correction",
+    )?;
     let z2 = zi * zi;
     let z3 = z2 * zi;
     let z4 = z3 * zi;
@@ -176,14 +187,14 @@ pub fn ocp_solid_screening_free_energy_correction(
     let xr2 = xr.pow2();
     let a = (b3 + 17.9 * xr2) / (1.0 + b4 * xr2);
     let f_inf = (ATF * z2_3 * b1) * (1.0 + b2 / xr2).sqrt();
-    let f_sol = -f_inf * g * (1.0 + a * (q / g).powf(s));
+    let f_sol = -(f_inf * g * (1.0 + a * (q / g).powf(s)));
 
     let gr = (1.0 + xr2).sqrt();
     let alpha =
         (3.0 * spyres_math::pow(4.0 / (9.0 * PI), 2.0 / 3.0)) * (rs / ge) * gr;
-    let f_liq = ocp_liquid_screening_free_energy_correction(z_in, mi, ge, rs);
+    let f_liq = ocp_liquid_screening_free_energy_correction(z_in, mi, ge, rs)?;
     let switch = safe_tanh(2.0 * alpha).pow3();
-    switch * f_liq + (1.0 - switch) * f_sol
+    Ok(switch * f_liq + (1.0 - switch) * f_sol)
 }
 
 /// Ogata, Iyetomi & Ichimaru (1993) two-component solid mixing factor
@@ -267,7 +278,10 @@ pub fn solid_mixing_rule_correction(
             }
             let rz = zj / zi;
             let aj = charge_abundances[j]
-                / EPS.max(charge_abundances[i] + charge_abundances[j]);
+                / spyres_autodiff::f_max_mesa(
+                    charge_abundances[i] + charge_abundances[j],
+                    EPS,
+                );
             let dg = match rule {
                 SkyeSolidMixingRule::Ogata => delta_g_ogata93(aj, rz),
                 SkyeSolidMixingRule::Pc => delta_g_pc13(aj, rz),

@@ -444,10 +444,9 @@ fn test_pc_untested_branches_and_component_consistency() {
             1.0e-15,
             "blin9a wdt",
         );
-        let bb_clamp = blin9b(
-            AutoDiffReal2VarOrder1::var1(0.1),
-            AutoDiffReal2VarOrder1::var2(1.0e-4),
-        );
+        let mut chi_b = AutoDiffReal2VarOrder1::var2(1.0e-4);
+        let bb_clamp = blin9b(AutoDiffReal2VarOrder1::var1(0.1), &mut chi_b);
+        assert_eq!(chi_b.val, 1.0e-3);
         assert_eq!(bb_clamp.w0.w.d1[1], 0.0);
         let b_blend1 = blin9(
             AutoDiffReal2VarOrder1::constant(0.1),
@@ -465,7 +464,8 @@ fn test_pc_untested_branches_and_component_consistency() {
         let el_nr = elect11b(
             AutoDiffReal2VarOrder1::var1(1.0e-7),
             AutoDiffReal2VarOrder1::var2(30.0),
-        );
+        )
+        .expect("elect11b nr");
         assert!(el_nr.dens.val.is_finite() && el_nr.dens.val > 0.0);
         assert!(el_nr.cve.val > 0.0 && el_nr.chite.val > 0.0);
         let el_blend = elect11(
@@ -477,8 +477,9 @@ fn test_pc_untested_branches_and_component_consistency() {
         // 4. ferinv7 across n = 0..=3, f < 4, f >= 4, and f <= 0 clamp
         for n in 0..=3 {
             for f0 in [1.5_f64, 20.0_f64] {
+                let mut f_in = AutoDiffReal2VarOrder1::var1(f0);
                 let (x, xdf, xdff) =
-                    ferinv7(AutoDiffReal2VarOrder1::var1(f0), n);
+                    ferinv7(&mut f_in, n).expect("valid ferinv7 n");
                 assert_close_rel(
                     x.d1[0],
                     xdf.val,
@@ -494,7 +495,10 @@ fn test_pc_untested_branches_and_component_consistency() {
                     "ferinv7 xdff",
                 );
             }
-            let (x_cl, _, _) = ferinv7(AutoDiffReal2VarOrder1::var1(-1.0), n);
+            let mut f_neg = AutoDiffReal2VarOrder1::var1(-1.0);
+            let (x_cl, _, _) =
+                ferinv7(&mut f_neg, n).expect("ferinv7 neg clamp");
+            assert_eq!(f_neg.val, 1.0e-99);
             assert!(x_cl.val.is_finite() && x_cl.d1[0] == 0.0);
         }
 
@@ -511,8 +515,10 @@ fn test_pc_untested_branches_and_component_consistency() {
 
         // 6. hlfit12 for both bcc (1) and fcc (2) across all 3 eta regimes
         for lattice in [1_i32, 2_i32] {
+            let mut eta_lo = AutoDiffReal2VarOrder1::var1(1.0e-100);
             let (f_low, _, cv_low, _, _) =
-                hlfit12(AutoDiffReal2VarOrder1::var1(1.0e-100), lattice);
+                hlfit12(&mut eta_lo, lattice).expect("valid lattice");
+            assert_eq!(eta_lo.val, 1.0e-99);
             assert!(f_low.val.is_finite() && f_low.d1[0] == 0.0);
             assert_close_rel(
                 cv_low.val,
@@ -522,8 +528,9 @@ fn test_pc_untested_branches_and_component_consistency() {
                 "hlfit12 low eta cv",
             );
 
+            let mut eta_hi = AutoDiffReal2VarOrder1::var1(2.0e5);
             let (f_hi, u_hi, cv_hi, _, _) =
-                hlfit12(AutoDiffReal2VarOrder1::var1(2.0e5), lattice);
+                hlfit12(&mut eta_hi, lattice).expect("valid lattice");
             assert_close_rel(
                 cv_hi.val,
                 4.0 * u_hi.val,

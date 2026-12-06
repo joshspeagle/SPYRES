@@ -261,8 +261,8 @@ pub fn get1_eosdt_for_x(
         }
     } else {
         let raw_coef = (x - xs[ix_lo]) / dx;
-        let coef_ge0 = if 0.0 > raw_coef { 0.0 } else { raw_coef };
-        let coef = if 1.0 < coef_ge0 { 1.0 } else { coef_ge0 };
+        let coef_ge0 = spyres_autodiff::f_max_mesa(raw_coef, 0.0);
+        let coef = spyres_autodiff::f_min_mesa(coef_ge0, 1.0);
         let c = [
             -coef * (coef - 1.0) * (coef - 1.0) / 2.0,
             (2.0 - coef * coef * (5.0 - 3.0 * coef)) / 2.0,
@@ -361,7 +361,7 @@ pub fn get1_eosdt_results(
         });
     }
 
-    if z <= xz.zs[0].max(1.0e-20) {
+    if z <= spyres_autodiff::f_max_mesa(xz.zs[0], 1.0e-20) {
         let (out, d_dx) = get1_eosdt_for_x(
             tables,
             kind,

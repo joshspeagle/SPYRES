@@ -10,6 +10,7 @@ use spyres_const::PI;
 
 use crate::pc::blin::{blin9, Blin9Output, BlinSeries};
 use crate::pc::ferinv::fermi10;
+use crate::types::EosError;
 
 /// Output of `ELECT11`: ideal relativistic electron gas thermodynamics.
 #[derive(Debug, Clone, Copy)]
@@ -43,16 +44,16 @@ pub struct Elect11Output {
 }
 
 /// Evaluate `ELECT11(TEMP, CHI)` across non-degenerate, moderately
-/// degenerate, and strongly degenerate regimes (`pc_eos.f90` lines 1479-1555).
+/// degenerate, and strongly degenerate regimes (`pc_eos.f90` lines 1479-1555),
+/// propagating `sommerf` regime errors.
 ///
-/// # Arguments
-/// * `temp` - Temperature in atomic units (`2 Ry = 3.157746e5 K`).
-/// * `chi` - Dimensionless electron chemical potential `\mu_e / (k_B T)`.
-#[must_use]
-pub fn elect11(
+/// # Errors
+/// Returns [`EosError::InvalidState`] if `sommerf` receives `chi < 0.5`,
+/// `temr <= 0`, or `cmu1 <= 0`.
+pub fn try_elect11(
     temp: AutoDiffReal2VarOrder1,
     chi: AutoDiffReal2VarOrder1,
-) -> Elect11Output {
+) -> Result<Elect11Output, EosError> {
     let chi1 = AutoDiffReal2VarOrder1::constant(0.6_f64);
     let chi2 = AutoDiffReal2VarOrder1::constant(28.0_f64);
     let xmax = AutoDiffReal2VarOrder1::constant(20.0_f64);
@@ -61,14 +62,14 @@ pub fn elect11(
     let xscal2 = xmax / dchi2;
     let x2 = (chi - chi2) * xscal2;
     if x2.val < -xmax.val {
-        elect11a(temp, chi)
+        Ok(elect11a(temp, chi))
     } else if x2.val > xmax.val {
         elect11b(temp, chi)
     } else {
         let a = elect11a(temp, chi);
-        let b = elect11b(temp, chi);
+        let b = elect11b(temp, chi)?;
         let (fp, fm) = fermi10(x2, xmax.val);
-        Elect11Output {
+        Ok(Elect11Output {
             dens: a.dens * fp + b.dens * fm,
             fe_id: a.fe_id * fp + b.fe_id * fm,
             pe_id: a.pe_id * fp + b.pe_id * fm,
@@ -82,8 +83,26 @@ pub fn elect11(
             dln_dhh: a.dln_dhh * fp + b.dln_dhh * fm,
             dln_dtt: a.dln_dtt * fp + b.dln_dtt * fm,
             dln_dht: a.dln_dht * fp + b.dln_dht * fm,
-        }
+        })
     }
+}
+
+/// Evaluate `ELECT11(TEMP, CHI)` across non-degenerate, moderately
+/// degenerate, and strongly degenerate regimes (`pc_eos.f90` lines 1479-1555).
+///
+/// # Arguments
+/// * `temp` - Temperature in atomic units (`2 Ry = 3.157746e5 K`).
+/// * `chi` - Dimensionless electron chemical potential `\mu_e / (k_B T)`.
+///
+/// # Panics
+/// Panics if [`try_elect11`] returns an error (`temp <= 0`, `chi < 0.5`, or
+/// invalid `SOMMERF` parameters).
+#[must_use]
+pub fn elect11(
+    temp: AutoDiffReal2VarOrder1,
+    chi: AutoDiffReal2VarOrder1,
+) -> Elect11Output {
+    try_elect11(temp, chi).expect("elect11 precondition failed")
 }
 
 /// Evaluate `ELECT11a(TEMP, CHI)` via `BLIN9` (`pc_eos.f90` lines 1557-1620).
@@ -162,11 +181,15 @@ pub fn elect11a(
 
 /// Evaluate `ELECT11b(TEMP, CHI)` via the Sommerfeld asymptotic expansion
 /// (`pc_eos.f90` lines 1622-1705).
-#[must_use]
+/// Evaluate `ELECT11b` (`eos/private/pc_eos.f90:1622-1705`).
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] if `sommerf` receives `chi < 0.5`,
+/// `temr <= 0`, or `cmu1 <= 0`.
 pub fn elect11b(
     temp: AutoDiffReal2VarOrder1,
     chi: AutoDiffReal2VarOrder1,
-) -> Elect11Output {
+) -> Result<Elect11Output, EosError> {
     let bohr = AutoDiffReal2VarOrder1::constant(137.036_f64);
     let pi2 = AutoDiffReal2VarOrder1::constant(PI * PI);
     let bohr2 = bohr * bohr;
@@ -184,7 +207,7 @@ pub fn elect11b(
             - (pf + g).ln())
             / 8.0
             / pi2;
-        let df = -temr * temr * pf * g / 6.0;
+        let df = -(temr * temr * pf * g / 6.0);
         let p0 = (pf * g * (pf * pf / 1.5 - 1.0) + (pf + g).ln()) / 8.0 / pi2;
         let del_p = temr * temr * pf * (pf * pf + 2.0) / g / 18.0;
         let cve = pi2 * temr * g / (pf * pf);
@@ -192,7 +215,7 @@ pub fn elect11b(
     } else {
         let pf = (2.0 * ef).sqrt();
         let f0 = pf.pow5() * 0.1 / pi2;
-        let df = -temr * temr * pf / 6.0;
+        let df = -(temr * temr * pf / 6.0);
         let p0 = f0 / 1.5;
         let del_p = temr * temr * pf / 9.0;
         let cve = pi2 * temr / ef / 2.0;
@@ -200,14 +223,14 @@ pub fn elect11b(
     };
     let f = f0 + df;
     let p = p0 + del_p;
-    let s = -2.0 * df;
+    let s = -(2.0 * df);
     let u = f + s;
     let chire = pf.pow5() / (9.0 * pi2 * p * g);
     let mut chite = 2.0 * del_p / p;
     let denr = pf * pf * pf / 3.0 / pi2;
     let dens = denr * bohr3;
 
-    let b = sommerf(temr, chi);
+    let b = sommerf(temr, chi)?;
     let tpi = temr * (2.0 * temr).sqrt() / pi2;
     let dndh = tpi * (b.w0.wdx + temr * b.w1.wdx);
     let dndt =
@@ -241,7 +264,7 @@ pub fn elect11b(
     cve = cve / (1.0 + d2);
     se_id = se_id / (1.0 + d1);
     chite = chite / (1.0 + d2);
-    Elect11Output {
+    Ok(Elect11Output {
         dens,
         fe_id,
         pe_id,
@@ -255,17 +278,29 @@ pub fn elect11b(
         dln_dhh,
         dln_dtt,
         dln_dht,
-    }
+    })
 }
 
 /// Evaluate `SOMMERF` (`pc_eos.f90` lines 1707-1770) and `SUBFERMJ`
 /// (`pc_eos.f90` lines 1772-1816).
-#[must_use]
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] if `chi < 0.5`, `temr <= 0`, or
+/// `cmu1 <= 0` (`pc_eos.f90:1732-1733, 1787`).
 pub fn sommerf(
     temr: AutoDiffReal2VarOrder1,
     chi: AutoDiffReal2VarOrder1,
-) -> Blin9Output {
+) -> Result<Blin9Output, EosError> {
     let cmu1 = chi * temr;
+    if chi.val < 0.5 || temr.val <= 0.0 || cmu1.val <= 0.0 {
+        return Err(EosError::InvalidState {
+            context: "sommerf",
+            detail: format!(
+                "invalid Sommerfeld regime (chi={}, temr={}, cmu1={})",
+                chi.val, temr.val, cmu1.val
+            ),
+        });
+    }
     let cmu = cmu1 + 1.0;
     let x0 = (cmu1 * (cmu1 + 2.0)).sqrt();
     let x3 = x0.pow3();
@@ -285,11 +320,11 @@ pub fn sommerf(
     let cj02 = cmu / x0;
     let cj12 = cmu1 / x0 * (3.0 + 2.0 * cmu1);
     let cj22 = cmu1.pow2() / x0 * (5.0 + 3.0 * cmu1);
-    let cj03 = -1.0 / x3;
+    let cj03 = -(1.0 / x3);
     let cj13 = cmu1 / x3 * (2.0 * cmu1.pow2() + 6.0 * cmu1 + 3.0);
     let cj23 = cmu1.pow2() / x3 * (6.0 * cmu1.pow2() + 20.0 * cmu1 + 15.0);
     let cj04 = 3.0 * cmu / x5;
-    let cj14 = -3.0 * cmu1 / x5;
+    let cj14 = -(3.0 * cmu1 / x5);
     let cj24 = cmu1.pow2() / x5
         * (6.0 * cmu1.pow3() + 30.0 * cmu1.pow2() + 45.0 * cmu1 + 15.0);
     let cj05 = (-12.0 * cmu1.pow2() - 24.0 * cmu1 - 15.0) / (x5 * x0.pow2());
@@ -346,12 +381,12 @@ pub fn sommerf(
         * (0.75 * cj01 - cmu1 * cj02
             + cmu1.pow2() * cj03
             + pit26 * (0.75 * cj03 + 3.0 * cmu1 * cj04 + cmu1.pow2() * cj05));
-    Blin9Output {
+    Ok(Blin9Output {
         w0,
         w1,
         w2,
         w0xxx,
         w0xtt,
         w0xxt,
-    }
+    })
 }

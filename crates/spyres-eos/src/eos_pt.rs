@@ -49,6 +49,58 @@ pub struct EosPtInverseOutput {
     pub pt: EosPtOutput,
 }
 
+/// Resolves optional `(a_pg, alog_pg, a_temp, alog_temp)` inputs to
+/// `(Pgas, log10Pgas, T, log10T)` (`get_PT_args` in
+/// `eos/private/eospt_eval.f90:114-142`).
+pub fn get_pt_args(
+    a_pg: Option<f64>,
+    alog_pg: Option<f64>,
+    a_temp: Option<f64>,
+    alog_temp: Option<f64>,
+) -> Result<(f64, f64, f64, f64), EosError> {
+    let t = match a_temp {
+        Some(v) => v,
+        None => match alog_temp {
+            Some(lv) => exp10(lv),
+            None => {
+                return Err(EosError::InvalidState {
+                    context: "get_pt_args",
+                    detail: "both T and log10(T) omitted (ierr=-2)".to_string(),
+                });
+            }
+        },
+    };
+    let log_t = alog_temp.unwrap_or_else(|| spyres_math::log10(t));
+    if t <= 0.0 {
+        return Err(EosError::InvalidState {
+            context: "get_pt_args",
+            detail: format!("non-positive T={t:e} (ierr=-1)"),
+        });
+    }
+
+    let pgas = match a_pg {
+        Some(v) => v,
+        None => match alog_pg {
+            Some(lv) => exp10(lv),
+            None => {
+                return Err(EosError::InvalidState {
+                    context: "get_pt_args",
+                    detail: "both Pgas and log10(Pgas) omitted (ierr=-3)"
+                        .to_string(),
+                });
+            }
+        },
+    };
+    let log_pgas = alog_pg.unwrap_or_else(|| spyres_math::log10(pgas));
+    if pgas <= 0.0 {
+        return Err(EosError::InvalidState {
+            context: "get_pt_args",
+            detail: format!("non-positive Pgas={pgas:e} (ierr=-1)"),
+        });
+    }
+    Ok((pgas, log_pgas, t, log_t))
+}
+
 /// Evaluates the equation of state at given `(log10(P_gas), log10(T))` (`eosPT_get`).
 ///
 /// Mirrors `Get_PT_Results_using_DT` in `eos/private/eospt_eval.f90` (lines 145..263).
@@ -108,9 +160,9 @@ pub fn eos_pt_get_with_linear(
         x = 1.0;
     }
 
-    let pgas = linear_pgas.unwrap_or_else(|| exp10(log_pgas));
-    let t = linear_t.unwrap_or_else(|| exp10(log_t));
-    if !(pgas > 0.0 && t > 0.0 && pgas.is_finite() && t.is_finite()) {
+    let (pgas, log_pgas, t, log_t) =
+        get_pt_args(linear_pgas, Some(log_pgas), linear_t, Some(log_t))?;
+    if !(pgas.is_finite() && t.is_finite()) {
         return Err(EosError::InvalidState {
             context: "eos_pt_get_with_linear",
             detail: format!(

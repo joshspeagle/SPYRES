@@ -22,8 +22,9 @@ use crate::helm::{
     H_DSD, H_DSDA, H_DSDD, H_DSDT, H_DSDZ, H_DST, H_DSTA, H_DSTT, H_DSTZ,
     H_DSZ, H_DXNEA, H_DXNED, H_DXNET, H_DXNEZ, H_EGAS, H_ERAD, H_ETAELE,
     H_ETOT, H_GAM1, H_GAM2, H_GAM3, H_NABAD, H_PGAS, H_PLASG, H_PRAD, H_PTOT,
-    H_SGAS, H_SRAD, H_STOT, H_XNE, H_XNI, NUM_HELM_RESULTS,
+    H_SGAS, H_SRAD, H_STOT, H_VALID, H_XNE, H_XNI, NUM_HELM_RESULTS,
 };
+use crate::types::EosError;
 
 /// Configuration parameters for the `HELM` equation of state (`eos.defaults`).
 #[derive(
@@ -400,4 +401,77 @@ fn store_gammas_and_results(
     res[H_DNABDZ - 1] = dnabdz;
     res[H_CS - 1] = cs;
     Ok(())
+}
+
+/// Evaluates `HELM` directly with optional linear/log10 `rho` and `t` arguments
+/// (`Get_HELM_Results` in `eos/private/eos_helm_eval.f90:313-359`).
+#[allow(clippy::too_many_arguments)]
+pub fn get_helm_results(
+    table: &HelmTable,
+    abar: f64,
+    zbar: f64,
+    rho_in: Option<f64>,
+    log_rho_in: Option<f64>,
+    t_in: Option<f64>,
+    log_t_in: Option<f64>,
+    config: &HelmConfig,
+) -> Result<([f64; NUM_HELM_RESULTS], bool), EosError> {
+    let t = match (t_in, log_t_in) {
+        (Some(t), _) => t,
+        (None, Some(lt)) => spyres_math::exp10(lt),
+        (None, None) => {
+            return Err(EosError::InvalidState {
+                context: "get_helm_results",
+                detail: "both T and log10(T) omitted (ierr=-2)".to_string(),
+            });
+        }
+    };
+    let log_t = log_t_in.unwrap_or_else(|| spyres_math::log10(t));
+
+    let rho = match (rho_in, log_rho_in) {
+        (Some(r), _) => r,
+        (None, Some(lr)) => spyres_math::exp10(lr),
+        (None, None) => {
+            return Err(EosError::InvalidState {
+                context: "get_helm_results",
+                detail: "both Rho and log10(Rho) omitted (ierr=-3)".to_string(),
+            });
+        }
+    };
+    let log_rho = log_rho_in.unwrap_or_else(|| spyres_math::log10(rho));
+
+    let clipped_cfg = HelmConfig {
+        clip_to_table_boundaries: true,
+        ..*config
+    };
+    let (mut res, off_table) =
+        helmeos2(table, t, log_t, rho, log_rho, abar, zbar, &clipped_cfg)
+            .map_err(|code| EosError::OffTable {
+                context: "get_helm_results",
+                detail: format!(
+                    "helmeos2 returned ierr={code} at rho={rho:e}, T={t:e}"
+                ),
+            })?;
+    res[H_VALID - 1] = 1.0;
+    Ok((res, off_table))
+}
+
+/// Public MESA wrapper matching `eos_get_helm_results`
+/// (`eos/public/eos_lib.f90:539-584`).
+#[allow(clippy::too_many_arguments)]
+pub fn eos_get_helm_results(
+    table: &HelmTable,
+    _x: f64,
+    abar: f64,
+    zbar: f64,
+    rho_in: Option<f64>,
+    log_rho_in: Option<f64>,
+    t_in: Option<f64>,
+    log_t_in: Option<f64>,
+    config: &HelmConfig,
+) -> Result<[f64; NUM_HELM_RESULTS], EosError> {
+    let (res, _off_table) = get_helm_results(
+        table, abar, zbar, rho_in, log_rho_in, t_in, log_t_in, config,
+    )?;
+    Ok(res)
 }

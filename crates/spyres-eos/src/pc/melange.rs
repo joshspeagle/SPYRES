@@ -9,7 +9,7 @@ use spyres_const::PI;
 
 use crate::pc::coulomb_ion::PcIonContrib;
 use crate::pc::coulomb_screen::{cormix, eosfi8};
-use crate::pc::elect::elect11;
+use crate::pc::elect::try_elect11;
 use crate::pc::ferinv::chemfit;
 use crate::types::EosError;
 
@@ -116,7 +116,7 @@ pub fn melange9(
 
     let dens0 = (rho / 11.20587) * zmean / cmi_mean;
     let chi = chemfit(dens0, temp);
-    let el = elect11(temp, chi);
+    let el = try_elect11(temp, chi)?;
     let dens = el.dens;
     let dte = dens * temp;
     let presse = el.pe_id * dte;

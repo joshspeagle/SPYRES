@@ -89,12 +89,14 @@ pub fn get_skye_alfa(
     // `eos/private/skye.f90:77`), where `pow2` and `pow3` associate as
     // `1d5 * (zbar * zbar)` and `abar * ((zbar * zbar) * zbar)`
     // (`math/private/math_pown.f90:74-91`) rather than left-to-right.
-    let t_ion = 7.3_f64
-        .max(spyres_math::log10(1.0e5 * spyres_math::pow2(zbar)))
-        + skye_blend_width;
-    let rho_ion = 2.3_f64
-        .max(spyres_math::log10(abar * spyres_math::pow3(zbar)))
-        + skye_blend_width;
+    let t_ion = spyres_autodiff::f_max_mesa(
+        spyres_math::log10(1.0e5 * spyres_math::pow2(zbar)),
+        7.3,
+    ) + skye_blend_width;
+    let rho_ion = spyres_autodiff::f_max_mesa(
+        spyres_math::log10(abar * spyres_math::pow3(zbar)),
+        2.3,
+    ) + skye_blend_width;
     let rad_log =
         spyres_math::log10(abar * MP * CRAD / (3.0 * KERG * (zbar + 1.0)));
 
@@ -119,9 +121,7 @@ pub fn get_skye_alfa(
         dist = -dist;
     }
     dist = dist / skye_blend_width;
-    let blend = dist
-        .max(AutoDiffReal2VarOrder1::zero())
-        .min(AutoDiffReal2VarOrder1::constant(1.0));
+    let blend = dist.max_scalar(0.0).min_scalar(1.0);
     (blend.val, blend.d1[1], blend.d1[0])
 }
 
@@ -158,6 +158,56 @@ pub fn get_skye_alfa_simple(
 
     let blend = (-blend_log_rho + 1.0) * (-blend_log_t + 1.0);
     (blend.val, blend.d1[1], blend.d1[0])
+}
+
+/// Fallible counterpart of [`get_skye_alfa_simple`] that rejects non-finite
+/// inputs or thresholds where upstream `skye.f90:148-166` leaves
+/// `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1254`).
+pub fn try_get_skye_alfa_simple(
+    config: &SkyeConfig,
+    log_rho: f64,
+    log_t: f64,
+) -> Result<(f64, f64, f64), EosError> {
+    let log_rho_auto = AutoDiffReal2VarOrder1::var1(log_rho);
+    let log_t_auto = AutoDiffReal2VarOrder1::var2(log_t);
+
+    let blend_log_t = if log_t_auto.val < config.log_t_min_for_any_skye {
+        AutoDiffReal2VarOrder1::zero()
+    } else if log_t_auto.val <= config.log_t_min_for_all_skye {
+        (log_t_auto - config.log_t_min_for_any_skye)
+            / (config.log_t_min_for_all_skye - config.log_t_min_for_any_skye)
+    } else if log_t_auto.val > config.log_t_min_for_all_skye {
+        AutoDiffReal2VarOrder1::constant(1.0)
+    } else {
+        return Err(EosError::InvalidState {
+            context: "get_skye_alfa_simple",
+            detail: format!(
+                "non-ordered logT={log_t} against [{}, {}] leaves blend_logT uninitialized in skye.f90:148-156 (#43, #1254)",
+                config.log_t_min_for_any_skye, config.log_t_min_for_all_skye
+            ),
+        });
+    };
+
+    let blend_log_rho = if log_rho_auto.val < config.log_rho_min_for_any_skye {
+        AutoDiffReal2VarOrder1::zero()
+    } else if log_rho_auto.val <= config.log_rho_min_for_all_skye {
+        (log_rho_auto - config.log_rho_min_for_any_skye)
+            / (config.log_rho_min_for_all_skye
+                - config.log_rho_min_for_any_skye)
+    } else if log_rho_auto.val > config.log_rho_min_for_all_skye {
+        AutoDiffReal2VarOrder1::constant(1.0)
+    } else {
+        return Err(EosError::InvalidState {
+            context: "get_skye_alfa_simple",
+            detail: format!(
+                "non-ordered logRho={log_rho} against [{}, {}] leaves blend_logRho uninitialized in skye.f90:158-166 (#43, #1254)",
+                config.log_rho_min_for_any_skye, config.log_rho_min_for_all_skye
+            ),
+        });
+    };
+
+    let blend = (-blend_log_rho + 1.0) * (-blend_log_t + 1.0);
+    Ok((blend.val, blend.d1[1], blend.d1[0]))
 }
 
 /// Evaluate `skye_eos` / `get_Skye_for_eosdt` (`skye.f90` lines 176-399)
@@ -291,7 +341,7 @@ pub fn eval_skye_eos_from_weights(
         temp,
         xnefer,
         abar,
-    );
+    )?;
 
     let mut out = pack_for_export(
         f_ideal_ion,

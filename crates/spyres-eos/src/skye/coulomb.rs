@@ -8,6 +8,8 @@
 use spyres_autodiff::AutoDiffReal2VarOrder3;
 use spyres_const::{AMU, BOLTZM, FIVE_THIRDS, KERG, PI, QE, RBOHR};
 
+use crate::types::EosError;
+
 use crate::skye::coulomb_liquid::{
     classical_ocp_liquid_free_energy, excor7_order3,
     liquid_mixing_rule_correction, ocp_liquid_screening_free_energy_correction,
@@ -52,7 +54,6 @@ pub fn ocp_free_energy(
 /// Extrapolate the OCP free energy beyond `[min_gamma_for_solid,
 /// max_gamma_for_liquid]` by fixing the boundary entropy and internal energy
 /// (`skye_coulomb.f90` lines 279-364).
-#[must_use]
 pub fn extrapolate_free_energy(
     liqsol: i32,
     temp: AutoDiffReal2VarOrder3,
@@ -61,8 +62,8 @@ pub fn extrapolate_free_energy(
     cmi: f64,
     min_gamma_for_solid: f64,
     max_gamma_for_liquid: f64,
-) -> AutoDiffReal2VarOrder3 {
-    let zi = (zion as i64) as f64;
+) -> Result<AutoDiffReal2VarOrder3, EosError> {
+    let zi = crate::checked_pre_z_f64(zion, "extrapolate_free_energy")?;
     let z5_3 = spyres_math::pow(zi, 5.0 / 3.0);
     let z7_6 = spyres_math::pow(zi, 7.0 / 6.0);
     let gami = (z5_3 * QE * QE) / ((RBOHR * BOLTZM) * temp * rs);
@@ -72,7 +73,7 @@ pub fn extrapolate_free_energy(
     if (liqsol == 0 && gami.val < max_gamma_for_liquid)
         || (liqsol == 1 && gami.val > min_gamma_for_solid)
     {
-        ocp_free_energy(liqsol, gami, tpt)
+        Ok(ocp_free_energy(liqsol, gami, tpt))
     } else {
         let gamma_boundary = if liqsol == 0 {
             max_gamma_for_liquid
@@ -90,7 +91,7 @@ pub fn extrapolate_free_energy(
         let fake_dens = AutoDiffReal2VarOrder3::var2(0.0);
         let df_dln_t = df_dln_t_bound.compose_binary(temp_boundary, fake_dens);
         let f_sub = f_bound.compose_binary(temp_boundary, fake_dens);
-        f_sub + (1.0 - temp_boundary / temp) * df_dln_t
+        Ok(f_sub + (1.0 - temp_boundary / temp) * df_dln_t)
     }
 }
 
@@ -145,7 +146,7 @@ fn nonideal_corrections_phase(
     z52: f64,
     z53: f64,
     z321: f64,
-) -> AutoDiffReal2VarOrder3 {
+) -> Result<AutoDiffReal2VarOrder3, EosError> {
     const TINY: f64 = 1.0e-7;
     let nmix = ay.len().min(azion.len()).min(acmi.len());
     let mut df = AutoDiffReal2VarOrder3::constant(0.0);
@@ -160,15 +161,15 @@ fn nonideal_corrections_phase(
                 acmi[i],
                 min_gamma_for_solid,
                 max_gamma_for_liquid,
-            );
+            )?;
             if liqsol == 0 {
                 f = f + ocp_liquid_screening_free_energy_correction(
                     azion[i], acmi[i], game, rs,
-                );
+                )?;
             } else {
                 f = f + ocp_solid_screening_free_energy_correction(
                     azion[i], acmi[i], game, rs,
-                );
+                )?;
             }
             df = df + f * ay[i];
         }
@@ -179,11 +180,10 @@ fn nonideal_corrections_phase(
     } else {
         solid_mixing_rule_correction(solid_mixing_rule, ay, azion, game)
     };
-    df + fmix
+    Ok(df + fmix)
 }
 
 /// Evaluate `nonideal_corrections` (`skye_coulomb.f90` lines 59-130).
-#[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn nonideal_corrections(
     ay: &[f64],
@@ -196,7 +196,7 @@ pub fn nonideal_corrections(
     temp: AutoDiffReal2VarOrder3,
     xnefer: AutoDiffReal2VarOrder3,
     abar: f64,
-) -> SkyeNonidealOutput {
+) -> Result<SkyeNonidealOutput, EosError> {
     let nmix = ay.len().min(azion.len()).min(acmi.len());
     let mut zmean = 0.0_f64;
     let mut z2mean = 0.0_f64;
@@ -238,7 +238,7 @@ pub fn nonideal_corrections(
         z52,
         z53,
         z321,
-    );
+    )?;
     let df_sol_0 = nonideal_corrections_phase(
         ay,
         azion,
@@ -255,7 +255,7 @@ pub fn nonideal_corrections(
         z52,
         z53,
         z321,
-    );
+    )?;
 
     // Left-to-right matches Fortran `kT = temp * kerg / (abar * amu)`
     // (`eos/private/skye_coulomb.f90:119`).
@@ -263,5 +263,5 @@ pub fn nonideal_corrections(
     let df_liq = (df_liq_0 + f_phase_independent) * kt;
     let df_sol = (df_sol_0 + f_phase_independent) * kt;
 
-    decide_phase(df_liq, df_sol, kt, temp, rho)
+    Ok(decide_phase(df_liq, df_sol, kt, temp, rho))
 }

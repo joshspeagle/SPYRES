@@ -55,14 +55,14 @@ pub fn fscr_liq8(
     let txdg = ptx * tx / game;
     let txdgg = (ptx - 1.0) * txdg / game;
     let ty1 = 1.0 / (1.0e-3 * zion_ad * zion_ad + 2.0 * game);
-    let ty1dg = -2.0 * ty1 * ty1;
-    let ty1dgg = -4.0 * ty1 * ty1dg;
+    let ty1dg = -(2.0 * ty1 * ty1);
+    let ty1dgg = -(4.0 * ty1 * ty1dg);
     let ty2 = 1.0 + 6.0 * rs * rs;
-    let ty2dx = -12.0 * rs * rs / x;
-    let ty2dxx = -3.0 * ty2dx / x;
+    let ty2dx = -(12.0 * rs * rs / x);
+    let ty2dxx = -(3.0 * ty2dx / x);
     let ty = rs * rs * rs / ty2 * (1.0 + ty1);
     let tyx = 3.0 / x + ty2dx / ty2;
-    let tydx = -ty * tyx;
+    let tydx = -(ty * tyx);
     let tydg = rs * rs * rs * ty1dg / ty2;
     let p1 = (zion_ad - 1.0) / 9.0;
     let cor1 = 1.0 + p1 * ty;
@@ -72,16 +72,16 @@ pub fn fscr_liq8(
         * (ty * (3.0 / (x * x) + (ty2dx / ty2) * (ty2dx / ty2) - ty2dxx / ty2)
             - tydx * tyx);
     let cor1dgg = p1 * rs * rs * rs * ty1dgg / ty2;
-    let cor1dxg = -p1 * tydg * tyx;
+    let cor1dxg = -(p1 * tydg * tyx);
     let u0 = 0.78 * (game / zion_ad).sqrt() * rs * rs * rs;
-    let u0dx = -3.0 * u0 / x;
+    let u0dx = -(3.0 * u0 / x);
     let u0dg = 0.5 * u0 / game;
-    let u0dxx = -4.0 * u0dx / x;
-    let u0dgg = -0.5 * u0dg / game;
-    let u0dxg = -3.0 * u0dg / x;
+    let u0dxx = -(4.0 * u0dx / x);
+    let u0dgg = -(0.5 * u0dg / game);
+    let u0dxg = -(3.0 * u0dg / x);
     let d0dg = zion_ad * zion_ad * zion_ad;
     let d0 = game * d0dg + 21.0 * rs * rs * rs;
-    let d0dx = -63.0 * rs * rs * rs / x;
+    let d0dx = -(63.0 * rs * rs * rs / x);
     let d0dxx = 252.0 * rs * rs * rs / (x * x);
     let cor0 = 1.0 + u0 / d0;
     let cor0dx = (u0dx - u0 * d0dx / d0) / d0;
@@ -111,7 +111,7 @@ pub fn fscr_liq8(
     let updg = 0.5 * cdh / sqg + p01 * ctf * (txdg * cor0 + tx * cor0dg) * h1;
     let updxx =
         p01 * ctf * tx * (cor0dxx * h1 + 2.0 * cor0dx * h1dx + cor0 * h1dxx);
-    let updgg = -0.25 * cdh / (sqg * game)
+    let updgg = -(0.25 * cdh / (sqg * game))
         + p01 * ctf * (txdgg * cor0 + 2.0 * txdg * cor0dg + tx * cor0dgg) * h1;
     let updxg = p01
         * ctf
@@ -121,7 +121,7 @@ pub fn fscr_liq8(
     let dn1dx = p01 * tx * (cor1 / XRS + cor1dx / rs);
     let dn1dg = 0.5 * p03 / sqg + p01 / rs * (txdg * cor1 + tx * cor1dg);
     let dn1dxx = p01 * tx / XRS * (2.0 * cor1dx + x * cor1dxx);
-    let dn1dgg = -0.25 * p03 / (game * sqg)
+    let dn1dgg = -(0.25 * p03 / (game * sqg))
         + p01 / rs * (txdgg * cor1 + 2.0 * txdg * cor1dg + tx * cor1dgg);
     let dn1dxg = p01
         * (txdg * (cor1 / XRS + cor1dx / rs)
@@ -135,7 +135,7 @@ pub fn fscr_liq8(
     let dndg = dn1dg / rele;
     let dndgg = dn1dgg / rele;
     let dndxg = dn1dxg / rele - x * dn1dg / (rele * rele * rele);
-    let fscr = -up / dn * game;
+    let fscr = -(up / dn * game);
     let fx = (up * dndx / dn - updx) / dn;
     let fxdg = ((updg * dndx + updx * dndg + up * dndxg
         - 2.0 * up * dndx * dndg / dn)
@@ -157,9 +157,9 @@ pub fn fscr_liq8(
             / dn;
     let fdxg = fx + game * fxdg;
     let uscr = game * fdg;
-    let cvscr = -game * game * fdgg;
+    let cvscr = -(game * game * fdgg);
     let pscr = (x * fdx + game * fdg) / 3.0;
-    let pdtscr = -game * game * (x * fxdg + fdgg) / 3.0;
+    let pdtscr = -(game * game * (x * fxdg + fdgg) / 3.0);
     let pdrscr = (12.0 * pscr
         + x * x * fdxx
         + 2.0 * x * game * fdxg
@@ -221,7 +221,7 @@ pub fn fscr_sol8(
     );
     let zln = spyres_math::log(zion);
     let finf = (p2 / (xsr * xsr) + 1.0).sqrt() * z13 * z13 * p1;
-    let finfx = -p2 / ((p2 + xsr * xsr) * xsr);
+    let finfx = -(p2 / ((p2 + xsr * xsr) * xsr));
     let finfdx = finf * finfx;
     let finfdxx = finfdx * finfx
         - finfdx * (p2 + 3.0 * xsr * xsr) / ((p2 + xsr * xsr) * xsr);
@@ -298,14 +298,14 @@ pub fn fscr_sol8(
         let sup = PX * tpt;
         let supdx = 0.5 * PX * tpt / xsr;
         let supdg = PX * tpt / gami;
-        let supdxx = -0.5 * supdx / xsr;
+        let supdxx = -(0.5 * supdx / xsr);
         let supdgg = AutoDiffReal2VarOrder1::zero();
         let supdxg = supdx / gami;
         (sup, supdx, supdg, supdxx, supdgg, supdxg)
     };
 
     let gr3 = (gami / sup).powf(r3);
-    let gr3x = -r3 * supdx / sup;
+    let gr3x = -(r3 * supdx / sup);
     let gr3dx = gr3 * gr3x;
     let gr3dxx = gr3dx * gr3x
         - r3 * gr3 * (supdxx / sup - (supdx / sup) * (supdx / sup));
@@ -322,7 +322,7 @@ pub fn fscr_sol8(
 
     let w = 1.0 + q1 / gr3;
     let wdx = q1dx / gr3 - q1 * gr3dx / (gr3 * gr3 * gr3);
-    let wdg = -q1 * gr3dg / (gr3 * gr3);
+    let wdg = -(q1 * gr3dg / (gr3 * gr3));
     let wdxx = q1dxx / gr3
         - (2.0 * q1dx * gr3dx + q1 * (gr3dxx - 2.0 * gr3dx * gr3dx / gr3))
             / (gr3 * gr3);
@@ -330,15 +330,15 @@ pub fn fscr_sol8(
     let wdxg = -(q1dx * gr3dg + q1 * (gr3dxg - 2.0 * gr3dx * gr3dg / gr3))
         / (gr3 * gr3);
 
-    let fscr = -gami * finf * w;
-    let fdx = -gami * (finfdx * w + finf * wdx);
-    let fdxx = -gami * (finfdxx * w + 2.0 * finfdx * wdx + finf * wdxx);
-    let fdg = -finf * w - gami * finf * wdg;
-    let fdgg = -2.0 * finf * wdg - gami * finf * wdgg;
-    let fdxg = -finfdx * w - finf * wdx - gami * (finfdx * wdg + finf * wdxg);
-    let s_scr = -gami * gami * finf * wdg;
+    let fscr = -(gami * finf * w);
+    let fdx = -(gami * (finfdx * w + finf * wdx));
+    let fdxx = -(gami * (finfdxx * w + 2.0 * finfdx * wdx + finf * wdxx));
+    let fdg = -(finf * w) - gami * finf * wdg;
+    let fdgg = -(2.0 * finf * wdg) - gami * finf * wdgg;
+    let fdxg = -(finfdx * w) - finf * wdx - gami * (finfdx * wdg + finf * wdxg);
+    let s_scr = -(gami * gami * finf * wdg);
     let uscr = s_scr + fscr;
-    let cvscr = -gami * gami * fdgg;
+    let cvscr = -(gami * gami * fdgg);
     let pscr = (xsr * fdx + gami * fdg) / 3.0;
     let pdtscr = gami * gami * (xsr * finf * (finfx * wdg + wdxg) - fdgg) / 3.0;
     let pdrscr = (12.0 * pscr
@@ -384,28 +384,30 @@ pub fn cormix(
         };
     }
     let gami_mean = game * z53;
-    let dif0 = if rs.val < TINY {
+    let dif0 = AutoDiffReal2VarOrder1::constant(if rs.val < TINY {
         z52 - (z2mean * z2mean * z2mean / zmean).sqrt()
     } else {
         let zm = z2mean + zmean;
         z321 - (zm * zm * zm / zmean).sqrt()
-    };
+    });
     let dif_r = dif0 / z52;
     let dif_fdh = dif0 * game * (game / 3.0).sqrt();
-    let p3 = spyres_math::pow(d, -0.2);
+    let d_ad = AutoDiffReal2VarOrder1::constant(d);
+    let p3 = d_ad.powf(-0.2);
     let d0 = (2.6 * dif_r + 14.0 * dif_r * dif_r * dif_r) / (1.0 - p3);
-    let gp = d0 * gami_mean.powf(p3);
+    let gp = d0 * gami_mean.pow(p3);
     let fmix0 = dif_fdh / (1.0 + gp);
-    let q = d * d * 0.0117;
+    let q = d_ad * d_ad * 0.0117;
     let r = 1.5 / p3 - 1.0;
     let gq = q * gp;
-    let fmix = fmix0 / (1.0 + gq).powf(r);
+    let fmix = fmix0 / (1.0 + gq).pow(r);
     let g = 1.5 - p3 * gp / (1.0 + gp) - r * p3 * gq / (1.0 + gq);
     let umix = fmix * g;
     let pmix = umix / 3.0;
-    let gdg = -p3
+    let gdg = -(p3
         * p3
-        * (gp / ((1.0 + gp) * (1.0 + gp)) + r * gq / ((1.0 + gq) * (1.0 + gq)));
+        * (gp / ((1.0 + gp) * (1.0 + gp))
+            + r * gq / ((1.0 + gq) * (1.0 + gq))));
     let udg = umix * g + fmix * gdg;
     let cvmix = umix - udg;
     let pdtmix = pmix - udg / 3.0;

@@ -17,6 +17,7 @@ mod full_tables_golden;
 mod helm_core;
 mod helm_regimes;
 mod parity_1161_oracles;
+mod parity_1254_oracles;
 mod pc_core;
 mod pc_skye_161;
 mod pc_solid;

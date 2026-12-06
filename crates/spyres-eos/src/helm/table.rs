@@ -299,9 +299,12 @@ impl HelmTable {
     #[must_use]
     pub fn cell(&self, log_temp: f64, din: f64) -> HelmCell {
         let ldin = spyres_math::log10(din);
-        let iat_raw = ((ldin - self.logdlo) * self.logdstpi) as isize + 1;
+        let iat_raw =
+            crate::fortran_cvttsd2si((ldin - self.logdlo) * self.logdstpi) + 1;
         let iat = iat_raw.clamp(1, (self.imax - 1) as isize) as usize;
-        let jat_raw = ((log_temp - self.logtlo) * self.logtstpi) as isize + 1;
+        let jat_raw =
+            crate::fortran_cvttsd2si((log_temp - self.logtlo) * self.logtstpi)
+                + 1;
         let jat = jat_raw.clamp(1, (self.jmax - 1) as isize) as usize;
 
         let dense = &self.dense;

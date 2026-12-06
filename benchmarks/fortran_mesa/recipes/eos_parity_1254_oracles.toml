@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1130 BX-2, #1254).
+
+schema_version = 1
+
+[recipe]
+id = "eos_parity_1254_oracles"
+kind = "driver"
+description = "Wave-2 EOS #1254 IEEE-754 Z16 hex oracles: pre_z, PC CORMIX (#886), min/max/cvttsd2si (#1160/#108), unary negation, guards/inout (#1162), and callable eos_lib helpers."
+modules = ["eos"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/eos_parity_1254_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/eos_parity_1254_oracles/Makefile",
+  "benchmarks/fortran_mesa/eos_parity_1254_oracles/gen_eos_parity_1254_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_parity_1254_oracles.tsv"]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

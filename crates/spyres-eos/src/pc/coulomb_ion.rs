@@ -6,6 +6,7 @@
 //! (2001), Farouki & Hamaguchi (1993); upstream Fortran MESA
 //! `eos/private/pc_eos.f90`.
 
+use crate::types::EosError;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 
 /// Reduced ion or screening thermodynamic contribution per ion.
@@ -54,10 +55,10 @@ pub fn fition9(gami: AutoDiffReal2VarOrder1) -> PcIonContrib {
     let f = f0
         + C1 * (gami - G1 * (1.0 + gami / G1).ln())
         + C2 / 2.0 * (1.0 + gami * gami / G2).ln();
-    let cv = -0.5
+    let cv = -(0.5
         * gami.sqrt().pow3()
         * (A1 * A2 / (A2 + gami).sqrt().pow3()
-            + a3 * (1.0 - gami) / (1.0 + gami).pow2())
+            + a3 * (1.0 - gami) / (1.0 + gami).pow2()))
         - gami
             * gami
             * (C1 * G1 / (G1 + gami).pow2()
@@ -78,15 +79,42 @@ pub fn fition9(gami: AutoDiffReal2VarOrder1) -> PcIonContrib {
 }
 
 /// Evaluate `HLfit12(eta, LATTICE)` for the thermal phonon excitations of a
-/// harmonic crystal (`pc_eos.f90` lines 1294-1412).
+/// harmonic crystal (`pc_eos.f90` lines 1294-1412), mutating `eta` to `1e-99`
+/// when `eta < 1e-99` (`inout` semantics).
 ///
 /// # Arguments
-/// * `eta_in` - Ion quantum parameter `\eta = T_p / T`.
+/// * `eta` - Ion quantum parameter `\eta = T_p / T`.
 /// * `lattice` - `1` for bcc lattice, `2` for fcc lattice.
-#[must_use]
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] if `lattice` is not `1` or `2`.
 pub fn hlfit12(
-    eta_in: AutoDiffReal2VarOrder1,
+    eta: &mut AutoDiffReal2VarOrder1,
     lattice: i32,
+) -> Result<
+    (
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+    ),
+    EosError,
+> {
+    if lattice != 1 && lattice != 2 {
+        return Err(EosError::InvalidState {
+            context: "hlfit12",
+            detail: format!(
+                "invalid lattice={lattice} (expected 1=bcc or 2=fcc)"
+            ),
+        });
+    }
+    Ok(hlfit12_impl(eta, lattice == 2))
+}
+
+fn hlfit12_impl(
+    eta: &mut AutoDiffReal2VarOrder1,
+    is_fcc: bool,
 ) -> (
     AutoDiffReal2VarOrder1,
     AutoDiffReal2VarOrder1,
@@ -117,7 +145,7 @@ pub fn hlfit12(
         b7,
         c9,
         c11,
-    ) = if lattice == 2 {
+    ) = if is_fcc {
         (
             -2.45373,
             0.513194,
@@ -163,22 +191,24 @@ pub fn hlfit12(
         )
     };
 
-    let mut eta = eta_in;
     let u1_ad = AutoDiffReal2VarOrder1::constant(u1);
     let (f, u, cv) = if eta.val > 1.0 / EPS {
+        let eta = *eta;
         let u = 3.0 / (c11 * eta * eta * eta);
-        let f = -u / 3.0;
+        let f = -(u / 3.0);
         let cv = 4.0 * u;
         (f, u, cv)
     } else if eta.val < EPS {
         if eta.val < TINY {
-            eta = AutoDiffReal2VarOrder1::constant(TINY);
+            *eta = AutoDiffReal2VarOrder1::constant(TINY);
         }
+        let eta = *eta;
         let f = 3.0 * eta.ln() + clm - 1.5 * u1_ad * eta + eta * eta / 24.0;
         let u = 3.0 - 1.5 * u1_ad * eta + eta * eta / 12.0;
         let cv = 3.0 - eta * eta / 12.0;
         (f, u, cv)
     } else {
+        let eta = *eta;
         let b9 = a6 * c9;
         let b11 = a8 * c11;
         let up = 1.0
@@ -290,11 +320,11 @@ pub fn hlfit12(
 #[must_use]
 pub fn fharm12(
     gami: AutoDiffReal2VarOrder1,
-    tpt: AutoDiffReal2VarOrder1,
+    mut tpt: AutoDiffReal2VarOrder1,
 ) -> PcIonContrib {
     const CM: f64 = 0.895929256;
-    let (f, u, cv_th, s_th, u1) = hlfit12(tpt, 1);
-    let u0 = -CM * gami;
+    let (f, u, cv_th, s_th, u1) = hlfit12_impl(&mut tpt, false);
+    let u0 = -(CM * gami);
     let e0 = 1.5 * u1 * tpt;
     let u_th = u + e0;
     let f_th = f + e0;
