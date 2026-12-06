@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (925 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (982 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -69,8 +69,8 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
-| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 48 / 0 | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% | 8.8% | 0.0% | 14.1% | 1.9% / 0.0% | 0.0% |
-| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% | 12.6% | 0.0% | 18.2% | 0.0% / 0.0% | 0.0% |
+| `gyre` | 171 | 983 | 37 | 247 | 0 | 25 | 674 | 17 / 0 | 55,708 | 750 | 12,048 | 0 | 435 | 27,508 | 14,967 | 1.3% | 21.6% | 0.0% | 1.4% | 0.6% / 0.0% | 0.0% |
+| `adipls` | 133 | 221 | 8 | 40 | 0 | 32 | 141 | 0 / 0 | 30,923 | 570 | 10,450 | 0 | 1,172 | 18,572 | 159 | 1.8% | 33.8% | 0.0% | 1.9% | 0.0% / 0.0% | 0.0% |
 | `stella` | 109 | 238 | 0 | 0 | 238 | 0 | 0 | 0 / 0 | 45,351 | 0 | 0 | 39,716 | 0 | 0 | 5,635 | 0.0% | 0.0% | 87.6% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 
@@ -102,67 +102,84 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `star/private/solver_support.f90` | ported_unchecked | partial | 1,547 | 21 | 9 | 3 | 0 | 0 / 0 |
 | `star/private/adjust_mesh_split_merge.f90` | ported_unchecked | partial | 1,461 | 22 | 12 | 6 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (60 files)
+### `partial` files with every applicable routine mapped in full (19 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
 | File | Status | Ceiling | Lines | Routines | Full | Partial | N/A | Oracle (exact / print) |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `num/private/mod_newuoa.f` | partial | ported_unchecked | 1,583 | 6 | 6 | 0 | 0 | 2 / 0 |
-| `adipls/adipack.c/adipls/setbcs.n.d.f` | partial | ported_unchecked | 774 | 1 | 1 | 0 | 0 | 0 / 0 |
 | `turb/private/tdc_support.f90` | partial | ported_unchecked | 681 | 11 | 11 | 0 | 0 | 0 / 0 |
 | `star/private/mass_utils.f90` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 |
-| `adipls/adipack.c/adipls/sigscn.c.d.f` | partial | ported_unchecked | 480 | 2 | 2 | 0 | 0 | 0 / 0 |
-| `gyre/gyre/src/grid/grid_m.fypp` | partial | ported_unchecked | 466 | 13 | 13 | 0 | 0 | 0 / 0 |
-| `adipls/adipack.c/adipls/varfrq.n.d.f` | partial | ported_unchecked | 427 | 1 | 1 | 0 | 0 | 0 / 0 |
 | `atm/private/atm_t_tau_relations.f90` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 |
 | `rates/private/pycno.f90` | partial | ported_unchecked | 308 | 1 | 1 | 0 | 0 | 0 / 0 |
-| `adipls/adipack.c/adipls/order.d.f` | partial | ported_unchecked | 293 | 1 | 1 | 0 | 0 | 0 / 0 |
+| `adipls/adipack.c/adipls/adirhs.c.d.f` | partial | ported_unchecked | 252 | 1 | 1 | 0 | 0 | 0 / 0 |
+| `eos/private/helm_polynomials.f90` | partial | ported_unchecked | 185 | 22 | 22 | 0 | 0 | 0 / 0 |
+| `math/private/math_pown.f90` | partial | ported_unchecked | 143 | 8 | 8 | 0 | 0 | 0 / 0 |
+| `star/private/magnetic_diffusion.f90` | partial | ported_unchecked | 137 | 5 | 5 | 0 | 0 | 0 / 0 |
+| `adipls/adipack.c/adipls/xlmult.d.f` | partial | ported_unchecked | 124 | 1 | 1 | 0 | 0 | 0 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
 | File | Module | Status | Ceiling | Lines | Routines | Full | Partial | N/A | Oracle (exact / print) | Lines full | Lines partial | Lines N/A | Lines unmapped | Outside |
 | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `adipls/adipack.c/adipls/adipls.c.d.f` | `adipls` | partial | partial | 2,369 | 5 | 0 | 2 | 0 | 0 / 0 | 0 | 2,205 | 0 | 164 | 0 |
+| `adipls/adipack.c/adiajobs/freqdif.d.f` | `adipls` | absent | - | 1,308 | 5 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 3 | 1,305 | 0 |
+| `adipls/adipack.c/adiajobs/lsqfreq.d.f` | `adipls` | absent | - | 391 | 2 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 4 | 387 | 0 |
+| `adipls/adipack.c/adiajobs/sortsum.d.f` | `adipls` | absent | - | 453 | 2 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 18 | 435 | 0 |
+| `adipls/adipack.c/adiajobs/sr/srdist.c.d.f` | `adipls` | partial | partial | 2,102 | 11 | 0 | 1 | 0 | 0 / 0 | 0 | 1,407 | 0 | 695 | 0 |
+| `adipls/adipack.c/adipls/adipls.c.d.f` | `adipls` | partial | partial | 2,369 | 5 | 0 | 2 | 2 | 0 / 0 | 0 | 2,205 | 44 | 120 | 0 |
 | `adipls/adipack.c/adipls/adirhs.c.d.f` | `adipls` | partial | ported_unchecked | 252 | 1 | 1 | 0 | 0 | 0 / 0 | 252 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/danorm.d.f` | `adipls` | partial | ported_unchecked | 34 | 1 | 1 | 0 | 0 | 0 / 0 | 32 | 0 | 0 | 0 | 2 |
-| `adipls/adipack.c/adipls/geninh.d.f` | `adipls` | partial | partial | 60 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 51 | 0 | 9 | 0 |
-| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | ported_unchecked | 87 | 1 | 1 | 0 | 0 | 0 / 0 | 85 | 0 | 0 | 0 | 2 |
-| `adipls/adipack.c/adipls/mchcff.d.f` | `adipls` | partial | ported_unchecked | 151 | 2 | 2 | 0 | 0 | 0 / 0 | 149 | 0 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/danorm.d.f` | `adipls` | partial | partial | 34 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 32 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/dmpgsm.d.f` | `adipls` | absent | - | 104 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 102 | 0 | 2 |
+| `adipls/adipack.c/adipls/dmpmde.d.f` | `adipls` | absent | - | 108 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 106 | 0 | 2 |
+| `adipls/adipack.c/adipls/dmpsum.d.f` | `adipls` | absent | - | 26 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 24 | 0 | 2 |
+| `adipls/adipack.c/adipls/dump_obs.c.d.f` | `adipls` | absent | - | 93 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 93 | 0 | 0 |
+| `adipls/adipack.c/adipls/geninh.d.f` | `adipls` | partial | partial | 60 | 2 | 0 | 1 | 1 | 0 / 0 | 0 | 51 | 9 | 0 | 0 |
+| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | partial | 87 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 85 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/mchcff.d.f` | `adipls` | partial | partial | 151 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 149 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchsol.n.d.f` | `adipls` | partial | partial | 166 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 166 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/order.d.f` | `adipls` | partial | ported_unchecked | 293 | 1 | 1 | 0 | 0 | 0 / 0 | 293 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/res_adimod.c.d.f` | `adipls` | partial | ported_unchecked | 195 | 1 | 1 | 0 | 0 | 0 / 0 | 195 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/rsnfit.n.d.f` | `adipls` | partial | ported_unchecked | 68 | 1 | 1 | 0 | 0 | 0 / 0 | 68 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/nrtssl.d.f` | `adipls` | absent | - | 144 | 2 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 25 | 119 | 0 |
+| `adipls/adipack.c/adipls/order.d.f` | `adipls` | partial | partial | 293 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 293 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/res_adimod.c.d.f` | `adipls` | partial | partial | 195 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 195 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/res_adipar.c.d.f` | `adipls` | partial | partial | 91 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 91 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/rsnfit.n.d.f` | `adipls` | partial | partial | 68 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 68 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/sclasl.c.d.f` | `adipls` | partial | ported_unchecked | 45 | 1 | 1 | 0 | 0 | 0 / 0 | 45 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/setbcs.n.d.f` | `adipls` | partial | ported_unchecked | 774 | 1 | 1 | 0 | 0 | 0 / 0 | 774 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/setobs_st.c.d.f` | `adipls` | partial | ported_unchecked | 150 | 1 | 1 | 0 | 0 | 0 / 0 | 150 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/setbcs.n.d.f` | `adipls` | partial | partial | 774 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 774 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/setobs_st.c.d.f` | `adipls` | partial | partial | 150 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 150 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/setssm.n.d.f` | `adipls` | partial | ported_unchecked | 59 | 1 | 1 | 0 | 0 | 0 / 0 | 59 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/setups_adi.c.d.f` | `adipls` | partial | ported_unchecked | 90 | 2 | 2 | 0 | 0 | 0 / 0 | 90 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/shtint.c.d.f` | `adipls` | partial | ported_unchecked | 235 | 1 | 1 | 0 | 0 | 0 / 0 | 235 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/setups_adi.c.d.f` | `adipls` | partial | partial | 90 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 90 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/shtint.c.d.f` | `adipls` | partial | partial | 235 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 235 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/sigint.n.d.f` | `adipls` | partial | partial | 93 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 93 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/sigitc.c.d.f` | `adipls` | partial | ported_unchecked | 114 | 1 | 1 | 0 | 0 | 0 / 0 | 114 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/sigitr.n.d.f` | `adipls` | partial | ported_unchecked | 243 | 1 | 1 | 0 | 0 | 0 / 0 | 243 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/sigitc.c.d.f` | `adipls` | partial | partial | 114 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 114 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/sigitr.n.d.f` | `adipls` | partial | partial | 243 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 243 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/signew.n.d.f` | `adipls` | partial | partial | 371 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 371 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/sigout.c.d.f` | `adipls` | partial | partial | 418 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 418 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/sigscn.c.d.f` | `adipls` | partial | ported_unchecked | 480 | 2 | 2 | 0 | 0 | 0 / 0 | 480 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/sigscn.c.d.f` | `adipls` | partial | partial | 480 | 2 | 1 | 1 | 0 | 0 / 0 | 38 | 442 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/sigsol.c.d.f` | `adipls` | partial | partial | 470 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 470 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/stevft.n.d.f` | `adipls` | partial | ported_unchecked | 152 | 1 | 1 | 0 | 0 | 0 / 0 | 152 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/takata.d.f` | `adipls` | partial | ported_unchecked | 96 | 1 | 1 | 0 | 0 | 0 / 0 | 96 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/adipls/varfrq.n.d.f` | `adipls` | partial | ported_unchecked | 427 | 1 | 1 | 0 | 0 | 0 / 0 | 427 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/stevft.n.d.f` | `adipls` | partial | partial | 152 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 152 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/sumout.d.f` | `adipls` | absent | - | 148 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 146 | 0 | 2 |
+| `adipls/adipack.c/adipls/takata.d.f` | `adipls` | partial | partial | 96 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 96 | 0 | 0 | 0 |
+| `adipls/adipack.c/adipls/user_adi.c.d.f` | `adipls` | absent | - | 13 | 3 | 0 | 0 | 3 | 0 / 0 | 0 | 0 | 9 | 0 | 4 |
+| `adipls/adipack.c/adipls/varfrq.n.d.f` | `adipls` | partial | partial | 427 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 427 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/xlmult.d.f` | `adipls` | partial | ported_unchecked | 124 | 1 | 1 | 0 | 0 | 0 / 0 | 122 | 0 | 0 | 0 | 2 |
-| `adipls/adipack.c/gensr/aramax.d.f` | `adipls` | partial | ported_unchecked | 96 | 1 | 1 | 0 | 0 | 0 / 0 | 96 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/derive.d.f` | `adipls` | partial | ported_unchecked | 234 | 1 | 1 | 0 | 0 | 0 / 0 | 234 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/derivk.new.d.f` | `adipls` | partial | ported_unchecked | 193 | 1 | 1 | 0 | 0 | 0 / 0 | 193 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/leq.d.f` | `adipls` | partial | ported_unchecked | 230 | 2 | 2 | 0 | 0 | 0 / 0 | 230 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/lininh4.d.f` | `adipls` | partial | ported_unchecked | 259 | 1 | 1 | 0 | 0 | 0 / 0 | 259 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/lir.d.f` | `adipls` | partial | ported_unchecked | 167 | 1 | 1 | 0 | 0 | 0 / 0 | 167 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/aramax.d.f` | `adipls` | partial | partial | 96 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 96 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/blstio.f` | `adipls` | absent | - | 23 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 23 | 0 | 0 |
+| `adipls/adipack.c/gensr/cpycom.f` | `adipls` | absent | - | 58 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 58 | 0 | 0 |
+| `adipls/adipack.c/gensr/derive.d.f` | `adipls` | partial | partial | 234 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 234 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/derivk.new.d.f` | `adipls` | partial | partial | 193 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 193 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/iprsgn.d.f` | `adipls` | absent | - | 46 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 46 | 0 | 0 |
+| `adipls/adipack.c/gensr/leq.d.f` | `adipls` | partial | partial | 230 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 230 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/lininh4.d.f` | `adipls` | partial | partial | 259 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 259 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/lir.d.f` | `adipls` | partial | partial | 167 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 167 | 0 | 0 | 0 |
 | `adipls/adipack.c/gensr/notwin.d.f` | `adipls` | partial | ported_unchecked | 21 | 1 | 1 | 0 | 0 | 0 / 0 | 21 | 0 | 0 | 0 | 0 |
 | `adipls/adipack.c/gensr/notwni.f` | `adipls` | partial | ported_unchecked | 12 | 1 | 1 | 0 | 0 | 0 / 0 | 12 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/ofiles.c.f` | `adipls` | partial | partial | 506 | 12 | 0 | 2 | 0 | 0 / 0 | 0 | 115 | 0 | 391 | 0 |
+| `adipls/adipack.c/gensr/ofiles.c.f` | `adipls` | partial | partial | 506 | 12 | 0 | 2 | 10 | 0 / 0 | 0 | 115 | 391 | 0 | 0 |
+| `adipls/adipack.c/gensr/rdilst.f` | `adipls` | absent | - | 43 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 43 | 0 | 0 |
+| `adipls/adipack.c/gensr/skpcom.f` | `adipls` | absent | - | 28 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 28 | 0 | 0 |
 | `adipls/adipack.c/gensr/store.d.f` | `adipls` | partial | ported_unchecked | 21 | 1 | 1 | 0 | 0 | 0 / 0 | 21 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/vinta.d.f` | `adipls` | partial | ported_unchecked | 134 | 1 | 1 | 0 | 0 | 0 / 0 | 134 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/vintk.new.d.f` | `adipls` | partial | ported_unchecked | 182 | 1 | 1 | 0 | 0 | 0 / 0 | 182 | 0 | 0 | 0 | 0 |
-| `adipls/adipack.c/gensr/zero.d.f` | `adipls` | partial | ported_unchecked | 23 | 1 | 1 | 0 | 0 | 0 / 0 | 23 | 0 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/vinta.d.f` | `adipls` | partial | partial | 134 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 134 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/vintk.new.d.f` | `adipls` | partial | partial | 182 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 182 | 0 | 0 | 0 |
+| `adipls/adipack.c/gensr/zero.d.f` | `adipls` | partial | partial | 23 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 23 | 0 | 0 | 0 |
 | `astero/private/adipls_support.f90` | `astero` | partial | partial | 1,071 | 16 | 1 | 8 | 0 | 0 / 0 | 49 | 679 | 0 | 269 | 74 |
 | `astero/private/adipls_support_procs.f90` | `astero` | partial | partial | 77 | 3 | 0 | 1 | 2 | 0 / 0 | 0 | 43 | 8 | 0 | 26 |
 | `astero/private/adipls_support_procs_stub.f90` | `astero` | absent | - | 48 | 3 | 0 | 0 | 3 | 0 / 0 | 0 | 0 | 22 | 0 | 26 |
@@ -290,69 +307,74 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `eos/public/eos_def.f90` | `eos` | partial | - | 642 | 8 | 0 | 0 | 7 | 0 / 0 | 0 | 0 | 130 | 80 | 432 |
 | `eos/public/eos_lib.f90` | `eos` | partial | partial | 910 | 29 | 1 | 8 | 5 | 0 / 1 | 26 | 442 | 34 | 301 | 107 |
 | `eos/public/helm_def.dek` | `eos` | partial | - | 646 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 646 |
-| `gyre/gyre/src/ad/ad_bound_m.fypp` | `gyre` | partial | partial | 903 | 14 | 6 | 3 | 0 | 0 / 0 | 272 | 202 | 0 | 282 | 147 |
-| `gyre/gyre/src/ad/ad_bvp_m.fypp` | `gyre` | partial | partial | 262 | 4 | 2 | 1 | 0 | 0 / 0 | 74 | 56 | 0 | 38 | 94 |
-| `gyre/gyre/src/ad/ad_diff_m.fypp` | `gyre` | partial | ported_unchecked | 134 | 2 | 2 | 0 | 0 | 0 / 0 | 60 | 0 | 0 | 0 | 74 |
-| `gyre/gyre/src/ad/ad_eqns_m.fypp` | `gyre` | partial | ported_unchecked | 271 | 4 | 4 | 0 | 0 | 0 / 0 | 173 | 0 | 0 | 0 | 98 |
-| `gyre/gyre/src/ad/ad_match_m.fypp` | `gyre` | partial | ported_unchecked | 222 | 3 | 3 | 0 | 0 | 0 / 0 | 136 | 0 | 0 | 0 | 86 |
-| `gyre/gyre/src/ad/ad_trans_m.fypp` | `gyre` | partial | partial | 1,039 | 19 | 4 | 7 | 0 | 0 / 0 | 287 | 262 | 0 | 330 | 160 |
-| `gyre/gyre/src/bvp/bvp_m.fypp` | `gyre` | partial | partial | 330 | 8 | 4 | 1 | 0 | 0 / 0 | 92 | 44 | 0 | 84 | 110 |
-| `gyre/gyre/src/common/atmos_m.fypp` | `gyre` | partial | partial | 298 | 5 | 2 | 0 | 0 | 0 / 0 | 78 | 0 | 0 | 148 | 72 |
-| `gyre/gyre/src/common/constants_m.fypp` | `gyre` | partial | partial | 188 | 3 | 2 | 0 | 0 | 0 / 0 | 48 | 0 | 0 | 41 | 99 |
-| `gyre/gyre/src/common/freq_context_m.fypp` | `gyre` | partial | partial | 248 | 4 | 0 | 1 | 0 | 0 / 0 | 0 | 48 | 0 | 126 | 74 |
-| `gyre/gyre/src/common/freq_m.fypp` | `gyre` | partial | partial | 160 | 4 | 2 | 1 | 0 | 0 / 0 | 47 | 24 | 0 | 24 | 65 |
-| `gyre/gyre/src/common/string_m.fypp` | `gyre` | partial | partial | 393 | 8 | 1 | 0 | 0 | 0 / 0 | 69 | 0 | 0 | 233 | 91 |
-| `gyre/gyre/src/common/util_m.fypp` | `gyre` | partial | partial | 265 | 6 | 0 | 2 | 0 | 0 / 0 | 0 | 48 | 0 | 125 | 92 |
-| `gyre/gyre/src/context/context_m.fypp` | `gyre` | partial | partial | 571 | 15 | 3 | 6 | 0 | 0 / 0 | 48 | 200 | 0 | 174 | 149 |
-| `gyre/gyre/src/diff/colloc_diff_m.fypp` | `gyre` | partial | partial | 391 | 6 | 1 | 4 | 0 | 0 / 0 | 29 | 202 | 0 | 21 | 139 |
+| `gyre/gyre/src/ad/ad_bound_m.fypp` | `gyre` | partial | partial | 903 | 14 | 0 | 9 | 0 | 0 / 0 | 0 | 474 | 0 | 282 | 147 |
+| `gyre/gyre/src/ad/ad_bvp_m.fypp` | `gyre` | partial | partial | 262 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 130 | 0 | 38 | 94 |
+| `gyre/gyre/src/ad/ad_diff_m.fypp` | `gyre` | partial | partial | 134 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 60 | 0 | 0 | 74 |
+| `gyre/gyre/src/ad/ad_eqns_m.fypp` | `gyre` | partial | partial | 271 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 173 | 0 | 0 | 98 |
+| `gyre/gyre/src/ad/ad_match_m.fypp` | `gyre` | partial | partial | 222 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 136 | 0 | 0 | 86 |
+| `gyre/gyre/src/ad/ad_trans_m.fypp` | `gyre` | partial | partial | 1,039 | 19 | 0 | 11 | 0 | 0 / 0 | 0 | 549 | 0 | 330 | 160 |
+| `gyre/gyre/src/bvp/bvp_m.fypp` | `gyre` | partial | partial | 330 | 8 | 0 | 5 | 0 | 0 / 0 | 0 | 136 | 0 | 84 | 110 |
+| `gyre/gyre/src/common/atmos_m.fypp` | `gyre` | partial | partial | 298 | 5 | 0 | 2 | 0 | 0 / 0 | 0 | 78 | 0 | 148 | 72 |
+| `gyre/gyre/src/common/constants_m.fypp` | `gyre` | partial | partial | 188 | 3 | 0 | 2 | 0 | 0 / 0 | 0 | 48 | 0 | 41 | 99 |
+| `gyre/gyre/src/common/freq_context_m.fypp` | `gyre` | partial | partial | 248 | 4 | 0 | 2 | 0 | 0 / 0 | 0 | 81 | 0 | 93 | 74 |
+| `gyre/gyre/src/common/freq_m.fypp` | `gyre` | partial | partial | 160 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 71 | 0 | 24 | 65 |
+| `gyre/gyre/src/common/string_m.fypp` | `gyre` | partial | partial | 393 | 8 | 0 | 1 | 0 | 0 / 0 | 0 | 69 | 0 | 233 | 91 |
+| `gyre/gyre/src/common/util_m.fypp` | `gyre` | partial | partial | 265 | 6 | 0 | 2 | 2 | 0 / 0 | 0 | 48 | 47 | 78 | 92 |
+| `gyre/gyre/src/context/context_m.fypp` | `gyre` | partial | partial | 571 | 15 | 1 | 8 | 0 | 0 / 0 | 16 | 232 | 0 | 174 | 149 |
+| `gyre/gyre/src/diff/colloc_diff_m.fypp` | `gyre` | partial | partial | 391 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 231 | 0 | 21 | 139 |
 | `gyre/gyre/src/diff/diff_factory_m.fypp` | `gyre` | partial | partial | 102 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 36 | 0 | 0 | 66 |
-| `gyre/gyre/src/diff/magnus_diff_m.fypp` | `gyre` | partial | partial | 358 | 5 | 1 | 2 | 0 | 0 / 0 | 23 | 159 | 0 | 66 | 110 |
-| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 24 | 0 | 0 | 23 / 0 | 525 | 0 | 0 | 133 | 263 |
-| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 23 | 1 | 0 | 21 / 0 | 520 | 15 | 0 | 44 | 231 |
+| `gyre/gyre/src/diff/magnus_diff_m.fypp` | `gyre` | partial | partial | 358 | 5 | 0 | 3 | 0 | 0 / 0 | 0 | 182 | 0 | 66 | 110 |
+| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 6 | 18 | 0 | 6 / 0 | 103 | 422 | 0 | 133 | 263 |
+| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 11 | 13 | 0 | 11 / 0 | 231 | 304 | 0 | 44 | 231 |
+| `gyre/gyre/src/forum/src/include/forum.inc` | `gyre` | absent | - | 223 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 74 | 0 | 149 |
+| `gyre/gyre/src/forum/src/lib/cinter_m.fypp` | `gyre` | absent | - | 246 | 6 | 0 | 0 | 6 | 0 / 0 | 0 | 0 | 167 | 0 | 79 |
 | `gyre/gyre/src/forum/src/lib/order_m.fypp` | `gyre` | partial | partial | 554 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 418 | 0 | 42 | 94 |
-| `gyre/gyre/src/grid/grid_m.fypp` | `gyre` | partial | ported_unchecked | 466 | 13 | 13 | 0 | 0 | 0 / 0 | 358 | 0 | 0 | 0 | 108 |
-| `gyre/gyre/src/grid/grid_refine_m.fypp` | `gyre` | partial | partial | 701 | 7 | 3 | 2 | 0 | 0 / 0 | 274 | 202 | 0 | 145 | 80 |
+| `gyre/gyre/src/grid/grid_m.fypp` | `gyre` | partial | partial | 466 | 13 | 8 | 5 | 0 | 0 / 0 | 140 | 218 | 0 | 0 | 108 |
+| `gyre/gyre/src/grid/grid_refine_m.fypp` | `gyre` | partial | partial | 701 | 7 | 0 | 5 | 0 | 0 / 0 | 0 | 476 | 0 | 145 | 80 |
 | `gyre/gyre/src/grid/grid_scaffold_m.fypp` | `gyre` | partial | partial | 207 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 29 | 0 | 120 | 58 |
-| `gyre/gyre/src/grid/grid_util_m.fypp` | `gyre` | partial | ported_unchecked | 227 | 3 | 3 | 0 | 0 | 0 / 0 | 170 | 0 | 0 | 0 | 57 |
-| `gyre/gyre/src/interp/cubic_interp_m.fypp` | `gyre` | partial | partial | 369 | 10 | 2 | 3 | 0 | 0 / 0 | 60 | 105 | 0 | 89 | 115 |
-| `gyre/gyre/src/interp/deriv_m.fypp` | `gyre` | partial | partial | 272 | 4 | 1 | 1 | 0 | 0 / 0 | 59 | 29 | 0 | 115 | 69 |
-| `gyre/gyre/src/lib/gyre_mesa_m.fypp` | `gyre` | partial | partial | 484 | 9 | 2 | 3 | 0 | 2 / 0 | 48 | 239 | 0 | 96 | 101 |
-| `gyre/gyre/src/math/crmath/math_m.fypp` | `gyre` | partial | partial | 153 | 2 | 1 | 1 | 0 | 1 / 0 | 14 | 15 | 0 | 0 | 124 |
+| `gyre/gyre/src/grid/grid_util_m.fypp` | `gyre` | partial | partial | 227 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 170 | 0 | 0 | 57 |
+| `gyre/gyre/src/interp/cubic_interp_m.fypp` | `gyre` | partial | partial | 369 | 10 | 0 | 5 | 0 | 0 / 0 | 0 | 165 | 0 | 89 | 115 |
+| `gyre/gyre/src/interp/deriv_m.fypp` | `gyre` | partial | partial | 272 | 4 | 0 | 2 | 0 | 0 / 0 | 0 | 88 | 0 | 115 | 69 |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp` | `gyre` | partial | partial | 484 | 9 | 0 | 5 | 1 | 0 / 0 | 0 | 287 | 18 | 78 | 101 |
+| `gyre/gyre/src/math/crmath/math_m.fypp` | `gyre` | partial | partial | 153 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 29 | 0 | 0 | 124 |
 | `gyre/gyre/src/math/integ_m.fypp` | `gyre` | partial | partial | 124 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 67 |
 | `gyre/gyre/src/math/root_m.fypp` | `gyre` | partial | partial | 1,030 | 9 | 0 | 2 | 0 | 0 / 0 | 0 | 383 | 0 | 539 | 108 |
-| `gyre/gyre/src/matrix/block_sysmtx_m.fypp` | `gyre` | partial | partial | 744 | 13 | 9 | 0 | 0 | 0 / 0 | 451 | 0 | 0 | 166 | 127 |
-| `gyre/gyre/src/matrix/linalg_m.fypp` | `gyre` | partial | partial | 872 | 19 | 4 | 2 | 0 | 0 / 0 | 298 | 63 | 0 | 344 | 167 |
+| `gyre/gyre/src/matrix/block_sysmtx_m.fypp` | `gyre` | partial | partial | 744 | 13 | 3 | 6 | 0 | 0 / 0 | 75 | 376 | 0 | 166 | 127 |
+| `gyre/gyre/src/matrix/linalg_m.fypp` | `gyre` | partial | partial | 872 | 19 | 0 | 6 | 0 | 0 / 0 | 0 | 361 | 0 | 344 | 167 |
 | `gyre/gyre/src/matrix/sysmtx_factory_m.fypp` | `gyre` | partial | partial | 87 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 25 | 0 | 0 | 62 |
-| `gyre/gyre/src/mode/mode_m.fypp` | `gyre` | partial | partial | 356 | 4 | 2 | 1 | 0 | 0 / 0 | 97 | 144 | 0 | 28 | 87 |
-| `gyre/gyre/src/mode/wave_m.fypp` | `gyre` | partial | partial | 2,522 | 62 | 15 | 2 | 0 | 1 / 0 | 633 | 70 | 0 | 1,465 | 354 |
-| `gyre/gyre/src/model/evol_model_m.fypp` | `gyre` | partial | partial | 790 | 17 | 7 | 3 | 0 | 0 / 0 | 337 | 157 | 0 | 157 | 139 |
+| `gyre/gyre/src/mode/mode_m.fypp` | `gyre` | partial | partial | 356 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 241 | 0 | 28 | 87 |
+| `gyre/gyre/src/mode/wave_m.fypp` | `gyre` | partial | partial | 2,522 | 62 | 3 | 14 | 0 | 0 / 0 | 53 | 650 | 0 | 1,465 | 354 |
+| `gyre/gyre/src/model/evol_model_m.fypp` | `gyre` | partial | partial | 790 | 17 | 0 | 10 | 0 | 0 / 0 | 0 | 494 | 0 | 157 | 139 |
+| `gyre/gyre/src/model/gsm_file_m.fypp` | `gyre` | absent | - | 456 | 7 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 13 | 388 | 55 |
 | `gyre/gyre/src/model/mesa_file_m.fypp` | `gyre` | partial | partial | 513 | 6 | 0 | 2 | 0 | 0 / 0 | 0 | 213 | 0 | 238 | 62 |
-| `gyre/gyre/src/model/model_util_m.fypp` | `gyre` | partial | partial | 311 | 6 | 2 | 0 | 0 | 0 / 0 | 100 | 0 | 0 | 143 | 68 |
-| `gyre/gyre/src/nad/nad_bound_m.fypp` | `gyre` | partial | partial | 893 | 12 | 5 | 3 | 0 | 0 / 0 | 263 | 195 | 0 | 292 | 143 |
-| `gyre/gyre/src/nad/nad_bvp_m.fypp` | `gyre` | partial | partial | 231 | 4 | 2 | 1 | 0 | 0 / 0 | 55 | 49 | 0 | 36 | 91 |
-| `gyre/gyre/src/nad/nad_diff_m.fypp` | `gyre` | partial | partial | 200 | 2 | 1 | 1 | 0 | 0 / 0 | 57 | 62 | 0 | 0 | 81 |
-| `gyre/gyre/src/nad/nad_eqns_m.fypp` | `gyre` | partial | partial | 413 | 4 | 2 | 2 | 0 | 0 / 0 | 79 | 209 | 0 | 0 | 125 |
-| `gyre/gyre/src/nad/nad_match_m.fypp` | `gyre` | partial | partial | 275 | 3 | 2 | 1 | 0 | 0 / 0 | 61 | 127 | 0 | 0 | 87 |
-| `gyre/gyre/src/nad/nad_trans_m.fypp` | `gyre` | partial | partial | 1,135 | 16 | 1 | 1 | 0 | 0 / 0 | 44 | 34 | 0 | 909 | 148 |
-| `gyre/gyre/src/par/grid_par_m.fypp` | `gyre` | partial | ported_unchecked | 165 | 1 | 1 | 0 | 0 | 0 / 0 | 101 | 0 | 0 | 0 | 64 |
-| `gyre/gyre/src/par/mode_par_m.fypp` | `gyre` | partial | ported_unchecked | 117 | 1 | 1 | 0 | 0 | 0 / 0 | 65 | 0 | 0 | 0 | 52 |
-| `gyre/gyre/src/par/model_par_m.fypp` | `gyre` | partial | ported_unchecked | 192 | 1 | 1 | 0 | 0 | 0 / 0 | 118 | 0 | 0 | 0 | 74 |
-| `gyre/gyre/src/par/num_par_m.fypp` | `gyre` | partial | ported_unchecked | 146 | 1 | 1 | 0 | 0 | 0 / 0 | 86 | 0 | 0 | 0 | 60 |
-| `gyre/gyre/src/par/osc_par_m.fypp` | `gyre` | partial | ported_unchecked | 223 | 1 | 1 | 0 | 0 | 0 / 0 | 143 | 0 | 0 | 0 | 80 |
-| `gyre/gyre/src/par/rot_par_m.fypp` | `gyre` | partial | ported_unchecked | 128 | 1 | 1 | 0 | 0 | 0 / 0 | 72 | 0 | 0 | 0 | 56 |
-| `gyre/gyre/src/par/scan_par_m.fypp` | `gyre` | partial | ported_unchecked | 151 | 1 | 1 | 0 | 0 | 0 / 0 | 90 | 0 | 0 | 0 | 61 |
-| `gyre/gyre/src/rad/rad_bound_m.fypp` | `gyre` | partial | partial | 569 | 10 | 5 | 3 | 0 | 0 / 0 | 172 | 178 | 0 | 91 | 128 |
-| `gyre/gyre/src/rad/rad_bvp_m.fypp` | `gyre` | partial | partial | 341 | 4 | 2 | 1 | 0 | 0 / 0 | 144 | 65 | 0 | 38 | 94 |
-| `gyre/gyre/src/rad/rad_diff_m.fypp` | `gyre` | partial | ported_unchecked | 133 | 2 | 2 | 0 | 0 | 0 / 0 | 60 | 0 | 0 | 0 | 73 |
-| `gyre/gyre/src/rad/rad_eqns_m.fypp` | `gyre` | partial | partial | 225 | 4 | 3 | 1 | 0 | 0 / 0 | 102 | 29 | 0 | 0 | 94 |
-| `gyre/gyre/src/rad/rad_match_m.fypp` | `gyre` | partial | ported_unchecked | 189 | 3 | 3 | 0 | 0 | 0 / 0 | 107 | 0 | 0 | 0 | 82 |
-| `gyre/gyre/src/rad/rad_trans_m.fypp` | `gyre` | partial | partial | 614 | 14 | 4 | 7 | 0 | 0 / 0 | 137 | 256 | 0 | 85 | 136 |
-| `gyre/gyre/src/rot/null_rot_m.fypp` | `gyre` | partial | ported_unchecked | 123 | 3 | 3 | 0 | 0 | 0 / 0 | 46 | 0 | 0 | 0 | 77 |
+| `gyre/gyre/src/model/model_util_m.fypp` | `gyre` | partial | partial | 311 | 6 | 0 | 2 | 0 | 0 / 0 | 0 | 100 | 0 | 143 | 68 |
+| `gyre/gyre/src/nad/nad_bound_m.fypp` | `gyre` | partial | partial | 893 | 12 | 0 | 8 | 0 | 0 / 0 | 0 | 458 | 0 | 292 | 143 |
+| `gyre/gyre/src/nad/nad_bvp_m.fypp` | `gyre` | partial | partial | 231 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 104 | 0 | 36 | 91 |
+| `gyre/gyre/src/nad/nad_diff_m.fypp` | `gyre` | partial | partial | 200 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 119 | 0 | 0 | 81 |
+| `gyre/gyre/src/nad/nad_eqns_m.fypp` | `gyre` | partial | partial | 413 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 288 | 0 | 0 | 125 |
+| `gyre/gyre/src/nad/nad_match_m.fypp` | `gyre` | partial | partial | 275 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 188 | 0 | 0 | 87 |
+| `gyre/gyre/src/nad/nad_trans_m.fypp` | `gyre` | partial | partial | 1,135 | 16 | 0 | 2 | 0 | 0 / 0 | 0 | 78 | 0 | 909 | 148 |
+| `gyre/gyre/src/output/hdf_writer_m.fypp` | `gyre` | absent | - | 148 | 4 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 13 | 54 | 81 |
+| `gyre/gyre/src/par/grid_par_m.fypp` | `gyre` | partial | partial | 165 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 101 | 0 | 0 | 64 |
+| `gyre/gyre/src/par/mode_par_m.fypp` | `gyre` | partial | partial | 117 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 65 | 0 | 0 | 52 |
+| `gyre/gyre/src/par/model_par_m.fypp` | `gyre` | partial | partial | 192 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 118 | 0 | 0 | 74 |
+| `gyre/gyre/src/par/num_par_m.fypp` | `gyre` | partial | partial | 146 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 86 | 0 | 0 | 60 |
+| `gyre/gyre/src/par/osc_par_m.fypp` | `gyre` | partial | partial | 223 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 143 | 0 | 0 | 80 |
+| `gyre/gyre/src/par/rot_par_m.fypp` | `gyre` | partial | partial | 128 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 72 | 0 | 0 | 56 |
+| `gyre/gyre/src/par/scan_par_m.fypp` | `gyre` | partial | partial | 151 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 90 | 0 | 0 | 61 |
+| `gyre/gyre/src/rad/rad_bound_m.fypp` | `gyre` | partial | partial | 569 | 10 | 0 | 8 | 0 | 0 / 0 | 0 | 350 | 0 | 91 | 128 |
+| `gyre/gyre/src/rad/rad_bvp_m.fypp` | `gyre` | partial | partial | 341 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 209 | 0 | 38 | 94 |
+| `gyre/gyre/src/rad/rad_diff_m.fypp` | `gyre` | partial | partial | 133 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 60 | 0 | 0 | 73 |
+| `gyre/gyre/src/rad/rad_eqns_m.fypp` | `gyre` | partial | partial | 225 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 131 | 0 | 0 | 94 |
+| `gyre/gyre/src/rad/rad_match_m.fypp` | `gyre` | partial | partial | 189 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 107 | 0 | 0 | 82 |
+| `gyre/gyre/src/rad/rad_trans_m.fypp` | `gyre` | partial | partial | 614 | 14 | 3 | 8 | 0 | 0 / 0 | 100 | 293 | 0 | 85 | 136 |
+| `gyre/gyre/src/rot/null_rot_m.fypp` | `gyre` | partial | partial | 123 | 3 | 2 | 1 | 0 | 0 / 0 | 32 | 14 | 0 | 0 | 77 |
 | `gyre/gyre/src/rot/rot_factory_m.fypp` | `gyre` | partial | partial | 85 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 22 | 0 | 0 | 63 |
-| `gyre/gyre/src/search/bracket_search_m.fypp` | `gyre` | partial | partial | 320 | 4 | 3 | 0 | 0 | 0 / 0 | 227 | 0 | 0 | 30 | 63 |
-| `gyre/gyre/src/search/discrim_m.fypp` | `gyre` | partial | ported_unchecked | 77 | 1 | 1 | 0 | 0 | 0 / 0 | 18 | 0 | 0 | 0 | 59 |
-| `gyre/gyre/src/search/prox_search_m.fypp` | `gyre` | partial | partial | 352 | 4 | 2 | 1 | 0 | 0 / 0 | 87 | 168 | 0 | 31 | 66 |
-| `gyre/gyre/src/search/scan_m.fypp` | `gyre` | partial | partial | 336 | 4 | 2 | 1 | 0 | 0 / 0 | 160 | 52 | 0 | 62 | 62 |
+| `gyre/gyre/src/search/bracket_search_m.fypp` | `gyre` | partial | partial | 320 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 227 | 0 | 30 | 63 |
+| `gyre/gyre/src/search/discrim_m.fypp` | `gyre` | partial | partial | 77 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 18 | 0 | 0 | 59 |
+| `gyre/gyre/src/search/prox_search_m.fypp` | `gyre` | partial | partial | 352 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 255 | 0 | 31 | 66 |
+| `gyre/gyre/src/search/scan_m.fypp` | `gyre` | partial | partial | 336 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 212 | 0 | 62 | 62 |
+| `gyre/public/gyre_mesa_m_stub.f90` | `gyre` | absent | - | 171 | 12 | 0 | 0 | 12 | 0 / 0 | 0 | 0 | 103 | 0 | 68 |
 | `interp_1d/private/interp_1d_misc.f90` | `interp_1d` | partial | partial | 712 | 18 | 1 | 7 | 0 | 0 / 0 | 68 | 233 | 0 | 352 | 59 |
 | `interp_1d/private/interp_1d_mp.f90` | `interp_1d` | partial | partial | 388 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 181 | 0 | 172 | 35 |
 | `interp_1d/private/interp_1d_pm.f90` | `interp_1d` | partial | partial | 458 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 317 | 0 | 93 | 48 |
