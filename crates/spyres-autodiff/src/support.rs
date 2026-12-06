@@ -2,9 +2,9 @@
 //! Scalar helpers used by the translated `auto_diff` routines.
 //!
 //! `sgn` and `heaviside` follow `auto_diff/private/support_functions.f90:48-68`
-//! at MESA `26.4.1`. `f_abs`, `f_sqrt`, `f_max` and `f_min` stand for the
-//! Fortran intrinsics `Abs`, `sqrt`, `Max` and `Min`, which are exact or
-//! correctly rounded and need no `CRMATH` routing.
+//! at MESA `26.4.1`. `f_abs` and `f_sqrt` stand for Fortran `Abs` and `sqrt`,
+//! while `f_max`, `f_min`, `f_max_mesa`, and `f_min_mesa` emulate `gfortran`'s
+//! SSE2 `maxsd`/`minsd` lowering (`DECISIONS #108`, `#1148`, `#1176`).
 
 /// `sgn` (`support_functions.f90:48-57`): `-1`, `0` or `1`; a `NaN` argument
 /// takes the last branch.
@@ -48,16 +48,37 @@ pub(crate) fn f_sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 
-/// Fortran `Max` of two reals.
+/// Fortran `Max(dst, src)` matching MESA `26.4.1` `libauto_diff.a`
+/// (`maxsd dst, src`; `DECISIONS #108`, `#1148`, `#1176`).
+///
+/// Uses `if dst > src { dst } else { src }` rather than `f64::max` so hardware
+/// `maxsd`/`minsd` NaN and `+-0.0` tie behavior (returning `src` when either
+/// operand is `NaN` or on zero ties) is preserved without LLVM `maxnum` CSE.
+#[inline]
+#[must_use]
+pub(crate) fn f_max_mesa(dst: f64, src: f64) -> f64 {
+    if dst > src { dst } else { src }
+}
+
+/// Fortran `Min(dst, src)` matching MESA `26.4.1` `libauto_diff.a`
+/// (`minsd dst, src`; `DECISIONS #108`, `#1148`, `#1176`).
+#[inline]
+#[must_use]
+pub(crate) fn f_min_mesa(dst: f64, src: f64) -> f64 {
+    if dst < src { dst } else { src }
+}
+
+/// Fortran `Max(a, b)` for `order2_gen`/`order3_gen` (`maxsd dst=a, src=b`).
 #[inline]
 #[must_use]
 pub(crate) fn f_max(a: f64, b: f64) -> f64 {
-    a.max(b)
+    f_max_mesa(a, b)
 }
 
-/// Fortran `Min` of two reals.
+/// Fortran `Min(a, b)` for `order2_gen`/`order3_gen` (`DECISIONS #108`, `#1176`:
+/// GCC emits swapped `minsd dst=b, src=a` in `2var_order2` and `2var_order3`).
 #[inline]
 #[must_use]
 pub(crate) fn f_min(a: f64, b: f64) -> f64 {
-    a.min(b)
+    f_min_mesa(b, a)
 }

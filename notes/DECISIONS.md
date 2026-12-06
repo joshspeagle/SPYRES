@@ -120,6 +120,7 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 104 | `eval_epsnuc_zones_checked` Returns Measured `+0.0` Only for Fresh Active `RSP` Runs and Errors on Unmeasured Paths (`#822`, `#991`) | In force | below |
 | 106 | Project Renamed from FlexMESA to SPYRES (`spyres`) Before `v0.1.0` | In force | below |
 | 107 | Dashboard Pages Are Generated When the Site Is Built; Headline History Lives on the `dashboard-data` Branch (`#1179`) | In force; supersedes decision 47 | below |
+| 108 | `auto_diff` `max`/`min` Emulate MESA `26.4.1` `libauto_diff.a` `maxsd`/`minsd` (`#1148`, `#1176`) | In force (`DECISIONS #43`/`#83` exception) | below |
 
 ## Pre-audit decisions still in force
 
@@ -1420,3 +1421,15 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Keep the per-merge bot commit to `main`*: the conflicts described above.
   - *One history row per day from the nightly job*: loses which merge moved a number.
   - *Recompute history from git at build time*: builds slow as history grows, and old commits may not render with current code.
+
+## DECISIONS #108: `auto_diff` `max`/`min` Emulate MESA `26.4.1` `libauto_diff.a` `maxsd`/`minsd` NaN, Signed-Zero, and Per-Type GCC Operand Swap Semantics (`#1148`, `#1176`)
+
+- **Date**: 2026-12-06 (approved by the project lead under the compiler-specific evaluation exception policy of `DECISIONS #43` and `#83`; deferred exit tracker `#1176` under `#728`/`#727`)
+- **Decision**: Replace `f64::max` / `f64::min` (`IEEE 754 maxNum`/`minNum`) in `crates/spyres-autodiff/src/{support,order1}.rs` with direct emulation of MESA `26.4.1` `libauto_diff.a` (`gfortran` `-O2 -fprotect-parens -fno-sign-zero` and `-O`) for `max_self`, `max_self_real`, `max_real_self`, `min_self`, `min_self_real`, and `min_real_self`:
+  1. `f_max_mesa(dst, src)` (`if dst > src { dst } else { src }`) and `f_min_mesa(dst, src)` (`if dst < src { dst } else { src }`) lower to `maxsd dst, src` / `minsd dst, src`, returning `src` whenever either operand is `NaN` or on `+0.0` / `-0.0` ties, and avoid LLVM `maxnum`/`minnum` commutative CSE.
+  2. `max_*` pass `(x.val, rhs)` (`dst = x.val, src = rhs`) across all dual types, while `min_*` emulate GCC's per-module operand swap: `(rhs, x.val)` (`dst = rhs, src = x.val`) for `DualOrder1<2>`, `DualOrder1<4>`, `AutoDiffReal2VarOrder2`, and `AutoDiffReal2VarOrder3` (matching `2var_order1`, `4var_order1`, `2var_order2`, `2var_order3`, and observed on `auto_diff_real_tdc_module.f90:1548-1584`, whose `max`/`min` remain unported in `crates/spyres-turb/src/tdc_dual.rs`, tracked in `#1181`), vs `(x.val, rhs)` for `N in {1, 15, 33}` (`1var_order1`, `15var_order1`, `star_order1`).
+  3. Expose public `max_real_self(z: f64, x: Self)` and `min_real_self(z: f64, x: Self)` on `DualOrder1<N>`, `AutoDiffReal2VarOrder2`, and `AutoDiffReal2VarOrder3` without altering `heaviside(...)` derivative weights (`546/546` 0-ULP value and derivative parity holds across all `7` ported `spyres-autodiff` types).
+- **Why**: Direct differential probing and `objdump` disassembly against MESA `26.4.1` `libauto_diff.a` across 234 initial cases (`o1`/`o2`/`o3` x 6 ops x 13 IEEE-754 pairs, identical across `-O2` and `-O`) showed `78/234` value departures from `f64::max`/`f64::min` (`66` across the `12` required pairs + `12` `nan1_nan2` payload diffs), including `min_*` `+0.0`/`-0.0` and `(finite, NaN)` ties where GCC spills `(y - x%val)` first in `2var_order1`, `4var_order1`, `2var_order2`, `2var_order3`, and `tdc` and passes `dst = rhs, src = x%val` to `minsd`. Permanent `546`-case replay oracle committed at `benchmarks/fortran_mesa/autodiff_minmax_oracles/` (`crates/spyres-autodiff/tests/autodiff/minmax_oracle.rs`).
+- **Alternatives Rejected**:
+  - *Uniform source-order `if a > b { a } else { b }` / `if a < b { a } else { b }` without the per-type `minsd` swap*: leaves `6/18` operator families (`min_self`, `min_self_real`, `min_real_self` in `o2`/`o3`/`2var_o1`/`4var_o1`) differing on `(±0.0, NaN)` inputs relative to the MESA `26.4.1` reference library.
+  - *Retaining IEEE `f64::max` / `f64::min` (`maxNum`/`minNum`)*: swallows single-`NaN` inputs into finite values across `66/216` required probe pairs (`#1148`).

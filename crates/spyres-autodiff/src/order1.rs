@@ -6,6 +6,7 @@
 //! ($N = 4$), and `auto_diff_real_star_order1` ($N = 33$) into a single
 //! zero-allocation stack-allocated type.
 
+use crate::support::{f_max_mesa, f_min_mesa};
 use spyres_const::{LN10, PI};
 use spyres_math::{
     acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,
@@ -519,20 +520,30 @@ impl<const N: usize> DualOrder1<N> {
         self.scaled(q0, q0, log(base))
     }
 
-    /// `max_self`: derivative `dx*Heaviside(x - y) + dy*Heaviside(-x + y)`.
+    /// `max_self`: derivative `dx*Heaviside(x - y) + dy*Heaviside(-x + y)`
+    /// (`DECISIONS #108`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max(self, other: Self) -> Self {
         let q0 = heaviside(self.val - other.val);
         let q1 = heaviside(-self.val + other.val);
-        self.make_binary_operator(other, self.val.max(other.val), q0, q1)
+        self.make_binary_operator(other, f_max_mesa(self.val, other.val), q0, q1)
     }
 
-    /// `max_self_real`: derivative `dx*Heaviside(x - y)`.
+    /// `max_self_real`: derivative `dx*Heaviside(x - y)`
+    /// (`DECISIONS #108`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
-        self.make_unary_operator(self.val.max(c), heaviside(self.val - c))
+        self.make_unary_operator(f_max_mesa(self.val, c), heaviside(self.val - c))
+    }
+
+    /// `max_real_self(z, x)`: derivative `dx*Heaviside(x - z)`
+    /// (`DECISIONS #108`, `#1176`).
+    #[must_use]
+    #[inline]
+    pub fn max_real_self(z: f64, x: Self) -> Self {
+        x.make_unary_operator(f_max_mesa(x.val, z), heaviside(x.val - z))
     }
 
     /// `min_self`: derivative `dx*Heaviside(-x + y) + dy*Heaviside(x - y)`.
@@ -541,14 +552,40 @@ impl<const N: usize> DualOrder1<N> {
     pub fn min(self, other: Self) -> Self {
         let q0 = heaviside(-self.val + other.val);
         let q1 = heaviside(self.val - other.val);
-        self.make_binary_operator(other, self.val.min(other.val), q0, q1)
+        // DECISIONS #108 (#1148, #1176): gfortran swaps minsd operands to (rhs, x.val)
+        // in 2var_order1 and 4var_order1 (N in {2, 4}), vs (x.val, rhs) for N in {1, 15, 33}.
+        let val = if matches!(N, 2 | 4) {
+            f_min_mesa(other.val, self.val)
+        } else {
+            f_min_mesa(self.val, other.val)
+        };
+        self.make_binary_operator(other, val, q0, q1)
     }
 
-    /// `min_self_real`: derivative `dx*Heaviside(-x + y)`.
+    /// `min_self_real`: derivative `dx*Heaviside(-x + y)`
+    /// (`DECISIONS #108`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min_scalar(self, c: f64) -> Self {
-        self.make_unary_operator(self.val.min(c), heaviside(-self.val + c))
+        let val = if matches!(N, 2 | 4) {
+            f_min_mesa(c, self.val)
+        } else {
+            f_min_mesa(self.val, c)
+        };
+        self.make_unary_operator(val, heaviside(-self.val + c))
+    }
+
+    /// `min_real_self(z, x)`: derivative `dx*Heaviside(-x + z)`
+    /// (`DECISIONS #108`, `#1176`).
+    #[must_use]
+    #[inline]
+    pub fn min_real_self(z: f64, x: Self) -> Self {
+        let val = if matches!(N, 2 | 4) {
+            f_min_mesa(z, x.val)
+        } else {
+            f_min_mesa(x.val, z)
+        };
+        x.make_unary_operator(val, heaviside(-x.val + z))
     }
 
     /// `dim_self`: `q0 = x - y`, value `-0.5*y + 0.5*x + 0.5*Abs(q0)`,
