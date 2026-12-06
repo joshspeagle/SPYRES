@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1620** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1621** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,13 +36,13 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `net` | 12 | 5 | 6 | 1 | 0 | 11 | 1 | 0 | 29 | 0 |
 | `neu` | 6 | 4 | 1 | 1 | 0 | 6 | 0 | 0 | 8 | 0 |
 | `num` | 50 | 48 | 0 | 2 | 0 | 31 | 19 | 0 | 10 | 0 |
-| `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 33 | 0 |
+| `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 34 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 714 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1620** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1621** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -656,14 +656,14 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/rates/core.py:242` (`eval_fl_epsnuc_3alf`) | `crates/spyres-rates/src/pycno.rs:17` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/core.py:282` (`eval_rate_table`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/jax_kernels.py:60` (`eval_reaclib_jax`) | `crates/spyres-rates/src/raw_rates.rs:313` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/rates/jax_kernels.py:111` (`eval_reaclib_terms_jax`) | `crates/spyres-rates/src/tfactors.rs:449` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/rates/jax_kernels.py:111` (`eval_reaclib_terms_jax`) | `crates/spyres-rates/src/tfactors.rs:500` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/rates/jax_kernels.py:213` (`eval_fl_epsnuc_3alf_jax`) | `crates/spyres-rates/src/pycno.rs:17` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/rates/jax_screening.py:17` (`screen_salpeter_jax`) | `crates/spyres-rates/src/screen.rs:48` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/rates/jax_screening.py:65` (`screen_extended_jax`) | `crates/spyres-rates/src/screen.rs:105` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/rates/jax_screening.py:17` (`screen_salpeter_jax`) | `crates/spyres-rates/src/screen.rs:49` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/rates/jax_screening.py:65` (`screen_extended_jax`) | `crates/spyres-rates/src/screen.rs:108` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/rates/jax_screening.py:245` (`screen_chugunov_jax`) | `crates/spyres-rates/src/screen_chugunov.rs:17` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/rates/screening.py:25` (`ScreenEval`) | `crates/spyres-rates/src/types.rs:248` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/rates/screening.py:53` (`screen_pair`) | `crates/spyres-rates/src/screen.rs:16` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/rates/screening.py:141` (`screen_pair_zones`) | `crates/spyres-rates/src/screen.rs:16` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/rates/screening.py:53` (`screen_pair`) | `crates/spyres-rates/src/screen.rs:17` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/rates/screening.py:141` (`screen_pair_zones`) | `crates/spyres-rates/src/screen.rs:17` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:19` (`WeakRateEval`) | `crates/spyres-rates/src/types.rs:270` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:66` (`eval_coulomb`) | `crates/spyres-rates/src/coulomb.rs:26` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:109` (`eval_weak_pair`) | `crates/spyres-rates/src/types.rs:270` | `PyO3 wrapper` | `mirror-current` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1620)
+## Public Rust Items With No Python Access (1621)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1613,9 +1613,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-rates` | `crates/spyres-rates/src/raw_rates.rs:339` | `fn` | `eval_reaction_raw_with_overrides` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/raw_rates.rs:387` | `fn` | `eval_reaction_raw` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/raw_rates.rs:455` | `fn` | `eval_interp_rate_table` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/screen.rs:76` | `fn` | `screen5_init_az_info` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:321` | `fn` | `eval_reaclib_terms_with_mode` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:464` | `fn` | `eval_reaclib_inverse_ratio` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/screen.rs:77` | `fn` | `screen5_init_az_info` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:326` | `fn` | `eval_reaclib_terms_with_mode` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:473` | `fn` | `eval_reaclib_inverse_term` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:515` | `fn` | `eval_reaclib_inverse_ratio` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/types.rs:225` | `struct` | `ReaclibTerm` | `rust-only` |
 | `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:30` | `struct` | `CompareConfig` | `rust-only` |
 | `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:93` | `type` | `Key` | `rust-only` |
