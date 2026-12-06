@@ -7,7 +7,7 @@
 //! $\Delta \ln T_{\mathrm{eff}} = 10^{-4}$ when `skip_partials == false`) and
 //! `build_T_tau_varying`.
 
-use crate::t_tau_relations::eval_t_tau;
+use crate::t_tau_relations::{eval_t_tau, get_t_tau_base};
 use crate::types::{
     AtmEosCallbackResult, AtmError, AtmEvalOutput, AtmKapCallbackResult,
     AtmStructure, ATM_CHIRHO, ATM_CHIT, ATM_CP, ATM_CV, ATM_DELTA_R,
@@ -67,9 +67,15 @@ where
         |x, y| {
             let tau = spyres_math::exp(x);
             let ln_p = y[0];
-            let ln_t = eval_t_tau(t_tau_id, tau, teff).map_err(|_| {
-                NumError::NonFiniteValue("eval_t_tau failed in dopri5")
-            })?;
+            let ln_t =
+                eval_t_tau(t_tau_id, tau, teff).map_err(|e| match e {
+                    AtmError::UnknownId { .. } => {
+                        NumError::InvalidParameter("unknown T_tau_id in dopri5")
+                    }
+                    _ => {
+                        NumError::NonFiniteValue("eval_t_tau failed in dopri5")
+                    }
+                })?;
             let eos_res = eos_proc(ln_p, ln_t).map_err(|_| {
                 NumError::NonFiniteValue("eos_proc failed in dopri5")
             })?;
@@ -169,25 +175,10 @@ where
         &AtmEosCallbackResult,
     ) -> Result<AtmKapCallbackResult, AtmError>,
 {
-    if !l.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || !cgrav.is_finite()
-        || !tau_surf.is_finite()
-        || !teff.is_finite()
-        || !errtol.is_finite()
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || cgrav <= 0.0
-        || tau_surf <= 0.0
-        || teff <= 0.0
-        || errtol <= 0.0
-    {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "eval_t_tau_varying",
-            detail: "require finite L, R, M, cgrav, tau_surf, Teff, errtol > 0"
-                .to_string(),
+            detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
     let g = cgrav * m / (r * r);
@@ -223,7 +214,7 @@ where
     let ln_teff_p = ln_teff + DLNTEFF;
     let ln_teff_m = ln_teff - DLNTEFF;
 
-    let (ln_t, ln_p) = eval_varying_data(
+    let r_c = eval_varying_data(
         tau_surf,
         spyres_math::exp(ln_teff),
         g,
@@ -232,8 +223,8 @@ where
         &mut kap_proc,
         errtol,
         max_steps,
-    )?;
-    let (ln_t_p, ln_p_p) = eval_varying_data(
+    );
+    let r_p = eval_varying_data(
         tau_surf,
         spyres_math::exp(ln_teff_p),
         g,
@@ -242,8 +233,8 @@ where
         &mut kap_proc,
         errtol,
         max_steps,
-    )?;
-    let (ln_t_m, ln_p_m) = eval_varying_data(
+    );
+    let r_m = eval_varying_data(
         tau_surf,
         spyres_math::exp(ln_teff_m),
         g,
@@ -252,7 +243,16 @@ where
         &mut kap_proc,
         errtol,
         max_steps,
-    )?;
+    );
+    if let Err(err) = r_m {
+        return Err(err);
+    }
+    if let Err(err) = r_p {
+        return Err(err);
+    }
+    let (ln_t, ln_p) = r_c?;
+    let (ln_t_p, ln_p_p) = r_p.unwrap();
+    let (ln_t_m, ln_p_m) = r_m.unwrap();
 
     let dln_teff_dln_r = -0.5;
     let dln_teff_dl = 0.25 / l;
@@ -309,35 +309,22 @@ where
         &AtmEosCallbackResult,
     ) -> Result<AtmKapCallbackResult, AtmError>,
 {
-    if !l.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || !teff.is_finite()
-        || !cgrav.is_finite()
-        || !ln_p_surf.is_finite()
-        || !tau_surf.is_finite()
-        || !tau_outer.is_finite()
-        || !errtol.is_finite()
-        || !dlogtau.is_finite()
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || teff <= 0.0
-        || cgrav <= 0.0
-        || tau_surf <= 0.0
-        || tau_outer <= 0.0
-        || errtol <= 0.0
-        || dlogtau <= 0.0
-    {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "build_t_tau_varying",
-            detail: "require finite positive L, R, M, Teff, cgrav, tau, errtol, dlogtau and finite lnP_surf"
-                .to_string(),
+            detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
+        });
+    }
+    if dlogtau <= 0.0 {
+        return Err(AtmError::InvalidArgument {
+            context: "build_t_tau_varying",
+            detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
+    let _ = get_t_tau_base(t_tau_id)?;
     let g = cgrav * m / (r * r);
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
@@ -397,10 +384,13 @@ where
         errtol,
         0,
         |x, y| {
-            let sgl = build_single(x, y[0], y[1]).map_err(|_| {
-                NumError::NonFiniteValue(
+            let sgl = build_single(x, y[0], y[1]).map_err(|e| match e {
+                AtmError::UnknownId { .. } => NumError::InvalidParameter(
+                    "unknown T_tau_id in build_t_tau_varying",
+                ),
+                _ => NumError::NonFiniteValue(
                     "callback failed in build_t_tau_varying",
-                )
+                ),
             })?;
             let tau = spyres_math::exp(x);
             let p = spyres_math::exp(y[1]);

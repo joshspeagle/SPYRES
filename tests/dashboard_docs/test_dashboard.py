@@ -77,7 +77,6 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         ),
     )
     assert not errs
-
     inv = routine_inventory.load_inventory(
         REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )

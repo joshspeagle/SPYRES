@@ -461,6 +461,25 @@ fn test_eval_irradiated_closed_form_zero_teq_and_fixed_partials() {
     }
 }
 
+fn assert_irr_nan_edge(
+    p: FixedIrrParams,
+    exp_kap_bits: u64,
+    exp_tau_bits: u64,
+    msg: &str,
+) {
+    // MESA 26.4.1 `libatm.a` returns x86_64 SSE2 `divsd 0.0, 0.0` / `inf * 0.0`
+    // negative quiet NaN (`0xFFF8_0000_0000_0000`) for `lnT` and all 4 partials.
+    const MESA_NEG_QNAN_BITS: u64 = 0xFFF8_0000_0000_0000;
+    let out = eval_fixed_planet_irr(p, false).expect(msg);
+    assert_eq!(out.kap.to_bits(), exp_kap_bits);
+    assert_eq!(out.tau.to_bits(), exp_tau_bits);
+    assert_eq!(out.ln_t.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dl.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_r.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_m.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_kap.to_bits(), MESA_NEG_QNAN_BITS);
+}
+
 #[test]
 fn test_eval_irradiated_invalid_arguments_fail_loudly() {
     let base = FixedIrrParams {
@@ -474,25 +493,74 @@ fn test_eval_irradiated_invalid_arguments_fail_loudly() {
         gamma: 0.0,
     };
 
-    let bad_cases = [
+    // Upstream `atm_irradiated.f90:92-125` validates only `L, R, M <= 0` upfront.
+    for case in [
         FixedIrrParams { lum: 0.0, ..base },
         FixedIrrParams { rad: 0.0, ..base },
         FixedIrrParams { mass: 0.0, ..base },
-        FixedIrrParams { t_eq: -1.0, ..base },
-        FixedIrrParams {
-            p_surf: 0.0,
-            ..base
-        },
-        FixedIrrParams { kap: 0.0, ..base },
-        FixedIrrParams { kap_v: 0.0, ..base },
-        FixedIrrParams {
-            gamma: -0.1,
-            ..base
-        },
-    ];
-    for case in bad_cases {
-        assert!(eval_fixed_planet_irr(case, false).is_err());
+    ] {
+        assert!(matches!(
+            eval_fixed_planet_irr(case, false),
+            Err(AtmError::InvalidArgument { .. })
+        ));
     }
+
+    // With `max_iters == 0`, `T_eq`, `P_surf`, `kap`, `kap_v`, and `gamma` flow
+    // directly into `eval_data` (`atm_irradiated.f90:249-289`) and match MESA 26.4.1
+    // `libatm.a` outputs bit-for-bit in strict mode (`#1159`).
+    spyres_math::with_numerics_mode(spyres_math::NumericsMode::Strict, || {
+        let teq_neg =
+            eval_fixed_planet_irr(FixedIrrParams { t_eq: -1.0, ..base }, false)
+                .expect("t_eq = -1.0 returns Ok via T_eq**4");
+        assert_eq!(teq_neg.kap.to_bits(), 0x3F8E_B851_EB85_1EB8);
+        assert_eq!(teq_neg.tau.to_bits(), 0x4022_27B0_08A0_13CB);
+        assert_eq!(teq_neg.ln_t.to_bits(), 0x401B_843C_E432_8515);
+        assert_eq!(teq_neg.dln_t_dl.to_bits(), 0x39FF_B0F6_BE50_0683);
+        assert_eq!(teq_neg.dln_t_dln_r.to_bits(), 0xBFA1_83C5_0EF8_F4B5);
+        assert_eq!(teq_neg.dln_t_dln_m.to_bits(), 0xBFCD_CF87_5E20_86F3);
+        assert_eq!(teq_neg.dln_t_dln_kap.to_bits(), 0x3FCD_CF87_5E20_C427);
+
+        // `P_surf = 0`, `kap = 0`, and `kap_v = 0` with `gamma = 0` give `x = 0`
+        // (`atm_irradiated.f90:249-289`), propagating `0/0 -> NaN` in `f_1, f_2`.
+        assert_irr_nan_edge(
+            FixedIrrParams {
+                p_surf: 0.0,
+                ..base
+            },
+            0x3F8E_B851_EB85_1EB8,
+            0,
+            "p_surf = 0.0 propagates NaN with ierr = 0",
+        );
+        assert_irr_nan_edge(
+            FixedIrrParams { kap: 0.0, ..base },
+            0,
+            0,
+            "kap = 0.0 propagates NaN with ierr = 0",
+        );
+        assert_irr_nan_edge(
+            FixedIrrParams { kap_v: 0.0, ..base },
+            0x3F8E_B851_EB85_1EB8,
+            0x4022_27B0_08A0_13CB,
+            "kap_v = 0.0 with gamma = 0.0 propagates NaN with ierr = 0",
+        );
+
+        // `gamma = -0.1` yields negative `x` where `eval_E2` clamps to left bound.
+        let gamma_neg = eval_fixed_planet_irr(
+            FixedIrrParams {
+                gamma: -0.1,
+                ..base
+            },
+            false,
+        )
+        .expect("gamma = -0.1 evaluates cleanly via clamped E2");
+        assert_eq!(gamma_neg.kap.to_bits(), 0x3F8E_B851_EB85_1EB8);
+        assert_eq!(gamma_neg.tau.to_bits(), 0x4022_27B0_08A0_13CB);
+        assert_eq!(gamma_neg.ln_t.to_bits(), 0x401C_CA12_BA6C_0091);
+        assert_eq!(gamma_neg.dln_t_dl.to_bits(), 0x39E1_C00A_0578_1CEA);
+        assert_eq!(gamma_neg.dln_t_dln_r.to_bits(), 0x3F9C_1186_39C7_18F0);
+        assert_eq!(gamma_neg.dln_t_dln_m.to_bits(), 0xBFB5_6E7F_5DF5_99D0);
+        assert_eq!(gamma_neg.dln_t_dln_kap.to_bits(), 0x3FCA_4DD7_9632_48F7);
+    });
     assert!(eval_irradiated(
         base.lum,
         base.rad,
