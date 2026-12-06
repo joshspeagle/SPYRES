@@ -357,7 +357,17 @@ def compare_zones(
     Returns:
         One summary per column with at least one differing zone.
     """
-    a, b = mesa.blocks[star][index], flex.blocks[star][index]
+    a_blocks = mesa.blocks.get(star)
+    b_blocks = flex.blocks.get(star)
+    if (
+        a_blocks is None
+        or b_blocks is None
+        or index < 0
+        or index >= len(a_blocks)
+        or index >= len(b_blocks)
+    ):
+        return []
+    a, b = a_blocks[index], b_blocks[index]
     out = []
     for tag in ZONE_TAGS:
         zones = sorted(k for (t, k) in a.zones if t == tag)
@@ -404,25 +414,10 @@ def first_divergence(
     Returns:
         The first divergence in star, model, then record order.
     """
-    for star in sorted(set(flex.blocks) - set(mesa.blocks)):
-        b = flex.blocks[star][0]
-        return Divergence(
-            star,
-            0,
-            -1,
-            b.model,
-            "missing",
-            "star",
-            None,
-            None,
-            "",
-            "none",
-            f"star {star}",
-            None,
-        )
-    for star in sorted(mesa.blocks):
+    matched_stars = sorted(set(mesa.blocks) & set(flex.blocks))
+    for star in matched_stars:
         a_blocks = mesa.blocks[star]
-        b_blocks = flex.blocks.get(star, [])
+        b_blocks = flex.blocks[star]
         for i, a in enumerate(a_blocks):
             if i >= len(b_blocks):
                 return Divergence(
@@ -462,6 +457,38 @@ def first_divergence(
                 str(b.model),
                 None,
             )
+    for star in sorted(set(flex.blocks) - set(mesa.blocks)):
+        b = flex.blocks[star][0]
+        return Divergence(
+            star,
+            0,
+            -1,
+            b.model,
+            "missing",
+            "star",
+            None,
+            None,
+            "",
+            "none",
+            f"star {star}",
+            None,
+        )
+    for star in sorted(set(mesa.blocks) - set(flex.blocks)):
+        a = mesa.blocks[star][0]
+        return Divergence(
+            star,
+            0,
+            a.model,
+            -1,
+            "missing",
+            "star",
+            None,
+            None,
+            "",
+            f"star {star}",
+            "none",
+            None,
+        )
     return None
 
 
@@ -667,10 +694,24 @@ def format_report(
                 f"{k} x{n}" for k, n in sorted(dump.skipped.items())
             )
             lines.append(f"{who} dump: skipped unknown record types: {kinds}")
+    matched_stars = sorted(set(mesa.blocks) & set(flex.blocks))
+    trace_only = sorted(set(flex.blocks) - set(mesa.blocks))
+    ref_only = sorted(set(mesa.blocks) - set(flex.blocks))
+    for star in trace_only:
+        lines.append(f"star {star}: trace only (inconclusive)")
+    for star in ref_only:
+        lines.append(f"star {star}: reference only (inconclusive)")
     if div is None:
         n = sum(len(v) for v in mesa.blocks.values())
         lines.append(f"no difference in {n} model(s): bit-identical records")
         return "\n".join(lines) + "\n"
+    if div.record == "star" and matched_stars:
+        n = sum(len(mesa.blocks[s]) for s in matched_stars)
+        matched_csv = ", ".join(str(s) for s in matched_stars)
+        lines.append(
+            f"matched stars ({matched_csv}): "
+            f"no difference in {n} model(s): bit-identical records"
+        )
     lines.append(
         f"first divergence: star {div.star}, model #{div.model_index + 1} "
         f"(MESA model {div.mesa_model}, SPYRES model {div.flex_model}), "
@@ -683,7 +724,9 @@ def format_report(
     lines.append(f"  SPYRES: {div.flex}")
     if div.ulps is not None:
         lines.append(f"  ULP distance: {div.ulps}")
-    if div.model_index < len(flex.blocks.get(div.star, [])):
+    if div.model_index < len(
+        mesa.blocks.get(div.star, [])
+    ) and div.model_index < len(flex.blocks.get(div.star, [])):
         summary = compare_zones(mesa, flex, div.star, div.model_index)
         if summary:
             lines.append("  per-column differences at this model's first call:")
