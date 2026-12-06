@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use spyres_const::{M_SUN, SECYER};
 use spyres_star::evolve::evolve::{
-    star_evolve, star_evolve_step, star_evolve_step_part1,
+    set_age, star_evolve, star_evolve_step, star_evolve_step_part1,
     star_evolve_step_part2, star_evolve_step_with_extras,
     star_finalize_terminated_step, StarStepAttemptOutcome,
 };
@@ -33,8 +33,9 @@ use spyres_star::inlist::runner::{
     ExtrasDirective, StarExtras,
 };
 use spyres_star::{
-    load_zams_model, read_mesa_log_file, set_hydro_vars, StarControls,
-    StarError, StarJobControls, StarLogsWriter, StarModel, PHASE_STARTING,
+    apply_step_pre_physics, load_zams_model, read_mesa_log_file,
+    set_hydro_vars, timestep_controller, StarControls, StarError,
+    StarJobControls, StarLogsWriter, StarModel, TimestepAction, PHASE_STARTING,
     PHASE_ZAMS,
 };
 
@@ -759,4 +760,454 @@ fn test_967_post_relax_first_step_skips_off_interval_history_row() {
     let tbl = read_mesa_log_file(&dir.path().join("LOGS/history.data"))
         .expect("read history.data");
     assert_eq!(tbl.column("model_number"), Some(&[5.0, 6.0][..]));
+}
+
+fn pra_zams_ready() -> StarModel {
+    let mut model = load_1m_zams_with(StarControls::default());
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    spyres_star::io::report::set_phot_info(&mut model);
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+    model.aux.step_hist.total_energy_end = -1.0e48;
+    model.doing_first_model_of_run = false;
+    model
+}
+
+#[test]
+fn test_evolve_set_age_sets_time_and_star_age_exact() {
+    let mut model = pra_zams_ready();
+    let age_years = 4.567e9;
+    set_age(&mut model, age_years);
+    assert_eq!(model.star_age.to_bits(), age_years.to_bits());
+    assert_eq!(model.time_sec.to_bits(), (age_years * SECYER).to_bits());
+}
+
+#[test]
+fn test_841_star_evolve_step_part1_not_first_try_preserves_old_generation() {
+    let mut model = pra_zams_ready();
+    let sentinel_age_old = 123.456;
+    let sentinel_time_old = sentinel_age_old * SECYER;
+    let sentinel_dt_old = 7.77e8;
+    let sentinel_mdot_old = -1.25e17;
+    let sentinel_teff_old = 6123.0;
+    let sentinel_power_h_old = 42.5;
+    let sentinel_lnd0_old = -9.876;
+    let sentinel_mlt_vc0_old = 5.43e4;
+    let sentinel_gradt_alpha_old = 1.88;
+    let sentinel_cryst_old = 0.35 * M_SUN;
+
+    model.model_number_old = 17;
+    model.star_age_old = sentinel_age_old;
+    model.time_old_sec = sentinel_time_old;
+    model.dt_old = sentinel_dt_old;
+    model.aux.step_hist.mstar_dot_old = sentinel_mdot_old;
+    model.aux.step_hist.teff_old = sentinel_teff_old;
+    model.aux.step_hist.power_h_burn_old = sentinel_power_h_old;
+    model.lnd_old[0] = sentinel_lnd0_old;
+    model.aux.mlt_vc_old[0] = sentinel_mlt_vc0_old;
+    model.aux.mixing.gradt_excess_alpha_old = sentinel_gradt_alpha_old;
+    model.aux.mixing.crystal_core_boundary_mass_old = sentinel_cryst_old;
+    model.generations = 2;
+
+    model.model_number = 18;
+    model.star_age = 999.0;
+    model.time_sec = 999.0 * SECYER;
+    model.dt = 1.0e5;
+    model.mstar_dot = -9.99e18;
+    model.teff = 9000.0;
+    model.aux.step_hist.power_h_burn = 777.0;
+    model.lnd[0] = -1.11;
+    model.mlt_vc[0] = 1.23e5;
+    model.aux.mixing.gradt_excess_alpha = 2.5;
+    model.aux.crystal_core_boundary_mass = 0.5 * M_SUN;
+
+    let mut extras = DefaultStarExtras;
+    let _p1 =
+        star_evolve_step_part1(&mut model, false, false, false, &mut extras)
+            .expect("part1 !first_try");
+
+    assert_eq!(model.model_number_old, 17);
+    assert_eq!(model.star_age_old.to_bits(), sentinel_age_old.to_bits());
+    assert_eq!(model.time_old_sec.to_bits(), sentinel_time_old.to_bits());
+    assert_eq!(model.dt_old.to_bits(), sentinel_dt_old.to_bits());
+    assert_eq!(
+        model.aux.step_hist.mstar_dot_old.to_bits(),
+        sentinel_mdot_old.to_bits()
+    );
+    assert_eq!(
+        model.aux.step_hist.teff_old.to_bits(),
+        sentinel_teff_old.to_bits()
+    );
+    assert_eq!(
+        model.aux.step_hist.power_h_burn_old.to_bits(),
+        sentinel_power_h_old.to_bits()
+    );
+    assert_eq!(model.lnd_old[0].to_bits(), sentinel_lnd0_old.to_bits());
+    assert_eq!(
+        model.aux.mlt_vc_old[0].to_bits(),
+        sentinel_mlt_vc0_old.to_bits()
+    );
+    assert_eq!(
+        model.aux.mixing.gradt_excess_alpha_old.to_bits(),
+        sentinel_gradt_alpha_old.to_bits()
+    );
+    assert_eq!(
+        model.aux.mixing.crystal_core_boundary_mass_old.to_bits(),
+        sentinel_cryst_old.to_bits()
+    );
+    assert_eq!(model.generations, 2);
+}
+
+#[test]
+fn test_l32_revert_extra_heat_unclamped_q() {
+    // `apply_extra_heat_controls` does not clamp `qmin`/`qmax` to `[0, 1]`
+    // or clamp `dq`/`xmstar` (`evolve.f90:1658-1670`).
+    let mut heat_model = pra_zams_ready();
+    heat_model.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
+    heat_model.controls.mix_wind.min_q_for_uniform_extra_heat = -0.5;
+    heat_model.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    apply_step_pre_physics(&mut heat_model, 1.0e3)
+        .expect("full-star uniform extra heat");
+    assert!(heat_model
+        .aux
+        .extra_heat
+        .iter()
+        .all(|&h| (h - 2.5e3).abs() <= 1.0e-12));
+
+    heat_model.controls.mix_wind.min_q_for_uniform_extra_heat = 1.2;
+    heat_model.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    apply_step_pre_physics(&mut heat_model, 1.0e3)
+        .expect("out-of-range uniform extra heat injects zero");
+    assert!(heat_model.aux.extra_heat.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn test_l32_revert_other_timestep_limit_early_return_applies_force_timestep_and_tlim(
+) {
+    struct OtherTermExtras {
+        calls: AtomicUsize,
+    }
+    impl StarExtras for OtherTermExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            (
+                ExtrasDirective::Terminate(String::from("custom_tlim_stop")),
+                0.0,
+            )
+        }
+    }
+
+    let mut model = pra_zams_ready();
+    model.controls.ts_stop.use_other_timestep_limit = true;
+    model.controls.ts_stop.force_timestep = 42.0 * SECYER;
+    let mut extras = OtherTermExtras {
+        calls: AtomicUsize::new(0),
+    };
+    let res = star_evolve_step_with_extras(
+        &mut model,
+        false,
+        false,
+        true,
+        &mut extras,
+    );
+    assert!(
+        matches!(res, Err(StarError::Terminated { ref reason, .. }) if reason == "custom_tlim_stop"),
+        "expected custom_tlim_stop termination, got {res:?}"
+    );
+    assert_eq!(extras.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(model.dt_next.to_bits(), (42.0 * SECYER).to_bits());
+    assert_eq!(model.why_tlim, 31); // Tlim_force_timestep
+}
+
+#[test]
+fn test_1012_star_evolve_stops_once_on_termination_without_recheck() {
+    let mut model = pra_zams_ready();
+    let target_mod = model.model_number + 2;
+    model.controls.max_model_number = Some(target_mod);
+    let reps =
+        star_evolve(&mut model, 10, false, false, true).expect("star_evolve");
+    assert_eq!(reps.len(), 2);
+    assert_eq!(model.model_number, target_mod);
+    assert_eq!(
+        model.aux.step_hist.termination_code.as_deref(),
+        Some("max_model_number")
+    );
+
+    // Main-path non-finite `dt_next` (`is_bad_num(dt_next)`) stores bad
+    // `model.dt_next` and `model.why_tlim` before returning
+    // `TimestepAction::Terminate("timestep_controller")` (`timestep.f90:71-76`).
+    let mut nan_model = pra_zams_ready();
+    nan_model.aux.doing_relax = true;
+    nan_model.aux.step_hist.l_surf_old = 0.0;
+    nan_model.dt = f64::NAN;
+    nan_model.dt_next = 123.0;
+    nan_model.why_tlim = 1;
+    nan_model.controls.ts_stop.force_timestep = -1.0;
+    nan_model.controls.ts_stop.use_dt_low_pass_controller = false;
+    nan_model.controls.ts_stop.max_timestep_factor = 0.0;
+    nan_model.controls.ts_stop.min_timestep_factor = 0.0;
+    nan_model.aux.step_hist.timestep_hold = 1000;
+    let (act_nan_dt, rep_nan_dt) = timestep_controller(&mut nan_model);
+    assert!(
+        matches!(act_nan_dt, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
+        "expected canonical timestep_controller termination, got {act_nan_dt:?}"
+    );
+    assert!(nan_model.dt_next.is_nan());
+    assert!(rep_nan_dt.dt_next.is_nan());
+}
+
+#[test]
+fn test_review_1235_d2_other_timestep_limit_retry_applies_post_limit_caps() {
+    struct RetryOnceTlim;
+    impl StarExtras for RetryOnceTlim {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (ExtrasDirective::Retry, 0.0)
+        }
+    }
+
+    let mut model = pra_zams_ready();
+    model.controls.ts_stop.use_other_timestep_limit = true;
+    model.controls.ts_stop.max_timestep = 50.0;
+    model.dt_next = 1000.0;
+    let conv = spyres_star::evolve::evolve::StarStepConverged {
+        solver_report: spyres_star::solver::henyey::HenyeySolverReport {
+            iterations: 1,
+            residual_norm: 0.0,
+            max_residual: 0.0,
+            correction_norm: 0.0,
+            max_correction: 0.0,
+            converged: true,
+        },
+        dt: model.dt,
+        rsp2_e_old: 0.0,
+        num_splits: 0,
+        num_merges: 0,
+    };
+    let mut extras = RetryOnceTlim;
+    let out = spyres_star::evolve::evolve::star_pick_next_timestep_after_step(
+        &mut model,
+        &conv,
+        0,
+        &mut extras,
+    )
+    .expect("pick_next_timestep_after_step");
+    assert!(matches!(
+        out,
+        spyres_star::evolve::evolve::StarPickTimestepOutcome::Retry { .. }
+    ));
+    assert_eq!(model.dt_next.to_bits(), 50.0_f64.to_bits());
+    assert_eq!(model.why_tlim, 32); // Tlim_max_timestep
+}
+
+#[test]
+fn test_review_1235_part1_first_try_sets_dt_old_and_mstar_dot_old_unconditionally(
+) {
+    struct CaptureOldScalars {
+        seen_dt_old: f64,
+        seen_mdot_old: f64,
+    }
+    impl StarExtras for CaptureOldScalars {
+        fn other_adjust_mdot(
+            &mut self,
+            _m: &mut StarModel,
+            _mdot: f64,
+        ) -> Result<Option<f64>, StarError> {
+            Ok(Some(-1.0e17))
+        }
+
+        fn extras_check_model(&mut self, m: &mut StarModel) -> ExtrasDirective {
+            self.seen_dt_old = m.dt_old;
+            self.seen_mdot_old = m.aux.step_hist.mstar_dot_old;
+            ExtrasDirective::KeepGoing
+        }
+    }
+
+    let mut model = pra_zams_ready();
+    model.controls.use_other_adjust_mdot = true;
+    model.controls.max_years_for_timestep = 0.0;
+    model.dt = 1.23e7;
+    model.dt_next = 4.56e7;
+    model.dt_old = 9.99e8;
+    model.mstar_dot = -2.5e17;
+    model.aux.step_hist.mstar_dot_old = -9.99e18;
+
+    let mut extras = DefaultStarExtras;
+    let _p1 =
+        star_evolve_step_part1(&mut model, true, false, false, &mut extras)
+            .expect("part1 first_try");
+    assert_eq!(model.dt_old.to_bits(), 1.23e7_f64.to_bits());
+    assert_eq!(
+        model.aux.step_hist.mstar_dot_old.to_bits(),
+        (-2.5e17_f64).to_bits()
+    );
+
+    // Same contract in `star_evolve_step_with_extras` when entering `extras_check_model`.
+    let mut m_full = pra_zams_ready();
+    m_full.controls.use_other_adjust_mdot = true;
+    m_full.dt = 1.0e4 * SECYER;
+    m_full.dt_next = 2.0e4 * SECYER;
+    m_full.dt_old = 0.0;
+    m_full.mstar_dot = -3.0e17;
+    m_full.aux.step_hist.mstar_dot_old = -8.0e18;
+    let mut cap = CaptureOldScalars {
+        seen_dt_old: -1.0,
+        seen_mdot_old: 0.0,
+    };
+    let _ =
+        star_evolve_step_with_extras(&mut m_full, false, false, true, &mut cap)
+            .expect("step_with_extras");
+    assert_eq!(cap.seen_dt_old.to_bits(), (1.0e4 * SECYER).to_bits());
+    assert_eq!(cap.seen_mdot_old.to_bits(), (-3.0e17_f64).to_bits());
+}
+
+#[test]
+fn test_review_1235_extra_heat_use_other_energy_and_no_energy_fallback() {
+    struct CustomEnergyExtras {
+        heat_val: f64,
+        len_override: Option<usize>,
+        calls: AtomicUsize,
+    }
+    impl StarExtras for CustomEnergyExtras {
+        fn other_energy(&self, m: &StarModel) -> Option<Vec<f64>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let n = self.len_override.unwrap_or(m.nz);
+            Some(vec![self.heat_val; n])
+        }
+    }
+
+    // 1. `use_other_energy = true` skips `inject_uniform_extra_heat` and leaves
+    //    `extra_power_source` intact under default no-op (`star/other/other_energy.f90:30-42`),
+    //    while dispatching custom `StarExtras::other_energy` when `relax_entropy = None`.
+    let mut m_other = pra_zams_ready();
+    m_other.controls.use_other_energy = true;
+    m_other.aux.relax_entropy = None;
+    m_other.controls.mix_wind.extra_power_source = 12.5;
+    m_other.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
+    m_other.controls.mix_wind.min_q_for_uniform_extra_heat = -0.5;
+    m_other.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
+    apply_step_pre_physics(&mut m_other, 1.0e3).expect(
+        "default other_energy is a no-op suppressing uniform extra heat",
+    );
+    assert!(m_other
+        .aux
+        .extra_heat
+        .iter()
+        .all(|&h| h.to_bits() == 12.5_f64.to_bits()));
+
+    let mut custom_extras = CustomEnergyExtras {
+        heat_val: 777.25,
+        len_override: None,
+        calls: AtomicUsize::new(0),
+    };
+    spyres_star::apply_step_pre_physics_with_extras(
+        &mut m_other,
+        1.0e3,
+        &mut custom_extras,
+    )
+    .expect("custom other_energy applies when relax_entropy is None");
+    assert_eq!(custom_extras.calls.load(Ordering::SeqCst), 1);
+    assert!(m_other
+        .aux
+        .extra_heat
+        .iter()
+        .all(|&h| h.to_bits() == 777.25_f64.to_bits()));
+
+    let mut bad_len_extras = CustomEnergyExtras {
+        heat_val: 1.0,
+        len_override: Some(m_other.nz.saturating_sub(1)),
+        calls: AtomicUsize::new(0),
+    };
+    assert!(
+        spyres_star::apply_step_pre_physics_with_extras(
+            &mut m_other,
+            1.0e3,
+            &mut bad_len_extras,
+        )
+        .is_err(),
+        "mismatched other_energy vector length must error"
+    );
+
+    // 2. Without `have_initial_energy_integrals`, `inject_until_reach_model_with_total_energy`
+    //    compares against `total_energy_initial` (`0.0`), not `total_energy` (`evolve.f90:1692`).
+    let mut m_no_init = pra_zams_ready();
+    m_no_init.aux.step_hist.have_initial_energy_integrals = false;
+    m_no_init.aux.step_hist.total_energy_initial = 0.0;
+    m_no_init.aux.total_energy = -1.0e50;
+    m_no_init
+        .controls
+        .mix_wind
+        .inject_until_reach_model_with_total_energy = -0.5e50;
+    m_no_init
+        .controls
+        .mix_wind
+        .total_mass_for_inject_extra_ergs_sec = 0.25;
+    apply_step_pre_physics(&mut m_no_init, spyres_const::SECDAY)
+        .expect("no initial energy fallback");
+    assert!(m_no_init.aux.extra_heat.iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
+    // `evolve.o:0xa20a-0xa20e` (`qbot = maxsd qmin, qp1`, `qtop = minsd q00, qmax`):
+    // `qmin = NaN` makes `f_max_mesa(qp1, qmin)` return `NaN`, so `q_top > q_bot`
+    // is false and zero extra heat is injected (IEEE `f64::max` would silently
+    // clamp `q_bot` to `0.0` and heat the model).
+    let mut m_nan_qmin = pra_zams_ready();
+    m_nan_qmin.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
+    m_nan_qmin.controls.mix_wind.min_q_for_uniform_extra_heat = f64::NAN;
+    m_nan_qmin.controls.mix_wind.max_q_for_uniform_extra_heat = 1.0;
+    apply_step_pre_physics(&mut m_nan_qmin, 1.0e3)
+        .expect("qmin=NaN injects zero heat cleanly");
+    assert!(m_nan_qmin.aux.extra_heat.iter().all(|&h| h == 0.0));
+
+    // `qmax = -0.0` with `qmin = -1.0`: `f_min_mesa(-0.0, q00)` preserves `-0.0`
+    // for all interior cells (`q00 > 0`), so no cell receives heat.
+    let mut m_neg0_qmax = pra_zams_ready();
+    m_neg0_qmax.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
+    m_neg0_qmax.controls.mix_wind.min_q_for_uniform_extra_heat = -1.0;
+    m_neg0_qmax.controls.mix_wind.max_q_for_uniform_extra_heat = -0.0;
+    apply_step_pre_physics(&mut m_neg0_qmax, 1.0e3)
+        .expect("qmax=-0.0 runs cleanly");
+    assert!(m_neg0_qmax.aux.extra_heat.iter().all(|&h| h == 0.0));
+
+    // Loop 2 (`evolve.o:0x93a2` `maxsd time_old, start_time`): `time_old = NaN`
+    // propagates `NaN` to `extra` (caught by `is_bad(extra)`), whereas IEEE
+    // `f64::max(NaN, start_time)` would swallow `NaN`.
+    let mut m_nan_told = pra_zams_ready();
+    m_nan_told.time_old_sec = f64::NAN;
+    m_nan_told.time_sec = 200.0;
+    m_nan_told.aux.step_hist.have_initial_energy_integrals = true;
+    m_nan_told.aux.step_hist.total_energy_initial = -2.0e50;
+    m_nan_told.aux.step_hist.total_energy_old = -2.0e50;
+    m_nan_told
+        .controls
+        .mix_wind
+        .inject_until_reach_model_with_total_energy = -1.0e50;
+    m_nan_told
+        .controls
+        .mix_wind
+        .total_mass_for_inject_extra_ergs_sec = 0.25;
+    m_nan_told
+        .controls
+        .mix_wind
+        .start_time_for_inject_extra_ergs_sec = 10.0;
+    m_nan_told
+        .controls
+        .mix_wind
+        .duration_for_inject_extra_ergs_sec = 100.0;
+    assert!(
+        apply_step_pre_physics(&mut m_nan_told, 50.0).is_err(),
+        "time_old_sec=NaN must propagate into is_bad(extra) per evolve.o:0x93a2"
+    );
 }

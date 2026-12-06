@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp)]
 
+use spyres_const::{MixingType, SECYER};
 use spyres_star::{
     load_zams_model, set_hydro_vars, timestep_controller, StarControls,
     StarJobControls, StarModel, TimestepAction,
@@ -40,6 +41,9 @@ fn base_model() -> StarModel {
     spyres_star::io::report::set_phot_info(&mut m);
     m.save_start_values().expect("save_start_values");
     m.save_old_values();
+    // Synthetic `!doing_first_model_of_run` fixture needs non-zero
+    // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
+    m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     let last = m.iso_names.len() - 1;
     assert_eq!(m.iso_names[last], "mg24");
@@ -195,4 +199,316 @@ fn test_equal_ratios_select_the_lowest_tlim_index() {
     let (_, rep) = timestep_controller(&mut m);
     assert!((rep.dt_limit_ratio - 2.0).abs() <= 1.0e-14);
     assert_eq!(rep.why_tlim, TLIM_LG_XH_CNTR);
+}
+
+#[test]
+fn test_616_burn_steps_limit_uses_post_solve_t_mask_not_precomputed_max() {
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    let k_burn = model.nz - 1;
+    let min_t_split = 1.0e8;
+    model.controls.op_split_burn = true;
+    model.controls.op_split_burn_min_t = min_t_split;
+    model.controls.burn_steps_hard_limit = 100;
+    model.controls.ts_stop.never_skip_hard_limits = true;
+
+    model.ln_t_start[k_burn] = spyres_math::log(2.0 * min_t_split);
+    model.aux.burn_num_iters.fill(0);
+    model.aux.burn_num_iters[k_burn] = 500;
+
+    // 1. Even if `step_hist.burn_max_num_substeps` is large, cooling post-solve
+    //    `T <= op_split_burn_min_T` excludes the zone (`timestep.f90:420`).
+    model.aux.step_hist.burn_max_num_substeps = 500;
+    model.t.fill(0.5 * min_t_split);
+    let (act_cool, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_cool, TimestepAction::KeepGoing),
+        "post-solve T <= op_split_burn_min_T must exclude burn_num_iters, got {act_cool:?}"
+    );
+
+    // 2. Conversely, if `T > op_split_burn_min_T` post-solve even with
+    //    `burn_max_num_substeps == 0`, hard limit must fire.
+    model.aux.step_hist.burn_max_num_substeps = 0;
+    model.t[k_burn] = 1.5 * min_t_split;
+    let (act_hot, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_hot, TimestepAction::Retry(ref msg) if msg == "num_burn_solver_steps hard limit"),
+        "post-solve T > op_split_burn_min_T must trigger burn_steps hard limit, got {act_hot:?}"
+    );
+}
+
+#[test]
+fn test_616_dlog_eps_nuc_uses_stored_conv_bdy_loc_and_dx_is_case_sensitive() {
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    let nz = model.nz;
+    let k_test = nz / 2;
+
+    // 1. `check_dlog_eps_nuc_change` reads stored `conv_bdy_loc` (`timestep.f90:1458`).
+    model.mixing_type.fill(MixingType::NoMixing);
+    model.eps_nuc_start = vec![0.0; nz];
+    model.eps_nuc = vec![0.0; nz];
+    model.eps_nuc_start[k_test] = 10.0;
+    model.eps_nuc[k_test] = 100.0;
+    model.controls.ts_stop.delta_log_eps_nuc_limit = -1.0;
+    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = 0.5;
+    model.controls.ts_stop.never_skip_hard_limits = true;
+
+    model.aux.mixing.conv_bdy_loc = vec![k_test];
+    let (act_skip, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_skip, TimestepAction::KeepGoing),
+        "stored conv_bdy_loc within scale_height must exclude zone, got {act_skip:?}"
+    );
+
+    model.aux.mixing.conv_bdy_loc.clear();
+    let (act_hit, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_hit, TimestepAction::Retry(ref msg) if msg.contains("delta_log_eps_nuc")),
+        "empty conv_bdy_loc must trigger delta_log_eps_nuc hard limit, got {act_hit:?}"
+    );
+
+    // 2. `check_dX` matches species names case-sensitively (`timestep.f90:571`).
+    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
+    model.controls.ts_stop.dx_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_hard_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_div_x_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_div_x_hard_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_limit_min_x.fill(0.0);
+    model.controls.ts_stop.dx_mix_dist_limit = 0.0;
+    model.d_mix.fill(0.0);
+    let sp = model.species;
+    let k_rad = 1;
+    model.xa_old[k_rad * sp] = 0.7;
+    model.xa[k_rad * sp] = 0.2;
+
+    model.controls.ts_stop.dx_limit_species[0] = String::from("H1");
+    model.controls.ts_stop.dx_hard_limit[0] = 0.05;
+    let (act_upper, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_upper, TimestepAction::KeepGoing),
+        "uppercase 'H1' must not match 'h1', got {act_upper:?}"
+    );
+
+    model.controls.ts_stop.dx_limit_species[0] = String::from("h1");
+    let (act_lower, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_lower, TimestepAction::Retry(ref msg) if msg == "dX h1 hard limit"),
+        "exact 'h1' must trigger dX hard limit, got {act_lower:?}"
+    );
+}
+
+#[test]
+fn test_l32_revert_rel_energy_zero_denom_fails_fatally_in_check_change() {
+    // `check_rel_error_in_energy`: dividing by `total_energy_end == 0.0`
+    // must fail fatally in `check_change` (`Inf` for nonzero error, `NaN`
+    // for `0.0 / 0.0`, `timestep.f90:744-747`) rather than skipping (`> 1e-30`).
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    model.aux.doing_relax = false;
+    model.aux.step_hist.total_energy_end = 0.0;
+    model.aux.step_hist.error_in_energy_conservation = 1.0;
+    model
+        .controls
+        .ts_stop
+        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    let (act_inf, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_inf, TimestepAction::Terminate(ref s) if s.contains("delta_value is not finite")),
+        "nonzero / 0.0 in check_rel_error_in_energy must fail fatally in check_change, got {act_inf:?}"
+    );
+    model.aux.step_hist.error_in_energy_conservation = 0.0;
+    let (act_nan_e, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_nan_e, TimestepAction::Terminate(ref s) if s.contains("delta_value is not finite")),
+        "0.0 / 0.0 in check_rel_error_in_energy must fail fatally in check_change, got {act_nan_e:?}"
+    );
+}
+
+#[test]
+fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
+    // D1: `force_timestep > 0` returns before `max_dt`, `timestep_hold`, and `is_bad_num`
+    // (`timestep.f90:49-53`).
+    let mut m_d1 = base_model();
+    m_d1.dt = 1.0e4 * SECYER;
+    m_d1.dt_next = m_d1.dt;
+    m_d1.model_number = 5;
+    m_d1.controls.ts_stop.force_timestep = f64::INFINITY;
+    m_d1.controls.ts_stop.max_timestep = 100.0;
+    m_d1.aux.step_hist.timestep_hold = 1000;
+    let (act_d1, rep_d1) = timestep_controller(&mut m_d1);
+    assert_eq!(act_d1, TimestepAction::KeepGoing);
+    assert!(rep_d1.dt_next.is_infinite());
+    assert!(m_d1.dt_next.is_infinite());
+    assert_eq!(m_d1.why_tlim, 31); // Tlim_force_timestep
+
+    // D2 (a): `min_allowed_varcontrol_target` Terminate runs post-limit caps.
+    let mut m_min_vc = base_model();
+    m_min_vc.dt = 1.0e4 * SECYER;
+    m_min_vc.dt_next = 10.0 * SECYER;
+    m_min_vc.controls.varcontrol_target = 1.0e-8;
+    m_min_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-6;
+    m_min_vc.controls.ts_stop.force_timestep = 42.0 * SECYER;
+    let (act_min_vc, rep_min_vc) = timestep_controller(&mut m_min_vc);
+    assert!(
+        matches!(act_min_vc, TimestepAction::Terminate(ref s) if s == "varcontrol_target < min_allowed_varcontrol_target"),
+        "got {act_min_vc:?}"
+    );
+    assert_eq!(m_min_vc.dt_next.to_bits(), (42.0 * SECYER).to_bits());
+    assert_eq!(rep_min_vc.dt_next.to_bits(), (42.0 * SECYER).to_bits());
+    assert_eq!(m_min_vc.why_tlim, 31);
+
+    // D2 (b): `varcontrol_dt_limit_ratio_hard_max` Retry runs post-limit caps.
+    let mut m_vc_hard = base_model();
+    m_vc_hard.dt = 1.0e4 * SECYER;
+    m_vc_hard.dt_next = 1000.0;
+    m_vc_hard.lnd[1] += 0.1;
+    m_vc_hard
+        .controls
+        .ts_stop
+        .varcontrol_dt_limit_ratio_hard_max = 1.0e-20;
+    m_vc_hard.controls.ts_stop.max_timestep = 50.0;
+    let (act_vc_hard, rep_vc_hard) = timestep_controller(&mut m_vc_hard);
+    assert!(
+        matches!(act_vc_hard, TimestepAction::Retry(ref s) if s == "varcontrol_dt_limit_ratio_hard_max"),
+        "got {act_vc_hard:?}"
+    );
+    assert_eq!(m_vc_hard.dt_next.to_bits(), 50.0_f64.to_bits());
+    assert_eq!(rep_vc_hard.dt_next.to_bits(), 50.0_f64.to_bits());
+    assert_eq!(m_vc_hard.why_tlim, 32); // Tlim_max_timestep
+
+    // D2 (c): `run!` hard-limit Retry hitting `is_bad_num(dt_next)` converts
+    // into `Terminate("timestep_controller")` (`timestep.f90:71-76`).
+    let mut m_run_nan = base_model();
+    m_run_nan.dt = 1.0e4 * SECYER;
+    m_run_nan.dt_next = f64::NAN;
+    m_run_nan.controls.ts_stop.never_skip_hard_limits = true;
+    m_run_nan
+        .controls
+        .ts_stop
+        .delta_lgt_cntr_limit_only_after_near_zams = false;
+    m_run_nan.controls.ts_stop.delta_lgt_cntr_hard_limit = 0.001;
+    let kc = m_run_nan.nz - 1;
+    m_run_nan.ln_t[kc] = m_run_nan.ln_t_start[kc] + 0.05;
+    let (act_run_nan, rep_run_nan) = timestep_controller(&mut m_run_nan);
+    assert!(
+        matches!(act_run_nan, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
+        "got {act_run_nan:?}"
+    );
+    assert!(m_run_nan.dt_next.is_nan());
+    assert!(rep_run_nan.dt_next.is_nan());
+    assert_eq!(m_run_nan.why_tlim, 23); // Tlim_dlgT_cntr
+
+    // D3: Main-path `is_bad_num(dt_next)` stores bad `model.dt_next` and
+    // current `why_tlim` before returning `Terminate("timestep_controller")`.
+    let mut m_d3 = base_model();
+    m_d3.aux.doing_relax = true;
+    m_d3.aux.step_hist.l_surf_old = 0.0;
+    m_d3.dt = f64::NAN;
+    m_d3.dt_next = 999.0;
+    m_d3.why_tlim = 1;
+    set_center(&mut m_d3, "he4", 0.25, 0.5);
+    m_d3.xa_start.clone_from(&m_d3.xa);
+    m_d3.controls.ts_stop.delta_xhe_cntr_limit = 0.1;
+    m_d3.controls.ts_stop.delta_xhe_cntr_hard_limit = -1.0;
+    m_d3.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_d3.controls.ts_stop.max_timestep_factor = 0.0;
+    m_d3.controls.ts_stop.min_timestep_factor = 0.0;
+    let (act_d3, rep_d3) = timestep_controller(&mut m_d3);
+    assert!(
+        matches!(act_d3, TimestepAction::Terminate(ref s) if s == "timestep_controller"),
+        "got {act_d3:?}"
+    );
+    assert!(m_d3.dt_next.is_nan());
+    assert!(rep_d3.dt_next.is_nan());
+    assert_eq!(m_d3.why_tlim, TLIM_XHE_CNTR);
+}
+
+/// Verifies non-finite and signed-zero parity against MESA `26.4.1` `gfortran -O2`
+/// lowering (`timestep.o:0x1f6,0x2177,0xd7b9-0xd7f8`, `evolve.o:0x8704-0x8738`).
+#[test]
+fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
+    // `timestep.o:0x1f6` (`maxsd 1e-99, varcontrol_target`): `NaN`, `-Inf`,
+    // and `-0.0` evaluate `vc_target = 1e-99` (NOT `NaN`); `+Inf` yields `r_vc = 0`.
+    for bad_vc in [f64::NAN, f64::NEG_INFINITY, -0.0] {
+        let mut m_vc = base_model();
+        m_vc.dt = 1.0e3;
+        m_vc.lnd[1] += 0.1;
+        m_vc.controls.varcontrol_target = bad_vc;
+        m_vc.controls.ts_stop.min_allowed_varcontrol_target = f64::NEG_INFINITY;
+        m_vc.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e200;
+        m_vc.controls.ts_stop.max_timestep_factor = 0.0;
+        m_vc.controls.ts_stop.min_timestep_factor = 0.0;
+        let (act, rep) = timestep_controller(&mut m_vc);
+        assert!(
+            rep.varcontrol.is_finite() && rep.varcontrol > 0.0,
+            "vc={bad_vc}: expected positive varcontrol, got act={act:?} rep={rep:?}"
+        );
+        let expected_ratio = rep.varcontrol / 1.0e-99;
+        assert_eq!(
+            rep.dt_limit_ratio.to_bits(),
+            expected_ratio.to_bits(),
+            "vc={bad_vc}: expected ratio {expected_ratio}, got {}",
+            rep.dt_limit_ratio
+        );
+    }
+
+    let mut m_inf_vc = base_model();
+    m_inf_vc.dt = 1.0e3;
+    m_inf_vc.lnd[1] += 0.1;
+    m_inf_vc.controls.varcontrol_target = f64::INFINITY;
+    m_inf_vc.controls.ts_stop.max_timestep_factor = 0.0;
+    let (act_inf, rep_inf) = timestep_controller(&mut m_inf_vc);
+    assert_eq!(act_inf, TimestepAction::KeepGoing);
+    assert_eq!(rep_inf.dt_limit_ratio, 0.0);
+    // `timestep.o:0x2177` (`maxsd 1e-10, dt_limit_ratio_in`): `0.0` and `-0.0`
+    // floor `dt_limit_ratio_old` at `1e-10`.
+    assert_eq!(m_inf_vc.dt_limit_ratio_old.to_bits(), 1.0e-10_f64.to_bits());
+
+    // `evolve.o:0x8704-0x8738` + `timestep.o:0xd7b9-0xd7e3`:
+    // 1. `max_timestep = NaN` with `max_years_for_timestep <= 0` leaves
+    //    `max_dt = NaN` (no cap; `*dt_next > max_dt` is false).
+    let mut m_nan_max = base_model();
+    m_nan_max.dt = 1.0e4;
+    m_nan_max.controls.varcontrol_target = 1.0;
+    m_nan_max.controls.ts_stop.max_timestep_factor = 2.0;
+    m_nan_max.controls.ts_stop.max_timestep = f64::NAN;
+    m_nan_max.controls.max_years_for_timestep = -1.0;
+    let (act_nan, _rep_nan) = timestep_controller(&mut m_nan_max);
+    assert_eq!(act_nan, TimestepAction::KeepGoing);
+    assert_ne!(m_nan_max.why_tlim, 32);
+
+    // 2. `max_timestep = NaN` with `max_years_for_timestep = 1e-6` selects `SECYER * 1e-6`.
+    let mut m_yr_cap = base_model();
+    m_yr_cap.dt = 1.0e4;
+    m_yr_cap.controls.varcontrol_target = 1.0;
+    m_yr_cap.controls.ts_stop.max_timestep_factor = 2.0;
+    m_yr_cap.controls.ts_stop.max_timestep = f64::NAN;
+    m_yr_cap.controls.max_years_for_timestep = 1.0e-6;
+    let (act_yr, rep_yr) = timestep_controller(&mut m_yr_cap);
+    assert_eq!(act_yr, TimestepAction::KeepGoing);
+    assert_eq!(m_yr_cap.why_tlim, 32);
+    assert_eq!(
+        rep_yr.dt_next.to_bits(),
+        (1.0e-6 * spyres_const::SECYER).to_bits()
+    );
+
+    // 3. `max_years_for_timestep = +Inf` leaves `max_dt = +Inf` (does not clamp at `1e99`).
+    let mut m_inf_cap = base_model();
+    m_inf_cap.dt = 1.0e100;
+    m_inf_cap.controls.varcontrol_target = 1.0;
+    m_inf_cap.controls.ts_stop.max_timestep_factor = 1.5;
+    m_inf_cap.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_inf_cap.controls.ts_stop.max_timestep = -1.0;
+    m_inf_cap.controls.max_years_for_timestep = f64::INFINITY;
+    m_inf_cap.controls.max_age = -1.0;
+    m_inf_cap.controls.ts_stop.max_age_in_days = -1.0;
+    m_inf_cap.controls.max_age_in_seconds = None;
+    let (act_inf_cap, rep_inf_cap) = timestep_controller(&mut m_inf_cap);
+    assert_eq!(act_inf_cap, TimestepAction::KeepGoing);
+    assert_ne!(m_inf_cap.why_tlim, 32);
+    assert!(rep_inf_cap.dt_next > 1.0e99 && rep_inf_cap.dt_next.is_finite());
 }

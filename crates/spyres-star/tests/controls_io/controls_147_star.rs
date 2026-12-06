@@ -487,12 +487,21 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
             < 1.0e-12
     );
 
-    // Empty injection region (`base_of_inject_extra_ergs_sec > M_star`) fails.
-    model.controls.mix_wind.base_of_inject_extra_ergs_sec = 5.0;
+    // Zero injection span (`qmin == 1 == qmax`, `qspan == 0`) divides by zero
+    // and fails `is_bad(extra)` (`star/private/evolve.f90:1725-1730`).
+    model.controls.mix_wind.base_of_inject_extra_ergs_sec = model.mstar / M_SUN;
     assert!(matches!(
         apply_step_pre_physics(&mut model, SECDAY),
         Err(StarError::MicrophysicsError(_))
     ));
+
+    // Past the stellar surface (`base_of_inject_extra_ergs_sec > M_star`),
+    // `qmax - qmin < 0` yields finite negative `extra` and the zone loop
+    // skips every cell cleanly with zero heating (`evolve.f90:1716-1743`).
+    model.controls.mix_wind.base_of_inject_extra_ergs_sec = 5.0;
+    apply_step_pre_physics(&mut model, SECDAY)
+        .expect("qmin > 1 skips all cells cleanly");
+    assert!(model.aux.extra_heat.iter().all(|&x| x == 0.0));
 
     let photo = write_photo_bytes(&model);
     let reloaded = load_photo_bytes(&photo).expect("load photo");

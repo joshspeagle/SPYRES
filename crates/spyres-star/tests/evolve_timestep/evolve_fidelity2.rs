@@ -481,13 +481,22 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
     apply_step_pre_physics(&mut m_heat, 1.0e10).expect("pre_physics");
     let mut total_extra = 0.0_f64;
     for k in 0..m_heat.nz {
+        let q_top = m_heat.q[k];
         let q_bot = if k + 1 < m_heat.nz {
             m_heat.q[k + 1]
         } else {
             0.0
         };
-        let overlap = (m_heat.q[k].min(0.8) - q_bot.max(0.2)).max(0.0);
-        let expected = 1.0e2 * overlap / m_heat.dq[k].max(1.0e-30);
+        let expected = if q_bot >= 0.2 && q_top <= 0.8 {
+            1.0e2
+        } else {
+            let overlap = (q_top.min(0.8) - q_bot.max(0.2)).max(0.0);
+            if overlap > 0.0 {
+                1.0e2 * overlap / m_heat.dq[k]
+            } else {
+                0.0
+            }
+        };
         assert!((m_heat.aux.extra_heat[k] - expected).abs() < 1.0e-11);
         total_extra += m_heat.aux.extra_heat[k] * m_heat.dm[k];
     }

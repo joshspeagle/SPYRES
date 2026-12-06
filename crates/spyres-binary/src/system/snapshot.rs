@@ -266,4 +266,28 @@ impl BinaryStepSnapshot {
         }
         Ok(())
     }
+
+    /// Syncs Step `N`'s `new_generation` (`*_old` state, `generations`, and
+    /// `time_old_sec`) into this snapshot after `first_try` part-1 runs.
+    pub(crate) fn sync_step_generation_from(
+        &mut self,
+        donor: &StarModel,
+        companion_star: Option<&StarModel>,
+        copy_mesh_old: bool,
+    ) {
+        spyres_star::evolve::evolve::sync_snapshot_step_generation(
+            &mut self.donor_state,
+            donor,
+            copy_mesh_old,
+        );
+        if let (Some(comp_buf), Some(s2)) =
+            (self.companion_state.as_mut(), companion_star)
+        {
+            spyres_star::evolve::evolve::sync_snapshot_step_generation(
+                comp_buf,
+                s2,
+                copy_mesh_old,
+            );
+        }
+    }
 }

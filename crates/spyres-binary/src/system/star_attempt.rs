@@ -98,8 +98,16 @@ fn begin_single_star_attempt_core(
     // `dt_reduction_factor_for_j` (`binary_timestep.f90:86-95`).
     let saved_min_dt = (!first_try)
         .then(|| std::mem::replace(&mut star.controls.min_timestep_limit, 0.0));
-    star.dt = dt_try;
-    star.dt_next = dt_try;
+    // `binary_timestep.f90:80-83` caps `dt_next` before `star_evolve_step_part1`;
+    // `star.dt` must remain the prior step's `dt` on `first_try` so
+    // `new_generation` records `dt_old = dt` (`evolve_support.f90:83`).
+    // On `!first_try`, `prepare_for_new_try` reads `dt_try` from `star.dt`.
+    if first_try {
+        star.dt_next = dt_try;
+    } else {
+        star.dt = dt_try;
+        star.dt_next = dt_try;
+    }
     let do_remesh = allow_remesh
         && star.controls.okay_to_remesh
         && star.controls.mesh_delta_coeff > 0.0
