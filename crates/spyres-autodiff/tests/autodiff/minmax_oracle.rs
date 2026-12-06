@@ -225,7 +225,10 @@ fn test_autodiff_max_min_matches_mesa_26_4_1_libauto_diff_bit_for_bit() {
         }
         count += 1;
     }
-    assert_eq!(count, 546, "expected 7 types x 6 ops x 13 pairs = 546 cases");
+    assert_eq!(
+        count, 546,
+        "expected 7 types x 6 ops x 13 pairs = 546 cases"
+    );
 }
 
 #[test]
@@ -240,10 +243,35 @@ fn test_adjacent_commutative_pairs_do_not_cse_in_release_builds() {
     assert_eq!(m2.val.to_bits(), 0x8000_0000_0000_0000);
 
     let x2 = AutoDiffReal2VarOrder2::var1(2.0);
-    let qnan = AutoDiffReal2VarOrder2::var2(f64::from_bits(0x7FF8_0000_0000_0001));
+    let qnan =
+        AutoDiffReal2VarOrder2::var2(f64::from_bits(0x7FF8_0000_0000_0001));
     let mn1 = qnan.min(x2);
     let mn2 = x2.min(qnan);
     // 2var_order2 min swaps minsd operands: dst=y.val, src=x.val -> returns lhs!
     assert_eq!(mn1.val.to_bits(), 0x7FF8_0000_0000_0001);
     assert_eq!(mn2.val.to_bits(), 2.0_f64.to_bits());
+}
+
+#[test]
+fn test_f_add_mesa_preserves_dst_nan_sign_and_signed_zero_semantics() {
+    use spyres_autodiff::f_add_mesa;
+
+    let neg_qnan = f64::from_bits(0xFFF8_0000_0000_0000);
+    let pos_qnan = f64::from_bits(0x7FF8_0000_0000_0000);
+    let tagged_qnan = f64::from_bits(0x7FF8_0000_0000_0042);
+
+    // Dual-NaN pairs preserve `dst` sign and payload bit-for-bit.
+    assert_eq!(f_add_mesa(neg_qnan, pos_qnan).to_bits(), neg_qnan.to_bits());
+    assert_eq!(f_add_mesa(pos_qnan, neg_qnan).to_bits(), pos_qnan.to_bits());
+    assert_eq!(
+        f_add_mesa(tagged_qnan, neg_qnan).to_bits(),
+        tagged_qnan.to_bits()
+    );
+
+    // Single-NaN and finite/signed-zero cases match IEEE-754 `dst + src`.
+    assert_eq!(f_add_mesa(1.5, neg_qnan).to_bits(), neg_qnan.to_bits());
+    assert_eq!(f_add_mesa(neg_qnan, 2.5).to_bits(), neg_qnan.to_bits());
+    assert_eq!(f_add_mesa(-0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(f_add_mesa(0.0, -0.0).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(f_add_mesa(1.25, -3.5).to_bits(), (-2.25_f64).to_bits());
 }

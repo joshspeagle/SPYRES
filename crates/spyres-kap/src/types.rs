@@ -282,7 +282,7 @@ pub enum KapError {
 }
 
 /// Optional runtime hooks matching MESA `kap`'s `use_other_*` callbacks
-/// (`kap/public/kap_def.f90:262-273`, `kap/other/other_*.f90`, `#700`, `#1163`, `#1164`).
+/// (`kap/public/kap_def.f90:262-272`, `kap/other/other_*.f90`, `#700`, `#1163`, `#1164`).
 ///
 /// Returning `None` from any method keeps MESA's built-in physics for that
 /// channel (`use_other_* = .false.`) with zero overhead when `None` is passed.
@@ -335,24 +335,6 @@ pub trait KapHooks {
         _log_rho: f64,
         _log_t: f64,
     ) -> Option<Result<(f64, f64, f64, f64, f64, f64), KapError>> {
-        None
-    }
-
-    /// Override low-$T$ radiative opacity (`kap_lowT_user`, `#1164`).
-    ///
-    /// Returns `(kap_low_t, dlnkap_dln_rho, dlnkap_dln_t)`.
-    #[allow(clippy::too_many_arguments)]
-    fn other_low_t_opacity(
-        &self,
-        _cfg: &KapConfig,
-        _x: f64,
-        _z: f64,
-        _xc: f64,
-        _xn: f64,
-        _xo: f64,
-        _log_rho: f64,
-        _log_t: f64,
-    ) -> Option<Result<(f64, f64, f64), KapError>> {
         None
     }
 }

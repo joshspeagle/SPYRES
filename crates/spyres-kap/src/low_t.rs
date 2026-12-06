@@ -404,7 +404,14 @@ fn kapcn_interp_fixed_z(
                             "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in kapCN (#43, #1242)",
                         ));
                     }
-                    Err(Interp2dError::OutOfRange { .. }) => [0.0; 3],
+                    // `kap/private/kapcn.f90:361-362,406-412` +
+                    // `interp_2d/public/interp_2d_lib_db.f90:168-169`:
+                    // `kapCN_interp_RT` ignores `ierr /= 0` and copies uninitialized `res`.
+                    Err(Interp2dError::OutOfRange { .. }) => {
+                        return Err(KapError::OutOfBounds(
+                            "kapCN_interp_RT out of range would read uninitialized res (#43, #1265)",
+                        ));
+                    }
                     Err(_) => {
                         return Err(KapError::NumericalFailure(
                             "interp_evbicub_db failed in kapCN",
@@ -419,4 +426,18 @@ fn kapcn_interp_fixed_z(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_kapcn_interp_fixed_z_oob_returns_out_of_bounds_error_1265() {
+        let kcn = &kap_tables().unwrap().kap_cn;
+        assert!(matches!(
+            kapcn_interp_fixed_z(kcn, 0, 0.7, 1.0, 1.0, -30.0, 3.5),
+            Err(KapError::OutOfBounds(_))
+        ));
+    }
 }

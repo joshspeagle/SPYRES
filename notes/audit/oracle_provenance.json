@@ -1,9 +1,8 @@
 {
  "claims": 711,
- "claims_verified": 697,
+ "claims_verified": 698,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
-  "kap/private/kap_eval.f90::get_kap_lowT_Results",
   "star/private/rsp_lina.f90::do_LINA"
  ],
  "routines_claimed": 558,
@@ -195,6 +194,7 @@
   "kap/private/kap_eval.f90::combine_rad_with_conduction",
   "kap/private/kap_eval.f90::get_kap_Results",
   "kap/private/kap_eval.f90::get_kap_Results_blend_T",
+  "kap/private/kap_eval.f90::get_kap_lowT_Results",
   "kap/private/kap_eval_co.f90::Get1_kap_CO_Results",
   "kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results",
   "kap/private/kap_eval_support.f90::locate_log",
@@ -464,19 +464,6 @@
     "precision": "exact",
     "reference": "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv",
     "test": "crates/spyres-eos/tests/eos/parity_1161_oracles.rs"
-   }
-  ],
-  "kap/private/kap_eval.f90::get_kap_lowT_Results": [
-   {
-    "failures": [
-     [
-      "scope",
-      "no #[test] function reaches both a call to ['get_kap_low_t_results', 'get_kap_low_t_results_with_hooks'] and the reference data"
-     ]
-    ],
-    "precision": "exact",
-    "reference": "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-    "test": "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
    }
   ],
   "star/private/hydro_chem_eqns.f90::do1_chem_eqns": [

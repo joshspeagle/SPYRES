@@ -6,9 +6,7 @@
 
 use crate::blend::quintic_smootherstep;
 pub use crate::blend::{
-    get_kap_high_t_results, get_kap_low_t_results,
-    get_kap_low_t_results_with_hooks, get_kap_results_blend_t,
-    get_kap_results_blend_t_with_hooks,
+    get_kap_high_t_results, get_kap_low_t_results, get_kap_results_blend_t,
 };
 use crate::compton::compton_opacity;
 use crate::conduction::do_electron_conduction;
@@ -183,8 +181,8 @@ pub fn get_kap_results_with_hooks(
             }) {
                 res?
             } else {
-                get_kap_results_blend_t_with_hooks(
-                    cfg, x, z, xc, xn, xo, xne, log_rho, log_t, hooks,
+                get_kap_results_blend_t(
+                    cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
                 )?
             };
         kap_fracs[I_FRAC_LOW_T] = (1.0 - blend.val) * f_low;
@@ -363,31 +361,10 @@ pub fn kap_get_elect_cond_opacity(
     do_electron_conduction(cfg, zbar, log_rho, log_t)
 }
 
-/// Evaluate electron conduction opacity with optional [`KapHooks`]
-/// (`kap_get_elect_cond_opacity` in `kap_lib.f90`).
-///
-/// # Errors
-/// Returns [`KapError`] if electron conduction or hook evaluation fails.
-pub fn kap_get_elect_cond_opacity_with_hooks(
-    cfg: &KapConfig,
-    zbar: f64,
-    log_rho: f64,
-    log_t: f64,
-    hooks: Option<&dyn KapHooks>,
-) -> Result<(f64, f64, f64), KapError> {
-    if let Some(res) = hooks
-        .and_then(|h| h.other_elect_cond_opacity(cfg, zbar, log_rho, log_t))
-    {
-        return res;
-    }
-    kap_get_elect_cond_opacity(cfg, zbar, log_rho, log_t)
-}
-
 /// Evaluate Compton scattering opacity (`kap_get_compton_opacity` in `kap_lib.f90`).
 ///
 /// # Errors
-/// Returns [`KapError`] only when invoked through hooks; built-in Compton
-/// scattering is infallible.
+/// Built-in Compton scattering is infallible and returns `Ok(...)`.
 pub fn kap_get_compton_opacity(
     _cfg: &KapConfig,
     rho: f64,
@@ -411,51 +388,6 @@ pub fn kap_get_compton_opacity(
     ))
 }
 
-/// Evaluate Compton scattering opacity with optional [`KapHooks`]
-/// (`kap_get_compton_opacity` in `kap_lib.f90`).
-///
-/// # Errors
-/// Returns [`KapError`] if a hook callback returns an error.
-pub fn kap_get_compton_opacity_with_hooks(
-    cfg: &KapConfig,
-    rho: f64,
-    t: f64,
-    lnfree_e: f64,
-    d_lnfree_e_dln_rho: f64,
-    d_lnfree_e_dln_t: f64,
-    eta: f64,
-    d_eta_dln_rho: f64,
-    d_eta_dln_t: f64,
-    hooks: Option<&dyn KapHooks>,
-) -> Result<(f64, f64, f64), KapError> {
-    if let Some(res) = hooks.and_then(|h| {
-        h.other_compton_opacity(
-            cfg,
-            rho,
-            t,
-            lnfree_e,
-            d_lnfree_e_dln_rho,
-            d_lnfree_e_dln_t,
-            eta,
-            d_eta_dln_rho,
-            d_eta_dln_t,
-        )
-    }) {
-        return res;
-    }
-    kap_get_compton_opacity(
-        cfg,
-        rho,
-        t,
-        lnfree_e,
-        d_lnfree_e_dln_rho,
-        d_lnfree_e_dln_t,
-        eta,
-        d_eta_dln_rho,
-        d_eta_dln_t,
-    )
-}
-
 /// Evaluate blended radiative opacity without Compton or conduction
 /// (`kap_get_radiative_opacity` in `kap_lib.f90`).
 ///
@@ -475,33 +407,6 @@ pub fn kap_get_radiative_opacity(
     log_t: f64,
 ) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
     get_kap_results_blend_t(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)
-}
-
-/// Evaluate blended radiative opacity with optional [`KapHooks`]
-/// (`kap_get_radiative_opacity` in `kap_lib.f90`).
-///
-/// # Errors
-/// Returns [`KapError`] if radiative table or hook evaluation fails.
-pub fn kap_get_radiative_opacity_with_hooks(
-    cfg: &KapConfig,
-    x: f64,
-    z: f64,
-    xc: f64,
-    xn: f64,
-    xo: f64,
-    xne: f64,
-    log_rho: f64,
-    log_t: f64,
-    hooks: Option<&dyn KapHooks>,
-) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
-    if let Some(res) = hooks.and_then(|h| {
-        h.other_radiative_opacity(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)
-    }) {
-        return res;
-    }
-    get_kap_results_blend_t_with_hooks(
-        cfg, x, z, xc, xn, xo, xne, log_rho, log_t, hooks,
-    )
 }
 
 /// Evaluate total opacity from a nuclear species list `(chem_id, xa)` (`kap_get` in `kap_lib.f90`).

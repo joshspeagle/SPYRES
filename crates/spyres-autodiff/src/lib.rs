@@ -36,7 +36,7 @@ mod support;
 pub use order1::DualOrder1;
 pub use order2::AutoDiffReal2VarOrder2;
 pub use order3::AutoDiffReal2VarOrder3;
-pub use support::{f_max_mesa, f_min_mesa, heaviside};
+pub use support::{f_add_mesa, f_max_mesa, f_min_mesa, heaviside};
 
 /// Number of independent stellar structure variables in
 /// [`AutoDiffRealStarOrder1`].

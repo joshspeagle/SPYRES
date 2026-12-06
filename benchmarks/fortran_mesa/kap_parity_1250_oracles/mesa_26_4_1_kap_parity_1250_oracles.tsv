@@ -25,7 +25,7 @@ NUM	loc_unif_snap	out	log1	0xBFF0000000000000	-1.00000000000000000E+000
 ERR	loc_unif_near_top	0	7	0xBFF0000035AFE535	ok
 NUM	loc_unif_near_top	out	log0	0xC000000000000000	-2.00000000000000000E+000
 NUM	loc_unif_near_top	out	log1	0xBFF0000000000000	-1.00000000000000000E+000
-ERR	loc_unif_oob_hi	-1	7	0xBFE0000000000000	oob
+ERR	loc_unif_oob_hi	-1	0	0x0000000000000000	oob_idx_unset
 ERR	loc_nonunif_nan	-1	-1	0x7FF8000000000000	binary_search_nan
 ERR	loc_logs1_nan	0	3	0xC016000000000000	maxsd_logs1_nan
 ERR	loc_min_in_nan	0	3	0xC016000000000000	maxsd_min_in_nan

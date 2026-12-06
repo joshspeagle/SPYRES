@@ -233,11 +233,11 @@ contains
       call emit_num(unit_no, rc, 'loc_unif_near_top', 'out', 'log0', log0)
       call emit_num(unit_no, rc, 'loc_unif_near_top', 'out', 'log1', log1)
 
-      ! Out-of-bounds unclipped
+      ! Out-of-bounds unclipped (`locate_logR` returns before setting `idx`, so do not emit stale `idx`)
       clip_to_kap_table_boundaries = .false.
       lfind = -0.5d0
       call locate_logR(rq, 8, -8d0, -1d0, 1, p, lfind, idx, log0, log1, err)
-      call emit_err(unit_no, rc, 'loc_unif_oob_hi', err, idx, lfind, 'oob')
+      call emit_err(unit_no, rc, 'loc_unif_oob_hi', err, 0, 0d0, 'oob_idx_unset')
 
       ! Non-uniform NaN query (binary_search returns -1 -> ierr = -1)
       clip_to_kap_table_boundaries = .true.

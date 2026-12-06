@@ -74,13 +74,10 @@ pub use conduction::{
 };
 pub use eval::{
     combine_rad_with_conduction, combine_rad_with_conduction_with_hooks,
-    get_kap_high_t_results, get_kap_low_t_results,
-    get_kap_low_t_results_with_hooks, get_kap_results, get_kap_results_blend_t,
-    get_kap_results_blend_t_with_hooks, get_kap_results_with_hooks, kap_get,
-    kap_get_compton_opacity, kap_get_compton_opacity_with_hooks,
-    kap_get_elect_cond_opacity, kap_get_elect_cond_opacity_with_hooks,
-    kap_get_radiative_opacity, kap_get_radiative_opacity_with_hooks,
-    kap_get_with_hooks, kap_get_zones,
+    get_kap_high_t_results, get_kap_low_t_results, get_kap_results,
+    get_kap_results_blend_t, get_kap_results_with_hooks, kap_get,
+    kap_get_compton_opacity, kap_get_elect_cond_opacity,
+    kap_get_radiative_opacity, kap_get_with_hooks, kap_get_zones,
 };
 pub use fixed::get1_kap_fixed_metal_results;
 pub use low_t::{aesopus_get, aesopus_get_with_data, kapcn_get};

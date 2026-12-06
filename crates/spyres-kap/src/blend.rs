@@ -7,8 +7,10 @@ use crate::co::get1_kap_co_results;
 use crate::fixed::get1_kap_fixed_metal_results;
 use crate::loader::kap_tables;
 use crate::low_t::{aesopus_get_with_data, kapcn_get};
-use crate::types::{KapConfig, KapError, KapHooks, KapLowTOption};
-use spyres_autodiff::{f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder1};
+use crate::types::{KapConfig, KapError, KapLowTOption};
+use spyres_autodiff::{
+    f_add_mesa, f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder1,
+};
 use spyres_const::LN10;
 use spyres_math::{exp10, log10};
 use spyres_utils::is_bad;
@@ -44,28 +46,6 @@ pub fn get_kap_results_blend_t(
     log_rho_in: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
-    get_kap_results_blend_t_with_hooks(
-        cfg, x, z, xc, xn, xo, xne, log_rho_in, log_t, None,
-    )
-}
-
-/// Evaluate radiative opacity across the low-$T$ to high-$T$ blend with optional
-/// [`KapHooks`] (`Get_kap_Results_blend_T` in `kap/private/kap_eval.f90`).
-///
-/// # Errors
-/// Returns [`KapError`] if the underlying high-$T$, low-$T$, or hook evaluation fails.
-pub fn get_kap_results_blend_t_with_hooks(
-    cfg: &KapConfig,
-    x: f64,
-    z: f64,
-    xc: f64,
-    xn: f64,
-    xo: f64,
-    xne: f64,
-    log_rho_in: f64,
-    log_t: f64,
-    hooks: Option<&dyn KapHooks>,
-) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
     let (log_rho, clipped_rho) = if log_rho_in < KAP_MIN_LOG_RHO {
         (KAP_MIN_LOG_RHO, true)
     } else {
@@ -84,9 +64,8 @@ pub fn get_kap_results_blend_t_with_hooks(
         dlnkap_dln_rho,
         dlnkap_dln_t,
     ) = if log_t <= lower_bdy {
-        let (k_lt, mut dk_lt_dr, dk_lt_dt) = get_kap_low_t_results_with_hooks(
-            cfg, x, z, xc, xn, xo, log_rho, log_t, hooks,
-        )?;
+        let (k_lt, mut dk_lt_dr, dk_lt_dt) =
+            get_kap_low_t_results(cfg, x, z, xc, xn, xo, log_rho, log_t)?;
         if clipped_rho {
             dk_lt_dr = 0.0;
         }
@@ -100,9 +79,7 @@ pub fn get_kap_results_blend_t_with_hooks(
         (0.0, 1.0, f_t2, k_ht, dk_ht_dr, dk_ht_dt)
     } else {
         let (kap2, mut dlnkap2_dr, dlnkap2_dt) =
-            get_kap_low_t_results_with_hooks(
-                cfg, x, z, xc, xn, xo, log_rho, log_t, hooks,
-            )?;
+            get_kap_low_t_results(cfg, x, z, xc, xn, xo, log_rho, log_t)?;
         if clipped_rho {
             dlnkap2_dr = 0.0;
         }
@@ -118,8 +95,11 @@ pub fn get_kap_results_blend_t_with_hooks(
         let alfa0 = (log_t - lower_bdy) / (upper_bdy - lower_bdy);
         let d_alfa0_dln_t = 1.0 / (upper_bdy - lower_bdy) / LN10;
 
-        let alfa =
-            -alfa0 * alfa0 * alfa0 * (-10.0 + alfa0 * (15.0 - 6.0 * alfa0));
+        // `kap_eval.o:0x1d07-0x1d16`: gfortran computes `alfa = -alfa_term`
+        // (`xorpd`) and folds `1d0 - (-alfa_term)` into `beta = 1.0 + alfa_term`.
+        let alfa_term =
+            alfa0 * alfa0 * alfa0 * (-10.0 + alfa0 * (15.0 - 6.0 * alfa0));
+        let alfa = -alfa_term;
         let d_alfa_dln_t = 30.0
             * (alfa0 - 1.0)
             * (alfa0 - 1.0)
@@ -127,14 +107,17 @@ pub fn get_kap_results_blend_t_with_hooks(
             * alfa0
             * d_alfa0_dln_t;
 
-        let beta = 1.0 - alfa;
+        let beta = 1.0 + alfa_term;
         let d_beta_dln_t = -d_alfa_dln_t;
 
         let log_kap1 = log10(kap1);
         let log_kap2 = log10(kap2);
 
-        let log_kap = alfa * log_kap1 + beta * log_kap2;
-        let dlnkap_dr = alfa * dlnkap1_dr + beta * dlnkap2_dr;
+        // `kap_eval.o:0x1dc1,0x1de2` (`addsd %xmm6, %xmm0`): `alfa * ...` is
+        // `dst`, preserving `-qNaN` when both terms are `NaN` without LLVM
+        // `(-alfa_term)*x + beta*y -> beta*y - alfa_term*x` folding (`DECISIONS #108`).
+        let log_kap = f_add_mesa(alfa * log_kap1, beta * log_kap2);
+        let dlnkap_dr = f_add_mesa(alfa * dlnkap1_dr, beta * dlnkap2_dr);
         let dlnkap_dt = alfa * dlnkap1_dt
             + beta * dlnkap2_dt
             + d_alfa_dln_t * log_kap1 * LN10
@@ -219,7 +202,7 @@ pub fn get_kap_high_t_results(
                 (cfg.kap_type2_full_off_dz - dz)
                     / (cfg.kap_type2_full_off_dz - cfg.kap_type2_full_on_dz)
             };
-            frac_t2 *= frac_x * frac_dz;
+            frac_t2 = (frac_t2 * frac_x) * frac_dz;
             if frac_t2 == 0.0 {
                 dxc = 0.0;
                 dxo = 0.0;
@@ -293,33 +276,6 @@ pub fn get_kap_low_t_results(
     log_rho: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    get_kap_low_t_results_with_hooks(
-        cfg, x, z, xc, xn, xo, log_rho, log_t, None,
-    )
-}
-
-/// Evaluate low-temperature radiative opacity with optional [`KapHooks`]
-/// (`Get_kap_lowT_Results` in `kap_eval.f90`).
-///
-/// # Errors
-/// Returns [`KapError`] if the underlying low-$T$ table or hook evaluation fails, or
-/// if `zbase < 0` for `kapCN` / `AESOPUS`.
-pub fn get_kap_low_t_results_with_hooks(
-    cfg: &KapConfig,
-    x: f64,
-    z: f64,
-    xc: f64,
-    xn: f64,
-    xo: f64,
-    log_rho: f64,
-    log_t: f64,
-    hooks: Option<&dyn KapHooks>,
-) -> Result<(f64, f64, f64), KapError> {
-    if let Some(res) = hooks.and_then(|h| {
-        h.other_low_t_opacity(cfg, x, z, xc, xn, xo, log_rho, log_t)
-    }) {
-        return res;
-    }
     match cfg.kap_low_t_option {
         KapLowTOption::KapCn => {
             if cfg.zbase < 0.0 {
