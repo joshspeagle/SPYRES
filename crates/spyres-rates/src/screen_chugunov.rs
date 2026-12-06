@@ -19,9 +19,9 @@ pub fn screen_chugunov(
     den: f64,
     zbar: f64,
     abar: f64,
-    a1: f64,
+    _a1: f64,
     z1: f64,
-    a2: f64,
+    _a2: f64,
     z2: f64,
 ) -> ScreenEval {
     const C_A1: f64 = 2.7822_f64;
@@ -41,7 +41,7 @@ pub fn screen_chugunov(
     // returns unscreened unity (`scor = 1, dscor_dt = 0, dscor_dd = 0`) for
     // neutral species (`z1 <= 0` or `z2 <= 0`) or hydrogen-dominated plasmas
     // (`zbar <= 1`).
-    if z1 <= 0.0 || z2 <= 0.0 || zbar <= 1.0 || temp <= 0.0 || den <= 0.0 {
+    if z1 <= 0.0 || z2 <= 0.0 || zbar <= 1.0 {
         return ScreenEval::UNSCREENED;
     }
 
@@ -50,10 +50,7 @@ pub fn screen_chugunov(
     let a_e = pow(3.0 / (PI4 * zbar * ntot), ONE_THIRD);
 
     // `screen_chugunov.f90:136-171`
-    let z1z2 = f64::from((z1 as i32) * (z2 as i32));
-    let m1 = f64::from(a1.round() as i32) * AMU;
-    let m2 = f64::from(a2.round() as i32) * AMU;
-    let _ = (m1, m2);
+    let z1z2 = z1 * z2;
     let mav = abar * AMU;
 
     let a_1 = a_e * pow(f64::from(z1 as i32), ONE_THIRD);

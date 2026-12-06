@@ -44,13 +44,15 @@ pub enum ScreeningMode {
 
 impl ScreeningMode {
     /// Parses a screening mode from a case-insensitive string name or integer
-    /// code (`"no_screening"`, `"salpeter"`, `"extended"`, `"chugunov"`).
+    /// code (`"no_screening"`, `"salpeter"`, `"extended"`, `"chugunov"`),
+    /// mapping blank strings to [`ScreeningMode::NoScreening`] per
+    /// `rates/public/rates_lib.f90:634`.
     ///
     /// # Errors
     /// Returns [`RatesError::InvalidOption`] if `name` is unrecognized.
     pub fn from_name(name: &str) -> Result<Self, RatesError> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "0" | "none" | "no_screening" | "off" => Ok(Self::NoScreening),
+            "" | "0" | "none" | "no_screening" | "off" => Ok(Self::NoScreening),
             "1" | "salpeter" | "salpeter_screening" => Ok(Self::Salpeter),
             "2" | "extended" | "extended_screening" => Ok(Self::Extended),
             "3" | "chugunov" | "chugunov_screening" => Ok(Self::Chugunov),
@@ -286,6 +288,33 @@ pub struct WeakRateEval {
     pub dqneu_dln_t: f64,
     /// Derivative $\partial Q_\nu / \partial \ln \rho$ (in $\mathrm{MeV}$).
     pub dqneu_dln_rho: f64,
+}
+
+impl WeakRateEval {
+    /// Zero-initialized weak reaction evaluation.
+    pub const ZERO: Self = Self {
+        lambda: 0.0,
+        dlambda_dln_t: 0.0,
+        dlambda_dln_rho: 0.0,
+        q: 0.0,
+        dq_dln_t: 0.0,
+        dq_dln_rho: 0.0,
+        qneu: 0.0,
+        dqneu_dln_t: 0.0,
+        dqneu_dln_rho: 0.0,
+    };
+}
+
+/// Matches `gfortran` `max(a, b)` semantics: propagates `NaN` if either operand
+/// is `NaN`, avoiding IEEE `f64::max` swallowing.
+#[inline]
+#[must_use]
+pub(crate) fn mesa_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        a + b
+    } else {
+        a.max(b)
+    }
 }
 
 /// Error type for nuclear reaction rate (`rates`) operations.

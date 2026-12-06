@@ -10,8 +10,8 @@ use spyres_const::KEV;
 use spyres_rates::{
     compute_rev_ratio_coeff1, eval_ecapture_pair, eval_fl_epsnuc_3alf,
     eval_mui_coulomb, eval_reaclib_handle, eval_reaclib_terms, eval_vs_coulomb,
-    eval_weak_reaction_pair, eval_weaklib_one, screen_pair, set_raw_rate,
-    set_raw_rates, CoulombMuiOption, CoulombVsOption, RatesCatalog,
+    eval_weak_reaction_pair, screen_pair, set_raw_rate, set_raw_rates,
+    try_eval_weaklib_one, CoulombMuiOption, CoulombVsOption, RatesCatalog,
     ScreeningMode, TFactors, WeakRateEval, DEFAULT_REACLIB_MIN_T9,
 };
 
@@ -378,7 +378,8 @@ pub fn rates_eval_weak_table_index(
         )));
     }
     let tab = &rcat.weak_tables[idx - 1];
-    let w = eval_weaklib_one(tab, t9, l_ye_rho);
+    let w = try_eval_weaklib_one(tab, t9, l_ye_rho)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok((tab.lhs_name.clone(), tab.rhs_name.clone(), pack_weak(&w)))
 }
 

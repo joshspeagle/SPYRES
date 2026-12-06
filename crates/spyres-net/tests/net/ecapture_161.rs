@@ -418,7 +418,15 @@ fn test_eval_single_weak_blended_ecapture_matches_mesa_26_4_1_hex_with_derivs()
                 false,
                 Some((
                     &aic_special(),
-                    &coulomb_set_context(temp, rho, zbar, abar),
+                    &coulomb_set_context(
+                        temp,
+                        rho,
+                        log10(temp),
+                        log10(rho),
+                        zbar,
+                        abar,
+                        0.0,
+                    ),
                 )),
             )
             .expect("weak rate evaluation");
@@ -441,7 +449,15 @@ fn test_eval_single_weak_blended_ecapture_matches_mesa_26_4_1_hex_with_derivs()
                 false,
                 Some((
                     &aic_special(),
-                    &coulomb_set_context(temp, rho, zbar, abar),
+                    &coulomb_set_context(
+                        temp,
+                        rho,
+                        log10(temp),
+                        log10(rho),
+                        zbar,
+                        abar,
+                        0.0,
+                    ),
                 )),
             )
             .expect("weak rate evaluation");
@@ -497,8 +513,11 @@ fn test_eval_single_weak_blended_ecapture_guards_preserve_weaklib_rate() {
                     &coulomb_set_context(
                         t9 * 1.0e9,
                         ye_rho / (zbar / abar),
+                        log10(t9 * 1.0e9),
+                        log10(ye_rho / (zbar / abar)),
                         zbar,
                         abar,
+                        0.0,
                     ),
                 )),
             )
@@ -545,8 +564,11 @@ fn test_eval_single_weak_blended_ecapture_guards_preserve_weaklib_rate() {
                     &coulomb_set_context(
                         t9 * 1.0e9,
                         ye_rho / (zbar / abar),
+                        log10(t9 * 1.0e9),
+                        log10(ye_rho / (zbar / abar)),
                         zbar,
                         abar,
+                        0.0,
                     ),
                 )),
             )
@@ -643,8 +665,11 @@ fn test_wd_aic_eval_net_wires_ecapture_eta_derivs_and_fd_consistency() {
             let wk = g.weak_reaction_index[ir] - 1;
             assert!(g.weaklib_ids[wk] > 0, "{rxn_name} must use weaklib slot");
             // `get_weaklib_rates` sets the Coulomb context from the net's
-            // own `(temp, rho, zbar, abar)` (`net/private/net_eval.f90:704`).
-            let cc = coulomb_set_context(temp, rho, comp.zbar, comp.abar);
+            // own `(temp, rho, log_t, log_rho, zbar, abar, z2bar)`
+            // (`net/private/net_eval.f90:707`).
+            let cc = coulomb_set_context(
+                temp, rho, log_t, log_rho, comp.zbar, comp.abar, comp.z2bar,
+            );
             let ec = aic_special()
                 .eval_reaction(
                     &cc,

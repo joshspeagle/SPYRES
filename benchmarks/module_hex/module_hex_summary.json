@@ -160,7 +160,7 @@
       "zero_ulp_values": 3639,
       "max_ulp": 0,
       "issue": null,
-      "notes": "3,636/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 845/846 weak, 4 Coulomb, 4 Suzuki/weaklib, pycno, r3, 4 rev_c1); 3 Fermi-Dirac ecapture within 29 ULP."
+      "notes": "3,639/3,639 rates outputs at 0 ULP (all 2,763 raw rates, 12 screening, 2 weak_info, 846 weak, 4 Coulomb, 6 Suzuki/ecapture, pycno, r3, 4 rev_c1 test_rates)."
     },
     {
       "module": "neu",

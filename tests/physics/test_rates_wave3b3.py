@@ -508,3 +508,16 @@ def test_mesa_26_4_1_rates_oracles_and_rev_coeff1_match_strict() -> None:
         _, terms = _rust.rates_reaclib_terms("r_c12_ag_o16")
         assert _ulp_diff(c1_fwd, float(terms[0][4])) == 0
         npt.assert_allclose(c1_fwd + c1_inv, 0.0, rtol=0.0, atol=1e-14)
+
+        neut = chem.get_nuclide_info("neut")
+        he6 = chem.get_nuclide_info("he6")
+        c1_2n = float(
+            _rust.rates_compute_rev_ratio_coeff1(
+                [neut.w, neut.w, he4.w],
+                [neut.spin, neut.spin, he4.spin],
+                [he6.w],
+                [he6.spin],
+            )
+        )
+        _, terms_2n = _rust.rates_reaclib_terms("r_neut_neut_he4_to_he6")
+        assert _ulp_diff(c1_2n, float(terms_2n[0][4])) == 0

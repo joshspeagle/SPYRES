@@ -148,7 +148,7 @@ pub fn approx21_weak_rates<'a>(
         t9,
         ye_rho,
         false,
-    );
+    )?;
     override_special(&mut ni_ev, "ni56", "co56", ni_rxn)?;
     ratraw[idx.irn56ec] = ni_ev.lambda * weak_rate_factor;
     dratrawdt[idx.irn56ec] = 0.0;
@@ -163,7 +163,7 @@ pub fn approx21_weak_rates<'a>(
             t9,
             ye_rho,
             false,
-        );
+        )?;
         override_special(&mut co_ev, "co56", "fe56", "rco56ec_to_fe56")?;
         ratraw[idx.irco56ec] = co_ev.lambda * weak_rate_factor;
         dratrawdt[idx.irco56ec] = 0.0;

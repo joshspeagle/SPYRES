@@ -6,7 +6,7 @@ use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{CLIGHT, FINE, KEV, LN2, ME, MEV_TO_ERGS, PI};
 
-use crate::coulomb::{eval_mui_coulomb_ad, eval_vs_coulomb_ad};
+use crate::coulomb::{do_mui_coulomb, do_vs_coulomb};
 use crate::ecapture_psi::{psi_iec_and_jec, psi_iee_and_jee};
 use crate::loader::EcaptureTables;
 use crate::types::{
@@ -248,11 +248,7 @@ fn eval_ecapture_reaction(
     // `Coulomb_Info` (`eval1_weak_rate`, `net/private/net_derivs.f90:1597,
     // 1641-1642`) passes `None`: reading it would read unset memory upstream,
     // so that path is an error (`DECISIONS #43`, deferred `#894`).
-    let unset_cc = CoulombInfo {
-        zbar: 0.0,
-        gamma_e: AutoDiffReal2VarOrder1::zero(),
-        rs: AutoDiffReal2VarOrder1::zero(),
-    };
+    let unset_cc = CoulombInfo::zero();
     let cc = match cc {
         Some(cc) => cc,
         None if which_mui == CoulombMuiOption::None
@@ -270,13 +266,11 @@ fn eval_ecapture_reaction(
             )));
         }
     };
-    let mui_lhs =
-        eval_mui_coulomb_ad(which_mui, cc.gamma_e, cc.rs, cc.zbar, z_lhs);
-    let mui_rhs =
-        eval_mui_coulomb_ad(which_mui, cc.gamma_e, cc.rs, cc.zbar, z_rhs);
+    let mui_lhs = do_mui_coulomb(which_mui, cc, z_lhs);
+    let mui_rhs = do_mui_coulomb(which_mui, cc, z_rhs);
     let delta_mui = mui_lhs - mui_rhs;
     let delta_q = delta_mui * kt;
-    let vs = eval_vs_coulomb_ad(which_vs, cc.rs, z_lhs);
+    let vs = do_vs_coulomb(which_vs, cc, z_lhs);
     let f_mue = 1.0 - vs;
 
     let mut lambda_ad = AutoDiffReal2VarOrder1::zero();
@@ -364,7 +358,15 @@ fn eval_ecapture_pair_standalone(
     let (_, _, _, _, _, q_tot) = tables.pair_data(lhs_name, rhs_name)?;
     let temp = t9 * 1.0e9;
     let den = ye_rho / (zbar / abar);
-    let cc = coulomb_set_context(temp, den, zbar, abar);
+    let cc = coulomb_set_context(
+        temp,
+        den,
+        spyres_math::log10(temp),
+        spyres_math::log10(den),
+        zbar,
+        abar,
+        0.0,
+    );
     let ev = eval_ecapture_reaction(
         tables,
         which_mui,

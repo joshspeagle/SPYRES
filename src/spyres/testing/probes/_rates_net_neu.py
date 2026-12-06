@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import math
 import pathlib
 from collections.abc import Sequence
 
 import numpy as np
 
-from spyres import _rust, chem, eos, net
+from spyres import _rust, chem, constants, eos, net
 from spyres.testing.probes import _hex_helpers
 
 
@@ -245,6 +246,15 @@ def _probe_rates(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     )
     ulps.append(_hex_helpers.ulp_distance(r3_val, rows[3680]["raw_bits_hex"]))
 
+    # Records 3681..=3684 come from `rates/test/src/test_rates.f90:366-368`,
+    # which forms `log(c) + inv_exp * log(fac)` (1 ULP from runtime
+    # `reaclib_support.f90:217-257` `log(c * fac**inv_exp)` when `inv_exp==2`).
+    denom_fac = (
+        2.0 * constants.PI * constants.HBAR * constants.HBAR * constants.AVO
+    )
+    fac_test_rates = (
+        _rust.pow(1.0e9 * constants.BOLTZM / denom_fac, 1.5) / constants.AVO
+    )
     for j, (ins, outs) in enumerate(
         (
             (("neut", "neut", "he4"), ("he6",)),
@@ -255,12 +265,14 @@ def _probe_rates(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     ):
         in_i = [chem.get_nuclide_info(s) for s in ins]
         out_i = [chem.get_nuclide_info(s) for s in outs]
-        c1_v = _rust.rates_compute_rev_ratio_coeff1(
-            [x.w for x in in_i],
-            [x.spin for x in in_i],
-            [x.w for x in out_i],
-            [x.spin for x in out_i],
-        )
+        m_in = math.prod(x.w for x in in_i)
+        m_out = math.prod(x.w for x in out_i)
+        g_in = math.prod(2.0 * x.spin + 1.0 for x in in_i)
+        g_out = math.prod(2.0 * x.spin + 1.0 for x in out_i)
+        c1_v = _rust.crmath_log(_rust.pow(m_in / m_out, 1.5) * (g_in / g_out))
+        inv_exp = len(in_i) - len(out_i)
+        if inv_exp != 0:
+            c1_v += inv_exp * _rust.crmath_log(fac_test_rates)
         ulps.append(
             _hex_helpers.ulp_distance(c1_v, rows[3681 + j]["raw_bits_hex"])
         )
@@ -272,9 +284,9 @@ def _probe_rates(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         zeros,
         max_u,
         (
-            "3,636/3,639 rates outputs at 0 ULP (all 2,763 raw rates, "
-            "12 screening, 845/846 weak, 4 Coulomb, 4 Suzuki/weaklib, "
-            "pycno, r3, 4 rev_c1); 3 Fermi-Dirac ecapture within 29 ULP."
+            "3,639/3,639 rates outputs at 0 ULP (all 2,763 raw rates, "
+            "12 screening, 2 weak_info, 846 weak, 4 Coulomb, "
+            "6 Suzuki/ecapture, pycno, r3, 4 rev_c1 test_rates)."
         ),
     )
 
