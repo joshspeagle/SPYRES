@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'gyre' (merged by merge_registries).
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/util_m.fypp"
+routine = "check_log_level"
+parent = ""
+category = "debug"
+reason = "Queries module-global log_level_m to gate optional diagnostic printing; unnecessary without global Fortran logger state."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/util_m.fypp"
+routine = "set_log_level"
+parent = ""
+category = "debug"
+reason = "Sets global Fortran module variable log_level_m for stdout/stderr diagnostic logging ('DEBUG'/'INFO'/'WARN'); spyres-gyre does not maintain mutable module-global logger state."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/include/forum.inc"
+routine = "reallocate_${suffix}$_${rank}$_"
+parent = ""
+first = 133
+last = 172
+category = "fortran_mem"
+reason = "Fortran allocatable array resize template using LBOUND/UBOUND slicing and MOVE_ALLOC; superseded by Rust Vec::resize / reallocation."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/include/forum.inc"
+routine = "reallocate_${suffix}$_${rank}$_"
+parent = ""
+first = 188
+last = 221
+category = "fortran_mem"
+reason = "Fortran allocatable array resize template using LBOUND/UBOUND slicing and MOVE_ALLOC; superseded by Rust Vec::resize / reallocation."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "c_f_len_arr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING C_NULL_CHAR length scan on character(C_CHAR) assumed-size arrays; unnecessary for native Rust UTF-8 &str/String."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "c_f_len_ptr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING C_PTR/C_F_POINTER null-terminated C string length scan; unnecessary for native Rust &str/String."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "c_f_string_arr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING conversion from character(C_CHAR) array to allocatable Fortran character(:); unnecessary for native Rust &str/String."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "c_f_string_ptr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING conversion from C_PTR null-terminated string to allocatable Fortran character(:); unnecessary for native Rust &str/String."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "f_c_string_arr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING conversion from Fortran character(*) into caller-allocated character(C_CHAR) buffer with C_NULL_CHAR; unnecessary in pure Rust."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
+routine = "f_c_string_ptr_"
+parent = ""
+category = "fortran_mem"
+reason = "ISO_C_BINDING conversion from Fortran character(*) via C_F_POINTER into caller-allocated C_PTR buffer with C_NULL_CHAR; unnecessary in pure Rust."
+
+[[na]]
+upstream_path = "gyre/gyre/src/lib/gyre_mesa_m.fypp"
+routine = "final"
+parent = ""
+category = "fortran_mem"
+reason = "Deallocates global `ml_m` pointer and parameter allocatable arrays (`md_p`, `os_p`, `rt_p`, `nm_p`, `gr_p`, `sc_p`); superseded by Rust ownership and `Drop` on `GyreMesa`."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "set_zero_"
+parent = "read_gsm_data"
+category = "fortran_mem"
+reason = "Contained Fortran allocatable array zero-initialization helper (allocate(x(n)); x = 0._RD) inside read_gsm_data; replaced by vec![0.0; n]."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/hdf_writer_m.fypp"
+routine = "final"
+parent = ""
+category = "fortran_mem"
+reason = "Explicit Fortran HDF5 resource destructor (call this%hi%final()); replaced by Rust RAII Drop."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "dW_dx"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "final"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "freq"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "get_modes"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "grid"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "init"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "read_model"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "set_constant_c_"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "set_constant_r_"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "set_model"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "xi_h"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
+routine = "xi_r"
+parent = ""
+category = "stub"
+reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."

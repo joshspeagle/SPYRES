@@ -11,23 +11,23 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 | :--- | ---: | ---: |
 | Inventory Files | 246 | 1,061 |
 | Total Routines | 2,588 | 7,997 |
-| Full Routines | 800 | 1,878 |
-| Partial Routines | 602 | 1,541 |
+| Full Routines | 800 | 1,689 |
+| Partial Routines | 602 | 1,733 |
 | Deferred-Scope Routines | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
-| Out-of-Scope N/A Routines | 109 | 815 |
-| Not Yet Mapped Routines | 1,077 | 3,525 |
-| Routines With Oracle Provenance (`exact` / `print`) | 15 / 11 | 104 / 75 |
-| Full Routines (% excl. N/A and Deferred) | 32.3% | 27.0% |
+| Out-of-Scope N/A Routines | 109 | 872 |
+| Not Yet Mapped Routines | 1,077 | 3,465 |
+| Routines With Oracle Provenance (`exact` / `print`) | 15 / 11 | 73 / 75 |
+| Full Routines (% excl. N/A and Deferred) | 32.3% | 24.5% |
 | Open `[Parity]` Issues (module-attributed) | 71 | 138 (of 170) |
 | Rust Line Coverage (2026-12-05) | 83.9% (88,688/105,647) | 84.7% (164,273/194,024) |
 | Python Statement Coverage (2026-12-05) | 91.8% (1,758/1,916) | 90.8% (18,582/20,468) |
 | Upstream Lines | 144,952 | 480,702 |
-| Lines in Full Routines | 39,420 | 75,716 |
-| Lines in Partial Routines | 50,921 | 113,125 |
+| Lines in Full Routines | 39,420 | 63,529 |
+| Lines in Partial Routines | 50,921 | 126,843 |
 | Lines in Deferred-Scope Routines | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) |
-| Lines in Out-of-Scope N/A Routines | 2,576 | 30,564 |
-| Lines in Not Yet Mapped Routines | 30,417 | 140,347 |
-| Lines Full (% excl. N/A and Deferred) | 27.7% | 18.4% |
+| Lines in Out-of-Scope N/A Routines | 2,576 | 32,171 |
+| Lines in Not Yet Mapped Routines | 30,417 | 137,209 |
+| Lines Full (% excl. N/A and Deferred) | 27.7% | 15.5% |
 
 ## Per-Module Routine Scorecard
 
@@ -58,12 +58,12 @@ Open `[Parity]` counts come from [`github_snapshot.json`](https://github.com/jos
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 51.4% | 1 | 90.6% (1,519/1,676) | 100.0% (178/178) |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 0.0% | 0 | 100.0% (19/19) | 100.0% (107/107) |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 15.5% | 1 | 73.7% (2,272/3,084) | 83.5% (873/1,045) |
-| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 48 / 0 | 20.1% | 1 | 86.0% (8,933/10,385) | - |
-| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 16.3% | 4 | 81.1% (5,110/6,300) | - |
+| `gyre` | 171 | 983 | 37 | 247 | 0 | 25 | 674 | 17 / 0 | 3.9% | 1 | 86.0% (8,933/10,385) | - |
+| `adipls` | 133 | 221 | 8 | 40 | 0 | 32 | 141 | 0 / 0 | 4.2% | 4 | 81.1% (5,110/6,300) | - |
 | `stella` | 109 | 238 | 0 | 0 | 238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 0 / 0 | 0.0% | 0 | - | - |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 0.0% | 0 | - | 90.1% (4,037/4,482) |
 | **Core Engine Subtotal** | **246** | **2,588** | **800** | **602** | **0** | **109** | **1,077** | **15 / 11** | **32.3%** | **71** | **83.9% (88,688/105,647)** | **91.8% (1,758/1,916)** |
-| **All 26 Modules Total** | **1,061** | **7,997** | **1,878** | **1,541** | **238** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **815** | **3,525** | **104 / 75** | **27.0%** | **138** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
+| **All 26 Modules Total** | **1,061** | **7,997** | **1,689** | **1,733** | **238** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **872** | **3,465** | **73 / 75** | **24.5%** | **138** | **84.7% (164,273/194,024)** | **90.8% (18,582/20,468)** |
 
 ## Per-Module Line-Weighted Breakdown
 
@@ -93,12 +93,12 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | `math` | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% |
 | `const` | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% |
 | `utils` | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 11.8% |
-| `gyre` | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% |
-| `adipls` | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% |
+| `gyre` | 55,708 | 750 | 12,048 | 0 | 435 | 27,508 | 14,967 | 1.4% |
+| `adipls` | 30,923 | 570 | 10,450 | 0 | 1,172 | 18,572 | 159 | 1.9% |
 | `stella` | 45,351 | 0 | 0 | 39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | 0 | 0 | 5,635 | 0.0% |
 | `plotting` | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% |
 | **Core Engine Subtotal** | **144,952** | **39,420** | **50,921** | **0** | **2,576** | **30,417** | **21,618** | **27.7%** |
-| **All 26 Modules Total** | **480,702** | **75,716** | **113,125** | **39,716** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **30,564** | **140,347** | **81,234** | **18.4%** |
+| **All 26 Modules Total** | **480,702** | **63,529** | **126,843** | **39,716** ([#172](https://github.com/joshspeagle/SPYRES/issues/172)) | **32,171** | **137,209** | **81,234** | **15.5%** |
 
 ## Coverage, Provenance & Known-Gaps Snapshot
 

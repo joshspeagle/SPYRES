@@ -80,7 +80,7 @@ flowchart TB
     subgraph Bundled_codes_and_plotting["Bundled codes and plotting"]
         direction TB
         gyre["<b>gyre</b><br/>0% ported<br/>47% started"]:::started
-        adipls["<b>adipls</b><br/>0% ported<br/>33% started"]:::started
+        adipls["<b>adipls</b><br/>0% ported<br/>40% started"]:::started
         stella["<b>stella</b><br/>0% ported<br/>0% started"]:::absent
         plotting["<b>plotting</b><br/>0% ported<br/>0% started"]:::absent
     end
@@ -122,9 +122,9 @@ Colour: green = at least half ported; yellow = at least half started; pale = sta
 | `star` | `███████▒▒▒▒▒▒▒▒▒▒░░░` | 36% | 86% | 120,509 |
 | `binary` | `████▒▒▒▒▒▒▒▒▒▒▒░░░░░` | 19% | 75% | 11,638 |
 | `astero` | `▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░` | 0% | 72% | 7,935 |
-| **Bundled codes and plotting** | `▒▒▒▒░░░░░░░░░░░░░░░░` | 0% | 20% | 184,480 |
+| **Bundled codes and plotting** | `▒▒▒▒░░░░░░░░░░░░░░░░` | 0% | 21% | 184,480 |
 | `gyre` | `▒▒▒▒▒▒▒▒▒░░░░░░░░░░░` | 0% | 47% | 55,708 |
-| `adipls` | `▒▒▒▒▒▒▒░░░░░░░░░░░░░` | 0% | 33% | 30,923 |
+| `adipls` | `▒▒▒▒▒▒▒▒░░░░░░░░░░░░` | 0% | 40% | 30,923 |
 | `stella` | `░░░░░░░░░░░░░░░░░░░░` | 0% | 0% | 62,117 |
 | `plotting` | `░░░░░░░░░░░░░░░░░░░░` | 0% | 0% | 35,732 |
 

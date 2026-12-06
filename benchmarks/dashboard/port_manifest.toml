@@ -333,8 +333,12 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/parser.rs"]
+routine_map_partial = ["srdist"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), omitting ofiles unit I/O and mesh redistribution execution."
+[files.routine_map]
+"srdist" = "crates/spyres-adipls/src/parser.rs::parse_redistrb_pruned_in+parse_redistrb_pruned_file+apply_srdist_presets"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
@@ -399,7 +403,8 @@ upstream_lines = 34
 upstream_sha256 = "23792f12cf5f71db8be5b89c8bc9bed283b83b6dab58d9e30b95536f55ae35b2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`danorm.d.f:1-32`)."
+routine_map_partial = ["danorm"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`danorm.d.f:1-32`)."
 [files.routine_map]
 "danorm" = "crates/spyres-adipls/src/rhs.rs::danorm"
 
@@ -502,7 +507,8 @@ upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`kiner.n.d.f:1-85`)."
+routine_map_partial = ["kiner"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine mapped as partial (`kiner.n.d.f:1-85`; delegates to partial gensr::{vinta,lir} and diverges on nn=1/iekinr=1 and non-monotonic x early return, #1175)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 
@@ -521,7 +527,8 @@ upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`mchcff.d.f:1-149`)."
+routine_map_partial = ["mchcf1", "mchcff"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`mchcff.d.f:1-149`)."
 [files.routine_map]
 "mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
 "mchcff" = "crates/spyres-adipls/src/solve.rs::mchcff"
@@ -569,7 +576,8 @@ upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`order.d.f:1-293`)."
+routine_map_partial = ["order"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`order.d.f:1-293`)."
 [files.routine_map]
 "order" = "crates/spyres-adipls/src/solve.rs::order"
 
@@ -604,7 +612,8 @@ upstream_lines = 195
 upstream_sha256 = "95b534e7c190f7b1a1b4292ff84dca0c1f139fb3d061a6f7379a61cb2d290910"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
+routine_map_partial = ["res_adimod"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
 [files.routine_map]
 "res_adimod" = "crates/spyres-adipls/src/rhs.rs::res_adimod"
 
@@ -613,8 +622,12 @@ upstream_path = "adipls/adipack.c/adipls/res_adipar.c.d.f"
 module = "adipls"
 upstream_lines = 91
 upstream_sha256 = "229cf1b8079553438b64740fdc96eb7ab284c71dc17243d525958c55e6038a58"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/controls.rs"]
+routine_map_partial = ["res_adipar"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Partial port: controls.rs::{CadrParam,CadiParam,CoutptKernelControls,AdiplsControlState}::from_input snapshots i_param==1 inputs from AdiplsInput, omitting i_param==2 global mutation and istdpr diagnostics."
+[files.routine_map]
+"res_adipar" = "crates/spyres-adipls/src/controls.rs::CadrParam::from_input+CadiParam::from_input+CoutptKernelControls::from_input+AdiplsControlState::from_input"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/rotker.c.d.f"
@@ -631,7 +644,8 @@ upstream_lines = 68
 upstream_sha256 = "eeabdcc66e89e94369731a81e298996c3f52d030f834116331b94dad0b17cfb4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`rsnfit.n.d.f:1-68`)."
+routine_map_partial = ["rsnfit"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`rsnfit.n.d.f:1-68`)."
 [files.routine_map]
 "rsnfit" = "crates/spyres-adipls/src/solve.rs::rsnfit"
 
@@ -661,7 +675,8 @@ upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
+routine_map_partial = ["setbcs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
 
@@ -672,7 +687,8 @@ upstream_lines = 150
 upstream_sha256 = "09adeb6de6af1f3a5c02cb6d100986af3c13cad4aa255dd09154edeabac70ef3"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
+routine_map_partial = ["setobs_st"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
 [files.routine_map]
 "setobs_st" = "crates/spyres-adipls/src/postproc.rs::setobs_st"
 
@@ -702,10 +718,11 @@ upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`setups_adi.c.d.f:1-90`); `sp_radial_eps` factors out ADIPLS's `el <= 1e-6` radial threshold check documented in `rhs.rs`."
+routine_map_partial = ["leqdet", "setups_adi"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
-"setups_adi" = "crates/spyres-adipls/src/rhs.rs::setups_adi+sp_radial_eps"
+"setups_adi" = "crates/spyres-adipls/src/rhs.rs::setups_adi"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/shtint.c.d.f"
@@ -714,7 +731,8 @@ upstream_lines = 235
 upstream_sha256 = "43e4e4aa832cbb2dbf1b6b7452f812bee82b35ea181928f226285f93b74a7f95"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`shtint.c.d.f:1-235`)."
+routine_map_partial = ["shtint"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`shtint.c.d.f:1-235`)."
 [files.routine_map]
 "shtint" = "crates/spyres-adipls/src/solve.rs::shtint"
 
@@ -737,7 +755,8 @@ upstream_lines = 114
 upstream_sha256 = "aefa593c6171f9de4700fd675b72d33f87636495bf563f09118701f81e049112"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
+routine_map_partial = ["sigitc"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
 [files.routine_map]
 "sigitc" = "crates/spyres-adipls/src/solve.rs::sigitc"
 
@@ -748,7 +767,8 @@ upstream_lines = 243
 upstream_sha256 = "ce3080274932cf9bcb5f4fedfc64af1c8b6e9c22aed08482de029066c8e58fe2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
+routine_map_partial = ["sigitr"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
 [files.routine_map]
 "sigitr" = "crates/spyres-adipls/src/solve.rs::sigitr"
 
@@ -783,7 +803,8 @@ upstream_lines = 480
 upstream_sha256 = "f1dcc729a29784b65d8007d5a03396608c3d0cb50db14b26c9bb0f7ea88ac9d4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
+routine_map_partial = ["sigscn"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
 [files.routine_map]
 "signw_pg" = "crates/spyres-adipls/src/solve.rs::signw_pg"
 "sigscn" = "crates/spyres-adipls/src/solve.rs::sigscn"
@@ -815,7 +836,8 @@ upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`stevft.n.d.f:1-152`)."
+routine_map_partial = ["stevft"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`stevft.n.d.f:1-152`)."
 [files.routine_map]
 "stevft" = "crates/spyres-adipls/src/solve.rs::stevft"
 
@@ -834,7 +856,8 @@ upstream_lines = 96
 upstream_sha256 = "0215fc0a5f8a456f21bee8c11f3ea8f3bbcfe31e8b505e23b7c96710b2abc4f2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`takata.d.f:1-96`)."
+routine_map_partial = ["takata"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`takata.d.f:1-96`)."
 [files.routine_map]
 "takata" = "crates/spyres-adipls/src/solve.rs::takata"
 
@@ -869,7 +892,8 @@ upstream_lines = 427
 upstream_sha256 = "51a2cc3bb8200607b322230ed470e81031488fbad2cd8be112075dda61e8011a"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
+routine_map_partial = ["varfrq"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
 [files.routine_map]
 "varfrq" = "crates/spyres-adipls/src/postproc.rs::varfrq+varfrq_with_observer+vintk_rows_3"
 
@@ -891,7 +915,8 @@ upstream_lines = 96
 upstream_sha256 = "a7be4be7df7f8715accc26d16384e99e5d8063dc94cae6f10fc3d362afacc223"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`aramax.d.f:1-96`)."
+routine_map_partial = ["aramax"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`aramax.d.f:1-96`)."
 [files.routine_map]
 "aramax" = "crates/spyres-adipls/src/gensr.rs::aramax"
 
@@ -926,7 +951,8 @@ upstream_lines = 234
 upstream_sha256 = "190a341bd2679a8efa5b8396692041a6cc006f990f390ac93a22346487f83496"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`."
+routine_map_partial = ["derive"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`."
 [files.routine_map]
 "derive" = "crates/spyres-adipls/src/gensr.rs::derive+deriv2+derive_impl+endpoint_deriv1"
 
@@ -937,7 +963,8 @@ upstream_lines = 193
 upstream_sha256 = "cde104cc49c952d299c2c356386adacfe729c257041ef257b50c0c1f0e1cbbee"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`derivk.new.d.f:1-193`)."
+routine_map_partial = ["derivk"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`derivk.new.d.f:1-193`)."
 [files.routine_map]
 "derivk" = "crates/spyres-adipls/src/gensr.rs::derivk"
 
@@ -996,7 +1023,8 @@ upstream_lines = 230
 upstream_sha256 = "5c5f243568b0c529ab8046426fc7d87b6dc168755c6ea29c19b77970a16d1ed0"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`leq.d.f:1-230`)."
+routine_map_partial = ["leq", "leqsd"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`leq.d.f:1-230`)."
 [files.routine_map]
 "leq" = "crates/spyres-adipls/src/gensr.rs::leq"
 "leqsd" = "crates/spyres-adipls/src/gensr.rs::leqsd"
@@ -1016,7 +1044,8 @@ upstream_lines = 259
 upstream_sha256 = "d859b1c1222f16fc83b10a502ce6854da7121bda6cef2e74a36fbf1cd4a76a9f"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator."
+routine_map_partial = ["lininh4"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator."
 [files.routine_map]
 "lininh4" = "crates/spyres-adipls/src/gensr.rs::lininh4"
 
@@ -1027,7 +1056,8 @@ upstream_lines = 167
 upstream_sha256 = "e7fc1a6509106447953c53cc15ea4209581b897d11d428a7c64cec1e294aa785"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`."
+routine_map_partial = ["lir"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`."
 [files.routine_map]
 "lir" = "crates/spyres-adipls/src/gensr.rs::lir+lir1+lir_impl"
 
@@ -1180,7 +1210,8 @@ upstream_lines = 134
 upstream_sha256 = "79dc6040bec999e657ec91f831425d7b6141cb118036f18568405d3f75b22dec"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`vinta.d.f:1-134`)."
+routine_map_partial = ["vinta"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`vinta.d.f:1-134`)."
 [files.routine_map]
 "vinta" = "crates/spyres-adipls/src/gensr.rs::vinta"
 
@@ -1191,7 +1222,8 @@ upstream_lines = 182
 upstream_sha256 = "41780484a9c9019c6426e046cd1b9a05f91d9c02e91dd4519fc49413367bdd75"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`."
+routine_map_partial = ["vintk"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`."
 [files.routine_map]
 "vintk" = "crates/spyres-adipls/src/gensr.rs::vintk"
 
@@ -1202,7 +1234,8 @@ upstream_lines = 23
 upstream_sha256 = "b7a15ef8cfadd993dc951950b53bb3d3939aaf60f7ff344f41373304502e67cf"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`zero.d.f:1-23`)."
+routine_map_partial = ["zero"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`zero.d.f:1-23`)."
 [files.routine_map]
 "zero" = "crates/spyres-adipls/src/gensr.rs::zero"
 
@@ -3976,8 +4009,8 @@ upstream_lines = 903
 upstream_sha256 = "96ccf95d84360060ab52cdfe8e9305fd707c8d9166375dc25c1cf09c9b96aa8a"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_bound_t_", "build_o", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). AdBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM/JCD outer boundaries (with vacuum fallback on other outer types when ml.is_vacuum(pt_o)); non-vacuum DZIEM/ISOTHERMAL/UNNO/GAMMA1/GAMMA2 (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_gamma1_o_, build_gamma2_o_) are unported."
+routine_map_partial = ["ad_bound_t_", "build_i", "build_jcd_o_", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_h_i_", "build_zero_r_i_", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). AdBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM/JCD outer boundaries (with vacuum fallback on other outer types when ml.is_vacuum(pt_o)); non-vacuum DZIEM/ISOTHERMAL/UNNO/GAMMA1/GAMMA2 (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_gamma1_o_, build_gamma2_o_) are unported."
 [files.routine_map]
 "ad_bound_t_" = "crates/spyres-gyre/src/ad.rs::AdBound::new"
 "build_i" = "crates/spyres-gyre/src/ad.rs::build_i"
@@ -3996,8 +4029,8 @@ upstream_lines = 262
 upstream_sha256 = "3df92eb0784d9760d3ebda7ae1d42f017e604b84c67ddc36320e1e7e7e8c77b3"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_bvp_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported."
+routine_map_partial = ["ad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported."
 [files.routine_map]
 "ad_bvp_t_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/ad.rs::ad_wave_hom"
@@ -4010,7 +4043,8 @@ upstream_lines = 134
 upstream_sha256 = "427eef14da408a555bb00eb280cdb0d3aaf801fca72103cdb64839a3b149c1f2"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). AdDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary AdMatch; remaining diff schemes return Unported."
+routine_map_partial = ["ad_diff_t_", "build"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). AdDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary AdMatch; remaining diff schemes return Unported."
 [files.routine_map]
 "ad_diff_t_" = "crates/spyres-gyre/src/ad.rs::AdDiff::new"
 "build" = "crates/spyres-gyre/src/ad.rs::AdDiff::build"
@@ -4022,7 +4056,8 @@ upstream_lines = 271
 upstream_sha256 = "e4a87270b84202fd9d00539ee557a42d080e2e94539da2033161f65e43e5770b"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Full 4x4 adiabatic ODE system (AdEqns) in GYRE canonical variables (OSC and EXP time_factor)."
+routine_map_partial = ["A", "ad_eqns_t_", "stencil", "xA"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Full 4x4 adiabatic ODE system (AdEqns) in GYRE canonical variables (OSC and EXP time_factor)."
 [files.routine_map]
 "A" = "crates/spyres-gyre/src/ad.rs::a"
 "ad_eqns_t_" = "crates/spyres-gyre/src/ad.rs::AdEqns::new"
@@ -4036,7 +4071,8 @@ upstream_lines = 222
 upstream_sha256 = "76b56da71f1b12a71d2d806c6f50fd2ec847b8976cae9e818ed68d71cd09e497"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). AdMatch segment-boundary match conditions (4x4 continuous y_1, y_3 and jump in y_2, y_4)."
+routine_map_partial = ["ad_match_t_", "build", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). AdMatch segment-boundary match conditions (4x4 continuous y_1, y_3 and jump in y_2, y_4)."
 [files.routine_map]
 "ad_match_t_" = "crates/spyres-gyre/src/ad.rs::AdMatch::new"
 "build" = "crates/spyres-gyre/src/ad.rs::AdMatch::build"
@@ -4049,8 +4085,8 @@ upstream_lines = 1039
 upstream_sha256 = "b5ec9d74da6b0797b8f0e6d995007072869d33f54b750e42a7654da23914a721"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["G_", "H_", "ad_trans_t_", "dH_", "trans_cond", "trans_eqns", "trans_vars"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). AdTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: full stencil, G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch only JCD_SET (DZIEM/MIX/LAGP unported); trans_eqns and trans_cond implement from=.TRUE. only (from=.FALSE. absent/abort); trans_vars implements from=.FALSE. only."
+routine_map_partial = ["G_", "G_jcd_", "H_", "H_jcd_", "ad_trans_t_", "dH_", "dH_jcd_", "stencil", "trans_cond", "trans_eqns", "trans_vars"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). AdTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: full stencil, G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch only JCD_SET (DZIEM/MIX/LAGP unported); trans_eqns and trans_cond implement from=.TRUE. only (from=.FALSE. absent/abort); trans_vars implements from=.FALSE. only."
 [files.routine_map]
 "G_" = "crates/spyres-gyre/src/ad.rs::g_jcd"
 "G_jcd_" = "crates/spyres-gyre/src/ad.rs::g_jcd"
@@ -4079,8 +4115,8 @@ upstream_lines = 330
 upstream_sha256 = "0ed1c6502d3dc42716e722b5a524b18f86844ba5e68f0be374349c5854bbf4e6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["bvp_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_ are unported."
+routine_map_partial = ["build_${S}$_", "bvp_${S}$_", "det_${S}$_", "factor_${S}$_", "soln_vec_hom_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_ are unported."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::build"
 "bvp_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
@@ -4095,7 +4131,8 @@ upstream_lines = 298
 upstream_sha256 = "7d33867854e3a2646443a9608d3f6d411ffa92e3aceb7b0aa5be2ed04c545008"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/rad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). atmos_chi_r shared by RadBound and AdBound JCD outer boundaries; eval_atmos_coeffs_isothrm inlined in both RadBound::new (rad.rs) and AdBound::new (ad.rs). atmos_chi_c_, eval_atmos_cutoff_freqs, and eval_atmos_coeffs_unno are unported."
+routine_map_partial = ["atmos_chi_r_", "eval_atmos_coeffs_isothrm"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). atmos_chi_r shared by RadBound and AdBound JCD outer boundaries; eval_atmos_coeffs_isothrm inlined in both RadBound::new (rad.rs) and AdBound::new (ad.rs). atmos_chi_c_, eval_atmos_cutoff_freqs, and eval_atmos_coeffs_unno are unported."
 [files.routine_map]
 "atmos_chi_r_" = "crates/spyres-gyre/src/rad.rs::atmos_chi_r"
 "eval_atmos_coeffs_isothrm" = "crates/spyres-gyre/src/rad.rs::RadBound::new"
@@ -4107,7 +4144,8 @@ upstream_lines = 188
 upstream_sha256 = "13d3d84a7acb520feb0d06b637a046ade9e4d718f747d9e7dc9b33bdbd0846ee"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/constants.rs", "crates/spyres-gyre/src/mesa.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Physical/GYRE_DIR constant setters in constants.rs (delegated from mesa.rs::set_constant and set_constant_str); read_constants is unported (GyreConstants::new folds forum/const_m defaults)."
+routine_map_partial = ["set_constant_c_", "set_constant_r_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Physical/GYRE_DIR constant setters in constants.rs (delegated from mesa.rs::set_constant and set_constant_str); read_constants is unported (GyreConstants::new folds forum/const_m defaults)."
 [files.routine_map]
 "set_constant_c_" = "crates/spyres-gyre/src/constants.rs::set_char"
 "set_constant_r_" = "crates/spyres-gyre/src/constants.rs::set_real"
@@ -4119,10 +4157,11 @@ upstream_lines = 248
 upstream_sha256 = "63fb4f2bc3b99274f7c7704bdcfa0d4438a2b5de0d29785be4bb0348e7ea47fc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["freq_scale_context_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). freq_scale supports ACOUSTIC_DELTA/GRAVITY_DELTA/UPPER_DELTA/LOWER_DELTA; ROSSBY_I/ROSSBY_O/ACOUSTIC_CUTOFF/GRAVITY_CUTOFF and COROT_I/COROT_O (freq_shift returns 0 for INERTIAL only and Unported for COROT_*) are unported."
+routine_map_partial = ["freq_scale_context_", "freq_shift_context_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). freq_scale supports ACOUSTIC_DELTA/GRAVITY_DELTA/UPPER_DELTA/LOWER_DELTA; ROSSBY_I/ROSSBY_O/ACOUSTIC_CUTOFF/GRAVITY_CUTOFF and COROT_I/COROT_O (freq_shift returns 0 for INERTIAL only and Unported for COROT_*) are unported."
 [files.routine_map]
 "freq_scale_context_" = "crates/spyres-gyre/src/context.rs::freq_scale"
+"freq_shift_context_" = "crates/spyres-gyre/src/context.rs::freq_shift"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/freq_m.fypp"
@@ -4131,8 +4170,8 @@ upstream_lines = 160
 upstream_sha256 = "f6ba267eef8c082958418daae8772355e222210a2988657e3bc008b7a0b688f4"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["freq_scale_model_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Model-level HZ/UHZ/RAD_PER_SEC/CYC_PER_DAY/NONE/CRITICAL scaling in Context::freq_scale; freq_scale_parfaitd_model_ is unported."
+routine_map_partial = ["freq_scale_", "freq_scale_evol_model_", "freq_scale_model_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Model-level HZ/UHZ/RAD_PER_SEC/CYC_PER_DAY/NONE/CRITICAL scaling in Context::freq_scale; freq_scale_parfaitd_model_ is unported."
 [files.routine_map]
 "freq_scale_" = "crates/spyres-gyre/src/context.rs::freq_scale"
 "freq_scale_evol_model_" = "crates/spyres-gyre/src/context.rs::freq_scale"
@@ -4153,7 +4192,8 @@ upstream_lines = 393
 upstream_sha256 = "f4334c372b4170c6df53330727265de57577df2fbd7096f60e53be59d4524e07"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Comma-delimited tag-list splitting ported for select_par_v; remaining 7 string utilities are unported."
+routine_map_partial = ["split_list"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Comma-delimited tag-list splitting ported for select_par_v; remaining 7 string utilities are unported."
 [files.routine_map]
 "split_list" = "crates/spyres-gyre/src/par.rs::split_list"
 
@@ -4185,8 +4225,8 @@ upstream_lines = 571
 upstream_sha256 = "cc633a8baea015a3cdf159437b1aec168bbfc208f28e32835eacd3bf4f757b9d"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["${N}$_${S}$_", "Omega_rot", "context_t_", "l_e_c_", "lambda_c_", "omega_c_c_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Context supports NULL Coriolis, MODEL Omega_rot_source, MODEL deps_source, and complex_lambda=.FALSE.; omega_c_c_ omits optional use_omega_r, and UNIFORM/FILE sources, complex_lambda=.TRUE., set_Omega_rot, and file deps readers return Unported or are omitted; model/point_i/point_o are pub fields."
+routine_map_partial = ["${N}$_${S}$_", "Omega_rot", "context_t_", "l_e_c_", "l_e_r_", "lambda_c_", "lambda_r_", "omega_c_c_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Context supports NULL Coriolis, MODEL Omega_rot_source, MODEL deps_source, and complex_lambda=.FALSE.; omega_c_c_ omits optional use_omega_r, and UNIFORM/FILE sources, complex_lambda=.TRUE., set_Omega_rot, and file deps readers return Unported or are omitted; model/point_i/point_o are pub fields."
 [files.routine_map]
 "${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::eps_rho_c+eps_t_c"
 "Omega_rot" = "crates/spyres-gyre/src/context.rs::omega_rot"
@@ -4213,8 +4253,8 @@ upstream_lines = 391
 upstream_sha256 = "4898184baafbbdaea20f15d69b3668dd8502644b11b4c5a2ce963f405b312d3b"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_${S}$_", "build_GL4_${S}$_", "build_irk_${S}$_", "colloc_diff_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Rule A full for build_GL2_${S}$_ (real in rad.rs::colloc_gl2_build; complex inline in nad.rs::NadDiff::build); Rule A partial for build/build_GL4/build_irk/colloc_diff (complex GL4 and build_GL6_${S}$_ are unported)."
+routine_map_partial = ["build_${S}$_", "build_GL2_${S}$_", "build_GL4_${S}$_", "build_irk_${S}$_", "colloc_diff_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Rule A full for build_GL2_${S}$_ (real in rad.rs::colloc_gl2_build; complex inline in nad.rs::NadDiff::build); Rule A partial for build/build_GL4/build_irk/colloc_diff (complex GL4 and build_GL6_${S}$_ are unported)."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl2_build+colloc_gl4_build"
 "build_GL2_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl2_build"
@@ -4257,8 +4297,8 @@ upstream_lines = 358
 upstream_sha256 = "063135d0699a8c6302676a41b92addab98c2ffd6766ebf819427322b53b22e66"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_${S}$_", "magnus_diff_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Rule A full for dOmega_GL2_${S}$_ across AdDiff/RadDiff::build (rt) and NadDiff::build (ct); Rule A partial for build/magnus_diff (GL4/GL6 and dOmega_GL{4,6}_${S}$_ return Unported)."
+routine_map_partial = ["build_${S}$_", "dOmega_GL2_${S}$_", "magnus_diff_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Rule A full for dOmega_GL2_${S}$_ across AdDiff/RadDiff::build (rt) and NadDiff::build (ct); Rule A partial for build/magnus_diff (GL4/GL6 and dOmega_GL{4,6}_${S}$_ return Unported)."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/magnus.rs::magnus_build_r+magnus_build_c+magnus_blocks"
 "dOmega_GL2_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdDiff::build"
@@ -4287,7 +4327,8 @@ upstream_lines = 921
 upstream_sha256 = "781df1821132ba6031823fc119f5977691e35ba874c65f20eeb5699e36ba6a18"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_complex.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*)."
+routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "scale_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_complex.rs::abs"
 "cmplx_" = "crates/spyres-gyre/src/ext_complex.rs::to_cplx"
@@ -4329,8 +4370,8 @@ upstream_lines = 810
 upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd0f7"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
-routine_map_partial = ["op_${N}$_rx_r_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Extended-range real arithmetic (ExtR). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate)."
+routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_${N}$_rx_r_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "scale_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range real arithmetic (ExtR). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"
@@ -4604,21 +4645,22 @@ upstream_lines = 466
 upstream_sha256 = "3220c562cc4a1187e1e95de2e697c06fdcb2ca7fc2e51a883b19efe5b0b94979"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). All 13 grid_t constructors and segment/point query methods are ported."
+routine_map_partial = ["grid_t_nest_", "grid_t_split_", "grid_t_x_", "pt_x", "s_x"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). All 13 grid_t constructors and segment/point query methods are ported."
 [files.routine_map]
-"grid_t_nest_" = "crates/spyres-gyre/src/grid.rs::nest"
-"grid_t_split_" = "crates/spyres-gyre/src/grid.rs::split"
-"grid_t_x_" = "crates/spyres-gyre/src/grid.rs::from_x"
-"j_s_i" = "crates/spyres-gyre/src/grid.rs::j_s_i"
-"j_s_o" = "crates/spyres-gyre/src/grid.rs::j_s_o"
-"pt_i" = "crates/spyres-gyre/src/grid.rs::pt_i"
-"pt_o" = "crates/spyres-gyre/src/grid.rs::pt_o"
-"pt_x" = "crates/spyres-gyre/src/grid.rs::pt_x"
-"s_i" = "crates/spyres-gyre/src/grid.rs::s_i"
-"s_o" = "crates/spyres-gyre/src/grid.rs::s_o"
-"s_x" = "crates/spyres-gyre/src/grid.rs::s_x"
-"x_i" = "crates/spyres-gyre/src/grid.rs::x_i"
-"x_o" = "crates/spyres-gyre/src/grid.rs::x_o"
+"grid_t_nest_" = "crates/spyres-gyre/src/grid.rs::Grid::nest"
+"grid_t_split_" = "crates/spyres-gyre/src/grid.rs::Grid::split"
+"grid_t_x_" = "crates/spyres-gyre/src/grid.rs::Grid::from_x"
+"j_s_i" = "crates/spyres-gyre/src/grid.rs::Grid::j_s_i"
+"j_s_o" = "crates/spyres-gyre/src/grid.rs::Grid::j_s_o"
+"pt_i" = "crates/spyres-gyre/src/grid.rs::Grid::pt_i"
+"pt_o" = "crates/spyres-gyre/src/grid.rs::Grid::pt_o"
+"pt_x" = "crates/spyres-gyre/src/grid.rs::Grid::pt_x"
+"s_i" = "crates/spyres-gyre/src/grid.rs::Grid::s_i"
+"s_o" = "crates/spyres-gyre/src/grid.rs::Grid::s_o"
+"s_x" = "crates/spyres-gyre/src/grid.rs::Grid::s_x"
+"x_i" = "crates/spyres-gyre/src/grid.rs::Grid::x_i"
+"x_o" = "crates/spyres-gyre/src/grid.rs::Grid::x_o"
 
 [[files]]
 upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
@@ -4627,8 +4669,8 @@ upstream_lines = 701
 upstream_sha256 = "2a1f566b00111712c264b365ba8c36aeee570151bfc45682016d6b00bc04da13"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid_refine.rs"]
-routine_map_partial = ["add_points_", "refine_grid_spec_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Single-grid_spec refinement loop (refine_grid -> split_mech, split_center, dx_max/dx_min). grid_refine.rs::split_therm and ::split_struct only fast-exit on w==0 and return Unported for nonzero weights, so split_therm_ and split_struct_ are unmapped."
+routine_map_partial = ["add_points_", "refine_grid_context_", "refine_grid_spec_", "split_center_", "split_mech_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Single-grid_spec refinement loop (refine_grid -> split_mech, split_center, dx_max/dx_min). grid_refine.rs::split_therm and ::split_struct only fast-exit on w==0 and return Unported for nonzero weights, so split_therm_ and split_struct_ are unmapped."
 [files.routine_map]
 "add_points_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
 "refine_grid_context_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
@@ -4644,9 +4686,9 @@ upstream_sha256 = "fd196edc408e8ab791df88b87ef6efbc4629a6796b23d24561ac716e477f5
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
 routine_map_partial = ["grid_t_scaffold_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). scaffold_src='MODEL' implemented via Grid::nest in GyreMesa::get_modes_tapped; 'FILE' (grid_from_file_) returns Unported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). scaffold_src='MODEL' implemented via Grid::nest in GyreMesa::get_modes_tapped; 'FILE' (grid_from_file_) returns Unported."
 [files.routine_map]
-"grid_t_scaffold_" = "crates/spyres-gyre/src/mesa.rs::get_modes_tapped"
+"grid_t_scaffold_" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes_tapped"
 
 [[files]]
 upstream_path = "gyre/gyre/src/grid/grid_spec_m.fypp"
@@ -4663,7 +4705,8 @@ upstream_lines = 227
 upstream_sha256 = "94c389e0f5030761d9b36e1018d5f7f8159b266a4fa1a718a648b69ec416cd1c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). All 3 turning-point and propagation-discriminant routines ported in search.rs."
+routine_map_partial = ["find_turn", "find_turn::eval_gamma_", "gamma_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). All 3 turning-point and propagation-discriminant routines ported in search.rs."
 [files.routine_map]
 "find_turn" = "crates/spyres-gyre/src/search.rs::find_turn"
 "find_turn::eval_gamma_" = "crates/spyres-gyre/src/search.rs::find_turn"
@@ -4708,14 +4751,14 @@ upstream_lines = 369
 upstream_sha256 = "167815c4d2bf5e8ea4189d850d1b855e4b1284ce2fc1d52e26353637e5c6e205"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["cubic_interp_${S}$_", "eval_df_dx_${S}$_", "eval_f_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Real (rt) CubicInterp constructor, Hermite basis evaluators, and eval_f/eval_df_dx; complex (ct) overloads, eval_derivs wrapper, HDF5 read/write, and get_x_min/max are unported."
+routine_map_partial = ["cubic_interp_${S}$_", "dphi_dt_", "dpsi_dt_", "eval_df_dx_${S}$_", "eval_f_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Real (rt) CubicInterp constructor, Hermite basis evaluators, and eval_f/eval_df_dx; complex (ct) overloads, eval_derivs wrapper, HDF5 read/write, and get_x_min/max are unported."
 [files.routine_map]
 "cubic_interp_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::new"
 "dphi_dt_" = "crates/spyres-gyre/src/model.rs::dphi_dt_0+dphi_dt_1"
 "dpsi_dt_" = "crates/spyres-gyre/src/model.rs::dpsi_dt_0+dpsi_dt_1"
-"eval_df_dx_${S}$_" = "crates/spyres-gyre/src/model.rs::eval_df_dx+bracket"
-"eval_f_${S}$_" = "crates/spyres-gyre/src/model.rs::eval_f+bracket"
+"eval_df_dx_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::eval_df_dx+CubicInterp::bracket"
+"eval_f_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::eval_f+CubicInterp::bracket"
 
 [[files]]
 upstream_path = "gyre/gyre/src/interp/deriv_m.fypp"
@@ -4724,10 +4767,10 @@ upstream_lines = 272
 upstream_sha256 = "118e9c2d5cd67f978af1496712dc2c6012fc08f5024112d1bb43bddda5c4f43c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["deriv_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Steffen monotone cubic derivative (deriv_mono_r_) dispatched in EvolBuilder::commit; SPLINE and FINDIFF return Unported."
+routine_map_partial = ["deriv_${S}$_", "deriv_mono_r_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Steffen monotone cubic derivative (deriv_mono_r_) dispatched in EvolBuilder::commit; SPLINE and FINDIFF return Unported."
 [files.routine_map]
-"deriv_${S}$_" = "crates/spyres-gyre/src/model.rs::commit"
+"deriv_${S}$_" = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
 "deriv_mono_r_" = "crates/spyres-gyre/src/model.rs::deriv_mono"
 
 [[files]]
@@ -4761,14 +4804,14 @@ upstream_lines = 484
 upstream_sha256 = "f3bfb4b6e2f0f7b7779bf449198bc854ebfe0dce76c36ab54699a2c62d7d285e"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
-routine_map_partial = ["get_modes", "get_modes::process_mode_ad", "get_modes::process_mode_nad"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). MESA GYRE interface: init (from input namelist string), set_model (via EvolModel::from_mesa), and get_modes/get_modes_tapped for ad_search='BRACKET' (l==0 reduce_order -> RadBvp; else -> AdBvp) and nad_search='AD' (prox_search -> NadBvp). final, get_par, set_par, read_model, and nad_search='MINMOD'/'CONTOUR' are unported. Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
+routine_map_partial = ["get_modes", "get_modes::process_mode_ad", "get_modes::process_mode_nad", "init", "set_model"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). MESA GYRE interface: init (from input namelist string), set_model (via EvolModel::from_mesa), and get_modes/get_modes_tapped for ad_search='BRACKET' (l==0 reduce_order -> RadBvp; else -> AdBvp) and nad_search='AD' (prox_search -> NadBvp). final, get_par, set_par, read_model, and nad_search='MINMOD'/'CONTOUR' are unported. Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
 [files.routine_map]
-"get_modes" = "crates/spyres-gyre/src/mesa.rs::get_modes+get_modes_tapped+run_ad_bracket"
+"get_modes" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes+GyreMesa::get_modes_tapped+run_ad_bracket"
 "get_modes::process_mode_ad" = "crates/spyres-gyre/src/mesa.rs::run_ad_bracket+mode_ints"
-"get_modes::process_mode_nad" = "crates/spyres-gyre/src/mesa.rs::get_modes_tapped+mode_ints"
-"init" = "crates/spyres-gyre/src/mesa.rs::init"
-"set_model" = "crates/spyres-gyre/src/mesa.rs::set_model"
+"get_modes::process_mode_nad" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes_tapped+mode_ints"
+"init" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::init"
+"set_model" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::set_model"
 
 [[files]]
 upstream_path = "gyre/gyre/src/math/cheb_fit_m.fypp"
@@ -4785,10 +4828,10 @@ upstream_lines = 153
 upstream_sha256 = "03dacb29d60e5d50ba203ffdb196d4e48dac68a8d8e0d7cb81b825d4c4159b7c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/math_m.rs"]
-routine_map_partial = ["pow_${S_X}$_${S_Y}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). CRMATH math_m constants and real-base pow_rr/pow_rc; complex-base pow_cr/pow_cc unported. (Intrinsic math_m variant is not ported; crmath.rs implements external CRMATH 1.2 primitives.)"
+routine_map_partial = ["init_math", "pow_${S_X}$_${S_Y}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). CRMATH math_m constants and real-base pow_rr/pow_rc; complex-base pow_cr/pow_cc unported. (Intrinsic math_m variant is not ported; crmath.rs implements external CRMATH 1.2 primitives.)"
 [files.routine_map]
-"init_math" = "crates/spyres-gyre/src/math_m.rs::init"
+"init_math" = "crates/spyres-gyre/src/math_m.rs::MathConstants::init"
 "pow_${S_X}$_${S_Y}$_" = "crates/spyres-gyre/src/math_m.rs::pow_rr+pow_rc"
 
 [[files]]
@@ -4872,17 +4915,18 @@ upstream_lines = 744
 upstream_sha256 = "f0e0ce656a712b24e20b96bcaeab4860b8edf4a3e15d5a69668d8a306cf86cab"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/sysmtx.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_, dump_${S}$_ are unported."
+routine_map_partial = ["backsub_${S}$_", "det_${S}$_", "factor_${S}$_", "scale_rows_${S}$_", "set_E_${S}$_", "soln_vec_hom_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_, dump_${S}$_ are unported."
 [files.routine_map]
-"backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::backsub"
-"block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::new"
-"det_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::det+boundary_matrix"
-"factor_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::factor"
-"scale_rows_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::scale_rows"
-"set_B_i_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::set_b_i"
-"set_B_o_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::set_b_o"
-"set_E_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::set_e"
-"soln_vec_hom_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::soln_vec_hom+boundary_matrix"
+"backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::backsub"
+"block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::new"
+"det_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::det+BlockSysmtx::boundary_matrix"
+"factor_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::factor"
+"scale_rows_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::scale_rows"
+"set_B_i_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::set_b_i"
+"set_B_o_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::set_b_o"
+"set_E_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::set_e"
+"soln_vec_hom_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::soln_vec_hom+BlockSysmtx::boundary_matrix"
 
 [[files]]
 upstream_path = "gyre/gyre/src/matrix/linalg_m.fypp"
@@ -4891,8 +4935,8 @@ upstream_lines = 872
 upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0d42"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
-routine_map_partial = ["sing_decompose_c_", "sing_decompose_r_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2x2 closed-form & n-D DGEEV/ZGEEV eigendecomposition (magnus.rs) and real/complex SVD (scalar.rs::sing_decompose_vh). Remaining 13 linear_solve_*, matrix_exp*, diagonal*, outer_product*, commutator_, etc. are unported."
+routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "sing_decompose_c_", "sing_decompose_r_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2x2 closed-form & n-D DGEEV/ZGEEV eigendecomposition (magnus.rs) and real/complex SVD (scalar.rs::sing_decompose_vh). Remaining 13 linear_solve_*, matrix_exp*, diagonal*, outer_product*, commutator_, etc. are unported."
 [files.routine_map]
 "eigen_decompose_2_${S}$_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_2_r+eigen_decompose_2_c"
 "eigen_decompose_c_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_c+sort_eigenpairs"
@@ -4928,10 +4972,10 @@ upstream_lines = 356
 upstream_sha256 = "5cb393928fd8b605a519a7ef7aa96df04d67660feabe0a6ad98da00b3a08a8ed"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["classify_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Mode normalization and radial/dipole/general phase-winding classification. classify_::find_turn_parfait_ is unported (parfait models unported)."
+routine_map_partial = ["classify_", "classify_::count_windings_", "mode_t_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Mode normalization and radial/dipole/general phase-winding classification. classify_::find_turn_parfait_ is unported (parfait models unported)."
 [files.routine_map]
-"classify_" = "crates/spyres-gyre/src/mode.rs::classify"
+"classify_" = "crates/spyres-gyre/src/mode.rs::Mode::classify"
 "classify_::count_windings_" = "crates/spyres-gyre/src/mode.rs::count_windings"
 "mode_t_" = "crates/spyres-gyre/src/mode.rs::Mode::new"
 
@@ -4950,26 +4994,26 @@ upstream_lines = 2522
 upstream_sha256 = "0bcb5682e95c06afad1e3613201fceee9cf45ff3704a1cd28981c21a46c64ee0"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["dW_dx", "freq"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Wave eigenfunctions, differential work/inertia, Takata Yt_1/Yt_2, propagation type, and inertia normalization (17/62 routines ported; under Rule B, dW_dx is partial because its class default model arm is unported alongside evol_model_t; Wave::freq omits optional freq_frame; remaining accessors/integrals unported)."
+routine_map_partial = ["E", "E_norm", "Yt_1", "dE_dx", "dW_dx", "freq", "lag_P", "lag_S", "lag_T", "lambda", "prop_type", "wave_t_", "xi_h", "xi_r"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Wave eigenfunctions, differential work/inertia, Takata Yt_1/Yt_2, propagation type, and inertia normalization (17/62 routines ported; under Rule B, dW_dx is partial because its class default model arm is unported alongside evol_model_t; Wave::freq omits optional freq_frame; remaining accessors/integrals unported)."
 [files.routine_map]
-"E" = "crates/spyres-gyre/src/mode.rs::e+e_uncached"
+"E" = "crates/spyres-gyre/src/mode.rs::Wave::e+Wave::e_uncached"
 "E_norm" = "crates/spyres-gyre/src/mode.rs::Wave::e_norm"
-"Yt_1" = "crates/spyres-gyre/src/mode.rs::yt_1"
-"Yt_2" = "crates/spyres-gyre/src/mode.rs::yt_2"
-"dE_dx" = "crates/spyres-gyre/src/mode.rs::de_dx"
-"dW_dx" = "crates/spyres-gyre/src/mode.rs::dw_dx"
+"Yt_1" = "crates/spyres-gyre/src/mode.rs::Wave::yt_1"
+"Yt_2" = "crates/spyres-gyre/src/mode.rs::Wave::yt_2"
+"dE_dx" = "crates/spyres-gyre/src/mode.rs::Wave::de_dx"
+"dW_dx" = "crates/spyres-gyre/src/mode.rs::Wave::dw_dx"
 "freq" = "crates/spyres-gyre/src/mode.rs::Wave::freq"
-"lag_P" = "crates/spyres-gyre/src/mode.rs::lag_p"
-"lag_S" = "crates/spyres-gyre/src/mode.rs::lag_s"
-"lag_T" = "crates/spyres-gyre/src/mode.rs::lag_t"
-"lambda" = "crates/spyres-gyre/src/mode.rs::lambda"
-"prop_type" = "crates/spyres-gyre/src/mode.rs::prop_type"
+"lag_P" = "crates/spyres-gyre/src/mode.rs::Wave::lag_p"
+"lag_S" = "crates/spyres-gyre/src/mode.rs::Wave::lag_s"
+"lag_T" = "crates/spyres-gyre/src/mode.rs::Wave::lag_t"
+"lambda" = "crates/spyres-gyre/src/mode.rs::Wave::lambda"
+"prop_type" = "crates/spyres-gyre/src/mode.rs::Wave::prop_type"
 "wave_t_" = "crates/spyres-gyre/src/mode.rs::Wave::new"
-"x" = "crates/spyres-gyre/src/mode.rs::x"
-"xi_h" = "crates/spyres-gyre/src/mode.rs::xi_h"
-"xi_r" = "crates/spyres-gyre/src/mode.rs::xi_r"
-"y_i" = "crates/spyres-gyre/src/mode.rs::y_i"
+"x" = "crates/spyres-gyre/src/mode.rs::Wave::x"
+"xi_h" = "crates/spyres-gyre/src/mode.rs::Wave::xi_h"
+"xi_r" = "crates/spyres-gyre/src/mode.rs::Wave::xi_r"
+"y_i" = "crates/spyres-gyre/src/mode.rs::Wave::y_i"
 
 [[files]]
 upstream_path = "gyre/gyre/src/model/amdl_file_m.fypp"
@@ -5026,8 +5070,8 @@ upstream_lines = 790
 upstream_sha256 = "e88f70d3a66fce13087cd370837c75221752239e42211ea839c30ab87a09efa6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["commit", "commit::cubic_interp_", "define"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). EvolBuilder/EvolModel with CUBIC interpolation; repair_coeff_ (repair_As=true), linear_interp_, M_r/P/rho/T physical accessors, and grid() method (gr is a pub field) are unported."
+routine_map_partial = ["Delta_g", "Delta_p", "coeff", "commit", "commit::cubic_interp_", "dcoeff", "define", "evol_model_t_", "is_defined", "is_vacuum"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). EvolBuilder/EvolModel with CUBIC interpolation; repair_coeff_ (repair_As=true), linear_interp_, M_r/P/rho/T physical accessors, and grid() method (gr is a pub field) are unported."
 [files.routine_map]
 "Delta_g" = "crates/spyres-gyre/src/model.rs::delta_g"
 "Delta_p" = "crates/spyres-gyre/src/model.rs::delta_p"
@@ -5116,7 +5160,8 @@ upstream_lines = 311
 upstream_sha256 = "400a1d82840eb2931fef747aa97bc816923eb6f1a20d7b6a72367a9be0535bb4"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). snap_points and check_model ported; coefficient name/index lookup fns replaced by idx constants."
+routine_map_partial = ["check_model", "snap_points"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). snap_points and check_model ported; coefficient name/index lookup fns replaced by idx constants."
 [files.routine_map]
 "check_model" = "crates/spyres-gyre/src/model.rs::check"
 "snap_points" = "crates/spyres-gyre/src/model.rs::snap_points"
@@ -5192,8 +5237,8 @@ upstream_lines = 893
 upstream_sha256 = "15fcae317d53a8adf4070759ed7c910f798e1049d2c3f4cabe3f55d0506abedd"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build_o", "nad_bound_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). NadBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM outer boundaries with time_factor='OSC'; DZIEM/ISOTHERMAL/UNNO/JCD outer bounds (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_jcd_o_) and EXP return Unported."
+routine_map_partial = ["build_i", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_h_i_", "build_zero_r_i_", "nad_bound_t_", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). NadBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM outer boundaries with time_factor='OSC'; DZIEM/ISOTHERMAL/UNNO/JCD outer bounds (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_jcd_o_) and EXP return Unported."
 [files.routine_map]
 "build_i" = "crates/spyres-gyre/src/nad.rs::build_i"
 "build_o" = "crates/spyres-gyre/src/nad.rs::build_o"
@@ -5211,8 +5256,8 @@ upstream_lines = 231
 upstream_sha256 = "a95a0b36e7209bfce209ee3bf00166720123436da498fe936f236aca13607b0c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_bvp_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). NadBvp constructor (BLOCK matrix_type only) and homogeneous wave recovery nad_wave_hom; wave_t_inhom_ is unported."
+routine_map_partial = ["nad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). NadBvp constructor (BLOCK matrix_type only) and homogeneous wave recovery nad_wave_hom; wave_t_inhom_ is unported."
 [files.routine_map]
 "nad_bvp_t_" = "crates/spyres-gyre/src/nad.rs::NadBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/nad.rs::nad_wave_hom"
@@ -5225,8 +5270,8 @@ upstream_lines = 200
 upstream_sha256 = "be62b2d4a01bd6ffec352405f8f390a113464e866c5d66c1270dd7e4db6348f1"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_diff_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). NadDiff dispatches COLLOC_GL2, MAGNUS_GL2 (with midpoint regularization), and segment-boundary NadMatch; COLLOC_GL4 and TRAPZ return Unported."
+routine_map_partial = ["build", "nad_diff_t_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). NadDiff dispatches COLLOC_GL2, MAGNUS_GL2 (with midpoint regularization), and segment-boundary NadMatch; COLLOC_GL4 and TRAPZ return Unported."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/nad.rs::NadDiff::build"
 "nad_diff_t_" = "crates/spyres-gyre/src/nad.rs::NadDiff::new"
@@ -5238,8 +5283,8 @@ upstream_lines = 413
 upstream_sha256 = "72f8661e81fe023b75c65371c0d226d6cd51e8577537843526582d87daba20a3"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_eqns_t_", "xA"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 6x6 complex nonadiabatic equations (NadEqns); supports conv_scheme='FROZEN_PESNELL_1' (P1) and time_factor='OSC'; time_factor='EXP' and conv_scheme='FROZEN_PESNELL_4' (P4) return Unported (xa hardcodes P1)."
+routine_map_partial = ["A", "nad_eqns_t_", "stencil", "xA"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 6x6 complex nonadiabatic equations (NadEqns); supports conv_scheme='FROZEN_PESNELL_1' (P1) and time_factor='OSC'; time_factor='EXP' and conv_scheme='FROZEN_PESNELL_4' (P4) return Unported (xa hardcodes P1)."
 [files.routine_map]
 "A" = "crates/spyres-gyre/src/nad.rs::a"
 "nad_eqns_t_" = "crates/spyres-gyre/src/nad.rs::NadEqns::new"
@@ -5253,8 +5298,8 @@ upstream_lines = 275
 upstream_sha256 = "eeaeea9266fd230b02d82637591c9efef1960b8f95e717e97b434ce7be84e2d8"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). NadMatch 6x6 complex segment-boundary match conditions (y_1, y_3, y_6 continuous)."
+routine_map_partial = ["build", "nad_match_t_", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). NadMatch 6x6 complex segment-boundary match conditions (y_1, y_3, y_6 continuous)."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/nad.rs::NadMatch::build"
 "nad_match_t_" = "crates/spyres-gyre/src/nad.rs::NadMatch::new"
@@ -5267,8 +5312,8 @@ upstream_lines = 1135
 upstream_sha256 = "e9ec4d6acf6f7ad5985313855ffe8db3d949ff61f1ae152e14050b8302b33bbe"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_trans_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). NadTrans supports variables_set='GYRE' (SET no-op, model check/evaluation in stencil); DZIEM/JCD/LAGP transforms (G_*/H_*/dH_*) and trans_eqns/trans_cond/trans_vars fns are unported."
+routine_map_partial = ["nad_trans_t_", "stencil"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). NadTrans supports variables_set='GYRE' (SET no-op, model check/evaluation in stencil); DZIEM/JCD/LAGP transforms (G_*/H_*/dH_*) and trans_eqns/trans_cond/trans_vars fns are unported."
 [files.routine_map]
 "nad_trans_t_" = "crates/spyres-gyre/src/nad.rs::NadTrans::new"
 "stencil" = "crates/spyres-gyre/src/nad.rs::NadTrans::stencil"
@@ -5336,7 +5381,8 @@ upstream_lines = 165
 upstream_sha256 = "22986dc68c7f7ffddcc8a30a734361a44d8eed60df8c755e3d219fa499b1ddfa"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &grid namelist parsing via namelist.rs::parse_groups + read_all/GridPar::set."
+routine_map_partial = ["read_grid_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &grid namelist parsing via namelist.rs::parse_groups + read_all/GridPar::set."
 [files.routine_map]
 "read_grid_par" = "crates/spyres-gyre/src/par.rs::read_all+GridPar::set+parse"
 
@@ -5347,7 +5393,8 @@ upstream_lines = 117
 upstream_sha256 = "0d3a42fefb4d30883350e813a3bb50c394a6c6b598a19de39af9e3efaa94d290"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &mode namelist parsing via namelist.rs::parse_groups + read_all/ModePar::set."
+routine_map_partial = ["read_mode_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &mode namelist parsing via namelist.rs::parse_groups + read_all/ModePar::set."
 [files.routine_map]
 "read_mode_par" = "crates/spyres-gyre/src/par.rs::read_all+ModePar::set+parse"
 
@@ -5358,7 +5405,8 @@ upstream_lines = 192
 upstream_sha256 = "9cc59111d4a512907f208b1ecd41e6937ee99d766e6630404307e21f0fcd04dc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &model namelist parsing (enforces single &model group)."
+routine_map_partial = ["read_model_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &model namelist parsing (enforces single &model group)."
 [files.routine_map]
 "read_model_par" = "crates/spyres-gyre/src/par.rs::read_all+ModelPar::set+parse"
 
@@ -5369,7 +5417,8 @@ upstream_lines = 146
 upstream_sha256 = "5d40b85927eccd8d4093d2a4025cffe9ffa3d2eee6fd16d1ce5f1da76fbbea82"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &num namelist parsing via namelist.rs::parse_groups + read_all/NumPar::set."
+routine_map_partial = ["read_num_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &num namelist parsing via namelist.rs::parse_groups + read_all/NumPar::set."
 [files.routine_map]
 "read_num_par" = "crates/spyres-gyre/src/par.rs::read_all+NumPar::set+parse"
 
@@ -5388,7 +5437,8 @@ upstream_lines = 223
 upstream_sha256 = "4ca60111459b48e6de436c8cfce6872e6cc60356131ae86e9c9308a08965a0fb"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &osc namelist parsing via namelist.rs::parse_groups + read_all/OscPar::set."
+routine_map_partial = ["read_osc_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &osc namelist parsing via namelist.rs::parse_groups + read_all/OscPar::set."
 [files.routine_map]
 "read_osc_par" = "crates/spyres-gyre/src/par.rs::read_all+OscPar::set+parse"
 
@@ -5407,7 +5457,8 @@ upstream_lines = 128
 upstream_sha256 = "38dee9e57121e35d351a418fc468eb9792547433282ab95afb108ae247b17f98"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &rot namelist parsing via namelist.rs::parse_groups + read_all/RotPar::set."
+routine_map_partial = ["read_rot_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &rot namelist parsing via namelist.rs::parse_groups + read_all/RotPar::set."
 [files.routine_map]
 "read_rot_par" = "crates/spyres-gyre/src/par.rs::read_all+RotPar::set+parse"
 
@@ -5418,7 +5469,8 @@ upstream_lines = 151
 upstream_sha256 = "123783ec74542b512b0d5668a5415e03e5abe9871796f53c9bac71e80582d899"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). &scan namelist parsing (including freq_min_units/freq_max_units fallback in parse)."
+routine_map_partial = ["read_scan_par"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). &scan namelist parsing (including freq_min_units/freq_max_units fallback in parse)."
 [files.routine_map]
 "read_scan_par" = "crates/spyres-gyre/src/par.rs::read_all+ScanPar::set+parse"
 
@@ -5445,8 +5497,8 @@ upstream_lines = 569
 upstream_sha256 = "2e997cd83a4b85c16575cf4439d973bc9977b8cae1122d3bd0a5d2fa8e10a1bc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_o", "rad_bound_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). RadBound supports REGULAR/ZERO_R inner and VACUUM/JCD outer boundaries (with vacuum fallback when ml.is_vacuum(pt_o)); non-vacuum DZIEM/UNNO/ISOTHERMAL (build_dziem_o_, build_decomp_o_) and time_factor='EXP' are unported."
+routine_map_partial = ["build_i", "build_jcd_o_", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_r_i_", "rad_bound_t_", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). RadBound supports REGULAR/ZERO_R inner and VACUUM/JCD outer boundaries (with vacuum fallback when ml.is_vacuum(pt_o)); non-vacuum DZIEM/UNNO/ISOTHERMAL (build_dziem_o_, build_decomp_o_) and time_factor='EXP' are unported."
 [files.routine_map]
 "build_i" = "crates/spyres-gyre/src/rad.rs::build_i"
 "build_jcd_o_" = "crates/spyres-gyre/src/rad.rs::build_o"
@@ -5464,8 +5516,8 @@ upstream_lines = 341
 upstream_sha256 = "ebba68a6c6d59d59aaaa59b2f5201271f8b4d11d4fedfeedea3746ff3f99eb4c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["rad_bvp_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). RadBvp constructor in rad.rs (BLOCK only, alpha_grv==1, quasiad_eigfuncs=false) and radial-to-6D Wave reconstruction with Eulerian potential integral in mode.rs::rad_wave_hom. wave_t_inhom_ is unported."
+routine_map_partial = ["rad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). RadBvp constructor in rad.rs (BLOCK only, alpha_grv==1, quasiad_eigfuncs=false) and radial-to-6D Wave reconstruction with Eulerian potential integral in mode.rs::rad_wave_hom. wave_t_inhom_ is unported."
 [files.routine_map]
 "rad_bvp_t_" = "crates/spyres-gyre/src/rad.rs::RadBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/mode.rs::rad_wave_hom"
@@ -5478,7 +5530,8 @@ upstream_lines = 133
 upstream_sha256 = "5ba0d5a4ec3429a9b01200751f943ac4891bcddae4ade2046c3589ac4015c364"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). RadDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary RadMatch."
+routine_map_partial = ["build", "rad_diff_t_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). RadDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary RadMatch."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/rad.rs::RadDiff::build"
 "rad_diff_t_" = "crates/spyres-gyre/src/rad.rs::RadDiff::new"
@@ -5490,8 +5543,8 @@ upstream_lines = 225
 upstream_sha256 = "a55a4be0812c77ba673da4bf1124f6177f66b83c4c5f7cf6143ed32b627f7a9c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["rad_eqns_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2x2 radial adiabatic equations (RadEqns) with time_factor='OSC'; EXP returns Unported."
+routine_map_partial = ["A", "rad_eqns_t_", "stencil", "xA"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2x2 radial adiabatic equations (RadEqns) with time_factor='OSC'; EXP returns Unported. Pass 2 demoted stencil to partial (delegates to partial EvolModel methods and returns Result)."
 [files.routine_map]
 "A" = "crates/spyres-gyre/src/rad.rs::a"
 "rad_eqns_t_" = "crates/spyres-gyre/src/rad.rs::RadEqns::new"
@@ -5505,7 +5558,8 @@ upstream_lines = 189
 upstream_sha256 = "679c6ef37dfcdc51bdf19aa13ba48691c8ea2da95100e1b50d118db1974f5c70"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). RadMatch 2x2 segment-boundary match conditions with RadTrans transformation."
+routine_map_partial = ["build", "rad_match_t_", "stencil_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). RadMatch 2x2 segment-boundary match conditions with RadTrans transformation."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/rad.rs::RadMatch::build"
 "rad_match_t_" = "crates/spyres-gyre/src/rad.rs::RadMatch::new"
@@ -5518,8 +5572,8 @@ upstream_lines = 614
 upstream_sha256 = "58da7b4588b1f8fe74f405842c7e440a70cfd8cc9328d8ccff1330436ab27e32"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["G_", "H_", "dH_", "rad_trans_t_", "trans_cond", "trans_eqns", "trans_vars"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). RadTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: full stencil, G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch JCD_SET only (LAGP_SET unported); trans_eqns and trans_cond implement from=.TRUE. only; trans_vars implements from=.FALSE. only; DZIEM/MIX/LAGP variable sets remain unported."
+routine_map_partial = ["G_", "H_", "dH_", "rad_trans_t_", "stencil", "trans_cond", "trans_eqns", "trans_vars"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). RadTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: partial stencil; G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch JCD_SET only (LAGP_SET unported); trans_eqns and trans_cond implement from=.TRUE. only; trans_vars implements from=.FALSE. only; DZIEM/MIX/LAGP variable sets remain unported."
 [files.routine_map]
 "G_" = "crates/spyres-gyre/src/rad.rs::g"
 "G_jcd_" = "crates/spyres-gyre/src/rad.rs::g"
@@ -5540,7 +5594,8 @@ upstream_lines = 123
 upstream_sha256 = "61ccf2332e52693c2df206b5726631bff520b6f3465dfaca32f28ff8befd4330"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Rule A full for both rt and ct null-rotation methods via Context::{new,lambda_r,lambda_c,l_e_r,l_e_c,rt_lambda,rt_l_e} in context.rs."
+routine_map_partial = ["null_rot_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Rule A full for both rt and ct null-rotation methods via Context::{new,lambda_r,lambda_c,l_e_r,l_e_c,rt_lambda,rt_l_e} in context.rs."
 [files.routine_map]
 "l_e_${S}$_" = "crates/spyres-gyre/src/context.rs::rt_l_e"
 "lambda_${S}$_" = "crates/spyres-gyre/src/context.rs::rt_lambda"
@@ -5629,7 +5684,8 @@ upstream_lines = 320
 upstream_sha256 = "bba33c4870988d1d745db283a45b2a1d3e2b490b46a6ee460f84c5beaa7d864f"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Real bracket scan and Brent refinement loop; eval_discrim_x_ and find_brackets_ inlined in bracket_search. report_stat_ stdout logging is unported."
+routine_map_partial = ["bracket_search", "bracket_search::eval_discrim_x_", "find_brackets_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Real bracket scan and Brent refinement loop; eval_discrim_x_ and find_brackets_ inlined in bracket_search. report_stat_ stdout logging is unported."
 [files.routine_map]
 "bracket_search" = "crates/spyres-gyre/src/search.rs::bracket_search"
 "bracket_search::eval_discrim_x_" = "crates/spyres-gyre/src/search.rs::bracket_search"
@@ -5666,7 +5722,8 @@ upstream_lines = 77
 upstream_sha256 = "91a5cc3f8fbe76fe629032fc6827f59fd015d41f9b11d5ddcd5039d408bcf4bf"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/prox.rs", "crates/spyres-gyre/src/search.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook)."
+routine_map_partial = ["eval_discrim_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook)."
 [files.routine_map]
 "eval_discrim_${S}$_" = "crates/spyres-gyre/src/search.rs::eval_discrim"
 
@@ -5685,8 +5742,8 @@ upstream_lines = 352
 upstream_sha256 = "b1221a3e7960f6272008970dfa919f632e0ad48b87d363080486d529229ac7fd"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/prox.rs"]
-routine_map_partial = ["prox_search_2_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Complex proximity root search starting from adiabatic roots (deflation + Ridders expansion/narrowing). Under Rule B, prox_search_2_ is partial because its select type (bp) handles NadBvp only (tnad_bvp_t is unported); report_stat_ stdout logging is unported."
+routine_map_partial = ["prox_search_1_", "prox_search_2_", "prox_search_2_::eval_discrim_z_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Complex proximity root search starting from adiabatic roots (deflation + Ridders expansion/narrowing). Under Rule B, prox_search_2_ is partial because its select type (bp) handles NadBvp only (tnad_bvp_t is unported); report_stat_ stdout logging is unported."
 [files.routine_map]
 "prox_search_1_" = "crates/spyres-gyre/src/prox.rs::prox_search"
 "prox_search_2_" = "crates/spyres-gyre/src/prox.rs::prox_search"
@@ -5699,8 +5756,8 @@ upstream_lines = 336
 upstream_sha256 = "f2af5339a914630096d53c64123603b6487e601cd899db176c990083d4043561"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["build_scan"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). Frequency scan construction (LINEAR/INVERSE) and critical-layer/prograde-retrograde check; build_scan_file_ ('FILE') returns Unported."
+routine_map_partial = ["build_scan", "build_scan_grid_", "check_scan"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Frequency scan construction (LINEAR/INVERSE) and critical-layer/prograde-retrograde check; build_scan_file_ ('FILE') returns Unported."
 [files.routine_map]
 "build_scan" = "crates/spyres-gyre/src/search.rs::build_scan"
 "build_scan_grid_" = "crates/spyres-gyre/src/search.rs::build_scan_grid"
