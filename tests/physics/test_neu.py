@@ -683,18 +683,70 @@ def test_jax_pair_plas_grad_and_vmap_consistency() -> None:
 
 
 def test_invalid_inputs_raise_value_error() -> None:
-    """Verifies that missing or invalid inputs raise `ValueError`."""
+    """Verifies missing/invalid input guards and early `T <= TMIN_NEU` zero."""
     with pytest.raises(ValueError, match="Neither t nor log10_t"):
         neu.neu_get(rho=1.0e5, abar=12.0, zbar=6.0)
     with pytest.raises(ValueError, match="Neither rho nor log10_rho"):
         neu.neu_get(t=1.0e8, abar=12.0, zbar=6.0)
-    for bad in (0.0, -1.0, float("nan"), float("inf")):
+
+    # Early cutoff `T <= TMIN_NEU` / `log10_T <= LOG10_TMIN_NEU` returns zero
+    # before inspecting density, `abar`, `zbar`, or `log10_tlim` (#1153).
+    for t_cut in (1.0e7, 0.0, -1.0, float("-inf")):
+        res_cut = neu.neu_get(
+            t=t_cut, abar=-1.0, zbar=0.0, log10_tlim=float("nan")
+        )
+        assert res_cut.total == neu.NeuRate()
+        assert np.all(res_cut.loss == 0.0)
+        assert np.all(res_cut.sources == 0.0)
+
+    for bad_t in (float("nan"), float("inf")):
         with pytest.raises(ValueError):
-            neu.neu_get(t=bad, rho=1.0e5, abar=12.0, zbar=6.0)
+            neu.neu_get(t=bad_t, rho=1.0e5, abar=12.0, zbar=6.0)
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             neu.neu_get(t=1.0e8, rho=bad, abar=12.0, zbar=6.0)
         with pytest.raises(ValueError):
             neu.neu_get(t=1.0e8, rho=1.0e5, abar=bad, zbar=6.0)
+
+    # `log10_tlim = NaN` skips the smooth cutoff ramp (`mod_neu.f90:365`).
+    t_mid = _exp10(7.25)
+    res_nan_tlim = neu.neu_get(
+        t=t_mid,
+        log10_t=7.25,
+        rho=1.0e5,
+        log10_rho=5.0,
+        abar=12.0,
+        zbar=6.0,
+        log10_tlim=float("nan"),
+    )
+    res_no_ramp = neu.neu_get(
+        t=t_mid,
+        log10_t=7.25,
+        rho=1.0e5,
+        log10_rho=5.0,
+        abar=12.0,
+        zbar=6.0,
+        log10_tlim=7.0,
+    )
+    np.testing.assert_array_equal(res_nan_tlim.loss, res_no_ramp.loss)
+    np.testing.assert_array_equal(res_nan_tlim.sources, res_no_ramp.sources)
+
+    # Only `is_bad(snu)` (`loss[0]`) is checked (`mod_neu.f90:415`): with
+    # `pair`-only enabled and `zbar = 0`, `loss[0]` is finite while derivatives
+    # carry `NaN`.
+    res_pair_z0 = neu.neu_get(
+        t=1.0e8,
+        log10_t=8.0,
+        rho=1.0e5,
+        log10_rho=5.0,
+        abar=12.0,
+        zbar=0.0,
+        flags=neu.NeuFlags(
+            pair=True, plas=False, phot=False, brem=False, reco=False
+        ),
+    )
+    assert math.isfinite(res_pair_z0.total.val)
+    assert np.all(np.isnan(res_pair_z0.loss[2:]))
 
 
 def _hex_to_f64(tok: str) -> float:

@@ -125,20 +125,35 @@ fn test_neu_get_extreme_negative_log10_t_and_domain_guards() {
         .expect("T == TMIN_NEU returns zero");
         assert_eq!(at_tmin, NeuResult::default());
 
-        // Invalid bounds matching `mod_neu.f90:240-280, 308-317`.
-        assert!(matches!(
+        // `mod_neu.f90:223-228` returns zero for `logT <= log10Tmin_neu`
+        // (including `-inf`) and `T <= Tmin_neu` before checking density,
+        // composition, or `log10_tlim`.
+        assert_eq!(
             neu_get(
                 None,
                 Some(f64::NEG_INFINITY),
-                Some(1.0e5),
-                Some(5.0),
-                12.0,
-                6.0,
-                7.5,
+                None,
+                None,
+                -1.0,
+                0.0,
+                f64::NAN,
                 flags,
             ),
-            Err(NeuError::InvalidInput(_))
-        ));
+            Ok(NeuResult::default())
+        );
+        assert_eq!(
+            neu_get(
+                Some(TMIN_NEU),
+                None,
+                None,
+                None,
+                -1.0,
+                0.0,
+                f64::NAN,
+                flags,
+            ),
+            Ok(NeuResult::default())
+        );
         assert!(matches!(
             neu_get(
                 None,
@@ -178,19 +193,32 @@ fn test_neu_get_extreme_negative_log10_t_and_domain_guards() {
             ),
             Err(NeuError::InvalidInput(_))
         ));
-        assert!(matches!(
-            neu_get(
-                Some(1.0e8),
-                Some(8.0),
-                Some(1.0e5),
-                Some(5.0),
-                12.0,
-                6.0,
-                f64::NAN,
-                flags,
-            ),
-            Err(NeuError::InvalidInput(_))
-        ));
+        // `log10_Tlim = NaN` makes `logtemp <= log10_Tlim` false, so no cutoff
+        // ramp is applied (`mod_neu.f90:365`), matching `log10_tlim = 7.0`.
+        let t_ramp = exp10(7.25);
+        let nan_tlim = neu_get(
+            Some(t_ramp),
+            Some(7.25),
+            Some(1.0e5),
+            Some(5.0),
+            12.0,
+            6.0,
+            f64::NAN,
+            flags,
+        )
+        .expect("log10_Tlim = NaN skips cutoff ramp");
+        let no_ramp = neu_get(
+            Some(t_ramp),
+            Some(7.25),
+            Some(1.0e5),
+            Some(5.0),
+            12.0,
+            6.0,
+            LOG10_TMIN_NEU,
+            flags,
+        )
+        .expect("log10_Tlim = 7.0 skips cutoff ramp");
+        assert_eq!(nan_tlim, no_ramp);
     });
 }
 
