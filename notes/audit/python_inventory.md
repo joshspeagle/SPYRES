@@ -1782,7 +1782,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2475` | `fn` | `restore_prev_mesh_dq_on_retry` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2492` | `fn` | `sync_snapshot_step_generation` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2583` | `fn` | `do_step_part1_rotation` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2918` | `fn` | `set_age` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2919` | `fn` | `set_age` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/struct_burn_mix.rs:71` | `fn` | `op_split_burn_zones` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:26` | `enum` | `LimitCheckOutcome` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:1388` | `fn` | `do_check_limits` | `rust-only` |
