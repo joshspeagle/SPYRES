@@ -111,7 +111,7 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 95 | Multi-Star Runs Use a Library Port of `do_run_multi_stars` on a Resumable Per-Star Stepper | In force | below |
 | 96 | `set_vars_for_solver` Checks Every Zone and Reports the First Failure in Zone Order, Where Upstream's Retry Message Depends on Thread Order (`#157`) | In force | below |
 | 97 | Case Rate Tables in HDF5 Are Read by a Minimal Pure-Rust Reader That Errors on Any Feature Outside the Subset MESA's Files Use (`#161`) | In force | below |
-| 98 | An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`) | Superseded by decision 112 (`#1199`, `#1200`) | [archive](archive/DECISIONS-archive.md) |
+| 98 | An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`) | Superseded by decision 113 (`#1199`, `#1200`) | [archive](archive/DECISIONS-archive.md) |
 | 99 | OP4STARS Data Are Parsed From Text on Every Load; MESA's OP Cache Is Neither Read Nor Written (`#286`) | Superseded by decision 110 (#1207, #1250) | [archive](archive/DECISIONS-archive.md) |
 | 100 | A Failed 'hu' OP Mono Evaluation in `get_kap` Returns `ierr = 1`, as MESA 26.4.1's `-finit-real=snan` Reference Build Does (`#286`, `#918`) | In force | below |
 | 101 | Extras Hooks Request Mid-Routine `star_lib` Calls as an Ordered `ops` List With a Named Continuation | In force | below |
@@ -125,7 +125,8 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 109 | Per-Table Non-Finite Raw Inputs and Post-Fit `Check_*_Interpolation_Data` Match MESA `26.4.1` (`#1195`, `#1196`, `#1211`, `#1212`, `#1234`, `#1241`, `#1242`) | In force; supersedes item 2 of decision 33 (non-finite table inputs and splines) | below |
 | 110 | Support OP4STARS Binary Cache Reads, Writes, and Corrupt-Cache Stops (`op_mono_data_cache_filename`; `#1207`, `#1250`) | In force; supersedes decision 99 | below |
 | 111 | `spyres-interp2d::zonfind_db` Uses Uncached Binary Search Rather Than `interp_evbicub_db`'s Uninitialised Stack Cache (`#1255`, `#1270`) | In force (`#1270`) | below |
-| 112 | Store Raw `op_mono_method` at Inlist Load and Validate `'hu'` / `'mombarg'` Only at OP Mono Dispatch (Supersedes `DECISIONS #98`; `#1199`, `#1200`) | In force; supersedes decision 98 | below |
+| 112 | Hosted PR CI Is the Verification Gate; Review After a Pre-Review Checklist; Approved PRs Merge in Order (`#1280`) | In force | below |
+| 113 | Store Raw `op_mono_method` at Inlist Load and Validate `'hu'` / `'mombarg'` Only at OP Mono Dispatch (Supersedes `DECISIONS #98`; `#1199`, `#1200`) | In force; supersedes decision 98 | below |
 
 ## Pre-audit decisions still in force
 
@@ -1501,9 +1502,22 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Thread/stack-dependent stale `(i, j)` emulation in SPYRES*: depends on compiler frame reuse rather than portable deterministic semantics, and would match no measured divergence in real MESA evolution runs (`0` non-uniform knots across `4.27M` calls).
   - *Changing `zonfind_db` binary-search exact-knot ties to pick LEFT*: diverges from `zonfind_db` binary search (`bicub_db.f:3462-3484`) whenever the initial stack slot is out of `[1, nm)` (`binsearch` = `100%` of iteration-1 calls in `starspots`, `R_CrB_star`, `atm/test` `tau100`, `kap/test`, and `2/3` of `ionization/test`).
 
+## DECISIONS #112: Hosted PR CI Is the Verification Gate; Review After a Pre-Review Checklist; Approved PRs Merge in Order (`#1280`)
+
+- **Date**: 2026-12-06 (project lead's approval; `#1280`)
+- **Decision**:
+  - A pull request is opened as soon as the change builds and its own crate's tests pass. Hosted PR CI (T0: clippy, rustdoc, Rust and Python shards, ruff, mypy, documentation and snippet gates, determinism, and the PR harness subset) is the full verification gate; the full local suite (`scripts/verify_ci.sh`) is optional and is not run before pushing.
+  - Local compute is reserved for work GitHub Actions cannot do: generating MESA `26.4.1` reference outputs with the Fortran drivers under `benchmarks/fortran_mesa/`, instrumented MESA runs, traces and step dumps, and quick per-crate iteration.
+  - Review is requested only after T0 passes and a pre-review checklist holds: oracle comparisons use exact IEEE-754 bits (NaN sign and payload, signed zero); every oracle row a driver emits is compared or explicitly rejected; NaN bits produced by x86 arithmetic are written explicitly (`DECISIONS #108`); each new error on an out-of-bounds or unset upstream read cites its own deferred issue (`DECISIONS #43`); no guard or fallback upstream lacks; expected values come from MESA, and SPYRES-computed values are named regression snapshots (`#146`).
+  - Approved pull requests merge one at a time in review order. A branch behind `main` is updated on GitHub and merges once CI passes on the updated head, so CI evidence always covers the merged combination.
+- **Why**: measured on 2026-12-06, pull requests took 1.5 to 4 hours from open to merge with 9 to 12 commits each. Most local verification failures came from environment setup rather than code, and the local runs repeated checks T0 already performs.
+- **Alternatives Rejected**:
+  - *Keep the full local suite before every push*: duplicates T0 and occupies the shared machine needed for MESA reference generation.
+  - *Merge behind branches without re-running CI*: the merged combination would carry no CI evidence.
+
 ---
 
-## DECISIONS #112: Store Raw `op_mono_method` at Inlist Load and Validate `'hu'` / `'mombarg'` Only at OP Mono Dispatch (Supersedes `DECISIONS #98`; `#1199`, `#1200`)
+## DECISIONS #113: Store Raw `op_mono_method` at Inlist Load and Validate `'hu'` / `'mombarg'` Only at OP Mono Dispatch (Supersedes `DECISIONS #98`; `#1199`, `#1200`)
 
 - **Date**: 2026-12-06
 - **Decision**: Store `OpMonoControls::op_mono_method` as the raw trailing-whitespace-trimmed `String` (`star/private/ctrls_io.f90:1791`) instead of an `OpMonoMethod` enum parsed upfront when `&controls` is read, and validate `'hu'` / `'mombarg'` only at OP mono dispatch (`kap_support.f90:442-444`, `diffusion_procs.f90:1160-1163`). Inactive runs with `high_logT_op_mono_full_off < 0` or `cubic_interpolation_in_Z` and an unknown `op_mono_method` string now succeed as MESA `26.4.1` does (`#1199`, `#1200`), superseding `DECISIONS #98` under `L32`.
