@@ -117,7 +117,7 @@ def test_live_repository_test_taxonomy_is_valid_and_bijective() -> None:
     summary = test_taxonomy.summarize_test_taxonomy(REPO_ROOT, tax, man)
     assert summary["total_files"] == len(discovered)
     assert summary["total_tests"] > 0
-    assert summary["mislabeled_count"] > 0
+    assert summary["mislabeled_count"] == 0
     assert summary["mapped_routines_total"] > 0
     assert summary["listed_oracle_routines_total"] > 0
     assert summary["listed_oracle_routines_pct"] > 0.0
