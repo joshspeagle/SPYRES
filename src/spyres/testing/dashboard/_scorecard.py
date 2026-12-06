@@ -3,7 +3,8 @@
 
 Builds deterministic per-module routine, line-weighted, oracle-provenance,
 nightly Rust/Python coverage, open ``[Parity]`` backlog, and known-gaps
-summaries from committed dashboard and audit artifacts.
+summaries directly from repository inventory, manifest fragments, and
+committed dashboard inputs.
 """
 
 from __future__ import annotations
@@ -18,7 +19,13 @@ from typing import Any
 
 from spyres.testing.dashboard import _collect, _render
 from spyres.testing.harness import case_manifest, gap_markers
-from spyres.testing.inventory import _toml_fragments, port_manifest
+from spyres.testing.inventory import (
+    _oracle_provenance,
+    _toml_fragments,
+    port_manifest,
+    routine_inventory,
+    routine_table,
+)
 
 ROUTINE_TABLE_JSON_REL = pathlib.Path("notes") / "audit" / "routine_table.json"
 ORACLE_PROVENANCE_JSON_REL = (
@@ -736,6 +743,29 @@ def _load_json_if_present(path: pathlib.Path) -> dict[str, Any]:
     return loaded
 
 
+def _load_routine_table_and_provenance(
+    repo_root: pathlib.Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Compute routine table & oracle provenance directly in memory."""
+    inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+    if not inv_path.is_file():
+        raise FileNotFoundError(f"Routine inventory JSON not found: {inv_path}")
+    man_path = repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
+    if not port_manifest.has_port_manifest(man_path):
+        raise FileNotFoundError(f"Port manifest source not found: {man_path}")
+    manifest = port_manifest.load_port_manifest(man_path)
+    inv = routine_inventory.load_inventory(inv_path)
+    claims = routine_table.oracle_claims(repo_root, manifest)
+    table = routine_table.build_table(
+        manifest,
+        inv,
+        repo_root,
+        oracle_ids=_oracle_provenance.verified_ids(claims),
+    )
+    op = _oracle_provenance.summarize_claims(claims)
+    return table, op
+
+
 def collect_scorecard_snapshot(
     repo_root: pathlib.Path,
 ) -> ScorecardSnapshot:
@@ -748,17 +778,15 @@ def collect_scorecard_snapshot(
         Populated ``ScorecardSnapshot``.
 
     Raises:
-        FileNotFoundError: If ``notes/audit/routine_table.json`` is missing.
+        FileNotFoundError: If required inventory, manifest, or taxonomy
+            sources are missing.
         ValueError: If input files have invalid schemas.
     """
-    rt_path = repo_root / ROUTINE_TABLE_JSON_REL
-    if not rt_path.is_file():
-        raise FileNotFoundError(f"Routine table JSON not found: {rt_path}")
-    table = _load_json_if_present(rt_path)
+    table, op = _load_routine_table_and_provenance(repo_root)
     header = table.get("header", {})
     raw_modules = table.get("modules", {})
     if not isinstance(raw_modules, Mapping):
-        raise ValueError(f"'modules' must be a mapping in {rt_path}")
+        raise ValueError("'modules' must be a mapping in routine table")
 
     cov_src, _cov_file = _resolve_coverage_source(repo_root)
     cov_date, cov_commit = _resolve_coverage_provenance(repo_root, cov_src)
@@ -826,7 +854,6 @@ def collect_scorecard_snapshot(
         )
     )
 
-    op = _load_json_if_present(repo_root / ORACLE_PROVENANCE_JSON_REL)
     exact_list = list(op.get("routines_exact", []))
     print_list = list(op.get("routines_print", []))
     not_counted_map = op.get("routines_not_counted", {})
@@ -992,17 +1019,21 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
     commit_short = (
         f"`{snap.upstream_commit[:7]}`" if snap.upstream_commit else "`unknown`"
     )
-    rt_json_link = _render._blob(
-        "`notes/audit/routine_table.json`",
-        "notes/audit/routine_table.json",
+    rt_gen_link = _render._blob(
+        "`scripts/dashboard/build_routine_table.py`",
+        "scripts/dashboard/build_routine_table.py",
     )
-    rt_md_link = _render._blob(
-        "`notes/audit/routine_table.md`",
-        "notes/audit/routine_table.md",
+    pm_tree_link = (
+        "[`benchmarks/dashboard/port_manifest/`]"
+        f"({_render.REPO_URL}/tree/main/benchmarks/dashboard/port_manifest)"
     )
-    op_md_link = _render._blob(
-        "`notes/audit/oracle_provenance.md`",
-        "notes/audit/oracle_provenance.md",
+    tax_tree_link = (
+        "[`benchmarks/dashboard/test_taxonomy/`]"
+        f"({_render.REPO_URL}/tree/main/benchmarks/dashboard/test_taxonomy)"
+    )
+    op_gen_link = _render._blob(
+        "`_oracle_provenance.py`",
+        "src/spyres/testing/inventory/_oracle_provenance.py",
     )
     cov_json_link = _render._blob(
         "`coverage_summary.json`",
@@ -1152,15 +1183,14 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             f"`{snap.mesa_version}`** (commit {commit_short})."
         ),
         (
-            f"Inputs: {rt_json_link}, {op_md_link}, "
+            f"Inputs: {rt_gen_link} ({pm_tree_link}, {tax_tree_link}), "
             f"`known_gaps.toml`, `baseline_run_26_4_1.json`, "
             f"{cov_json_link}, and {gh_json_link}."
         ),
         (
             "For file-level statuses, see the "
-            "[Port Coverage Map](coverage-map.md), "
-            "[Live Progress Dashboard](progress-dashboard.md), and "
-            f"{rt_md_link}."
+            "[Port Coverage Map](coverage-map.md) and "
+            "[Live Progress Dashboard](progress-dashboard.md)."
         ),
         "",
         "## Summary Scorecard",
@@ -1233,7 +1263,7 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
                 f"({snap.oracle_routines_exact:,} exact, "
                 f"{snap.oracle_routines_print:,} print, "
                 f"{snap.oracle_routines_not_counted:,} uncounted) | "
-                f"{op_md_link} |"
+                f"{op_gen_link} |"
             ),
             (
                 f"| Strict trajectory harness baseline | "
@@ -1278,11 +1308,11 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             (
                 "- **Out-of-Scope N/A**: Fortran-only boilerplate, handle "
                 "machinery, or excluded upstream subsystems declared in "
-                "`port_status_na.toml`."
+                "`port_status_na/`."
             ),
             (
                 "- **Not Yet Mapped**: Routines not yet mapped in "
-                "`port_manifest.toml`. Includes `stella` and `plotting` until "
+                "`port_manifest/`. Includes `stella` and `plotting` until "
                 "scope reclassification lands."
             ),
             (

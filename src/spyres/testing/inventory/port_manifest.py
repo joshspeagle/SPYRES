@@ -270,16 +270,94 @@ def parse_port_manifest_text(
     )
 
 
+def _load_port_manifest_single_file(path: pathlib.Path) -> PortManifest:
+    return parse_port_manifest_text(path.read_text(encoding="utf-8"), str(path))
+
+
+def _load_port_manifest_fragment_dir(frag_dir: pathlib.Path) -> PortManifest:
+    from spyres.testing.inventory import _toml_fragments
+
+    meta_path = frag_dir / "_metadata.toml"
+    if not meta_path.is_file():
+        raise ValueError(f"{meta_path}: missing metadata file")
+    raw_meta = tomllib.loads(meta_path.read_text(encoding="utf-8"))
+    meta = raw_meta.get("metadata")
+    if not isinstance(meta, dict):
+        raise ValueError(f"{meta_path}: missing [metadata] table")
+    for field in (
+        "schema_version",
+        "upstream_version",
+        "upstream_commit",
+        "archive_md5",
+    ):
+        if field not in meta:
+            raise ValueError(f"{meta_path}: missing [metadata].{field}")
+
+    entries: list[PortManifestEntry] = []
+    seen: set[str] = set()
+    for frag_path in _toml_fragments.iter_fragment_toml_files(
+        frag_dir, metadata_filename="_metadata.toml"
+    ):
+        parsed = parse_port_manifest_entries_text(
+            frag_path.read_text(encoding="utf-8"), str(frag_path)
+        )
+        for entry in parsed:
+            if entry.upstream_path in seen:
+                raise ValueError(
+                    f"{frag_path}: duplicate upstream_path "
+                    f"{entry.upstream_path!r}"
+                )
+            seen.add(entry.upstream_path)
+            entries.append(entry)
+
+    if not entries:
+        raise ValueError(f"{frag_dir}: expected non-empty [[files]] entries")
+    entries.sort(key=lambda e: e.upstream_path)
+    return PortManifest(
+        schema_version=int(meta["schema_version"]),
+        upstream_version=str(meta["upstream_version"]),
+        upstream_commit=str(meta["upstream_commit"]),
+        archive_md5=str(meta["archive_md5"]),
+        entries=tuple(entries),
+    )
+
+
+def has_port_manifest(path: pathlib.Path) -> bool:
+    """Return whether ``path`` resolves to a port manifest source."""
+    from spyres.testing.inventory import _toml_fragments
+
+    return _toml_fragments.has_registry_source(
+        path, "port_manifest.toml", require_metadata=True
+    )
+
+
+def load_port_manifest_from_repo(repo_root: pathlib.Path) -> PortManifest:
+    """Load the repository port manifest (fragments first, file fallback)."""
+    return load_port_manifest(
+        repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
+    )
+
+
 def load_port_manifest(path: pathlib.Path) -> PortManifest:
-    """Load and parse ``port_manifest.toml`` from ``path``.
+    """Load and parse a port manifest from a fragment dir or TOML file.
 
     Args:
-        path: Path to a TOML port manifest file.
+        path: Fragment directory, ``port_manifest.toml`` path resolved via
+            its sibling ``port_manifest/`` fragment directory when present, or
+            a standalone manifest TOML file.
 
     Returns:
         Parsed ``PortManifest`` instance.
     """
-    return parse_port_manifest_text(path.read_text(encoding="utf-8"), str(path))
+    from spyres.testing.inventory import _toml_fragments
+
+    return _toml_fragments.load_registry_source(
+        path,
+        "port_manifest.toml",
+        require_metadata=True,
+        parse_dir=_load_port_manifest_fragment_dir,
+        parse_file=_load_port_manifest_single_file,
+    )
 
 
 def _toml_str(val: str) -> str:

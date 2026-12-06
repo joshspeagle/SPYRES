@@ -128,7 +128,7 @@ def verify_test_taxonomy(
         List of human-readable verification errors (empty when clean).
     """
     tax_p = taxonomy_path or (repo_root / taxonomy_types.DEFAULT_TAXONOMY_REL)
-    if not tax_p.is_file():
+    if not taxonomy_types.has_test_taxonomy(tax_p):
         return [f"Missing test taxonomy manifest: {tax_p}"]
 
     taxonomy = taxonomy_types.load_test_taxonomy(tax_p)
@@ -143,7 +143,7 @@ def verify_test_taxonomy(
         repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
     )
     routine_meta: dict[str, tuple[str, str, str]] = {}
-    if man_p.is_file():
+    if port_manifest.has_port_manifest(man_p):
         manifest = port_manifest.load_port_manifest(man_p)
         routine_meta = _collect_manifest_routine_meta(manifest)
 
@@ -418,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         taxonomy = taxonomy_types.load_test_taxonomy(tax_path)
         manifest = (
             port_manifest.load_port_manifest(man_path)
-            if man_path.is_file()
+            if port_manifest.has_port_manifest(man_path)
             else None
         )
         summary = summarize_test_taxonomy(repo_root, taxonomy, manifest)

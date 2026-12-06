@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -19,6 +20,7 @@ from spyres.testing.inventory import (
     merge_registries,
     port_manifest,
     routine_gate,
+    routine_na,
     taxonomy_types,
 )
 
@@ -72,11 +74,191 @@ def _seed_empty_taxonomy_repo(root: pathlib.Path) -> pathlib.Path:
 
 
 def test_live_registries_merge_byte_identical() -> None:
-    """Live fragment directories for all 5 registries match monoliths."""
+    """Live fragment registries validate and composites stay untracked."""
     rc = merge_registries.main(
         ["--repo-root", str(_REPO_ROOT), "--check", "--quiet"]
     )
     assert rc == 0
+    if (_REPO_ROOT / ".git").exists():
+        for name, spec in merge_registries.REGISTRY_SPECS.items():
+            proc = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(_REPO_ROOT),
+                    "ls-files",
+                    "--error-unmatch",
+                    spec.target_path.as_posix(),
+                ],
+                check=False,
+                capture_output=True,
+            )
+            if spec.committed_composite:
+                assert proc.returncode == 0, name
+            else:
+                assert proc.returncode != 0, name
+
+
+def test_stale_monolith_ignored_when_fragments_exist(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fragments take precedence over stale local monoliths with zero logs."""
+    caplog.set_level("DEBUG")
+    pm_dir = _seed_empty_port_manifest_repo(tmp_path)
+    pm_entry = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_def.f90",
+        module="const",
+        upstream_lines=42,
+        upstream_sha256="a" * 64,
+        status=port_manifest.PortStatus.PARTIAL,
+        spyres_files=("crates/spyres-const/src/lib.rs",),
+    )
+    (pm_dir / "const.toml").write_text(
+        port_manifest.dump_port_manifest_entries((pm_entry,), "const"),
+        encoding="utf-8",
+    )
+    stale_pm_entry = dataclasses_replace_pm_absent(pm_entry)
+    stale_pm_path = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    stale_pm_path.write_text(
+        port_manifest.dump_port_manifest(
+            port_manifest.PortManifest(
+                schema_version=1,
+                upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+                upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+                archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+                entries=(stale_pm_entry,),
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    tax_dir = _seed_empty_taxonomy_repo(tmp_path)
+    tax_rec = taxonomy_types.TestFileRecord(
+        path="tests/unit/test_from_frag.py",
+        language="python",
+        module="const",
+        kind="invariant",
+    )
+    (tax_dir / "const.toml").write_text(
+        taxonomy_types.dump_test_taxonomy_entries((tax_rec,), "const"),
+        encoding="utf-8",
+    )
+    stale_tax_rec = taxonomy_types.TestFileRecord(
+        path="tests/unit/test_stale_monolith.py",
+        language="python",
+        module="const",
+        kind="regression",
+    )
+    stale_tax_path = (
+        tmp_path / "benchmarks" / "dashboard" / "test_taxonomy.toml"
+    )
+    stale_tax_path.write_text(
+        taxonomy_types.dump_test_taxonomy(
+            taxonomy_types.TestTaxonomy(
+                schema_version=1, entries=(stale_tax_rec,)
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    na_dir = tmp_path / "benchmarks" / "dashboard" / "port_status_na"
+    na_dir.mkdir(parents=True, exist_ok=True)
+    na_frag = routine_na.NotApplicable(
+        upstream_path="const/public/const_def.f90",
+        routine="do_const_init",
+        category="fortran_init",
+        reason="From fragment.",
+    )
+    (na_dir / "const.toml").write_text(
+        routine_na.dump_na((na_frag,)), encoding="utf-8"
+    )
+    stale_na_path = tmp_path / routine_na.NA_RELPATH
+    stale_na_path.write_text(
+        routine_na.dump_na(
+            (
+                routine_na.NotApplicable(
+                    upstream_path="eos/public/eos_def.f90",
+                    routine="stale_only",
+                    category="stub",
+                    reason="Stale.",
+                ),
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    allow_dir = tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist"
+    allow_dir.mkdir(parents=True, exist_ok=True)
+    allow_frag = routine_gate.Violation(
+        "fn_item",
+        "const/public/const_def.f90",
+        "do_const_init",
+        "crates/spyres-const/src/lib.rs::PI",
+        "PI",
+    )
+    (allow_dir / "const.toml").write_text(
+        routine_gate.render_allowlist_fragment((allow_frag,), "const"),
+        encoding="utf-8",
+    )
+    stale_allow_path = tmp_path / routine_gate.ALLOWLIST_RELPATH
+    stale_allow_path.write_text(
+        routine_gate.render_allowlist(
+            [
+                routine_gate.Violation(
+                    "routine_key",
+                    "eos/public/eos_def.f90",
+                    "stale_key",
+                    "crates/spyres-eos/src/lib.rs::x",
+                    "stale_key",
+                )
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    pm_loaded = port_manifest.load_port_manifest(stale_pm_path)
+    assert [e.upstream_path for e in pm_loaded.entries] == [
+        "const/public/const_def.f90"
+    ]
+    assert pm_loaded.entries[0].status == port_manifest.PortStatus.PARTIAL
+
+    tax_loaded = taxonomy_types.load_test_taxonomy(stale_tax_path)
+    assert [r.path for r in tax_loaded.entries] == [
+        "tests/unit/test_from_frag.py"
+    ]
+
+    na_loaded = routine_na.load_na(stale_na_path)
+    assert na_loaded == [na_frag]
+
+    counts, allow_loaded = routine_gate.load_allowlist(stale_allow_path)
+    assert counts == {"routine_key": 0, "fn_item": 1}
+    assert allow_loaded == [allow_frag]
+
+    assert not caplog.records
+    for name in (
+        "port_manifest",
+        "test_taxonomy",
+        "port_status_na",
+        "routine_map_allowlist",
+    ):
+        assert (
+            merge_registries.merge_registry(
+                name, tmp_path, check=True, quiet=True
+            )
+            == 0
+        )
+
+
+def dataclasses_replace_pm_absent(
+    entry: port_manifest.PortManifestEntry,
+) -> port_manifest.PortManifestEntry:
+    return port_manifest.PortManifestEntry(
+        upstream_path=entry.upstream_path,
+        module=entry.module,
+        upstream_lines=entry.upstream_lines,
+        upstream_sha256=entry.upstream_sha256,
+        status=port_manifest.PortStatus.ABSENT,
+    )
 
 
 def test_star_upstream_subarea_partition_counts() -> None:
@@ -240,9 +422,6 @@ def test_apply_routine_map_proposal_updates_fragment_and_merges(
         port_manifest.dump_port_manifest_entries((entry,), "star__solver"),
         encoding="utf-8",
     )
-    merge_registries.merge_registry(
-        "port_manifest", tmp_path, check=False, quiet=True
-    )
 
     proposal_path = tmp_path / "proposal.toml"
     proposal_path.write_text(
@@ -286,6 +465,9 @@ def test_apply_routine_map_proposal_updates_fragment_and_merges(
         )
         == 0
     )
+    assert not (
+        tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    ).exists()
 
 
 def test_routine_gate_write_allowlist_deletes_emptied_fragment(
@@ -314,11 +496,20 @@ def test_routine_gate_write_allowlist_deletes_emptied_fragment(
     merge_registries.write_and_merge_allowlist(tmp_path, [v2])
     assert not (allow_dir / "const.toml").exists()
     assert (allow_dir / "star__rsp.toml").is_file()
-    merged = tomllib.loads(
-        (
-            tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist.toml"
-        ).read_text(encoding="utf-8")
+    allowlist_path = (
+        tmp_path / "benchmarks" / "dashboard" / "routine_map_allowlist.toml"
     )
+    assert not allowlist_path.exists()
+    counts, loaded = routine_gate.load_allowlist(allowlist_path)
+    assert counts == {"routine_key": 0, "fn_item": 1}
+    assert loaded == [v2]
+    assert (
+        merge_registries.merge_registry(
+            "routine_map_allowlist", tmp_path, check=False, quiet=True
+        )
+        == 0
+    )
+    merged = tomllib.loads(allowlist_path.read_text(encoding="utf-8"))
     assert merged["counts"] == {"routine_key": 0, "fn_item": 1}
     assert (
         merge_registries.merge_registry(
@@ -428,3 +619,111 @@ def test_port_status_na_fragments_and_allowlist_shrink() -> None:
         )
         == 0
     )
+
+
+def test_incomplete_fragment_dir_raises_despite_stale_monolith(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing `_metadata.toml` fails loudly rather than falling back."""
+    pm_dir = _seed_empty_port_manifest_repo(tmp_path)
+    (pm_dir / "_metadata.toml").unlink()
+    pm_entry = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_def.f90",
+        module="const",
+        upstream_lines=42,
+        upstream_sha256="a" * 64,
+        status=port_manifest.PortStatus.ABSENT,
+    )
+    stale_pm = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    stale_pm.write_text(
+        port_manifest.dump_port_manifest(
+            port_manifest.PortManifest(
+                schema_version=1,
+                upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+                upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+                archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+                entries=(pm_entry,),
+            )
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        _toml_fragments.resolve_fragment_dir(
+            stale_pm, "port_manifest.toml", require_metadata=True
+        )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        port_manifest.has_port_manifest(stale_pm)
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        port_manifest.load_port_manifest(stale_pm)
+
+    tax_dir = _seed_empty_taxonomy_repo(tmp_path)
+    (tax_dir / "_metadata.toml").unlink()
+    stale_tax = tmp_path / "benchmarks" / "dashboard" / "test_taxonomy.toml"
+    stale_tax.write_text(
+        taxonomy_types.dump_test_taxonomy(
+            taxonomy_types.TestTaxonomy(
+                schema_version=1,
+                entries=(
+                    taxonomy_types.TestFileRecord(
+                        path="tests/unit/test_stale_monolith.py",
+                        language="python",
+                        module="const",
+                        kind="invariant",
+                    ),
+                ),
+            )
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        _toml_fragments.resolve_fragment_dir(
+            stale_tax, "test_taxonomy.toml", require_metadata=True
+        )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        taxonomy_types.has_test_taxonomy(stale_tax)
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        taxonomy_types.load_test_taxonomy(stale_tax)
+
+
+def test_audit_scripts_output_dir_writes_staged_renders(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`--output-dir` renders all 6 audit ledgers outside `notes/audit/`."""
+    out_dir = tmp_path / "audit-renders"
+    for script_rel in (
+        "scripts/dashboard/build_routine_table.py",
+        "scripts/dashboard/build_python_inventory.py",
+    ):
+        script = _REPO_ROOT / script_rel
+        spec = importlib.util.spec_from_file_location(script.stem, script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        assert (
+            mod.main(
+                ["--repo-root", str(_REPO_ROOT), "--output-dir", str(out_dir)]
+            )
+            == 0
+        )
+        assert (
+            mod.main(
+                [
+                    "--repo-root",
+                    str(_REPO_ROOT),
+                    "--output-dir",
+                    str(out_dir),
+                    "--check",
+                ]
+            )
+            == 0
+        )
+    expected = {
+        "routine_table.md",
+        "routine_table.json",
+        "oracle_provenance.md",
+        "oracle_provenance.json",
+        "python_inventory.md",
+        "python_inventory.json",
+    }
+    assert expected <= {p.name for p in out_dir.iterdir()}

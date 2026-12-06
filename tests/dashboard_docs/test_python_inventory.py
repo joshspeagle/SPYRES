@@ -63,14 +63,14 @@ def _check_path_line(
 
 
 def test_committed_inventory_summary_and_invariants() -> None:
-    """Committed JSON and Markdown inventory tables satisfy all invariants."""
+    """In-memory JSON and Markdown inventory tables satisfy all invariants."""
     mod = _load_script_module()
     json_path = _REPO_ROOT / mod.JSON_RELPATH
     md_path = _REPO_ROOT / mod.MD_RELPATH
-    assert json_path.is_file()
-    assert md_path.is_file()
+    outputs = mod.render_outputs(_REPO_ROOT)
+    assert mod.main(["--repo-root", str(_REPO_ROOT), "--check"]) == 0
 
-    data = json.loads(json_path.read_text(encoding="utf-8"))
+    data = json.loads(outputs[json_path])
     summary: list[dict[str, Any]] = data["summary_by_subpackage"]
     totals: dict[str, Any] = data["totals"]
     py_items: list[dict[str, Any]] = data["python_items"]
@@ -150,7 +150,7 @@ def test_committed_inventory_summary_and_invariants() -> None:
         _check_path_line(_REPO_ROOT, xf["test_ref"], line_counts)
         assert "#295" in xf["reason"]
 
-    md_text = md_path.read_text(encoding="utf-8")
+    md_text = outputs[md_path]
     expected_total_row = (
         f"| **TOTAL** | **{totals['python_total']}** | "
         f"**{totals['pure_python_mirror']}** | **{totals['pyo3_wrapper']}** | "
@@ -161,6 +161,21 @@ def test_committed_inventory_summary_and_invariants() -> None:
         f"**{totals['xfail_295']}** |"
     )
     assert expected_total_row in md_text
+    if (_REPO_ROOT / ".git").exists():
+        for rel in (mod.JSON_RELPATH, mod.MD_RELPATH):
+            proc = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(_REPO_ROOT),
+                    "ls-files",
+                    "--error-unmatch",
+                    rel.as_posix(),
+                ],
+                check=False,
+                capture_output=True,
+            )
+            assert proc.returncode != 0, rel
 
 
 def _git(
