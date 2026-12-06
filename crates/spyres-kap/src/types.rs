@@ -281,6 +281,64 @@ pub enum KapError {
     TableIo(String),
 }
 
+/// Optional runtime hooks matching MESA `kap`'s `use_other_*` callbacks
+/// (`kap/public/kap_def.f90:262-272`, `kap/other/other_*.f90`, `#700`, `#1163`, `#1164`).
+///
+/// Returning `None` from any method keeps MESA's built-in physics for that
+/// channel (`use_other_* = .false.`) with zero overhead when `None` is passed.
+pub trait KapHooks {
+    /// Override electron conduction opacity (`other_elect_cond_opacity`).
+    ///
+    /// Returns `(kap_ec, dlnkap_ec_dln_rho, dlnkap_ec_dln_t)`.
+    fn other_elect_cond_opacity(
+        &self,
+        _cfg: &KapConfig,
+        _zbar: f64,
+        _log_rho: f64,
+        _log_t: f64,
+    ) -> Option<Result<(f64, f64, f64), KapError>> {
+        None
+    }
+
+    /// Override Compton scattering opacity (`other_compton_opacity`).
+    ///
+    /// Returns `(kap_compton, dlnkap_compton_dln_rho, dlnkap_compton_dln_t)`.
+    #[allow(clippy::too_many_arguments)]
+    fn other_compton_opacity(
+        &self,
+        _cfg: &KapConfig,
+        _rho: f64,
+        _t: f64,
+        _lnfree_e: f64,
+        _d_lnfree_e_dln_rho: f64,
+        _d_lnfree_e_dln_t: f64,
+        _eta: f64,
+        _d_eta_dln_rho: f64,
+        _d_eta_dln_t: f64,
+    ) -> Option<Result<(f64, f64, f64), KapError>> {
+        None
+    }
+
+    /// Override total radiative blend opacity (`other_radiative_opacity`).
+    ///
+    /// Returns `(frac_low_t, frac_high_t, frac_type2, kap_rad, dlnkap_rad_dln_rho, dlnkap_rad_dln_t)`.
+    #[allow(clippy::too_many_arguments)]
+    fn other_radiative_opacity(
+        &self,
+        _cfg: &KapConfig,
+        _x: f64,
+        _z: f64,
+        _xc: f64,
+        _xn: f64,
+        _xo: f64,
+        _xne: f64,
+        _log_rho: f64,
+        _log_t: f64,
+    ) -> Option<Result<(f64, f64, f64, f64, f64, f64), KapError>> {
+        None
+    }
+}
+
 impl fmt::Display for KapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

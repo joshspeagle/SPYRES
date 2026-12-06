@@ -40,12 +40,15 @@
 //! # The cache
 //! Upstream first tries to read an unformatted cache file holding every array
 //! above (`op_load.f:96-118`), and writes it after loading the text data
-//! (`op_load.f:353-361`). SPYRES neither reads nor writes it: it always
-//! loads the data files. The cache only shortens loading, and its contents
-//! are bit-identical to what the data files give (checked against a cache
-//! MESA 26.4.1 wrote; `benchmarks/fortran_mesa/op_mono_op4stars/README.md`);
-//! parsing the data files takes seconds. Upstream keys its cache by
-//! `op_cache_version` alone (deferred enhancement #913).
+//! (`op_load.f:353-361`). [`op_dload_with_cache`] and
+//! [`load_op_mono_data_with_cache`] reproduce both the cache read (with exact
+//! `op_cache_version` / short-record stop diagnostics) and best-effort cache
+//! write (`#1207`, `DECISIONS #99`). [`op_dload`] and [`load_op_mono_data`]
+//! pass `None` to preserve text-only loading. The cache payload (340,879,287
+//! 32-bit words = 1,363,517,148 bytes in one gfortran sequential unformatted
+//! record) matches a reference cache MESA 26.4.1 wrote bit for bit
+//! (`benchmarks/fortran_mesa/op_mono_op4stars/README.md`). Upstream keys its
+//! cache by `op_cache_version` alone (deferred enhancement #913).
 //!
 //! # Where SPYRES errors and upstream does not
 //! Upstream returns `ierr` for a missing first index file, a missing mesh or
@@ -66,6 +69,8 @@
 //! at, so a later call naming a different directory silently keeps the first
 //! data, as upstream (deferred enhancement #913).
 
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -256,18 +261,28 @@ impl Op4Stars {
 
 /// `load_op_mono_data` (`kap/public/kap_lib.f90:420-430`) through the
 /// `have_loaded_op` guard of `op_dload` (`op_load.f:29,82,86`; deferred
-/// enhancement #913).
-///
-/// The first successful load is kept for the process; every later call
-/// returns it without looking at `path` (module docs). A failed load caches
-/// nothing (upstream leaves `have_loaded_op` false too) and returns the
-/// error. Upstream's `op_mono_data_cache_filename` argument is not taken:
-/// SPYRES never reads or writes the cache (module docs).
+/// enhancement #913), without a binary cache file.
 ///
 /// # Errors
 /// See [`op_dload`].
 pub fn load_op_mono_data(path: &Path) -> Result<Arc<Op4Stars>, OpMonoError> {
-    load_once(&LOADED, path, op_dload)
+    load_op_mono_data_with_cache(path, None)
+}
+
+/// `load_op_mono_data` (`kap/public/kap_lib.f90:420-430`) with optional binary
+/// cache path (`op_mono_data_cache_filename`, `op_load.f:96-118,353-361`, `#1207`).
+///
+/// The first successful load is kept for the process; every later call
+/// returns it without looking at `path` or `cache_filename` (module docs). A
+/// failed load caches nothing and returns the error.
+///
+/// # Errors
+/// See [`op_dload_with_cache`].
+pub fn load_op_mono_data_with_cache(
+    path: &Path,
+    cache_filename: Option<&Path>,
+) -> Result<Arc<Op4Stars>, OpMonoError> {
+    load_once(&LOADED, path, |p| op_dload_with_cache(p, cache_filename))
 }
 
 /// The data loaded by [`load_op_mono_data`], if any.
@@ -399,16 +414,52 @@ fn trips(lo: i32, hi: i32, step: i32) -> Result<i64, OpMonoError> {
     Ok(((hi - lo + step) / step).max(0))
 }
 
-/// Port of `op_dload` (`kap/private/op_load.f:33-394`) without the cache and
-/// without the process-global guard: load the OP4STARS data in `path`.
+/// Port of `op_dload` (`kap/private/op_load.f:33-394`) without a cache file
+/// and without the process-global guard: load the OP4STARS data in `path`.
+///
+/// # Errors
+/// See [`op_dload_with_cache`].
+pub fn op_dload(path: &Path) -> Result<Op4Stars, OpMonoError> {
+    op_dload_with_cache(path, None)
+}
+
+/// Port of `op_dload` (`kap/private/op_load.f:33-394`) with optional binary
+/// cache file (`op_load.f:96-118,353-361`, `#1207`, `DECISIONS #99`) and without
+/// the process-global guard.
+///
+/// When `cache_filename` names an existing file, reads the gfortran sequential
+/// unformatted cache instead of parsing text files (`OP_CACHE_VERSION` mismatch
+/// or corrupt/short cache raises [`OpMonoError::Stop`] with no text fallback).
+/// After a fresh text load, writes the binary cache best-effort (ignoring open
+/// or I/O errors just as upstream's `iostat` check does).
 ///
 /// # Errors
 /// [`OpMonoError::Ierr`] with upstream's `ierr` where upstream returns one,
-/// [`OpMonoError::Stop`] where upstream stops (unguarded open or read), and
-/// [`OpMonoError::Unset`] for an access outside an array (module docs).
+/// [`OpMonoError::Stop`] where upstream stops (unguarded open/read or corrupt/
+/// version-mismatched cache file), and [`OpMonoError::Unset`] for an access
+/// outside an array (module docs).
 #[allow(clippy::too_many_lines)] // one upstream routine, kept whole
-pub fn op_dload(path: &Path) -> Result<Op4Stars, OpMonoError> {
+pub fn op_dload_with_cache(
+    path: &Path,
+    cache_filename: Option<&Path>,
+) -> Result<Op4Stars, OpMonoError> {
     let mut d = Op4Stars::zeroed(path);
+    let cache_path = cache_filename.filter(|p| !p.as_os_str().is_empty());
+
+    // op_load.f:96-118: if cache file opens for read, load from cache only.
+    if let Some(cpath) = cache_path {
+        if let Ok(file) = File::open(cpath) {
+            read_op_cache(&mut d, file)?;
+            let ntotv = usize::try_from(d.ntotv).unwrap_or(0);
+            if d.ntotv < 1 || ntotv > NPTOT {
+                return Err(oob(&format!("umesh(1:{})", d.ntotv), "#912"));
+            }
+            imesh(&mut d)?;
+            compute_semesh(&mut d);
+            return Ok(d);
+        }
+    }
+
     let p = |name: String| path.join(name);
 
     // op_load.f:120-122
@@ -630,16 +681,311 @@ pub fn op_dload(path: &Path) -> Result<Op4Stars, OpMonoError> {
         }
         // CLOSE FILES (op_load.f:340-343): unread records are left unread.
     }
-    // `have_loaded_op = .true.` (op_load.f:348) is the caller's slot. The
-    // cache write (op_load.f:353-361) is not ported (module docs).
 
-    // pre-calculate semesh (op_load.f:366-369), over all nptot points.
+    // `op_load.f:353-361`: best-effort binary cache write (errors ignored via iostat).
+    if let Some(cpath) = cache_path {
+        let _ = write_op_cache(cpath, &d);
+    }
+
+    compute_semesh(&mut d);
+    Ok(d)
+}
+
+/// Pre-calculate `semesh` (`op_load.f:366-369`) over all `NPTOT` points.
+fn compute_semesh(d: &mut Op4Stars) {
     for (se, &u) in d.semesh.iter_mut().zip(&d.umesh) {
         // `semesh(n) = 1.d0 - exp(dble(-u))`: double precision, then
         // rounded once to the default real.
         *se = (1.0 - spyres_math::exp(f64::from(-u))) as f32;
     }
-    Ok(d)
+}
+
+/// Total payload bytes of one `op_dload` binary cache record (`340_879_287`
+/// 32-bit words, matching `benchmarks/fortran_mesa/op_mono_op4stars/README.md`).
+const OP_CACHE_PAYLOAD_BYTES: u32 = 340_879_287 * 4;
+const CACHE_IO_CHUNK_WORDS: usize = 16_384;
+
+struct StreamSeqRecord<R> {
+    reader: BufReader<R>,
+    rem_in_subrec: u64,
+    expected_len: u32,
+    done_final_subrec: bool,
+    started: bool,
+}
+
+impl<R: Read> StreamSeqRecord<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader: BufReader::with_capacity(64 * 1024, reader),
+            rem_in_subrec: 0,
+            expected_len: 0,
+            done_final_subrec: false,
+            started: false,
+        }
+    }
+
+    fn read_marker(&mut self) -> io::Result<i32> {
+        let mut raw = [0_u8; 4];
+        self.reader.read_exact(&mut raw)?;
+        Ok(i32::from_le_bytes(raw))
+    }
+
+    fn advance_subrecord(&mut self) -> io::Result<()> {
+        if self.started {
+            let trail = self.read_marker()?;
+            if trail.unsigned_abs() != self.expected_len {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "record markers disagree",
+                ));
+            }
+            if self.done_final_subrec {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "short cache record",
+                ));
+            }
+        }
+        let lead = self.read_marker()?;
+        if lead == i32::MIN {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid record marker",
+            ));
+        }
+        self.started = true;
+        self.expected_len = lead.unsigned_abs();
+        self.rem_in_subrec = u64::from(self.expected_len);
+        self.done_final_subrec = lead >= 0;
+        Ok(())
+    }
+
+    fn read_exact_in_record(&mut self, mut dst: &mut [u8]) -> io::Result<()> {
+        while !dst.is_empty() {
+            if self.rem_in_subrec == 0 {
+                self.advance_subrecord()?;
+            }
+            let take = dst
+                .len()
+                .min(usize::try_from(self.rem_in_subrec).unwrap_or(usize::MAX));
+            if take == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "empty subrecord",
+                ));
+            }
+            let (head, tail) = dst.split_at_mut(take);
+            self.reader.read_exact(head)?;
+            dst = tail;
+            self.rem_in_subrec -= u64::try_from(take).unwrap_or(u64::MAX);
+        }
+        Ok(())
+    }
+
+    fn read_i32(&mut self) -> io::Result<i32> {
+        let mut raw = [0_u8; 4];
+        self.read_exact_in_record(&mut raw)?;
+        Ok(i32::from_le_bytes(raw))
+    }
+
+    fn read_f32(&mut self) -> io::Result<f32> {
+        let mut raw = [0_u8; 4];
+        self.read_exact_in_record(&mut raw)?;
+        Ok(f32::from_le_bytes(raw))
+    }
+
+    fn read_i32_slice(
+        &mut self,
+        dst: &mut [i32],
+        scratch: &mut [u8; CACHE_IO_CHUNK_WORDS * 4],
+    ) -> io::Result<()> {
+        for chunk in dst.chunks_mut(CACHE_IO_CHUNK_WORDS) {
+            let bytes = &mut scratch[..chunk.len() * 4];
+            self.read_exact_in_record(bytes)?;
+            let (raw_words, _) = bytes.as_chunks::<4>();
+            for (slot, raw) in chunk.iter_mut().zip(raw_words) {
+                *slot = i32::from_le_bytes(*raw);
+            }
+        }
+        Ok(())
+    }
+
+    fn read_f32_slice(
+        &mut self,
+        dst: &mut [f32],
+        scratch: &mut [u8; CACHE_IO_CHUNK_WORDS * 4],
+    ) -> io::Result<()> {
+        for chunk in dst.chunks_mut(CACHE_IO_CHUNK_WORDS) {
+            let bytes = &mut scratch[..chunk.len() * 4];
+            self.read_exact_in_record(bytes)?;
+            let (raw_words, _) = bytes.as_chunks::<4>();
+            for (slot, raw) in chunk.iter_mut().zip(raw_words) {
+                *slot = f32::from_le_bytes(*raw);
+            }
+        }
+        Ok(())
+    }
+
+    fn finish_record(
+        &mut self,
+        scratch: &mut [u8; CACHE_IO_CHUNK_WORDS * 4],
+    ) -> io::Result<()> {
+        loop {
+            while self.rem_in_subrec > 0 {
+                let drop_n = scratch.len().min(
+                    usize::try_from(self.rem_in_subrec).unwrap_or(usize::MAX),
+                );
+                self.reader.read_exact(&mut scratch[..drop_n])?;
+                self.rem_in_subrec -= u64::try_from(drop_n).unwrap_or(u64::MAX);
+            }
+            let trail = self.read_marker()?;
+            if trail.unsigned_abs() != self.expected_len {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "record markers disagree",
+                ));
+            }
+            if self.done_final_subrec {
+                return Ok(());
+            }
+            let lead = self.read_marker()?;
+            if lead == i32::MIN {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid record marker",
+                ));
+            }
+            self.expected_len = lead.unsigned_abs();
+            self.rem_in_subrec = u64::from(self.expected_len);
+            self.done_final_subrec = lead >= 0;
+        }
+    }
+}
+
+fn cache_read_stop(msg: &str) -> OpMonoError {
+    OpMonoError::Stop(format!("op_dload: {msg}"))
+}
+
+fn read_op_cache(d: &mut Op4Stars, file: File) -> Result<(), OpMonoError> {
+    let mut rec = StreamSeqRecord::new(file);
+    let cache_version = rec
+        .read_i32()
+        .map_err(|_| cache_read_stop("failed in reading cache file"))?;
+    if cache_version != OP_CACHE_VERSION {
+        return Err(cache_read_stop("wrong version of OP cache"));
+    }
+
+    let mut scratch = vec![0_u8; CACHE_IO_CHUNK_WORDS * 4];
+    let buf: &mut [u8; CACHE_IO_CHUNK_WORDS * 4] =
+        (&mut scratch[..]).try_into().expect("fixed scratch size");
+
+    let map_fail = |_| cache_read_stop("failed in reading cache file");
+    d.ntotv = rec.read_i32().map_err(map_fail)?;
+    d.dv = rec.read_f32().map_err(map_fail)?;
+    d.dv1 = rec.read_f32().map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.umesh, buf).map_err(map_fail)?;
+    d.ite1 = rec.read_i32().map_err(map_fail)?;
+    d.ite2 = rec.read_i32().map_err(map_fail)?;
+    d.ite3 = rec.read_i32().map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.jn1, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.jn2, buf).map_err(map_fail)?;
+    d.jne3 = rec.read_i32().map_err(map_fail)?;
+    d.umin = rec.read_f32().map_err(map_fail)?;
+    d.umax = rec.read_f32().map_err(map_fail)?;
+    d.ntotp = rec.read_i32().map_err(map_fail)?;
+    d.nc = rec.read_i32().map_err(map_fail)?;
+    d.nf = rec.read_i32().map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.int, buf).map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.epatom, buf).map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.oplnck, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.ne1p, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.ne2p, buf).map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.fionp, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.np, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.kp1, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.kp2, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.kp3, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.npp, buf).map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.yy2, buf).map_err(map_fail)?;
+    rec.read_i32_slice(&mut d.nx, buf).map_err(map_fail)?;
+    rec.read_f32_slice(&mut d.yx, buf).map_err(map_fail)?;
+    rec.finish_record(buf).map_err(map_fail)?;
+    Ok(())
+}
+
+fn write_i32_slice<W: Write>(
+    w: &mut W,
+    src: &[i32],
+    scratch: &mut [u8; CACHE_IO_CHUNK_WORDS * 4],
+) -> io::Result<()> {
+    for chunk in src.chunks(CACHE_IO_CHUNK_WORDS) {
+        let bytes = &mut scratch[..chunk.len() * 4];
+        let (dst_words, _) = bytes.as_chunks_mut::<4>();
+        for (&val, dst) in chunk.iter().zip(dst_words) {
+            *dst = val.to_le_bytes();
+        }
+        w.write_all(bytes)?;
+    }
+    Ok(())
+}
+
+fn write_f32_slice<W: Write>(
+    w: &mut W,
+    src: &[f32],
+    scratch: &mut [u8; CACHE_IO_CHUNK_WORDS * 4],
+) -> io::Result<()> {
+    for chunk in src.chunks(CACHE_IO_CHUNK_WORDS) {
+        let bytes = &mut scratch[..chunk.len() * 4];
+        let (dst_words, _) = bytes.as_chunks_mut::<4>();
+        for (&val, dst) in chunk.iter().zip(dst_words) {
+            *dst = val.to_le_bytes();
+        }
+        w.write_all(bytes)?;
+    }
+    Ok(())
+}
+
+fn write_op_cache(path: &Path, d: &Op4Stars) -> io::Result<()> {
+    let file = File::create(path)?;
+    let mut w = BufWriter::with_capacity(64 * 1024, file);
+    let mut scratch = vec![0_u8; CACHE_IO_CHUNK_WORDS * 4];
+    let buf: &mut [u8; CACHE_IO_CHUNK_WORDS * 4] =
+        (&mut scratch[..]).try_into().expect("fixed scratch size");
+
+    let marker = OP_CACHE_PAYLOAD_BYTES.to_le_bytes();
+    w.write_all(&marker)?;
+    w.write_all(&OP_CACHE_VERSION.to_le_bytes())?;
+    w.write_all(&d.ntotv.to_le_bytes())?;
+    w.write_all(&d.dv.to_le_bytes())?;
+    w.write_all(&d.dv1.to_le_bytes())?;
+    write_f32_slice(&mut w, &d.umesh, buf)?;
+    w.write_all(&d.ite1.to_le_bytes())?;
+    w.write_all(&d.ite2.to_le_bytes())?;
+    w.write_all(&d.ite3.to_le_bytes())?;
+    write_i32_slice(&mut w, &d.jn1, buf)?;
+    write_i32_slice(&mut w, &d.jn2, buf)?;
+    w.write_all(&d.jne3.to_le_bytes())?;
+    w.write_all(&d.umin.to_le_bytes())?;
+    w.write_all(&d.umax.to_le_bytes())?;
+    w.write_all(&d.ntotp.to_le_bytes())?;
+    w.write_all(&d.nc.to_le_bytes())?;
+    w.write_all(&d.nf.to_le_bytes())?;
+    write_i32_slice(&mut w, &d.int, buf)?;
+    write_f32_slice(&mut w, &d.epatom, buf)?;
+    write_f32_slice(&mut w, &d.oplnck, buf)?;
+    write_i32_slice(&mut w, &d.ne1p, buf)?;
+    write_i32_slice(&mut w, &d.ne2p, buf)?;
+    write_f32_slice(&mut w, &d.fionp, buf)?;
+    write_i32_slice(&mut w, &d.np, buf)?;
+    write_i32_slice(&mut w, &d.kp1, buf)?;
+    write_i32_slice(&mut w, &d.kp2, buf)?;
+    write_i32_slice(&mut w, &d.kp3, buf)?;
+    write_i32_slice(&mut w, &d.npp, buf)?;
+    write_f32_slice(&mut w, &d.yy2, buf)?;
+    write_i32_slice(&mut w, &d.nx, buf)?;
+    write_f32_slice(&mut w, &d.yx, buf)?;
+    w.write_all(&marker)?;
+    w.flush()
 }
 
 /// The three (or two) records of one element at one density

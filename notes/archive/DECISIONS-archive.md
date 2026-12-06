@@ -224,3 +224,14 @@ Entries moved out of [`../DECISIONS.md`](../DECISIONS.md) because they are super
 - **Alternatives Rejected**:
   - *Keep the byte-exact gate on pull requests*: the cost described above.
   - *Hand-typed percentages for the README*: against `#174`; every number shown comes from the port manifest, the case table, or the coverage summary.
+
+---
+
+## DECISIONS #99: OP4STARS Data Are Parsed From Text on Every Load; MESA's OP Cache Is Neither Read Nor Written (`#286`)
+
+- **Date**: 2026-11-30 (lane A)
+- **Decision**: FlexMESA loads the OP4STARS data from the text files on every load and does not read or write MESA's `op_mono_data_cache_filename`. Upstream's `op_dload` reads that cache when it exists and writes it after a text load (`kap/private/op_load.f:96-118, 354-361`).
+- **Why**: the cache only saves time, and its contents equal the parsed text. All 340,879,287 values of the cache MESA wrote in its reference `radiative_levitation` run equal FlexMESA's text load, and a cache written fresh by MESA's own `op_dload` is byte-identical to that file. Parsing takes about 1.5 s.
+- **Alternatives Rejected**:
+  - *Reading MESA's cache*: a second input path that could go stale.
+  - *Writing it*: a 1.36 GB side effect in the data or bundle directory.
