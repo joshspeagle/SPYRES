@@ -5,4 +5,5 @@
 
 mod autodiff;
 mod golden_suite;
+mod minmax_oracle;
 mod order3;

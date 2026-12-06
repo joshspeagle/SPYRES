@@ -6,11 +6,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 464 |
-| Claims verified | 452 |
-| Routines claimed | 333 |
-| Routines verified exact (0 ULP) | 213 |
-| Routines verified at print precision only | 118 |
+| Claims (test, reference, routine) | 506 |
+| Claims verified | 494 |
+| Routines claimed | 369 |
+| Routines verified exact (0 ULP) | 255 |
+| Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
 
@@ -43,6 +43,48 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `atm/private/atm_table.f90::get_table_base` | exact |
 | `atm/private/atm_utils.f90::eval_E2` | exact |
 | `atm/private/atm_utils.f90::eval_Paczynski_gradr` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_15var_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_1var_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order2_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_2var_order3_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_4var_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real` | exact |
 | `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
 | `chem/public/chem_def.f90::get_nuclide_index` | exact |
 | `chem/public/chem_def.f90::init_ag_data` | exact |
@@ -252,8 +294,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::exp_self` | print |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::log10_self` | print |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::log_self` | print |
-| `auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self` | print |
-| `auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self_real` | print |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::pow2_self` | print |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::pow3_self` | print |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90::pow4_self` | print |
@@ -283,10 +323,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::exp_self` | print |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::log10_self` | print |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::log_self` | print |
-| `auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self` | print |
-| `auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self_real` | print |
-| `auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self` | print |
-| `auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self_real` | print |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::pow2_self` | print |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::pow3_self` | print |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::pow4_self` | print |

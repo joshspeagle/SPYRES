@@ -320,6 +320,62 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-autodiff/tests/autodiff/minmax_oracle.rs"
+language = "rust"
+module = "auto_diff"
+kind = "oracle"
+provenance = "MESA 26.4.1 auto_diff max/min IEEE-754 hex oracles (benchmarks/fortran_mesa/autodiff_minmax_oracles/, libauto_diff.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/autodiff_minmax_oracles/mesa_26_4_1_autodiff_minmax.hex"
+recipe = "benchmarks/fortran_mesa/autodiff_minmax_oracles/Makefile"
+precision = "exact"
+routines = [
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_15var_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_1var_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_2var_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_2var_order2_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_2var_order3_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_4var_order1_module.f90::min_self_real",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::max_real_self",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::max_self",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::max_self_real",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self",
+  "auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real",
+]
+
+[[tests]]
 path = "crates/spyres-autodiff/tests/autodiff/order3.rs"
 language = "rust"
 module = "auto_diff"
