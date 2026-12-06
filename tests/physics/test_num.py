@@ -171,7 +171,7 @@ def test_brent_all_ten_minimization_and_five_root_functions() -> None:
         return num.local_min(m, a, b, e, t, fn)  # type: ignore[arg-type]
 
     def bz(a: float, b: float, fn: object) -> float:
-        return num.brent_safe_zero(a, b, e, t, t, fn)[0]  # type: ignore[arg-type]
+        return num.brent_safe_zero(a, b, e, t, t, fn, fn(a), fn(b))[0]  # type: ignore[arg-type,operator]
 
     x1, fx1 = gm(-10.0, 10.0, lambda x: 2.0 - x)
     x2, fx2 = gm(-1.0, 2.0, lambda x: x * x)
@@ -733,7 +733,14 @@ def test_property_brent_and_safe_root_agree_across_brackets(
 ) -> None:
     """Verifies Brent and safeguarded Newton agree to < 1e-12 across seeds."""
     rb, _ = num.brent_safe_zero(
-        0.0, 3.0, 1e-14, 1e-14, 1e-14, lambda x: x**3 - target
+        0.0,
+        3.0,
+        1e-14,
+        1e-14,
+        1e-14,
+        lambda x: x**3 - target,
+        -target,
+        27.0 - target,
     )
     rn, _ = num.safe_root_with_brackets(
         lambda x: (x**3 - target, 3.0 * x**2),
@@ -759,7 +766,6 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
         lambda x: x * x + 1.0,
         1.0,
         5.0,
-        max_iter=1,
     )
     e_pos, _ = num.eval_brent_safe_zero(
         0.0, 2.0, 1e-14, 1e-12, 1e-12, lambda x: x * x + 1.0, 1.0, 5.0
@@ -810,7 +816,7 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
     )
     assert r_nan == pytest.approx(0.3, abs=1e-11)
 
-    # +Inf endpoint succeeds and max_iter=1 is ignored as upstream.
+    # +Inf endpoint succeeds without upfront finiteness rejection.
     r_inf, _ = num.brent_safe_zero(
         0.0,
         1.0,
@@ -820,11 +826,10 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
         lambda x: x - 0.25,
         -1.0,
         float("inf"),
-        max_iter=1,
     )
     assert r_inf == 0.25
 
-    # Normal sin root ignores max_iter=1 and matches eval_brent_safe_zero.
+    # Normal sin root matches eval_brent_safe_zero.
     r_sin, _ = num.brent_safe_zero(
         0.0,
         10.0,
@@ -832,7 +837,8 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
         1e-6,
         1e-6,
         lambda x: _fn_sin(x)[0],
-        max_iter=1,
+        _fn_sin(0.0)[0],
+        _fn_sin(10.0)[0],
     )
     e_sin, _ = num.eval_brent_safe_zero(
         0.0,

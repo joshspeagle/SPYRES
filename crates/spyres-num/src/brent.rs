@@ -31,10 +31,9 @@ use crate::NumError;
 /// Finds a root $x \in [a, b]$ of $f(x) = 0$ via Brent's (1973) inverse
 /// quadratic, secant, and bisection algorithm (`num/public/num_brent.dek:163-175`).
 ///
-/// Evaluates optional endpoint values `df_a`/`df_b` when omitted and delegates
-/// directly to [`eval_brent_safe_zero`]. `max_iter` is kept only for signature
-/// compatibility and ignored (upstream's loop in `eval_brent_safe_zero` has no
-/// iteration cap, no upfront sign-change error, and no finiteness guard).
+/// Takes pre-evaluated endpoint values `fa = f(a)` and `fb = f(b)` and
+/// delegates directly to [`eval_brent_safe_zero`] (matching upstream's unbounded
+/// loop, no upfront sign-change check, and no finiteness guard).
 ///
 /// # Errors
 ///
@@ -45,23 +44,13 @@ pub fn brent_safe_zero<F>(
     eps: f64,
     t: f64,
     epsy: f64,
-    mut func: F,
-    df_a: Option<f64>,
-    df_b: Option<f64>,
-    max_iter: usize,
+    func: F,
+    fa: f64,
+    fb: f64,
 ) -> Result<(f64, f64), NumError>
 where
     F: FnMut(f64) -> Result<f64, NumError>,
 {
-    let _ = max_iter;
-    let fa = match df_a {
-        Some(v) => v,
-        None => func(a)?,
-    };
-    let fb = match df_b {
-        Some(v) => v,
-        None => func(b)?,
-    };
     eval_brent_safe_zero(a, b, eps, t, epsy, func, fa, fb)
 }
 
@@ -69,9 +58,8 @@ where
 /// (`num/private/mod_brent.f90:513-705`): Brent's zero on the change-of-sign
 /// interval `[a, b]` with the caller's `fa_in = f(a)` and `fb_in = f(b)`.
 ///
-/// Unlike [`brent_safe_zero`], this adds nothing to upstream: no iteration
-/// cap (the loop at `:615` is an unbounded `do`), no finiteness tests and no
-/// check that `fa_in` and `fb_in` differ in sign. It stops when
+/// No iteration cap (the loop at `:615` is an unbounded `do`), no finiteness
+/// tests, and no check that `fa_in` and `fb_in` differ in sign. It stops when
 /// `abs(m) <= tol`, `fb == 0` or `abs(fb) < epsy`, and returns `(sb, fb)`.
 /// The interpolation keeps upstream's `a` in place of `q` (`:653`, #194).
 ///

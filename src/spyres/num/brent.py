@@ -21,17 +21,15 @@ def brent_safe_zero(
     t: float,
     epsy: float,
     func: Callable[[float], float],
-    df_a: float | None = None,
-    df_b: float | None = None,
-    max_iter: int = 200,
+    fa: float,
+    fb: float,
 ) -> tuple[float, float]:
     """Finds a root $x \\in [a, b]$ of $f(x) = 0$ via Brent's (1973) method.
 
-    Ports ``num/public/num_brent.dek:163-175`` by evaluating ``func(a)`` /
-    ``func(b)`` when ``df_a`` / ``df_b`` is ``None`` and delegating directly
-    to :func:`eval_brent_safe_zero`. Keeps ``max_iter`` for signature
-    compatibility only and ignores it (no iteration cap, no upfront sign
-    rejection, and no finiteness check).
+    Ports ``num/public/num_brent.dek:163-175`` by taking required endpoint
+    values ``fa = f(a)`` and ``fb = f(b)`` and delegating directly to
+    :func:`eval_brent_safe_zero` (unbounded loop, no upfront sign-change check,
+    and no finiteness check).
 
     Args:
         a: Lower or first bracket endpoint.
@@ -40,16 +38,12 @@ def brent_safe_zero(
         t: Absolute abscissa tolerance ($\\ge 0$).
         epsy: Residual stopping tolerance on $|f(x)|$.
         func: Scalar callable ``func(x)`` returning $f(x)$ in ``float64``.
-        df_a: Optional pre-evaluated $f(a)$.
-        df_b: Optional pre-evaluated $f(b)$.
-        max_iter: Ignored (retained for signature compatibility).
+        fa: Function value $f(a)$ at ``a``.
+        fb: Function value $f(b)$ at ``b``.
 
     Returns:
         Tuple ``(root_x, f_at_root)`` in ``float64``.
     """
-    _ = max_iter
-    fa = float(func(float(a)) if df_a is None else df_a)
-    fb = float(func(float(b)) if df_b is None else df_b)
     return eval_brent_safe_zero(a, b, eps, t, epsy, func, fa, fb)
 
 

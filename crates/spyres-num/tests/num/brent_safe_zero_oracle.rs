@@ -134,7 +134,7 @@ fn run_and_assert_eval(c: &OracleCase) {
     );
 }
 
-fn run_and_assert_brent(c: &OracleCase, max_iter: usize) {
+fn run_and_assert_brent(c: &OracleCase) {
     let mut brent_calls: Vec<(u64, u64)> = Vec::new();
     let (root, fb) = brent_safe_zero(
         c.a,
@@ -147,16 +147,15 @@ fn run_and_assert_brent(c: &OracleCase, max_iter: usize) {
             brent_calls.push((x.to_bits(), y.to_bits()));
             Ok(y)
         },
-        Some(c.fa),
-        Some(c.fb),
-        max_iter,
+        c.fa,
+        c.fb,
     )
-    .unwrap_or_else(|e| panic!("{} (max_iter={max_iter}) failed: {e}", c.name));
-    assert_eq!(brent_calls, c.calls, "{} (max_iter={max_iter}) calls", c.name);
+    .unwrap_or_else(|e| panic!("brent_safe_zero {} failed: {e}", c.name));
+    assert_eq!(brent_calls, c.calls, "brent_safe_zero {} calls", c.name);
     assert_eq!(
         root.to_bits(),
         c.root_bits,
-        "{} (max_iter={max_iter}) root {:016X} != {:016X}",
+        "brent_safe_zero {} root {:016X} != {:016X}",
         c.name,
         root.to_bits(),
         c.root_bits
@@ -172,39 +171,6 @@ fn brent_safe_zero_and_eval_match_mesa_26_4_1_oracles_bit_identical() {
     for c in &cases {
         assert_eq!(c.expected_ierr, 0, "unexpected ierr in {}", c.name);
         run_and_assert_eval(c);
-        for max_iter in [0_usize, 1, 200] {
-            run_and_assert_brent(c, max_iter);
-        }
-    }
-}
-
-#[test]
-fn brent_safe_zero_without_endpoint_cache_matches_mesa_oracle() {
-    let cases = parse_oracle_cases();
-    for c in cases
-        .iter()
-        .filter(|c| matches!(c.name.as_str(), "sin_root" | "cubic_root"))
-    {
-        let mut no_cache_calls: Vec<(u64, u64)> = Vec::new();
-        let (root, _) = brent_safe_zero(
-            c.a,
-            c.b,
-            c.eps,
-            c.t,
-            c.epsy,
-            |x| {
-                let n = no_cache_calls.len();
-                let y = eval_case(&c.name, n + 1, x);
-                no_cache_calls.push((x.to_bits(), y.to_bits()));
-                Ok(y)
-            },
-            None,
-            None,
-            1,
-        )
-        .unwrap_or_else(|e| panic!("df=None failed on {}: {e}", c.name));
-        assert_eq!(root.to_bits(), c.root_bits, "df=None root {}", c.name);
-        assert_eq!(no_cache_calls.len(), c.calls.len() + 2);
-        assert_eq!(&no_cache_calls[2..], &c.calls[..]);
+        run_and_assert_brent(c);
     }
 }

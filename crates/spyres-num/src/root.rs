@@ -285,7 +285,6 @@ pub fn safe_root_dual<const K: usize, FPrimal, FDual>(
     mut f_param_dual: FDual,
     x1: f64,
     x3: f64,
-    imax: usize,
     epsx: f64,
     epsy: f64,
 ) -> Result<DualOrder1<K>, NumError>
@@ -295,7 +294,6 @@ where
 {
     let (y1, _) = f_primal(x1)?;
     let (y3, _) = f_primal(x3)?;
-    let _ = imax;
     let (x_star, _) = eval_brent_safe_zero(
         x1,
         x3,
