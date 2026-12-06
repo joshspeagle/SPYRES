@@ -1,0 +1,26 @@
+# Independent review record for B0-fast-binary-astero (DECISIONS #79; format in README.md).
+schema_version = 1
+lane = "B0-fast-binary-astero"
+proposal = "B0-fast-binary-astero (#1100)"
+reviewed_commit = "31701ea1"
+review = "notes/audit/routine_map_reviews/b0_fast_binary_astero.md"
+seed = 20261206
+sample_full = 11
+sample_partial = 42
+over_claims = 4
+under_claims = 0
+wrong_target = 1
+not_ported = 0
+binary_sample_full = 8
+binary_sample_non_full = 40
+binary_over_claims = 4
+astero_sample_full = 3
+astero_sample_non_full = 40
+astero_over_claims = 0
+files = [
+  "astero/private/adipls_support.f90",
+  "astero/private/adipls_support_procs.f90",
+  "astero/private/gyre_support.f90",
+  "binary/other/mod_other_binary_extras.f90",
+  "binary/private/binary_private_def.f90",
+]

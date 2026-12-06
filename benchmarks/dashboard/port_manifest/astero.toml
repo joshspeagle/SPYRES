@@ -6,16 +6,43 @@ upstream_path = "astero/private/adipls_support.f90"
 module = "astero"
 upstream_lines = 1071
 upstream_sha256 = "0b2eab361494f3bd7901d410364f8a49d794d72b2e4807c2fbd767f289b7c6e8"
-status = "absent"
-notes = "Not raised: a Rust counterpart exists, crates/spyres-astero/src/pulse/adipls_support.rs, which bridges spyres-star models to the spyres-adipls solver (oscillation_code = 'adipls'), selected in crates/spyres-astero/src/eval/mode_scan.rs:130-137. No MESA reference vectors or case evidence are recorded for it; routine map not written, so the row stays at absent (a raise needs a reviewed routine map)."
+status = "partial"
+spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs"]
+routine_map_partial = [
+  "adipls_mode_info",
+  "do_adipls_get_one_el_info",
+  "fgong_amdl",
+  "run_adipls",
+  "run_adipls::setup_adipls",
+  "run_adipls::setup_redist",
+  "store_amdl",
+  "store_model_for_adipls",
+]
+notes = "Audited under B0-fast-binary-astero: 1 full, 8 partial, 0 N/A, 7 unmapped."
+[files.routine_map]
+"adipls_mode_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AdiplsModeSaveSigoutHandler::on_sigout"
+"do_adipls_get_one_el_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info"
+"fgong_amdl" = "crates/spyres-adipls/src/model.rs::fgong_amdl"
+"run_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute+AsteroAdipls::run_adipls_one_el"
+"run_adipls::setup_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute"
+"run_adipls::setup_redist" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute"
+"set_adipls_controls" = "crates/spyres-adipls/src/controls.rs::set_adipls_controls"
+"store_amdl" = "crates/spyres-adipls/src/model.rs::store_amdl"
+"store_model_for_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::store_model_with_caller_flags"
 
 [[files]]
 upstream_path = "astero/private/adipls_support_procs.f90"
 module = "astero"
 upstream_lines = 77
 upstream_sha256 = "60b0bfbe1581d1d5d65429d0c0e25b38ece2ab0bca902acee781a9e6fe690379"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent; no separate Rust counterpart found (the bridge in crates/spyres-astero/src/pulse/adipls_support.rs is recorded under adipls_support.f90)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/output.rs"]
+routine_map_partial = [
+  "spcout_adi",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 1 partial, 2 N/A, 0 unmapped."
+[files.routine_map]
+"spcout_adi" = "crates/spyres-adipls/src/output.rs::spcout_adi"
 
 [[files]]
 upstream_path = "astero/private/adipls_support_procs_stub.f90"
@@ -23,7 +50,7 @@ module = "astero"
 upstream_lines = 48
 upstream_sha256 = "fe86d70b3663efc64fe27180afae5cb67bdbf3cea3ccc1538650f535d35aa3a2"
 status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+notes = "Audited under B0-fast-binary-astero: 3 N/A, 0 unmapped."
 
 [[files]]
 upstream_path = "astero/private/adipls_support_stub.f90"
@@ -31,7 +58,7 @@ module = "astero"
 upstream_lines = 266
 upstream_sha256 = "8989656b1d200ca0019156feffc8fdab154f1a3b4e0df0b6b42994452a496c6d"
 status = "absent"
-notes = "seeded from coverage-map.md (ported): stub upstream"
+notes = "Audited under B0-fast-binary-astero: 12 N/A, 0 unmapped."
 
 [[files]]
 upstream_path = "astero/private/astero_run_support.f90"
@@ -40,22 +67,49 @@ upstream_lines = 1127
 upstream_sha256 = "ac5b23f3675f5b78640dea55fa054e78177aadabcd1072c29ac4dae3fc1e9689"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/inlist/parser.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/search/methods.rs", "crates/spyres-astero/src/search/powell_grid.rs", "crates/spyres-astero/src/search/simplex.rs", "crates/spyres-astero/src/search/track_extras.rs"]
-routine_map_partial = ["do_bobyqa_or_newuoa", "do_get_parameters_from_file", "do_get_parameters_from_file::do1_grid", "do_param", "do_run_star_astero", "do_scan_grid", "do_scan_grid::do1_grid", "do_simplex", "eval1", "set_starting_values", "set_xs", "zero_best_info"]
-notes = "seeded from coverage-map.md (partial): quick. 4/22 names"
+routine_map_partial = [
+  "bobyqa_fun",
+  "bobyqa_or_newuoa_fun",
+  "bobyqa_param",
+  "do_bobyqa_or_newuoa",
+  "do_get_parameters_from_file",
+  "do_get_parameters_from_file::do1_grid",
+  "do_run_star_astero",
+  "do_scan_grid",
+  "do_scan_grid::do1_grid",
+  "do_scan_grid::do_param",
+  "do_scan_grid::set_starting_values",
+  "do_simplex",
+  "do_simplex::set_xs",
+  "do_simplex::setup_simplex_and_f",
+  "eval1",
+  "newuoa_fun",
+  "save_best_for_sample",
+  "set_sample_averages",
+  "simplex_f",
+  "zero_best_info",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 20 partial, 0 N/A, 2 unmapped."
 [files.routine_map]
+"bobyqa_fun" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
+"bobyqa_or_newuoa_fun" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
 "bobyqa_param" = "crates/spyres-astero/src/search/powell_grid.rs::map_bobyqa_param"
 "do_bobyqa_or_newuoa" = "crates/spyres-astero/src/search/methods.rs::run_powell_driver"
 "do_get_parameters_from_file" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
 "do_get_parameters_from_file::do1_grid" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
-"do_param" = "crates/spyres-astero/src/search/methods.rs::scan_grid_do_param"
 "do_run_star_astero" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
 "do_scan_grid" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
 "do_scan_grid::do1_grid" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
+"do_scan_grid::do_param" = "crates/spyres-astero/src/search/methods.rs::scan_grid_do_param"
+"do_scan_grid::set_starting_values" = "crates/spyres-astero/src/search/methods.rs::build_scan_grid_params+scan_grid_do_param"
 "do_simplex" = "crates/spyres-astero/src/search/methods.rs::run_simplex_driver"
+"do_simplex::set_xs" = "crates/spyres-astero/src/search/methods.rs::run_simplex_driver"
+"do_simplex::setup_simplex_and_f" = "crates/spyres-astero/src/search/methods.rs::extract_simplex_restart"
 "eval1" = "crates/spyres-astero/src/search/driver.rs::run_track"
-"set_sample_averages" = "crates/spyres-astero/src/search/track_extras.rs::from_samples"
-"set_starting_values" = "crates/spyres-astero/src/search/methods.rs::build_scan_grid_params+scan_grid_do_param"
-"set_xs" = "crates/spyres-astero/src/search/methods.rs::run_simplex_driver"
+"newuoa_fun" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
+"save_best_for_sample" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
+"set_sample_averages" = "crates/spyres-astero/src/search/track_extras.rs::SampleAverages::from_samples"
+"simplex_f" = "crates/spyres-astero/src/search/driver.rs::run_star_astero_with_case_hooks"
 "zero_best_info" = "crates/spyres-astero/src/search/driver.rs::failed_sample_result"
 
 [[files]]
@@ -65,12 +119,48 @@ upstream_lines = 1530
 upstream_sha256 = "d039d6eaaeb5aa9a00e276d8486dccc6bae6ccaaf0817ea90324c046ec3031dc"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/eval/mode_scan.rs", "crates/spyres-astero/src/eval/ratios_chi2.rs", "crates/spyres-astero/src/eval/scaling.rs", "crates/spyres-astero/src/eval/surface_corr.rs"]
-routine_map_partial = ["find_closest", "find_next_down", "find_next_up", "get_chi2", "get_combined_all_freq_corr", "get_combined_freq_corr", "get_combined_freq_corr_alt_down", "get_combined_freq_corr_alt_up", "get_cubic_all_freq_corr", "get_cubic_freq_corr", "get_cubic_freq_corr_alt_down", "get_cubic_freq_corr_alt_up", "get_freq_corr", "get_frequency_ratios", "get_kjeldsen_freq_corr", "get_kjeldsen_freq_corr_alt_down", "get_kjeldsen_freq_corr_alt_up", "get_kjeldsen_nonradial_freq_corr", "get_kjeldsen_radial_freq_corr", "get_no_freq_corr", "get_no_freq_corr_alt_down", "get_no_freq_corr_alt_up", "get_one_el_info", "get_power_law_all_freq_corr", "get_power_law_freq_corr", "get_power_law_freq_corr_alt_down", "get_power_law_freq_corr_alt_up", "get_r02_frequency_ratios", "get_sonoi_all_freq_corr", "get_sonoi_freq_corr", "get_sonoi_freq_corr_alt_down", "get_sonoi_freq_corr_alt_up", "init_obs_data", "interpolate_ratio_r02", "set_to_closest"]
-notes = "seeded from coverage-map.md (partial): quick. 10/43 names"
+routine_map_partial = [
+  "get_chi2",
+  "get_combined_all_freq_corr",
+  "get_combined_freq_corr",
+  "get_combined_freq_corr_alt_down",
+  "get_combined_freq_corr_alt_up",
+  "get_cubic_all_freq_corr",
+  "get_cubic_freq_corr",
+  "get_cubic_freq_corr_alt_down",
+  "get_cubic_freq_corr_alt_up",
+  "get_freq_corr",
+  "get_frequency_ratios",
+  "get_kjeldsen_freq_corr",
+  "get_kjeldsen_freq_corr_alt_down",
+  "get_kjeldsen_freq_corr_alt_up",
+  "get_kjeldsen_nonradial_freq_corr",
+  "get_kjeldsen_radial_freq_corr",
+  "get_no_freq_corr",
+  "get_no_freq_corr_alt_down",
+  "get_no_freq_corr_alt_up",
+  "get_one_el_info",
+  "get_one_el_info::find_closest",
+  "get_one_el_info::find_next_down",
+  "get_one_el_info::find_next_up",
+  "get_one_el_info::set_to_closest",
+  "get_power_law_all_freq_corr",
+  "get_power_law_freq_corr",
+  "get_power_law_freq_corr_alt_down",
+  "get_power_law_freq_corr_alt_up",
+  "get_r02_frequency_ratios",
+  "get_sonoi_all_freq_corr",
+  "get_sonoi_freq_corr",
+  "get_sonoi_freq_corr_alt_down",
+  "get_sonoi_freq_corr_alt_up",
+  "init_obs_data",
+  "interpolate_l0_inertia",
+  "interpolate_ratio_r02",
+  "power_law",
+  "sonoi",
+]
+notes = "Audited under B0-fast-binary-astero: 2 full, 38 partial, 2 N/A, 1 unmapped."
 [files.routine_map]
-"find_closest" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
-"find_next_down" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
-"find_next_up" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
 "get_chi2" = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
 "get_combined_all_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_combined_corr"
 "get_combined_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_combined_corr"
@@ -91,7 +181,11 @@ notes = "seeded from coverage-map.md (partial): quick. 10/43 names"
 "get_no_freq_corr" = "crates/spyres-astero/src/eval/mode_scan.rs::apply_surface_corr"
 "get_no_freq_corr_alt_down" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
 "get_no_freq_corr_alt_up" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
-"get_one_el_info" = "crates/spyres-astero/src/eval/mode_scan.rs::scan_degree"
+"get_one_el_info" = "crates/spyres-astero/src/eval/mode_scan.rs::DegreeScanner::scan_degree"
+"get_one_el_info::find_closest" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
+"get_one_el_info::find_next_down" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
+"get_one_el_info::find_next_up" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
+"get_one_el_info::set_to_closest" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
 "get_power_law_all_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_power_law_corr"
 "get_power_law_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_power_law_corr"
 "get_power_law_freq_corr_alt_down" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
@@ -106,7 +200,6 @@ notes = "seeded from coverage-map.md (partial): quick. 10/43 names"
 "interpolate_ratio_r010" = "crates/spyres-astero/src/eval/ratios_chi2.rs::interpolate_ratio_r010"
 "interpolate_ratio_r02" = "crates/spyres-astero/src/eval/ratios_chi2.rs::interpolate_ratio_r02"
 "power_law" = "crates/spyres-astero/src/eval/surface_corr.rs::power_law_term"
-"set_to_closest" = "crates/spyres-astero/src/eval/mode_scan.rs::match_osc_results_with_alt"
 "sonoi" = "crates/spyres-astero/src/eval/surface_corr.rs::sonoi_term"
 
 [[files]]
@@ -116,30 +209,68 @@ upstream_lines = 1238
 upstream_sha256 = "bde32f69e4304fb2e7b3bd0b4d44d11d3195bc57566cbdc7384e3c6598fd6e5c"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/eval/sample.rs", "crates/spyres-astero/src/search/best_report.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/search/track_extras.rs"]
-routine_map_partial = ["astero_extras_after_evolve", "astero_extras_check_model", "astero_extras_controls", "astero_extras_finish_step", "check_limits", "do_astero_extras_check_model", "final_checks", "get_all_el_info", "have_all_l0_freqs", "store_best_info", "write_best"]
-notes = "seeded from coverage-map.md (partial): quick. 2/28 names"
+routine_map_partial = [
+  "astero_data_for_extra_history_columns",
+  "astero_extras_after_evolve",
+  "astero_extras_check_model",
+  "astero_extras_controls",
+  "astero_extras_finish_step",
+  "astero_how_many_extra_history_columns",
+  "do_astero_extras_check_model",
+  "do_astero_extras_check_model::check_limits",
+  "do_astero_extras_check_model::check_too_many_bad",
+  "do_astero_extras_check_model::final_checks",
+  "do_astero_extras_check_model::get_radial",
+  "do_astero_extras_check_model::have_all_l0_freqs",
+  "get_all_el_info",
+  "get_chi2_spectro",
+  "save_best_info",
+  "store_best_info",
+  "write_best",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 17 partial, 7 N/A, 4 unmapped."
 [files.routine_map]
+"astero_data_for_extra_history_columns" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extra_history_columns"
 "astero_extras_after_evolve" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extras_after_evolve"
-"astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::extras_check_model"
+"astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extras_check_model"
 "astero_extras_controls" = "crates/spyres-astero/src/search/driver.rs::apply_params_to_bundle"
-"astero_extras_finish_step" = "crates/spyres-astero/src/search/track_extras.rs::extras_finish_step"
-"check_limits" = "crates/spyres-astero/src/search/track_extras.rs::check_limits"
-"check_too_many_bad" = "crates/spyres-astero/src/search/track_extras.rs::check_too_many_bad"
-"do_astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::run_check_model_core"
-"final_checks" = "crates/spyres-astero/src/search/track_extras.rs::final_age_stop+save_best_and_final_checks"
+"astero_extras_finish_step" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extras_finish_step"
+"astero_how_many_extra_history_columns" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extra_history_columns"
+"do_astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core"
+"do_astero_extras_check_model::check_limits" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::check_limits"
+"do_astero_extras_check_model::check_too_many_bad" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::check_too_many_bad"
+"do_astero_extras_check_model::final_checks" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::final_age_stop+AsteroTrackExtras::save_best_and_final_checks"
+"do_astero_extras_check_model::get_radial" = "crates/spyres-astero/src/eval/sample.rs::eval_l0_surface_stage"
+"do_astero_extras_check_model::have_all_l0_freqs" = "crates/spyres-astero/src/eval/sample.rs::eval_l0_surface_stage"
 "get_all_el_info" = "crates/spyres-astero/src/eval/sample.rs::eval_model_astero_sample_with_output_root"
 "get_chi2_spectro" = "crates/spyres-astero/src/eval/sample.rs::eval_spectro_and_delta_nu_chi2"
-"have_all_l0_freqs" = "crates/spyres-astero/src/eval/sample.rs::eval_model_astero_sample_with_output_root"
-"store_best_info" = "crates/spyres-astero/src/search/track_extras.rs::save_best_and_final_checks"
-"write_best" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
+"save_best_info" = "crates/spyres-astero/src/search/best_report.rs::write_best_model_artifacts"
+"store_best_info" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::save_best_and_final_checks"
+"write_best" = "crates/spyres-astero/src/search/best_report.rs::write_best_sample_file"
 
 [[files]]
 upstream_path = "astero/private/gyre_support.f90"
 module = "astero"
 upstream_lines = 308
 upstream_sha256 = "08bf8143c79870208dcd974ed1daca2254b8de8eaec421efef328aeab1533a51"
-status = "absent"
-notes = "Not raised: a Rust counterpart exists, crates/spyres-astero/src/pulse/gyre_support.rs, which wraps the spyres-gyre port (AsteroGyre::init, store_model, get_modes), selected with oscillation_code = 'gyre' in crates/spyres-astero/src/eval/mode_scan.rs:138-156. No MESA reference vectors or case evidence are recorded for it; routine map not written, so the row stays at absent (a raise needs a reviewed routine map)."
+status = "partial"
+spyres_files = ["crates/spyres-astero/src/pulse/gyre_support.rs"]
+routine_map_partial = [
+  "do_gyre_get_modes",
+  "gyre_call_back",
+  "init_gyre",
+  "save_gyre_mode_info",
+  "store_model_for_gyre",
+  "store_model_for_gyre::num_string",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 6 partial, 1 N/A, 0 unmapped."
+[files.routine_map]
+"do_gyre_get_modes" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::get_modes"
+"gyre_call_back" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::get_modes"
+"init_gyre" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::init"
+"save_gyre_mode_info" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::get_modes"
+"store_model_for_gyre" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::store_model"
+"store_model_for_gyre::num_string" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::store_model"
 
 [[files]]
 upstream_path = "astero/private/gyre_support_stub.f90"
@@ -147,7 +278,7 @@ module = "astero"
 upstream_lines = 49
 upstream_sha256 = "4e8d11005bf098d77e7850516d651f7707aa5791bae7edca552a87a15be562e7"
 status = "absent"
-notes = "seeded from coverage-map.md (ported): stub upstream"
+notes = "Audited under B0-fast-binary-astero: 2 N/A, 0 unmapped."
 
 [[files]]
 upstream_path = "astero/public/astero_def.f90"
@@ -156,8 +287,29 @@ upstream_lines = 1709
 upstream_sha256 = "27196ab3107a3ca9b3e90de1287ad2dd4742e9d64096094a1929b800d2c91b2d"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/pulse/gyre_support.rs", "crates/spyres-astero/src/inlist/controls.rs", "crates/spyres-astero/src/inlist/namelist_io.rs", "crates/spyres-astero/src/inlist/parser.rs", "crates/spyres-astero/src/search/best_report.rs", "crates/spyres-astero/src/search/sample_io.rs"]
-routine_map_partial = ["read1_astero_search_inlist", "read1_sample_from_file", "read_astero_search_controls", "read_samples_from_file", "save_sample_results_to_file", "set_sample_index_by_chi2", "show1_sample_results", "show_all_sample_results", "show_best", "show_best_el_info", "show_best_r010_ratios_info", "show_best_r02_ratios_info", "show_sample_header", "store_new_oscillation_results", "write1", "write_astero_search_controls"]
-notes = "seeded from coverage-map.md (partial): quick. 1/36 names"
+routine_map_partial = [
+  "read1_astero_search_inlist",
+  "read1_sample_from_file",
+  "read_astero_search_controls",
+  "read_samples_from_file",
+  "save_sample_results_to_file",
+  "set_sample_index_by_chi2",
+  "show1_sample_results",
+  "show1_sample_results::write1_dbl",
+  "show1_sample_results::write1_int",
+  "show_all_sample_results",
+  "show_all_sample_results::write_int",
+  "show_all_sample_results::write_txt",
+  "show_best",
+  "show_best::write1",
+  "show_best_el_info",
+  "show_best_r010_ratios_info",
+  "show_best_r02_ratios_info",
+  "show_sample_header",
+  "store_new_oscillation_results",
+  "write_astero_search_controls",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 20 partial, 11 N/A, 0 unmapped."
 [files.routine_map]
 "read1_astero_search_inlist" = "crates/spyres-astero/src/inlist/parser.rs::parse_astero_search_controls_with_options+resolve_extra_astero_includes+apply_include_assignment"
 "read1_sample_from_file" = "crates/spyres-astero/src/search/sample_io.rs::read_samples_from_file+split_sample_row_tokens"
@@ -166,19 +318,19 @@ notes = "seeded from coverage-map.md (partial): quick. 1/36 names"
 "save_sample_results_to_file" = "crates/spyres-astero/src/search/sample_io.rs::write_search_results_table"
 "set_sample_index_by_chi2" = "crates/spyres-astero/src/search/sample_io.rs::write_search_results_table"
 "show1_sample_results" = "crates/spyres-astero/src/search/sample_io.rs::write_search_results_table"
+"show1_sample_results::write1_dbl" = "crates/spyres-astero/src/search/sample_io.rs::fmt_dbl_field"
+"show1_sample_results::write1_int" = "crates/spyres-astero/src/search/sample_io.rs::fmt_isize_field"
 "show_all_sample_results" = "crates/spyres-astero/src/search/sample_io.rs::write_search_results_table"
+"show_all_sample_results::write_int" = "crates/spyres-astero/src/search/sample_io.rs::fmt_int_field"
+"show_all_sample_results::write_txt" = "crates/spyres-astero/src/search/sample_io.rs::fmt_txt_field"
 "show_best" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
+"show_best::write1" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
 "show_best_el_info" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
 "show_best_r010_ratios_info" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
 "show_best_r02_ratios_info" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
 "show_sample_header" = "crates/spyres-astero/src/search/sample_io.rs::write_search_results_table"
-"store_new_oscillation_results" = "crates/spyres-astero/src/pulse/gyre_support.rs::get_modes"
-"write1" = "crates/spyres-astero/src/search/best_report.rs::format_show_best_report"
-"write1_dbl" = "crates/spyres-astero/src/search/sample_io.rs::fmt_dbl_field"
-"write1_int" = "crates/spyres-astero/src/search/sample_io.rs::fmt_isize_field"
-"write_astero_search_controls" = "crates/spyres-astero/src/inlist/namelist_io.rs::format_namelist+write_controls_if_requested"
-"write_int" = "crates/spyres-astero/src/search/sample_io.rs::fmt_int_field"
-"write_txt" = "crates/spyres-astero/src/search/sample_io.rs::fmt_txt_field"
+"store_new_oscillation_results" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::get_modes"
+"write_astero_search_controls" = "crates/spyres-astero/src/inlist/namelist_io.rs::AsteroSearchControls::format_namelist+AsteroSearchControls::write_controls_if_requested"
 
 [[files]]
 upstream_path = "astero/public/astero_lib.f90"
@@ -187,13 +339,20 @@ upstream_lines = 146
 upstream_sha256 = "bcc5e34f91adcd79f81cbf3486e7dc0a456ea947756454690322daf2b66f5772"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/gyre_support.rs", "crates/spyres-astero/src/lib.rs", "crates/spyres-astero/src/eval/mode_scan.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/eval/surface_corr.rs"]
-routine_map_partial = ["adipls_get_one_el_info", "astero_get_kjeldsen_radial_freq_corr", "astero_get_one_el_info", "astero_gyre_get_modes", "run_star_astero"]
-notes = "seeded from coverage-map.md (partial): quick. 2/7 names"
+routine_map_partial = [
+  "adipls_get_one_el_info",
+  "astero_get_kjeldsen_radial_freq_corr",
+  "astero_get_one_el_info",
+  "astero_gyre_get_modes",
+  "astero_interpolate_l0_inertia",
+  "run_star_astero",
+]
+notes = "Audited under B0-fast-binary-astero: 0 full, 6 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
-"adipls_get_one_el_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::get_one_el_info"
+"adipls_get_one_el_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info"
 "astero_get_kjeldsen_radial_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_kjeldsen_corr"
-"astero_get_one_el_info" = "crates/spyres-astero/src/eval/mode_scan.rs::scan_degree"
-"astero_gyre_get_modes" = "crates/spyres-astero/src/pulse/gyre_support.rs::get_modes"
+"astero_get_one_el_info" = "crates/spyres-astero/src/eval/mode_scan.rs::DegreeScanner::scan_degree"
+"astero_gyre_get_modes" = "crates/spyres-astero/src/pulse/gyre_support.rs::AsteroGyre::get_modes"
 "astero_interpolate_l0_inertia" = "crates/spyres-astero/src/eval/surface_corr.rs::interpolate_l0_inertia"
 "run_star_astero" = "crates/spyres-astero/src/search/driver.rs::run_star_astero"
 
@@ -211,7 +370,7 @@ module = "astero"
 upstream_lines = 10
 upstream_sha256 = "38cbce138687679320fcc8dee5c10ead50a7315f31e52715bd49a43d3cbba2fb"
 status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+notes = "Audited under B0-fast-binary-astero: 0 N/A, 1 unmapped."
 
 [[files]]
 upstream_path = "astero/work/src/run_star_extras.f90"
@@ -219,4 +378,4 @@ module = "astero"
 upstream_lines = 337
 upstream_sha256 = "9b0457ef5ea762da5f1f55b70e53e60261a770905f461753fdf78b803370c836"
 status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+notes = "Audited under B0-fast-binary-astero: 0 N/A, 15 unmapped."
