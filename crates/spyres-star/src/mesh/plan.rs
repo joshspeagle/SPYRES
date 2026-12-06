@@ -188,15 +188,17 @@ impl PlanCtx<'_> {
             }
         }
 
-        let next_nz = st.nz_new + 1;
-        if self.max_allowed_nz > 0 && (next_nz as isize) > self.max_allowed_nz {
+        // MESA star/private/mesh_plan.f90:404-409 increments nz_new before
+        // checking max_allowed_nz and returning ierr = -1.
+        st.nz_new += 1;
+        if self.max_allowed_nz > 0 && (st.nz_new as isize) > self.max_allowed_nz
+        {
             return Err(StarError::InvalidInput(format!(
                 "mesh_plan tried to exceed max_allowed_nz={}",
                 self.max_allowed_nz
             )));
         }
-        st.ensure_1based(next_nz);
-        st.nz_new = next_nz;
+        st.ensure_1based(st.nz_new);
 
         for kk in ((k + 1)..=st.nz_new).rev() {
             st.xq_new[kk] = st.xq_new[kk - 1];
@@ -1016,3 +1018,7 @@ pub(crate) fn do_mesh_plan_with_xa<'a>(
             .collect(),
     })
 }
+
+#[cfg(test)]
+#[path = "../unit_tests/inline/mesh_plan.rs"]
+mod tests;

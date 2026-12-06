@@ -1,10 +1,10 @@
 {
- "claims": 508,
- "claims_verified": 496,
+ "claims": 511,
+ "claims_verified": 499,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 370,
+ "routines_claimed": 373,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -244,6 +244,7 @@
   "star/private/diffusion_support.f90::get_matrix_coeffs",
   "star/private/eps_mdot.f90::calculate_eps_mdot",
   "star/private/init_model.f90::get_zams_model",
+  "star/private/mesh_plan.f90::do_mesh_plan",
   "star/private/mix_info.f90::update_rotation_mixing_info",
   "star/private/neu.f90::do_neu_for_cell",
   "star/private/overshoot_utils.f90::eval_conv_bdy_Hp",
@@ -251,6 +252,8 @@
   "star/private/paquette_coeffs.f90::initialise_collision_integrals",
   "star/private/paquette_coeffs.f90::paquette_coefficients",
   "star/private/pre_ms_model.f90::pre_ms_f",
+  "star/private/rsp_step.f90::calc_Hp_face",
+  "star/private/rsp_step.f90::calc_Lc",
   "star/private/solve_omega_mix.f90::do_solve_omega_mix",
   "star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV",
   "star/private/winds.f90::do_set_mdot",

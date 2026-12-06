@@ -14,12 +14,18 @@ pub struct RspHydWork {
     pub nzn: usize,
     /// Turbulent speed $w_k = \sqrt{e_{t,k}}$ (`k0 = 0..nzn`, $\mathrm{cm\,s^{-1}}$).
     pub w: Vec<f64>,
-    pub(crate) dvol_dr_in: Vec<f64>,
-    pub(crate) dvol_dr_00: Vec<f64>,
-    pub(crate) d_pg_dvol: Vec<f64>,
-    pub(crate) d_pg_dt: Vec<f64>,
-    pub(crate) d_pg_dr_00: Vec<f64>,
-    pub(crate) d_pg_dr_in: Vec<f64>,
+    /// Radial derivative $\partial V_k / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
+    pub dvol_dr_in: Vec<f64>,
+    /// Radial derivative $\partial V_k / \partial r_{00}$ (`i = 1..=nzn`).
+    pub dvol_dr_00: Vec<f64>,
+    /// Gas pressure derivative $\partial P_{\mathrm{gas}} / \partial V$ (`i = 1..=nzn`).
+    pub d_pg_dvol: Vec<f64>,
+    /// Gas pressure derivative $\partial P_{\mathrm{gas}} / \partial T$ (`i = 1..=nzn`).
+    pub d_pg_dt: Vec<f64>,
+    /// Gas pressure radial derivative $\partial P_{\mathrm{gas}} / \partial r_{00}$ (`i = 1..=nzn`).
+    pub d_pg_dr_00: Vec<f64>,
+    /// Gas pressure radial derivative $\partial P_{\mathrm{gas}} / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
+    pub d_pg_dr_in: Vec<f64>,
     pub(crate) d_egas_dvol: Vec<f64>,
     pub(crate) d_egas_dt: Vec<f64>,
     pub(crate) d_egas_dr_00: Vec<f64>,
@@ -36,19 +42,32 @@ pub struct RspHydWork {
     pub(crate) dk_dt: Vec<f64>,
     pub(crate) dk_dr_00: Vec<f64>,
     pub(crate) dk_dr_in: Vec<f64>,
-    pub(crate) d_pr_der: Vec<f64>,
-    pub(crate) d_pr_dvol: Vec<f64>,
-    pub(crate) d_pr_dr_00: Vec<f64>,
-    pub(crate) d_pr_dr_in: Vec<f64>,
-    pub(crate) dhp_dvol_00: Vec<f64>,
-    pub(crate) dhp_dvol_out: Vec<f64>,
-    pub(crate) dhp_dr_in: Vec<f64>,
-    pub(crate) dhp_dr_00: Vec<f64>,
-    pub(crate) dhp_dr_out: Vec<f64>,
-    pub(crate) dhp_dt_00: Vec<f64>,
-    pub(crate) dhp_dt_out: Vec<f64>,
-    pub(crate) dhp_der_00: Vec<f64>,
-    pub(crate) dhp_der_out: Vec<f64>,
+    /// Radiation pressure derivative $\partial P_{\mathrm{rad}} / \partial e_r$ (`i = 1..=nzn`).
+    pub d_pr_der: Vec<f64>,
+    /// Radiation pressure derivative $\partial P_{\mathrm{rad}} / \partial V$ (`i = 1..=nzn`).
+    pub d_pr_dvol: Vec<f64>,
+    /// Radiation pressure radial derivative $\partial P_{\mathrm{rad}} / \partial r_{00}$ (`i = 1..=nzn`).
+    pub d_pr_dr_00: Vec<f64>,
+    /// Radiation pressure radial derivative $\partial P_{\mathrm{rad}} / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
+    pub d_pr_dr_in: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial V_{00}$ (`i = 1..=nzn`).
+    pub dhp_dvol_00: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial V_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dhp_dvol_out: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
+    pub dhp_dr_in: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial r_{00}$ (`i = 1..=nzn`).
+    pub dhp_dr_00: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial r_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dhp_dr_out: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial T_{00}$ (`i = 1..=nzn`).
+    pub dhp_dt_00: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial T_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dhp_dt_out: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial e_{r,00}$ (`i = 1..=nzn`).
+    pub dhp_der_00: Vec<f64>,
+    /// Face pressure scale height derivative $\partial H_p / \partial e_{r,\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dhp_der_out: Vec<f64>,
     pub(crate) dy_dr_00: Vec<f64>,
     pub(crate) dy_dr_in: Vec<f64>,
     pub(crate) dy_dr_out: Vec<f64>,
@@ -58,15 +77,24 @@ pub struct RspHydWork {
     pub(crate) dy_dt_out: Vec<f64>,
     pub(crate) dy_der_00: Vec<f64>,
     pub(crate) dy_der_out: Vec<f64>,
-    pub(crate) dpii_dr_00: Vec<f64>,
-    pub(crate) dpii_dr_in: Vec<f64>,
-    pub(crate) dpii_dr_out: Vec<f64>,
-    pub(crate) dpii_dvol_00: Vec<f64>,
-    pub(crate) dpii_dvol_out: Vec<f64>,
-    pub(crate) dpii_dt_00: Vec<f64>,
-    pub(crate) dpii_dt_out: Vec<f64>,
-    pub(crate) dpii_der_00: Vec<f64>,
-    pub(crate) dpii_der_out: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial r_{00}$ (`i = 1..=nzn`).
+    pub dpii_dr_00: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
+    pub dpii_dr_in: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial r_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dpii_dr_out: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial V_{00}$ (`i = 1..=nzn`).
+    pub dpii_dvol_00: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial V_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dpii_dvol_out: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial T_{00}$ (`i = 1..=nzn`).
+    pub dpii_dt_00: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial T_{\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dpii_dt_out: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial e_{r,00}$ (`i = 1..=nzn`).
+    pub dpii_der_00: Vec<f64>,
+    /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial e_{r,\mathrm{out}}$ (`i = 1..=nzn`).
+    pub dpii_der_out: Vec<f64>,
     pub(crate) d_pvsc_dvol: Vec<f64>,
     pub(crate) d_pvsc_dt: Vec<f64>,
     pub(crate) d_pvsc_der: Vec<f64>,

@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 508 |
-| Claims verified | 496 |
-| Routines claimed | 370 |
-| Routines verified exact (0 ULP) | 256 |
+| Claims (test, reference, routine) | 511 |
+| Claims verified | 499 |
+| Routines claimed | 373 |
+| Routines verified exact (0 ULP) | 259 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -263,6 +263,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/diffusion_support.f90::get_matrix_coeffs` | exact |
 | `star/private/eps_mdot.f90::calculate_eps_mdot` | exact |
 | `star/private/init_model.f90::get_zams_model` | exact |
+| `star/private/mesh_plan.f90::do_mesh_plan` | exact |
 | `star/private/mix_info.f90::update_rotation_mixing_info` | exact |
 | `star/private/neu.f90::do_neu_for_cell` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_Hp` | exact |
@@ -270,6 +271,8 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/paquette_coeffs.f90::initialise_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
 | `star/private/pre_ms_model.f90::pre_ms_f` | exact |
+| `star/private/rsp_step.f90::calc_Hp_face` | exact |
+| `star/private/rsp_step.f90::calc_Lc` | exact |
 | `star/private/solve_omega_mix.f90::do_solve_omega_mix` | exact |
 | `star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV` | exact |
 | `star/private/winds.f90::do_set_mdot` | exact |
