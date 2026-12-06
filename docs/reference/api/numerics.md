@@ -150,9 +150,9 @@ Dense LU with partial pivoting, banded Gaussian elimination, sequential block-Th
 
 ---
 
-## Nonlinear Root Finders, Quadrature & Stiff ODE Integrators (`spyres.num`)
+## Nonlinear Root Finders, Search, Quadrature & Stiff ODE Integrators (`spyres.num`)
 
-Brent's method (`safe_root_with_brackets`), 1D/multi-D Newton-Raphson, adaptive Simpson quadrature, explicit Runge-Kutta (`rk4`, `dopri5`), and L-stable stiff Rosenbrock (`rodas4`, `ros3p`) integrators.
+Brent's method (`safe_root_with_brackets`), monotonic search (`binary_search` and signed `1`-based `binary_search_1based` returning `-1`, `0`, or `1..=n`), 1D/multi-D Newton-Raphson, adaptive Simpson quadrature, explicit Runge-Kutta (`rk4`, `dopri5`), and L-stable stiff Rosenbrock (`rodas4`, `ros3p`) integrators.
 
 ::: spyres.num.brent
 

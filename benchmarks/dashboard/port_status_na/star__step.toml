@@ -2,74 +2,177 @@
 # Port-status N/A fragment for 'star__step' (merged by merge_registries).
 
 [[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "write_terminal_header"
+upstream_path = "star/private/conv_premix.f90"
+routine = "alloc_saved_data_"
 parent = ""
-first = 58
-last = 65
+category = "fortran_mem"
+reason = "Pre-allocates Fortran saved_data workspace arrays before iter_loop; replaced in Rust by dynamic Vec allocations inside save_model."
+
+[[na]]
+upstream_path = "star/private/conv_premix.f90"
+routine = "print_zone_info_"
+parent = ""
+category = "debug"
+reason = "Diagnostic stdout printer for zone_info fields, called only when compile-time TRACE_VALIDATE_INFO (TRACE_ALL = .FALSE.) is enabled inside validate_zone_info_."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "write_plot_data"
+parent = ""
 category = "fortran_io"
-reason = "Guards and emits MESA formatted ASCII terminal table headers omitted by SPYRES."
+reason = "Unreferenced Fortran file writer opening unit 33 to 'plot_data/diffusion_plot.data'."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "dealloc"
+parent = "do_solve_diffusion"
+category = "fortran_mem"
+reason = "Returns MESA integer/real work arrays to alloc; superseded by Rust RAII Drop."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "do_alloc"
+parent = "do_solve_diffusion"
+category = "fortran_mem"
+reason = "Allocates MESA integer/real work arrays and slices Fortran pointers em1/e00/ep1/rhs/del; superseded by owned Rust Vec buffers."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "do_work_arrays"
+parent = "do_solve_diffusion"
+category = "fortran_mem"
+reason = "Invokes MESA alloc::work_array for del1, rhs1, b1, lblk1, dblk1, ublk1, and rpar_decsol; superseded by Rust Vec allocations."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "failed"
+parent = "do_solve_diffusion"
+category = "fortran_io"
+reason = "Fortran error helper printing 'failed in ' // trim(str) and calling dealloc before returning .true.; replaced by Result propagation."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "fcn"
+parent = "do_solve_diffusion"
+category = "stub"
+reason = "Dummy callback setting ierr = 0 and f = 0 only passed to the unreachable isolve lapack branch after mesa_error('not supported')."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "jac"
+parent = "do_solve_diffusion"
+category = "stub"
+reason = "Dummy callback zeroing f/dfdy only passed to the unreachable isolve lapack branch after mesa_error('not supported')."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "solout"
+parent = "do_solve_diffusion"
+category = "fortran_io"
+reason = "isolve step-output callback that only prints nr and time when show_diffusion_substep_info is enabled and sets irtrn = 0."
+
+[[na]]
+upstream_path = "star/private/diffusion.f90"
+routine = "show_stuff"
+parent = "get_timescale"
+category = "debug"
+reason = "dbg-gated diagnostic stdout dumper contained inside get_timescale."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "do_show_log_description"
 parent = ""
-first = 68
-last = 113
-category = "fortran_io"
+category = "terminal_output"
 reason = "Prints explanatory terminal column descriptions to Fortran stdout."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "do_show_terminal_header"
 parent = ""
-first = 116
-last = 132
-category = "fortran_io"
+category = "terminal_output"
 reason = "Writes terminal column headers to stdout and optional extra_terminal_output_file."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "output_terminal_header"
-parent = ""
-first = 135
-last = 227
-category = "fortran_io"
-reason = "Formats multi-line ASCII terminal header tables onto a Fortran I/O unit."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "do_terminal_summary"
 parent = ""
-first = 230
-last = 246
-category = "fortran_io"
+category = "terminal_output"
 reason = "Writes per-step terminal summary lines to stdout and optional extra_terminal_output_file."
+
+[[na]]
+upstream_path = "star/private/do_one_utils.f90"
+routine = "model_is_okay"
+parent = ""
+category = "dead_code"
+reason = "Private unexported function with zero callers anywhere in MESA star/ and absent from compiled do_one_utils.o."
+
+[[na]]
+upstream_path = "star/private/do_one_utils.f90"
+routine = "output_terminal_header"
+parent = ""
+category = "terminal_output"
+reason = "Formats multi-line ASCII terminal header tables onto a Fortran I/O unit."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "output_terminal_summary"
 parent = ""
-first = 249
-last = 504
-category = "fortran_io"
+category = "terminal_output"
 reason = "Formats 3-line ASCII terminal step summaries onto a Fortran I/O unit."
+
+[[na]]
+upstream_path = "star/private/do_one_utils.f90"
+routine = "save_profile"
+parent = ""
+category = "dead_code"
+reason = "Private unexported wrapper calling set_save_profiles_info with zero callers in MESA star/ and absent from do_one_utils.o (public star_lib::save_profile calls profile::write_profile_info)."
+
+[[na]]
+upstream_path = "star/private/do_one_utils.f90"
+routine = "write_terminal_header"
+parent = ""
+category = "terminal_output"
+reason = "Guards and emits MESA formatted ASCII terminal table headers omitted by SPYRES."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
 routine = "show_trace_history_values"
 parent = "output_terminal_summary"
-first = 457
-last = 501
-category = "fortran_io"
+category = "terminal_output"
 reason = "Prints trace_history_value_name scalars to Fortran terminal I/O units."
+
+[[na]]
+upstream_path = "star/private/element_diffusion.f90"
+routine = "check_xa_sums"
+parent = "do_element_diffusion"
+category = "debug"
+reason = "Unreferenced internal debug helper checking mass-fraction sums inside element_diffusion.f90."
+
+[[na]]
+upstream_path = "star/private/element_diffusion.f90"
+routine = "dump_diffusion_info"
+parent = "do_element_diffusion"
+category = "debug"
+reason = "Debug routine triggered by diffusion_call_number == diffusion_dump_call_number writing 'diffusion.data' before calling mesa_error('debug: dump_diffusion_info')."
+
+[[na]]
+upstream_path = "star/private/evolve.f90"
+routine = "debug"
+parent = ""
+category = "debug"
+reason = "Stubbed-out debug printout subroutine returning immediately on line 1610."
+
+[[na]]
+upstream_path = "star/private/evolve.f90"
+routine = "report_problems"
+parent = ""
+category = "fortran_io"
+reason = "Prints 'stopping because of problems' message to Fortran stdout."
 
 [[na]]
 upstream_path = "star/private/evolve.f90"
 routine = "test_set_undefined"
 parent = "do_evolve_step_part1"
-first = 87
-last = 277
 category = "debug"
 reason = "Resets scalar/array step-work fields to -999 or NaN for uninitialized-memory debugging."
 
@@ -77,8 +180,6 @@ reason = "Resets scalar/array step-work fields to -999 or NaN for uninitialized-
 upstream_path = "star/private/evolve.f90"
 routine = "failed"
 parent = "do_step_part1"
-first = 457
-last = 467
 category = "fortran_io"
 reason = "Prints Fortran ierr diagnostic message inside do_step_part1."
 
@@ -86,8 +187,6 @@ reason = "Prints Fortran ierr diagnostic message inside do_step_part1."
 upstream_path = "star/private/evolve.f90"
 routine = "failed"
 parent = "do_step_part2"
-first = 734
-last = 744
 category = "fortran_io"
 reason = "Prints Fortran ierr diagnostic message inside do_step_part2."
 
@@ -95,71 +194,48 @@ reason = "Prints Fortran ierr diagnostic message inside do_step_part2."
 upstream_path = "star/private/evolve.f90"
 routine = "show_debug"
 parent = "do_step_part2"
-first = 1060
-last = 1098
 category = "debug"
 reason = "Hardcoded k=1205 thermodynamic debug printout to stdout inside do_step_part2."
 
 [[na]]
 upstream_path = "star/private/evolve.f90"
-routine = "debug"
-parent = ""
-first = 1603
-last = 1623
+routine = "check"
+parent = "finish_step"
 category = "debug"
-reason = "Stubbed-out debug printout subroutine returning immediately on line 1610."
-
-[[na]]
-upstream_path = "star/private/evolve.f90"
-routine = "failed"
-parent = "set_start_of_step_info"
-first = 1797
-last = 1806
-category = "fortran_io"
-reason = "Prints Fortran ierr diagnostic message inside set_start_of_step_info."
+reason = "Checks number_iounits_allocated() inside finish_step to detect leaked Fortran unit handles."
 
 [[na]]
 upstream_path = "star/private/evolve.f90"
 routine = "failed"
 parent = "prepare_for_new_step"
-first = 1946
-last = 1956
 category = "fortran_io"
 reason = "Prints Fortran ierr diagnostic message inside prepare_for_new_step."
 
 [[na]]
 upstream_path = "star/private/evolve.f90"
-routine = "report_problems"
-parent = ""
-first = 2280
-last = 2284
+routine = "failed"
+parent = "set_start_of_step_info"
 category = "fortran_io"
-reason = "Prints 'stopping because of problems' message to Fortran stdout."
-
-[[na]]
-upstream_path = "star/private/evolve.f90"
-routine = "check"
-parent = "finish_step"
-first = 2370
-last = 2385
-category = "debug"
-reason = "Checks number_iounits_allocated() inside finish_step to detect leaked Fortran unit handles."
+reason = "Prints Fortran ierr diagnostic message inside set_start_of_step_info."
 
 [[na]]
 upstream_path = "star/private/evolve_support.f90"
 routine = "copy_to_old"
 parent = "new_generation"
-first = 125
-last = 143
 category = "fortran_mem"
 reason = "Contained Fortran array copy helper inside new_generation; Rust clones vectors directly in save_old_values."
+
+[[na]]
+upstream_path = "star/private/hydro_rotation.f90"
+routine = "check_omega"
+parent = ""
+category = "debug"
+reason = "Private unused invariant checker checking |omega - j_rot/i_rot| > 1e-14 -> write/mesa_error with 0 callers in MESA (not exported in public ::)."
 
 [[na]]
 upstream_path = "star/private/mix_info.f90"
 routine = "realloc"
 parent = "locate_convection_boundaries"
-first = 750
-last = 786
 category = "fortran_mem"
 reason = "Fortran dynamic array reallocation helper inside locate_convection_boundaries replaced by Vec::push() in Rust."
 
@@ -167,25 +243,61 @@ reason = "Fortran dynamic array reallocation helper inside locate_convection_bou
 upstream_path = "star/private/mix_info.f90"
 routine = "realloc"
 parent = "locate_mixing_boundaries"
-first = 927
-last = 963
 category = "fortran_mem"
 reason = "Fortran dynamic array reallocation helper inside locate_mixing_boundaries replaced by Vec::push() in Rust."
 
 [[na]]
-upstream_path = "star/private/struct_burn_mix.f90"
-routine = "test"
-parent = "do_struct_burn_mix"
-first = 213
-last = 222
-category = "debug"
-reason = "Hardcoded stdout debug print of dominant eps_nuc_categories at cell nz inside do_struct_burn_mix."
+upstream_path = "star/private/mix_info.f90"
+routine = "failed"
+parent = "set_mixing_info"
+category = "fortran_io"
+reason = "Contained `ierr` check helper inside `set_mixing_info` printing `if (s% report_ierr)` failure line (`mix_info.f90:388-397`); replaced by Rust `?` error propagation."
+
+[[na]]
+upstream_path = "star/private/paquette_coeffs.f90"
+routine = "free_collision_integrals"
+parent = ""
+category = "fortran_mem"
+reason = "OVER-CLAIM (baseline full -> na, fortran_mem): deallocates Fortran module-global pointers `DC1/DD1/DCAT1/DDAT1` and nullifies pointers; unneeded with compile-time `const` arrays in Rust."
+
+[[na]]
+upstream_path = "star/private/rotation_mix_info.f90"
+routine = "failed"
+parent = "set_rotation_mixing_info"
+category = "fortran_io"
+reason = "Contained Fortran ierr check helper setting `s% retry_message` and writing to stdout under `s% report_ierr`; replaced by Result propagation in Rust."
+
+[[na]]
+upstream_path = "star/private/solve_omega_mix.f90"
+routine = "dealloc"
+parent = "do_solve_omega_mix"
+category = "fortran_mem"
+reason = "returns Fortran work-array pointers via return_work_array (solve_omega_mix.f90:361-380); Rust uses RAII."
+
+[[na]]
+upstream_path = "star/private/solve_omega_mix.f90"
+routine = "do_alloc"
+parent = "do_solve_omega_mix"
+category = "fortran_mem"
+reason = "allocates Fortran work-array pointers for do_solve_omega_mix (solve_omega_mix.f90:326-358); Rust uses Vecs."
+
+[[na]]
+upstream_path = "star/private/solve_omega_mix.f90"
+routine = "do_work_arrays"
+parent = "do_solve_omega_mix"
+category = "fortran_mem"
+reason = "dispatches do_alloc / dealloc Fortran work-array wrappers (solve_omega_mix.f90:383-395); unneeded in Rust."
 
 [[na]]
 upstream_path = "star/private/struct_burn_mix.f90"
 routine = "burn_finish_substep"
 parent = "burn1_zone"
-first = 1178
-last = 1206
 category = "stub"
 reason = "Documented upstream no-op callback stub ('does nothing other than set ierr = 0') for net_1_zone_burn_const_density."
+
+[[na]]
+upstream_path = "star/private/struct_burn_mix.f90"
+routine = "test"
+parent = "do_struct_burn_mix"
+category = "debug"
+reason = "Hardcoded stdout debug print of dominant eps_nuc_categories at cell nz inside do_struct_burn_mix."

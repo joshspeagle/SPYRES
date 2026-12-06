@@ -593,12 +593,7 @@ fn apply_evaluated_overshoot_to_model(
                         d_arr[k] - d_min,
                         model.dq[k],
                         model.d_mix[k + 1] - d_min,
-                    )
-                    .map_err(|e| {
-                        StarError::InvalidInput(format!(
-                            "add_overshooting find0 failed at k={k}: {e}"
-                        ))
-                    })?;
+                    );
                     if !(0.0..=model.dq[k]).contains(&x0) {
                         return Err(StarError::InvalidInput(format!(
                             "Invalid location for overshoot boundary: cz_bdy_dq={x0}, dq={}",
@@ -613,12 +608,7 @@ fn apply_evaluated_overshoot_to_model(
                     model.d_mix[k - 1] - d_min,
                     model.dq[k - 1],
                     d_arr[k] - d_min,
-                )
-                .map_err(|e| {
-                    StarError::InvalidInput(format!(
-                        "add_overshooting find0 failed at k={k}: {e}"
-                    ))
-                })?;
+                );
                 if !(0.0..=model.dq[k - 1]).contains(&x0) {
                     return Err(StarError::InvalidInput(format!(
                         "Invalid location for overshoot boundary: cz_bdy_dq={x0}, dq={}",

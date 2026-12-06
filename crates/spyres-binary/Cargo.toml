@@ -11,6 +11,7 @@ description = "Binary star orbital mechanics, Roche-lobe overflow, angular momen
 spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
+spyres-num = { path = "../spyres-num" }
 spyres-schema = { path = "../spyres-schema" }
 spyres-star = { path = "../spyres-star" }
 spyres-utils = { path = "../spyres-utils" }
