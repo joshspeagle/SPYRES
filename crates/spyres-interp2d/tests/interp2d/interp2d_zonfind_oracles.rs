@@ -76,12 +76,12 @@ fn ulp_distance(actual: f64, expected_bits: u64) -> u64 {
 }
 
 fn assert_bits_zero_ulp(ctx: &str, actual: f64, expected_bits: u64) {
+    let actual_bits = actual.to_bits();
     let ulps = ulp_distance(actual, expected_bits);
     assert_eq!(
-        ulps,
-        0,
-        "{ctx}: got={actual:.17e} (0x{:016x}) exp={:.17e} (0x{expected_bits:016x}) ulps={ulps}",
-        actual.to_bits(),
+        actual_bits,
+        expected_bits,
+        "{ctx}: got={actual:.17e} (0x{actual_bits:016x}) exp={:.17e} (0x{expected_bits:016x}) ulps={ulps}",
         f64::from_bits(expected_bits)
     );
 }
@@ -269,6 +269,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
             let ctx = format!("{}/{}", g.section, g.label);
             match g.section.as_str() {
                 "zonfind_x" => {
+                    assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     let (ix, _, _, _, _, _, _, _) = herm2xy_db(
                         g.xget, y_nu[0], &x_nu, &y_nu, ilinx_nu, iliny_nu,
                     )
@@ -283,6 +284,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     );
                 }
                 "zonfind_y" => {
+                    assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     let (_, jy, _, _, _, _, _, _) = herm2xy_db(
                         x_nu[0], g.xget, &x_nu, &y_nu, ilinx_nu, iliny_nu,
                     )
@@ -297,6 +299,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     );
                 }
                 "zonfind_atm82" => {
+                    assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     let (_, jy, _, _, _, _, _, _) = herm2xy_db(
                         x_atm[0], g.xget, &x_atm, &y_atm, ilinx_atm, iliny_atm,
                     )
@@ -313,6 +316,11 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                 "bicub_nu" => {
                     let exp_ierr = f64::from_bits(g.outputs["ierr"]);
                     if exp_ierr != 0.0 {
+                        assert_eq!(
+                            g.outputs.len(),
+                            1,
+                            "{ctx}: unexpected keys"
+                        );
                         assert!(matches!(
                             interp_evbicub_db(
                                 g.xget, g.yget, &x_nu, &y_nu, ilinx_nu,
@@ -322,6 +330,12 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                         ));
                         continue;
                     }
+                    assert_eq!(g.outputs.len(), 7, "{ctx}: unexpected keys");
+                    assert_bits_zero_ulp(
+                        &format!("{ctx}.ierr"),
+                        0.0,
+                        g.outputs["ierr"],
+                    );
                     let ev = interp_evbicub_db(
                         g.xget, g.yget, &x_nu, &y_nu, ilinx_nu, iliny_nu, &c_nu,
                     )
@@ -360,6 +374,11 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                 "bipm_nu" => {
                     let exp_ierr = f64::from_bits(g.outputs["ierr"]);
                     if exp_ierr != 0.0 {
+                        assert_eq!(
+                            g.outputs.len(),
+                            1,
+                            "{ctx}: unexpected keys"
+                        );
                         assert!(matches!(
                             interp_evbipm_db(
                                 g.xget, g.yget, &x_nu, &y_nu, &bipm_nu
@@ -368,6 +387,12 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                         ));
                         continue;
                     }
+                    assert_eq!(g.outputs.len(), 2, "{ctx}: unexpected keys");
+                    assert_bits_zero_ulp(
+                        &format!("{ctx}.ierr"),
+                        0.0,
+                        g.outputs["ierr"],
+                    );
                     let z = interp_evbipm_db(
                         g.xget, g.yget, &x_nu, &y_nu, &bipm_nu,
                     )
@@ -375,6 +400,12 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     assert_bits_zero_ulp(&ctx, z, g.outputs["z"]);
                 }
                 "bicub_atm82" => {
+                    assert_eq!(g.outputs.len(), 7, "{ctx}: unexpected keys");
+                    assert_bits_zero_ulp(
+                        &format!("{ctx}.ierr"),
+                        0.0,
+                        g.outputs["ierr"],
+                    );
                     let ev = interp_evbicub_db(
                         g.xget, g.yget, &x_atm, &y_atm, ilinx_atm, iliny_atm,
                         &c_atm,
@@ -396,6 +427,12 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     }
                 }
                 "bicub_unif10" => {
+                    assert_eq!(g.outputs.len(), 7, "{ctx}: unexpected keys");
+                    assert_bits_zero_ulp(
+                        &format!("{ctx}.ierr"),
+                        0.0,
+                        g.outputs["ierr"],
+                    );
                     let ev = interp_evbicub_db(
                         g.xget, g.yget, &x_u10, &y_u10, ilinx_u10, iliny_u10,
                         &c_u10,
@@ -417,6 +454,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     }
                 }
                 "akima_1pt" => {
+                    assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     let z1 = interp_rgbi3p_db(
                         &xd_ak,
                         &yd_ak,
@@ -428,6 +466,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     assert_bits_zero_ulp(&ctx, z1[0], g.outputs["z"]);
                 }
                 "akima_surf" => {
+                    assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     let rest = g.label.strip_prefix("sf_").expect("sf_");
                     let (si, sj) = rest.split_once('_').expect("underscore");
                     let ix: usize = si.parse().expect("ix");
@@ -445,6 +484,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                     );
                 }
                 "mkbicub_nan" => {
+                    assert_eq!(g.outputs.len(), 3, "{ctx}: unexpected keys");
                     let xs = [0.0_f64, 1.0, 2.0, 3.0];
                     let ys = [0.0_f64, 1.0, 2.0, 3.0];
                     let mut z = vec![1.0_f64; 16];
@@ -463,7 +503,11 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                         &[],
                     )
                     .expect("mkbicub_nan");
-                    assert_eq!(f64::from_bits(g.outputs["ierr"]), 0.0);
+                    assert_bits_zero_ulp(
+                        &format!("{ctx}.ierr"),
+                        0.0,
+                        g.outputs["ierr"],
+                    );
                     assert_bits_zero_ulp(
                         &format!("{ctx}.f00_fxxyy"),
                         coeffs[0][3],
