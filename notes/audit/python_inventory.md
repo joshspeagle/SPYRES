@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1598** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1599** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,10 +39,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 19 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
-| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 709 | 8 |
+| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 710 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1598** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1599** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1598)
+## Public Rust Items With No Python Access (1599)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -2026,15 +2026,16 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:34` | `fn` | `emit_raw_json_line` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:77` | `struct` | `JsonLine` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:142` | `fn` | `argmax_abs` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:231` | `fn` | `begin_stage` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:242` | `fn` | `stop_after_window` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:251` | `fn` | `selected_stage_ended` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:260` | `fn` | `active` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:271` | `fn` | `with_star_id` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:283` | `fn` | `record` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:294` | `fn` | `record_kind` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:379` | `fn` | `push_hex` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:385` | `fn` | `push_line` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:259` | `fn` | `begin_stage` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:270` | `fn` | `stop_after_window` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:279` | `fn` | `selected_stage_ended` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:290` | `fn` | `stage_dump_complete` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:299` | `fn` | `active` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:310` | `fn` | `with_star_id` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:322` | `fn` | `record` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:333` | `fn` | `record_kind` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:418` | `fn` | `push_hex` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:424` | `fn` | `push_line` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/accretion_xa.rs:28` | `fn` | `get_xa_for_accretion` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/accretion_xa.rs:111` | `fn` | `build_accreted_xa` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/adjust.rs:52` | `struct` | `PlannedMeshSlot` | `rust-only` |

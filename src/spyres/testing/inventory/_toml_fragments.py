@@ -134,6 +134,7 @@ STAR_TEST_DIR_TO_SUBAREA: dict[str, str] = {
     "controls_io": "star__io",
     "history_numerics_mode_test": "star__io",
     "step_trace_env": "star__io",
+    "stepdump_env": "star__io",
     "rsp": "star",
     "pulse": "star",
 }

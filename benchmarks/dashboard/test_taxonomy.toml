@@ -2844,6 +2844,12 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-star/tests/stepdump_env/main.rs"
+language = "rust"
+module = "star"
+kind = "regression"
+
+[[tests]]
 path = "crates/spyres-testing/tests/golden_tests/main.rs"
 language = "rust"
 module = "tooling"

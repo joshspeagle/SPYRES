@@ -119,3 +119,9 @@ path = "crates/spyres-star/tests/step_trace_env/main.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/stepdump_env/main.rs"
+language = "rust"
+module = "star"
+kind = "regression"
