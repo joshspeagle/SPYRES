@@ -330,5 +330,7 @@ fn test_binary_step2_redo_and_retry_preserve_dt_old_and_model_number() {
     assert_eq!(sys.donor.model_number, 2);
     assert_eq!(sys.donor.model_number_old, 1);
     assert!(sys.donor.dt > 0.0 && sys.donor.dt < dt2);
-    assert_eq!(sys.donor.dt_old.to_bits(), sys.donor.dt.to_bits());
+    // Upstream sets `dt_old = dt` only in `new_generation` (`star/private/evolve_support.f90:83`),
+    // so accepted Step 2 keeps `dt_old == dt1` until Step 3 begins.
+    assert_eq!(sys.donor.dt_old.to_bits(), dt1.to_bits());
 }

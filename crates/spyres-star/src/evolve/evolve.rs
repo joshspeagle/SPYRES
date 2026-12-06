@@ -2733,8 +2733,9 @@ fn finalize_accepted_step(
         model.dt_next
     };
 
-    model.dt_old = dt_try;
-    model.aux.step_hist.mstar_dot_old = model.mstar_dot;
+    // Upstream sets `dt_old = dt` and `mstar_dot_old = mstar_dot` only at step
+    // start in `new_generation` (`star/private/evolve_support.f90:83,100`), not
+    // in `finish_step`.
     if clear_first_model {
         model.doing_first_model_of_run = false;
     }

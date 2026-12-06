@@ -427,6 +427,8 @@ fn test_review_1235_d1_d2_d3_timestep_controller_early_and_main_caps() {
     assert_eq!(m_d3.why_tlim, TLIM_XHE_CNTR);
 }
 
+/// Verifies non-finite and signed-zero parity against MESA `26.4.1` `gfortran -O2`
+/// lowering (`timestep.o:0x1f6,0x2177,0xd7b9-0xd7f8`, `evolve.o:0x8704-0x8738`).
 #[test]
 fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     // `timestep.o:0x1f6` (`maxsd 1e-99, varcontrol_target`): `NaN`, `-Inf`,
@@ -446,9 +448,9 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
             "vc={bad_vc}: expected positive varcontrol, got act={act:?} rep={rep:?}"
         );
         let expected_ratio = rep.varcontrol / 1.0e-99;
-        assert!(
-            (rep.dt_limit_ratio - expected_ratio).abs()
-                <= 1.0e-12 * expected_ratio,
+        assert_eq!(
+            rep.dt_limit_ratio.to_bits(),
+            expected_ratio.to_bits(),
             "vc={bad_vc}: expected ratio {expected_ratio}, got {}",
             rep.dt_limit_ratio
         );

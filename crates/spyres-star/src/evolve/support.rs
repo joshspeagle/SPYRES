@@ -244,18 +244,24 @@ pub fn apply_step_pre_physics(
 }
 
 /// Populates `model.aux.extra_heat` from `extra_power_source`,
-/// `inject_uniform_extra_heat`, and targeted energy injection
+/// `other_energy`, `inject_uniform_extra_heat`, and targeted energy injection
 /// (`inject_until_reach_model_with_total_energy`, `base_of_inject_extra_ergs_sec`,
 /// `total_mass_for_inject_extra_ergs_sec`, `start_time_for_inject_extra_ergs_sec`,
 /// `duration_for_inject_extra_ergs_sec`), matching `check_for_extra_heat`
 /// (`star/private/evolve.f90:1645-1745`).
 ///
+/// When `model.controls.use_other_energy` is set and `model.aux.relax_entropy`
+/// is `None`, dispatches `extras.other_energy(model)` (default no-op per
+/// `star/other/other_energy.f90:30-42`).
+///
 /// # Errors
-/// Returns [`StarError::MicrophysicsError`] if targeted energy injection yields
+/// Returns [`StarError`] if a custom `other_energy` hook returns a mismatched
+/// profile length (`!= model.nz`) or if targeted energy injection yields
 /// non-finite specific heating (for example zero duration or empty mass region).
 pub fn apply_extra_heat_controls(
     model: &mut StarModel,
     dt: f64,
+    extras: &dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
     let nz = model.nz;
     if model.aux.extra_heat.len() != nz {
@@ -277,11 +283,20 @@ pub fn apply_extra_heat_controls(
     model.aux.d_extra_heat_dlnt.fill(0.0);
 
     // `use_other_energy` replaces uniform heating (`star/private/evolve.f90:1649-1656`);
-    // entropy relax is the `other_energy` routine wired on `StarModel`
-    // (`star/private/relax.f90:919-945`).
+    // entropy relax (`star/private/relax.f90:919-945`) overrides `other_energy`
+    // while active, otherwise dispatch `extras.other_energy` (default no-op per
+    // `star/other/other_energy.f90:30-42`).
     if model.controls.use_other_energy {
         if let Some(target) = model.aux.relax_entropy.clone() {
             target.apply_other_energy(model)?;
+        } else if let Some(heat) = extras.other_energy(model) {
+            if heat.len() != nz {
+                return Err(StarError::InvalidInput(format!(
+                    "other_energy returned {} values for nz = {nz}",
+                    heat.len()
+                )));
+            }
+            model.aux.extra_heat[..nz].copy_from_slice(&heat);
         }
     } else if inject_heat != 0.0 && nz > 0 {
         let mut qp1 = 0.0_f64;
@@ -352,8 +367,9 @@ pub fn apply_extra_heat_controls(
     let qspan = qmax_inj - qmin_inj;
     let mut extra = inject_ergs_sec / (xmstar * qspan);
     if model.time_sec > end_time || model.time_old_sec < start_time {
-        extra *= (spyres_autodiff::f_min_mesa(model.time_sec, end_time)
-            - spyres_autodiff::f_max_mesa(start_time, model.time_old_sec))
+        extra = extra
+            * (spyres_autodiff::f_min_mesa(model.time_sec, end_time)
+                - spyres_autodiff::f_max_mesa(start_time, model.time_old_sec))
             / dt;
     }
     if left_to_inject < extra * dt * xmstar * qspan {
@@ -487,7 +503,7 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.eps_wd_sedimentation.fill(0.0);
     }
 
-    apply_extra_heat_controls(model, dt)?;
+    apply_extra_heat_controls(model, dt, extras)?;
 
     // `star/private/evolve.f90:648-655`: `do_solve_omega_mix` over half the
     // step, then `set_rotation_info(s, .false., ierr)` and

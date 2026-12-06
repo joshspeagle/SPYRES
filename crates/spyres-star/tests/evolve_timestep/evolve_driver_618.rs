@@ -1073,17 +1073,70 @@ fn test_review_1235_part1_first_try_sets_dt_old_and_mstar_dot_old_unconditionall
 
 #[test]
 fn test_review_1235_extra_heat_use_other_energy_and_no_energy_fallback() {
-    // 1. `use_other_energy = true` skips `inject_uniform_extra_heat` even when
-    //    `relax_entropy` is `None` (`evolve.f90:1649-1656`).
+    struct CustomEnergyExtras {
+        heat_val: f64,
+        len_override: Option<usize>,
+        calls: AtomicUsize,
+    }
+    impl StarExtras for CustomEnergyExtras {
+        fn other_energy(&self, m: &StarModel) -> Option<Vec<f64>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let n = self.len_override.unwrap_or(m.nz);
+            Some(vec![self.heat_val; n])
+        }
+    }
+
+    // 1. `use_other_energy = true` skips `inject_uniform_extra_heat` and leaves
+    //    `extra_power_source` intact under default no-op (`other/other_energy.f90:30-42`),
+    //    while dispatching custom `StarExtras::other_energy` when `relax_entropy = None`.
     let mut m_other = pra_zams_ready();
     m_other.controls.use_other_energy = true;
     m_other.aux.relax_entropy = None;
+    m_other.controls.mix_wind.extra_power_source = 12.5;
     m_other.controls.mix_wind.inject_uniform_extra_heat = 2.5e3;
     m_other.controls.mix_wind.min_q_for_uniform_extra_heat = -0.5;
     m_other.controls.mix_wind.max_q_for_uniform_extra_heat = 1.5;
-    apply_step_pre_physics(&mut m_other, 1.0e3)
-        .expect("use_other_energy suppresses uniform extra heat");
-    assert!(m_other.aux.extra_heat.iter().all(|&h| h == 0.0));
+    apply_step_pre_physics(&mut m_other, 1.0e3).expect(
+        "default other_energy is a no-op suppressing uniform extra heat",
+    );
+    assert!(m_other
+        .aux
+        .extra_heat
+        .iter()
+        .all(|&h| h.to_bits() == 12.5_f64.to_bits()));
+
+    let mut custom_extras = CustomEnergyExtras {
+        heat_val: 777.25,
+        len_override: None,
+        calls: AtomicUsize::new(0),
+    };
+    spyres_star::apply_step_pre_physics_with_extras(
+        &mut m_other,
+        1.0e3,
+        &mut custom_extras,
+    )
+    .expect("custom other_energy applies when relax_entropy is None");
+    assert_eq!(custom_extras.calls.load(Ordering::SeqCst), 1);
+    assert!(m_other
+        .aux
+        .extra_heat
+        .iter()
+        .all(|&h| h.to_bits() == 777.25_f64.to_bits()));
+
+    let mut bad_len_extras = CustomEnergyExtras {
+        heat_val: 1.0,
+        len_override: Some(m_other.nz.saturating_sub(1)),
+        calls: AtomicUsize::new(0),
+    };
+    assert!(
+        spyres_star::apply_step_pre_physics_with_extras(
+            &mut m_other,
+            1.0e3,
+            &mut bad_len_extras,
+        )
+        .is_err(),
+        "mismatched other_energy vector length must error"
+    );
 
     // 2. Without `have_initial_energy_integrals`, `inject_until_reach_model_with_total_energy`
     //    compares against `total_energy_initial` (`0.0`), not `total_energy` (`evolve.f90:1692`).
