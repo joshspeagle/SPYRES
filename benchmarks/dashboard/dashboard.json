@@ -9508,6 +9508,19 @@
       "closed_140": "36",
       "total_140": "69",
       "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-06",
+      "commit": "8c6dfaa5",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_verified_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
     }
   ]
 }
