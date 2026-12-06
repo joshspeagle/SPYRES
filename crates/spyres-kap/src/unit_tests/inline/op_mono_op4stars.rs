@@ -325,3 +325,87 @@ fn the_first_load_is_kept_whatever_path_a_later_call_names() {
     assert!(Arc::ptr_eq(&d1, &d2) && Arc::ptr_eq(&d1, &d3));
     assert_eq!(d3.path, a.dir);
 }
+
+#[test]
+fn cache_write_read_roundtrip_and_no_fallback_on_errors() {
+    let s = write_synth(|_| {});
+    let cache = s.dir.join("op_cache.bin");
+
+    // 1. Cold load writes exact single-record binary cache.
+    let from_text = op_dload_with_cache(&s.dir, Some(&cache)).unwrap();
+    let meta = std::fs::metadata(&cache).unwrap();
+    assert_eq!(meta.len(), u64::from(OP_CACHE_PAYLOAD_BYTES) + 8);
+
+    // 2. Break text files; warm load reads cache and stays bit-identical.
+    std::fs::write(s.dir.join("m01.index"), b"broken").unwrap();
+    let from_cache = op_dload_with_cache(&s.dir, Some(&cache)).unwrap();
+    assert_eq!(from_text, from_cache);
+
+    // 3. Wrong cache version stops without falling back to text.
+    let s_bad_ver = write_synth(|_| {});
+    let bad_ver_cache = s_bad_ver.dir.join("bad_ver.bin");
+    std::fs::copy(&cache, &bad_ver_cache).unwrap();
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&bad_ver_cache)
+            .unwrap();
+        f.seek(SeekFrom::Start(4)).unwrap();
+        f.write_all(&(OP_CACHE_VERSION + 1).to_le_bytes()).unwrap();
+    }
+    let err =
+        op_dload_with_cache(&s_bad_ver.dir, Some(&bad_ver_cache)).unwrap_err();
+    assert!(
+        matches!(err, OpMonoError::Stop(ref m) if m.contains("wrong version of OP cache")),
+        "{err}"
+    );
+
+    // 4. Truncated cache and disagreeing markers stop cleanly.
+    let trunc_cache = s_bad_ver.dir.join("trunc.bin");
+    std::fs::write(&trunc_cache, &std::fs::read(&cache).unwrap()[..128])
+        .unwrap();
+    let err =
+        op_dload_with_cache(&s_bad_ver.dir, Some(&trunc_cache)).unwrap_err();
+    assert!(
+        matches!(err, OpMonoError::Stop(ref m) if m.contains("failed in reading cache file")),
+        "{err}"
+    );
+
+    let bad_trail = s_bad_ver.dir.join("bad_trail.bin");
+    std::fs::copy(&cache, &bad_trail).unwrap();
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&bad_trail)
+            .unwrap();
+        f.seek(SeekFrom::End(-4)).unwrap();
+        f.write_all(&0_i32.to_le_bytes()).unwrap();
+    }
+    let err =
+        op_dload_with_cache(&s_bad_ver.dir, Some(&bad_trail)).unwrap_err();
+    assert!(
+        matches!(err, OpMonoError::Stop(ref m) if m.contains("failed in reading cache file")),
+        "{err}"
+    );
+
+    // 5. Unwritable cache directory on cold load is ignored (op_load.f:354-361).
+    let unwritable = s_bad_ver.dir.join("no_such_dir").join("op_cache.bin");
+    let ok = op_dload_with_cache(&s_bad_ver.dir, Some(&unwritable)).unwrap();
+    assert_eq!(ok.ntotv, from_text.ntotv);
+}
+
+#[test]
+fn stream_seq_record_joins_split_subrecords() {
+    let payload: Vec<u8> = (0..100_i32).flat_map(i32::to_le_bytes).collect();
+    let encoded = encode(&[payload], 64);
+    let mut rec = StreamSeqRecord::new(std::io::Cursor::new(encoded));
+    let mut scratch = vec![0_u8; CACHE_IO_CHUNK_WORDS * 4];
+    let buf: &mut [u8; CACHE_IO_CHUNK_WORDS * 4] =
+        (&mut scratch[..]).try_into().unwrap();
+    let mut got = vec![0_i32; 100];
+    rec.read_i32_slice(&mut got, buf).unwrap();
+    rec.finish_record(buf).unwrap();
+    assert_eq!(got, (0..100).collect::<Vec<_>>());
+}

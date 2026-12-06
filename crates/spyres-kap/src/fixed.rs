@@ -50,13 +50,19 @@ pub fn get1_kap_fixed_metal_results(
         return get_kap_for_x(cfg, &z_tables[0], x, log_rho, log_t);
     }
 
-    let mut iz = 0_usize;
+    let mut iz: Option<usize> = None;
     for idx in 0..(num_zs - 1) {
         if z < z_tables[idx + 1].z {
-            iz = idx;
+            iz = Some(idx);
             break;
         }
     }
+    // `kap/private/kap_eval_fixed.f90:104-109`: on `Z = NaN`, `Z < z_tables(iz+1)%Z`
+    // is false for all `iz`, so Fortran exits with `iz = num_Zs` and reads
+    // `z_tables(num_Zs + 1)%Z` out of bounds (`DECISIONS #43`, `#1252`).
+    let iz = iz.ok_or(KapError::OutOfBounds(
+        "non-finite or unbracketed Z in Get1_kap_fixed_metal_Results (#43, #1252)",
+    ))?;
     let z0 = z_tables[iz].z;
     let z1 = z_tables[iz + 1].z;
 
@@ -144,7 +150,9 @@ fn get_kap_for_x(
     log_rho: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    if !(0.0..=1.0).contains(&x) {
+    // Match `kap_eval_fixed.f90:360` (`if (X < 0 .or. X > 1)`): NaN `X` does
+    // not fail here and reaches the largest-X table (`ix == num_Xs`).
+    if x < 0.0 || x > 1.0 {
         return Err(KapError::InvalidComposition("X outside [0, 1]"));
     }
     let x_tables = &zt.x_tables;

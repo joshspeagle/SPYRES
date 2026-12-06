@@ -5,8 +5,9 @@
 
 use crate::loader::{kap_tables, AesopusData, AesopusZSet, KapCnData};
 use crate::types::KapError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_interp1d::interpolate_vector_pm;
-use spyres_interp2d::interp_evbicub_prevalidated_db;
+use spyres_interp2d::{interp_evbicub_prevalidated_db, Interp2dError};
 use spyres_math::{exp10, safe_log10};
 use spyres_num::binary_search;
 
@@ -102,7 +103,9 @@ fn aesopus_interp(
             "AESOPUS_interp: insufficient number of Z values for interpolation (need >= 3, got {num_zs})"
         )));
     }
-    // 1-based binary_search in Fortran returns iZ in 1..=num_Zs-1; in 0-based: 0..=num_zs-2
+    // `kap/private/kap_aesopus.f90:384-389`: on failed search (`NaN`/`None` ->
+    // `-1` in `num_binary_search.dek:73-86`), upstream clamps `iZ = min(num_Zs-1,
+    // max(-1, 2)) = 2` (0-based `1`, always in bounds when `num_zs >= 3`, #702).
     let iz = binary_search(&ka.zs, zref, None)
         .unwrap_or(0)
         .clamp(1, num_zs - 2);
@@ -149,10 +152,10 @@ fn aesopus_interp_fixed_zref(
     let fn_val = safe_log10(xn / zref) - ka.fn_ref;
 
     let ts = &ka.ts[iz];
-    let (ix, wx) = clipped_linear_weights(x, &ts.xs);
-    let (ifco, wfco) = clipped_linear_weights(fco, &ts.fcos);
-    let (ifc, wfc) = clipped_linear_weights(fc, &ts.fcs);
-    let (ifn, wfn) = clipped_linear_weights(fn_val, &ts.fns);
+    let (ix, wx) = clipped_linear_weights(x, &ts.xs)?;
+    let (ifco, wfco) = clipped_linear_weights(fco, &ts.fcos)?;
+    let (ifc, wfc) = clipped_linear_weights(fc, &ts.fcs)?;
+    let (ifn, wfn) = clipped_linear_weights(fn_val, &ts.fns)?;
 
     let mut res = [0.0_f64; 3];
     for corner in 0..16 {
@@ -183,20 +186,34 @@ fn aesopus_interp_fixed_zref(
     Ok(res)
 }
 
-fn clipped_linear_weights(val: f64, vec: &[f64]) -> (usize, [f64; 2]) {
+fn clipped_linear_weights(
+    val: f64,
+    vec: &[f64],
+) -> Result<(usize, [f64; 2]), KapError> {
+    // `kap/private/kap_aesopus.f90:529-545` + `num/public/num_binary_search.dek:73-86`:
+    // `NaN` (or unbracketed `val` on non-monotonic tables) makes `binary_search`
+    // return `loc = -1`, reading `vec(-1)`/`vec(0)` out of bounds
+    // (`DECISIONS #43`, `#702`, `#1252`).
+    if val.is_nan() {
+        return Err(KapError::OutOfBounds(
+            "clipped_linear_weights: NaN input would read vec(-1) OOB in MESA binary_search (#43, #702, #1252)",
+        ));
+    }
     let len = vec.len();
     if val <= vec[0] {
-        return (0, [1.0, 0.0]);
+        return Ok((0, [1.0, 0.0]));
     }
     if val >= vec[len - 1] {
-        return (len - 1, [1.0, 0.0]);
+        return Ok((len - 1, [1.0, 0.0]));
     }
     let loc = binary_search(vec, val, Some(len / 2))
-        .unwrap_or(0)
-        .min(len - 2);
+        .filter(|&k| k + 1 < len)
+        .ok_or(KapError::OutOfBounds(
+            "clipped_linear_weights: binary_search failed (`vec(-1)` OOB in kap_aesopus.f90:544-545, #43, #702, #1252)",
+        ))?;
     let w2 = (val - vec[loc]) / (vec[loc + 1] - vec[loc]);
     let w1 = 1.0 - w2;
-    (loc, [w1, w2])
+    Ok((loc, [w1, w2]))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -239,10 +256,16 @@ fn eval_evbicub_kap(
     coeffs: &[[f64; 4]],
     err_ctx: &'static str,
 ) -> Result<[f64; 3], KapError> {
-    let ev =
-        interp_evbicub_prevalidated_db(xget, yget, x, y, ilinx, iliny, coeffs)
-            .map_err(|_| KapError::NumericalFailure(err_ctx))?;
-    Ok([ev.f, ev.df_dx, ev.df_dy])
+    match interp_evbicub_prevalidated_db(xget, yget, x, y, ilinx, iliny, coeffs) {
+        Ok(ev) => Ok([ev.f, ev.df_dx, ev.df_dy]),
+        // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
+        // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)` ->
+        // `x(-2147483648)` / `y(-2147483648)` OOB SIGSEGV (`DECISIONS #43`, #1242).
+        Err(Interp2dError::NonFiniteInput) => Err(KapError::NumericalFailure(
+            "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in AESOPUS (#43, #1242)",
+        )),
+        Err(_) => Err(KapError::NumericalFailure(err_ctx)),
+    }
 }
 
 /// Evaluate `kapCN` low-$T$ opacity at `(Z, X, fC, fN, logRho, logT)`
@@ -288,13 +311,13 @@ fn kapcn_interp(
         ));
     }
     let num_zs = kcn.zs.len();
-    let my_z = z.clamp(kcn.zs[0], kcn.zs[num_zs - 1]);
+    let my_z = f_max_mesa(f_min_mesa(z, kcn.zs[num_zs - 1]), kcn.zs[0]);
     // In 1-based Fortran: iZ = max(2, min(iZ, num_kapCN_Zs - 2)); in 0-based: 1..=num_zs-3
     let iz = binary_search(&kcn.zs, z, None)
         .unwrap_or(0)
         .clamp(1, num_zs - 3);
 
-    if (z - kcn.zs[iz]).abs() == 0.0 {
+    if z == kcn.zs[iz] {
         return kapcn_interp_fixed_z(kcn, iz, x, fc, fn_val, log_r, log_t);
     }
 
@@ -338,11 +361,11 @@ fn kapcn_interp_fixed_z(
     log_t: f64,
 ) -> Result<[f64; 3], KapError> {
     let zset = &kcn.z_sets[iz];
-    // Mirror Fortran `max(min(val, hi), lo)`: if `val` is `NaN`, `min(NaN, hi)`
-    // returns `hi` (`f64::min`), matching x86 `minsd`/`maxsd` in `kapcn.f90:333-335`.
-    let my_x = x.min(kcn.xs[2]).max(kcn.xs[0]);
-    let my_fc = fc.min(zset.fcs[6]).max(zset.fcs[0]);
-    let my_fn = fn_val.min(zset.fns[2]).max(zset.fns[0]);
+    // Mirror Fortran `max(min(val, hi), lo)` (`kapcn.o:0x216d..0x2207`): x86
+    // `minsd hi, val` returns `hi` when `val` is `NaN` (`DECISIONS #108`).
+    let my_x = f_max_mesa(f_min_mesa(x, kcn.xs[2]), kcn.xs[0]);
+    let my_fc = f_max_mesa(f_min_mesa(fc, zset.fcs[6]), zset.fcs[0]);
+    let my_fn = f_max_mesa(f_min_mesa(fn_val, zset.fns[2]), zset.fns[0]);
 
     // In 1-based Fortran: ifC = max(2, min(ifC, 6)); in 0-based: 1..=5
     let ifc = binary_search(&zset.fcs, my_fc, None)
@@ -362,7 +385,7 @@ fn kapcn_interp_fixed_z(
                 let tbl_idx = 21 * i + 7 * j + (ifc + n - 1);
                 let (kap1, ilinx, iliny) =
                     zset.spline_data(tbl_idx, &kcn.log_rs, &kcn.log_ts)?;
-                let res = eval_evbicub_kap(
+                let res = match interp_evbicub_prevalidated_db(
                     log_r,
                     log_t,
                     &kcn.log_rs,
@@ -370,8 +393,24 @@ fn kapcn_interp_fixed_z(
                     *ilinx,
                     *iliny,
                     kap1,
-                    "interp_evbicub_db failed in kapCN",
-                )?;
+                ) {
+                    Ok(ev) => [ev.f, ev.df_dx, ev.df_dy],
+                    // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
+                    // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)`
+                    // (`x(-2147483648)` OOB SIGSEGV; measured via `--probe kapcn_logr_nan`
+                    // on `libkap.a`, `DECISIONS #43`, #1242).
+                    Err(Interp2dError::NonFiniteInput) => {
+                        return Err(KapError::NumericalFailure(
+                            "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in kapCN (#43, #1242)",
+                        ));
+                    }
+                    Err(Interp2dError::OutOfRange { .. }) => [0.0; 3],
+                    Err(_) => {
+                        return Err(KapError::NumericalFailure(
+                            "interp_evbicub_db failed in kapCN",
+                        ));
+                    }
+                };
                 let w = w_fn * w_x * w_fc;
                 result[0] += w * res[0];
                 result[1] += w * res[1];

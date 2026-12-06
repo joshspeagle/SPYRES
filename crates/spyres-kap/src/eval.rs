@@ -6,19 +6,22 @@
 
 use crate::blend::quintic_smootherstep;
 pub use crate::blend::{
-    get_kap_high_t_results, get_kap_low_t_results, get_kap_results_blend_t,
+    get_kap_high_t_results, get_kap_low_t_results,
+    get_kap_low_t_results_with_hooks, get_kap_results_blend_t,
+    get_kap_results_blend_t_with_hooks,
 };
 use crate::compton::compton_opacity;
 use crate::conduction::do_electron_conduction;
 use crate::loader::kap_tables;
 use crate::types::{
-    KapConfig, KapError, KapEvalOutput, I_FRAC_COMPTON, I_FRAC_HIGH_T,
-    I_FRAC_LOW_T, I_FRAC_TYPE2, NUM_KAP_FRACS,
+    KapConfig, KapError, KapEvalOutput, KapHooks, I_FRAC_COMPTON,
+    I_FRAC_HIGH_T, I_FRAC_LOW_T, I_FRAC_TYPE2, NUM_KAP_FRACS,
 };
 use rayon::prelude::*;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_math::{exp10, log10, safe_log10};
+use spyres_utils::is_bad;
 
 /// Evaluate full radiative, Compton, and electron-conduction opacity at explicit
 /// composition moments (`Get_kap_Results` in `kap/private/kap_eval.f90`).
@@ -43,17 +46,52 @@ pub fn get_kap_results(
     d_eta_dln_rho: f64,
     d_eta_dln_t: f64,
 ) -> Result<KapEvalOutput, KapError> {
-    if !(log_rho.is_finite()
-        && log_t.is_finite()
-        && x.is_finite()
-        && z.is_finite()
-        && zbar.is_finite())
-    {
-        return Err(KapError::NumericalFailure(
-            "non-finite input to get_kap_results",
-        ));
-    }
+    get_kap_results_with_hooks(
+        cfg,
+        zbar,
+        x,
+        z,
+        xc,
+        xn,
+        xo,
+        xne,
+        log_rho,
+        log_t,
+        lnfree_e,
+        d_lnfree_e_dln_rho,
+        d_lnfree_e_dln_t,
+        eta,
+        d_eta_dln_rho,
+        d_eta_dln_t,
+        None,
+    )
+}
 
+/// Evaluate full radiative, Compton, and electron-conduction opacity at explicit
+/// composition moments with optional [`KapHooks`] (`Get_kap_Results` in
+/// `kap/private/kap_eval.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if any underlying table or hook evaluation fails.
+pub fn get_kap_results_with_hooks(
+    cfg: &KapConfig,
+    zbar: f64,
+    x: f64,
+    z: f64,
+    xc: f64,
+    xn: f64,
+    xo: f64,
+    xne: f64,
+    log_rho: f64,
+    log_t: f64,
+    lnfree_e: f64,
+    d_lnfree_e_dln_rho: f64,
+    d_lnfree_e_dln_t: f64,
+    eta: f64,
+    d_eta_dln_rho: f64,
+    d_eta_dln_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<KapEvalOutput, KapError> {
     let rho = exp10(log_rho);
     let t = exp10(log_t);
 
@@ -101,16 +139,32 @@ pub fn get_kap_results(
     kap_fracs[I_FRAC_COMPTON] = blend.val;
 
     let logkap_compton = if blend.val > 0.0 {
-        let (kc, dlnkc_dr, dlnkc_dt) = compton_opacity(
-            rho,
-            t,
-            lnfree_e,
-            d_lnfree_e_dln_rho,
-            d_lnfree_e_dln_t,
-            eta,
-            d_eta_dln_rho,
-            d_eta_dln_t,
-        );
+        let (kc, dlnkc_dr, dlnkc_dt) = if let Some(res) = hooks.and_then(|h| {
+            h.other_compton_opacity(
+                cfg,
+                rho,
+                t,
+                lnfree_e,
+                d_lnfree_e_dln_rho,
+                d_lnfree_e_dln_t,
+                eta,
+                d_eta_dln_rho,
+                d_eta_dln_t,
+            )
+        }) {
+            res?
+        } else {
+            compton_opacity(
+                rho,
+                t,
+                lnfree_e,
+                d_lnfree_e_dln_rho,
+                d_lnfree_e_dln_t,
+                eta,
+                d_eta_dln_rho,
+                d_eta_dln_t,
+            )
+        };
         AutoDiffReal2VarOrder1 {
             val: log10(kc),
             d1: [dlnkc_dr, dlnkc_dt],
@@ -122,9 +176,17 @@ pub fn get_kap_results(
 
     let logkap_rad_tbl = if blend.val < 1.0 {
         let (f_low, f_high, f_type2, kr, dlnkr_dr, dlnkr_dt) =
-            get_kap_results_blend_t(
-                cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
-            )?;
+            if let Some(res) = hooks.and_then(|h| {
+                h.other_radiative_opacity(
+                    cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
+                )
+            }) {
+                res?
+            } else {
+                get_kap_results_blend_t_with_hooks(
+                    cfg, x, z, xc, xn, xo, xne, log_rho, log_t, hooks,
+                )?
+            };
         kap_fracs[I_FRAC_LOW_T] = (1.0 - blend.val) * f_low;
         kap_fracs[I_FRAC_HIGH_T] = (1.0 - blend.val) * f_high;
         kap_fracs[I_FRAC_TYPE2] = f_type2;
@@ -145,15 +207,17 @@ pub fn get_kap_results(
     let dlnkap_rad_dln_rho = logkap_rad.d1[0];
     let dlnkap_rad_dln_t = logkap_rad.d1[1];
 
-    let (kap, dlnkap_dln_rho, dlnkap_dln_t) = combine_rad_with_conduction(
-        cfg,
-        log_rho,
-        log_t,
-        zbar,
-        kap_rad,
-        dlnkap_rad_dln_rho,
-        dlnkap_rad_dln_t,
-    )?;
+    let (kap, dlnkap_dln_rho, dlnkap_dln_t) =
+        combine_rad_with_conduction_with_hooks(
+            cfg,
+            log_rho,
+            log_t,
+            zbar,
+            kap_rad,
+            dlnkap_rad_dln_rho,
+            dlnkap_rad_dln_t,
+            hooks,
+        )?;
 
     Ok(KapEvalOutput {
         kap,
@@ -169,6 +233,49 @@ pub fn get_kap_results(
 ///
 /// # Errors
 /// Returns [`KapError`] if electron conduction evaluation fails.
+pub(crate) enum CombineRawError {
+    ElectronCond(KapError),
+    BadKapEc,
+}
+
+pub(crate) fn combine_rad_with_conduction_raw(
+    cfg: &KapConfig,
+    log_rho: f64,
+    log_t: f64,
+    zbar: f64,
+    kap_rad: f64,
+    dlnkap_rad_dln_rho: f64,
+    dlnkap_rad_dln_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<(f64, f64, f64), CombineRawError> {
+    if !cfg.include_electron_conduction {
+        return Ok((kap_rad, dlnkap_rad_dln_rho, dlnkap_rad_dln_t));
+    }
+    let (kap_ec, dlnkap_ec_dln_rho, dlnkap_ec_dln_t) = if let Some(res) = hooks
+        .and_then(|h| h.other_elect_cond_opacity(cfg, zbar, log_rho, log_t))
+    {
+        res.map_err(CombineRawError::ElectronCond)?
+    } else {
+        do_electron_conduction(cfg, zbar, log_rho, log_t)
+            .map_err(CombineRawError::ElectronCond)?
+    };
+    if is_bad(kap_ec) {
+        return Err(CombineRawError::BadKapEc);
+    }
+    let kap = 1.0 / (1.0 / kap_rad + 1.0 / kap_ec);
+    let dlnkap_dln_rho = (kap / kap_rad) * dlnkap_rad_dln_rho
+        + (kap / kap_ec) * dlnkap_ec_dln_rho;
+    let dlnkap_dln_t =
+        (kap / kap_rad) * dlnkap_rad_dln_t + (kap / kap_ec) * dlnkap_ec_dln_t;
+    Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
+}
+
+/// Combine radiative opacity $\kappa_{\mathrm{rad}}$ with conductive opacity
+/// $\kappa_{\mathrm{ec}}$ in harmonic parallel (`combine_rad_with_conduction`).
+///
+/// # Errors
+/// Returns [`KapError`] if electron conduction evaluation fails or produces a
+/// non-finite `kap_ec`, `kap`, or logarithmic derivative (`kap_eval.f90:737-783`).
 pub fn combine_rad_with_conduction(
     cfg: &KapConfig,
     log_rho: f64,
@@ -178,17 +285,223 @@ pub fn combine_rad_with_conduction(
     dlnkap_rad_dln_rho: f64,
     dlnkap_rad_dln_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    if !cfg.include_electron_conduction {
-        return Ok((kap_rad, dlnkap_rad_dln_rho, dlnkap_rad_dln_t));
+    combine_rad_with_conduction_with_hooks(
+        cfg,
+        log_rho,
+        log_t,
+        zbar,
+        kap_rad,
+        dlnkap_rad_dln_rho,
+        dlnkap_rad_dln_t,
+        None,
+    )
+}
+
+/// Combine radiative opacity $\kappa_{\mathrm{rad}}$ with conductive opacity
+/// $\kappa_{\mathrm{ec}}$ in harmonic parallel with optional [`KapHooks`]
+/// (`combine_rad_with_conduction` in `kap/private/kap_eval.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if electron conduction evaluation fails or produces a
+/// non-finite `kap_ec`, `kap`, or logarithmic derivative.
+pub fn combine_rad_with_conduction_with_hooks(
+    cfg: &KapConfig,
+    log_rho: f64,
+    log_t: f64,
+    zbar: f64,
+    kap_rad: f64,
+    dlnkap_rad_dln_rho: f64,
+    dlnkap_rad_dln_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<(f64, f64, f64), KapError> {
+    let (kap, dlnkap_dln_rho, dlnkap_dln_t) = combine_rad_with_conduction_raw(
+        cfg,
+        log_rho,
+        log_t,
+        zbar,
+        kap_rad,
+        dlnkap_rad_dln_rho,
+        dlnkap_rad_dln_t,
+        hooks,
+    )
+    .map_err(|e| match e {
+        CombineRawError::ElectronCond(kap_err) => kap_err,
+        CombineRawError::BadKapEc => KapError::NumericalFailure(
+            "non-finite kap_ec in combine_rad_with_conduction",
+        ),
+    })?;
+    if cfg.include_electron_conduction {
+        if is_bad(kap) {
+            return Err(KapError::NumericalFailure(
+                "non-finite kap in combine_rad_with_conduction",
+            ));
+        }
+        if is_bad(dlnkap_dln_rho) {
+            return Err(KapError::NumericalFailure(
+                "non-finite dlnkap_dlnRho in combine_rad_with_conduction",
+            ));
+        }
+        if is_bad(dlnkap_dln_t) {
+            return Err(KapError::NumericalFailure(
+                "non-finite dlnkap_dlnT in combine_rad_with_conduction",
+            ));
+        }
     }
-    let (kap_ec, dlnkap_ec_dln_rho, dlnkap_ec_dln_t) =
-        do_electron_conduction(cfg, zbar, log_rho, log_t)?;
-    let kap = 1.0 / (1.0 / kap_rad + 1.0 / kap_ec);
-    let dlnkap_dln_rho = (kap / kap_rad) * dlnkap_rad_dln_rho
-        + (kap / kap_ec) * dlnkap_ec_dln_rho;
-    let dlnkap_dln_t =
-        (kap / kap_rad) * dlnkap_rad_dln_t + (kap / kap_ec) * dlnkap_ec_dln_t;
     Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
+}
+
+/// Evaluate electron conduction opacity (`kap_get_elect_cond_opacity` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if electron conduction evaluation fails.
+pub fn kap_get_elect_cond_opacity(
+    cfg: &KapConfig,
+    zbar: f64,
+    log_rho: f64,
+    log_t: f64,
+) -> Result<(f64, f64, f64), KapError> {
+    do_electron_conduction(cfg, zbar, log_rho, log_t)
+}
+
+/// Evaluate electron conduction opacity with optional [`KapHooks`]
+/// (`kap_get_elect_cond_opacity` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if electron conduction or hook evaluation fails.
+pub fn kap_get_elect_cond_opacity_with_hooks(
+    cfg: &KapConfig,
+    zbar: f64,
+    log_rho: f64,
+    log_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<(f64, f64, f64), KapError> {
+    if let Some(res) = hooks
+        .and_then(|h| h.other_elect_cond_opacity(cfg, zbar, log_rho, log_t))
+    {
+        return res;
+    }
+    kap_get_elect_cond_opacity(cfg, zbar, log_rho, log_t)
+}
+
+/// Evaluate Compton scattering opacity (`kap_get_compton_opacity` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] only when invoked through hooks; built-in Compton
+/// scattering is infallible.
+pub fn kap_get_compton_opacity(
+    _cfg: &KapConfig,
+    rho: f64,
+    t: f64,
+    lnfree_e: f64,
+    d_lnfree_e_dln_rho: f64,
+    d_lnfree_e_dln_t: f64,
+    eta: f64,
+    d_eta_dln_rho: f64,
+    d_eta_dln_t: f64,
+) -> Result<(f64, f64, f64), KapError> {
+    Ok(compton_opacity(
+        rho,
+        t,
+        lnfree_e,
+        d_lnfree_e_dln_rho,
+        d_lnfree_e_dln_t,
+        eta,
+        d_eta_dln_rho,
+        d_eta_dln_t,
+    ))
+}
+
+/// Evaluate Compton scattering opacity with optional [`KapHooks`]
+/// (`kap_get_compton_opacity` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if a hook callback returns an error.
+pub fn kap_get_compton_opacity_with_hooks(
+    cfg: &KapConfig,
+    rho: f64,
+    t: f64,
+    lnfree_e: f64,
+    d_lnfree_e_dln_rho: f64,
+    d_lnfree_e_dln_t: f64,
+    eta: f64,
+    d_eta_dln_rho: f64,
+    d_eta_dln_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<(f64, f64, f64), KapError> {
+    if let Some(res) = hooks.and_then(|h| {
+        h.other_compton_opacity(
+            cfg,
+            rho,
+            t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+        )
+    }) {
+        return res;
+    }
+    kap_get_compton_opacity(
+        cfg,
+        rho,
+        t,
+        lnfree_e,
+        d_lnfree_e_dln_rho,
+        d_lnfree_e_dln_t,
+        eta,
+        d_eta_dln_rho,
+        d_eta_dln_t,
+    )
+}
+
+/// Evaluate blended radiative opacity without Compton or conduction
+/// (`kap_get_radiative_opacity` in `kap_lib.f90`).
+///
+/// Returns `(frac_low_t, frac_high_t, frac_type2, kap, dlnkap_dln_rho, dlnkap_dln_t)`.
+///
+/// # Errors
+/// Returns [`KapError`] if radiative table evaluation fails.
+pub fn kap_get_radiative_opacity(
+    cfg: &KapConfig,
+    x: f64,
+    z: f64,
+    xc: f64,
+    xn: f64,
+    xo: f64,
+    xne: f64,
+    log_rho: f64,
+    log_t: f64,
+) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
+    get_kap_results_blend_t(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)
+}
+
+/// Evaluate blended radiative opacity with optional [`KapHooks`]
+/// (`kap_get_radiative_opacity` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if radiative table or hook evaluation fails.
+pub fn kap_get_radiative_opacity_with_hooks(
+    cfg: &KapConfig,
+    x: f64,
+    z: f64,
+    xc: f64,
+    xn: f64,
+    xo: f64,
+    xne: f64,
+    log_rho: f64,
+    log_t: f64,
+    hooks: Option<&dyn KapHooks>,
+) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
+    if let Some(res) = hooks.and_then(|h| {
+        h.other_radiative_opacity(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)
+    }) {
+        return res;
+    }
+    get_kap_results_blend_t_with_hooks(
+        cfg, x, z, xc, xn, xo, xne, log_rho, log_t, hooks,
+    )
 }
 
 /// Evaluate total opacity from a nuclear species list `(chem_id, xa)` (`kap_get` in `kap_lib.f90`).
@@ -209,6 +522,42 @@ pub fn kap_get(
     eta: f64,
     d_eta_dln_rho: f64,
     d_eta_dln_t: f64,
+) -> Result<KapEvalOutput, KapError> {
+    kap_get_with_hooks(
+        cfg,
+        chem_id,
+        xa,
+        log_rho,
+        log_t,
+        lnfree_e,
+        d_lnfree_e_dln_rho,
+        d_lnfree_e_dln_t,
+        eta,
+        d_eta_dln_rho,
+        d_eta_dln_t,
+        None,
+    )
+}
+
+/// Evaluate total opacity from a nuclear species list `(chem_id, xa)` with
+/// optional [`KapHooks`] (`kap_get` in `kap_lib.f90`).
+///
+/// # Errors
+/// Returns [`KapError`] if `chem_id.len() != xa.len()`, any nuclide ID is
+/// invalid, or table/hook evaluation fails.
+pub fn kap_get_with_hooks(
+    cfg: &KapConfig,
+    chem_id: &[usize],
+    xa: &[f64],
+    log_rho: f64,
+    log_t: f64,
+    lnfree_e: f64,
+    d_lnfree_e_dln_rho: f64,
+    d_lnfree_e_dln_t: f64,
+    eta: f64,
+    d_eta_dln_rho: f64,
+    d_eta_dln_t: f64,
+    hooks: Option<&dyn KapHooks>,
 ) -> Result<KapEvalOutput, KapError> {
     if chem_id.len() != xa.len() {
         return Err(KapError::InvalidComposition("chem_id.len() != xa.len()"));
@@ -233,7 +582,7 @@ pub fn kap_get(
             }
         }
     }
-    get_kap_results(
+    get_kap_results_with_hooks(
         cfg,
         comp.zbar,
         comp.xh,
@@ -250,6 +599,7 @@ pub fn kap_get(
         eta,
         d_eta_dln_rho,
         d_eta_dln_t,
+        hooks,
     )
 }
 
