@@ -1087,7 +1087,7 @@ fn test_review_1235_extra_heat_use_other_energy_and_no_energy_fallback() {
     }
 
     // 1. `use_other_energy = true` skips `inject_uniform_extra_heat` and leaves
-    //    `extra_power_source` intact under default no-op (`other/other_energy.f90:30-42`),
+    //    `extra_power_source` intact under default no-op (`star/other/other_energy.f90:30-42`),
     //    while dispatching custom `StarExtras::other_energy` when `relax_entropy = None`.
     let mut m_other = pra_zams_ready();
     m_other.controls.use_other_energy = true;
