@@ -145,7 +145,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/atm/_core.py:359` (`eval_t_tau_varying`) | `crates/spyres-atm/src/t_tau_varying.rs:156` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:417` (`eval_t_tau_atm`) | `crates/spyres-atm/src/lib.rs:93` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:494` (`eval_table_atm`) | `crates/spyres-atm/src/lib.rs:194` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
-| `src/spyres/atm/_core.py:575` (`eval_irradiated`) | `crates/spyres-atm/src/irradiated.rs:114` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:575` (`eval_irradiated`) | `crates/spyres-atm/src/irradiated.rs:156` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_jax.py:21` (`eval_t_tau_jax`) | `crates/spyres-atm/src/t_tau_relations.rs:41` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/atm/_jax.py:65` (`eval_paczynski_gradr_jax`) | `crates/spyres-atm/src/utils.rs:48` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/atm/_jax.py:235` (`eval_table_jax`) | `crates/spyres-atm/src/table.rs:261` | `JAX kernel` | `mirror-stale` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |

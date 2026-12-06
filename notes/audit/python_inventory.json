@@ -2006,9 +2006,9 @@
       "py_last_ts": 1794092769,
       "py_last_date": "2026-11-07T23:06Z",
       "py_last_sha": "3e23d059",
-      "rs_last_ts": 1796584756,
-      "rs_last_date": "2026-12-06T19:19Z",
-      "rs_last_sha": "be383a6c",
+      "rs_last_ts": 1796587615,
+      "rs_last_date": "2026-12-06T20:06Z",
+      "rs_last_sha": "4cb4d88d",
       "xfail_295": []
     },
     {
@@ -2214,8 +2214,8 @@
       "python_name": "eval_irradiated",
       "python_type": "function",
       "rust_path": "crates/spyres-atm/src/irradiated.rs",
-      "rust_line": 114,
-      "rust_path_line": "crates/spyres-atm/src/irradiated.rs:114",
+      "rust_line": 156,
+      "rust_path_line": "crates/spyres-atm/src/irradiated.rs:156",
       "rust_name": "eval_irradiated",
       "rust_crate": "spyres-atm",
       "match_source": "pyo3-call",
