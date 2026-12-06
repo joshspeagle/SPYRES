@@ -250,9 +250,10 @@ fn smoothed_var_sum(v: &[f64], v_old: &[f64]) -> f64 {
 /// # Errors
 ///
 /// Upstream stops with `mesa_error` when `xh_old` is not associated
-/// (`timestep.f90:2312-2314`) and reads outside the arrays for `nz < 3`,
-/// which has no defined behaviour to reproduce, so a missing or mismatched
-/// `*_old` snapshot or `nz < 3` returns an error.
+/// (`timestep.f90:2312-2314`) and reads `xh`/`xh_old` out of bounds for `nz < 3`
+/// (`timestep.f90:2337-2343`, tracked as deferred upstream bug #1276); under
+/// `DECISIONS #43` this guard rejects `nz < 3` or missing/mismatched `*_old`
+/// snapshots loudly.
 pub fn eval_varcontrol(model: &StarModel) -> Result<f64, StarError> {
     let nz = model.nz;
     if nz < 3
@@ -275,9 +276,9 @@ pub fn eval_varcontrol(model: &StarModel) -> Result<f64, StarError> {
     let sum_lnt = smoothed_var_sum(&model.ln_t[..nz], &model.ln_t_old);
     let sum_lnr = smoothed_var_sum(&model.ln_r[..nz], &model.ln_r_old);
 
-    let sumscales = model.lnd_old[0].abs().max(1.0)
-        + model.ln_t_old[0].abs().max(1.0)
-        + model.ln_r_old[0].abs().max(1.0);
+    let sumscales = spyres_autodiff::f_max_mesa(model.lnd_old[0].abs(), 1.0)
+        + spyres_autodiff::f_max_mesa(model.ln_t_old[0].abs(), 1.0)
+        + spyres_autodiff::f_max_mesa(model.ln_r_old[0].abs(), 1.0);
     let nterms = (3 * nz) as f64;
     // `sumvar = sumvar/sumscales; varcontrol = sumvar/nterms`
     // (`star/private/timestep.f90:2355-2357`).
@@ -315,7 +316,7 @@ pub fn eval_h211_factor(
     max_timestep_factor: f64,
     min_timestep_factor: f64,
 ) -> (f64, bool, bool) {
-    let ratio_curr = dt_limit_ratio.max(1.0e-10);
+    let ratio_curr = spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
     let raw_factor = if dt_limit_ratio_old > 0.0 && dt_old > 0.0 && dt > 0.0 {
         h211_limtr(ratio_curr, dt_limit_ratio_old, dt, dt_old)
     } else {
@@ -336,19 +337,21 @@ pub fn eval_h211_factor(
 
 /// Computes `varcontrol`, nuclear depletion limits, and the Söderlind & Wang
 /// (2006) H211 filtered next timestep $\Delta t_{\mathrm{next}}$, updating
-/// `model.dt_next` and `model.dt_limit_ratio_old` (`pick_next_timestep` in
-/// `timestep.f90:102-320`).
+/// `model.dt_next` and `model.dt_limit_ratio` (`pick_next_timestep` in
+/// `timestep.f90:102-363, 2362-2411`).
 ///
 /// # Errors
 ///
-/// Propagates [`eval_varcontrol`] errors.
+/// Propagates [`eval_varcontrol`] errors, or returns [`StarError::InvalidInput`]
+/// if `filter_dt_next` produces `dt_next == 0.0` (`timestep.f90:343-352, 2400`).
 pub fn pick_next_timestep(
     model: &mut StarModel,
     max_timestep_factor: f64,
     min_timestep_factor: f64,
 ) -> Result<TimestepReport, StarError> {
     let varcontrol = eval_varcontrol(model)?;
-    let vc_target = model.controls.varcontrol_target.max(1.0e-99);
+    let vc_target =
+        spyres_autodiff::f_max_mesa(model.controls.varcontrol_target, 1.0e-99);
     let ratio_vc = varcontrol / vc_target;
     // The `check_dX_nuc_drop` port (`timestep.f90:2100-2241`). This helper
     // reports ratios only, so the hard-limit retry that belongs to
@@ -371,14 +374,50 @@ pub fn pick_next_timestep(
         (ratio_vc, TimestepLimitReason::Varcontrol)
     };
 
-    let (factor, hit_max, hit_min) = eval_h211_factor(
-        dt_limit_ratio,
-        model.dt_limit_ratio_old,
-        model.dt,
-        model.dt_old,
-        max_timestep_factor,
-        min_timestep_factor,
-    );
+    let ratio_floored = spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
+    model.dt_limit_ratio = ratio_floored;
+    let mut dt_next = if model.controls.ts_stop.use_dt_low_pass_controller
+        && model.dt_limit_ratio_old > 0.0
+        && model.dt_old > 0.0
+        && model.dt > 0.0
+    {
+        model.dt
+            * h211_limtr(
+                ratio_floored,
+                model.dt_limit_ratio_old,
+                model.dt,
+                model.dt_old,
+            )
+    } else {
+        let dt_first_order = model.dt * 1.0 / ratio_floored;
+        if dt_first_order == 0.0 {
+            return Err(StarError::InvalidInput(String::from(
+                "filter_dt_next: dt_next is zero",
+            )));
+        }
+        dt_first_order
+    };
+
+    let hit_max =
+        max_timestep_factor > 0.0 && dt_next > max_timestep_factor * model.dt;
+    if hit_max {
+        dt_next = max_timestep_factor * model.dt;
+        if dt_next == 0.0 {
+            return Err(StarError::InvalidInput(String::from(
+                "filter_dt_next: dt_next is zero",
+            )));
+        }
+    }
+    let hit_min =
+        min_timestep_factor > 0.0 && dt_next < min_timestep_factor * model.dt;
+    if hit_min {
+        dt_next = min_timestep_factor * model.dt;
+        if dt_next == 0.0 {
+            return Err(StarError::InvalidInput(String::from(
+                "filter_dt_next: dt_next is zero",
+            )));
+        }
+    }
 
     let reason = if hit_max {
         TimestepLimitReason::MaxTimestepFactor
@@ -388,19 +427,18 @@ pub fn pick_next_timestep(
         base_reason
     };
 
-    let dt_next = model.dt * factor;
     model.dt_next = dt_next;
-    model.dt_limit_ratio_old = dt_limit_ratio.max(1.0e-10);
 
     Ok(TimestepReport {
         dt_next,
         varcontrol,
         dt_limit_ratio,
         reason,
-        why_tlim: if reason == TimestepLimitReason::NuclearBurn {
-            tlim::DX_NUC_DROP
-        } else {
-            tlim::STRUC
+        why_tlim: match reason {
+            TimestepLimitReason::MaxTimestepFactor => tlim::MAX_TIMESTEP_FACTOR,
+            TimestepLimitReason::MinTimestepFactor => tlim::MIN_TIMESTEP_FACTOR,
+            TimestepLimitReason::NuclearBurn => tlim::DX_NUC_DROP,
+            _ => tlim::STRUC,
         },
     })
 }

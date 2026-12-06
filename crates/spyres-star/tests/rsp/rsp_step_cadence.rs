@@ -348,3 +348,102 @@ fn test_rsp_other_lina_step1_skips_work_and_matches_gyre_rel_e_err() {
         0xC058_BFFF_FFFF_FFFF
     );
 }
+
+struct RspCheckExtras {
+    check_calls: usize,
+    start_calls: usize,
+    finish_calls: usize,
+}
+
+impl spyres_star::inlist::runner::StarExtras for RspCheckExtras {
+    fn extras_start_step(
+        &mut self,
+        _m: &mut spyres_star::StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        self.start_calls += 1;
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+
+    fn extras_check_model(
+        &mut self,
+        _m: &mut spyres_star::StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        self.check_calls += 1;
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+
+    fn extras_finish_step(
+        &mut self,
+        _m: &mut spyres_star::StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        self.finish_calls += 1;
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+}
+
+#[test]
+fn test_1253_1012_rsp_preserves_pre_newgen_dt_old_and_checks_limits_once() {
+    use spyres_star::evolve::evolve::star_evolve_step_with_extras;
+
+    let ctrl = StarControls {
+        rsp_mass: 4.165,
+        rsp_teff: 6050.0,
+        rsp_l: 1438.8,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        zbase: 0.007,
+        rsp_flag: true,
+        rsp_target_steps_per_cycle: 600,
+        ..StarControls::default()
+    };
+
+    let (mut model_err, _) = do_rsp_build_model(
+        ctrl.clone(),
+        delta_scuti_job(true),
+        EosConfig::default(),
+        a09_kap(ctrl.rsp_z),
+        None,
+    )
+    .expect("rsp build");
+    rsp_setup_model(&mut model_err, true, false).expect("rsp setup");
+    // `#1253`: if `do_evolve_one_step_rsp` fails before `new_generation` (e.g.
+    // `min_timestep_limit`), `dt_old` must not have been overwritten with `dt`.
+    model_err.dt = 456.0;
+    model_err.dt_old = 123.0;
+    model_err.controls.min_timestep_limit = model_err.dt_next * 10.0;
+    let err = star_evolve_step(&mut model_err, false, true, true)
+        .expect_err("expected min_timestep_limit termination");
+    assert!(matches!(err, StarError::Terminated { .. }));
+    assert_eq!(model_err.dt_old.to_bits(), 123.0_f64.to_bits());
+
+    // `#1012`: converged RSP step invokes `do_check_limits` / `extras_check_model`
+    // exactly once inside `do_evolve_one_step_rsp`, sets `why_tlim = MAX_TIMESTEP`,
+    // and clears `doing_first_model_of_run`.
+    let (mut model_ok, _) = do_rsp_build_model(
+        ctrl.clone(),
+        delta_scuti_job(true),
+        EosConfig::default(),
+        a09_kap(ctrl.rsp_z),
+        None,
+    )
+    .expect("rsp build ok");
+    rsp_setup_model(&mut model_ok, true, false).expect("rsp setup ok");
+    model_ok.controls.max_model_number = Some(5);
+    let mut extras = RspCheckExtras {
+        check_calls: 0,
+        start_calls: 0,
+        finish_calls: 0,
+    };
+    let rep = star_evolve_step_with_extras(
+        &mut model_ok,
+        false,
+        true,
+        true,
+        &mut extras,
+    )
+    .expect("rsp step 1");
+    assert_eq!(rep.model_number, 1);
+    assert_eq!(extras.check_calls, 1);
+    assert_eq!(model_ok.why_tlim, 32);
+    assert!(!model_ok.doing_first_model_of_run);
+}

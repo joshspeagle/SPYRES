@@ -684,8 +684,9 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
 
 /// `set_phot_info` (`star/private/star_utils.f90:1094-1125`): computes the
 /// photosphere scalars from the current mesh, stores `Teff` in
-/// [`StarModel::teff`] and the full [`PhotosphereInfo`] snapshot in
-/// [`StarModel::photosphere`], and returns `Teff`.
+/// [`StarModel::teff`], `L_phot` in [`StarModel::aux`]`step_hist.l_phot`,
+/// and the full [`PhotosphereInfo`] snapshot in [`StarModel::photosphere`],
+/// and returns `Teff`.
 ///
 /// Upstream calls it from `set_Teff_info_for_eqns` on every evaluation of the
 /// equations (`star/private/hydro_vars.f90:418, 467`), from `remesh_for_RSP2`
@@ -699,6 +700,7 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
 pub fn set_phot_info(model: &mut StarModel) -> f64 {
     let info = eval_photosphere_info(model);
     model.teff = info.black_body_t;
+    model.aux.step_hist.l_phot = info.l_lsun;
     model.photosphere = Some(info);
     info.black_body_t
 }

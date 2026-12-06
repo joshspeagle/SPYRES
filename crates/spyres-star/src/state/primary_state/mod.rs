@@ -62,6 +62,7 @@ pub struct PrimaryStateBuffer {
     pub(crate) dt: f64,
     pub(crate) dt_next: f64,
     pub(crate) dt_old: f64,
+    pub(crate) dt_limit_ratio: f64,
     pub(crate) dt_limit_ratio_old: f64,
     pub(crate) mstar: f64,
     pub(crate) mstar_start: f64,

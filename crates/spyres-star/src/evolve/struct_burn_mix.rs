@@ -640,6 +640,21 @@ fn run_struct_burn_mix_core(
         model.aux.non_epsnuc_energy_change_from_split_burn = total;
     }
 
+    // `star/private/struct_burn_mix.f90:121-127`: on the first model of a
+    // run, initialize `L_phot_old = xh(i_lum, 1) / Lsun` (or `0` when
+    // luminosity is not a hydro variable) after `do_burn` and its post-burn
+    // `set_vars_if_needed`.
+    if model.doing_first_model_of_run {
+        model.aux.step_hist.l_phot_old = if model.nz > 0 {
+            model
+                .xh
+                .get(model.layout.i_lum)
+                .map_or(0.0, |&l| l / spyres_const::L_SUN)
+        } else {
+            0.0
+        };
+    }
+
     if do_mix {
         refresh_mixing_state(model, dt, overshoot_configs)?;
     } else {
@@ -664,7 +679,20 @@ fn run_struct_burn_mix_core(
     // (`star/private/struct_burn_mix.f90:79-80, 139-144`): with both off the
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
-    solve_henyey_step(model, do_chem, use_bcyclic)
+    let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    let solver_retry = match &solver_res {
+        Ok(rep) => !rep.converged,
+        Err(err) => err.is_retriable(),
+    };
+    if solver_retry {
+        // `star/private/struct_burn_mix.f90:550, 587, 601`: count solver
+        // rejections and retriable solver failures under `Tlim_solver`.
+        model
+            .aux
+            .step_hist
+            .record_dt_why_retry(crate::evolve::timestep::tlim::SOLVER);
+    }
+    solver_res
 }
 
 /// Executes a full structure + nuclear burn + convective mixing step

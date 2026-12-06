@@ -278,21 +278,24 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
     ));
 
     model.controls.ts_stop.delta_hr_hard_limit = 0.05;
-    model.aux.step_hist.l_surf_old = 1.0;
+    model.aux.step_hist.l_phot_old = 1.0;
     model.aux.step_hist.teff_old = model.teff;
+    // `timestep.f90:1997-1998`: `check_delta_HR` returns cleanly without failing
+    // when `L_phot <= 0` (whereas `before_near_zams` requires `photosphere`).
     let ctx_no_phot_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
-    assert!(matches!(
-        check_delta_hr(&ctx_no_phot_hr, &mut slot),
-        Err(CheckFailure::Fatal(StarError::InvalidInput(_)))
-    ));
+    assert!(check_delta_hr(&ctx_no_phot_hr, &mut slot).is_ok());
 
-    // Populate cached `L_phot = 10 Lsun`, then shift live `eval_photosphere_info`
-    // to `1e-3 Lsun` via `lum[0]` without updating the cache (`timestep.f90:1324,1997`).
+    // Populate `L_phot = 10 Lsun`, then shift live `eval_photosphere_info`
+    // to `1e-3 Lsun` via `lum[0]` without updating `l_phot` (`timestep.f90:1324,1997`).
     model.controls.tau_factor = 1.0;
     model.lum[0] = 10.0 * L_SUN;
     crate::io::report::set_phot_info(&mut model);
     let cached = crate::io::report::cached_photosphere_info(&model)
         .expect("cached photosphere");
+    assert_eq!(
+        model.aux.step_hist.l_phot.to_bits(),
+        cached.l_lsun.to_bits()
+    );
 
     model.lum[0] = 1.0e-3 * L_SUN;
     let live = crate::io::report::eval_photosphere_info(&model);
@@ -301,12 +304,18 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
     // `before_near_zams` reads cached `L_phot = 10` -> skips hard limit.
     let ctx_cached = LimitCtx::new(&model, false).expect("LimitCtx::new");
     assert!(check_dlg_t_cntr_change(&ctx_cached, &mut slot).is_ok());
-    // With `l_surf_old = cached.l_lsun` & `teff_old = model.teff`, `delta_HR = 0`
-    // from cached `L_phot` (whereas live `1e-3` would trigger `Retry`).
-    model.aux.step_hist.l_surf_old = cached.l_lsun;
+    // With `l_phot_old = l_phot` & `teff_old = model.teff`, `delta_HR = 0`
+    // from cached `L_phot` (whereas mismatched `l_phot_old = 1e-3` triggers `Retry`).
+    model.aux.step_hist.l_phot_old = cached.l_lsun;
     model.aux.step_hist.teff_old = model.teff;
     let ctx_cached_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
     assert!(check_delta_hr(&ctx_cached_hr, &mut slot).is_ok());
+    model.aux.step_hist.l_phot_old = 1.0e-3;
+    let ctx_shifted_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
+    assert!(matches!(
+        check_delta_hr(&ctx_shifted_hr, &mut slot),
+        Err(CheckFailure::Retry(_))
+    ));
 }
 
 #[test]
@@ -339,4 +348,82 @@ fn test_limit_ctx_and_timestep_controller_reject_short_power_arrays() {
         dt_err,
         StarError::InvalidInput(ref msg) if msg.contains("eps_nuc_categories")
     ));
+}
+
+#[test]
+fn test_616_l_phot_old_first_model_and_generation_lifecycle() {
+    use crate::evolve::evolve::restore_from_old;
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    // When `doing_first_model_of_run = true`, `do_struct_burn_mix` initializes
+    // `l_phot_old` from `xh[i_lum] / L_SUN` (`struct_burn_mix.f90:121-127`).
+    model.doing_first_model_of_run = true;
+    model.lum[0] = 7.5 * L_SUN;
+    model.pack_xh();
+    let expected_first = model.xh[model.layout.i_lum] / L_SUN;
+    model.aux.need_to_setvars = false;
+    let _ = do_struct_burn_mix(&mut model, 1.0e8, false, true, &[]);
+    assert_eq!(
+        model.aux.step_hist.l_phot_old.to_bits(),
+        expected_first.to_bits()
+    );
+
+    // After `set_phot_info`, `save_old_values` shifts `l_phot -> l_phot_old`,
+    // and `restore_from_old` restores `l_phot = l_phot_old`.
+    crate::io::report::set_phot_info(&mut model);
+    let phot_l = model.aux.step_hist.l_phot;
+    assert!(phot_l > 0.0);
+    model.save_old_values();
+    assert_eq!(model.aux.step_hist.l_phot_old.to_bits(), phot_l.to_bits());
+    model.aux.step_hist.l_phot = 123.0;
+    restore_from_old(&mut model).expect("restore_from_old");
+    assert_eq!(model.aux.step_hist.l_phot.to_bits(), phot_l.to_bits());
+
+    // `check_lg_xne_cntr` (`timestep.o:0x5695-0x56b4`): when `xh1 = NaN`,
+    // `f_max_mesa(xh1, 1e-10) = 1e-10` then `f_max_mesa(1e-10, f_max_mesa(xhe4, xc12))`
+    // avoids NaN suppression on `xh1`.
+    let ih1 = model.iso_names.iter().position(|n| n == "h1").expect("h1");
+    let ihe4 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "he4")
+        .expect("he4");
+    let ic12 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "c12")
+        .expect("c12");
+    let ine20 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "ne20")
+        .expect("ne20");
+    let nz = model.nz;
+    let sp = model.species;
+    model.xa[(nz - 1) * sp + ih1] = f64::NAN;
+    model.xa[(nz - 1) * sp + ihe4] = 0.01;
+    model.xa[(nz - 1) * sp + ic12] = 0.01;
+    model.xa[(nz - 1) * sp + ine20] = 0.05;
+    model.xa_old[(nz - 1) * sp + ine20] = 0.25;
+    model.controls.ts_stop.delta_lg_xne_cntr_limit = 0.05;
+    model.controls.ts_stop.delta_lg_xne_cntr_max = 0.0;
+    model.controls.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    let ctx_ne = LimitCtx::new(&model, false).expect("LimitCtx::new");
+    let mut ne_slot = 0.0;
+    assert!(check_lg_xne_cntr(&ctx_ne, &mut ne_slot).is_ok());
+    assert!(ne_slot > 1.0);
 }

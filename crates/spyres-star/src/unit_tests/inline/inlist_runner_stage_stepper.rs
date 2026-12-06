@@ -174,3 +174,126 @@ fn test_finish_preserves_after_evolve_and_saves_on_max_age_termination() {
     assert_eq!(extras.after_evolve_calls, 1);
     assert!(tmp.root.join("stage_end.mod").is_file());
 }
+
+struct LifecycleOrderExtras {
+    events: Vec<&'static str>,
+    mstar_starts: Vec<f64>,
+    force_dt_on_finish: f64,
+}
+
+impl StarExtras for LifecycleOrderExtras {
+    fn extras_start_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("start_step");
+        self.mstar_starts.push(m.mstar_start);
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("check_model");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_finish_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("finish_step");
+        if self.force_dt_on_finish > 0.0 && m.model_number >= 1 {
+            // Normal termination must run `pick_next_timestep_after_terminate`
+            // AFTER `extras_finish_step` (`run_star_support.f90:254-258, 781`).
+            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+        }
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_after_evolve(
+        &mut self,
+        _m: &mut StarModel,
+    ) -> Result<(), StarError> {
+        self.events.push("after_evolve");
+        Ok(())
+    }
+}
+
+#[test]
+fn test_1012_618_761_stage_stepper_single_check_limits_and_terminate_order() {
+    let (_tmp, bundle, mut model, mut init_extras) =
+        setup_stage("lifecycle_order", "", "max_model_number = 3\n");
+    let _ = &mut init_extras;
+    let sentinel_mstar_start = model.mstar_start;
+    let mut extras = LifecycleOrderExtras {
+        events: Vec::new(),
+        mstar_starts: Vec::new(),
+        force_dt_on_finish: 4.321e5,
+    };
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("step 1"));
+    // `#1012`: `extras_check_model` runs exactly ONCE per non-terminating step.
+    assert_eq!(
+        extras.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    // `#761`: `StageStepper::step` does not overwrite `mstar_start` after step 1.
+    assert_eq!(model.mstar_start, sentinel_mstar_start);
+
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("step 2"));
+    assert!(stepper.step(&mut model, &mut extras, None).expect("step 3"));
+    assert_eq!(stepper.termination_code(), "max_model_number");
+    // Step 3 terminates in `do_check_limits` (`star_check_model`), so MESA
+    // skips `extras_check_model` (`run_star_support.f90:211-212`) and runs
+    // `extras_finish_step` -> `pick_next_timestep_after_terminate` ->
+    // `star_finish_step` (`:735-788`).
+    assert_eq!(
+        extras.events,
+        vec![
+            "start_step",
+            "check_model",
+            "finish_step",
+            "start_step",
+            "check_model",
+            "finish_step",
+            "start_step",
+            "finish_step",
+        ]
+    );
+    // `#618`: `pick_next_timestep_after_terminate` observed `force_timestep` set
+    // inside `extras_finish_step` on the terminating step, and `star_finish_step`
+    // cleared `doing_first_model_of_run`.
+    assert_eq!(model.dt_next.to_bits(), 4.321e5_f64.to_bits());
+    assert!(!model.doing_first_model_of_run);
+    let _ = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish");
+}
+
+#[test]
+fn test_618_abnormal_rel_run_e_err_skips_finish_step_and_terminate_pick() {
+    let (_tmp, bundle, mut model, mut extras) = setup_stage(
+        "abnormal_rel_e_err",
+        "",
+        "max_model_number = 10\n  max_abs_rel_run_E_err = 1.0d-30\n",
+    );
+    model.doing_first_model_of_run = true;
+    model.aux.step_hist.have_initial_energy_integrals = true;
+    model.aux.cumulative_energy_error = 1.0e50;
+    model.aux.total_energy = -1.0e48;
+    let pre_dt_next = model.dt_next;
+    let mut trace = LifecycleOrderExtras {
+        events: Vec::new(),
+        mstar_starts: Vec::new(),
+        force_dt_on_finish: 9.99e6,
+    };
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(stepper.step(&mut model, &mut trace, None).expect("step 1"));
+    assert_eq!(stepper.termination_code(), "exceeded max abs rel_run_E_err");
+    // Abnormal termination skips `extras_check_model` (`star_check_model`
+    // returned `terminate`, `run_star_support.f90:211-212`), runs
+    // `extras_finish_step` once (`:735-736`), and skips
+    // `terminate_normal_evolve_loop` (`pick_next_timestep_after_terminate`
+    // and `star_finish_step`, `:254`).
+    assert_eq!(trace.events, vec!["start_step", "finish_step"]);
+    assert!(model.doing_first_model_of_run);
+    assert_ne!(model.dt_next.to_bits(), 9.99e6_f64.to_bits());
+    let _ = pre_dt_next;
+}

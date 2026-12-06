@@ -376,7 +376,7 @@ fn test_timestep_before_near_zams_and_delta_hr_use_photosphere_luminosity() {
     // `check_delta_HR` must run even during `doing_relax = true` and use
     // `L_phot` (`timestep.f90:1990-2020`), ignoring identical `surface_l_lsun()`.
     model.aux.doing_relax = true;
-    model.aux.step_hist.l_surf_old = model.surface_l_lsun();
+    model.aux.step_hist.l_phot_old = model.surface_l_lsun();
     model.aux.step_hist.teff_old = model.teff;
     model.controls.ts_stop.delta_hr_limit = 0.05;
     model.controls.ts_stop.delta_hr_hard_limit = 0.1;

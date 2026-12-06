@@ -1211,3 +1211,59 @@ fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
         "time_old_sec=NaN must propagate into is_bad(extra) per evolve.o:0x93a2"
     );
 }
+
+#[test]
+fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
+) {
+    use spyres_star::star_pick_next_timestep_after_step;
+
+    // `evolve.f90:2052-2077`: `finalize_accepted_step` does NOT re-clamp `dt_next`
+    // against `max_years_for_timestep` or `rsp.max_timestep` after `timestep_controller`
+    // (when `force_timestep > 0`, `timestep_controller` already bypassed `max_dt`).
+    let mut controls = StarControls {
+        initial_mass: 1.0,
+        zbase: 0.02,
+        max_years_for_timestep: 1.0e-5,
+        ..StarControls::default()
+    };
+    controls.ts_stop.force_timestep = 1.0e9;
+    controls.rsp.max_timestep = 1.0e4;
+    let mut model = load_zams_model(controls, StarJobControls::default())
+        .expect("1 Msun ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    let mut extras = DefaultStarExtras;
+    let p1 =
+        star_evolve_step_part1(&mut model, false, false, true, &mut extras)
+            .expect("part1");
+    let conv = match star_evolve_step_part2(
+        &mut model,
+        p1,
+        false,
+        false,
+        true,
+        &mut extras,
+    )
+    .expect("part2")
+    {
+        StarStepAttemptOutcome::Converged(c) => c,
+        StarStepAttemptOutcome::Retry { reason, .. } => {
+            panic!("unexpected retry: {reason}")
+        }
+    };
+    let out =
+        star_pick_next_timestep_after_step(&mut model, &conv, 0, &mut extras)
+            .expect("pick_next_timestep");
+    let rep = match out {
+        spyres_star::evolve::evolve::StarPickTimestepOutcome::KeepGoing(r) => r,
+        other => panic!("expected KeepGoing, got {other:?}"),
+    };
+    assert_eq!(rep.dt_next.to_bits(), 1.0e9_f64.to_bits());
+    assert_eq!(model.dt_next.to_bits(), 1.0e9_f64.to_bits());
+    assert_eq!(
+        model.aux.step_hist.dt_next_unclipped.to_bits(),
+        1.0e9_f64.to_bits()
+    );
+}

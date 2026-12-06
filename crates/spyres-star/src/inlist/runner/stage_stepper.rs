@@ -13,7 +13,6 @@ use super::helpers::{
     StageCounters, StageRunReport,
 };
 use crate::controls::StarError;
-use crate::evolve::support::snapshot_step_start_extras;
 use crate::evolve::termination::{do_check_limits, LimitCheckOutcome};
 use crate::inlist::parser::InlistBundle;
 use crate::io::history_cols_legacy::{extract_history_row, HistoryRow};
@@ -339,15 +338,11 @@ impl<'a> StageStepper<'a> {
         // it below (unless an internal relax/cut inside `extras_finish_step`
         // already cleared it).
         let finish_dir = extras.extras_finish_step(model);
-        model.mstar_start = model.mstar;
         // History and profiles are written from the variables the step
         // left (`set_final_vars`, `star/private/hydro_vars.f90:91-164`):
         // `after_step_loop` (`star/job/run_star_support.f90:662-765`) and
-        // `star_finish_step` do not set the variables again, so `mlt_vc`
-        // and the mixing state keep their end-of-step values.
-        if !model.controls.rsp_flag {
-            model.sync_mesh_and_pack()?;
-        }
+        // `star_finish_step` do not modify `mstar_start` or pack/save start
+        // values between steps (`#761`), so `mlt_vc` and mixing keep step-end state.
         let hr = extract_history_row(model)?;
         self.history_rows.push(hr);
 
@@ -378,15 +373,6 @@ impl<'a> StageStepper<'a> {
             }
             ExtrasDirective::KeepGoing => {}
         }
-        if !will_terminate {
-            if let LimitCheckOutcome::Terminate { code, .. } =
-                do_check_limits(model, None, model.doing_first_model_of_run)?
-            {
-                crate::evolve::evolve::apply_get_history_info(model, true);
-                self.termination_code = code;
-                will_terminate = true;
-            }
-        }
         let is_last_cap_step = self.steps_taken == self.cap;
         let is_terminating = will_terminate || is_last_cap_step;
         if model.controls.rsp_flag && model.controls.rsp.write_map {
@@ -403,10 +389,15 @@ impl<'a> StageStepper<'a> {
         }
         let is_normal_step_end =
             !is_terminating || is_normal_evolve_result(&self.termination_code);
-        if is_terminating && is_normal_step_end {
-            // `terminate_normal_evolve_loop` sets
-            // `need_to_update_history_now = .true.` before `star_finish_step`
-            // (`star/job/run_star_support.f90:254-258, 785-788`).
+        if will_terminate && is_normal_step_end {
+            // `terminate_normal_evolve_loop` (`star/job/run_star_support.f90:254-258, 768-788`):
+            // runs `star_pick_next_timestep` after `extras_finish_step`, sets
+            // `need_to_update_history_now = .true.`, saves profile/history,
+            // and calls `star_finish_step`. Abnormal terminations skip all of
+            // these (`:254`).
+            crate::evolve::evolve::pick_next_timestep_after_terminate(
+                model, extras,
+            )?;
             model.aux.step_hist.need_to_update_history_now = true;
         }
         if let Some(lw) = logs_writer {
@@ -425,11 +416,12 @@ impl<'a> StageStepper<'a> {
                 is_normal_step_end,
             )?;
         }
-        // `star_finish_step` (`star/private/evolve.f90:2366`).
-        model.doing_first_model_of_run = false;
-        if !model.controls.rsp_flag {
-            model.save_start_values()?;
-            snapshot_step_start_extras(model);
+        // `star_finish_step` (`star/private/evolve.f90:2366`) runs when
+        // `after_step_loop` remains `keep_going` (`run_star_support.f90:740-744`)
+        // or inside `terminate_normal_evolve_loop` (`:787`), not on abnormal
+        // termination (`result_reason /= result_reason_normal`, `:254`).
+        if !will_terminate || is_normal_step_end {
+            model.doing_first_model_of_run = false;
         }
         // Periodic restart photo output (`star/private/evolve.f90:2340-2361`).
         let photo_interval = model.controls.output.photo_interval;

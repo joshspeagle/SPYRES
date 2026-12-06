@@ -11,6 +11,15 @@ pub struct StepHistoryScalars {
     pub teff_old: f64,
     /// Previous step surface luminosity $L_{\mathrm{surf,old}} / L_\odot$ (`L_surf_old`).
     pub l_surf_old: f64,
+    /// Current step photospheric luminosity $L_{\mathrm{phot}} / L_\odot$ (`L_phot`),
+    /// stored by [`crate::io::report::set_phot_info`] (`star_utils.f90:1110`).
+    #[serde(default)]
+    pub l_phot: f64,
+    /// Previous step photospheric luminosity $L_{\mathrm{phot,old}} / L_\odot$ (`L_phot_old`),
+    /// copied by `new_generation` (`evolve_support.f90:101`) or initialized on
+    /// `doing_first_model_of_run` (`struct_burn_mix.f90:121-127`).
+    #[serde(default)]
+    pub l_phot_old: f64,
     /// Previous step mass-change rate $\dot{M}_{\mathrm{old}}$ in $\mathrm{g\,s^{-1}}$ (`mstar_dot_old`).
     pub mstar_dot_old: f64,
     /// Current step H-burning luminosity in $L_\odot$ (`power_h_burn`).
@@ -185,10 +194,22 @@ pub struct StepHistoryScalars {
     /// `evolve.f90:2055, 2077`, `write_model.f90:229`).
     #[serde(default = "default_neg_one")]
     pub dt_next_unclipped: f64,
+    /// Cumulative `do_timestep_limits` limit selections per 1-based `Tlim_*` slot
+    /// (`dt_why_count`, `timestep.f90:366`).
+    #[serde(default = "default_dt_why_counts")]
+    pub dt_why_count: Vec<usize>,
+    /// Cumulative retry counts per 1-based `Tlim_*` slot (`dt_why_retry_count`,
+    /// `timestep.f90:378`, `struct_burn_mix.f90:550, 587, 601`).
+    #[serde(default = "default_dt_why_counts")]
+    pub dt_why_retry_count: Vec<usize>,
 }
 
 const fn default_neg_one() -> f64 {
     -1.0
+}
+
+fn default_dt_why_counts() -> Vec<usize> {
+    vec![0; crate::evolve::timestep::tlim::NUM_TLIM]
 }
 
 impl Default for StepHistoryScalars {
@@ -196,6 +217,8 @@ impl Default for StepHistoryScalars {
         Self {
             teff_old: 0.0,
             l_surf_old: -1.0,
+            l_phot: 0.0,
+            l_phot_old: 0.0,
             mstar_dot_old: 0.0,
             power_h_burn: -1.0,
             power_he_burn: -1.0,
@@ -267,11 +290,39 @@ impl Default for StepHistoryScalars {
             save_profiles_model_priority: 1,
             history_interval_override: None,
             dt_next_unclipped: -1.0,
+            dt_why_count: default_dt_why_counts(),
+            dt_why_retry_count: default_dt_why_counts(),
         }
     }
 }
 
 impl StepHistoryScalars {
+    /// Records one `do_timestep_limits` limit selection in `dt_why_count` for
+    /// 1-based `tlim_idx` (`star/private/timestep.f90:366`).
+    pub(crate) fn record_dt_why(&mut self, tlim_idx: usize) {
+        let n = crate::evolve::timestep::tlim::NUM_TLIM;
+        if tlim_idx == 0 || tlim_idx > n {
+            return;
+        }
+        if self.dt_why_count.len() < n {
+            self.dt_why_count.resize(n, 0);
+        }
+        self.dt_why_count[tlim_idx - 1] += 1;
+    }
+
+    /// Records one retry cause in `dt_why_retry_count` for 1-based `tlim_idx`
+    /// (`star/private/timestep.f90:378`, `struct_burn_mix.f90:550, 587, 601`).
+    pub(crate) fn record_dt_why_retry(&mut self, tlim_idx: usize) {
+        let n = crate::evolve::timestep::tlim::NUM_TLIM;
+        if tlim_idx == 0 || tlim_idx > n {
+            return;
+        }
+        if self.dt_why_retry_count.len() < n {
+            self.dt_why_retry_count.resize(n, 0);
+        }
+        self.dt_why_retry_count[tlim_idx - 1] += 1;
+    }
+
     /// Zeros per-step `adjust_mass` and `calculate_eps_mdot` energy scalars.
     pub(crate) fn clear_adjust_mass_energy_fields(&mut self) {
         self.total_energy_before_adjust_mass = 0.0;

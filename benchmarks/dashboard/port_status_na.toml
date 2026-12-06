@@ -9775,6 +9775,13 @@ reason = "Documented upstream no-op callback stub ('does nothing other than set 
 
 [[na]]
 upstream_path = "star/private/struct_burn_mix.f90"
+routine = "restore"
+parent = "do_burn"
+category = "dead_code"
+reason = "Unreachable internal helper after return and mesa_error in the do_burn nonzero ierr branch (struct_burn_mix.f90:923-949)."
+
+[[na]]
+upstream_path = "star/private/struct_burn_mix.f90"
 routine = "test"
 parent = "do_struct_burn_mix"
 category = "debug"

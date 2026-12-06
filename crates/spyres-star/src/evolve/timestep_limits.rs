@@ -31,7 +31,9 @@ use crate::state::model::StarModel;
 
 /// Evaluates all soft and hard timestep limits (`timestep_controller` and
 /// `do_timestep_limits` in `star/private/timestep.f90:39-381`), updating
-/// `model.dt_next` and `model.dt_limit_ratio_old` when accepted.
+/// `model.dt_next`, `model.dt_limit_ratio`, and `dt_why_count` /
+/// `dt_why_retry_count` (`new_generation` shifts `dt_limit_ratio` into
+/// `dt_limit_ratio_old` on the next step).
 pub fn timestep_controller(
     model: &mut StarModel,
 ) -> (TimestepAction, TimestepReport) {
@@ -453,10 +455,12 @@ pub(crate) fn timestep_controller_with_extras(
     };
     let min_tf = ts.min_timestep_factor;
 
-    // `filter_dt_next` (`star/private/timestep.f90:2362-2411`): the low-pass
-    // controller when the previous ratio and step are available, otherwise
-    // the first-order `dt*dt_limit_ratio_target/dt_limit_ratio`.
+    // `filter_dt_next` (`star/private/timestep.f90:2362-2411`): floor and store
+    // `s% dt_limit_ratio` immediately, then apply the low-pass controller when
+    // the previous ratio and step are available, otherwise first-order
+    // `dt*dt_limit_ratio_target/dt_limit_ratio`.
     let ratio_floored = spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
+    model.dt_limit_ratio = ratio_floored;
     let mut dt_next = if ts.use_dt_low_pass_controller
         && model.dt_limit_ratio_old > 0.0
         && model.dt_old > 0.0
@@ -506,6 +510,8 @@ pub(crate) fn timestep_controller_with_extras(
             i_limit = tlim::MIN_TIMESTEP_FACTOR;
         }
     }
+    // `star/private/timestep.f90:366`: record the pre-cap winning limiter.
+    model.aux.step_hist.record_dt_why(i_limit);
 
     let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
     let reason = reason_for_tlim(i_limit);
@@ -522,8 +528,6 @@ pub(crate) fn timestep_controller_with_extras(
         return Ok((term_action, rep, false));
     }
 
-    model.dt_limit_ratio_old =
-        spyres_autodiff::f_max_mesa(dt_limit_ratio, 1.0e-10);
     Ok((
         TimestepAction::KeepGoing,
         TimestepReport {
@@ -548,6 +552,11 @@ fn finalize_early_timestep_limit(
     dt_limit_ratio: f64,
     is_redo: bool,
 ) -> (TimestepAction, TimestepReport, bool) {
+    if matches!(&action, TimestepAction::Retry(_)) {
+        // `star/private/timestep.f90:378`: count hard-limit retries before
+        // `timestep_controller` applies post-limit caps.
+        model.aux.step_hist.record_dt_why_retry(why);
+    }
     let mut i_limit = why;
     let mut dt_next = model.dt_next;
     let capped_action =
