@@ -20008,8 +20008,8 @@
       "group": "bench",
       "crate": "spyres-bench",
       "rust_path": "crates/spyres-bench/src/kernels_eos.rs",
-      "rust_line": 219,
-      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:219",
+      "rust_line": 220,
+      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:220",
       "item_kind": "fn",
       "rust_name": "bench_eos_pc",
       "state": "rust-only"
@@ -20018,8 +20018,8 @@
       "group": "bench",
       "crate": "spyres-bench",
       "rust_path": "crates/spyres-bench/src/kernels_eos.rs",
-      "rust_line": 269,
-      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:269",
+      "rust_line": 270,
+      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:270",
       "item_kind": "fn",
       "rust_name": "bench_eos_skye",
       "state": "rust-only"
@@ -20028,8 +20028,8 @@
       "group": "bench",
       "crate": "spyres-bench",
       "rust_path": "crates/spyres-bench/src/kernels_eos.rs",
-      "rust_line": 325,
-      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:325",
+      "rust_line": 326,
+      "rust_path_line": "crates/spyres-bench/src/kernels_eos.rs:326",
       "item_kind": "fn",
       "rust_name": "run_all_eos_benchmarks",
       "state": "rust-only"

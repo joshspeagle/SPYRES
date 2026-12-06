@@ -1021,9 +1021,9 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-bench` | `crates/spyres-bench/src/kernels_chem_colors.rs:318` | `fn` | `run_all_chem_colors_benchmarks` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:95` | `fn` | `bench_eos_ideal` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:161` | `fn` | `bench_eos_helm` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:219` | `fn` | `bench_eos_pc` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:269` | `fn` | `bench_eos_skye` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:325` | `fn` | `run_all_eos_benchmarks` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:220` | `fn` | `bench_eos_pc` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:270` | `fn` | `bench_eos_skye` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:326` | `fn` | `run_all_eos_benchmarks` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:79` | `fn` | `bench_eos_4d` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:151` | `fn` | `bench_kap_fixed` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:213` | `fn` | `bench_rates_screen` | `rust-only` |
