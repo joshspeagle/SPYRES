@@ -15,6 +15,15 @@ module = "colors"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 colors/test/src/test_colors.f90 eval_colors & 234 SED bin IEEE-754 hex outputs (DECISIONS #23)"
 
+[[tests.oracles]]
+reference = "mesa_module_hex:colors/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "colors/private/bolometric.f90::calculate_bolometric",
+  "colors/private/hermite_interp.f90::construct_sed_hermite",
+  "colors/private/hermite_interp.f90::hermite_interp_vector",
+]
+
 [[tests]]
 path = "tests/physics/test_colors.py"
 language = "python"

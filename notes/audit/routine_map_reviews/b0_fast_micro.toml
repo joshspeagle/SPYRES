@@ -1,0 +1,37 @@
+# Independent review record for the #1146 B0-fast-micro routine map
+# (`DECISIONS #79`; format in README.md). `files` lists every manifest entry
+# raised from `absent` to `partial` without modifying `spyres_files`.
+schema_version = 1
+lane = "B0-fast-micro"
+proposal = "#1146"
+reviewed_commit = "bc7bc8fa"
+review = "notes/audit/routine_map_reviews/b0_fast_micro.md"
+seed = 20261205
+sample_full = 100
+sample_partial = 40
+over_claims = 14
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+atm_confirm_sample = 17
+atm_confirm_over_claims = 0
+eos_r2_exhaustive = 67
+eos_r2_over_claims = 20
+eos_confirm_seed = 20261206
+eos_confirm_sample = 28
+eos_confirm_over_claims = 1
+eos_confirm_ad_exhaustive = 12
+eos_confirm_ad_over_claims = 4
+total_demoted = 39
+files = [
+  "colors/private/colors_ctrls_io.f90",
+  "colors/private/colors_history.f90",
+  "eos/private/create_EXCOR7_table.f90",
+  "kap/private/op_common.f",
+  "kap/private/op_ev.f90",
+  "kap/private/op_eval.f90",
+  "kap/private/op_eval_mombarg.f90",
+  "kap/private/op_load.f",
+  "kap/private/op_load_master.f90",
+  "kap/private/op_radacc.f90",
+]

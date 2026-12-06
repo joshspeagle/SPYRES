@@ -318,6 +318,42 @@ category = "fortran_io"
 reason = "Contained Fortran list-directed int parser in read1_sample_from_file; replaced by split_sample_row_tokens."
 
 [[na]]
+upstream_path = "atm/private/atm_t_tau_varying.f90"
+routine = "eval_solout"
+parent = "eval_data_try"
+first = 453
+last = 482
+category = "stub"
+reason = "Dummy dopri5 solout callback calling mesa_error('Bogus call to eval_solout') because eval_data_try integrates with IOUT=0."
+
+[[na]]
+upstream_path = "atm/private/atm_utils.f90"
+routine = "shutdown"
+parent = ""
+first = 63
+last = 69
+category = "fortran_global"
+reason = "Frees module-global Fortran atm/table_atm pointer state by calling table_atm_shutdown; replaced by immutable LazyLock BuiltinAtmTables."
+
+[[na]]
+upstream_path = "atm/private/table_atm.f90"
+routine = "table_atm_shutdown"
+parent = ""
+first = 163
+last = 191
+category = "fortran_mem"
+reason = "Deallocates module-global Fortran ai_* Atm_Info table summary arrays and interpolants; replaced by immutable LazyLock BuiltinAtmTables."
+
+[[na]]
+upstream_path = "atm/private/table_atm.f90"
+routine = "free_table_summary"
+parent = "table_atm_shutdown"
+first = 179
+last = 189
+category = "fortran_mem"
+reason = "Contained helper deallocating Fortran allocatable and pointer fields inside one Atm_Info summary entry; replaced by Rust Drop."
+
+[[na]]
 upstream_path = "binary/other/pgbinary_decorator.f90"
 routine = "null_pgbinary_decorator"
 parent = ""
@@ -2001,6 +2037,258 @@ category = "stub"
 reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."
 
 [[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "allocate_nuclide_data"
+parent = ""
+first = 2039
+last = 2050
+category = "fortran_mem"
+reason = "Allocates Fortran pointer arrays inside type(nuclide_data); replaced by owned Vec and HashMap fields on NuclideCatalog."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "free_nuclide_data"
+parent = ""
+first = 2053
+last = 2060
+category = "fortran_mem"
+reason = "Explicitly deallocates Fortran pointer arrays inside type(nuclide_data); Rust Drop releases NuclideCatalog storage automatically."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "free_lodders03_table"
+parent = ""
+first = 2063
+last = 2068
+category = "fortran_mem"
+reason = "Explicitly deallocates Fortran lodders03_tab6 isotopic_percent and integer_dict pointers; superseded by static const AG89_TABLE."
+
+[[na]]
+upstream_path = "chem/public/chem_def.f90"
+routine = "set_some_isos"
+parent = ""
+first = 2088
+last = 2576
+category = "fortran_global"
+reason = "Populates Fortran module-global scalar isotope ID cache variables (ih1 through iprot); Rust callers look up IDs directly via NuclideCatalog::get_nuclide_index."
+
+[[na]]
+upstream_path = "chem/public/chem_lib.f90"
+routine = "chem_shutdown"
+parent = ""
+first = 57
+last = 76
+category = "fortran_mem"
+reason = "Frees Fortran module-global chem_isos, lodders03_tab6, and integer_dict pointers and clears chem_has_been_initialized; Rust uses RAII Drop and immutable catalogs."
+
+[[na]]
+upstream_path = "colors/private/colors_utils.f90"
+routine = "append_token"
+parent = "load_lookup_table"
+first = 380
+last = 399
+category = "fortran_mem"
+reason = "Fortran allocatable character array growth helper inside load_lookup_table; Rust appends directly to Vec<String> / Vec<SedLookupPoint>."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "colors_def_init"
+parent = ""
+first = 137
+last = 175
+category = "fortran_global"
+reason = "Global Fortran handle-pool, cache mutex, and BC-name table initializer; SPYRES holds owned ColorsContext and SedCube values."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "do_alloc_colors"
+parent = ""
+first = 177
+last = 199
+category = "fortran_global"
+reason = "Global colors_handles pool slot allocator; SPYRES creates owned ColorsContext and ColorsControls structs directly."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "do_free_colors"
+parent = ""
+first = 201
+last = 207
+category = "fortran_mem"
+reason = "Releases one slot in Fortran global colors_handles pool; Rust Drop deallocates ColorsContext automatically."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "free_colors_cache"
+parent = ""
+first = 209
+last = 294
+category = "fortran_mem"
+reason = "Deallocates global OpenMP-guarded flux_cube/lookup_table/SED stencil caches; SPYRES manages owned cube memory via Drop and OnceLock/Arc."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "get_colors_ptr"
+parent = ""
+first = 296
+last = 306
+category = "fortran_global"
+reason = "Maps integer Fortran handle to colors_general_info pointer; SPYRES passes &ColorsContext / &SedCube references."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
+routine = "do_free_colors_tables"
+parent = ""
+first = 308
+last = 317
+category = "fortran_mem"
+reason = "Deallocates legacy colors_data BC pointer tables on a Fortran handle; SPYRES omits legacy BC tables and uses Drop."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "colors_init"
+parent = ""
+first = 54
+last = 64
+category = "fortran_global"
+reason = "Public Fortran wrapper initializing global colors handles and locks; SPYRES creates owned ColorsContext / SedCube values without global init."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "colors_shutdown"
+parent = ""
+first = 66
+last = 70
+category = "fortran_mem"
+reason = "Global Fortran cache teardown wrapper calling free_colors_cache; Rust manages lifetimes via Drop and Arc/OnceLock."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "alloc_colors_handle"
+parent = ""
+first = 73
+last = 77
+category = "fortran_global"
+reason = "Allocates an integer handle from global colors_handles pool; SPYRES returns owned Result<ColorsContext, ColorsError> values."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "free_colors_handle"
+parent = ""
+first = 103
+last = 108
+category = "fortran_mem"
+reason = "Frees an integer colors handle via do_free_colors; Rust deallocates owned ColorsContext values via Drop."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "colors_ptr"
+parent = ""
+first = 110
+last = 125
+category = "fortran_global"
+reason = "Public handle-to-pointer lookup wrapper for colors_general_info; SPYRES passes typed &ColorsContext references."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "colors_setup_hooks"
+parent = ""
+first = 201
+last = 213
+category = "stub"
+reason = "Upstream subroutine body is an empty placeholder ('! TODO: currently does nothing'); SPYRES omits unused hook wiring."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bc_by_name"
+parent = ""
+first = 217
+last = 226
+category = "stub"
+reason = "Legacy placeholder BC table accessor returning -99.9_dp and ierr = 0; superseded by SED-based ColorsContext and SedCube APIs."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bc_by_id"
+parent = ""
+first = 228
+last = 237
+category = "stub"
+reason = "Legacy placeholder BC table accessor returning -99.9_dp and ierr = 0; superseded by SED-based ColorsContext and SedCube APIs."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bc_id_by_name"
+parent = ""
+first = 239
+last = 245
+category = "stub"
+reason = "Legacy placeholder BC ID lookup returning -1 and ierr = 0; superseded by SED-based ColorsContext filter lookup."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bc_name_by_id"
+parent = ""
+first = 247
+last = 253
+category = "stub"
+reason = "Legacy placeholder BC name lookup returning '' and ierr = 0; superseded by ColorsContext::column_names."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_bolometric_mag"
+parent = ""
+first = 255
+last = 260
+category = "stub"
+reason = "Legacy placeholder bolometric magnitude stub returning -99.9_dp (no ierr); superseded by calculate_bolometric_phot / eval_colors."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_mag_by_name"
+parent = ""
+first = 262
+last = 272
+category = "stub"
+reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_mag_by_id"
+parent = ""
+first = 274
+last = 284
+category = "stub"
+reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bcs_all"
+parent = ""
+first = 286
+last = 295
+category = "stub"
+reason = "Legacy placeholder returning -99.0_dp vector and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_lum_band_by_name"
+parent = ""
+first = 297
+last = 307
+category = "stub"
+reason = "Legacy placeholder band-luminosity stub returning -99.0_dp and ierr = 0; superseded by SED synthetic flux routines."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_lum_band_by_id"
+parent = ""
+first = 309
+last = 319
+category = "stub"
+reason = "Legacy placeholder band-luminosity stub returning -99.0_dp and ierr = 0; superseded by SED synthetic flux routines."
+
+[[na]]
 upstream_path = "const/public/const_def.f90"
 routine = "do_const_init"
 parent = ""
@@ -2017,6 +2305,339 @@ first = 31
 last = 36
 category = "fortran_global"
 reason = "Thin Fortran library wrapper calling do_const_init for MESA environment and cache-directory setup; SPYRES resolves data through spyres.data bundles and keeps no MESA temp caches."
+
+[[na]]
+upstream_path = "eos/private/helm.f90"
+routine = "show_h5"
+parent = ""
+first = 305
+last = 348
+category = "debug"
+reason = "Stdout diagnostic helper dumping all 36 biquintic HELM stencil weights and partial products inside an unreachable debug print branch."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "alloc_helm_table"
+parent = ""
+first = 29
+last = 108
+category = "fortran_mem"
+reason = "Allocates Fortran pointer arrays inside type(Helm_Table); replaced by owned Vec<f64> and Vec<HelmVertex> fields inside HelmTable."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "alloc_1d_array"
+parent = "alloc_helm_table"
+first = 95
+last = 99
+category = "fortran_mem"
+reason = "Contained helper allocating 1D Fortran real(dp) pointer arrays inside alloc_helm_table; replaced by Rust Vec allocation."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "alloc_2d_array"
+parent = "alloc_helm_table"
+first = 101
+last = 105
+category = "fortran_mem"
+reason = "Contained helper allocating 2D Fortran real(dp) pointer arrays inside alloc_helm_table; replaced by dense Vec<HelmVertex> storage."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "free_helm_table"
+parent = ""
+first = 403
+last = 466
+category = "fortran_mem"
+reason = "Deallocates Fortran pointer fields of type(Helm_Table); Rust Drop releases HelmTable storage automatically."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "do_free"
+parent = "free_helm_table"
+first = 456
+last = 459
+category = "fortran_mem"
+reason = "Contained helper deallocating associated 1D Fortran pointer arrays inside free_helm_table; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "eos/private/helm_alloc.f90"
+routine = "do_free2"
+parent = "free_helm_table"
+first = 461
+last = 464
+category = "fortran_mem"
+reason = "Contained helper deallocating associated 2D Fortran pointer arrays inside free_helm_table; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "do_alloc_eos"
+parent = ""
+first = 503
+last = 526
+category = "fortran_mem"
+reason = "Allocates a global Fortran eos_handles slot under an OpenMP critical section; Rust passes typed EosConfig references directly."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "init_eos_handle_data"
+parent = ""
+first = 529
+last = 542
+category = "fortran_mem"
+reason = "Initializes Fortran handle index flags and null_other_eos_* procedure pointers in eos_handles; Rust passes explicit EosConfig values."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "do_free_eos_handle"
+parent = ""
+first = 545
+last = 552
+category = "fortran_mem"
+reason = "Marks a global Fortran eos_handles entry unused; replaced by Rust RAII lifetimes on EosConfig."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "get_eos_ptr"
+parent = ""
+first = 555
+last = 565
+category = "fortran_mem"
+reason = "Resolves an integer handle into a global Fortran EoS_General_Info pointer; Rust callers borrow EosConfig directly."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "eos_def_shutdown"
+parent = ""
+first = 568
+last = 640
+category = "fortran_mem"
+reason = "Frees module-global Fortran EOS table arrays and resets loaded flags at shutdown; Rust uses immutable OnceLock and Clock-LRU caches."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "free_eosPC_support_Info"
+parent = "eos_def_shutdown"
+first = 611
+last = 617
+category = "fortran_mem"
+reason = "Contained helper deallocating eosPC_Support_Info pointer arrays inside eos_def_shutdown; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "eos/public/eos_def.f90"
+routine = "free_EosDT_XZ_Info"
+parent = "eos_def_shutdown"
+first = 619
+last = 638
+category = "fortran_mem"
+reason = "Contained helper deallocating EosDT_XZ_Info pointer arrays inside eos_def_shutdown; replaced by Rust Drop on EosDtXzTable."
+
+[[na]]
+upstream_path = "eos/public/eos_lib.f90"
+routine = "eos_shutdown"
+parent = ""
+first = 41
+last = 46
+category = "fortran_mem"
+reason = "Public wrapper around eos_def_shutdown freeing global Fortran EOS tables; Rust manages shared immutable table caches automatically."
+
+[[na]]
+upstream_path = "eos/public/eos_lib.f90"
+routine = "alloc_eos_handle"
+parent = ""
+first = 52
+last = 56
+category = "fortran_mem"
+reason = "Public handle allocator for Fortran eos_handles table; Rust constructs owned EosConfig directly."
+
+[[na]]
+upstream_path = "eos/public/eos_lib.f90"
+routine = "alloc_eos_handle_using_inlist"
+parent = ""
+first = 58
+last = 67
+category = "fortran_mem"
+reason = "Allocates a global Fortran eos handle and loads namelist controls; Rust builds EosConfig via InlistBundle."
+
+[[na]]
+upstream_path = "eos/public/eos_lib.f90"
+routine = "free_eos_handle"
+parent = ""
+first = 69
+last = 74
+category = "fortran_mem"
+reason = "Frees a public integer eos handle slot; replaced by automatic Rust Drop on owned EosConfig."
+
+[[na]]
+upstream_path = "eos/public/eos_lib.f90"
+routine = "eos_ptr"
+parent = ""
+first = 77
+last = 83
+category = "fortran_mem"
+reason = "Public wrapper around get_eos_ptr returning a Fortran EoS_General_Info pointer from an integer handle."
+
+[[na]]
+upstream_path = "ionization/private/mod_ionization.f90"
+routine = "do_init_ionization"
+parent = ""
+first = 36
+last = 42
+category = "fortran_global"
+reason = "Resets Fortran module-global table_is_initialized flag while ignoring directory and cache arguments; replaced by lazy OnceLock initialization in Fe56He4Table::builtin."
+
+[[na]]
+upstream_path = "ionization/public/ionization_def.f90"
+routine = "ion_def_init"
+parent = ""
+first = 120
+last = 170
+category = "fortran_global"
+reason = "Populates mutable Fortran module globals (ion_file_prefix, ion_Z1_suffix, cache directories, ion_result_names) and calls mkdir; spyres-ionization exposes compile-time constants and resolves directories lazily."
+
+[[na]]
+upstream_path = "ionization/public/ionization_lib.f90"
+routine = "create_ion_table_files"
+parent = ""
+first = 75
+last = 83
+category = "stub"
+reason = "Unconditionally executes stop 'create_ion_table_files not currently supported -- need to fix interpolation calls' in upstream MESA 26.4.1."
+
+[[na]]
+upstream_path = "kap/private/kap_aesopus.f90"
+routine = "kap_aesopus_shutdown"
+parent = ""
+first = 60
+last = 63
+category = "fortran_mem"
+reason = "Resets global Fortran AESOPUS initialization flag; Rust owns parsed AesopusTables inside KapTables."
+
+[[na]]
+upstream_path = "kap/private/kapcn.f90"
+routine = "kapCN_shutdown"
+parent = ""
+first = 76
+last = 79
+category = "fortran_mem"
+reason = "Deallocates global Fortran kapCN table arrays; Rust owns KapCnData inside KapTables via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_alloc_kap"
+parent = ""
+first = 655
+last = 677
+category = "fortran_mem"
+reason = "Allocates an integer-indexed Fortran Kap_General_Info handle slot; Rust constructs KapConfig structs directly."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_free_kap"
+parent = ""
+first = 680
+last = 684
+category = "fortran_mem"
+reason = "Releases an integer-indexed Fortran Kap_General_Info handle slot; Rust uses ownership and Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "get_kap_ptr"
+parent = ""
+first = 687
+last = 697
+category = "fortran_mem"
+reason = "Resolves an integer Fortran kap handle to a pointer; Rust passes typed KapTables and KapConfig references."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_Free_Kap_Tables"
+parent = ""
+first = 724
+last = 832
+category = "fortran_mem"
+reason = "Manual Fortran pointer deallocation across fixed-metal and CO opacity table trees; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_z_tables"
+parent = "do_Free_Kap_Tables"
+first = 742
+last = 753
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for fixed-metal Z table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_x_tables"
+parent = "do_Free_Kap_Tables"
+first = 755
+last = 777
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for fixed-metal X table arrays and spline buffers; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_z_tables"
+parent = "do_Free_Kap_Tables"
+first = 779
+last = 791
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for CO-enhanced Z table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_x_tables"
+parent = "do_Free_Kap_Tables"
+first = 793
+last = 814
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for CO-enhanced X table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_table"
+parent = "do_Free_Kap_Tables"
+first = 816
+last = 830
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for one CO-enhanced opacity table and spline buffer; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "kap_shutdown"
+parent = ""
+first = 65
+last = 69
+category = "fortran_mem"
+reason = "Deallocates global Fortran kap tables and resets kap_is_initialized; Rust manages KapTables lifetimes via ownership and Arc."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "alloc_kap_handle"
+parent = ""
+first = 74
+last = 78
+category = "fortran_mem"
+reason = "Public wrapper allocating an integer Fortran kap handle slot; Rust constructs KapConfig structs directly."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "free_kap_handle"
+parent = ""
+first = 98
+last = 103
+category = "fortran_mem"
+reason = "Public wrapper releasing an integer Fortran kap handle slot; Rust uses ownership and Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "kap_ptr"
+parent = ""
+first = 106
+last = 116
+category = "fortran_mem"
+reason = "Public wrapper dereferencing an integer Fortran kap handle to a pointer; Rust passes typed KapConfig references."
 
 [[na]]
 upstream_path = "mtx/private/bcyclic.f90"

@@ -7,24 +7,42 @@ module = "colors"
 upstream_lines = 191
 upstream_sha256 = "b87214f999e4b4fddee369483d8bad5b2484bc59823ea6551a4b9b42dfb4804f"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/photometry.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["calculate_bolometric", "calculate_bolometric_phot", "compute_interp_radius"]
+notes = "flux_to_magnitude matches bit-for-bit (-2.5*libm log10, <=0 -> 99.0); calculate_bolometric/phot & compute_interp_radius have Result::Err/immutable-slice/Cartesian-lookup/NaN-clamp departures; Tracked by #1156 and #1157."
+[files.routine_map]
+"calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
+"calculate_bolometric_phot" = "crates/spyres-colors/src/photometry.rs::calculate_bolometric_phot"
+"compute_interp_radius" = "crates/spyres-colors/src/utils.rs::compute_interp_radius+compute_interp_radius_lookup"
+"flux_to_magnitude" = "crates/spyres-colors/src/photometry.rs::flux_to_magnitude"
 
 [[files]]
 upstream_path = "colors/private/colors_ctrls_io.f90"
 module = "colors"
 upstream_lines = 271
 upstream_sha256 = "71c220c1d424f9192e3477ae04f5021c7261833cd9c84430bd57da70b37eef68"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
+routine_map_partial = ["read_controls_file", "read_namelist", "set_default_controls", "store_controls"]
+notes = "raised from absent: &colors defaults, recursive extra_colors_inlist parsing, and typed validation ported in spyres-star with strict unknown-key/missing-file errors; write/get/set wrappers unmapped; Tracked by #1157."
+[files.routine_map]
+"read_controls_file" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::load_sections_in_case_dir+InlistBundle::load_file_recursive+InlistBundle::resolve_section_includes"
+"read_namelist" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options"
+"set_default_controls" = "crates/spyres-star/src/controls/mod.rs::ColorsControls::default"
+"store_controls" = "crates/spyres-star/src/inlist/populate.rs::InlistBundle::populate_colors"
 
 [[files]]
 upstream_path = "colors/private/colors_history.f90"
 module = "colors"
 upstream_lines = 157
 upstream_sha256 = "49b10e8fe50e27634609d91d3d7c9461ffaddc09c62e2ee6e34403c7a1440b39"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
+routine_map_partial = ["data_for_colors_history_columns", "how_many_colors_history_columns"]
+notes = "raised from absent: spyres-star history resolution and ColorsContext::eval_and_maybe_write_csv cover both routines with [M/H] computed/clamped internally, Err(IoError) on CSV failures, f64::MAX on non-positive zp/syn_flux, and Ok(-1.0) without ierr=1 when t_eff < 0; Tracked by #1156."
+[files.routine_map]
+"data_for_colors_history_columns" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::eval_and_maybe_write_csv"
+"how_many_colors_history_columns" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context+resolve_star_history_columns"
 
 [[files]]
 upstream_path = "colors/private/colors_utils.f90"
@@ -32,8 +50,31 @@ module = "colors"
 upstream_lines = 1111
 upstream_sha256 = "56caee0255ebfb68dfa03dd54ff600e0e994b9484657af963e9726f5b2d3f20a"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/paths.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["basename", "build_grid_to_lu_map", "build_unique_grids", "build_unique_grids::extract_unique_sorted", "find_bracket_index", "find_containing_cell", "find_interval", "find_nearest_point", "load_filter", "load_flux_cube", "load_lookup_table", "load_lookup_table::get_column_index", "load_lookup_table::split_line", "load_sed", "load_vega_sed", "read_strings_from_file", "remove_dat", "resolve_path"]
+notes = "dilute_flux/trapezoidal/simpson match exact upstream arithmetic; loaders, find_interval/find_nearest_point, and remove_dat depart on strict Result::Err validation, endpoint bounds, dummy-axis tolerances, and total_cmp; append_token N/A; stencil/cached loaders unmapped; Tracked by #1157."
+[files.routine_map]
+"basename" = "crates/spyres-colors/src/loader/filters_csv.rs::load_instrument_filters"
+"build_grid_to_lu_map" = "crates/spyres-colors/src/loader/atmosphere.rs::load_atmosphere_from_sed_files"
+"build_unique_grids" = "crates/spyres-colors/src/loader/atmosphere.rs::load_atmosphere_from_sed_files"
+"build_unique_grids::extract_unique_sorted" = "crates/spyres-colors/src/loader/atmosphere.rs::unique_sorted_axis"
+"dilute_flux" = "crates/spyres-colors/src/utils.rs::dilute_flux"
+"find_bracket_index" = "crates/spyres-colors/src/utils.rs::find_bracket_index"
+"find_containing_cell" = "crates/spyres-colors/src/utils.rs::find_interval"
+"find_interval" = "crates/spyres-colors/src/utils.rs::find_interval"
+"find_nearest_point" = "crates/spyres-colors/src/utils.rs::find_nearest_point"
+"load_filter" = "crates/spyres-colors/src/loader/filters_csv.rs::load_filter_file+parse_filter_text"
+"load_flux_cube" = "crates/spyres-colors/src/sed_cube.rs::SedCube::from_mesa_flux_cube"
+"load_lookup_table" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_lookup_table::get_column_index" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_lookup_table::split_line" = "crates/spyres-colors/src/loader/atmosphere.rs::load_lookup_table_entries"
+"load_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_sed_file"
+"load_vega_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_optional_vega+load_vega_file"
+"read_strings_from_file" = "crates/spyres-colors/src/loader/filters_csv.rs::load_instrument_filters"
+"remove_dat" = "crates/spyres-colors/src/utils.rs::remove_dat"
+"resolve_path" = "crates/spyres-colors/src/loader/paths.rs::resolve_colors_path"
+"simpson_integration" = "crates/spyres-colors/src/utils.rs::simpson_integration+simpson_integration_fn"
+"trapezoidal_integration" = "crates/spyres-colors/src/utils.rs::trapezoidal_integration"
 
 [[files]]
 upstream_path = "colors/private/hermite_interp.f90"
@@ -41,8 +82,17 @@ module = "colors"
 upstream_lines = 443
 upstream_sha256 = "8fe650e863bdcd426865bf91a91cd92af72e19bbb65050da7d3841a3c8ce8b58"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs"]
+routine_map_partial = ["compute_derivatives_at_point_4d", "construct_sed_hermite", "hermite_interp_vector"]
+notes = "h00/h10/h01/h11 match verbatim; SedCube Hermite 4D path ports vector interp with internal dilution, zero-span guard, dummy-axis skip, and cube-only dispatch; 3D/file-stencil variants unmapped; Tracked by #1157."
+[files.routine_map]
+"compute_derivatives_at_point_4d" = "crates/spyres-colors/src/interp.rs::SedCube::diff_stencil+SedCube::eval_sed_hermite_into"
+"construct_sed_hermite" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_hermite_generic"
+"h00" = "crates/spyres-colors/src/interp.rs::h00"
+"h01" = "crates/spyres-colors/src/interp.rs::h01"
+"h10" = "crates/spyres-colors/src/interp.rs::h10"
+"h11" = "crates/spyres-colors/src/interp.rs::h11"
+"hermite_interp_vector" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_hermite_into+SedCube::eval_sed_hermite_generic"
 
 [[files]]
 upstream_path = "colors/private/knn_interp.f90"
@@ -50,8 +100,15 @@ module = "colors"
 upstream_lines = 438
 upstream_sha256 = "eeebc82d2d0fc362ec5fd28ad7dc165f75c5c4ef51bc9baf74030a20b7cfc0f1"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/utils.rs"]
+routine_map_partial = ["construct_sed_from_cube", "construct_sed_knn", "get_closest_grid_points", "interpolate_array", "linear_interpolate"]
+notes = "KNN cube interp and 1D array interpolation ported with Result::Err/len<2 error divergence, zero-dx guards, internal dilution, and NaN/dummy-axis differences; file-based KNN helpers unmapped; Tracked by #1157."
+[files.routine_map]
+"construct_sed_from_cube" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_knn"
+"construct_sed_knn" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_knn"
+"get_closest_grid_points" = "crates/spyres-colors/src/interp.rs::insert_top4+SedCube::eval_sed_knn"
+"interpolate_array" = "crates/spyres-colors/src/utils.rs::interpolate_array"
+"linear_interpolate" = "crates/spyres-colors/src/utils.rs::linear_interpolate"
 
 [[files]]
 upstream_path = "colors/private/linear_interp.f90"
@@ -59,8 +116,12 @@ module = "colors"
 upstream_lines = 342
 upstream_sha256 = "ac81c3de05eb8758e7161984537392ea9e7a85c8d65d233c3cd15a40b9ac48fe"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/interp.rs"]
+routine_map_partial = ["construct_sed_linear", "trilinear_interp_vector"]
+notes = "SedCube::eval_sed_trilinear ports cube vector interpolation with internal dilution, clamped dummy-axis index (DECISIONS #43), and f64::max NaN swallowing; scalar trilinear_interp and file stencil unmapped; Tracked by #1157."
+[files.routine_map]
+"construct_sed_linear" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
+"trilinear_interp_vector" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
 
 [[files]]
 upstream_path = "colors/private/synthetic.f90"
@@ -68,8 +129,15 @@ module = "colors"
 upstream_lines = 230
 upstream_sha256 = "54cac867ed00a7820d7fd36ed6293b01e8129ceb6bb35a63413d9af99829e0aa"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/photometry.rs"]
+routine_map_partial = ["calculate_synthetic", "calculate_synthetic_flux", "compute_ab_zero_point", "compute_st_zero_point", "compute_vega_zero_point"]
+notes = "all 5 synthetic photometry and zero-point routines ported, returning Result::Err(NonPositiveFlux) instead of huge(1.0_dp)/-1.0_dp sentinels and omitting make_sed CSV export inside calculate_synthetic; Tracked by #1156."
+[files.routine_map]
+"calculate_synthetic" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic"
+"calculate_synthetic_flux" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic_flux"
+"compute_ab_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_ab_zero_point"
+"compute_st_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_st_zero_point"
+"compute_vega_zero_point" = "crates/spyres-colors/src/photometry.rs::compute_vega_zero_point"
 
 [[files]]
 upstream_path = "colors/public/colors_def.f90"
@@ -77,8 +145,8 @@ module = "colors"
 upstream_lines = 319
 upstream_sha256 = "a0145029cb0bea711e4a77e9a20300e49266c25fd51b030e8632bae04bb4dbd4"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/filters_data.rs", "crates/spyres-colors/src/loader/mod.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/types.rs"]
+notes = "owned SedCube, ColorsContext, LoadedFilter, and FilterData replace subset of colors_general_info fields; all 6 Fortran handle-pool and cache procedures declared N/A in port_status_na"
 
 [[files]]
 upstream_path = "colors/public/colors_lib.f90"
@@ -86,5 +154,9 @@ module = "colors"
 upstream_lines = 321
 upstream_sha256 = "bb89eaa7d42fe047dd55eafb4fa7ffbbea23c88a92918ff359cb6d7ceb970ba6"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/lib.rs"]
-notes = "seeded from coverage-map.md section 7: partial / uncompared"
+spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
+routine_map_partial = ["alloc_colors_handle_using_inlist", "colors_setup_tables"]
+notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values; 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."
+[files.routine_map]
+"alloc_colors_handle_using_inlist" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context"
+"colors_setup_tables" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::load"

@@ -100,6 +100,12 @@ module = "eos"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/excor7_oracles/excor7_26_4_1_checksum.tsv (MESA 26.4.1 EXCOR7.data SHA-256 & values, #161)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/excor7_oracles/excor7_26_4_1_checksum.tsv"
+recipe = "benchmarks/fortran_mesa/excor7_oracles/generate_excor7_checksum.py"
+precision = "exact"
+routines = ["eos/private/pc_support.f90::load_eosPC_support_Info"]
+
 [[tests]]
 path = "crates/spyres-eos/tests/eos/full_tables.rs"
 language = "rust"

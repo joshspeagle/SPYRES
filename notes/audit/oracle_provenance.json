@@ -1,13 +1,39 @@
 {
- "claims": 252,
- "claims_verified": 238,
+ "claims": 281,
+ "claims_verified": 269,
  "not_counted_only_on_scope_or_precision": [
-  "neu/private/mod_neu.f90::ifermi12",
-  "neu/private/mod_neu.f90::zfermim12",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 201,
+ "routines_claimed": 229,
  "routines_exact": [
+  "atm/private/atm_irradiated.f90::eval_irradiated",
+  "atm/private/atm_t_tau_relations.f90::eval_Eddington",
+  "atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy",
+  "atm/private/atm_t_tau_relations.f90::eval_Krishna_Swamy_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_T_tau",
+  "atm/private/atm_t_tau_relations.f90::eval_T_tau_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar",
+  "atm/private/atm_t_tau_relations.f90::eval_Trampedach_solar_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf",
+  "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf_dq_dtau",
+  "atm/private/atm_t_tau_relations.f90::get_T_tau_base",
+  "atm/private/atm_table.f90::eval_table",
+  "atm/private/atm_table.f90::get_table_alfa_beta",
+  "atm/private/atm_table.f90::get_table_base",
+  "atm/private/atm_utils.f90::eval_E2",
+  "atm/private/atm_utils.f90::eval_Paczynski_gradr",
+  "chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance",
+  "chem/public/chem_def.f90::get_nuclide_index",
+  "chem/public/chem_def.f90::init_ag_data",
+  "chem/public/chem_lib.f90::chem_Xsol",
+  "chem/public/chem_lib.f90::composition_info",
+  "chem/public/chem_lib.f90::get_composition_info",
+  "chem/public/chem_lib.f90::lodders03_element_atom_percent",
+  "chem/public/chem_lib.f90::reaction_Qtotal",
+  "colors/private/bolometric.f90::calculate_bolometric",
+  "colors/private/hermite_interp.f90::construct_sed_hermite",
+  "colors/private/hermite_interp.f90::hermite_interp_vector",
   "eos/private/eos_blend.f90::is_contained",
   "eos/private/eos_blend.f90::min_distance_to_polygon",
   "eos/private/eosdt_eval.f90::Get_eosDT_Results",
@@ -20,6 +46,7 @@
   "eos/private/ideal.f90::get_ideal_eos_results",
   "eos/private/ideal.f90::get_ideal_for_eosdt",
   "eos/private/ion_offset.f90::compute_ion_offset",
+  "eos/private/pc_support.f90::load_eosPC_support_Info",
   "eos/private/skye.f90::Get_Skye_alfa_simple",
   "eos/public/eos_lib.f90::eosDT_get",
   "eos/public/eos_lib.f90::eosDT_get_Rho",
@@ -42,6 +69,7 @@
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db",
+  "kap/private/kap_eval.f90::get_kap_Results",
   "math/public/math_lib_crmath.f90::math_init",
   "math/public/math_lib_crmath.f90::pow_r_",
   "mtx/private/mtx_support.f90::do_multiply_xa",
@@ -118,32 +146,6 @@
   "turb/public/turb.f90::set_thermohaline"
  ],
  "routines_not_counted": {
-  "neu/private/mod_neu.f90::ifermi12": [
-   {
-    "failures": [
-     [
-      "scope",
-      "no #[test] function reaches both a call to ['ifermi12'] and the reference data"
-     ]
-    ],
-    "precision": "exact",
-    "reference": "benchmarks/fortran_mesa/neu_oracles/mesa_26_4_1_neu_oracles.tsv",
-    "test": "crates/spyres-neu/tests/neu/mesa_26_4_1_oracles.rs"
-   }
-  ],
-  "neu/private/mod_neu.f90::zfermim12": [
-   {
-    "failures": [
-     [
-      "scope",
-      "no #[test] function reaches both a call to ['zfermim12'] and the reference data"
-     ]
-    ],
-    "precision": "exact",
-    "reference": "benchmarks/fortran_mesa/neu_oracles/mesa_26_4_1_neu_oracles.tsv",
-    "test": "crates/spyres-neu/tests/neu/mesa_26_4_1_oracles.rs"
-   }
-  ],
   "star/private/hydro_chem_eqns.f90::do1_chem_eqns": [
    {
     "failures": [
