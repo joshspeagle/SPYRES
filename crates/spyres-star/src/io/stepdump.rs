@@ -8,6 +8,10 @@
 //! output file. Records are written for the first `SPYRES_STEPDUMP_STEPS`
 //! (default 3) distinct model numbers of each star, from model number
 //! `SPYRES_STEPDUMP_FIRST` on when that is set (a window later in the run).
+//! `SPYRES_STEPDUMP_NSTARS` (default 1, clamped to `1..=16`) sets the expected
+//! star count (`1..=nstars`): each star stops dumping once it reaches
+//! `SPYRES_STEPDUMP_STEPS` models, while `DONE` and window completion wait
+//! until every expected star has reached that count.
 //!
 //! Two optional selectors place the window as the MESA overlay does.
 //! `SPYRES_STEPDUMP_OCCURRENCE` (default 1, used with `..._FIRST`) opens
@@ -147,6 +151,7 @@ impl Selector {
 struct DumpState {
     file: File,
     nmax: usize,
+    nstars: usize,
     sel: Selector,
     nseen: [usize; MAX_IDS],
     last_model: [Option<usize>; MAX_IDS],
@@ -163,7 +168,14 @@ struct DumpState {
 }
 
 impl DumpState {
+    fn all_expected_stars_complete(&self) -> bool {
+        self.nseen[..self.nstars].iter().all(|&n| n >= self.nmax)
+    }
+
     fn all_recorded_stars_complete(&self) -> bool {
+        if !self.all_expected_stars_complete() {
+            return false;
+        }
         let mut any_recorded = false;
         for &n in &self.nseen {
             if n > 0 {
@@ -182,6 +194,83 @@ impl DumpState {
                 && !self.sel.first_set
                 && (self.done || self.all_recorded_stars_complete()))
     }
+
+    fn mark_done_if_ready(&mut self) {
+        if !self.done && self.all_expected_stars_complete() {
+            self.done = true;
+            let _ = writeln!(self.file, "DONE");
+            let _ = self.file.flush();
+        }
+    }
+
+    fn record_with(
+        &mut self,
+        id: usize,
+        kind: u8,
+        model: usize,
+        names: impl FnOnce() -> (Vec<String>, Vec<String>, usize, usize, usize),
+        f: impl FnOnce(&mut String, usize, bool),
+    ) {
+        if id == 0 || id > MAX_IDS {
+            return;
+        }
+        let slot = id - 1;
+        let new_stage = self.sel.count_stage();
+        if new_stage {
+            self.sel.forget_seen();
+        }
+        if new_stage && self.sel.stage_sel > 0 {
+            // A new process: its models are counted afresh.
+            self.sel.reset_models();
+            self.nseen = [0; MAX_IDS];
+            self.last_model = [None; MAX_IDS];
+            self.named_mask = [0; MAX_IDS];
+            self.finished = [false; MAX_IDS];
+        }
+        if self.done {
+            return;
+        }
+        if let Some(prev) = self.sel.note_restart(slot, model) {
+            let stage = self.sel.run_count;
+            let _ = writeln!(self.file, "RESTART {id} {model} {prev} {stage}");
+        }
+        if !self.sel.admit(slot, model) {
+            return;
+        }
+        let mut new_model = false;
+        if !self.finished[slot] && self.last_model[slot] != Some(model) {
+            if self.nseen[slot] >= self.nmax {
+                self.finished[slot] = true;
+            } else {
+                self.nseen[slot] += 1;
+                self.last_model[slot] = Some(model);
+                new_model = true;
+            }
+        }
+        if self.finished[slot] {
+            self.mark_done_if_ready();
+            return;
+        }
+        let mut buf = String::new();
+        if should_emit_names(&mut self.named_mask, slot, kind) {
+            let (vars, equs, nvar_hydro, species, nz) = names();
+            let _ = write!(
+                buf,
+                "NAMES {id} {} {nvar_hydro} {species} {nz}",
+                vars.len()
+            );
+            for v in &vars {
+                let _ = write!(buf, " {v}");
+            }
+            let _ = write!(buf, "\nEQNAMES {id} {}", equs.len());
+            for e in &equs {
+                let _ = write!(buf, " {e}");
+            }
+            buf.push('\n');
+        }
+        f(&mut buf, id, new_model);
+        let _ = self.file.write_all(buf.as_bytes());
+    }
 }
 
 static DUMP: OnceLock<Option<Mutex<DumpState>>> = OnceLock::new();
@@ -196,6 +285,7 @@ fn dump() -> Option<&'static Mutex<DumpState>> {
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
             .unwrap_or(3);
+        let nstars = env_count("SPYRES_STEPDUMP_NSTARS", 1).clamp(1, MAX_IDS);
         let first_env = std::env::var("SPYRES_STEPDUMP_FIRST")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok());
@@ -218,6 +308,7 @@ fn dump() -> Option<&'static Mutex<DumpState>> {
         };
         let _ = writeln!(file, "# first_model: {first_text}");
         let _ = writeln!(file, "# steps_per_star: {nmax}");
+        let _ = writeln!(file, "# expected_stars: {nstars}");
         let _ = writeln!(file, "# occurrence: {occurrence}");
         let _ = writeln!(file, "# stage: {stage_text}");
         let _ = writeln!(file, "# restarts: recorded");
@@ -225,6 +316,7 @@ fn dump() -> Option<&'static Mutex<DumpState>> {
         Some(Mutex::new(DumpState {
             file,
             nmax,
+            nstars,
             sel: Selector {
                 first_model,
                 first_set: first_env.is_some(),
@@ -285,7 +377,7 @@ pub fn selected_stage_ended() -> bool {
 /// Returns `true` when the active step dump needs no later `./rn` stages:
 /// either [`selected_stage_ended`] is `true`, or an unselected start-of-run
 /// dump (`stage_sel == 0 && !first_set`) has already closed (`done`) or
-/// recorded at least `nmax` models for every recorded star.
+/// recorded at least `nmax` models for every expected and every recorded star.
 #[must_use]
 pub fn stage_dump_complete() -> bool {
     let Some(mtx) = dump() else { return false };
@@ -339,68 +431,7 @@ pub fn record_kind(
     let Some(mtx) = dump() else { return };
     let id = CURRENT_ID.with(Cell::get);
     let Ok(mut st) = mtx.lock() else { return };
-    if id == 0 || id > MAX_IDS {
-        return;
-    }
-    let slot = id - 1;
-    let new_stage = st.sel.count_stage();
-    if new_stage {
-        st.sel.forget_seen();
-    }
-    if new_stage && st.sel.stage_sel > 0 {
-        // A new process: its models are counted afresh.
-        st.sel.reset_models();
-        st.nseen = [0; MAX_IDS];
-        st.last_model = [None; MAX_IDS];
-        st.named_mask = [0; MAX_IDS];
-        st.finished = [false; MAX_IDS];
-    }
-    if let Some(prev) = st.sel.note_restart(slot, model) {
-        if !st.done {
-            let stage = st.sel.run_count;
-            let _ = writeln!(st.file, "RESTART {id} {model} {prev} {stage}");
-        }
-    }
-    if !st.sel.admit(slot, model) {
-        return;
-    }
-    if st.finished[slot] {
-        return;
-    }
-    let mut new_model = false;
-    if st.last_model[slot] != Some(model) {
-        if st.nseen[slot] >= st.nmax {
-            st.finished[slot] = true;
-            if !st.done {
-                st.done = true;
-                let _ = writeln!(st.file, "DONE");
-                let _ = st.file.flush();
-            }
-            return;
-        }
-        st.nseen[slot] += 1;
-        st.last_model[slot] = Some(model);
-        new_model = true;
-    }
-    let mut buf = String::new();
-    if should_emit_names(&mut st.named_mask, slot, kind) {
-        let (vars, equs, nvar_hydro, species, nz) = names();
-        let _ = write!(
-            buf,
-            "NAMES {id} {} {nvar_hydro} {species} {nz}",
-            vars.len()
-        );
-        for v in &vars {
-            let _ = write!(buf, " {v}");
-        }
-        let _ = write!(buf, "\nEQNAMES {id} {}", equs.len());
-        for e in &equs {
-            let _ = write!(buf, " {e}");
-        }
-        buf.push('\n');
-    }
-    f(&mut buf, id, new_model);
-    let _ = st.file.write_all(buf.as_bytes());
+    st.record_with(id, kind, model, names, f);
 }
 
 fn should_emit_names(mask: &mut [u8; MAX_IDS], slot: usize, kind: u8) -> bool {

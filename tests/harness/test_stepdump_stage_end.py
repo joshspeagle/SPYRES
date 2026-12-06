@@ -87,3 +87,119 @@ def test_run_does_not_close_a_window_that_never_opened(
     monkeypatch.setattr(rs, "POLL_SEC", 0.1)
     rs._run("star/x", {}, 60, raw, 1)
     assert "DONE" not in raw.read_text().splitlines()
+
+
+def test_expected_stars_for_case_inspects_binary_job_inlists(
+    tmp_path: pathlib.Path,
+) -> None:
+    star_dir = tmp_path / "star_case"
+    star_dir.mkdir()
+    assert rs.expected_stars_for_case(star_dir, "star") == 1
+
+    bin_two = tmp_path / "two_star"
+    bin_two.mkdir()
+    (bin_two / "inlist").write_text(
+        "&binary_job\n"
+        "  read_extra_binary_job_inlist(1) = .true.\n"
+        "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (bin_two / "inlist_project").write_text(
+        "&binary_job\n"
+        "  ! evolve_both_stars = .false.\n"
+        "  evolve_both_stars = .true.\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    assert rs.expected_stars_for_case(bin_two, "binary") == 2
+
+    bin_one = tmp_path / "one_star"
+    bin_one.mkdir()
+    (bin_one / "inlist_project").write_text(
+        "&binary_job\n"
+        "  ! evolve_both_stars = .true.\n"
+        "  evolve_both_stars = .false.\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    assert rs.expected_stars_for_case(bin_one, "binary") == 1
+
+
+def test_run_case_sets_nstars_env_header_and_rejects_mismatched_existing_dump(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mesa_dir = tmp_path / "mesa"
+    case_dir = mesa_dir / "binary" / "test_suite" / "double_bh"
+    case_dir.mkdir(parents=True)
+    (case_dir / "rn").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    (case_dir / "inlist").write_text(
+        "&binary_job\n"
+        "  read_extra_binary_job_inlist(1) = .true.\n"
+        "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (case_dir / "inlist_project").write_text(
+        "&binary_job\n  evolve_both_stars = .true.\n/\n",
+        encoding="utf-8",
+    )
+    seen_env: dict[str, str] = {}
+
+    def fake_run(
+        ident: str,
+        run_env: dict[str, str],
+        timeout_sec: int,
+        raw: pathlib.Path | None = None,
+        stage: int = 0,
+    ) -> str:
+        seen_env.update(run_env)
+        assert raw is not None
+        raw.write_text("RUN\nCALL 1 1 0 0 0 1 1\nDONE\n", encoding="utf-8")
+        return "rc=0"
+
+    monkeypatch.setattr(rs, "_run", fake_run)
+    out_dir = tmp_path / "out"
+    work_dir = tmp_path / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "mesa_version": "r26.4.1",
+        "compiler": "gfortran 15.2.0",
+        "mesa_sdk_version": "x86_64-linux-26.6.1",
+        "omp_num_threads": "4",
+        "occurrence": "1",
+    }
+    rs.run_case(
+        "binary/double_bh",
+        {"MESA_DIR": str(mesa_dir)},
+        work_dir,
+        out_dir,
+        3,
+        60,
+        meta,
+    )
+    assert seen_env["SPYRES_STEPDUMP_NSTARS"] == "2"
+    written = (out_dir / "binary" / "double_bh.stepdump").read_text(
+        encoding="utf-8"
+    )
+    assert "# expected_stars: 2\n" in written
+
+    # A legacy dump lacking `# expected_stars:` defaults to 1, so re-running
+    # a two-star binary into an existing 1-star dump refuses the stale file.
+    legacy = out_dir / "binary" / "double_bh.stepdump"
+    legacy.write_text(
+        "# first_model: first of the run\n"
+        "# steps_per_star: 3\n"
+        "RUN\nCALL 1 1 0 0 0 1 1\nDONE\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit, match="exists with a different window"):
+        rs.run_case(
+            "binary/double_bh",
+            {"MESA_DIR": str(mesa_dir)},
+            work_dir,
+            out_dir,
+            3,
+            60,
+            meta,
+        )

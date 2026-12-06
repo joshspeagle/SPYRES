@@ -175,12 +175,13 @@ impl Drop for TempStepdumpGuard {
     }
 }
 
-fn dump_state(
+fn dump_state_with_nstars(
     guard: &TempStepdumpGuard,
     first: Option<usize>,
     stage_sel: usize,
     run_count: usize,
     nmax: usize,
+    nstars: usize,
 ) -> DumpState {
     let file = OpenOptions::new()
         .create(true)
@@ -193,6 +194,7 @@ fn dump_state(
     DumpState {
         file,
         nmax,
+        nstars,
         sel,
         nseen: [0; MAX_IDS],
         last_model: [None; MAX_IDS],
@@ -200,6 +202,16 @@ fn dump_state(
         finished: [false; MAX_IDS],
         done: false,
     }
+}
+
+fn dump_state(
+    guard: &TempStepdumpGuard,
+    first: Option<usize>,
+    stage_sel: usize,
+    run_count: usize,
+    nmax: usize,
+) -> DumpState {
+    dump_state_with_nstars(guard, first, stage_sel, run_count, nmax, 1)
 }
 
 #[test]
@@ -251,4 +263,118 @@ fn test_stage_dump_complete_returns_false_when_stepdump_is_unset() {
     if std::env::var_os("SPYRES_STEPDUMP").is_none() {
         assert!(!stage_dump_complete());
     }
+}
+
+fn dummy_names() -> (Vec<String>, Vec<String>, usize, usize, usize) {
+    (
+        vec![String::from("lnd")],
+        vec![String::from("equ")],
+        1,
+        0,
+        1,
+    )
+}
+
+fn emit_call(st: &mut DumpState, id: usize, model: usize) {
+    st.record_with(id, 1, model, dummy_names, |buf, star_id, is_new| {
+        let flag = usize::from(is_new);
+        let _ = writeln!(buf, "CALL {star_id} {model} {flag}");
+    });
+}
+
+#[test]
+fn test_record_with_nstars_1_closes_on_star_1_and_stops_later_stars() {
+    let guard = TempStepdumpGuard::new("nstars1");
+    let mut st = dump_state_with_nstars(&guard, None, 0, 0, 2, 1);
+
+    emit_call(&mut st, 1, 1);
+    emit_call(&mut st, 1, 2);
+    assert!(!st.done);
+
+    // Star 1's 3rd model hits nmax=2 and emits DONE when nstars=1.
+    emit_call(&mut st, 1, 3);
+    assert!(st.finished[0]);
+    assert!(st.done);
+
+    // Subsequent star 2 calls must not append records past DONE.
+    emit_call(&mut st, 2, 1);
+    let text = std::fs::read_to_string(&guard.path).expect("read dump");
+    assert!(text.ends_with("DONE\n"));
+    assert!(!text.contains("NAMES 2"));
+    assert!(!text.contains("CALL 2"));
+}
+
+#[test]
+fn test_record_with_nstars_2_waits_when_star_1_finishes_before_star_2() {
+    let guard = TempStepdumpGuard::new("nstars2_seq");
+    let mut st = dump_state_with_nstars(&guard, None, 0, 0, 2, 2);
+
+    // Star 1 runs models 1..=4 (such as relax_Z before star 2 starts).
+    emit_call(&mut st, 1, 1);
+    emit_call(&mut st, 1, 2);
+    emit_call(&mut st, 1, 3);
+    assert!(st.finished[0]);
+    assert!(!st.done, "DONE must wait for star 2");
+    assert!(!st.is_stage_dump_complete());
+
+    // Relax restart on star 1 back to model 2 must not re-dump model 2.
+    emit_call(&mut st, 1, 1);
+    emit_call(&mut st, 1, 2);
+    assert!(!st.done);
+
+    // Star 2 dumps its 2 models, then closes on model 3 with DONE.
+    emit_call(&mut st, 2, 1);
+    emit_call(&mut st, 2, 2);
+    assert!(
+        !st.done,
+        "DONE must not emit before star 2 finishes model 2"
+    );
+    assert!(st.is_stage_dump_complete());
+    emit_call(&mut st, 2, 3);
+    assert!(st.finished[1]);
+    assert!(st.done);
+
+    let text = std::fs::read_to_string(&guard.path).expect("read dump");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.iter().filter(|&&l| l == "DONE").count(), 1);
+    let done_idx = lines.iter().position(|&l| l == "DONE").unwrap();
+    let call2_idx = lines
+        .iter()
+        .rposition(|l| l.starts_with("CALL 2 "))
+        .unwrap();
+    assert!(done_idx > call2_idx);
+    assert_eq!(lines.iter().filter(|l| l.starts_with("CALL 1 ")).count(), 2);
+    assert_eq!(lines.iter().filter(|l| l.starts_with("CALL 2 ")).count(), 2);
+}
+
+#[test]
+fn test_record_with_nstars_2_closes_when_star_1_reenters_after_star_2() {
+    let guard = TempStepdumpGuard::new("nstars2_reenter");
+    let mut st = dump_state_with_nstars(&guard, None, 0, 0, 1, 2);
+
+    emit_call(&mut st, 1, 1);
+    emit_call(&mut st, 1, 2);
+    assert!(st.finished[0]);
+    assert!(!st.done);
+
+    // Star 2 takes exactly 1 model and control returns to star 1.
+    emit_call(&mut st, 2, 1);
+    assert!(!st.done);
+    emit_call(&mut st, 1, 3);
+    assert!(st.done);
+
+    let text = std::fs::read_to_string(&guard.path).expect("read dump");
+    assert!(text.ends_with("DONE\n"));
+}
+
+#[test]
+fn test_stage_dump_complete_waits_for_all_expected_stars() {
+    let guard = TempStepdumpGuard::new("nstars2_complete");
+    let mut st = dump_state_with_nstars(&guard, None, 0, 1, 3, 2);
+    st.nseen[0] = 3;
+    assert!(!st.is_stage_dump_complete());
+    st.nseen[1] = 2;
+    assert!(!st.is_stage_dump_complete());
+    st.nseen[1] = 3;
+    assert!(st.is_stage_dump_complete());
 }

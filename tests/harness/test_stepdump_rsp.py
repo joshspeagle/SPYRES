@@ -113,6 +113,14 @@ def _rsp_dump(
     )
 
 
+def test_stepdump_patch_adds_nstars_gating_to_star_solver() -> None:
+    out = sdp.patch_text(_star_source_with_public())
+    assert "SPYRES_STEPDUMP_NSTARS" in out
+    assert "nstars = max(1, min(max_ids, nstars))" in out
+    assert "all(nseen(1:nstars) >= nmax)" in out
+    assert "finished(max_ids) = .false." in out
+
+
 def test_patch_rsp_text_inserts_output_only_and_exports_unit() -> None:
     ss_out = sdp.patch_text(_star_source_with_public())
     assert "      public :: solver, stepdump_unit\n" in ss_out

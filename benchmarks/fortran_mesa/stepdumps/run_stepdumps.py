@@ -42,7 +42,8 @@ recording the MESA version, compiler and SDK (``data/version_number``,
 ``gfortran -dumpfullversion``, ``mesasdk_version``), the window, the thread
 count and the SHA-256 of every inlist, followed by the records documented in
 ``stepdump_patch.py``. The window is recorded in the ``stage``,
-``occurrence``, ``first_model`` and ``steps_per_star`` lines. A dump written
+``occurrence``, ``first_model``, ``steps_per_star`` and ``expected_stars``
+lines. A dump written
 by a patched solver is complete, and ``stepdump_compare`` skips record types
 it does not know (and reports their count), so a dump that carries extra
 diagnostic records compares as it is.
@@ -70,6 +71,7 @@ import argparse
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -284,6 +286,117 @@ def meta_xtra_lines(meta: dict[str, str]) -> list[str]:
     return [f"# xtra: {meta['xtra']}"] if meta.get("xtra") else []
 
 
+def _strip_fortran_comments(text: str) -> str:
+    """Returns Fortran source with ``!`` comments removed outside strings."""
+    out: list[str] = []
+    for line in text.splitlines():
+        quote = ""
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if quote:
+                if ch == quote:
+                    if i + 1 < len(line) and line[i + 1] == quote:
+                        out.append(ch)
+                        i += 1
+                    else:
+                        quote = ""
+                out.append(ch)
+            elif ch in ("'", '"'):
+                quote = ch
+                out.append(ch)
+            elif ch == "!":
+                break
+            else:
+                out.append(ch)
+            i += 1
+        out.append("\n")
+    return "".join(out)
+
+
+def _binary_job_blocks(text: str) -> list[str]:
+    """Extracts ``&binary_job ... /`` namelist bodies from ``text``."""
+    cleaned = _strip_fortran_comments(text)
+    blocks: list[str] = []
+    pos = 0
+    while True:
+        match = re.search(r"(?i)(?:^|[\s,])&binary_job(?:\s|$)", cleaned[pos:])
+        if match is None:
+            break
+        start = pos + match.end()
+        quote = ""
+        i = start
+        while i < len(cleaned):
+            ch = cleaned[i]
+            if quote:
+                if ch == quote:
+                    if i + 1 < len(cleaned) and cleaned[i + 1] == quote:
+                        i += 1
+                    else:
+                        quote = ""
+            elif ch in ("'", '"'):
+                quote = ch
+            elif ch == "/":
+                blocks.append(cleaned[start:i])
+                pos = i + 1
+                break
+            i += 1
+        else:
+            blocks.append(cleaned[start:])
+            break
+    return blocks
+
+
+def expected_stars_for_case(case_dir: pathlib.Path, suite: str) -> int:
+    """Returns expected star count (``2`` for two-star binaries, else ``1``).
+
+    Walks ``inlist`` (falling back to ``inlist_project``) and any included
+    ``extra_binary_job_inlist_name(k)`` files when ``suite == "binary"``,
+    returning ``2`` if ``evolve_both_stars = .true.`` and ``1`` otherwise.
+    """
+    if suite != "binary" or not case_dir.is_dir():
+        return 1
+    entry = case_dir / "inlist"
+    if not entry.is_file():
+        entry = case_dir / "inlist_project"
+    if not entry.is_file():
+        return 1
+    evolve_both = False
+    seen: set[pathlib.Path] = set()
+
+    def scan(path: pathlib.Path) -> None:
+        nonlocal evolve_both
+        resolved = path.resolve()
+        if resolved in seen or not path.is_file():
+            return
+        seen.add(resolved)
+        read_flags: dict[int, bool] = {}
+        extra_names: dict[int, str] = {}
+        for body in _binary_job_blocks(path.read_text(encoding="utf-8")):
+            for m in re.finditer(
+                r"(?i)\bevolve_both_stars\s*=\s*\.(true|false)\.", body
+            ):
+                evolve_both = m.group(1).lower() == "true"
+            for m in re.finditer(
+                r"(?i)\bread_extra_binary_job_inlist\s*\(\s*(\d+)\s*\)"
+                r"\s*=\s*\.(true|false)\.",
+                body,
+            ):
+                read_flags[int(m.group(1))] = m.group(2).lower() == "true"
+            for m in re.finditer(
+                r"(?i)\bextra_binary_job_inlist_name\s*\(\s*(\d+)\s*\)"
+                r"\s*=\s*(['\"])(.*?)\2",
+                body,
+            ):
+                extra_names[int(m.group(1))] = m.group(3)
+        for idx in sorted(read_flags):
+            if read_flags[idx] and extra_names.get(idx, "").strip():
+                scan(case_dir / extra_names[idx].strip())
+
+    scan(entry)
+    return 2 if evolve_both else 1
+
+
 def _header(
     case_dir: pathlib.Path, ident: str, steps: int, meta: dict[str, str]
 ) -> list[str]:
@@ -295,6 +408,7 @@ def _header(
         f"# mesa_sdk_version: {meta['mesa_sdk_version']}",
         f"# omp_num_threads: {meta.get('omp_num_threads', str(OMP_THREADS))}",
         f"# steps_per_star: {steps}",
+        f"# expected_stars: {meta.get('expected_stars', '1')}",
         f"# first_model: {meta.get('first_model', 'first of the run')}",
         f"# occurrence: {meta.get('occurrence', '1')}",
         f"# stage: {meta.get('stage', 'all')}",
@@ -577,35 +691,44 @@ def run_case(
     if meta.get("snapshots_mode"):
         return _run_snapshot_case(ident, env, work, out, timeout_sec, meta)
     suite, case = ident.split("/", 1)
-    if meta.get("phase_taps_only"):
-        tag = f"phasetap_st{meta.get('stage', 'all')}"
+    expected_stars = expected_stars_for_case(
+        pathlib.Path(env["MESA_DIR"]) / suite / "test_suite" / case, suite
+    )
+    case_meta = {**meta, "expected_stars": str(expected_stars)}
+    if case_meta.get("phase_taps_only"):
+        tag = f"phasetap_st{case_meta.get('stage', 'all')}"
         case_root = _case_root(env, suite, case, work / tag)
         phase_raw = work / f"{suite}__{case}__{tag}.phasetap.raw"
         phase_dest = out / suite / f"{case}.phasetap"
         run_env = {**env, "OUT": str(case_root)}
-        _configure_phase_tap_env(run_env, phase_raw, meta)
+        _configure_phase_tap_env(run_env, phase_raw, case_meta)
         if (case_root / case).exists():
             status = "reused earlier run"
         else:
             phase_raw.unlink(missing_ok=True)
             status = _run(ident, run_env, timeout_sec)
         tap_msg = _write_phasetap_output(
-            case_root / case, ident, steps, meta, phase_raw, phase_dest
+            case_root / case, ident, steps, case_meta, phase_raw, phase_dest
         )
         return f"{ident}: {status}; {tap_msg}"
     dest = out / suite / f"{case}.stepdump"
     window = [
-        f"# first_model: {meta.get('first_model', 'first of the run')}",
+        f"# first_model: {case_meta.get('first_model', 'first of the run')}",
         f"# steps_per_star: {steps}",
-        f"# occurrence: {meta.get('occurrence', '1')}",
-        f"# stage: {meta.get('stage', 'all')}",
+        f"# expected_stars: {expected_stars}",
+        f"# occurrence: {case_meta.get('occurrence', '1')}",
+        f"# stage: {case_meta.get('stage', 'all')}",
     ]
     if dest.exists():
         old = dest.read_text(encoding="utf-8")
-        # A dump from before ``occurrence`` and ``stage`` existed has the
-        # default of each.
+        # A dump from before ``expected_stars``, ``occurrence`` and
+        # ``stage`` existed has the default of each.
         old_lines = set(old.splitlines())
-        for key, default in (("occurrence", "1"), ("stage", "all")):
+        for key, default in (
+            ("expected_stars", "1"),
+            ("occurrence", "1"),
+            ("stage", "all"),
+        ):
             if not any(x.startswith(f"# {key}:") for x in old_lines):
                 old_lines.add(f"# {key}: {default}")
         if not all(w in old_lines for w in window):
@@ -615,8 +738,10 @@ def run_case(
     # The window is part of the raw file name, so a run with another window
     # never reuses these records.
     tag = (
-        f"s{steps}_f{meta.get('first_model', 'start')}"
-        f"_k{meta.get('occurrence', '1')}_st{meta.get('stage', 'all')}"
+        f"s{steps}_n{expected_stars}"
+        f"_f{case_meta.get('first_model', 'start')}"
+        f"_k{case_meta.get('occurrence', '1')}"
+        f"_st{case_meta.get('stage', 'all')}"
     )
     raw = work / f"{suite}__{case}__{tag}.raw"
     case_root = _case_root(env, suite, case, work / tag)
@@ -627,19 +752,20 @@ def run_case(
         "OUT": str(case_root),
         stepdump_patch.MARKER: str(raw),
         f"{stepdump_patch.MARKER}_STEPS": str(steps),
+        f"{stepdump_patch.MARKER}_NSTARS": str(expected_stars),
     }
-    if not meta.get("keep_running"):
+    if not case_meta.get("keep_running"):
         run_env[f"{stepdump_patch.MARKER}_STOP"] = "1"
     xtra_raw = raw.with_suffix(".xtra.raw")
-    if meta.get("xtra_binary_models"):
-        first, _, last = meta["xtra_binary_models"].partition(":")
+    if case_meta.get("xtra_binary_models"):
+        first, _, last = case_meta["xtra_binary_models"].partition(":")
         run_env["SPYRES_XTRA_BIN"] = str(xtra_raw)
         run_env["SPYRES_XTRA_FIRSTMODEL"] = first
         run_env["SPYRES_XTRA_STOPMODEL"] = last
         xtra_raw.unlink(missing_ok=True)
     phase_raw = raw.with_suffix(".phasetap.raw")
-    if meta.get("phase_taps"):
-        _configure_phase_tap_env(run_env, phase_raw, meta)
+    if case_meta.get("phase_taps"):
+        _configure_phase_tap_env(run_env, phase_raw, case_meta)
         phase_raw.unlink(missing_ok=True)
     if (case_root / case).exists():
         status = "reused earlier run"
@@ -647,16 +773,16 @@ def run_case(
         # Records are appended, and the patch numbers its processes by the
         # RUN records already in the file, so a rerun starts from none.
         raw.unlink(missing_ok=True)
-        stage = int(meta["stage"]) if meta.get("stage") else 0
-        watch = stage if not meta.get("keep_running") else 0
+        stage = int(case_meta["stage"]) if case_meta.get("stage") else 0
+        watch = stage if not case_meta.get("keep_running") else 0
         status = _run(ident, run_env, timeout_sec, raw, watch)
     if not raw.exists():
         return f"{ident}: {status}, no dump"
     result = _write_dump(
-        ident, raw, dest, case_root / case, steps, meta, status
+        ident, raw, dest, case_root / case, steps, case_meta, status
     )
-    if meta.get("xtra_binary_models") and xtra_raw.exists():
-        header = _header(case_root / case, ident, steps, meta)
+    if case_meta.get("xtra_binary_models") and xtra_raw.exists():
+        header = _header(case_root / case, ident, steps, case_meta)
         xtra_dest = dest.with_suffix(".xtra")
         xtra_dest.write_text(
             "\n".join(
@@ -666,12 +792,12 @@ def run_case(
             encoding="utf-8",
         )
         result += f"; {xtra_dest.name} written"
-    if meta.get("phase_taps") and phase_raw.exists():
+    if case_meta.get("phase_taps") and phase_raw.exists():
         tap_msg = _write_phasetap_output(
             case_root / case,
             ident,
             steps,
-            meta,
+            case_meta,
             phase_raw,
             dest.with_suffix(".phasetap"),
         )
