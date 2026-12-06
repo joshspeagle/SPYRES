@@ -326,8 +326,12 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/parser.rs"]
+routine_map_partial = ["srdist"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), omitting ofiles unit I/O and mesh redistribution execution."
+[files.routine_map]
+"srdist" = "crates/spyres-adipls/src/parser.rs::parse_redistrb_pruned_in+parse_redistrb_pruned_file+apply_srdist_presets"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
@@ -392,7 +396,8 @@ upstream_lines = 34
 upstream_sha256 = "23792f12cf5f71db8be5b89c8bc9bed283b83b6dab58d9e30b95536f55ae35b2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`danorm.d.f:1-32`)."
+routine_map_partial = ["danorm"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`danorm.d.f:1-32`)."
 [files.routine_map]
 "danorm" = "crates/spyres-adipls/src/rhs.rs::danorm"
 
@@ -495,7 +500,8 @@ upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`kiner.n.d.f:1-85`)."
+routine_map_partial = ["kiner"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine mapped as partial (`kiner.n.d.f:1-85`; delegates to partial gensr::{vinta,lir} and diverges on nn=1/iekinr=1 and non-monotonic x early return, #1175)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 
@@ -514,7 +520,8 @@ upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`mchcff.d.f:1-149`)."
+routine_map_partial = ["mchcf1", "mchcff"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`mchcff.d.f:1-149`)."
 [files.routine_map]
 "mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
 "mchcff" = "crates/spyres-adipls/src/solve.rs::mchcff"
@@ -562,7 +569,8 @@ upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`order.d.f:1-293`)."
+routine_map_partial = ["order"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`order.d.f:1-293`)."
 [files.routine_map]
 "order" = "crates/spyres-adipls/src/solve.rs::order"
 
@@ -597,7 +605,8 @@ upstream_lines = 195
 upstream_sha256 = "95b534e7c190f7b1a1b4292ff84dca0c1f139fb3d061a6f7379a61cb2d290910"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
+routine_map_partial = ["res_adimod"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
 [files.routine_map]
 "res_adimod" = "crates/spyres-adipls/src/rhs.rs::res_adimod"
 
@@ -606,8 +615,12 @@ upstream_path = "adipls/adipack.c/adipls/res_adipar.c.d.f"
 module = "adipls"
 upstream_lines = 91
 upstream_sha256 = "229cf1b8079553438b64740fdc96eb7ab284c71dc17243d525958c55e6038a58"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/controls.rs"]
+routine_map_partial = ["res_adipar"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Partial port: controls.rs::{CadrParam,CadiParam,CoutptKernelControls,AdiplsControlState}::from_input snapshots i_param==1 inputs from AdiplsInput, omitting i_param==2 global mutation and istdpr diagnostics."
+[files.routine_map]
+"res_adipar" = "crates/spyres-adipls/src/controls.rs::CadrParam::from_input+CadiParam::from_input+CoutptKernelControls::from_input+AdiplsControlState::from_input"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/rotker.c.d.f"
@@ -624,7 +637,8 @@ upstream_lines = 68
 upstream_sha256 = "eeabdcc66e89e94369731a81e298996c3f52d030f834116331b94dad0b17cfb4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`rsnfit.n.d.f:1-68`)."
+routine_map_partial = ["rsnfit"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`rsnfit.n.d.f:1-68`)."
 [files.routine_map]
 "rsnfit" = "crates/spyres-adipls/src/solve.rs::rsnfit"
 
@@ -654,7 +668,8 @@ upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
+routine_map_partial = ["setbcs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
 
@@ -665,7 +680,8 @@ upstream_lines = 150
 upstream_sha256 = "09adeb6de6af1f3a5c02cb6d100986af3c13cad4aa255dd09154edeabac70ef3"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
+routine_map_partial = ["setobs_st"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
 [files.routine_map]
 "setobs_st" = "crates/spyres-adipls/src/postproc.rs::setobs_st"
 
@@ -695,10 +711,11 @@ upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`setups_adi.c.d.f:1-90`); `sp_radial_eps` factors out ADIPLS's `el <= 1e-6` radial threshold check documented in `rhs.rs`."
+routine_map_partial = ["leqdet", "setups_adi"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
-"setups_adi" = "crates/spyres-adipls/src/rhs.rs::setups_adi+sp_radial_eps"
+"setups_adi" = "crates/spyres-adipls/src/rhs.rs::setups_adi"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/shtint.c.d.f"
@@ -707,7 +724,8 @@ upstream_lines = 235
 upstream_sha256 = "43e4e4aa832cbb2dbf1b6b7452f812bee82b35ea181928f226285f93b74a7f95"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`shtint.c.d.f:1-235`)."
+routine_map_partial = ["shtint"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`shtint.c.d.f:1-235`)."
 [files.routine_map]
 "shtint" = "crates/spyres-adipls/src/solve.rs::shtint"
 
@@ -730,7 +748,8 @@ upstream_lines = 114
 upstream_sha256 = "aefa593c6171f9de4700fd675b72d33f87636495bf563f09118701f81e049112"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
+routine_map_partial = ["sigitc"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
 [files.routine_map]
 "sigitc" = "crates/spyres-adipls/src/solve.rs::sigitc"
 
@@ -741,7 +760,8 @@ upstream_lines = 243
 upstream_sha256 = "ce3080274932cf9bcb5f4fedfc64af1c8b6e9c22aed08482de029066c8e58fe2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
+routine_map_partial = ["sigitr"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
 [files.routine_map]
 "sigitr" = "crates/spyres-adipls/src/solve.rs::sigitr"
 
@@ -776,7 +796,8 @@ upstream_lines = 480
 upstream_sha256 = "f1dcc729a29784b65d8007d5a03396608c3d0cb50db14b26c9bb0f7ea88ac9d4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
+routine_map_partial = ["sigscn"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
 [files.routine_map]
 "signw_pg" = "crates/spyres-adipls/src/solve.rs::signw_pg"
 "sigscn" = "crates/spyres-adipls/src/solve.rs::sigscn"
@@ -808,7 +829,8 @@ upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`stevft.n.d.f:1-152`)."
+routine_map_partial = ["stevft"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`stevft.n.d.f:1-152`)."
 [files.routine_map]
 "stevft" = "crates/spyres-adipls/src/solve.rs::stevft"
 
@@ -827,7 +849,8 @@ upstream_lines = 96
 upstream_sha256 = "0215fc0a5f8a456f21bee8c11f3ea8f3bbcfe31e8b505e23b7c96710b2abc4f2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`takata.d.f:1-96`)."
+routine_map_partial = ["takata"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`takata.d.f:1-96`)."
 [files.routine_map]
 "takata" = "crates/spyres-adipls/src/solve.rs::takata"
 
@@ -862,7 +885,8 @@ upstream_lines = 427
 upstream_sha256 = "51a2cc3bb8200607b322230ed470e81031488fbad2cd8be112075dda61e8011a"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
+routine_map_partial = ["varfrq"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
 [files.routine_map]
 "varfrq" = "crates/spyres-adipls/src/postproc.rs::varfrq+varfrq_with_observer+vintk_rows_3"
 
@@ -884,7 +908,8 @@ upstream_lines = 96
 upstream_sha256 = "a7be4be7df7f8715accc26d16384e99e5d8063dc94cae6f10fc3d362afacc223"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`aramax.d.f:1-96`)."
+routine_map_partial = ["aramax"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`aramax.d.f:1-96`)."
 [files.routine_map]
 "aramax" = "crates/spyres-adipls/src/gensr.rs::aramax"
 
@@ -919,7 +944,8 @@ upstream_lines = 234
 upstream_sha256 = "190a341bd2679a8efa5b8396692041a6cc006f990f390ac93a22346487f83496"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`."
+routine_map_partial = ["derive"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`."
 [files.routine_map]
 "derive" = "crates/spyres-adipls/src/gensr.rs::derive+deriv2+derive_impl+endpoint_deriv1"
 
@@ -930,7 +956,8 @@ upstream_lines = 193
 upstream_sha256 = "cde104cc49c952d299c2c356386adacfe729c257041ef257b50c0c1f0e1cbbee"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`derivk.new.d.f:1-193`)."
+routine_map_partial = ["derivk"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`derivk.new.d.f:1-193`)."
 [files.routine_map]
 "derivk" = "crates/spyres-adipls/src/gensr.rs::derivk"
 
@@ -989,7 +1016,8 @@ upstream_lines = 230
 upstream_sha256 = "5c5f243568b0c529ab8046426fc7d87b6dc168755c6ea29c19b77970a16d1ed0"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 2/2 routines ported (`leq.d.f:1-230`)."
+routine_map_partial = ["leq", "leqsd"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 2/2 routines ported (`leq.d.f:1-230`)."
 [files.routine_map]
 "leq" = "crates/spyres-adipls/src/gensr.rs::leq"
 "leqsd" = "crates/spyres-adipls/src/gensr.rs::leqsd"
@@ -1009,7 +1037,8 @@ upstream_lines = 259
 upstream_sha256 = "d859b1c1222f16fc83b10a502ce6854da7121bda6cef2e74a36fbf1cd4a76a9f"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator."
+routine_map_partial = ["lininh4"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator."
 [files.routine_map]
 "lininh4" = "crates/spyres-adipls/src/gensr.rs::lininh4"
 
@@ -1020,7 +1049,8 @@ upstream_lines = 167
 upstream_sha256 = "e7fc1a6509106447953c53cc15ea4209581b897d11d428a7c64cec1e294aa785"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`."
+routine_map_partial = ["lir"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`."
 [files.routine_map]
 "lir" = "crates/spyres-adipls/src/gensr.rs::lir+lir1+lir_impl"
 
@@ -1173,7 +1203,8 @@ upstream_lines = 134
 upstream_sha256 = "79dc6040bec999e657ec91f831425d7b6141cb118036f18568405d3f75b22dec"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`vinta.d.f:1-134`)."
+routine_map_partial = ["vinta"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`vinta.d.f:1-134`)."
 [files.routine_map]
 "vinta" = "crates/spyres-adipls/src/gensr.rs::vinta"
 
@@ -1184,7 +1215,8 @@ upstream_lines = 182
 upstream_sha256 = "41780484a9c9019c6426e046cd1b9a05f91d9c02e91dd4519fc49413367bdd75"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`."
+routine_map_partial = ["vintk"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`."
 [files.routine_map]
 "vintk" = "crates/spyres-adipls/src/gensr.rs::vintk"
 
@@ -1195,6 +1227,7 @@ upstream_lines = 23
 upstream_sha256 = "b7a15ef8cfadd993dc951950b53bb3d3939aaf60f7ff344f41373304502e67cf"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (DECISIONS #79). 1/1 routine ported (`zero.d.f:1-23`)."
+routine_map_partial = ["zero"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`zero.d.f:1-23`)."
 [files.routine_map]
 "zero" = "crates/spyres-adipls/src/gensr.rs::zero"

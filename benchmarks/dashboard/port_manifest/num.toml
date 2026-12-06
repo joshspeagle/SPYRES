@@ -348,8 +348,7 @@ upstream_lines = 259
 upstream_sha256 = "aa04c7f457f5bd9d36fe9f2de62ed3d97707d86ae7a91313e9222de786644b03"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/search.rs"]
-routine_map_partial = ["binary_search"]
-notes = "f64 binary_search and 1-based wrapper ported in search.rs; single- and quad-precision variants unported."
+notes = "f64 binary_search_1based matches num_binary_search.dek verbatim (#1117), with 0-based Option wrapper binary_search; single- and quad-precision variants unported."
 
 [files.routine_map]
 "binary_search" = "crates/spyres-num/src/search.rs::binary_search+binary_search_1based"
@@ -510,8 +509,8 @@ spyres_files = [
   "crates/spyres-num/src/search.rs",
   "crates/spyres-num/src/simplex.rs",
 ]
-routine_map_partial = ["find0", "find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
-notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0 rejects unbracketed extrapolation; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
+routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
+notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
@@ -733,8 +732,8 @@ upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["NM_simplex", "simplex_info_str", "simplex_op_code"]
-notes = "SimplexOp helpers match upstream; NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::from_info_str uses .trim() stripping leading/non-space whitespace vs Fortran trailing ASCII spaces only; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
+routine_map_partial = ["NM_simplex", "simplex_info_str"]
+notes = "SimplexOp::from_info_str matches upstream (#1121); NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
 
 [files.routine_map]
 "NM_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex+nm_simplex_with_op"

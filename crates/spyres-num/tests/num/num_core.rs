@@ -79,6 +79,31 @@ fn test_binary_search_increasing_and_decreasing_matches_upstream() {
     assert_eq!(binary_search(&dec, 19.5, None), None);
     assert_eq!(binary_search(&dec, -0.5, None), Some(19));
     assert_eq!(binary_search(&dec, 13.5, Some(5)), Some(5));
+    assert_eq!(binary_search_1based(&dec, 19.5, 0), 0);
+    assert_eq!(binary_search_1based(&dec, 13.5, -1), 6);
+
+    // n = 0 and n = 1, plus val == vec[0] duplicates and constant vectors (#1117)
+    assert_eq!(binary_search(&[], 1.0, None), None);
+    assert_eq!(binary_search_1based(&[], 1.0, 0), 0);
+    assert_eq!(binary_search(&[5.0], f64::NAN, None), Some(0));
+    assert_eq!(binary_search_1based(&[5.0], f64::NAN, 0), 1);
+    let dup_inc = [1.0, 1.0, 2.0, 3.0];
+    assert_eq!(binary_search(&dup_inc, 1.0, Some(1)), Some(0));
+    assert_eq!(binary_search_1based(&dup_inc, 1.0, 2), 1);
+    let all_eq = [2.0, 2.0, 2.0, 2.0];
+    assert_eq!(binary_search(&all_eq, 2.0, None), Some(0));
+    assert_eq!(binary_search_1based(&all_eq, 2.0, 0), 1);
+
+    // Single-hint window and NaN loc = -1 behavior (#1117)
+    let nonmono = [0.0, 5.0, 1.0, 4.0, 2.0, 10.0];
+    assert_eq!(binary_search_1based(&nonmono, 3.0, 2), 3);
+    assert_eq!(binary_search(&nonmono, 3.0, Some(1)), Some(2));
+    assert_eq!(binary_search(&inc, 5.0, Some(usize::MAX)), Some(5));
+    assert_eq!(binary_search_1based(&inc, f64::NAN, 2), -1);
+    assert_eq!(binary_search(&inc, f64::NAN, Some(1)), None);
+    assert_eq!(binary_search_1based(&dec, f64::NAN, 0), -1);
+    assert_eq!(binary_search(&dec, f64::NAN, None), None);
+
     assert!((linear_interp(0.0, 1.0, 2.0, 5.0, 0.5) - 2.0).abs() <= 1e-15);
     let (a, b, c) = two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
     assert!((a - 0.5).abs() <= 1e-15 && (b - 0.5).abs() <= 1e-15 && c == 0.0);
@@ -141,7 +166,7 @@ fn test_qsort_index_orders_values_monotonically() {
 /// `test_find0_quadratic` (`(x - 3)(x - 8)` in `test_num.f90`).
 #[test]
 fn test_find0_and_find0_quadratic_match_upstream_golden_roots() {
-    let x0 = find0(0.0, -2.0, 4.0, 6.0).unwrap();
+    let x0 = find0(0.0, -2.0, 4.0, 6.0);
     assert!((x0 - 1.0).abs() <= 1e-15);
 
     let g = |x: f64| (x - 3.0) * (x - 8.0);

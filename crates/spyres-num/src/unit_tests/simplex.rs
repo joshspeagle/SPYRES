@@ -125,3 +125,39 @@ fn nm_simplex_with_op_emits_upstream_operation_codes() {
         .iter()
         .any(|&(_, op)| op == SimplexOp::Random));
 }
+
+/// Verifies [`SimplexOp::from_info_str`] reproduces MESA `26.4.1`
+/// `simplex_op_code` (`num/public/num_simplex.dek:75-110`) and `StrLowCase`
+/// (`utils/public/utils_lib.f90:839-848`) truncation and space semantics.
+#[test]
+fn simplex_op_from_info_str_matches_fortran_64_char_and_space_rules() {
+    assert_eq!(
+        SimplexOp::from_info_str("REFLECT"),
+        Some(SimplexOp::Reflect)
+    );
+    assert_eq!(
+        SimplexOp::from_info_str("InItIaL  "),
+        Some(SimplexOp::Initial)
+    );
+    assert_eq!(SimplexOp::from_info_str(" initial"), None);
+    assert_eq!(SimplexOp::from_info_str("initial\t"), None);
+    assert_eq!(SimplexOp::from_info_str("initial\n"), None);
+    assert_eq!(SimplexOp::from_info_str("initial\r"), None);
+    assert_eq!(SimplexOp::from_info_str("\tinitial"), None);
+    assert_eq!(SimplexOp::from_info_str("initial\0"), None);
+    assert_eq!(SimplexOp::from_info_str("initial\u{00a0}"), None);
+    assert_eq!(SimplexOp::from_info_str("shrin\u{212a}"), None);
+    assert_eq!(SimplexOp::from_info_str(""), None);
+    assert_eq!(SimplexOp::from_info_str("   "), None);
+
+    // 64-byte `character (len=64) :: option` truncation boundary.
+    let match_at_65 = format!("initial{}x", " ".repeat(57));
+    assert_eq!(
+        SimplexOp::from_info_str(&match_at_65),
+        Some(SimplexOp::Initial)
+    );
+    let fail_at_64 = format!("initial{}x", " ".repeat(56));
+    assert_eq!(SimplexOp::from_info_str(&fail_at_64), None);
+    let spaces_then_tok = format!("{}initial", " ".repeat(64));
+    assert_eq!(SimplexOp::from_info_str(&spaces_then_tok), None);
+}

@@ -1,11 +1,20 @@
 {
+<<<<<<< HEAD
  "claims": 517,
  "claims_verified": 504,
+=======
+ "claims": 508,
+ "claims_verified": 496,
+>>>>>>> origin/main
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
+<<<<<<< HEAD
  "routines_claimed": 376,
+=======
+ "routines_claimed": 370,
+>>>>>>> origin/main
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -222,6 +231,7 @@
   "num/public/num_brent.dek::brent_safe_zero",
   "num/public/num_dop853.dek::dop853",
   "num/public/num_dopri5.dek::dopri5",
+  "num/public/num_lib.f90::find0",
   "num/public/num_lib.f90::find0_quadratic",
   "num/public/num_lib.f90::find_max_quadratic",
   "num/public/num_lib.f90::integrate",
@@ -239,6 +249,7 @@
   "num/public/num_safe_root.dek::safe_root_without_brackets",
   "num/public/num_safe_root_x.dek::look_for_brackets",
   "num/public/num_safe_root_x.dek::safe_root_with_brackets",
+  "num/public/num_simplex.dek::simplex_op_code",
   "rates/private/eval_weak.f90::do_eval_weaklib_reaction_info",
   "rates/private/ratelib.f90::tfactors",
   "rates/private/raw_rates.f90::set_raw_rate",
@@ -254,7 +265,6 @@
   "star/private/neu.f90::do_neu_for_cell",
   "star/private/overshoot_utils.f90::eval_conv_bdy_Hp",
   "star/private/overshoot_utils.f90::eval_conv_bdy_r",
-  "star/private/paquette_coeffs.f90::free_collision_integrals",
   "star/private/paquette_coeffs.f90::initialise_collision_integrals",
   "star/private/paquette_coeffs.f90::paquette_coefficients",
   "star/private/pre_ms_model.f90::pre_ms_f",
@@ -410,16 +420,16 @@
   "star/private/diffusion.f90::do_solve_diffusion",
   "star/private/phase_separation.f90::do_phase_separation",
   "star/private/pulse_fgong.f90::get_fgong_data",
-  "star/private/pulse_fgong.f90::store_point_data_ctr",
-  "star/private/pulse_fgong.f90::store_point_data_env",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env",
   "star/private/pulse_fgong.f90::write_fgong_data",
   "star/private/pulse_gyre.f90::get_gyre_data",
-  "star/private/pulse_gyre.f90::store_point_data_ctr",
-  "star/private/pulse_gyre.f90::store_point_data_env",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_ctr",
+  "star/private/pulse_gyre.f90::get_gyre_data::store_point_data_env",
   "star/private/pulse_gyre.f90::write_gyre_data",
   "star/private/pulse_osc.f90::get_osc_data",
-  "star/private/pulse_osc.f90::store_point_data_ctr",
-  "star/private/pulse_osc.f90::store_point_data_env",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_env",
   "star/private/pulse_osc.f90::write_osc_data",
   "star/private/rsp.f90::build_rsp_model",
   "star/private/rsp_build.f90::do_rsp_build"

@@ -2,6 +2,19 @@
 # Test taxonomy fragment for 'num' (merged by merge_registries).
 
 [[tests]]
+path = "crates/spyres-num/tests/num/binary_search_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 binary_search IEEE-754 hex oracles (benchmarks/fortran_mesa/binary_search_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/binary_search_oracles/mesa_26_4_1_binary_search.hex"
+recipe = "benchmarks/fortran_mesa/binary_search_oracles/Makefile"
+precision = "exact"
+routines = ["num/public/num_binary_search.dek::binary_search"]
+
+[[tests]]
 path = "crates/spyres-num/tests/num/brent_safe_zero_oracle.rs"
 language = "rust"
 module = "num"
@@ -16,6 +29,19 @@ routines = [
   "num/private/mod_brent.f90::eval_brent_safe_zero",
   "num/public/num_brent.dek::brent_safe_zero",
 ]
+
+[[tests]]
+path = "crates/spyres-num/tests/num/find0_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 find0 IEEE-754 hex oracles (benchmarks/fortran_mesa/find0_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/find0_oracles/mesa_26_4_1_find0.hex"
+recipe = "benchmarks/fortran_mesa/find0_oracles/Makefile"
+precision = "exact"
+routines = ["num/public/num_lib.f90::find0"]
 
 [[tests]]
 path = "crates/spyres-num/tests/num/interp_num_161_upstream_derived.rs"
@@ -160,6 +186,21 @@ path = "crates/spyres-num/tests/num/ode_newton.rs"
 language = "rust"
 module = "num"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-num/tests/num/simplex_op_code_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 simplex_op_code hex-encoded input/output oracles (benchmarks/fortran_mesa/simplex_op_code_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_op_code_oracles/mesa_26_4_1_simplex_op_code.hex"
+recipe = "benchmarks/fortran_mesa/simplex_op_code_oracles/Makefile"
+precision = "exact"
+routines = [
+  "num/public/num_simplex.dek::simplex_op_code",
+]
 
 [[tests]]
 path = "tests/physics/test_num.py"

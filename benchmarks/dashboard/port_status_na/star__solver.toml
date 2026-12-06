@@ -2,11 +2,30 @@
 # Port-status N/A fragment for 'star__solver' (merged by merge_registries).
 
 [[na]]
+upstream_path = "star/private/hydro_chem_eqns.f90"
+routine = "check_dequ"
+parent = "do1_chem_eqns"
+category = "debug"
+reason = "Contained debug partial checker with hardcoded checking = .false.."
+
+[[na]]
+upstream_path = "star/private/hydro_energy.f90"
+routine = "check_dequ"
+parent = "get1_energy_eqn"
+category = "debug"
+reason = "Contained Jacobian/residual sanity checker in get1_energy_eqn printing bad partials."
+
+[[na]]
+upstream_path = "star/private/hydro_energy.f90"
+routine = "unpack1"
+parent = "get1_energy_eqn"
+category = "stub"
+reason = "Unused/dead internal Fortran subroutine declared inside get1_energy_eqn with zero callers."
+
+[[na]]
 upstream_path = "star/private/hydro_eqns.f90"
 routine = "dump_equ"
 parent = "eval_equ_for_solver"
-first = 311
-last = 327
 category = "debug"
 reason = "Debug helper printing every cell's Henyey equation residuals when `dbg` is enabled."
 
@@ -14,88 +33,306 @@ reason = "Debug helper printing every cell's Henyey equation residuals when `dbg
 upstream_path = "star/private/hydro_eqns.f90"
 routine = "unpack"
 parent = "eval_equ_for_solver"
-first = 329
-last = 371
 category = "fortran_mem"
 reason = "Binds local Fortran pointers and unpacks scalar fields from `star_info`, unnecessary in Rust `&StarModel` methods."
+
+[[na]]
+upstream_path = "star/private/hydro_momentum.f90"
+routine = "check_dequ"
+parent = "get1_momentum_eqn"
+category = "debug"
+reason = "Contained Jacobian/residual sanity checker in get1_momentum_eqn printing bad partials."
 
 [[na]]
 upstream_path = "star/private/hydro_temperature.f90"
 routine = "set_xtras"
 parent = "do1_gradT_eqn"
-first = 209
-last = 229
 category = "debug"
 reason = "Populates diagnostic `xtra1_array..xtra6_array` slots and is only called in a commented-out `!call set_xtras` line in upstream `hydro_temperature.f90:205`."
 
 [[na]]
 upstream_path = "star/private/hydro_vars.f90"
-routine = "do_alloc"
-parent = "set_grads"
-first = 1135
-last = 1138
-category = "fortran_mem"
-reason = "Fortran pointer array allocation helper inside set_grads replaced by local Vec allocation in Rust."
-
-[[na]]
-upstream_path = "star/private/hydro_vars.f90"
 routine = "dealloc"
 parent = "set_grads"
-first = 1140
-last = 1142
 category = "fortran_mem"
 reason = "Fortran pointer array deallocation helper inside set_grads handled automatically by Rust Drop."
 
 [[na]]
 upstream_path = "star/private/hydro_vars.f90"
+routine = "do_alloc"
+parent = "set_grads"
+category = "fortran_mem"
+reason = "Fortran pointer array allocation helper inside set_grads replaced by local Vec allocation in Rust."
+
+[[na]]
+upstream_path = "star/private/hydro_vars.f90"
 routine = "do_work_arrays"
 parent = "set_grads"
-first = 1144
-last = 1159
 category = "fortran_mem"
 reason = "Fortran alloc_work_array driver inside set_grads replaced by stack/Vec storage in Rust."
 
 [[na]]
-upstream_path = "star/private/micro.f90"
-routine = "debug"
-parent = "set_micro_vars"
-first = 208
-last = 219
-category = "debug"
-reason = "Hardcoded k=1469 composition debug print helper inside set_micro_vars."
-
-[[na]]
-upstream_path = "star/private/micro.f90"
-routine = "show_stuff"
-parent = "do_kap_for_cell"
-first = 680
-last = 752
-category = "debug"
-reason = "Cell-level EOS/kap stdout debug dump helper inside do_kap_for_cell."
+upstream_path = "star/private/hydro_vars.f90"
+routine = "failed"
+parent = "set_hydro_vars"
+category = "fortran_io"
+reason = "Contained ierr check helper logging failed subsystem name to stdout inside set_hydro_vars."
 
 [[na]]
 upstream_path = "star/private/micro.f90"
 routine = "shutdown_microphys"
 parent = ""
-first = 757
-last = 764
 category = "fortran_global"
 reason = "Tears down Fortran global mutable module state (eos_shutdown, kap_shutdown, net_shutdown); unneeded with Rust static/RAII caches."
+
+[[na]]
+upstream_path = "star/private/micro.f90"
+routine = "show_stuff"
+parent = "do_kap_for_cell"
+category = "debug"
+reason = "Cell-level EOS/kap stdout debug dump helper inside do_kap_for_cell."
+
+[[na]]
+upstream_path = "star/private/micro.f90"
+routine = "debug"
+parent = "set_micro_vars"
+category = "debug"
+reason = "Hardcoded k=1469 composition debug print helper inside set_micro_vars."
 
 [[na]]
 upstream_path = "star/private/net.f90"
 routine = "show_stuff"
 parent = ""
-first = 422
-last = 558
 category = "debug"
 reason = "Stdout debug printer sorting reaction rates and dumping dxdt_nuc/abundances/thermo scalars for a zone."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dump_struct"
+parent = ""
+category = "debug"
+reason = "prints zone thermodynamic/opacity/nuclear/xa structure arrays to stdout (solver_support.f90:1480-1513)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "edit_dlnR_dt_above_k_below_just_added"
+parent = ""
+category = "stub"
+reason = "dead/no-op placeholder assigning unused local lnR_start and returning immediately (solver_support.f90:1537-1545)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dump_eval_equ"
+parent = "eval_equations"
+category = "debug"
+reason = "prints solver_dx to stdout and halts with mesa_error (solver_support.f90:169-179)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dumpB"
+parent = "inspectB"
+category = "debug"
+reason = "prints B, x_scale, and solver_dx to stdout and halts with mesa_error (solver_support.f90:751-763)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dump_xscale"
+parent = "set_xscale_info"
+category = "debug"
+reason = "prints x_scale per variable/zone to stdout and aborts with mesa_error (solver_support.f90:73-84)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dump_B"
+parent = "sizeB"
+category = "debug"
+reason = "prints correction array B(j,k) to stdout and halts with mesa_error (solver_support.f90:604-614)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "show_stuff"
+parent = "sizeB"
+category = "debug"
+reason = "formats per-iteration worst correction diagnostics table onto Fortran stdout (solver_support.f90:573-601)."
+
+[[na]]
+upstream_path = "star/private/solver_support.f90"
+routine = "dump_equ"
+parent = "sizequ"
+category = "debug"
+reason = "prints per-zone/equation residuals to stdout (solver_support.f90:300-311)."
+
+[[na]]
+upstream_path = "star/private/star_bcyclic.f90"
+routine = "bcyclic_deallocate"
+parent = ""
+category = "stub"
+reason = "empty 5-line MESA deallocation hook setting ierr = 0 only (star_bcyclic.f90:972-976)."
+
+[[na]]
+upstream_path = "star/private/star_bcyclic.f90"
+routine = "clear_storage"
+parent = ""
+category = "fortran_mem"
+reason = "deallocates s% bcyclic_odd_storage(nlevel)% umat1/lmat1 and nullifies bcyclic_odd_storage (star_bcyclic.f90:806-819); Rust solve_block_tridiag_bcyclic drops local Vecs via RAII."
+
+[[na]]
+upstream_path = "star/private/star_bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_factor"
+category = "fortran_mem"
+reason = "deallocates nslevel local index array in bcyclic_factor (star_bcyclic.f90:195-197); Rust uses Vec RAII."
+
+[[na]]
+upstream_path = "star/private/star_bcyclic.f90"
+routine = "dealloc"
+parent = "bcyclic_solve"
+category = "fortran_mem"
+reason = "deallocates nslevel index array in bcyclic_solve (star_bcyclic.f90:798-800); Rust uses Vec RAII."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "cleanup"
+parent = "do_solver"
+category = "fortran_mem"
+reason = "deallocates and nullifies Fortran solver pointer workspace arrays (star_solver.f90:1877-1908); Rust drops local Vecs via RAII."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "dfridr"
+parent = "do_solver"
+category = "debug"
+reason = "Ridders numerical differentiation helper called only by test1_partial (star_solver.f90:1594-1665)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "dfridr_func"
+parent = "do_solver"
+category = "debug"
+reason = "perturbed equation evaluator called only by do_solver::dfridr debugger (star_solver.f90:1540-1591)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_eps_nuc_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic eps_nuc partial for test3_partials finite-difference comparison (star_solver.f90:1255-1269)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_gradT_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic gradT partial for test3_partials finite-difference comparison (star_solver.f90:1289-1311)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_grad_ad_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic grad_ad partial for test3_partials finite-difference comparison (star_solver.f90:1236-1252)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_lnE_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic lnE partial for test3_partials finite-difference comparison (star_solver.f90:1198-1214)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_lnP_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic lnP partial for test3_partials finite-difference comparison (star_solver.f90:1217-1233)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_mlt_vc_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic mlt_vc partial for test3_partials finite-difference comparison (star_solver.f90:1314-1334)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_non_nuc_neu_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic non_nuc_neu partial for test3_partials finite-difference comparison (star_solver.f90:1272-1286)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "get_opacity_partials"
+parent = "do_solver"
+category = "debug"
+reason = "extracts analytic opacity partial for test3_partials finite-difference comparison (star_solver.f90:1337-1351)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "pointers"
+parent = "do_solver"
+category = "fortran_mem"
+reason = "allocates solver heap work arrays, binds 2D/3D Fortran pointers, and optionally fills NaNs (star_solver.f90:1791-1875)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "prepare_solver_matrix"
+parent = "do_solver"
+category = "fortran_mem"
+reason = "associates Fortran 3D pointer views s% ublk/dblk/lblk => ublk1/dblk1/lblk1 (star_solver.f90:722-734); Rust uses HenyeySystem Vecs."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "solver_test_partials"
+parent = "do_solver"
+category = "debug"
+reason = "developer finite-difference vs analytic Jacobian check enabled only by solver_test_partials_* flags, halting with mesa_error (star_solver.f90:622-675)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "store_mix_type_str"
+parent = "do_solver"
+category = "debug"
+reason = "formats single-character mixing_type string for solver_progress write_msg stdout output (star_solver.f90:1695-1711)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "test1_partial"
+parent = "do_solver"
+category = "debug"
+reason = "compares one analytic vs Ridders numerical partial and writes stdout report (star_solver.f90:1431-1537)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "test3_partials"
+parent = "do_solver"
+category = "debug"
+reason = "tests cell and neighbor partials in solver_test_partials debugger (star_solver.f90:1354-1428)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "test_cell_partials"
+parent = "do_solver"
+category = "debug"
+reason = "developer partial-derivative debugger helper called only from solver_test_partials (star_solver.f90:1069-1133)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "test_equ_partials"
+parent = "do_solver"
+category = "debug"
+reason = "developer equation-partial debugger helper called only from test_cell_partials (star_solver.f90:1136-1195)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "write_msg"
+parent = "do_solver"
+category = "debug"
+reason = "prints formatted Newton iteration diagnostics when report_solver_progress is true (star_solver.f90:1714-1788)."
 
 [[na]]
 upstream_path = "star/private/tdc_hydro.f90"
 routine = "compute_d_v_div_r_opt_time_center"
 parent = ""
-first = 475
-last = 489
 category = "dead_code"
 reason = "Private function with no caller in tdc_hydro.f90; hydro_rsp2.f90 calls its own copy (hydro_rsp2.f90:653)."

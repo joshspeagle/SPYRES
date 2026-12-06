@@ -6,6 +6,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
+<<<<<<< HEAD
 | Claims (test, reference, routine) | 517 |
 | Claims verified | 504 |
 | Routines claimed | 376 |
@@ -13,6 +14,15 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | Routines verified at print precision only | 111 |
 | Routines not counted | 3 |
 | Not counted only because of `scope` or `precision` | 2 |
+=======
+| Claims (test, reference, routine) | 508 |
+| Claims verified | 496 |
+| Routines claimed | 370 |
+| Routines verified exact (0 ULP) | 256 |
+| Routines verified at print precision only | 112 |
+| Routines not counted | 2 |
+| Not counted only because of `scope` or `precision` | 1 |
+>>>>>>> origin/main
 
 ## Routines claimed but not counted
 
@@ -241,6 +251,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_brent.dek::brent_safe_zero` | exact |
 | `num/public/num_dop853.dek::dop853` | exact |
 | `num/public/num_dopri5.dek::dopri5` | exact |
+| `num/public/num_lib.f90::find0` | exact |
 | `num/public/num_lib.f90::find0_quadratic` | exact |
 | `num/public/num_lib.f90::find_max_quadratic` | exact |
 | `num/public/num_lib.f90::integrate` | exact |
@@ -258,6 +269,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_safe_root.dek::safe_root_without_brackets` | exact |
 | `num/public/num_safe_root_x.dek::look_for_brackets` | exact |
 | `num/public/num_safe_root_x.dek::safe_root_with_brackets` | exact |
+| `num/public/num_simplex.dek::simplex_op_code` | exact |
 | `rates/private/eval_weak.f90::do_eval_weaklib_reaction_info` | exact |
 | `rates/private/ratelib.f90::tfactors` | exact |
 | `rates/private/raw_rates.f90::set_raw_rate` | exact |
@@ -273,7 +285,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/neu.f90::do_neu_for_cell` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_Hp` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_r` | exact |
-| `star/private/paquette_coeffs.f90::free_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::initialise_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
 | `star/private/pre_ms_model.f90::pre_ms_f` | exact |
@@ -386,16 +397,16 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/diffusion.f90::do_solve_diffusion` | print |
 | `star/private/phase_separation.f90::do_phase_separation` | print |
 | `star/private/pulse_fgong.f90::get_fgong_data` | print |
-| `star/private/pulse_fgong.f90::store_point_data_ctr` | print |
-| `star/private/pulse_fgong.f90::store_point_data_env` | print |
+| `star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr` | print |
+| `star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env` | print |
 | `star/private/pulse_fgong.f90::write_fgong_data` | print |
 | `star/private/pulse_gyre.f90::get_gyre_data` | print |
-| `star/private/pulse_gyre.f90::store_point_data_ctr` | print |
-| `star/private/pulse_gyre.f90::store_point_data_env` | print |
+| `star/private/pulse_gyre.f90::get_gyre_data::store_point_data_ctr` | print |
+| `star/private/pulse_gyre.f90::get_gyre_data::store_point_data_env` | print |
 | `star/private/pulse_gyre.f90::write_gyre_data` | print |
 | `star/private/pulse_osc.f90::get_osc_data` | print |
-| `star/private/pulse_osc.f90::store_point_data_ctr` | print |
-| `star/private/pulse_osc.f90::store_point_data_env` | print |
+| `star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr` | print |
+| `star/private/pulse_osc.f90::get_osc_data::store_point_data_env` | print |
 | `star/private/pulse_osc.f90::write_osc_data` | print |
 | `star/private/rsp.f90::build_rsp_model` | print |
 | `star/private/rsp_build.f90::do_rsp_build` | print |
