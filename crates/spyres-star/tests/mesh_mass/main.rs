@@ -9,6 +9,7 @@ mod mass_mdot_153;
 mod mesh_153_zones;
 mod mesh_adjust_omega_153;
 mod mesh_driver_624;
+mod mesh_plan_1177_oracle;
 mod mesh_planner_153;
 mod mesh_qs_381;
 mod mesh_split_153;

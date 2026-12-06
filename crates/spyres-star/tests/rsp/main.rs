@@ -5,6 +5,7 @@
 
 mod pulse_rsp2_162_upstream_derived;
 mod rsp2;
+mod rsp_1177_oracle;
 mod rsp_build_lina;
 mod rsp_crossing;
 mod rsp_eqns_162_upstream_derived;
