@@ -124,7 +124,9 @@ pub fn do1_eos_and_kap(
     Ok(())
 }
 
-fn calc_prad(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
+/// Evaluates radiation pressure $P_{\mathrm{rad}}$ and its volume/energy
+/// derivatives at zone `i` (`calc_Prad` in `rsp_step.f90:1126-1148`).
+pub fn calc_prad(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     let k0 = wk.nzn - i;
     let v = model.aux.rsp.vol_rsp[k0];
     let f_edd = model.aux.rsp.f_edd_rsp[k0];
@@ -136,7 +138,9 @@ fn calc_prad(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     wk.d_pr_dr_in[i] = wk.d_pr_dvol[i] * wk.dvol_dr_in[i];
 }
 
-fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
+/// Evaluates face pressure scale height $H_p$ and analytical partials at face `i`
+/// (`calc_Hp_face` in `rsp_step.f90:1151-1211`).
+pub fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     let k0 = wk.nzn - i;
     let r_k = model.r[k0];
     let v_k = model.aux.rsp.vol_rsp[k0];
@@ -148,10 +152,16 @@ fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
         let pom = r_k * r_k / (2.0 * model.cgrav[k0] * model.m[k0]);
         let hp = pom * (p_k * v_k + p_o * v_o);
         model.aux.rsp.hp_face[k0] = hp;
-        wk.dhp_dvol_00[i] =
-            pom * (v_k * (wk.d_pg_dvol[i] + wk.d_pr_dvol[i]) + p_k);
-        wk.dhp_dvol_out[i] =
-            pom * (v_o * (wk.d_pg_dvol[i + 1] + wk.d_pr_dvol[i + 1]) + p_o);
+        // Match MESA star/private/rsp_step.f90:1170-1175 left-to-right addition
+        // `v*(d_Pg_dVol + d_Pr_dVol) + Pgas + Prad` for 0-ULP cancellation parity.
+        wk.dhp_dvol_00[i] = pom
+            * (v_k * (wk.d_pg_dvol[i] + wk.d_pr_dvol[i])
+                + model.pgas[k0]
+                + model.prad[k0]);
+        wk.dhp_dvol_out[i] = pom
+            * (v_o * (wk.d_pg_dvol[i + 1] + wk.d_pr_dvol[i + 1])
+                + model.pgas[ko]
+                + model.prad[ko]);
         wk.dhp_dr_in[i] = pom
             * (p_k * wk.dvol_dr_in[i]
                 + (wk.d_pg_dr_in[i] + wk.d_pr_dr_in[i]) * v_k);
@@ -172,8 +182,11 @@ fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
         let pom = r_k * r_k / (model.cgrav[k0] * model.m[k0]);
         let hp = pom * p_k * v_k;
         model.aux.rsp.hp_face[k0] = hp;
-        wk.dhp_dvol_00[i] =
-            pom * (v_k * (wk.d_pg_dvol[i] + wk.d_pr_dvol[i]) + p_k);
+        // Match MESA star/private/rsp_step.f90:1200-1202 left-to-right addition.
+        wk.dhp_dvol_00[i] = pom
+            * (v_k * (wk.d_pg_dvol[i] + wk.d_pr_dvol[i])
+                + model.pgas[k0]
+                + model.prad[k0]);
         wk.dhp_dvol_out[i] = 0.0;
         wk.dhp_dr_in[i] = pom
             * (p_k * wk.dvol_dr_in[i]
@@ -463,3 +476,7 @@ fn calc_pturb(
         wk.dptrb_dr_in[i] = tem1 * wk.dvol_dr_in[i];
     }
 }
+
+#[cfg(test)]
+#[path = "../unit_tests/inline/rsp_hyd_vars.rs"]
+mod tests;

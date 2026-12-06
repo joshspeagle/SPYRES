@@ -873,17 +873,33 @@ pub fn vinta(
     ia: usize,
     id: usize,
 ) {
+    let _ = vinta_checked(x, a, y, nn, ia, id);
+}
+
+/// Checked `vinta` quadrature returning `false` when `nn >= 3` hits an early
+/// diagnostic return (`x[nn - 1] == x[0]` or `r * hn <= 0 || r * hn1 <= 0` in
+/// `adipls/adipack.c/gensr/vinta.d.f:51-52, 66, 96`), leaving `y[nn - 1]`
+/// unwritten upstream (`#1191`, `DECISIONS #43`).
+#[allow(clippy::many_single_char_names, clippy::similar_names)]
+pub(crate) fn vinta_checked(
+    x: &[f64],
+    a: &[f64],
+    y: &mut [f64],
+    nn: usize,
+    ia: usize,
+    id: usize,
+) -> bool {
     if nn == 0 {
-        return;
+        return true;
     }
     if nn == 1 {
         y[0] = 0.0_f64;
-        return;
+        return true;
     }
     if nn == 2 {
         y[0] = 0.0_f64;
         y[id] = 0.5_f64 * (x[1] - x[0]) * (a[0] + a[ia]);
-        return;
+        return true;
     }
 
     let mut wc = a[0];
@@ -897,7 +913,7 @@ pub fn vinta(
     }
     let r = x[n - 1] - x[0];
     if r == 0.0_f64 {
-        return;
+        return false;
     }
 
     let mut j3 = 0_usize;
@@ -913,7 +929,7 @@ pub fn vinta(
         let hn = (x[i2 - 1] - x[i1 - 1]) / 6.0_f64;
         let hn1 = (x[i3 - 1] - x[i2 - 1]) / 6.0_f64;
         if r * hn <= 0.0_f64 || r * hn1 <= 0.0_f64 {
-            return;
+            return false;
         }
         let wa_h = hn + hn1;
         let wb_h = hn - hn1;
@@ -941,14 +957,14 @@ pub fn vinta(
     }
 
     if ie != 0 {
-        return;
+        return true;
     }
 
     let wa_x = x[n - 2];
     let hn = (wa_x - x[n - 3]) / 6.0_f64;
     let hn1 = (x[n - 1] - wa_x) / 6.0_f64;
     if r * hn <= 0.0_f64 || r * hn1 <= 0.0_f64 {
-        return;
+        return false;
     }
     let wa_h = hn + hn1;
     let wd = hn1 / hn;
@@ -961,6 +977,7 @@ pub fn vinta(
     let wb = a[k3 + is];
     vsimf = vsimf + ah1 * wa + ah2 * wb;
     y[j3 + ird] = vsimf;
+    true
 }
 
 /// Persistent integration coefficient table for [`vintk`]

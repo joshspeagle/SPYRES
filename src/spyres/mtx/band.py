@@ -102,8 +102,9 @@ def band_multiply_xa(
     `ab[ku + i - j, j]`.
 
     Args:
-        ab: Compact band matrix of shape `(ldab, N)` (`ldab >= kl + ku + 1`)
-            in `float64` (dimensionless).
+        ab: Compact band matrix of shape `(ldab, N)` (`ldab >= 0` when
+            `N == 0`, else `ldab >= ku + min(kl, N - 1) + 1`) in `float64`
+            (dimensionless).
         kl: Lower bandwidth $k_l \\ge 0$.
         ku: Upper bandwidth $k_u \\ge 0$.
         x: Left vector of shape `(N,)` in `float64` (dimensionless).
@@ -112,15 +113,20 @@ def band_multiply_xa(
         Row-vector product $b = x^{\\top} A$ of shape `(N,)` in `float64`.
 
     Raises:
-        ValueError: If dimensions do not match `(ldab, N)` and `(N,)`.
+        ValueError: If dimensions or bandwidths do not match `(ldab, N)` and
+            `(N,)`.
     """
     ab_arr = np.asarray(ab, dtype=np.float64)
     x_arr = np.asarray(x, dtype=np.float64)
     if ab_arr.ndim != 2 or x_arr.ndim != 1 or ab_arr.shape[1] != x_arr.shape[0]:
         raise ValueError("ab and x shapes are incompatible.")
     ldab, n = int(ab_arr.shape[0]), int(ab_arr.shape[1])
-    if kl < 0 or ku < 0 or ldab < kl + ku + 1:
-        raise ValueError("ldab must be >= kl + ku + 1.")
+    if kl < 0 or ku < 0:
+        raise ValueError("kl and ku must be non-negative.")
+    if n == 0:
+        return np.zeros(0, dtype=np.float64)
+    if ldab < ku + min(kl, n - 1) + 1:
+        raise ValueError("ldab must be >= ku + min(kl, n - 1) + 1.")
     out = np.zeros(n, dtype=np.float64)
     for j in range(n):
         i_min = max(0, j - ku)

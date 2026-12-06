@@ -161,3 +161,18 @@ path = "crates/spyres-star/tests/mesh_mass/unpack_xh_set_m_grav_837.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/mesh_mass/mesh_plan_1177_oracle.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_1177_oracles/mesa_26_4_1_star_1177.hex (#1177)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_1177_oracles/mesa_26_4_1_star_1177.hex"
+recipe = "benchmarks/fortran_mesa/star_1177_oracles/star_1177_oracle.f90"
+precision = "exact"
+routines = [
+  "star/private/mesh_plan.f90::do_mesh_plan",
+]

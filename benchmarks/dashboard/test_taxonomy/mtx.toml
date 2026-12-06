@@ -8,6 +8,22 @@ module = "mtx"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-mtx/tests/mtx/band_multiply_xa_oracle.rs"
+language = "rust"
+module = "mtx"
+kind = "oracle"
+provenance = "MESA 26.4.1 band_multiply_xa IEEE-754 hex oracles (benchmarks/fortran_mesa/band_multiply_xa_oracles/, libmtx.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/band_multiply_xa_oracles/mesa_26_4_1_band_multiply_xa.hex"
+recipe = "benchmarks/fortran_mesa/band_multiply_xa_oracles/Makefile"
+precision = "exact"
+routines = [
+  "mtx/private/mtx_support.f90::do_band_multiply_xa",
+  "mtx/public/mtx_lib.f90::band_multiply_xa",
+]
+
+[[tests]]
 path = "crates/spyres-mtx/tests/mtx/block.rs"
 language = "rust"
 module = "mtx"

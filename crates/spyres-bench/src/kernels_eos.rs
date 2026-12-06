@@ -28,7 +28,7 @@ use spyres_eos::{
     do_convert_helm_results, eval_helm_eos, eval_ideal_eos,
     eval_ideal_eos_from_weights, eval_pc_eos, eval_pc_eos_from_weights,
     eval_skye_eos, eval_skye_eos_from_weights, helmeos2, EosEvalOutput,
-    HelmConfig, HelmTable, PcConfig, SkyeConfig, I_LN_PGAS,
+    HelmConfig, HelmTable, PcConfig, SkyeConfig, I_FRAC_HELM, I_LN_PGAS,
     NUM_EOS_BASIC_RESULTS,
 };
 use spyres_math::exp10;
@@ -197,8 +197,9 @@ pub fn bench_eos_helm(
                 ht, t[k], log_t[k], rho[k], log_rho[k], abar, zbar, &cfg,
             )
             .expect("valid helmeos2");
-            let (out, _, _) =
+            let (mut out, _, _) =
                 do_convert_helm_results(abar, zbar, rho[k], t[k], &h_res);
+            out.res[I_FRAC_HELM] = 1.0;
             pack_eos_res(&out)
         },
     );
