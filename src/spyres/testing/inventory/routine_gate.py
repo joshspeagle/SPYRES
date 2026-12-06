@@ -50,6 +50,7 @@ from typing import Any
 
 from spyres.testing.inventory import (
     _port_parsers,
+    _toml_fragments,
     port_manifest,
     routine_inventory,
 )
@@ -262,12 +263,9 @@ def collect_violations(
     return sorted(out)
 
 
-def load_allowlist(
+def _load_allowlist_single_file(
     path: pathlib.Path,
 ) -> tuple[dict[str, int], list[Violation]]:
-    """Load ``(declared counts, allowed violations)`` from the allow-list."""
-    if not path.is_file():
-        return {}, []
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     counts = {k: int(v) for k, v in raw.get("counts", {}).items()}
     allowed = [
@@ -281,6 +279,37 @@ def load_allowlist(
         for a in raw.get("allow", [])
     ]
     return counts, allowed
+
+
+def _load_allowlist_fragment_dir(
+    frag_dir: pathlib.Path,
+) -> tuple[dict[str, int], list[Violation]]:
+    seen: set[tuple[str, str, str, str]] = set()
+    allowed: list[Violation] = []
+    for frag_path in _toml_fragments.iter_fragment_toml_files(frag_dir):
+        for v in load_allowlist_fragment(frag_path):
+            ident = v.ident()
+            if ident in seen:
+                raise ValueError(f"{frag_path}: duplicate allow entry {ident}")
+            seen.add(ident)
+            allowed.append(v)
+    allowed.sort()
+    counts = {c: sum(1 for v in allowed if v.check == c) for c in CHECKS}
+    return counts, allowed
+
+
+def load_allowlist(
+    path: pathlib.Path,
+) -> tuple[dict[str, int], list[Violation]]:
+    """Load ``(counts, violations)`` from fragment dir or allow-list file."""
+    return _toml_fragments.load_registry_source(
+        path,
+        "routine_map_allowlist.toml",
+        require_metadata=False,
+        parse_dir=_load_allowlist_fragment_dir,
+        parse_file=_load_allowlist_single_file,
+        missing_default=lambda: ({}, []),
+    )
 
 
 def _toml_str(text: str) -> str:
@@ -380,10 +409,7 @@ def verify_routine_map(
     Returns:
         Error messages (empty when the gate passes).
     """
-    dash = repo_root / "benchmarks" / "dashboard"
-    manifest = manifest or port_manifest.load_port_manifest(
-        dash / "port_manifest.toml"
-    )
+    manifest = manifest or port_manifest.load_port_manifest_from_repo(repo_root)
     inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
     if not inv_path.is_file():
         return [f"{routine_inventory.INVENTORY_RELPATH}: missing"]
@@ -441,9 +467,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-allowlist", action="store_true")
     ns = ap.parse_args(argv)
     root = ns.repo_root or pathlib.Path(__file__).resolve().parents[4]
-    manifest = port_manifest.load_port_manifest(
-        root / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(root)
     inventory = routine_inventory.load_inventory(
         root / routine_inventory.INVENTORY_RELPATH
     )

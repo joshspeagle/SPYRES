@@ -683,7 +683,7 @@ def collect_test_taxonomy(
 ) -> dict[str, Any]:
     """Collect W4 file-level taxonomy and listed routine oracle counts."""
     tax_path = repo_root / taxonomy_types.DEFAULT_TAXONOMY_REL
-    if not tax_path.is_file():
+    if not taxonomy_types.has_test_taxonomy(tax_path):
         return {
             "total_files": 0,
             "total_tests": 0,

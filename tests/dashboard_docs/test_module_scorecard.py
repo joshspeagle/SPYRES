@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from spyres.testing.dashboard import _coverage, _scorecard, dashboard
+from spyres.testing.inventory import routine_table
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "docs" / "render_module_scorecard.py"
@@ -53,16 +54,7 @@ def test_module_scorecard_render_is_deterministic(
 def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
     """Live scorecard reconciles routine, coverage, parity, and prose gates."""
     snap = _scorecard.collect_scorecard_snapshot(REPO_ROOT)
-    rt = json.loads(
-        (REPO_ROOT / _scorecard.ROUTINE_TABLE_JSON_REL).read_text(
-            encoding="utf-8"
-        )
-    )
-    op = json.loads(
-        (REPO_ROOT / _scorecard.ORACLE_PROVENANCE_JSON_REL).read_text(
-            encoding="utf-8"
-        )
-    )
+    rt, op = _scorecard._load_routine_table_and_provenance(REPO_ROOT)
     bl = json.loads(
         (REPO_ROOT / _scorecard.BASELINE_JSON_REL).read_text(encoding="utf-8")
     )
@@ -513,9 +505,15 @@ def test_scorecard_renders_identically_in_shallow_clone_across_utc_day(
     the build-time render (`#1179`) does not depend on clone depth.
     """
     src_repo = tmp_path / "src_repo"
-    rels = (
+    rendered = routine_table.render_outputs(REPO_ROOT)
+    for rel in (
         _scorecard.ROUTINE_TABLE_JSON_REL,
         _scorecard.ORACLE_PROVENANCE_JSON_REL,
+    ):
+        dst = src_repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(rendered[REPO_ROOT / rel], encoding="utf-8")
+    rels = (
         _scorecard.KNOWN_GAPS_TOML_REL,
         _scorecard.BASELINE_JSON_REL,
         _scorecard.COVERAGE_SUMMARY_JSON_REL,

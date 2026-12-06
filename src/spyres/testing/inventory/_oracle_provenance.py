@@ -858,7 +858,7 @@ def render_report_markdown(results: list[ClaimResult]) -> str:
         "(DECISIONS #80). Do not edit by hand. -->",
         "",
         "Each `[[tests.oracles]]` entry of `benchmarks/dashboard/"
-        "test_taxonomy.toml` is checked by "
+        "test_taxonomy/` is checked by "
         "`spyres.testing.inventory._oracle_provenance`: the reference is a "
         "committed MESA 26.4.1 artifact with a recipe, the test reads it, "
         "embedded values appear in it, a `#[test]` function reaches both the "

@@ -320,7 +320,7 @@ def build_manifest(mesa_zip: pathlib.Path, out_path: pathlib.Path) -> None:
         entries=tuple(entries),
     )
     if (
-        out_path.name == "port_manifest.toml"
+        out_path.name in {"port_manifest", "port_manifest.toml"}
         and out_path.parent.name == "dashboard"
         and out_path.parents[1].name == "benchmarks"
     ):
@@ -352,8 +352,8 @@ def main() -> None:
     parser.add_argument(
         "--out",
         type=pathlib.Path,
-        default=REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml",
-        help="Output path for port_manifest.toml.",
+        default=REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest",
+        help="Output fragment directory or standalone TOML path.",
     )
     args = parser.parse_args()
     build_manifest(args.mesa_zip.resolve(), args.out.resolve())

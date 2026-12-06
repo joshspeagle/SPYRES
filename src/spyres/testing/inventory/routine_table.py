@@ -503,12 +503,10 @@ def render_markdown(table: dict[str, Any]) -> str:
         "",
         f"Derived from `{head['inventory']}` (MESA {head['mesa_version']}, "
         f"commit `{head['upstream_commit'][:7]}`), the `routine_map` entries "
-        "of `benchmarks/dashboard/port_manifest.toml`, the verified oracle "
-        "entries of `benchmarks/dashboard/test_taxonomy.toml` (see "
-        "`notes/audit/oracle_provenance.md`), and the declared "
-        "gaps of `benchmarks/history_harness/known_gaps.toml`. "
-        "Machine-readable "
-        "copy: `notes/audit/routine_table.json`.",
+        "of `benchmarks/dashboard/port_manifest/`, the verified oracle "
+        "entries of `benchmarks/dashboard/test_taxonomy/` (checked by "
+        "`spyres.testing.inventory._oracle_provenance`), and the declared "
+        "gaps of `benchmarks/history_harness/known_gaps.toml`.",
         "",
         "## Evidence levels",
         "",
@@ -528,7 +526,7 @@ def render_markdown(table: dict[str, Any]) -> str:
         "(`stella`, `#172`); counted separately as in-scope deferred work, "
         "never `N/A` and never `unmapped`.",
         "* `N/A`: declared not applicable to a Rust port in "
-        f"`benchmarks/dashboard/port_status_na.toml` ({head['na_declared']:,} "
+        f"`benchmarks/dashboard/port_status_na/` ({head['na_declared']:,} "
         "declared). Never counted as mapped and never removed from a "
         "denominator; both fractions are shown.",
         "* `unmapped`: none of the above.",
@@ -538,8 +536,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "(`exact`) or within a stated tolerance of printed MESA values "
         "(`print`). A routine with both is counted as exact. Entries are "
         "verified by `spyres.testing.inventory._oracle_provenance` "
-        "(DECISIONS #80); claims that fail a check are listed in "
-        "`notes/audit/oracle_provenance.md` and do not count.",
+        "(DECISIONS #80); claims that fail a check are reported by "
+        "`python scripts/dashboard/build_routine_table.py` and do not count.",
         "* `exercised` (reached by a strict-pass history case) is not derived.",
         "",
         f"{head['files_not_in_inventory']} manifest files are not in the "
@@ -737,9 +735,7 @@ def render_markdown(table: dict[str, Any]) -> str:
 
 def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
     """Return the expected content of the table files for ``repo_root``."""
-    manifest = port_manifest.load_port_manifest(
-        repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(repo_root)
     inventory = routine_inventory.load_inventory(
         repo_root / routine_inventory.INVENTORY_RELPATH
     )

@@ -10,11 +10,11 @@ Maps every public function and class in ``src/spyres/<pkg>/`` (excluding
 committer timestamps (``mirror-current``, ``mirror-stale``, ``python-only``,
 ``rust-only``), and records every JAX test marked ``xfail`` under ``#295``.
 
-Writes ``notes/audit/python_inventory.json`` and
+Writes local previews to ``notes/audit/python_inventory.json`` and
 ``notes/audit/python_inventory.md``. With ``--check``, regenerates both in
-memory and exits non-zero on any drift, broken explicit override, or summary
-arithmetic mismatch. Uses zero wall-clock timestamps so outputs are
-deterministic across runs.
+memory, validates summary arithmetic and ``#295`` overrides, and asserts
+neither file is tracked in git (``#1279``). Uses zero wall-clock timestamps
+so outputs are deterministic across runs.
 """
 
 from __future__ import annotations
@@ -1832,17 +1832,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify committed files match regeneration byte-for-byte.",
+        help="Validate in-memory outputs and assert they stay untracked.",
     )
     ns = parser.parse_args(argv)
     root = ns.repo_root.resolve()
     src_dir = str(DEFAULT_REPO_ROOT / "src")
     if src_dir not in sys.path:
         sys.path.insert(0, src_dir)
-    from spyres.testing.inventory import check_generated_outputs
+    from spyres.testing.inventory import check_uncommitted_outputs
 
     outputs = render_outputs(root)
-    return check_generated_outputs(outputs, repo_root=root, check=ns.check)
+    return check_uncommitted_outputs(outputs, repo_root=root, check=ns.check)
 
 
 if __name__ == "__main__":

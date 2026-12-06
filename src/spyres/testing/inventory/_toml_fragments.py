@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
+import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import Any
 
@@ -374,6 +377,91 @@ def validate_star_test_dirs(repo_root: pathlib.Path) -> None:
             )
 
 
+def resolve_fragment_dir(
+    path: pathlib.Path,
+    monolith_name: str,
+    *,
+    require_metadata: bool = False,
+) -> pathlib.Path | None:
+    """Resolve a fragment directory from ``path`` or its sibling directory.
+
+    Rule order:
+    1. If ``path`` is a directory, return ``path``.
+    2. Else if ``path.name == monolith_name`` and the sibling fragment
+       directory ``path.parent / path.stem`` exists (and contains
+       ``_metadata.toml`` when ``require_metadata`` is true), return that
+       fragment directory so local monolith files never shadow fragments.
+    3. Otherwise return ``None``.
+    """
+    if path.is_dir():
+        return path
+    if path.name == monolith_name:
+        frag_dir = path.parent / path.stem
+        if frag_dir.is_dir() and (
+            not require_metadata or (frag_dir / "_metadata.toml").is_file()
+        ):
+            return frag_dir
+    return None
+
+
+def iter_fragment_toml_files(
+    frag_dir: pathlib.Path,
+    *,
+    metadata_filename: str | None = None,
+) -> list[pathlib.Path]:
+    """Return sorted data fragment ``*.toml`` files under ``frag_dir``."""
+    if not frag_dir.is_dir():
+        raise FileNotFoundError(frag_dir)
+    out: list[pathlib.Path] = []
+    for child in sorted(frag_dir.iterdir()):
+        if child.is_dir() or child.suffix != ".toml":
+            raise ValueError(
+                f"{child}: unexpected non-TOML entry in fragment directory"
+            )
+        if metadata_filename is not None and child.name == metadata_filename:
+            continue
+        out.append(child)
+    return out
+
+
+def load_registry_source[RegistryT](
+    path: pathlib.Path,
+    monolith_name: str,
+    *,
+    require_metadata: bool,
+    parse_dir: Callable[[pathlib.Path], RegistryT],
+    parse_file: Callable[[pathlib.Path], RegistryT],
+    missing_default: Callable[[], RegistryT] | None = None,
+) -> RegistryT:
+    """Load a registry using fragment-first resolution with file fallback."""
+    frag_dir = resolve_fragment_dir(
+        path, monolith_name, require_metadata=require_metadata
+    )
+    if frag_dir is not None:
+        return parse_dir(frag_dir)
+    if path.is_file():
+        return parse_file(path)
+    if missing_default is not None:
+        return missing_default()
+    raise FileNotFoundError(path)
+
+
+def has_registry_source(
+    path: pathlib.Path,
+    monolith_name: str,
+    *,
+    require_metadata: bool,
+) -> bool:
+    """Return whether a fragment directory or file resolves for ``path``."""
+    return (
+        resolve_fragment_dir(
+            path, monolith_name, require_metadata=require_metadata
+        )
+        is not None
+        or path.is_file()
+    )
+
+
 def _display_rel(path: pathlib.Path, repo_root: pathlib.Path) -> str:
     """Return a clean repo-relative POSIX label for status messages."""
     try:
@@ -461,6 +549,7 @@ class RegistrySpec[EntryT, MetaT]:
     render_metadata: Callable[[MetaT], str] | None = None
     pre_validate: Callable[[pathlib.Path], None] | None = None
     load_context: Callable[[pathlib.Path], Any] | None = None
+    committed_composite: bool = True
 
 
 def collect_and_validate_fragments[EntryT, MetaT](
@@ -604,6 +693,59 @@ def build_fragment_outputs[EntryT, MetaT](
     return outputs, stale
 
 
+def _is_git_tracked(repo_root: pathlib.Path, relpath: pathlib.Path) -> bool:
+    if not (repo_root / ".git").exists():
+        return False
+    proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "ls-files",
+            "--error-unmatch",
+            relpath.as_posix(),
+        ],
+        check=False,
+        capture_output=True,
+    )
+    return proc.returncode == 0
+
+
+def check_uncommitted_outputs(
+    outputs: Mapping[pathlib.Path, str],
+    *,
+    repo_root: pathlib.Path,
+    check: bool,
+    quiet: bool = False,
+) -> int:
+    """Validate un-committed renders in ``--check`` mode or write previews."""
+    if not check:
+        return check_generated_outputs(
+            outputs, repo_root=repo_root, check=False, quiet=quiet
+        )
+    bad = False
+    for path in sorted(outputs):
+        if path.suffix == ".json":
+            json.loads(outputs[path])
+        elif not outputs[path].strip():
+            print(
+                f"ERROR: empty output for {_display_rel(path, repo_root)}",
+                file=sys.stderr,
+            )
+            bad = True
+        try:
+            rel = path.resolve().relative_to(repo_root.resolve())
+        except ValueError:
+            continue
+        if _is_git_tracked(repo_root, rel):
+            print(
+                f"ERROR: {rel.as_posix()} must not be tracked in git",
+                file=sys.stderr,
+            )
+            bad = True
+    return 1 if bad else 0
+
+
 def merge_registry[EntryT, MetaT](
     spec: RegistrySpec[EntryT, MetaT],
     repo_root: pathlib.Path,
@@ -611,8 +753,18 @@ def merge_registry[EntryT, MetaT](
     check: bool,
     quiet: bool = False,
 ) -> int:
-    """Merge fragments for ``spec`` and write or byte-check the monolith."""
+    """Validate and optionally write merged monolith output for ``spec``."""
     rendered = render_merged_registry(spec, repo_root)
+    if check and not spec.committed_composite:
+        tomllib.loads(rendered)
+        if _is_git_tracked(repo_root, spec.target_path):
+            print(
+                f"ERROR: {spec.target_path.as_posix()} must not be tracked "
+                "in git",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
     return check_generated_outputs(
         {repo_root / spec.target_path: rendered},
         repo_root=repo_root,

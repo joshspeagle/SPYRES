@@ -9,7 +9,11 @@ import tomllib
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
-from spyres.testing.inventory import _oracle_provenance, port_manifest
+from spyres.testing.inventory import (
+    _oracle_provenance,
+    _toml_fragments,
+    port_manifest,
+)
 
 DEFAULT_TAXONOMY_REL: str = "benchmarks/dashboard/test_taxonomy.toml"
 
@@ -120,13 +124,63 @@ def load_test_taxonomy_entries(
     return tuple(_parse_test_items(raw.get("tests", ()), str(path)))
 
 
-def load_test_taxonomy(path: pathlib.Path) -> TestTaxonomy:
-    """Parse ``test_taxonomy.toml`` into typed immutable records."""
+def _load_test_taxonomy_single_file(path: pathlib.Path) -> TestTaxonomy:
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     meta = raw.get("metadata", {})
     schema_version = int(meta.get("schema_version", 1))
     records = _parse_test_items(raw.get("tests", ()), str(path))
     return TestTaxonomy(schema_version=schema_version, entries=tuple(records))
+
+
+def _load_test_taxonomy_fragment_dir(
+    frag_dir: pathlib.Path,
+) -> TestTaxonomy:
+    meta_path = frag_dir / "_metadata.toml"
+    if not meta_path.is_file():
+        raise ValueError(f"{meta_path}: missing metadata file")
+    raw_meta = tomllib.loads(meta_path.read_text(encoding="utf-8"))
+    meta = raw_meta.get("metadata")
+    if not isinstance(meta, dict) or "schema_version" not in meta:
+        raise ValueError(f"{meta_path}: missing [metadata].schema_version")
+    schema_version = int(meta["schema_version"])
+
+    records: list[TestFileRecord] = []
+    seen: set[str] = set()
+    for frag_path in _toml_fragments.iter_fragment_toml_files(
+        frag_dir, metadata_filename="_metadata.toml"
+    ):
+        for rec in load_test_taxonomy_entries(frag_path):
+            if rec.path in seen:
+                raise ValueError(
+                    f"{frag_path}: duplicate test path {rec.path!r}"
+                )
+            seen.add(rec.path)
+            records.append(rec)
+    records.sort(key=lambda r: r.path)
+    return TestTaxonomy(schema_version=schema_version, entries=tuple(records))
+
+
+def has_test_taxonomy(path: pathlib.Path) -> bool:
+    """Return whether ``path`` resolves to a test taxonomy source."""
+    return _toml_fragments.has_registry_source(
+        path, "test_taxonomy.toml", require_metadata=True
+    )
+
+
+def load_test_taxonomy_from_repo(repo_root: pathlib.Path) -> TestTaxonomy:
+    """Load repository test taxonomy (fragments first, file fallback)."""
+    return load_test_taxonomy(repo_root / DEFAULT_TAXONOMY_REL)
+
+
+def load_test_taxonomy(path: pathlib.Path) -> TestTaxonomy:
+    """Parse ``test_taxonomy`` from a fragment dir or TOML file."""
+    return _toml_fragments.load_registry_source(
+        path,
+        "test_taxonomy.toml",
+        require_metadata=True,
+        parse_dir=_load_test_taxonomy_fragment_dir,
+        parse_file=_load_test_taxonomy_single_file,
+    )
 
 
 def _toml_quote(value: str) -> str:

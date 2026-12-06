@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """MkDocs hooks that generate the status pages when the site is built.
 
-The progress dashboard, module scorecard, per-case status history,
-``dashboard.json``, the shields.io badge endpoints and the status summary on
-the home page are rendered from the repository at build time and are never
-committed (`#1179`). Pull requests therefore do not carry them, and no bot
-commit to ``main`` is needed to keep the published site current.
+The progress dashboard, module scorecard, port coverage map, per-case status
+history, ``dashboard.json``, the shields.io badge endpoints and the status
+summary on the home page are rendered from the repository at build time and are
+never committed (``#1179``, ``#1279``). Pull requests therefore do not carry
+them, and no bot commit to ``main`` keeps the published site current.
 
 The build needs the MESA ``26.4.1`` test inputs (``spyres data fetch
 --include-test-inputs``), full git history (for the per-case status history)
@@ -28,11 +28,16 @@ from spyres.testing.dashboard import _scorecard, dashboard
 
 try:
     import render_case_status_history
+    import render_coverage_map_page
 except ModuleNotFoundError:  # pragma: no cover
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import render_case_status_history
+    import render_coverage_map_page
 
 INDEX_URI = "index.md"
+COVERAGE_MAP_URI = render_coverage_map_page.DEFAULT_OUTPUT.relative_to(
+    "docs"
+).as_posix()
 SCORECARD_URI = _scorecard.SCORECARD_DOC_REL.relative_to("docs").as_posix()
 CASE_HISTORY_URI = render_case_status_history.DEFAULT_OUTPUT.relative_to(
     "docs"
@@ -63,6 +68,9 @@ def render_generated_docs(
         history=dashboard.load_published_history(repo_root),
     )
     files = dashboard.render_site_files(data)
+    files[COVERAGE_MAP_URI] = (
+        render_coverage_map_page.render_coverage_map_markdown(repo_root)
+    )
     files[SCORECARD_URI] = _scorecard.render_module_scorecard_markdown(
         repo_root
     )
