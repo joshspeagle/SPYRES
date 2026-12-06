@@ -758,6 +758,15 @@ category = "fortran_mem"
 reason = "Contained helper deallocating Fortran allocatable and pointer fields inside one Atm_Info summary entry; replaced by Rust Drop."
 
 [[na]]
+upstream_path = "atm/private/table_atm.f90"
+routine = "failed"
+parent = "get_table_values"
+first = 672
+last = 680
+category = "fortran_io"
+reason = "Contained Fortran iostat error-printing helper used while reading ASCII atmosphere tables; replaced by bundled FATM0001 binary atm_tables.bin."
+
+[[na]]
 upstream_path = "binary/other/mod_other_binary_extras.f90"
 routine = "warn_run_star_extras"
 parent = ""

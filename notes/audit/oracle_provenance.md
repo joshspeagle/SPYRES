@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 868 |
-| Claims verified | 840 |
-| Routines claimed | 687 |
-| Routines verified exact (0 ULP) | 570 |
+| Claims (test, reference, routine) | 877 |
+| Claims verified | 849 |
+| Routines claimed | 696 |
+| Routines verified exact (0 ULP) | 579 |
 | Routines verified at print precision only | 108 |
 | Routines not counted | 9 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -34,6 +34,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | :--- | :--- |
 | `adipls/adipack.c/adipls/adipls.c.d.f::adipls` | exact |
 | `adipls/adipack.c/adipls/kiner.n.d.f::kiner` | exact |
+| `atm/private/atm_irradiated.f90::eval_data` | exact |
 | `atm/private/atm_irradiated.f90::eval_irradiated` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau` | exact |
@@ -46,11 +47,19 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `atm/private/atm_t_tau_relations.f90::eval_solar_Hopf` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_solar_Hopf_dq_dtau` | exact |
 | `atm/private/atm_t_tau_relations.f90::get_T_tau_base` | exact |
+| `atm/private/atm_t_tau_uniform.f90::eval_T_tau_uniform` | exact |
+| `atm/private/atm_t_tau_uniform.f90::eval_data` | exact |
 | `atm/private/atm_table.f90::eval_table` | exact |
 | `atm/private/atm_table.f90::get_table_alfa_beta` | exact |
 | `atm/private/atm_table.f90::get_table_base` | exact |
 | `atm/private/atm_utils.f90::eval_E2` | exact |
 | `atm/private/atm_utils.f90::eval_Paczynski_gradr` | exact |
+| `atm/private/atm_utils.f90::eval_Teff_g` | exact |
+| `atm/private/table_atm.f90::get_table_values` | exact |
+| `atm/private/table_atm.f90::get_table_values::do_interp` | exact |
+| `atm/public/atm_lib.f90::atm_L` | exact |
+| `atm/public/atm_lib.f90::atm_Teff` | exact |
+| `atm/public/atm_lib.f90::atm_black_body_T` | exact |
 | `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_real_self` | exact |
 | `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self` | exact |
 | `auto_diff/private/auto_diff_real_15var_order1_module.f90::max_self_real` | exact |
