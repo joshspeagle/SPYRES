@@ -192,7 +192,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/auto_diff/order1.py:258` (`AutoDiffReal4VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:52` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/auto_diff/order1.py:266` (`AutoDiffRealStarOrder1`) | `crates/spyres-autodiff/src/lib.rs:58` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/auto_diff/order2.py:30` (`AutoDiffReal2VarOrder2`) | `crates/spyres-autodiff/src/order2.rs:35` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/bench/bicub_fast.py:16` (`locate_uniform_cell_jax`) | `crates/spyres-interp2d/src/bicub_eval.rs:119` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/bench/bicub_fast.py:16` (`locate_uniform_cell_jax`) | `crates/spyres-interp2d/src/bicub_eval.rs:120` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/bench/bicub_fast.py:43` (`eval_bicub_point_jax`) | `crates/spyres-bench/src/bicub_fast.rs:28` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/bench/harness.py:27` (`LatencyStats`) | `crates/spyres-bench/src/lib.rs:180` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/bench/harness.py:44` (`BenchRecord`) | `crates/spyres-bench/src/lib.rs:191` | `JAX kernel` | `mirror-current` | - |
@@ -205,7 +205,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/bench/harness.py:293` (`BicubTable`) | `crates/spyres-bench/src/lib.rs:356` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/bench/harness.py:351` (`make_block_tridiag_fixture`) | `crates/spyres-bench/src/tridiag_fast.rs:19` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/bench/kernels_micro.py:67` (`bench_autodiff`) | `crates/spyres-bench/src/kernels_micro.rs:175` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/bench/kernels_micro.py:134` (`bench_interp2d`) | `crates/spyres-interp2d/src/bicub_eval.rs:119` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:115::test_wave1_interp_2d_stages_agree` |
+| `src/spyres/bench/kernels_micro.py:134` (`bench_interp2d`) | `crates/spyres-interp2d/src/bicub_eval.rs:120` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:115::test_wave1_interp_2d_stages_agree` |
 | `src/spyres/bench/kernels_micro.py:267` (`bench_neu`) | `crates/spyres-neu/src/lib.rs:300` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:164` (`bench_turb_mlt`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:190` (`bench_turb_tdc`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
@@ -434,9 +434,9 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/interp_2d/akima_pd.py:189` (`rgpd3p_db`) | `crates/spyres-interp2d/src/akima_pd.rs:174` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/interp_2d/bicub.py:63` (`interp_mkbicub_db`) | `crates/spyres-interp2d/src/bicub.rs:74` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_2d/bicub_eval.py:22` (`BicubicEval`) | `crates/spyres-interp2d/src/lib.rs:103` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/interp_2d/bicub_eval.py:60` (`herm2xy_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:49` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/interp_2d/bicub_eval.py:146` (`interp_evbicub_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:222` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/interp_2d/bicub_eval.py:330` (`interp_evbicub_mask_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:543` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/interp_2d/bicub_eval.py:60` (`herm2xy_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:50` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/interp_2d/bicub_eval.py:146` (`interp_evbicub_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:229` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/interp_2d/bicub_eval.py:330` (`interp_evbicub_mask_db`) | `crates/spyres-interp2d/src/bicub_eval.rs:550` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/interp_2d/bipm.py:13` (`interp_mkbipm_db`) | `crates/spyres-interp2d/src/bipm.rs:29` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_2d/bipm.py:62` (`interp_evbipm_db`) | `crates/spyres-interp2d/src/bipm.rs:86` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_2d/renka790.py:192` (`Cshep2Interpolant`) | `crates/spyres-interp2d/src/renka790.rs:30` | `pure-python mirror` | `mirror-current` | - |
@@ -469,7 +469,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/kap/jax_co_lowt.py:531` (`eval_aesopus_jax`) | `crates/spyres-kap/src/low_t.rs:21` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/jax_co_lowt.py:583` (`eval_kapcn_jax`) | `crates/spyres-kap/src/low_t.rs:255` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/kap/jax_interp.py:41` (`do_kap_interpolations_jax`) | `crates/spyres-kap/src/spline.rs:145` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/kap/jax_interp.py:120` (`interp_evbicub_jax`) | `crates/spyres-interp2d/src/bicub_eval.rs:421` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/kap/jax_interp.py:120` (`interp_evbicub_jax`) | `crates/spyres-interp2d/src/bicub_eval.rs:428` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/jax_interp.py:158` (`interp_pm_1d_jax`) | `crates/spyres-interp1d/src/pm.rs:57` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/jax_interp.py:190` (`interp_pm_4pt_with_partials_jax`) | `crates/spyres-interp1d/src/pm.rs:144` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/kap/jax_interp.py:308` (`eval_fixed_metal_jax`) | `crates/spyres-kap/src/fixed.rs:20` | `JAX kernel` | `mirror-stale` | - |
@@ -1384,7 +1384,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-gyre` | `crates/spyres-gyre/src/sysmtx.rs:14` | `struct` | `BlockSysmtx` | `rust-only` |
 | `spyres-interp1d` | `crates/spyres-interp1d/src/mp.rs:63` | `fn` | `interp_m3` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/akima.rs:64` | `fn` | `eval_akima_point` | `rust-only` |
-| `spyres-interp2d` | `crates/spyres-interp2d/src/bicub_eval.rs:166` | `fn` | `zonfind_db` | `rust-only` |
+| `spyres-interp2d` | `crates/spyres-interp2d/src/bicub_eval.rs:170` | `fn` | `zonfind_db` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/lib.rs:120` | `enum` | `Interp2dError` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/renka790.rs:48` | `type` | `Qshep2Interpolant` | `rust-only` |
 | `spyres-interp2d` | `crates/spyres-interp2d/src/renka790.rs:470` | `fn` | `qshep2` | `rust-only` |
