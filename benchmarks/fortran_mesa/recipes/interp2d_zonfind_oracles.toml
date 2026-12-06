@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1130 BX-2, #1255).
+
+schema_version = 1
+
+[recipe]
+id = "interp2d_zonfind_oracles"
+kind = "driver"
+description = "2D interpolation zonfind_db exact-knot, uniform-index, bipm, and Akima single-point/distinct-cell IEEE-754 hex oracles linking MESA 26.4.1 libinterp_2d.a."
+modules = ["interp_2d"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/interp2d_zonfind_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/interp2d_zonfind_oracles/Makefile",
+  "benchmarks/fortran_mesa/interp2d_zonfind_oracles/gen_interp2d_zonfind_oracles.f90",
+]
+upstream_inputs = [
+  "interp_2d/private/bicub_db.f",
+  "interp_2d/private/bipm_db.f90",
+  "interp_2d/private/akima760_db.f",
+  "interp_2d/public/interp_2d_lib_db.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv",
+]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

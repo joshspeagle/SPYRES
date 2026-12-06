@@ -6086,7 +6086,7 @@ upstream_sha256 = "a0bf0b9e66ad9bad79a143861ae736b15e26805810d884247e6fb7455e1b1
 status = "partial"
 spyres_files = ["crates/spyres-interp2d/src/bicub.rs", "crates/spyres-interp2d/src/bicub_eval.rs", "crates/spyres-interp2d/src/lib.rs", "crates/spyres-interp2d/src/spline1d.rs"]
 routine_map_partial = ["V_SPLINE_db", "evbicub_db", "fvbicub_db", "ibc_ck_db"]
-notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db (#680 implicit-f32 basis in Strict); do_mkbicub_db, mkspline_db, and splinck_db propagate IEEE non-finite x/y/z/bc values matching upstream bicub_db.f:2620-3093 (DECISIONS #109, #1211) while herm2xy_prevalidated_db keeps #43 evaluation-time non-finite axis int(NaN) UB guards (#1242); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline/zonfind unported"
+notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db, and zonfind_db (#680 implicit-f32 basis in Strict); do_mkbicub_db, mkspline_db, and splinck_db propagate IEEE non-finite x/y/z/bc values matching upstream bicub_db.f:2620-3093 (DECISIONS #109, #1211) while herm2xy_prevalidated_db keeps #43 evaluation-time non-finite axis int(NaN) UB guards (#1242); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline unported"
 [files.routine_map]
 "V_SPLINE_db" = "crates/spyres-interp2d/src/spline1d.rs::v_spline_db"
 "do_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
@@ -6096,6 +6096,7 @@ notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, spl
 "ibc_ck_db" = "crates/spyres-interp2d/src/lib.rs::BicubicBc::from_code"
 "mkspline_db" = "crates/spyres-interp2d/src/spline1d.rs::mkspline_db"
 "splinck_db" = "crates/spyres-interp2d/src/spline1d.rs::splinck_db"
+"zonfind_db" = "crates/spyres-interp2d/src/bicub_eval.rs::zonfind_db"
 
 [[files]]
 upstream_path = "interp_2d/private/bicub_sg.f"
