@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
-from spyres.testing.inventory._toml_fragments import check_generated_outputs
+from spyres.testing.inventory._toml_fragments import (
+    check_generated_outputs,
+    check_uncommitted_outputs,
+)
 
-__all__ = ("check_generated_outputs",)
+__all__ = ("check_generated_outputs", "check_uncommitted_outputs")

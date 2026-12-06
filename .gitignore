@@ -69,3 +69,20 @@ docs/assets/figures/mesa_papers/*/*.png
 # The headline history lives on the dashboard-data branch; a local copy here
 # overrides it for site previews.
 /benchmarks/dashboard/history.tsv
+
+# Merged composite TOML registries live in per-module fragment directories
+# under benchmarks/dashboard/*/; `--write` builds local previews here (#1279).
+/benchmarks/dashboard/port_manifest.toml
+/benchmarks/dashboard/test_taxonomy.toml
+/benchmarks/dashboard/port_status_na.toml
+/benchmarks/dashboard/routine_map_allowlist.toml
+
+# Generated audit and benchmark coverage renders computed in memory or at
+# site build time (#1279); local scripts write previews here.
+/notes/audit/routine_table.md
+/notes/audit/routine_table.json
+/notes/audit/oracle_provenance.md
+/notes/audit/oracle_provenance.json
+/notes/audit/python_inventory.md
+/notes/audit/python_inventory.json
+/docs/benchmarks/coverage-map.md

@@ -33,9 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     ns = ap.parse_args(argv)
     root: pathlib.Path = ns.repo_root
     out = root / routine_inventory.INVENTORY_RELPATH
-    manifest = port_manifest.load_port_manifest(
-        root / "benchmarks" / "dashboard" / "port_manifest.toml"
-    )
+    manifest = port_manifest.load_port_manifest_from_repo(root)
     if ns.check:
         if not out.is_file():
             print(f"ERROR: missing {out.name}", file=sys.stderr)

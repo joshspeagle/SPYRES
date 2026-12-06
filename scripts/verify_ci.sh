@@ -125,6 +125,8 @@ PYTHONPATH="$REPO_ROOT/src" "$PYTHON_BIN" -m spyres.testing.probes.module_hex_ga
 "$PYTHON_BIN" "$REPO_ROOT/scripts/mesa_reference/extract_testhub.py" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/render_benchmark_pages.py" --repo-root "$REPO_ROOT" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/brand.py" --check
+"$PYTHON_BIN" "$REPO_ROOT/scripts/dashboard/build_routine_table.py" --repo-root "$REPO_ROOT" --check
+"$PYTHON_BIN" "$REPO_ROOT/scripts/dashboard/build_python_inventory.py" --repo-root "$REPO_ROOT" --check
 "$PYTHON_BIN" "$REPO_ROOT/scripts/docs/figures/build_docs_figures.py"
 if git -C "$REPO_ROOT" rev-parse --verify origin/main >/dev/null 2>&1; then
   "$PYTHON_BIN" -m spyres.cli dashboard check --repo-root "$REPO_ROOT" --base-ref origin/main
