@@ -1136,11 +1136,25 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                                 other => panic!("unexpected {other}"),
                             }
                         }
+                        // `gen_rates_extended_oracles.f90:859,865,873` calls
+                        // `do_reaclib_reaction_rates` / `reaclib_reaction_rates`
+                        // (`rates/public/rates_lib.f90:585-605` ->
+                        // `rates/private/reaclib_eval.f90:270-288`
+                        // `reaction_rates`), which skips the `reaclib_min_T9`
+                        // cutoff (`reaclib_min_T9 = 1.0e-2`, `rates_def.f90:1143`)
+                        // checked only in `rates/private/ratelib.f90:4148,4202,4233`
+                        // (`rate_dlnT_e`, `rate_dlnT_w`, `get_reaclib_rev`). Pass
+                        // `f64::NEG_INFINITY` so non-finite/`<= 0` inputs reach
+                        // `reaction_rates` matching MESA.
                         "fwd_only" => {
                             assert!(!is_rev);
                             let (lam, dlam, rlam, drlam) =
                                 eval_reaclib_terms_with_mode(
-                                    terms, x[0], 0.0, false, true,
+                                    terms,
+                                    x[0],
+                                    f64::NEG_INFINITY,
+                                    false,
+                                    true,
                                 );
                             match row.out_name.as_str() {
                                 "lambda" => lam,
@@ -1151,8 +1165,12 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                             }
                         }
                         "full_eval" => {
-                            let (lam, _, rlam, _) =
-                                eval_reaclib_terms(terms, x[0], 0.0, false);
+                            let (lam, _, rlam, _) = eval_reaclib_terms(
+                                terms,
+                                x[0],
+                                f64::NEG_INFINITY,
+                                false,
+                            );
                             match row.out_name.as_str() {
                                 "lambda" => lam,
                                 "rlambda" => rlam,
