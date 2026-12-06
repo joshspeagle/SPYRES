@@ -162,3 +162,96 @@ def test_unknown_record_types_are_skipped_and_counted() -> None:
     assert sc.first_divergence(mesa, flex) is None
     report = sc.format_report(mesa, flex, None)
     assert "skipped unknown record types: XTRA x2, XTRA2 x1" in report
+
+
+def test_trace_only_star_inconclusive_and_checks_matched_stars() -> None:
+    extra = f"CALL 2 5 {_h(10.0)} {_h(1e-3)} {_h(2e-3)} 2 1"
+    mesa = sc.parse_dump(_dump())
+    flex_match = sc.parse_dump(_dump(extra=extra))
+    div_match = sc.first_divergence(mesa, flex_match)
+    assert div_match is not None
+    assert (div_match.star, div_match.kind, div_match.record) == (
+        2,
+        "missing",
+        "star",
+    )
+    assert sc.compare_zones(mesa, flex_match, 2, 0) == []
+    rep_match = sc.format_report(mesa, flex_match, div_match)
+    assert "star 2: trace only (inconclusive)" in rep_match
+    assert "matched stars (1): no difference in 1 model(s): bit-identical" in (
+        rep_match
+    )
+
+    flex_diff = sc.parse_dump(
+        _dump(lnd_zone2=float.fromhex("0x1.0000000000001p+0"), extra=extra)
+    )
+    div_diff = sc.first_divergence(mesa, flex_diff)
+    assert div_diff is not None
+    assert (div_diff.star, div_diff.kind, div_diff.record, div_diff.field) == (
+        1,
+        "zone",
+        "STATE",
+        "lnd",
+    )
+    rep_diff = sc.format_report(mesa, flex_diff, div_diff)
+    assert "star 2: trace only (inconclusive)" in rep_diff
+
+
+def test_ref_only_star_inconclusive_and_checks_matched_stars() -> None:
+    extra = f"CALL 2 5 {_h(10.0)} {_h(1e-3)} {_h(2e-3)} 2 1"
+    mesa_match = sc.parse_dump(_dump(extra=extra))
+    flex = sc.parse_dump(_dump())
+    div_match = sc.first_divergence(mesa_match, flex)
+    assert div_match is not None
+    assert (div_match.star, div_match.kind, div_match.record) == (
+        2,
+        "missing",
+        "star",
+    )
+    assert sc.compare_zones(mesa_match, flex, 2, 0) == []
+    rep_match = sc.format_report(mesa_match, flex, div_match)
+    assert "star 2: reference only (inconclusive)" in rep_match
+    assert "matched stars (1): no difference in 1 model(s): bit-identical" in (
+        rep_match
+    )
+
+    mesa_diff = sc.parse_dump(_dump(slope=-1e-9, extra=extra))
+    div_diff = sc.first_divergence(mesa_diff, flex)
+    assert div_diff is not None
+    assert (div_diff.star, div_diff.kind, div_diff.record, div_diff.field) == (
+        1,
+        "value",
+        "NEWTON",
+        "slope",
+    )
+    rep_diff = sc.format_report(mesa_diff, flex, div_diff)
+    assert "star 2: reference only (inconclusive)" in rep_diff
+
+
+def test_format_report_handles_extra_spyres_model_without_index_error() -> None:
+    extra_model = "\n".join(
+        [
+            f"CALL 1 6 {_h(10.0)} {_h(1e-3)} {_h(2e-3)} 2 1",
+            f"STATE 1 6 1 {_h(0.5)} {_h(2.0)} {_h(0.7)}",
+            f"DM 1 6 1 {_h(2.0e30)}",
+            f"EQU 1 6 1 {_h(1e-4)} {_h(2e-4)} {_h(0.0)}",
+            f"CORR 1 6 1 {_h(1e-2)} {_h(-3e-2)} 1 2",
+            f"NEWTON 1 6 1 {_h(1.0)} {_h(1.0)} {_h(0.0)}",
+            f"FOLD 1 6 1 {_h(0.0)}",
+            f"RESID 1 6 1 {_h(1.0)} {_h(1e-5)} {_h(2e-5)} 2 1",
+            "DONE",
+        ]
+    )
+    mesa = sc.parse_dump(_dump())
+    flex = sc.parse_dump(_dump().replace("\nDONE", "\n" + extra_model))
+    div = sc.first_divergence(mesa, flex)
+    assert div is not None
+    assert (div.star, div.model_index, div.kind, div.record) == (
+        1,
+        1,
+        "missing",
+        "model",
+    )
+    assert sc.compare_zones(mesa, flex, 1, 1) == []
+    report = sc.format_report(mesa, flex, div)
+    assert "missing in model" in report
