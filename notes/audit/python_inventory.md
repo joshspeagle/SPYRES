@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1599** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **447** `mirror-current`, **200** `mirror-stale`, **44** `python-only`), plus **1607** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -33,7 +33,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `kap` | 38 | 1 | 9 | 28 | 0 | 24 | 11 | 3 | 71 | 2 |
 | `math` | 44 | 1 | 0 | 43 | 0 | 0 | 43 | 1 | 20 | 0 |
 | `mtx` | 34 | 27 | 3 | 4 | 0 | 19 | 13 | 2 | 54 | 0 |
-| `net` | 12 | 5 | 6 | 1 | 0 | 11 | 1 | 0 | 29 | 0 |
+| `net` | 12 | 5 | 6 | 1 | 0 | 10 | 2 | 0 | 37 | 0 |
 | `neu` | 6 | 4 | 1 | 1 | 0 | 6 | 0 | 0 | 8 | 0 |
 | `num` | 50 | 48 | 0 | 2 | 0 | 31 | 19 | 0 | 10 | 0 |
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 19 | 0 |
@@ -42,7 +42,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 710 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1599** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **447** | **200** | **44** | **1607** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -588,7 +588,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/net/_core.py:284` (`burn_1_zone`) | `crates/spyres-net/src/burn.rs:171` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/net/_core.py:368` (`burn_1_zone_const_density`) | `crates/spyres-net/src/burn_const_density.rs:90` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/net/_core.py:442` (`burn_1_zone_const_p`) | `crates/spyres-net/src/burn_const_p.rs:96` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/net/_jax.py:19` (`eval_net_jax`) | `crates/spyres-net/src/burn.rs:171` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/net/_jax.py:19` (`eval_net_jax`) | `crates/spyres-net/src/burn.rs:171` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/neu/driver.py:34` (`NeuChannel`) | `crates/spyres-neu/src/lib.rs:88` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/neu/driver.py:57` (`NeuFlags`) | `crates/spyres-neu/src/lib.rs:110` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/neu/driver.py:107` (`NeuResult`) | `crates/spyres-neu/src/lib.rs:231` | `pure-python mirror` | `mirror-current` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1599)
+## Public Rust Items With No Python Access (1607)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1537,29 +1537,37 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-net` | `crates/spyres-net/src/approx21.rs:15` | `struct` | `Approx21Indices` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_dfdy.rs:12` | `fn` | `approx21_dfdy` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_dydt.rs:215` | `fn` | `approx21_dydt` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:43` | `fn` | `approx21_eval_ppii_fraction` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:61` | `fn` | `approx21_eps_info` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:465` | `fn` | `approx21_d_epsneu_dy` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_eval.rs:27` | `fn` | `approx21_dfdt_dfdrho` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_eval.rs:333` | `fn` | `eval_net_approx21_procs` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:14` | `struct` | `Approx21ReactionQs` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:143` | `fn` | `global_approx21_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:74` | `fn` | `approx21_eval_ppii_fraction` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:95` | `fn` | `try_approx21_eps_info` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:132` | `fn` | `approx21_eps_info` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:653` | `fn` | `approx21_d_epsneu_dy_with_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eps.rs:682` | `fn` | `approx21_d_epsneu_dy` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eval.rs:30` | `fn` | `approx21_dfdt_dfdrho` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_eval.rs:370` | `fn` | `eval_net_approx21_procs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:15` | `struct` | `Approx21ReactionQs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:301` | `fn` | `std_reaction_qs_tables` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:414` | `fn` | `try_global_approx21_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_qs.rs:427` | `fn` | `global_approx21_qs` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_rates.rs:14` | `fn` | `approx21_pa_pg_fractions` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_rates.rs:82` | `fn` | `approx21_weak_rates` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/approx21_special.rs:28` | `fn` | `approx21_special_reactions` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs.rs:103` | `fn` | `eval_net` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs.rs:481` | `fn` | `get_derivs` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:23` | `fn` | `fl_epsnuc_3alf_with_derivs` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:36` | `fn` | `do_in_out` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/approx21_special.rs:33` | `fn` | `approx21_special_reactions` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/burn_const_density.rs:105` | `fn` | `burn_1_zone_const_density_with_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:106` | `fn` | `eval_net` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:160` | `fn` | `eval_net_with_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:515` | `fn` | `eval_net_with_work_and_qs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:631` | `fn` | `get_derivs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:24` | `fn` | `fl_epsnuc_3alf_with_derivs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:37` | `fn` | `do_in_out` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/derivs_support.rs:83` | `fn` | `do_in_out_neu` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:211` | `fn` | `update_special_rates` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs_support.rs:267` | `fn` | `update_special_rates` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/parser.rs:21` | `struct` | `ParsedNetDef` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/rate_cache.rs:29` | `fn` | `global_logttab` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/rate_cache.rs:39` | `fn` | `global_ttab` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/rate_cache.rs:34` | `fn` | `global_logttab` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/rate_cache.rs:44` | `fn` | `global_ttab` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/reaction_synth.rs:13` | `fn` | `parse_reaction_handle` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/reaction_synth.rs:196` | `fn` | `synthesize_reaction_info` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/screen.rs:19` | `fn` | `init_screening_tables` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/screen.rs:117` | `fn` | `screen_net` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/screen.rs:24` | `fn` | `try_init_screening_tables` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/screen.rs:71` | `fn` | `init_screening_tables` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/screen.rs:156` | `fn` | `screen_net` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/types.rs:106` | `enum` | `ReaclibKind` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/types.rs:132` | `enum` | `ReactionKind` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/types.rs:145` | `struct` | `ScreenPairParams` | `rust-only` |
