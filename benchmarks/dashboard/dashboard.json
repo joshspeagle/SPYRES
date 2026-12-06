@@ -2588,6 +2588,11 @@
         "number": 1173,
         "title": "chore(audit): map binary and astero routines with Pass 2 audit (#1100)",
         "draft": false
+      },
+      {
+        "number": 1180,
+        "title": "Render dashboard pages at site build; per-merge history on dashboard-data (#1179)",
+        "draft": true
       }
     ],
     "deferred_169": [
@@ -6444,6 +6449,15 @@
         "title": "[Parity] gyre/adipls: scale_ checked i32 overflow panic and kiner uninit/stale-common divergence",
         "state": "open",
         "labels": []
+      },
+      {
+        "number": 1177,
+        "title": "[Parity] star: mesh_plan split1 divergence and rsp_step calc_Hp_face/calc_Lc gaps",
+        "state": "open",
+        "labels": [
+          "area: star",
+          "bug"
+        ]
       }
     ]
   },
@@ -9675,6 +9689,19 @@
     {
       "date_utc": "2026-12-06",
       "commit": "dbfcb720",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_mesa_checked_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-06",
+      "commit": "f831ef6d",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_mesa_checked_pct": "1.1",
