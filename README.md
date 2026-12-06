@@ -144,7 +144,7 @@ A case passes only when upstream's unmodified inlists run in strict mode with ME
 ### Work in flight
 
 - Packages under [#140](https://github.com/joshspeagle/SPYRES/issues/140): **36 closed**, 33 open.
-- Open pull requests: 3.
+- Open pull requests: 2.
 - Deferred upstream issues ([#169](https://github.com/joshspeagle/SPYRES/issues/169)): 140 open.
 - Test line coverage: Rust 84.3%, Python 90.2%.
 <!-- END GENERATED DASHBOARD -->

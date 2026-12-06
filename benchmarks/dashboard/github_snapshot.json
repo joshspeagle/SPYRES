@@ -405,11 +405,6 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1167,
-      "title": "fix(num,star): delegate brent_safe_zero directly to eval_brent_safe_zero (#1114)",
-      "draft": false
-    },
-    {
       "number": 1172,
       "title": "chore(audit): map rates and net routines with Pass 2 audit (#1100)",
       "draft": false
@@ -3894,7 +3889,7 @@
     {
       "number": 1114,
       "title": "[Parity] num::brent_safe_zero adds max_iter cap, BracketingFailed, NonFiniteValue, and fa==0/fb==0 early returns vs eval_brent_safe_zero",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"

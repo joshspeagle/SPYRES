@@ -2578,11 +2578,6 @@
     ],
     "open_pull_requests": [
       {
-        "number": 1167,
-        "title": "fix(num,star): delegate brent_safe_zero directly to eval_brent_safe_zero (#1114)",
-        "draft": false
-      },
-      {
         "number": 1172,
         "title": "chore(audit): map rates and net routines with Pass 2 audit (#1100)",
         "draft": false
@@ -6067,7 +6062,7 @@
       {
         "number": 1114,
         "title": "[Parity] num::brent_safe_zero adds max_iter cap, BracketingFailed, NonFiniteValue, and fa==0/fb==0 early returns vs eval_brent_safe_zero",
-        "state": "open",
+        "state": "closed",
         "labels": [
           "area: numerics",
           "bug"
@@ -9665,6 +9660,19 @@
     {
       "date_utc": "2026-12-06",
       "commit": "4d610561",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_mesa_checked_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-06",
+      "commit": "dbfcb720",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_mesa_checked_pct": "1.1",

@@ -18,7 +18,7 @@ For file-level statuses, see the [Port Coverage Map](coverage-map.md), [Live Pro
 | Not Yet Mapped Routines | 1,077 | 3,525 |
 | Routines With Oracle Provenance (`exact` / `print`) | 15 / 11 | 104 / 75 |
 | Full Routines (% excl. N/A and Deferred) | 32.3% | 27.0% |
-| Open `[Parity]` Issues (module-attributed) | 71 | 138 (of 171) |
+| Open `[Parity]` Issues (module-attributed) | 71 | 138 (of 170) |
 | Rust Line Coverage (2026-12-05) | 83.9% (88,688/105,647) | 84.7% (164,273/194,024) |
 | Python Statement Coverage (2026-12-05) | 91.8% (1,758/1,916) | 90.8% (18,582/20,468) |
 | Upstream Lines | 144,952 | 480,702 |
@@ -108,7 +108,7 @@ Own-line counts credit each procedure for its span minus contained subprocedures
 | Strict trajectory harness baseline | 106 / 106 passing (106 bit-identical, 0 baseline gaps) | [Per-Case Status History](case-status-history.md) |
 | Declared gaps (`known_gaps.toml`) | 0 case gaps, 45 test markers (20 `campaign`, 25 `physics_gap`) | [Declared Known Gaps](known-gaps.md) |
 | Nightly workspace coverage (`2026-12-05` (`1129765`)) | Rust 84.3% (167,669/199,007), Python 90.2% (32,373/35,885) | [`coverage_summary.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/coverage_summary.json) |
-| Open `[Parity]` tracker issues | 171 open (138 module-attributed, 33 cross-module) | [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json) |
+| Open `[Parity]` tracker issues | 170 open (138 module-attributed, 32 cross-module) | [`github_snapshot.json`](https://github.com/joshspeagle/SPYRES/blob/main/benchmarks/dashboard/github_snapshot.json) |
 
 ## Category Definitions
 
