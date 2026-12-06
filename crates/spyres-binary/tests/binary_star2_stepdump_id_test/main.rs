@@ -42,6 +42,7 @@ fn initial_orbit_sync_relax_of_star_2_writes_records_with_star_id_2() {
     let _ = std::fs::remove_file(&dump);
     std::env::set_var("SPYRES_STEPDUMP", &dump);
     std::env::set_var("SPYRES_STEPDUMP_STEPS", "1");
+    std::env::set_var("SPYRES_STEPDUMP_NSTARS", "2");
 
     let s1 = rotating_zams(5.0);
     let s2 = rotating_zams(4.0);
@@ -83,4 +84,29 @@ fn initial_orbit_sync_relax_of_star_2_writes_records_with_star_id_2() {
             .count();
         assert!(calls > 0, "no CALL records for star id {id}");
     }
+    let lines: Vec<&str> = text.lines().collect();
+    let done_positions: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, &l)| (l == "DONE").then_some(idx))
+        .collect();
+    assert_eq!(done_positions.len(), 1, "expected a single DONE line");
+    let done_idx = done_positions[0];
+    for id in ["1", "2"] {
+        let last_call = lines
+            .iter()
+            .rposition(|l| l.starts_with(&format!("CALL {id} ")))
+            .expect("CALL record present");
+        assert!(
+            done_idx > last_call,
+            "DONE (line {done_idx}) must follow star {id}'s records \
+             (last CALL at line {last_call})"
+        );
+    }
+    assert!(
+        !lines[done_idx + 1..]
+            .iter()
+            .any(|l| l.starts_with("NAMES ") || l.starts_with("CALL ")),
+        "no records may appear after DONE"
+    );
 }

@@ -105,7 +105,7 @@ If you run the 106-case harness or upstream checks, fetch the MESA `26.4.1` test
 spyres data fetch --include-test-inputs
 ```
 
-This fetches `mesa-test-inputs-v2`, `mesa-module-hex-v1`, `mesa-histories-v4`, `mesa-stepdumps-v2`, `mesa-astero-tracks-v1`, and `mesa-pulse-export-v1`. Built-in catalogs (nuclides, solar scales, Kurucz SEDs, 316 `REACLIB` rates, and `ZAMS` anchors) ship directly inside the repository.
+This fetches `mesa-test-inputs-v2`, `mesa-module-hex-v1`, `mesa-histories-v4`, `mesa-stepdumps-v3`, `mesa-astero-tracks-v1`, and `mesa-pulse-export-v1`. Built-in catalogs (nuclides, solar scales, Kurucz SEDs, 316 `REACLIB` rates, and `ZAMS` anchors) ship directly inside the repository.
 
 ### Opt-In Reference and Opacity Bundles
 

@@ -9,6 +9,7 @@ import pathlib
 import sys
 
 from spyres import _dispatch
+from spyres.schema import namelist as _namelist
 from spyres.testing.compare import stepdump_compare
 from spyres.testing.harness import (
     _reference_paths,
@@ -231,6 +232,198 @@ def _stepdump_selectors(
     return stage, occurrence
 
 
+_RECORD_TAGS = frozenset(
+    {
+        "NAMES",
+        "EQNAMES",
+        *stepdump_compare.SOLVER_TAGS,
+        *stepdump_compare.ZONE_TAGS,
+    }
+)
+
+
+_MAX_EXPECTED_STARS = 16
+
+
+def _binary_evolves_both_stars(case_dir: pathlib.Path) -> bool:
+    """Return whether ``&binary_job`` sets ``evolve_both_stars = .true.``."""
+    entry = case_dir / "inlist"
+    if not entry.is_file():
+        entry = case_dir / "inlist_project"
+    if not entry.is_file():
+        raise FileNotFoundError(
+            f"{case_dir}: missing binary inlist or inlist_project"
+        )
+    evolve_both = False
+    seen: set[pathlib.Path] = set()
+
+    def scan(path: pathlib.Path) -> None:
+        nonlocal evolve_both
+        resolved = path.resolve()
+        if resolved in seen:
+            return
+        seen.add(resolved)
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"{path}: missing included binary_job inlist"
+            )
+        read_flags: dict[int, bool] = {}
+        extra_names: dict[int, str] = {}
+        for block in _namelist.parse_namelist_file(path):
+            if block.name.lower() != "binary_job":
+                continue
+            for item in block.assignments:
+                low = item.name.lower()
+                if (
+                    low == "evolve_both_stars"
+                    and item.subscript is None
+                    and isinstance(item.value, bool)
+                ):
+                    evolve_both = item.value
+                elif (
+                    low == "read_extra_binary_job_inlist"
+                    and item.subscript is not None
+                    and item.subscript.isdigit()
+                    and isinstance(item.value, bool)
+                ):
+                    read_flags[int(item.subscript)] = item.value
+                elif (
+                    low == "extra_binary_job_inlist_name"
+                    and item.subscript is not None
+                    and item.subscript.isdigit()
+                    and isinstance(item.value, str)
+                ):
+                    extra_names[int(item.subscript)] = item.value
+        for idx in sorted(read_flags):
+            target = extra_names.get(idx, "").strip()
+            if read_flags[idx] and target:
+                scan(case_dir / target)
+
+    scan(entry)
+    return evolve_both
+
+
+def _multi_stars_count(case_dir: pathlib.Path) -> int:
+    """Return ``num_stars`` from ``&multi_stars_job`` in a star case."""
+    ms_path = case_dir / "inlist_multi_stars_job"
+    num_stars: int | None = None
+    for block in _namelist.parse_namelist_file(ms_path):
+        if block.name.lower() != "multi_stars_job":
+            continue
+        for item in block.assignments:
+            if item.name.lower() == "num_stars" and item.subscript is None:
+                if (
+                    not isinstance(item.value, int)
+                    or isinstance(item.value, bool)
+                    or item.value < 1
+                    or item.value > _MAX_EXPECTED_STARS
+                ):
+                    raise ValueError(
+                        f"{ms_path}: invalid num_stars={item.value!r} "
+                        f"(expected 1..{_MAX_EXPECTED_STARS})"
+                    )
+                num_stars = item.value
+    if num_stars is None:
+        raise ValueError(f"{ms_path}: missing num_stars in &multi_stars_job")
+    return num_stars
+
+
+def _expected_stars_for_case(case_dir: pathlib.Path, suite: str) -> int:
+    """Infer expected star count from ``case_dir`` inlists for ``suite``."""
+    if not case_dir.is_dir():
+        raise FileNotFoundError(f"{case_dir}: case directory does not exist")
+    if suite == "binary":
+        return 2 if _binary_evolves_both_stars(case_dir) else 1
+    if suite == "star":
+        ms_path = case_dir / "inlist_multi_stars_job"
+        if ms_path.is_file() and not (case_dir / "inlist").is_file():
+            return _multi_stars_count(case_dir)
+        if not any(p.is_file() for p in case_dir.glob("inlist*")):
+            raise FileNotFoundError(f"{case_dir}: missing inlist files")
+        return 1
+    if suite == "astero":
+        if not any(p.is_file() for p in case_dir.glob("inlist*")):
+            raise FileNotFoundError(f"{case_dir}: missing inlist files")
+        return 1
+    raise ValueError(f"unknown suite {suite!r} for {case_dir}")
+
+
+def _dump_max_star_id(mesa_dump: pathlib.Path) -> int:
+    """Return the highest star ID in the first active ``RUN`` section."""
+    seen_records = False
+    max_star = 1
+    with mesa_dump.open(encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split(maxsplit=2)
+            tag = parts[0]
+            if tag == "RUN":
+                if seen_records:
+                    break
+                continue
+            if tag in _RECORD_TAGS and len(parts) >= 2 and parts[1].isdigit():
+                seen_records = True
+                max_star = max(max_star, int(parts[1]))
+    return max_star
+
+
+def _stepdump_expected_stars(
+    mesa_dump: pathlib.Path,
+    suite: str = "",
+    case_dir: pathlib.Path | None = None,
+) -> int:
+    """Return expected star count for ``--compare``.
+
+    Validates ``# expected_stars:`` when present and checks it against
+    ``case_dir`` inlists. Falls back to the star IDs in the first active
+    ``RUN`` section plus case inlists only when ``# expected_stars:`` is absent
+    (legacy v2 dumps).
+    """
+    header_stars: int | None = None
+    with mesa_dump.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.startswith("#"):
+                break
+            key, _, val = line[1:].partition(":")
+            if key.strip() == "expected_stars":
+                raw = val.strip()
+                if not raw or not raw.isascii() or not raw.isdigit():
+                    raise ValueError(
+                        f"{mesa_dump}: invalid expected_stars header {raw!r}"
+                    )
+                parsed = int(raw)
+                if parsed < 1 or parsed > _MAX_EXPECTED_STARS:
+                    raise ValueError(
+                        f"{mesa_dump}: expected_stars header {parsed} outside "
+                        f"1..{_MAX_EXPECTED_STARS}"
+                    )
+                if header_stars is not None and header_stars != parsed:
+                    raise ValueError(
+                        f"{mesa_dump}: conflicting expected_stars headers "
+                        f"({header_stars} vs {parsed})"
+                    )
+                header_stars = parsed
+    inlist_stars = (
+        _expected_stars_for_case(case_dir, suite)
+        if case_dir is not None
+        else None
+    )
+    if header_stars is not None:
+        if inlist_stars is not None and header_stars != inlist_stars:
+            raise ValueError(
+                f"{mesa_dump}: expected_stars header ({header_stars}) "
+                f"disagrees with {suite} case inlists ({inlist_stars}) in "
+                f"{case_dir}"
+            )
+        return header_stars
+    stars = _dump_max_star_id(mesa_dump)
+    if inlist_stars is not None:
+        stars = max(stars, inlist_stars)
+    return stars
+
+
 def trace_main(argv: list[str] | None = None) -> int:
     """Execute ``spyres trace star|binary|astero <case>``.
 
@@ -255,20 +448,27 @@ def trace_main(argv: list[str] | None = None) -> int:
     if ns.compare is None and (ns.stage or ns.occurrence):
         parser.error("--stage and --occurrence need --compare")
     eff_mode = runner_paths.resolve_effective_numerics_mode(ns.numerics_mode)
+    case_dir = runner_paths.resolve_case_dir(
+        ns.suite, ns.case, mesa_dir=ns.mesa_dir
+    )
     flex_dump: pathlib.Path | None = None
     if ns.compare is not None:
-        steps, first = _stepdump_window(pathlib.Path(ns.compare))
+        mesa_dump = pathlib.Path(ns.compare)
+        steps, first = _stepdump_window(mesa_dump)
         flex_dump = pathlib.Path(ns.out) / "spyres.stepdump"
         flex_dump.parent.mkdir(parents=True, exist_ok=True)
         flex_dump.unlink(missing_ok=True)
         os.environ["SPYRES_STEPDUMP"] = str(flex_dump)
         os.environ["SPYRES_STEPDUMP_STEPS"] = str(steps)
+        os.environ["SPYRES_STEPDUMP_NSTARS"] = str(
+            _stepdump_expected_stars(mesa_dump, ns.suite, case_dir)
+        )
         if first is not None:
             os.environ["SPYRES_STEPDUMP_FIRST"] = str(first)
         else:
             os.environ.pop("SPYRES_STEPDUMP_FIRST", None)
         stage, occurrence = _stepdump_selectors(
-            pathlib.Path(ns.compare), ns.stage, ns.occurrence
+            mesa_dump, ns.stage, ns.occurrence
         )
         os.environ["SPYRES_STEPDUMP_OCCURRENCE"] = str(occurrence)
         if stage is None:
@@ -281,9 +481,6 @@ def trace_main(argv: list[str] | None = None) -> int:
             # stage stops itself after the window, and the earlier stages
             # must run to their own end, so no cap applies.
             ns.max_steps = steps
-    case_dir = runner_paths.resolve_case_dir(
-        ns.suite, ns.case, mesa_dir=ns.mesa_dir
-    )
     # Without --extras-factory, run the case with its manifest extras, as the
     # harness does, so a traced run matches the campaign run of the case.
     # Under --case-rss-ceilings its memory ceiling is raised to the
