@@ -61,7 +61,7 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 44 | Along-Track `num_zones` and `hb_2M` `mass_conv_core` Manifest Tolerances, A2 Table Upgrades, and `hb_2M` Timeout Budget (`#152`, `#153`, `#155`, `#156`, `#159`) | In force | below |
 | 45 | Sharded CI Jobs, a Non-LTO `ci` Test Profile, and Coverage Off Ordinary Pull Requests | In force | below |
 | 46 | Upstream `real(qp)` Is IEEE-754 `binary128` in Software (`flexmesa_math::Quad`), Not Double-Double | In force | below |
-| 47 | Pull Requests Do Not Carry the Generated Dashboard; `main` Regenerates It; the README View Is Compact | In force | below |
+| 47 | Pull Requests Do Not Carry the Generated Dashboard; `main` Regenerates It; the README View Is Compact | Superseded by decision 107 (pages generated at site build) | [archive](archive/DECISIONS-archive.md) |
 | 48 | Pull-Request CI Runs Only the Job Groups a Change Can Affect; the Gate Smoke Test Uses the Shortest Case | In force | below |
 | 49 | CI Compiles Through `sccache`; Rust Tests in Seven Shards and Python Tests in Five | In force | below |
 | 50 | The TDC Newton Solver Runs on a Translation of `auto_diff_real_tdc`; No Bracket Seed (`#321`) | In force | below |
@@ -119,6 +119,7 @@ Scope and the `v0.1.0` definition are in [`SCOPE.md`](SCOPE.md). Work is tracked
 | 103 | Strict Pass Requires Full-History Bit-Identity and Byte-Equal Declared Artifacts; `tolerance pass` Tracked Separately (`#143`, `#969`) | In force; amends decisions 17, 19, 20, 22, 27, 76, and 81 | below |
 | 104 | `eval_epsnuc_zones_checked` Returns Measured `+0.0` Only for Fresh Active `RSP` Runs and Errors on Unmeasured Paths (`#822`, `#991`) | In force | below |
 | 106 | Project Renamed from FlexMESA to SPYRES (`spyres`) Before `v0.1.0` | In force | below |
+| 107 | Dashboard Pages Are Generated When the Site Is Built; Headline History Lives on the `dashboard-data` Branch (`#1179`) | In force; supersedes decision 47 | below |
 
 ## Pre-audit decisions still in force
 
@@ -682,18 +683,6 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Keep double-double*: not the arithmetic upstream runs.
   - *An external crate (`rug`, `f128`, `softfloat` bindings)*: adds C code or `unsafe`, against `#![forbid(unsafe_code)]`, for about 500 lines of integer arithmetic.
   - *Rust's native `f128`*: not available on the stable toolchain the workspace builds with.
-
-## DECISIONS #47: Pull Requests Do Not Carry the Generated Dashboard; `main` Regenerates It; the README View Is Compact
-
-- **Date**: 2026-11-21
-- **Decision**:
-  1. **No dashboard files in pull requests**: a pull request no longer has to commit `README.md`'s dashboard block, `docs/benchmarks/progress-dashboard.md`, `docs/index.md`'s summary or `benchmarks/dashboard/dashboard.json`. The pull-request and `main` CI jobs run `flexmesa dashboard check --no-outputs`, which validates the port manifest and requires the dashboard to render, without comparing the result with the committed files. The `refresh-dashboard` job in `dashboard.yml` already renders and commits those files on `main` after every merge, and still runs the full comparison after writing them. This amends item 2 of `DECISIONS #24`; the rest of that entry stands.
-  2. **Compact README view**: the README block is badges, one headline sentence, a status chart, a module map and two short tables (`src/flexmesa/testing/_dashboard_readme.py`). The full tables stay on the documentation page. All of it is computed from the same data.
-- **Why**: Every pull request changed the same generated files, so each merge made every other open pull request stale and forced its CI to run again. With several pull requests open this roughly doubled the waiting. The project lead approved the change on 2026-11-21 and asked for a shorter, more visual README dashboard with badges.
-- **Limits**: Between a merge and the bot's refresh commit, the dashboard on `main` describes the previous commit. The refresh no longer waits for the coverage jobs: `refresh-dashboard` runs straight after the merge with the coverage numbers already committed, and `refresh-coverage` updates those numbers in a second commit when the coverage jobs finish, so coverage shown on `main` can be one merge behind for about an hour and a half. A hand edit of a dashboard number in a pull request is not rejected in that pull request, and is overwritten by the next refresh. Other generated files (`notes/audit/case_table.md`, the known-gaps page, the harness baseline) are still committed by the pull request that changes their inputs.
-- **Alternatives Rejected**:
-  - *Keep the byte-exact gate on pull requests*: the cost described above.
-  - *Hand-typed percentages for the README*: against `#174`; every number shown comes from the port manifest, the case table, or the coverage summary.
 
 ## DECISIONS #48: Pull-Request CI Runs Only the Job Groups a Change Can Affect; the Gate Smoke Test Uses the Shortest Case
 
@@ -1416,3 +1405,18 @@ The text of these four entries predates the audit of 2026-11-16. The decisions s
   - *Keeping `FlexMESA` into `v0.1.0` and renaming later*: forces a breaking rename on PyPI, `crates.io`, and DOIs after release.
   - *Maintaining `flexmesa` re-export shims or dual `FLEXMESA_*` env vars pre-`v0.1.0`*: adds dead surface area and duplicate test coverage before any external release exists.
   - *Rebuilding `data-v1` archives to change `FM*` magic bytes*: invalidates every committed table checksum and `.bin` payload for zero functional gain.
+
+## DECISIONS #107: Dashboard Pages Are Generated When the Site Is Built; Headline History Lives on the `dashboard-data` Branch (`#1179`)
+
+- **Date**: 2026-12-06
+- **Decision**:
+  1. **Generated at build, not committed**: an MkDocs hook (`scripts/docs/mkdocs_hooks.py`) renders the progress dashboard, module scorecard, per-case status history, `dashboard.json`, shields.io badge endpoints (`badges/<slug>.json`) and the home-page status summary from the repository during every site build. These files are git-ignored; `spyres dashboard render` and the page scripts write local preview copies only. `spyres dashboard check` validates the manifest and requires the dashboard to render; it has nothing committed to compare.
+  2. **Static README section**: the README keeps a fixed paragraph, a link to the live dashboard and endpoint badges that read the published JSON. The former README view (badges, headline, charts, module map, case table) is the `Overview` section at the top of the dashboard page.
+  3. **Per-merge history on `dashboard-data`**: after each merge `dashboard.yml` appends one headline row to `history.tsv` on the `dashboard-data` branch, which pull requests never touch, and then calls `docs.yml` to deploy the site; `docs.yml` has no push trigger, so each merge deploys once and includes its row. Site builds read the history from `origin/dashboard-data` (a local, git-ignored `benchmarks/dashboard/history.tsv` overrides it for previews) and stop with an error if neither exists.
+  4. **Measured data stays on `main`**: the daily coverage job commits only `coverage_summary.json`, `coverage_commit.txt` and `github_snapshot.json`. Site builds on `main` refresh the GitHub snapshot before rendering, without committing it.
+- **Why**: Under decision 47 the bot committed regenerated pages to `main` after every merge (45 commits in two days), and every open pull request then conflicted on those files and needed a catch-up merge. The project lead asked for the dashboard to update at docs deployment instead (2026-12-05) and chose per-merge history on a separate branch over one row per day.
+- **Limits**: The published site lags a merge by the history job plus one site build. A local strict MkDocs build needs the MESA `26.4.1` test inputs, full git history and the `dashboard-data` branch. The headline history is no longer in `main`'s tree; its previous rows were moved to the new branch unchanged.
+- **Alternatives Rejected**:
+  - *Keep the per-merge bot commit to `main`*: the conflicts described above.
+  - *One history row per day from the nightly job*: loses which merge moved a number.
+  - *Recompute history from git at build time*: builds slow as history grows, and old commits may not render with current code.

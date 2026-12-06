@@ -21,7 +21,7 @@ permissions:
 # Runs on `main` are not serialised as a whole: a workflow-level group made
 # each merge's dashboard refresh wait for the previous merge's coverage jobs
 # (over an hour). Each push gets its own group here, and the jobs below carry
-# their own groups instead (DECISIONS #47).
+# their own groups instead (DECISIONS #47, #107).
 concurrency:
   group: dashboard-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
@@ -237,24 +237,20 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/python_cov.json
 
-  refresh-dashboard:
-    name: Refresh GitHub Snapshot & Progress Dashboard on main
-    # Runs straight after a merge with the coverage numbers already committed;
-    # `refresh-coverage` below updates those when the coverage jobs finish
-    # (DECISIONS #47).
+  record-history:
+    name: Record Headline History on the dashboard-data Branch
+    # The dashboard pages are generated when the site is built and are not
+    # committed (#1179). After each merge this job appends one headline row
+    # to `history.tsv` on the `dashboard-data` branch, which pull requests
+    # never touch, and `deploy-pages` then rebuilds the site.
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      github.actor != 'github-actions[bot]' &&
-      (github.event_name != 'push' ||
-       !startsWith(github.event.head_commit.message, 'chore(dashboard): auto-refresh'))
+      github.actor != 'github-actions[bot]'
     concurrency:
-      group: dashboard-push-to-main
+      group: dashboard-record-history
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      pushed: ${{ steps.push_dash.outputs.pushed }}
-      pushed_sha: ${{ steps.push_dash.outputs.pushed_sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -296,48 +292,39 @@ jobs:
           echo "SPYRES_DATA_DIR=$HOME/.cache/spyres/data" >> "$GITHUB_ENV"
           echo "MESA_DIR=$HOME/.cache/spyres/mesa_test_inputs" >> "$GITHUB_ENV"
 
-      - name: Refresh dashboard onto latest main and push if changed
-        id: push_dash
+      - name: Append this merge's headline row to dashboard-data
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TRIGGER_SHA="$(git rev-parse --short "${{ github.sha }}")"
           DATE_UTC="$(date -u +%Y-%m-%d)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          PUSHED="false"
-          PUSHED_SHA=""
+          EVENT="main merge"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            EVENT="manual refresh"
+          fi
+          DATA_DIR="${{ runner.temp }}/dashboard-data"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Issue and pull-request counts for the row; not committed.
+          PYTHONPATH=src python3 -m spyres.cli dashboard sync-github --repo "${{ github.repository }}"
+          git fetch origin dashboard-data
+          git worktree add --detach "$DATA_DIR" origin/dashboard-data
           for attempt in 1 2 3; do
-            git fetch origin main
-            git checkout -f -B main origin/main
-            PYTHONPATH=src python3 -m spyres.cli dashboard sync-github --repo "${{ github.repository }}"
-            if [ "${{ github.event_name }}" = "push" ]; then
-              PYTHONPATH=src python3 -m spyres.cli dashboard record-history --date-utc "$DATE_UTC" --commit "$TRIGGER_SHA" --event "main merge"
-            fi
-            PYTHONPATH=src python3 -m spyres.cli dashboard render
-            PYTHONPATH=src python3 -m spyres.cli dashboard check
-            PYTHONPATH=src python3 -m spyres.testing.harness.known_gaps_gate --fail-on-imperative-skips
-            # Each case's verdict at each rebaseline, read from the full
-            # history this checkout has (DECISIONS #94).
-            PYTHONPATH=src python3 scripts/docs/render_case_status_history.py
-            PYTHONPATH=src python3 scripts/docs/render_module_scorecard.py
-            PYTHONPATH=src python3 scripts/docs/render_module_scorecard.py --check
-            if [ -z "$(git status --porcelain)" ]; then
-              echo "Dashboard already matches latest main."
+            git -C "$DATA_DIR" fetch origin dashboard-data
+            git -C "$DATA_DIR" checkout -q --detach origin/dashboard-data
+            PYTHONPATH=src python3 -m spyres.cli dashboard record-history \
+              --history-file "$DATA_DIR/history.tsv" \
+              --date-utc "$DATE_UTC" --commit "$TRIGGER_SHA" --event "$EVENT"
+            if [ -z "$(git -C "$DATA_DIR" status --porcelain)" ]; then
+              echo "History already has this row."
               break
             fi
-            git add README.md docs/index.md docs/benchmarks/progress-dashboard.md docs/benchmarks/case-status-history.md docs/benchmarks/module-scorecard.md benchmarks/dashboard/
-            git commit -m "chore(dashboard): auto-refresh generated progress dashboard"
-            if git push origin HEAD:main; then
-              PUSHED="true"
-              PUSHED_SHA="$(git rev-parse HEAD)"
+            git -C "$DATA_DIR" commit -q -am "chore(dashboard): history row for $TRIGGER_SHA"
+            if git -C "$DATA_DIR" push origin HEAD:dashboard-data; then
               break
             fi
-            echo "Non-fast-forward push on attempt $attempt; retrying on updated origin/main..."
+            echo "Non-fast-forward push on attempt $attempt; retrying on updated dashboard-data..."
           done
-          echo "pushed=$PUSHED" >> "$GITHUB_OUTPUT"
-          echo "pushed_sha=$PUSHED_SHA" >> "$GITHUB_OUTPUT"
 
   refresh-coverage:
     name: Refresh Coverage Numbers in the Dashboard on main
@@ -420,17 +407,16 @@ jobs:
             # The commit these numbers measured; the daily gate compares main
             # with it (#345).
             echo "${{ github.sha }}" > benchmarks/dashboard/coverage_commit.txt
-            PYTHONPATH=src python3 -m spyres.cli dashboard render
+            # Measured data only; the pages are generated at site build (#1179).
+            PYTHONPATH=src python3 -m spyres.cli dashboard sync-github --repo "${{ github.repository }}"
             PYTHONPATH=src python3 -m spyres.cli dashboard check
             PYTHONPATH=src python3 -m spyres.testing.harness.known_gaps_gate --fail-on-imperative-skips
-            PYTHONPATH=src python3 scripts/docs/render_module_scorecard.py
-            PYTHONPATH=src python3 scripts/docs/render_module_scorecard.py --check
             if [ -z "$(git status --porcelain)" ]; then
-              echo "Dashboard already matches latest main."
+              echo "Measured data already matches latest main."
               break
             fi
-            git add README.md docs/index.md docs/benchmarks/progress-dashboard.md docs/benchmarks/module-scorecard.md benchmarks/dashboard/
-            git commit -m "chore(dashboard): auto-refresh coverage numbers"
+            git add benchmarks/dashboard/coverage_summary.json benchmarks/dashboard/coverage_commit.txt benchmarks/dashboard/github_snapshot.json
+            git commit -m "chore(dashboard): refresh measured coverage numbers"
             if git push origin HEAD:main; then
               PUSHED="true"
               PUSHED_SHA="$(git rev-parse HEAD)"
@@ -441,13 +427,13 @@ jobs:
           echo "pushed=$PUSHED" >> "$GITHUB_OUTPUT"
           echo "pushed_sha=$PUSHED_SHA" >> "$GITHUB_OUTPUT"
 
-  redeploy-pages:
-    if: needs.refresh-dashboard.outputs.pushed == 'true'
-    needs: refresh-dashboard
+  deploy-pages:
+    # The only post-merge site deploy (docs.yml has no push trigger), so the
+    # published history includes this merge's row.
+    needs: record-history
     uses: ./.github/workflows/docs.yml
     with:
       artifact_name: github-pages-dashboard
-      checkout_ref: ${{ needs.refresh-dashboard.outputs.pushed_sha }}
 
   redeploy-pages-after-coverage:
     if: needs.refresh-coverage.outputs.pushed == 'true'

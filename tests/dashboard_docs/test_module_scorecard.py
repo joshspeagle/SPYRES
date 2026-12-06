@@ -29,14 +29,22 @@ def _load_renderer() -> Any:
     return mod
 
 
-def test_committed_module_scorecard_matches_regeneration() -> None:
-    """Committed `module-scorecard.md` matches deterministic regeneration."""
+def test_module_scorecard_render_is_deterministic(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two renders agree, and the CLI's `--check` accepts its own output.
+
+    The page is generated when the site is built and is not committed
+    (`#1179`), so there is no committed copy to compare with.
+    """
     renderer = _load_renderer()
-    doc_path = REPO_ROOT / _scorecard.SCORECARD_DOC_REL
-    assert doc_path.is_file()
     expected = _scorecard.render_module_scorecard_markdown(REPO_ROOT)
-    assert doc_path.read_text(encoding="utf-8") == expected
-    assert renderer.main(["--repo-root", str(REPO_ROOT), "--check"]) == 0
+    assert expected == _scorecard.render_module_scorecard_markdown(REPO_ROOT)
+    out = tmp_path / "module-scorecard.md"
+    args = ["--repo-root", str(REPO_ROOT), "--output", str(out)]
+    assert renderer.main(args) == 0
+    assert out.read_text(encoding="utf-8") == expected
+    assert renderer.main([*args, "--check"]) == 0
 
 
 def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
@@ -145,9 +153,7 @@ def test_live_scorecard_snapshot_partitions_and_prose_hygiene() -> None:
         if r.rust_lines_total is not None
     )
 
-    text = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
-        encoding="utf-8"
-    )
+    text = _scorecard.render_module_scorecard_markdown(REPO_ROOT)
     assert text.splitlines()[1] == "# Phase B Module Scorecard"
     assert "Verification Scorecard" not in text
     assert "unmapped" not in text.lower()

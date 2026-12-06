@@ -53,6 +53,10 @@ plugins:
             members_order: source
             separate_signature: true
 
+hooks:
+  # Generates the dashboard pages at build time (#1179).
+  - scripts/docs/mkdocs_hooks.py
+
 markdown_extensions:
   - admonition
   - md_in_html

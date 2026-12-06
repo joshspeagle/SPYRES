@@ -5,11 +5,14 @@ executable Python code blocks (`tests/dashboard_docs/test_docs_snippets.py`).
 
 from __future__ import annotations
 
+import functools
 import importlib
+import importlib.util
 import pathlib
 import re
 import sys
 import textwrap
+from typing import Any
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -20,6 +23,24 @@ matplotlib.use("Agg")
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOCS_DIR = REPO_ROOT / "docs"
+HOOKS_PATH = REPO_ROOT / "scripts" / "docs" / "mkdocs_hooks.py"
+
+
+def _load_hooks() -> Any:
+    spec = importlib.util.spec_from_file_location("mkdocs_hooks", HOOKS_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@functools.cache
+def _generated_docs() -> dict[str, str]:
+    """Site files the MkDocs hook generates at build time (`#1179`)."""
+    files, _data = _load_hooks().render_generated_docs(REPO_ROOT)
+    return dict(files)
+
 
 EXPECTED_API_PAGES: tuple[str, ...] = (
     "index.md",
@@ -101,9 +122,12 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
     )
     assert len(nav_entries) >= 53
 
+    generated = _generated_docs()
     for rel_md in nav_entries:
         target_md = DOCS_DIR / rel_md
-        assert target_md.is_file(), f"Missing mkdocs.yml nav file: {rel_md}"
+        assert target_md.is_file() or rel_md in generated, (
+            f"Missing mkdocs.yml nav file: {rel_md}"
+        )
 
     link_pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
     fence_pattern = re.compile(r"```.*?```", flags=re.DOTALL)
@@ -118,7 +142,11 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
             ):
                 continue
             resolved = (md_path.parent / target).resolve()
-            assert resolved.exists(), (
+            in_generated = (
+                resolved.is_relative_to(DOCS_DIR)
+                and resolved.relative_to(DOCS_DIR).as_posix() in generated
+            )
+            assert resolved.exists() or in_generated, (
                 f"Broken relative link in {md_path.relative_to(REPO_ROOT)}: "
                 f"{target!r}"
             )
@@ -269,8 +297,6 @@ def test_docs_writing_structural_gates() -> None:
                 "tolerance-and-discrepancy-ledger.md",
                 "mesa_paper_figures.md",
                 "coverage-map.md",
-                "progress-dashboard.md",
-                "case-status-history.md",
             )
         ),
     ]
@@ -281,6 +307,18 @@ def test_docs_writing_structural_gates() -> None:
             f"User-facing doc leaks DECISIONS reference: "
             f"{path.relative_to(REPO_ROOT)}"
         )
+    # The scorecard page was never in this gate; the other generated pages
+    # were checked as committed files before `#1179`.
+    gated = (
+        "benchmarks/progress-dashboard.md",
+        "benchmarks/case-status-history.md",
+    )
+    for uri in gated:
+        text = _generated_docs()[uri]
+        assert not decisions_re.search(text), (
+            f"Generated site page leaks DECISIONS reference: {uri}"
+        )
+        assert "\u2014" not in text, f"Prose em-dash in generated page {uri}"
 
     zero_copy_re = re.compile(r"zero-copy", flags=re.IGNORECASE)
     for path in [REPO_ROOT / "README.md", *sorted(DOCS_DIR.rglob("*.md"))]:
