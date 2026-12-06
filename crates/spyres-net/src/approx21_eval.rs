@@ -12,9 +12,12 @@ use crate::approx21::{
 use crate::approx21_dfdy::approx21_dfdy;
 use crate::approx21_dydt::approx21_dydt;
 use crate::approx21_eps::{
-    approx21_d_epsneu_dy, approx21_eps_info, approx21_eval_ppii_fraction,
+    approx21_d_epsneu_dy_with_qs, approx21_eps_info_with_qs,
+    approx21_eval_ppii_fraction, Approx21PerReactionRates, Approx21ReactionQs,
 };
-use crate::approx21_special::approx21_special_reactions;
+use crate::approx21_special::{
+    approx21_special_reactions, try_get_qs_rfe56ec_with_tables,
+};
 use crate::derivs_support::NetWorkState;
 use crate::screen::screen_net;
 use crate::types::{
@@ -117,6 +120,10 @@ pub(crate) fn eval_net_approx21_into(
         w.rate_screened.resize(total_r, 0.0);
         w.rate_screened_dt.resize(total_r, 0.0);
         w.rate_screened_drho.resize(total_r, 0.0);
+        w.raw_rate.resize(total_r, 0.0);
+        w.screened_rate.resize(total_r, 0.0);
+        w.eps_nuc_rate.resize(total_r, 0.0);
+        w.eps_neu_rate.resize(total_r, 0.0);
     }
 
     approx21_pa_pg_fractions(
@@ -179,7 +186,7 @@ pub(crate) fn eval_net_approx21_into(
 
     let mut dratdumdy1 = vec![0.0_f64; total_r];
     let mut dratdumdy2 = vec![0.0_f64; total_r];
-    let conv_eps_3a = QCONV * g.reactions[idx.ir3a].std_q;
+    let conv_eps_3a = QCONV * w.reaction_q(g, idx.ir3a)?;
     approx21_special_reactions(
         &idx,
         temp,
@@ -211,8 +218,27 @@ pub(crate) fn eval_net_approx21_into(
         &mut dydt1,
     )?;
 
+    let qs = Approx21ReactionQs::from_caller_tables(
+        g,
+        &w.caller_reaction_qs,
+        &w.caller_reaction_neu_qs,
+    )?;
+    let rfe56ec_qs = try_get_qs_rfe56ec_with_tables(
+        g,
+        &w.caller_reaction_qs,
+        &w.caller_reaction_neu_qs,
+    )?;
+
     let f_ii = approx21_eval_ppii_fraction(&idx, &w.y, &w.rate_screened);
-    let (eps_total, eps_neu_total) = approx21_eps_info(
+    let mut per_rxn = Approx21PerReactionRates {
+        total_r,
+        net_rate_raw: &w.rate_raw,
+        raw_rate: &mut w.raw_rate,
+        screened_rate: &mut w.screened_rate,
+        eps_nuc_rate: &mut w.eps_nuc_rate,
+        eps_neu_rate: &mut w.eps_neu_rate,
+    };
+    let (eps_total, eps_neu_total) = approx21_eps_info_with_qs(
         g,
         &idx,
         &w.y,
@@ -222,6 +248,9 @@ pub(crate) fn eval_net_approx21_into(
         temp,
         true,
         &mut w.direct_eps_nuc_categories,
+        &qs,
+        rfe56ec_qs,
+        Some(&mut per_rxn),
     );
     let eps_nuc = eps_total - eps_neu_total;
 
@@ -280,7 +309,7 @@ pub(crate) fn eval_net_approx21_into(
     )?;
 
     let mut dummy_cats = [0.0_f64; NUM_CATEGORIES];
-    let (deps_total_dt, deps_neu_dt) = approx21_eps_info(
+    let (deps_total_dt, deps_neu_dt) = approx21_eps_info_with_qs(
         g,
         &idx,
         &w.y,
@@ -290,10 +319,13 @@ pub(crate) fn eval_net_approx21_into(
         temp,
         false,
         &mut dummy_cats,
+        &qs,
+        rfe56ec_qs,
+        None,
     );
     let d_eps_nuc_dt = deps_total_dt - deps_neu_dt;
 
-    let (deps_total_drho, deps_neu_drho) = approx21_eps_info(
+    let (deps_total_drho, deps_neu_drho) = approx21_eps_info_with_qs(
         g,
         &idx,
         &w.y,
@@ -303,16 +335,20 @@ pub(crate) fn eval_net_approx21_into(
         temp,
         false,
         &mut dummy_cats,
+        &qs,
+        rfe56ec_qs,
+        None,
     );
     let d_eps_nuc_drho = deps_total_drho - deps_neu_drho;
 
     let mut d_epsneu_dy = vec![0.0_f64; species];
-    approx21_d_epsneu_dy(&idx, &w.y, &w.rate_screened, &mut d_epsneu_dy);
-    if g.reaction_neuqs_factor != 1.0 {
-        for v in &mut d_epsneu_dy {
-            *v *= g.reaction_neuqs_factor;
-        }
-    }
+    approx21_d_epsneu_dy_with_qs(
+        &idx,
+        &w.y,
+        &w.rate_screened,
+        &qs,
+        &mut d_epsneu_dy,
+    );
 
     for (i, &ai) in aion.iter().enumerate() {
         w.direct_d_eps_nuc_dx[i] = (d_epstotal_dy[i] - d_epsneu_dy[i]) / ai;
@@ -328,7 +364,8 @@ pub(crate) fn eval_net_approx21_into(
 }
 
 /// Evaluates `eval_net_approx21_procs` (`net/private/net_eval.f90` lines
-/// 302–440 and 621–672).
+/// 302–440 and 621–672). Note upstream does not forward `symbolic` into
+/// `eval_net_approx21_procs` (`net_eval.f90:218-238`, `#1170` item 1 non-departure).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_net_approx21_procs(
     g: &NetGeneralInfo,

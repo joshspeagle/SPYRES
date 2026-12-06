@@ -7460,15 +7460,15 @@ notes = "Audited under B0-fast-rates-net (#1170): 0 full, 12 partial, 1 N/A, 0 u
 "approx21_rates" = "crates/spyres-net/src/approx21_eval.rs::eval_net_approx21_into"
 "do_clean1" = "crates/spyres-star/src/mesh/remap.rs::clean_up_fractions_slice"
 "do_clean_up_fractions" = "crates/spyres-star/src/mesh/remap.rs::clean_up_fractions_slice"
-"eval_net" = "crates/spyres-net/src/derivs.rs::eval_net+eval_net_result_with_work+eval_net_with_work+eval_net_setup"
+"eval_net" = "crates/spyres-net/src/derivs.rs::eval_net+eval_net_result_with_work_and_qs+eval_net_with_work+eval_net_setup"
 "eval_net_approx21_procs" = "crates/spyres-net/src/approx21_eval.rs::eval_net_approx21_procs+eval_net_approx21_into"
 "get_Qs_rfe56ec" = "crates/spyres-net/src/approx21_qs.rs::get_qs_rfe56ec"
 "get_approx21_eps_info" = "crates/spyres-net/src/approx21_eps.rs::approx21_eps_info"
-"get_rates_with_screening" = "crates/spyres-net/src/derivs.rs::eval_net_setup+eval_net_result_with_work+eval_net_with_work"
+"get_rates_with_screening" = "crates/spyres-net/src/derivs.rs::eval_net_setup+eval_net_result_with_work_and_qs+eval_net_with_work"
 "get_weaklib_rates" = "crates/spyres-net/src/weak_eval.rs::get_weaklib_rates+eval_single_weak_blended"
 "set_molar_abundances" = "crates/spyres-net/src/derivs.rs::eval_net_setup"
-"store_partials" = "crates/spyres-net/src/derivs.rs::eval_net_result_with_work"
-"unpack_for_export" = "crates/spyres-net/src/derivs.rs::eval_net_result_with_work"
+"store_partials" = "crates/spyres-net/src/derivs.rs::eval_net_result_with_work_and_qs"
+"unpack_for_export" = "crates/spyres-net/src/derivs.rs::eval_net_result_with_work_and_qs"
 
 [[files]]
 upstream_path = "net/private/net_initialize.f90"
@@ -11656,8 +11656,8 @@ upstream_lines = 1547
 upstream_sha256 = "f0e4afc3f21cda8eef650aa9a33cf2c1e535bd8bf297929f3c486561f164ecc1"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
-routine_map_partial = ["Bdomain", "Bdomain::clip_so_non_negative", "check1_chem", "edit_lnR", "eval_equations", "force_another_iteration", "inspectB", "set_vars_for_solver", "set_vars_for_solver::set1", "set_xscale_info", "sizeB", "sizequ"]
-notes = "updated for #152: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain, set_vars_for_solver (edit_lnR, min_xa_hard_limit, sum_xa_hard_limit, #252), and check_after_converge"
+routine_map_partial = ["Bdomain", "Bdomain::clip_so_non_negative", "eval_equations", "force_another_iteration", "inspectB", "set_vars_for_solver", "set_vars_for_solver::set1", "set_xscale_info", "sizeB", "sizequ"]
+notes = "updated for #152 & #901: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain, set_solver_vars, set_vars_for_solver (edit_lnR, min_xa_hard_limit, sum_xa_hard_limit, NaN xa clamp, TLIM_BAD_XSUM, #252, #901), and check_after_converge"
 [files.routine_map]
 "Bdomain" = "crates/spyres-star/src/solver/support.rs::apply_bdomain"
 "Bdomain::clip_so_non_negative" = "crates/spyres-star/src/solver/support.rs::clip_so_non_negative"
@@ -11666,6 +11666,7 @@ notes = "updated for #152: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain
 "eval_equations" = "crates/spyres-star/src/hydro/eqns.rs::eval_henyey_equations_into"
 "force_another_iteration" = "crates/spyres-star/src/solver/support.rs::force_another_iteration"
 "inspectB" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
+"set_solver_vars" = "crates/spyres-star/src/solver/support.rs::set_solver_vars"
 "set_vars_for_solver" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_vars_for_solver::set1" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_xscale_info" = "crates/spyres-star/src/hydro/eqns.rs::compute_x_scale_into"
@@ -11680,16 +11681,19 @@ upstream_sha256 = "34d97fd656c01c95f0a5de29c9cd722670c65d5571b8758ae2abe0698031b
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/bcyclic.rs"]
 routine_map_partial = ["bcyclic_factor", "bcyclic_solve", "cycle_onestep", "cycle_rhs", "cycle_solve", "dense_factor", "dense_solve", "dense_solve1"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "updated for #620: added bcyclic_factor_with_options, DGESVX factorization/solve with optional equilibration (FACT='E'/'N'/'F') and DgesvxDiagnostics (min_rcond), verified 0 ULP vs MESA 26.4.1"
 [files.routine_map]
-"bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+solve_block_tridiag_bcyclic"
+"bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+bcyclic_factor_with_options+solve_block_tridiag_bcyclic"
 "bcyclic_solve" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_solve+solve_block_tridiag_bcyclic"
-"cycle_onestep" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+update_even_matrix+normalize_odd_row+update_even_row"
+"cycle_onestep" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+update_even_matrix+normalize_odd_row+update_even_row"
 "cycle_rhs" = "crates/spyres-mtx/src/bcyclic.rs::update_even_rhs+bcyclic_solve+normalize_odd_row+update_even_row"
 "cycle_solve" = "crates/spyres-mtx/src/bcyclic.rs::back_substitute_bcyclic"
-"dense_factor" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix"
-"dense_solve" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix"
-"dense_solve1" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_row+bcyclic_solve"
+"dense_factor" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+factor_with_dgesvx"
+"dense_factor::factor_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::factor_with_dgesvx"
+"dense_solve" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_matrix+normalize_odd_matrix_dgesvx+solve_with_dgesvx"
+"dense_solve1" = "crates/spyres-mtx/src/bcyclic.rs::normalize_odd_row+bcyclic_solve+solve1_with_dgesvx"
+"dense_solve1::solve1_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::solve1_with_dgesvx"
+"dense_solve::solve_with_DGESVX" = "crates/spyres-mtx/src/bcyclic.rs::solve_with_dgesvx"
 
 [[files]]
 upstream_path = "star/private/star_history_def.f90"
@@ -11738,16 +11742,18 @@ upstream_sha256 = "517a4a50c6790c57c4035bcf7d7bd04ad08e610d5d65467e3b3a86fa54e7a
 status = "partial"
 spyres_files = ["crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
 routine_map_partial = ["do_solver", "do_solver::adjust_correction", "do_solver::do_equations", "do_solver::do_solver_work", "do_solver::factor_mtx", "do_solver::set_param_defaults", "do_solver::solve_equ", "do_solver::solve_mtx", "solver"]
-notes = "updated for #152: do_solver_work, adjust_correction (quadratic/cubic backtracking via block_multiply_xa), apply_coeff, retry max_tries schedule, solver_itermin, tiny_corr_coeff_limit, and high-T correction tolerance relaxation"
+notes = "updated for #152 & #620: do_solver_work, adjust_correction (quadratic/cubic backtracking via block_multiply_xa), apply_coeff, retry max_tries schedule, solver_itermin, tiny_corr_coeff_limit, high-T tolerance relaxation, stop_for_bad_nums, get_message, oops, DGESVX options, other_after_solver_setmatrix, and other_solver_monitor"
 [files.routine_map]
 "do_solver" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
 "do_solver::adjust_correction" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step+next_line_search_alam"
 "do_solver::apply_coeff" = "crates/spyres-star/src/solver/henyey.rs::apply_coeff"
-"do_solver::do_equations" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
+"do_solver::do_equations" = "crates/spyres-star/src/solver/henyey.rs::do_solver_equations+solve_henyey_step"
 "do_solver::do_solver_work" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
 "do_solver::eval_f" = "crates/spyres-star/src/solver/henyey.rs::eval_f"
 "do_solver::eval_slope" = "crates/spyres-star/src/solver/henyey.rs::eval_slope"
 "do_solver::factor_mtx" = "crates/spyres-star/src/solver/henyey.rs::solve_linear_henyey_system"
+"do_solver::get_message" = "crates/spyres-star/src/solver/henyey.rs::get_message"
+"do_solver::oops" = "crates/spyres-star/src/solver/henyey.rs::oops"
 "do_solver::set_param_defaults" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step+compute_corr_coeff"
 "do_solver::solve_equ" = "crates/spyres-star/src/solver/henyey.rs::solve_linear_henyey_system"
 "do_solver::solve_mtx" = "crates/spyres-star/src/solver/henyey.rs::solve_linear_henyey_system"

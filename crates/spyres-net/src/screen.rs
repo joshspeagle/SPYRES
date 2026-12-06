@@ -15,22 +15,40 @@ use crate::types::{
 };
 
 /// Initializes cached `(A, Z)` screening parameters for every reaction in `g`
-/// (`make_screening_tables` in `net/private/net_screen.f90`).
-pub fn init_screening_tables(g: &mut NetGeneralInfo) {
+/// (`make_screening_tables` / `screen_net(..., init=.true., ...)` in
+/// `net/private/net_screen.f90:36-123`).
+///
+/// # Errors
+/// Returns [`NetError`] if any reaction has `id == 0` or references an
+/// unknown nuclide ID.
+pub fn try_init_screening_tables(
+    g: &mut NetGeneralInfo,
+) -> Result<(), NetError> {
     let nuclides = NuclideCatalog::builtin_ref();
+    let req_nuclide = |cid: usize| {
+        nuclides
+            .get_by_id(cid)
+            .ok_or_else(|| NetError::InvalidReactionOrIso(format!("id={cid}")))
+    };
     for i in 0..g.num_reactions {
+        if g.reactions[i].id == 0 {
+            return Err(NetError::InvalidReactionOrIso(format!(
+                "reaction '{}' has id=0 in make_screening_tables (net/private/net_screen.f90:88)",
+                g.reactions[i].name
+            )));
+        }
         let sinfo = g.reactions[i].screening_isos;
         if sinfo[2] > 0 {
-            init_screen_triple(
+            try_init_screen_triple(
                 nuclides,
                 &mut g.screen_params[i],
                 sinfo[0] as usize,
                 sinfo[1] as usize,
                 sinfo[2] as usize,
-            );
+            )?;
         } else if sinfo[1] > 0 {
-            let e1 = nuclides.get_by_id(sinfo[0] as usize).unwrap();
-            let e2 = nuclides.get_by_id(sinfo[1] as usize).unwrap();
+            let e1 = req_nuclide(sinfo[0] as usize)?;
+            let e2 = req_nuclide(sinfo[1] as usize)?;
             g.screen_params[i] = init_az_info(
                 e1.z_plus_n as f64,
                 e1.z as f64,
@@ -39,21 +57,41 @@ pub fn init_screening_tables(g: &mut NetGeneralInfo) {
             );
         }
     }
+    Ok(())
 }
 
-fn init_screen_triple(
+/// Initializes cached `(A, Z)` screening parameters for every reaction in `g`
+/// (`make_screening_tables` in `net/private/net_screen.f90`).
+///
+/// Prefer [`try_init_screening_tables`] when propagating invalid nuclide/reaction
+/// errors cleanly.
+///
+/// # Panics
+/// Panics if a reaction references an unknown nuclide ID or has `id == 0`.
+pub fn init_screening_tables(g: &mut NetGeneralInfo) {
+    if let Err(err) = try_init_screening_tables(g) {
+        panic!("init_screening_tables: {err}");
+    }
+}
+
+fn try_init_screen_triple(
     nuclides: &NuclideCatalog,
     slot: &mut ScreenPairParams,
     mut i1: usize,
     mut i2: usize,
     mut i3: usize,
-) {
-    let mut e1 = nuclides.get_by_id(i1).unwrap();
-    let mut e2 = nuclides.get_by_id(i2).unwrap();
-    let mut e3 = nuclides.get_by_id(i3).unwrap();
+) -> Result<(), NetError> {
+    let req_nuclide = |cid: usize| {
+        nuclides
+            .get_by_id(cid)
+            .ok_or_else(|| NetError::InvalidReactionOrIso(format!("id={cid}")))
+    };
+    let mut e1 = req_nuclide(i1)?;
+    let mut e2 = req_nuclide(i2)?;
+    let mut e3 = req_nuclide(i3)?;
     if e2.z == 0 {
         if e1.z == 0 {
-            return;
+            return Ok(());
         }
         std::mem::swap(&mut i1, &mut i2);
         std::mem::swap(&mut e1, &mut e2);
@@ -70,9 +108,10 @@ fn init_screen_triple(
     let z3 = e3.z as f64;
     *slot = init_az_info(a2, z2, a3, z3);
     if z1 == 0.0 {
-        return;
+        return Ok(());
     }
     *slot = init_az_info(a1, z1, a2 + a3, z2 + z3);
+    Ok(())
 }
 
 #[must_use]
@@ -163,7 +202,18 @@ pub fn screen_net<'s>(
         sc: sc.as_ref(),
     };
     let nuclides = NuclideCatalog::builtin_ref();
+    let req_nuclide = |cid: usize| {
+        nuclides
+            .get_by_id(cid)
+            .ok_or_else(|| NetError::InvalidReactionOrIso(format!("id={cid}")))
+    };
     for i in 0..g.num_reactions {
+        if g.reactions[i].id == 0 {
+            return Err(NetError::InvalidReactionOrIso(format!(
+                "reaction '{}' has id=0 in screen_net (net/private/net_screen.f90:88)",
+                g.reactions[i].name
+            )));
+        }
         let sinfo = g.reactions[i].screening_isos;
         if sinfo[2] > 0 {
             let sc = eval_screen_triple(
@@ -186,8 +236,8 @@ pub fn screen_net<'s>(
                 rate_screened_drho,
             );
         } else if sinfo[1] > 0 {
-            let e1 = nuclides.get_by_id(sinfo[0] as usize).unwrap();
-            let e2 = nuclides.get_by_id(sinfo[1] as usize).unwrap();
+            let e1 = req_nuclide(sinfo[0] as usize)?;
+            let e2 = req_nuclide(sinfo[1] as usize)?;
             let sc = eval_screening_pair(
                 g,
                 i,
@@ -227,7 +277,8 @@ pub fn screen_net<'s>(
         rate_screened_drho,
     )?;
 
-    if log_t < g.log_tcut_lim || log_t <= g.log_tcut_lo {
+    let nrattab = crate::rate_cache::global_logttab().len();
+    if nrattab > 1 && (log_t < g.log_tcut_lim || log_t <= g.log_tcut_lo) {
         if log_t <= g.log_tcut_lo {
             for i in 0..g.num_reactions {
                 if g.weak_reaction_index[i] > 0 {
@@ -240,6 +291,8 @@ pub fn screen_net<'s>(
         } else {
             let mut tfactor =
                 (log_t - g.log_tcut_lo) / (g.log_tcut_lim - g.log_tcut_lo);
+            // Reproduces upstream `Tfactor` overwrite before `sinpi(Tfactor*Tfactor)`
+            // (`net/private/net_screen.f90:142-143`; deferred `#1228`).
             tfactor = 0.5 * (1.0 - cospi(tfactor * tfactor));
             let dtfactordt = 0.5 * PI * sinpi(tfactor * tfactor) * 2.0
                 / ((g.log_tcut_lim - g.log_tcut_lo) * temp * LN10);
@@ -258,6 +311,8 @@ pub fn screen_net<'s>(
     Ok(())
 }
 
+// Note: 0-based `i: usize` in `screen_net` satisfies `i < g.num_reactions`,
+// corresponding to valid 1-based `i > 0` in `net_screen.f90:212`.
 #[allow(clippy::too_many_arguments)]
 fn set_rate_screening(
     i: usize,
@@ -285,12 +340,23 @@ fn eval_screen_triple(
     mut i3: usize,
     ctx: &PairContext<'_, '_>,
 ) -> Result<ScreenEval, NetError> {
-    let mut e1 = nuclides.get_by_id(i1).unwrap();
-    let mut e2 = nuclides.get_by_id(i2).unwrap();
-    let mut e3 = nuclides.get_by_id(i3).unwrap();
+    let req_nuclide = |cid: usize| {
+        nuclides
+            .get_by_id(cid)
+            .ok_or_else(|| NetError::InvalidReactionOrIso(format!("id={cid}")))
+    };
+    let mut e1 = req_nuclide(i1)?;
+    let mut e2 = req_nuclide(i2)?;
+    let mut e3 = req_nuclide(i3)?;
     if e2.z == 0 {
         if e1.z == 0 {
-            return Ok(ScreenEval::UNSCREENED);
+            // Upstream `net/private/net_screen.f90:270` (`#1228`) returns early
+            // without assigning `rate_screened(i)` for `n + n + A`, leaving the
+            // caller array unset (DECISIONS #43).
+            return Err(NetError::IntegrationError(format!(
+                "eval_screen_triple: unset rate_screened for n + n + A reaction '{}' (DECISIONS #43; deferred #1228)",
+                g.reactions[jscr].name
+            )));
         }
         std::mem::swap(&mut i1, &mut i2);
         std::mem::swap(&mut e1, &mut e2);
@@ -365,6 +431,8 @@ fn eval_screening_pair(
                 || cid1 == ICO57
                 || cid2 == ICO55
                 || cid2 == ICO57
+                // Reproduces upstream duplicate `cid2 == ih2` branch condition
+                // (`net/private/net_screen.f90:189`; deferred `#1228`).
                 || cid2 == IH2)
         {
             return Ok(ScreenEval::UNSCREENED);

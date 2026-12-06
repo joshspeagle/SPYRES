@@ -488,6 +488,11 @@ pub struct StarControls {
     /// `do_struct_burn_mix` (`use_other_before_struct_burn_mix`,
     /// `star/private/struct_burn_mix.f90:64-67`).
     pub use_other_before_struct_burn_mix: bool,
+    /// Enable custom `other_solver_monitor` hook at the end of each Newton
+    /// iteration (`use_other_solver_monitor`,
+    /// `star/private/star_solver.f90:597-607`).
+    #[serde(default)]
+    pub use_other_solver_monitor: bool,
     /// Enable custom `other_wind` hook (`use_other_wind`).
     pub use_other_wind: bool,
     /// Enable custom `other_adjust_mdot` hook (`use_other_adjust_mdot`).
@@ -945,6 +950,22 @@ pub struct StarControls {
     /// (`absolute_cumulative_energy_err`, `star/defaults/controls.defaults:11629`, `true` default).
     #[serde(default = "default_true")]
     pub absolute_cumulative_energy_err: bool,
+    /// Hard-abort via fatal error on bad numbers (`NaN` or infinity) in the solver
+    /// (`stop_for_bad_nums`, `star/defaults/controls.defaults:11494`, `false` default).
+    #[serde(default)]
+    pub stop_for_bad_nums: bool,
+    /// Use LAPACK `DGESVX` instead of `my_getf2`/`my_getrs` inside `bcyclic`
+    /// (`use_DGESVX_in_bcyclic`, `star/defaults/controls.defaults:9004`, `false` default).
+    #[serde(default)]
+    pub use_dgesvx_in_bcyclic: bool,
+    /// Equilibrate dense blocks (`FACT = 'E'`) in `DGESVX` (`use_equilibration_in_DGESVX`,
+    /// `star/defaults/controls.defaults:9005`, `false` default).
+    #[serde(default)]
+    pub use_equilibration_in_dgesvx: bool,
+    /// Track minimum reciprocal condition number from `DGESVX` (`report_min_rcond_from_DGESXV`,
+    /// `star/defaults/controls.defaults:9006`, `false` default).
+    #[serde(default)]
+    pub report_min_rcond_from_dgesxv: bool,
     /// Overshooting, predictive mixing, premixing, wind, `eps_mdot`, and mesh controls.
     pub mix_wind: crate::controls::mix_wind::MixWindControls,
     /// Core-boundary thresholds, extended stopping criteria, and timestep limits.

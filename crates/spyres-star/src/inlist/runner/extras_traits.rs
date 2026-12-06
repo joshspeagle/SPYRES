@@ -347,6 +347,30 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional hook installed onto `model.aux.other_momentum`
+    /// (`other_momentum`, `star/private/hydro_vars.f90:249-256`).
+    fn other_momentum_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional hook installed onto `model.aux.other_after_solver_setmatrix`
+    /// (`other_after_solver_setmatrix`, `star/private/star_solver.f90:718`).
+    fn other_after_solver_setmatrix_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherAfterSolverSetmatrixHandle> {
+        None
+    }
+
+    /// Optional hook installed onto `model.aux.other_solver_monitor`
+    /// (`other_solver_monitor`, `star/private/star_solver.f90:597-607`).
+    fn other_solver_monitor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherSolverMonitorHandle> {
+        None
+    }
+
     /// Optional custom mesh spacing functions handle installed onto
     /// `model.aux.other_mesh_functions` (`other_mesh_functions` in
     /// `star/other/other_mesh_functions.f90`).
@@ -409,6 +433,15 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_before_struct_burn_mix_handle() {
         model.aux.other_before_struct_burn_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_momentum_handle() {
+        model.aux.other_momentum = Some(handle);
+    }
+    if let Some(handle) = extras.other_after_solver_setmatrix_handle() {
+        model.aux.other_after_solver_setmatrix = Some(handle);
+    }
+    if let Some(handle) = extras.other_solver_monitor_handle() {
+        model.aux.other_solver_monitor = Some(handle);
     }
 }
 

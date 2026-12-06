@@ -74,13 +74,18 @@ pub mod work_state;
 pub use approx21::{
     approx21_pa_pg_fractions, approx21_weak_rates, Approx21Indices,
 };
+pub use approx21_eps::{
+    approx21_d_epsneu_dy_with_qs, approx21_eps_info, try_approx21_eps_info,
+};
 pub use approx21_eval::eval_net_approx21_procs;
+pub use approx21_qs::{std_reaction_qs_tables, try_global_approx21_qs};
 pub use burn::{
     burn_1_zone, Burn1ZoneInput, Burn1ZoneOutput,
     Burn1ZoneOutput as OneZoneBurnResult,
 };
 pub use burn_const_density::{
-    burn_1_zone_const_density, BurnConstDensityInput, BurnConstDensityOutput,
+    burn_1_zone_const_density, burn_1_zone_const_density_with_qs,
+    BurnConstDensityInput, BurnConstDensityOutput,
     BurnConstDensityOutput as OneZoneBurnConstDensityResult,
 };
 pub use burn_const_p::{
@@ -88,13 +93,16 @@ pub use burn_const_p::{
     BurnConstPOutput as OneZoneBurnConstPResult,
 };
 pub use derivs::{
-    eval_net, eval_net_with_work, get_derivs, with_thread_local_work,
+    eval_net, eval_net_with_qs, eval_net_with_work, eval_net_with_work_and_qs,
+    get_derivs, with_thread_local_work,
 };
 pub use derivs_support::{NetWorkOutputs, NetWorkState};
 pub use initialize::{global_logttab, global_ttab};
 pub use parser::{builtin_net_files, ParsedNetDef};
 pub use reaction_synth::synthesize_reaction_info;
-pub use screen::{init_screening_tables, screen_net};
+pub use screen::{
+    init_screening_tables, screen_net, try_init_screening_tables,
+};
 pub use spyres_math::Quad;
 pub use types::{
     NetError, NetEvalResult, NetGeneralInfo, ReaclibKind, ReactionKind,
@@ -157,6 +165,86 @@ pub fn net_get<'s>(
         g.use_suzuki_weak_rates,
         false,
     )
+}
+
+/// Result returned by [`net_get_with_qs`], adding per-reaction resolved $Q$,
+/// $Q_{\nu}$, and `from_weaklib` provenance (`net/public/net_lib.f90:878-961`,
+/// `net/private/net_eval.f90:173-188`).
+#[derive(Debug, Clone)]
+pub struct NetEvalWithQsResult {
+    /// Standard [`NetEvalResult`] outputs (`eps_nuc`, `dxdt`, derivatives, rates).
+    pub eval: NetEvalResult,
+    /// Actual total $Q$ used for each reaction in `g` (`[num_reactions]`).
+    pub actual_qs: Vec<f64>,
+    /// Actual neutrino $Q_{\nu}$ used for each reaction in `g` (`[num_reactions]`).
+    pub actual_neu_qs: Vec<f64>,
+    /// Whether each reaction took its Q values from `weakreactions.tables` (`[num_reactions]`).
+    pub from_weaklib: Vec<bool>,
+}
+
+/// Evaluates a single-zone network with explicit caller `reaction_qs` and
+/// `reaction_neu_qs` arrays and returns the actual per-reaction Q provenance
+/// (`net_get_with_Qs` in `net/public/net_lib.f90:878-961`, `#731`).
+///
+/// # Errors
+/// Returns [`NetError`] if composition, Q-table indexing, or rate evaluation fails.
+pub fn net_get_with_qs<'s>(
+    g: &NetGeneralInfo,
+    skip_jacobian: bool,
+    x: &[f64],
+    temp: f64,
+    log_t: f64,
+    rho: f64,
+    log_rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    ye: f64,
+    eta: f64,
+    d_eta_dlnt: f64,
+    d_eta_dlnrho: f64,
+    rate_factors: &[f64],
+    weak_rate_factor: f64,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+    screening: impl Into<Screening<'s>>,
+) -> Result<NetEvalWithQsResult, NetError> {
+    let screening: Screening<'s> = screening.into();
+    let mut w = NetWorkState::new(g);
+    let eval = derivs::eval_net_result_with_work_and_qs(
+        g,
+        &mut w,
+        false,
+        skip_jacobian,
+        x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        z2bar,
+        ye,
+        eta,
+        d_eta_dlnt,
+        d_eta_dlnrho,
+        rate_factors,
+        weak_rate_factor,
+        reaction_qs,
+        reaction_neu_qs,
+        screening,
+        g.use_3a_fl87,
+        g.use_suzuki_weak_rates,
+        false,
+    )?;
+    let (actual_qs, actual_neu_qs, from_weaklib) =
+        derivs::collect_actual_qs(g, &w)?;
+    Ok(NetEvalWithQsResult {
+        eval,
+        actual_qs,
+        actual_neu_qs,
+        from_weaklib,
+    })
 }
 
 /// Evaluates the symbolic sparsity pattern of the mass-fraction Jacobian

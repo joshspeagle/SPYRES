@@ -1,11 +1,11 @@
 {
- "claims": 535,
- "claims_verified": 522,
+ "claims": 543,
+ "claims_verified": 530,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 389,
+ "routines_claimed": 397,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
@@ -272,6 +272,14 @@
   "star/private/rsp_step.f90::calc_Hp_face",
   "star/private/rsp_step.f90::calc_Lc",
   "star/private/solve_omega_mix.f90::do_solve_omega_mix",
+  "star/private/solver_support.f90::check1_chem",
+  "star/private/solver_support.f90::edit_lnR",
+  "star/private/solver_support.f90::set_solver_vars",
+  "star/private/solver_support.f90::set_vars_for_solver",
+  "star/private/solver_support.f90::set_vars_for_solver::set1",
+  "star/private/star_bcyclic.f90::bcyclic_factor",
+  "star/private/star_bcyclic.f90::bcyclic_solve",
+  "star/private/star_bcyclic.f90::dense_solve1",
   "star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV",
   "star/private/winds.f90::do_set_mdot",
   "star/private/winds.f90::eval_rlo_wind",

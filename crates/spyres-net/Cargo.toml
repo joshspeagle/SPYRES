@@ -11,6 +11,7 @@ repository.workspace = true
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
 spyres-utils = { path = "../spyres-utils" }
+spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-interp1d = { path = "../spyres-interp1d" }
 spyres-mtx = { path = "../spyres-mtx" }
 spyres-num = { path = "../spyres-num" }

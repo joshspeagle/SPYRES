@@ -18,7 +18,7 @@ use spyres_rates::ScreeningMode;
 use spyres_utils::is_bad;
 
 use crate::burn_stepper::netint;
-use crate::derivs::{eval_net_with_work, with_thread_local_work};
+use crate::derivs::{eval_net_with_work_and_qs, with_thread_local_work};
 use crate::derivs_support::NetWorkOutputs;
 use crate::types::{NetError, NetGeneralInfo, NUM_RVS};
 use spyres_math::Quad;
@@ -286,29 +286,32 @@ pub fn burn_1_zone(
 
         let dxdt_only = dfdy_out.is_none();
         let (cats, eps_neu_total) = with_thread_local_work(g, |w| {
-            let (_eps_nuc, _deps_dt, _deps_drho, eps_neu) = eval_net_with_work(
-                g,
-                w,
-                &mut buf.dydt_buf,
-                dxdt_only,
-                &buf.x_buf,
-                temp,
-                lg_t,
-                rho,
-                lg_rho,
-                comp.abar,
-                comp.zbar,
-                comp.z2bar,
-                comp.ye,
-                eta,
-                d_eta_dlnt,
-                d_eta_dlnrho,
-                input.rate_factors,
-                input.weak_rate_factor,
-                input.screening_mode,
-                g.use_3a_fl87,
-                g.use_suzuki_weak_rates,
-            )?;
+            let (_eps_nuc, _deps_dt, _deps_drho, eps_neu) =
+                eval_net_with_work_and_qs(
+                    g,
+                    w,
+                    &mut buf.dydt_buf,
+                    dxdt_only,
+                    &buf.x_buf,
+                    temp,
+                    lg_t,
+                    rho,
+                    lg_rho,
+                    comp.abar,
+                    comp.zbar,
+                    comp.z2bar,
+                    comp.ye,
+                    eta,
+                    d_eta_dlnt,
+                    d_eta_dlnrho,
+                    input.rate_factors,
+                    input.weak_rate_factor,
+                    input.reaction_qs,
+                    input.reaction_neu_qs,
+                    input.screening_mode,
+                    g.use_3a_fl87,
+                    g.use_suzuki_weak_rates,
+                )?;
             let cats = match w.outputs() {
                 NetWorkOutputs::DirectCgs {
                     eps_nuc_categories,

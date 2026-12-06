@@ -75,6 +75,8 @@ pub(super) fn model_scalar_copy_to_buf(
             why_tlim,
             solver_skip_global_corr_coeff_limit,
             solver_first_try_of_step,
+            residual_norm,
+            max_residual,
             adjust_j_q,
             tau_base,
             teff
@@ -127,6 +129,8 @@ pub(super) fn model_scalar_copy_from_buf(
             why_tlim,
             solver_skip_global_corr_coeff_limit,
             solver_first_try_of_step,
+            residual_norm,
+            max_residual,
             adjust_j_q,
             tau_base,
             teff

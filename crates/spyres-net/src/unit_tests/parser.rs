@@ -110,3 +110,36 @@ fn net_tokens_follow_upstream_token() {
         vec![NetToken::Name("x".repeat(NET_TOKEN_LEN))]
     );
 }
+
+#[test]
+fn test_do_approx21_rejects_uppercase_and_whitespace() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    assert!(ParsedNetDef::parse_from_name("approx21.net").is_ok());
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("spyres_net_approx21_{stamp}"));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("upper.net"), "approx21(CR60)\n").expect("write");
+    std::fs::write(dir.join("space_tab.net"), "approx21(' cr60')\n")
+        .expect("write");
+    std::fs::write(dir.join("trail_space.net"), "approx21('cr60  ')\n")
+        .expect("write");
+
+    assert!(
+        ParsedNetDef::parse_from_name_or_dir("upper.net", Some(&dir)).is_err()
+    );
+    assert!(
+        ParsedNetDef::parse_from_name_or_dir("space_tab.net", Some(&dir))
+            .is_err()
+    );
+    // Single-quoted approx21('cr60  ') yields Quoted token, so use Name token test on upper
+    let err = ParsedNetDef::parse_from_name_or_dir("upper.net", Some(&dir))
+        .unwrap_err();
+    assert!(err.to_string().contains("CR60"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

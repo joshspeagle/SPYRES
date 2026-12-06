@@ -2,6 +2,8 @@
 //! Compound reaction branch weighting (`set_combo_screen_rates` and
 //! `rate_for_pg_pa_branches` in `net/private/net_screen.f90:314-558`).
 
+use spyres_rates::RatesCatalog;
+
 use crate::types::{NetError, NetGeneralInfo, IH1};
 
 const ALPHA_AP_BRANCHES: [(&str, &str, &str, &str); 10] = [
@@ -141,7 +143,7 @@ pub(crate) fn set_combo_screen_rates(
             rate_screened,
             rate_screened_dt,
             rate_screened_drho,
-        );
+        )?;
     }
     if rtab("rn14_to_o16") != 0 {
         rate_for_pg_pa_branches(
@@ -156,7 +158,7 @@ pub(crate) fn set_combo_screen_rates(
             rate_screened,
             rate_screened_dt,
             rate_screened_drho,
-        );
+        )?;
     }
     if rtab("r1616ppa") != 0 {
         rate_for_pg_pa_branches(
@@ -171,7 +173,7 @@ pub(crate) fn set_combo_screen_rates(
             rate_screened,
             rate_screened_dt,
             rate_screened_drho,
-        );
+        )?;
     }
     if rtab("r1616ppg") != 0 {
         rate_for_pg_pa_branches(
@@ -186,52 +188,118 @@ pub(crate) fn set_combo_screen_rates(
             rate_screened,
             rate_screened_dt,
             rate_screened_drho,
-        );
+        )?;
     }
 
+    let rates_cat = RatesCatalog::builtin();
+    let global_id =
+        |name: &str| rates_cat.reaction_id_by_name(name).unwrap_or(0);
+
     for (start, pg, pa, with_pg) in ALPHA_AP_BRANCHES {
-        let ir_with_pg = rtab(with_pg);
-        if ir_with_pg != 0 {
-            rate_for_pg_pa_branches(
-                rtab(start),
-                rtab(pg),
-                rtab(pa),
-                ir_with_pg,
-                0,
-                rate_raw,
-                rate_raw_dt,
-                rate_raw_drho,
-                rate_screened,
-                rate_screened_dt,
-                rate_screened_drho,
-            );
-        }
+        rate_for_alpha_ap(
+            g,
+            global_id(start),
+            rtab(start),
+            rtab(pg),
+            rtab(pa),
+            rtab(with_pg),
+            rate_raw,
+            rate_raw_dt,
+            rate_raw_drho,
+            rate_screened,
+            rate_screened_dt,
+            rate_screened_drho,
+        )?;
     }
 
     for (start, pg, pa, with_pa) in ALPHA_GP_BRANCHES {
-        let ir_with_pa = rtab(with_pa);
-        if ir_with_pa != 0 {
-            rate_for_pg_pa_branches(
-                rtab(start),
-                rtab(pg),
-                rtab(pa),
-                0,
-                ir_with_pa,
-                rate_raw,
-                rate_raw_dt,
-                rate_raw_drho,
-                rate_screened,
-                rate_screened_dt,
-                rate_screened_drho,
-            );
-        }
+        rate_for_alpha_gp(
+            g,
+            global_id(start),
+            rtab(start),
+            rtab(pg),
+            rtab(pa),
+            rtab(with_pa),
+            rate_raw,
+            rate_raw_dt,
+            rate_raw_drho,
+            rate_screened,
+            rate_screened_dt,
+            rate_screened_drho,
+        )?;
     }
 
     Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn rate_for_pg_pa_branches(
+fn rate_for_alpha_ap(
+    _g: &NetGeneralInfo,
+    ir_start_global: usize,
+    rtab_start: usize,
+    rtab_pg: usize,
+    rtab_pa: usize,
+    rtab_with_pg: usize,
+    rate_raw: &[f64],
+    rate_raw_dt: &[f64],
+    rate_raw_drho: &[f64],
+    rate_screened: &mut [f64],
+    rate_screened_dt: &mut [f64],
+    rate_screened_drho: &mut [f64],
+) -> Result<(), NetError> {
+    if ir_start_global == 0 || rtab_with_pg == 0 {
+        return Ok(());
+    }
+    rate_for_pg_pa_branches(
+        rtab_start,
+        rtab_pg,
+        rtab_pa,
+        rtab_with_pg,
+        0,
+        rate_raw,
+        rate_raw_dt,
+        rate_raw_drho,
+        rate_screened,
+        rate_screened_dt,
+        rate_screened_drho,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rate_for_alpha_gp(
+    _g: &NetGeneralInfo,
+    ir_start_global: usize,
+    rtab_start: usize,
+    rtab_pg: usize,
+    rtab_pa: usize,
+    rtab_with_pa: usize,
+    rate_raw: &[f64],
+    rate_raw_dt: &[f64],
+    rate_raw_drho: &[f64],
+    rate_screened: &mut [f64],
+    rate_screened_dt: &mut [f64],
+    rate_screened_drho: &mut [f64],
+) -> Result<(), NetError> {
+    if ir_start_global == 0 || rtab_with_pa == 0 {
+        return Ok(());
+    }
+    rate_for_pg_pa_branches(
+        rtab_start,
+        rtab_pg,
+        rtab_pa,
+        0,
+        rtab_with_pa,
+        rate_raw,
+        rate_raw_dt,
+        rate_raw_drho,
+        rate_screened,
+        rate_screened_dt,
+        rate_screened_drho,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rate_for_pg_pa_branches(
     ir_start: usize,
     irpg: usize,
     irpa: usize,
@@ -243,7 +311,25 @@ fn rate_for_pg_pa_branches(
     rate_screened: &mut [f64],
     rate_screened_dt: &mut [f64],
     rate_screened_drho: &mut [f64],
-) {
+) -> Result<(), NetError> {
+    if ir_start == 0 {
+        return Err(NetError::MissingReaction(
+            "rate_for_pg_pa_branches: ir_start == 0 (net/private/net_screen.f90:500)"
+                .to_string(),
+        ));
+    }
+    if irpg == 0 {
+        return Err(NetError::MissingReaction(
+            "rate_for_pg_pa_branches: irpg == 0 (net/private/net_screen.f90:509)"
+                .to_string(),
+        ));
+    }
+    if irpa == 0 {
+        return Err(NetError::MissingReaction(
+            "rate_for_pg_pa_branches: irpa == 0 (net/private/net_screen.f90:516)"
+                .to_string(),
+        ));
+    }
     let mut pg_raw_rate = rate_raw[irpg - 1];
     let mut pa_raw_rate = rate_raw[irpa - 1];
     if pg_raw_rate + pa_raw_rate < 1.0e-99 {
@@ -278,4 +364,5 @@ fn rate_for_pg_pa_branches(
         rate_screened_drho[ir_with_pa - 1] =
             r * d_pa_frac_drho + drdd * pa_frac;
     }
+    Ok(())
 }
