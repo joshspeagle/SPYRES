@@ -6,8 +6,11 @@
 //! (`star/private/hydro_riemann.f90:72-290` and
 //! `star/private/hydro_energy.f90:582-847`).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::FOUR_PI;
+use spyres_utils::is_bad;
 
+use crate::controls::StarError;
 use crate::hydro::eqns::HenyeySystem;
 use crate::hydro::momentum::{eval_p_theta, get_area_info_opt_time_center};
 use crate::hydro::riemann_ad::calc_ptot_cell_ad;
@@ -17,17 +20,52 @@ use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_V_00, I_V_M1, I_V_P1};
 /// Evaluates the cell-centered Lagrangian momentum residual `do1_dudt_eqn`
 /// (`star/private/hydro_riemann.f90:72-290`) for zone `k` (`k == 0` uses
 /// `p_surf_opt`; interior zones `k >= 1` use `p_face_ad[k]`).
-pub fn do1_riemann_momentum_eqn(
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `use_other_momentum`,
+/// `use_other_momentum_implicit`, or `use_mass_corrections` is active
+/// (`hydro_riemann.f90:100-105`), or if start-of-step/Riemann face arrays are
+/// shorter than `nz`. Returns [`StarError::MicrophysicsError`] if the computed
+/// residual is non-finite (`hydro_riemann.f90:174-176`).
+pub fn try_do1_riemann_momentum_eqn(
     model: &StarModel,
     k: usize,
     p_surf_opt: Option<StarAdOrder1>,
     sys: &mut HenyeySystem,
-) {
+) -> Result<(), StarError> {
+    if model.controls.use_other_momentum {
+        return Err(StarError::InvalidInput(String::from(
+            "Riemann dudt does not support use_other_momentum (star/private/hydro_riemann.f90:100-101)",
+        )));
+    }
+    if model.controls.use_other_momentum_implicit {
+        return Err(StarError::InvalidInput(String::from(
+            "Riemann dudt does not support use_other_momentum_implicit (star/private/hydro_riemann.f90:102-103)",
+        )));
+    }
+    if model.controls.use_mass_corrections {
+        return Err(StarError::InvalidInput(String::from(
+            "Riemann dudt does not support use_mass_corrections (star/private/hydro_riemann.f90:104-105)",
+        )));
+    }
     if k == 0 && p_surf_opt.is_none() {
-        return;
+        return Ok(());
     }
     let nz = model.nz;
-    let dt = if model.dt > 0.0 { model.dt } else { 1.0e-30 };
+    if model.u_start.len() < nz
+        || model.energy_start.len() < nz
+        || model.aux.csound_start.len() < nz
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "try_do1_riemann_momentum_eqn: u_start, energy_start, and csound_start must cover nz zones",
+        )));
+    }
+    if (k > 0 || k + 1 < nz) && model.aux.p_face_ad.len() < nz {
+        return Err(StarError::InvalidInput(String::from(
+            "try_do1_riemann_momentum_eqn: p_face_ad must cover nz zones",
+        )));
+    }
+    let dt = model.dt;
 
     let (area_00, inv_r2_00) = get_area_info_opt_time_center(model, k);
     let (area_p1, inv_r2_p1) = if k + 1 < nz {
@@ -38,24 +76,17 @@ pub fn do1_riemann_momentum_eqn(
     };
 
     let p_out = if k == 0 {
-        p_surf_opt.unwrap_or_else(|| model.ln_peos_surf_ad.exp())
+        p_surf_opt.ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "try_do1_riemann_momentum_eqn: k == 0 requires P_surf_ad",
+            ))
+        })?
     } else {
-        model
-            .aux
-            .p_face_ad
-            .get(k)
-            .copied()
-            .unwrap_or_else(|| model.ln_peos_ad[k].exp())
+        model.aux.p_face_ad[k]
     };
     let flux_out = p_out * area_00;
     let flux_in = if k + 1 < nz {
-        let p_in = model
-            .aux
-            .p_face_ad
-            .get(k + 1)
-            .copied()
-            .unwrap_or_else(|| model.ln_peos_ad[k + 1].exp())
-            .shift_p1();
+        let p_in = model.aux.p_face_ad[k + 1].shift_p1();
         p_in * area_p1
     } else {
         StarAdOrder1::ZERO
@@ -103,11 +134,7 @@ pub fn do1_riemann_momentum_eqn(
 
     let diffusion_source = rti_diffusion_source(model, k);
 
-    let dm_k = if model.dm[k] == 0.0 {
-        1.0e-30
-    } else {
-        model.dm[k]
-    };
+    let dm_k = model.dm[k];
     let mut sum_ad = flux_in - flux_out
         + geometry_source
         + gravity_source
@@ -122,7 +149,7 @@ pub fn do1_riemann_momentum_eqn(
     }
     let dudt_expected = sum_ad / dm_k;
 
-    let u_start_k = model.u_start.get(k).copied().unwrap_or(model.u[k]);
+    let u_start_k = model.u_start[k];
     // `dudt_actual_ad%val = s% dxh_u(k)/dt`,
     // `dudt_actual_ad%d1Array(i_v_00) = 1d0/dt` (`hydro_riemann.f90:166-168`):
     // the accumulated solver correction, not `u - u_start`, which rounds
@@ -134,31 +161,37 @@ pub fn do1_riemann_momentum_eqn(
     dudt_actual.val = model.aux.dxh_u[k] / dt;
     dudt_actual.d1[I_V_00] = 1.0 / dt;
 
-    let e_start_k = model
-        .energy_start
-        .get(k)
-        .copied()
-        .unwrap_or(model.energy[k]);
-    let ie_plus_ke_raw = e_start_k + 0.5 * u_start_k * u_start_k;
-    let ie_plus_ke = if ie_plus_ke_raw > 0.0 {
-        ie_plus_ke_raw
-    } else {
-        1.0
-    };
-    let cs_start_k = model
-        .aux
-        .csound_start
-        .get(k)
-        .copied()
-        .filter(|&c| c > 0.0)
-        .unwrap_or(model.csound[k]);
-    let mut scal = dt * u_start_k.abs().max(cs_start_k) / ie_plus_ke;
+    let e_start_k = model.energy_start[k];
+    let ie_plus_ke = e_start_k + 0.5 * u_start_k * u_start_k;
+    let cs_start_k = model.aux.csound_start[k];
+    let mut scal = dt * f_max_mesa(u_start_k.abs(), cs_start_k) / ie_plus_ke;
     if k == 0 {
         scal *= 1.0e-2;
     }
 
     let resid = (dudt_expected - dudt_actual) * scal;
-    sys.save_eqn_residual(&model.layout, k, model.layout.i_dv_dt, &resid);
+    let i_equ = model.layout.i_dv_dt;
+    sys.equ[k * sys.nvar + i_equ] = resid.val;
+    if is_bad(resid.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "do1_dudt_eqn: bad residual ({}) at zone {k} (star/private/hydro_riemann.f90:174-176)",
+            resid.val
+        )));
+    }
+    sys.save_eqn_residual(&model.layout, k, i_equ, &resid);
+    Ok(())
+}
+
+/// Evaluates [`try_do1_riemann_momentum_eqn`], panicking if validation fails or
+/// the residual is non-finite.
+pub fn do1_riemann_momentum_eqn(
+    model: &StarModel,
+    k: usize,
+    p_surf_opt: Option<StarAdOrder1>,
+    sys: &mut HenyeySystem,
+) {
+    try_do1_riemann_momentum_eqn(model, k, p_surf_opt, sys)
+        .expect("do1_riemann_momentum_eqn");
 }
 
 pub(crate) fn eval1_work_u_flag_ad(
@@ -166,30 +199,19 @@ pub(crate) fn eval1_work_u_flag_ad(
     f_idx: usize,
 ) -> StarAdOrder1 {
     if f_idx >= model.nz {
-        let p_in = model.peos_start.last().copied().unwrap_or(0.0);
+        let p_in = model.peos_start[model.nz - 1];
         // `star/private/hydro_energy.f90:643`:
         // `pi4*pow2(s% r_center)*s% Peos_start(nz)*s% v_center`.
         return StarAdOrder1::constant(
             FOUR_PI * spyres_math::pow2(model.r_center) * p_in * model.v_center,
         );
     }
-    let using_v_tc =
-        model.controls.using_velocity_time_centering && model.dt > 0.0;
+    let using_v_tc = model.controls.using_velocity_time_centering;
     let (area_f, _) = get_area_info_opt_time_center(model, f_idx);
 
-    let uf_ad = model
-        .aux
-        .u_face_ad
-        .get(f_idx)
-        .copied()
-        .unwrap_or_else(|| StarAdOrder1::variable(model.u[f_idx], I_V_00));
+    let uf_ad = model.aux.u_face_ad[f_idx];
     let u_face_tc = if using_v_tc {
-        let uf_s = model
-            .aux
-            .u_face_start
-            .get(f_idx)
-            .copied()
-            .unwrap_or(uf_ad.val);
+        let uf_s = model.aux.u_face_start[f_idx];
         (uf_ad + uf_s) * 0.5
     } else {
         uf_ad
@@ -200,18 +222,8 @@ pub(crate) fn eval1_work_u_flag_ad(
     } else {
         1.0
     };
-    let pf_ad = model
-        .aux
-        .p_face_ad
-        .get(f_idx)
-        .copied()
-        .unwrap_or_else(|| model.ln_peos_ad[f_idx].exp());
-    let pf_s = model
-        .aux
-        .p_face_start
-        .get(f_idx)
-        .copied()
-        .unwrap_or(pf_ad.val);
+    let pf_ad = model.aux.p_face_ad[f_idx];
+    let pf_s = model.aux.p_face_start[f_idx];
     let p_face_tc = pf_ad * p_theta + pf_s * (1.0 - p_theta);
 
     area_f * u_face_tc * p_face_tc
@@ -237,7 +249,7 @@ pub fn eval_u_flag_total_energy_rates_ad(
     } else {
         eval1_work_u_flag_ad(model, model.nz)
     };
-    let dwork_dm = (work_00 - work_p1) / model.dm[k].max(1.0e-30);
+    let dwork_dm = (work_00 - work_p1) / model.dm[k];
 
     dwork_dm + dke_dt + dpe_dt + de_dt
 }

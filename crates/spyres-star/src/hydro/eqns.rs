@@ -9,6 +9,7 @@
 //! `(nz, nvar, nvar)` using 3-cell stencil forward-mode automatic
 //! differentiation ([`StarAdOrder1`]).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::PI;
 use spyres_utils::is_bad;
 
@@ -17,9 +18,11 @@ pub use crate::hydro::energy::do1_energy_eqn;
 use crate::hydro::eps_grav::eval_eps_grav;
 pub use crate::hydro::momentum::{
     do1_momentum_eqn, do1_radius_eqn, eval_surf_momentum_bc_pressure_ad,
-    has_surf_momentum_bc,
+    has_surf_momentum_bc, try_do1_momentum_eqn,
 };
-pub use crate::hydro::temperature::do1_temperature_eqn;
+pub use crate::hydro::temperature::{
+    do1_temperature_eqn, try_do1_temperature_eqn,
+};
 use crate::hydro::vars::set_hydro_vars;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
@@ -118,18 +121,10 @@ impl HenyeySystem {
         }
     }
 
-    /// Stores `equ[k, i_equ] = resid.val` and unpacks the 3-cell stencil
-    /// [`StarAdOrder1`] partials into `lblk`, `dblk`, and `ublk`
-    /// (`save_eqn_residual_info` in `star/private/star_utils.f90:1603-1614`).
-    pub fn save_eqn_residual(
-        &mut self,
+    fn stencil_slots(
         layout: &VarLayout,
-        k: usize,
-        i_equ: usize,
-        resid: &StarAdOrder1,
-    ) {
-        self.equ[k * self.nvar + i_equ] = resid.val;
-        let slots = [
+    ) -> [(Option<usize>, usize, usize, usize); 8] {
+        [
             (Some(layout.i_lnd), I_LND_M1, I_LND_00, I_LND_P1),
             (Some(layout.i_lnt), I_LNT_M1, I_LNT_00, I_LNT_P1),
             (Some(layout.i_lnr), I_LNR_M1, I_LNR_00, I_LNR_P1),
@@ -144,8 +139,20 @@ impl HenyeySystem {
                 I_W_DIV_WC_00,
                 I_W_DIV_WC_P1,
             ),
-        ];
-        for (j_opt, m1_slot, d0_slot, p1_slot) in slots {
+        ]
+    }
+
+    /// Unpacks the 3-cell stencil [`StarAdOrder1`] partials into `lblk`, `dblk`,
+    /// and `ublk` without writing `equ`
+    /// (`save_eqn_residual_info` in `star/private/star_utils.f90:1603-1614`).
+    pub fn save_eqn_partials(
+        &mut self,
+        layout: &VarLayout,
+        k: usize,
+        i_equ: usize,
+        resid: &StarAdOrder1,
+    ) {
+        for (j_opt, m1_slot, d0_slot, p1_slot) in Self::stencil_slots(layout) {
             if let Some(j_var) = j_opt {
                 self.add_stencil_partials(
                     k,
@@ -157,6 +164,65 @@ impl HenyeySystem {
                 );
             }
         }
+    }
+
+    /// Stores `equ[k, i_equ] = resid.val`, unpacks 3-cell stencil partials into
+    /// `lblk`, `dblk`, and `ublk`, and enforces `store_partials` non-finite
+    /// partial checks (`star/private/star_utils.f90:1672-1713`).
+    pub(crate) fn save_eqn_residual_checked(
+        &mut self,
+        model: &StarModel,
+        k: usize,
+        i_equ: usize,
+        resid: &StarAdOrder1,
+        site: &str,
+    ) -> Result<(), StarError> {
+        self.save_eqn_residual(&model.layout, k, i_equ, resid);
+        let mut first_bad: Option<String> = None;
+        for (j_opt, m1_slot, d0_slot, p1_slot) in
+            Self::stencil_slots(&model.layout)
+        {
+            let Some(j_var) = j_opt else { continue };
+            for (active, dequ, kind) in [
+                (k > 0, resid.d1[m1_slot], "d_dm1"),
+                (true, resid.d1[d0_slot], "d_d00"),
+                (k + 1 < self.nz, resid.d1[p1_slot], "d_dp1"),
+            ] {
+                if active && is_bad(dequ) {
+                    let detail = format!(
+                        "{site} {kind} col {j_var} at zone {k}: {dequ}"
+                    );
+                    if model.controls.stop_for_bad_nums {
+                        return Err(
+                            crate::solver::support::fatal_bad_num_error(
+                                "store_partials",
+                                detail,
+                            ),
+                        );
+                    }
+                    first_bad.get_or_insert(detail);
+                }
+            }
+        }
+        match first_bad {
+            Some(detail) => Err(StarError::MicrophysicsError(format!(
+                "store_partials: bad {detail}"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// Stores `equ[k, i_equ] = resid.val` and unpacks the 3-cell stencil
+    /// [`StarAdOrder1`] partials into `lblk`, `dblk`, and `ublk`.
+    pub fn save_eqn_residual(
+        &mut self,
+        layout: &VarLayout,
+        k: usize,
+        i_equ: usize,
+        resid: &StarAdOrder1,
+    ) {
+        self.equ[k * self.nvar + i_equ] = resid.val;
+        self.save_eqn_partials(layout, k, i_equ, resid);
     }
 }
 
@@ -179,21 +245,21 @@ pub fn compute_x_scale_into(
         let lnt_s = model.ln_t_start[k].abs();
         let lnr_s = model.ln_r_start[k].abs();
         let lum_s = model.lum_start[k].abs();
-        x_scale[base + layout.i_lnd] = lnd_s.max(1.0);
-        x_scale[base + layout.i_lnt] = lnt_s.max(1.0);
-        x_scale[base + layout.i_lnr] = lnr_s.max(1.0);
-        x_scale[base + layout.i_lum] = lum_s.max(1.0);
+        x_scale[base + layout.i_lnd] = f_max_mesa(lnd_s, 1.0);
+        x_scale[base + layout.i_lnt] = f_max_mesa(lnt_s, 1.0);
+        x_scale[base + layout.i_lnr] = f_max_mesa(lnr_s, 1.0);
+        x_scale[base + layout.i_lum] = f_max_mesa(lum_s, 1.0);
         if let Some(iv) = layout.i_v {
             let v_s = model.v_start[k].abs();
-            x_scale[base + iv] = v_s.max(1.0);
+            x_scale[base + iv] = f_max_mesa(v_s, 1.0);
         }
         if let Some(iu) = layout.i_u {
             let u_s = model.u_start[k].abs();
-            x_scale[base + iu] = u_s.max(1.0);
+            x_scale[base + iu] = f_max_mesa(u_s, 1.0);
         }
         if let Some(iw) = layout.i_w {
             let w_s = model.aux.rsp.w_start[k].abs();
-            x_scale[base + iw] = w_s.max(1.0);
+            x_scale[base + iw] = f_max_mesa(w_s, 1.0);
         }
         if let Some(ihp) = layout.i_hp {
             let hp = model
@@ -204,13 +270,13 @@ pub fn compute_x_scale_into(
                     model.aux.rsp.hp_face.get(k).copied().unwrap_or(1.0)
                 })
                 .abs();
-            x_scale[base + ihp] = hp.max(1.0);
+            x_scale[base + ihp] = f_max_mesa(hp, 1.0);
         }
         // `max(xscale_min, abs(xh_start(i_alpha_RTI,k)))`, with `xh_start`
         // unclamped (`star/private/solver_support.f90:58-64`).
         if let Some(ia) = layout.i_alpha_rti {
             let a_s = model.xh_start[k * layout.nvar_hydro + ia].abs();
-            x_scale[base + ia] = a_s.max(1.0);
+            x_scale[base + ia] = f_max_mesa(a_s, 1.0);
         }
         // `x_scale = max(xscale_min, abs(xh_start))` with `xscale_min = 1`
         // (`star/private/solver_support.f90:58-64`).
@@ -223,18 +289,16 @@ pub fn compute_x_scale_into(
                     model.aux.w_div_wc.get(k).copied().unwrap_or(0.0)
                 })
                 .abs();
-            x_scale[base + iwc] = w_s.max(1.0);
+            x_scale[base + iwc] = f_max_mesa(w_s, 1.0);
         }
         if include_chem {
+            // `max(s% xa_scale, s% xa_start(j, k))` (`solver_support.f90:66`,
+            // `solver_support.o:0xb3b0-0xb3be`: `movsd` + `maxsd` without `abs()`).
             let xa_min = model.controls.xa_scale;
             for j in 0..model.species {
                 let ivar = layout.chem_var_index(j);
-                let xa_s = model
-                    .xa_start
-                    .get(k * model.species + j)
-                    .copied()
-                    .unwrap_or_else(|| model.xa[k * model.species + j]);
-                x_scale[base + ivar] = xa_s.max(xa_min);
+                let xa_s = model.xa_start[k * model.species + j];
+                x_scale[base + ivar] = f_max_mesa(xa_s, xa_min);
             }
         }
     }
@@ -447,15 +511,7 @@ fn wrap_surf_bc(
 /// `x%d1Array*Heaviside(x%val - 1)` with `Heaviside(0) = 0.5`
 /// (`auto_diff/private/support_functions.f90:59-68`).
 fn max_one_ad(x: StarAdOrder1) -> StarAdOrder1 {
-    if x.val < 1.0 {
-        return StarAdOrder1::ONE;
-    }
-    let heaviside = if x.val == 1.0 { 0.5 } else { 1.0 };
-    let mut out = StarAdOrder1::constant(x.val);
-    for (o, d) in out.d1.iter_mut().zip(x.d1.iter()) {
-        *o = *d * heaviside;
-    }
-    out
+    StarAdOrder1::max_real_self(1.0, x)
 }
 
 /// `set_momentum_BC` (`star/private/hydro_eqns.f90:1070-1081`): the surface
@@ -463,17 +519,26 @@ fn max_one_ad(x: StarAdOrder1) -> StarAdOrder1 {
 /// `dv/dt` momentum equation otherwise, both with the surface pressure of
 /// the outer boundary condition in force
 /// ([`eval_surf_momentum_bc_pressure_ad`]).
-fn set_momentum_bc(model: &StarModel, sys: &mut HenyeySystem) {
+fn set_momentum_bc(
+    model: &mut StarModel,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
     if model.controls.u_flag {
         let p_surf = eval_surf_momentum_bc_pressure_ad(model);
-        crate::hydro::riemann_ad::do1_riemann_momentum_eqn(
+        crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
             model,
             0,
             Some(p_surf),
             sys,
-        );
+        )
     } else {
-        do1_momentum_eqn(model, 0, sys);
+        try_do1_momentum_eqn(model, 0, sys)?;
+        if model.aux.dvdt_drag.len() < model.nz {
+            model.aux.dvdt_drag.resize(model.nz, 0.0);
+        }
+        model.aux.dvdt_drag[0] =
+            crate::hydro::momentum::dvdt_drag_value(model, 0);
+        Ok(())
     }
 }
 
@@ -490,8 +555,8 @@ fn set_compression_bc(
             "use_compression_outer_BC needs at least two cells: upstream reads cell 2 (star/private/hydro_eqns.f90:1093-1095; DECISIONS #43)",
         )));
     }
-    let rho_1 = StarAdOrder1::variable(model.lnd[0], I_LND_00).exp();
-    let rho_2 = StarAdOrder1::variable(model.lnd[1], I_LND_P1).exp();
+    let rho_1 = crate::hydro::momentum::wrap_d_00(model, 0);
+    let rho_2 = crate::hydro::momentum::wrap_d_p1(model, 0);
     // `wrap_dxh_lnd(s, k)` (`auto_diff_support.f90:350-357`): value
     // `dxh_lnd(k)`, unit derivative with respect to `lnd(k)`.
     let dlnd_1 = StarAdOrder1::variable(model.aux.dxh_lnd[0], I_LND_00);
@@ -552,19 +617,20 @@ fn set_fixed_vsurf_outer_bc(
 /// [`StarError::MicrophysicsError`] for non-finite boundary values, where
 /// upstream calls `mesa_error` (`:870-887`, `:1026-1031`).
 pub fn do_surf_bc_eqns(
-    model: &StarModel,
+    model: &mut StarModel,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
     if model.nz == 0 {
         return Ok(());
     }
-    let c = &model.controls;
     let mut need_p_surf = false;
-    if c.use_compression_outer_bc {
+    if model.controls.use_compression_outer_bc {
         set_compression_bc(model, sys)?;
-    } else if c.use_zero_pgas_outer_bc || c.use_fixed_psurf_outer_bc {
-        set_momentum_bc(model, sys);
-    } else if c.use_fixed_vsurf_outer_bc {
+    } else if model.controls.use_zero_pgas_outer_bc
+        || model.controls.use_fixed_psurf_outer_bc
+    {
+        set_momentum_bc(model, sys)?;
+    } else if model.controls.use_fixed_vsurf_outer_bc {
         set_fixed_vsurf_outer_bc(model, sys)?;
     } else {
         need_p_surf = true;
@@ -572,7 +638,8 @@ pub fn do_surf_bc_eqns(
 
     // `star/private/hydro_eqns.f90:773-779`; `do_equL` always holds because
     // the layout assigns `i_equ_l` within `nvar`.
-    let need_t_surf = !(c.rsp2_flag || c.use_rsp_l_eqn_outer_bc);
+    let need_t_surf =
+        !(model.controls.rsp2_flag || model.controls.use_rsp_l_eqn_outer_bc);
 
     let bc = get_pt_bc_ad(model);
     // `star/private/hydro_eqns.f90:870-887`.
@@ -590,8 +657,8 @@ pub fn do_surf_bc_eqns(
     }
 
     if need_p_surf {
-        if c.use_momentum_outer_bc {
-            set_momentum_bc(model, sys);
+        if model.controls.use_momentum_outer_bc {
+            set_momentum_bc(model, sys)?;
         } else {
             // `set_Psurf_BC` (`hydro_eqns.f90:1045-1067`).
             let ln_p1 = model.ln_peos_ad[0];
@@ -608,7 +675,7 @@ pub fn do_surf_bc_eqns(
     // With RSP2 the cell-1 `equL` row is the RSP2 luminosity equation only
     // when `RSP2_use_L_eqn_at_surface` (`hydro_eqns.f90:250-251`); otherwise
     // upstream never sets `equ(i_equL, 1)`.
-    if c.rsp2_flag && !c.rsp2.use_l_eqn_at_surface {
+    if model.controls.rsp2_flag && !model.controls.rsp2.use_l_eqn_at_surface {
         return Err(StarError::InvalidInput(String::from(
             "RSP2_flag with RSP2_use_L_eqn_at_surface = .false.: upstream never sets equ(i_equL,1) (star/private/hydro_eqns.f90:250-251, 773-779; DECISIONS #43)",
         )));
@@ -628,26 +695,32 @@ pub fn do_surf_bc_eqns(
     Ok(())
 }
 
-/// Coupled nuclear burning and diffusive mixing equations for cell `k`
-/// (`do1_chem_eqns` in `star/private/hydro_chem_eqns.f90:50-222`).
+/// Fallible coupled nuclear burning and diffusive mixing equations for cell
+/// `k` (`do1_chem_eqns` in `star/private/hydro_chem_eqns.f90:50-222`).
 ///
-/// Combines start-of-step Lagrangian diffusive mixing $\sigma_k$ across faces
-/// `k` and `k + 1` (gated by `do_mix` and `mix_factor`) with the
-/// reaction-network abundance rates $\dot{X}_{\mathrm{nuc},j,k}$ and their
-/// partial derivatives with respect to $(\ln\rho_k, \ln T_k, X_{m,k})$ (gated
-/// by `do_burn`, `dxdt_nuc_factor`, and `!doing_op_split_burn`).
-pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+/// Matches upstream `hydro_chem_eqns.f90:114, 157`: the residual gates `dxdt_nuc`
+/// on `do_burn && !doing_op_split_burn` while the Jacobian gates `d_dxdt_nuc_*`
+/// terms on `do_burn` alone (because `net.f90:160-164` leaves `d_dxdt_nuc_*`
+/// untouched for `op_split_burn` zones).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `xa_sub_xa_start` or `xa_start` has a
+/// length incompatible with `xa`, or if `stop_for_bad_nums` aborts fatally on a
+/// non-finite residual (`star/private/hydro_chem_eqns.f90:137-151`).
+pub fn try_do1_chem_eqns(
+    model: &StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
-    let dt = model.dt.max(1.0e-30);
-    let dm_k = model.dm[k].max(1.0e-30);
+    let dt = model.dt;
+    let dm_k = model.dm[k];
 
     let t_start_k = spyres_math::exp(model.ln_t_start[k]);
     let doing_op_split_burn = model.controls.op_split_burn
         && t_start_k >= model.controls.op_split_burn_min_t;
-    let active_burn = model.controls.do_burn
-        && model.controls.dxdt_nuc_factor != 0.0
-        && !doing_op_split_burn;
+    let active_burn_val = model.controls.do_burn && !doing_op_split_burn;
 
     let sig_00 = if model.controls.do_mix && k > 0 {
         model.sig[k]
@@ -671,8 +744,23 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
     let d_dxdt_mix_dxm1 = -dflux00_dxm1 / dm_k;
     let d_dxdt_mix_dxp1 = dfluxp1_dxp1 / dm_k;
 
-    let has_dx = model.xa_sub_xa_start.len() == model.xa.len()
-        && model.xa_start.len() == model.xa.len();
+    if !model.xa_sub_xa_start.is_empty()
+        && model.xa_sub_xa_start.len() != model.xa.len()
+    {
+        return Err(StarError::InvalidInput(format!(
+            "do1_chem_eqns: xa_sub_xa_start len {} != xa len {}",
+            model.xa_sub_xa_start.len(),
+            model.xa.len()
+        )));
+    }
+    let has_dx = model.xa_sub_xa_start.len() == model.xa.len();
+    if !has_dx && model.xa_start.len() != model.xa.len() {
+        return Err(StarError::InvalidInput(format!(
+            "do1_chem_eqns: xa_start len {} != xa len {}",
+            model.xa_start.len(),
+            model.xa.len()
+        )));
+    }
 
     for j in 0..species {
         let kj = k * species + j;
@@ -680,11 +768,8 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
         let i_equ = i_var;
         let nuc_base = k * species * species + j * species;
         let x_scale_kj = sys.x_scale[k * sys.nvar + i_var];
-        let eqn_scale = model
-            .controls
-            .min_chem_eqn_scale
-            .max(x_scale_kj / dt)
-            .max(1.0e-30);
+        let eqn_scale =
+            f_max_mesa(x_scale_kj / dt, model.controls.min_chem_eqn_scale);
 
         let x_00 = model.xa[kj];
         let f_00 = if k > 0 {
@@ -698,29 +783,44 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
             0.0
         };
         let dxdt_mix = (f_00 - f_p1) / dm_k;
-        let dxdt_nuc = if active_burn { model.dxdt_nuc[kj] } else { 0.0 };
+        let dxdt_nuc = if active_burn_val {
+            model.dxdt_nuc[kj]
+        } else {
+            0.0
+        };
         let dxdt_actual = if has_dx {
             model.xa_sub_xa_start[kj]
         } else {
             model.xa[kj] - model.xa_start[kj]
         } / dt;
-        sys.equ[k * sys.nvar + i_equ] =
-            (dxdt_mix + dxdt_nuc - dxdt_actual) / eqn_scale;
+        let residual = (dxdt_mix + dxdt_nuc - dxdt_actual) / eqn_scale;
+        sys.equ[k * sys.nvar + i_equ] = residual;
+        if is_bad(residual) && model.controls.stop_for_bad_nums {
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "do1_chem_eqns",
+                format!(
+                    "bad residual ({residual}) at zone {k}, species {j} \
+                     (star/private/hydro_chem_eqns.f90:137-151)"
+                ),
+            ));
+        }
 
         // Partials in upstream order (`star/private/hydro_chem_eqns.f90`,
-        // `do1_chem_eqns`): `e00(i, i, -1d0/eqn_scale/dt)`, then the burning
-        // partials, then the mixing partials.
+        // `do1_chem_eqns`, where `checking = .false.` at `:72`):
+        // `e00(i, i, -1d0/eqn_scale/dt)`, then the burning partials, then the
+        // mixing partials.
         sys.add_partial(k, i_equ, k, i_var, -1.0 / eqn_scale / dt);
 
-        if active_burn {
+        if model.controls.do_burn {
             for m in 0..species {
                 let d_nuc = model.d_dxdt_nuc_dx[nuc_base + m];
+                let dequ = d_nuc / eqn_scale;
                 sys.add_partial(
                     k,
                     i_equ,
                     k,
                     model.layout.chem_var_index(m),
-                    d_nuc / eqn_scale,
+                    dequ,
                 );
             }
             sys.add_partial(
@@ -740,27 +840,30 @@ pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
         }
 
         if model.controls.do_mix {
-            sys.add_partial(k, i_equ, k, i_var, d_dxdt_mix_dx00 / eqn_scale);
+            let dequ00 = d_dxdt_mix_dx00 / eqn_scale;
+            sys.add_partial(k, i_equ, k, i_var, dequ00);
             if k > 0 {
-                sys.add_partial(
-                    k,
-                    i_equ,
-                    k - 1,
-                    i_var,
-                    d_dxdt_mix_dxm1 / eqn_scale,
-                );
+                let dequm1 = d_dxdt_mix_dxm1 / eqn_scale;
+                sys.add_partial(k, i_equ, k - 1, i_var, dequm1);
             }
             if k + 1 < nz {
-                sys.add_partial(
-                    k,
-                    i_equ,
-                    k + 1,
-                    i_var,
-                    d_dxdt_mix_dxp1 / eqn_scale,
-                );
+                let dequp1 = d_dxdt_mix_dxp1 / eqn_scale;
+                sys.add_partial(k, i_equ, k + 1, i_var, dequp1);
             }
         }
     }
+    Ok(())
+}
+
+/// Coupled nuclear burning and diffusive mixing equations for cell `k`
+/// (`do1_chem_eqns` in `star/private/hydro_chem_eqns.f90:50-222`).
+///
+/// Combines start-of-step Lagrangian diffusive mixing $\sigma_k$ across faces
+/// `k` and `k + 1` (gated by `do_mix` and `mix_factor`) with the
+/// reaction-network abundance rates $\dot{X}_{\mathrm{nuc},j,k}$ and their
+/// partial derivatives with respect to $(\ln\rho_k, \ln T_k, X_{m,k})$.
+pub fn do1_chem_eqns(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+    try_do1_chem_eqns(model, k, sys).expect("do1_chem_eqns");
 }
 
 /// Rejects the switches that `eval_equations` honours and this port does not
@@ -820,11 +923,13 @@ pub(crate) fn check_start_of_step_arrays(
     let rti = layout.i_alpha_rti.is_some();
     let aux = &model.aux;
     let nvh = layout.nvar_hydro.max(1);
-    let checks: [(&str, usize, bool); 22] = [
+    let checks: [(&str, usize, bool); 23] = [
         ("lnd_start", model.lnd_start.len(), true),
         ("ln_t_start", model.ln_t_start.len(), true),
         ("ln_r_start", model.ln_r_start.len(), true),
         ("lum_start", model.lum_start.len(), true),
+        ("peos_start", model.peos_start.len(), true),
+        ("energy_start", model.energy_start.len(), true),
         ("mlt_vc_old", model.aux.mlt_vc_old.len(), true),
         (
             "v_start",
@@ -844,7 +949,6 @@ pub(crate) fn check_start_of_step_arrays(
         ("ptrb_start", rsp.ptrb_start.len(), c.rsp2_flag),
         ("csound_start_rsp", rsp.csound_start_rsp.len(), c.rsp2_flag),
         ("lt_start", rsp.lt_start.len(), c.rsp2_flag),
-        ("energy_start", model.energy_start.len(), c.rsp2_flag),
         // `do1_dalpha_RTI_dt_eqn` (`hydro_alpha_rti_eqns.f90:66-154`).
         ("rho_start", aux.rho_start.len(), rti),
         ("r_start", aux.r_start.len(), rti),
@@ -925,17 +1029,17 @@ pub fn assemble_henyey_system(
         // (`star/private/hydro_eqns.f90:176`: `if (k > 1)`).
         if k > 0 {
             if model.controls.u_flag {
-                crate::hydro::riemann_ad::do1_riemann_momentum_eqn(
+                crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
                     model, k, None, sys,
-                );
+                )?;
             } else {
-                do1_momentum_eqn(model, k, sys);
+                try_do1_momentum_eqn(model, k, sys)?;
                 model.aux.dvdt_drag[k] =
                     crate::hydro::momentum::dvdt_drag_value(model, k);
             }
         }
         if !model.controls.rsp2_flag {
-            do1_temperature_eqn(model, k, sys);
+            try_do1_temperature_eqn(model, k, sys)?;
         }
         let ergs_k = crate::hydro::energy::do1_energy_eqn_with_ergs_error(
             model,
@@ -973,7 +1077,7 @@ pub fn assemble_henyey_system(
             crate::hydro::rotation::do1_w_div_wc_eqn(model, k, sys);
         }
         if include_chem {
-            do1_chem_eqns(model, k, sys);
+            try_do1_chem_eqns(model, k, sys)?;
         }
     }
     model.aux.step_hist.tot_e_equ_err = tot_e_equ_err;
@@ -1018,10 +1122,16 @@ pub fn eval_henyey_equations_into(
     // before `d_eps_nuc_dT` and `d_eps_nuc_dRho` are formed
     // (`net/private/net_eval.f90:384-397`), which drops them from the
     // structure-only energy equation (`do_chem = .false.`, as while relaxing).
+    check_unported_eval_equ_switches(model)?;
     if model.aux.need_to_setvars {
         set_hydro_vars(model, false, false)?;
     }
     model.aux.need_to_setvars = true;
+    // `star/private/hydro_eqns.f90:85-92`: update Riemann face states before
+    // assembling `u_flag` momentum and energy equations.
+    if model.controls.u_flag {
+        crate::hydro::riemann_ad::do_uface_and_pface(model)?;
+    }
     // `star/private/hydro_eqns.f90:131-137`: revise EOS composition partials
     // for PC/Skye/ideal zones before assembling energy and momentum equations.
     crate::micro::micro::fix_d_eos_dxa_partials(model)?;

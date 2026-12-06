@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,236 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,237 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -23,23 +23,23 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 | Measure | Value |
 | :--- | ---: |
 | Upstream lines | 144,952 |
-| Lines in routines mapped in full | 2,915 |
-| Lines in routines mapped in part | 95,181 |
+| Lines in routines mapped in full | 5,779 |
+| Lines in routines mapped in part | 92,332 |
 | Lines in deferred-scope routines | 0 |
-| Lines in not-applicable routines | 8,628 |
-| Lines in unmapped routines | 16,610 |
+| Lines in not-applicable routines | 8,647 |
+| Lines in unmapped routines | 16,576 |
 | Lines outside routines | 21,618 |
-| Lines in routines with exact oracle evidence | 296 |
+| Lines in routines with exact oracle evidence | 2,861 |
 | Lines in routines with print-precision oracle evidence only | 17 |
-| Line-weighted full-mapping fraction (all lines) | 2.0% |
-| Line-weighted partial-mapping fraction (all lines) | 65.7% |
-| Full-mapping fraction excluding not-applicable lines | 2.1% |
-| Partial-mapping fraction excluding not-applicable lines | 69.8% |
+| Line-weighted full-mapping fraction (all lines) | 4.0% |
+| Line-weighted partial-mapping fraction (all lines) | 63.7% |
+| Full-mapping fraction excluding not-applicable lines | 4.2% |
+| Partial-mapping fraction excluding not-applicable lines | 67.7% |
 | Not-applicable fraction of all lines | 6.0% |
-| Line-weighted oracle fraction (exact / print) | 0.2% / 0.0% |
-| Whole-file ported fraction (existing headline) | 3.9% |
-| Routines (full / partial / deferred / N/A / unmapped / total) | 95 / 1,543 / 0 / 392 / 558 / 2,588 |
-| Routines with oracle evidence (exact / print) | 5 / 2 |
+| Line-weighted oracle fraction (exact / print) | 2.0% / 0.0% |
+| Whole-file ported fraction (existing headline) | 4.5% |
+| Routines (full / partial / deferred / N/A / unmapped / total) | 148 / 1,491 / 0 / 393 / 556 / 2,588 |
+| Routines with oracle evidence (exact / print) | 50 / 2 |
 
 The fractions answer different questions. The whole-file figure counts every line of a file whose hand-set status is ported; the line-weighted figures count only the own lines of routines that carry the named evidence. Neither is a statement about agreement with MESA.
 
@@ -47,7 +47,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 
 | Module | Files | Routines | Full | Partial | Deferred (#172) | N/A | Unmapped | Oracle (exact / print) | Upstream lines | Lines full | Lines partial | Lines deferred | Lines N/A | Lines unmapped | Outside routines | Full | Partial | Deferred | Full excl. N/A | Oracle (exact / print) | Whole-file ported |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 88 | 1,307 | 0 | 323 | 458 | 5 / 0 | 120,509 | 2,774 | 83,737 | 0 | 7,168 | 14,172 | 12,658 | 2.3% | 69.5% | 0.0% | 2.4% | 0.2% / 0.0% | 4.7% |
+| `star` | 173 | 2,176 | 141 | 1,255 | 0 | 324 | 456 | 50 / 0 | 120,509 | 5,638 | 80,888 | 0 | 7,187 | 14,138 | 12,658 | 4.7% | 67.1% | 0.0% | 5.0% | 2.4% / 0.0% | 5.4% |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
@@ -534,23 +534,23 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/do_one_utils.f90` | `star` | partial | partial | 1,544 | 16 | 0 | 7 | 9 | 0 / 0 | 0 | 1,025 | 452 | 0 | 67 |
 | `star/private/element_diffusion.f90` | `star` | partial | partial | 582 | 6 | 1 | 3 | 2 | 0 / 0 | 10 | 442 | 94 | 0 | 36 |
 | `star/private/eos_support.f90` | `star` | partial | partial | 413 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 298 | 0 | 38 | 77 |
-| `star/private/eps_grav.f90` | `star` | partial | partial | 408 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 361 | 0 | 0 | 47 |
+| `star/private/eps_grav.f90` | `star` | ported_unchecked | kernel_reference_vectors | 408 | 6 | 6 | 0 | 0 | 6 / 0 | 361 | 0 | 0 | 0 | 47 |
 | `star/private/eps_mdot.f90` | `star` | partial | partial | 706 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 634 | 0 | 0 | 72 |
 | `star/private/evolve.f90` | `star` | partial | partial | 2,403 | 26 | 0 | 16 | 9 | 0 / 0 | 0 | 2,004 | 315 | 12 | 72 |
 | `star/private/evolve_support.f90` | `star` | partial | partial | 305 | 5 | 0 | 4 | 1 | 0 / 0 | 0 | 248 | 19 | 0 | 38 |
 | `star/private/gravity_darkening.f90` | `star` | partial | partial | 149 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 73 | 0 | 0 | 76 |
 | `star/private/history.f90` | `star` | partial | partial | 3,449 | 43 | 0 | 39 | 2 | 0 / 0 | 0 | 3,227 | 43 | 119 | 60 |
 | `star/private/history_specs.f90` | `star` | partial | partial | 783 | 15 | 0 | 9 | 4 | 0 / 0 | 0 | 637 | 34 | 35 | 77 |
-| `star/private/hydro_alpha_rti_eqns.f90` | `star` | partial | partial | 195 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 161 | 0 | 0 | 34 |
-| `star/private/hydro_chem_eqns.f90` | `star` | partial | partial | 224 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 175 | 13 | 0 | 36 |
-| `star/private/hydro_energy.f90` | `star` | partial | partial | 879 | 17 | 0 | 15 | 2 | 0 / 0 | 0 | 809 | 22 | 0 | 48 |
-| `star/private/hydro_eqns.f90` | `star` | partial | partial | 1,164 | 18 | 0 | 13 | 2 | 0 / 0 | 0 | 966 | 60 | 87 | 51 |
-| `star/private/hydro_momentum.f90` | `star` | partial | partial | 603 | 15 | 0 | 14 | 1 | 0 / 0 | 0 | 534 | 15 | 0 | 54 |
-| `star/private/hydro_riemann.f90` | `star` | partial | partial | 459 | 10 | 0 | 10 | 0 | 0 / 0 | 0 | 396 | 0 | 0 | 63 |
+| `star/private/hydro_alpha_rti_eqns.f90` | `star` | kernel_reference_vectors | kernel_reference_vectors | 195 | 1 | 1 | 0 | 0 | 1 / 0 | 161 | 0 | 0 | 0 | 34 |
+| `star/private/hydro_chem_eqns.f90` | `star` | ported_unchecked | kernel_reference_vectors | 224 | 3 | 2 | 0 | 1 | 2 / 0 | 175 | 0 | 13 | 0 | 36 |
+| `star/private/hydro_energy.f90` | `star` | partial | partial | 879 | 17 | 10 | 6 | 1 | 8 / 0 | 312 | 512 | 7 | 0 | 48 |
+| `star/private/hydro_eqns.f90` | `star` | partial | partial | 1,164 | 18 | 11 | 2 | 4 | 6 / 0 | 887 | 79 | 94 | 53 | 51 |
+| `star/private/hydro_momentum.f90` | `star` | partial | partial | 603 | 15 | 9 | 5 | 1 | 8 / 0 | 295 | 239 | 15 | 0 | 54 |
+| `star/private/hydro_riemann.f90` | `star` | partial | partial | 459 | 10 | 6 | 4 | 0 | 6 / 0 | 232 | 164 | 0 | 0 | 63 |
 | `star/private/hydro_rotation.f90` | `star` | partial | partial | 922 | 26 | 8 | 16 | 1 | 0 / 0 | 164 | 584 | 18 | 65 | 91 |
 | `star/private/hydro_rsp2.f90` | `star` | partial | partial | 1,243 | 34 | 0 | 34 | 0 | 0 / 0 | 0 | 1,135 | 0 | 0 | 108 |
 | `star/private/hydro_rsp2_support.f90` | `star` | partial | partial | 445 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | 407 | 0 | 0 | 38 |
-| `star/private/hydro_temperature.f90` | `star` | partial | partial | 464 | 6 | 0 | 5 | 1 | 0 / 0 | 0 | 390 | 21 | 0 | 53 |
+| `star/private/hydro_temperature.f90` | `star` | partial | partial | 464 | 6 | 4 | 1 | 1 | 4 / 0 | 277 | 113 | 21 | 0 | 53 |
 | `star/private/hydro_vars.f90` | `star` | partial | partial | 1,163 | 19 | 0 | 14 | 5 | 0 / 0 | 0 | 1,034 | 55 | 0 | 74 |
 | `star/private/init.f90` | `star` | stub | partial | 1,232 | 27 | 0 | 11 | 14 | 0 / 0 | 0 | 909 | 209 | 12 | 102 |
 | `star/private/init_model.f90` | `star` | partial | partial | 468 | 7 | 0 | 4 | 2 | 0 / 0 | 0 | 392 | 6 | 29 | 41 |
@@ -639,7 +639,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/rsp_step.f90` | `star` | partial | partial | 3,834 | 53 | 13 | 31 | 7 | 2 / 0 | 854 | 2,199 | 274 | 220 | 287 |
 | `star/private/set_flags.f90` | `star` | stub | partial | 806 | 30 | 0 | 13 | 1 | 0 / 0 | 0 | 527 | 5 | 223 | 51 |
 | `star/private/solve_omega_mix.f90` | `star` | kernel_reference_vectors | partial | 669 | 7 | 1 | 3 | 3 | 0 / 0 | 142 | 428 | 66 | 0 | 33 |
-| `star/private/solver_support.f90` | `star` | partial | partial | 1,547 | 21 | 3 | 10 | 8 | 3 / 0 | 121 | 1,221 | 131 | 0 | 74 |
+| `star/private/solver_support.f90` | `star` | partial | partial | 1,547 | 21 | 4 | 9 | 8 | 4 / 0 | 154 | 1,188 | 131 | 0 | 74 |
 | `star/private/star_bcyclic.f90` | `star` | partial | partial | 981 | 15 | 3 | 8 | 4 | 0 / 0 | 146 | 738 | 25 | 0 | 72 |
 | `star/private/star_history_def.f90` | `star` | absent | - | 1,385 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 4 | 700 | 681 |
 | `star/private/star_job_ctrls_io.f90` | `star` | partial | partial | 1,763 | 9 | 0 | 4 | 0 | 0 / 0 | 0 | 591 | 0 | 620 | 552 |
@@ -649,7 +649,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/star_utils.f90` | `star` | partial | partial | 4,149 | 156 | 2 | 118 | 8 | 0 / 0 | 27 | 2,969 | 174 | 490 | 489 |
 | `star/private/starspots.f90` | `star` | partial | partial | 104 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 60 | 0 | 0 | 44 |
 | `star/private/struct_burn_mix.f90` | `star` | partial | partial | 1,213 | 19 | 0 | 16 | 2 | 0 / 0 | 0 | 1,103 | 39 | 8 | 63 |
-| `star/private/tdc_hydro.f90` | `star` | partial | partial | 658 | 16 | 0 | 12 | 1 | 0 / 0 | 0 | 496 | 15 | 84 | 63 |
+| `star/private/tdc_hydro.f90` | `star` | partial | partial | 658 | 16 | 3 | 9 | 1 | 3 / 0 | 131 | 365 | 15 | 84 | 63 |
 | `star/private/timestep.f90` | `star` | partial | partial | 2,432 | 64 | 1 | 63 | 0 | 0 / 0 | 8 | 2,263 | 0 | 0 | 161 |
 | `star/private/turb_info.f90` | `star` | partial | partial | 608 | 12 | 0 | 11 | 0 | 0 / 0 | 0 | 545 | 0 | 7 | 56 |
 | `star/private/turb_support.f90` | `star` | partial | partial | 512 | 5 | 0 | 5 | 0 | 0 / 0 | 0 | 458 | 0 | 0 | 54 |
@@ -684,7 +684,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
 ## Backlog of unmapped core-engine routines
 
-555 routines in core-engine files with status `stub`, `partial`, or `absent` have no gate-checked `routine_map` entry (16,537 own lines). Partial and not-applicable routines are not in the backlog. Some may already be implemented without a map entry; the table cannot tell.
+553 routines in core-engine files with status `stub`, `partial`, or `absent` have no gate-checked `routine_map` entry (16,503 own lines). Partial and not-applicable routines are not in the backlog. Some may already be implemented without a map entry; the table cannot tell.
 
 ### How cases are attributed, and its limits
 

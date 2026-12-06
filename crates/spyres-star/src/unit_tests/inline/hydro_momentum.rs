@@ -8,7 +8,7 @@ use spyres_const::LN10;
 
 use super::{
     do1_radius_eqn, expected_non_hse_term, setup_rti_momentum_terms, wrap_d_00,
-    wrap_d_m1, StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_V_00,
+    wrap_d_m1, StarAdExt, StarAdOrder1, I_LND_00, I_LNR_00, I_V_00,
 };
 use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::hydro::eqns::HenyeySystem;
@@ -17,6 +17,7 @@ use crate::init::zams::load_zams_model;
 use crate::inlist::parser::InlistBundle;
 use crate::solver::support::set_vars_for_solver;
 use crate::state::model::StarModel;
+use crate::state::star_ad::I_LND_M1;
 
 struct TempInlistDir(PathBuf);
 

@@ -12,13 +12,14 @@
 
 use spyres_const::FOUR_PI;
 use spyres_math::pow2;
-use spyres_star::hydro::momentum::eval_mlt_pturb_cell_ad;
+use spyres_star::hydro::riemann_ad::calc_ptot_cell_ad;
 use spyres_star::hydro::riemann_eqns::eval_u_flag_total_energy_rates_ad;
 use spyres_star::hydro::work::{
     eval1_a_times_v_face_v_flag_ad, eval1_work_v_flag_ad,
+    eval_simple_pdv_mlt_pturb_ad, eval_v_flag_simple_pdv_dm_ad,
 };
 use spyres_star::state::star_ad::{
-    StarAdExt, StarAdOrder1, I_LND_00, I_LNR_00, NUM_STAR_AD_VARS,
+    StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, NUM_STAR_AD_VARS,
 };
 use spyres_star::{
     load_zams_model, set_hydro_vars, set_mlt_vars, StarControls,
@@ -32,27 +33,77 @@ fn solar_zams_controls() -> StarControls {
     }
 }
 
+/// Self-generated SPYRES algebraic `pow2` grouping and regression snapshot
+/// invariant on the internal ZAMS model (#146; not an upstream MESA reference,
+/// which is tested bit-for-bit in `hydro_parity_oracles.rs`):
+/// confirms `eval_simple_pdv_p_tot_ad` (via `eval_v_flag_simple_pdv_dm_ad`)
+/// excludes `mlt_Pturb` when `mlt_vc_old[k] <= 0` (`hydro_energy.f90:862-863`,
+/// `#885`), while `calc_ptot_cell_ad` still uses `pow2(vc_old)` (`#581`) and
+/// positive `mlt_vc_old[k] > 0` activates `pow2(vc_old)` in `simple_PdV`.
 #[test]
-fn test_eval_mlt_pturb_cell_ad_uses_pow2_and_div_three_grouping() {
+fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load ZAMS");
     let k = 1;
-    let vc_old = 1.23e5_f64;
+    let vc_old_neg = -1.27e5_f64;
     let factor = 0.7_f64;
     model.controls.mlt_pturb_factor = factor;
-    model.aux.mlt_vc_old = vec![vc_old; model.nz];
+    model.aux.mlt_vc_old = vec![vc_old_neg; model.nz];
+    model.rho = vec![0.0; model.nz];
+    model.peos.fill(0.0);
+    model.peos_start.fill(0.0);
+    model.v = vec![0.0; model.nz];
+    model.v[k] = 1.0e4;
 
-    let actual = eval_mlt_pturb_cell_ad(&model, k, false);
-    let rho_ad = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
-    let expected = (factor * pow2(vc_old) * rho_ad) / 3.0;
-    let legacy = rho_ad * ((1.0 / 3.0) * factor * vc_old * vc_old);
+    // `eval_v_flag_simple_pdv_dm_ad` (`hydro_energy.f90:862-863`) gates
+    // `mlt_Pturb` on `mlt_vc_old[k] > 0.0`, so `vc_old_neg <= 0` contributes 0,
+    // whereas `calc_ptot_cell_ad` (`hydro_momentum.f90:231-235`) has no gate.
+    let actual_simple_pdv_neg =
+        eval_v_flag_simple_pdv_dm_ad(&model, k, true, false).0;
+    assert_eq!(actual_simple_pdv_neg.val.to_bits(), 0_u64);
+    for (slot, &d) in actual_simple_pdv_neg.d1.iter().enumerate() {
+        assert_eq!(d.to_bits(), 0_u64, "slot {slot} non-zero for vc_old <= 0");
+    }
 
-    assert_ne!(expected.val.to_bits(), legacy.val.to_bits());
-    assert_eq!(actual.val.to_bits(), expected.val.to_bits());
+    let actual_ptot = calc_ptot_cell_ad(&model, k, false, false)
+        - calc_ptot_cell_ad(&model, k, false, true);
+    let (alfa, beta) = model.get_face_weights(k);
+    let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
+    let rho_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
+    let rho_face = alfa * rho_00 + beta * rho_m1;
+    let expected_neg = (factor * pow2(vc_old_neg) * rho_face) / 3.0;
+    let legacy_neg =
+        rho_face * ((1.0 / 3.0) * factor * vc_old_neg * vc_old_neg);
+    assert_ne!(expected_neg.val.to_bits(), legacy_neg.val.to_bits());
+    assert_eq!(actual_ptot.val.to_bits(), expected_neg.val.to_bits());
     assert_eq!(
-        actual.d1[I_LND_00].to_bits(),
-        expected.d1[I_LND_00].to_bits()
+        actual_ptot.d1[I_LND_00].to_bits(),
+        expected_neg.d1[I_LND_00].to_bits()
+    );
+
+    // Positive `mlt_vc_old[k] > 0` activates `eval_simple_pdv_mlt_pturb_ad`
+    // in `simple_PdV` with exact `pow2(vc_old)` grouping.
+    let vc_old_pos = 1.27e5_f64;
+    model.aux.mlt_vc_old[k] = vc_old_pos;
+    let actual_pdv = eval_simple_pdv_mlt_pturb_ad(&model, k);
+    let expected_pos = (factor * pow2(vc_old_pos) * rho_face) / 3.0;
+    let legacy_pos =
+        rho_face * ((1.0 / 3.0) * factor * vc_old_pos * vc_old_pos);
+    assert_ne!(expected_pos.val.to_bits(), legacy_pos.val.to_bits());
+    assert_eq!(actual_pdv.val.to_bits(), expected_pos.val.to_bits());
+    assert_eq!(
+        actual_pdv.d1[I_LND_00].to_bits(),
+        expected_pos.d1[I_LND_00].to_bits()
+    );
+    let av_diff = eval1_a_times_v_face_v_flag_ad(&model, k, false)
+        - eval1_a_times_v_face_v_flag_ad(&model, k + 1, false).shift_p1();
+    let expected_dm = (expected_pos * av_diff) / model.dm[k];
+    let actual_dm = eval_v_flag_simple_pdv_dm_ad(&model, k, true, false).0;
+    assert_eq!(actual_dm.val.to_bits(), expected_dm.val.to_bits());
+    assert_eq!(
+        actual_dm.d1[I_LND_00].to_bits(),
+        expected_dm.d1[I_LND_00].to_bits()
     );
 }
 
@@ -155,6 +206,7 @@ fn test_riemann_u_flag_center_work_uses_pow2_rcenter_grouping() {
     model.u_start.fill(0.0);
     model.cgrav.fill(0.0);
     model.aux.u_face_ad = vec![StarAdOrder1::ZERO; nz];
+    model.aux.p_face_ad = vec![StarAdOrder1::ZERO; nz];
     model.aux.u_face_start = vec![0.0; nz];
     model.energy_start[kc] = model.ln_e_ad[kc].exp().val;
     model.dm[kc] = 1.0;
