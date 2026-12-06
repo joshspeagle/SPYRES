@@ -9,4 +9,5 @@ mod rti_shock_mod_load;
 mod set_u_flag;
 mod set_v_flag_579;
 mod solver_norms_and_burn;
+mod solver_parity_oracles;
 mod solver_rti_152;

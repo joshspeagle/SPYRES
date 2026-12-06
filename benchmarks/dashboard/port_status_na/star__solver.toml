@@ -52,6 +52,13 @@ reason = "Populates diagnostic `xtra1_array..xtra6_array` slots and is only call
 
 [[na]]
 upstream_path = "star/private/hydro_vars.f90"
+routine = "check_rs"
+parent = ""
+category = "dead_code"
+reason = "Subroutine in hydro_vars.f90 with zero callers anywhere in upstream MESA 26.4.1 (hydro_vars.f90:672-693)."
+
+[[na]]
+upstream_path = "star/private/hydro_vars.f90"
 routine = "dealloc"
 parent = "set_grads"
 category = "fortran_mem"
@@ -280,6 +287,13 @@ routine = "prepare_solver_matrix"
 parent = "do_solver"
 category = "fortran_mem"
 reason = "associates Fortran 3D pointer views s% ublk/dblk/lblk => ublk1/dblk1/lblk1 (star_solver.f90:722-734); Rust uses HenyeySystem Vecs."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
+routine = "set_xtras"
+parent = "do_solver"
+category = "dead_code"
+reason = "contained helper in do_solver with zero callers anywhere in upstream MESA 26.4.1 (star_solver.f90:1668-1692)."
 
 [[na]]
 upstream_path = "star/private/star_solver.f90"

@@ -29,6 +29,7 @@
 )]
 
 use spyres_math::{with_numerics_mode, NumericsMode};
+use spyres_mtx::bcyclic::{bcyclic_factor_with_options, BcyclicDgesvxOptions};
 use spyres_mtx::lapack::eig::dgeev;
 use spyres_mtx::{
     bcyclic_factor, bcyclic_solve, block_dble_mv, compute_band_preconditioner,
@@ -782,4 +783,190 @@ fn dgeev_extreme_scale_balancing_and_overflow_inputs_give_unit_norm_eigenpairs()
     }
     let (wr, wi, vr) = dgeev_right(nt, &a_tri);
     verify_eigen_residuals(nt, &a_tri, &wr, &wi, &vr, 1.0e15);
+}
+
+#[test]
+fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
+    use std::collections::HashMap;
+
+    const SOLVER_ORACLES_TSV: &str = include_str!(
+        "../../../../benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"
+    );
+
+    #[derive(Default)]
+    struct BcyclicOracleCase {
+        ints: HashMap<String, usize>,
+        reals: HashMap<String, f64>,
+        strs: HashMap<String, String>,
+    }
+
+    fn parse_hex_f64(raw: &str) -> f64 {
+        let hex = raw
+            .trim()
+            .strip_prefix("0x")
+            .or_else(|| raw.trim().strip_prefix("0X"))
+            .unwrap_or_else(|| panic!("expected hex float, got {raw:?}"));
+        f64::from_bits(
+            u64::from_str_radix(hex, 16)
+                .unwrap_or_else(|e| panic!("bad hex {raw:?}: {e}")),
+        )
+    }
+
+    let mut cases: HashMap<String, BcyclicOracleCase> = HashMap::new();
+    for line in SOLVER_ORACLES_TSV.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with('#')
+            || trimmed.starts_with("case_id\t")
+        {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split('\t').collect();
+        if cols.len() != 6 || !cols[0].starts_with("bcyclic_") {
+            continue;
+        }
+        let key = format!("{}:{}", cols[1], cols[2]);
+        let entry = cases.entry(cols[0].to_string()).or_default();
+        match cols[3] {
+            "val" => {
+                entry.reals.insert(key, parse_hex_f64(cols[4]));
+            }
+            "int" => {
+                let v = cols[5]
+                    .trim()
+                    .parse::<usize>()
+                    .unwrap_or_else(|e| panic!("bad int {}: {e}", cols[5]));
+                entry.ints.insert(key, v);
+            }
+            "str" => {
+                entry
+                    .strs
+                    .insert(key, cols[5].trim().trim_matches('"').to_string());
+            }
+            other => panic!("unexpected part {other:?}"),
+        }
+    }
+
+    let expected_cases = [
+        "bcyclic_dgesvx_noequil_nz5_nvar4",
+        "bcyclic_dgesvx_equil_nz7_nvar5",
+        "bcyclic_dgesvx_equil_nz17_nvar3",
+        "bcyclic_dgesvx_nz1_nvar4",
+        "bcyclic_lu_nz5_nvar4",
+    ];
+
+    with_numerics_mode(NumericsMode::Strict, || {
+        for case_id in expected_cases {
+            let c = cases
+                .get(case_id)
+                .unwrap_or_else(|| panic!("missing oracle case {case_id}"));
+            let nvar = c.ints["in:nvar"];
+            let nz = c.ints["in:nz"];
+            let opts = BcyclicDgesvxOptions {
+                use_dgesvx: c.ints["in:use_dgesvx"] != 0,
+                use_equilibration: c.ints["in:use_equilibration"] != 0,
+                report_min_rcond: c.ints["in:report_min_rcond"] != 0,
+            };
+            let nblk = nz * nvar * nvar;
+            let neq = nz * nvar;
+            let lblk: Vec<f64> = (0..nblk)
+                .map(|i| c.reals[&format!("in:lblk_{i}")])
+                .collect();
+            let dblk: Vec<f64> = (0..nblk)
+                .map(|i| c.reals[&format!("in:dblk_{i}")])
+                .collect();
+            let ublk: Vec<f64> = (0..nblk)
+                .map(|i| c.reals[&format!("in:ublk_{i}")])
+                .collect();
+            let rhs1: Vec<f64> =
+                (0..neq).map(|i| c.reals[&format!("in:rhs1_{i}")]).collect();
+            let rhs2: Vec<f64> =
+                (0..neq).map(|i| c.reals[&format!("in:rhs2_{i}")]).collect();
+            let want1: Vec<f64> = (0..neq)
+                .map(|i| c.reals[&format!("out:soln1_{i}")])
+                .collect();
+            let want2: Vec<f64> = (0..neq)
+                .map(|i| c.reals[&format!("out:soln2_{i}")])
+                .collect();
+
+            for parallel in [false, true] {
+                let factor = bcyclic_factor_with_options(
+                    nvar, nz, &lblk, &dblk, &ublk, parallel, opts,
+                )
+                .unwrap_or_else(|e| panic!("{case_id} factor failed: {e}"));
+
+                let mut soln1 = rhs1.clone();
+                bcyclic_solve(&factor, &mut soln1, parallel)
+                    .unwrap_or_else(|e| panic!("{case_id} solve1 failed: {e}"));
+                let mut soln2 = rhs2.clone();
+                bcyclic_solve(&factor, &mut soln2, parallel)
+                    .unwrap_or_else(|e| panic!("{case_id} solve2 failed: {e}"));
+
+                for i in 0..neq {
+                    assert_eq!(
+                        soln1[i].to_bits(),
+                        want1[i].to_bits(),
+                        "{case_id} parallel={parallel} soln1[{i}] mismatch: \
+                         got={:#018x} ({:.17e}) vs want={:#018x} ({:.17e})",
+                        soln1[i].to_bits(),
+                        soln1[i],
+                        want1[i].to_bits(),
+                        want1[i]
+                    );
+                    assert_eq!(
+                        soln2[i].to_bits(),
+                        want2[i].to_bits(),
+                        "{case_id} parallel={parallel} soln2[{i}] mismatch: \
+                         got={:#018x} ({:.17e}) vs want={:#018x} ({:.17e})",
+                        soln2[i].to_bits(),
+                        soln2[i],
+                        want2[i].to_bits(),
+                        want2[i]
+                    );
+                }
+                if opts.use_dgesvx && opts.report_min_rcond {
+                    let diag = factor
+                        .dgesvx_diagnostics()
+                        .expect("DGESVX diagnostics populated when requested");
+                    assert!(diag.min_rcond > 0.0 && diag.min_rcond <= 1.0);
+                    assert!(diag.min_rcond_row < nz);
+                    assert!(diag.rpvgrw.is_finite() && diag.rpvgrw > 0.0);
+                } else {
+                    assert!(factor.dgesvx_diagnostics().is_none());
+                }
+            }
+        }
+    });
+
+    // LAPACK DGESVX unported block size (> 64) reports a clear parameter error (#1240).
+    let nvar_big = 65;
+    let blk = vec![1.0_f64; nvar_big * nvar_big];
+    let err = bcyclic_factor_with_options(
+        nvar_big,
+        1,
+        &vec![0.0; nvar_big * nvar_big],
+        &blk,
+        &vec![0.0; nvar_big * nvar_big],
+        false,
+        BcyclicDgesvxOptions {
+            use_dgesvx: true,
+            use_equilibration: false,
+            report_min_rcond: false,
+        },
+    )
+    .expect_err("nvar > 64 must return InvalidParameter rather than panicking");
+    assert!(matches!(err, MtxError::InvalidParameter(_)));
+
+    // `#1240`: `dgecon` keeps explicit errors for NaN/overflow `anorm`.
+    let af_id = [1.0_f64, 0.0, 0.0, 1.0];
+    let err_anorm =
+        spyres_mtx::lapack::lu::dgecon(b'1', 2, &af_id, 2, f64::NAN)
+            .expect_err("dgecon NaN anorm must error explicitly (#1240)");
+    assert!(matches!(
+        err_anorm,
+        spyres_mtx::lapack::LapackError::IllegalArgument {
+            routine: "DGECON",
+            info: -5
+        }
+    ));
 }

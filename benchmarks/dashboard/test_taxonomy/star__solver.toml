@@ -38,6 +38,28 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-star/tests/hydro_solver/solver_parity_oracles.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv MESA 26.4.1 libstar.a IEEE-754 hex oracles for star_bcyclic (DGESVX) & solver_support (#901, #620, #859, #1197)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/solver_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/star_bcyclic.f90::bcyclic_factor",
+  "star/private/star_bcyclic.f90::bcyclic_solve",
+  "star/private/star_bcyclic.f90::dense_solve1",
+  "star/private/solver_support.f90::check1_chem",
+  "star/private/solver_support.f90::edit_lnR",
+  "star/private/solver_support.f90::set_solver_vars",
+  "star/private/solver_support.f90::set_vars_for_solver",
+  "star/private/solver_support.f90::set_vars_for_solver::set1",
+]
+
+[[tests]]
 path = "crates/spyres-star/tests/hydro_solver/solver_rti_152.rs"
 language = "rust"
 module = "star"

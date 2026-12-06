@@ -14,7 +14,7 @@ use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::hydro::eqns::HenyeySystem;
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::zams::load_zams_model;
-use crate::inlist::parser::{InlistBundle, InlistLoadOptions};
+use crate::inlist::parser::InlistBundle;
 use crate::solver::support::set_vars_for_solver;
 use crate::state::model::StarModel;
 
@@ -101,7 +101,7 @@ fn test_unpack_xh_clears_and_set_vars_for_solver_stores_dxh_v() {
 }
 
 #[test]
-fn test_use_other_momentum_inlist_and_set_hydro_vars_error() {
+fn test_use_other_momentum_default_noop_and_custom_hook() {
     let dir = std::env::temp_dir()
         .join(format!("spyres_other_mom_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -114,18 +114,8 @@ fn test_use_other_momentum_inlist_and_set_hydro_vars_error() {
     )
     .expect("write inlist");
 
-    assert!(matches!(
-        InlistBundle::from_file(&inlist_path),
-        Err(StarError::InvalidInput(_))
-    ));
-
-    let bundle = InlistBundle::from_file_with_options(
-        &inlist_path,
-        InlistLoadOptions {
-            allow_unsupported_controls: true,
-        },
-    )
-    .expect("parse with allow_unsupported_controls");
+    let bundle = InlistBundle::from_file(&inlist_path)
+        .expect("parse use_other_momentum");
     assert!(bundle.controls.use_other_momentum);
 
     let ctrl = StarControls {
@@ -133,14 +123,39 @@ fn test_use_other_momentum_inlist_and_set_hydro_vars_error() {
         initial_mass: 1.0,
         ..StarControls::default()
     };
-    let mut model =
+    let mut m_off =
         load_zams_model(ctrl, StarJobControls::default()).expect("load zams");
-    model.controls.use_other_momentum = true;
-    let res = set_hydro_vars(&mut model, false, false);
-    assert!(matches!(
-        res,
-        Err(StarError::InvalidInput(ref msg)) if msg.contains("other_momentum")
-    ));
+    let mut m_default = m_off.clone();
+    set_hydro_vars(&mut m_off, false, false).expect("flag off");
+
+    m_default.controls.use_other_momentum = true;
+    m_default.aux.other_momentum = None;
+    set_hydro_vars(&mut m_default, false, false)
+        .expect("default other_momentum no-op");
+    for k in 0..m_off.nz {
+        assert_eq!(
+            m_default.aux.extra_grav[k].val.to_bits(),
+            m_off.aux.extra_grav[k].val.to_bits()
+        );
+        assert_eq!(m_default.gradt[k].to_bits(), m_off.gradt[k].to_bits());
+    }
+
+    struct ConstExtraGrav;
+    impl crate::state::aux_hooks::StarModelHook for ConstExtraGrav {
+        fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+            for g in &mut model.aux.extra_grav {
+                *g = StarAdOrder1::constant(-42.0);
+            }
+            Ok(())
+        }
+    }
+    let mut m_hook = m_off.clone();
+    m_hook.controls.use_other_momentum = true;
+    m_hook.aux.other_momentum = Some(
+        crate::state::aux_hooks::StarModelHookHandle::new(ConstExtraGrav),
+    );
+    set_hydro_vars(&mut m_hook, false, false).expect("custom other_momentum");
+    assert_eq!(m_hook.aux.extra_grav[0].val, -42.0);
 }
 
 #[test]
