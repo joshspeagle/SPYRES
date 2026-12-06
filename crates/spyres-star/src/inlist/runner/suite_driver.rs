@@ -297,7 +297,7 @@ pub fn run_test_suite_case_with_extras(
                     stop_case = true;
                 }
             }
-            if stop_case || crate::io::stepdump::selected_stage_ended() {
+            if stop_case || crate::io::stepdump::stage_dump_complete() {
                 break;
             }
             continue;
@@ -408,13 +408,19 @@ pub fn run_test_suite_case_with_extras(
                 }
                 let is_capped_smoke = max_steps_per_stage.is_some()
                     && rep.termination_code == "max_steps_cap";
+                let is_stepdump_done =
+                    rep.termination_code == "stepdump_window_done";
                 let stage_term_mismatch = !stage_term_ok && !is_capped_smoke;
                 if verify_restart && !photo_restart_verified && !stage_abnormal
                 {
                     let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
                     photo_restart_verified = c1 == c2;
                 }
-                if !stage_abnormal && !stage_term_mismatch && !is_capped_smoke {
+                if !stage_abnormal
+                    && !stage_term_mismatch
+                    && !is_capped_smoke
+                    && !is_stepdump_done
+                {
                     if let Some(out_name) = output_mod {
                         let out_path = case_dir.join(out_name);
                         if !out_path.is_file() {
@@ -439,11 +445,12 @@ pub fn run_test_suite_case_with_extras(
                 if stage_abnormal
                     || stage_term_mismatch
                     || capped_missing_handoff
+                    || is_stepdump_done
                 {
                     break;
                 }
-                // A selected step-dump stage is the last one that matters.
-                if crate::io::stepdump::selected_stage_ended() {
+                // Stop once the active step dump needs no later stages.
+                if crate::io::stepdump::stage_dump_complete() {
                     break;
                 }
             }

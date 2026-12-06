@@ -583,13 +583,37 @@ impl<'a> StageStepper<'a> {
         Ok(())
     }
 
+    fn should_skip_after_evolve(&self, stepdump_active: bool) -> bool {
+        self.termination_code == "stepdump_window_done"
+            || (stepdump_active
+                && self.max_steps_cap.is_some()
+                && self.termination_code == "max_steps_cap")
+    }
+
     fn finish_inner(
-        mut self,
+        self,
         model: &mut StarModel,
         extras: &mut dyn StarExtras,
         termination_saves: bool,
     ) -> Result<(StageRunReport, bool), StarError> {
-        extras.extras_after_evolve(model)?;
+        self.finish_inner_with_stepdump(
+            model,
+            extras,
+            termination_saves,
+            crate::io::stepdump::active(),
+        )
+    }
+
+    fn finish_inner_with_stepdump(
+        mut self,
+        model: &mut StarModel,
+        extras: &mut dyn StarExtras,
+        termination_saves: bool,
+        stepdump_active: bool,
+    ) -> Result<(StageRunReport, bool), StarError> {
+        if !self.should_skip_after_evolve(stepdump_active) {
+            extras.extras_after_evolve(model)?;
+        }
         if termination_saves {
             self.termination_saves(model)?;
         }
@@ -644,3 +668,7 @@ pub(super) fn run_inlist_stage_with_logs_inner(
     while !stepper.step(model, extras, logs_writer.as_deref_mut())? {}
     stepper.finish(model, extras)
 }
+
+#[cfg(test)]
+#[path = "../../unit_tests/inline/inlist_runner_stage_stepper.rs"]
+mod tests;
