@@ -281,11 +281,6 @@ fn test_from_data_dir_rejects_bad_headers_naming_file_and_field() {
             "51 0.8000 0.2000 4 3.00 3.18 0.06 4 -6.00 -5.73 0.08",
             "field del_logQ = 0.08",
         ),
-        (
-            "ion_04z60x.data",
-            "51 0.6000 0.0400 4 3.00 NaN 0.06 4 -6.00 -5.73 0.09",
-            "non-finite header field logT_max",
-        ),
     ];
     for (i, (file, row, needle)) in cases.iter().enumerate() {
         assert_bad_header_case(
@@ -295,6 +290,50 @@ fn test_from_data_dir_rejects_bad_headers_naming_file_and_field() {
             needle,
         );
     }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_ion_ascii_allows_nan_header_and_rejects_nonfinite_axes_at_eval() {
+    let root = std::env::temp_dir()
+        .join(format!("spyres_ion_nan_hdr_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("mkdir");
+
+    // Upstream `Load1_ion_Table` (`ion_tables_load.f90:258-288`) compares
+    // header fields via `abs(X - X_in) > tiny`, which is `false` for `NaN`, so
+    // `NaN` in `logT_max` passes header checks without load-time `#43` error.
+    let single_nan_dir = root.join("single_nan_hdr");
+    write_synthetic_ion_tables(&single_nan_dir, |name, x, z| {
+        if name == "ion_04z60x.data" {
+            "51 0.6000 0.0400 4 3.00 NaN 0.06 4 -6.00 -5.73 0.09".to_string()
+        } else {
+            small_header_row(51, x, z)
+        }
+    });
+    assert!(
+        IonTableGrid::from_data_dir(&single_nan_dir, "ion", "").is_ok(),
+        "NaN in single table logT_max must pass matching abs(...) > tiny"
+    );
+
+    // When tables share a non-finite `logT_min` (`NaN`), loading succeeds
+    // (zeroing non-finite fitted splines), and `#43` (`#1242`) rejects at eval
+    // before `locate_axis` derives an integer cell index from `NaN`.
+    let shared_nan_dir = root.join("shared_nan_min");
+    write_synthetic_ion_tables(&shared_nan_dir, |_name, x, z| {
+        format!("51 {x:.4} {z:.4} 4 NaN 3.18 0.06 4 -6.00 -5.73 0.09")
+    });
+    let grid = IonTableGrid::from_data_dir(&shared_nan_dir, "ion", "")
+        .expect("NaN logT_min header passes load matching upstream");
+    assert!(matches!(
+        grid.eval(0.02, 0.70, None, Some(-5.8), None, Some(3.1)),
+        Err(IonError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        grid.eval_zones(&[0.02], &[0.70], &[-5.8], &[3.1]),
+        Err(IonError::InvalidInput { .. })
+    ));
+
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -431,7 +470,10 @@ fn test_fe56_he4_from_grid_leaves_non_finite_unzeroed() {
     assert!(tbl.coeffs[2 * 4 + 1][0].is_nan());
     assert!(tbl.coeffs[0][3].is_nan());
 
-    // #43 grid check remains active on non-finite grid axis.
+    // `splinck_db` matches `bicub_db.f:3086-3093` (passing NaN axis at fit),
+    // while `Fe56He4Table::eval` rejects non-finite axis at eval (`#43`, `#1242`).
     let bad_grid = vec![10.0, f64::NAN, 12.0, 13.0];
-    assert!(Fe56He4Table::from_grid(bad_grid, log_t, &z_flat).is_err());
+    let bad_tbl = Fe56He4Table::from_grid(bad_grid, log_t, &z_flat)
+        .expect("from_grid allows NaN axis via splinck_db");
+    assert!(matches!(bad_tbl.eval(11.5, 5.5), Err(IonError::Interp(_))));
 }

@@ -27,9 +27,10 @@
 )]
 
 use spyres_interp2d::{
-    interp_evbicub_db, interp_evbicub_mask_db, interp_evbipm_db,
-    interp_mkbicub_db, interp_mkbipm_db, interp_rgbi3p_db, interp_rgsf3p_db,
-    mkspline_db, BicubicBc, Interp2dError,
+    herm2xy_db, interp_evbicub_db, interp_evbicub_mask_db,
+    interp_evbicub_prevalidated_db, interp_evbipm_db, interp_mkbicub_db,
+    interp_mkbipm_db, interp_rgbi3p_db, interp_rgsf3p_db, mkspline_db,
+    splinck_db, BicubicBc, Interp2dError,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 use std::f64::consts::PI;
@@ -564,21 +565,56 @@ fn test_interp_mkbicub_db_and_mkspline_db_propagate_ieee_and_keep_grid_checks()
     .expect("interp_mkbicub_db allows IEEE NaN in bc slices");
     assert!(c_bc[0][3].is_nan());
 
-    // Invalid (NaN) grid knots keep #43 Err in splinck_db.
+    // `splinck_db` follows `bicub_db.f:3086-3093` (only flagging `zdiffx <= 0`), so
+    // non-finite grid knots pass load/fit and error only at evaluation index
+    // derivation (`#43`, `#1242`); non-ascending grids keep `NonAscendingGrid`.
     let bad_xs = [0.0_f64, f64::NAN, 2.0, 3.0];
+    assert_eq!(splinck_db(&bad_xs, 1.0e-3, "x"), Ok(true));
     assert_eq!(
-        interp_mkbicub_db(
-            &bad_xs,
-            &ys,
-            &[1.0_f64; 16],
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
+        splinck_db(&[0.0_f64, 1.0, 2.0, f64::INFINITY], 1.0e-3, "x"),
+        Ok(true)
+    );
+    assert_eq!(
+        splinck_db(&[0.0_f64, 2.0, 1.0, 3.0], 1.0e-3, "x"),
+        Err(Interp2dError::NonAscendingGrid { axis: "x" })
+    );
+    let (c_badx, ilinx_bad, iliny_bad) = interp_mkbicub_db(
+        &bad_xs,
+        &ys,
+        &[1.0_f64; 16],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .expect("interp_mkbicub_db accepts IEEE NaN x-grid matching bicub_db.f");
+    assert!(ilinx_bad && iliny_bad);
+    assert!(c_badx[0][1].is_nan());
+    let (fxx_bad, ilinx_1d) = mkspline_db(
+        &bad_xs,
+        &[1.0_f64; 4],
+        BicubicBc::NotAKnot,
+        0.0,
+        BicubicBc::NotAKnot,
+        0.0,
+    )
+    .expect("mkspline_db allows IEEE NaN x-grid");
+    assert!(ilinx_1d && fxx_bad[0].is_nan());
+    assert_eq!(
+        herm2xy_db(1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad),
+        Err(Interp2dError::NonFiniteInput)
+    );
+    assert_eq!(
+        interp_evbicub_db(1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad, &c_2d),
+        Err(Interp2dError::NonFiniteInput)
+    );
+    assert_eq!(
+        interp_evbicub_prevalidated_db(
+            1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad, &c_2d
         ),
         Err(Interp2dError::NonFiniteInput)
     );

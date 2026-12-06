@@ -227,6 +227,8 @@ fn py_ion_eval_ionization_dual<'py>(
     let ltd = DualOrder1::<4>::independent(log10_t, 3);
     let grid = IonTableGrid::builtin_checked()
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    grid.validate_eval_axes("py_ion_eval_ionization_dual")
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let out = grid.eval_generic(zd, xd, lrhod, ltd);
     let vals: Vec<f64> = out.iter().map(|d| d.val).collect();
     let mut jac_flat = Vec::with_capacity(NUM_ION_VALS * 4);
@@ -282,6 +284,8 @@ fn py_ion_eval_ionization_zones<'py>(
         ));
     }
     let grid = IonTableGrid::builtin_checked()
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    grid.validate_eval_axes("py_ion_eval_ionization_zones")
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let (zv, xv, lrhov, ltv) =
         (z_s.to_vec(), x_s.to_vec(), lrho_s.to_vec(), lt_s.to_vec());

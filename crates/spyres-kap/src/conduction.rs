@@ -7,7 +7,7 @@
 
 use crate::spline::{do_kap_interpolations, fit_bicubic_zero_first_deriv};
 use crate::types::{KapConfig, KapError};
-use spyres_autodiff::AutoDiffReal2VarOrder1;
+use spyres_autodiff::{f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder1};
 use spyres_const::{BOLTZ_SIGMA, ILN10};
 use spyres_math::{exp10, str_to_double};
 use std::sync::OnceLock;
@@ -45,7 +45,13 @@ pub fn potekhin_table() -> Result<&'static PotekhinTable, KapError> {
 }
 
 fn init_potekhin() -> Result<PotekhinTable, KapError> {
-    let mut lines = CONDTABL_STR.lines();
+    parse_condtabl_str(CONDTABL_STR)
+}
+
+pub(crate) fn parse_condtabl_str(
+    text: &str,
+) -> Result<PotekhinTable, KapError> {
+    let mut lines = text.lines();
     let _header = lines.next();
 
     let mut log_rhos = [0.0_f64; NUM_LOG_RHOS];
@@ -97,15 +103,6 @@ fn init_potekhin() -> Result<PotekhinTable, KapError> {
         let (coeffs, _, _) =
             fit_bicubic_zero_first_deriv(&log_rhos, &log_ts, &z_slice)?;
         f_ary.push(coeffs);
-    }
-
-    if log_zs.iter().any(|v| !v.is_finite())
-        || log_zs.windows(2).any(|w| w[0] >= w[1])
-    {
-        return Err(KapError::TableIo(
-            "non-finite or non-ascending log_zs grid in condtabl.data"
-                .to_string(),
-        ));
     }
 
     Ok(PotekhinTable {
@@ -179,7 +176,15 @@ pub fn do_electron_conduction_potekhin(
     log_t_in: f64,
 ) -> Result<(f64, f64, f64), KapError> {
     let tbl = potekhin_table()?;
+    eval_potekhin_with_table(tbl, zbar, log_rho_in, log_t_in)
+}
 
+pub(crate) fn eval_potekhin_with_table(
+    tbl: &PotekhinTable,
+    zbar: f64,
+    log_rho_in: f64,
+    log_t_in: f64,
+) -> Result<(f64, f64, f64), KapError> {
     let (log_rho, clipped_log_rho) = if log_rho_in < tbl.log_rhos[0] {
         (tbl.log_rhos[0], true)
     } else if log_rho_in > tbl.log_rhos[NUM_LOG_RHOS - 1] {
@@ -196,8 +201,14 @@ pub fn do_electron_conduction_potekhin(
         (log_t_in, false)
     };
 
-    let zlog = spyres_math::log10(zbar.max(1.0e-30))
-        .clamp(tbl.log_zs[0], tbl.log_zs[NUM_LOG_ZS - 1]);
+    // Match `condint.f90:187` (`max(logzs(1), min(logzs(num_logzs), log10(max(1d-30, zbar))))`)
+    // without `f64::clamp`, so non-finite or non-ascending `log_zs` never panic
+    // and only error below when the `zlog` bracket search finds no interval (`condint.f90:194-207`).
+    let zlog_inner = spyres_math::log10(f_max_mesa(zbar, 1.0e-30));
+    let zlog = f_max_mesa(
+        tbl.log_zs[0],
+        f_min_mesa(zlog_inner, tbl.log_zs[NUM_LOG_ZS - 1]),
+    );
 
     // `kap/private/condint.f90:189-236`: only zero clipped derivatives inside
     // the Z-interpolation `else` branch; un-interpolated edge Z calls preserve `get1`.

@@ -54,7 +54,8 @@ fn read_ion_ascii_header(path: &Path) -> Result<IonAsciiHeader, IonError> {
 }
 
 /// Parse `version X Z num_logTs logT_min logT_max del_logT num_logQs
-/// logQ_min logQ_max del_logQ`, rejecting non-finite values.
+/// logQ_min logQ_max del_logQ` (`Load1_ion_Table`, matching upstream MESA where
+/// header comparisons `abs(X - X_in) > tiny` allow `NaN`).
 fn parse_ion_header_line(
     path: &Path,
     line: &str,
@@ -77,15 +78,9 @@ fn parse_ion_header_line(
             .map_err(|_| err(format!("negative header field {label}")))
     };
     let real = |idx: usize, label: &str| -> Result<f64, IonError> {
-        let val = str_to_double(hdr[idx]).map_err(|e| {
+        str_to_double(hdr[idx]).map_err(|e| {
             err(format!("invalid header field {label} '{}': {e}", hdr[idx]))
-        })?;
-        if is_bad(val) {
-            return Err(err(format!(
-                "non-finite header field {label} '{val}'"
-            )));
-        }
-        Ok(val)
+        })
     };
     let h = IonAsciiHeader {
         version: int(0, "version")?,

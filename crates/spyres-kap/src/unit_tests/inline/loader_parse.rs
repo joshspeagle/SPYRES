@@ -21,7 +21,7 @@ fn minimal_valid_fmkap001() -> Vec<u8> {
 }
 
 #[test]
-fn test_parse_kap_tables_rejects_truncation_trailing_and_nan_without_panic() {
+fn test_parse_kap_tables_rejects_truncation_trailing_and_accepts_ieee_nan() {
     let valid = minimal_valid_fmkap001();
     assert!(parse_kap_tables(&valid).is_ok());
 
@@ -49,13 +49,12 @@ fn test_parse_kap_tables_rejects_truncation_trailing_and_nan_without_panic() {
         .expect("trailing byte must fail");
     assert!(err.to_string().contains("trailing"), "got: {err}");
 
-    // Non-finite AESOPUS scalar rejected cleanly
-    let mut bad_f64 = valid.clone();
-    bad_f64[16..24].copy_from_slice(&f64::NAN.to_le_bytes());
-    let err = parse_kap_tables(&bad_f64)
-        .err()
-        .expect("NaN scalar must fail");
-    assert!(err.to_string().contains("non-finite f64"), "got: {err}");
+    // IEEE non-finite AESOPUS scalar in `FMKAP001` passes (`kap_aesopus.f90` has no load check).
+    let mut nan_f64 = valid.clone();
+    nan_f64[16..24].copy_from_slice(&f64::NAN.to_le_bytes());
+    let parsed_nan = parse_kap_tables(&nan_f64)
+        .expect("FMKAP001 must allow IEEE NaN scalars");
+    assert!(parsed_nan.aesopus.zsun.is_nan());
 
     // Corrupted huge length prefix rejected without OOM panic
     let mut huge_len = b"FMKAP001".to_vec();

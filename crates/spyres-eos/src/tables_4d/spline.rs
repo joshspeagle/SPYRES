@@ -105,6 +105,17 @@ fn locate_uniform_axis(
     ctx: &'static str,
     name: &'static str,
 ) -> Result<(usize, f64, f64, f64), EosError> {
+    // Upstream `Locate_logQ`/`Locate_logT` (`eosdt_eval.f90:2023-2080`) computes
+    // `int((val - v_min)/del_v + 1d-4) + 1`, which is undefined if query or
+    // axis bounds/step are non-finite (`DECISIONS #43`, `#1242`).
+    if is_bad(v_min) || is_bad(v_max) || is_bad(del_v) {
+        return Err(EosError::OffTable {
+            context: ctx,
+            detail: format!(
+                "{name} grid axis [{v_min}, {v_max}] step={del_v} is non-finite (#1242)"
+            ),
+        });
+    }
     let pos = (val_in - v_min) / del_v + 1.0e-4;
     if !pos.is_finite()
         || pos < f64::from(i32::MIN)
@@ -540,27 +551,15 @@ pub(crate) fn validate_4d_grid_header(
     x: f64,
     z: f64,
     n1: usize,
-    a1_min: f64,
-    a1_max: f64,
+    _a1_min: f64,
+    _a1_max: f64,
     d_a1: f64,
     n2: usize,
-    a2_min: f64,
-    a2_max: f64,
+    _a2_min: f64,
+    _a2_max: f64,
     d_a2: f64,
 ) -> Result<usize, EosError> {
-    if is_bad(x)
-        || is_bad(z)
-        || is_bad(a1_min)
-        || is_bad(a1_max)
-        || is_bad(d_a1)
-        || is_bad(a2_min)
-        || is_bad(a2_max)
-        || is_bad(d_a2)
-        || n1 < 2
-        || n2 < 2
-        || d_a1 <= 0.0
-        || d_a2 <= 0.0
-    {
+    if n1 < 2 || n2 < 2 || d_a1 <= 0.0 || d_a2 <= 0.0 {
         return Err(EosError::TableIo {
             context,
             detail: format!(

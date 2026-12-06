@@ -99,8 +99,15 @@ def interp_mkbicub_db(
         array of shape ``(nx, ny, 4)`` containing ``[f, f_xx, f_yy, f_xxyy]``.
 
     Raises:
-        ValueError: If grid dimensions are ``< 4``, non-ascending, mismatched
-            with ``z`` or boundary arrays, or contain non-finite values.
+        ValueError: If grid dimensions are ``< 4``, grid coordinates are
+            non-ascending, or array shapes mismatch ``z`` or boundary arrays.
+            On ``backend="rust"``, non-finite entries in ``x``, ``y``, ``z``,
+            and boundary slices pass and propagate via IEEE-754 arithmetic
+            matching MESA ``26.4.1`` (evaluation rejects non-finite axes or
+            queries); the NumPy/JAX fallback (using NumPy-only
+            ``interp_mkspline_db`` and ``splinck_db``) still rejects
+            non-finite ``x``, ``y``, ``y``/``z`` slices, and boundary data
+            (``DECISIONS #43`` until ``v0.4.0``).
     """
     resolved = _dispatch.resolve_backend(
         backend, x, y, z, bcxmin, bcxmax, bcymin, bcymax
@@ -120,9 +127,6 @@ def interp_mkbicub_db(
         z_arr = z_raw.reshape(nx, ny)
     else:
         z_arr = spline1d.reshape_grid_2d(z, nx, ny, "z")
-
-    ilinx = splinck_db(x_arr, 1.0e-3, "x")
-    iliny = splinck_db(y_arr, 1.0e-3, "y")
 
     check_bc_finite = resolved != "rust"
     bc_x0 = _validate_bc_slice(
@@ -152,6 +156,9 @@ def interp_mkbicub_db(
             int(ibcymax),
             _dispatch.as_c_f64(bc_y1),
         )
+
+    ilinx = splinck_db(x_arr, 1.0e-3, "x")
+    iliny = splinck_db(y_arr, 1.0e-3, "y")
 
     coeffs = np.zeros((nx, ny, 4), dtype=np.float64)
     coeffs[:, :, 0] = z_arr

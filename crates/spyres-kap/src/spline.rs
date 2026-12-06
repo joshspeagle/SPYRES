@@ -74,9 +74,31 @@ pub fn locate_log(
         log_find = log_max;
     } else if ili_logs {
         let dlog = (log_max - log_min) / ((num_logs - 1) as f64);
+        // Upstream `locate_log` (`kap_eval_support.f90:77`) derives `int((log_find - log_min)/dlog) + 1`;
+        // guard non-finite axis ends/step or index derivation at evaluation (`DECISIONS #43`, `#1242`).
+        if !log_find.is_finite()
+            || !log_min_in.is_finite()
+            || !log_max_in.is_finite()
+            || !log_min.is_finite()
+            || !log_max.is_finite()
+            || !logs[0].is_finite()
+            || !logs[num_logs - 1].is_finite()
+            || !dlog.is_finite()
+            || dlog <= 0.0
+        {
+            return Err(KapError::OutOfBounds(
+                "non-finite grid axis or step in locate_log",
+            ));
+        }
+        let idx_f = (log_find - log_min) / dlog;
+        if !idx_f.is_finite() || idx_f < 0.0 {
+            return Err(KapError::OutOfBounds(
+                "non-finite or negative cell index in locate_log",
+            ));
+        }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         {
-            i = ((log_find - log_min) / dlog) as usize;
+            i = idx_f as usize;
         }
         if i >= num_logs - 1 {
             i = num_logs - 2;
@@ -217,7 +239,7 @@ pub fn do_kap_interpolations(
 
 fn check_grid_uniform(grid: &[f64]) -> Result<bool, KapError> {
     let n = grid.len();
-    if n < 4 || grid.iter().any(|v| !v.is_finite()) {
+    if n < 4 {
         return Err(KapError::NumericalFailure(
             "invalid grid coordinates for bicubic spline",
         ));

@@ -137,7 +137,7 @@ upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa14
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/conduction.rs"]
 routine_map_partial = ["do_electron_conduction", "do_electron_conduction_blouin", "do_electron_conduction_potekhin", "init_potekhin"]
-notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) while checking log_zs grid monotonicity (#43); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
+notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
 [files.routine_map]
 "do_electron_conduction" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
 "do_electron_conduction_blouin" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction_blouin"
@@ -169,7 +169,7 @@ upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36f
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["AESOPUS_get", "AESOPUS_interp", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref", "AESOPUS_interp_fixedZref::clipped_linear_weights", "kap_aesopus_init", "outside_R_and_T_bounds", "read_kap_aesopus_tables"]
-notes = "AESOPUS HDF5 reader and bicubic/linear interpolator accept IEEE NaN/Inf f32 opacities without Check_* zeroing (#1195); interpolator keeps domain/grid error propagation; kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
+notes = "AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities without Check_* zeroing (kap_aesopus.f90:120-292, #1195); interpolator keeps evaluation-time int(NaN) axis guards (#1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -281,7 +281,7 @@ upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["kapCN_get", "kapCN_init", "kapCN_interp", "kapCN_interp_RT", "kapCN_interp_fixedZ", "outside_R_and_T_bounds", "read_kapCN_tables", "read_one_kapCN_table"]
-notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization retains container guard (#1196); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
+notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -301,7 +301,7 @@ upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e85
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
 routine_map_partial = ["Create_fname", "Get_CO_Filenames", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::find_next_dXC_table", "Prepare_Kap_CO_X_Table::find_next_dXO_table", "Read_Kap_CO_Table", "Setup_Kap_CO_Tables", "find_in_dXs", "load_one_CO"]
-notes = "get_dX_lookup matches verbatim; CO fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization retains #43 container bounds (#1196); CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
+notes = "get_dX_lookup matches verbatim; CO fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); CO loader uses bundled binary/ASCII parsing without Write_Kap_CO_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
@@ -326,7 +326,7 @@ upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
 routine_map_partial = ["Get_Filenames", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "create_fname", "load_one", "setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT"]
-notes = "fixed-metal fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization retains #43 container bounds (#1196); loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
+notes = "fixed-metal fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195), while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); loader uses bundled binary/ASCII parsing without Write_Kap_X_Table_Cache; Tracked by #704."
 [files.routine_map]
 "Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"

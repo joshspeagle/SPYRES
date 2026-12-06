@@ -187,14 +187,16 @@ fn test_eosdt_non_finite_raw_and_overflow_apply_check_xeos_post_fit() {
     let d_ovf: &[EosDtVertex] = t_ovf.dense.as_ref().expect("dense");
     assert!(d_ovf.iter().all(|v| v.coeffs.iter().all(|c| !is_bad(*c))));
 
-    // Retained #43 grid header & corrupt FMDT4D01 checks must still error.
+    // `validate_4d_grid_header` accepts IEEE non-finite composition/grid fields
+    // matching upstream load (`eosdt_load_tables.f90`); evaluation-time index
+    // derivation (`locate_log_q`, `eval_cms_fixed_x`) enforces `#43`/`#1242` guards.
     assert!(validate_4d_grid_header(
         "test",
-        "bad_hdr",
+        "ieee_hdr",
         f64::NAN,
         0.02,
         4,
-        -5.0,
+        f64::NAN,
         -4.4,
         0.2,
         4,
@@ -202,7 +204,18 @@ fn test_eosdt_non_finite_raw_and_overflow_apply_check_xeos_post_fit() {
         4.3,
         0.1,
     )
-    .is_err());
+    .is_ok());
+    let mut bad_axis_dt = EosDtXzTable::from_raw_bin(&{
+        let p = dir.join("clean_dt_eval.raw");
+        std::fs::write(&p, build_synthetic_dt_raw_bytes(false)).expect("clean");
+        p
+    })
+    .expect("clean dt");
+    bad_axis_dt.log_q_min = f64::NAN;
+    assert!(matches!(
+        crate::tables_4d::spline::locate_log_q(&bad_axis_dt, -4.7, true),
+        Err(EosError::OffTable { .. })
+    ));
 
     let clean_tbl = EosDtXzTable::from_raw_bin(&{
         let p = dir.join("clean_dt.raw");
@@ -227,6 +240,37 @@ fn test_eosdt_non_finite_raw_and_overflow_apply_check_xeos_post_fit() {
     )
     .expect_err("corrupt FMDT4D01 with NaN must error");
     assert!(err.to_string().contains("non-finite"), "got: {err}");
+
+    // Corrupt `FMDT4D01` header float (post-`Check_XEoS` cache) must error.
+    let mut bad_cache_hdr =
+        encode_dt_slice_bytes(&clean_tbl).expect("encode dt");
+    bad_cache_hdr[12..20].copy_from_slice(&f64::NAN.to_le_bytes());
+    let hdr_p = dir.join("corrupt_dt_hdr_cache.bin");
+    std::fs::write(&hdr_p, &bad_cache_hdr).expect("write bad hdr cache");
+    let f_hdr = std::fs::File::open(&hdr_p).expect("open bad hdr cache");
+    let err_hdr = decode_dt_slice_from_reader(
+        "test",
+        std::io::BufReader::new(f_hdr),
+        bad_cache_hdr.len() as u64,
+        "corrupt_dt_hdr_cache",
+        None,
+        true,
+    )
+    .expect_err("corrupt FMDT4D01 header with NaN must error");
+    assert!(err_hdr.to_string().contains("non-finite"), "got: {err_hdr}");
+
+    let mut bad_cms = CmsXTable::from_raw_bin(&{
+        let p = dir.join("clean_cms_eval.raw");
+        std::fs::write(&p, build_synthetic_cms_raw_bytes(false))
+            .expect("clean cms");
+        p
+    })
+    .expect("clean cms");
+    bad_cms.log_t_min = f64::NAN;
+    assert!(matches!(
+        crate::cms::eval_cms_fixed_x(&bad_cms, -3.0, 5.0),
+        Err(EosError::InvalidState { .. })
+    ));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

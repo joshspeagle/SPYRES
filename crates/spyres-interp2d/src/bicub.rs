@@ -66,10 +66,10 @@ fn validate_bc_len(
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if grid dimensions are `< 4`, `x`/`y` grid
-/// coordinates contain non-finite or non-ascending values (`splinck_db`), or
-/// `z`/boundary condition slices have mismatched lengths. Non-finite entries in
-/// `z` and boundary condition slices propagate in IEEE-754 arithmetic matching
-/// upstream `do_mkbicub_db` (`interp_2d/private/bicub_db.f:2620-2916`, `#1211`).
+/// coordinates are non-ascending (`splinck_db`), or `z`/boundary condition
+/// slices have mismatched lengths. Non-finite entries in `x`, `y`, `z`, and
+/// boundary condition slices pass/propagate in IEEE-754 arithmetic matching
+/// upstream `do_mkbicub_db` and `splinck_db` (`interp_2d/private/bicub_db.f:2620-2916,3086-3093`, `#1195`, `#1211`).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn interp_mkbicub_db(
     x: &[f64],

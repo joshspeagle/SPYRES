@@ -58,38 +58,26 @@ pub(crate) fn parse_f64_tok_raw<'a>(
     })
 }
 
-fn parse_f64_tok<'a>(
-    toks: &mut impl Iterator<Item = &'a str>,
-    path: &Path,
-    label: &str,
-) -> Result<f64, KapError> {
-    let val = parse_f64_tok_raw(toks, path, label)?;
-    if is_bad(val) {
-        return Err(KapError::TableIo(format!(
-            "non-finite float '{val}' for {label} in {}",
-            path.display()
-        )));
-    }
-    Ok(val)
-}
-
 pub(crate) fn pack_log_kap_i16(
     val: f64,
     path: &Path,
     label: &str,
 ) -> Result<i16, KapError> {
-    // `FMKAP001` quantizes fixed/CO/kapCN `log_kap` as `i16` (`val * 1000`);
-    // IEEE `NaN`/`Inf` parsed from ASCII cannot be represented in `i16` (#43).
+    // SPYRES `FMKAP001` storage-container `i16` limit (`val * 1000`, `#1241`):
+    // upstream `load_kap.f90:650-671` / `load_co_kap.f90:782-803` fit and
+    // zero post-fit in `Check_Interpolation_Data` (and `kapcn.f90` fits raw
+    // `f64`), whereas `FMKAP001` packs pre-fit `log_kap` as `i16` and cannot
+    // represent `NaN`/`Inf` or values outside `[-32.768, 32.767]`.
     if is_bad(val) {
         return Err(KapError::TableIo(format!(
-            "cannot pack non-finite {label} ({val}) into FMKAP001 i16 in {}",
+            "cannot pack non-finite {label} ({val}) into FMKAP001 i16 container (#1241) in {}",
             path.display()
         )));
     }
     let scaled = (val * 1000.0).round();
     if !(f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&scaled) {
         return Err(KapError::TableIo(format!(
-            "cannot pack out-of-range {label} ({val}) into FMKAP001 i16 in {}",
+            "cannot pack out-of-range {label} ({val}) into FMKAP001 i16 container (#1241) in {}",
             path.display()
         )));
     }
@@ -114,19 +102,12 @@ pub(crate) fn parse_f64_str(
     path: &Path,
     label: &str,
 ) -> Result<f64, KapError> {
-    let val = str_to_double(raw).map_err(|e| {
+    str_to_double(raw).map_err(|e| {
         KapError::TableIo(format!(
             "invalid float '{raw}' for {label} in {}: {e}",
             path.display()
         ))
-    })?;
-    if is_bad(val) {
-        return Err(KapError::TableIo(format!(
-            "non-finite float '{raw}' for {label} in {}",
-            path.display()
-        )));
-    }
-    Ok(val)
+    })
 }
 
 fn parse_fixed_file_bytes(
@@ -163,12 +144,12 @@ fn parse_fixed_file_bytes(
     let mut toks = lines.flat_map(str::split_whitespace);
     let mut log_rs = Vec::with_capacity(num_lr);
     for _ in 0..num_lr {
-        log_rs.push(parse_f64_tok(&mut toks, path, "logR")?);
+        log_rs.push(parse_f64_tok_raw(&mut toks, path, "logR")?);
     }
     let mut log_ts = Vec::with_capacity(num_lt);
     let mut raw_i16 = Vec::with_capacity(num_lr * num_lt);
     for _ in 0..num_lt {
-        log_ts.push(parse_f64_tok(&mut toks, path, "logT")?);
+        log_ts.push(parse_f64_tok_raw(&mut toks, path, "logT")?);
         for _ in 0..num_lr {
             let v = parse_f64_tok_raw(&mut toks, path, "log_kap")?;
             raw_i16.push(pack_log_kap_i16(v, path, "log_kap")?);
@@ -265,12 +246,12 @@ fn parse_co_file_bytes(
                 .flat_map(|l| l.split_whitespace());
             let mut lrs = Vec::with_capacity(num_lr);
             for _ in 0..num_lr {
-                lrs.push(parse_f64_tok(&mut toks, path, "CO logR")?);
+                lrs.push(parse_f64_tok_raw(&mut toks, path, "CO logR")?);
             }
             let mut lts = Vec::with_capacity(num_lt);
             let mut grid = Vec::with_capacity(num_lr * num_lt);
             for _ in 0..num_lt {
-                lts.push(parse_f64_tok(&mut toks, path, "CO logT")?);
+                lts.push(parse_f64_tok_raw(&mut toks, path, "CO logT")?);
                 for _ in 0..num_lr {
                     let v = parse_f64_tok_raw(&mut toks, path, "CO log_kap")?;
                     grid.push(pack_log_kap_i16(v, path, "CO log_kap")?);
@@ -409,7 +390,11 @@ fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                 let mut lts = Vec::with_capacity(18);
                 for j in 0..18 {
                     let mut toks = lines[idx + 1 + j].split_whitespace();
-                    lts.push(parse_f64_tok(&mut toks, &cn_path, "kapCN logT")?);
+                    lts.push(parse_f64_tok_raw(
+                        &mut toks,
+                        &cn_path,
+                        "kapCN logT",
+                    )?);
                     for _ in 0..num_lr {
                         let v = parse_f64_tok_raw(
                             &mut toks,

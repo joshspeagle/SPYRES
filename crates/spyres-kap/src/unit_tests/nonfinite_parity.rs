@@ -69,19 +69,29 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
         }
     }
 
-    // `FMKAP001` `i16` quantization and grid/header parsers retain #43 errors.
-    assert!(matches!(
-        pack_log_kap_i16(f64::NAN, p, "log_kap"),
-        Err(KapError::TableIo(_))
-    ));
-    assert!(matches!(
-        pack_log_kap_i16(f64::INFINITY, p, "log_kap"),
-        Err(KapError::TableIo(_))
-    ));
-    assert!(matches!(
-        parse_f64_str("NaN", p, "logR"),
-        Err(KapError::TableIo(_))
-    ));
+    // `FMKAP001` `i16` quantization rejects out-of-range/non-finite `log_kap` as
+    // a SPYRES storage-container limit (`#1241`), while `parse_f64_str` and
+    // `parse_f64_tok_raw` accept IEEE `NaN`/`Inf` in grids/headers matching upstream.
+    let err_nan_pack = pack_log_kap_i16(f64::NAN, p, "log_kap")
+        .expect_err("i16 container cannot pack NaN");
+    assert!(
+        err_nan_pack.to_string().contains("#1241")
+            && err_nan_pack.to_string().contains("container"),
+        "got: {err_nan_pack}"
+    );
+    let err_inf_pack = pack_log_kap_i16(f64::INFINITY, p, "log_kap")
+        .expect_err("i16 container cannot pack Inf");
+    assert!(
+        err_inf_pack.to_string().contains("#1241"),
+        "got: {err_inf_pack}"
+    );
+    assert!(parse_f64_str("NaN", p, "logR")
+        .expect("NaN logR header parses")
+        .is_nan());
+    assert_eq!(
+        parse_f64_str("Inf", p, "logT").expect("Inf logT header parses"),
+        f64::INFINITY
+    );
 
     // `parse_kap_tables` accepts non-finite IEEE `f32` in AESOPUS slice (`f32_vec`).
     let mut buf = Vec::new();
@@ -123,4 +133,93 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
         .expect("aesopus f32 slice");
     assert!(slice_vals[1].is_nan());
     assert_eq!(slice_vals[2], f32::INFINITY);
+
+    // `check_grid_uniform` accepts IEEE `NaN`/`Inf` axes matching `bicub_db.f:3086-3093`,
+    // while `locate_log` rejects non-finite axes/bounds at evaluation (`#43`, `#1242`).
+    let nan_axis = [-8.0_f64, f64::NAN, -6.0, -5.0];
+    let (c_axis_nan, _, _) =
+        fit_bicubic_not_a_knot(&nan_axis, &[-3.0, -2.0, -1.0, 0.0], &[1.0; 16])
+            .expect("fit_bicubic accepts NaN axis matching splinck_db");
+    assert!(c_axis_nan[0][1].is_nan());
+    assert!(matches!(
+        crate::spline::locate_log(
+            -8.0,
+            -5.0,
+            true,
+            &[f64::NAN, -7.0, -6.0, -5.0],
+            -6.5,
+            true
+        ),
+        Err(KapError::OutOfBounds(_))
+    ));
+    assert!(matches!(
+        crate::spline::locate_log(
+            f64::NAN,
+            -5.0,
+            true,
+            &[-8.0, -7.0, -6.0, -5.0],
+            -6.5,
+            true
+        ),
+        Err(KapError::OutOfBounds(_))
+    ));
+}
+
+#[test]
+fn test_potekhin_log_zs_loads_unvalidated_and_errors_only_without_bracket() {
+    use crate::conduction::{eval_potekhin_with_table, parse_condtabl_str};
+    use std::fmt::Write as _;
+
+    let build_condtabl = |zs: &[f64; 15]| -> String {
+        let mut s = String::from("synthetic condtabl.data\n");
+        for &z in zs {
+            let _ = write!(s, "{z}");
+            for jt in 0..29 {
+                let _ = write!(s, " {}", 3.0 + 0.25 * f64::from(jt));
+            }
+            s.push('\n');
+            for ir in 0..71 {
+                let _ = write!(s, "{}", -6.0 + 0.25 * f64::from(ir));
+                for _jt in 0..29 {
+                    s.push_str(" 1.0");
+                }
+                s.push('\n');
+            }
+        }
+        s
+    };
+
+    // Interior `NaN` in `log_zs` loads without `#43` error (`condint.f90:87-94`)
+    // and fails only when evaluation falls into the unbracketed `NaN` region (`:194-207`).
+    let mut zs_nan = [
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        f64::NAN,
+        9.0,
+        10.0,
+        12.0,
+        14.0,
+        20.0,
+        30.0,
+        60.0,
+    ];
+    let tbl_nan = parse_condtabl_str(&build_condtabl(&zs_nan))
+        .expect("condtabl with NaN Z loads matching condint.f90:87-94");
+    assert!(eval_potekhin_with_table(&tbl_nan, 2.5, 0.0, 6.0).is_ok());
+    assert!(matches!(
+        eval_potekhin_with_table(&tbl_nan, 8.0, 0.0, 6.0),
+        Err(KapError::NumericalFailure("zlog lookup failed"))
+    ));
+
+    // Inverted endpoints (`zs[0] > zs[14]`) must not panic on clamp and clamp cleanly at edge.
+    zs_nan.reverse();
+    zs_nan[7] = 8.0;
+    let tbl_rev = parse_condtabl_str(&build_condtabl(&zs_nan))
+        .expect("non-ascending Z loads without load error");
+    assert!(eval_potekhin_with_table(&tbl_rev, 2.0, 0.0, 6.0).is_ok());
 }

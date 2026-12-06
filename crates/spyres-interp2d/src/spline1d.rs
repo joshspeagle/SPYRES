@@ -22,7 +22,6 @@
 //! - $f'''(x_i) = 6 (\sigma_{i+1} - \sigma_i) / h_i$.
 
 use crate::{BicubicBc, Interp2dError};
-use spyres_utils::is_bad;
 
 /// Checks whether grid `x` is strictly ascending and whether its intervals are
 /// uniformly spaced within relative tolerance `ztol`.
@@ -33,16 +32,14 @@ use spyres_utils::is_bad;
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `x` contains non-finite values or is not
-/// strictly ascending.
+/// Returns [`Interp2dError`] if `x` is not strictly ascending (`zdiff <= 0`,
+/// matching upstream `interp_2d/private/bicub_db.f:3086-3093`, so `NaN`/`Inf`
+/// axes pass with `ilinx = true`).
 pub fn splinck_db(
     x: &[f64],
     ztol: f64,
     axis: &'static str,
 ) -> Result<bool, Interp2dError> {
-    if x.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
-    }
     let n = x.len();
     if n <= 1 {
         return Ok(true);
@@ -72,9 +69,9 @@ pub fn splinck_db(
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `x.len() < 4`, lengths mismatch, `x` is
-/// non-finite or non-ascending (`splinck_db`), or boundary conditions are
-/// invalid. Non-finite `y`, `bcxmin`, and `bcxmax` propagate in IEEE-754
-/// arithmetic matching upstream `mkspline_db` (`interp_2d/private/bicub_db.f:2918-3056`, `#1211`).
+/// non-ascending (`splinck_db`), or boundary conditions are invalid. Non-finite
+/// `y`, `bcxmin`, and `bcxmax` propagate in IEEE-754 arithmetic matching
+/// upstream `mkspline_db` (`interp_2d/private/bicub_db.f:2918-3056`, `#1211`).
 pub fn mkspline_db(
     x: &[f64],
     y: &[f64],
