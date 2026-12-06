@@ -1294,13 +1294,13 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-gyre` | `crates/spyres-gyre/src/crmath.rs:106` | `fn` | `log_c` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_complex.rs:23` | `struct` | `ExtC` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_complex.rs:32` | `fn` | `split` | `rust-only` |
-| `spyres-gyre` | `crates/spyres-gyre/src/ext_complex.rs:297` | `fn` | `product` | `rust-only` |
+| `spyres-gyre` | `crates/spyres-gyre/src/ext_complex.rs:299` | `fn` | `product` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:26` | `fn` | `fraction` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:32` | `fn` | `exponent` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:38` | `fn` | `frexp` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:61` | `struct` | `ExtR` | `rust-only` |
-| `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:337` | `fn` | `product` | `rust-only` |
-| `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:353` | `fn` | `split` | `rust-only` |
+| `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:339` | `fn` | `product` | `rust-only` |
+| `spyres-gyre` | `crates/spyres-gyre/src/ext_real.rs:355` | `fn` | `split` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/fcomplex.rs:32` | `struct` | `Cplx` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/forum.rs:20` | `fn` | `sort_indices` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/forum.rs:128` | `fn` | `unique_indices` | `rust-only` |

@@ -22738,8 +22738,8 @@
       "group": "gyre",
       "crate": "spyres-gyre",
       "rust_path": "crates/spyres-gyre/src/ext_complex.rs",
-      "rust_line": 297,
-      "rust_path_line": "crates/spyres-gyre/src/ext_complex.rs:297",
+      "rust_line": 299,
+      "rust_path_line": "crates/spyres-gyre/src/ext_complex.rs:299",
       "item_kind": "fn",
       "rust_name": "product",
       "state": "rust-only"
@@ -22788,8 +22788,8 @@
       "group": "gyre",
       "crate": "spyres-gyre",
       "rust_path": "crates/spyres-gyre/src/ext_real.rs",
-      "rust_line": 337,
-      "rust_path_line": "crates/spyres-gyre/src/ext_real.rs:337",
+      "rust_line": 339,
+      "rust_path_line": "crates/spyres-gyre/src/ext_real.rs:339",
       "item_kind": "fn",
       "rust_name": "product",
       "state": "rust-only"
@@ -22798,8 +22798,8 @@
       "group": "gyre",
       "crate": "spyres-gyre",
       "rust_path": "crates/spyres-gyre/src/ext_real.rs",
-      "rust_line": 353,
-      "rust_path_line": "crates/spyres-gyre/src/ext_real.rs:353",
+      "rust_line": 355,
+      "rust_path_line": "crates/spyres-gyre/src/ext_real.rs:355",
       "item_kind": "fn",
       "rust_name": "split",
       "state": "rust-only"
