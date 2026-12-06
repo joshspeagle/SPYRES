@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 742 |
-| Claims verified | 729 |
-| Routines claimed | 579 |
-| Routines verified exact (0 ULP) | 468 |
+| Claims (test, reference, routine) | 743 |
+| Claims verified | 730 |
+| Routines claimed | 580 |
+| Routines verified exact (0 ULP) | 469 |
 | Routines verified at print precision only | 108 |
 | Routines not counted | 3 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -152,6 +152,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/private/skye_coulomb.f90::nonideal_corrections` | exact |
 | `eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction` | exact |
 | `eos/private/skye_coulomb_solid.f90::ocp_solid_screening_free_energy_correction` | exact |
+| `eos/private/skye_coulomb_solid.f90::solid_mixing_rule_correction` | exact |
 | `eos/private/skye_ideal.f90::compute_F_rad` | exact |
 | `eos/private/skye_thermodynamics.f90::pack_for_export` | exact |
 | `eos/public/eos_lib.f90::Radiation_Energy` | exact |

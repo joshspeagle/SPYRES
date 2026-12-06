@@ -867,5 +867,27 @@ fn test_skye_untested_branches_and_solid_mixing_invariance() {
         )
         .unwrap();
         assert_eq!(zones[0].res, s_w35.res);
+
+        for bad_g in [f64::NAN, f64::INFINITY] {
+            let bad = spyres_eos::pc::coulomb_screen::cormix(
+                AutoDiffReal2VarOrder1::var1(0.05),
+                AutoDiffReal2VarOrder1::var2(bad_g),
+                7.0,
+                50.0,
+                134.8199,
+                25.9073,
+                146.517,
+            );
+            assert!(bad.f.val.is_nan() && bad.u.val.is_nan());
+        }
+        for inf_lr in [f64::INFINITY, f64::NEG_INFINITY] {
+            let (a_s, dt_s, dr_s) = get_skye_alfa(ht, inf_lr, 7.0, 12.0, 6.0);
+            assert_eq!(a_s, 1.0);
+            assert!(dt_s.is_nan() && dr_s.is_nan());
+            let (a_h, dr_h, dt_h) =
+                spyres_eos::get_helm_alfa(ht, inf_lr, 6.0, 0.1);
+            assert_eq!(a_h, 1.0);
+            assert!(dr_h.is_nan() && dt_h.is_nan());
+        }
     });
 }

@@ -1,11 +1,11 @@
 {
- "claims": 742,
- "claims_verified": 729,
+ "claims": 743,
+ "claims_verified": 730,
  "not_counted_only_on_scope_or_precision": [
   "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 579,
+ "routines_claimed": 580,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
@@ -133,6 +133,7 @@
   "eos/private/skye_coulomb.f90::nonideal_corrections",
   "eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction",
   "eos/private/skye_coulomb_solid.f90::ocp_solid_screening_free_energy_correction",
+  "eos/private/skye_coulomb_solid.f90::solid_mixing_rule_correction",
   "eos/private/skye_ideal.f90::compute_F_rad",
   "eos/private/skye_thermodynamics.f90::pack_for_export",
   "eos/public/eos_lib.f90::Radiation_Energy",

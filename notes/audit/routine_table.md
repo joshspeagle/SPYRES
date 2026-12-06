@@ -51,7 +51,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
-| `eos` | 57 | 326 | 106 | 79 | 0 | 28 | 113 | 35 / 2 | 28,666 | 5,597 | 6,867 | 0 | 1,186 | 7,865 | 7,151 | 19.5% | 24.0% | 0.0% | 20.4% | 8.1% / 0.5% | 0.0% |
+| `eos` | 57 | 326 | 106 | 79 | 0 | 28 | 113 | 36 / 2 | 28,666 | 5,597 | 6,867 | 0 | 1,186 | 7,865 | 7,151 | 19.5% | 24.0% | 0.0% | 20.4% | 8.4% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
@@ -115,7 +115,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `atm/private/atm_t_tau_relations.f90` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 |
 | `rates/private/load_ecapture.f90` | partial | kernel_reference_vectors | 353 | 5 | 3 | 0 | 2 | 3 / 0 |
 | `rates/private/eval_coulomb.f90` | partial | kernel_reference_vectors | 350 | 9 | 9 | 0 | 0 | 9 / 0 |
-| `eos/private/skye_coulomb_solid.f90` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 1 / 0 |
+| `eos/private/skye_coulomb_solid.f90` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 2 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
@@ -299,7 +299,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `eos/private/skye.f90` | `eos` | partial | partial | 402 | 5 | 1 | 4 | 0 | 1 / 0 | 82 | 255 | 0 | 0 | 65 |
 | `eos/private/skye_coulomb.f90` | `eos` | partial | ported_unchecked | 486 | 7 | 7 | 0 | 0 | 2 / 0 | 354 | 0 | 0 | 0 | 132 |
 | `eos/private/skye_coulomb_liquid.f90` | `eos` | partial | ported_unchecked | 181 | 4 | 4 | 0 | 0 | 1 / 0 | 107 | 0 | 0 | 0 | 74 |
-| `eos/private/skye_coulomb_solid.f90` | `eos` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 1 / 0 | 236 | 0 | 0 | 0 | 112 |
+| `eos/private/skye_coulomb_solid.f90` | `eos` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 2 / 0 | 236 | 0 | 0 | 0 | 112 |
 | `eos/private/skye_ideal.f90` | `eos` | partial | partial | 708 | 4 | 3 | 1 | 0 | 1 / 0 | 42 | 622 | 0 | 0 | 44 |
 | `eos/private/skye_thermodynamics.f90` | `eos` | partial | partial | 241 | 3 | 2 | 1 | 0 | 0 / 0 | 42 | 116 | 0 | 0 | 83 |
 | `eos/public/eos_def.f90` | `eos` | partial | - | 642 | 8 | 0 | 0 | 7 | 0 / 0 | 0 | 0 | 130 | 80 | 432 |

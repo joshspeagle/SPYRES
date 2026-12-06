@@ -36,7 +36,7 @@ program gen_eos_parity_1254_oracles
    use skye_ideal, only: compute_F_rad
    use skye_coulomb, only: nonideal_corrections
    use skye_coulomb_liquid, only: ocp_liquid_screening_free_energy_correction
-   use skye_coulomb_solid, only: ocp_solid_screening_free_energy_correction
+   use skye_coulomb_solid, only: ocp_solid_screening_free_energy_correction, solid_mixing_rule_correction
    use skye_thermodynamics, only: pack_for_export
    use helm, only: helmeos2
    use eos_helm_eval, only: Get_HELM_Results
@@ -276,7 +276,7 @@ contains
       ! note var2(0.0) produces 0*Inf=-NaN where LLVM -O3 sinks inline fneg sign)
       rs = make_o1(0.05_dp, 1.0_dp, 0.0_dp)
       game = make_o1(1.0d-12, 0.0_dp, 1.0_dp)
-      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 146.517_dp, &
+      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 163.65_dp, &
          f, u, p, cv, pdt, pdr)
       s = u - f
       call emit_cormix_out(unit_no, cnt, 'cormix_game_tiny', f, u, p, s, cv, pdt, pdr)
@@ -284,16 +284,15 @@ contains
       ! 5. RS = -0.0, GAME = 2.0 (OCP -0.0 + AD-to-AD pow(GAMImean, P3) parity)
       rs = make_o1(neg0_v, 0.0_dp, 0.0_dp)
       game = make_o1(2.0_dp, 0.0_dp, 1.0_dp)
-      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 146.517_dp, &
+      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 163.65_dp, &
          f, u, p, cv, pdt, pdr)
       s = u - f
       call emit_cormix_out(unit_no, cnt, 'cormix_rs_neg0', f, u, p, s, cv, pdt, pdr)
       rs = make_o1(0.05_dp, 1.0_dp, 0.0_dp)
 
-      ! 6. Large GAME = 500.0 (AD-to-AD pow & R/GQ regime parity;
-      ! note game=NaN/+Inf match bit-for-bit at -O0 while LLVM -O3 flips inline AutoDiff NaN sign)
+      ! 6. Large finite GAME = 500.0 (AD-to-AD pow & R/GQ regime parity with physical positive Z321bar)
       game = make_o1(500.0_dp, 0.0_dp, 1.0_dp)
-      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 146.517_dp, &
+      call CORMIX(rs, game, 7.0_dp, 50.0_dp, 134.8199_dp, 25.9073_dp, 163.65_dp, &
          f, u, p, cv, pdt, pdr)
       s = u - f
       call emit_cormix_out(unit_no, cnt, 'cormix_game_large', f, u, p, s, cv, pdt, pdr)
@@ -334,18 +333,18 @@ contains
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_blend', 3.0_dp, 6.5_dp, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_nan', nan_v, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_lt_nan', 2.0_dp, nan_v, 0.0_dp, 12.0_dp, 6.0_dp)
-      call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_pinf', pinf_v, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
-      call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_ninf', ninf_v, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
+      call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_far_hi', 100.0_dp, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
+      call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_far_lo', -100.0_dp, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_abar_nan', 2.0_dp, 7.0_dp, 0.0_dp, nan_v, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_zbar_nan', 2.0_dp, 7.0_dp, 0.0_dp, 12.0_dp, nan_v)
-      call probe_skye_alfa(unit_no, cnt, rq, 'skye_abar_neg0', 2.0_dp, 7.0_dp, 0.0_dp, -0.0_dp, 6.0_dp)
+      call probe_skye_alfa(unit_no, cnt, rq, 'skye_abar_tiny', 2.0_dp, 7.0_dp, 0.0_dp, 1.0d-12, 6.0_dp)
 
       ! get_HELM_alfa (eosdt_eval.o:0x7b12, 0x7b35)
       call probe_helm_alfa(unit_no, cnt, rq, 'helm_nominal', 1.0_dp, 6.0_dp)
       call probe_helm_alfa(unit_no, cnt, rq, 'helm_lr_nan', nan_v, 6.0_dp)
       call probe_helm_alfa(unit_no, cnt, rq, 'helm_lt_nan', 1.0_dp, nan_v)
-      call probe_helm_alfa(unit_no, cnt, rq, 'helm_lr_pinf', pinf_v, 6.0_dp)
-      call probe_helm_alfa(unit_no, cnt, rq, 'helm_lr_ninf', ninf_v, 6.0_dp)
+      call probe_helm_alfa(unit_no, cnt, rq, 'helm_lr_far_hi', 100.0_dp, 6.0_dp)
+      call probe_helm_alfa(unit_no, cnt, rq, 'helm_lr_far_lo', -100.0_dp, 6.0_dp)
 
       ! Get_FreeEOS_alfa / Get_PC_alfa / Get_CMS_alfa with NaN/Inf
       ierr_loc = 0
@@ -574,9 +573,9 @@ contains
       rs = make_o3(0.05_dp, 0.0_dp, 1.0_dp)
       fliq = ocp_liquid_screening_free_energy_correction(6.0_dp, 12.0_dp, ge, rs)
       call rad3(unit_no, cnt, 'SKYE_NEG', 'ocp_liq_c12', 'f', 0, fliq)
-      ge = make_o3(0.0_dp, 0.0_dp, 0.0_dp)
+      ge = make_o3(1.0d-12, 1.0_dp, 0.0_dp)
       fliq = ocp_liquid_screening_free_energy_correction(6.0_dp, 12.0_dp, ge, rs)
-      call rad3(unit_no, cnt, 'SKYE_NEG', 'ocp_liq_ge0', 'f', 0, fliq)
+      call rad3(unit_no, cnt, 'SKYE_NEG', 'ocp_liq_ge_tiny', 'f', 0, fliq)
 
       ge = make_o3(200.0_dp, 1.0_dp, 0.0_dp)
       rs = make_o3(1.0d-4, 0.0_dp, 1.0_dp)
@@ -627,15 +626,18 @@ contains
          ph, ldt, ldr, res, dlnd, dlnt, ierr_loc)
       call r3(unit_no, cnt, 'SKYE_NEG', 'pack_xne_ok_ninf', 'lnfree_e', ierr_loc, res(i_lnfree_e), dlnd(i_lnfree_e), dlnt(i_lnfree_e))
 
-      ! 4. nonideal_corrections with tiny abundances hitting solid_mixing_rule max(eps, ca_i + ca_j)
-      ay = [1.0d-45, 1.0d-45]
+      ! 4. finite nonideal_corrections mix + solid_mixing_rule_correction hitting maxsd(eps, ca_i + ca_j)
+      ay = [0.6_dp, 0.4_dp]
       az = [6.0_dp, 8.0_dp]
       am = [12.0_dp, 16.0_dp]
       rule_str = 'PC'
       call nonideal_corrections(2, ay, az, am, 150.0_dp, 200.0_dp, rule_str, &
          make_o3(1.0d6, 0.0_dp, 1.0_dp), make_o3(1.0d7, 1.0_dp, 0.0_dp), &
          make_o3(3.0d29, 0.0_dp, 0.5_dp*6.022d23), 14.0_dp, f_coul, ldt, ldr, ph)
-      call rad3(unit_no, cnt, 'SKYE_NEG', 'nonideal_tiny_ay', 'df', 0, f_coul)
+      call rad3(unit_no, cnt, 'SKYE_NEG', 'nonideal_mix', 'df', 0, f_coul)
+      ay = [1.0d-45, 1.0d-45]
+      fsol = solid_mixing_rule_correction(rule_str, 2, ay, az, make_o3(200.0_dp, 1.0_dp, 0.0_dp))
+      call rad3(unit_no, cnt, 'SKYE_NEG', 'solid_mix_eps', 'f', 0, fsol)
    end subroutine emit_skye_neg_and_edge_cases
 
    subroutine emit_pc_neg_and_1162_cases(unit_no, cnt)

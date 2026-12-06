@@ -512,7 +512,7 @@ impl Excor7Table {
     /// Returns `None` (`skip = .true.`) when `(ln RS, ln GAME)` lies strictly
     /// outside `[lnRS_min, lnRS_max] x [lnGAME_min, lnGAME_max]`; matches
     /// Fortran's `lnRS < min .or. lnRS > max` semantics where `NaN` does not
-    /// trigger `skip` and instead clamps to box `1` in [`locate_axis`]
+    /// trigger `skip` and instead clamps to box `1` in `locate_axis`
     /// (`pc_support.o:0x11cb`).
     #[must_use]
     pub fn eval(&self, rs: f64, game: f64) -> Option<Excor7Interp> {

@@ -254,6 +254,7 @@ routines = [
   "eos/private/skye_coulomb.f90::nonideal_corrections",
   "eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction",
   "eos/private/skye_coulomb_solid.f90::ocp_solid_screening_free_energy_correction",
+  "eos/private/skye_coulomb_solid.f90::solid_mixing_rule_correction",
   "eos/private/skye_ideal.f90::compute_F_rad",
   "eos/private/skye_thermodynamics.f90::pack_for_export",
   "eos/public/eos_lib.f90::Radiation_Energy",
