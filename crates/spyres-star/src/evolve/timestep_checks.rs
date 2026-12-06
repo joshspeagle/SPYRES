@@ -91,33 +91,6 @@ pub(crate) fn check_integer_limit(
     Ok(if r <= 1.0 { 0.0 } else { r })
 }
 
-/// Collects 0-based zone indices of convective-region boundaries from center
-/// outward (`locate_convection_boundaries` in `star/private/mix_info.f90:580-624`).
-fn collect_conv_boundary_locs(model: &StarModel) -> Vec<usize> {
-    let nz = model.nz;
-    if nz < 2 {
-        return Vec::new();
-    }
-    let mut locs = Vec::new();
-    let mut in_conv = model.mixing_type[nz - 1] == MixingType::ConvectiveMixing;
-    for k in (1..(nz - 1)).rev() {
-        let is_conv = model.mixing_type[k] == MixingType::ConvectiveMixing;
-        if in_conv {
-            if !is_conv {
-                locs.push(k);
-                in_conv = false;
-            }
-        } else if is_conv {
-            locs.push(k + 1);
-            in_conv = true;
-        }
-    }
-    if in_conv {
-        locs.push(0);
-    }
-    locs
-}
-
 /// The first `n_mix_bdy` entries of `mix_bdy_q`, the part upstream's
 /// `binary_search(n_mix_bdy, mix_bdy_q, ...)` reads
 /// (`num/private/num_binary_search.dek`). Upstream allocates `s% mix_bdy_q`
@@ -236,7 +209,7 @@ pub(crate) fn check_dx_limits(
                     if nuc.z <= 2 {
                         continue;
                     }
-                } else if !nuc.name.eq_ignore_ascii_case(sp_name) {
+                } else if nuc.name != sp_name {
                     continue;
                 }
 
@@ -327,7 +300,7 @@ pub(crate) fn check_dx_nuc_drop_full(
     let mut max_drop = 0.0_f64;
 
     for k in 0..nz {
-        let dt_dm = dt / model.dm[k].max(1.0e-30);
+        let dt_dm = dt / model.dm[k];
         let sig00 = model.sig.get(k).copied().unwrap_or(0.0);
         let sigp1 = if k + 1 < nz {
             model.sig.get(k + 1).copied().unwrap_or(0.0)
@@ -1063,7 +1036,7 @@ pub(crate) fn check_dlog_eps_nuc_change(
         && (ts.delta_log_eps_nuc_limit > 0.0
             || ts.delta_log_eps_nuc_hard_limit > 0.0)
     {
-        let conv_bdy_locs = collect_conv_boundary_locs(model);
+        let conv_bdy_locs = &model.aux.mixing.conv_bdy_loc;
         // `star/private/timestep.f90:1449-1450`.
         let limit_ratio = spyres_math::exp10(ts.delta_log_eps_nuc_limit);
         let mut max_eps_ratio = limit_ratio;
@@ -1078,10 +1051,15 @@ pub(crate) fn check_dlog_eps_nuc_change(
                 && model.mixing_type[k_next] != MixingType::ConvectiveMixing
                 && r_eps > max_eps_ratio
             {
-                for &b_loc in &conv_bdy_locs {
-                    if (model.r[b_loc] - model.r[k]).abs()
-                        <= model.scale_height[k]
-                    {
+                for &b_loc in conv_bdy_locs {
+                    let Some(&r_bdy) = model.r.get(b_loc) else {
+                        return Err(CheckFailure::Fatal(
+                            StarError::InvalidInput(format!(
+                                "check_dlog_eps_nuc_change: conv_bdy_loc entry {b_loc} out of bounds for nz={nz}"
+                            )),
+                        ));
+                    };
+                    if (r_bdy - model.r[k]).abs() <= model.scale_height[k] {
                         continue 'zoneloop;
                     }
                 }
@@ -1653,7 +1631,7 @@ pub(crate) fn check_rel_error_in_energy(
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
     let sh = &model.aux.step_hist;
-    if !model.aux.doing_relax && sh.total_energy_end.abs() > 1.0e-30 {
+    if !model.aux.doing_relax {
         check_change(
             (sh.error_in_energy_conservation / sh.total_energy_end).abs(),
             ts.limit_for_rel_error_in_energy_conservation,
