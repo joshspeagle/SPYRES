@@ -147,14 +147,28 @@ impl DtXzInfo {
 }
 
 /// Formats a mass fraction $v \in [0, 1]$ into a two- or three-digit string (`setstr`).
+///
+/// Mirrors `Get_eosDT_Table_Filenames::setstr` (`eosdt_load_tables.f90:194-204`),
+/// including Fortran fixed-width field overflows (`"0*"` on `[0.095, 0.09999]`
+/// and `< -0.005`, `"**"` on `[0.995, 0.99999]`).
 #[must_use]
 pub fn format_xz_str(v: f64) -> String {
     if v > 0.99999 {
         "100".to_string()
     } else if v > 0.09999 {
-        format!("{:02}", (100.0 * v + 0.5).floor() as i32)
+        let iv = (100.0 * v + 0.5).floor();
+        if (0.0..=99.0).contains(&iv) {
+            format!("{:02}", iv as i32)
+        } else {
+            "**".to_string()
+        }
     } else {
-        format!("0{}", (100.0 * v + 0.5).floor() as i32)
+        let iv = (100.0 * v + 0.5).floor();
+        if (0.0..=9.0).contains(&iv) {
+            format!("0{}", iv as i32)
+        } else {
+            "0*".to_string()
+        }
     }
 }
 

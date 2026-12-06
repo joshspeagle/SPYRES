@@ -25,7 +25,8 @@ use crate::tables_4d::{
     FreeEosConfig, OpalScvhConfig,
 };
 use crate::types::{
-    EosError, EosEvalOutput, I_LN_E, I_LN_PGAS, NUM_EOS_D_DXA_RESULTS,
+    EosError, EosEvalOutput, I_FRAC_HELM, I_LN_E, I_LN_PGAS,
+    NUM_EOS_D_DXA_RESULTS,
 };
 use rayon::prelude::*;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
@@ -307,6 +308,7 @@ fn eval_helm_component(
     }
     let (mut out, d_dabar, d_dzbar) =
         do_convert_helm_results(abar, zbar, rho, t, &helm_res);
+    out.res[I_FRAC_HELM] = 1.0;
     // `Get_HELMEOS_Results` is followed by `composition_info`, which
     // recomputes `abar`, `zbar` and `sumx` from `xa` and returns
     // `dabar_dx(i) = abar*(a(i)-abar)/a(i)/sumx` and

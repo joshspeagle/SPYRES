@@ -796,6 +796,31 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-eos/tests/eos/parity_1161_oracles.rs"
+language = "rust"
+module = "eos"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv (#1161)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/eos_parity_1161_oracles/gen_eos_parity_1161_oracles.f90"
+precision = "exact"
+routines = [
+  "eos/private/eos_helm_eval.f90::do_convert_helm_results",
+  "eos/private/eoscms_eval.f90::get_CMS_for_eosdt",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_Results",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_for_X",
+  "eos/private/eosdt_eval.f90::Locate_logQ",
+  "eos/private/eosdt_eval.f90::Locate_logT",
+  "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr",
+  "eos/private/eospt_eval.f90::Get_eosPT_Results",
+  "eos/private/ion_offset.f90::compute_ion_offset",
+  "eos/public/eos_lib.f90::eosDT_get",
+  "eos/public/eos_lib.f90::eosPT_get",
+]
+
+[[tests]]
 path = "crates/spyres-eos/tests/eos/pc_core.rs"
 language = "rust"
 module = "eos"
