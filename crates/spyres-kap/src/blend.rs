@@ -8,9 +8,12 @@ use crate::fixed::get1_kap_fixed_metal_results;
 use crate::loader::kap_tables;
 use crate::low_t::{aesopus_get_with_data, kapcn_get};
 use crate::types::{KapConfig, KapError, KapLowTOption};
-use spyres_autodiff::AutoDiffReal2VarOrder1;
+use spyres_autodiff::{
+    f_add_mesa, f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder1,
+};
 use spyres_const::LN10;
-use spyres_math::{exp10, safe_log10};
+use spyres_math::{exp10, log10};
+use spyres_utils::is_bad;
 
 const KAP_MIN_LOG_RHO: f64 = -40.0;
 const KAP_CN_ZC: f64 = 0.1644;
@@ -50,29 +53,41 @@ pub fn get_kap_results_blend_t(
     };
 
     let (high_t_min, low_t_max) = kap_tables()?.temp_blend_bounds(cfg)?;
-    let lower_bdy = cfg.kap_blend_log_t_lower_bdy.max(high_t_min);
-    let upper_bdy = cfg.kap_blend_log_t_upper_bdy.min(low_t_max);
+    let lower_bdy = f_max_mesa(high_t_min, cfg.kap_blend_log_t_lower_bdy);
+    let upper_bdy = f_min_mesa(low_t_max, cfg.kap_blend_log_t_upper_bdy);
 
     let (
         frac_low_t,
         frac_high_t,
         frac_type2,
         kap,
-        mut dlnkap_dln_rho,
+        dlnkap_dln_rho,
         dlnkap_dln_t,
     ) = if log_t <= lower_bdy {
-        let (k_lt, dk_lt_dr, dk_lt_dt) =
+        let (k_lt, mut dk_lt_dr, dk_lt_dt) =
             get_kap_low_t_results(cfg, x, z, xc, xn, xo, log_rho, log_t)?;
+        if clipped_rho {
+            dk_lt_dr = 0.0;
+        }
         (1.0, 0.0, 0.0, k_lt, dk_lt_dr, dk_lt_dt)
     } else if log_t >= upper_bdy {
-        let (f_t2, k_ht, dk_ht_dr, dk_ht_dt) =
+        let (f_t2, k_ht, mut dk_ht_dr, dk_ht_dt) =
             get_kap_high_t_results(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)?;
+        if clipped_rho {
+            dk_ht_dr = 0.0;
+        }
         (0.0, 1.0, f_t2, k_ht, dk_ht_dr, dk_ht_dt)
     } else {
-        let (kap2, dlnkap2_dr, dlnkap2_dt) =
+        let (kap2, mut dlnkap2_dr, dlnkap2_dt) =
             get_kap_low_t_results(cfg, x, z, xc, xn, xo, log_rho, log_t)?;
-        let (f_t2, kap1, dlnkap1_dr, dlnkap1_dt) =
+        if clipped_rho {
+            dlnkap2_dr = 0.0;
+        }
+        let (f_t2, kap1, mut dlnkap1_dr, dlnkap1_dt) =
             get_kap_high_t_results(cfg, x, z, xc, xn, xo, xne, log_rho, log_t)?;
+        if clipped_rho {
+            dlnkap1_dr = 0.0;
+        }
 
         // Match `kap/private/kap_eval.f90:345-364`: plain `f64` blend factor
         // and quintic smootherstep (direct IEEE-754 division rather than
@@ -80,8 +95,11 @@ pub fn get_kap_results_blend_t(
         let alfa0 = (log_t - lower_bdy) / (upper_bdy - lower_bdy);
         let d_alfa0_dln_t = 1.0 / (upper_bdy - lower_bdy) / LN10;
 
-        let alfa =
-            -alfa0 * alfa0 * alfa0 * (-10.0 + alfa0 * (15.0 - 6.0 * alfa0));
+        // `kap_eval.o:0x1d07-0x1d16`: gfortran computes `alfa = -alfa_term`
+        // (`xorpd`) and folds `1d0 - (-alfa_term)` into `beta = 1.0 + alfa_term`.
+        let alfa_term =
+            alfa0 * alfa0 * alfa0 * (-10.0 + alfa0 * (15.0 - 6.0 * alfa0));
+        let alfa = -alfa_term;
         let d_alfa_dln_t = 30.0
             * (alfa0 - 1.0)
             * (alfa0 - 1.0)
@@ -89,14 +107,17 @@ pub fn get_kap_results_blend_t(
             * alfa0
             * d_alfa0_dln_t;
 
-        let beta = 1.0 - alfa;
+        let beta = 1.0 + alfa_term;
         let d_beta_dln_t = -d_alfa_dln_t;
 
-        let log_kap1 = safe_log10(kap1);
-        let log_kap2 = safe_log10(kap2);
+        let log_kap1 = log10(kap1);
+        let log_kap2 = log10(kap2);
 
-        let log_kap = alfa * log_kap1 + beta * log_kap2;
-        let dlnkap_dr = alfa * dlnkap1_dr + beta * dlnkap2_dr;
+        // `kap_eval.o:0x1dc1,0x1de2` (`addsd %xmm6, %xmm0`): `alfa * ...` is
+        // `dst`, preserving `-qNaN` when both terms are `NaN` without LLVM
+        // `(-alfa_term)*x + beta*y -> beta*y - alfa_term*x` folding (`DECISIONS #108`).
+        let log_kap = f_add_mesa(alfa * log_kap1, beta * log_kap2);
+        let dlnkap_dr = f_add_mesa(alfa * dlnkap1_dr, beta * dlnkap2_dr);
         let dlnkap_dt = alfa * dlnkap1_dt
             + beta * dlnkap2_dt
             + d_alfa_dln_t * log_kap1 * LN10
@@ -105,9 +126,6 @@ pub fn get_kap_results_blend_t(
         (beta, alfa, f_t2, kap_blend, dlnkap_dr, dlnkap_dt)
     };
 
-    if clipped_rho {
-        dlnkap_dln_rho = 0.0;
-    }
     Ok((
         frac_low_t,
         frac_high_t,
@@ -144,59 +162,64 @@ pub fn get_kap_high_t_results(
             ));
         }
         let z_type1 = if cfg.use_zbase_for_type1 {
-            z.min(zbase)
+            f_min_mesa(zbase, z)
         } else {
             z
         };
+        let mut frac_t2 = 1.0_f64;
+        let mut dxc = 0.0_f64;
+        let mut dxo = 0.0_f64;
+
         let tables = kap_tables()?;
         let co_prefix = cfg.kap_co_option.prefix();
-        let co_table0 = tables
+        if let Some(co_table0) = tables
             .co_sets
             .iter()
             .find(|s| s.prefix == co_prefix)
             .and_then(|s| s.z_tables.first())
-            .ok_or(KapError::MissingTable(
-                "missing CO z_table for ref zfracs",
-            ))?;
-        let (fc, fo) = (co_table0.zfrac_c, co_table0.zfrac_o);
-        let dxc = (xc - fc * zbase).max(0.0);
-        let dxo = (xo - fo * zbase).max(0.0);
+        {
+            let (fc, fo) = (co_table0.zfrac_c, co_table0.zfrac_o);
+            dxc = f_max_mesa(xc - fc * zbase, 0.0);
+            dxo = f_max_mesa(xo - fo * zbase, 0.0);
 
-        let frac_x = if x >= cfg.kap_type2_full_off_x {
-            0.0
-        } else if x <= cfg.kap_type2_full_on_x {
-            1.0
-        } else {
-            (cfg.kap_type2_full_off_x - x)
-                / (cfg.kap_type2_full_off_x - cfg.kap_type2_full_on_x)
-        };
+            let frac_x = if x >= cfg.kap_type2_full_off_x {
+                0.0
+            } else if x <= cfg.kap_type2_full_on_x {
+                1.0
+            } else {
+                (cfg.kap_type2_full_off_x - x)
+                    / (cfg.kap_type2_full_off_x - cfg.kap_type2_full_on_x)
+            };
 
-        // `kap/private/kap_eval.f90:577-588`: compute `frac_dZ` before
-        // multiplying by `frac_X`.
-        let dz = z - zbase;
-        let frac_dz = if dz <= cfg.kap_type2_full_off_dz {
-            0.0
-        } else if dz >= cfg.kap_type2_full_on_dz {
-            1.0
-        } else {
-            (cfg.kap_type2_full_off_dz - dz)
-                / (cfg.kap_type2_full_off_dz - cfg.kap_type2_full_on_dz)
-        };
-        (frac_x * frac_dz, z_type1, zbase, dxc, dxo)
+            // `kap/private/kap_eval.f90:577-588`: compute `frac_dZ` before
+            // multiplying by `frac_X`.
+            let dz = z - zbase;
+            let frac_dz = if dz <= cfg.kap_type2_full_off_dz {
+                0.0
+            } else if dz >= cfg.kap_type2_full_on_dz {
+                1.0
+            } else {
+                (cfg.kap_type2_full_off_dz - dz)
+                    / (cfg.kap_type2_full_off_dz - cfg.kap_type2_full_on_dz)
+            };
+            frac_t2 = (frac_t2 * frac_x) * frac_dz;
+            if frac_t2 == 0.0 {
+                dxc = 0.0;
+                dxo = 0.0;
+            }
+            if is_bad(dxc) || is_bad(dxo) {
+                return Err(KapError::NumericalFailure(
+                    "non-finite dXC/dXO in get_kap_high_t_results",
+                ));
+            }
+        }
+        (frac_t2, z_type1, zbase, dxc, dxo)
     } else {
         (0.0, z, 0.0, 0.0, 0.0)
     };
 
     let alfa = frac_type2;
     let beta = 1.0 - alfa;
-
-    let (kap_alfa, dlnkap_alfa_dr, dlnkap_alfa_dt) = if alfa > 0.0 {
-        let (lk, dr, dt) =
-            get1_kap_co_results(cfg, zbase, x, dxc, dxo, log_rho, log_t)?;
-        (exp10(lk), dr, dt)
-    } else {
-        (0.0, 0.0, 0.0)
-    };
 
     let (kap_beta, dlnkap_beta_dr, dlnkap_beta_dt) = if beta > 0.0 {
         let (lk, dr, dt) = get1_kap_fixed_metal_results(
@@ -207,6 +230,14 @@ pub fn get_kap_high_t_results(
             log_rho,
             log_t,
         )?;
+        (exp10(lk), dr, dt)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+
+    let (kap_alfa, dlnkap_alfa_dr, dlnkap_alfa_dt) = if alfa > 0.0 {
+        let (lk, dr, dt) =
+            get1_kap_co_results(cfg, zbase, x, dxc, dxo, log_rho, log_t)?;
         (exp10(lk), dr, dt)
     } else {
         (0.0, 0.0, 0.0)
@@ -253,15 +284,11 @@ pub fn get_kap_low_t_results(
                 ));
             }
             let zbase = cfg.zbase;
-            // `kap/private/kap_eval.f90:439-440`: `fC = XC / (kapCN_ZC * Zbase)`.
-            // When `zbase == 0`, IEEE division produces `+Inf` (`xc > 0`) or `NaN` (`xc == 0`),
-            // and `gfortran`'s `max(min(val, max), min)` (via x86 `minsd`/`maxsd`) evaluates
-            // both `+Inf` and `NaN` to `max` (`fC_max` / `fN_max`).
-            let (fc, fn_val) = if zbase == 0.0 {
-                (f64::INFINITY, f64::INFINITY)
-            } else {
-                (xc / (KAP_CN_ZC * zbase), xn / (KAP_CN_ZN * zbase))
-            };
+            // `kap/private/kap_eval.f90:439-440`: evaluate directly in IEEE-754
+            // floating point so `0/0 -> NaN` and `±x/0 -> ±Inf` flow into
+            // `kapCN_get`'s x86 `minsd`/`maxsd` bounds verbatim (#1164).
+            let fc = xc / (KAP_CN_ZC * zbase);
+            let fn_val = xn / (KAP_CN_ZN * zbase);
             kapcn_get(zbase, x, fc, fn_val, log_rho, log_t)
         }
         KapLowTOption::Aesopus => {

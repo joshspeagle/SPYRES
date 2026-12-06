@@ -10,8 +10,9 @@ use crate::co_find::{
 };
 use crate::loader::{get_dx_lookup, kap_tables, KapCoXTable, KapCoZTable};
 use crate::types::{KapConfig, KapError};
-use spyres_autodiff::AutoDiffReal2VarOrder1;
+use spyres_autodiff::{f_max_mesa, AutoDiffReal2VarOrder1};
 use spyres_interp1d::interpolate_vector_pm_autodiff;
+use spyres_utils::is_bad;
 
 /// Evaluate Type 2 C/O-enhanced opacity at `(Zbase, X, dXC, dXO, logRho, logT)`
 /// (`Get1_kap_CO_Results` in `kap_eval_co.f90`).
@@ -65,13 +66,19 @@ pub fn get1_kap_co_results(
         );
     }
 
-    let mut iz = 0_usize;
+    let mut iz: Option<usize> = None;
     for idx in 0..(num_zs - 1) {
         if zbase < z_tables[idx + 1].zbase {
-            iz = idx;
+            iz = Some(idx);
             break;
         }
     }
+    // `kap/private/kap_eval_co.f90:93-98`: on `Zbase = NaN`, `Zbase < ar(iz+1)%Zbase`
+    // is false for all `iz`, so Fortran exits with `iz = num_Zs` and reads
+    // `kap_co_z_tables(CO_option)%ar(num_Zs + 1)%Zbase` OOB (`DECISIONS #43`, `#1252`).
+    let iz = iz.ok_or(KapError::OutOfBounds(
+        "non-finite or unbracketed Zbase in Get1_kap_CO_Results (#43, #1252)",
+    ))?;
     let z0 = z_tables[iz].zbase;
     let z1 = z_tables[iz + 1].zbase;
     if zbase <= z0 {
@@ -154,7 +161,9 @@ fn get_kap_for_co_x(
     log_rho: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    if !(0.0..=1.0).contains(&x) {
+    // Match `kap_eval_co.f90:361` (`if (X < 0 .or. X > 1)`): NaN `X` reaches the
+    // largest-X CO table (`ix == num_Xs`).
+    if x < 0.0 || x > 1.0 {
         return Err(KapError::InvalidComposition("X outside [0, 1] in CO"));
     }
     let x_tables = &zt.x_tables;
@@ -246,8 +255,13 @@ fn get_kap_for_dxco(
     log_rho: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    let mut dxc = dxc_in.max(0.0);
-    let mut dxo = dxo_in.max(0.0);
+    // `kap_eval_co.f90:641-642` (`kap_eval_co.o:0xc2d,0xc31`, `DECISIONS #108`):
+    // `maxsd %xmm2(0.0), %xmm0(dXC_in)` / `%xmm1(dXO_in)`.
+    let mut dxc = f_max_mesa(dxc_in, 0.0);
+    let mut dxo = f_max_mesa(dxo_in, 0.0);
+    if xt.num_co_tables < 1 || xt.co_tables.is_empty() {
+        return Err(KapError::MissingTable("num_CO_tables < 1"));
+    }
     let dxco_max = 1.0 - (xt.x + xt.z);
     if dxc + dxo > dxco_max {
         let fac = dxco_max / (dxc + dxo);
@@ -261,13 +275,17 @@ fn get_kap_for_dxco(
     let (i1, i2, i3, i4) =
         find_co_tables(xt, dxco_max, dxc, dxo, dxc_lookup, dxo_lookup)?;
 
-    let matches_exact = |idx_1based: i32| -> bool {
-        if idx_1based < 1 {
-            return false;
-        }
-        let sub = &xt.co_tables[(idx_1based as usize) - 1];
-        (dxc_lookup - sub.dxc_lookup).abs() == 0.0
-            && (dxo_lookup - sub.dxo_lookup).abs() == 0.0
+    let matches_exact = |idx_1based: i32| -> Result<bool, KapError> {
+        let idx = usize::try_from(idx_1based)
+            .ok()
+            .and_then(|v| v.checked_sub(1))
+            .filter(|&i| i < xt.num_co_tables && i < xt.co_tables.len())
+            .ok_or(KapError::NumericalFailure(
+                "bug in kap_eval_co matches_table",
+            ))?;
+        let sub = &xt.co_tables[idx];
+        Ok((dxc_lookup - sub.dxc_lookup).abs() == 0.0
+            && (dxo_lookup - sub.dxo_lookup).abs() == 0.0)
     };
 
     if i1 > 0 && i2 <= 0 && i3 <= 0 && i4 <= 0 {
@@ -278,13 +296,13 @@ fn get_kap_for_dxco(
             "invalid Find_CO_Tables result",
         ));
     }
-    if matches_exact(i2) {
+    if matches_exact(i2)? {
         return get_co_kap_for_log_rho_log_t(xt, i2, log_rho, log_t);
     }
-    if matches_exact(i3) {
+    if matches_exact(i3)? {
         return get_co_kap_for_log_rho_log_t(xt, i3, log_rho, log_t);
     }
-    if i4 > 0 && matches_exact(i4) {
+    if i4 > 0 && matches_exact(i4)? {
         return get_co_kap_for_log_rho_log_t(xt, i4, log_rho, log_t);
     }
 
@@ -327,7 +345,7 @@ fn get_kap_for_dxco(
                 dxo_lookup, dxc1_l, dxo1_l, lk1, dlk1_dr, dlk1_dt, dxc3_l,
                 dxo3_l, lk3, dlk3_dr, dlk3_dt,
             );
-            let a = if (dxc13_l - dxc24_l).abs() == 0.0 {
+            let a = if dxc13_l == dxc24_l {
                 0.0
             } else {
                 (dxc_lookup - dxc24_l) / (dxc13_l - dxc24_l)
@@ -342,7 +360,7 @@ fn get_kap_for_dxco(
                 dxc_lookup, dxc1_l, dxo1_l, lk1, dlk1_dr, dlk1_dt, dxc3_l,
                 dxo3_l, lk3, dlk3_dr, dlk3_dt,
             );
-            let a = if (dxo13_l - dxo24_l).abs() == 0.0 {
+            let a = if dxo13_l == dxo24_l {
                 0.0
             } else {
                 (dxo_lookup - dxo24_l) / (dxo13_l - dxo24_l)
@@ -351,8 +369,14 @@ fn get_kap_for_dxco(
         };
 
     let beta = 1.0 - alfa;
+    let log_k = alfa * lk_1_3 + beta * lk_2_4;
+    if is_bad(log_k) {
+        return Err(KapError::NumericalFailure(
+            "Get_Kap_for_dXCO produced non-finite logK",
+        ));
+    }
     Ok((
-        alfa * lk_1_3 + beta * lk_2_4,
+        log_k,
         alfa * dlk_1_3_dr + beta * dlk_2_4_dr,
         alfa * dlk_1_3_dt + beta * dlk_2_4_dt,
     ))

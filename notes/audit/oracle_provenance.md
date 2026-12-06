@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 742 |
-| Claims verified | 729 |
-| Routines claimed | 582 |
-| Routines verified exact (0 ULP) | 468 |
+| Claims (test, reference, routine) | 757 |
+| Claims verified | 744 |
+| Routines claimed | 596 |
+| Routines verified exact (0 ULP) | 482 |
 | Routines verified at print precision only | 111 |
 | Routines not counted | 3 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -245,7 +245,21 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db` | exact |
+| `kap/private/condint.f90::do_electron_conduction` | exact |
+| `kap/private/kap_aesopus.f90::AESOPUS_get` | exact |
+| `kap/private/kap_eval.f90::Compton_Opacity` | exact |
+| `kap/private/kap_eval.f90::combine_rad_with_conduction` | exact |
 | `kap/private/kap_eval.f90::get_kap_Results` | exact |
+| `kap/private/kap_eval.f90::get_kap_Results_blend_T` | exact |
+| `kap/private/kap_eval.f90::get_kap_lowT_Results` | exact |
+| `kap/private/kap_eval_co.f90::Get1_kap_CO_Results` | exact |
+| `kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results` | exact |
+| `kap/private/kap_eval_support.f90::locate_log` | exact |
+| `kap/private/kapcn.f90::kapCN_get` | exact |
+| `kap/public/kap_def.f90::get_output_string` | exact |
+| `kap/public/kap_lib.f90::kap_get_compton_opacity` | exact |
+| `kap/public/kap_lib.f90::kap_get_elect_cond_opacity` | exact |
+| `kap/public/kap_lib.f90::kap_get_radiative_opacity` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
 | `mtx/private/mtx_support.f90::do_band_multiply_xa` | exact |

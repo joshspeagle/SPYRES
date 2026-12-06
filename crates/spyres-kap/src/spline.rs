@@ -16,11 +16,15 @@ const Z36TH: f64 = 1.0 / 36.0;
 /// (`get_output_string` in `kap_def.f90`).
 ///
 /// # Errors
-/// Returns [`KapError::InvalidComposition`] if `x` is outside `[0.0, 1.0]`.
+/// Returns [`KapError::InvalidComposition`] if `x < 0.0 || x > 1.0` (matching
+/// `kap/public/kap_def.f90:708`; `NaN` returns `Ok("")`, `#1163`).
 pub fn get_output_string(x: f64) -> Result<String, KapError> {
-    if !(0.0..=1.0).contains(&x) {
+    if x < 0.0 || x > 1.0 {
         return Err(KapError::InvalidComposition("x outside [0, 1]"));
     }
+    // MESA builds with `-fno-sign-zero`, so `write(str,'(f8.6)') -0d0`
+    // strips the minus sign and yields `"0.0"` (`kap_def.f90:714`).
+    let x = if x == 0.0 { 0.0 } else { x };
     let s = format!("{x:8.6}");
     let mut k = 0_usize;
     for (idx, ch) in s.char_indices() {
@@ -94,21 +98,29 @@ pub fn locate_log(
             ));
         }
         let idx_f = (log_find - log_min) / dlog;
-        if !idx_f.is_finite() || idx_f < 0.0 {
+        if !idx_f.is_finite() || idx_f < 0.0 || idx_f >= (num_logs as f64) {
             return Err(KapError::OutOfBounds(
-                "non-finite or negative cell index in locate_log",
+                "non-finite or out-of-range cell index in locate_log (#43, #701, #1242)",
             ));
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         {
             i = idx_f as usize;
         }
-        if i >= num_logs - 1 {
-            i = num_logs - 2;
+        // `kap/private/kap_eval_support.f90:77-103`: omit silent `i = num_logs - 2`
+        // clamp (`#701`); guard `i >= num_logs` / `i + 1 >= num_logs` against OOB and
+        // let `:123` raise the upstream `ierr = -1` cell-check error.
+        if i >= num_logs {
+            return Err(KapError::OutOfBounds(
+                "locate_log cell index >= num_logs (#43, #701, #1242)",
+            ));
         }
         if logs[i] > log_find && i > 0 {
             i -= 1;
-        } else if log_find >= logs[i + 1] && i + 1 < num_logs - 1 {
+        } else if i + 1 < num_logs
+            && log_find >= logs[i + 1]
+            && i + 1 < num_logs - 1
+        {
             i += 1;
         }
     } else if let Some(idx) = binary_search(logs, log_find, None) {

@@ -6538,9 +6538,9 @@ module = "kap"
 upstream_lines = 449
 upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa1475d"
 status = "partial"
-spyres_files = ["crates/spyres-kap/src/conduction.rs"]
+spyres_files = ["crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/eval.rs"]
 routine_map_partial = ["do_electron_conduction", "do_electron_conduction_blouin", "do_electron_conduction_potekhin", "init_potekhin"]
-notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700 and #1163."
+notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700, #1163, and #1250."
 [files.routine_map]
 "do_electron_conduction" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
 "do_electron_conduction_blouin" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction_blouin"
@@ -6571,8 +6571,8 @@ upstream_lines = 608
 upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36ff71"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
-routine_map_partial = ["AESOPUS_get", "AESOPUS_interp", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref", "AESOPUS_interp_fixedZref::clipped_linear_weights", "kap_aesopus_init", "outside_R_and_T_bounds", "read_kap_aesopus_tables"]
-notes = "AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities without Check_* zeroing (kap_aesopus.f90:120-292, #1195); interpolator keeps evaluation-time int(NaN) axis guards (#1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #702 and #1164."
+routine_map_partial = ["AESOPUS_get", "AESOPUS_interp_RT", "AESOPUS_interp_fixedZref::clipped_linear_weights"]
+notes = "AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities with zero monotonicity rejection matching kap_aesopus.f90:120-292 (#702, #1195, #1250); clipped_linear_weights removes silent fallback (#702, #1252) and AESOPUS_interp_RT guards herm2xy_db int(NaN) (#43, #1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #1242 and #1252."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -6603,12 +6603,12 @@ upstream_lines = 874
 upstream_sha256 = "c7ddba42f54f7b6fa32969b1e7b802fd76d013ec920613bc52bdcbddf9340d93"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/eval.rs"]
-routine_map_partial = ["combine_rad_with_conduction", "get_kap_Results", "get_kap_Results_blend_T", "get_kap_highT_Results", "get_kap_lowT_Results"]
-notes = "Compton_Opacity matches verbatim; top-level evaluators convert errors/non-finite inputs and omit user lowT hook dispatch; Tracked by #700, #924, and #1164."
+routine_map_partial = ["combine_rad_with_conduction", "get_kap_Results", "get_kap_highT_Results", "get_kap_lowT_Results"]
+notes = "Compton_Opacity and get_kap_Results_blend_T match verbatim (with KapHooks::other_{elect_cond,compton,radiative}_opacity dispatch in get_kap_results_with_hooks, kap_get_with_hooks, and combine_rad_with_conduction_with_hooks, f_max_mesa/f_min_mesa/f_add_mesa DECISIONS #108, upstream NaN parity #1215, is_bad(kap_ec) separation #924.3, is_bad #700, direct IEEE fC/fN #1164); zbase < 0 returns KapError::InvalidComposition vs upstream mesa_error; Tracked by #1250."
 [files.routine_map]
 "Compton_Opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
-"combine_rad_with_conduction" = "crates/spyres-kap/src/eval.rs::combine_rad_with_conduction"
-"get_kap_Results" = "crates/spyres-kap/src/eval.rs::get_kap_results"
+"combine_rad_with_conduction" = "crates/spyres-kap/src/eval.rs::combine_rad_with_conduction+combine_rad_with_conduction_with_hooks"
+"get_kap_Results" = "crates/spyres-kap/src/eval.rs::get_kap_results+get_kap_results_with_hooks"
 "get_kap_Results_blend_T" = "crates/spyres-kap/src/blend.rs::get_kap_results_blend_t"
 "get_kap_highT_Results" = "crates/spyres-kap/src/blend.rs::get_kap_high_t_results"
 "get_kap_lowT_Results" = "crates/spyres-kap/src/blend.rs::get_kap_low_t_results"
@@ -6620,8 +6620,8 @@ upstream_lines = 1241
 upstream_sha256 = "0b2f6a93e7f822709cae496511f0686c0ecb75e7e76afa1ab4d66451275dfc39"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/co.rs", "crates/spyres-kap/src/co_find.rs"]
-routine_map_partial = ["Find_CO_Tables", "Find_CO_Tables::matches_table", "Find_CO_Tables::on_diagonal", "Find_CO_Tables::on_midline", "Get1_kap_CO_Results", "Get_CO_Kap_for_logRho_logT", "Get_Kap_for_CO_X", "Get_Kap_for_CO_X_cubic", "Get_Kap_for_CO_X_cubic::interp1", "Get_Kap_for_CO_X_linear", "Get_Kap_for_CO_Z_cubic", "Get_Kap_for_CO_Z_cubic::interp1", "Get_Kap_for_CO_Z_linear", "Get_Kap_for_dXCO", "Get_Kap_for_dXCO::Get_Kap_at_dXC", "Get_Kap_for_dXCO::Get_Kap_at_dXO", "Get_Kap_for_dXCO::matches_table"]
-notes = "All CO interpolation and table lookup routines (including Get_Kap_at_dXC/dXO lerp_co_pair (+/-inf - +/-inf).abs() == NaN guard vs upstream ==) reject NaN X/T or Inf-coord inputs and return typed errors; Tracked by #703 and #1164."
+routine_map_partial = ["Find_CO_Tables", "Find_CO_Tables::matches_table", "Get1_kap_CO_Results"]
+notes = "CO X/dXCO/lerp_co_pair (+/-inf equality #1164), f_max_mesa(dXC/dXO, 0) (#108), num_CO_tables < 1, matches_exact error, and is_bad(logK) (#703) match upstream; DECISIONS #43 guards remain only on NaN Zbase/dXC/dXO OOB (#1252) and Find_CO_Tables::matches_table (#703)."
 [files.routine_map]
 "Find_CO_Tables" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
 "Find_CO_Tables::matches_table" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
@@ -6648,8 +6648,8 @@ upstream_lines = 762
 upstream_sha256 = "d7b85d22a82e28595b56e8030e38f4f7934842a576dee5b7403c399322149e8a"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/fixed.rs"]
-routine_map_partial = ["Get1_kap_fixed_metal_Results", "Get_Kap_for_X", "Get_Kap_for_X_cubic", "Get_Kap_for_X_cubic::interp1", "Get_Kap_for_X_linear", "Get_Kap_for_Z_cubic", "Get_Kap_for_Z_cubic::interp1", "Get_Kap_for_Z_linear", "Get_Kap_for_logRho_logT"]
-notes = "fixed-metal X/Z/logRho-logT interpolation rejects NaN X and missing splines with typed KapError instead of Fortran error/fallback; Tracked by #700 and #1164."
+routine_map_partial = ["Get1_kap_fixed_metal_Results"]
+notes = "Get_Kap_for_X* (X < 0 || X > 1, NaN X reaches largest-X table), Get_Kap_for_Z*, and Get_Kap_for_logRho_logT match upstream (#1250); Get1_kap_fixed_metal_Results keeps DECISIONS #43 OOB guard on NaN Z (kap_eval_fixed.f90:104-109, #1252)."
 [files.routine_map]
 "Get1_kap_fixed_metal_Results" = "crates/spyres-kap/src/fixed.rs::get1_kap_fixed_metal_results"
 "Get_Kap_for_X" = "crates/spyres-kap/src/fixed.rs::get_kap_for_x"
@@ -6669,7 +6669,7 @@ upstream_sha256 = "f0196024c55e5c86683c5f8e0226c74e8aefcf1c70e2d4720b8df98624fe0
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/spline.rs"]
 routine_map_partial = ["locate_log", "locate_logR", "locate_logT"]
-notes = "do_kap_interpolations matches verbatim; locate_log family shares one binary-search helper with NaN fallback; Tracked by #701."
+notes = "do_kap_interpolations matches verbatim; locate_log removes silent num_logs-2 clamp (#701) and retains DECISIONS #43 evaluation-time int(NaN) guard (#1242)."
 [files.routine_map]
 "do_kap_interpolations" = "crates/spyres-kap/src/spline.rs::do_kap_interpolations"
 "locate_log" = "crates/spyres-kap/src/spline.rs::locate_log"
@@ -6684,7 +6684,7 @@ upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
 routine_map_partial = ["kapCN_get", "kapCN_init", "kapCN_interp", "kapCN_interp_RT", "kapCN_interp_fixedZ", "outside_R_and_T_bounds", "read_kapCN_tables", "read_one_kapCN_table"]
-notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
+notes = "kapCN_interp_fixedZ::interp matches lagrange_3pt_weights verbatim; kapcn_interp_fixed_z returns DECISIONS #43 OutOfBounds on OutOfRange (#1265) instead of reading uninitialized res; fit_kap_spline leaves kapCN splines unzeroed per upstream (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164 and #1250."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -6823,7 +6823,7 @@ upstream_sha256 = "3945690db9be8c57879fbe0fe07d322935199c53d06eccb28ae7bf757df88
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/op4stars.rs"]
 routine_map_partial = ["BRCKR", "IMESH", "msh", "op_dload", "screen2"]
-notes = "solve, FUNS, FMH, FDETA, FDF1F2 match verbatim; op_dload omits Fortran cache read/write and guards add typed OpMonoError checks; Tracked by #286."
+notes = "solve, FUNS, FMH, FDETA, FDF1F2 match verbatim; op_dload_with_cache implements binary op_mono_data_cache_filename read/write/version stop (DECISIONS #110, #1207); bounds guards add typed OpMonoError checks; Tracked by #286 and #1250."
 [files.routine_map]
 "BRCKR" = "crates/spyres-kap/src/op_mono/hu.rs::brckr"
 "FDETA" = "crates/spyres-kap/src/op_mono/hu.rs::fdeta"
@@ -6832,7 +6832,7 @@ notes = "solve, FUNS, FMH, FDETA, FDF1F2 match verbatim; op_dload omits Fortran 
 "FUNS" = "crates/spyres-kap/src/op_mono/hu.rs::funs"
 "IMESH" = "crates/spyres-kap/src/op_mono/op4stars.rs::imesh"
 "msh" = "crates/spyres-kap/src/op_mono/op4stars.rs::Op4Stars::msh"
-"op_dload" = "crates/spyres-kap/src/op_mono/op4stars.rs::op_dload"
+"op_dload" = "crates/spyres-kap/src/op_mono/op4stars.rs::op_dload+op_dload_with_cache"
 "screen2" = "crates/spyres-kap/src/op_mono/hu.rs::screen2"
 "solve" = "crates/spyres-kap/src/op_mono/hu.rs::solve"
 
@@ -6879,8 +6879,7 @@ upstream_lines = 834
 upstream_sha256 = "c4271ed5c4fd16b01cf1570b190b54a1ad2ebad32c8d2dd0538b993b3b309651"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/spline.rs"]
-routine_map_partial = ["get_output_string"]
-notes = "get_output_string rejects NaN X unlike upstream; handle allocators and table deallocators are fortran_mem N/A, kap_def_init unmapped; Tracked by #1163."
+notes = "get_output_string matches kap_def.f90:708 (x < 0 || x > 1, NaN -> Ok(\"\"), #1163); handle allocators and table deallocators are fortran_mem N/A, kap_def_init unmapped; Tracked by #1250."
 [files.routine_map]
 "get_output_string" = "crates/spyres-kap/src/spline.rs::get_output_string"
 
@@ -6891,20 +6890,20 @@ upstream_lines = 868
 upstream_sha256 = "7ced181ca4636da7c161f8ae7ba177c9de1a8ff9d76bea8f87915d25b096b749"
 status = "partial"
 spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/eval.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/master_grid.rs", "crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/op4stars.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
-routine_map_partial = ["call_compute_kappa_grid_mombarg", "call_compute_kappa_mombarg", "call_load_op_master", "get_op_mono_args", "kap_get", "kap_get_compton_opacity", "kap_get_elect_cond_opacity", "kap_get_op_mono", "kap_get_radiative_opacity", "kap_setup_tables", "load_op_mono_data", "op_mono_get_kap", "op_mono_get_radacc"]
-notes = "public kap and OP mono/mombarg entry points ported without global Fortran handle state; kap_shutdown/alloc_kap_handle/free_kap_handle/kap_ptr are fortran_mem N/A; hooks/namelist/grad/alt_op unported; Tracked by #286, #700, #924, #1163, and #1164."
+routine_map_partial = ["call_compute_kappa_grid_mombarg", "call_compute_kappa_mombarg", "call_load_op_master", "kap_get", "kap_get_elect_cond_opacity", "kap_get_op_mono", "kap_get_radiative_opacity", "op_mono_get_kap", "op_mono_get_radacc"]
+notes = "public kap entry points (KapHooks dispatch on get_kap_results_with_hooks, kap_get_with_hooks, and combine_rad_with_conduction_with_hooks per kap_def.f90:262-272; direct kap_get_{elect_cond,compton,radiative}_opacity without hooks per kap_lib.f90:238-342; load_op_mono_data_with_cache per DECISIONS #110/#1207) ported without global Fortran handle state; kap_shutdown/alloc_kap_handle/free_kap_handle/kap_ptr are fortran_mem N/A; namelist/grad/alt_op unported; Tracked by #286 and #1250."
 [files.routine_map]
 "call_compute_kappa_grid_mombarg" = "crates/spyres-kap/src/op_mono/mombarg.rs::MombargKap::call_compute_kappa_grid_mombarg"
 "call_compute_kappa_mombarg" = "crates/spyres-kap/src/op_mono/mombarg.rs::MombargKap::call_compute_kappa_mombarg"
 "call_load_op_master" = "crates/spyres-kap/src/op_mono/master_grid.rs::call_load_op_master"
 "get_op_mono_args" = "crates/spyres-kap/src/op_mono/hu.rs::get_op_mono_args"
-"kap_get" = "crates/spyres-kap/src/eval.rs::kap_get"
-"kap_get_compton_opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
-"kap_get_elect_cond_opacity" = "crates/spyres-kap/src/conduction.rs::do_electron_conduction"
+"kap_get" = "crates/spyres-kap/src/eval.rs::kap_get+kap_get_with_hooks"
+"kap_get_compton_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_compton_opacity"
+"kap_get_elect_cond_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_elect_cond_opacity"
 "kap_get_op_mono" = "crates/spyres-kap/src/op_mono/hu.rs::kap_get_op_mono"
-"kap_get_radiative_opacity" = "crates/spyres-kap/src/blend.rs::get_kap_results_blend_t"
+"kap_get_radiative_opacity" = "crates/spyres-kap/src/eval.rs::kap_get_radiative_opacity"
 "kap_setup_tables" = "crates/spyres-kap/src/loader.rs::kap_tables"
-"load_op_mono_data" = "crates/spyres-kap/src/op_mono/op4stars.rs::load_op_mono_data"
+"load_op_mono_data" = "crates/spyres-kap/src/op_mono/op4stars.rs::load_op_mono_data+load_op_mono_data_with_cache"
 "op_mono_get_kap" = "crates/spyres-kap/src/op_mono/hu.rs::op_mono_get_kap"
 "op_mono_get_radacc" = "crates/spyres-kap/src/op_mono/radacc.rs::op_mono_get_radacc"
 
