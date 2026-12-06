@@ -25,7 +25,8 @@
 //!
 //! When `ilinx` or `iliny` is `true`, cell lookup uses $O(1)$ direct index
 //! calculation with adjacent-knot verification; otherwise, it uses the exact
-//! `zonfind_db` binary search (`interp_2d/private/bicub_db.f:3397-3485`).
+//! uncached `zonfind_db` binary search (`interp_2d/private/bicub_db.f:3397-3485`)
+//! rather than upstream's uninitialised stack reuse (`DECISIONS #111`, `#1270`).
 
 use crate::spline1d::splinck_db;
 use crate::{BicubicEval, Interp2dError};
@@ -136,6 +137,9 @@ pub fn herm2xy_prevalidated_db(
     let zxget = clamp_axis_query(xget, x, "x")?;
     let zyget = clamp_axis_query(yget, y, "y")?;
 
+    // Upstream `interp_evbicub_db` passes uninitialised `(i, j)` (`interp_2d_lib_db.f90:165`)
+    // into `herm2xy_db` (`bicub_db.f:2140,2160`); SPYRES always runs an uncached search
+    // (`DECISIONS #111`, deferred upstream bug `#1270`).
     let i = locate_axis_cell(x, zxget, ilinx);
     let j = locate_axis_cell(y, zyget, iliny);
 
@@ -179,7 +183,9 @@ pub fn zonfind_db(axis: &[f64], val: f64) -> usize {
         #[allow(clippy::manual_midpoint)]
         let ii = (i1 + i2) / 2;
         if val < axis[ii - 1] {
-            i2 = ii.saturating_sub(1).max(i1);
+            // `axis[i1 - 1] <= val` invariant means `val < axis[ii - 1]` cannot
+            // hold when `ii == i1`, matching `i2 = ii - 1` (`bicub_db.f:3474`).
+            i2 = ii.saturating_sub(1);
         } else if val > axis[ii] {
             i1 = ii + 1;
         } else {
@@ -208,6 +214,7 @@ fn locate_axis_cell(axis: &[f64], val: f64, uniform: bool) -> usize {
         }
         idx
     } else {
+        // Uncached `zonfind_db` binary search (`DECISIONS #111`, `#1270`).
         zonfind_db(axis, val)
     }
 }
