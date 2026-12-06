@@ -2574,7 +2574,23 @@
         ]
       }
     ],
-    "open_pull_requests": [],
+    "open_pull_requests": [
+      {
+        "number": 1167,
+        "title": "fix(num,star): delegate brent_safe_zero directly to eval_brent_safe_zero (#1114)",
+        "draft": false
+      },
+      {
+        "number": 1172,
+        "title": "chore(audit): map rates and net routines with Pass 2 audit (#1100)",
+        "draft": false
+      },
+      {
+        "number": 1173,
+        "title": "chore(audit): map binary and astero routines with Pass 2 audit (#1100)",
+        "draft": false
+      }
+    ],
     "deferred_169": [
       {
         "number": 175,
@@ -6405,6 +6421,30 @@
           "area: microphysics",
           "bug"
         ]
+      },
+      {
+        "number": 1169,
+        "title": "[Parity] rates: is_pp/is_cno trailing-space matching, ratelib/tfactors NaN clamps, and coulomb helpers",
+        "state": "open",
+        "labels": []
+      },
+      {
+        "number": 1170,
+        "title": "[Parity] net: approx21 symbolic forwarding and global qs, burn_stepper/screen NaN/OOB guards, and init lookup",
+        "state": "open",
+        "labels": []
+      },
+      {
+        "number": 1171,
+        "title": "[Parity] binary: default_jdot_gr unary-minus NaN sign-bit flip, jdot_ml operand order, and handle/ierr omissions",
+        "state": "open",
+        "labels": []
+      },
+      {
+        "number": 1175,
+        "title": "[Parity] gyre/adipls: scale_ checked i32 overflow panic and kiner uninit/stale-common divergence",
+        "state": "open",
+        "labels": []
       }
     ]
   },
@@ -9610,6 +9650,19 @@
     {
       "date_utc": "2026-12-06",
       "commit": "f271bb5b",
+      "event": "main merge",
+      "engine_ported_pct": "31.1",
+      "all_mesa_checked_pct": "1.1",
+      "cases_passing": "106",
+      "rust_cov_pct": "84.3",
+      "python_cov_pct": "90.2",
+      "closed_140": "36",
+      "total_140": "69",
+      "deferred_169": "140"
+    },
+    {
+      "date_utc": "2026-12-06",
+      "commit": "4d610561",
       "event": "main merge",
       "engine_ported_pct": "31.1",
       "all_mesa_checked_pct": "1.1",
