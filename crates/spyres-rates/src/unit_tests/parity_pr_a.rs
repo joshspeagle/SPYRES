@@ -443,6 +443,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         "na24",
         0.5,
         1.0,
+        true,
     )
     .expect("last_ierr=0 selects Suzuki values rather than weaklib fallback");
     assert!(chosen_early.lambda.is_nan());
@@ -456,6 +457,7 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         "na24",
         0.5,
         1.0,
+        true,
     )
     .expect_err(
         "bad Suzuki Qneu must error instead of falling back to weaklib",
@@ -475,9 +477,47 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         "na24",
         0.5,
         1.0,
+        true,
     )
     .expect("final-channel Suzuki ierr!=0 falls back to finite weaklib");
     assert!(chosen_fallback.lambda > 0.0 && chosen_fallback.qneu.is_finite());
+
+    // 4. With `use_suzuki = false`, a weaklib table whose `lambda < 1e-30` zeros
+    //    `Qneu = 0.0` while `lneutrino = NaN` propagates `wk_last_ierr` (`eval_weak.f90:237`);
+    //    with `use_suzuki = true` and a dict miss (`stab = None`), upstream resets `ierr = 0` (`:251`).
+    let tiny_lam_nan_nu_wtab = WeakTable {
+        lcapture: vec![-40.0; 4],
+        ldecay: vec![-40.0; 4],
+        lneutrino: vec![f64::NAN; 4],
+        ..finite_wtab
+    };
+    let err_wk_ierr = eval_weak_reaction_with_tables(
+        &tiny_lam_nan_nu_wtab,
+        None,
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+        false,
+    )
+    .expect_err("use_suzuki=false must propagate weaklib final-channel ierr");
+    assert!(
+        matches!(err_wk_ierr, RatesError::InvalidTableData(_)),
+        "unexpected error: {err_wk_ierr}"
+    );
+    let ok_suz_miss = eval_weak_reaction_with_tables(
+        &tiny_lam_nan_nu_wtab,
+        None,
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+        true,
+    )
+    .expect(
+        "use_suzuki=true dict miss resets weaklib ierr=0 per eval_weak.f90:251",
+    );
+    assert_eq!(ok_suz_miss.qneu, 0.0);
 }
 
 #[test]
@@ -492,24 +532,19 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
     );
 
     // `#744.2`: runtime `reaclib_support.f90` 0-ULP parity on `Ni - No = 2` (`neut+neut+he4 -> he6`)
-    // in BOTH `Strict` and `Fast` modes (always uses `spyres_math::*_strict`, DECISIONS #35).
-    for mode in [NumericsMode::Strict, NumericsMode::Fast] {
-        with_numerics_mode(mode, || {
-            let chem = NuclideCatalog::builtin_ref();
-            let n = chem.get_by_name("neut").unwrap();
-            let he4 = chem.get_by_name("he4").unwrap();
-            let he6 = chem.get_by_name("he6").unwrap();
-            let got = compute_rev_ratio_coeff1(
-                &[n.w, n.w, he4.w],
-                &[n.spin, n.spin, he4.spin],
-                &[he6.w],
-                &[he6.spin],
-            );
-            let (_, terms) =
-                cat.reaclib_terms("r_neut_neut_he4_to_he6").unwrap();
-            assert_eq!(got.to_bits(), terms[0].inv_c1.to_bits());
-        });
-    }
+    // via strict `spyres_math::*_strict` (`DECISIONS #35`, `strict=true` in `compute_rev_ratio_coeff1`).
+    let chem = NuclideCatalog::builtin_ref();
+    let n = chem.get_by_name("neut").unwrap();
+    let he4 = chem.get_by_name("he4").unwrap();
+    let he6 = chem.get_by_name("he6").unwrap();
+    let got = compute_rev_ratio_coeff1(
+        &[n.w, n.w, he4.w],
+        &[n.spin, n.spin, he4.spin],
+        &[he6.w],
+        &[he6.spin],
+    );
+    let (_, terms) = cat.reaclib_terms("r_neut_neut_he4_to_he6").unwrap();
+    assert_eq!(got.to_bits(), terms[0].inv_c1.to_bits());
 
     // `#744.1`: `eval_reaction_raw` rejects negative analytic `fr` / `rr` (`rate_png_fxt` at T9=1000).
     let tf_hot = TFactors::from_temp(1.0e12);
