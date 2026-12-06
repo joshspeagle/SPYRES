@@ -7971,8 +7971,8 @@ upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["find0", "find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
-notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0 rejects unbracketed extrapolation; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
+routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
+notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
 "find0_quadratic" = "crates/spyres-num/src/search.rs::find0_quadratic"

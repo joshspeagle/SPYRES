@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import math
+import struct
 
 import hypothesis
 import jax
@@ -851,6 +852,47 @@ def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
         _fn_sin(10.0)[0],
     )
     assert r_sin == e_sin
+
+
+def test_find0_matches_upstream_edge_cases() -> None:
+    """Verifies ``find0`` reproduces MESA ``num_lib.f90:517-534`` edge cases."""
+
+    def bits(val: float) -> str:
+        return struct.pack(">d", val).hex().upper()
+
+    # Unbracketed linear extrapolation (y1*y2 > 0) and equal ordinates.
+    assert num.find0(0.0, 4.0, 2.0, 2.0) == 4.0
+    assert num.find0(0.0, 2.0, 2.0, 4.0) == -2.0
+    assert num.find0(0.0, -4.0, 2.0, -2.0) == 4.0
+    assert num.find0(5.0, 2.0, 1.0, 4.0) == 9.0
+    assert num.find0(0.0, 2.0, 4.0, 2.0) == 2.0
+    assert num.find0(4.0, -3.5, -2.0, -3.5) == 1.0
+
+    # Both zeros -> midpoint; single zero respects |a| >= |b|*1e99 and rounding.
+    assert num.find0(1.0, 0.0, 3.0, 0.0) == 2.0
+    assert bits(num.find0(-0.0, 0.0, -0.0, -0.0)) == "8000000000000000"
+    assert bits(num.find0(0.1, 0.0, 1.7, 0.1)) == "3FB999999999999B"
+    assert bits(num.find0(0.1, 0.0, 1.7, 0.37)) == "3FB999999999999A"
+    assert bits(num.find0(1e100, 0.0, 2e100, 1.0)) == "54BB6E83B85F253C"
+    assert bits(num.find0(0.0, -1.0, 2e100, 0.0)) == "54B249AD2594C37D"
+
+    # |a| >= |b|*1e99 threshold & overflow midpoint on same-sign vs bracketed.
+    assert bits(num.find0(1e100, -1.0, 2e100, 1.0)) == "54BB6E83B85F253C"
+    assert bits(num.find0(1e100, 1.0, 2e100, 3.0)) == "54A249AD2594C37E"
+    assert math.isinf(num.find0(1e308, 1.0, 1e308, 1.0))
+    assert num.find0(1e308, -1.0, 1e308, 1.0) == 1e308
+
+    # Clamping on y1*y2 <= 0 (including steep brackets & underflow to 0).
+    dq = 0.00043582941627491785
+    assert num.find0(0.0, 7.034117503949756e15 - 1e-2, dq, -1e-2) == dq
+    assert num.find0(0.0, 7.034117503949756e15 - 1e-2, -dq, -1e-2) == -dq
+    assert num.find0(0.0, 1e-200, 2.0, 2e-200) == 0.0
+
+    # Inf and NaN propagate without raising ValueError.
+    assert math.isinf(num.find0(float("inf"), -1.0, 2.0, 1.0))
+    assert bits(num.find0(0.0, -1.0, 2.0, float("inf"))) == "FFF8000000000000"
+    payload_nan = struct.unpack(">d", bytes.fromhex("7FF8000000000123"))[0]
+    assert bits(num.find0(0.0, payload_nan, 2.0, 1.0)) == "7FF8000000000123"
 
 
 def test_jax_implicit_autodiff_for_safe_root_and_newton() -> None:

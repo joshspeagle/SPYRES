@@ -142,37 +142,30 @@ pub fn linear_interp(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
     y1 + (y2 - y1) * (x - x1) / (x2 - x1)
 }
 
-/// Finds the linear root $x \in [\min(x_1, x_2), \max(x_1, x_2)]$ where the
-/// secant through $(x_1, y_1)$ and $(x_2, y_2)$ crosses zero.
+/// Finds the abscissa $x$ where the line through $(x_1, y_1)$ and $(x_2, y_2)$
+/// crosses zero (`find0` in `num/public/num_lib.f90:517-534`).
 ///
-/// # Errors
-///
-/// Returns [`NumError::InvalidParameter`] if $y_1$ and $y_2$ have the same
-/// strict sign.
-pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<f64, NumError> {
-    if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite()
-    {
-        return Err(NumError::NonFiniteValue("non-finite input in find0"));
-    }
-    if y1 == 0.0 {
-        return Ok(x1);
-    }
-    if y2 == 0.0 {
-        return Ok(x2);
-    }
-    if (y1 > 0.0 && y2 > 0.0) || (y1 < 0.0 && y2 < 0.0) || y1 == y2 {
-        return Err(NumError::InvalidParameter(
-            "y1 and y2 must bracket zero in find0",
-        ));
-    }
+/// Mirrors upstream MESA `26.4.1` verbatim:
+/// - Computes `a = (x1 * y2) - (x2 * y1)` and `b = y2 - y1` with no early
+///   `y1 == 0` / `y2 == 0` short-circuit or finiteness error.
+/// - Falls back to `0.5 * (x1 + x2)` when `b == 0.0` or when
+///   `|a| >= |b| * 1.0e99` while `y1` and `y2` do not share a strict sign.
+/// - Extrapolates linearly (`a / b`) when `y1 * y2 > 0.0` and `b != 0.0`.
+/// - Clamps `x` to `[min(x1, x2), max(x1, x2)]` only when `y1 * y2 <= 0.0`,
+///   propagating `NaN` and `Inf` directly.
+// `0.5 * (x1 + x2)` matches Fortran `0.5d0*(xx1 + xx2)` overflow semantics;
+// `f64::midpoint` would avoid overflow and diverge from MESA 26.4.1.
+#[allow(clippy::manual_midpoint)]
+#[must_use]
+pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
     // Verbatim `num/public/num_lib.f90:521-533`.
     let a = (x1 * y2) - (x2 * y1);
     let b = y2 - y1;
-    let mut x = if (a.abs() >= b.abs() * 1.0e99
+    let mut x = if ((a.abs() >= b.abs() * 1.0e99)
         && ((y1 >= 0.0 && y2 <= 0.0) || (y1 <= 0.0 && y2 >= 0.0)))
         || b == 0.0
     {
-        f64::midpoint(x1, x2)
+        0.5 * (x1 + x2)
     } else {
         a / b
     };
@@ -186,7 +179,7 @@ pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<f64, NumError> {
             x = lo;
         }
     }
-    Ok(x)
+    x
 }
 
 /// Finds the root of the quadratic polynomial passing through $(x_1, y_1)$,
@@ -241,8 +234,12 @@ pub fn find0_quadratic(
     let b_q = b - c * dx12;
     let c_q = y1;
     if a_q.abs() < 1e-15 * b_q.abs() {
-        let root = find0(x1, y1, x3, y3)?;
-        return Ok((root, 0.0));
+        if !x1.is_finite() || !x3.is_finite() {
+            return Err(NumError::NonFiniteValue(
+                "non-finite abscissa in find0_quadratic",
+            ));
+        }
+        return Ok((find0(x1, y1, x3, y3), 0.0));
     }
     let disc = b_q * b_q - 4.0 * a_q * c_q;
     if disc < 0.0 {

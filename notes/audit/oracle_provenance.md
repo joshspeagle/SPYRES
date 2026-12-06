@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 464 |
-| Claims verified | 452 |
-| Routines claimed | 333 |
-| Routines verified exact (0 ULP) | 213 |
+| Claims (test, reference, routine) | 465 |
+| Claims verified | 453 |
+| Routines claimed | 334 |
+| Routines verified exact (0 ULP) | 214 |
 | Routines verified at print precision only | 118 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -191,6 +191,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_brent.dek::brent_safe_zero` | exact |
 | `num/public/num_dop853.dek::dop853` | exact |
 | `num/public/num_dopri5.dek::dopri5` | exact |
+| `num/public/num_lib.f90::find0` | exact |
 | `num/public/num_lib.f90::find0_quadratic` | exact |
 | `num/public/num_lib.f90::find_max_quadratic` | exact |
 | `num/public/num_lib.f90::integrate` | exact |

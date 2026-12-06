@@ -9,6 +9,8 @@ summation, monotonic ``binary_search``, permutation index sorting
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import numpy.typing as npt
 
@@ -175,32 +177,43 @@ def linear_interp(
 def find0(x1: float, y1: float, x2: float, y2: float) -> float:
     """Finds the linear secant root between ``(x1, y1)`` and ``(x2, y2)``.
 
+    Mirrors ``num/public/num_lib.f90:517-534`` verbatim: computes
+    ``a = (x1 * y2) - (x2 * y1)`` and ``b = y2 - y1``, falls back to
+    ``0.5 * (x1 + x2)`` when ``b == 0.0`` or when ``|a| >= |b| * 1e99`` while
+    ``y1`` and ``y2`` do not share a strict sign, performs unbracketed linear
+    extrapolation when ``y1 * y2 > 0.0``, and clamps to ``[min(x1, x2),
+    max(x1, x2)]`` only when ``y1 * y2 <= 0.0`` (propagating ``NaN``/``Inf``).
+
     Args:
         x1: First abscissa.
         y1: Function value at ``x1``.
         x2: Second abscissa.
-        y2: Function value at ``x2`` (must have opposite sign to ``y1``).
+        y2: Function value at ``x2``.
 
     Returns:
-        Secant zero abscissa ``x0`` in ``[min(x1, x2), max(x1, x2)]``.
-
-    Raises:
-        ValueError: If ``y1`` and ``y2`` have the same strict sign.
+        Secant zero abscissa ``x`` in ``float64``.
     """
-    if not (
-        np.isfinite(x1)
-        and np.isfinite(y1)
-        and np.isfinite(x2)
-        and np.isfinite(y2)
-    ):
-        raise ValueError("non-finite input in find0")
-    if y1 == 0.0:
-        return float(x1)
-    if y2 == 0.0:
-        return float(x2)
-    if (y1 > 0.0 and y2 > 0.0) or (y1 < 0.0 and y2 < 0.0) or y1 == y2:
-        raise ValueError("y1 and y2 must bracket zero in find0")
-    return float(x1 - y1 * (x2 - x1) / (y2 - y1))
+    xx1 = float(x1)
+    yy1 = float(y1)
+    xx2 = float(x2)
+    yy2 = float(y2)
+    a = (xx1 * yy2) - (xx2 * yy1)
+    b = yy2 - yy1
+    if (
+        abs(a) >= abs(b) * 1.0e99
+        and ((yy1 >= 0.0 and yy2 <= 0.0) or (yy1 <= 0.0 and yy2 >= 0.0))
+    ) or b == 0.0:
+        x = 0.5 * (xx1 + xx2)
+    else:
+        x = a / b
+    if yy1 * yy2 <= 0.0:
+        hi = max(xx1, xx2)
+        lo = min(xx1, xx2)
+        if x > hi:
+            x = hi
+        if x < lo:
+            x = lo
+    return float(x)
 
 
 def _quadratic_divided_diffs(
@@ -260,6 +273,8 @@ def find0_quadratic(
     b_q = b - c * dx12
     c_q = y1
     if abs(a_q) < 1e-15 * abs(b_q):
+        if not (math.isfinite(x1) and math.isfinite(x3)):
+            raise ValueError("non-finite abscissa in find0_quadratic")
         return find0(x1, y1, x3, y3), 0.0
     disc = b_q * b_q - 4.0 * a_q * c_q
     if disc < 0.0:
