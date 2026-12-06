@@ -364,8 +364,8 @@
         "mesa_checked_total": 0,
         "pct_ported": 0.0,
         "pct_mesa_checked": 0.0,
-        "rust_lines": 7322,
-        "python_jax_lines": 3663
+        "rust_lines": 7308,
+        "python_jax_lines": 3657
       },
       {
         "module": "mtx",
@@ -1504,7 +1504,7 @@
   },
   "test_taxonomy": {
     "total_files": 399,
-    "total_tests": 2637,
+    "total_tests": 2636,
     "by_kind": {
       "oracle": {
         "files": 145
@@ -1519,7 +1519,7 @@
     "by_language": {
       "rust": {
         "files": 270,
-        "tests": 1399
+        "tests": 1398
       },
       "python": {
         "files": 129,
@@ -1927,7 +1927,7 @@
         "invariant_files": 2,
         "regression_files": 0,
         "total_files": 8,
-        "total_tests": 60,
+        "total_tests": 59,
         "mislabeled_files": 0,
         "mapped_routines": 104,
         "listed_oracle_routines": 43,
