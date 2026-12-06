@@ -349,7 +349,10 @@ pub(crate) fn eval_simple_pdv_p_tot_ad(
         p_tot_ad = p_tot_ad
             + crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, k, false);
     }
-    if k > 0 && model.controls.mlt_pturb_factor > 0.0 {
+    if k > 0
+        && model.controls.mlt_pturb_factor > 0.0
+        && model.aux.mlt_vc_old[k] > 0.0
+    {
         p_tot_ad = p_tot_ad + eval_simple_pdv_mlt_pturb_ad(model, k);
     }
     (p_tot_ad, p_theta)

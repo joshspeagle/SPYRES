@@ -586,21 +586,27 @@ fn check_dequ(
     dequ: f64,
     label: &str,
 ) -> Result<(), StarError> {
-    if spyres_utils::is_bad(dequ) {
-        if model.controls.stop_for_bad_nums {
-            return Err(crate::solver::support::fatal_bad_num_error(
-                "get1_energy_eqn",
-                format!("bad {label} at zone {k}: {dequ}"),
-            ));
-        }
-        return Err(StarError::MicrophysicsError(format!(
-            "get1_energy_eqn: bad {label} ({dequ}) at zone {k}"
-        )));
+    // `save_eqn_dxa_partials` unconditionally resets `ierr = 0` after
+    // `check_dequ` (`hydro_energy.f90:526-527` -> `star_utils.f90:1594`),
+    // so non-`stop_for_bad_nums` stores the partial and continues.
+    if spyres_utils::is_bad(dequ) && model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "get1_energy_eqn",
+            format!("bad {label} at zone {k}: {dequ}"),
+        ));
     }
     Ok(())
 }
 
-pub(crate) fn do1_energy_eqn_with_ergs_error(
+/// Fallible energy conservation equation at cell `k` returning `ergs_error(k)`
+/// in $\mathrm{erg}$ (`do1_energy_eqn` in `star/private/hydro_energy.f90:52-243`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] on invalid cell `dm`/`dt` or when
+/// `stop_for_bad_nums` aborts on a non-finite composition partial in
+/// `check_dequ`, or [`StarError::MicrophysicsError`] on a non-finite equation
+/// scale (`set_energy_eqn_scal`).
+pub fn do1_energy_eqn_with_ergs_error(
     model: &StarModel,
     k: usize,
     include_chem: bool,

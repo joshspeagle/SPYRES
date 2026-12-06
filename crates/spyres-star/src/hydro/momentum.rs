@@ -414,8 +414,8 @@ pub fn calc_ptot_ad_tw(
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `v_flag` is enabled and `ln_t_old`
-/// lacks face `k`, or [`StarError::MicrophysicsError`] when the residual is
-/// non-finite (`is_bad`).
+/// lacks face `k`, or when the residual is non-finite (`mesa_error` at
+/// `hydro_momentum.f90:156-160`).
 pub fn try_do1_momentum_eqn(
     model: &StarModel,
     k: usize,
@@ -485,8 +485,8 @@ pub fn try_do1_momentum_eqn(
             + rti_terms_dm_div_a_ad;
     let resid = resid1_ad * iptotavg_ad;
     if is_bad(resid.val) {
-        return Err(StarError::MicrophysicsError(format!(
-            "get1_momentum_eqn at face {k}: non-finite residual ({}) (hydro_momentum.f90:156-160)",
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error in get1_momentum_eqn at face {k}: non-finite residual ({}) (hydro_momentum.f90:156-160)",
             resid.val
         )));
     }
@@ -648,7 +648,7 @@ fn eval_drag_accel_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// `q(k) > min_q_for_drag` and `drag_coefficient > 0`, then
 /// `(-drag_coefficient*v_00/dt)%val` with `v_00 = s% v(k)`.
 #[must_use]
-pub(crate) fn dvdt_drag_value(model: &StarModel, k: usize) -> f64 {
+pub fn dvdt_drag_value(model: &StarModel, k: usize) -> f64 {
     eval_drag_accel_ad(model, k).val
 }
 

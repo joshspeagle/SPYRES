@@ -34,7 +34,8 @@
     clippy::unreadable_literal
 )]
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::MixingType;
@@ -47,7 +48,8 @@ use spyres_star::controls::{
 };
 use spyres_star::hydro::brunt_surf::eval_surf_bc;
 use spyres_star::hydro::energy::{
-    do1_energy_eqn, eval_surface_and_center_work, set_energy_eqn_scal,
+    do1_energy_eqn, do1_energy_eqn_with_ergs_error,
+    eval_surface_and_center_work, set_energy_eqn_scal,
 };
 use spyres_star::hydro::eps_grav::eval_eps_grav;
 use spyres_star::hydro::eqns::{
@@ -56,7 +58,7 @@ use spyres_star::hydro::eqns::{
     HenyeySystem,
 };
 use spyres_star::hydro::momentum::{
-    calc_ptot_ad_tw, do1_momentum_eqn, try_do1_momentum_eqn,
+    calc_ptot_ad_tw, do1_momentum_eqn, dvdt_drag_value, try_do1_momentum_eqn,
 };
 use spyres_star::hydro::riemann_ad::{
     calc_ptot_cell_ad, do1_riemann_momentum_eqn, do_uface_and_pface,
@@ -69,8 +71,9 @@ use spyres_star::hydro::tdc_hydro::{
     compute_tdc_eq_div_w_face, compute_tdc_uq_dm_cell, compute_tdc_uq_face,
 };
 use spyres_star::hydro::temperature::{
-    do1_temperature_eqn, try_do1_temperature_eqn,
+    do1_temperature_eqn, eval_alt_dlnt_dm_flux_limiter, try_do1_temperature_eqn,
 };
+use spyres_star::hydro::work::eval_v_flag_dwork_dm_ad;
 use spyres_star::{
     StarAdExt, StarAdOrder1, StarModel, I_HP_00, I_HP_M1, I_HP_P1, I_LND_00,
     I_LND_M1, I_LND_P1, I_LNR_00, I_LNR_M1, I_LNR_P1, I_LNT_00, I_LNT_M1,
@@ -117,6 +120,28 @@ struct OracleCase {
     ints: HashMap<String, i64>,
     bits: HashMap<String, u64>,
     reals: HashMap<String, f64>,
+    consumed_outs: RefCell<HashSet<String>>,
+}
+
+impl OracleCase {
+    fn mark_out_consumed(&self, key: &str) {
+        self.consumed_outs.borrow_mut().insert(key.to_string());
+    }
+
+    fn assert_all_outs_consumed(&self, cid: &str) {
+        let consumed = self.consumed_outs.borrow();
+        let unconsumed: BTreeSet<&str> = self
+            .bits
+            .keys()
+            .chain(self.ints.keys())
+            .filter(|k| k.starts_with("out:") && !consumed.contains(*k))
+            .map(String::as_str)
+            .collect();
+        assert!(
+            unconsumed.is_empty(),
+            "case {cid}: unconsumed TSV 'out' rows: {unconsumed:?}"
+        );
+    }
 }
 
 fn parse_hex_u64(raw: &str) -> u64 {
@@ -191,7 +216,31 @@ fn assert_case_out_bits(case: &OracleCase, field: &str, actual: f64) {
         .get(&key)
         .copied()
         .unwrap_or_else(|| panic!("missing oracle key {key}"));
+    case.mark_out_consumed(&key);
     assert_bits_eq(&key, actual, exp_bits);
+}
+
+fn assert_case_out_int(case: &OracleCase, field: &str, actual: i64) {
+    let key = format!("out:{field}");
+    let exp = case
+        .ints
+        .get(&key)
+        .copied()
+        .unwrap_or_else(|| panic!("missing oracle int key {key}"));
+    case.mark_out_consumed(&key);
+    assert_eq!(
+        actual, exp,
+        "{key}: int mismatch actual={actual} vs exp={exp}"
+    );
+}
+
+fn assert_result_ierr<T>(
+    case: &OracleCase,
+    field: &str,
+    res: &Result<T, StarError>,
+) {
+    let actual_ierr = if res.is_ok() { 0 } else { -1 };
+    assert_case_out_int(case, field, actual_ierr);
 }
 
 fn assert_ad_oracle(case: &OracleCase, prefix: &str, actual: StarAdOrder1) {
@@ -200,6 +249,7 @@ fn assert_ad_oracle(case: &OracleCase, prefix: &str, actual: StarAdOrder1) {
         let d1_val = actual.d1[spyres_idx];
         let key = format!("out:{prefix}_d1_{mesa_idx}");
         if let Some(&exp_bits) = case.bits.get(&key) {
+            case.mark_out_consumed(&key);
             assert_bits_eq(&key, d1_val, exp_bits);
         } else {
             assert_eq!(
@@ -225,6 +275,7 @@ fn assert_ad_oracle(case: &OracleCase, prefix: &str, actual: StarAdOrder1) {
     for mesa_idx in MESA_TO_SPYRES_D1.len()..33 {
         let key = format!("out:{prefix}_d1_{mesa_idx}");
         if let Some(&bits) = case.bits.get(&key) {
+            case.mark_out_consumed(&key);
             let v = f64::from_bits(bits);
             assert!(
                 !v.is_nan() && v == 0.0,
@@ -537,10 +588,7 @@ fn load_full_snapshot(
     (m, x_scale)
 }
 
-#[test]
-fn test_oracle_rti_mix_dpdr_and_alpha_rti_eqn_bit_identical() {
-    let cases = load_oracle_cases();
-
+fn verify_rti_and_alpha(cases: &HashMap<String, OracleCase>) {
     // 1. rti_mix_and_dpdr_normal + alpha_rti_eqn + rti_nan_edges
     let c_norm = &cases["rti_mix_and_dpdr_normal"];
     let c_alpha = &cases["alpha_rti_eqn"];
@@ -592,8 +640,12 @@ fn test_oracle_rti_mix_dpdr_and_alpha_rti_eqn_bit_identical() {
     }
     m.aux.dpdr_drhodr_info = vec![-1.0; nz];
 
-    set_dpdr_drhodr_info(&mut m).expect("dpdr_drhodr_info");
-    set_rti_mixing_info(&mut m).expect("rti_mixing_info");
+    let dpdr_res = set_dpdr_drhodr_info(&mut m);
+    assert_result_ierr(c_norm, "dpdr_ierr", &dpdr_res);
+    dpdr_res.expect("dpdr_drhodr_info");
+    let mix_res = set_rti_mixing_info(&mut m);
+    assert_result_ierr(c_norm, "mix_ierr", &mix_res);
+    mix_res.expect("rti_mixing_info");
     for k in 0..nz {
         assert_case_out_bits(
             c_norm,
@@ -642,8 +694,9 @@ fn test_oracle_rti_mix_dpdr_and_alpha_rti_eqn_bit_identical() {
     }
     let mut sys = HenyeySystem::new(nz, nv, x_scale);
     for k in 0..nz {
-        do1_dalpha_rti_dt_eqn(&mut m, k, &mut sys)
-            .expect("do1_dalpha_rti_dt_eqn");
+        let a_res = do1_dalpha_rti_dt_eqn(&mut m, k, &mut sys);
+        assert_result_ierr(c_alpha, &format!("ierr_{k}"), &a_res);
+        a_res.expect("do1_dalpha_rti_dt_eqn");
         assert_case_out_bits(
             c_alpha,
             &format!("source_minus_{k}"),
@@ -694,12 +747,28 @@ fn test_oracle_rti_mix_dpdr_and_alpha_rti_eqn_bit_identical() {
     }
     m_edge.aux.alpha_rti =
         vec![0.2, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
-    let err = set_rti_mixing_info(&mut m_edge)
-        .expect_err("rti_mix_edge_matrix errors on +Inf eta");
+    let edge_res = set_rti_mixing_info(&mut m_edge);
+    assert_result_ierr(c_edge, "mix_ierr", &edge_res);
+    let err = edge_res.expect_err("rti_mix_edge_matrix errors on +Inf eta");
     assert!(matches!(err, StarError::MicrophysicsError(_)));
     for (k, &etamid_val) in m_edge.aux.etamid_rti.iter().enumerate().take(nz) {
         assert_case_out_bits(c_edge, &format!("etamid_{k}"), etamid_val);
     }
+
+    for cid in [
+        "rti_mix_and_dpdr_normal",
+        "alpha_rti_eqn",
+        "rti_nan_edges",
+        "rti_mix_edge_matrix",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
+}
+
+#[test]
+fn test_oracle_rti_mix_dpdr_and_alpha_rti_eqn_bit_identical() {
+    let cases = load_oracle_cases();
+    verify_rti_and_alpha(&cases);
 }
 
 fn load_chem_coupled_snapshot(
@@ -716,27 +785,32 @@ fn load_chem_coupled_snapshot(
     load_full_snapshot(c_coup, ctrl, false, true, false)
 }
 
-#[test]
-fn test_oracle_chem_coupled_bit_identical() {
-    let cases = load_oracle_cases();
+fn verify_chem_coupled(cases: &HashMap<String, OracleCase>) {
     let c_coup = &cases["chem_coupled"];
-    let (m, x_scale) = load_chem_coupled_snapshot(&cases);
+    let (m, x_scale) = load_chem_coupled_snapshot(cases);
     let nz = m.nz;
     let nv = m.layout.nvar(true);
 
     let mut sys = HenyeySystem::new(nz, nv, x_scale);
     for k in 0..nz {
-        try_do1_chem_eqns(&m, k, &mut sys).expect("chem_coupled");
+        let res = try_do1_chem_eqns(&m, k, &mut sys);
+        assert_result_ierr(c_coup, &format!("ierr_{k}"), &res);
+        res.expect("chem_coupled");
         for j in 0..m.species {
             assert_zone_row_oracle(c_coup, &sys, k, m.layout.chem_var_index(j));
         }
     }
+    c_coup.assert_all_outs_consumed("chem_coupled");
 }
 
 #[test]
-fn test_oracle_chem_op_split_and_nan_xscale_bit_identical() {
+fn test_oracle_chem_coupled_bit_identical() {
     let cases = load_oracle_cases();
-    let (mut m, x_scale) = load_chem_coupled_snapshot(&cases);
+    verify_chem_coupled(&cases);
+}
+
+fn verify_chem_op_split_and_xscale(cases: &HashMap<String, OracleCase>) {
+    let (mut m, x_scale) = load_chem_coupled_snapshot(cases);
     let nz = m.nz;
     let nv = m.layout.nvar(true);
 
@@ -780,6 +854,7 @@ fn test_oracle_chem_op_split_and_nan_xscale_bit_identical() {
     m.controls.xa_scale = 1.0e-2;
     let mut computed_scale = Vec::new();
     compute_x_scale_into(&m, true, &mut computed_scale);
+    assert_case_out_int(c_xs, "ierr", 0);
     for k in 0..nz {
         assert_case_out_bits(
             c_xs,
@@ -792,11 +867,19 @@ fn test_oracle_chem_op_split_and_nan_xscale_bit_identical() {
             computed_scale[nv + m.layout.chem_var_index(k)],
         );
     }
+
+    for cid in ["chem_op_split_k3", "chem_nan_xscale_k2", "xscale_nan"] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
 }
 
 #[test]
-fn test_oracle_temperature_and_rsp_lsurf_bit_identical() {
+fn test_oracle_chem_op_split_and_nan_xscale_bit_identical() {
     let cases = load_oracle_cases();
+    verify_chem_op_split_and_xscale(&cases);
+}
+
+fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
     let c_in = &cases["temp_cases"];
     let nz = 4;
     let nv = usize::try_from(c_in.ints["in:nvar"]).expect("nvar");
@@ -839,8 +922,11 @@ fn test_oracle_temperature_and_rsp_lsurf_bit_identical() {
     let x_scale = vec![1.0; nz * nv];
 
     let mut sys_std = HenyeySystem::new(nz, nv, x_scale.clone());
-    do1_temperature_eqn(&m, 2, &mut sys_std);
-    assert_zone_row_oracle(&cases["temp_dlnt_dm_std"], &sys_std, 2, i_l);
+    let std_res = try_do1_temperature_eqn(&m, 2, &mut sys_std);
+    let c_std = &cases["temp_dlnt_dm_std"];
+    assert_result_ierr(c_std, "ierr", &std_res);
+    std_res.expect("temp_dlnt_dm_std");
+    assert_zone_row_oracle(c_std, &sys_std, 2, i_l);
 
     m.controls.using_velocity_time_centering = true;
     m.peos_start[1] = m.peos[1] * 0.98;
@@ -869,9 +955,14 @@ fn test_oracle_temperature_and_rsp_lsurf_bit_identical() {
     m.controls.use_flux_limiting_with_dprad_dm_form = true;
     let mut sys_flx = HenyeySystem::new(nz, nv, x_scale.clone());
     do1_temperature_eqn(&m, 2, &mut sys_flx);
-    assert_zone_row_oracle(&cases["temp_alt_dprad_flx"], &sys_flx, 2, i_l);
+    let (flx_r, flx_lambda) = eval_alt_dlnt_dm_flux_limiter(&m, 2);
+    let c_flx = &cases["temp_alt_dprad_flx"];
+    assert_case_out_bits(c_flx, "flux_limit_R_2", flx_r);
+    assert_case_out_bits(c_flx, "flux_limit_lambda_2", flx_lambda);
+    assert_zone_row_oracle(c_flx, &sys_flx, 2, i_l);
 
-    // RSP Lsurf BC edge cases (all-negative, leading NaN, Inf, all -0.0)
+    // RSP Lsurf BC edge cases (all-negative, leading NaN, Inf, all -0.0,
+    // bad val + finite partials, finite val + bad partial)
     m.controls.use_dprad_dm_form_of_t_gradient_eqn = false;
     m.controls.use_rsp_l_eqn_outer_bc = true;
     m.controls.rsp2.lsurf_factor = 1.25;
@@ -898,9 +989,58 @@ fn test_oracle_temperature_and_rsp_lsurf_bit_identical() {
         m.lum_start = l_start;
         let mut sys_rsp = HenyeySystem::new(nz, nv, x_scale.clone());
         let res = try_do1_temperature_eqn(&m, 0, &mut sys_rsp);
+        assert_result_ierr(&cases[cid], "ierr", &res);
         assert_eq!(res.is_err(), expect_err, "{cid}: err={res:?}");
         assert_zone_row_oracle(&cases[cid], &sys_rsp, 0, i_l);
     }
+
+    // Bad resid.val (NaN L[0]) + finite partials -> store_partials resets ierr = 0
+    m.lum_start = vec![2.0e33, 1.0e33, 0.5e33, 0.25e33];
+    m.lum[0] = f64::NAN;
+    let mut sys_bad_val = HenyeySystem::new(nz, nv, x_scale.clone());
+    let res_bad_val = try_do1_temperature_eqn(&m, 0, &mut sys_bad_val);
+    let c_bad_val = &cases["temp_rsp_lsurf_bad_val_ok_partials"];
+    assert_result_ierr(c_bad_val, "ierr", &res_bad_val);
+    res_bad_val.expect("bad val with finite partials must succeed");
+    assert_zone_row_oracle(c_bad_val, &sys_bad_val, 0, i_l);
+
+    // Finite resid.val + bad partial (-Inf d_d00(i_lnT) from 4*T^4 overflow)
+    // -> store_partials catches d_d00 and returns MicrophysicsError (ierr = -1)
+    m.r[0] = 1.0;
+    m.ln_r[0] = 0.0;
+    m.lum_start = vec![1.0e305; 4];
+    m.lum[0] = 0.0;
+    m.ln_t[0] = 177.2;
+    m.t[0] = spyres_math::exp(177.2);
+    let mut sys_bad_part = HenyeySystem::new(nz, nv, x_scale);
+    let res_bad_part = try_do1_temperature_eqn(&m, 0, &mut sys_bad_part);
+    let c_bad_part = &cases["temp_rsp_lsurf_ok_val_bad_partials"];
+    assert_result_ierr(c_bad_part, "ierr", &res_bad_part);
+    assert!(matches!(res_bad_part, Err(StarError::MicrophysicsError(_))));
+    assert_zone_row_oracle(c_bad_part, &sys_bad_part, 0, i_l);
+
+    for cid in [
+        "temp_cases",
+        "temp_dlnt_dm_std",
+        "temp_dlnt_dm_tc",
+        "temp_gradt",
+        "temp_alt_dprad_plain",
+        "temp_alt_dprad_flx",
+        "temp_rsp_lsurf_neg",
+        "temp_rsp_lsurf_nan1",
+        "temp_rsp_lsurf_inf_zero",
+        "temp_rsp_lsurf_negzero",
+        "temp_rsp_lsurf_bad_val_ok_partials",
+        "temp_rsp_lsurf_ok_val_bad_partials",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
+}
+
+#[test]
+fn test_oracle_temperature_and_rsp_lsurf_bit_identical() {
+    let cases = load_oracle_cases();
+    verify_temperature_and_rsp_lsurf(&cases);
 }
 
 fn load_mom_vflag_snapshot(
@@ -923,11 +1063,9 @@ fn load_mom_vflag_snapshot(
     (mv, xv, ctrl_v)
 }
 
-#[test]
-fn test_oracle_momentum_vflag_and_surf_drag_bit_identical() {
-    let cases = load_oracle_cases();
+fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     let c_mv = &cases["mom_vflag"];
-    let (mut mv, xv, mut ctrl_v) = load_mom_vflag_snapshot(&cases);
+    let (mut mv, xv, mut ctrl_v) = load_mom_vflag_snapshot(cases);
     let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv.clone());
     do1_momentum_eqn(&mv, 1, &mut sys_v);
     assert_zone_row_oracle(c_mv, &sys_v, 1, mv.layout.i_dv_dt);
@@ -943,50 +1081,54 @@ fn test_oracle_momentum_vflag_and_surf_drag_bit_identical() {
         .expect("assemble mom_vflag");
     assert_case_out_bits(c_mv, "dvdt_drag_1", mv.aux.dvdt_drag[1]);
     do1_momentum_eqn(&mv, 2, &mut sys_v);
-    assert_zone_row_oracle(
-        &cases["mom_vflag_local_false"],
-        &sys_v,
-        2,
-        mv.layout.i_dv_dt,
-    );
+    let c_lf = &cases["mom_vflag_local_false"];
+    assert_case_out_bits(c_lf, "dvdt_drag_2", dvdt_drag_value(&mv, 2));
+    assert_zone_row_oracle(c_lf, &sys_v, 2, mv.layout.i_dv_dt);
 
     // #933: surface momentum BC fixed Psurf updates dvdt_drag[0]
     ctrl_v.use_fixed_psurf_outer_bc = true;
     ctrl_v.fixed_psurf = 1.0e5;
     mv.controls = ctrl_v;
     let mut sys_s = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
-    do_surf_bc_eqns(&mut mv, &mut sys_s).expect("surf momentum BC");
-    assert_case_out_bits(
-        &cases["mom_surf_psurf_drag"],
-        "dvdt_drag_0",
-        mv.aux.dvdt_drag[0],
-    );
+    let s_res = do_surf_bc_eqns(&mut mv, &mut sys_s);
+    let c_ps = &cases["mom_surf_psurf_drag"];
+    assert_result_ierr(c_ps, "ierr", &s_res);
+    s_res.expect("surf momentum BC");
+    assert_case_out_bits(c_ps, "dvdt_drag_0", mv.aux.dvdt_drag[0]);
+    assert_zone_row_oracle(c_ps, &sys_s, 0, mv.layout.i_dv_dt);
+
+    for cid in ["mom_vflag", "mom_vflag_local_false", "mom_surf_psurf_drag"] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
+}
+
+#[test]
+fn test_oracle_momentum_vflag_and_surf_drag_bit_identical() {
+    let cases = load_oracle_cases();
+    verify_momentum_vflag_and_drag(&cases);
+}
+
+fn verify_momentum_radius(cases: &HashMap<String, OracleCase>) {
+    let (mv, xv, _) = load_mom_vflag_snapshot(cases);
+    let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
+    do1_radius_eqn(&mv, 1, &mut sys_v).expect("radius eqn");
+    let c_rad = &cases["mom_radius_eqn"];
     assert_zone_row_oracle(
-        &cases["mom_surf_psurf_drag"],
-        &sys_s,
-        0,
-        mv.layout.i_dv_dt,
+        c_rad,
+        &sys_v,
+        1,
+        mv.layout.i_dlnr_dt.expect("i_dlnr_dt"),
     );
+    c_rad.assert_all_outs_consumed("mom_radius_eqn");
 }
 
 #[test]
 fn test_oracle_momentum_radius_eqn_bit_identical() {
     let cases = load_oracle_cases();
-    let (mv, xv, _) = load_mom_vflag_snapshot(&cases);
-    let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
-    do1_radius_eqn(&mv, 1, &mut sys_v).expect("radius eqn");
-    assert_zone_row_oracle(
-        &cases["mom_radius_eqn"],
-        &sys_v,
-        1,
-        mv.layout.i_dlnr_dt.expect("i_dlnr_dt"),
-    );
+    verify_momentum_radius(&cases);
 }
 
-#[test]
-fn test_oracle_riemann_uface_pface_and_edges_bit_identical() {
-    let cases = load_oracle_cases();
-
+fn verify_riemann_uface_and_edges(cases: &HashMap<String, OracleCase>) {
     // 2. u_flag Riemann momentum & negative mlt_vc_old (#885, #108)
     let c_ur = &cases["riemann_uface_and_eqns"];
     let ctrl_u = StarControls {
@@ -1001,7 +1143,9 @@ fn test_oracle_riemann_uface_pface_and_edges_bit_identical() {
     let ptot = calc_ptot_cell_ad(&mu, 1, false, false);
     assert_ad_oracle(&cases["riemann_ptot_neg_vc"], "ptot", ptot);
 
-    do_uface_and_pface(&mut mu).expect("do_uface_and_pface");
+    let uface_res = do_uface_and_pface(&mut mu);
+    assert_result_ierr(c_ur, "uface_ierr", &uface_res);
+    uface_res.expect("do_uface_and_pface");
     for k in 0..mu.nz {
         assert_ad_oracle(c_ur, &format!("u_face_{k}"), mu.aux.u_face_ad[k]);
         assert_ad_oracle(c_ur, &format!("P_face_{k}"), mu.aux.p_face_ad[k]);
@@ -1018,39 +1162,47 @@ fn test_oracle_riemann_uface_pface_and_edges_bit_identical() {
     mu.aux.csound_start[1] = 0.0;
     let mut sys_nz =
         HenyeySystem::new(mu.nz, mu.layout.nvar(false), xu.clone());
-    try_do1_riemann_momentum_eqn(&mu, 1, None, &mut sys_nz)
-        .expect("riemann -0.0 u_start");
-    assert_zone_row_oracle(
-        &cases["riemann_edge_ustart"],
-        &sys_nz,
-        1,
-        mu.layout.i_dv_dt,
-    );
+    let c_nz = &cases["riemann_edge_ustart"];
+    let res_nz = try_do1_riemann_momentum_eqn(&mu, 1, None, &mut sys_nz);
+    assert_result_ierr(c_nz, "ierr_nz", &res_nz);
+    res_nz.expect("riemann -0.0 u_start");
+    assert_zone_row_oracle(c_nz, &sys_nz, 1, mu.layout.i_dv_dt);
 
     mu.u_start[2] = f64::NAN;
     let mut sys_nan =
         HenyeySystem::new(mu.nz, mu.layout.nvar(false), xu.clone());
-    let err_nan = try_do1_riemann_momentum_eqn(&mu, 2, None, &mut sys_nan)
-        .expect_err("NaN scal -> MicrophysicsError");
+    let c_nan = &cases["riemann_nan_ustart"];
+    let res_nan = try_do1_riemann_momentum_eqn(&mu, 2, None, &mut sys_nan);
+    assert_result_ierr(c_nan, "ierr", &res_nan);
+    let err_nan = res_nan.expect_err("NaN scal -> MicrophysicsError");
     assert!(matches!(err_nan, StarError::MicrophysicsError(_)));
-    assert_zone_row_oracle(
-        &cases["riemann_nan_ustart"],
-        &sys_nan,
-        2,
-        mu.layout.i_dv_dt,
-    );
+    assert_zone_row_oracle(c_nan, &sys_nan, 2, mu.layout.i_dv_dt);
 
     mu.u_start[3] = f64::NEG_INFINITY;
     let mut sys_inf = HenyeySystem::new(mu.nz, mu.layout.nvar(false), xu);
-    let err_inf = try_do1_riemann_momentum_eqn(&mu, 3, None, &mut sys_inf)
+    let c_inf = &cases["riemann_neginf_ustart"];
+    let res_inf = try_do1_riemann_momentum_eqn(&mu, 3, None, &mut sys_inf);
+    assert_result_ierr(c_inf, "ierr", &res_inf);
+    let err_inf = res_inf
         .expect_err("NegInf u_start produces NaN scal -> MicrophysicsError");
     assert!(matches!(err_inf, StarError::MicrophysicsError(_)));
-    assert_zone_row_oracle(
-        &cases["riemann_neginf_ustart"],
-        &sys_inf,
-        3,
-        mu.layout.i_dv_dt,
-    );
+    assert_zone_row_oracle(c_inf, &sys_inf, 3, mu.layout.i_dv_dt);
+
+    for cid in [
+        "riemann_ptot_neg_vc",
+        "riemann_uface_and_eqns",
+        "riemann_edge_ustart",
+        "riemann_nan_ustart",
+        "riemann_neginf_ustart",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
+}
+
+#[test]
+fn test_oracle_riemann_uface_pface_and_edges_bit_identical() {
+    let cases = load_oracle_cases();
+    verify_riemann_uface_and_edges(&cases);
 }
 
 fn load_energy_vflag_simple_pdv_snapshot(
@@ -1073,18 +1225,21 @@ fn load_energy_vflag_simple_pdv_snapshot(
     load_full_snapshot(c_v, ctrl_v, false, false, false)
 }
 
-#[test]
-fn test_oracle_energy_vflag_simple_pdv_and_scal_edges_bit_identical() {
-    let cases = load_oracle_cases();
+fn verify_energy_vflag_simple_pdv_and_scal(
+    cases: &HashMap<String, OracleCase>,
+) {
     let c_v = &cases["energy_vflag_simple_pdv"];
-    let (mut mv, xv) = load_energy_vflag_simple_pdv_snapshot(&cases);
+    let (mut mv, xv) = load_energy_vflag_simple_pdv_snapshot(cases);
     assert_case_out_bits(
         c_v,
         "scal_1",
         set_energy_eqn_scal(&mv, 1).expect("scal"),
     );
     let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
-    do1_energy_eqn(&mv, 1, false, &mut sys_v).expect("v_flag simple_PdV");
+    let res_v = do1_energy_eqn_with_ergs_error(&mv, 1, false, &mut sys_v);
+    assert_result_ierr(c_v, "ierr", &res_v);
+    let ergs_err = res_v.expect("v_flag simple_PdV");
+    assert_case_out_bits(c_v, "ergs_error_1", ergs_err);
     assert_zone_row_oracle(c_v, &sys_v, 1, mv.layout.i_dlne_dt);
 
     for (cid, rscale) in [
@@ -1100,12 +1255,25 @@ fn test_oracle_energy_vflag_simple_pdv_and_scal_edges_bit_identical() {
             set_energy_eqn_scal(&mv, 1).expect(cid),
         );
     }
+
+    for cid in [
+        "energy_vflag_simple_pdv",
+        "energy_scal_nan_rscale",
+        "energy_scal_posinf_rscale",
+        "energy_scal_neginf_rscale",
+        "energy_scal_negzero_rscale",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
 }
 
 #[test]
-fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
+fn test_oracle_energy_vflag_simple_pdv_and_scal_edges_bit_identical() {
     let cases = load_oracle_cases();
+    verify_energy_vflag_simple_pdv_and_scal(&cases);
+}
 
+fn verify_energy_uflag_eps_grav_and_rti(cases: &HashMap<String, OracleCase>) {
     // 2. u_flag + simple_PdV (#623.3)
     let c_u = &cases["energy_uflag_simple_pdv"];
     let ctrl_u = StarControls {
@@ -1117,7 +1285,9 @@ fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
     };
     let (mu, xu) = load_full_snapshot(c_u, ctrl_u, false, false, false);
     let mut sys_u = HenyeySystem::new(mu.nz, mu.layout.nvar(false), xu);
-    do1_energy_eqn(&mu, 1, false, &mut sys_u).expect("u_flag simple_PdV");
+    let res_u = do1_energy_eqn(&mu, 1, false, &mut sys_u);
+    assert_result_ierr(c_u, "ierr", &res_u);
+    res_u.expect("u_flag simple_PdV");
     assert_zone_row_oracle(c_u, &sys_u, 1, mu.layout.i_dlne_dt);
     let (w_surf_u, _) = eval_surface_and_center_work(&mu);
     assert!(w_surf_u.is_finite());
@@ -1138,7 +1308,11 @@ fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
     );
     eval_eps_grav(&mut meg).expect("eval_eps_grav");
     let mut sys_eg = HenyeySystem::new(meg.nz, meg.layout.nvar(false), xeg);
-    do1_energy_eqn(&meg, 1, false, &mut sys_eg).expect("hydro eps_grav");
+    let res_eg = do1_energy_eqn(&meg, 1, false, &mut sys_eg);
+    assert_result_ierr(c_eg, "ierr", &res_eg);
+    res_eg.expect("hydro eps_grav");
+    let (dwork_dm_1, _) = eval_v_flag_dwork_dm_ad(&meg, 1, true, false);
+    assert_case_out_bits(c_eg, "dwork_dm_1", dwork_dm_1.val);
     assert_zone_row_oracle(c_eg, &sys_eg, 1, meg.layout.i_dlne_dt);
 
     // 4. RTI_diffusion emin_start minsd (#108 NaN/+Inf/-0.0)
@@ -1168,19 +1342,11 @@ fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
     m_rti.controls.rti_energy_floor = 0.5 * m_rti.energy_start[1];
     m_rti.energy_start[2] = f64::NAN;
     let mut sys_rti = HenyeySystem::new(0, 0, Vec::new());
-    assemble_henyey_system(&mut m_rti, false, &mut sys_rti)
-        .expect("energy_rti_emin_nan");
-    assert_case_out_bits(
-        &cases["energy_rti_emin_nan"],
-        "dedt_RTI_1",
-        m_rti.aux.dedt_rti[1],
-    );
-    assert_zone_row_oracle(
-        &cases["energy_rti_emin_nan"],
-        &sys_rti,
-        1,
-        m_rti.layout.i_dlne_dt,
-    );
+    let res_rti = assemble_henyey_system(&mut m_rti, false, &mut sys_rti);
+    assert_result_ierr(c_rti, "ierr", &res_rti);
+    res_rti.expect("energy_rti_emin_nan");
+    assert_case_out_bits(c_rti, "dedt_RTI_1", m_rti.aux.dedt_rti[1]);
+    assert_zone_row_oracle(c_rti, &sys_rti, 1, m_rti.layout.i_dlne_dt);
     for (cid, val) in [
         ("energy_rti_emin_posinf", f64::INFINITY),
         ("energy_rti_emin_negzero", -0.0),
@@ -1189,12 +1355,25 @@ fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
         assemble_henyey_system(&mut m_rti, false, &mut sys_rti).expect(cid);
         assert_case_out_bits(&cases[cid], "dedt_RTI_1", m_rti.aux.dedt_rti[1]);
     }
+
+    for cid in [
+        "energy_uflag_simple_pdv",
+        "energy_hydrostatic_eps_grav",
+        "energy_rti_emin_nan",
+        "energy_rti_emin_posinf",
+        "energy_rti_emin_negzero",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
 }
 
 #[test]
-fn test_oracle_tdc_viscosity_bit_identical() {
+fn test_oracle_energy_uflag_eps_grav_and_rti_bit_identical() {
     let cases = load_oracle_cases();
+    verify_energy_uflag_eps_grav_and_rti(&cases);
+}
 
+fn verify_tdc_viscosity(cases: &HashMap<String, OracleCase>) {
     // 5. TDC viscosity Eq_div_w, Uq_face, Uq_dm_cell
     let c_tdc = &cases["tdc_visc_vflag"];
     let (mut m_tdc, _) = load_full_snapshot(
@@ -1213,6 +1392,7 @@ fn test_oracle_tdc_viscosity_bit_identical() {
     );
     let (eq_face, eq_out) = compute_tdc_eq_div_w_face(&m_tdc, 1);
     let uq_face = compute_tdc_uq_face(&m_tdc, 1);
+    assert_case_out_int(c_tdc, "ierr", 0);
     assert_ad_oracle(c_tdc, "eq_div_w_1", eq_face);
     assert_ad_oracle(c_tdc, "uq_face_1", uq_face);
     assert_case_out_bits(c_tdc, "Eq_1", eq_out.val);
@@ -1227,12 +1407,19 @@ fn test_oracle_tdc_viscosity_bit_identical() {
         "uq_dm_1",
         compute_tdc_uq_dm_cell(&m_tdc, 1),
     );
+
+    for cid in ["tdc_visc_vflag", "tdc_visc_uflag"] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
 }
 
 #[test]
-fn test_oracle_eps_grav_bit_identical() {
+fn test_oracle_tdc_viscosity_bit_identical() {
     let cases = load_oracle_cases();
+    verify_tdc_viscosity(&cases);
+}
 
+fn verify_eps_grav(cases: &HashMap<String, OracleCase>) {
     // 6. eps_grav std uncentered, time-centered, lnS, PC blend, factor=0
     let c_eg_std = &cases["eps_grav_std_uncentered"];
     let (mut m_g, _) = load_full_snapshot(
@@ -1282,12 +1469,25 @@ fn test_oracle_eps_grav_bit_identical() {
         "eg_1",
         m_g.eps_grav_ad[1],
     );
+
+    for cid in [
+        "eps_grav_std_uncentered",
+        "eps_grav_std_tc",
+        "eps_grav_lns",
+        "eps_grav_pc_blend",
+        "eps_grav_zero_factor",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
 }
 
 #[test]
-fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
+fn test_oracle_eps_grav_bit_identical() {
     let cases = load_oracle_cases();
+    verify_eps_grav(&cases);
+}
 
+fn verify_hydro_eqns_surf_bc_and_uflag(cases: &HashMap<String, OracleCase>) {
     // 7. eval_henyey_equations_into end-to-end with u_flag (#622.6)
     let c_eq_u = &cases["eqns_eval_equ_uflag"];
     let (mut m_eq_u, _) = load_full_snapshot(
@@ -1306,8 +1506,20 @@ fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
     m_eq_u.aux.u_face_start.fill(0.0);
     eval_surf_bc(&mut m_eq_u).expect("eval_surf_bc uflag");
     let mut sys_eq_u = HenyeySystem::new(0, 0, Vec::new());
-    eval_henyey_equations_into(&mut m_eq_u, false, &mut sys_eq_u)
-        .expect("eval_henyey_equations_into u_flag");
+    let eq_u_res =
+        eval_henyey_equations_into(&mut m_eq_u, false, &mut sys_eq_u);
+    assert_result_ierr(c_eq_u, "ierr", &eq_u_res);
+    eq_u_res.expect("eval_henyey_equations_into u_flag");
+    assert_case_out_bits(
+        c_eq_u,
+        "P_surf",
+        spyres_math::exp(m_eq_u.surf_pt.ln_p),
+    );
+    assert_case_out_bits(
+        c_eq_u,
+        "T_surf",
+        spyres_math::exp(m_eq_u.surf_pt.ln_t),
+    );
     assert_zone_row_oracle(c_eq_u, &sys_eq_u, 0, m_eq_u.layout.i_dv_dt);
     assert_zone_row_oracle(c_eq_u, &sys_eq_u, 0, m_eq_u.layout.i_equ_l);
     assert_zone_row_oracle(c_eq_u, &sys_eq_u, 1, m_eq_u.layout.i_dv_dt);
@@ -1319,8 +1531,11 @@ fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
         load_full_snapshot(c_ts, StarControls::default(), false, false, true);
     let mut sys_ts = HenyeySystem::new(0, 0, Vec::new());
     eval_surf_bc(&mut m_ts).expect("eval_surf_bc tsurf");
-    assemble_henyey_system(&mut m_ts, false, &mut sys_ts)
-        .expect("eqns_tsurf_lnt_eq_1");
+    let ts_res = assemble_henyey_system(&mut m_ts, false, &mut sys_ts);
+    assert_result_ierr(c_ts, "ierr", &ts_res);
+    ts_res.expect("eqns_tsurf_lnt_eq_1");
+    assert_case_out_bits(c_ts, "P_surf", spyres_math::exp(m_ts.surf_pt.ln_p));
+    assert_case_out_bits(c_ts, "T_surf", spyres_math::exp(m_ts.surf_pt.ln_t));
     assert_zone_row_oracle(c_ts, &sys_ts, 0, m_ts.layout.i_equ_l);
 
     // 9. set_Psurf_BC max_real_self(1.0, lnP1) at 1.0, NaN, -0.0, +Inf, -Inf
@@ -1328,6 +1543,8 @@ fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
     let (mut m_ps, _) =
         load_full_snapshot(c_ps1, StarControls::default(), false, false, true);
     eval_surf_bc(&mut m_ps).expect("eval_surf_bc psurf");
+    assert_case_out_bits(c_ps1, "P_surf", spyres_math::exp(m_ps.surf_pt.ln_p));
+    assert_case_out_bits(c_ps1, "T_surf", spyres_math::exp(m_ps.surf_pt.ln_t));
     for (cid, lnp) in [
         ("eqns_psurf_lnp_eq_1", 1.0),
         ("eqns_psurf_lnp_nan", f64::NAN),
@@ -1339,6 +1556,44 @@ fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
         let mut sys_ps = HenyeySystem::new(0, 0, Vec::new());
         assemble_henyey_system(&mut m_ps, false, &mut sys_ps).expect(cid);
         assert_zone_row_oracle(&cases[cid], &sys_ps, 0, m_ps.layout.i_dv_dt);
+    }
+
+    for cid in [
+        "eqns_eval_equ_uflag",
+        "eqns_tsurf_lnt_eq_1",
+        "eqns_psurf_lnp_eq_1",
+        "eqns_psurf_lnp_nan",
+        "eqns_psurf_lnp_negzero",
+        "eqns_psurf_lnp_posinf",
+        "eqns_psurf_lnp_neginf",
+    ] {
+        cases[cid].assert_all_outs_consumed(cid);
+    }
+}
+
+#[test]
+fn test_oracle_hydro_eqns_surf_bc_and_uflag_bit_identical() {
+    let cases = load_oracle_cases();
+    verify_hydro_eqns_surf_bc_and_uflag(&cases);
+}
+
+#[test]
+fn test_oracle_all_tsv_out_rows_consumed() {
+    let cases = load_oracle_cases();
+    verify_rti_and_alpha(&cases);
+    verify_chem_coupled(&cases);
+    verify_chem_op_split_and_xscale(&cases);
+    verify_temperature_and_rsp_lsurf(&cases);
+    verify_momentum_vflag_and_drag(&cases);
+    verify_momentum_radius(&cases);
+    verify_riemann_uface_and_edges(&cases);
+    verify_energy_vflag_simple_pdv_and_scal(&cases);
+    verify_energy_uflag_eps_grav_and_rti(&cases);
+    verify_tdc_viscosity(&cases);
+    verify_eps_grav(&cases);
+    verify_hydro_eqns_surf_bc_and_uflag(&cases);
+    for (cid, case) in &cases {
+        case.assert_all_outs_consumed(cid);
     }
 }
 
@@ -1412,4 +1667,206 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
     let err_742 = set_rti_mixing_info(&mut m_rti)
         .expect_err("RTI_C_X_factor != 0 cleanly deferred (#742)");
     assert!(err_742.to_string().contains("#742"));
+}
+
+#[test]
+fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
+    let cases = load_oracle_cases();
+
+    // Item 1: hydro_energy check_dequ (`save_eqn_dxa_partials` resets `ierr = 0`).
+    let (mut m_en, x_en) = load_chem_coupled_snapshot(&cases);
+    let sp = m_en.species;
+    let nv_en = m_en.layout.nvar(true);
+    m_en.controls.energy_eqn_option = EnergyEqnOption::Dedt;
+    m_en.controls.dxdt_nuc_factor = 1.0;
+    m_en.d_epsnuc_dx[sp] = f64::NAN;
+    m_en.controls.stop_for_bad_nums = false;
+    let mut sys_en = HenyeySystem::new(m_en.nz, nv_en, x_en.clone());
+    do1_energy_eqn(&m_en, 1, true, &mut sys_en).expect(
+        "check_dequ with !stop_for_bad_nums stores partial and returns Ok",
+    );
+    assert!(sys_en.dblk[nv_en * nv_en
+        + m_en.layout.i_dlne_dt * nv_en
+        + m_en.layout.chem_var_index(0)]
+    .is_nan());
+    m_en.controls.stop_for_bad_nums = true;
+    let mut sys_en_fatal = HenyeySystem::new(m_en.nz, nv_en, x_en);
+    let err_en = do1_energy_eqn(&m_en, 1, true, &mut sys_en_fatal)
+        .expect_err("check_dequ with stop_for_bad_nums must abort fatally");
+    assert!(!err_en.is_retriable());
+
+    // Item 2: do1_chem_eqns (`checking = .false.`, bad residual fatal only with stop_for_bad_nums).
+    let (mut m_ch, x_ch) = load_chem_coupled_snapshot(&cases);
+    let nv_ch = m_ch.layout.nvar(true);
+    m_ch.d_dxdt_nuc_dx[sp * sp] = f64::NAN;
+    for stop in [false, true] {
+        m_ch.controls.stop_for_bad_nums = stop;
+        let mut sys_ch = HenyeySystem::new(m_ch.nz, nv_ch, x_ch.clone());
+        try_do1_chem_eqns(&m_ch, 1, &mut sys_ch).expect(
+            "chem check_dequ is dead upstream (hydro_chem_eqns.f90:72)",
+        );
+    }
+    m_ch.d_dxdt_nuc_dx[sp * sp] = 0.0;
+    m_ch.xa[sp] = f64::NAN;
+    m_ch.controls.stop_for_bad_nums = false;
+    let mut sys_ch_nan = HenyeySystem::new(m_ch.nz, nv_ch, x_ch.clone());
+    try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_nan)
+        .expect("chem bad residual without stop_for_bad_nums returns Ok");
+    assert!(sys_ch_nan.equ[nv_ch + m_ch.layout.chem_var_index(0)].is_nan());
+    m_ch.controls.stop_for_bad_nums = true;
+    let mut sys_ch_fatal = HenyeySystem::new(m_ch.nz, nv_ch, x_ch);
+    let err_ch = try_do1_chem_eqns(&m_ch, 1, &mut sys_ch_fatal)
+        .expect_err("chem bad residual with stop_for_bad_nums aborts fatally");
+    assert!(!err_ch.is_retriable());
+
+    // Item 3a: momentum bad residual is unconditionally fatal (`hydro_momentum.f90:156-160`).
+    let (mut mv, xv, _) = load_mom_vflag_snapshot(&cases);
+    mv.controls.stop_for_bad_nums = false;
+    mv.m_grav[1] = f64::NAN;
+    let mut sys_mv = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
+    let err_mv = try_do1_momentum_eqn(&mv, 1, &mut sys_mv)
+        .expect_err("momentum bad residual is unconditionally fatal");
+    assert!(!err_mv.is_retriable());
+
+    // Items 3b & 4: temperature equation + store_partials error contracts.
+    let c_in = &cases["temp_cases"];
+    let nz_t = 4;
+    let nv_t = usize::try_from(c_in.ints["in:nvar"]).expect("nvar");
+    let mut mt = new_base_snapshot_model(nz_t, StarControls::default(), false);
+    mt.controls.initial_mass = 1.0;
+    mt.dt = 1.0e8;
+    for k in 0..nz_t {
+        mt.lnd[k] = c_in.reals[&format!("in:lnd_{k}")];
+        mt.lnd_start[k] = mt.lnd[k];
+        mt.rho[k] = c_in.reals[&format!("in:rho_{k}")];
+        mt.ln_t[k] = c_in.reals[&format!("in:lnT_{k}")];
+        mt.t[k] = c_in.reals[&format!("in:T_{k}")];
+        mt.ln_r[k] = c_in.reals[&format!("in:lnR_{k}")];
+        mt.r[k] = c_in.reals[&format!("in:r_{k}")];
+        mt.lum[k] = c_in.reals[&format!("in:L_{k}")];
+        mt.peos[k] = c_in.reals[&format!("in:Peos_{k}")];
+        mt.peos_start[k] = c_in.reals[&format!("in:Peos_start_{k}")];
+        mt.ln_peos[k] = c_in.reals[&format!("in:lnPeos_{k}")];
+        mt.ln_peos_ad[k] = StarAdOrder1::from_dlnd_dlnt_00(
+            mt.ln_peos[k],
+            c_in.reals[&format!("in:chiRho_fp_{k}")],
+            c_in.reals[&format!("in:chiT_fp_{k}")],
+        );
+        mt.opacity[k] = c_in.reals[&format!("in:opacity_{k}")];
+        mt.d_opacity_dlnd[k] = c_in.reals[&format!("in:dop_dlnd_{k}")];
+        mt.d_opacity_dlnt[k] = c_in.reals[&format!("in:dop_dlnT_{k}")];
+        mt.energy_start[k] = c_in.reals[&format!("in:energy_start_{k}")];
+        mt.aux.rho_start[k] = c_in.reals[&format!("in:rho_start_{k}")];
+        mt.dm[k] = c_in.reals[&format!("in:dm_{k}")];
+        mt.dm_bar[k] = c_in.reals[&format!("in:dm_bar_{k}")];
+        mt.dq[k] = c_in.reals[&format!("in:dq_{k}")];
+        mt.m_grav[k] = c_in.reals[&format!("in:m_grav_{k}")];
+        mt.gradt_ad[k] = load_ad_from_case(c_in, &format!("gradT_ad_{k}"));
+        mt.gradr_ad[k] = load_ad_from_case(c_in, &format!("gradr_ad_{k}"));
+        mt.ln_r_start[k] = mt.ln_r[k];
+    }
+    let xt = vec![1.0; nz_t * nv_t];
+
+    // do1_gradT_eqn + do1_dlnT_dm_eqn bad residual
+    let saved_gradt = mt.gradt_ad[2];
+    mt.gradt_ad[2].val = f64::NAN;
+    for use_gradt in [true, false] {
+        mt.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn =
+            use_gradt;
+        mt.controls.stop_for_bad_nums = false;
+        let mut sys_t = HenyeySystem::new(nz_t, nv_t, xt.clone());
+        let err_r = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
+            .expect_err("!stop_for_bad_nums returns MicrophysicsError");
+        assert!(err_r.is_retriable());
+        assert!(sys_t.equ[2 * nv_t + mt.layout.i_equ_l].is_nan());
+
+        mt.controls.stop_for_bad_nums = true;
+        let err_f = try_do1_temperature_eqn(&mt, 2, &mut sys_t)
+            .expect_err("stop_for_bad_nums aborts fatally");
+        assert!(!err_f.is_retriable());
+    }
+    mt.controls.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn = false;
+    mt.gradt_ad[2] = saved_gradt;
+
+    // eval_dlnPdm_qhse non-finite
+    let saved_mgrav = mt.m_grav[2];
+    mt.m_grav[2] = f64::NAN;
+    mt.controls.stop_for_bad_nums = false;
+    assert!(try_do1_temperature_eqn(
+        &mt,
+        2,
+        &mut HenyeySystem::new(nz_t, nv_t, xt.clone())
+    )
+    .expect_err("eval_dlnPdm_qhse !stop -> retriable")
+    .is_retriable());
+    mt.controls.stop_for_bad_nums = true;
+    assert!(!try_do1_temperature_eqn(
+        &mt,
+        2,
+        &mut HenyeySystem::new(nz_t, nv_t, xt.clone())
+    )
+    .expect_err("eval_dlnPdm_qhse stop -> fatal")
+    .is_retriable());
+    mt.m_grav[2] = saved_mgrav;
+
+    // do1_alt_dlnT_dm_eqn (`hydro_temperature.f90:133-146`):
+    // `stop_for_bad_nums = true` aborts at `do1_alt_dlnT_dm_eqn`, while
+    // `stop_for_bad_nums = false` writes `equ` and falls through into
+    // `store_partials` (no `ierr = -1` from the residual check itself).
+    mt.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    let saved_lum2 = mt.lum[2];
+    mt.lum[2] = f64::NAN;
+    mt.controls.stop_for_bad_nums = false;
+    let mut sys_alt = HenyeySystem::new(nz_t, nv_t, xt.clone());
+    let err_alt = try_do1_temperature_eqn(&mt, 2, &mut sys_alt).expect_err(
+        "alt_dlnT_dm bad lum propagates bad partial to store_partials",
+    );
+    assert!(err_alt.is_retriable());
+    assert!(err_alt.to_string().contains("store_partials:"));
+    assert!(sys_alt.equ[2 * nv_t + mt.layout.i_equ_l].is_nan());
+    mt.controls.stop_for_bad_nums = true;
+    let err_alt_fatal = try_do1_temperature_eqn(&mt, 2, &mut sys_alt)
+        .expect_err("alt_dlnT_dm stop -> fatal");
+    assert!(!err_alt_fatal.is_retriable());
+    assert!(err_alt_fatal.to_string().contains("do1_alt_dlnT_dm_eqn"));
+    mt.lum[2] = saved_lum2;
+    mt.controls.use_dprad_dm_form_of_t_gradient_eqn = false;
+
+    // set_RSP_Lsurf_BC: bad val + finite partials vs finite val + bad partial
+    mt.controls.use_rsp_l_eqn_outer_bc = true;
+    mt.controls.rsp2.lsurf_factor = 1.25;
+    mt.lum_start = vec![2.0e33, 1.0e33, 0.5e33, 0.25e33];
+    mt.lum[0] = f64::NAN;
+    for stop in [false, true] {
+        mt.controls.stop_for_bad_nums = stop;
+        try_do1_temperature_eqn(
+            &mt,
+            0,
+            &mut HenyeySystem::new(nz_t, nv_t, xt.clone()),
+        )
+        .expect("set_RSP_Lsurf_BC resets ierr=0 after bad resid.val when partials finite");
+    }
+
+    mt.r[0] = 1.0;
+    mt.ln_r[0] = 0.0;
+    mt.lum_start = vec![1.0e305; 4];
+    mt.lum[0] = 0.0;
+    mt.ln_t[0] = 177.2;
+    mt.t[0] = spyres_math::exp(177.2);
+    mt.controls.stop_for_bad_nums = false;
+    assert!(try_do1_temperature_eqn(
+        &mt,
+        0,
+        &mut HenyeySystem::new(nz_t, nv_t, xt.clone())
+    )
+    .expect_err("store_partials bad partial !stop -> retriable")
+    .is_retriable());
+    mt.controls.stop_for_bad_nums = true;
+    assert!(!try_do1_temperature_eqn(
+        &mt,
+        0,
+        &mut HenyeySystem::new(nz_t, nv_t, xt)
+    )
+    .expect_err("store_partials bad partial stop -> fatal")
+    .is_retriable());
 }

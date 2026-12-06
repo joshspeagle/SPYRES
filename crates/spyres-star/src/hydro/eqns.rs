@@ -121,17 +121,10 @@ impl HenyeySystem {
         }
     }
 
-    /// Unpacks the 3-cell stencil [`StarAdOrder1`] partials into `lblk`, `dblk`,
-    /// and `ublk` without writing `equ`
-    /// (`save_eqn_residual_info` in `star/private/star_utils.f90:1603-1614`).
-    pub fn save_eqn_partials(
-        &mut self,
+    fn stencil_slots(
         layout: &VarLayout,
-        k: usize,
-        i_equ: usize,
-        resid: &StarAdOrder1,
-    ) {
-        let slots = [
+    ) -> [(Option<usize>, usize, usize, usize); 8] {
+        [
             (Some(layout.i_lnd), I_LND_M1, I_LND_00, I_LND_P1),
             (Some(layout.i_lnt), I_LNT_M1, I_LNT_00, I_LNT_P1),
             (Some(layout.i_lnr), I_LNR_M1, I_LNR_00, I_LNR_P1),
@@ -146,8 +139,20 @@ impl HenyeySystem {
                 I_W_DIV_WC_00,
                 I_W_DIV_WC_P1,
             ),
-        ];
-        for (j_opt, m1_slot, d0_slot, p1_slot) in slots {
+        ]
+    }
+
+    /// Unpacks the 3-cell stencil [`StarAdOrder1`] partials into `lblk`, `dblk`,
+    /// and `ublk` without writing `equ`
+    /// (`save_eqn_residual_info` in `star/private/star_utils.f90:1603-1614`).
+    pub fn save_eqn_partials(
+        &mut self,
+        layout: &VarLayout,
+        k: usize,
+        i_equ: usize,
+        resid: &StarAdOrder1,
+    ) {
+        for (j_opt, m1_slot, d0_slot, p1_slot) in Self::stencil_slots(layout) {
             if let Some(j_var) = j_opt {
                 self.add_stencil_partials(
                     k,
@@ -158,6 +163,52 @@ impl HenyeySystem {
                     resid.d1[p1_slot],
                 );
             }
+        }
+    }
+
+    /// Stores `equ[k, i_equ] = resid.val`, unpacks 3-cell stencil partials into
+    /// `lblk`, `dblk`, and `ublk`, and enforces `store_partials` non-finite
+    /// partial checks (`star/private/star_utils.f90:1672-1713`).
+    pub(crate) fn save_eqn_residual_checked(
+        &mut self,
+        model: &StarModel,
+        k: usize,
+        i_equ: usize,
+        resid: &StarAdOrder1,
+        site: &str,
+    ) -> Result<(), StarError> {
+        self.save_eqn_residual(&model.layout, k, i_equ, resid);
+        let mut first_bad: Option<String> = None;
+        for (j_opt, m1_slot, d0_slot, p1_slot) in
+            Self::stencil_slots(&model.layout)
+        {
+            let Some(j_var) = j_opt else { continue };
+            for (active, dequ, kind) in [
+                (k > 0, resid.d1[m1_slot], "d_dm1"),
+                (true, resid.d1[d0_slot], "d_d00"),
+                (k + 1 < self.nz, resid.d1[p1_slot], "d_dp1"),
+            ] {
+                if active && is_bad(dequ) {
+                    let detail = format!(
+                        "{site} {kind} col {j_var} at zone {k}: {dequ}"
+                    );
+                    if model.controls.stop_for_bad_nums {
+                        return Err(
+                            crate::solver::support::fatal_bad_num_error(
+                                "store_partials",
+                                detail,
+                            ),
+                        );
+                    }
+                    first_bad.get_or_insert(detail);
+                }
+            }
+        }
+        match first_bad {
+            Some(detail) => Err(StarError::MicrophysicsError(format!(
+                "store_partials: bad {detail}"
+            ))),
+            None => Ok(()),
         }
     }
 
@@ -654,9 +705,8 @@ pub fn do_surf_bc_eqns(
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `xa_sub_xa_start` or `xa_start` has a
-/// length incompatible with `xa`, or [`StarError::MicrophysicsError`] if
-/// `stop_for_bad_nums` flags a bad residual or any composition/mixing
-/// derivative is non-finite (`is_bad`).
+/// length incompatible with `xa`, or if `stop_for_bad_nums` aborts fatally on a
+/// non-finite residual (`star/private/hydro_chem_eqns.f90:137-151`).
 pub fn try_do1_chem_eqns(
     model: &StarModel,
     k: usize,
@@ -712,16 +762,6 @@ pub fn try_do1_chem_eqns(
         )));
     }
 
-    let check_dequ = |dequ: f64, label: &str| -> Result<(), StarError> {
-        if is_bad(dequ) {
-            return Err(StarError::MicrophysicsError(format!(
-                "do1_chem_eqns: bad {label} ({dequ}) at zone {k} \
-                 (star/private/hydro_chem_eqns.f90:208-220)"
-            )));
-        }
-        Ok(())
-    };
-
     for j in 0..species {
         let kj = k * species + j;
         let i_var = model.layout.chem_var_index(j);
@@ -756,22 +796,25 @@ pub fn try_do1_chem_eqns(
         let residual = (dxdt_mix + dxdt_nuc - dxdt_actual) / eqn_scale;
         sys.equ[k * sys.nvar + i_equ] = residual;
         if is_bad(residual) && model.controls.stop_for_bad_nums {
-            return Err(StarError::MicrophysicsError(format!(
-                "do1_chem_eqns: bad residual ({residual}) at zone {k}, \
-                 species {j} (star/private/hydro_chem_eqns.f90:137-151)"
-            )));
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "do1_chem_eqns",
+                format!(
+                    "bad residual ({residual}) at zone {k}, species {j} \
+                     (star/private/hydro_chem_eqns.f90:137-151)"
+                ),
+            ));
         }
 
         // Partials in upstream order (`star/private/hydro_chem_eqns.f90`,
-        // `do1_chem_eqns`): `e00(i, i, -1d0/eqn_scale/dt)`, then the burning
-        // partials, then the mixing partials.
+        // `do1_chem_eqns`, where `checking = .false.` at `:72`):
+        // `e00(i, i, -1d0/eqn_scale/dt)`, then the burning partials, then the
+        // mixing partials.
         sys.add_partial(k, i_equ, k, i_var, -1.0 / eqn_scale / dt);
 
         if model.controls.do_burn {
             for m in 0..species {
                 let d_nuc = model.d_dxdt_nuc_dx[nuc_base + m];
                 let dequ = d_nuc / eqn_scale;
-                check_dequ(dequ, "d_dxdt_nuc_dx")?;
                 sys.add_partial(
                     k,
                     i_equ,
@@ -798,16 +841,13 @@ pub fn try_do1_chem_eqns(
 
         if model.controls.do_mix {
             let dequ00 = d_dxdt_mix_dx00 / eqn_scale;
-            check_dequ(dequ00, "d_dxdt_mix_dx00")?;
             sys.add_partial(k, i_equ, k, i_var, dequ00);
             if k > 0 {
                 let dequm1 = d_dxdt_mix_dxm1 / eqn_scale;
-                check_dequ(dequm1, "d_dxdt_mix_dxm1")?;
                 sys.add_partial(k, i_equ, k - 1, i_var, dequm1);
             }
             if k + 1 < nz {
                 let dequp1 = d_dxdt_mix_dxp1 / eqn_scale;
-                check_dequ(dequp1, "d_dxdt_mix_dxp1")?;
                 sys.add_partial(k, i_equ, k + 1, i_var, dequp1);
             }
         }

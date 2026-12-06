@@ -501,12 +501,16 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     }
 }
 
-/// With `u_flag`, upstream switches the work term to `eval_simple_PdV_work`
+/// Self-generated SPYRES internal algebraic consistency regression snapshot
+/// (#146; not an upstream MESA reference, which is verified bit-for-bit in
+/// `hydro_parity_oracles.rs::test_oracle_energy_vflag_simple_pdv_and_scal_edges_bit_identical`
+/// under `energy_uflag_simple_pdv`):
+/// with `u_flag`, upstream switches the work term to `eval_simple_PdV_work`
 /// on the Riemann face velocity when velocity time centering and
 /// `use_P_d_1_div_rho_form_of_work_when_time_centering_velocity` hold
 /// (`star/private/hydro_energy.f90:170-175, 807-810, 824-877`).
 #[test]
-fn test_u_flag_simple_pdv_work_form_matches_eval_simple_pdv_and_partials() {
+fn test_u_flag_simple_pdv_work_form_regression_snapshot() {
     use spyres_const::FOUR_PI;
     let mut model = build_solar_test_model(true);
     let k = 4;

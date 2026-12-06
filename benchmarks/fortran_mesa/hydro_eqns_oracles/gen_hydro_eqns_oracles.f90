@@ -883,6 +883,29 @@ contains
       call do1_dlnT_dm_eqn(s, 1, nv, call_err)
       call emit_int('temp_rsp_lsurf_negzero', 'out', 'ierr', call_err)
       call emit_zone_row('temp_rsp_lsurf_negzero', 'out', 1, s%i_equL, nv)
+
+      ! Bad resid%val (NaN L(1)) with positive finite L_start (finite partials):
+      ! store_partials resets ierr = 0 (#1269 r2 item 4).
+      s%equ1 = 0d0; eq_lblk = 0d0; eq_dblk = 0d0; eq_ublk = 0d0
+      s%L_start(1:4) = [2.0d33, 1.0d33, 0.5d33, 0.25d33]
+      s%L(1) = nan_q()
+      call do1_dlnT_dm_eqn(s, 1, nv, call_err)
+      call emit_int('temp_rsp_lsurf_bad_val_ok_partials', 'out', 'ierr', call_err)
+      call emit_zone_row('temp_rsp_lsurf_bad_val_ok_partials', 'out', 1, s%i_equL, nv)
+
+      ! Finite resid%val with bad partial (-Inf d_d00(i_lnT) from 4*T^4 overflow
+      ! while T^4 stays finite): store_partials catches d_d00 -> ierr = -1
+      ! (#1269 r2 item 4).
+      s%equ1 = 0d0; eq_lblk = 0d0; eq_dblk = 0d0; eq_ublk = 0d0
+      s%r(1) = 1.0d0
+      s%lnR(1) = 0.0d0
+      s%L_start(1:4) = [1.0d305, 1.0d305, 1.0d305, 1.0d305]
+      s%L(1) = 0.0d0
+      s%lnT(1) = 177.2d0
+      s%T(1) = math_exp(177.2d0)
+      call do1_dlnT_dm_eqn(s, 1, nv, call_err)
+      call emit_int('temp_rsp_lsurf_ok_val_bad_partials', 'out', 'ierr', call_err)
+      call emit_zone_row('temp_rsp_lsurf_ok_val_bad_partials', 'out', 1, s%i_equL, nv)
    end subroutine emit_temperature_cases
 
    subroutine emit_momentum_and_riemann_cases()

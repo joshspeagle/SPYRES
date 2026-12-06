@@ -54,12 +54,79 @@ fn maxval_mesa_f64(vals: &[f64]) -> f64 {
     acc
 }
 
+/// Returns fatal [`StarError::InvalidInput`] if `stop_for_bad_nums` is enabled,
+/// or retriable [`StarError::MicrophysicsError`] otherwise.
+fn bad_temp_num_error(
+    model: &StarModel,
+    site: &str,
+    detail: String,
+) -> StarError {
+    if model.controls.stop_for_bad_nums {
+        crate::solver::support::fatal_bad_num_error(site, detail)
+    } else {
+        StarError::MicrophysicsError(format!("{site}: {detail}"))
+    }
+}
+
+/// Evaluates `kappa_face`, `area`, and `T^4` at `(k - 1, k)` for
+/// `do1_alt_dlnT_dm_eqn` (`star/private/hydro_temperature.f90:62-97`).
+fn alt_dlnt_dm_kap_area_t4(
+    model: &StarModel,
+    k: usize,
+) -> (StarAdOrder1, StarAdOrder1, StarAdOrder1, StarAdOrder1) {
+    let r_k = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
+    let area = FOUR_PI * (r_k * r_k);
+    let mut kap_f = model.interp_cell_ad_to_face(
+        &model.opacity,
+        &model.d_opacity_dlnd,
+        &model.d_opacity_dlnt,
+        k,
+    );
+    if kap_f.val < model.controls.min_kap_for_dprad_dm_eqn {
+        kap_f = StarAdOrder1::constant(model.controls.min_kap_for_dprad_dm_eqn);
+    }
+    let t_00 = StarAdOrder1::variable(model.ln_t[k], I_LNT_00).exp();
+    let t_m1 = StarAdOrder1::variable(model.ln_t[k - 1], I_LNT_M1).exp();
+    (area, kap_f, t_00.pow4(), t_m1.pow4())
+}
+
+/// Evaluates the Levermore & Pomraning (1981) flux limiter `(R, lambda)` for
+/// `do1_alt_dlnT_dm_eqn` (`star/private/hydro_temperature.f90:99-105`).
+fn alt_dlnt_dm_flux_limiter_ad(
+    dm_bar: f64,
+    area: StarAdOrder1,
+    kap_f: StarAdOrder1,
+    t4_00: StarAdOrder1,
+    t4_m1: StarAdOrder1,
+) -> (StarAdOrder1, StarAdOrder1) {
+    let flx_r = (area * (t4_m1 - t4_00).abs() / dm_bar)
+        / (kap_f * 0.5 * (t4_m1 + t4_00));
+    let flx_lambda = (6.0 + 3.0 * flx_r) / (6.0 + (3.0 + flx_r) * flx_r);
+    (flx_r, flx_lambda)
+}
+
+/// Evaluates the scalar `(flux_limit_R(k), flux_limit_lambda(k))` values used
+/// by `do1_alt_dlnT_dm_eqn` at face `k >= 1`
+/// (`star/private/hydro_temperature.f90:99-105`).
+#[must_use]
+pub fn eval_alt_dlnt_dm_flux_limiter(
+    model: &StarModel,
+    k: usize,
+) -> (f64, f64) {
+    let (area, kap_f, t4_00, t4_m1) = alt_dlnt_dm_kap_area_t4(model, k);
+    let (flx_r, flx_lambda) =
+        alt_dlnt_dm_flux_limiter_ad(model.dm_bar[k], area, kap_f, t4_00, t4_m1);
+    (flx_r.val, flx_lambda.val)
+}
+
 /// Evaluates the RSP outer Stefan-Boltzmann luminosity boundary condition at
 /// `k = 0` (`set_RSP_Lsurf_BC` in `star/private/hydro_temperature.f90:318-388`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `lum_start` is shorter than `nz` or
-/// [`StarError::MicrophysicsError`] when the residual is non-finite.
+/// `stop_for_bad_nums` aborts on a non-finite residual/partial, or
+/// [`StarError::MicrophysicsError`] when `store_partials` flags a non-finite
+/// active partial.
 pub fn try_set_rsp_lsurf_bc(
     model: &StarModel,
     sys: &mut HenyeySystem,
@@ -88,14 +155,16 @@ pub fn try_set_rsp_lsurf_bc(
     // `DECISIONS #108`).
     let scale = maxval_mesa_f64(&model.lum_start[..model.nz]);
     let resid = resid_ad / scale;
-    sys.save_eqn_residual(&model.layout, 0, model.layout.i_equ_l, &resid);
-    if is_bad(resid.val) {
-        return Err(StarError::MicrophysicsError(format!(
-            "set_RSP_Lsurf_BC: bad residual ({}) (hydro_temperature.f90:379-382)",
-            resid.val
-        )));
-    }
-    Ok(())
+    // `hydro_temperature.f90:378-385` -> `star_utils.f90:1680`: `store_partials`
+    // unconditionally resets `ierr = 0` after the `resid%val` warning, so only
+    // non-finite active partials return an error (`ierr = -1` / `stop_for_bad_nums`).
+    sys.save_eqn_residual_checked(
+        model,
+        0,
+        model.layout.i_equ_l,
+        &resid,
+        "set_RSP_Lsurf_BC",
+    )
 }
 
 /// Evaluates the RSP outer Stefan-Boltzmann luminosity boundary condition at
@@ -118,13 +187,23 @@ fn try_do1_gradt_eqn(
 
     let resid = model.gradt_ad[k] * dln_p - dln_t;
     if is_bad(resid.val) {
-        return Err(StarError::MicrophysicsError(format!(
-            "do1_gradT_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:186-190)",
-            resid.val
-        )));
+        sys.equ[k * sys.nvar + model.layout.i_equ_l] = resid.val;
+        return Err(bad_temp_num_error(
+            model,
+            "do1_gradT_eqn",
+            format!(
+                "bad residual ({}) at face {k} (hydro_temperature.f90:186-190)",
+                resid.val
+            ),
+        ));
     }
-    sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
-    Ok(())
+    sys.save_eqn_residual_checked(
+        model,
+        k,
+        model.layout.i_equ_l,
+        &resid,
+        "do1_gradT_eqn",
+    )
 }
 
 /// Evaluates the radiation-pressure gradient temperature equation with optional
@@ -141,8 +220,7 @@ fn try_do1_alt_dlnt_dm_eqn(
     let dm_bar = model.dm_bar[k];
 
     let lum_k = StarAdOrder1::variable(model.lum[k], I_L_00);
-    let r_k = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
-    let area = FOUR_PI * (r_k * r_k);
+    let (area, kap_f, t4_00, t4_m1) = alt_dlnt_dm_kap_area_t4(model, k);
     let area2 = area * area;
 
     let lrad_ad = if model.ln_t[k] / LN10
@@ -157,42 +235,35 @@ fn try_do1_alt_dlnt_dm_eqn(
         lum_k
     };
 
-    let mut kap_f = model.interp_cell_ad_to_face(
-        &model.opacity,
-        &model.d_opacity_dlnd,
-        &model.d_opacity_dlnt,
-        k,
-    );
-    if kap_f.val < model.controls.min_kap_for_dprad_dm_eqn {
-        kap_f = StarAdOrder1::constant(model.controls.min_kap_for_dprad_dm_eqn);
-    }
-
     let mut d_p_rad_expected = -(dm_bar * kap_f * lrad_ad) / (CLIGHT * area2);
 
-    let t_00 = StarAdOrder1::variable(model.ln_t[k], I_LNT_00).exp();
-    let t_m1 = StarAdOrder1::variable(model.ln_t[k - 1], I_LNT_M1).exp();
-    let t4_00 = t_00.pow4();
-    let t4_m1 = t_m1.pow4();
     let prad_00 = (CRAD / 3.0) * t4_00;
     let prad_m1 = (CRAD / 3.0) * t4_m1;
     let d_p_rad_actual = prad_m1 - prad_00;
 
     if model.controls.use_flux_limiting_with_dprad_dm_form {
-        let flx_r = (area * (t4_m1 - t4_00).abs() / dm_bar)
-            / (kap_f * 0.5 * (t4_m1 + t4_00));
-        let flx_lambda = (6.0 + 3.0 * flx_r) / (6.0 + (3.0 + flx_r) * flx_r);
+        let (_, flx_lambda) =
+            alt_dlnt_dm_flux_limiter_ad(dm_bar, area, kap_f, t4_00, t4_m1);
         d_p_rad_expected = d_p_rad_expected / flx_lambda;
     }
 
     let resid = (d_p_rad_expected - d_p_rad_actual) / scale;
     if is_bad(resid.val) && model.controls.stop_for_bad_nums {
-        return Err(StarError::MicrophysicsError(format!(
-            "do1_alt_dlnT_dm_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:133-138)",
-            resid.val
-        )));
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "do1_alt_dlnT_dm_eqn",
+            format!(
+                "bad residual ({}) at face {k} (hydro_temperature.f90:133-138)",
+                resid.val
+            ),
+        ));
     }
-    sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
-    Ok(())
+    sys.save_eqn_residual_checked(
+        model,
+        k,
+        model.layout.i_equ_l,
+        &resid,
+        "do1_alt_dlnT_dm_eqn",
+    )
 }
 
 /// Fallible variant of [`do1_temperature_eqn`] returning [`StarError`] on
@@ -240,13 +311,23 @@ pub fn try_do1_temperature_eqn(
 
     let resid = delm * dln_t_dm - ln_t_diff;
     if is_bad(resid.val) {
-        return Err(StarError::MicrophysicsError(format!(
-            "do1_dlnT_dm_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:294-298)",
-            resid.val
-        )));
+        sys.equ[k * sys.nvar + model.layout.i_equ_l] = resid.val;
+        return Err(bad_temp_num_error(
+            model,
+            "do1_dlnT_dm_eqn",
+            format!(
+                "bad residual ({}) at face {k} (hydro_temperature.f90:294-298)",
+                resid.val
+            ),
+        ));
     }
-    sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
-    Ok(())
+    sys.save_eqn_residual_checked(
+        model,
+        k,
+        model.layout.i_equ_l,
+        &resid,
+        "do1_dlnT_dm_eqn",
+    )
 }
 
 /// Interior temperature transport equation at face `k`
@@ -286,10 +367,14 @@ fn eval_dlnpdm_qhse(
     let p_point = alfa * p00 + (1.0 - alfa) * pm1;
     let dlnp_dm = grav / (area * p_point);
     if is_bad(dlnp_dm.val) {
-        return Err(StarError::MicrophysicsError(format!(
-            "eval_dlnPdm_qhse at face {k}: non-finite dlnPdm ({}) (hydro_temperature.f90:446-459)",
-            dlnp_dm.val
-        )));
+        return Err(bad_temp_num_error(
+            model,
+            "eval_dlnPdm_qhse",
+            format!(
+                "non-finite dlnPdm ({}) at face {k} (hydro_temperature.f90:446-459)",
+                dlnp_dm.val
+            ),
+        ));
     }
     Ok((dlnp_dm, p_point))
 }
