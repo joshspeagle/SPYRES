@@ -19,7 +19,9 @@ use std::path::PathBuf;
 
 use spyres_chem::NuclideCatalog;
 use spyres_math::{with_numerics_mode, NumericsMode};
-use spyres_net::{net_get, NetGeneralInfo};
+use spyres_net::{
+    eval_net_with_work, net_get, NetGeneralInfo, NetWorkState, NUM_RVS,
+};
 use spyres_rates::ScreeningMode;
 
 #[derive(Default)]
@@ -173,6 +175,9 @@ fn load_net_oracles() -> Vec<(String, NetOracleCase)> {
         let cols: Vec<&str> = trimmed.split('\t').collect();
         assert_eq!(cols.len(), 7, "unexpected net oracle row: {trimmed}");
         let kind = cols[0];
+        if kind == "SET_MOLAR" {
+            continue;
+        }
         let net_name = cols[1].to_string();
         if !map.contains_key(&net_name) {
             order.push(net_name.clone());
@@ -392,6 +397,139 @@ fn mesa_26_4_1_net_get_hex_oracles() {
                 c_stats.max_ulp, 0,
                 "{net_name} CAT must be 0 ULP (worst={}, got={:.17e}, want={:.17e})",
                 c_stats.worst_label, c_stats.worst_got, c_stats.worst_want
+            );
+        }
+    });
+}
+
+#[test]
+fn mesa_26_4_1_set_molar_abundances_hex_oracles() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../benchmarks/fortran_mesa/net_oracles/mesa_26_4_1_net_oracles.tsv",
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!("failed to read {}: {e}", path.display());
+    });
+
+    let mut x_bits: Vec<(String, u64)> = Vec::new();
+    let mut y_bits: HashMap<String, u64> = HashMap::new();
+    let mut dxdt_bits: HashMap<String, u64> = HashMap::new();
+    let mut eps_nuc_bits: Option<u64> = None;
+
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if !trimmed.starts_with("SET_MOLAR\t") {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split('\t').collect();
+        assert_eq!(cols.len(), 7, "unexpected SET_MOLAR row: {trimmed}");
+        let hex_u64 = u64::from_str_radix(
+            cols[5].trim().strip_prefix("0x").expect("0x prefix"),
+            16,
+        )
+        .expect("hex u64");
+        match cols[2] {
+            "scalar" if cols[3] == "eps_nuc" => eps_nuc_bits = Some(hex_u64),
+            "x" => x_bits.push((cols[3].to_string(), hex_u64)),
+            "y" => {
+                y_bits.insert(cols[3].to_string(), hex_u64);
+            }
+            "dxdt" => {
+                dxdt_bits.insert(cols[3].to_string(), hex_u64);
+            }
+            other => panic!("unexpected SET_MOLAR field {other:?}"),
+        }
+    }
+
+    let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let cat = NuclideCatalog::builtin_ref();
+    assert_eq!(x_bits.len(), g.num_isos);
+    assert_eq!(y_bits.len(), g.num_isos);
+    assert_eq!(dxdt_bits.len(), g.num_isos);
+
+    let mut x = vec![0.0_f64; g.num_isos];
+    for (iso, bits) in &x_bits {
+        x[iso_slot(&g, cat, iso)] = f64::from_bits(*bits);
+    }
+    let rf = vec![1.0_f64; g.num_reactions];
+    let log_t = 7.833;
+    let temp = spyres_math::exp10(log_t);
+    let log_rho = 2.0;
+    let rho = spyres_math::exp10(log_rho);
+
+    with_numerics_mode(NumericsMode::Strict, || {
+        let mut w = NetWorkState::new(&g);
+        let mut dydt = vec![[spyres_net::Quad::default(); NUM_RVS]; g.num_isos];
+        let (eps_nuc_w, _, _, _) = eval_net_with_work(
+            &g,
+            &mut w,
+            &mut dydt,
+            false,
+            &x,
+            temp,
+            log_t,
+            rho,
+            log_rho,
+            4.0,
+            2.0,
+            4.0,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            &rf,
+            1.0,
+            ScreeningMode::Extended,
+            false,
+            false,
+        )
+        .expect("eval_net_with_work");
+
+        for (iso, &want_y) in &y_bits {
+            let slot = iso_slot(&g, cat, iso);
+            assert_eq!(
+                w.y[slot].to_bits(),
+                want_y,
+                "y bit mismatch for {iso}: got=0x{:016X} want=0x{want_y:016X}",
+                w.y[slot].to_bits()
+            );
+        }
+
+        let res = net_get(
+            &g,
+            false,
+            &x,
+            temp,
+            log_t,
+            rho,
+            log_rho,
+            4.0,
+            2.0,
+            4.0,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            &rf,
+            1.0,
+            ScreeningMode::Extended,
+        )
+        .expect("net_get");
+
+        let want_eps = eps_nuc_bits.expect("eps_nuc SET_MOLAR row");
+        assert_eq!(
+            eps_nuc_w.to_bits(),
+            want_eps,
+            "eval_net_with_work eps_nuc mismatch"
+        );
+        assert_eq!(res.eps_nuc.to_bits(), want_eps, "net_get eps_nuc mismatch");
+        for (iso, &want_dxdt) in &dxdt_bits {
+            let slot = iso_slot(&g, cat, iso);
+            assert_eq!(
+                res.dxdt[slot].to_bits(),
+                want_dxdt,
+                "dxdt bit mismatch for {iso}: got=0x{:016X} want=0x{want_dxdt:016X}",
+                res.dxdt[slot].to_bits()
             );
         }
     });

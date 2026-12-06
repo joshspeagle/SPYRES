@@ -2,6 +2,7 @@
 //! General reaction-network RHS, analytical Jacobians, and energy generation
 //! (`net_derivs.f90` and `net_eval.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::QCONV;
 use spyres_rates::Screening;
@@ -67,10 +68,11 @@ fn eval_net_setup(
     let nuclides = NuclideCatalog::builtin_ref();
     for (i, &cid) in g.chem_id.iter().enumerate() {
         let a = nuclide_aion(nuclides, cid)?;
-        // MESA SDK gfortran `-O2 -ffp-contract=off -fno-sign-zero` evaluates
-        // `min(1d0, max(x, 0d0))` (`net_eval.f90:779`) preserving `-0.0` and
-        // `qNaN`, matching Rust `f64::clamp(0.0, 1.0)` (`#1170` item 4).
-        w.y[i] = x[i].clamp(0.0, 1.0) / a;
+        // Emulate `libnet.a` `net_eval.o` (`net_eval.f90:779`:
+        // `min(1d0, max(n% x(i), 0d0)) / chem_isos% Z_plus_N(ci)`), whose
+        // disassembly is `maxsd (%x), %xmm0(=0.0)` then `minsd %xmm2(=1.0), %xmm0`
+        // (`NaN -> 1.0`, `-0.0 -> -0.0`; `DECISIONS #108`).
+        w.y[i] = f_min_mesa(f_max_mesa(0.0, x[i]), 1.0) / a;
     }
     if g.num_wk_reactions > 0 {
         get_weaklib_rates(

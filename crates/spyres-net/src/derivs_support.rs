@@ -134,9 +134,11 @@ pub fn do_in_out_neu(
     let mut lhs = 0.0_f64;
     for j in 0..n_in {
         let ii = i_in[j];
+        // Upstream checks only `ii <= 0` (`net_derivs_support.f90:253`); keep the
+        // upper-bound guard per `DECISIONS #43` (tracked in `#1239`).
         if ii == 0 || ii > g.num_isos {
             return Err(NetError::IntegrationError(format!(
-                "do_in_out: bad iso num for input {} of reaction '{}' (net/private/net_derivs_support.f90:253)",
+                "do_in_out: bad iso num for input {} of reaction '{}' (net/private/net_derivs_support.f90:253; DECISIONS #43; #1239)",
                 j + 1,
                 g.reactions[i].name
             )));
@@ -163,9 +165,11 @@ pub fn do_in_out_neu(
     let mut rhs = 0.0_f64;
     for j in 0..n_out {
         let ii = i_out[j];
+        // Upstream checks only `ii <= 0` (`net_derivs_support.f90:253`); keep the
+        // upper-bound guard per `DECISIONS #43` (tracked in `#1239`).
         if ii == 0 || ii > g.num_isos {
             return Err(NetError::IntegrationError(format!(
-                "do_in_out: bad iso num for output {} of reaction '{}' (net/private/net_derivs_support.f90:253)",
+                "do_in_out: bad iso num for output {} of reaction '{}' (net/private/net_derivs_support.f90:253; DECISIONS #43; #1239)",
                 j + 1,
                 g.reactions[i].name
             )));
@@ -232,13 +236,16 @@ fn do_signed_iso(
     just_dydt: bool,
     rxn_name: &str,
 ) -> Result<(), NetError> {
-    if idr[0] == 0 {
-        return Err(NetError::IntegrationError(format!(
-            "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:280,375; DECISIONS #43)"
-        )));
-    }
+    let missing_idr1 = |sites: &str| {
+        NetError::IntegrationError(format!(
+            "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:{sites}; DECISIONS #43)"
+        ))
+    };
     let r1 = i1 - 1;
     if symbolic {
+        if idr[0] == 0 {
+            return Err(missing_idr1("286,375"));
+        }
         for idx_k in idr {
             if idx_k == 0 {
                 return Ok(());
@@ -252,6 +259,10 @@ fn do_signed_iso(
     }
     if just_dydt {
         return Ok(());
+    }
+    // Check `idr[0] == 0` only after `just_dydt` returns (`net_derivs_support.f90:318-321,405-408`).
+    if idr[0] == 0 {
+        return Err(missing_idr1("321,408"));
     }
     for (idx_k, dk) in idr.into_iter().zip(dr) {
         if idx_k == 0 {

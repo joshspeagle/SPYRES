@@ -541,6 +541,44 @@ fn test_rate_cache_safe_factor_single_temp_branch_and_is_bad_spline() {
     assert!(dt.iter().all(|&v| v == 0.0));
     assert_ne!(r[0], 0.0);
 
+    // D3b (#1236): single-temperature rate_raw_dt computes `0.0 * fac`
+    // (`rates_support.f90:114,128`), preserving -0.0 and NaN.
+    let rf_neg = vec![-1.0; g.num_reactions];
+    eval_raw_rates_with_grid(
+        &g.reactions,
+        &single_splines,
+        g.max_safe_logt_for_rates,
+        &[8.0],
+        0.5,
+        8.0,
+        1.0e8,
+        10.0,
+        &rf_neg,
+        &mut r,
+        &mut dt,
+        &mut dr,
+    )
+    .expect("single-temperature negative factor");
+    assert!(dt.iter().all(|&v| v.to_bits() == (-0.0_f64).to_bits()));
+
+    let rf_nan = vec![f64::NAN; g.num_reactions];
+    eval_raw_rates_with_grid(
+        &g.reactions,
+        &single_splines,
+        g.max_safe_logt_for_rates,
+        &[8.0],
+        0.5,
+        8.0,
+        1.0e8,
+        10.0,
+        &rf_nan,
+        &mut r,
+        &mut dt,
+        &mut dr,
+    )
+    .expect("single-temperature NaN factor");
+    assert!(dt.iter().all(|&v| v.is_nan()));
+
     let logttab = crate::global_logttab();
     let ttab = crate::global_ttab();
     let rxn = g.reactions[0].clone();

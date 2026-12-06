@@ -162,10 +162,10 @@ pub(crate) fn eval_raw_rates_with_grid(
                 (dpoly * dtab / bt_ln10) * fac
             };
         } else {
-            // Single-temperature table branch (`rates/private/rates_support.f90:111-116`).
+            // Single-temperature table branch (`rates/private/rates_support.f90:111-116,128-133`).
             let base = c[0] * dtab;
             rate_raw[i] = base * fac;
-            rate_raw_dt[i] = 0.0;
+            rate_raw_dt[i] = 0.0 * fac;
             rate_raw_drho[i] = (base * ddtab / dtab) * fac;
         }
     }

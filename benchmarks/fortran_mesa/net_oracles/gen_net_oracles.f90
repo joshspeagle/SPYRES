@@ -74,6 +74,7 @@ program gen_net_oracles
    call emit_net_case( &
       u, row_count, 'approx21_cr60_plus_co56.net', &
       4.6233007922659333_dp, -10.746410107891649_dp, -22.590260158215202_dp)
+   call emit_set_molar_case(u, row_count)
 
    close(u)
    write(*, '(A,I0,A)') 'Wrote ', row_count, ' net oracle rows.'
@@ -357,5 +358,85 @@ contains
          dabar_dx, dzbar_dx, dmc_dx, rate_factors)
       call free_net_handle(handle)
    end subroutine emit_net_case
+
+   subroutine emit_set_molar_case(unit_no, rc)
+      integer, intent(in) :: unit_no
+      integer, intent(inout) :: rc
+
+      type(Net_General_Info), pointer :: g
+      type(Net_Info) :: n
+      integer :: handle, info, species, num_reactions, i
+      real(dp) :: logT, temp, logRho, rho, eta
+      real(dp) :: abar, zbar, z2bar, ye, weak_rate_factor
+      real(dp) :: eps_nuc, d_eps_nuc_dRho, d_eps_nuc_dT, eps_neu_total
+      real(dp) :: eps_nuc_categories(num_categories)
+      real(dp), allocatable :: xin(:), d_eps_nuc_dx(:), dxdt(:)
+      real(dp), allocatable :: d_dxdt_dRho(:), d_dxdt_dT(:), d_dxdt_dx(:,:)
+      real(dp), pointer :: rate_factors(:)
+
+      info = 0
+      handle = alloc_net_handle(info)
+      if (info /= 0) stop 'alloc_net_handle failed (set_molar)'
+      call net_start_def(handle, info)
+      if (info /= 0) stop 'net_start_def failed (set_molar)'
+      call read_net_file('basic.net', handle, info)
+      if (info /= 0) stop 'read_net_file failed (set_molar)'
+      call net_finish_def(handle, info)
+      if (info /= 0) stop 'net_finish_def failed (set_molar)'
+      call net_setup_tables(handle, '', info)
+      if (info /= 0) stop 'net_setup_tables failed (set_molar)'
+      call get_net_ptr(handle, g, info)
+      if (info /= 0) stop 'get_net_ptr failed (set_molar)'
+
+      species = g%num_isos
+      num_reactions = g%num_reactions
+      allocate(xin(species), d_eps_nuc_dx(species), dxdt(species), &
+         d_dxdt_dRho(species), d_dxdt_dT(species), d_dxdt_dx(species, species), &
+         rate_factors(num_reactions))
+
+      xin(:) = 0.0_dp
+      xin(g%net_iso(ih1)) = transfer(int(Z'7FF8000000000000', int64), 0.0_dp)
+      xin(g%net_iso(ihe3)) = transfer(int(Z'FFF8000000000001', int64), 0.0_dp)
+      xin(g%net_iso(ihe4)) = transfer(int(Z'8000000000000000', int64), 0.0_dp)
+      xin(g%net_iso(ic12)) = transfer(int(Z'0000000000000000', int64), 0.0_dp)
+      xin(g%net_iso(in14)) = transfer(int(Z'3FF0000000000000', int64), 0.0_dp)
+      xin(g%net_iso(io16)) = 1.5_dp
+      xin(g%net_iso(ine20)) = -0.25_dp
+      xin(g%net_iso(img24)) = 0.25_dp
+
+      logT = 7.833_dp
+      logRho = 2.0_dp
+      temp = exp10(logT)
+      rho = exp10(logRho)
+      eta = 0.0_dp
+      abar = 4.0_dp
+      zbar = 2.0_dp
+      z2bar = 4.0_dp
+      ye = 0.5_dp
+      rate_factors(:) = 1.0_dp
+      weak_rate_factor = 1.0_dp
+
+      call net_get( &
+         handle, .false., n, species, num_reactions, &
+         xin, temp, logT, rho, logRho, &
+         abar, zbar, z2bar, ye, eta, 0.0_dp, 0.0_dp, &
+         rate_factors, weak_rate_factor, &
+         std_reaction_Qs, std_reaction_neuQs, &
+         eps_nuc, d_eps_nuc_dRho, d_eps_nuc_dT, d_eps_nuc_dx, &
+         dxdt, d_dxdt_dRho, d_dxdt_dT, d_dxdt_dx, &
+         extended_screening, &
+         eps_nuc_categories, eps_neu_total, info)
+      if (info /= 0) stop 'net_get failed (set_molar)'
+
+      call emit_row(unit_no, rc, 'SET_MOLAR', 'basic.net', 'scalar', 'eps_nuc', '-', eps_nuc)
+      do i = 1, species
+         call emit_row(unit_no, rc, 'SET_MOLAR', 'basic.net', 'x', chem_isos%name(g%chem_id(i)), '-', xin(i))
+         call emit_row(unit_no, rc, 'SET_MOLAR', 'basic.net', 'y', chem_isos%name(g%chem_id(i)), '-', n%y(i))
+         call emit_row(unit_no, rc, 'SET_MOLAR', 'basic.net', 'dxdt', chem_isos%name(g%chem_id(i)), '-', dxdt(i))
+      end do
+
+      deallocate(xin, d_eps_nuc_dx, dxdt, d_dxdt_dRho, d_dxdt_dT, d_dxdt_dx, rate_factors)
+      call free_net_handle(handle)
+   end subroutine emit_set_molar_case
 
 end program gen_net_oracles

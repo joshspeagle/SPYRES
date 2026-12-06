@@ -5,8 +5,18 @@
 use spyres_const::{AVO, QCONV};
 
 use crate::derivs_support::NetWorkState;
-use crate::types::{NetError, NetGeneralInfo, NUM_RVS};
+use crate::types::{NetError, NetGeneralInfo, NUM_CATEGORIES, NUM_RVS};
 use spyres_math::Quad;
+
+fn category_slot(category: u8, rxn_name: &str) -> Result<usize, NetError> {
+    let cat = usize::from(category);
+    if cat == 0 || cat > NUM_CATEGORIES {
+        return Err(NetError::IntegrationError(format!(
+            "derivs_paired: invalid category {cat} for reaction '{rxn_name}' (net/private/net_derivs.f90:293,459,708,853,995; DECISIONS #43; #1239)"
+        )));
+    }
+    Ok(cat - 1)
+}
 
 fn poly_y_term(c: u8, y: f64) -> (f64, f64) {
     match c {
@@ -64,8 +74,9 @@ pub(crate) fn get_general_1_to_1_derivs(
     }
 
     let q = w.reaction_q(g, i)?;
-    let icat_f = (rxn.category as usize).saturating_sub(1);
-    let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
+    let icat_f = category_slot(rxn.category, &rxn.name)?;
+    let icat_r =
+        category_slot(g.reactions[r_i].category, &g.reactions[r_i].name)?;
     let bf_q = b_f * q;
     let br_q = b_r * (-q);
     eps_nuc_mev[0] += bf_q + br_q;
@@ -154,8 +165,9 @@ pub(crate) fn get_general_2_to_1_derivs(
     }
 
     let q = w.reaction_q(g, i)?;
-    let icat_f = (rxn.category as usize).saturating_sub(1);
-    let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
+    let icat_f = category_slot(rxn.category, &rxn.name)?;
+    let icat_r =
+        category_slot(g.reactions[r_i].category, &g.reactions[r_i].name)?;
     let bf_q = b_f * q;
     let br_q = b_r * (-q);
     eps_nuc_mev[0] += bf_q + br_q;
@@ -256,8 +268,9 @@ pub(crate) fn get_general_2_to_2_derivs(
     }
 
     let q = w.reaction_q(g, i)?;
-    let icat_f = (rxn.category as usize).saturating_sub(1);
-    let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
+    let icat_f = category_slot(rxn.category, &rxn.name)?;
+    let icat_r =
+        category_slot(g.reactions[r_i].category, &g.reactions[r_i].name)?;
     let bf_q = b_f * q;
     let br_q = b_r * (-q);
     eps_nuc_mev[0] += bf_q + br_q;
@@ -353,8 +366,9 @@ pub(crate) fn get_basic_2_to_2_derivs(
     }
 
     let q = w.reaction_q(g, i)?;
-    let icat_f = (rxn.category as usize).saturating_sub(1);
-    let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
+    let icat_f = category_slot(rxn.category, &rxn.name)?;
+    let icat_r =
+        category_slot(g.reactions[r_i].category, &g.reactions[r_i].name)?;
     eps_nuc_mev[0] += b * q;
     w.eps_nuc_categories[icat_f] =
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + b_f * q).to_f64();
@@ -448,8 +462,9 @@ pub(crate) fn get_basic_2_to_1_derivs(
     }
 
     let q = w.reaction_q(g, i)?;
-    let icat_f = (rxn.category as usize).saturating_sub(1);
-    let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
+    let icat_f = category_slot(rxn.category, &rxn.name)?;
+    let icat_r =
+        category_slot(g.reactions[r_i].category, &g.reactions[r_i].name)?;
     eps_nuc_mev[0] += b * q;
     w.eps_nuc_categories[icat_f] =
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + b_f * q).to_f64();

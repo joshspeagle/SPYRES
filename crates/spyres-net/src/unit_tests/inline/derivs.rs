@@ -407,3 +407,160 @@ fn test_net_get_with_qs_matches_default_and_honors_perturbed_qs() {
     .unwrap_err();
     assert!(short_err.to_string().contains("caller Q table length"));
 }
+
+#[test]
+fn test_do_signed_iso_just_dydt_with_zero_idr1_succeeds_and_jacobian_errors() {
+    use crate::derivs_support::do_in_out_neu;
+    use crate::types::NUM_RVS;
+    use spyres_math::Quad;
+
+    let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let mut w = NetWorkState::new(&g);
+    w.rate_screened[0] = 2.0;
+    let mut dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
+    let mut eps_nuc_mev = [Quad::ZERO; NUM_RVS];
+
+    // D2 (#1236): `just_dydt = true` updates `dydt` and returns before touching
+    // `idr[0]`, matching `net_derivs_support.f90:295-321`.
+    do_in_out_neu(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        0,
+        1.0,
+        1,
+        [1, 0, 0],
+        [3.0, 0.0, 0.0],
+        1,
+        [2, 0, 0],
+        [1.0, 0.0, 0.0],
+        [0, 0, 0],
+        [0.0; 3],
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        false,
+        true,
+    )
+    .expect("just_dydt = true with idr[0] == 0 succeeds");
+    assert_eq!(dydt[0][0].to_f64(), -6.0);
+    assert_eq!(dydt[1][0].to_f64(), 2.0);
+
+    // Non-just_dydt and symbolic paths reach `d_dydt_dy(:, idr(1))` and fail cleanly.
+    let jac_err = do_in_out_neu(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        0,
+        1.0,
+        1,
+        [1, 0, 0],
+        [3.0, 0.0, 0.0],
+        1,
+        [2, 0, 0],
+        [1.0, 0.0, 0.0],
+        [0, 0, 0],
+        [0.0; 3],
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(jac_err.to_string().contains("idr(1) == 0"));
+
+    let sym_err = do_in_out_neu(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        0,
+        1.0,
+        1,
+        [1, 0, 0],
+        [3.0, 0.0, 0.0],
+        1,
+        [2, 0, 0],
+        [1.0, 0.0, 0.0],
+        [0, 0, 0],
+        [0.0; 3],
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        true,
+        false,
+    )
+    .unwrap_err();
+    assert!(sym_err.to_string().contains("idr(1) == 0"));
+}
+
+#[test]
+fn test_derivs_paired_rejects_out_of_bounds_category_with_1239() {
+    use crate::types::{ReaclibKind, NUM_CATEGORIES};
+    use spyres_rates::ScreeningMode;
+
+    let mut g = NetGeneralInfo::from_name("h_burn.net").expect("h_burn.net");
+    let paired_idx = g
+        .reaction_reaclib_kind
+        .iter()
+        .position(|&k| k != ReaclibKind::Other)
+        .expect("h_burn.net has paired reactions");
+    let x = vec![1.0 / (g.num_isos as f64); g.num_isos];
+    let comp = spyres_chem::get_composition_info(
+        spyres_chem::NuclideCatalog::builtin_ref(),
+        &g.chem_id,
+        &x,
+        false,
+    )
+    .expect("comp");
+    let rf = vec![1.0_f64; g.num_reactions];
+    let log_t = 7.8;
+    let temp = spyres_math::exp10(log_t);
+    let log_rho = 2.0;
+    let rho = spyres_math::exp10(log_rho);
+
+    for bad_cat in [0_u8, (NUM_CATEGORIES as u8) + 1] {
+        g.reactions[paired_idx].category = bad_cat;
+        let mut w = NetWorkState::new(&g);
+        let mut run = |just_dxdt: bool| {
+            eval_net_result_with_work_and_qs(
+                &g,
+                &mut w,
+                false,
+                just_dxdt,
+                &x,
+                temp,
+                log_t,
+                rho,
+                log_rho,
+                comp.abar,
+                comp.zbar,
+                comp.z2bar,
+                comp.ye,
+                0.0,
+                0.0,
+                0.0,
+                &rf,
+                1.0,
+                &[],
+                &[],
+                ScreeningMode::Extended.into(),
+                false,
+                false,
+                false,
+            )
+        };
+        // `just_dxdt = true` returns before indexing `eps_nuc_categories`.
+        run(true).expect("just_dxdt skips eps_nuc_categories");
+        let err = run(false).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("1239"), "{msg}");
+        assert!(msg.contains("DECISIONS #43"), "{msg}");
+    }
+}
