@@ -413,6 +413,11 @@
       "number": 1173,
       "title": "chore(audit): map binary and astero routines with Pass 2 audit (#1100)",
       "draft": false
+    },
+    {
+      "number": 1180,
+      "title": "Render dashboard pages at site build; per-merge history on dashboard-data (#1179)",
+      "draft": true
     }
   ],
   "deferred_169": [
@@ -4269,6 +4274,15 @@
       "title": "[Parity] gyre/adipls: scale_ checked i32 overflow panic and kiner uninit/stale-common divergence",
       "state": "open",
       "labels": []
+    },
+    {
+      "number": 1177,
+      "title": "[Parity] star: mesh_plan split1 divergence and rsp_step calc_Hp_face/calc_Lc gaps",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
     }
   ]
 }
