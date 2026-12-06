@@ -386,22 +386,29 @@ def resolve_fragment_dir(
     """Resolve a fragment directory from ``path`` or its sibling directory.
 
     Rule order:
-    1. If ``path`` is a directory, return ``path``.
+    1. If ``path`` is a directory, resolve it directly (requiring
+       ``_metadata.toml`` when ``require_metadata`` is true).
     2. Else if ``path.name == monolith_name`` and the sibling fragment
-       directory ``path.parent / path.stem`` exists (and contains
-       ``_metadata.toml`` when ``require_metadata`` is true), return that
-       fragment directory so local monolith files never shadow fragments.
+       directory ``path.parent / path.stem`` exists, resolve that directory so
+       local monolith files never shadow fragments.
     3. Otherwise return ``None``.
+
+    Raises:
+        FileNotFoundError: If a resolved fragment directory lacks
+            ``_metadata.toml`` when ``require_metadata`` is true.
     """
+    candidate: pathlib.Path | None = None
     if path.is_dir():
-        return path
-    if path.name == monolith_name:
+        candidate = path
+    elif path.name == monolith_name:
         frag_dir = path.parent / path.stem
-        if frag_dir.is_dir() and (
-            not require_metadata or (frag_dir / "_metadata.toml").is_file()
-        ):
-            return frag_dir
-    return None
+        if frag_dir.is_dir():
+            candidate = frag_dir
+    if candidate is None:
+        return None
+    if require_metadata and not (candidate / "_metadata.toml").is_file():
+        raise FileNotFoundError(candidate / "_metadata.toml")
+    return candidate
 
 
 def iter_fragment_toml_files(
@@ -716,10 +723,19 @@ def check_uncommitted_outputs(
     *,
     repo_root: pathlib.Path,
     check: bool,
+    output_dir: pathlib.Path | None = None,
     quiet: bool = False,
 ) -> int:
     """Validate un-committed renders in ``--check`` mode or write previews."""
-    if not check:
+    if output_dir is not None:
+        out_root = output_dir.resolve()
+        targets = {out_root / path.name: text for path, text in outputs.items()}
+        rc = check_generated_outputs(
+            targets, repo_root=repo_root, check=check, quiet=quiet
+        )
+        if rc != 0 or not check:
+            return rc
+    elif not check:
         return check_generated_outputs(
             outputs, repo_root=repo_root, check=False, quiet=quiet
         )

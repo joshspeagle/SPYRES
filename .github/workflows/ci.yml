@@ -285,6 +285,21 @@ jobs:
             spyres dashboard check
           fi
 
+      - name: Render routine-level and Python/JAX audit ledgers
+        run: |
+          OUT_DIR="${{ runner.temp }}/audit-renders"
+          mkdir -p "$OUT_DIR"
+          python scripts/dashboard/build_routine_table.py --output-dir "$OUT_DIR"
+          python scripts/dashboard/build_python_inventory.py --output-dir "$OUT_DIR"
+
+      - name: Upload routine-level and Python/JAX audit renders
+        uses: actions/upload-artifact@v7
+        with:
+          name: audit-renders
+          retention-days: 30
+          if-no-files-found: error
+          path: ${{ runner.temp }}/audit-renders/
+
       - name: Build diagnostic figures, MkDocs site, and verify snippets
         run: |
           python scripts/docs/figures/build_docs_figures.py

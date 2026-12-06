@@ -106,11 +106,15 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
     }
     assert below_ceiling <= _LEGACY_PRE_DECISIONS_80_KERNEL_FILES
 
+    case_verified = [
+        e
+        for e in verified_entries
+        if e.status == port_manifest.PortStatus.CASE_LEVEL_EVIDENCE
+    ]
+    assert not case_verified
+    assert len(kernel_entries) == len(verified_entries)
     for entry in verified_entries:
-        assert entry.status in {
-            port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS,
-            port_manifest.PortStatus.CASE_LEVEL_EVIDENCE,
-        }
+        assert entry.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
         assert entry.evidence_artifacts
         for art_rel in entry.evidence_artifacts:
             assert _has_non_comment_data_rows(REPO_ROOT / art_rel), art_rel
@@ -141,6 +145,21 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
             c.reference in set(entry.evidence_artifacts)
             for c in matching_claims
         ), entry.upstream_path
+
+
+def test_legacy_pre_decisions_80_kernel_files_cap() -> None:
+    """Legacy exemption set is capped at 5 known #156/#158 files only."""
+    known_legacy = frozenset(
+        {
+            "star/private/diffusion.f90",
+            "star/private/diffusion_support.f90",
+            "star/private/paquette_coeffs.f90",
+            "star/private/phase_separation.f90",
+            "star/private/solve_omega_mix.f90",
+        }
+    )
+    assert len(_LEGACY_PRE_DECISIONS_80_KERNEL_FILES) <= 5
+    assert _LEGACY_PRE_DECISIONS_80_KERNEL_FILES <= known_legacy
 
 
 def test_port_manifest_rejects_ported_without_routine_counterpart() -> None:

@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generate or check the routine-level port table (#611).
 
-Generates ``notes/audit/routine_table.{md,json}`` and
-``notes/audit/oracle_provenance.{md,json}`` from
-``benchmarks/dashboard/routine_inventory.json`` and the per-module fragments
-under ``benchmarks/dashboard/``. With ``--check`` the reports are regenerated
-in memory, validated, and checked to be untracked in git (#1279). No MESA
-source is needed.
+Generates ``routine_table.{md,json}`` and ``oracle_provenance.{md,json}``
+from ``benchmarks/dashboard/routine_inventory.json`` and the per-module
+fragments under ``benchmarks/dashboard/``. With ``--check`` the reports are
+regenerated in memory, validated, and asserted untracked in git (#1279);
+with ``--output-dir`` they are written to the given staging directory (CI
+``audit-renders`` or local inspection). No MESA source is needed.
 """
 
 from __future__ import annotations
@@ -26,14 +26,25 @@ from spyres.testing.inventory import (  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write local previews or validate in-memory routine table outputs."""
+    """Write staged/local previews or validate in-memory outputs."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo-root", type=pathlib.Path, default=REPO_ROOT)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument(
+        "--output-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional directory for generated .md/.json renders.",
+    )
     ns = ap.parse_args(argv)
     root: pathlib.Path = ns.repo_root
     expected = routine_table.render_outputs(root)
-    return check_uncommitted_outputs(expected, repo_root=root, check=ns.check)
+    return check_uncommitted_outputs(
+        expected,
+        repo_root=root,
+        check=ns.check,
+        output_dir=ns.output_dir,
+    )
 
 
 if __name__ == "__main__":

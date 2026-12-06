@@ -16,7 +16,13 @@ from typing import Any
 import pytest
 
 from spyres.testing.dashboard import _coverage, _scorecard, dashboard
-from spyres.testing.inventory import routine_table
+from spyres.testing.inventory import (
+    _oracle_provenance,
+    port_manifest,
+    routine_inventory,
+    routine_table,
+    taxonomy_types,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "docs" / "render_module_scorecard.py"
@@ -294,57 +300,26 @@ def test_scorecard_handles_optional_deferred_scope_and_missing_extras(
         stella_row["routines_deferred_scope"] = 238
         stella_row["lines_deferred_scope"] = 39716
 
-    star_row: dict[str, Any] = {
-        "files": 2,
-        "routines": 10,
-        "upstream_lines": 100,
-        "lines_in_routines": 90,
-        "lines_outside_routines": 10,
-        "routines_full": 6,
-        "lines_full": 60,
-        "routines_partial": 2,
-        "lines_partial": 15,
-        "routines_na": 2,
-        "lines_na": 10,
-        "routines_unmapped": 0,
-        "lines_unmapped": 5,
-        "routines_oracle_exact": 4,
-        "lines_oracle_exact": 40,
-        "routines_oracle_print": 1,
-        "lines_oracle_print": 10,
-    }
-    payload = {
-        "header": {
-            "mesa_version": "r26.4.1",
-            "upstream_commit": "c8c20266",
-            "files_in_table": 111,
-            "files_not_in_inventory": 0,
-            "na_declared": 2,
-        },
-        "engine": star_row,
-        "modules": {"star": star_row, "stella": stella_row},
-    }
-    rt_path = tmp_path / _scorecard.ROUTINE_TABLE_JSON_REL
-    rt_path.parent.mkdir(parents=True, exist_ok=True)
-    rt_path.write_text(json.dumps(payload), encoding="utf-8")
+    parsed_stella = _scorecard._row_from_mapping("stella", stella_row)
+    assert parsed_stella.routines_deferred_scope == 238
+    assert parsed_stella.lines_deferred_scope == 39716
+    assert parsed_stella.deferred_scope_issue == "#172"
 
-    snap = _scorecard.collect_scorecard_snapshot(tmp_path)
+    repo = tmp_path / f"repo_{int(nested_deferred)}"
+    _write_minimal_scorecard_repo(repo, include_stella=True)
+
+    snap = _scorecard.collect_scorecard_snapshot(repo)
     assert snap.core_engine.routines_deferred_scope == 0
-    assert snap.core_engine.pct_routines_full_excl_na_deferred == 75.0
-    assert snap.all_modules.routines_deferred_scope == 238
-    assert snap.all_modules.lines_deferred_scope == 39716
-    assert snap.deferred_scope_declared == 238
+    assert snap.core_engine.pct_routines_full_excl_na_deferred == 100.0
+    assert snap.all_modules.routines_deferred_scope == 1
+    assert snap.all_modules.lines_deferred_scope == 35
+    assert snap.deferred_scope_declared == 1
     assert snap.coverage_run_date == "unknown"
     assert snap.open_parity_total == 0
 
-    md = _scorecard.render_module_scorecard_markdown(tmp_path)
-    assert (
-        "238 ([#172](https://github.com/joshspeagle/SPYRES/issues/172))" in md
-    )
-    assert (
-        "39,716 ([#172](https://github.com/joshspeagle/SPYRES/issues/172))"
-        in md
-    )
+    md = _scorecard.render_module_scorecard_markdown(repo)
+    assert "1 ([#172](https://github.com/joshspeagle/SPYRES/issues/172))" in md
+    assert "35 ([#172](https://github.com/joshspeagle/SPYRES/issues/172))" in md
     assert "unmapped" not in md.lower()
 
 
@@ -409,40 +384,91 @@ def _git(repo: pathlib.Path, args: list[str], *, date: str = "") -> None:
     )
 
 
-def _write_minimal_routine_table(root: pathlib.Path) -> None:
-    star_row: dict[str, Any] = {
-        "files": 1,
-        "routines": 2,
-        "upstream_lines": 20,
-        "lines_in_routines": 18,
-        "lines_outside_routines": 2,
-        "routines_full": 2,
-        "lines_full": 18,
-        "routines_partial": 0,
-        "lines_partial": 0,
-        "routines_na": 0,
-        "lines_na": 0,
-        "routines_unmapped": 0,
-        "lines_unmapped": 0,
-        "routines_oracle_exact": 2,
-        "lines_oracle_exact": 18,
-        "routines_oracle_print": 0,
-        "lines_oracle_print": 0,
+def _write_minimal_scorecard_repo(
+    root: pathlib.Path, *, include_stella: bool = False
+) -> None:
+    dash = root / "benchmarks" / "dashboard"
+    pm_dir = dash / "port_manifest"
+    pm_dir.mkdir(parents=True, exist_ok=True)
+    tax_dir = dash / "test_taxonomy"
+    tax_dir.mkdir(parents=True, exist_ok=True)
+    hh_dir = root / "benchmarks" / "history_harness"
+    hh_dir.mkdir(parents=True, exist_ok=True)
+    rs_src = root / "crates" / "spyres-star" / "src" / "s.rs"
+    rs_src.parent.mkdir(parents=True, exist_ok=True)
+    rs_src.write_text("pub fn one() {}\npub fn two() {}\n", encoding="utf-8")
+
+    star_entry = port_manifest.PortManifestEntry(
+        upstream_path="star/private/s.f90",
+        module="star",
+        upstream_lines=20,
+        upstream_sha256="a" * 64,
+        status=port_manifest.PortStatus.PORTED_UNCHECKED,
+        spyres_files=("crates/spyres-star/src/s.rs",),
+        routine_map=(
+            ("One", "crates/spyres-star/src/s.rs::one"),
+            ("Two", "crates/spyres-star/src/s.rs::two"),
+        ),
+    )
+    (pm_dir / "_metadata.toml").write_text(
+        port_manifest.dump_port_manifest_metadata(
+            1,
+            port_manifest.EXPECTED_UPSTREAM_VERSION,
+            port_manifest.EXPECTED_UPSTREAM_COMMIT,
+            port_manifest.EXPECTED_ARCHIVE_MD5,
+        ),
+        encoding="utf-8",
+    )
+    (pm_dir / "star.toml").write_text(
+        port_manifest.dump_port_manifest_entries((star_entry,), "star"),
+        encoding="utf-8",
+    )
+    inv_files: dict[str, Any] = {
+        "star/private/s.f90": {
+            "lines": 20,
+            "outside": 2,
+            "sha256": "a" * 64,
+            "routines": [
+                ["One", "subroutine", "", 1, 9],
+                ["Two", "subroutine", "", 10, 18],
+            ],
+        }
     }
-    payload = {
+    if include_stella:
+        stella_entry = port_manifest.PortManifestEntry(
+            upstream_path="stella/src/st.f90",
+            module="stella",
+            upstream_lines=40,
+            upstream_sha256="b" * 64,
+            status=port_manifest.PortStatus.ABSENT,
+        )
+        (pm_dir / "stella.toml").write_text(
+            port_manifest.dump_port_manifest_entries((stella_entry,), "stella"),
+            encoding="utf-8",
+        )
+        inv_files["stella/src/st.f90"] = {
+            "lines": 40,
+            "outside": 5,
+            "sha256": "b" * 64,
+            "routines": [["St_One", "subroutine", "", 1, 35]],
+        }
+    inv = {
         "header": {
-            "mesa_version": "r26.4.1",
-            "upstream_commit": "c8c20266",
-            "files_in_table": 1,
-            "files_not_in_inventory": 0,
-            "na_declared": 0,
+            "mesa_version": port_manifest.EXPECTED_UPSTREAM_VERSION,
+            "upstream_commit": port_manifest.EXPECTED_UPSTREAM_COMMIT,
+            "schema_version": routine_inventory.SCHEMA_VERSION,
+            "files": len(inv_files),
+            "routines": sum(len(f["routines"]) for f in inv_files.values()),
         },
-        "engine": star_row,
-        "modules": {"star": star_row},
+        "files": inv_files,
     }
-    rt_path = root / _scorecard.ROUTINE_TABLE_JSON_REL
-    rt_path.parent.mkdir(parents=True, exist_ok=True)
-    rt_path.write_text(json.dumps(payload), encoding="utf-8")
+    (dash / "routine_inventory.json").write_text(
+        routine_inventory.render_inventory(inv), encoding="utf-8"
+    )
+    (tax_dir / "_metadata.toml").write_text(
+        taxonomy_types.dump_test_taxonomy_metadata(1), encoding="utf-8"
+    )
+    (hh_dir / "known_gaps.toml").write_text("", encoding="utf-8")
 
 
 def test_scorecard_coverage_date_reads_file_only_no_git_fallback(
@@ -452,7 +478,7 @@ def test_scorecard_coverage_date_reads_file_only_no_git_fallback(
     assert not hasattr(_scorecard, "_git_date")
 
     plain = tmp_path / "plain_no_git"
-    _write_minimal_routine_table(plain)
+    _write_minimal_scorecard_repo(plain)
     cov_path = plain / _scorecard.COVERAGE_SUMMARY_JSON_REL
     cov_path.parent.mkdir(parents=True, exist_ok=True)
     cov_path.write_text(
@@ -471,7 +497,7 @@ def test_scorecard_coverage_date_reads_file_only_no_git_fallback(
     assert snap.coverage_commit == "abc1234567"
 
     git_no_ts = tmp_path / "git_without_measured_at_utc"
-    _write_minimal_routine_table(git_no_ts)
+    _write_minimal_scorecard_repo(git_no_ts)
     cov_no_ts = git_no_ts / _scorecard.COVERAGE_SUMMARY_JSON_REL
     cov_no_ts.parent.mkdir(parents=True, exist_ok=True)
     cov_no_ts.write_text(
@@ -505,16 +531,8 @@ def test_scorecard_renders_identically_in_shallow_clone_across_utc_day(
     the build-time render (`#1179`) does not depend on clone depth.
     """
     src_repo = tmp_path / "src_repo"
-    rendered = routine_table.render_outputs(REPO_ROOT)
-    for rel in (
-        _scorecard.ROUTINE_TABLE_JSON_REL,
-        _scorecard.ORACLE_PROVENANCE_JSON_REL,
-    ):
-        dst = src_repo / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(rendered[REPO_ROOT / rel], encoding="utf-8")
+    _write_minimal_scorecard_repo(src_repo, include_stella=True)
     rels = (
-        _scorecard.KNOWN_GAPS_TOML_REL,
         _scorecard.BASELINE_JSON_REL,
         _scorecard.COVERAGE_SUMMARY_JSON_REL,
         _scorecard.COVERAGE_COMMIT_REL,
@@ -562,7 +580,45 @@ def test_scorecard_renders_identically_in_shallow_clone_across_utc_day(
     assert snap.coverage_run_date == measured_at[:10]
     assert _scorecard.render_module_scorecard_markdown(
         shallow_repo
-    ) == _scorecard.render_module_scorecard_markdown(REPO_ROOT)
+    ) == _scorecard.render_module_scorecard_markdown(src_repo)
+
+
+def test_scorecard_fails_loudly_without_routine_inventory_or_manifest(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Stale local audit JSON never substitutes for missing inventory inputs."""
+    stale_payload = json.dumps({"header": {}, "modules": {}})
+    for name in ("no_inventory", "no_manifest", "incomplete_manifest_dir"):
+        repo = tmp_path / name
+        _write_minimal_scorecard_repo(repo)
+        for rel in (
+            routine_table.JSON_RELPATH,
+            _oracle_provenance.REPORT_JSON_RELPATH,
+        ):
+            p = repo / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(stale_payload, encoding="utf-8")
+
+        if name == "no_inventory":
+            (repo / routine_inventory.INVENTORY_RELPATH).unlink()
+            with pytest.raises(
+                FileNotFoundError, match="Routine inventory JSON"
+            ):
+                _scorecard.collect_scorecard_snapshot(repo)
+        elif name == "no_manifest":
+            shutil.rmtree(repo / "benchmarks" / "dashboard" / "port_manifest")
+            with pytest.raises(FileNotFoundError, match="Port manifest"):
+                _scorecard.collect_scorecard_snapshot(repo)
+        else:
+            (
+                repo
+                / "benchmarks"
+                / "dashboard"
+                / "port_manifest"
+                / "_metadata.toml"
+            ).unlink()
+            with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+                _scorecard.collect_scorecard_snapshot(repo)
 
 
 def test_dashboard_collect_coverage_cli_writes_measured_metadata(

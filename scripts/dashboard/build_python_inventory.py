@@ -10,10 +10,10 @@ Maps every public function and class in ``src/spyres/<pkg>/`` (excluding
 committer timestamps (``mirror-current``, ``mirror-stale``, ``python-only``,
 ``rust-only``), and records every JAX test marked ``xfail`` under ``#295``.
 
-Writes local previews to ``notes/audit/python_inventory.json`` and
-``notes/audit/python_inventory.md``. With ``--check``, regenerates both in
-memory, validates summary arithmetic and ``#295`` overrides, and asserts
-neither file is tracked in git (``#1279``). Uses zero wall-clock timestamps
+Writes previews to ``notes/audit/python_inventory.{json,md}`` (or to
+``--output-dir`` for CI ``audit-renders``). With ``--check``, validates both in
+memory, checks summary arithmetic and ``#295`` overrides, and asserts neither
+default path is tracked in git (``#1279``). Uses zero wall-clock timestamps
 so outputs are deterministic across runs.
 """
 
@@ -1824,7 +1824,7 @@ def render_outputs(repo_root: pathlib.Path) -> dict[pathlib.Path, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Generate or check ``notes/audit/python_inventory.{json,md}``."""
+    """Generate, stage, or check ``python_inventory.{json,md}``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--repo-root", type=pathlib.Path, default=DEFAULT_REPO_ROOT
@@ -1834,6 +1834,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Validate in-memory outputs and assert they stay untracked.",
     )
+    parser.add_argument(
+        "--output-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional directory for generated .json/.md renders.",
+    )
     ns = parser.parse_args(argv)
     root = ns.repo_root.resolve()
     src_dir = str(DEFAULT_REPO_ROOT / "src")
@@ -1842,7 +1848,9 @@ def main(argv: list[str] | None = None) -> int:
     from spyres.testing.inventory import check_uncommitted_outputs
 
     outputs = render_outputs(root)
-    return check_uncommitted_outputs(outputs, repo_root=root, check=ns.check)
+    return check_uncommitted_outputs(
+        outputs, repo_root=root, check=ns.check, output_dir=ns.output_dir
+    )
 
 
 if __name__ == "__main__":

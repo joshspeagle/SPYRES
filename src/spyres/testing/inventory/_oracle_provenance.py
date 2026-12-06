@@ -849,7 +849,7 @@ def render_report_json(results: list[ClaimResult]) -> str:
 
 
 def render_report_markdown(results: list[ClaimResult]) -> str:
-    """Render the oracle provenance report for ``notes/audit/``."""
+    """Render the oracle provenance report as Markdown."""
     s = summarize_claims(results)
     lines = [
         "# Oracle provenance report",

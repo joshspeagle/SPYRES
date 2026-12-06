@@ -2,7 +2,8 @@
 """MkDocs hooks that generate the status pages when the site is built.
 
 The progress dashboard, module scorecard, port coverage map, per-case status
-history, ``dashboard.json``, the shields.io badge endpoints and the status
+history, routine-level port table, oracle provenance report, Python & JAX
+inventory, ``dashboard.json``, the shields.io badge endpoints, and the status
 summary on the home page are rendered from the repository at build time and are
 never committed (``#1179``, ``#1279``). Pull requests therefore do not carry
 them, and no bot commit to ``main`` keeps the published site current.
@@ -25,6 +26,7 @@ from mkdocs.structure.pages import Page
 
 from spyres.data import fetch
 from spyres.testing.dashboard import _scorecard, dashboard
+from spyres.testing.inventory import _oracle_provenance, routine_table
 
 try:
     import render_case_status_history
@@ -34,6 +36,14 @@ except ModuleNotFoundError:  # pragma: no cover
     import render_case_status_history
     import render_coverage_map_page
 
+try:
+    import build_python_inventory
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(
+        0, str(pathlib.Path(__file__).resolve().parents[1] / "dashboard")
+    )
+    import build_python_inventory
+
 INDEX_URI = "index.md"
 COVERAGE_MAP_URI = render_coverage_map_page.DEFAULT_OUTPUT.relative_to(
     "docs"
@@ -42,6 +52,12 @@ SCORECARD_URI = _scorecard.SCORECARD_DOC_REL.relative_to("docs").as_posix()
 CASE_HISTORY_URI = render_case_status_history.DEFAULT_OUTPUT.relative_to(
     "docs"
 ).as_posix()
+ROUTINE_TABLE_URI = "benchmarks/routine-table.md"
+ROUTINE_TABLE_JSON_URI = "benchmarks/routine-table.json"
+ORACLE_PROVENANCE_URI = "benchmarks/oracle-provenance.md"
+ORACLE_PROVENANCE_JSON_URI = "benchmarks/oracle-provenance.json"
+PYTHON_INVENTORY_URI = "benchmarks/python-inventory.md"
+PYTHON_INVENTORY_JSON_URI = "benchmarks/python-inventory.json"
 
 _STATE: dict[str, Any] = {}
 
@@ -75,6 +91,24 @@ def render_generated_docs(
         repo_root
     )
     files[CASE_HISTORY_URI] = render_case_status_history.render_page(repo_root)
+    rt_outputs = routine_table.render_outputs(repo_root)
+    files[ROUTINE_TABLE_URI] = rt_outputs[repo_root / routine_table.MD_RELPATH]
+    files[ROUTINE_TABLE_JSON_URI] = rt_outputs[
+        repo_root / routine_table.JSON_RELPATH
+    ]
+    files[ORACLE_PROVENANCE_URI] = rt_outputs[
+        repo_root / _oracle_provenance.REPORT_MD_RELPATH
+    ]
+    files[ORACLE_PROVENANCE_JSON_URI] = rt_outputs[
+        repo_root / _oracle_provenance.REPORT_JSON_RELPATH
+    ]
+    py_outputs = build_python_inventory.render_outputs(repo_root)
+    files[PYTHON_INVENTORY_URI] = py_outputs[
+        repo_root / build_python_inventory.MD_RELPATH
+    ]
+    files[PYTHON_INVENTORY_JSON_URI] = py_outputs[
+        repo_root / build_python_inventory.JSON_RELPATH
+    ]
     return files, data
 
 

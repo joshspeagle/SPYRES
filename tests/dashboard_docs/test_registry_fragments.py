@@ -619,3 +619,111 @@ def test_port_status_na_fragments_and_allowlist_shrink() -> None:
         )
         == 0
     )
+
+
+def test_incomplete_fragment_dir_raises_despite_stale_monolith(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing `_metadata.toml` fails loudly rather than falling back."""
+    pm_dir = _seed_empty_port_manifest_repo(tmp_path)
+    (pm_dir / "_metadata.toml").unlink()
+    pm_entry = port_manifest.PortManifestEntry(
+        upstream_path="const/public/const_def.f90",
+        module="const",
+        upstream_lines=42,
+        upstream_sha256="a" * 64,
+        status=port_manifest.PortStatus.ABSENT,
+    )
+    stale_pm = tmp_path / "benchmarks" / "dashboard" / "port_manifest.toml"
+    stale_pm.write_text(
+        port_manifest.dump_port_manifest(
+            port_manifest.PortManifest(
+                schema_version=1,
+                upstream_version=port_manifest.EXPECTED_UPSTREAM_VERSION,
+                upstream_commit=port_manifest.EXPECTED_UPSTREAM_COMMIT,
+                archive_md5=port_manifest.EXPECTED_ARCHIVE_MD5,
+                entries=(pm_entry,),
+            )
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        _toml_fragments.resolve_fragment_dir(
+            stale_pm, "port_manifest.toml", require_metadata=True
+        )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        port_manifest.has_port_manifest(stale_pm)
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        port_manifest.load_port_manifest(stale_pm)
+
+    tax_dir = _seed_empty_taxonomy_repo(tmp_path)
+    (tax_dir / "_metadata.toml").unlink()
+    stale_tax = tmp_path / "benchmarks" / "dashboard" / "test_taxonomy.toml"
+    stale_tax.write_text(
+        taxonomy_types.dump_test_taxonomy(
+            taxonomy_types.TestTaxonomy(
+                schema_version=1,
+                entries=(
+                    taxonomy_types.TestFileRecord(
+                        path="tests/unit/test_stale_monolith.py",
+                        language="python",
+                        module="const",
+                        kind="invariant",
+                    ),
+                ),
+            )
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        _toml_fragments.resolve_fragment_dir(
+            stale_tax, "test_taxonomy.toml", require_metadata=True
+        )
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        taxonomy_types.has_test_taxonomy(stale_tax)
+    with pytest.raises(FileNotFoundError, match=r"_metadata\.toml"):
+        taxonomy_types.load_test_taxonomy(stale_tax)
+
+
+def test_audit_scripts_output_dir_writes_staged_renders(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`--output-dir` renders all 6 audit ledgers outside `notes/audit/`."""
+    out_dir = tmp_path / "audit-renders"
+    for script_rel in (
+        "scripts/dashboard/build_routine_table.py",
+        "scripts/dashboard/build_python_inventory.py",
+    ):
+        script = _REPO_ROOT / script_rel
+        spec = importlib.util.spec_from_file_location(script.stem, script)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        assert (
+            mod.main(
+                ["--repo-root", str(_REPO_ROOT), "--output-dir", str(out_dir)]
+            )
+            == 0
+        )
+        assert (
+            mod.main(
+                [
+                    "--repo-root",
+                    str(_REPO_ROOT),
+                    "--output-dir",
+                    str(out_dir),
+                    "--check",
+                ]
+            )
+            == 0
+        )
+    expected = {
+        "routine_table.md",
+        "routine_table.json",
+        "oracle_provenance.md",
+        "oracle_provenance.json",
+        "python_inventory.md",
+        "python_inventory.json",
+    }
+    assert expected <= {p.name for p in out_dir.iterdir()}

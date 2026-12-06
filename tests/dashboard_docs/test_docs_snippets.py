@@ -123,6 +123,16 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
     assert len(nav_entries) >= 53
 
     generated = _generated_docs()
+    for ledger_uri in (
+        "benchmarks/routine-table.md",
+        "benchmarks/routine-table.json",
+        "benchmarks/oracle-provenance.md",
+        "benchmarks/oracle-provenance.json",
+        "benchmarks/python-inventory.md",
+        "benchmarks/python-inventory.json",
+    ):
+        assert generated.get(ledger_uri, "").strip(), ledger_uri
+        assert ledger_uri in nav_entries or ledger_uri.endswith(".json")
     for rel_md in nav_entries:
         target_md = DOCS_DIR / rel_md
         assert target_md.is_file() or rel_md in generated, (

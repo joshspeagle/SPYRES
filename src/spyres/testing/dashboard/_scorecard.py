@@ -3,7 +3,8 @@
 
 Builds deterministic per-module routine, line-weighted, oracle-provenance,
 nightly Rust/Python coverage, open ``[Parity]`` backlog, and known-gaps
-summaries from committed dashboard and audit artifacts.
+summaries directly from repository inventory, manifest fragments, and
+committed dashboard inputs.
 """
 
 from __future__ import annotations
@@ -745,27 +746,23 @@ def _load_json_if_present(path: pathlib.Path) -> dict[str, Any]:
 def _load_routine_table_and_provenance(
     repo_root: pathlib.Path,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Compute routine table & oracle provenance in memory, or load JSON."""
+    """Compute routine table & oracle provenance directly in memory."""
     inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+    if not inv_path.is_file():
+        raise FileNotFoundError(f"Routine inventory JSON not found: {inv_path}")
     man_path = repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
-    if inv_path.is_file() and port_manifest.has_port_manifest(man_path):
-        manifest = port_manifest.load_port_manifest(man_path)
-        inv = routine_inventory.load_inventory(inv_path)
-        claims = routine_table.oracle_claims(repo_root, manifest)
-        table = routine_table.build_table(
-            manifest,
-            inv,
-            repo_root,
-            oracle_ids=_oracle_provenance.verified_ids(claims),
-        )
-        op = _oracle_provenance.summarize_claims(claims)
-        return table, op
-
-    rt_path = repo_root / ROUTINE_TABLE_JSON_REL
-    if not rt_path.is_file():
-        raise FileNotFoundError(f"Routine table JSON not found: {rt_path}")
-    table = _load_json_if_present(rt_path)
-    op = _load_json_if_present(repo_root / ORACLE_PROVENANCE_JSON_REL)
+    if not port_manifest.has_port_manifest(man_path):
+        raise FileNotFoundError(f"Port manifest source not found: {man_path}")
+    manifest = port_manifest.load_port_manifest(man_path)
+    inv = routine_inventory.load_inventory(inv_path)
+    claims = routine_table.oracle_claims(repo_root, manifest)
+    table = routine_table.build_table(
+        manifest,
+        inv,
+        repo_root,
+        oracle_ids=_oracle_provenance.verified_ids(claims),
+    )
+    op = _oracle_provenance.summarize_claims(claims)
     return table, op
 
 
@@ -781,7 +778,8 @@ def collect_scorecard_snapshot(
         Populated ``ScorecardSnapshot``.
 
     Raises:
-        FileNotFoundError: If neither fragment sources nor fallback JSON exist.
+        FileNotFoundError: If required inventory, manifest, or taxonomy
+            sources are missing.
         ValueError: If input files have invalid schemas.
     """
     table, op = _load_routine_table_and_provenance(repo_root)
