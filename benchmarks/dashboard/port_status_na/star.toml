@@ -2,46 +2,1002 @@
 # Port-status N/A fragment for 'star' (merged by merge_registries).
 
 [[na]]
+upstream_path = "star/other/other_pgstar_plots.f90"
+routine = "null_other_pgstar_plots_info"
+parent = ""
+category = "pgstar_plotting"
+reason = "Empty PGPLOT/PGSTAR other-plots callback stub setting ierr = 0 only; superseded by Python Matplotlib diagnostics (spyres.plotting, #173; matches mod_other_pgbinary_plots.f90::null_other_pgbinary_plots_info)."
+
+[[na]]
+upstream_path = "star/other/other_set_pgstar_controls.f90"
+routine = "default_other_set_pgstar_controls"
+parent = ""
+category = "pgstar_plotting"
+reason = "Empty PGPLOT/PGSTAR control-setup callback looking up star_ptr(id, s, ierr); superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "do_my_plot"
+parent = ""
+category = "pgstar_plotting"
+reason = "Allocates PGPLOT coordinate buffers and delegates custom PGSTAR panel rendering; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "my_pgstar_plots_info"
+parent = ""
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR user-custom plot registration template binding pgstar_win_file_ptr slots; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "my_plot"
+parent = ""
+category = "pgstar_plotting"
+reason = "PGPLOT/PGSTAR window setup and pgslct/pgbbuf/pgebuf wrapper around do_my_plot; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "read_my_pgstar_namelist"
+parent = ""
+category = "pgstar_plotting"
+reason = "Reads Fortran &my_pgstar namelist file for custom PGSTAR plotting; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "set_my_namelist_defaults"
+parent = ""
+category = "pgstar_plotting"
+reason = "Initializes PGSTAR &my_pgstar window and file plotting defaults; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/other/sample_pgstar_plot.f90"
+routine = "plot"
+parent = "do_my_plot"
+category = "pgstar_plotting"
+reason = "PGPLOT rendering helper calling pgsave/pgsvp/pgswin/pgline/pgbox/pgmtxt; superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "alloc_extras"
+parent = ""
+category = "fortran_mem"
+reason = "Allocates Fortran user-hook workspace pointer arrays (extra_iwork, extra_work, *_old) on star_info; replaced by owned Rust hook/struct state."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "alloc_star_info_old_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Calls star_info_old_arrays with do_allocate; replaced by StarModel Vec fields."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "check_sizes"
+parent = ""
+category = "fortran_mem"
+reason = "Checks Fortran pointer array extents on star_info and old-generation arrays via star_info_arrays(do_check_size); Rust Vec tracks lengths directly."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "dealloc_extras"
+parent = ""
+category = "fortran_mem"
+reason = "Deallocates and nullifies Fortran extra_iwork/extra_work pointer arrays on star_info; handled automatically by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "dealloc_history"
+parent = ""
+category = "fortran_mem"
+reason = "Deallocates history pointer arrays and frees Fortran integer_dict_free(history_names_dict) on star_info; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1D"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 1D dp Fortran pointer action dispatcher (alloc/dealloc/check/realloc/prune/NaN-fill); replaced by Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1D_ad"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 1D auto_diff Fortran pointer action dispatcher (alloc/dealloc/check/realloc/prune/NaN-fill); replaced by Vec<StarAdOrder1>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1D_integer"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 1D integer Fortran pointer action dispatcher; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1D_logical"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 1D logical Fortran pointer action dispatcher; replaced by Rust Vec<bool>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2D"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 2D dp Fortran pointer action dispatcher; replaced by flat Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2D_dim1"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 2D dp Fortran pointer dispatcher shrinking dim=1; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2D_integer"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 2D integer Fortran pointer action dispatcher; replaced by Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2D_quad"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 2D quad-precision Fortran pointer action dispatcher; unneeded in Rust f64 Vec storage."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do3D"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 3D dp Fortran pointer action dispatcher; replaced by flat Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do4D"
+parent = ""
+category = "fortran_mem"
+reason = "Generic 4D dp Fortran pointer action dispatcher; replaced by flat Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do_get_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Checks out a pooled 1D quad-precision scratch array from module-global quad_pointers; replaced by local Vec/Quad buffers."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do_get_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Checks out a pooled 1D dp scratch array from module-global work_pointers with OpenMP critical lock; replaced by local Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do_return_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Returns a pooled 1D quad-precision scratch array to module-global quad_pointers; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do_return_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Returns a pooled 1D dp scratch array to module-global work_pointers with OpenMP critical lock; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "fill_ad_with_NaNs"
+parent = ""
+category = "fortran_mem"
+reason = "Fills Fortran auto_diff_real_star_order1 pointer slices with signaling/quiet NaNs for uninitialized-memory checks."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "fill_ad_with_zeros"
+parent = ""
+category = "fortran_mem"
+reason = "Zeros Fortran auto_diff_real_star_order1 pointer slices when zero_when_allocate is enabled; Rust Vec initializes with StarAdOrder1::ZERO."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "fill_star_info_arrays_with_NaNs"
+parent = ""
+category = "fortran_mem"
+reason = "Fills allocated Fortran pointer arrays with NaNs via star_info_arrays(do_fill_arrays_with_NaNs) and sets need_to_setvars; diagnostic Fortran uninitialized-read guard."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "free_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Releases Fortran star_info microphysics handles, pointer arrays, and storage; replaced by Rust RAII Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "free_other"
+parent = ""
+category = "fortran_mem"
+reason = "Nullifies alias pointers and deallocates miscellaneous star_info pointer arrays found under valgrind; handled by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "free_star_data"
+parent = ""
+category = "fortran_mem"
+reason = "Dereferences star handle ID via get_star_ptr and calls free_arrays; replaced by owned StarModel Drop semantics."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "free_star_info_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Calls star_info_arrays with do_deallocate; handled automatically by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "free_work_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Deallocates all Fortran scratch buffers held in module-global work_pointers, int_work_pointers, and logical_work_pointers."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_integer_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Checks out a pooled 1D integer scratch array from int_work_pointers with OpenMP critical lock; replaced by local Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_logical_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Checks out a pooled 1D logical scratch array from logical_work_pointers; replaced by local Vec<bool>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Critical-section wrapper acquiring a pooled 1D quad-precision work array; unneeded in Rust."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Critical-section wrapper acquiring a pooled 1D dp scratch array via do_get_work_array; replaced by local Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "init_alloc"
+parent = ""
+category = "fortran_global"
+reason = "Initializes global Fortran work-array pointer pool tables and allocation counters (num_calls/returns/allocs/deallocs); unneeded without global work-array pool in Rust."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "non_crit_get_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Non-reentrant wrapper acquiring a pooled 1D quad-precision work array; unneeded in Rust."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "non_crit_return_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Non-reentrant wrapper returning a pooled 1D quad-precision scratch array; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "non_crit_return_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Non-reentrant wrapper returning a pooled 1D dp scratch array via do_return_work_array; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "prune_star_info_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Calls star_info_arrays with do_remove_from_center to shrink pointer allocations; replaced by Vec::resize / truncate."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "realloc_integer_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Reallocates a pooled Fortran 1D integer scratch array; replaced by local Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "realloc_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Reallocates a pooled Fortran 1D dp scratch array via global work_array pool; replaced by local Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "reallocate_star_info_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Calls star_info_arrays with do_reallocate to grow Fortran pointer allocations while preserving contents; Rust Vec::resize handles growth (omega tail capacity tracked by RecycledOmegaStorage::sync_active)."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return_integer_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Returns a pooled 1D integer scratch array to int_work_pointers; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return_logical_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Returns a pooled 1D logical scratch array to logical_work_pointers; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return_quad_array"
+parent = ""
+category = "fortran_mem"
+reason = "Critical-section wrapper returning a pooled 1D quad-precision scratch array; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return_work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Critical-section wrapper returning a pooled 1D dp scratch array via do_return_work_array; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "set_chem_names"
+parent = ""
+category = "fortran_mem"
+reason = "Grows and populates Fortran string pointer arrays s% nameofvar/nameofequ beyond nvar_hydro; replaced by StarModel::iso_names and on-demand VarLayout::{variable_name,equation_name}."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "shutdown_alloc"
+parent = ""
+category = "fortran_global"
+reason = "Frees module-global Fortran work-array pointer pools at shutdown by calling free_work_arrays; replaced by Rust RAII Drop."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "size_work_arrays"
+parent = ""
+category = "debug"
+reason = "Diagnostic printer summing sizes and call/alloc counts across global Fortran work-array pools to stdout."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "star_info_old_arrays"
+parent = ""
+category = "fortran_mem"
+reason = "Allocates/deallocates/checks Fortran *_old pointer arrays (xh_old, xa_old, q_old, dq_old, mlt_vc_old, omega_old, j_rot_old); replaced by owned Vec fields on StarModel."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "update_nvar_allocs"
+parent = ""
+category = "fortran_mem"
+reason = "Reallocates Fortran 1D/2D pointer arrays (xh, residual_weight1, etc.) when nvar changes; Rust Vec fields resize in StarModel::{set_v_flag,set_u_flag} and change_model_network_with_adjust."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "work_array"
+parent = ""
+category = "fortran_mem"
+reason = "Alloc/dealloc dispatch wrapper onto global Fortran work_pointers pool; replaced by local Rust Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get1"
+parent = "do_get_quad_array"
+category = "fortran_mem"
+reason = "Contained slot scanner inside do_get_quad_array acquiring/resizing a pooled quad-precision buffer."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get1"
+parent = "do_get_work_array"
+category = "fortran_mem"
+reason = "Contained slot scanner inside do_get_work_array acquiring and resizing a pooled Fortran dp buffer."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return1"
+parent = "do_return_quad_array"
+category = "fortran_mem"
+reason = "Contained slot return helper inside do_return_quad_array."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return1"
+parent = "do_return_work_array"
+category = "fortran_mem"
+reason = "Contained slot return helper inside do_return_work_array storing pointer back into global pool."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get1"
+parent = "get_integer_work_array"
+category = "fortran_mem"
+reason = "Contained slot scanner inside get_integer_work_array."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get1"
+parent = "get_logical_work_array"
+category = "fortran_mem"
+reason = "Contained slot scanner inside get_logical_work_array."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return1"
+parent = "return_integer_work_array"
+category = "fortran_mem"
+reason = "Contained slot return helper inside return_integer_work_array."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "return1"
+parent = "return_logical_work_array"
+category = "fortran_mem"
+reason = "Contained slot return helper inside return_logical_work_array."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "realloc"
+parent = "set_chem_names"
+category = "fortran_mem"
+reason = "Contained string-pointer reallocation helper inside set_chem_names; replaced by Vec<String>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "realloc_logical"
+parent = "set_chem_names"
+category = "fortran_mem"
+reason = "Contained unused logical-pointer reallocation helper inside set_chem_names."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_size"
+parent = "size_work_arrays"
+category = "debug"
+reason = "Contained size helper inside stdout diagnostic size_work_arrays for dp work_pointers."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_size_i"
+parent = "size_work_arrays"
+category = "debug"
+reason = "Contained size helper inside stdout diagnostic size_work_arrays for int_work_pointers."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "get_size_l"
+parent = "size_work_arrays"
+category = "debug"
+reason = "Contained size helper inside stdout diagnostic size_work_arrays for logical_work_pointers."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 1D dp Fortran pointer allocation/resize/swap helper inside star_info_arrays; replaced by Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1_ad"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 1D auto_diff Fortran pointer allocation/resize/NaN-fill helper inside star_info_arrays; replaced by Vec<StarAdOrder1>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1_integer"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 1D integer Fortran pointer allocation/resize helper inside star_info_arrays; replaced by Vec<i32/usize>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1_logical"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 1D logical Fortran pointer allocation/resize helper inside star_info_arrays; replaced by Vec<bool>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do1_neq"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained nvar*nz Fortran pointer allocation/resize helper inside star_info_arrays; replaced by Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 2D dp Fortran pointer allocation/resize helper inside star_info_arrays; replaced by flat Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2_integer"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 2D integer Fortran pointer allocation/resize helper inside star_info_arrays; replaced by flat Vec."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do2_quad"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 2D quad-precision Fortran pointer allocation/resize helper inside star_info_arrays; unneeded in f64 StarModel."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "do3"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained 3D dp Fortran pointer allocation/resize helper inside star_info_arrays; replaced by flat Vec<f64>."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "failed"
+parent = "star_info_arrays"
+category = "fortran_mem"
+reason = "Contained error-reporting helper inside star_info_arrays logging failed Fortran pointer operations."
+
+[[na]]
+upstream_path = "star/private/alloc.f90"
+routine = "failed"
+parent = "star_info_old_arrays"
+category = "fortran_mem"
+reason = "Contained error-reporting helper inside star_info_old_arrays for Fortran pointer allocation failures."
+
+[[na]]
+upstream_path = "star/private/rsp.f90"
+routine = "error"
+parent = "read_map_specs"
+category = "fortran_io"
+reason = "Contained Fortran file-unit error helper (`ierr = -1; close(iounit)`) inside `read_map_specs`; RAII/Result replaces explicit Fortran unit closing."
+
+[[na]]
+upstream_path = "star/private/rsp_build.f90"
+routine = "report_location_of_photosphere"
+parent = "STAH"
+category = "debug"
+reason = "prints cell index and tau=2/3 photosphere location via stdout write(*,2) only (rsp_build.f90:439-453)."
+
+[[na]]
+upstream_path = "star/private/rsp_def.f90"
+routine = "init_free"
+parent = ""
+category = "fortran_mem"
+reason = "deallocates rsp_def module pointer arrays (rsp_def.f90:287-335); Rust drops RspState Vecs via RAII (baseline target wrongly pointed to struct RspState)."
+
+[[na]]
+upstream_path = "star/private/rsp_def.f90"
+routine = "rsp_dump_for_debug"
+parent = ""
+category = "debug"
+reason = "dumps RSP radial arrays to stdout for debugging only (rsp_def.f90:777-804); baseline wrongly pointed to struct RspState."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "check_partial"
+parent = "HYD"
+category = "debug"
+reason = "finite-difference vs analytic partial verification harness calling dfridr and mesa_error (rsp_step.f90:365-382)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "dfridr"
+parent = "HYD"
+category = "debug"
+reason = "Ridders numerical differentiation debugger used only by HYD::check_partial (rsp_step.f90:447-502)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "dfridr_func"
+parent = "HYD"
+category = "debug"
+reason = "finite-difference residual callback invoked only by HYD::dfridr / check_partial (rsp_step.f90:430-445)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "get1_val"
+parent = "HYD"
+category = "debug"
+reason = "helper reading 1 scalar variable inside HYD::check_partial finite-difference debugger (rsp_step.f90:384-403)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "store1_val"
+parent = "HYD"
+category = "debug"
+reason = "helper perturbing 1 scalar variable inside HYD::check_partial finite-difference debugger (rsp_step.f90:405-428)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "write_msg"
+parent = "HYD"
+category = "debug"
+reason = "formats iteration T/w/erad/Fr table row via stdout write(*,'(...)') only (rsp_step.f90:354-363)."
+
+[[na]]
+upstream_path = "star/private/rsp_step.f90"
+routine = "check_is_bad"
+parent = "acceleration_eqn"
+category = "debug"
+reason = "unused (!call check_is_bad commented out at rsp_step.f90:2945) stdout NaN dump/mesa_error helper (rsp_step.f90:2980-3109)."
+
+[[na]]
+upstream_path = "star/private/star_private_def.f90"
+routine = "alloc_star"
+parent = ""
+category = "fortran_global"
+reason = "allocates a slot in Fortran star_handles global array and assigns integer star id (star_private_def.f90:318-345)."
+
+[[na]]
+upstream_path = "star/private/star_private_def.f90"
+routine = "find_next_star_id"
+parent = ""
+category = "fortran_global"
+reason = "scans Fortran star_handles global array for next unused handle slot (star_private_def.f90:362-373)."
+
+[[na]]
+upstream_path = "star/private/star_private_def.f90"
+routine = "free_star"
+parent = ""
+category = "fortran_global"
+reason = "marks a Fortran star_handles slot unused and decrements count (star_private_def.f90:388-391)."
+
+[[na]]
+upstream_path = "star/private/star_private_def.f90"
+routine = "how_many_allocated_star_ids"
+parent = ""
+category = "fortran_global"
+reason = "counts allocated entries in Fortran star_handles global registry (star_private_def.f90:376-385)."
+
+[[na]]
+upstream_path = "star/private/star_private_def.f90"
+routine = "init_star_handles"
+parent = ""
+category = "fortran_global"
+reason = "initializes Fortran star_handles global handle table (star_private_def.f90:348-359)."
+
+[[na]]
 upstream_path = "star/private/star_utils.f90"
 routine = "report_xa_bad_nums"
 parent = ""
-first = 354
-last = 367
 category = "debug"
 reason = "Diagnostic loop scanning xa and writing non-finite abundances to Fortran stdout."
 
 [[na]]
 upstream_path = "star/private/star_utils.f90"
-routine = "check_dequ"
-parent = "store_partials"
-first = 1697
-last = 1711
-category = "debug"
-reason = "OpenMP-guarded debug validation printing bad Jacobian entries inside store_partials."
-
-[[na]]
-upstream_path = "star/private/star_utils.f90"
 routine = "show_matrix"
 parent = ""
-first = 2988
-last = 3007
 category = "debug"
 reason = "Diagnostic stdout printer formatting an nvar x nvar Jacobian matrix block."
 
 [[na]]
 upstream_path = "star/private/star_utils.f90"
-routine = "write_to_extra_terminal_output_file"
+routine = "start_time"
 parent = ""
-first = 3525
-last = 3546
-category = "fortran_io"
-reason = "Opens extra_terminal_output_file via Fortran unit and appends diagnostic terminal strings."
+category = "debug"
+reason = "Wall-clock profiling timer start using Fortran system_clock and s% doing_timing (for show_times); omitted in Rust."
+
+[[na]]
+upstream_path = "star/private/star_utils.f90"
+routine = "total_times"
+parent = ""
+category = "debug"
+reason = "Sums s% time_* wall-clock profiling accumulators for start_time/update_time/show_times; omitted in Rust."
+
+[[na]]
+upstream_path = "star/private/star_utils.f90"
+routine = "update_time"
+parent = ""
+category = "debug"
+reason = "Wall-clock profiling timer accumulator using Fortran system_clock and s% doing_timing (for show_times); omitted in Rust."
 
 [[na]]
 upstream_path = "star/private/star_utils.f90"
 routine = "write_eos_call_info"
 parent = ""
-first = 3549
-last = 3608
 category = "debug"
 reason = "OpenMP-guarded diagnostic stdout dump of cell EOS variables for debugging failures."
+
+[[na]]
+upstream_path = "star/private/star_utils.f90"
+routine = "write_to_extra_terminal_output_file"
+parent = ""
+category = "terminal_output"
+reason = "Opens extra_terminal_output_file via Fortran unit and appends diagnostic terminal strings."
+
+[[na]]
+upstream_path = "star/private/star_utils.f90"
+routine = "check_dequ"
+parent = "store_partials"
+category = "debug"
+reason = "OpenMP-guarded debug validation printing bad Jacobian entries inside store_partials."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "create_pgstar_file_name"
+parent = ""
+category = "pgstar_plotting"
+reason = "Formats PGSTAR output image filenames via `do_create_file_name`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "do_starlib_init"
+parent = ""
+category = "fortran_global"
+reason = "Initializes global Fortran module state (`init::do_star_init`, Paquette coefficients, `init_alloc`, `have_done_starlib_init`); replaced by lazy static caches in Rust."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "eval_total_times"
+parent = ""
+category = "debug"
+reason = "Sums internal Fortran `s% time_*` wall-clock profiling accumulators (`star_utils::total_times`); omitted in Rust."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "free_star"
+parent = ""
+category = "fortran_mem"
+reason = "Releases Fortran `star_handles` slot and pointer arrays via `free_star_data`; Rust uses owned `StarModel` with `Drop`."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_age"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_age_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_box"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_box_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_left_axis_label_pgmtxt"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_left_yaxis_label_pgmtxt_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_left_yaxis_label"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_left_yaxis_label_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_model_number"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_model_number_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_right_axis_label_pgmtxt"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_right_yaxis_label_pgmtxt_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_right_yaxis_label"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_right_yaxis_label_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_title"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_title_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_show_xaxis_label"
+parent = ""
+category = "pgstar_plotting"
+reason = "Calls PGPLOT `show_xaxis_label_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "pgstar_write_plot_to_file"
+parent = ""
+category = "pgstar_plotting"
+reason = "Writes PGPLOT frame to image file via `do_write_plot_to_file`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "read_pgstar_controls"
+parent = ""
+category = "pgstar_plotting"
+reason = "Reads `&pgstar` namelist via `do_read_pgstar_controls`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "read_pgstar_inlist"
+parent = ""
+category = "pgstar_plotting"
+reason = "Reads PGSTAR inlist controls via `do_read_pgstar_controls`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "restart_run_for_pgstar"
+parent = ""
+category = "pgstar_plotting"
+reason = "Interactive PGPLOT restart hook via `do_restart_run_for_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "set_pgstar_xaxis_bounds"
+parent = ""
+category = "pgstar_plotting"
+reason = "Configures PGPLOT x-axis bounds via `do_set_xaxis_bounds`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "show_log_description"
+parent = ""
+category = "terminal_output"
+reason = "Writes explanatory terminal log column descriptions to Fortran stdout (`do_one_utils::do_show_log_description`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "show_pgstar_annotations"
+parent = ""
+category = "pgstar_plotting"
+reason = "Renders PGPLOT annotations via `do_show_pgstar_annotations`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "show_pgstar_xaxis_by"
+parent = ""
+category = "pgstar_plotting"
+reason = "Resolves PGPLOT x-axis variable/bounds via `do_show_xaxis_by`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "show_terminal_header"
+parent = ""
+category = "terminal_output"
+reason = "Writes terminal column header lines to Fortran stdout/extra terminal unit (`do_one_utils::do_show_terminal_header`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_alloc_extras"
+parent = ""
+category = "fortran_mem"
+reason = "Allocates Fortran user-hook workspace arrays (`extra_iwork`, `extra_work`, `*_old`); Rust replaces extras state with owned typed structs and `StarExtras` trait objects."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_dealloc_extras"
+parent = ""
+category = "fortran_mem"
+reason = "Deallocates Fortran `extra_iwork`/`extra_work` workspace pointer arrays; Rust releases owned hook state via `Drop`."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_do_garbage_collection"
+parent = ""
+category = "fortran_global"
+reason = "Calls global `eos_shutdown()` and `eos_init()` to flush module-global EOS cache (`init::do_garbage_collection`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_find_next_star_id"
+parent = ""
+category = "fortran_global"
+reason = "Scans global Fortran `star_handles` array for next free integer ID (`star_private_def::find_next_star_id`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_get_peos"
+parent = ""
+category = "stub"
+reason = "Removed routine whose body is commented out and unconditionally prints `'star_get_peos no longer supported'` and calls `mesa_error` (`star_lib.f90:2083-2112`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_init_star_handles"
+parent = ""
+category = "fortran_global"
+reason = "Initializes global Fortran `star_handles` pointer table (`star_private_def::init_star_handles`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_set_chem_names"
+parent = ""
+category = "fortran_mem"
+reason = "Grows Fortran string pointer arrays `nameofvar`/`nameofequ` beyond `nvar_hydro` (`alloc::set_chem_names`); Rust uses `StarModel::iso_names` and on-demand `VarLayout` names."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_set_colors_handles"
+parent = ""
+category = "fortran_global"
+reason = "Allocates global Fortran `colors_handle` integer handle (`init::set_colors_handles`); unnecessary without Fortran handle tables."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_set_kap_and_eos_handles"
+parent = ""
+category = "fortran_global"
+reason = "Allocates global Fortran integer `eos_handle`/`kap_handle` slots on `star_info`; Rust `StarModel` embeds owned `EosConfig` and `KapConfig` directly."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_shutdown_pgstar"
+parent = ""
+category = "pgstar_plotting"
+reason = "Shuts down PGPLOT devices via `shutdown_pgstar`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "star_special_test"
+parent = ""
+category = "stub"
+reason = "Empty debug placeholder setting `ierr = 0` and dereferencing `star_ptr(id, s, ierr)` (`star_lib.f90:1650-1657`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "starlib_init"
+parent = ""
+category = "fortran_global"
+reason = "Wraps `do_starlib_init` to populate global Fortran module state from `s% job`; Rust loads microphysics/EOS/kappa caches explicitly without global mutable init."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "starlib_shutdown"
+parent = ""
+category = "fortran_global"
+reason = "Tears down global Fortran starlib/microphysics/colors/alloc module state (`init::do_starlib_shutdown`)."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "start_new_run_for_pgstar"
+parent = ""
+category = "pgstar_plotting"
+reason = "Interactive PGPLOT initialization via `do_start_new_run_for_pgstar`; PGSTAR plotting is out of scope for the Rust solver."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "update_pgstar_plots"
+parent = ""
+category = "pgstar_plotting"
+reason = "Updates live PGPLOT panels via `do_pgstar_plots`; PGSTAR plotting is out of scope."
+
+[[na]]
+upstream_path = "star/public/star_lib.f90"
+routine = "write_terminal_summary"
+parent = ""
+category = "terminal_output"
+reason = "Writes per-step terminal summary lines to Fortran stdout/extra terminal unit (`do_one_utils::do_terminal_summary`)."

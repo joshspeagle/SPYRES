@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 466 |
-| Claims verified | 454 |
-| Routines claimed | 335 |
-| Routines verified exact (0 ULP) | 215 |
+| Claims (test, reference, routine) | 465 |
+| Claims verified | 453 |
+| Routines claimed | 334 |
+| Routines verified exact (0 ULP) | 214 |
 | Routines verified at print precision only | 118 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -225,7 +225,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/neu.f90::do_neu_for_cell` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_Hp` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_r` | exact |
-| `star/private/paquette_coeffs.f90::free_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::initialise_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
 | `star/private/pre_ms_model.f90::pre_ms_f` | exact |
@@ -345,16 +344,16 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/diffusion.f90::do_solve_diffusion` | print |
 | `star/private/phase_separation.f90::do_phase_separation` | print |
 | `star/private/pulse_fgong.f90::get_fgong_data` | print |
-| `star/private/pulse_fgong.f90::store_point_data_ctr` | print |
-| `star/private/pulse_fgong.f90::store_point_data_env` | print |
+| `star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr` | print |
+| `star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env` | print |
 | `star/private/pulse_fgong.f90::write_fgong_data` | print |
 | `star/private/pulse_gyre.f90::get_gyre_data` | print |
-| `star/private/pulse_gyre.f90::store_point_data_ctr` | print |
-| `star/private/pulse_gyre.f90::store_point_data_env` | print |
+| `star/private/pulse_gyre.f90::get_gyre_data::store_point_data_ctr` | print |
+| `star/private/pulse_gyre.f90::get_gyre_data::store_point_data_env` | print |
 | `star/private/pulse_gyre.f90::write_gyre_data` | print |
 | `star/private/pulse_osc.f90::get_osc_data` | print |
-| `star/private/pulse_osc.f90::store_point_data_ctr` | print |
-| `star/private/pulse_osc.f90::store_point_data_env` | print |
+| `star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr` | print |
+| `star/private/pulse_osc.f90::get_osc_data::store_point_data_env` | print |
 | `star/private/pulse_osc.f90::write_osc_data` | print |
 | `star/private/rsp.f90::build_rsp_model` | print |
 | `star/private/rsp_build.f90::do_rsp_build` | print |
