@@ -54,7 +54,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `eos` | 57 | 326 | 66 | 103 | 0 | 19 | 138 | 3 / 2 | 28,666 | 3,084 | 8,841 | 0 | 352 | 9,238 | 7,151 | 10.8% | 30.8% | 0.0% | 10.9% | 0.5% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
-| `rates` | 26 | 477 | 17 | 209 | 0 | 45 | 206 | 0 / 0 | 17,217 | 736 | 7,839 | 0 | 742 | 4,959 | 2,941 | 4.3% | 45.5% | 0.0% | 4.5% | 0.0% / 0.0% | 0.0% |
+| `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
 | `neu` | 4 | 15 | 11 | 2 | 0 | 0 | 2 | 0 / 0 | 2,184 | 1,371 | 291 | 0 | 0 | 352 | 170 | 62.8% | 13.3% | 0.0% | 62.8% | 0.0% / 0.0% | 83.9% |
 | `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
@@ -102,7 +102,7 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
 | `neu/public/neu_lib.f90` | ported_unchecked | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (18 files)
+### `partial` files with every applicable routine mapped in full (27 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
@@ -111,13 +111,13 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `num/private/mod_newuoa.f` | partial | ported_unchecked | 1,583 | 6 | 6 | 0 | 0 | 2 / 0 |
 | `turb/private/tdc_support.f90` | partial | ported_unchecked | 681 | 11 | 11 | 0 | 0 | 0 / 0 |
 | `star/private/mass_utils.f90` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 |
+| `rates/private/screen5.f90` | partial | kernel_reference_vectors | 396 | 2 | 2 | 0 | 0 | 2 / 0 |
 | `atm/private/atm_t_tau_relations.f90` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 |
-| `rates/private/pycno.f90` | partial | ported_unchecked | 308 | 1 | 1 | 0 | 0 | 0 / 0 |
-| `adipls/adipack.c/adipls/adirhs.c.d.f` | partial | ported_unchecked | 252 | 1 | 1 | 0 | 0 | 0 / 0 |
-| `eos/private/helm_polynomials.f90` | partial | ported_unchecked | 185 | 22 | 22 | 0 | 0 | 0 / 0 |
-| `math/private/math_pown.f90` | partial | ported_unchecked | 143 | 8 | 8 | 0 | 0 | 0 / 0 |
-| `adipls/adipack.c/adipls/xlmult.d.f` | partial | ported_unchecked | 124 | 1 | 1 | 0 | 0 | 0 / 0 |
-| `math/private/math_io.f90` | partial | ported_unchecked | 107 | 3 | 3 | 0 | 0 | 0 / 0 |
+| `rates/private/load_ecapture.f90` | partial | kernel_reference_vectors | 353 | 5 | 3 | 0 | 2 | 3 / 0 |
+| `rates/private/eval_coulomb.f90` | partial | kernel_reference_vectors | 350 | 9 | 9 | 0 | 0 | 9 / 0 |
+| `rates/private/eval_ecapture.f90` | partial | kernel_reference_vectors | 334 | 1 | 1 | 0 | 0 | 1 / 0 |
+| `rates/private/screen_chugunov.f90` | partial | kernel_reference_vectors | 309 | 1 | 1 | 0 | 0 | 1 / 0 |
+| `rates/private/pycno.f90` | partial | kernel_reference_vectors | 308 | 1 | 1 | 0 | 0 | 1 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
@@ -483,30 +483,30 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `num/public/num_safe_root_x.dek` | `num` | partial | partial | 76 | 3 | 2 | 1 | 0 | 1 / 0 | 49 | 16 | 0 | 0 | 11 |
 | `num/public/num_simplex.dek` | `num` | partial | partial | 146 | 3 | 1 | 2 | 0 | 1 / 0 | 36 | 78 | 0 | 0 | 32 |
 | `num/public/num_solvers_options.dek` | `num` | partial | partial | 51 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 24 | 0 | 25 | 2 |
-| `rates/private/coulomb.f90` | `rates` | partial | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 37 | 0 | 0 | 34 |
-| `rates/private/eval_coulomb.f90` | `rates` | partial | partial | 350 | 9 | 0 | 9 | 0 | 0 / 0 | 0 | 293 | 0 | 0 | 57 |
-| `rates/private/eval_ecapture.f90` | `rates` | partial | partial | 334 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 301 | 0 | 0 | 33 |
-| `rates/private/eval_psi.f90` | `rates` | partial | partial | 163 | 3 | 1 | 2 | 0 | 0 / 0 | 13 | 114 | 0 | 0 | 36 |
-| `rates/private/eval_weak.f90` | `rates` | partial | partial | 346 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 283 | 28 | 0 | 35 |
-| `rates/private/load_ecapture.f90` | `rates` | partial | partial | 353 | 5 | 0 | 3 | 2 | 0 / 0 | 0 | 301 | 14 | 0 | 38 |
+| `rates/private/coulomb.f90` | `rates` | partial | kernel_reference_vectors | 71 | 1 | 1 | 0 | 0 | 1 / 0 | 37 | 0 | 0 | 0 | 34 |
+| `rates/private/eval_coulomb.f90` | `rates` | partial | kernel_reference_vectors | 350 | 9 | 9 | 0 | 0 | 9 / 0 | 293 | 0 | 0 | 0 | 57 |
+| `rates/private/eval_ecapture.f90` | `rates` | partial | kernel_reference_vectors | 334 | 1 | 1 | 0 | 0 | 1 / 0 | 301 | 0 | 0 | 0 | 33 |
+| `rates/private/eval_psi.f90` | `rates` | partial | kernel_reference_vectors | 163 | 3 | 3 | 0 | 0 | 3 / 0 | 127 | 0 | 0 | 0 | 36 |
+| `rates/private/eval_weak.f90` | `rates` | partial | partial | 346 | 3 | 1 | 1 | 1 | 1 / 0 | 191 | 92 | 28 | 0 | 35 |
+| `rates/private/load_ecapture.f90` | `rates` | partial | kernel_reference_vectors | 353 | 5 | 3 | 0 | 2 | 3 / 0 | 301 | 0 | 14 | 0 | 38 |
 | `rates/private/load_weak.f90` | `rates` | partial | partial | 710 | 16 | 0 | 5 | 6 | 0 / 0 | 0 | 458 | 100 | 110 | 42 |
-| `rates/private/pycno.f90` | `rates` | partial | ported_unchecked | 308 | 1 | 1 | 0 | 0 | 0 / 0 | 276 | 0 | 0 | 0 | 32 |
-| `rates/private/ratelib.f90` | `rates` | partial | partial | 4,619 | 220 | 12 | 97 | 1 | 0 / 0 | 383 | 1,559 | 22 | 1,811 | 844 |
+| `rates/private/pycno.f90` | `rates` | partial | kernel_reference_vectors | 308 | 1 | 1 | 0 | 0 | 1 / 0 | 276 | 0 | 0 | 0 | 32 |
+| `rates/private/ratelib.f90` | `rates` | partial | partial | 4,619 | 220 | 83 | 26 | 1 | 82 / 0 | 1,404 | 538 | 22 | 1,811 | 844 |
 | `rates/private/rates_initialize.f90` | `rates` | partial | partial | 1,422 | 44 | 0 | 12 | 9 | 0 / 0 | 0 | 544 | 256 | 554 | 68 |
 | `rates/private/rates_names.f90` | `rates` | partial | partial | 368 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 335 | 0 | 0 | 33 |
 | `rates/private/rates_support.f90` | `rates` | partial | partial | 706 | 10 | 0 | 4 | 1 | 0 / 0 | 0 | 316 | 48 | 288 | 54 |
-| `rates/private/raw_rates.f90` | `rates` | partial | partial | 1,140 | 16 | 0 | 14 | 2 | 0 / 0 | 0 | 1,066 | 16 | 0 | 58 |
-| `rates/private/reaclib_eval.f90` | `rates` | partial | partial | 292 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 245 | 0 | 0 | 47 |
+| `rates/private/raw_rates.f90` | `rates` | partial | partial | 1,140 | 16 | 12 | 2 | 2 | 12 / 0 | 342 | 724 | 16 | 0 | 58 |
+| `rates/private/reaclib_eval.f90` | `rates` | partial | kernel_reference_vectors | 292 | 6 | 6 | 0 | 0 | 6 / 0 | 245 | 0 | 0 | 0 | 47 |
 | `rates/private/reaclib_input.f90` | `rates` | partial | partial | 670 | 8 | 0 | 1 | 1 | 0 / 0 | 0 | 29 | 9 | 590 | 42 |
 | `rates/private/reaclib_support.f90` | `rates` | partial | partial | 766 | 19 | 0 | 3 | 0 | 0 / 0 | 0 | 197 | 0 | 527 | 42 |
-| `rates/private/screen.f90` | `rates` | partial | partial | 108 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 76 | 0 | 0 | 32 |
-| `rates/private/screen5.f90` | `rates` | partial | partial | 396 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 364 | 0 | 0 | 32 |
-| `rates/private/screen_chugunov.f90` | `rates` | partial | partial | 309 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 239 | 0 | 0 | 70 |
-| `rates/private/suzuki_tables.f90` | `rates` | partial | partial | 553 | 10 | 0 | 5 | 4 | 0 / 0 | 0 | 334 | 39 | 87 | 93 |
+| `rates/private/screen.f90` | `rates` | partial | kernel_reference_vectors | 108 | 1 | 1 | 0 | 0 | 1 / 0 | 76 | 0 | 0 | 0 | 32 |
+| `rates/private/screen5.f90` | `rates` | partial | kernel_reference_vectors | 396 | 2 | 2 | 0 | 0 | 2 / 0 | 364 | 0 | 0 | 0 | 32 |
+| `rates/private/screen_chugunov.f90` | `rates` | partial | kernel_reference_vectors | 309 | 1 | 1 | 0 | 0 | 1 / 0 | 239 | 0 | 0 | 0 | 70 |
+| `rates/private/suzuki_tables.f90` | `rates` | partial | partial | 553 | 10 | 4 | 1 | 4 | 4 / 0 | 255 | 79 | 39 | 87 | 93 |
 | `rates/private/weak_support.f90` | `rates` | partial | partial | 85 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 28 |
-| `rates/private/weaklib_tables.f90` | `rates` | partial | partial | 514 | 12 | 0 | 4 | 3 | 0 / 0 | 0 | 198 | 29 | 229 | 58 |
-| `rates/public/rates_def.f90` | `rates` | partial | partial | 1,295 | 24 | 0 | 4 | 13 | 0 / 0 | 0 | 53 | 157 | 167 | 918 |
-| `rates/public/rates_lib.f90` | `rates` | partial | partial | 974 | 55 | 3 | 29 | 2 | 0 / 0 | 64 | 440 | 24 | 300 | 146 |
+| `rates/private/weaklib_tables.f90` | `rates` | partial | partial | 514 | 12 | 3 | 1 | 3 | 3 / 0 | 109 | 89 | 29 | 229 | 58 |
+| `rates/public/rates_def.f90` | `rates` | partial | partial | 1,295 | 24 | 4 | 0 | 13 | 4 / 0 | 53 | 0 | 157 | 167 | 918 |
+| `rates/public/rates_lib.f90` | `rates` | partial | partial | 974 | 55 | 19 | 13 | 2 | 19 / 0 | 334 | 170 | 24 | 300 | 146 |
 | `star/job/multi_stars_extras.inc` | `star` | partial | partial | 173 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 171 | 0 | 0 | 2 |
 | `star/job/other_extras.f90` | `star` | partial | partial | 207 | 10 | 0 | 9 | 1 | 0 / 0 | 0 | 120 | 24 | 0 | 63 |
 | `star/job/run_star.f90` | `star` | partial | partial | 48 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 22 | 0 | 0 | 26 |

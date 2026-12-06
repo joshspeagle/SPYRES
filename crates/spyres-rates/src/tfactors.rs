@@ -103,6 +103,8 @@ pub struct TFactors {
     pub t9i15: f64,
     /// $T_9^{3/5}$.
     pub t935: f64,
+    /// $T_9^{-3/5}$.
+    pub t9i35: f64,
     /// $T_9^{4/5}$.
     pub t945: f64,
     /// $T_9^{-4/5}$.
@@ -125,6 +127,8 @@ pub struct TFactors {
     pub t9i17: f64,
     /// $T_9^{2/7}$.
     pub t927: f64,
+    /// $T_9^{-2/7}$.
+    pub t9i27: f64,
     /// $T_9^{4/7}$.
     pub t947: f64,
     /// $T_9^{-4/7}$.
@@ -274,6 +278,7 @@ impl TFactors {
             t915,
             t9i15,
             t935,
+            t9i35,
             t945,
             t9i45,
             t965,
@@ -285,6 +290,7 @@ impl TFactors {
             t917,
             t9i17,
             t927,
+            t9i27,
             t947,
             t9i47,
             t918,

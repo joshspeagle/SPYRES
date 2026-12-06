@@ -35,7 +35,7 @@
 pub mod coulomb;
 pub mod ecapnuc;
 pub mod ecapture;
-pub(crate) mod ecapture_psi;
+pub mod ecapture_psi;
 mod hdf5_min;
 pub mod loader;
 pub mod other_screening;
@@ -70,7 +70,9 @@ pub use raw_rates::{
     eval_interp_rate_table, eval_reaclib_handle, eval_reaction_raw,
     eval_reaction_raw_with_overrides, set_raw_rate, set_raw_rates, RateTable1D,
 };
-pub use screen::{screen_extended, screen_pair, screen_salpeter};
+pub use screen::{
+    screen5_init_az_info, screen_extended, screen_pair, screen_salpeter,
+};
 pub use screen_chugunov::screen_chugunov;
 pub use tfactors::{
     compute_rev_ratio_coeff1, eval_reaclib_inverse_ratio, eval_reaclib_terms,

@@ -6,7 +6,7 @@
 use spyres_const::{ONE_THIRD, TWO_13};
 
 use crate::screen_chugunov::screen_chugunov;
-use crate::types::{ScreenEval, ScreeningMode};
+use crate::types::{mesa_max, mesa_min, ScreenEval, ScreeningMode};
 
 /// Evaluates plasma electrostatic screening for a reacting pair `(a1, z1)` +
 /// `(a2, z2)` at `(temp, den, zbar, abar, z2bar)` under the specified
@@ -68,6 +68,35 @@ pub fn screen_salpeter(
     }
 }
 
+/// Computes reaction charge/mass screening geometry constants matching
+/// `screen5_init_AZ_info` (`rates/private/screen5.f90:30-68`).
+///
+/// Returns `(zs13, zhat, zhat2, lzav, aznut, zs13inv)`.
+#[must_use]
+pub fn screen5_init_az_info(
+    a1: f64,
+    z1: f64,
+    a2: f64,
+    z2: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    if z1 <= 0.0 || z2 <= 0.0 {
+        return (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+    let z12 = z1 + z2;
+    let zs13 = spyres_math::pow(z12, ONE_THIRD);
+    let zs13inv = 1.0 / zs13;
+    let zhat = spyres_math::pow(z12, 5.0 / 3.0)
+        - spyres_math::pow(z1, 5.0 / 3.0)
+        - spyres_math::pow(z2, 5.0 / 3.0);
+    let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
+        - spyres_math::pow(z1, 5.0 / 12.0)
+        - spyres_math::pow(z2, 5.0 / 12.0);
+    let lzav = (5.0 / 3.0) * spyres_math::log(mesa_max(1.0e-99, z1 * z2 / z12));
+    let aznut =
+        spyres_math::pow(z1 * z1 * z2 * z2 * a1 * a2 / (a1 + a2), ONE_THIRD);
+    (zs13, zhat, zhat2, lzav, aznut, zs13inv)
+}
+
 /// Evaluates Graboske et al. (1973), Alastuey & Jancovici (1978), and Itoh et
 /// al. (1979) weak-intermediate-strong plasma screening (`fxt_screen5` in
 /// `rates/private/screen.f90:46-99` and `rates/private/screen5.f90:61-386`).
@@ -111,19 +140,8 @@ pub fn screen_extended(
     let daadt = 2.27493e5 * dtempidt * xni;
     let daadd = 2.27493e5 * tempi * dxnidd;
 
-    let z12 = z1 + z2;
-    let zs13 = spyres_math::pow(z12, ONE_THIRD);
-    let zs13inv = 1.0 / zs13;
-    let zhat = spyres_math::pow(z12, 5.0 / 3.0)
-        - spyres_math::pow(z1, 5.0 / 3.0)
-        - spyres_math::pow(z2, 5.0 / 3.0);
-    let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
-        - spyres_math::pow(z1, 5.0 / 12.0)
-        - spyres_math::pow(z2, 5.0 / 12.0);
-    let lzav = (5.0 / 3.0)
-        * spyres_math::log(crate::types::mesa_max(1.0e-99, z1 * z2 / z12));
-    let aznut =
-        spyres_math::pow(z1 * z1 * z2 * z2 * a1 * a2 / (a1 + a2), ONE_THIRD);
+    let (zs13, zhat, zhat2, lzav, aznut, zs13inv) =
+        screen5_init_az_info(a1, z1, a2, z2);
 
     let bb = z1 * z2;
     let mut gamp = aa;
@@ -246,7 +264,7 @@ pub fn screen_extended(
         }
     }
 
-    h12 = h12.clamp(0.0, 300.0);
+    h12 = mesa_max(mesa_min(h12, 300.0), 0.0);
     let scor = spyres_math::exp(h12);
     let (dscor_dt, dscor_dd) = if h12 == 300.0 {
         (0.0, 0.0)
