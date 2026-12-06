@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Offline MESA 26.4.1 IEEE-754 hex oracle verification for `spyres-rates` (#161).
+//! Offline upstream-derived IEEE-754 hex checks for `spyres-rates` (#161).
 
 use spyres_chem::NuclideCatalog;
 use spyres_math::{math_init, with_numerics_mode, NumericsMode};

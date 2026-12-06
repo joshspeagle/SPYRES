@@ -8,11 +8,10 @@ module = "net"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-net/tests/net/burn_161_parity.rs"
+path = "crates/spyres-net/tests/net/burn_161_upstream_derived.rs"
 language = "rust"
 module = "net"
-kind = "oracle"
-provenance = "MESA 26.4.1 net/private/net_burn.f90 & net/private/net_eval.f90 burn/net_get IEEE-754 hex oracles (#161)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-net/tests/net/burn_simpr_161.rs"
@@ -30,15 +29,13 @@ kind = "invariant"
 path = "crates/spyres-net/tests/net/ecapture_161.rs"
 language = "rust"
 module = "net"
-kind = "oracle"
-provenance = "MESA 26.4.1 rates/private/eval_ecapture.f90 & net/private/net_eval.f90 electron-capture IEEE-754 hex oracles (#161)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-net/tests/net/hb2m_dlnd_537.rs"
 language = "rust"
 module = "net"
-kind = "oracle"
-provenance = "MESA 26.4.1 net/private/net_eval.f90 & star/test_suite/hb_2M d_eps_nuc_dlnd IEEE-754 hex oracle (#537)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-net/tests/net/net_golden.rs"
@@ -54,6 +51,14 @@ module = "net"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/net_oracles/mesa_26_4_1_net_oracles.tsv (#161)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/net_oracles/mesa_26_4_1_net_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/net_oracles.toml"
+precision = "exact"
+routines = [
+  "net/public/net_lib.f90::net_get",
+]
+
 [[tests]]
 path = "crates/spyres-net/tests/net/net_jacobian.rs"
 language = "rust"
@@ -66,6 +71,32 @@ language = "rust"
 module = "net"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 net IEEE-754 hex outputs)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:net/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "exact"
+routines = [
+  "net/public/net_lib.f90::net_get",
+]
+
+[[tests.oracles]]
+reference = "mesa_module_hex:net/exact_tested_values.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/module_hex.toml"
+precision = "print"
+tolerance = "2e-9"
+routines = [
+  "net/private/net_burn.f90::burn_1_zone",
+  "net/private/net_burn.f90::burn_1_zone::burner_derivs",
+  "net/private/net_burn.f90::burn_1_zone::burner_jakob",
+  "net/private/net_burn.f90::burn_1_zone::jakob_or_derivs",
+  "net/private/net_burn_const_p.f90::burn_1_zone_const_P",
+  "net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_derivs",
+  "net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_jacob",
+  "net/private/net_burn_const_p.f90::burn_1_zone_const_P::do_isolve",
+  "net/public/net_lib.f90::net_1_zone_burn",
+  "net/public/net_lib.f90::net_1_zone_burn_const_P",
+]
 
 [[tests]]
 path = "crates/spyres-net/tests/net/other_screening_hook.rs"

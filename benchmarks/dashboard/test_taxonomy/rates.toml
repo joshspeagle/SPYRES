@@ -15,12 +15,28 @@ module = "rates"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv (librates.a, #161)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/rates_oracles.toml"
+precision = "exact"
+routines = [
+  "rates/private/eval_weak.f90::do_eval_weaklib_reaction_info",
+  "rates/private/ratelib.f90::tfactors",
+  "rates/private/raw_rates.f90::set_raw_rate",
+  "rates/public/rates_lib.f90::eval_tfactors",
+  "rates/public/rates_lib.f90::get_mui_value",
+  "rates/public/rates_lib.f90::get_raw_rate",
+  "rates/public/rates_lib.f90::get_vs_value",
+  "rates/public/rates_lib.f90::rates_reaction_id",
+  "rates/public/rates_lib.f90::screen_pair",
+  "rates/public/rates_lib.f90::screening_option",
+]
+
 [[tests]]
-path = "crates/spyres-rates/tests/rates/rates_161_parity.rs"
+path = "crates/spyres-rates/tests/rates/rates_161_upstream_derived.rs"
 language = "rust"
 module = "rates"
-kind = "oracle"
-provenance = "MESA 26.4.1 rates/private/raw_rates.f90 screen/Suzuki/REACLIB/Coulomb IEEE-754 hex oracles (#161)"
+kind = "invariant"
 
 [[tests]]
 path = "crates/spyres-rates/tests/rates/rates_golden.rs"
@@ -28,6 +44,19 @@ language = "rust"
 module = "rates"
 kind = "oracle"
 provenance = "tests/fixtures/golden/rates/test_output.txt (upstream MESA 26.4.1 rates/test/test_output)"
+
+[[tests.oracles]]
+reference = "tests/fixtures/golden/rates/test_output.txt"
+precision = "print"
+tolerance = "5e-6"
+routines = [
+  "rates/private/ratelib.f90::tfactors",
+  "rates/private/raw_rates.f90::set_raw_rates",
+  "rates/private/weaklib_tables.f90::interpolate_weaklib_table",
+  "rates/public/rates_lib.f90::eval_tfactors",
+  "rates/public/rates_lib.f90::get_raw_rates",
+  "rates/public/rates_lib.f90::rates_reaction_id",
+]
 
 [[tests]]
 path = "crates/spyres-rates/tests/rates/reaclib_handle_coverage.rs"

@@ -6,11 +6,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 283 |
-| Claims verified | 271 |
-| Routines claimed | 231 |
-| Routines verified exact (0 ULP) | 140 |
-| Routines verified at print precision only | 89 |
+| Claims (test, reference, routine) | 466 |
+| Claims verified | 454 |
+| Routines claimed | 335 |
+| Routines verified exact (0 ULP) | 215 |
+| Routines verified at print precision only | 118 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
 
@@ -25,6 +25,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Routine | Level |
 | :--- | :--- |
+| `adipls/adipack.c/adipls/adipls.c.d.f::adipls` | exact |
 | `atm/private/atm_irradiated.f90::eval_irradiated` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau` | exact |
@@ -56,8 +57,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/private/eos_blend.f90::is_contained` | exact |
 | `eos/private/eos_blend.f90::min_distance_to_polygon` | exact |
 | `eos/private/eosdt_eval.f90::Get_eosDT_Results` | exact |
+| `eos/private/eosdt_eval.f90::get1_for_eosdt` | exact |
+| `eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt` | exact |
 | `eos/private/eosdt_eval.f90::get_Rho` | exact |
 | `eos/private/eosdt_eval.f90::get_T` | exact |
+| `eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt` | exact |
 | `eos/private/eospc_eval.f90::Get_PC_alfa` | exact |
 | `eos/private/eospt_eval.f90::Get_PT_Results_using_DT` | exact |
 | `eos/private/eospt_eval.f90::get_Pgas` | exact |
@@ -72,6 +76,64 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/public/eos_lib.f90::eosDT_get_T` | exact |
 | `eos/public/eos_lib.f90::eosPT_get` | exact |
 | `eos/public/eos_lib.f90::helmeos2_eval` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::abs_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::cmplx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::conjg_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::exp_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_c_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_i_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_ix_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::ext_rt_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::imag_part_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_divide_cx_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_eq_cx_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_plus_cx_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::op_times_cx_cx_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::product_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::real_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::real_part_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::scale_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::sqrt_` | exact |
+| `gyre/gyre/src/ext/ext_complex_m.fypp::valid_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::abs_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::exp_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::exponent_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_r_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::max_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::min_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_${N}$_rx_r_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_divide_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_eq_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_ge_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_gt_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_le_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_lt_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_plus_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::op_times_rx_rx_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::product_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::real_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::scale_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::sqrt_` | exact |
+| `gyre/gyre/src/ext/ext_real_m.fypp::valid_` | exact |
+| `gyre/gyre/src/forum/src/lib/order_m.fypp::locate_${suffix}$_` | exact |
+| `gyre/gyre/src/forum/src/lib/order_m.fypp::sort_indices_${suffix}$_` | exact |
+| `gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_` | exact |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes` | exact |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad` | exact |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp::init` | exact |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model` | exact |
+| `gyre/gyre/src/math/crmath/math_m.fypp::init_math` | exact |
+| `gyre/gyre/src/math/crmath/math_m.fypp::pow_${S_X}$_${S_Y}$_` | exact |
+| `gyre/gyre/src/math/integ_m.fypp::integral_${S}$_` | exact |
+| `gyre/gyre/src/math/integ_m.fypp::integrate_${S}$_` | exact |
+| `gyre/gyre/src/mode/wave_m.fypp::E_norm` | exact |
+| `gyre/gyre/src/mode/wave_m.fypp::freq` | exact |
 | `interp_1d/private/interp_1d_misc.f90::do_integrate_values` | exact |
 | `interp_1d/private/interp_1d_misc.f90::do_interp_values` | exact |
 | `interp_1d/public/interp_1d_lib.f90::integrate_values` | exact |
@@ -100,6 +162,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `mtx/public/mtx_solve_routines.inc::my_getf2` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getrs` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getrs1` | exact |
+| `net/public/net_lib.f90::net_get` | exact |
 | `neu/private/mod_neu.f90::neutrinos` | exact |
 | `neu/public/neu_lib.f90::neu_get` | exact |
 | `num/private/mod_brent.f90::eval_brent_safe_zero` | exact |
@@ -145,6 +208,16 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `num/public/num_safe_root.dek::safe_root_without_brackets` | exact |
 | `num/public/num_safe_root_x.dek::look_for_brackets` | exact |
 | `num/public/num_safe_root_x.dek::safe_root_with_brackets` | exact |
+| `rates/private/eval_weak.f90::do_eval_weaklib_reaction_info` | exact |
+| `rates/private/ratelib.f90::tfactors` | exact |
+| `rates/private/raw_rates.f90::set_raw_rate` | exact |
+| `rates/public/rates_lib.f90::eval_tfactors` | exact |
+| `rates/public/rates_lib.f90::get_mui_value` | exact |
+| `rates/public/rates_lib.f90::get_raw_rate` | exact |
+| `rates/public/rates_lib.f90::get_vs_value` | exact |
+| `rates/public/rates_lib.f90::rates_reaction_id` | exact |
+| `rates/public/rates_lib.f90::screen_pair` | exact |
+| `rates/public/rates_lib.f90::screening_option` | exact |
 | `star/private/diffusion_support.f90::get_matrix_coeffs` | exact |
 | `star/private/eps_mdot.f90::calculate_eps_mdot` | exact |
 | `star/private/init_model.f90::get_zams_model` | exact |
@@ -155,7 +228,9 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/paquette_coeffs.f90::free_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::initialise_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
+| `star/private/pre_ms_model.f90::pre_ms_f` | exact |
 | `star/private/solve_omega_mix.f90::do_solve_omega_mix` | exact |
+| `star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV` | exact |
 | `star/private/winds.f90::do_set_mdot` | exact |
 | `star/private/winds.f90::eval_rlo_wind` | exact |
 | `star/private/winds.f90::eval_super_eddington_wind` | exact |
@@ -232,10 +307,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90::tanh_self` | print |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::exp_self` | print |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::pow2_self` | print |
+| `binary/private/binary_jdot.f90::default_jdot_gr` | print |
+| `binary/private/binary_utils.f90::eval_rlobe` | print |
+| `binary/private/binary_utils.f90::set_angular_momentum_j` | print |
+| `binary/public/binary_lib.f90::binary_eval_rlobe` | print |
 | `eos/private/eos_helm_eval.f90::get_helm_for_eosdt` | print |
 | `eos/private/eoscms_eval.f90::get_CMS_for_eosdt` | print |
 | `eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results` | print |
-| `eos/private/eosdt_eval.f90::get1_for_eosdt` | print |
 | `eos/private/eospc_eval.f90::get_PC_for_eosdt` | print |
 | `eos/private/eospt_eval.f90::get_T` | print |
 | `eos/private/gauss_fermi.f90::dfermi` | print |
@@ -244,13 +322,39 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/public/eos_lib.f90::eosPT_get_T` | print |
 | `eos/public/eos_lib.f90::eos_fermi_dirac_integral` | print |
 | `eos/public/eos_lib.f90::eos_gamma_DE_get` | print |
+| `interp_1d/public/interp_1d_lib.f90::interpolate_vector_pm` | print |
 | `mtx/private/bcyclic.f90::bcyclic_factor` | print |
 | `mtx/private/bcyclic.f90::bcyclic_solve` | print |
 | `mtx/private/mtx_support.f90::do_block_dble_mv` | print |
 | `mtx/private/mtx_support.f90::read_block_tridiagonal` | print |
 | `mtx/public/mtx_lib.f90::block_dble_mv` | print |
 | `mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal` | print |
+| `net/private/net_burn.f90::burn_1_zone` | print |
+| `net/private/net_burn.f90::burn_1_zone::burner_derivs` | print |
+| `net/private/net_burn.f90::burn_1_zone::burner_jakob` | print |
+| `net/private/net_burn.f90::burn_1_zone::jakob_or_derivs` | print |
+| `net/private/net_burn_const_p.f90::burn_1_zone_const_P` | print |
+| `net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_derivs` | print |
+| `net/private/net_burn_const_p.f90::burn_1_zone_const_P::burn_jacob` | print |
+| `net/private/net_burn_const_p.f90::burn_1_zone_const_P::do_isolve` | print |
+| `net/public/net_lib.f90::net_1_zone_burn` | print |
+| `net/public/net_lib.f90::net_1_zone_burn_const_P` | print |
+| `rates/private/raw_rates.f90::set_raw_rates` | print |
+| `rates/private/weaklib_tables.f90::interpolate_weaklib_table` | print |
+| `rates/public/rates_lib.f90::get_raw_rates` | print |
 | `star/private/diffusion.f90::do_solve_diffusion` | print |
 | `star/private/phase_separation.f90::do_phase_separation` | print |
+| `star/private/pulse_fgong.f90::get_fgong_data` | print |
+| `star/private/pulse_fgong.f90::store_point_data_ctr` | print |
+| `star/private/pulse_fgong.f90::store_point_data_env` | print |
+| `star/private/pulse_fgong.f90::write_fgong_data` | print |
+| `star/private/pulse_gyre.f90::get_gyre_data` | print |
+| `star/private/pulse_gyre.f90::store_point_data_ctr` | print |
+| `star/private/pulse_gyre.f90::store_point_data_env` | print |
+| `star/private/pulse_gyre.f90::write_gyre_data` | print |
+| `star/private/pulse_osc.f90::get_osc_data` | print |
+| `star/private/pulse_osc.f90::store_point_data_ctr` | print |
+| `star/private/pulse_osc.f90::store_point_data_env` | print |
+| `star/private/pulse_osc.f90::write_osc_data` | print |
 | `star/private/rsp.f90::build_rsp_model` | print |
 | `star/private/rsp_build.f90::do_rsp_build` | print |
