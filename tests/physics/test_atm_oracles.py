@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import math
 import pathlib
 import struct
 
@@ -45,23 +44,13 @@ def _hex_to_f64(tok: str) -> float:
     return val
 
 
-def _ulp_diff(a: float, b: float) -> int:
-    """Compute IEEE-754 ULP distance between two `float` values."""
-    ua = int(struct.unpack(">Q", struct.pack(">d", a))[0])
-    ub = int(struct.unpack(">Q", struct.pack(">d", b))[0])
-    if math.isnan(a) or math.isnan(b):
-        return 0 if ua == ub else (1 << 62)
-    if a == 0.0 and b == 0.0:
-        return 0
-    if (ua >> 63) != (ub >> 63):
-        return 1 << 62
-    return abs(ua - ub)
-
-
-def _check_zero_ulp(actual: float, expected: float, ctx: str) -> None:
-    """Assert IEEE-754 bit-level `0 ULP` parity (or `NaN` vs `NaN`)."""
-    ulp = _ulp_diff(actual, expected)
-    assert ulp == 0, f"{ctx}: ulp={ulp} actual={actual!r} expected={expected!r}"
+def _assert_bits_eq(actual: float, expected: float, ctx: str) -> None:
+    """Assert exact IEEE-754 bit equality (including NaN and +-0.0)."""
+    ua = int(struct.unpack(">Q", struct.pack(">d", actual))[0])
+    ub = int(struct.unpack(">Q", struct.pack(">d", expected))[0])
+    assert ua == ub, (
+        f"{ctx}: bit mismatch actual=0x{ua:016X} expected=0x{ub:016X}"
+    )
 
 
 def _solar_species_and_xa(
@@ -139,31 +128,31 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
             if sec == "t_tau_rel":
                 rel_id = round(v1)
                 if "tau_base" in outs:
-                    _check_zero_ulp(
+                    _assert_bits_eq(
                         atm.get_t_tau_base(rel_id),
                         outs["tau_base"],
                         f"{lbl}.tau_base",
                     )
                 else:
-                    _check_zero_ulp(
+                    _assert_bits_eq(
                         atm.eval_t_tau(rel_id, v2, v3),
                         outs["lnT"],
                         f"{lbl}.lnT",
                     )
-                    _check_zero_ulp(
+                    _assert_bits_eq(
                         atm.eval_t_tau_dq_dtau(rel_id, v2),
                         outs["dq_dtau"],
                         f"{lbl}.dq_dtau",
                     )
             elif sec == "e2":
                 e2, de2 = _rust.atm_eval_e2(v1)
-                _check_zero_ulp(float(e2), outs["e2"], f"{lbl}.e2")
-                _check_zero_ulp(float(de2), outs["de2_dx"], f"{lbl}.de2_dx")
+                _assert_bits_eq(float(e2), outs["e2"], f"{lbl}.e2")
+                _assert_bits_eq(float(de2), outs["de2_dx"], f"{lbl}.de2_dx")
             elif sec == "e2_edge":
                 assert outs["ierr"] == 0.0
                 e2, de2 = _rust.atm_eval_e2(v1)
-                _check_zero_ulp(float(e2), outs["e2"], f"{lbl}.e2")
-                _check_zero_ulp(float(de2), outs["de2_dx"], f"{lbl}.de2_dx")
+                _assert_bits_eq(float(e2), outs["e2"], f"{lbl}.e2")
+                _assert_bits_eq(float(de2), outs["de2_dx"], f"{lbl}.de2_dx")
             elif sec == "paczynski":
                 gradr = atm.eval_paczynski_gradr(
                     v1,
@@ -176,7 +165,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     constants.RSUN,
                     constants.STANDARD_CGRAV,
                 )
-                _check_zero_ulp(gradr, outs["gradr"], f"{lbl}.gradr")
+                _assert_bits_eq(gradr, outs["gradr"], f"{lbl}.gradr")
             elif sec == "t_tau_atm":
                 p0, rel_name, op_mode = lbl.split(":")
                 cid, xa = _solar_species_and_xa(0.70, 0.02)
@@ -219,7 +208,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     "kap": res.kap,
                 }
                 for k, exp_v in outs.items():
-                    _check_zero_ulp(got_map[k], exp_v, f"{lbl}.{k}")
+                    _assert_bits_eq(got_map[k], exp_v, f"{lbl}.{k}")
             elif sec == "table":
                 tid = atm.get_table_id(lbl)
                 res = atm.eval_table(
@@ -239,7 +228,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     "kap": res.kap,
                 }
                 for k, exp_v in outs.items():
-                    _check_zero_ulp(got_map[k], exp_v, f"{lbl}.{k}")
+                    _assert_bits_eq(got_map[k], exp_v, f"{lbl}.{k}")
             elif sec in ("table_ab", "table_ab_edge"):
                 if sec == "table_ab_edge":
                     assert outs["ierr"] == 0.0
@@ -255,10 +244,10 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     a, b = atm.get_table_alfa_beta(
                         v1, teff, v2, v3, constants.STANDARD_CGRAV, tid
                     )
-                _check_zero_ulp(a, outs["alfa"], f"{lbl}.alfa")
-                _check_zero_ulp(b, outs["beta"], f"{lbl}.beta")
+                _assert_bits_eq(a, outs["alfa"], f"{lbl}.alfa")
+                _assert_bits_eq(b, outs["beta"], f"{lbl}.beta")
                 if "tau_base" in outs:
-                    _check_zero_ulp(
+                    _assert_bits_eq(
                         atm.get_table_base(tid),
                         outs["tau_base"],
                         f"{lbl}.tau_base",
@@ -287,7 +276,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     xa=xa,
                     zbase=v4,
                 )
-                _check_zero_ulp(tbase, outs["kap"], f"{lbl}.tau_base")
+                _assert_bits_eq(tbase, outs["kap"], f"{lbl}.tau_base")
                 got_map = {
                     "lnT": res.ln_t,
                     "dlnT_dL": res.dln_t_dl,
@@ -302,7 +291,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                 }
                 for k, exp_v in outs.items():
                     if k != "kap":
-                        _check_zero_ulp(got_map[k], exp_v, f"{lbl}.{k}")
+                        _assert_bits_eq(got_map[k], exp_v, f"{lbl}.{k}")
             elif sec == "irradiated":
                 cid, xa = _solar_species_and_xa(0.70, 0.01)
                 irr = atm.eval_irradiated(
@@ -333,7 +322,7 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                     "dlnT_dlnkap": irr.dln_t_dln_kap,
                 }
                 for k, exp_v in outs.items():
-                    _check_zero_ulp(got_map[k], exp_v, f"{lbl}.{k}")
+                    _assert_bits_eq(got_map[k], exp_v, f"{lbl}.{k}")
             elif sec == "edge_status":
                 cid, xa = _solar_species_and_xa(0.70, 0.02)
                 if lbl in ("table_l_nan", "table_teff_zero", "table_z_neg"):
@@ -348,8 +337,8 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                         True,
                         v5,
                     )
-                    _check_zero_ulp(res.ln_p, outs["lnP"], f"{lbl}.lnP")
-                    _check_zero_ulp(res.ln_t, outs["lnT"], f"{lbl}.lnT")
+                    _assert_bits_eq(res.ln_p, outs["lnP"], f"{lbl}.lnP")
+                    _assert_bits_eq(res.ln_t, outs["lnT"], f"{lbl}.lnT")
                 elif lbl == "table_cgrav_zero":
                     assert outs["ierr"] == 0.0
                     res = atm.eval_table(
@@ -362,8 +351,8 @@ def test_mesa_26_4_1_atm_oracles_match_in_strict_mode() -> None:
                         True,
                         v5,
                     )
-                    _check_zero_ulp(res.ln_p, outs["lnP"], f"{lbl}.lnP")
-                    _check_zero_ulp(res.ln_t, outs["lnT"], f"{lbl}.lnT")
+                    _assert_bits_eq(res.ln_p, outs["lnP"], f"{lbl}.lnP")
+                    _assert_bits_eq(res.ln_t, outs["lnT"], f"{lbl}.lnT")
                 elif lbl == "uniform_tau_nan":
                     assert outs["ierr"] < 0.0
                     with pytest.raises(ValueError):

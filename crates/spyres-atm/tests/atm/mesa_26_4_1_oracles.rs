@@ -59,23 +59,14 @@ fn decode_hex_f64(hex_tok: &str) -> f64 {
     f64::from_bits(bits)
 }
 
-fn ulp_distance(a: f64, b: f64) -> u64 {
-    if a.is_nan() || b.is_nan() {
-        return if a.to_bits() == b.to_bits() {
-            0
-        } else {
-            u64::MAX
-        };
-    }
-    if a == 0.0 && b == 0.0 {
-        return 0;
-    }
-    let ua = a.to_bits();
-    let ub = b.to_bits();
-    if (ua >> 63) != (ub >> 63) {
-        return u64::MAX;
-    }
-    ua.abs_diff(ub)
+fn assert_bits_eq(actual: f64, expected: f64, ctx: &str) {
+    assert_eq!(
+        actual.to_bits(),
+        expected.to_bits(),
+        "{ctx}: bit mismatch: got={:#018x} ({actual:.17e}) expected={:#018x} ({expected:.17e})",
+        actual.to_bits(),
+        expected.to_bits(),
+    );
 }
 
 /// Unfloored relative difference `|actual - expected| / |expected|` (`CLAUDE.md`
@@ -296,22 +287,34 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                 "t_tau_rel" => {
                     let rel_id = v1.round() as i32;
                     if let Some(&exp_base) = outs.get("tau_base") {
-                        let got =
+                        let tbase =
                             get_t_tau_base(rel_id).expect("get_t_tau_base");
-                        assert_eq!(ulp_distance(got, exp_base), 0);
+                        assert_bits_eq(
+                            tbase,
+                            exp_base,
+                            &format!("t_tau_rel {} tau_base", key.label),
+                        );
                     } else {
                         let got_lnt =
                             eval_t_tau(rel_id, v2, v3).expect("eval_t_tau");
                         let got_dq = eval_t_tau_dq_dtau(rel_id, v2)
                             .expect("eval_t_tau_dq_dtau");
-                        assert_eq!(ulp_distance(got_lnt, outs["lnT"]), 0);
-                        assert_eq!(ulp_distance(got_dq, outs["dq_dtau"]), 0);
+                        assert_bits_eq(
+                            got_lnt,
+                            outs["lnT"],
+                            &format!("t_tau_rel {} lnT", key.label),
+                        );
+                        assert_bits_eq(
+                            got_dq,
+                            outs["dq_dtau"],
+                            &format!("t_tau_rel {} dq_dtau", key.label),
+                        );
                     }
                 }
                 "e2" => {
                     let (e2_val, de2_val) = eval_e2(v1).expect("eval_e2");
-                    assert_eq!(ulp_distance(e2_val, outs["e2"]), 0);
-                    assert_eq!(ulp_distance(de2_val, outs["de2_dx"]), 0);
+                    assert_bits_eq(e2_val, outs["e2"], "e2");
+                    assert_bits_eq(de2_val, outs["de2_dx"], "e2 de2_dx");
                 }
                 "paczynski" => {
                     let gradr = eval_paczynski_gradr(
@@ -325,7 +328,11 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         RSUN,
                         STANDARD_CGRAV,
                     );
-                    assert_eq!(ulp_distance(gradr, outs["gradr"]), 0);
+                    assert_bits_eq(
+                        gradr,
+                        outs["gradr"],
+                        &format!("paczynski {}", key.label),
+                    );
                 }
                 "t_tau_atm" => {
                     let parts: Vec<&str> = key.label.split(':').collect();
@@ -388,13 +395,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
 
                     for (name, got) in pairs {
                         let expected = outs[name];
-                        assert_eq!(
-                            ulp_distance(got, expected),
-                            0,
-                            "t_tau_atm {} {name} nonzero ULP: got={got:#018x} ({got:.17e}) expected={expected:#018x} ({expected:.17e})",
-                            key.label,
-                            got = got.to_bits(),
-                            expected = expected.to_bits(),
+                        assert_bits_eq(
+                            got,
+                            expected,
+                            &format!("t_tau_atm {} {name}", key.label),
                         );
                     }
                 }
@@ -425,13 +429,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         ("kap", res.kap),
                     ];
                     for (name, got) in pairs {
-                        assert_eq!(
-                            ulp_distance(got, outs[name]),
-                            0,
-                            "table {} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                            key.label,
-                            got.to_bits(),
-                            outs[name].to_bits(),
+                        assert_bits_eq(
+                            got,
+                            outs[name],
+                            &format!("table {} {name}", key.label),
                         );
                     }
                 }
@@ -451,12 +452,24 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         tid,
                     )
                     .expect("get_table_alfa_beta");
-                    assert_eq!(ulp_distance(a, outs["alfa"]), 0);
-                    assert_eq!(ulp_distance(b, outs["beta"]), 0);
+                    assert_bits_eq(
+                        a,
+                        outs["alfa"],
+                        &format!("table_ab {} alfa", key.label),
+                    );
+                    assert_bits_eq(
+                        b,
+                        outs["beta"],
+                        &format!("table_ab {} beta", key.label),
+                    );
                     if let Some(&exp_base) = outs.get("tau_base") {
                         let tbase =
                             get_table_base(tid).expect("get_table_base");
-                        assert_eq!(ulp_distance(tbase, exp_base), 0);
+                        assert_bits_eq(
+                            tbase,
+                            exp_base,
+                            &format!("table_ab {} tau_base", key.label),
+                        );
                     }
                 }
                 "table_blend" => {
@@ -492,11 +505,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
 
                     // `kap` column in `table_blend` stores `tau_base` (`25.0` on
                     // partial blend vs `0.4116433502` on pure off-table).
-                    assert_eq!(
-                        ulp_distance(tau_base, outs["kap"]),
-                        0,
-                        "tau_base mismatch on {}",
-                        key.label
+                    assert_bits_eq(
+                        tau_base,
+                        outs["kap"],
+                        &format!("table_blend {} tau_base", key.label),
                     );
                     let pairs = [
                         ("lnT", res.ln_t),
@@ -511,13 +523,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         ("dlnP_dlnkap", res.dln_p_dln_kap),
                     ];
                     for (name, got) in pairs {
-                        assert_eq!(
-                            ulp_distance(got, outs[name]),
-                            0,
-                            "table_blend {} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                            key.label,
-                            got.to_bits(),
-                            outs[name].to_bits(),
+                        assert_bits_eq(
+                            got,
+                            outs[name],
+                            &format!("table_blend {} {name}", key.label),
                         );
                     }
                 }
@@ -555,13 +564,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         ("dlnT_dlnkap", res.dln_t_dln_kap),
                     ];
                     for (name, got) in pairs {
-                        assert_eq!(
-                            ulp_distance(got, outs[name]),
-                            0,
-                            "irradiated {} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                            key.label,
-                            got.to_bits(),
-                            outs[name].to_bits(),
+                        assert_bits_eq(
+                            got,
+                            outs[name],
+                            &format!("irradiated {} {name}", key.label),
                         );
                     }
                 }
@@ -572,36 +578,29 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         "atm_black_body_T" => ("T", atm_black_body_t(v1, v2)),
                         other => panic!("unexpected atm_lib case {other}"),
                     };
-                    assert_eq!(
-                        ulp_distance(got.1, outs[got.0]),
-                        0,
-                        "atm_lib {} nonzero ULP",
-                        key.label
+                    assert_bits_eq(
+                        got.1,
+                        outs[got.0],
+                        &format!("atm_lib {}", key.label),
                     );
                 }
                 "teff_g" => {
                     let (got_teff, got_g) = eval_teff_g(v1, v2, v3, v4);
-                    assert_eq!(ulp_distance(got_teff, outs["Teff"]), 0);
-                    assert_eq!(ulp_distance(got_g, outs["g"]), 0);
+                    assert_bits_eq(got_teff, outs["Teff"], "teff_g Teff");
+                    assert_bits_eq(got_g, outs["g"], "teff_g g");
                 }
                 "e2_edge" => {
                     let (e2_val, de2_val) = eval_e2(v1).expect("eval_e2");
                     assert_eq!(outs["ierr"], 0.0);
-                    assert_eq!(
-                        ulp_distance(e2_val, outs["e2"]),
-                        0,
-                        "e2_edge {} e2 nonzero ULP: got={:#018x} exp={:#018x}",
-                        key.label,
-                        e2_val.to_bits(),
-                        outs["e2"].to_bits(),
+                    assert_bits_eq(
+                        e2_val,
+                        outs["e2"],
+                        &format!("e2_edge {} e2", key.label),
                     );
-                    assert_eq!(
-                        ulp_distance(de2_val, outs["de2_dx"]),
-                        0,
-                        "e2_edge {} de2_dx nonzero ULP: got={:#018x} exp={:#018x}",
-                        key.label,
-                        de2_val.to_bits(),
-                        outs["de2_dx"].to_bits(),
+                    assert_bits_eq(
+                        de2_val,
+                        outs["de2_dx"],
+                        &format!("e2_edge {} de2_dx", key.label),
                     );
                 }
                 "gtv" => {
@@ -619,13 +618,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         ("dT_dlogg", dt_logg),
                     ];
                     for (name, got) in pairs {
-                        assert_eq!(
-                            ulp_distance(got, outs[name]),
-                            0,
-                            "gtv {} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                            key.label,
-                            got.to_bits(),
-                            outs[name].to_bits(),
+                        assert_bits_eq(
+                            got,
+                            outs[name],
+                            &format!("gtv {} {name}", key.label),
                         );
                     }
                 }
@@ -640,21 +636,15 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                         ATM_TABLE_TAU_100,
                     )
                     .expect("get_table_alfa_beta edge");
-                    assert_eq!(
-                        ulp_distance(alfa, outs["alfa"]),
-                        0,
-                        "table_ab_edge {} alfa nonzero ULP: got={:#018x} exp={:#018x}",
-                        key.label,
-                        alfa.to_bits(),
-                        outs["alfa"].to_bits(),
+                    assert_bits_eq(
+                        alfa,
+                        outs["alfa"],
+                        &format!("table_ab_edge {} alfa", key.label),
                     );
-                    assert_eq!(
-                        ulp_distance(beta, outs["beta"]),
-                        0,
-                        "table_ab_edge {} beta nonzero ULP: got={:#018x} exp={:#018x}",
-                        key.label,
-                        beta.to_bits(),
-                        outs["beta"].to_bits(),
+                    assert_bits_eq(
+                        beta,
+                        outs["beta"],
+                        &format!("table_ab_edge {} beta", key.label),
                     );
                 }
                 "build_uniform" => {
@@ -711,12 +701,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                             ("delta_r", ATM_DELTA_R),
                             ("gradr", ATM_GRADR),
                         ] {
-                            assert_eq!(
-                                ulp_distance(pt[col], pt_outs[name]),
-                                0,
-                                "build_uniform {pt_lbl} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                                pt[col].to_bits(),
-                                pt_outs[name].to_bits(),
+                            assert_bits_eq(
+                                pt[col],
+                                pt_outs[name],
+                                &format!("build_uniform {pt_lbl} {name}"),
                             );
                         }
                     }
@@ -780,12 +768,10 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                             ("delta_r", ATM_DELTA_R),
                             ("gradr", ATM_GRADR),
                         ] {
-                            assert_eq!(
-                                ulp_distance(pt[col], pt_outs[name]),
-                                0,
-                                "build_varying {pt_lbl} {name} nonzero ULP: got={:#018x} exp={:#018x}",
-                                pt[col].to_bits(),
-                                pt_outs[name].to_bits(),
+                            assert_bits_eq(
+                                pt[col],
+                                pt_outs[name],
+                                &format!("build_varying {pt_lbl} {name}"),
                             );
                         }
                     }
@@ -806,17 +792,15 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                                 v5,
                             )
                             .expect(&key.label);
-                            assert_eq!(
-                                ulp_distance(out.ln_p, outs["lnP"]),
-                                0,
-                                "{} lnP",
-                                key.label
+                            assert_bits_eq(
+                                out.ln_p,
+                                outs["lnP"],
+                                &format!("edge_status {} lnP", key.label),
                             );
-                            assert_eq!(
-                                ulp_distance(out.ln_t, outs["lnT"]),
-                                0,
-                                "{} lnT",
-                                key.label
+                            assert_bits_eq(
+                                out.ln_t,
+                                outs["lnT"],
+                                &format!("edge_status {} lnT", key.label),
                             );
                         }
                         "table_cgrav_zero" => {
@@ -832,8 +816,16 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
                                 v5,
                             )
                             .expect("table_cgrav_zero");
-                            assert_eq!(ulp_distance(out.ln_p, outs["lnP"]), 0);
-                            assert_eq!(ulp_distance(out.ln_t, outs["lnT"]), 0);
+                            assert_bits_eq(
+                                out.ln_p,
+                                outs["lnP"],
+                                "edge_status table_cgrav_zero lnP",
+                            );
+                            assert_bits_eq(
+                                out.ln_t,
+                                outs["lnT"],
+                                "edge_status table_cgrav_zero lnT",
+                            );
                         }
                         "build_uniform_dlogtau_nan" => {
                             assert!(outs["ierr"] < 0.0);
