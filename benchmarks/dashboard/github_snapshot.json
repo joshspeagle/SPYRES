@@ -405,19 +405,9 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1172,
-      "title": "chore(audit): map rates and net routines with Pass 2 audit (#1100)",
+      "number": 1271,
+      "title": "feat(eos): align PC CORMIX, min/max/cvttsd2si, guards, and runtime helpers with MESA 26.4.1 (#1254)",
       "draft": false
-    },
-    {
-      "number": 1173,
-      "title": "chore(audit): map binary and astero routines with Pass 2 audit (#1100)",
-      "draft": false
-    },
-    {
-      "number": 1180,
-      "title": "Render dashboard pages at site build; per-merge history on dashboard-data (#1179)",
-      "draft": true
     }
   ],
   "deferred_169": [
@@ -1540,6 +1530,262 @@
       "kind": "upstream-bug",
       "parity_pending": true,
       "needs_confirmation": false
+    },
+    {
+      "number": 1176,
+      "title": "[Deferred enhancement] auto_diff: per-type GCC minsd operand swap emulation (DECISIONS #108)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1191,
+      "title": "[Deferred bug] adipls kiner reads unset SAVE yi on lir error and stale common/worksp wrk(2,nn) on vinta early return",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1194,
+      "title": "[Deferred bug] neu_get checks dummy T and Rho (arg_not_provided = -9d99) instead of resolved temp and den, returning info = -1 when T or Rho is omitted",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1196,
+      "title": "[Deferred enhancement] Optional strict loud errors for non-finite table inputs and fitted spline coefficients (DECISIONS #109)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1200,
+      "title": "[Deferred enhancement] Validate inactive op_mono_method enum values eagerly at inlist load (DECISIONS #98)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1202,
+      "title": "[Deferred enhancement] Fail loudly when star_read_controls cannot open or parse a controls file (DECISIONS #101)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1204,
+      "title": "[Deferred enhancement] Configurable explicit error or fallback when OP mono 'mombarg' fails (DECISIONS #100)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1206,
+      "title": "[Deferred enhancement] Validate non-empty custom termination_code_str labels in Python extras directives (DECISIONS #77)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1208,
+      "title": "[Deferred enhancement] Content-addressed OP mono cache replacing MESA op_mono_data_cache_filename format (DECISIONS #99)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1210,
+      "title": "[Deferred enhancement] Bundle-only data resolution ignoring &star_job::mesa_dir overrides (DECISIONS #68)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1212,
+      "title": "[Deferred enhancement] Optional strict NonFiniteInput validation on 1D/2D interpolation data values (L32 Q1)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1214,
+      "title": "[Deferred enhancement] Optional strict NonFiniteInput validation on mtx linear-algebra operands (L32 Q1)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1216,
+      "title": "[Deferred enhancement] Optional strict upfront NonFiniteInput validation in get_kap_results (L32 Q1)",
+      "state": "open",
+      "kind": "enhancement",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1227,
+      "title": "[Deferred bug] mtx/public/mtx_solve_routines.inc:12-13: my_getf2 resets info = 0 inside pivot loop, masking zero pivots for j < m",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1228,
+      "title": "[Deferred bug] net/private/net_screen.f90:142-143,189,270: eval_screen_triple leaves rate_screened unset on n+n+A, Tfactor overwritten, duplicate cid2 == ih2",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1229,
+      "title": "[Deferred bug] net/private/net_initialize.f90:545,933-951,1399-1404,2150: range remove_isos inversion, hyphenated wk-h1/wk-he4, reaction_name(0), neutrino_Q abs",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1230,
+      "title": "[Deferred bug] net/private/net_burn*.f90 & net_derivs/approx21: overwrite stptry_in, ignore dxdt_source_term, const_p skip, .true. .or., irnpg rate(ifa)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1232,
+      "title": "[Deferred bug] rates: do_coulomb_set_context assigns local ye leaving Coulomb_Info%ye uninitialized",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1239,
+      "title": "[Deferred bug] net/private/net_derivs_support.f90:253: do_in_out_neu checks only ii <= 0 without upper bound ii > g% num_isos",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1242,
+      "title": "[Deferred bug] interp_2d/eos/kap/ionization: non-finite grid axes pass splinck_db/table load and reach Fortran int(NaN) at evaluation",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1252,
+      "title": "[Deferred bug] kap: NaN composition/grid inputs exit bracketing loops out of bounds in fixed/CO/AESOPUS evaluation",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1257,
+      "title": "[Deferred bug] chem: get_stable_mass_frac routes be8 decay to h2 (abun_out(2)) instead of 2*he4 (abun_out(4))",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1258,
+      "title": "[Deferred bug] star: do1_radius_eqn force_zero_v branch omits s% equ(s% i_dlnR_dt, k) = resid_ad%val (hydro_momentum.f90:565-575)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1259,
+      "title": "[Deferred bug] eos: Skye Coulomb pre_z(int(Zion)) indexes math_def::pre_z(1:1000) without bounds checking (skye_coulomb*.f90)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1262,
+      "title": "[Deferred bug] chem: nuclide_set binary search indexes set(1)/set(0) out of bounds on empty set (nuclide_set_mod.f90:37)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1263,
+      "title": "[Deferred bug] chem: generate_nuclide_names indexes al_isomers(2:3) out of bounds for >2 al26 isomers (chem_def.f90:118, chem_lib.f90:414-416)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1265,
+      "title": "[Deferred bug] kap: kapCN_interp_fixedZ copies uninitialized res on interp_evbipm_db error (kapcn.f90:406-412, interp_2d_lib_db.f90:168-169)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1270,
+      "title": "[Deferred bug] interp2d: interp_evbicub_db passes uninitialised local (i, j) to herm2xy_db as a stale stack cache",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1272,
+      "title": "[Deferred bug] eos: Get_Skye_alfa_simple leaves blend_logT/blend_logRho uninitialised on non-ordered inputs (skye.f90:148-166)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1273,
+      "title": "[Deferred bug] eos: get_ideal_alfa leaves intent(out) ierr uninitialised (ideal.f90:34-48)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1274,
+      "title": "[Deferred bug] atm/num: build_solout omits intent(out) irtrn = 0 on normal return (num_solout.dek:20, atm_t_tau_{uniform,varying}.f90:443,700, mod_dopri5.f:273)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
+    },
+    {
+      "number": 1276,
+      "title": "[Deferred bug] star: eval_varcontrol reads xh/xh_old out of bounds for nz < 3 (timestep.f90:2337-2343)",
+      "state": "open",
+      "kind": "upstream-bug",
+      "parity_pending": false,
+      "needs_confirmation": false
     }
   ],
   "parity_726": [
@@ -2033,7 +2279,7 @@
     {
       "number": 573,
       "title": "[Parity] Shift pre-remesh step-end power_*_burn to power_*_old instead of recomputing post-remesh (star/cburn_inward)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2097,7 +2343,7 @@
     {
       "number": 620,
       "title": "[Parity] Solver: adjust_correction exhaustion, max_tries, linear-solve paths and absent hooks differ from star_solver.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2115,7 +2361,7 @@
     {
       "number": 622,
       "title": "[Parity] Hydro equations: outer BC precedence and momentum-row overwrite, error guards, and absent hooks differ from hydro_eqns.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2124,7 +2370,7 @@
     {
       "number": 623,
       "title": "[Parity] Hydro energy equation: hydrostatic eps_grav work, mlt_Pturb face/time-centering, TDC Eq_ad, and Pvsc work differ from hydro_energy.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2315,7 +2561,7 @@
     {
       "number": 649,
       "title": "[Parity] get_Qs_rfe56ec: reaction Q values taken from the net or synthesized by name, with a silent (0, 0) default on failure and a name-based iso default",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2576,7 +2822,7 @@
     {
       "number": 700,
       "title": "[Parity] kap_eval: non-finite input guard, safe_log10 and missing is_bad/ierr paths differ from kap_eval.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2585,7 +2831,7 @@
     {
       "number": 701,
       "title": "[Parity] locate_log adds an index clamp and a None -> 0 default that kap_eval_support.f90 lacks",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2594,7 +2840,7 @@
     {
       "number": 702,
       "title": "[Parity] AESOPUS: extra binary_search guards and table validation vs kap_aesopus.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2603,7 +2849,7 @@
     {
       "number": 703,
       "title": "[Parity] kap_eval_co: matches_table index guards and missing is_bad/num_CO_tables checks vs kap_eval_co.f90",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2612,7 +2858,7 @@
     {
       "number": 704,
       "title": "[Parity] fit_kap_spline errors on non-finite entries where load_kap.f90 and load_co_kap.f90 zero them",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2749,7 +2995,7 @@
     {
       "number": 720,
       "title": "[Parity] hydro_momentum: local_v_flag falls back to ln_t and omits the i_lnT == 0 branch (hydro_momentum.f90:402-408)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2802,7 +3048,7 @@
     {
       "number": 731,
       "title": "[Parity] net_derivs: reaction Q taken from std_q instead of n% reaction_Qs, so caller-supplied Q arrays are ignored",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2811,7 +3057,7 @@
     {
       "number": 732,
       "title": "[Parity] net_derivs_support: check_balance omitted, category index clamped and Jacobian slot early-return differs",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2820,7 +3066,7 @@
     {
       "number": 733,
       "title": "[Parity] net_screen: low-T cutoff factor ignores nrattab, and n + n + A triples return the raw rate",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2865,7 +3111,7 @@
     {
       "number": 738,
       "title": "[Parity] rates load_ecapture: token-stream parse and different comment-line rule",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2874,7 +3120,7 @@
     {
       "number": 739,
       "title": "[Parity] rates eval_coulomb/screen_chugunov: extra z <= 0, temp and den guards",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2892,7 +3138,7 @@
     {
       "number": 741,
       "title": "[Parity] rates weak tables: non-finite error returns of eval_weak, weaklib and suzuki interpolation are absent",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -2910,7 +3156,7 @@
     {
       "number": 743,
       "title": "[Parity] RTI mixing: v(k) fallbacks, zero-fill before the RTI_flag return, boost_for_eta_RTI not stored, set_dPdr_dRhodr_info already-set return and alpha_rti_start fallback",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -2964,7 +3210,7 @@
     {
       "number": 772,
       "title": "[Parity] rates: eval_reaclib_inverse_ratio skips the partition-function ratio unless p0 > 0 and p1 > 0 (reaclib_eval.f90:165-182 has no guard)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -3148,7 +3394,7 @@
     {
       "number": 841,
       "title": "[Parity] star: *_old step-history fields are rewritten on every try; upstream's new_generation runs on the first try only",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3292,7 +3538,7 @@
     {
       "number": 885,
       "title": "[Parity] mlt_Pturb in the energy equation uses cell density without time centring (star_utils.f90:3424-3432)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3391,7 +3637,7 @@
     {
       "number": 901,
       "title": "[Parity] set_vars_for_solver: check1_chem never sets Tlim_bad_Xsum, NaN abundances are checked before the clamp, and zone values are stored after the bounds checks",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3409,7 +3655,7 @@
     {
       "number": 933,
       "title": "[Parity] dvdt_drag(1) is never recorded: upstream sets it through the surface momentum boundary condition",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -3921,7 +4167,7 @@
     {
       "number": 1117,
       "title": "[Parity] num::binary_search omits val==vec(1) fast path, drops loc=-1 on NaN/unsorted queries, and alters hint window",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -3930,7 +4176,7 @@
     {
       "number": 1118,
       "title": "[Parity] num::find0 rejects unbracketed y1*y2 > 0 linear extrapolation and y1 == y2 != 0 midpoint fallback",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -3957,7 +4203,7 @@
     {
       "number": 1121,
       "title": "[Parity] num::simplex_op_code (from_info_str) trims leading/non-space whitespace vs Fortran trailing ASCII spaces only",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -4074,7 +4320,7 @@
     {
       "number": 1138,
       "title": "[Parity] mtx band_multiply_xa rejects in-bounds ldab < kl + ku + 1 (n==0/ldab==0 and compact kl>=n or ku>=n bands)",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -4110,7 +4356,7 @@
     {
       "number": 1148,
       "title": "[Parity] auto_diff: f64::max/min in DualOrder1 and support::f_max/f_min swallow single-NaN inputs",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -4128,7 +4374,7 @@
     {
       "number": 1151,
       "title": "[Parity] chem: reconcile isotopes.data parser validation, whitespace/case lookup semantics, and init lifecycle",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4137,7 +4383,7 @@
     {
       "number": 1152,
       "title": "[Parity] chem: reconcile composition validation, solar-scale missing-weight errors, and edge-input semantics",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4146,7 +4392,7 @@
     {
       "number": 1153,
       "title": "[Parity] neu: neu_get validates Rho/abar/zbar/log10_tlim before T <= Tmin_neu zero cutoff",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4218,7 +4464,7 @@
     {
       "number": 1161,
       "title": "[Parity] eos: eoscms_eval::include_radiation T^4 reassociation, format_xz_str edge formatting, table/DT guards, and 2- vs 26-channel d_dxa",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4236,7 +4482,7 @@
     {
       "number": 1163,
       "title": "[Parity] kap: get_output_string NaN rejection and Potekhin conduction NaN zbar clamp direction / missing hook dispatch",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4245,7 +4491,7 @@
     {
       "number": 1164,
       "title": "[Parity] kap: Get_Kap_at_dXC/dXO lerp_co_pair +/-inf degeneracy and low-T/fixed/OP-mono gaps beyond #700-#704 & #903-#931",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: microphysics",
         "bug"
@@ -4272,15 +4518,189 @@
     {
       "number": 1175,
       "title": "[Parity] gyre/adipls: scale_ checked i32 overflow panic and kiner uninit/stale-common divergence",
-      "state": "open",
+      "state": "closed",
       "labels": []
     },
     {
       "number": 1177,
       "title": "[Parity] star: mesh_plan split1 divergence and rsp_step calc_Hp_face/calc_Lc gaps",
+      "state": "closed",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1181,
+      "title": "[Parity] auto_diff_real_tdc: max/min unported in tdc_dual.rs (requires GCC minsd swap semantics)",
+      "state": "closed",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1192,
+      "title": "[Parity] gyre ext_real/ext_complex: frexp(Inf/NaN) returns (x, 0) instead of (qNaN, i32::MAX) and checked +/- exponent ops",
+      "state": "open",
+      "labels": [
+        "area: pulsation",
+        "bug"
+      ]
+    },
+    {
+      "number": 1195,
+      "title": "[Parity] eos, kap, ionization: mirror MESA 26.4.1 non-finite raw table input and fitted spline handling (DECISIONS #109)",
+      "state": "closed",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1199,
+      "title": "[Parity] star/controls: defer op_mono_method validation from inlist load to OP mono dispatch (DECISIONS #98)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1201,
+      "title": "[Parity] star/controls: mirror MESA read_controls error reset in star_read_controls on missing files (DECISIONS #101)",
       "state": "open",
       "labels": [
         "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1203,
+      "title": "[Parity] star/micro: apply kap_support OP mono ierr=1 retry semantics uniformly to 'mombarg' (DECISIONS #100)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1205,
+      "title": "[Parity] spyres-py, star: distinguish unset termination_code==0 from blank runtime string and preserve label in astero hooks (DECISIONS #77)",
+      "state": "open",
+      "labels": [
+        "area: astero",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1207,
+      "title": "[Parity] kap, star: support op_mono_data_cache_filename binary cache reads, writes, and version checks (DECISIONS #99)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1209,
+      "title": "[Parity] star/controls: honor non-blank &star_job::mesa_dir when resolving data and default column files (DECISIONS #68)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1211,
+      "title": "[Parity] interp_1d, interp_2d: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 grid UB guards (L32 Q1)",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1213,
+      "title": "[Parity] mtx: revert data-value NonFiniteInput checks to IEEE propagation while retaining #43 dimension/structure UB guards (L32 Q1)",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1215,
+      "title": "[Parity] kap: revert upfront get_kap_results NonFiniteInput check to IEEE propagation (L32 Q1)",
+      "state": "closed",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1234,
+      "title": "[Parity] rates: match MESA 26.4.1 list-directed data-row reads in load_ecapture.f90:128,287",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1240,
+      "title": "[Parity] mtx/lapack: match LAPACK 3.12.0 dgecon NaN/Inf anorm handling, dlatrs scale != 1 branch, and nvar > 64",
+      "state": "open",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1241,
+      "title": "[Parity] kap: pack_log_kap_i16 i16 quantization rejects non-finite or out-of-range raw log_kap values before Check_Interpolation_Data",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1246,
+      "title": "[Parity] raw_rates::eval_interp_rate_table uses f64::clamp instead of MESA raw_rates.f90:873-876 / interp_1d_misc.f90:144-156 clipping",
+      "state": "open",
+      "labels": [
+        "bug"
+      ]
+    },
+    {
+      "number": 1253,
+      "title": "[Parity] RSP step end overwrites dt_old = dt in evolve.rs:2246 (upstream only updates dt_old in new_generation)",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
+    },
+    {
+      "number": 1255,
+      "title": "[Parity] interp_2d: port upstream zonfind_db/zonfind_sg cell selection one-to-one (bicub_db.f:3397-3485)",
+      "state": "closed",
+      "labels": [
+        "area: numerics",
+        "bug"
+      ]
+    },
+    {
+      "number": 1266,
+      "title": "[Parity] kap: locate_log ILI guard rejects non-finite log_min_in/log_max_in where upstream min(+Inf, logs(n)) is finite (kap_eval_support.f90:51-52)",
+      "state": "open",
+      "labels": [
+        "area: microphysics",
         "bug"
       ]
     }
