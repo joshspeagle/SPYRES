@@ -77,7 +77,7 @@ pub(crate) fn timestep_controller_with_extras(
     if model.controls.varcontrol_target
         < model.controls.ts_stop.min_allowed_varcontrol_target
     {
-        return Ok(finalize_early_timestep_limit(
+        return finalize_early_timestep_limit(
             model,
             tlim::STRUC,
             TimestepAction::Terminate(String::from(
@@ -86,11 +86,11 @@ pub(crate) fn timestep_controller_with_extras(
             0.0,
             0.0,
             false,
-        ));
+        );
     }
 
     if r_vc > model.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max {
-        return Ok(finalize_early_timestep_limit(
+        return finalize_early_timestep_limit(
             model,
             tlim::STRUC,
             TimestepAction::Retry(String::from(
@@ -99,7 +99,7 @@ pub(crate) fn timestep_controller_with_extras(
             varcontrol,
             r_vc,
             false,
-        ));
+        );
     }
 
     // `dt_limit_ratio(1:numTlim)` (`timestep.f90:99`); `Tlim_*` is 1-based.
@@ -124,7 +124,7 @@ pub(crate) fn timestep_controller_with_extras(
                     dt_limit_ratio[why - 1] = r_ext;
                 }
                 ExtrasDirective::Retry => {
-                    return Ok(finalize_early_timestep_limit(
+                    return finalize_early_timestep_limit(
                         model,
                         why,
                         TimestepAction::Retry(String::from(
@@ -133,27 +133,27 @@ pub(crate) fn timestep_controller_with_extras(
                         varcontrol,
                         r_ext,
                         false,
-                    ));
+                    );
                 }
                 ExtrasDirective::Redo => {
-                    return Ok(finalize_early_timestep_limit(
+                    return finalize_early_timestep_limit(
                         model,
                         why,
                         TimestepAction::KeepGoing,
                         varcontrol,
                         r_ext,
                         true,
-                    ));
+                    );
                 }
                 ExtrasDirective::Terminate(code) => {
-                    return Ok(finalize_early_timestep_limit(
+                    return finalize_early_timestep_limit(
                         model,
                         why,
                         TimestepAction::Terminate(code),
                         varcontrol,
                         r_ext,
                         false,
-                    ));
+                    );
                 }
                 ExtrasDirective::Error(msg) => {
                     return Err(StarError::ConvergenceFailure(msg));
@@ -174,14 +174,14 @@ pub(crate) fn timestep_controller_with_extras(
                 match $call {
                     Ok(()) => {}
                     Err(CheckFailure::Retry(m)) => {
-                        return Ok(finalize_early_timestep_limit(
+                        return finalize_early_timestep_limit(
                             model,
                             $tl,
                             TimestepAction::Retry(m),
                             varcontrol,
                             r_vc,
                             false,
-                        ));
+                        );
                     }
                     Err(CheckFailure::Fatal(e)) => return Err(e),
                 }
@@ -511,13 +511,16 @@ pub(crate) fn timestep_controller_with_extras(
         }
     }
     // `star/private/timestep.f90:366`: record the pre-cap winning limiter.
-    model.aux.step_hist.record_dt_why(i_limit);
+    model.aux.step_hist.record_dt_why(i_limit)?;
 
     let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
     let reason = reason_for_tlim(i_limit);
     model.dt_next = dt_next;
     model.why_tlim = i_limit;
     if let Some(term_action) = bad_dt_next {
+        // `star/private/timestep.f90:46-47, 71-76`: `do_timestep_limits`
+        // returned `keep_going`, so `is_bad_num(dt_next)` returns `terminate`
+        // without changing `s% result_reason` from `result_reason_normal`.
         let rep = TimestepReport {
             dt_next,
             varcontrol,
@@ -543,7 +546,7 @@ pub(crate) fn timestep_controller_with_extras(
 
 /// Applies `timestep_controller` post-limit caps (`force_timestep`, `max_dt`,
 /// `timestep_hold`, `is_bad_num`) to any non-`keep_going` early return from
-/// `do_timestep_limits` (`star/private/timestep.f90:49-77`).
+/// `do_timestep_limits` (`star/private/timestep.f90:47-77, 370-379`).
 fn finalize_early_timestep_limit(
     model: &mut StarModel,
     why: usize,
@@ -551,12 +554,14 @@ fn finalize_early_timestep_limit(
     varcontrol: f64,
     dt_limit_ratio: f64,
     is_redo: bool,
-) -> (TimestepAction, TimestepReport, bool) {
-    if matches!(&action, TimestepAction::Retry(_)) {
-        // `star/private/timestep.f90:378`: count hard-limit retries before
-        // `timestep_controller` applies post-limit caps.
-        model.aux.step_hist.record_dt_why_retry(why);
-    }
+) -> Result<(TimestepAction, TimestepReport, bool), StarError> {
+    // `star/private/timestep.f90:370-379`: `return_now` increments
+    // `dt_why_retry_count(i_limit)` on every non-`keep_going` result (including
+    // `Terminate` and `Redo`), and `:47` sets `result_reason = timestep_limits`
+    // before post-limit caps run.
+    model.aux.step_hist.record_dt_why_retry(why)?;
+    model.aux.step_hist.result_reason =
+        crate::state::aux_hooks::ResultReason::TimestepLimits;
     let mut i_limit = why;
     let mut dt_next = model.dt_next;
     let capped_action =
@@ -565,7 +570,7 @@ fn finalize_early_timestep_limit(
     model.dt_next = dt_next;
     let was_capped = capped_action.is_some();
     let final_action = capped_action.unwrap_or(action);
-    (
+    Ok((
         final_action,
         TimestepReport {
             dt_next,
@@ -575,7 +580,7 @@ fn finalize_early_timestep_limit(
             why_tlim: i_limit,
         },
         is_redo && !was_capped,
-    )
+    ))
 }
 
 /// Applies `force_timestep`, `max_timestep` / `max_years_for_timestep`,

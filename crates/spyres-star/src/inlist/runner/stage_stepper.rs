@@ -17,6 +17,7 @@ use crate::evolve::termination::{do_check_limits, LimitCheckOutcome};
 use crate::inlist::parser::InlistBundle;
 use crate::io::history_cols_legacy::{extract_history_row, HistoryRow};
 use crate::io::logs_writer::StarLogsWriter;
+use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 
 /// Executes a single `inlist` stage on `model`, stepping until either a
@@ -59,6 +60,9 @@ pub fn run_inlist_stage_with_logs(
 }
 
 pub(crate) fn is_abnormal_termination(code: &str) -> bool {
+    // `star/private/timestep.f90:71-76` leaves `result_reason == result_reason_normal`
+    // on `t_timestep_controller` (`timestep_controller`), so it is treated as
+    // normal rather than abnormal.
     matches!(
         code,
         "min_timestep_limit"
@@ -66,12 +70,7 @@ pub(crate) fn is_abnormal_termination(code: &str) -> bool {
             | "redo_limit"
             | "dt_is_zero"
             | "varcontrol_target < min_allowed_varcontrol_target"
-            | "invalid dt_next in timestep_controller"
     )
-}
-
-pub(super) fn is_normal_evolve_result(code: &str) -> bool {
-    !is_abnormal_termination(code) && code != "exceeded max abs rel_run_E_err"
 }
 
 /// One star's evolve loop, split as upstream's `run1_star` drives it
@@ -166,14 +165,21 @@ impl<'a> StageStepper<'a> {
         };
         if cap == 0 {
             let was_first_model = model.doing_first_model_of_run;
-            let mut is_normal_term = true;
+            model.aux.step_hist.result_reason = ResultReason::Normal;
             if let LimitCheckOutcome::Terminate { code, .. } =
                 do_check_limits(model, None, was_first_model)?
             {
                 crate::evolve::evolve::apply_get_history_info(model, true);
-                is_normal_term = is_normal_evolve_result(&code);
+                model.aux.step_hist.result_reason =
+                    if code == "exceeded max abs rel_run_E_err" {
+                        ResultReason::AbsRelRunEErr
+                    } else {
+                        ResultReason::Normal
+                    };
                 stepper.termination_code = code;
             }
+            let is_normal_term =
+                model.aux.step_hist.result_reason == ResultReason::Normal;
             if is_normal_term {
                 model.aux.step_hist.need_to_update_history_now = true;
             }
@@ -228,9 +234,11 @@ impl<'a> StageStepper<'a> {
         self.iterations += 1;
         // Step dump with a selected stage: stop once its window is done.
         if crate::io::stepdump::stop_after_window() {
+            model.aux.step_hist.result_reason = ResultReason::Normal;
             self.termination_code = String::from("stepdump_window_done");
             return Ok(self.stop());
         }
+        model.aux.step_hist.result_reason = ResultReason::Normal;
         // `before_step_loop` (`star/job/run_star_support.f90:567-577`)
         // runs before `extras_start_step` (`:191-194`).
         if model.job.enable_adaptive_network {
@@ -387,8 +395,10 @@ impl<'a> StageStepper<'a> {
                 extras,
             )?;
         }
-        let is_normal_step_end =
-            !is_terminating || is_normal_evolve_result(&self.termination_code);
+        // Upstream tests `s% result_reason == result_reason_normal`
+        // (`star/job/run_star_support.f90:254`).
+        let is_normal_step_end = !is_terminating
+            || model.aux.step_hist.result_reason == ResultReason::Normal;
         if will_terminate && is_normal_step_end {
             // `terminate_normal_evolve_loop` (`star/job/run_star_support.f90:254-258, 768-788`):
             // runs `star_pick_next_timestep` after `extras_finish_step`, sets
@@ -498,6 +508,7 @@ impl<'a> StageStepper<'a> {
         model: &mut StarModel,
         extras: &mut dyn StarExtras,
     ) -> Result<(StageRunReport, bool), StarError> {
+        model.aux.step_hist.result_reason = ResultReason::ForcedStop;
         self.termination_code = String::from("forced_stop");
         self.finish_inner(model, extras, false)
     }
@@ -519,6 +530,7 @@ impl<'a> StageStepper<'a> {
         model: &mut StarModel,
     ) -> Result<(), StarError> {
         if self.termination_saves_done
+            || model.aux.step_hist.result_reason != ResultReason::Normal
             || is_abnormal_termination(&self.termination_code)
         {
             return Ok(());

@@ -28,6 +28,7 @@ use crate::init::relax_driver::{RelaxHookResult, RelaxHooks};
 use crate::inlist::runner::{DefaultStarExtras, ExtrasDirective, StarExtras};
 use crate::mesh::adjust_mass::do_adjust_mass_step;
 use crate::solver::henyey::HenyeySolverReport;
+use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 use crate::state::star_utils::set_rho_to_dm_div_dv_for_new_step;
 use crate::winds::winds::do_set_mdot_with_extras;
@@ -343,6 +344,7 @@ pub fn star_evolve_step_part1(
         )));
     }
     model.aux.step_hist.termination_code = None;
+    model.aux.step_hist.result_reason = ResultReason::Normal;
     // `s% rotational_mdot_boost = 0d0` at the start of every try of
     // `do_step_part1`, before `prepare_for_new_step` (`star/private/evolve.f90:316`);
     // `set_mdot` sets it again only when `rotation_enhancement` runs (`winds.f90:426-474`).
@@ -375,14 +377,14 @@ pub fn star_evolve_step_part1(
 
         // `prepare_for_new_step` (`star/private/evolve.f90:1830-1852`)
         if dt_next_in <= 0.0 {
-            let reason = check_max_age_reached_reason(model)
-                .unwrap_or_else(|| String::from("dt_is_zero"));
+            let reason = zero_dt_termination_reason(model);
             return Err(StarError::Terminated {
                 model_number: model.model_number,
                 reason,
             });
         }
         if dt_next_in < model.controls.min_timestep_limit {
+            model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
             return Err(StarError::Terminated {
                 model_number: model.model_number,
                 reason: String::from("min_timestep_limit"),
@@ -505,11 +507,12 @@ pub fn star_evolve_step_part1(
     };
 
     if first_try {
-        if let Some(reason) =
+        if let Some((reason, rr)) =
             clip_dt_for_new_step(model, pre_step_time_sec, &mut dt_try)
         {
             let _ =
                 abandon_step(model, pre_remesh_model.take(), saved, dt_prev);
+            model.aux.step_hist.result_reason = rr;
             return Err(StarError::Terminated {
                 model_number: model.model_number,
                 reason,
@@ -665,6 +668,7 @@ pub fn star_evolve_step_part2(
             saved,
             state.dt_prev,
         )?;
+        model.aux.step_hist.result_reason = ResultReason::DtIsZero;
         return Err(StarError::Terminated {
             model_number: target_mod,
             reason: String::from("dt_is_zero"),
@@ -803,6 +807,7 @@ pub fn star_evolve_step_part2(
                     saved,
                     state.dt_prev,
                 )?;
+                model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
                 return Err(StarError::Terminated {
                     model_number: target_mod,
                     reason: String::from(reason),
@@ -1090,6 +1095,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
         )));
     }
     model.aux.step_hist.termination_code = None;
+    model.aux.step_hist.result_reason = ResultReason::Normal;
     let clear_first_model = matches!(checks, StepChecks::Run);
     // `s% rotational_mdot_boost = 0d0` at the start of every try of
     // `do_step_part1`, before `prepare_for_new_step` (`star/private/evolve.f90:316`);
@@ -1118,14 +1124,14 @@ pub(crate) fn star_evolve_step_outcome_checked(
 
     // `prepare_for_new_step` (`star/private/evolve.f90:1830-1852`)
     if dt_next_in <= 0.0 {
-        let reason = check_max_age_reached_reason(model)
-            .unwrap_or_else(|| String::from("dt_is_zero"));
+        let reason = zero_dt_termination_reason(model);
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason,
         });
     }
     if dt_next_in < model.controls.min_timestep_limit {
+        model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason: String::from("min_timestep_limit"),
@@ -1247,10 +1253,11 @@ pub(crate) fn star_evolve_step_outcome_checked(
         accreted_material_j: model.controls.mix_wind.accreted_material_j,
     };
 
-    if let Some(reason) =
+    if let Some((reason, rr)) =
         clip_dt_for_new_step(model, pre_step_time_sec, &mut dt_next_in)
     {
         let _ = abandon_step(model, pre_remesh_model.take(), saved, dt_prev);
+        model.aux.step_hist.result_reason = rr;
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason,
@@ -1454,6 +1461,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             update_step_energy_conservation(model, dt_try);
             if let Some(reason) = non_finite_energy_error_reason(model) {
                 abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
+                model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
                 return Err(StarError::Terminated {
                     model_number: target_mod,
                     reason: String::from(reason),
@@ -1589,6 +1597,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 saved,
                                 dt_prev,
                             )?;
+                            model.aux.step_hist.result_reason =
+                                ResultReason::DtIsZero;
                             return Err(StarError::Terminated {
                                 model_number: target_mod,
                                 reason: String::from("dt_is_zero"),
@@ -1606,6 +1616,12 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     LimitCheckOutcome::Terminate { code, .. } => {
                         model.aux.step_hist.termination_code =
                             Some(code.clone());
+                        model.aux.step_hist.result_reason =
+                            if code == "exceeded max abs rel_run_E_err" {
+                                ResultReason::AbsRelRunEErr
+                            } else {
+                                ResultReason::Normal
+                            };
                         // In `StageStepper` (`StepChecks::RunStage`), upstream
                         // defers `star_pick_next_timestep` and `star_finish_step`
                         // until `after_step_loop` runs `extras_finish_step`
@@ -1615,8 +1631,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         // and relax loops (`star/private/relax.f90:4073-4084`)
                         // skip `pick_next_timestep` (`do_one_utils.f90:721`,
                         // `run_star_support.f90:254`).
-                        let normal_term =
-                            code != "exceeded max abs rel_run_E_err";
+                        let normal_term = model.aux.step_hist.result_reason
+                            == ResultReason::Normal;
                         let (varcontrol, picked_dt_next) = match checks {
                             StepChecks::Run if normal_term => {
                                 pick_dt_next_for_terminate(model, extras)?
@@ -1649,6 +1665,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         match directive {
                             ExtrasDirective::KeepGoing => {}
                             ExtrasDirective::Terminate(reason) => {
+                                model.aux.step_hist.result_reason =
+                                    ResultReason::Normal;
                                 // `extras_check_model == terminate` exits
                                 // `step_loop` without controller retry/redo
                                 // (`star/job/run_star_support.f90:212-233`).
@@ -1737,6 +1755,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 }
                                 match ts_action {
                                     TimestepAction::KeepGoing => {
+                                        model.aux.step_hist.result_reason =
+                                            ResultReason::Normal;
                                         return Ok((
                                             finalize_accepted_step(
                                                 model,
@@ -1757,12 +1777,47 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                         ts_retry_reason = Some(reason);
                                     }
                                     TimestepAction::Terminate(reason) => {
+                                        // Under `StageStepper` (`StepChecks::RunStage`),
+                                        // `star_pick_next_timestep` termination keeps
+                                        // the converged step (`run_star_support.f90:211-260`);
+                                        // `timestep_controller` sets `ResultReason::TimestepLimits`
+                                        // for early `do_timestep_limits` exits while leaving
+                                        // `ResultReason::Normal` for `bad_dt_next` (`:47, 71-76`).
+                                        if matches!(
+                                            checks,
+                                            StepChecks::RunStage
+                                        ) {
+                                            model
+                                                .aux
+                                                .step_hist
+                                                .termination_code =
+                                                Some(reason.clone());
+                                            return Ok((
+                                                finalize_accepted_step(
+                                                    model,
+                                                    rep,
+                                                    ts_rep.varcontrol,
+                                                    None,
+                                                    dt_try,
+                                                    rsp2_e_old,
+                                                    retries,
+                                                    num_splits,
+                                                    num_merges,
+                                                    false,
+                                                ),
+                                                Some(reason),
+                                            ));
+                                        }
+                                        let saved_rr =
+                                            model.aux.step_hist.result_reason;
                                         abandon_step(
                                             model,
                                             pre_remesh_model.take(),
                                             saved,
                                             dt_prev,
                                         )?;
+                                        model.aux.step_hist.result_reason =
+                                            saved_rr;
                                         return Err(StarError::Terminated {
                                             model_number: target_mod,
                                             reason,
@@ -1868,6 +1923,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
 
         if hit_min_dt {
             abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
+            model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
             return Err(StarError::Terminated {
                 model_number: target_mod,
                 reason: String::from("min_timestep_limit"),
@@ -2081,11 +2137,21 @@ fn reset_state_for_mdot_redo(
     Ok(())
 }
 
+fn zero_dt_termination_reason(model: &mut StarModel) -> String {
+    if let Some(reason) = check_max_age_reached_reason(model) {
+        model.aux.step_hist.result_reason = ResultReason::Normal;
+        reason
+    } else {
+        model.aux.step_hist.result_reason = ResultReason::DtIsZero;
+        String::from("dt_is_zero")
+    }
+}
+
 fn clip_dt_for_new_step(
     model: &StarModel,
     pre_step_time_sec: f64,
     dt_try: &mut f64,
-) -> Option<String> {
+) -> Option<(String, ResultReason)> {
     if model.controls.max_age > 0.0
         && (pre_step_time_sec + *dt_try) > model.controls.max_age * SECYER
     {
@@ -2113,8 +2179,11 @@ fn clip_dt_for_new_step(
     }
     if *dt_try <= 0.0 {
         return Some(
-            check_max_age_reached_reason(model)
-                .unwrap_or_else(|| String::from("dt_is_zero")),
+            if let Some(reason) = check_max_age_reached_reason(model) {
+                (reason, ResultReason::Normal)
+            } else {
+                (String::from("dt_is_zero"), ResultReason::DtIsZero)
+            },
         );
     }
 
@@ -2166,6 +2235,8 @@ fn do_evolve_one_step_rsp(
     extras: &mut dyn StarExtras,
     clear_first_model: bool,
 ) -> Result<(EvolveStepReport, Option<String>), StarError> {
+    model.aux.step_hist.termination_code = None;
+    model.aux.step_hist.result_reason = ResultReason::Normal;
     // `s% rotational_mdot_boost = 0d0` at entry to `do_step_part1`, before
     // `prepare_for_new_step` (`star/private/evolve.f90:316`).
     model.aux.step_hist.rotational_mdot_boost_old = 0.0;
@@ -2175,14 +2246,14 @@ fn do_evolve_one_step_rsp(
         model.dt
     };
     if dt_try <= 0.0 {
-        let reason = check_max_age_reached_reason(model)
-            .unwrap_or_else(|| String::from("dt_is_zero"));
+        let reason = zero_dt_termination_reason(model);
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason,
         });
     }
     if dt_try < model.controls.min_timestep_limit {
+        model.aux.step_hist.result_reason = ResultReason::TimestepLimits;
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason: String::from("min_timestep_limit"),
@@ -2233,10 +2304,11 @@ fn do_evolve_one_step_rsp(
     model.aux.need_to_setvars = true;
     model.generations = 2;
 
-    if let Some(reason) =
+    if let Some((reason, rr)) =
         clip_dt_for_new_step(model, model.time_sec, &mut dt_try)
     {
         model.aux.okay_to_set_mlt_vc = true;
+        model.aux.step_hist.result_reason = rr;
         return Err(StarError::Terminated {
             model_number: model.model_number,
             reason,
@@ -2337,6 +2409,12 @@ fn do_evolve_one_step_rsp(
         }
         LimitCheckOutcome::Terminate { code, .. } => {
             model.aux.step_hist.termination_code = Some(code.clone());
+            model.aux.step_hist.result_reason =
+                if code == "exceeded max abs rel_run_E_err" {
+                    ResultReason::AbsRelRunEErr
+                } else {
+                    ResultReason::Normal
+                };
             Some(code)
         }
         LimitCheckOutcome::Retry { reason }
@@ -2346,9 +2424,7 @@ fn do_evolve_one_step_rsp(
             )));
         }
     };
-    let normal_end = check_term
-        .as_deref()
-        .is_none_or(|c| c != "exceeded max abs rel_run_E_err");
+    let normal_end = model.aux.step_hist.result_reason == ResultReason::Normal;
     if normal_end {
         // `pick_next_timestep` (`star/private/evolve.f90:2052-2058`).
         model.why_tlim = crate::evolve::timestep::tlim::MAX_TIMESTEP;
@@ -2519,9 +2595,6 @@ pub(crate) fn pick_next_timestep_after_terminate(
     }
     let (_, picked) = pick_dt_next_for_terminate(model, extras)?;
     if let Some(mut dt_next) = picked {
-        if model.controls.rsp2_flag {
-            cap_rsp2_cycle_dt_next(model, &mut dt_next);
-        }
         model.aux.step_hist.dt_next_unclipped = dt_next;
         apply_max_age_to_dt_next(model, &mut dt_next);
         model.dt_next = dt_next;
@@ -2821,7 +2894,7 @@ fn finalize_accepted_step(
             model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
             model.aux.rsp.time_sec += dt_try;
             model.aux.rsp.total_energy_old = rsp2_e_old;
-            update_rsp2_cycle_stats(model, dt_try, &mut dt_next);
+            update_rsp2_cycle_stats(model, dt_try);
         }
         // `pick_next_timestep` (`star/private/evolve.f90:2103-2143`) stores
         // `dt_next_unclipped` after controller selection and before
@@ -2832,11 +2905,10 @@ fn finalize_accepted_step(
         dt_next
     } else {
         if model.controls.rsp2_flag {
-            let mut rsp_dt_next = model.dt_next;
             model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
             model.aux.rsp.time_sec += dt_try;
             model.aux.rsp.total_energy_old = rsp2_e_old;
-            update_rsp2_cycle_stats(model, dt_try, &mut rsp_dt_next);
+            update_rsp2_cycle_stats(model, dt_try);
         }
         model.dt_next
     };
@@ -2873,16 +2945,17 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
     if time_sec < 0.0 && time_sec + *dt_next > 0.0 {
         *dt_next = -time_sec;
     } else if max_age > 0.0 && time_sec + *dt_next > max_age * SECYER {
-        // `evolve.o:0x87cd` (`maxsd 0d0, max_age*secyer - time`).
+        // `evolve.o:0x8898 -> 0x87cd` (`maxsd 0d0, max_age*secyer - time`).
         *dt_next =
             spyres_autodiff::f_max_mesa(max_age * SECYER - time_sec, 0.0);
     } else if max_days > 0.0 && time_sec + *dt_next > max_days * SECDAY {
-        // `evolve.o:0x8954` (`maxsd 0d0, max_age_in_days*secday - time`).
+        // `evolve.o:0x87cd` (`maxsd 0d0, max_age_in_days*secday - time`).
         *dt_next =
             spyres_autodiff::f_max_mesa(max_days * SECDAY - time_sec, 0.0);
     } else if max_sec.is_some_and(|lim| lim > 0.0 && time_sec + *dt_next > lim)
     {
         if let Some(lim) = max_sec {
+            // `evolve.o:0x8954` (`maxsd 0d0, max_age_in_seconds - time`).
             *dt_next = spyres_autodiff::f_max_mesa(lim - time_sec, 0.0);
         }
     } else if model.controls.ts_stop.num_adjusted_dt_steps_before_max_age > 0
@@ -2940,11 +3013,7 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
     }
 }
 
-fn update_rsp2_cycle_stats(
-    model: &mut StarModel,
-    dt_try: f64,
-    dt_next: &mut f64,
-) {
+fn update_rsp2_cycle_stats(model: &mut StarModel, dt_try: f64) {
     if model.nz == 0 {
         return;
     }
@@ -2975,17 +3044,6 @@ fn update_rsp2_cycle_stats(
             model.aux.rsp.rmax = r_surf;
             model.aux.rsp.rmin = r_surf;
         }
-    }
-    cap_rsp2_cycle_dt_next(model, dt_next);
-}
-
-fn cap_rsp2_cycle_dt_next(model: &StarModel, dt_next: &mut f64) {
-    if model.controls.rsp2.target_steps_per_cycle > 0
-        && model.aux.rsp.period > 0.0
-    {
-        let dt_cap = model.aux.rsp.period
-            / (model.controls.rsp2.target_steps_per_cycle as f64);
-        *dt_next = (*dt_next).min(dt_cap);
     }
 }
 

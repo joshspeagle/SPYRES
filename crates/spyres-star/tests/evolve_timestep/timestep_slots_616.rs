@@ -12,8 +12,9 @@
 
 use spyres_const::{MixingType, SECYER};
 use spyres_star::{
-    load_zams_model, set_hydro_vars, timestep_controller, StarControls,
-    StarJobControls, StarModel, TimestepAction,
+    load_zams_model, pick_next_timestep, set_hydro_vars, timestep_controller,
+    StarControls, StarJobControls, StarModel, TimestepAction,
+    TimestepLimitReason,
 };
 
 // Upstream `Tlim_*` values (1-based).
@@ -25,6 +26,7 @@ const TLIM_LG_XNE_CNTR: usize = 37;
 const TLIM_LG_XO_CNTR: usize = 38;
 const TLIM_XHE_CNTR: usize = 39;
 const TLIM_XC_CNTR: usize = 40;
+const TLIM_DX_NUC_DROP: usize = 44;
 
 /// ZAMS model with every center-abundance limit switched off and the
 /// isotope `mg24` renamed `si28` so that all six `lg_X*_cntr` checks exist.
@@ -658,4 +660,79 @@ fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
     let (act_x, rep_x) = timestep_controller(&mut m_x);
     assert_eq!(act_x, TimestepAction::KeepGoing);
     assert_eq!(rep_x.why_tlim, TLIM_LG_XNE_CNTR);
+}
+
+#[test]
+fn test_review_item6_pick_next_timestep_negative_dt_and_struc_only_relabel() {
+    // 1. `NuclearBurn` (`DX_NUC_DROP`) hitting `min_timestep_factor` must NOT
+    //    be relabeled to `MinTimestepFactor` (`star/private/timestep.f90:362`).
+    let mut m_burn = base_model();
+    m_burn.doing_first_model_of_run = false;
+    m_burn.dt = 10.0 * SECYER;
+    m_burn.controls.varcontrol_target = 10.0;
+    m_burn.controls.dxdt_nuc_factor = 1.0;
+    m_burn.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_burn.controls.ts_stop.dx_nuc_drop_limit = 0.05;
+    m_burn.controls.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+    let ic12 = m_burn
+        .iso_names
+        .iter()
+        .position(|n| n == "c12")
+        .expect("c12");
+    let sp = m_burn.species;
+    m_burn.sig.fill(0.0);
+    m_burn.dxdt_nuc.fill(0.0);
+    m_burn.xa_old[ic12] = 0.30;
+    m_burn.xa[ic12] = 0.20;
+    m_burn.xa[sp + ic12] = 0.20;
+    m_burn.dxdt_nuc[ic12] = -0.10 / m_burn.dt;
+    let rep_burn = pick_next_timestep(&mut m_burn, 1.5, 0.8)
+        .expect("pick_next_timestep NuclearBurn");
+    assert_eq!(rep_burn.reason, TimestepLimitReason::NuclearBurn);
+    assert_eq!(rep_burn.why_tlim, TLIM_DX_NUC_DROP);
+    assert!(
+        (rep_burn.dt_next - 0.8 * m_burn.dt).abs()
+            <= 1.0e-12 * rep_burn.dt_next
+    );
+
+    // 2. When `Varcontrol` (`Tlim_struc`) wins and hits `max_timestep_factor`
+    //    or `min_timestep_factor`, it IS relabeled (`timestep.f90:351, 362`).
+    let mut m_vc = base_model();
+    m_vc.doing_first_model_of_run = false;
+    m_vc.dt = 10.0 * SECYER;
+    m_vc.controls.varcontrol_target = 10.0;
+    m_vc.controls.dxdt_nuc_factor = 0.0;
+    m_vc.controls.mix_factor = 0.0;
+    m_vc.controls.ts_stop.use_dt_low_pass_controller = false;
+    let rep_vc = pick_next_timestep(&mut m_vc, 1.5, 0.5)
+        .expect("pick_next_timestep Varcontrol");
+    assert_eq!(rep_vc.reason, TimestepLimitReason::MaxTimestepFactor);
+    assert_eq!(rep_vc.why_tlim, TLIM_MAX_TIMESTEP_FACTOR);
+
+    let mut m_vc_min = base_model();
+    m_vc_min.doing_first_model_of_run = false;
+    m_vc_min.dt = 10.0 * SECYER;
+    m_vc_min.controls.varcontrol_target = 1.0e-8;
+    m_vc_min.controls.dxdt_nuc_factor = 0.0;
+    m_vc_min.controls.mix_factor = 0.0;
+    m_vc_min.controls.ts_stop.use_dt_low_pass_controller = false;
+    for v in &mut m_vc_min.ln_t {
+        *v += 1.0;
+    }
+    let rep_vc_min = pick_next_timestep(&mut m_vc_min, 1.5, 0.8)
+        .expect("pick_next_timestep Varcontrol min factor");
+    assert_eq!(rep_vc_min.reason, TimestepLimitReason::MinTimestepFactor);
+    assert_eq!(rep_vc_min.why_tlim, 3);
+
+    // 3. `pick_next_timestep` does not require `model.dt > 0.0` (`timestep.f90:2382`).
+    let mut m_neg = base_model();
+    m_neg.doing_first_model_of_run = false;
+    m_neg.dt = -10.0;
+    m_neg.dt_old = 0.0;
+    m_neg.dt_limit_ratio_old = 0.0;
+    m_neg.controls.dxdt_nuc_factor = 0.0;
+    m_neg.controls.mix_factor = 0.0;
+    let rep_neg = pick_next_timestep(&mut m_neg, 0.0, 0.0)
+        .expect("pick_next_timestep allows dt <= 0 without ad-hoc guard");
+    assert!(rep_neg.dt_next < 0.0);
 }

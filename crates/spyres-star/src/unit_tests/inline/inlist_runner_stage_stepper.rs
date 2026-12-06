@@ -297,3 +297,161 @@ fn test_618_abnormal_rel_run_e_err_skips_finish_step_and_terminate_pick() {
     assert_ne!(model.dt_next.to_bits(), 9.99e6_f64.to_bits());
     let _ = pre_dt_next;
 }
+
+struct BadDtNextThenForceExtras {
+    events: Vec<&'static str>,
+    inject_bad_dt_next: bool,
+    force_dt_on_finish: f64,
+    mark_first_model_on_finish: bool,
+}
+
+impl StarExtras for BadDtNextThenForceExtras {
+    fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("start_step");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("check_model");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn other_timestep_limit(
+        &mut self,
+        m: &mut StarModel,
+        _skip_hard_limit: bool,
+        _dt: f64,
+    ) -> (ExtrasDirective, f64) {
+        if self.inject_bad_dt_next {
+            // Triggers `bad_dt_next` (`!dt_next.is_finite()`) in `apply_post_limit_caps`
+            // (`timestep.f90:71-76`), returning `terminate` with `ResultReason::Normal`.
+            // Bypass `check_dt_div_dt_cell_collapse` (`dt_coll = -1.0 < 1e-30` when
+            // `v_flag` sees `r[nz - 1] <= r_center`) and `check_dx_nuc_drop_full` so
+            // `NaN` `dt` reaches `filter_dt_next` cleanly.
+            m.controls.v_flag = true;
+            m.controls.dxdt_nuc_factor = 0.0;
+            m.controls.ts_stop.dt_div_min_dr_div_cs_limit = -1.0;
+            if m.nz > 0 {
+                m.r[m.nz - 1] = m.r_center;
+            }
+            m.dt = f64::NAN;
+        }
+        (ExtrasDirective::KeepGoing, 0.0)
+    }
+
+    fn extras_finish_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("finish_step");
+        if self.mark_first_model_on_finish {
+            m.doing_first_model_of_run = true;
+        }
+        if self.force_dt_on_finish > 0.0 {
+            m.controls.v_flag = false;
+            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+        }
+        ExtrasDirective::KeepGoing
+    }
+}
+
+#[test]
+fn test_review_item7_stage_stepper_distinguishes_normal_bad_dt_next_vs_early_timestep_limits(
+) {
+    // Case A: `bad_dt_next` (`!dt_next.is_finite()`) in `timestep_controller`
+    // returns `t_timestep_controller` with `ResultReason::Normal`, so
+    // `StageStepper` treats it as normal termination (`run_star_support.f90:254`):
+    // runs `extras_finish_step` -> `pick_next_timestep_after_terminate` ->
+    // `star_finish_step` (`doing_first_model_of_run = false`) -> `termination_saves`.
+    let (tmp_bad, bundle_bad, mut model_bad, _) = setup_stage(
+        "bad_dt_next_normal",
+        "",
+        "max_model_number = 10\n  use_other_timestep_limit = .true.\n  timestep_factor_for_retries = 0.5d0\n",
+    );
+    let mut extras_bad = BadDtNextThenForceExtras {
+        events: Vec::new(),
+        inject_bad_dt_next: false,
+        force_dt_on_finish: 0.0,
+        mark_first_model_on_finish: false,
+    };
+    let mut stepper_bad = StageStepper::begin(
+        &mut model_bad,
+        &bundle_bad,
+        &mut extras_bad,
+        None,
+        None,
+    )
+    .expect("begin bad_dt_next");
+    assert!(!stepper_bad
+        .step(&mut model_bad, &mut extras_bad, None)
+        .expect("step 1"));
+    extras_bad.inject_bad_dt_next = true;
+    extras_bad.force_dt_on_finish = 7.77e5;
+    extras_bad.mark_first_model_on_finish = true;
+    extras_bad.events.clear();
+    assert!(stepper_bad
+        .step(&mut model_bad, &mut extras_bad, None)
+        .expect("step 2 bad_dt_next terminates loop"));
+    assert_eq!(stepper_bad.termination_code(), "timestep_controller");
+    assert_eq!(model_bad.model_number, 2);
+    assert_eq!(model_bad.aux.step_hist.result_reason, ResultReason::Normal);
+    assert_eq!(
+        extras_bad.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert_eq!(model_bad.dt_next.to_bits(), 7.77e5_f64.to_bits());
+    assert!(!model_bad.doing_first_model_of_run);
+    let _ = stepper_bad
+        .finish_inner_with_stepdump(
+            &mut model_bad,
+            &mut extras_bad,
+            true,
+            false,
+        )
+        .expect("finish bad_dt_next");
+    assert!(tmp_bad.root.join("stage_end.mod").is_file());
+
+    // Case B: `varcontrol_target < min_allowed_varcontrol_target` sets
+    // `ResultReason::TimestepLimits`, so `StageStepper` keeps the converged step
+    // (`model_number == 1`) and runs `extras_finish_step`, yet skips
+    // `pick_next_timestep_after_terminate`, `star_finish_step`, and `termination_saves`.
+    let (tmp_tl, bundle_tl, mut model_tl, _) = setup_stage(
+        "early_ts_limit_abnormal",
+        "",
+        "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
+    );
+    model_tl.doing_first_model_of_run = true;
+    let mut extras_tl = BadDtNextThenForceExtras {
+        events: Vec::new(),
+        inject_bad_dt_next: false,
+        force_dt_on_finish: 8.88e5,
+        mark_first_model_on_finish: false,
+    };
+    let mut stepper_tl = StageStepper::begin(
+        &mut model_tl,
+        &bundle_tl,
+        &mut extras_tl,
+        None,
+        None,
+    )
+    .expect("begin early_ts");
+    assert!(stepper_tl
+        .step(&mut model_tl, &mut extras_tl, None)
+        .expect("step 1 early_ts"));
+    assert_eq!(
+        stepper_tl.termination_code(),
+        "varcontrol_target < min_allowed_varcontrol_target"
+    );
+    assert_eq!(model_tl.model_number, 1);
+    assert_eq!(
+        model_tl.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    assert_eq!(
+        extras_tl.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert!(model_tl.doing_first_model_of_run);
+    assert_ne!(model_tl.dt_next.to_bits(), 8.88e5_f64.to_bits());
+    let _ = stepper_tl
+        .finish_inner_with_stepdump(&mut model_tl, &mut extras_tl, true, false)
+        .expect("finish early_ts");
+    assert!(!tmp_tl.root.join("stage_end.mod").is_file());
+}

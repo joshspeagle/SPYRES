@@ -379,7 +379,6 @@ pub fn pick_next_timestep(
     let mut dt_next = if model.controls.ts_stop.use_dt_low_pass_controller
         && model.dt_limit_ratio_old > 0.0
         && model.dt_old > 0.0
-        && model.dt > 0.0
     {
         model.dt
             * h211_limtr(
@@ -419,9 +418,12 @@ pub fn pick_next_timestep(
         }
     }
 
-    let reason = if hit_max {
+    // `star/private/timestep.f90:351, 362`: only `Tlim_struc` (`Varcontrol`)
+    // is relabeled to `Tlim_max_timestep_factor` / `Tlim_min_timestep_factor`.
+    let relabel_struc = base_reason == TimestepLimitReason::Varcontrol;
+    let reason = if hit_max && relabel_struc {
         TimestepLimitReason::MaxTimestepFactor
-    } else if hit_min {
+    } else if hit_min && relabel_struc {
         TimestepLimitReason::MinTimestepFactor
     } else {
         base_reason

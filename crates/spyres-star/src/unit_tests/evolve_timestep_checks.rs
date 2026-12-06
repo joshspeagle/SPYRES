@@ -427,3 +427,211 @@ fn test_616_l_phot_old_first_model_and_generation_lifecycle() {
     assert!(check_lg_xne_cntr(&ctx_ne, &mut ne_slot).is_ok());
     assert!(ne_slot > 1.0);
 }
+
+#[test]
+fn test_review_item2_dt_why_retry_count_on_all_non_keep_going_exits() {
+    use crate::evolve::timestep::tlim;
+    use crate::evolve::timestep_limits::timestep_controller_with_extras;
+    use crate::inlist::runner::{
+        DefaultStarExtras, ExtrasDirective, StarExtras,
+    };
+    use crate::state::aux_hooks::ResultReason;
+    use crate::TimestepAction;
+
+    struct CustomTsExtras {
+        directive: ExtrasDirective,
+    }
+    impl StarExtras for CustomTsExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (self.directive.clone(), 0.0)
+        }
+    }
+
+    let make_model = || {
+        let mut m = crate::load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        crate::hydro::vars::set_hydro_vars(&mut m, false, false)
+            .expect("set_hydro_vars");
+        m.save_start_values().expect("save_start_values");
+        m.save_old_values();
+        m.doing_first_model_of_run = false;
+        m.dt = 1.0e5;
+        m.dt_next = 1.0e5;
+        m
+    };
+
+    // 1. `check_varcontrol_limit`: `varcontrol_target < min_allowed_varcontrol_target` -> Terminate.
+    let mut m_vc = make_model();
+    m_vc.controls.varcontrol_target = 1.0e-12;
+    m_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    let mut def_extras = DefaultStarExtras;
+    let (act_vc, _, redo_vc) =
+        timestep_controller_with_extras(&mut m_vc, &mut def_extras)
+            .expect("varcontrol terminate");
+    assert!(matches!(act_vc, TimestepAction::Terminate(_)));
+    assert!(!redo_vc);
+    assert_eq!(m_vc.aux.step_hist.dt_why_retry_count[tlim::STRUC - 1], 1);
+    assert_eq!(
+        m_vc.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 2. `other_timestep_limit` returning `Retry`.
+    let mut m_retry = make_model();
+    m_retry.controls.ts_stop.use_other_timestep_limit = true;
+    let mut retry_extras = CustomTsExtras {
+        directive: ExtrasDirective::Retry,
+    };
+    let (act_retry, _, redo_retry) =
+        timestep_controller_with_extras(&mut m_retry, &mut retry_extras)
+            .expect("other_timestep_limit retry");
+    assert!(matches!(act_retry, TimestepAction::Retry(_)));
+    assert!(!redo_retry);
+    assert_eq!(
+        m_retry.aux.step_hist.dt_why_retry_count
+            [tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_retry.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 3. `other_timestep_limit` returning `Redo`.
+    let mut m_redo = make_model();
+    m_redo.controls.ts_stop.use_other_timestep_limit = true;
+    let mut redo_extras = CustomTsExtras {
+        directive: ExtrasDirective::Redo,
+    };
+    let (act_redo, _, redo_flag) =
+        timestep_controller_with_extras(&mut m_redo, &mut redo_extras)
+            .expect("other_timestep_limit redo");
+    assert_eq!(act_redo, TimestepAction::KeepGoing);
+    assert!(redo_flag);
+    assert_eq!(
+        m_redo.aux.step_hist.dt_why_retry_count[tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_redo.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 4. `other_timestep_limit` returning `Terminate`.
+    let mut m_term = make_model();
+    m_term.controls.ts_stop.use_other_timestep_limit = true;
+    let mut term_extras = CustomTsExtras {
+        directive: ExtrasDirective::Terminate(String::from("custom_ts_stop")),
+    };
+    let (act_term, _, redo_term) =
+        timestep_controller_with_extras(&mut m_term, &mut term_extras)
+            .expect("other_timestep_limit terminate");
+    assert_eq!(
+        act_term,
+        TimestepAction::Terminate(String::from("custom_ts_stop"))
+    );
+    assert!(!redo_term);
+    assert_eq!(
+        m_term.aux.step_hist.dt_why_retry_count[tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_term.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+}
+
+#[test]
+fn test_review_item4_reject_out_of_range_tlim_and_unpacked_xh_lum() {
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+    use crate::evolve::timestep::tlim;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    // Out-of-range `tlim` slots must return `Err(StarError::InvalidInput)`
+    // instead of silently returning `Ok(())`.
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why(0),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why(tlim::NUM_TLIM + 1),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why_retry(0),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why_retry(tlim::NUM_TLIM + 1),
+        Err(StarError::InvalidInput(_))
+    ));
+
+    // Unpacked `xh` when `doing_first_model_of_run = true` must error instead
+    // of falling back to `l_phot_old = 0.0`.
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+    model.doing_first_model_of_run = true;
+    model.aux.need_to_setvars = false;
+    model.xh.clear();
+    let err = do_struct_burn_mix(&mut model, 1.0e8, false, true, &[])
+        .expect_err("unpacked xh must fail loudly");
+    assert!(matches!(err, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_review_item1_rsp2_terminate_dt_and_max_age_not_capped_by_cycle_period()
+{
+    use crate::evolve::evolve::pick_next_timestep_after_terminate;
+    use crate::inlist::runner::DefaultStarExtras;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+
+    // Item 1 (`#1289`): `pick_next_timestep_after_terminate` must not cap
+    // `dt_next` by `rsp.period / rsp2.target_steps_per_cycle`.
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    crate::io::report::set_phot_info(&mut model);
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+    model.doing_first_model_of_run = false;
+    model.dt = 1.0e8;
+    model.aux.step_hist.total_energy_end = -1.0e48;
+    model.controls.rsp2_flag = true;
+    model.controls.rsp2.target_steps_per_cycle = 100;
+    model.aux.rsp.period = 1000.0;
+    model.controls.ts_stop.force_timestep = 500.0;
+    let mut extras = DefaultStarExtras;
+    pick_next_timestep_after_terminate(&mut model, &mut extras)
+        .expect("pick_next_timestep_after_terminate");
+    assert_eq!(model.dt_next.to_bits(), 500.0_f64.to_bits());
+}

@@ -641,18 +641,18 @@ fn run_struct_burn_mix_core(
     }
 
     // `star/private/struct_burn_mix.f90:121-127`: on the first model of a
-    // run, initialize `L_phot_old = xh(i_lum, 1) / Lsun` (or `0` when
-    // luminosity is not a hydro variable) after `do_burn` and its post-burn
-    // `set_vars_if_needed`.
+    // run, initialize `L_phot_old = xh(i_lum, 1) / Lsun` after `do_burn` and
+    // its post-burn `set_vars_if_needed` (fail explicitly if `xh` is unpacked
+    // or the mesh is empty).
     if model.doing_first_model_of_run {
-        model.aux.step_hist.l_phot_old = if model.nz > 0 {
-            model
-                .xh
-                .get(model.layout.i_lum)
-                .map_or(0.0, |&l| l / spyres_const::L_SUN)
-        } else {
-            0.0
-        };
+        if model.nz == 0 || model.layout.i_lum >= model.xh.len() {
+            return Err(StarError::InvalidInput(String::from(
+                "run_struct_burn_mix_core: cannot read xh(i_lum, 1) on empty \
+                 mesh or unpacked xh (struct_burn_mix.f90:123)",
+            )));
+        }
+        model.aux.step_hist.l_phot_old =
+            model.xh[model.layout.i_lum] / spyres_const::L_SUN;
     }
 
     if do_mix {
@@ -680,17 +680,24 @@ fn run_struct_burn_mix_core(
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
     let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    // Exact 3-line mapping to `do_solver` (`star/private/struct_burn_mix.f90`):
+    // - `:550`: `set_xh` error -> `MicrophysicsError` / initial equation
+    //   `StepFailure` (retriable);
+    // - `:587`: `hydro_solver_step` error -> `StepFailure` / `MicrophysicsError`
+    //   (retriable; fatal `use_dgesvx` / `stop_for_bad_nums` map to
+    //   non-retriable `InvalidInput`);
+    // - `:601`: `.not. converged` (including `check_after_converge` /
+    //   `RTI_check_after_converge`) -> `Ok(rep { converged: false, .. })` or
+    //   `Err(StepFailure)` (retriable).
     let solver_retry = match &solver_res {
         Ok(rep) => !rep.converged,
         Err(err) => err.is_retriable(),
     };
     if solver_retry {
-        // `star/private/struct_burn_mix.f90:550, 587, 601`: count solver
-        // rejections and retriable solver failures under `Tlim_solver`.
         model
             .aux
             .step_hist
-            .record_dt_why_retry(crate::evolve::timestep::tlim::SOLVER);
+            .record_dt_why_retry(crate::evolve::timestep::tlim::SOLVER)?;
     }
     solver_res
 }

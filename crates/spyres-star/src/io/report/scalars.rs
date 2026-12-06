@@ -697,6 +697,20 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
 /// (`star/private/evolve.f90:1893`); `set_vars` and `do_adjust_mass` do not
 /// call it, so callers reading cached `s% photosphere_*` via
 /// [`cached_photosphere_info`] retain the last `set_phot_info` snapshot.
+///
+/// Upstream `set_basic_vars` also writes `s% L_phot = s% L(1)/Lsun`
+/// (`star/private/hydro_vars.f90:711`), which `do_report` overwrites via
+/// `set_phot_info` immediately after. Here `set_phot_info` is the single
+/// writer so `job_init.rs` (`set_hydro_vars` after `finish_load_model`'s
+/// `set_phot_info`) preserves the photosphere luminosity before
+/// `save_old_values()`. No reader observes an uninitialized gap along step or
+/// load paths: `finish_load_model` (`load_model.rs`), `set_start_of_step_info`
+/// (`evolve/support.rs`), `prepare_for_new_step` (`evolve/evolve.rs`, before
+/// `save_old_values()`), and `do_step_part2` (before `timestep_controller` /
+/// `check_delta_hr`) all invoke `set_phot_info` immediately after `set_vars`.
+/// Direct model builders that skip `finish_load_model` keep `l_phot = 0.0`
+/// until step 1's `prepare_for_new_step`, matching `check_delta_HR` skipping on
+/// `L_phot <= 0` (`star/private/timestep.f90:1997-1998`).
 pub fn set_phot_info(model: &mut StarModel) -> f64 {
     let info = eval_photosphere_info(model);
     model.teff = info.black_body_t;
