@@ -757,14 +757,8 @@ pub fn set_cz_boundary_info(model: &mut StarModel) -> Result<(), StarError> {
         if dg0 * dg1 >= 0.0 {
             continue;
         }
-        let x0 =
-            spyres_num::find0(0.0, dg0, model.dq[k - 1], dg1).map_err(|e| {
-                StarError::InvalidInput(format!(
-                    "set_cz_boundary_info find0 failed at cell {}: {e}",
-                    k - 1
-                ))
-            })?;
-        if x0 < 0.0 || x0 > model.dq[k - 1] {
+        let x0 = spyres_num::find0(0.0, dg0, model.dq[k - 1], dg1);
+        if !(0.0..=model.dq[k - 1]).contains(&x0) {
             return Err(StarError::InvalidInput(format!(
                 "bad cz_bdy_dq at cell {}: cz_bdy_dq={x0}, dq={}",
                 k - 1,
