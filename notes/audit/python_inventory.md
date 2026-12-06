@@ -186,7 +186,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/auto_diff/kernels.py:281` (`unary_pow_scalar`) | `crates/spyres-autodiff/src/kernels.rs:370` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/auto_diff/kernels.py:292` (`unary_rpow_scalar`) | `crates/spyres-autodiff/src/kernels.rs:381` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/auto_diff/kernels.py:303` (`binary_pow`) | `crates/spyres-autodiff/src/kernels.rs:392` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/auto_diff/order1.py:25` (`DualOrder1`) | `crates/spyres-autodiff/src/order1.rs:32` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/auto_diff/order1.py:25` (`DualOrder1`) | `crates/spyres-autodiff/src/order1.rs:33` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/auto_diff/order1.py:242` (`AutoDiffReal1VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:45` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/auto_diff/order1.py:250` (`AutoDiffReal2VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:48` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/auto_diff/order1.py:258` (`AutoDiffReal4VarOrder1`) | `crates/spyres-autodiff/src/lib.rs:51` | `pure-python mirror` | `mirror-current` | - |
@@ -207,8 +207,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/bench/kernels_micro.py:67` (`bench_autodiff`) | `crates/spyres-bench/src/kernels_micro.rs:175` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_micro.py:134` (`bench_interp2d`) | `crates/spyres-interp2d/src/bicub_eval.rs:116` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:115::test_wave1_interp_2d_stages_agree` |
 | `src/spyres/bench/kernels_micro.py:267` (`bench_neu`) | `crates/spyres-neu/src/lib.rs:274` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/bench/kernels_solver.py:164` (`bench_turb_mlt`) | `crates/spyres-autodiff/src/order1.rs:32` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/bench/kernels_solver.py:190` (`bench_turb_tdc`) | `crates/spyres-autodiff/src/order1.rs:32` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/bench/kernels_solver.py:164` (`bench_turb_mlt`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/bench/kernels_solver.py:190` (`bench_turb_tdc`) | `crates/spyres-autodiff/src/order1.rs:33` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_solver.py:216` (`run_all_wave1_benchmarks`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/bench/kernels_wave2.py:51` (`make_wave2_composition_profile`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/bench/kernels_wave2.py:128` (`bench_chem_comp`) | `crates/spyres-chem/src/composition.rs:102` | `PyO3 wrapper` | `mirror-current` | - |
@@ -543,13 +543,13 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/math/trig.py:123` (`heaviside`) | `crates/spyres-math/src/io.rs:28` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/math/trig.py:138` (`str_to_double`) | `crates/spyres-math/src/io.rs:46` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/math/trig.py:155` (`str_to_vector`) | `crates/spyres-math/src/io.rs:109` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/mtx/band.py:20` (`dense_to_band`) | `crates/spyres-mtx/src/band.rs:37` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/mtx/band.py:59` (`band_to_dense`) | `crates/spyres-mtx/src/band.rs:77` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/mtx/band.py:93` (`band_multiply_xa`) | `crates/spyres-mtx/src/band.rs:117` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/mtx/band.py:135` (`dgbtrf`) | `crates/spyres-mtx/src/band.rs:167` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/mtx/band.py:205` (`dgbtrs`) | `crates/spyres-mtx/src/band.rs:412` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/mtx/band.py:263` (`solve_banded`) | `crates/spyres-mtx/src/band.rs:430` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/mtx/band.py:289` (`rcond_banded`) | `crates/spyres-mtx/src/band.rs:460` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/mtx/band.py:20` (`dense_to_band`) | `crates/spyres-mtx/src/band.rs:40` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/mtx/band.py:59` (`band_to_dense`) | `crates/spyres-mtx/src/band.rs:80` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/mtx/band.py:93` (`band_multiply_xa`) | `crates/spyres-mtx/src/band.rs:126` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/mtx/band.py:141` (`dgbtrf`) | `crates/spyres-mtx/src/band.rs:195` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/mtx/band.py:211` (`dgbtrs`) | `crates/spyres-mtx/src/band.rs:439` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/mtx/band.py:269` (`solve_banded`) | `crates/spyres-mtx/src/band.rs:457` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/mtx/band.py:295` (`rcond_banded`) | `crates/spyres-mtx/src/band.rs:487` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/mtx/block_tridiag.py:75` (`block_dble_mv`) | `crates/spyres-mtx/src/block_tridiag.rs:240` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/mtx/block_tridiag.py:109` (`block_multiply_xa`) | `crates/spyres-mtx/src/block_tridiag.rs:289` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/mtx/block_tridiag.py:163` (`block_thomas_factor`) | `crates/spyres-mtx/src/block_tridiag.rs:383` | `pure-python mirror` | `mirror-stale` | - |
@@ -597,12 +597,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/neu/inputs.py:69` (`NeuRate`) | `crates/spyres-neu/src/lib.rs:170` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:21` (`BobyqaResult`) | `crates/spyres-num/src/bobyqa.rs:13` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:35` (`bobyqa`) | `crates/spyres-num/src/bobyqa.rs:48` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:17` (`brent_safe_zero`) | `crates/spyres-num/src/brent.rs:42` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:56` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:82` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:158` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:179` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:267` (`local_min`) | `crates/spyres-num/src/brent.rs:301` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:291` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:337` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:456` (`glomin`) | `crates/spyres-num/src/brent.rs:523` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:17` (`brent_safe_zero`) | `crates/spyres-num/src/brent.rs:41` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:50` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:70` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:152` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:167` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:261` (`local_min`) | `crates/spyres-num/src/brent.rs:289` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:285` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:325` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:450` (`glomin`) | `crates/spyres-num/src/brent.rs:511` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:29` (`NewtonConfig`) | `crates/spyres-num/src/newton.rs:25` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:48` (`NewtonResult`) | `crates/spyres-num/src/newton.rs:52` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:168` (`newton_solve_dense`) | `crates/spyres-num/src/newton.rs:184` | `pure-python mirror` | `mirror-current` | - |
@@ -1480,7 +1480,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-math` | `crates/spyres-math/src/scalar_ops.rs:526` | `fn` | `intrinsic_pow` | `rust-only` |
 | `spyres-math` | `crates/spyres-math/src/trig.rs:58` | `fn` | `sin_cos` | `rust-only` |
 | `spyres-math` | `crates/spyres-math/src/trig.rs:165` | `fn` | `atan2` | `rust-only` |
-| `spyres-mtx` | `crates/spyres-mtx/src/band.rs:306` | `fn` | `dgbtrs_trans` | `rust-only` |
+| `spyres-mtx` | `crates/spyres-mtx/src/band.rs:334` | `fn` | `dgbtrs_trans` | `rust-only` |
 | `spyres-mtx` | `crates/spyres-mtx/src/band_lapack/dgbcon.rs:34` | `fn` | `dgbcon` | `rust-only` |
 | `spyres-mtx` | `crates/spyres-mtx/src/band_lapack/dgbmv.rs:26` | `fn` | `dgbmv` | `rust-only` |
 | `spyres-mtx` | `crates/spyres-mtx/src/band_lapack/dgbrfs.rs:15` | `struct` | `Refinement` | `rust-only` |
