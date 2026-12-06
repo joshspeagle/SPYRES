@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **444** `mirror-current`, **203** `mirror-stale`, **44** `python-only`), plus **1647** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **444** `mirror-current`, **203** `mirror-stale`, **44** `python-only`), plus **1650** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -21,7 +21,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `auto_diff` | 43 | 4 | 0 | 39 | 0 | 35 | 7 | 1 | 41 | 0 |
 | `bench` | 48 | 15 | 23 | 10 | 0 | 31 | 7 | 10 | 34 | 6 |
 | `binary` | 24 | 0 | 12 | 0 | 12 | 14 | 10 | 0 | 67 | 0 |
-| `chem` | 29 | 2 | 24 | 3 | 0 | 26 | 3 | 0 | 19 | 0 |
+| `chem` | 29 | 2 | 24 | 3 | 0 | 26 | 3 | 0 | 22 | 0 |
 | `colors` | 34 | 1 | 14 | 19 | 0 | 24 | 10 | 0 | 15 | 0 |
 | `constants` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `data` | 39 | 33 | 6 | 0 | 0 | 9 | 10 | 20 | 3 | 0 |
@@ -42,7 +42,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 721 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **444** | **203** | **44** | **1647** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **444** | **203** | **44** | **1650** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -265,15 +265,15 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/binary/system.py:13` (`BinarySystem`) | `crates/spyres-binary/src/system/system.rs:106` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/binary/system.py:189` (`run_binary_test_suite_case`) | `crates/spyres-binary/src/step/e2e.rs:153` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:33` (`NuclideInfo`) | `crates/spyres-chem/src/nuclides.rs:207` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:66` (`chem_get_element_id`) | `crates/spyres-chem/src/elements.rs:108` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:86` (`element_name`) | `crates/spyres-chem/src/elements.rs:121` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:103` (`element_long_name`) | `crates/spyres-chem/src/elements.rs:130` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:120` (`element_main_iso_name`) | `crates/spyres-chem/src/elements.rs:138` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:137` (`category_id`) | `crates/spyres-chem/src/elements.rs:148` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:149` (`category_name`) | `crates/spyres-chem/src/elements.rs:175` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:166` (`get_partition_fcn_indx`) | `crates/spyres-chem/src/elements.rs:188` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:178` (`generate_nuclide_names`) | `crates/spyres-chem/src/elements.rs:248` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:192` (`generate_long_nuclide_names`) | `crates/spyres-chem/src/elements.rs:271` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:66` (`chem_get_element_id`) | `crates/spyres-chem/src/elements.rs:110` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:86` (`element_name`) | `crates/spyres-chem/src/elements.rs:123` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:103` (`element_long_name`) | `crates/spyres-chem/src/elements.rs:132` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:120` (`element_main_iso_name`) | `crates/spyres-chem/src/elements.rs:140` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:137` (`category_id`) | `crates/spyres-chem/src/elements.rs:150` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:149` (`category_name`) | `crates/spyres-chem/src/elements.rs:177` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:166` (`get_partition_fcn_indx`) | `crates/spyres-chem/src/elements.rs:190` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:178` (`generate_nuclide_names`) | `crates/spyres-chem/src/elements.rs:316` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:192` (`generate_long_nuclide_names`) | `crates/spyres-chem/src/elements.rs:391` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:208` (`get_nuclide_index`) | `crates/spyres-chem/src/nuclides.rs:281` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:236` (`get_nuclide_info`) | `crates/spyres-chem/src/nuclides.rs:281` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:251` (`ag89_zsol`) | `crates/spyres-chem/src/solar_ag89.rs:14` | `PyO3 wrapper` | `mirror-current` | - |
@@ -282,16 +282,16 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/chem/catalog.py:281` (`chem_get_solar`) | `crates/spyres-chem/src/solar_ag89.rs:43` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:293` (`lodders03_element_atom_percent`) | `crates/spyres-chem/src/solar_ag89.rs:70` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:305` (`ag89_namsol`) | `crates/spyres-chem/src/solar_ag89.rs:43` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/catalog.py:314` (`get_stable_mass_frac`) | `crates/spyres-chem/src/solar_ag89.rs:233` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/catalog.py:314` (`get_stable_mass_frac`) | `crates/spyres-chem/src/solar_ag89.rs:236` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:335` (`solar_element_zfrac`) | `crates/spyres-chem/src/solar_scales.rs:218` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:351` (`solar_cno_fraction`) | `crates/spyres-chem/src/solar_scales.rs:247` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:366` (`chem_m_div_h`) | `crates/spyres-chem/src/solar_scales.rs:263` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:383` (`reaction_qtotal`) | `crates/spyres-chem/src/nuclides.rs:281` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/composition.py:39` (`CompositionInfo`) | `crates/spyres-chem/src/composition.rs:20` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/chem/composition.py:187` (`get_composition_info_jax`) | `crates/spyres-chem/src/composition.rs:282` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/chem/composition.py:223` (`get_composition_info`) | `crates/spyres-chem/src/composition.rs:282` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/composition.py:334` (`basic_composition_info`) | `crates/spyres-chem/src/composition.rs:282` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/chem/composition.py:358` (`composition_info`) | `crates/spyres-chem/src/composition.rs:282` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:187` (`get_composition_info_jax`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:223` (`get_composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/composition.py:334` (`basic_composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:358` (`composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/chem/composition.py:382` (`get_composition_info_zones`) | `crates/spyres-chem/src/composition.rs:102` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:98` (`eval_colors_jax`) | `crates/spyres-colors/src/photometry.rs:295` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:137` (`eval_colors`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1647)
+## Public Rust Items With No Python Access (1650)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1115,16 +1115,19 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-binary` | `crates/spyres-binary/src/system/tides.rs:88` | `fn` | `apply_initial_orbit_sync` | `rust-only` |
 | `spyres-binary` | `crates/spyres-binary/src/system/wind.rs:54` | `fn` | `eval_star_intrinsic_wind_cgs_eccentric` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/composition.rs:57` | `struct` | `CompositionMoments` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/composition.rs:232` | `fn` | `get_composition_info_from_props` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/composition.rs:313` | `fn` | `get_composition_info_zones` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/elements.rs:163` | `fn` | `rates_category_id` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/elements.rs:257` | `fn` | `generate_nuclide_names_fortran` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/lib.rs:97` | `enum` | `ChemError` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/lib.rs:134` | `trait` | `ChemScalar` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/composition.rs:253` | `fn` | `get_composition_info_from_props` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/composition.rs:335` | `fn` | `get_composition_info_zones` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/elements.rs:165` | `fn` | `rates_category_id` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/elements.rs:289` | `fn` | `try_generate_nuclide_names` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/elements.rs:329` | `fn` | `generate_nuclide_names_fortran` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/elements.rs:343` | `fn` | `generate_nuclide_names_fortran_signed` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/elements.rs:368` | `fn` | `try_generate_long_nuclide_names` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/lib.rs:98` | `enum` | `ChemError` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/lib.rs:135` | `trait` | `ChemScalar` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:693` | `struct` | `NuclideSetEntry` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:707` | `fn` | `generate_nuclide_set` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:764` | `fn` | `get_nuclide_index_in_set` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:807` | `fn` | `builtin_nuclide_rows` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:767` | `fn` | `get_nuclide_index_in_set` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/nuclides.rs:816` | `fn` | `builtin_nuclide_rows` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/solar_ag89.rs:80` | `struct` | `Lodders03Entry` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/solar_ag89.rs:96` | `struct` | `Lodders03Table` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/solar_ag89_data.rs:40` | `type` | `Ag89Row` | `rust-only` |
