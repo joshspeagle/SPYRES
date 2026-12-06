@@ -6,14 +6,21 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import os
 import pathlib
-import re
+import subprocess
 
 import pytest
 
 from spyres.data import fetch
 from spyres.testing.compare import history_types
-from spyres.testing.dashboard import _collect, _coverage, _render, dashboard
+from spyres.testing.dashboard import (
+    _collect,
+    _coverage,
+    _overview,
+    _render,
+    dashboard,
+)
 from spyres.testing.harness import (
     _case_verdict,
     _step_gate,
@@ -308,24 +315,22 @@ def test_port_manifest_promotion_and_base_metadata_immutability() -> None:
 def test_dashboard_renders_and_manifest_invariants_hold() -> None:
     """The dashboard must render and the port manifest must be valid.
 
-    The committed README, docs page and JSON are not compared here: `main`
-    regenerates them after each merge (`DECISIONS #47`), so a pull request
-    does not carry them. The comparison itself is exercised by
-    `test_dashboard_freshness_gate_detects_hand_edited_readme_number`.
+    The rendered pages are generated when the site is built and are not
+    committed (`#1179`), so there is no committed copy to compare.
     """
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
     errs = dashboard.verify_all_dashboard_invariants(
-        repo_root=REPO_ROOT, mesa_dir=mesa_dir, check_outputs=False
+        repo_root=REPO_ROOT, mesa_dir=mesa_dir
     )
     assert not errs
 
 
-def test_readme_dashboard_is_compact_and_covers_every_module() -> None:
-    """The README view stays short and names each manifest module once."""
+def test_dashboard_overview_is_compact_and_covers_every_module() -> None:
+    """The page overview stays short and names each manifest module once."""
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
     data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
-    block = _render.render_readme_block(data)
-    lines = block.splitlines()
+    lines = _overview.render_overview(data, _render.summarize_headline(data))
+    block = "\n".join(lines)
     assert len(lines) <= 160
     for row in data["module_coverage"]["rows"]:
         mod = row["module"]
@@ -334,40 +339,96 @@ def test_readme_dashboard_is_compact_and_covers_every_module() -> None:
     assert "img.shields.io/badge/engine%20ported-" in block
     hh = _render.summarize_headline(data)["hh_tot"]
     assert f"**{hh['passing']} / {hh['total']}**" in block
+    page = _render.render_docs_page(data)
+    assert page.index("## Overview") < page.index("## Detailed Tables")
 
 
-def test_dashboard_freshness_gate_detects_hand_edited_readme_number(
+def test_site_files_publish_badge_endpoints_matching_the_overview() -> None:
+    """Each overview badge has a shields.io endpoint file with its value."""
+    mesa_dir = fetch.resolve_mesa_test_inputs_dir()
+    data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
+    files = dashboard.render_site_files(data)
+    specs = _overview.badge_specs(data, _render.summarize_headline(data))
+    assert len(specs) == 6
+    for spec in specs:
+        payload = json.loads(files[f"badges/{spec.slug}.json"])
+        assert payload == {
+            "schemaVersion": 1,
+            "label": spec.label,
+            "message": spec.message,
+            "color": spec.color,
+        }
+    assert json.loads(files[dashboard.DASHBOARD_JSON_URI]) == data
+    assert dashboard.PROGRESS_PAGE_URI in files
+
+
+def test_index_summary_fills_marked_block_and_rejects_missing_markers() -> None:
+    """The home-page summary replaces only the marked block of index.md."""
+    mesa_dir = fetch.resolve_mesa_test_inputs_dir()
+    data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
+    index_text = (REPO_ROOT / "docs" / "index.md").read_text(encoding="utf-8")
+    filled = dashboard.render_index_summary(index_text, data)
+    hh = _render.summarize_headline(data)["hh_tot"]
+    assert f"**{hh['passing']} / {hh['total']}** end-to-end" in filled
+    assert "filled in when the site is built" not in filled
+    assert filled.endswith(index_text.split(_render.END_SUMMARY_MARKER)[1])
+    with pytest.raises(ValueError, match="Missing markers"):
+        dashboard.render_index_summary("# No markers\n", data)
+
+
+def test_record_history_updates_given_file_and_replaces_same_commit(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Perturbing a single number in README.md must fail freshness check."""
+    """A merge row lands in the given file; a rerun replaces, not appends."""
+    hist = tmp_path / "history.tsv"
+    old = "2026-12-04\told0000\tmain merge\t1\t2\t3\t4\t5\t6\t7\t8"
+    hist.write_text(f"{dashboard.HISTORY_HEADER}\n{old}\n", encoding="utf-8")
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
-    expected = dashboard.render_expected_files(REPO_ROOT, mesa_dir)
-    fake_root = tmp_path / "repo"
-    fake_root.mkdir()
-    for child in REPO_ROOT.iterdir():
-        if child.name in {".git", "README.md", "docs", "benchmarks"}:
-            continue
-        (fake_root / child.name).symlink_to(child)
+    for _ in range(2):
+        dashboard.record_history_entry(
+            REPO_ROOT, mesa_dir, "2026-12-05", "new1111", "main merge", hist
+        )
+    rows = dashboard.load_history_tsv(hist)
+    assert [r["commit"] for r in rows] == ["old0000", "new1111"]
 
-    for sub in ("docs", "benchmarks"):
-        (fake_root / sub).mkdir()
-        for child in (REPO_ROOT / sub).iterdir():
-            (fake_root / sub / child.name).symlink_to(child)
 
-    readme_fresh = expected[REPO_ROOT / "README.md"]
-    tampered = re.sub(
-        r"(\d+) / 106",
-        lambda m: f"{int(m.group(1)) + 1} / 106",
-        readme_fresh,
-        count=1,
+def test_published_history_prefers_local_copy_then_data_branch(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Site builds read history locally, else from origin/dashboard-data."""
+    header = dashboard.HISTORY_HEADER
+    row = "2026-12-05\tabc1234\tmain merge\t1\t2\t3\t4\t5\t6\t7\t8"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-C", str(repo)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    with pytest.raises(FileNotFoundError, match="git fetch origin"):
+        dashboard.load_published_history(repo)
+
+    # A branch named like the remote-tracking ref stands in for the remote.
+    (repo / "history.tsv").write_text(f"# c\n{header}\n{row}\n")
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+    }
+    subprocess.run([*git, "add", "history.tsv"], check=True)
+    subprocess.run(
+        [*git, "commit", "-q", "-m", "h"], check=True, env={**os.environ, **env}
     )
-    assert tampered != readme_fresh
-    (fake_root / "README.md").write_text(tampered, encoding="utf-8")
-
-    errs = dashboard.verify_all_dashboard_invariants(
-        repo_root=fake_root, mesa_dir=mesa_dir
+    subprocess.run(
+        [*git, "update-ref", "refs/remotes/origin/dashboard-data", "HEAD"],
+        check=True,
     )
-    assert any("README.md: committed content differs" in e for e in errs)
+    rows = dashboard.load_published_history(repo)
+    assert [r["commit"] for r in rows] == ["abc1234"]
+
+    local = repo / dashboard.LOCAL_HISTORY_REL
+    local.parent.mkdir(parents=True)
+    local.write_text(f"{header}\n{row.replace('abc1234', 'def5678')}\n")
+    rows = dashboard.load_published_history(repo)
+    assert [r["commit"] for r in rows] == ["def5678"]
 
 
 def test_fortran_and_rust_parsers_handle_interfaces_fixed_form_and_macros(
@@ -517,7 +578,6 @@ def test_dashboard_separates_pass_and_tolerance_pass_and_surfaces_first_diff(
 ) -> None:
     """Dashboard summary and renderers split pass vs tolerance pass."""
     from spyres.testing.compare.history import types as fhc_types
-    from spyres.testing.dashboard import _readme
 
     monkeypatch.setattr(_step_gate, "_mesa_stage_steps", lambda _key: (2,))
 
@@ -683,7 +743,7 @@ def test_dashboard_separates_pass_and_tolerance_pass_and_surfaces_first_diff(
     idx_md = _render.render_docs_index_summary(real_data)
     assert "**1 / 3** end-to-end" in idx_md
     assert "`1` tolerance pass" in idx_md
-    readme_lines = _readme.render_readme_dashboard(
+    readme_lines = _overview.render_overview(
         real_data, _render.summarize_headline(real_data)
     )
     readme_text = "\n".join(readme_lines)
@@ -799,9 +859,11 @@ def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
     assert by_mod["const"]["routines_na"] == 2
     assert by_mod["star_data"]["routines_na"] == 5
 
-    dash_doc = (
-        REPO_ROOT / "docs" / "benchmarks" / "progress-dashboard.md"
-    ).read_text(encoding="utf-8")
+    dash_doc = _render.render_docs_page(
+        dashboard.build_dashboard_data(
+            REPO_ROOT, fetch.resolve_mesa_test_inputs_dir()
+        )
+    )
     assert "Deferred (#172)" in dash_doc
     assert "N/A routines" in dash_doc
     assert "stella" in dash_doc and "238 routines" in dash_doc

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""MkDocs hooks that generate the status pages when the site is built.
+
+The progress dashboard, module scorecard, per-case status history,
+``dashboard.json``, the shields.io badge endpoints and the status summary on
+the home page are rendered from the repository at build time and are never
+committed (`#1179`). Pull requests therefore do not carry them, and no bot
+commit to ``main`` is needed to keep the published site current.
+
+The build needs the MESA ``26.4.1`` test inputs (``spyres data fetch
+--include-test-inputs``), full git history (for the per-case status history)
+and the ``dashboard-data`` branch (for the headline history); a missing input
+stops the build with an error rather than publishing a partial page.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+from typing import Any
+
+from mkdocs.config.defaults import MkDocsConfig
+from mkdocs.structure.files import File, Files
+from mkdocs.structure.pages import Page
+
+from spyres.data import fetch
+from spyres.testing.dashboard import _scorecard, dashboard
+
+try:
+    import render_case_status_history
+except ModuleNotFoundError:  # pragma: no cover
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import render_case_status_history
+
+INDEX_URI = "index.md"
+SCORECARD_URI = _scorecard.SCORECARD_DOC_REL.relative_to("docs").as_posix()
+CASE_HISTORY_URI = render_case_status_history.DEFAULT_OUTPUT.relative_to(
+    "docs"
+).as_posix()
+
+_STATE: dict[str, Any] = {}
+
+
+def render_generated_docs(
+    repo_root: pathlib.Path,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Render every generated site file for a checkout.
+
+    Args:
+        repo_root: Repository checkout root directory.
+
+    Returns:
+        Mapping from site source path (relative to ``docs/``) to contents,
+        and the dashboard data used for the home-page summary.
+
+    Raises:
+        FileNotFoundError: If the MESA test inputs or the headline history
+            are unavailable.
+    """
+    data = dashboard.build_dashboard_data(
+        repo_root,
+        fetch.resolve_mesa_test_inputs_dir(),
+        history=dashboard.load_published_history(repo_root),
+    )
+    files = dashboard.render_site_files(data)
+    files[SCORECARD_URI] = _scorecard.render_module_scorecard_markdown(
+        repo_root
+    )
+    files[CASE_HISTORY_URI] = render_case_status_history.render_page(repo_root)
+    return files, data
+
+
+def on_files(files: Files, config: MkDocsConfig) -> Files:
+    """Add the generated pages, replacing any local preview copies."""
+    repo_root = pathlib.Path(str(config.config_file_path)).resolve().parent
+    generated, data = render_generated_docs(repo_root)
+    _STATE["data"] = data
+    for uri, content in generated.items():
+        stale = files.get_file_from_path(uri)
+        if stale is not None:
+            files.remove(stale)
+        files.append(File.generated(config, uri, content=content))
+    return files
+
+
+def on_page_markdown(
+    markdown: str, page: Page, config: MkDocsConfig, files: Files
+) -> str:
+    """Fill the live status summary on the home page."""
+    del config, files
+    if page.file.src_uri != INDEX_URI:
+        return markdown
+    return dashboard.render_index_summary(markdown, _STATE["data"])
