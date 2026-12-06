@@ -2,7 +2,8 @@
 //! Per-evaluation working buffers and branch-checked outputs corresponding to
 //! `type(Net_Info)` (`net/public/net_def.f90`).
 
-use crate::types::{NetGeneralInfo, NUM_CATEGORIES};
+use crate::approx21_qs::resolve_q_slice_or_default;
+use crate::types::{NetError, NetGeneralInfo, NUM_CATEGORIES};
 
 /// Branch-checked view of populated output buffers on [`NetWorkState`].
 ///
@@ -108,6 +109,10 @@ pub struct NetWorkState {
     pub wk_dqneu_dln_t: Vec<f64>,
     /// $\partial Q_{\nu} / \partial \ln \rho$ (`num_wk_reactions`).
     pub wk_dqneu_dln_rho: Vec<f64>,
+    /// Optional caller-supplied `reaction_Qs` slice indexed by `(rxn.id - 1)`.
+    pub(crate) caller_reaction_qs: Vec<f64>,
+    /// Optional caller-supplied `reaction_neuQs` slice indexed by `(rxn.id - 1)`.
+    pub(crate) caller_reaction_neu_qs: Vec<f64>,
 }
 
 impl NetWorkState {
@@ -150,6 +155,8 @@ impl NetWorkState {
             wk_qneu: vec![0.0; nw],
             wk_dqneu_dln_t: vec![0.0; nw],
             wk_dqneu_dln_rho: vec![0.0; nw],
+            caller_reaction_qs: Vec::new(),
+            caller_reaction_neu_qs: Vec::new(),
         }
     }
 
@@ -158,6 +165,8 @@ impl NetWorkState {
         let ni = g.num_isos;
         let nr = g.num_reactions;
         self.last_eval_direct_cgs = None;
+        self.caller_reaction_qs.clear();
+        self.caller_reaction_neu_qs.clear();
         if g.doing_approx21 {
             self.poison_molar_outputs(ni);
             self.ensure_direct_export_len(ni);
@@ -174,10 +183,68 @@ impl NetWorkState {
             self.d_dydt_dy[..ni * ni].fill(0.0);
             self.poison_direct_outputs();
         }
-        self.raw_rate[..nr].fill(0.0);
-        self.screened_rate[..nr].fill(0.0);
-        self.eps_nuc_rate[..nr].fill(0.0);
-        self.eps_neu_rate[..nr].fill(0.0);
+        let nr_clear = if g.doing_approx21 {
+            self.raw_rate.len()
+        } else {
+            nr
+        };
+        self.raw_rate[..nr_clear].fill(0.0);
+        self.screened_rate[..nr_clear].fill(0.0);
+        self.eps_nuc_rate[..nr_clear].fill(0.0);
+        self.eps_neu_rate[..nr_clear].fill(0.0);
+    }
+
+    /// Sets caller-supplied `reaction_Qs` and `reaction_neuQs` for the active
+    /// evaluation (`net_eval.f90:128-129`).
+    pub(crate) fn set_caller_qs(
+        &mut self,
+        reaction_qs: &[f64],
+        reaction_neu_qs: &[f64],
+    ) {
+        self.caller_reaction_qs.clear();
+        self.caller_reaction_qs.extend_from_slice(reaction_qs);
+        self.caller_reaction_neu_qs.clear();
+        self.caller_reaction_neu_qs
+            .extend_from_slice(reaction_neu_qs);
+    }
+
+    /// Returns total $Q$ for 0-based reaction `i`, checking caller `reaction_Qs`
+    /// first (`net_derivs.f90`, `#731`).
+    pub(crate) fn reaction_q(
+        &self,
+        g: &NetGeneralInfo,
+        i: usize,
+    ) -> Result<f64, NetError> {
+        let rxn = &g.reactions[i];
+        resolve_q_slice_or_default(
+            rxn.id,
+            &rxn.name,
+            &self.caller_reaction_qs,
+            rxn.std_q,
+        )
+    }
+
+    /// Returns `(Q, Qneu)` for 0-based reaction `i`, checking caller `reaction_Qs`
+    /// and `reaction_neuQs` first (`net_derivs_support.f90`, `net_eval.f90:177-178`).
+    pub(crate) fn reaction_q_pair(
+        &self,
+        g: &NetGeneralInfo,
+        i: usize,
+    ) -> Result<(f64, f64), NetError> {
+        let rxn = &g.reactions[i];
+        let q = resolve_q_slice_or_default(
+            rxn.id,
+            &rxn.name,
+            &self.caller_reaction_qs,
+            rxn.std_q,
+        )?;
+        let qneu = resolve_q_slice_or_default(
+            rxn.id,
+            &rxn.name,
+            &self.caller_reaction_neu_qs,
+            rxn.std_qneu * g.reaction_neuqs_factor,
+        )?;
+        Ok((q, qneu))
     }
 
     /// Returns a branch-checked view of the output buffers populated by the

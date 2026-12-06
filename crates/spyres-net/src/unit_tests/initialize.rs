@@ -409,3 +409,313 @@ fn test_net_rate_overrides_update_forward_and_reverse_without_polluting_cache()
         assert_eq!(a.to_bits(), b.to_bits());
     }
 }
+
+#[test]
+fn test_is_weak_reaction_classifies_rni56ec_to_fe54_and_skips_lowt_cutoff() {
+    use crate::parser::ParsedNetDef;
+    use crate::screen::screen_net;
+    use crate::types::{ReactionKind, IFE54, INI56};
+    use spyres_rates::ScreeningMode;
+
+    let mut def =
+        ParsedNetDef::parse_from_name("basic.net").expect("basic.net");
+    def.active_isos.insert(IFE54);
+    def.active_isos.insert(INI56);
+    def.add_reaction_by_name("rni56ec_to_fe54")
+        .expect("rni56ec_to_fe54");
+    let g = NetGeneralInfo::from_parsed(def).expect("net init");
+    let idx = g
+        .reaction_index_by_name("rni56ec_to_fe54")
+        .expect("reaction index")
+        - 1;
+    let rxn = &g.reactions[idx];
+    assert_eq!(rxn.weak_isos, [0, 0]);
+    assert!(rxn.std_qneu > 0.0);
+    assert_eq!(g.reaction_kind[idx], ReactionKind::Weak);
+    let wk_idx = g.weak_reaction_index[idx];
+    assert!(wk_idx > 0, "rni56ec_to_fe54 must register as weak");
+    assert_eq!(
+        g.weaklib_ids[wk_idx - 1],
+        0,
+        "non-weaklib weak reaction must have weaklib_id == 0"
+    );
+
+    let y = vec![0.1; g.num_isos];
+    let raw = vec![1.0; g.num_reactions];
+    let raw_dt = vec![0.1; g.num_reactions];
+    let raw_dr = vec![0.2; g.num_reactions];
+    let mut scr = vec![0.0; g.num_reactions];
+    let mut scr_dt = vec![0.0; g.num_reactions];
+    let mut scr_dr = vec![0.0; g.num_reactions];
+    let temp = exp10(g.log_tcut_lo - 0.1);
+    screen_net(
+        &g,
+        &y,
+        temp,
+        1.0e3,
+        g.log_tcut_lo - 0.1,
+        3.0,
+        &raw,
+        &raw_dt,
+        &raw_dr,
+        &mut scr,
+        &mut scr_dt,
+        &mut scr_dr,
+        ScreeningMode::NoScreening,
+        2.0,
+        4.0,
+        4.0,
+    )
+    .expect("screen_net");
+    assert_eq!(scr[idx], 1.0, "weak reaction must bypass low-T cutoff");
+    let non_weak = (0..g.num_reactions)
+        .find(|&k| g.weak_reaction_index[k] == 0)
+        .expect("strong reaction");
+    assert_eq!(
+        scr[non_weak], 0.0,
+        "strong reaction must zero below log_tcut_lo"
+    );
+}
+
+#[test]
+fn test_pp_and_cno_classifiers_and_synth_ignore_trailing_ascii_spaces() {
+    use crate::reaction_synth::{
+        is_cno_reaction, is_pp_reaction, synthesize_reaction_info,
+    };
+
+    assert!(is_cno_reaction("r_ne18_wk_f18"));
+    assert!(is_cno_reaction("r_ne18_wk_f18   "));
+    assert!(!is_cno_reaction("   r_ne18_wk_f18"));
+    assert!(is_pp_reaction("r_be7_wk_li7   "));
+    assert!(!is_pp_reaction("   r_be7_wk_li7"));
+
+    let info_cno = synthesize_reaction_info("r_ne18_wk_f18   ", 0)
+        .expect("cno reaction with trailing spaces");
+    assert_eq!(info_cno.category, 2);
+    let info_pp = synthesize_reaction_info("r_h1_h1_wk_h2   ", 0)
+        .expect("pp reaction with trailing spaces");
+    assert_eq!(info_pp.category, 1);
+}
+
+#[test]
+fn test_rate_cache_safe_factor_single_temp_branch_and_is_bad_spline() {
+    use crate::rate_cache::{
+        eval_raw_rates_with_grid, spline_reaction_rate_table,
+        MAX_SAFE_RATE_FOR_ANY_TEMP,
+    };
+    use spyres_interp1d::CubicCoeffs;
+    use std::sync::Arc;
+
+    let mut g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let mut rf = vec![1.0; g.num_reactions];
+    rf[0] = MAX_SAFE_RATE_FOR_ANY_TEMP * 2.0;
+    let mut r = vec![0.0; g.num_reactions];
+    let mut dt = vec![0.0; g.num_reactions];
+    let mut dr = vec![0.0; g.num_reactions];
+    let err = g
+        .eval_raw_rates_from_tables(
+            0.5, 8.0, 1.0e8, 1.0e2, &rf, &mut r, &mut dt, &mut dr,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("max_safe_rate_for_any_temp"));
+
+    let single_splines: Vec<Arc<Vec<CubicCoeffs>>> = (0..g.num_reactions)
+        .map(|i| Arc::new(vec![[10.0 + i as f64, 99.0, 99.0, 99.0]]))
+        .collect();
+    let rf_ok = vec![2.0; g.num_reactions];
+    eval_raw_rates_with_grid(
+        &g.reactions,
+        &single_splines,
+        g.max_safe_logt_for_rates,
+        &[8.0],
+        0.5,
+        8.0,
+        1.0e8,
+        10.0,
+        &rf_ok,
+        &mut r,
+        &mut dt,
+        &mut dr,
+    )
+    .expect("single-temperature rate table");
+    assert!(dt.iter().all(|&v| v == 0.0));
+    assert_ne!(r[0], 0.0);
+
+    // D3b (#1236): single-temperature rate_raw_dt computes `0.0 * fac`
+    // (`rates_support.f90:114,128`), preserving -0.0 and NaN.
+    let rf_neg = vec![-1.0; g.num_reactions];
+    eval_raw_rates_with_grid(
+        &g.reactions,
+        &single_splines,
+        g.max_safe_logt_for_rates,
+        &[8.0],
+        0.5,
+        8.0,
+        1.0e8,
+        10.0,
+        &rf_neg,
+        &mut r,
+        &mut dt,
+        &mut dr,
+    )
+    .expect("single-temperature negative factor");
+    assert!(dt.iter().all(|&v| v.to_bits() == (-0.0_f64).to_bits()));
+
+    let rf_nan = vec![f64::NAN; g.num_reactions];
+    eval_raw_rates_with_grid(
+        &g.reactions,
+        &single_splines,
+        g.max_safe_logt_for_rates,
+        &[8.0],
+        0.5,
+        8.0,
+        1.0e8,
+        10.0,
+        &rf_nan,
+        &mut r,
+        &mut dt,
+        &mut dr,
+    )
+    .expect("single-temperature NaN factor");
+    assert!(dt.iter().all(|&v| v.is_nan()));
+
+    let logttab = crate::global_logttab();
+    let ttab = crate::global_ttab();
+    let rxn = g.reactions[0].clone();
+    let bad_err = spline_reaction_rate_table::<&str, _>(
+        &rxn,
+        logttab,
+        ttab,
+        "test",
+        |_, _| Ok(f64::NAN),
+    )
+    .unwrap_err();
+    assert!(bad_err.to_string().contains("non-finite rate"));
+
+    // Coverage for try_init_screening_tables invalid ID / nuclide and screen_net errors
+    let saved_id = g.reactions[0].id;
+    g.reactions[0].id = 0;
+    assert!(crate::screen::try_init_screening_tables(&mut g).is_err());
+    g.reactions[0].id = saved_id;
+
+    let mut bad_scr =
+        NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    bad_scr.reactions[0].screening_isos = [1, 1, 7]; // n + n + he4
+    let y = vec![0.1; bad_scr.num_isos];
+    let raw = vec![1.0; bad_scr.num_reactions];
+    let mut scr = vec![0.0; bad_scr.num_reactions];
+    let mut scr_dt = vec![0.0; bad_scr.num_reactions];
+    let mut scr_dr = vec![0.0; bad_scr.num_reactions];
+    let nn_err = crate::screen::screen_net(
+        &bad_scr,
+        &y,
+        1.0e8,
+        1.0e2,
+        8.0,
+        2.0,
+        &raw,
+        &raw,
+        &raw,
+        &mut scr,
+        &mut scr_dt,
+        &mut scr_dr,
+        spyres_rates::ScreeningMode::Extended,
+        2.0,
+        4.0,
+        4.0,
+    )
+    .unwrap_err();
+    assert!(nn_err.to_string().contains("1228"));
+
+    let combo_err = crate::screen_combo::rate_for_pg_pa_branches(
+        0,
+        1,
+        1,
+        1,
+        0,
+        &raw,
+        &raw,
+        &raw,
+        &mut scr,
+        &mut scr_dt,
+        &mut scr_dr,
+    )
+    .unwrap_err();
+    assert!(combo_err.to_string().contains("ir_start == 0"));
+}
+
+#[test]
+fn test_try_get_qs_rfe56ec_with_tables_and_fallback() {
+    let g_cr60 =
+        NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").expect("net");
+    assert!(g_cr60
+        .reaction_index_by_name("rfe56ec_fake_to_cr60")
+        .is_none());
+
+    let (mut qs, mut neu_qs) = crate::std_reaction_qs_tables();
+    let cat = spyres_rates::RatesCatalog::builtin();
+    let ir_cr60 = cat
+        .reaction_id_by_name("rfe56ec_fake_to_cr60")
+        .expect("cr60 reaction id");
+
+    assert_eq!(
+        crate::approx21_special::try_get_qs_rfe56ec_with_tables(
+            &g_cr60,
+            &[],
+            &[],
+        )
+        .expect("std lookup"),
+        (qs[ir_cr60 - 1], neu_qs[ir_cr60 - 1])
+    );
+    assert_eq!(
+        crate::approx21_special::get_qs_rfe56ec(&g_cr60).expect("get_qs"),
+        (qs[ir_cr60 - 1], neu_qs[ir_cr60 - 1])
+    );
+
+    qs[ir_cr60 - 1] = 12.34;
+    neu_qs[ir_cr60 - 1] = 4.56;
+    assert_eq!(
+        crate::approx21_special::try_get_qs_rfe56ec_with_tables(
+            &g_cr60, &qs, &neu_qs,
+        )
+        .expect("caller lookup"),
+        (12.34, 4.56)
+    );
+
+    let short_err = crate::approx21_special::try_get_qs_rfe56ec_with_tables(
+        &g_cr60,
+        &[1.0],
+        &[],
+    )
+    .unwrap_err();
+    assert!(short_err.to_string().contains("caller Q table length"));
+
+    let mut g_base =
+        NetGeneralInfo::from_name("approx21.net").expect("base net");
+    let ir_cr56 = cat
+        .reaction_id_by_name("rfe56ec_fake_to_cr56")
+        .expect("cr56 reaction id");
+    assert_eq!(
+        crate::approx21_special::try_get_qs_rfe56ec_with_tables(
+            &g_base,
+            &[],
+            &[],
+        )
+        .expect("approx21(cr56) lookup"),
+        (qs[ir_cr56 - 1], neu_qs[ir_cr56 - 1])
+    );
+
+    g_base.approx21_ye_iso = 0;
+    let ir_co56 = cat
+        .reaction_id_by_name("rco56ec_to_fe56")
+        .expect("co56 reaction id");
+    assert_eq!(
+        crate::approx21_special::try_get_qs_rfe56ec_with_tables(
+            &g_base,
+            &[],
+            &[],
+        )
+        .expect("fallback co56 lookup"),
+        (qs[ir_co56 - 1], neu_qs[ir_co56 - 1])
+    );
+}

@@ -29,8 +29,16 @@ impl ParsedNetDef {
         *idx += 1;
         let nuclides = NuclideCatalog::builtin_ref();
         let lookup_nuclide = |name: &str| {
+            // Upstream `chem_get_iso_id` (`chem/public/chem_def.f90:2073-2085`,
+            // `utils/private/utils_dict.f90:116`) matches exact lowercase dict keys
+            // (trailing ASCII spaces ignored in Fortran, no leading/case folding).
+            if name.trim_end_matches(' ') != name.trim()
+                || name.bytes().any(|b| b.is_ascii_uppercase())
+            {
+                return Err(NetError::InvalidReactionOrIso(name.to_string()));
+            }
             nuclides
-                .get_nuclide_index(name)
+                .get_nuclide_index(name.trim_end_matches(' '))
                 .ok_or_else(|| NetError::InvalidReactionOrIso(name.to_string()))
         };
         let ye_id = lookup_nuclide(iso_name)?;
