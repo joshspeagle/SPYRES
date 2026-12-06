@@ -1,0 +1,263 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'net' (merged by merge_registries).
+
+[[na]]
+upstream_path = "net/private/net_approx21.f90"
+routine = "turn_off_reaction"
+parent = "approx21_special_reactions"
+first = 913
+last = 921
+category = "debug"
+reason = "dead debugging helper only referenced inside unreachable `if (reduced_net_for_testing) then if (.false.)` block (net_approx21.f90:412-520)."
+
+[[na]]
+upstream_path = "net/private/net_approx21.f90"
+routine = "init_approx21"
+first = 3163
+last = 3326
+category = "fortran_global"
+reason = "populates Fortran module-global ratnam(:) character array (net_approx21.f90:3170-3314, with dead dump after return at :3315); superseded by Approx21Indices and reaction_name_at."
+
+[[na]]
+upstream_path = "net/private/net_burn.f90"
+routine = "get_pointers"
+first = 42
+last = 72
+category = "fortran_mem"
+reason = "allocates Fortran allocatable burner workspaces (dratdumdy1, dratdumdy2, dens_dfdy, dmat) and optionally fills with NaNs; replaced by Rust Vec and OneZoneStepBuf::new."
+
+[[na]]
+upstream_path = "net/private/net_burn_const_density.f90"
+routine = "get_pointers"
+first = 42
+last = 71
+category = "fortran_mem"
+reason = "allocates Fortran allocatable constant-density burner workspaces and optionally fills with NaNs; replaced by Rust Vec and OneZoneStepBuf::new."
+
+[[na]]
+upstream_path = "net/private/net_burn_const_p.f90"
+routine = "dealloc"
+parent = "burn_1_zone_const_P"
+first = 244
+last = 246
+category = "fortran_mem"
+reason = "manual deallocation of iwork, work, rpar, ipar, and decsol arrays (net_burn_const_p.f90:244-246); replaced by Rust RAII Drop."
+
+[[na]]
+upstream_path = "net/private/net_burn_const_p.f90"
+routine = "burn_sjac"
+parent = "burn_1_zone_const_P"
+first = 535
+last = 576
+category = "dead_code"
+reason = "uncalled sparse Jacobian routine (net_burn_const_p.f90:535-576); burn_1_zone_const_P accepts only which_decsol==lapack (:134-141) and do_isolve passes null_sjac (:270) with zero callers in MESA net/."
+
+[[na]]
+upstream_path = "net/private/net_derivs.f90"
+routine = "Check"
+parent = "get_derivs"
+first = 1055
+last = 1067
+category = "dead_code"
+reason = "uncalled contained debug printer inside get_derivs checking deriv_flgs gated by checking_deriv_flags=.false. (net_derivs.f90:1055-1067)."
+
+[[na]]
+upstream_path = "net/private/net_derivs_support.f90"
+routine = "isoB"
+first = 56
+last = 62
+category = "debug"
+reason = "helper inside net_derivs_support only called inside compile-time disabled `if (checkQs)` diagnostic block (checkQs=.false. at :49, called at :235,239)."
+
+[[na]]
+upstream_path = "net/private/net_eval.f90"
+routine = "get_T_limit_factor"
+first = 733
+last = 754
+category = "dead_code"
+reason = "uncalled internal helper in net/private/net_eval.f90:733-754 with zero callers across the entire MESA source tree."
+
+[[na]]
+upstream_path = "net/private/net_initialize.f90"
+routine = "set_ptrs_for_approx21"
+first = 42
+last = 77
+category = "fortran_mem"
+reason = "Allocates and optionally NaN-fills Fortran allocatable approx21 workspace arrays inside type(Net_Info); Rust owns NetWorkState and local Vec buffers in approx21_eval.rs."
+
+[[na]]
+upstream_path = "net/private/net_initialize.f90"
+routine = "setup_net_info"
+first = 80
+last = 171
+category = "fortran_mem"
+reason = "Allocates and optionally NaN-fills Fortran allocatable network evaluation arrays inside type(Net_Info); Rust allocates/resets NetWorkState in work_state.rs."
+
+[[na]]
+upstream_path = "net/private/net_initialize.f90"
+routine = "show_scr3"
+first = 1221
+last = 1236
+category = "debug"
+reason = "Uncalled stdout diagnostic routine dumping 3-body screening reaction species (commented out at net_initialize.f90:1216)."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "do_net_def_init"
+first = 332
+last = 362
+category = "fortran_global"
+reason = "Initializes module-global Fortran net_handles(:) pool, net_dir path from mesa_data_dir, net_test_partials flag, and global weak_rate_id_for_{ni56,co56}_ec scalars."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "get_id"
+parent = "do_net_def_init"
+first = 352
+last = 360
+category = "fortran_global"
+reason = "Contained helper inside do_net_def_init populating module-global weak_rate_id_for_{ni56,co56}_ec scalars; SPYRES resolves weak tables via RatesCatalog::weak_by_pair."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "do_alloc_net"
+first = 365
+last = 388
+category = "fortran_mem"
+reason = "OpenMP-guarded allocator reserving an integer handle slot in Fortran net_handles(:); Rust constructs owned NetGeneralInfo structs."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "init_net_handle_data"
+first = 391
+last = 409
+category = "fortran_mem"
+reason = "Clears a Fortran net_handles(:) slot via do_free_net and resets handle defaults; Rust initializes NetGeneralInfo directly in from_parsed_with_rate_overrides."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "do_free_net"
+first = 411
+last = 517
+category = "fortran_mem"
+reason = "Manually deallocates and nullifies Fortran pointer/allocatable arrays on net_handles(handle); superseded by Rust Drop."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "get_net_ptr"
+first = 520
+last = 530
+category = "fortran_mem"
+reason = "Validates integer net handle bounds and resolves Net_General_Info pointer; Rust passes &NetGeneralInfo."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "get_net_timing_total"
+first = 533
+last = 551
+category = "debug"
+reason = "Sums internal Fortran system_clock profiling counters (clock_net_*) gated by doing_timing."
+
+[[na]]
+upstream_path = "net/public/net_def.f90"
+routine = "zero_net_timing"
+first = 554
+last = 575
+category = "debug"
+reason = "Zeroes internal Fortran system_clock profiling counters (clock_net_* / clock_derivs_*) on Net_General_Info."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "net_shutdown"
+first = 47
+last = 48
+category = "stub"
+reason = "Empty Fortran subroutine with no executable statements in MESA 26.4.1."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "alloc_net_handle"
+first = 53
+last = 58
+category = "fortran_mem"
+reason = "Public wrapper around do_alloc_net allocating an integer slot in global Fortran net_handles(:); Rust constructs owned NetGeneralInfo."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "free_net_handle"
+first = 60
+last = 65
+category = "fortran_mem"
+reason = "Public wrapper around do_free_net releasing an integer Fortran net handle slot; Rust uses Drop."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "net_ptr"
+first = 69
+last = 75
+category = "fortran_mem"
+reason = "Public wrapper around get_net_ptr resolving an integer handle to a Fortran Net_General_Info pointer; Rust passes &NetGeneralInfo."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "show_net_reactions"
+first = 193
+last = 208
+category = "fortran_io"
+reason = "Prints net reaction names to Fortran I/O unit iounit."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "show_net_reactions_and_info"
+first = 211
+last = 258
+category = "fortran_io"
+reason = "Formats and prints net reaction Q-values, categories, and metadata to Fortran I/O unit iounit."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "show_net_species"
+first = 261
+last = 276
+category = "fortran_io"
+reason = "Prints net species indices and names to Fortran I/O unit iounit."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "show_net_params"
+first = 279
+last = 292
+category = "fortran_io"
+reason = "Prints logTcut_lo and logTcut_lim parameters to Fortran I/O unit iounit."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "get_chem_id_table_ptr"
+first = 407
+last = 422
+category = "fortran_mem"
+reason = "Handle-based Fortran integer pointer alias (chem_id_ptr => g% chem_id); Rust callers borrow &NetGeneralInfo.chem_id directly."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "get_net_iso_table_ptr"
+first = 443
+last = 460
+category = "fortran_mem"
+reason = "Handle-based Fortran integer pointer alias (net_iso_ptr => g% net_iso); Rust callers borrow &NetGeneralInfo.net_iso directly."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "get_reaction_id_table_ptr"
+first = 487
+last = 502
+category = "fortran_mem"
+reason = "Handle-based Fortran integer pointer alias (reaction_id_ptr => g% reaction_id); Rust stores NetGeneralInfo.reactions directly without raw ID pointer aliasing."
+
+[[na]]
+upstream_path = "net/public/net_lib.f90"
+routine = "get_net_reaction_table_ptr"
+first = 526
+last = 545
+category = "fortran_mem"
+reason = "Handle-based Fortran integer pointer alias (net_reaction_ptr => g% net_reaction); Rust uses NetGeneralInfo.net_reaction_by_id / net_reaction_by_name maps without raw pointer aliasing."

@@ -1,10 +1,10 @@
 {
- "claims": 508,
- "claims_verified": 496,
+ "claims": 506,
+ "claims_verified": 494,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 371,
+ "routines_claimed": 369,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -235,9 +235,7 @@
   "rates/private/ratelib.f90::tfactors",
   "rates/private/raw_rates.f90::set_raw_rate",
   "rates/public/rates_lib.f90::eval_tfactors",
-  "rates/public/rates_lib.f90::get_mui_value",
   "rates/public/rates_lib.f90::get_raw_rate",
-  "rates/public/rates_lib.f90::get_vs_value",
   "rates/public/rates_lib.f90::rates_reaction_id",
   "rates/public/rates_lib.f90::screen_pair",
   "rates/public/rates_lib.f90::screening_option",
