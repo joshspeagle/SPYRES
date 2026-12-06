@@ -8,7 +8,7 @@ pub use crate::cms::config::{
 use crate::helm::table_io::resolve_mesa_data_dir;
 use crate::tables_4d::slice_cache::load_or_build_cms_slice;
 use crate::tables_4d::spline::{
-    build_4d_slice_vertices, validate_4d_grid_header, EosDtVertex,
+    build_cms_slice_vertices, validate_4d_grid_header, EosDtVertex,
     NUM_EOS_TABLE_VALS,
 };
 use crate::types::{
@@ -17,8 +17,7 @@ use crate::types::{
     I_LN_S, I_MU,
 };
 use spyres_const::LN10;
-use spyres_math::safe_log;
-use spyres_utils::is_bad;
+use spyres_math::{safe_log, str_to_double};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -118,7 +117,7 @@ impl CmsXTable {
             }
             log_rhos.push(rho_cur);
         }
-        let dense = build_4d_slice_vertices(
+        let dense = build_cms_slice_vertices(
             "CmsXTable::build_from_raw_vars",
             table_label,
             &log_ts,
@@ -206,8 +205,6 @@ impl CmsXTable {
             reader
                 .read_exact(&mut row_bytes)
                 .map_err(|e| err(e.to_string()))?;
-            let it = cell / num_log_rhos;
-            let jrho = cell % num_log_rhos;
             let mut vals = [0.0_f64; 16];
             for (k, slot) in vals.iter_mut().enumerate() {
                 let s = k * 8;
@@ -215,13 +212,7 @@ impl CmsXTable {
                     row_bytes[s..s + 8].try_into().map_err(|_| {
                         err("short FMCMSR01 cell slice".to_string())
                     })?;
-                let val = f64::from_le_bytes(bytes);
-                if is_bad(val) {
-                    return Err(err(format!(
-                        "non-finite raw column {k} ({val}) at cell=({it}, {jrho})"
-                    )));
-                }
-                *slot = val;
+                *slot = f64::from_le_bytes(bytes);
             }
             Self::store_mapped_cell(&mut raw_vars, ngrid, cell, &vals);
         }
@@ -280,7 +271,7 @@ impl CmsXTable {
         let hdr: Vec<f64> = hdr_vals_line
             .split_whitespace()
             .map(|t| {
-                t.parse::<f64>().map_err(|e| EosError::InvalidState {
+                str_to_double(t).map_err(|e| EosError::InvalidState {
                     context: "CmsXTable::from_ascii_reader",
                     detail: format!("bad header float '{t}': {e}"),
                 })
@@ -329,7 +320,7 @@ impl CmsXTable {
                 let _lt = toks.next();
                 let _lr = toks.next();
                 let mut vals = [0.0_f64; 16];
-                for (k, v) in vals.iter_mut().enumerate() {
+                for v in &mut vals {
                     let s =
                         toks.next().ok_or_else(|| EosError::InvalidState {
                             context: "CmsXTable::from_ascii_reader",
@@ -337,21 +328,12 @@ impl CmsXTable {
                                 "fewer than 18 columns at ({it}, {jrho})"
                             ),
                         })?;
-                    let val = s.parse::<f64>().map_err(|e| {
+                    *v = str_to_double(s).map_err(|e| {
                         EosError::InvalidState {
                             context: "CmsXTable::from_ascii_reader",
                             detail: format!("bad float '{s}': {e}"),
                         }
                     })?;
-                    if is_bad(val) {
-                        return Err(EosError::InvalidState {
-                            context: "CmsXTable::from_ascii_reader",
-                            detail: format!(
-                                "non-finite ASCII column {k} ({val}) in CMS(X={x}) cell=({it}, {jrho})"
-                            ),
-                        });
-                    }
-                    *v = val;
                 }
                 let cell = it * num_log_rhos + jrho;
                 Self::store_mapped_cell(&mut raw_vars, ngrid, cell, &vals);

@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_math::{with_numerics_mode, NumericsMode};
 
@@ -15,11 +16,11 @@ use crate::coulomb::{
 use crate::loader::{EcaptureTables, RatesCatalog, SuzukiTable, WeakTable};
 use crate::ratelib::eval_analytic_rate;
 use crate::raw_rates::eval_reaction_raw;
-use crate::screen::screen_pair;
+use crate::screen::{screen5_init_az_info, screen_extended, screen_pair};
 use crate::screen_chugunov::screen_chugunov;
 use crate::tfactors::{
     compute_rev_ratio_coeff1, eval_reaclib_inverse_ratio,
-    eval_reaclib_terms_with_mode, TFactors,
+    eval_reaclib_inverse_term, eval_reaclib_terms_with_mode, TFactors,
 };
 use crate::types::{
     CoulombMuiOption, CoulombVsOption, RatesError, ReaclibTerm, ReactionInfo,
@@ -611,17 +612,81 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
     assert!(inv_ratio.is_nan() || inv_ratio == 0.0 || inv_ratio.is_infinite());
     assert_ne!(inv_ratio, 1.0);
 
-    // `#1169.2` + `mesa_max` NaN propagation in both operand orders (`ratelib.o -O2`).
-    assert!(crate::types::mesa_max(f64::NAN, 1.0).is_nan());
-    assert!(crate::types::mesa_max(1.0, f64::NAN).is_nan());
-    assert!(crate::types::mesa_max(f64::NAN, f64::NAN).is_nan());
-    assert_eq!(crate::types::mesa_max(-2.0, 3.0), 3.0);
+    // `#1169.2` + `#1244` (`DECISIONS #108`): exact `gfortran` `maxsd`/`minsd`
+    // operand order across `tfactors.rs` (`ratelib.o:0x3ef5, 0x3ee9`,
+    // `reaclib_eval.o:0x7cf`) and `screen.rs` (`screen5.o:0x6a9/0x6bd, 0x9bc`).
+    assert!(f_max_mesa(0.0, f64::NAN).is_nan());
+    assert_eq!(f_max_mesa(f64::NAN, 1.0), 1.0);
+    assert_eq!(f_max_mesa(0.0, -0.0).to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(f_max_mesa(f64::NAN, 1.0e-99), 1.0e-99);
+    assert_eq!(f_max_mesa(f_min_mesa(f64::NAN, 300.0), 0.0), 300.0);
+    assert_eq!(
+        f_max_mesa(f_min_mesa(-0.0, 300.0), 0.0).to_bits(),
+        0.0_f64.to_bits()
+    );
+
+    let tf_nzero_lt = TFactors::from_log_t(-0.0, 1.0e8);
+    assert_eq!(tf_nzero_lt.log_t.to_bits(), (-0.0_f64).to_bits());
     let tf_nan_lt = TFactors::from_log_t(f64::NAN, 1.0e8);
     assert!(tf_nan_lt.log_t.is_nan());
     let tf_nan_t_rev = TFactors::from_log_t(1.0, f64::NAN);
     assert!(tf_nan_t_rev.t9.is_nan());
     let tf_nan = TFactors::from_temp(f64::NAN);
     assert!(tf_nan.t9.is_nan());
+    let tf_ninf = TFactors::from_log_t(f64::NEG_INFINITY, -0.0);
+    assert_eq!(tf_ninf.log_t.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(tf_ninf.temp, 1.0);
+
+    // `reaclib_eval.o:0x7cf` (`maxsd 1e-99, lam`): `lam = NaN` clamps to `1e-99`
+    // in `dln1` and bypasses `lam < 1e-99`, yielding finite nonzero `dinv_lam`.
+    let (inv_nan, dinv_nan) =
+        eval_reaclib_inverse_term(&terms[0], 2.5, 0.0, f64::NAN, 1.0);
+    assert!(inv_nan.is_finite() && dinv_nan.is_finite() && dinv_nan > 0.0);
+    let (_, dinv_nzero) =
+        eval_reaclib_inverse_term(&terms[0], 2.5, 0.0, -0.0, 1.0);
+    assert_eq!(dinv_nzero, 0.0);
+    let (_, dinv_pinf) =
+        eval_reaclib_inverse_term(&terms[0], 2.5, 0.0, f64::INFINITY, 1.0);
+    assert!(dinv_pinf.is_finite());
+
+    // `screen5.o:0x9bc` (`maxsd 1e-99, z1*z2/z12`): `NaN`/`Inf/Inf` clamps to `1e-99`.
+    let (_, _, _, lzav_inf, _, _) =
+        screen5_init_az_info(16.0, f64::INFINITY, 16.0, f64::INFINITY);
+    let (_, _, _, lzav_nan, _, _) =
+        screen5_init_az_info(16.0, f64::NAN, 16.0, 8.0);
+    let exp_lzav = (5.0 / 3.0) * spyres_math::log(1.0e-99);
+    assert_eq!(lzav_inf.to_bits(), exp_lzav.to_bits());
+    assert_eq!(lzav_nan.to_bits(), exp_lzav.to_bits());
+
+    // `screen5.o:0x6a9/0x6bd`: `h12` = `NaN`/`+Inf` -> `exp(300)`, `-Inf`/`±0.0` -> `1.0`.
+    let sc_nan =
+        screen_extended(f64::NAN, 1.0e5, 8.0, 16.0, 64.0, 16.0, 8.0, 16.0, 8.0);
+    let sc_pinf = screen_extended(
+        1.0e9,
+        1.0e2,
+        8.0,
+        16.0,
+        f64::INFINITY,
+        16.0,
+        8.0,
+        16.0,
+        8.0,
+    );
+    let sc_ninf = screen_extended(
+        -1.0e-300, 1.0, 8.0, 16.0, -100.0, 16.0, 8.0, 16.0, 8.0,
+    );
+    let sc_nzero =
+        screen_extended(1.0e8, -0.0, 8.0, 16.0, 64.0, 16.0, 8.0, 16.0, 8.0);
+    let sc_pzero =
+        screen_extended(1.0e8, 0.0, 8.0, 16.0, 64.0, 16.0, 8.0, 16.0, 8.0);
+    let exp_300 = spyres_math::exp(300.0);
+    assert_eq!(sc_nan.scor.to_bits(), exp_300.to_bits());
+    assert_eq!(sc_pinf.scor.to_bits(), exp_300.to_bits());
+    assert_eq!(sc_ninf.scor.to_bits(), 1.0_f64.to_bits());
+    assert_eq!(sc_nzero.scor.to_bits(), 1.0_f64.to_bits());
+    assert_eq!(sc_pzero.scor.to_bits(), 1.0_f64.to_bits());
+    assert_eq!(sc_nzero.dscor_dd, f64::NEG_INFINITY);
+    assert_eq!(sc_pzero.dscor_dd, f64::INFINITY);
     for op in [6, 10, 21, 25, 28] {
         let (fr, _) = eval_analytic_rate(op, &tf_nan);
         assert!(fr.is_nan(), "op_code={op} swallowed NaN: {fr}");

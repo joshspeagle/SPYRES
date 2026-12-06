@@ -35,21 +35,28 @@ MESA_LIBS := -L$(MESA_DIR)/lib -lrates -leos -lchem -linterp_2d -lnum -lmtx -lin
 
 BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_rates_oracles
+EXT_BIN := $(BUILD_DIR)/gen_rates_extended_oracles
 OUT ?= mesa_26_4_1_rates_oracles.tsv
+EXT_OUT ?= mesa_26_4_1_rates_extended_oracles.tsv
 
 .PHONY: all generate run clean
 
-all: $(BIN)
+all: $(BIN) $(EXT_BIN)
 
 $(BIN): gen_rates_oracles.f90
 	@mkdir -p $(BUILD_DIR)
 	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_rates_oracles.f90 $(MESA_LIBS) -o $@
 
-generate: $(BIN)
+$(EXT_BIN): gen_rates_extended_oracles.f90
+	@mkdir -p $(BUILD_DIR)
+	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_rates_extended_oracles.f90 $(MESA_LIBS) -o $@
+
+generate: $(BIN) $(EXT_BIN)
 	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) "$(OUT)"
+	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(EXT_BIN) "$(EXT_OUT)"
 
 run: generate
 
 clean:
-	rm -f $(BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod
+	rm -f $(BIN) $(EXT_BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod
 	rmdir $(BUILD_DIR) 2>/dev/null || true

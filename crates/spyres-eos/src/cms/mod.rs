@@ -27,7 +27,19 @@ fn locate_cms_axis(
     min_val: f64,
     delta: f64,
     num_pts: usize,
-) -> (usize, f64, f64, f64) {
+) -> Result<(usize, f64, f64, f64), EosError> {
+    // Upstream `locate_logT`/`locate_logRho` (`eoscms_eval.f90:512-555`) derive
+    // integer cell indices from `(val - min_val)/delta + 1d-4`; reject only
+    // non-finite table axes/deltas at evaluation (`DECISIONS #43`, `#1242`)
+    // while keeping box-1 clamping on non-finite query inputs on valid axes (`#1161`).
+    if !min_val.is_finite() || !delta.is_finite() || delta <= 0.0 {
+        return Err(EosError::InvalidState {
+            context: "locate_cms_axis",
+            detail: format!(
+                "CMS grid axis min={min_val}, delta={delta} is non-finite or non-positive (#1242)"
+            ),
+        });
+    }
     let pos = (val_in - min_val) / delta + 0.0001;
     if !pos.is_finite()
         || pos < f64::from(i32::MIN)
@@ -35,23 +47,23 @@ fn locate_cms_axis(
     {
         let v0 = min_val;
         let v1 = v0 + delta;
-        return (1, v0, v0, v1);
+        return Ok((1, v0, v0, v1));
     }
     let idx_raw = (pos as isize) + 1;
     if idx_raw < 1 {
         let v0 = min_val;
         let v1 = v0 + delta;
-        (1, v0, v0, v1)
+        Ok((1, v0, v0, v1))
     } else if (idx_raw as usize) >= num_pts {
         let idx = num_pts - 1;
         let v0 = min_val + ((idx - 1) as f64) * delta;
         let v1 = v0 + delta;
-        (idx, v0, v1, v1)
+        Ok((idx, v0, v1, v1))
     } else {
         let idx = idx_raw as usize;
         let v0 = min_val + ((idx - 1) as f64) * delta;
         let v1 = v0 + delta;
-        (idx, v0, val_in, v1)
+        Ok((idx, v0, val_in, v1))
     }
 }
 
@@ -69,13 +81,13 @@ pub fn eval_cms_fixed_x(
     EosError,
 > {
     let (it, log_t0, my_log_t, log_t1) =
-        locate_cms_axis(log_t, c.log_t_min, c.delta_log_t, c.num_log_ts);
+        locate_cms_axis(log_t, c.log_t_min, c.delta_log_t, c.num_log_ts)?;
     let (irho, log_rho0, my_log_rho, log_rho1) = locate_cms_axis(
         log_rho,
         c.log_rho_min,
         c.delta_log_rho,
         c.num_log_rhos,
-    );
+    )?;
 
     let v_ij =
         c.get_vertex(it, irho)

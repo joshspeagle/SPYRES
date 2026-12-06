@@ -5,12 +5,13 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::LN10;
-use spyres_utils::is_bad;
+use spyres_math::str_to_double;
 
 use crate::tables_4d::spline::{
-    build_4d_slice_vertices, validate_4d_grid_header, EosDtXzTable,
-    NUM_EOS_TABLE_VALS,
+    build_4d_slice_vertices, build_cms_slice_vertices, validate_4d_grid_header,
+    validate_dense_vertices, EosDtXzTable, NUM_EOS_TABLE_VALS,
 };
 use crate::types::{
     EosError, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_DE_DRHO, I_DS_DRHO, I_DS_DT,
@@ -41,7 +42,11 @@ impl EosDtXzTable {
         raw_vars[I_DS_DT * ngrid + cell] = file_vals[8];
         raw_vars[I_DS_DRHO * ngrid + cell] = file_vals[9];
         raw_vars[I_MU * ngrid + cell] = file_vals[10];
-        raw_vars[I_LN_FREE_E * ngrid + cell] = file_vals[11].max(-4.0) * LN10;
+        // Upstream `eos/private/eosdt_load_tables.f90:521` (`max(-4d0, tbl2(jlogfree_e, i, j)) * ln10`,
+        // `eosdt_load_tables.o:0x1a2e` `maxsd %xmm3(-4.0), %xmm1(x)`, `DECISIONS #108`):
+        // returns `-4.0` when `x` is `NaN` or `<= -4.0`, and preserves `-0.0`.
+        let log_free_e = f_max_mesa(file_vals[11], -4.0);
+        raw_vars[I_LN_FREE_E * ngrid + cell] = log_free_e * LN10;
         raw_vars[I_GAMMA1 * ngrid + cell] = file_vals[12];
         raw_vars[I_GAMMA3 * ngrid + cell] = file_vals[13];
         raw_vars[I_ETA * ngrid + cell] = file_vals[15];
@@ -93,11 +98,31 @@ impl EosDtXzTable {
         })
     }
 
-    /// Reads a compact `FMDTRW01` raw binary slice (`eos_4d_raw/*.raw`) and fits its 16 bicubic splines.
-    pub fn from_raw_bin(path: &Path) -> Result<Self, EosError> {
+    #[allow(clippy::type_complexity)]
+    fn read_raw_bin_parts(
+        path: &Path,
+        context: &'static str,
+    ) -> Result<
+        (
+            String,
+            i32,
+            f64,
+            f64,
+            usize,
+            f64,
+            f64,
+            f64,
+            usize,
+            f64,
+            f64,
+            f64,
+            Vec<f64>,
+        ),
+        EosError,
+    > {
         let table_label = path.display().to_string();
         let err = |msg: String| EosError::TableIo {
-            context: "EosDtXzTable::from_raw_bin",
+            context,
             detail: format!("{table_label}: {msg}"),
         };
         let file = std::fs::File::open(path).map_err(|e| err(e.to_string()))?;
@@ -140,7 +165,7 @@ impl EosDtXzTable {
         let del_log_q = f64_at(76)?;
 
         let ngrid = validate_4d_grid_header(
-            "EosDtXzTable::from_raw_bin",
+            context,
             &table_label,
             x,
             z,
@@ -159,8 +184,6 @@ impl EosDtXzTable {
             reader
                 .read_exact(&mut row_bytes)
                 .map_err(|e| err(e.to_string()))?;
-            let iq = cell / num_log_ts;
-            let jt = cell % num_log_ts;
             let mut file_vals = [0.0_f64; NUM_EOS_TABLE_VALS];
             for (k, slot) in file_vals.iter_mut().enumerate() {
                 let s = k * 8;
@@ -168,13 +191,7 @@ impl EosDtXzTable {
                     row_bytes[s..s + 8].try_into().map_err(|_| {
                         err("short FMDTRW01 cell slice".to_string())
                     })?;
-                let val = f64::from_le_bytes(bytes);
-                if is_bad(val) {
-                    return Err(err(format!(
-                        "non-finite raw column {k} ({val}) at cell=({iq}, {jt})"
-                    )));
-                }
-                *slot = val;
+                *slot = f64::from_le_bytes(bytes);
             }
             Self::store_mapped_cell(&mut raw_vars, ngrid, cell, &file_vals);
         }
@@ -184,6 +201,41 @@ impl EosDtXzTable {
                 "unexpected trailing bytes after FMDTRW01 payload".to_string(),
             ));
         }
+
+        Ok((
+            table_label,
+            version,
+            x,
+            z,
+            num_log_ts,
+            log_t_min,
+            log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            log_q_max,
+            del_log_q,
+            raw_vars,
+        ))
+    }
+
+    /// Reads a compact `FMDTRW01` raw binary slice (`eos_4d_raw/*.raw`) and fits its 16 bicubic splines.
+    pub fn from_raw_bin(path: &Path) -> Result<Self, EosError> {
+        let (
+            table_label,
+            version,
+            x,
+            z,
+            num_log_ts,
+            log_t_min,
+            log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            log_q_max,
+            del_log_q,
+            raw_vars,
+        ) = Self::read_raw_bin_parts(path, "EosDtXzTable::from_raw_bin")?;
 
         Self::build_from_raw_vars(
             &table_label,
@@ -199,6 +251,50 @@ impl EosDtXzTable {
             log_q_max,
             del_log_q,
             &raw_vars,
+        )
+    }
+
+    /// Fits an `FMDTRW01` raw binary slice without `Check_XEoS_Interpolation_Data`
+    /// zeroing and verifies every fitted spline coefficient is finite (`#1195`).
+    #[doc(hidden)]
+    pub fn check_raw_bin_fits_strictly(path: &Path) -> Result<(), EosError> {
+        let (
+            table_label,
+            _version,
+            _x,
+            _z,
+            num_log_ts,
+            log_t_min,
+            _log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            _log_q_max,
+            del_log_q,
+            raw_vars,
+        ) = Self::read_raw_bin_parts(
+            path,
+            "EosDtXzTable::check_raw_bin_fits_strictly",
+        )?;
+        let log_qs: Vec<f64> = (0..num_log_qs)
+            .map(|iq| log_q_min + (iq as f64) * del_log_q)
+            .collect();
+        let log_ts: Vec<f64> = (0..num_log_ts)
+            .map(|jt| log_t_min + (jt as f64) * del_log_t)
+            .collect();
+        let dense = build_cms_slice_vertices(
+            "EosDtXzTable::check_raw_bin_fits_strictly",
+            &table_label,
+            &log_qs,
+            &log_ts,
+            &raw_vars,
+        )?;
+        validate_dense_vertices(
+            "EosDtXzTable::check_raw_bin_fits_strictly",
+            &table_label,
+            num_log_qs,
+            num_log_ts,
+            &dense,
         )
     }
 
@@ -231,7 +327,7 @@ impl EosDtXzTable {
         let hdr: Vec<f64> = header_vals_line
             .split_whitespace()
             .map(|t| {
-                t.parse::<f64>().map_err(|e| EosError::InvalidState {
+                str_to_double(t).map_err(|e| EosError::InvalidState {
                     context: "EosDtXzTable::from_ascii_reader",
                     detail: format!("invalid header float '{t}': {e}"),
                 })
@@ -294,28 +390,19 @@ impl EosDtXzTable {
                         detail: "empty data row".to_string(),
                     })?;
                 let mut file_vals = [0.0_f64; NUM_EOS_TABLE_VALS];
-                for (k, fv) in file_vals.iter_mut().enumerate() {
+                for fv in &mut file_vals {
                     let s =
                         toks.next().ok_or_else(|| EosError::InvalidState {
                             context: "EosDtXzTable::from_ascii_reader",
                             detail: "fewer than 16 EOS columns in row"
                                 .to_string(),
                         })?;
-                    let val = s.parse::<f64>().map_err(|e| {
+                    *fv = str_to_double(s).map_err(|e| {
                         EosError::InvalidState {
                             context: "EosDtXzTable::from_ascii_reader",
                             detail: format!("bad float '{s}': {e}"),
                         }
                     })?;
-                    if is_bad(val) {
-                        return Err(EosError::InvalidState {
-                            context: "EosDtXzTable::from_ascii_reader",
-                            detail: format!(
-                                "non-finite ASCII column {k} ({val}) in eosDT(X={x}, Z={z}) cell=({iq}, {jt})"
-                            ),
-                        });
-                    }
-                    *fv = val;
                 }
 
                 let cell = iq * num_log_ts + jt;
