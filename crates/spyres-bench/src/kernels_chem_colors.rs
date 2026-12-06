@@ -202,7 +202,10 @@ pub fn bench_ion_4d(
             )
             .expect("valid eval_ionization")
         },
-        |k| grid.eval_generic(z_vec[k], x_vec[k], lrho_vec[k], lt_vec[k]),
+        |k| {
+            grid.eval_generic(z_vec[k], x_vec[k], lrho_vec[k], lt_vec[k])
+                .expect("valid eval_generic")
+        },
     )
 }
 

@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 877 |
-| Claims verified | 849 |
-| Routines claimed | 696 |
-| Routines verified exact (0 ULP) | 579 |
+| Claims (test, reference, routine) | 897 |
+| Claims verified | 869 |
+| Routines claimed | 716 |
+| Routines verified exact (0 ULP) | 599 |
 | Routines verified at print precision only | 108 |
 | Routines not counted | 9 |
 | Not counted only because of `scope` or `precision` | 2 |
@@ -299,6 +299,26 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db` | exact |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_mkbipm_db` | exact |
+| `ionization/private/ion_tables_eval.f90::Do_ion_Interpolations` | exact |
+| `ionization/private/ion_tables_eval.f90::Get_ion_Results` | exact |
+| `ionization/private/ion_tables_eval.f90::Get_ion_XTable_Results` | exact |
+| `ionization/private/ion_tables_eval.f90::Get_ion_ZResults` | exact |
+| `ionization/private/ion_tables_eval.f90::Get_ion_ZResults::do_interp2` | exact |
+| `ionization/private/ion_tables_eval.f90::Get_ion_for_X` | exact |
+| `ionization/private/ion_tables_eval.f90::Locate_logQ` | exact |
+| `ionization/private/ion_tables_eval.f90::Locate_logT` | exact |
+| `ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames` | exact |
+| `ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames::setstr` | exact |
+| `ionization/private/ion_tables_load.f90::Make_ion_Interpolation_Data` | exact |
+| `ionization/private/mod_ionization.f90::charge_of_Fe56_in_He4` | exact |
+| `ionization/private/mod_ionization.f90::chi_effective` | exact |
+| `ionization/private/mod_ionization.f90::chi_info` | exact |
+| `ionization/private/mod_ionization.f90::create_interpolants` | exact |
+| `ionization/private/mod_ionization.f90::do_load` | exact |
+| `ionization/private/mod_ionization.f90::do_load::load_table_summary` | exact |
+| `ionization/private/mod_ionization.f90::do_load::openfile` | exact |
+| `ionization/public/ionization_lib.f90::eval_charge_of_Fe56_in_He4` | exact |
+| `ionization/public/ionization_lib.f90::eval_ionization` | exact |
 | `kap/private/condint.f90::do_electron_conduction` | exact |
 | `kap/private/kap_aesopus.f90::AESOPUS_get` | exact |
 | `kap/private/kap_eval.f90::Compton_Opacity` | exact |

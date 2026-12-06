@@ -63,6 +63,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         "chem/private/nuclide_set_mod.f90",
         "chem/public/chem_def.f90",
         "chem/public/chem_lib.f90",
+        "ionization/private/ion_tables_eval.f90",
         "star/private/diffusion.f90",
         "star/private/diffusion_support.f90",
         "star/private/hydro_alpha_rti_eqns.f90",
