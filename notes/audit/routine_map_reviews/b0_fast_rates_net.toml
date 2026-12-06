@@ -1,0 +1,20 @@
+# Independent review record for B0-fast-rates-net (`DECISIONS #79`; format in README.md).
+schema_version = 1
+lane = "B0-fast-rates-net"
+proposal = "B0-fast-rates-net (#1100)"
+reviewed_commit = "31701ea1"
+review = "notes/audit/routine_map_reviews/b0_fast_rates_net.md"
+seed = 20261206
+sample_full = 22
+sample_partial = 40
+over_claims = 2
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+rates_sample_full = 19
+rates_sample_non_full = 40
+rates_over_claims = 2
+net_sample_full = 3
+net_sample_non_full = 43
+net_over_claims = 0
+files = []
