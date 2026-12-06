@@ -147,3 +147,88 @@ fn convert_and_unconvert_keep_value_and_structure_partials() {
     assert_eq!(DualOrder1::<2>::unconvert(lifted), s);
     assert_eq!(f64::unconvert(3.5_f64.convert()), 3.5);
 }
+
+#[test]
+fn max_and_min_finite_and_tie_derivatives_match_heaviside() {
+    let x = var(2.0, 3.0, -5.0, 7.0);
+    let y = var(1.0, -11.0, 13.0, -17.0);
+    let x_tie = var(2.0, -11.0, 13.0, -17.0);
+
+    // Distinct finite operands select the winning branch with zeroed loser.
+    assert_eq!(x.max(y), var(2.0, 3.0, -5.0, 7.0));
+    assert_eq!(y.max(x), var(2.0, 3.0, -5.0, 7.0));
+    assert_eq!(x.min(y), var(1.0, -11.0, 13.0, -17.0));
+    assert_eq!(y.min(x), var(1.0, -11.0, 13.0, -17.0));
+
+    // Scalar-left/right sign check: max_real_self uses +Heaviside(x - z),
+    // min_real_self uses +Heaviside(-x + z).
+    assert_eq!(x.max_scalar(1.0), x);
+    assert_eq!(x.max_scalar(3.0), var(3.0, 0.0, -0.0, 0.0));
+    assert_eq!(D::max_real_self(1.0, x), x);
+    assert_eq!(D::max_real_self(3.0, x), var(3.0, 0.0, -0.0, 0.0));
+    assert_eq!(x.min_scalar(3.0), x);
+    assert_eq!(x.min_scalar(1.0), var(1.0, 0.0, -0.0, 0.0));
+    assert_eq!(D::min_real_self(3.0, x), x);
+    assert_eq!(D::min_real_self(1.0, x), var(1.0, 0.0, -0.0, 0.0));
+
+    // Finite ties weight both branches by Heaviside(0.0) = 0.5.
+    let half_x = var(2.0, 1.5, -2.5, 3.5);
+    let tie_both = var(2.0, -4.0, 4.0, -5.0);
+    assert_eq!(x.max(x_tie), tie_both);
+    assert_eq!(x.min(x_tie), tie_both);
+    assert_eq!(x.max_scalar(2.0), half_x);
+    assert_eq!(D::max_real_self(2.0, x), half_x);
+    assert_eq!(x.min_scalar(2.0), half_x);
+    assert_eq!(D::min_real_self(2.0, x), half_x);
+
+    // Equal-sign infinities yield Inf - Inf = NaN -> Heaviside(NaN) = 1.0.
+    let inf_x = var(f64::INFINITY, 1.5, -2.5, 3.5);
+    let inf_y = var(f64::INFINITY, -4.5, 5.5, -6.5);
+    let inf_sum = var(f64::INFINITY, -3.0, 3.0, -3.0);
+    assert_eq!(inf_x.max(inf_y), inf_sum);
+    assert_eq!(inf_x.min(inf_y), inf_sum);
+    assert_eq!(inf_x.max_scalar(f64::INFINITY), inf_x);
+    assert_eq!(D::min_real_self(f64::INFINITY, inf_x), inf_x);
+}
+
+#[test]
+fn max_and_min_preserve_mesa_nan_signed_zero_and_minsd_swap() {
+    let n0 = var(-0.0, 1.5, -2.5, 3.5);
+    let p0 = var(0.0, -4.5, 5.5, -6.5);
+
+    // max uses (x.val, rhs); min swaps to (rhs, x.val) per DECISIONS #108.
+    assert_eq!(n0.max(p0).val.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(p0.max(n0).val.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(n0.min(p0).val.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(p0.min(n0).val.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(n0.min_scalar(0.0).val.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(p0.min_scalar(-0.0).val.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(D::min_real_self(-0.0, p0).val.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        D::min_real_self(0.0, n0).val.to_bits(),
+        (-0.0_f64).to_bits()
+    );
+
+    let qnan1 = f64::from_bits(0x7FF8_0000_0000_0001);
+    let qnan2 = f64::from_bits(0xFFF8_0000_0000_0002);
+    let nan1 = var(qnan1, 1.5, -2.5, 3.5);
+    let nan2 = var(qnan2, -4.5, 5.5, -6.5);
+    let two = var(2.0, -4.5, 5.5, -6.5);
+
+    assert_eq!(nan1.max(two).val.to_bits(), 2.0_f64.to_bits());
+    assert_eq!(two.max(nan1).val.to_bits(), qnan1.to_bits());
+    assert_eq!(nan1.max(nan2).val.to_bits(), qnan2.to_bits());
+    assert_eq!(D::max_real_self(qnan1, two).val.to_bits(), qnan1.to_bits());
+    assert_eq!(D::max_real_self(2.0, nan1).val.to_bits(), 2.0_f64.to_bits());
+
+    assert_eq!(nan1.min(two).val.to_bits(), qnan1.to_bits());
+    assert_eq!(two.min(nan1).val.to_bits(), 2.0_f64.to_bits());
+    assert_eq!(nan1.min(nan2).val.to_bits(), qnan1.to_bits());
+    assert_eq!(nan1.min_scalar(2.0).val.to_bits(), qnan1.to_bits());
+    assert_eq!(two.min_scalar(qnan1).val.to_bits(), 2.0_f64.to_bits());
+    assert_eq!(
+        D::min_real_self(qnan1, two).val.to_bits(),
+        2.0_f64.to_bits()
+    );
+    assert_eq!(D::min_real_self(2.0, nan1).val.to_bits(), qnan1.to_bits());
+}
