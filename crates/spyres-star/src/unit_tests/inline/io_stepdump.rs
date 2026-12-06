@@ -153,3 +153,102 @@ fn test_named_mask_emits_each_solver_header_once_per_stage() {
     seen = [1_u8, 2, 1, 2].map(|k| should_emit_names(&mut mask, 0, k));
     assert_eq!(seen, [true, true, false, false]);
 }
+
+struct TempStepdumpGuard {
+    path: std::path::PathBuf,
+}
+
+impl TempStepdumpGuard {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "spyres_io_stepdump_{tag}_{}.tmp",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        Self { path }
+    }
+}
+
+impl Drop for TempStepdumpGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn dump_state(
+    guard: &TempStepdumpGuard,
+    first: Option<usize>,
+    stage_sel: usize,
+    run_count: usize,
+    nmax: usize,
+) -> DumpState {
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&guard.path)
+        .expect("open temp stepdump");
+    let mut sel = selector(first, 1, stage_sel);
+    sel.run_count = run_count;
+    DumpState {
+        file,
+        nmax,
+        sel,
+        nseen: [0; MAX_IDS],
+        last_model: [None; MAX_IDS],
+        named_mask: [0; MAX_IDS],
+        finished: [false; MAX_IDS],
+        done: false,
+    }
+}
+
+#[test]
+fn test_stage_dump_complete_for_selected_stage() {
+    let guard = TempStepdumpGuard::new("sel_stage");
+    let mut st = dump_state(&guard, Some(50), 2, 1, 3);
+    assert!(!st.is_stage_dump_complete());
+    st.sel.run_count = 2;
+    assert!(st.is_stage_dump_complete());
+}
+
+#[test]
+fn test_stage_dump_complete_for_unselected_start_of_run_dump() {
+    let guard = TempStepdumpGuard::new("start_of_run");
+    let mut st = dump_state(&guard, None, 0, 1, 3);
+    assert!(!st.is_stage_dump_complete());
+
+    // Partial star recording keeps later stages open.
+    st.nseen[0] = 2;
+    assert!(!st.is_stage_dump_complete());
+
+    // Single star reaching nmax closes even before `done` is written.
+    st.nseen[0] = 3;
+    assert!(st.is_stage_dump_complete());
+
+    // Multi-star waits until every recorded star reaches nmax.
+    st.nseen[1] = 2;
+    assert!(!st.is_stage_dump_complete());
+    st.nseen[1] = 3;
+    assert!(st.is_stage_dump_complete());
+
+    // Once `done` is recorded, completion holds regardless of counts.
+    st.nseen = [0; MAX_IDS];
+    st.done = true;
+    assert!(st.is_stage_dump_complete());
+}
+
+#[test]
+fn test_stage_dump_complete_stays_false_for_unselected_first_window() {
+    let guard = TempStepdumpGuard::new("first_window");
+    let mut st = dump_state(&guard, Some(70), 0, 1, 3);
+    st.nseen[0] = 3;
+    st.done = true;
+    assert!(!st.is_stage_dump_complete());
+}
+
+#[test]
+fn test_stage_dump_complete_returns_false_when_stepdump_is_unset() {
+    if std::env::var_os("SPYRES_STEPDUMP").is_none() {
+        assert!(!stage_dump_complete());
+    }
+}

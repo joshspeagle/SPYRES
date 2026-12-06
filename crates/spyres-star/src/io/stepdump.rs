@@ -19,9 +19,9 @@
 //! (1-based, default every stage) dumps only the S-th stage that reaches the
 //! solver: each `./rn` stage is a separate MESA process, and the overlay
 //! counts the processes that write a `RUN` record. Callers mark a stage boundary with
-//! [`begin_stage`]; [`stop_after_window`] and [`selected_stage_ended`] tell
-//! the driver nothing later is dumped. Without a stage selector the counters
-//! run over the whole trace, as before.
+//! [`begin_stage`]; [`stop_after_window`], [`selected_stage_ended`], and
+//! [`stage_dump_complete`] tell the driver nothing later is dumped. Without a
+//! stage selector the counters run over the whole trace, as before.
 //!
 //! A `RESTART id model previous stage` record (SPYRES only; the comparison
 //! skips it) is written whenever a star's model number drops within one
@@ -109,6 +109,12 @@ impl Selector {
         model >= self.first_model
     }
 
+    /// Returns `true` when `SPYRES_STEPDUMP_STAGE` is set and the current
+    /// stage has reached or passed that stage.
+    fn selected_stage_ended(&self) -> bool {
+        self.stage_sel > 0 && self.run_count >= self.stage_sel
+    }
+
     /// Forgets the model history of every star (a new process).
     fn reset_models(&mut self) {
         self.prev_model = [None; MAX_IDS];
@@ -154,6 +160,28 @@ struct DumpState {
     /// repeat the last dumped model number.
     finished: [bool; MAX_IDS],
     done: bool,
+}
+
+impl DumpState {
+    fn all_recorded_stars_complete(&self) -> bool {
+        let mut any_recorded = false;
+        for &n in &self.nseen {
+            if n > 0 {
+                any_recorded = true;
+                if n < self.nmax {
+                    return false;
+                }
+            }
+        }
+        any_recorded
+    }
+
+    fn is_stage_dump_complete(&self) -> bool {
+        self.sel.selected_stage_ended()
+            || (self.sel.stage_sel == 0
+                && !self.sel.first_set
+                && (self.done || self.all_recorded_stars_complete()))
+    }
 }
 
 static DUMP: OnceLock<Option<Mutex<DumpState>>> = OnceLock::new();
@@ -251,7 +279,18 @@ pub fn stop_after_window() -> bool {
 pub fn selected_stage_ended() -> bool {
     let Some(mtx) = dump() else { return false };
     let Ok(st) = mtx.lock() else { return false };
-    st.sel.stage_sel > 0 && st.sel.run_count >= st.sel.stage_sel
+    st.sel.selected_stage_ended()
+}
+
+/// Returns `true` when the active step dump needs no later `./rn` stages:
+/// either [`selected_stage_ended`] is `true`, or an unselected start-of-run
+/// dump (`stage_sel == 0 && !first_set`) has already closed (`done`) or
+/// recorded at least `nmax` models for every recorded star.
+#[must_use]
+pub fn stage_dump_complete() -> bool {
+    let Some(mtx) = dump() else { return false };
+    let Ok(st) = mtx.lock() else { return false };
+    st.is_stage_dump_complete()
 }
 
 /// Returns `true` when `SPYRES_STEPDUMP` is set, so callers can skip
