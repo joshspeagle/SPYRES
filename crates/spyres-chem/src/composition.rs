@@ -170,22 +170,20 @@ pub fn eval_composition_moments_generic<T: ChemScalar>(
     let zero = T::from_f64(0.0);
     let one = T::from_f64(1.0);
     if n == 0 {
-        // Prevent LLVM loop-unswitching from constant-folding `0.0 / 0.0` to
-        // canonical `+NaN` (`0x7FF8...`), preserving runtime `divsd` NaN bits
-        // (`0xFFF8000000000000` matching `chem_lib.f90:203-216`, `#1151`, `#1260`).
-        let sumx_rt = T::from_f64(std::hint::black_box(0.0));
-        let sumy_rt = T::from_f64(std::hint::black_box(0.0));
-        let abar = sumx_rt / sumy_rt;
-        let zbar = sumx_rt * abar;
+        // Reference-build x86_64 `divsd 0.0, 0.0` default NaN bits (`chem_lib.o:0x2052`
+        // `<__chem_lib_MOD_get_composition_info+0x9e2>`, propagated via `mulsd`/`divsd` at
+        // `0x207f`/`0x209f`; `chem/public/chem_lib.f90:203-216`, `DECISIONS #108`, `#1151`, `#1260`).
+        // Written explicitly so `x86_64` and `aarch64` produce identical bits (`0xFFF8...`).
+        let nan_mesa = T::from_f64(f64::from_bits(0xFFF8_0000_0000_0000));
         return CompositionMoments {
             xh: zero,
             xhe: zero,
             xz: one,
-            abar,
-            zbar,
-            z2bar: sumx_rt * abar,
-            z53bar: sumx_rt * abar,
-            ye: zbar / abar,
+            abar: nan_mesa,
+            zbar: nan_mesa,
+            z2bar: nan_mesa,
+            z53bar: nan_mesa,
+            ye: nan_mesa,
             mass_correction: zero,
             sumx: zero,
         };
