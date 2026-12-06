@@ -46,7 +46,7 @@ const NINF_BITS: u64 = 0xFFF0_0000_0000_0000;
 const NEG_ZERO_BITS: u64 = 0x8000_0000_0000_0000;
 
 /// High-precision parsec value matching `10 * 3.0856775814913673e18` in
-/// `gen_colors_oracles.f90:157`.
+/// `benchmarks/fortran_mesa/colors_oracles/gen_colors_oracles.f90` (line 157).
 const D_10PC_ORACLE: f64 = 10.0 * 3.085_677_581_491_367_3e18;
 
 #[derive(Debug, Clone)]
