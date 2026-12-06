@@ -72,9 +72,10 @@ pub use composition::{
 pub use elements::{
     category_id, category_name, chem_get_element_id, element_long_name,
     element_main_iso_name, element_name, generate_long_nuclide_names,
-    generate_nuclide_names, get_partition_fcn_indx, CATEGORY_NAME,
-    EL_LONG_NAME, EL_NAME, MAIN_ISO_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES,
-    NUM_CHEM_ELEMENTS, T_PART,
+    generate_nuclide_names, generate_nuclide_names_fortran,
+    get_partition_fcn_indx, rates_category_id, CATEGORY_NAME, EL_LONG_NAME,
+    EL_NAME, MAIN_ISO_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES, NUM_CHEM_ELEMENTS,
+    T_PART,
 };
 pub use nuclides::{
     builtin_nuclide_rows, generate_nuclide_set, get_nuclide_index_in_set,
@@ -82,12 +83,13 @@ pub use nuclides::{
 };
 pub use solar_ag89::{
     ag89_yesol, ag89_zsol, chem_get_solar, chem_xsol, get_stable_mass_frac,
-    lodders03_element_atom_percent,
+    lodders03_element_atom_percent, Lodders03Entry, Lodders03Table,
 };
 pub use solar_ag89_data::{Ag89Row, AG89_TABLE, SOLSIZ};
 pub use solar_scales::{
-    chem_m_div_h, element_atomic_weights, solar_cno_fraction,
-    solar_element_zfrac, SolarScale,
+    chem_m_div_h, chem_m_div_h_by_id, element_atomic_weights,
+    solar_cno_fraction, solar_element_zfrac, try_element_atomic_weights,
+    try_solar_cno_fraction, try_solar_element_zfrac, SolarScale,
 };
 
 /// Errors returned by [`spyres_chem`](crate) routines.

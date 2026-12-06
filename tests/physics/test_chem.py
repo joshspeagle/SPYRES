@@ -16,6 +16,9 @@ Validates `spyres.chem` against:
 
 from __future__ import annotations
 
+import struct
+from pathlib import Path
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -361,3 +364,80 @@ def test_category_partition_and_decay_utilities() -> None:
         chem.get_composition_info_zones(
             ["c12", "fe56"], np.ones((4, 3), dtype=np.float64)
         )
+
+
+def test_mesa_26_4_1_chem_oracles_match_zero_ulp() -> None:
+    """Verify Rust/Python chem bindings against MESA 26.4.1 `libchem.a` TSV."""
+    oracles_path = (
+        Path(__file__).resolve().parents[2]
+        / "benchmarks"
+        / "fortran_mesa"
+        / "chem_oracles"
+        / "mesa_26_4_1_chem_oracles.tsv"
+    )
+    rows = [
+        line.split("\t")
+        for line in oracles_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+        and not line.startswith("#")
+        and not line.startswith("category\t")
+    ]
+    assert len(rows) > 2500
+
+    with spyres.numerics_mode_context("strict"):
+        # Case-sensitive trailing-space lookup semantics (`utils_dict.f90:101`)
+        assert chem.chem_get_element_id(" he ") == -1
+        assert chem.chem_get_element_id("he  ") == 2
+        assert chem.chem_get_element_id("FE") == -1
+        assert chem.category_id("  pnhe4 ") == 0
+        assert chem.category_id("pnhe4  ") == 20
+        assert chem.category_id("pp              X") == 1
+        assert chem.chem_get_solar(" d ") is None
+        assert chem.chem_get_solar("d  ") == chem.chem_get_solar("h2")
+        assert chem.lodders03_element_atom_percent(" fe56") == 0.0
+        assert chem.lodders03_element_atom_percent("fe56  ") == 91.754
+
+        # `chem_m_div_h` IEEE propagation & `get_stable_mass_frac` zero-sum NaN
+        assert chem.chem_m_div_h(0.7, 0.0, "GS98") == -np.inf
+        assert np.isnan(chem.chem_m_div_h(-0.1, 0.02, "GS98"))
+        zero_decay = chem.get_stable_mass_frac([26], [56], [0.0])
+        assert all(np.isnan(v) for v in zero_decay)
+
+        # Spot-check 0-ULP bit equality against `mesa_26_4_1_chem_oracles.tsv`
+        for cat_name, cid, a1, a2, int_s, _str_val, hex_s, _dec in rows:
+            if cat_name == "solar_zfrac" and a1 == "6":
+                got = float(chem.solar_element_zfrac(cid)[5])
+                got_bits = struct.unpack(">Q", struct.pack(">d", got))[0]
+                assert got_bits == int(hex_s, 16)
+            elif cat_name == "m_div_h_edge" and cid == "gs98_z_zero":
+                x_v = struct.unpack(">d", int(a1, 16).to_bytes(8, "big"))[0]
+                z_v = struct.unpack(">d", int(a2, 16).to_bytes(8, "big"))[0]
+                got = chem.chem_m_div_h(x_v, z_v, "GS98")
+                got_bits = struct.unpack(">Q", struct.pack(">d", got))[0]
+                assert got_bits == int(hex_s, 16)
+            elif cat_name == "composition" and cid == "empty_num_isos_0":
+                moments, _, _, _ = _rust.py_chem_get_composition_info(
+                    [], [], True
+                )
+                field_idx = {
+                    "xh": 0,
+                    "xhe": 1,
+                    "xz": 2,
+                    "abar": 3,
+                    "zbar": 4,
+                    "z2bar": 5,
+                    "z53bar": 6,
+                    "ye": 7,
+                    "mass_correction": 8,
+                    "sumx": 9,
+                }[a1]
+                got = moments[field_idx]
+                exp = struct.unpack(">d", int(hex_s, 16).to_bytes(8, "big"))[0]
+                if np.isnan(exp):
+                    assert np.isnan(got)
+                else:
+                    got_bits = struct.unpack(">Q", struct.pack(">d", got))[0]
+                    assert got_bits == int(hex_s, 16)
+            elif cat_name == "lookup_iso" and cid == "get_nuclide_index":
+                expected = None if int(int_s) < 0 else int(int_s)
+                assert _rust.py_chem_get_nuclide_index(a1) == expected

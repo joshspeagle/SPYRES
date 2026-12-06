@@ -115,20 +115,17 @@ pub struct SpeciesProps {
 impl SpeciesProps {
     /// Extract [`SpeciesProps`] for a slice of 1-based `chem_ids`.
     ///
+    /// Empty `chem_ids` succeeds (`num_isos == 0`), matching `get_composition_info`
+    /// in `chem/public/chem_lib.f90:164-243`.
+    ///
     /// # Errors
-    /// Returns [`ChemError::InvalidInput`] if `chem_ids` is empty or any ID
-    /// is missing from `catalog`.
+    /// Returns [`ChemError::InvalidInput`] if any ID in `chem_ids` is missing
+    /// from `catalog`.
     #[allow(clippy::cast_precision_loss)]
     pub fn from_catalog(
         catalog: &NuclideCatalog,
         chem_ids: &[usize],
     ) -> Result<Self, ChemError> {
-        if chem_ids.is_empty() {
-            return Err(ChemError::InvalidInput {
-                context: "SpeciesProps::from_catalog",
-                detail: "chem_ids must not be empty".to_string(),
-            });
-        }
         let n = chem_ids.len();
         let mut z_int = Vec::with_capacity(n);
         let mut z = Vec::with_capacity(n);
@@ -273,29 +270,37 @@ pub fn get_composition_info_from_props(
 }
 
 /// Compute composition moments and optional analytical partial derivatives
-/// (`get_composition_info` in `chem_lib.f90`).
+/// (`get_composition_info` in `chem/public/chem_lib.f90:164-243`).
+///
+/// Accepts `chem_ids.is_empty()` (`num_isos == 0` -> `xz = 1.0`, `abar`/`zbar`/
+/// `z2bar`/`z53bar`/`ye = NaN`) and longer `x` buffers using prefix
+/// `x[..chem_ids.len()]`.
 ///
 /// # Errors
-/// Returns [`ChemError::InvalidInput`] if `chem_ids` is empty, `x.len() !=
-/// chem_ids.len()`, or any `chem_id` is unknown.
+/// Returns [`ChemError::InvalidInput`] if `x.len() < chem_ids.len()` (OOB
+/// guard per `DECISIONS #43`) or any `chem_id` is unknown.
 pub fn get_composition_info(
     catalog: &NuclideCatalog,
     chem_ids: &[usize],
     x: &[f64],
     skip_partials: bool,
 ) -> Result<CompositionResult, ChemError> {
-    if x.len() != chem_ids.len() {
+    if x.len() < chem_ids.len() {
         return Err(ChemError::InvalidInput {
             context: "get_composition_info",
             detail: format!(
-                "x length ({}) != chem_ids length ({})",
+                "x length ({}) < chem_ids length ({})",
                 x.len(),
                 chem_ids.len()
             ),
         });
     }
     let props = SpeciesProps::from_catalog(catalog, chem_ids)?;
-    Ok(get_composition_info_from_props(&props, x, skip_partials))
+    Ok(get_composition_info_from_props(
+        &props,
+        &x[..chem_ids.len()],
+        skip_partials,
+    ))
 }
 
 /// Evaluate `get_composition_info` across `n_zones` stellar zones (`x_zones`
@@ -324,6 +329,13 @@ pub fn get_composition_info_zones(
         });
     }
     let props = SpeciesProps::from_catalog(catalog, chem_ids)?;
+    if n_species == 0 {
+        return Ok((0..n_zones)
+            .map(|_| {
+                get_composition_info_from_props(&props, &[], skip_partials)
+            })
+            .collect());
+    }
     if n_zones >= PARALLEL_ZONE_THRESHOLD {
         Ok(x_zones
             .par_chunks_exact(n_species)

@@ -51,19 +51,42 @@ fn parse_iso_token<T: FromStr>(
     })
 }
 
-/// Parse a finite Fortran/IEEE-754 float from `isotopes.data` (`str_to_double`).
+/// Length of MESA fixed-width isotope names (`iso_name_length` in
+/// `chem/public/chem_def.f90:67`).
+const ISO_NAME_LEN: usize = 8;
+
+/// Format a string as an 8-character fixed-width Fortran `character(len=8)`
+/// buffer (truncate to 8 characters or right-pad with spaces).
+fn to_fortran_char8(s: &str) -> String {
+    let mut out = String::with_capacity(ISO_NAME_LEN);
+    for ch in s.chars().take(ISO_NAME_LEN) {
+        out.push(ch);
+    }
+    while out.chars().count() < ISO_NAME_LEN {
+        out.push(' ');
+    }
+    out
+}
+
+/// Apply Fortran `adjustl` to an 8-character string: strip leading ASCII spaces
+/// and right-pad with spaces to `ISO_NAME_LEN` (`nuclide_set_mod.f90:37,107`).
+fn adjustl_char8(char8: &str) -> String {
+    let shifted = char8.trim_start_matches(' ');
+    to_fortran_char8(shifted)
+}
+
+/// Parse an IEEE-754 or Fortran `D`-exponent float from `isotopes.data`,
+/// accepting `NaN`/`Inf` identically to `str_to_double`
+/// (`math/private/math_io.f90`).
 fn parse_iso_double(
     tok: &str,
     field: &str,
     idx: usize,
 ) -> Result<f64, ChemError> {
-    str_to_double(tok)
-        .ok()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| ChemError::TableParse {
-            path: "isotopes.data".to_string(),
-            detail: format!("invalid {field} at nuclide {}", idx + 1),
-        })
+    str_to_double(tok).map_err(|_| ChemError::TableParse {
+        path: "isotopes.data".to_string(),
+        detail: format!("invalid {field} at nuclide {}", idx + 1),
+    })
 }
 
 /// Parse an optional `-N` isomeric state (`0..=99`), failing loudly on invalid
@@ -121,18 +144,22 @@ fn parse_isotopes_record(
     chunk: &[&str; 4],
     idx: usize,
 ) -> Result<RawNuclide, ChemError> {
-    let hdr: Vec<&str> = chunk[0].split_whitespace().collect();
+    let hdr: Vec<&str> = chunk[0]
+        .split(' ')
+        .filter(|tok| !tok.is_empty())
+        .take(6)
+        .collect();
     let [name_tok, w_tok, z_s, n_s, sp_s, mx_s] = hdr.as_slice() else {
         return Err(ChemError::TableParse {
             path: "isotopes.data".to_string(),
             detail: format!(
-                "expected 6 columns at nuclide {}, found {}",
+                "expected at least 6 columns at nuclide {}, found {}",
                 idx + 1,
                 hdr.len()
             ),
         });
     };
-    let name = (*name_tok).to_string();
+    let name: String = name_tok.chars().take(ISO_NAME_LEN).collect();
     let _w_tab = parse_iso_double(w_tok, "W", idx)?;
     let z: usize = parse_iso_token(z_s, "Z", idx)?;
     let n: usize = parse_iso_token(n_s, "N", idx)?;
@@ -150,12 +177,11 @@ fn parse_isotopes_record(
                     k + 1
                 ),
             })?;
-        if vec.len() != 8 || !vec.iter().all(|v| v.is_finite()) {
+        if vec.len() != 8 {
             return Err(ChemError::TableParse {
                 path: "isotopes.data".to_string(),
                 detail: format!(
-                    "expected 8 finite pfcn values at nuclide {} row {}, \
-                     found {}",
+                    "expected 8 pfcn values at nuclide {} row {}, found {}",
                     idx + 1,
                     k + 1,
                     vec.len()
@@ -364,7 +390,7 @@ impl NuclideCatalog {
                 del_mn,
             );
             by_id.insert(cid, pos);
-            by_name.insert(name.to_ascii_lowercase(), pos);
+            by_name.insert(name.clone(), pos);
             entries.push(entry);
         }
         let element_n_bounds = compute_element_n_bounds(&entries);
@@ -435,7 +461,7 @@ impl NuclideCatalog {
         let mut by_name = HashMap::with_capacity(raw_list.len());
         for (pos, raw) in raw_list.into_iter().enumerate() {
             by_id.insert(raw.cid, pos);
-            by_name.insert(raw.name.to_ascii_lowercase(), pos);
+            by_name.insert(raw.name.clone(), pos);
             entries.push(NuclideEntry::from_raw(
                 raw.cid, raw.name, raw.z, raw.n, raw.spin, raw.mex, raw.isom,
                 raw.pfcn, del_mp, del_mn,
@@ -486,16 +512,15 @@ impl NuclideCatalog {
         self.by_id.get(&chem_id).map(|&pos| &self.entries[pos])
     }
 
-    /// Look up a [`NuclideEntry`] by its trimmed isotope name.
+    /// Look up a [`NuclideEntry`] by its exact-case isotope name, trimming
+    /// trailing spaces only (`integer_dict_lookup` in
+    /// `utils/private/utils_dict.f90:101-141,487-520`, `get_nuclide_index` in
+    /// `chem/public/chem_def.f90:2073-2085`, `chem_get_iso_id` in
+    /// `chem/public/chem_lib.f90:467-471`).
     #[must_use]
     pub fn get_by_name(&self, name: &str) -> Option<&NuclideEntry> {
-        let trimmed = name.trim();
-        let pos = if trimmed.bytes().all(|b| !b.is_ascii_uppercase()) {
-            self.by_name.get(trimmed).copied()
-        } else {
-            self.by_name.get(&trimmed.to_ascii_lowercase()).copied()
-        };
-        pos.map(|idx| &self.entries[idx])
+        let key = name.trim_end_matches(' ');
+        self.by_name.get(key).map(|&idx| &self.entries[idx])
     }
 
     /// Return the resolved proton (`Z = 1, N = 0`) atomic mass excess
@@ -519,7 +544,9 @@ impl NuclideCatalog {
         self.lookup_zn_isomeric_state(z, n, 0)
     }
 
-    /// Look up the 1-based `chem_id` by `(Z, N, isomeric_state)`.
+    /// Look up the 1-based `chem_id` by `(Z, N, isomeric_state)`, stopping after
+    /// the first contiguous `(Z, N)` block identically to
+    /// `lookup_ZN_isomeric_state` (`chem/public/chem_lib.f90:480-500`).
     #[must_use]
     pub fn lookup_zn_isomeric_state(
         &self,
@@ -527,12 +554,24 @@ impl NuclideCatalog {
         n: usize,
         isomeric_state: u8,
     ) -> Option<usize> {
-        self.entries
-            .iter()
-            .find(|e| {
-                e.z == z && e.n == n && e.isomeric_state == isomeric_state
-            })
-            .map(|e| e.chem_id)
+        let mut iter = self.entries.iter();
+        while let Some(e) = iter.next() {
+            if e.z == z && e.n == n {
+                if e.isomeric_state == isomeric_state {
+                    return Some(e.chem_id);
+                }
+                for next in iter {
+                    if next.z != z || next.n != n {
+                        return None;
+                    }
+                    if next.isomeric_state == isomeric_state {
+                        return Some(next.chem_id);
+                    }
+                }
+                return None;
+            }
+        }
+        None
     }
 
     /// Return the minimum neutron number $N$ in the catalog for `z`, or
@@ -661,40 +700,103 @@ pub struct NuclideSetEntry {
 /// Construct and sort a nuclide subset lookup table preserving 1-based input
 /// ranks (`generate_nuclide_set` in `chem/public/chem_lib.f90:120-128` and
 /// `sort_nuclide_set` in `chem/private/nuclide_set_mod.f90:63-110`).
+///
+/// Matches Fortran `character(len=iso_name_length)` truncation (`8` chars) and
+/// unstable Numerical Recipes heapsort under `adjustl` key ordering.
 #[must_use]
 pub fn generate_nuclide_set(names: &[&str]) -> Vec<NuclideSetEntry> {
     let mut set: Vec<NuclideSetEntry> = names
         .iter()
         .enumerate()
         .map(|(i, &name)| NuclideSetEntry {
-            nuclide: name.trim().to_string(),
+            nuclide: to_fortran_char8(name),
             rank: i + 1,
         })
         .collect();
-    set.sort_by(|a, b| a.nuclide.cmp(&b.nuclide));
-    set
+    let n = set.len();
+    if n < 2 {
+        return set;
+    }
+    let compare_lt = |a: &NuclideSetEntry, b: &NuclideSetEntry| -> bool {
+        adjustl_char8(&a.nuclide) < adjustl_char8(&b.nuclide)
+    };
+    let mut l = n / 2 + 1;
+    let mut ir = n;
+    loop {
+        let ts = if l > 1 {
+            l -= 1;
+            set[l - 1].clone()
+        } else {
+            let saved = set[ir - 1].clone();
+            set[ir - 1] = set[0].clone();
+            ir -= 1;
+            if ir == 1 {
+                set[0] = saved;
+                return set;
+            }
+            saved
+        };
+        let mut i = l;
+        let mut j = l + l;
+        while j <= ir {
+            if j < ir && compare_lt(&set[j - 1], &set[j]) {
+                j += 1;
+            }
+            if compare_lt(&ts, &set[j - 1]) {
+                set[i - 1] = set[j - 1].clone();
+                i = j;
+                j += j;
+            } else {
+                j = ir + 1;
+            }
+        }
+        set[i - 1] = ts;
+    }
 }
 
 /// Binary-search a sorted [`NuclideSetEntry`] slice for `nuclei` and return its
 /// 1-based rank, or `None` if absent (`get_nuclide_index_in_set` in
 /// `chem/public/chem_lib.f90:108-117` and `nuclide_set_mod.f90:29-60`).
+///
+/// Enforces 8-character truncation, `adjustl` comparison, and `max_cycles = 20`
+/// while guarding empty sets safely (`DECISIONS #43`).
 #[must_use]
 pub fn get_nuclide_index_in_set(
     nuclei: &str,
     set: &[NuclideSetEntry],
 ) -> Option<usize> {
+    const MAX_CYCLES: usize = 20;
     if set.is_empty() {
         return None;
     }
-    let key = nuclei.trim();
-    if key < set[0].nuclide.as_str()
-        || key > set[set.len() - 1].nuclide.as_str()
+    let iso8 = to_fortran_char8(nuclei);
+    let key = adjustl_char8(&iso8);
+    let mut low = 1_usize;
+    let mut high = set.len();
+    if key < adjustl_char8(&set[low - 1].nuclide)
+        || key > adjustl_char8(&set[high - 1].nuclide)
     {
         return None;
     }
-    set.binary_search_by(|entry| entry.nuclide.as_str().cmp(key))
-        .ok()
-        .map(|idx| set[idx].rank)
+    for _ in 0..MAX_CYCLES {
+        if high - low <= 1 {
+            if key == adjustl_char8(&set[high - 1].nuclide) {
+                return Some(set[high - 1].rank);
+            }
+            if key == adjustl_char8(&set[low - 1].nuclide) {
+                return Some(set[low - 1].rank);
+            }
+            return None;
+        }
+        let mid = usize::midpoint(high, low);
+        let mid_key = adjustl_char8(&set[mid - 1].nuclide);
+        if key <= mid_key {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    None
 }
 
 /// Expose the built-in [`NuclideEntry`] rows from [`NuclideCatalog::builtin_ref`].

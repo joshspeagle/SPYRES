@@ -100,16 +100,18 @@ pub const CATEGORY_NAME: [&str; NUM_CATEGORIES] = [
 
 /// Return the 1-based element ID ($Z \in [1, 112]$) for a short symbol.
 ///
-/// Performs a case-insensitive trimmed lookup matching `chem_get_element_id`
-/// in `chem_lib.f90`. Returns `None` if `name` is not found.
+/// Performs an exact-case lookup trimming trailing spaces only, matching
+/// `chem_get_element_id` (`chem/public/chem_lib.f90:320-339`) and
+/// `integer_dict_lookup` (`utils/private/utils_dict.f90:101-141`).
+/// Returns `None` if `name` is not found.
 #[must_use]
 pub fn chem_get_element_id(name: &str) -> Option<usize> {
-    let target = name.trim();
+    let target = name.trim_end_matches(' ');
     EL_NAME
         .iter()
         .enumerate()
         .skip(1)
-        .find_map(|(z, &sym)| sym.eq_ignore_ascii_case(target).then_some(z))
+        .find_map(|(z, &sym)| (sym == target).then_some(z))
 }
 
 /// Return the short element symbol for $Z \in [0, 112]$.
@@ -139,10 +141,27 @@ pub fn element_main_iso_name(z: usize) -> Option<&'static str> {
 
 /// Return the 1-based reaction category ID ($1..=24$) for `cname`, or `0`.
 ///
-/// Matches `category_id(cname)` in `chem_lib.f90`.
+/// Matches `category_id` (`chem/public/chem_def.f90:2579-2600`): exact-case,
+/// trims trailing spaces only, and copies up to `maxlen_category_name = 16`
+/// characters before matching.
 #[must_use]
 pub fn category_id(cname: &str) -> usize {
-    let target = cname.trim();
+    const MAXLEN_CATEGORY_NAME: usize = 16;
+    let trimmed = cname.trim_end_matches(' ');
+    let prefix16: String = trimmed.chars().take(MAXLEN_CATEGORY_NAME).collect();
+    let target = prefix16.trim_end_matches(' ');
+    CATEGORY_NAME
+        .iter()
+        .position(|&cat| cat == target)
+        .map_or(0, |idx| idx + 1)
+}
+
+/// Return the 1-based reaction category ID ($1..=24$) for `cname`, or `0`,
+/// matching `rates_category_id` (`chem/public/chem_lib.f90:503-513` via
+/// `integer_dict_lookup`: exact-case, trims trailing spaces, no 16-char cap).
+#[must_use]
+pub fn rates_category_id(cname: &str) -> usize {
+    let target = cname.trim_end_matches(' ');
     CATEGORY_NAME
         .iter()
         .position(|&cat| cat == target)
@@ -219,11 +238,31 @@ fn format_nuclide_names(
     out
 }
 
-/// Generate short nuclide names (such as `"fe56"` or `"al-6"`, `"al*6"`)
-/// from parallel $(Z, A)$ arrays, matching `generate_nuclide_names`.
+/// Generate trimmed short nuclide names (such as `"fe56"` or `"al-6"`,
+/// `"al*6"`) from parallel $(Z, A)$ arrays.
+///
+/// Preserves trimmed names for downstream Python callers; see
+/// [`generate_nuclide_names_fortran`] for exact 8-character `adjustr`
+/// Fortran formatting (`chem/public/chem_lib.f90:392-425`).
 #[must_use]
 pub fn generate_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
     format_nuclide_names(z, a, &EL_NAME, "", "al-6", "al*6", "*****")
+}
+
+/// Generate fixed 8-character right-justified (`adjustr`) nuclide names from
+/// parallel $(Z, A)$ arrays, matching `generate_nuclide_names` in
+/// `chem/public/chem_lib.f90:392-425` (omitting stdout warnings for $Z > 112$
+/// per `DECISIONS #43`).
+#[must_use]
+pub fn generate_nuclide_names_fortran(z: &[usize], a: &[usize]) -> Vec<String> {
+    const ISO_NAME_LEN: usize = 8;
+    generate_nuclide_names(z, a)
+        .into_iter()
+        .map(|name| {
+            let trunc: String = name.chars().take(ISO_NAME_LEN).collect();
+            format!("{trunc:>ISO_NAME_LEN$}")
+        })
+        .collect()
 }
 
 /// Generate long nuclide names (such as `"iron-56"`) from parallel $(Z, A)$

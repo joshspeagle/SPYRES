@@ -22,37 +22,41 @@ upstream_path = "chem/private/chem_isos_io.f90"
 module = "chem"
 upstream_lines = 233
 upstream_sha256 = "4eddb3936ebeedf94e99a7380de2de4a9ee7d667f72b699971fc2295565096cc"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
-routine_map_partial = ["do_create_nuclides_dict", "do_read_chem_isos", "do_read_chem_isos::get_isomeric_state", "do_read_chem_isos::parse_line"]
-notes = "All 4 isotope-table I/O routines mapped in nuclides.rs (partial): from_isotopes_str rejects non-finite numbers, negative Z/N, header column counts != 6, and mid-body blank lines; parse_isomeric_state returns Result<u8, ChemError> instead of stdout messages; do_create_nuclides_dict builds an ASCII-lowercased HashMap rather than exact-case integer_dict, and build_builtin loads pre-parsed nuclides_full.bin with prot fallback. Tracked by #1151."
+evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
+notes = "4/4 routines full with 0-ULP libchem.a hex/edge oracle parity (#1151, #1249): exact-case trailing-space-only by_name dict, NaN/Inf floats via str_to_double/str_to_vector, >6 trailing tokens ignored, trailing blank lines allowed while mid-body blanks rejected, and nuclides_full.bin verified bitwise against isotopes.data (ChemError replaces stdout prints and negative-Z/N UB per DECISIONS #43)."
 [files.routine_map]
 "do_create_nuclides_dict" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+NuclideCatalog::build_builtin"
 "do_read_chem_isos" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+NuclideCatalog::from_isotopes_file+NuclideCatalog::build_builtin"
-"do_read_chem_isos::get_isomeric_state" = "crates/spyres-chem/src/nuclides.rs::parse_isomeric_state"
-"do_read_chem_isos::parse_line" = "crates/spyres-chem/src/nuclides.rs::parse_isotopes_record"
+"do_read_chem_isos::get_isomeric_state" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+parse_isomeric_state"
+"do_read_chem_isos::parse_line" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+parse_isotopes_record"
 
 [[files]]
 upstream_path = "chem/private/lodders_mod.f90"
 module = "chem"
 upstream_lines = 106
 upstream_sha256 = "580ecb3ff43400b6f641ce05391b4b25c8f038ed9b98994902ce80f6b392fe44"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs"]
-routine_map_partial = ["get_lodders03_isotopic_abundance"]
-notes = "get_lodders03_isotopic_abundance mapped as partial in solar_ag89.rs::lodders03_element_atom_percent (trims leading/trailing whitespace via nuclei.trim(), drops ierr = -9 uninitialized and ierr = -1 missing-key status, and reads compile-time AG89_TABLE); read_lodders03_data stays unmapped because lodders03.data is compiled into const AG89_TABLE without a runtime parser fn. Tracked by #1151."
+evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
+notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (verified bitwise against lodders03.data and AG89_TABLE) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
 [files.routine_map]
-"get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent"
+"get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent+Lodders03Table::get_lodders03_isotopic_abundance"
+"read_lodders03_data" = "crates/spyres-chem/src/solar_ag89.rs::Lodders03Table::from_lodders03_str"
 
 [[files]]
 upstream_path = "chem/private/nuclide_set_mod.f90"
 module = "chem"
 upstream_lines = 112
 upstream_sha256 = "6de1cd62ab41d39a7952e8d3c6386e600ff19d621a701621d74cadcfe23ad524"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
-routine_map_partial = ["rank_in_set", "sort_nuclide_set", "sort_nuclide_set::compare_lt"]
-notes = "All 3 nuclide-set helpers mapped as partial in nuclides.rs: generate_nuclide_set and get_nuclide_index_in_set trim both ends without iso_name_length = 8 truncation, use stable Vec::sort_by instead of unstable heapsort, search without max_cycles = 20 limit, return Option<usize> instead of -1, and guard empty sets safely. Tracked by #1151."
+evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
+notes = "3/3 routines full with exact libchem.a oracle parity (#1151, #1249): fixed iso_name_length=8 truncation/padding, adjustl ordering, Numerical Recipes heapsort matching duplicate tie-breaking, and 20-cycle binary search with safe None on empty sets (DECISIONS #43)."
 [files.routine_map]
 "rank_in_set" = "crates/spyres-chem/src/nuclides.rs::get_nuclide_index_in_set"
 "sort_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
@@ -63,39 +67,41 @@ upstream_path = "chem/public/chem_def.f90"
 module = "chem"
 upstream_lines = 2654
 upstream_sha256 = "dd029774fe5049c46c982e3389dfdfa95123fea9f4024310cda3602ebafb794a"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs", "crates/spyres-chem/src/solar_scales.rs", "crates/spyres-chem/src/solar_scales_data.rs"]
-routine_map_partial = ["category_id", "get_nuclide_index", "init_A09_Przybilla_data", "init_AAG21_photospheric_data", "init_AGS05_data", "init_AGSS09_data", "init_GN93_data", "init_GS98_data", "init_L03_data", "init_MB22_photospheric_data", "init_ag_data", "init_element_atomic_weights"]
-notes = "14 mapped (2 full: init_AG89_data, init_L09_data producing identical 112-element solar_element_zfrac arrays; 12 partial), 4 Fortran memory/global glue N/A in port_status_na/chem.toml (allocate_nuclide_data, free_nuclide_data, free_lodders03_table, set_some_isos), 4 unmapped compile-time const initializers (init_chem_tables, init_chem_element_names, init_chem_element_main_iso_names, set_category_names stored in T_PART/EL_NAME/MAIN_ISO_NAME/CATEGORY_NAME). Partials: init_element_atomic_weights and 8 log-eps solar scales silently leave 0.0 instead of mesa_error on incomplete custom catalogs and use case-insensitive get_by_name; init_ag_data omits Xsol_names_dict; get_nuclide_index trims and ASCII-lowercases returning Option<usize>; category_id trims leading spaces. Tracked by #1151 and #1152."
+evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
+notes = "14/14 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 8 global-init/mem helpers N/A in port_status_na/chem.toml (allocate_nuclide_data, free_nuclide_data, free_lodders03_table, set_some_isos, init_chem_tables, init_chem_element_names, init_chem_element_main_iso_names, set_category_names). Exact-case trailing-space-only lookups, 16-char category_id copy, ag89 'p'/'d' aliases, and try_* / expect errors on missing dominant isotopes."
 [files.routine_map]
 "category_id" = "crates/spyres-chem/src/elements.rs::category_id"
 "get_nuclide_index" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_nuclide_index+NuclideCatalog::get_by_name"
-"init_A09_Przybilla_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_AAG21_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_AG89_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_AGS05_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_AGSS09_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_GN93_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_GS98_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_L03_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_L09_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_MB22_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::solar_element_zfrac"
-"init_ag_data" = "crates/spyres-chem/src/solar_ag89.rs::ag89_zsol+ag89_yesol"
-"init_element_atomic_weights" = "crates/spyres-chem/src/solar_scales.rs::element_atomic_weights"
+"init_A09_Przybilla_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_AAG21_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_AG89_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_AGS05_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_AGSS09_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_GN93_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_GS98_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_L03_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_L09_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_MB22_photospheric_data" = "crates/spyres-chem/src/solar_scales.rs::try_solar_element_zfrac+solar_element_zfrac"
+"init_ag_data" = "crates/spyres-chem/src/solar_ag89.rs::ag89_zsol+ag89_yesol+chem_get_solar"
+"init_element_atomic_weights" = "crates/spyres-chem/src/solar_scales.rs::try_element_atomic_weights+element_atomic_weights"
 
 [[files]]
 upstream_path = "chem/public/chem_lib.f90"
 module = "chem"
 upstream_lines = 717
 upstream_sha256 = "da9d393862a70ea7b15a292c73fad1f7cd8a2cd374d3dcbfcef7ec4433bced44"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/composition.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_scales.rs"]
-routine_map_partial = ["basic_composition_info", "chem_M_div_h", "chem_Xsol", "chem_get_element_id", "chem_get_iso_id", "chem_get_solar", "chem_init", "composition_info", "generate_long_nuclide_names", "generate_nuclide_names", "generate_nuclide_set", "get_composition_info", "get_nuclide_index_in_set", "get_stable_mass_frac", "lodders03_element_atom_percent", "lookup_ZN", "lookup_ZN_isomeric_state", "rates_category_id"]
-notes = "23 mapped (5 full: binding_energy, get_mass_excess, get_Q, reaction_Qtotal with OOB/slice-length guards only, and get_partition_fcn_indx preserving T9>=10 fallthrough to 23; 18 partial), 1 N/A (chem_shutdown in port_status_na/chem.toml). Partials: get_composition_info/basic_composition_info/composition_info reject empty chem_ids and x.len()!=chem_ids.len() with Err and unify skip_partials; lookup helpers (chem_get_element_id, chem_get_iso_id, chem_get_solar, chem_Xsol, lodders03_element_atom_percent, rates_category_id) trim whitespace and/or fold ASCII case and drop chem_has_been_initialized checks; generate_nuclide_names omits right-justified adjustr len=8 padding and stdout diagnostics (generate_long_nuclide_names omits stdout diagnostics); get_stable_mass_frac returns 0.0 instead of NaN when total==0; chem_M_div_h rejects x<=0, z<=0, or non-finite inputs; lookup_ZN/lookup_ZN_isomeric_state omit exit iso_loop early stop on non-contiguous isomers and return Option<usize>; generate_nuclide_set/get_nuclide_index_in_set trim without len=8 truncation and drop max_cycles=20. Tracked by #1151 and #1152."
+evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
+notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr, get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
 [files.routine_map]
 "basic_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
 "binding_energy" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::binding_energy"
-"chem_M_div_h" = "crates/spyres-chem/src/solar_scales.rs::chem_m_div_h"
+"chem_M_div_h" = "crates/spyres-chem/src/solar_scales.rs::chem_m_div_h_by_id+chem_m_div_h"
 "chem_Xsol" = "crates/spyres-chem/src/solar_ag89.rs::chem_xsol"
 "chem_get_element_id" = "crates/spyres-chem/src/elements.rs::chem_get_element_id"
 "chem_get_iso_id" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_nuclide_index"
@@ -103,7 +109,7 @@ notes = "23 mapped (5 full: binding_energy, get_mass_excess, get_Q, reaction_Qto
 "chem_init" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::builtin+NuclideCatalog::builtin_ref+NuclideCatalog::from_isotopes_file"
 "composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
 "generate_long_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_long_nuclide_names+format_nuclide_names"
-"generate_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_nuclide_names+format_nuclide_names"
+"generate_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_nuclide_names_fortran+generate_nuclide_names"
 "generate_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
 "get_Q" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_q"
 "get_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info+get_composition_info_from_props+SpeciesProps::from_catalog"
@@ -114,5 +120,5 @@ notes = "23 mapped (5 full: binding_energy, get_mass_excess, get_Q, reaction_Qto
 "lodders03_element_atom_percent" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent"
 "lookup_ZN" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::lookup_zn"
 "lookup_ZN_isomeric_state" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::lookup_zn_isomeric_state"
-"rates_category_id" = "crates/spyres-chem/src/elements.rs::category_id"
+"rates_category_id" = "crates/spyres-chem/src/elements.rs::rates_category_id"
 "reaction_Qtotal" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::reaction_qtotal"
