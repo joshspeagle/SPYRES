@@ -62,7 +62,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
-| `mtx` | 23 | 163 | 17 | 83 | 0 | 16 | 47 | 2 / 0 | 5,802 | 367 | 2,479 | 0 | 337 | 1,964 | 655 | 6.3% | 42.7% | 0.0% | 6.7% | 0.4% / 0.0% | 0.0% |
+| `mtx` | 23 | 163 | 19 | 81 | 0 | 16 | 47 | 4 / 0 | 5,802 | 421 | 2,425 | 0 | 337 | 1,964 | 655 | 7.3% | 41.8% | 0.0% | 7.7% | 1.3% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% | 18.6% | 0.0% | 16.5% | 2.4% / 0.0% | 0.9% |
 | `auto_diff` | 10 | 927 | 546 | 4 | 0 | 0 | 377 | 48 / 61 | 14,353 | 6,774 | 30 | 0 | 0 | 3,502 | 4,047 | 47.2% | 0.2% | 0.0% | 47.2% | 3.7% / 3.5% | 0.0% |
@@ -419,7 +419,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `math/public/precompute_zs.inc` | `math` | partial | ported_unchecked | 52 | 1 | 1 | 0 | 0 | 0 / 0 | 52 | 0 | 0 | 0 | 0 |
 | `mtx/private/DGBSVX_wrapper.f90` | `mtx` | partial | partial | 294 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 256 | 0 | 0 | 38 |
 | `mtx/private/bcyclic.f90` | `mtx` | partial | partial | 603 | 9 | 0 | 5 | 4 | 0 / 0 | 0 | 503 | 36 | 0 | 64 |
-| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 10 | 18 | 0 | 1 / 0 | 304 | 453 | 0 | 241 | 101 |
+| `mtx/private/mtx_support.f90` | `mtx` | partial | partial | 1,099 | 32 | 11 | 17 | 0 | 2 / 0 | 335 | 422 | 0 | 241 | 101 |
 | `mtx/private/my_lapack95.f90` | `mtx` | partial | partial | 1,414 | 24 | 0 | 10 | 2 | 0 / 0 | 0 | 301 | 99 | 938 | 76 |
 | `mtx/private/pre_conditioners.f90` | `mtx` | partial | partial | 136 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 89 | 0 | 0 | 47 |
 | `mtx/public/mtx_debug_decsol.dek` | `mtx` | absent | - | 68 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 60 | 0 | 8 |
@@ -427,7 +427,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `mtx/public/mtx_formats.dek` | `mtx` | partial | partial | 429 | 24 | 6 | 17 | 0 | 0 / 0 | 54 | 312 | 0 | 12 | 51 |
 | `mtx/public/mtx_jac.dek` | `mtx` | absent | - | 137 | 3 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 89 | 44 | 4 |
 | `mtx/public/mtx_lapack95.dek` | `mtx` | partial | partial | 16 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 15 | 0 | 0 | 1 |
-| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 1 | 13 | 0 | 1 / 0 | 9 | 189 | 0 | 9 | 133 |
+| `mtx/public/mtx_lib.f90` | `mtx` | partial | partial | 340 | 15 | 2 | 12 | 0 | 2 / 0 | 32 | 166 | 0 | 9 | 133 |
 | `mtx/public/mtx_null_decsol.dek` | `mtx` | absent | - | 63 | 5 | 0 | 0 | 5 | 0 / 0 | 0 | 0 | 53 | 0 | 10 |
 | `mtx/public/mtx_rcond.dek` | `mtx` | partial | partial | 62 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 5 |
 | `mtx/public/mtx_solve_routines.inc` | `mtx` | partial | partial | 694 | 21 | 0 | 11 | 0 | 0 / 0 | 0 | 304 | 0 | 346 | 44 |

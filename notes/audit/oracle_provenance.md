@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 514 |
-| Claims verified | 502 |
-| Routines claimed | 376 |
-| Routines verified exact (0 ULP) | 262 |
+| Claims (test, reference, routine) | 516 |
+| Claims verified | 504 |
+| Routines claimed | 378 |
+| Routines verified exact (0 ULP) | 264 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -201,11 +201,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `kap/private/kap_eval.f90::get_kap_Results` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
+| `mtx/private/mtx_support.f90::do_band_multiply_xa` | exact |
 | `mtx/private/mtx_support.f90::do_multiply_xa` | exact |
 | `mtx/private/my_lapack95.f90::my_getf2` | exact |
 | `mtx/private/my_lapack95.f90::my_getrs` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getf2_95` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getrs_95` | exact |
+| `mtx/public/mtx_lib.f90::band_multiply_xa` | exact |
 | `mtx/public/mtx_lib.f90::multiply_xa` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getf2` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getrs` | exact |
