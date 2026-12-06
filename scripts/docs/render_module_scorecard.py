@@ -6,7 +6,9 @@ Builds ``docs/benchmarks/module-scorecard.md`` deterministically from
 ``benchmarks/history_harness/known_gaps.toml``,
 ``benchmarks/history_harness/baseline_run_26_4_1.json``,
 ``benchmarks/dashboard/coverage_summary.json``, and
-``benchmarks/dashboard/github_snapshot.json``.
+``benchmarks/dashboard/github_snapshot.json``. The page is not committed: the
+MkDocs hook (``scripts/docs/mkdocs_hooks.py``) renders it during every site
+build (``#1179``), and this script writes a local preview copy.
 """
 
 from __future__ import annotations

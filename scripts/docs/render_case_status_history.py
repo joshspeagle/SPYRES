@@ -11,10 +11,10 @@ Usage:
     python scripts/docs/render_case_status_history.py --check
 
 The history is read from git, so the clone must have full history; a
-shallow clone stops with an error. The dashboard refresh on `main`
-(`.github/workflows/dashboard.yml`) runs this after every merge and commits
-the page. CI does not run `--check` (its checkout is shallow); the
-generator's tests build a small repository of their own.
+shallow clone stops with an error. The page is not committed: the MkDocs
+hook (`scripts/docs/mkdocs_hooks.py`) renders it during every site build
+(`#1179`), and this script writes a local preview copy. The generator's
+tests build a small repository of their own.
 """
 
 from __future__ import annotations

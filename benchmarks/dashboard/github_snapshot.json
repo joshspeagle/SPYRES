@@ -405,11 +405,6 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1167,
-      "title": "fix(num,star): delegate brent_safe_zero directly to eval_brent_safe_zero (#1114)",
-      "draft": false
-    },
-    {
       "number": 1172,
       "title": "chore(audit): map rates and net routines with Pass 2 audit (#1100)",
       "draft": false
@@ -418,6 +413,11 @@
       "number": 1173,
       "title": "chore(audit): map binary and astero routines with Pass 2 audit (#1100)",
       "draft": false
+    },
+    {
+      "number": 1180,
+      "title": "Render dashboard pages at site build; per-merge history on dashboard-data (#1179)",
+      "draft": true
     }
   ],
   "deferred_169": [
@@ -3894,7 +3894,7 @@
     {
       "number": 1114,
       "title": "[Parity] num::brent_safe_zero adds max_iter cap, BracketingFailed, NonFiniteValue, and fa==0/fb==0 early returns vs eval_brent_safe_zero",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -4274,6 +4274,15 @@
       "title": "[Parity] gyre/adipls: scale_ checked i32 overflow panic and kiner uninit/stale-common divergence",
       "state": "open",
       "labels": []
+    },
+    {
+      "number": 1177,
+      "title": "[Parity] star: mesh_plan split1 divergence and rsp_step calc_Hp_face/calc_Lc gaps",
+      "state": "open",
+      "labels": [
+        "area: star",
+        "bug"
+      ]
     }
   ]
 }

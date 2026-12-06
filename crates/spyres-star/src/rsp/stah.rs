@@ -3,7 +3,7 @@
 //! `star/private/rsp_build.f90:301-986`).
 
 use spyres_const::{CRAD, PI};
-use spyres_num::{brent_safe_zero, NumError};
+use spyres_num::{eval_brent_safe_zero, NumError};
 
 use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
@@ -438,7 +438,10 @@ fn solve_stah_zone_t(
         if let Ok(r_min) = s.eval_t_residual(model, chem, dc, nzn, n, l) {
             s.t_0 = spyres_math::exp(lnt_max);
             if let Ok(r_max) = s.eval_t_residual(model, chem, dc, nzn, n, l) {
-                let root = brent_safe_zero(
+                // `star/private/rsp_build.f90:664, 678` calls
+                // `safe_root_with_brackets` -> `mod_root.f90:42` ->
+                // `eval_brent_safe_zero` (ignoring `imax`).
+                let root = eval_brent_safe_zero(
                     lnt_min,
                     lnt_max,
                     1.0e-14,
@@ -449,14 +452,8 @@ fn solve_stah_zone_t(
                         s.eval_t_residual(model, chem, dc, nzn, n, l)
                             .map_err(|_| NumError::NonFiniteValue("STAH get_T"))
                     },
-                    Some(r_min),
-                    Some(r_max),
-                    // `star/private/rsp_build.f90:664, 678` passes `imax = 50`, which
-                    // `num/private/mod_root.f90:42-43` ignores before calling the
-                    // unbounded `do` loop in `num/private/mod_brent.f90:615`
-                    // (`eval_brent_safe_zero`); `brent_safe_zero` requires a finite
-                    // cap (`spyres-num/src/root.rs:134` uses `imax.max(200)`).
-                    200,
+                    r_min,
+                    r_max,
                 );
                 if let Ok((lnt, _)) = root {
                     s.t_0 = spyres_math::exp(lnt);

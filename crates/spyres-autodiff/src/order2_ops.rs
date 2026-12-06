@@ -244,9 +244,6 @@ impl AutoDiffReal2VarOrder2 {
         crate::order2_gen::pow8_self(self)
     }
 
-    /// `max_self`.
-    #[must_use]
-    #[inline]
     /// `max_self` (`DECISIONS #108`, `#1176`).
     #[must_use]
     #[inline]

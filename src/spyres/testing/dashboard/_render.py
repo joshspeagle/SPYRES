@@ -6,12 +6,10 @@ from __future__ import annotations
 from typing import Any
 
 from spyres.data import fetch
-from spyres.testing.dashboard import _readme
+from spyres.testing.dashboard import _overview
 from spyres.testing.harness import case_manifest
 from spyres.testing.inventory import port_manifest
 
-BEGIN_MARKER = "<!-- BEGIN GENERATED DASHBOARD -->"
-END_MARKER = "<!-- END GENERATED DASHBOARD -->"
 BEGIN_SUMMARY_MARKER = "<!-- BEGIN GENERATED DASHBOARD SUMMARY -->"
 END_SUMMARY_MARKER = "<!-- END GENERATED DASHBOARD SUMMARY -->"
 
@@ -202,7 +200,7 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
     )
 
     lines = [
-        "Generated mechanically by `spyres dashboard render` from "
+        "Generated mechanically when this site is built, from "
         f"{pm_link}, {hh_link}, `cargo llvm-cov`, `pytest --cov`, and the "
         f"GitHub API ({_issue_link(174)}). Reference: "
         f"**MESA release `{up_ref['version'].lstrip('r')}`** "
@@ -681,20 +679,22 @@ def _render_shared_sections(data: dict[str, Any], detailed: bool) -> list[str]:
     ]
 
 
-def render_readme_block(data: dict[str, Any]) -> str:
-    """Render the marked dashboard block embedded in ``README.md``."""
-    body = "\n".join(
-        _readme.render_readme_dashboard(data, summarize_headline(data))
-    )
-    return f"{BEGIN_MARKER}\n{body}\n{END_MARKER}"
-
-
 def render_docs_page(data: dict[str, Any]) -> str:
-    """Render the complete ``docs/benchmarks/progress-dashboard.md`` page."""
+    """Render the complete ``benchmarks/progress-dashboard.md`` site page.
+
+    The page is generated when the documentation site is built and is not
+    committed (`#1179`).
+    """
+    overview = "\n".join(
+        _overview.render_overview(data, summarize_headline(data))
+    )
     body = "\n".join(_render_shared_sections(data, detailed=True))
     return (
         "# Live Progress & Verification Dashboard\n\n"
-        f"{BEGIN_MARKER}\n{body}\n{END_MARKER}\n"
+        "Generated from the repository when this site was built; full "
+        "per-case results are in the "
+        f"{_blob('case table', 'notes/audit/case_table.md')}.\n\n"
+        f"## Overview\n\n{overview}\n\n## Detailed Tables\n\n{body}\n"
     )
 
 

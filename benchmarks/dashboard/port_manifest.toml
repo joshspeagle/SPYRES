@@ -1669,7 +1669,7 @@ upstream_sha256 = "6a5ebf6c343d7dd25c590e43a0463fabac9908579b8c1ef7543b8fe073af5
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs"]
 routine_map_partial = ["div_self", "pow_self", "tan_self", "tanh_self"]
-notes = "DualOrder1<15> ports real/self arithmetic, comparisons, {max,min}_real_self, and transcendental operators (DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), and dim_real_self unported; div_self, pow_self, tan_self, tanh_self differ in formula/rounding from 15var_order1 (#1149)."
+notes = "DualOrder1<15> ports real/self arithmetic, comparisons, {max,min}_real_self, and transcendental operators (DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), and dim_real_self unported; div_self, pow_self, tan_self, tanh_self differ in formula/rounding from 15var_order1 (#1149)."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order1.rs::abs"
 "acos_self" = "crates/spyres-autodiff/src/order1.rs::acos"
@@ -1741,7 +1741,7 @@ upstream_lines = 1319
 upstream_sha256 = "5eadf2ba3e1a2a0089ad72bfe5da21d3af04371fff043c163d9847d74b35dc46"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs"]
-notes = "DualOrder1<1> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators matching unfactored rounding (DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_1 unported."
+notes = "DualOrder1<1> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators matching unfactored rounding (DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_1 unported."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order1.rs::abs"
 "acos_self" = "crates/spyres-autodiff/src/order1.rs::acos"
@@ -1827,7 +1827,7 @@ upstream_lines = 1545
 upstream_sha256 = "4c317d22d853a7a6416a4f430427be70b96d202b9d8d3037b0db8ce0bc637445"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs"]
-notes = "DualOrder1<2> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators using FACTORED branch (DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_{1,2} unported."
+notes = "DualOrder1<2> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators using FACTORED branch (DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_{1,2} unported."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order1.rs::abs"
 "acos_self" = "crates/spyres-autodiff/src/order1.rs::acos"
@@ -1913,7 +1913,7 @@ upstream_lines = 2009
 upstream_sha256 = "270e493b9e9063ea33f3825268343e3495ae3f3030eaad1296fa678aea30e8f0"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order2.rs", "crates/spyres-autodiff/src/order2_ops.rs", "crates/spyres-autodiff/src/order2_gen.rs"]
-notes = "Translated by scripts/autodiff/translate_mesa_dual.py into order2_gen.rs (public methods on order2.rs/order2_ops.rs, DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, and integer overloads (except pow_self_int) unported; dim_real_self exists only as pub(crate) fn in order2_gen.rs."
+notes = "Translated by scripts/autodiff/translate_mesa_dual.py into order2_gen.rs (public methods on order2.rs/order2_ops.rs, DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, and integer overloads (except pow_self_int) unported; dim_real_self exists only as pub(crate) fn in order2_gen.rs."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order2_gen.rs::abs_self"
 "acos_self" = "crates/spyres-autodiff/src/order2_gen.rs::acos_self"
@@ -2002,7 +2002,7 @@ upstream_lines = 3410
 upstream_sha256 = "8539fab154b0124b3128ed26db4f0e844617ae0074df5f86d42ec00c84af3887"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order3.rs", "crates/spyres-autodiff/src/order3_ops.rs", "crates/spyres-autodiff/src/order3_gen.rs"]
-notes = "Translated by scripts/autodiff/translate_mesa_dual.py into order3_gen.rs (public methods on order3.rs/order3_ops.rs, DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, and integer overloads (except pow_self_int) unported; dim_real_self exists only as pub(crate) fn in order3_gen.rs."
+notes = "Translated by scripts/autodiff/translate_mesa_dual.py into order3_gen.rs (public methods on order3.rs/order3_ops.rs, DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, and integer overloads (except pow_self_int) unported; dim_real_self exists only as pub(crate) fn in order3_gen.rs."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order3_gen.rs::abs_self"
 "acos_self" = "crates/spyres-autodiff/src/order3_gen.rs::acos_self"
@@ -2091,7 +2091,7 @@ upstream_lines = 1751
 upstream_sha256 = "4e7eaec7e712674b654598d58ceaa69dd4e78aec2e3d27003b7934562dfcde9a"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs"]
-notes = "DualOrder1<4> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators using FACTORED branch (DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_{1..4} unported."
+notes = "DualOrder1<4> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators using FACTORED branch (DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), dim_real_self, and differentiate_{1..4} unported."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order1.rs::abs"
 "acos_self" = "crates/spyres-autodiff/src/order1.rs::acos"
@@ -2177,7 +2177,7 @@ upstream_lines = 1307
 upstream_sha256 = "ed4e3478673e942dd86739086308473b24a5baba355a3efcbc2281e18d1cb95d"
 status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs"]
-notes = "DualOrder1<33> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators matching unfactored rounding (DECISIONS #107, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), and dim_real_self unported."
+notes = "DualOrder1<33> ports real/self arithmetic, comparisons, {max,min}_real_self, and unary operators matching unfactored rounding (DECISIONS #108, #1148); assign_from_*, neq_*, lhs real/int comparisons, integer overloads (except pow_self_int), and dim_real_self unported."
 [files.routine_map]
 "abs_self" = "crates/spyres-autodiff/src/order1.rs::abs"
 "acos_self" = "crates/spyres-autodiff/src/order1.rs::acos"
@@ -2263,7 +2263,7 @@ upstream_lines = 1715
 upstream_sha256 = "1957e93ba3e9d17038782cbae4a7e4521ba456372c1bd1d012a3c893d6bbb367"
 status = "partial"
 spyres_files = ["crates/spyres-turb/src/tdc_dual.rs"]
-notes = "AutoDiffRealTdc<N> in crates/spyres-turb/src/tdc_dual.rs ports 18 TDC dual arithmetic, power, elementary, and differentiate_1 routines; remaining 98 overloads (assign, comparisons, scalar +/-/* overloads, trig/log10/pow5-8/max/min/dim, int variants) are unported."
+notes = "AutoDiffRealTdc<N> in crates/spyres-turb/src/tdc_dual.rs ports 18 TDC dual arithmetic, power, elementary, and differentiate_1 routines; remaining 98 overloads (assign, comparisons, scalar +/-/* overloads, trig/log10/pow5-8/max/min/dim, int variants) are unported (max/min tracked in #1181 under DECISIONS #108)."
 [files.routine_map]
 "abs_self" = "crates/spyres-turb/src/tdc_dual.rs::abs"
 "add_self" = "crates/spyres-turb/src/tdc_dual.rs::add"
@@ -7856,8 +7856,8 @@ upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["brent_global_min", "brent_local_min", "brent_safe_zero"]
-notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0; brent_safe_zero adds max_iter/BracketingFailed/NonFiniteValue guards vs eval_brent_safe_zero."
+routine_map_partial = ["brent_global_min", "brent_local_min"]
+notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_safe_zero forwards directly to eval_brent_safe_zero (#1114), while brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0."
 [files.routine_map]
 "brent_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
 "brent_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
