@@ -12,6 +12,7 @@
 #![allow(
     clippy::cast_possible_wrap,
     clippy::float_cmp,
+    clippy::similar_names,
     clippy::too_many_lines,
     clippy::unreadable_literal
 )]
@@ -181,7 +182,7 @@ impl OracleTable {
 
     fn assert_i64(&mut self, sec: &str, label: &str, out: &str, actual: i64) {
         let row = self.take_unique(sec, label, out);
-        let actual_u64 = actual as u64;
+        let actual_u64 = actual.cast_unsigned();
         if actual_u64 != row.raw_bits {
             self.failures.push(format!(
                 "row {} ({sec}::{label}::{out}): got i64 {actual} (0x{actual_u64:016x}), \

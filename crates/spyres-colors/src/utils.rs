@@ -408,6 +408,7 @@ pub fn interpolate_array(
 /// Checks whether a coordinate axis is an exact dummy axis (`all == 0.0`,
 /// `999.0`, or `-999.0`) (`colors_utils.f90:819`, `bolometric.f90:128-138`).
 #[must_use]
+#[allow(clippy::float_cmp)]
 pub fn is_dummy_axis(x: &[f64]) -> bool {
     x.iter().all(|&v| v == 0.0)
         || x.iter().all(|&v| v == 999.0)

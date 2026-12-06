@@ -425,7 +425,7 @@ impl ColorsContext {
             calculate_bolometric_phot_mut(w, &mut cleaned)?;
 
         let mut filter_mags = Vec::with_capacity(self.filters.len());
-        if !(t_eff >= 0.0) {
+        if t_eff.is_nan() || t_eff < 0.0 {
             filter_mags.resize(self.filters.len(), -1.0);
             return Err(ColorsError::HistoryEvalFailed {
                 output: Box::new(ColorsEvalOutput {

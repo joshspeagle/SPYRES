@@ -237,8 +237,7 @@ impl SedFileGrid {
         let wavelengths = self
             .fallback_wavelengths
             .as_ref()
-            .map(|w| w[..n_lambda].to_vec())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |w| w[..n_lambda].to_vec());
         let cube = SedCube::from_dense(
             self.u_teff[lo_t..=hi_t].to_vec(),
             self.u_logg[lo_g..=hi_g].to_vec(),
@@ -479,7 +478,7 @@ pub fn get_closest_stellar_models(
         }
     }
 
-    if indices.iter().any(|&idx| idx == usize::MAX) {
+    if indices.contains(&usize::MAX) {
         return Err(ColorsError::InvalidData {
             context: "get_closest_stellar_models",
             detail: String::from(

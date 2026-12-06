@@ -596,13 +596,10 @@ pub fn hermite_tensor_interp3d(
                     f_values[idx3(i, j, kp)],
                     span_z,
                 );
-                f_sum = f_sum + (hx[kx] * hy[ky]) * hz[kz] * val;
-                f_sum = f_sum
-                    + mul_nan_x86((hxd[kx] * hy[ky]) * hz[kz] * dx, df_dx);
-                f_sum = f_sum
-                    + mul_nan_x86((hx[kx] * hyd[ky]) * hz[kz] * dy, df_dy);
-                f_sum = f_sum
-                    + mul_nan_x86((hx[kx] * hy[ky]) * hzd[kz] * dz, df_dz);
+                f_sum += (hx[kx] * hy[ky]) * hz[kz] * val;
+                f_sum += mul_nan_x86((hxd[kx] * hy[ky]) * hz[kz] * dx, df_dx);
+                f_sum += mul_nan_x86((hx[kx] * hyd[ky]) * hz[kz] * dy, df_dy);
+                f_sum += mul_nan_x86((hx[kx] * hy[ky]) * hzd[kz] * dz, df_dz);
             }
         }
     }
