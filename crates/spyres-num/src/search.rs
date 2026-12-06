@@ -39,89 +39,111 @@ pub fn neumaier_sum(values: &[f64]) -> f64 {
     sum + comp
 }
 
-/// Locates the 0-based interval index `k` in a monotonic slice `vec`:
-/// - For strictly or weakly **increasing** `vec`: returns `None` if
-///   `val < vec[0]`, `Some(n - 1)` if `val >= vec[n - 1]`, or `Some(k)` with
-///   `vec[k] <= val < vec[k + 1]`.
-/// - For **decreasing** `vec`: returns `None` if `val > vec[0]`, `Some(n - 1)`
-///   if `val <= vec[n - 1]`, or `Some(k)` with `vec[k] >= val > vec[k + 1]`.
+fn binary_search_1based_impl<Le, Lt>(
+    vec: &[f64],
+    val: f64,
+    hint: isize,
+    le: Le,
+    lt: Lt,
+) -> isize
+where
+    Le: Fn(f64, f64) -> bool,
+    Lt: Fn(f64, f64) -> bool,
+{
+    let n = vec.len();
+    let n_isize = n as isize;
+    if lt(val, vec[0]) {
+        return 0;
+    }
+    if val == vec[0] {
+        return 1;
+    }
+    if le(vec[n - 1], val) {
+        return n_isize;
+    }
+
+    if hint > 0 && hint < n_isize {
+        let h = hint as usize;
+        if le(vec[h - 1], val) && lt(val, vec[h]) {
+            return hint;
+        }
+    }
+
+    let mut first = 1_isize;
+    let mut last = n_isize - 1;
+    let mut loc = -1_isize;
+    while first <= last {
+        let mid = isize::midpoint(first, last);
+        let m = mid as usize;
+        if le(vec[m - 1], val) {
+            if lt(val, vec[m]) {
+                loc = mid;
+                break;
+            }
+            first = mid + 1;
+        } else {
+            last = mid - 1;
+        }
+    }
+    loc
+}
+
+/// 1-based monotonic search matching MESA `binary_search`
+/// (`num/public/num_binary_search.dek:12-89`).
 ///
-/// When `hint` is `Some(h)`, probes the three adjacent intervals `[h - 1, h,
-/// h + 1]` in $O(1)$ time before falling back to bisection.
+/// Direction is chosen from `vec[n - 1] < vec[0]` (decreasing) vs the `else`
+/// branch (increasing, including when either endpoint is `NaN`).
+/// - If `vec.len() <= 1`, returns `vec.len() as isize`.
+/// - For increasing `vec`: returns `0` if `val < vec[0]`, `1` if
+///   `val == vec[0]`, `n as isize` if `val >= vec[n - 1]`, or `loc` in
+///   `1..=n - 1` with `vec[loc - 1] <= val < vec[loc]`.
+/// - For decreasing `vec`: returns `0` if `val > vec[0]`, `1` if
+///   `val == vec[0]`, `n as isize` if `val <= vec[n - 1]`, or `loc` in
+///   `1..=n - 1` with `vec[loc - 1] >= val > vec[loc]`.
+/// - Returns `-1` if bisection terminates without finding an interval (for
+///   example on `NaN` queries or `NaN` elements visited in `vec`).
+///
+/// When `0 < hint && hint < vec.len() as isize`, probes interval `hint`
+/// (`vec[hint - 1]` and `vec[hint]`) directly before bisecting.
+#[must_use]
+pub fn binary_search_1based(vec: &[f64], val: f64, hint: isize) -> isize {
+    let n = vec.len();
+    if n <= 1 {
+        return n as isize;
+    }
+    if vec[n - 1] < vec[0] {
+        binary_search_1based_impl(vec, val, hint, |a, b| a >= b, |a, b| a > b)
+    } else {
+        binary_search_1based_impl(vec, val, hint, |a, b| a <= b, |a, b| a < b)
+    }
+}
+
+/// Locates the 0-based interval index `k` in `vec`, delegating to
+/// [`binary_search_1based`] (`num/public/num_binary_search.dek:12-89`).
+///
+/// Maps `loc > 0` to `Some(loc - 1)` (`0..=n - 1`) and `loc <= 0` (`0` when
+/// `n == 0` or `val` lies before `vec[0]`, and `-1` when bisection exits on
+/// `NaN`) to `None`.
+///
+/// When `hint` is `Some(h)` with `h + 1 < vec.len()`, probes interval `h`
+/// (`vec[h]` and `vec[h + 1]`) directly before bisecting.
 #[must_use]
 pub fn binary_search(
     vec: &[f64],
     val: f64,
     hint: Option<usize>,
 ) -> Option<usize> {
-    let n = vec.len();
-    if n == 0 {
-        return None;
-    }
-    if n == 1 {
-        return Some(0);
-    }
-    let increasing = vec[n - 1] >= vec[0];
-    if increasing {
-        if val < vec[0] {
-            return None;
-        }
-        if val >= vec[n - 1] {
-            return Some(n - 1);
-        }
-        if let Some(h) = hint {
-            for cand in [h.saturating_sub(1), h, h + 1] {
-                if cand + 1 < n && vec[cand] <= val && val < vec[cand + 1] {
-                    return Some(cand);
-                }
-            }
-        }
-        let mut lo = 0usize;
-        let mut hi = n - 1;
-        while hi - lo > 1 {
-            let mid = usize::midpoint(lo, hi);
-            if val >= vec[mid] {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        Some(lo)
+    let hint_1 = hint.map_or(0_isize, |h| {
+        h.checked_add(1)
+            .and_then(|v| isize::try_from(v).ok())
+            .unwrap_or(0)
+    });
+    let loc = binary_search_1based(vec, val, hint_1);
+    if loc > 0 {
+        Some((loc - 1) as usize)
     } else {
-        if val > vec[0] {
-            return None;
-        }
-        if val <= vec[n - 1] {
-            return Some(n - 1);
-        }
-        if let Some(h) = hint {
-            for cand in [h.saturating_sub(1), h, h + 1] {
-                if cand + 1 < n && vec[cand] >= val && val > vec[cand + 1] {
-                    return Some(cand);
-                }
-            }
-        }
-        let mut lo = 0usize;
-        let mut hi = n - 1;
-        while hi - lo > 1 {
-            let mid = usize::midpoint(lo, hi);
-            if val <= vec[mid] {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        Some(lo)
+        None
     }
-}
-
-/// 1-based wrapper around [`binary_search`] matching upstream Fortran
-/// `binary_search`: returns `0` when `val` lies below the first knot
-/// (increasing) or above the first knot (decreasing), and `1..=n` otherwise.
-#[must_use]
-pub fn binary_search_1based(vec: &[f64], val: f64, hint: usize) -> usize {
-    let hint_0 = hint.checked_sub(1);
-    binary_search(vec, val, hint_0).map_or(0, |k| k + 1)
 }
 
 /// Returns the 0-based permutation indices sorting `vals` in non-decreasing

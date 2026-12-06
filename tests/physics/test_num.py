@@ -112,6 +112,29 @@ def test_binary_search_qsort_and_quadratic_helpers() -> None:
     assert num.binary_search(dec, 1.2, hint=None) == 2
     assert num.binary_search_1based(dec, 1.2, hint=0) == 3
 
+    # Upstream val == vec[0] fast path, single hint, and NaN loc = -1 (#1117).
+    assert num.binary_search([], 1.0) is None
+    assert num.binary_search_1based([], 1.0) == 0
+    assert num.binary_search([5.0], float("nan")) == 0
+    assert num.binary_search_1based([5.0], float("nan")) == 1
+    dup_inc = np.array([1.0, 1.0, 2.0, 3.0], dtype=np.float64)
+    assert num.binary_search(dup_inc, 1.0, hint=1) == 0
+    assert num.binary_search_1based(dup_inc, 1.0, hint=2) == 1
+    all_eq = np.array([2.0, 2.0, 2.0, 2.0], dtype=np.float64)
+    assert num.binary_search(all_eq, 2.0) == 0
+    assert num.binary_search_1based(all_eq, 2.0) == 1
+    nonmono = np.array([0.0, 5.0, 1.0, 4.0, 2.0, 10.0], dtype=np.float64)
+    assert num.binary_search_1based(nonmono, 3.0, hint=2) == 3
+    assert num.binary_search(nonmono, 3.0, hint=1) == 2
+    assert num.binary_search_1based(inc, float("nan"), hint=2) == -1
+    assert num.binary_search(inc, float("nan"), hint=1) is None
+    assert num.binary_search_1based(dec, float("nan"), hint=0) == -1
+    assert num.binary_search(dec, float("nan")) is None
+    nan_first_dec = np.array([float("nan"), 8.0, 4.0, 1.0], dtype=np.float64)
+    assert num.binary_search_1based(nan_first_dec, 5.0) == 4
+    nan_last_dec = np.array([16.0, 8.0, 4.0, float("nan")], dtype=np.float64)
+    assert num.binary_search_1based(nan_last_dec, 2.0) == 0
+
     arr = np.array([3.0, -1.0, 4.0, 1.5, -2.5], dtype=np.float64)
     assert np.all(np.diff(arr[num.qsort_index(arr)]) >= 0.0)
     assert abs(num.find0(0.0, -2.0, 4.0, 6.0) - 1.0) < 1e-15
