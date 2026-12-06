@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1598** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1603** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,10 +39,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 19 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
-| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 709 | 8 |
+| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 714 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1598** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1603** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -725,7 +725,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/star/jax_rsp.py:226` (`eval_rsp2_face_jax`) | `crates/spyres-star/src/rsp/rsp2.rs:285` | `JAX engine twin (frozen)` | `mirror-stale` | - |
 | `src/spyres/star/jax_rsp.py:317` (`solve_stationary_rsp2_w_jax`) | `crates/spyres-star/src/rsp/rsp2.rs:359` | `JAX engine twin (frozen)` | `mirror-current` | - |
 | `src/spyres/star/jax_rsp.py:374` (`eval_rsp2_turbulent_eqn_residual_jax`) | `crates/spyres-star/src/rsp/eqns_cell.rs:228` | `JAX engine twin (frozen)` | `mirror-stale` | - |
-| `src/spyres/star/jax_rsp.py:424` (`eval_rsp_hyd_fluxes_jax`) | `crates/spyres-star/src/rsp/hyd_flux.rs:67` | `JAX engine twin (frozen)` | `mirror-stale` | - |
+| `src/spyres/star/jax_rsp.py:424` (`eval_rsp_hyd_fluxes_jax`) | `crates/spyres-star/src/rsp/hyd_flux.rs:81` | `JAX engine twin (frozen)` | `mirror-stale` | - |
 | `src/spyres/star/jax_winds_mix.py:25` (`eval_convection_sigmas_jax`) | `crates/spyres-star/src/mix/mix_info.rs:1355` | `JAX engine twin (frozen)` | `mirror-stale` | - |
 | `src/spyres/star/jax_winds_mix.py:70` (`eval_dxdt_mix_jax`) | `crates/spyres-star/src/mix/mix_info.rs:1545` | `JAX engine twin (frozen)` | `mirror-current` | - |
 | `src/spyres/star/jax_winds_mix.py:100` (`eval_winds_jax`) | `crates/spyres-star/src/winds/driver.rs:208` | `JAX engine twin (frozen)` | `mirror-stale` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1598)
+## Public Rust Items With No Python Access (1603)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -2026,15 +2026,16 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:34` | `fn` | `emit_raw_json_line` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:77` | `struct` | `JsonLine` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/step_trace.rs:142` | `fn` | `argmax_abs` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:231` | `fn` | `begin_stage` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:242` | `fn` | `stop_after_window` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:251` | `fn` | `selected_stage_ended` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:260` | `fn` | `active` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:271` | `fn` | `with_star_id` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:283` | `fn` | `record` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:294` | `fn` | `record_kind` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:379` | `fn` | `push_hex` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:385` | `fn` | `push_line` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:259` | `fn` | `begin_stage` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:270` | `fn` | `stop_after_window` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:279` | `fn` | `selected_stage_ended` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:290` | `fn` | `stage_dump_complete` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:299` | `fn` | `active` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:310` | `fn` | `with_star_id` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:322` | `fn` | `record` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:333` | `fn` | `record_kind` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:418` | `fn` | `push_hex` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/stepdump.rs:424` | `fn` | `push_line` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/accretion_xa.rs:28` | `fn` | `get_xa_for_accretion` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/accretion_xa.rs:111` | `fn` | `build_accreted_xa` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/adjust.rs:52` | `struct` | `PlannedMeshSlot` | `rust-only` |
@@ -2072,7 +2073,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/mesh/mass_utils.rs:338` | `fn` | `find_j_ranges` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/mass_utils.rs:394` | `fn` | `integrate_conserved` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/plan.rs:16` | `struct` | `MeshPlanOutput` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/mesh/plan.rs:847` | `fn` | `do_mesh_plan` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/mesh/plan.rs:849` | `fn` | `do_mesh_plan` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/remap.rs:28` | `enum` | `CellType` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/remap.rs:42` | `struct` | `StandardMeshPlan` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/mesh/remap.rs:182` | `fn` | `classify_new_cells` | `rust-only` |
@@ -2277,14 +2278,18 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd.rs:173` | `fn` | `get_psurf` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd.rs:202` | `fn` | `calculate_energies` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd.rs:265` | `fn` | `rsp_set_teff` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/rsp/hyd_flux.rs:30` | `struct` | `RspLcOut` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/rsp/hyd_flux.rs:143` | `fn` | `calc_lc` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_turb.rs:14` | `fn` | `calc_chi` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_turb.rs:92` | `fn` | `calc_eq` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_turb.rs:151` | `fn` | `calc_source_sink` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_vars.rs:18` | `fn` | `eval_vars` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_vars.rs:55` | `fn` | `do1_specific_volume` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_vars.rs:83` | `fn` | `do1_eos_and_kap` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/rsp/hyd_vars.rs:129` | `fn` | `calc_prad` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/rsp/hyd_vars.rs:143` | `fn` | `calc_hp_face` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/hyd_work.rs:12` | `struct` | `RspHydWork` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/rsp/hyd_work.rs:245` | `fn` | `zero_boundaries` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/rsp/hyd_work.rs:273` | `fn` | `zero_boundaries` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/lina.rs:21` | `struct` | `RspLinaOutput` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/lina.rs:38` | `fn` | `do_lina` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/rsp/relax_env.rs:23` | `fn` | `relax_env` | `rust-only` |
