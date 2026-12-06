@@ -1,10 +1,10 @@
 {
- "claims": 507,
- "claims_verified": 495,
+ "claims": 508,
+ "claims_verified": 496,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 369,
+ "routines_claimed": 370,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -214,6 +214,7 @@
   "num/public/num_brent.dek::brent_safe_zero",
   "num/public/num_dop853.dek::dop853",
   "num/public/num_dopri5.dek::dopri5",
+  "num/public/num_lib.f90::find0",
   "num/public/num_lib.f90::find0_quadratic",
   "num/public/num_lib.f90::find_max_quadratic",
   "num/public/num_lib.f90::integrate",

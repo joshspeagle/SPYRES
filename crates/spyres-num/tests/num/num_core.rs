@@ -166,7 +166,7 @@ fn test_qsort_index_orders_values_monotonically() {
 /// `test_find0_quadratic` (`(x - 3)(x - 8)` in `test_num.f90`).
 #[test]
 fn test_find0_and_find0_quadratic_match_upstream_golden_roots() {
-    let x0 = find0(0.0, -2.0, 4.0, 6.0).unwrap();
+    let x0 = find0(0.0, -2.0, 4.0, 6.0);
     assert!((x0 - 1.0).abs() <= 1e-15);
 
     let g = |x: f64| (x - 3.0) * (x - 8.0);

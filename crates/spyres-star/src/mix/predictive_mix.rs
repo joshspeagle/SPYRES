@@ -425,14 +425,8 @@ fn do_predictive_mixing(
                 - model.gradr[k_b_final - 1];
             let dg1 = grada_arr[k_b_final] - gradr_arr[k_b_final];
             if dg0 * dg1 < 0.0 {
-                let x0 = find0(0.0, dg0, model.dq[k_top_mz], dg1).map_err(
-                    |e| {
-                        StarError::ConvergenceFailure(format!(
-                            "find0 failed in do_predictive_mixing: k={k_top_mz}: {e}"
-                        ))
-                    },
-                )?;
-                if x0 < 0.0 || x0 > model.dq[k_top_mz] {
+                let x0 = find0(0.0, dg0, model.dq[k_top_mz], dg1);
+                if !(0.0..=model.dq[k_top_mz]).contains(&x0) {
                     return Err(StarError::ConvergenceFailure(format!(
                         "bad cz_bdy_dq in do_predictive_mixing: k={k_top_mz}, x0={x0}, dq={}",
                         model.dq[k_top_mz]
@@ -448,14 +442,8 @@ fn do_predictive_mixing(
             let dg1 = model.aux.mixing.grada_face[k_b_final + 1]
                 - model.gradr[k_b_final + 1];
             if dg0 * dg1 < 0.0 {
-                let x0 = find0(0.0, dg0, model.dq[k_bot_mz], dg1).map_err(
-                    |e| {
-                        StarError::ConvergenceFailure(format!(
-                            "find0 failed in do_predictive_mixing: k={k_bot_mz}: {e}"
-                        ))
-                    },
-                )?;
-                if x0 < 0.0 || x0 > model.dq[k_bot_mz] {
+                let x0 = find0(0.0, dg0, model.dq[k_bot_mz], dg1);
+                if !(0.0..=model.dq[k_bot_mz]).contains(&x0) {
                     return Err(StarError::ConvergenceFailure(format!(
                         "bad cz_bdy_dq in do_predictive_mixing: k={k_bot_mz}, x0={x0}, dq={}",
                         model.dq[k_bot_mz]

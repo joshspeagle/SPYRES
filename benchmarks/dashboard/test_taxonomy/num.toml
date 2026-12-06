@@ -31,6 +31,19 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-num/tests/num/find0_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 find0 IEEE-754 hex oracles (benchmarks/fortran_mesa/find0_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/find0_oracles/mesa_26_4_1_find0.hex"
+recipe = "benchmarks/fortran_mesa/find0_oracles/Makefile"
+precision = "exact"
+routines = ["num/public/num_lib.f90::find0"]
+
+[[tests]]
 path = "crates/spyres-num/tests/num/interp_num_161_upstream_derived.rs"
 language = "rust"
 module = "num"
