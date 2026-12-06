@@ -3102,7 +3102,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
 evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
-notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (verified bitwise against lodders03.data and AG89_TABLE, matching Fortran list-directed comma separation on lodders03.data:67 768,900 per #1257) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
+notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (stops cleanly after 500 entries per lodders_mod.f90:61, Z bounds checked per DECISIONS #43 / #1263, verified bitwise against lodders03.data and AG89_TABLE, matching Fortran list-directed comma separation on lodders03.data:67 768,900 per #1257) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
 [files.routine_map]
 "get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent+Lodders03Table::get_lodders03_isotopic_abundance"
 "read_lodders03_data" = "crates/spyres-chem/src/solar_ag89.rs::Lodders03Table::from_lodders03_str"
@@ -3116,7 +3116,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
 evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
-notes = "3/3 routines full with exact libchem.a oracle parity (#1151, #1249): fixed iso_name_length=8 truncation/padding, adjustl ordering, Numerical Recipes heapsort matching duplicate tie-breaking, and 20-cycle binary search with safe None on empty sets (DECISIONS #43)."
+notes = "3/3 routines full with exact libchem.a oracle parity (#1151, #1249): fixed iso_name_length=8 truncation/padding, adjustl ordering, Numerical Recipes heapsort matching duplicate tie-breaking, and 20-cycle binary search returning Err on empty sets (DECISIONS #43, #1262)."
 [files.routine_map]
 "rank_in_set" = "crates/spyres-chem/src/nuclides.rs::get_nuclide_index_in_set"
 "sort_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
@@ -3157,7 +3157,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/composition.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_scales.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
 evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
-notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr, get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug #1257 and get_partition_fcn_indx T9>=10 check #1257), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
+notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249, #1260); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 (x86_64 0/0 NaN bits) and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr and >2 al26 OOB Err (DECISIONS #43, #1263), get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug #1257 and get_partition_fcn_indx T9>=10 check #1257), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
 [files.routine_map]
 "basic_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
 "binding_energy" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::binding_energy"
@@ -3168,8 +3168,8 @@ notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #115
 "chem_get_solar" = "crates/spyres-chem/src/solar_ag89.rs::chem_get_solar"
 "chem_init" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::builtin+NuclideCatalog::builtin_ref+NuclideCatalog::from_isotopes_file"
 "composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"
-"generate_long_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_long_nuclide_names+format_nuclide_names"
-"generate_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_nuclide_names_fortran+generate_nuclide_names"
+"generate_long_nuclide_names" = "crates/spyres-chem/src/elements.rs::try_generate_long_nuclide_names+generate_long_nuclide_names+format_nuclide_names"
+"generate_nuclide_names" = "crates/spyres-chem/src/elements.rs::generate_nuclide_names_fortran+generate_nuclide_names_fortran_signed+try_generate_nuclide_names+generate_nuclide_names"
 "generate_nuclide_set" = "crates/spyres-chem/src/nuclides.rs::generate_nuclide_set"
 "get_Q" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::get_q"
 "get_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info+get_composition_info_from_props+SpeciesProps::from_catalog"

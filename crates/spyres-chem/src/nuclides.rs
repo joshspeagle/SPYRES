@@ -758,16 +758,25 @@ pub fn generate_nuclide_set(names: &[&str]) -> Vec<NuclideSetEntry> {
 /// 1-based rank, or `None` if absent (`get_nuclide_index_in_set` in
 /// `chem/public/chem_lib.f90:108-117` and `nuclide_set_mod.f90:29-60`).
 ///
-/// Enforces 8-character truncation, `adjustl` comparison, and `max_cycles = 20`
-/// while guarding empty sets safely (`DECISIONS #43`).
-#[must_use]
+/// Enforces 8-character truncation, `adjustl` comparison, and `max_cycles = 20`.
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `set` is empty, guarding the
+/// out-of-bounds `set(1)` / `set(0)` read in
+/// `chem/private/nuclide_set_mod.f90:37` (`DECISIONS #43`, `#1262`).
 pub fn get_nuclide_index_in_set(
     nuclei: &str,
     set: &[NuclideSetEntry],
-) -> Option<usize> {
+) -> Result<Option<usize>, ChemError> {
     const MAX_CYCLES: usize = 20;
     if set.is_empty() {
-        return None;
+        return Err(ChemError::InvalidInput {
+            context: "get_nuclide_index_in_set",
+            detail: "empty nuclide set: upstream \
+                     chem/private/nuclide_set_mod.f90:37 reads set(1)/set(0) \
+                     out of bounds (#1262)"
+                .to_string(),
+        });
     }
     let iso8 = to_fortran_char8(nuclei);
     let key = adjustl_char8(&iso8);
@@ -776,17 +785,17 @@ pub fn get_nuclide_index_in_set(
     if key < adjustl_char8(&set[low - 1].nuclide)
         || key > adjustl_char8(&set[high - 1].nuclide)
     {
-        return None;
+        return Ok(None);
     }
     for _ in 0..MAX_CYCLES {
         if high - low <= 1 {
             if key == adjustl_char8(&set[high - 1].nuclide) {
-                return Some(set[high - 1].rank);
+                return Ok(Some(set[high - 1].rank));
             }
             if key == adjustl_char8(&set[low - 1].nuclide) {
-                return Some(set[low - 1].rank);
+                return Ok(Some(set[low - 1].rank));
             }
-            return None;
+            return Ok(None);
         }
         let mid = usize::midpoint(high, low);
         let mid_key = adjustl_char8(&set[mid - 1].nuclide);
@@ -796,7 +805,7 @@ pub fn get_nuclide_index_in_set(
             low = mid;
         }
     }
-    None
+    Ok(None)
 }
 
 /// Expose the built-in [`NuclideEntry`] rows from [`NuclideCatalog::builtin_ref`].

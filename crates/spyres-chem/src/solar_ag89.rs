@@ -100,13 +100,14 @@ pub struct Lodders03Table {
 
 impl Lodders03Table {
     /// Parse a `lodders03.data` text buffer matching `read_lodders03_data`
-    /// (`chem/private/lodders_mod.f90:28-80`: skips 5 header lines and reads up
-    /// to 500 `Z el A percent N(Si)` entries).
+    /// (`chem/private/lodders_mod.f90:28-80`: skips 5 header lines and stops
+    /// cleanly after 500 `Z el A percent N(Si)` entries without error per `:61`).
     ///
     /// # Errors
     /// Returns [`crate::ChemError::TableParse`] if the 5-line header is
-    /// truncated, a row is malformed, $Z$ is outside $1..=112$, or more than
-    /// 500 entries are present.
+    /// truncated, a row is malformed, or $Z$ is outside $1..=112$ (guarding
+    /// unchecked `el_name(Z)` indexing in `chem/private/lodders_mod.f90:64`
+    /// per `DECISIONS #43`, `#1263`).
     pub fn from_lodders03_str(content: &str) -> Result<Self, crate::ChemError> {
         const HEADER_LINES: usize = 5;
         const MAX_NUMBER_ISOTOPES: usize = 500;
@@ -125,16 +126,13 @@ impl Lodders03Table {
         let mut entries = Vec::new();
         let mut by_name = std::collections::HashMap::new();
         for (idx, line) in lines.enumerate() {
+            if entries.len() >= MAX_NUMBER_ISOTOPES {
+                // Upstream `chem/private/lodders_mod.f90:61` loops `do i = 1,
+                // max_number_isotopes` and stops cleanly at 500 entries.
+                break;
+            }
             if line.trim().is_empty() {
                 continue;
-            }
-            if entries.len() >= MAX_NUMBER_ISOTOPES {
-                return Err(crate::ChemError::TableParse {
-                    path: "lodders03.data".to_string(),
-                    detail: format!(
-                        "exceeded max_number_isotopes ({MAX_NUMBER_ISOTOPES})"
-                    ),
-                });
             }
             // Fortran list-directed `read(iounit, *, ...)` separates fields on both
             // ASCII whitespace and `,` (needed for upstream `lodders03.data:67`
@@ -158,10 +156,15 @@ impl Lodders03Table {
                     path: "lodders03.data".to_string(),
                     detail: format!("invalid Z at row {}", idx + 1),
                 })?;
+            // Guard unchecked `el_name(Z)` indexing in
+            // `chem/private/lodders_mod.f90:64` (`DECISIONS #43`, `#1263`).
             if !(1..=crate::elements::MAX_EL_Z).contains(&z) {
                 return Err(crate::ChemError::TableParse {
                     path: "lodders03.data".to_string(),
-                    detail: format!("Z out of bounds ({z}) at row {}", idx + 1),
+                    detail: format!(
+                        "Z out of bounds ({z}) at row {} (#1263)",
+                        idx + 1
+                    ),
                 });
             }
             let a: usize =

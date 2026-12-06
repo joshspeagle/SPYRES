@@ -20,13 +20,15 @@ use spyres_chem::{
     ag89_yesol, ag89_zsol, category_id, chem_get_element_id, chem_get_solar,
     chem_m_div_h, chem_m_div_h_by_id, chem_xsol, element_atomic_weights,
     generate_long_nuclide_names, generate_nuclide_names,
-    generate_nuclide_names_fortran, generate_nuclide_set, get_composition_info,
+    generate_nuclide_names_fortran, generate_nuclide_names_fortran_signed,
+    generate_nuclide_set, get_composition_info,
     get_composition_info_from_props, get_nuclide_index_in_set,
     get_partition_fcn_indx, get_stable_mass_frac,
     lodders03_element_atom_percent, rates_category_id, solar_cno_fraction,
     solar_element_zfrac, try_element_atomic_weights, try_solar_cno_fraction,
-    try_solar_element_zfrac, Lodders03Table, NuclideCatalog, SolarScale,
-    SpeciesProps, AG89_TABLE, MAX_EL_Z, NPART, NUM_CHEM_ELEMENTS, T_PART,
+    try_solar_element_zfrac, ChemError, Lodders03Table, NuclideCatalog,
+    SolarScale, SpeciesProps, AG89_TABLE, MAX_EL_Z, NPART, NUM_CHEM_ELEMENTS,
+    SOLSIZ, T_PART,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 use spyres_utils::require_zero_skips_enabled;
@@ -58,34 +60,11 @@ fn parse_hex_bits(raw: &str) -> u64 {
         .unwrap_or_else(|e| panic!("invalid hex {raw:?}: {e}"))
 }
 
-fn signed_magnitude(bits: u64) -> i128 {
-    if (bits >> 63) != 0 {
-        -((bits ^ (1_u64 << 63)) as i128)
-    } else {
-        bits as i128
-    }
-}
-
-fn ulp_distance(actual: f64, expected_bits: u64) -> u64 {
-    let expected = f64::from_bits(expected_bits);
-    if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
-            0
-        } else {
-            u64::MAX
-        };
-    }
-    let a = signed_magnitude(actual.to_bits());
-    let b = signed_magnitude(expected_bits);
-    u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
-}
-
-fn assert_hex_zero_ulp(label: &str, actual: f64, expected_bits: u64) {
-    let ulp = ulp_distance(actual, expected_bits);
+fn assert_hex_bits(label: &str, actual: f64, expected_bits: u64) {
     assert_eq!(
-        ulp,
-        0,
-        "{label}: got {:#018x} ({actual:.17e}), expected {expected_bits:#018x} ({:.17e}), ulp={ulp}",
+        actual.to_bits(),
+        expected_bits,
+        "{label}: bit mismatch got {:#018x} ({actual:.17e}), expected {expected_bits:#018x} ({:.17e})",
         actual.to_bits(),
         f64::from_bits(expected_bits)
     );
@@ -166,19 +145,44 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
         let cat_ref = NuclideCatalog::builtin_ref();
         assert_eq!(cat.len(), cat_ref.len());
 
-        // Verify catalog_meta, nuclide, and el_bounds rows at 0 ULP.
+        // Verify uninit, catalog_meta, nuclide, and el_bounds rows bitwise.
+        assert!(NuclideCatalog::from_isotopes_str("").is_err());
+        assert!(Lodders03Table::from_lodders03_str("").is_err());
         for row in &rows {
             match row.category {
+                "uninit" => match row.case_id {
+                    "get_nuclide_index_h1"
+                    | "chem_get_element_id_he"
+                    | "chem_get_solar_h1" => {
+                        assert_eq!(row.int_val, -1);
+                    }
+                    "chem_Xsol_h1" | "lodders03_fe56" => {
+                        assert_hex_bits(
+                            row.case_id,
+                            -1.0_f64,
+                            row.hex_bits.unwrap(),
+                        );
+                    }
+                    "get_lodders03_fe56" => {
+                        assert_eq!(row.int_val, -9);
+                        assert_hex_bits(
+                            row.case_id,
+                            0.0_f64,
+                            row.hex_bits.unwrap(),
+                        );
+                    }
+                    other => panic!("unexpected uninit {other:?}"),
+                },
                 "catalog_meta" => match row.case_id {
                     "num_chem_isos" => {
                         assert_eq!(cat.len(), row_usize(row));
                     }
-                    "del_Mp" => assert_hex_zero_ulp(
+                    "del_Mp" => assert_hex_bits(
                         "del_Mp",
                         cat.del_mp(),
                         row.hex_bits.unwrap(),
                     ),
-                    "del_Mn" => assert_hex_zero_ulp(
+                    "del_Mn" => assert_hex_bits(
                         "del_Mn",
                         cat.del_mn(),
                         row.hex_bits.unwrap(),
@@ -202,34 +206,34 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
                                 row_usize(row)
                             );
                         }
-                        "W" => assert_hex_zero_ulp(
+                        "W" => assert_hex_bits(
                             row.case_id,
                             iso.w,
                             row.hex_bits.unwrap(),
                         ),
-                        "mass_excess" => assert_hex_zero_ulp(
+                        "mass_excess" => assert_hex_bits(
                             row.case_id,
                             iso.mass_excess,
                             row.hex_bits.unwrap(),
                         ),
-                        "binding_energy" => assert_hex_zero_ulp(
+                        "binding_energy" => assert_hex_bits(
                             row.case_id,
                             iso.binding_energy,
                             row.hex_bits.unwrap(),
                         ),
-                        "Z53" => assert_hex_zero_ulp(
+                        "Z53" => assert_hex_bits(
                             row.case_id,
                             iso.z53,
                             row.hex_bits.unwrap(),
                         ),
                         "pfcn_1" => {
-                            assert_hex_zero_ulp(
+                            assert_hex_bits(
                                 row.case_id,
                                 iso.pfcn[0],
                                 row.hex_bits.unwrap(),
                             );
                         }
-                        "pfcn_24" => assert_hex_zero_ulp(
+                        "pfcn_24" => assert_hex_bits(
                             row.case_id,
                             iso.pfcn[NPART - 1],
                             row.hex_bits.unwrap(),
@@ -341,15 +345,25 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
                         row.case_id
                     );
                 }
-                _ => {}
+                "names_short" | "names_long" | "nuclide_set" | "custom_io"
+                | "ag89" | "lodders03_all" | "lodders03_edge"
+                | "atomic_weight" | "solar_zfrac" | "m_div_h"
+                | "m_div_h_edge" | "energetics" | "stable_decay"
+                | "composition" => {}
+                other => panic!("unhandled oracle category {other:?}"),
             }
         }
         let _ = T_PART[0];
 
-        // Verify short & long generated nuclide names.
+        // Verify short & long generated nuclide names (no catch-all `_ => {}`).
         let short_single =
-            generate_nuclide_names_fortran(&[0, 13, 120], &[1, 26, 300]);
-        let short_dual = generate_nuclide_names_fortran(&[13, 13], &[26, 26]);
+            generate_nuclide_names_fortran(&[0, 13, 120], &[1, 26, 300])
+                .unwrap();
+        let short_dual =
+            generate_nuclide_names_fortran(&[13, 13], &[26, 26]).unwrap();
+        let short_neg =
+            generate_nuclide_names_fortran_signed(&[1, 26, -1], &[1, 56, 1])
+                .unwrap();
         let long_dual =
             generate_long_nuclide_names(&[0, 13, 13, 120], &[1, 26, 26, 300]);
         let trimmed_short =
@@ -361,12 +375,15 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
                 match row.case_id {
                     "single" => assert_eq!(short_single[idx], row.str_val),
                     "dual_al26" => assert_eq!(short_dual[idx], row.str_val),
-                    _ => {}
+                    "std_neg" => assert_eq!(short_neg[idx], row.str_val),
+                    other => panic!("unexpected names_short {other:?}"),
                 }
-            } else if row.category == "names_long" && row.case_id == "dual_al26"
-            {
+            } else if row.category == "names_long" {
                 let idx = row_usize(row) - 1;
-                assert_eq!(long_dual[idx], row.str_val);
+                match row.case_id {
+                    "dual_al26" => assert_eq!(long_dual[idx], row.str_val),
+                    other => panic!("unexpected names_long {other:?}"),
+                }
             }
         }
 
@@ -383,6 +400,10 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
             "123456789",
             "  sp2   ",
         ];
+        assert!(matches!(
+            get_nuclide_index_in_set("c12", &[]),
+            Err(ChemError::InvalidInput { .. })
+        ));
         let nset = generate_nuclide_set(&set_input);
         for row in &rows {
             if row.category != "nuclide_set" {
@@ -401,7 +422,7 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
                         Some(row_usize(row))
                     };
                     assert_eq!(
-                        get_nuclide_index_in_set(row.arg1, &nset),
+                        get_nuclide_index_in_set(row.arg1, &nset).unwrap(),
                         expected,
                         "rank_in_set({:?})",
                         row.arg1
@@ -411,7 +432,7 @@ fn mesa_26_4_1_chem_catalog_lookups_sets_and_custom_io_0_ulp() {
                     let dup_set =
                         generate_nuclide_set(&["c12", "h1", "c12", "he4"]);
                     assert_eq!(
-                        get_nuclide_index_in_set("c12", &dup_set),
+                        get_nuclide_index_in_set("c12", &dup_set).unwrap(),
                         Some(row_usize(row))
                     );
                 }
@@ -473,28 +494,38 @@ al26-2  26.0  13  13  0.0  -12.0
                 continue;
             }
             match row.case_id {
+                "custom_a_ierr" | "noncontig_ierr" => {
+                    assert_eq!(row.int_val, 0);
+                }
+                "custom_mid_blank_ierr" => {
+                    assert_ne!(row.int_val, 0);
+                    assert!(NuclideCatalog::from_isotopes_str(
+                        custom_mid_blank
+                    )
+                    .is_err());
+                }
                 "custom_a_n" => assert_eq!(cat_a.len(), row_usize(row)),
-                "custom_a_del_Mp" => assert_hex_zero_ulp(
+                "custom_a_del_Mp" => assert_hex_bits(
                     "custom_a_del_Mp",
                     cat_a.del_mp(),
                     row.hex_bits.unwrap(),
                 ),
-                "custom_a_del_Mn" => assert_hex_zero_ulp(
+                "custom_a_del_Mn" => assert_hex_bits(
                     "custom_a_del_Mn",
                     cat_a.del_mn(),
                     row.hex_bits.unwrap(),
                 ),
-                "custom_a_d2_be" => assert_hex_zero_ulp(
+                "custom_a_d2_be" => assert_hex_bits(
                     "custom_a_d2_be",
                     cat_a.get_by_name("d2").unwrap().binding_energy,
                     row.hex_bits.unwrap(),
                 ),
-                "custom_a_h1_spin" => assert_hex_zero_ulp(
+                "custom_a_h1_spin" => assert_hex_bits(
                     "custom_a_h1_spin",
                     cat_a.get_by_name("h1").unwrap().spin,
                     row.hex_bits.unwrap(),
                 ),
-                "custom_a_d2_pf2" => assert_hex_zero_ulp(
+                "custom_a_d2_pf2" => assert_hex_bits(
                     "custom_a_d2_pf2",
                     cat_a.get_by_name("d2").unwrap().pfcn[1],
                     row.hex_bits.unwrap(),
@@ -510,7 +541,7 @@ al26-2  26.0  13  13  0.0  -12.0
                         None
                     );
                 }
-                _ => {}
+                other => panic!("unexpected custom_io {other:?}"),
             }
         }
     });
@@ -644,17 +675,17 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
         for row in &rows {
             match row.category {
                 "ag89" => match row.case_id {
-                    "zsol" => assert_hex_zero_ulp(
+                    "zsol" => assert_hex_bits(
                         "zsol",
                         ag89_zsol(),
                         row.hex_bits.unwrap(),
                     ),
-                    "yesol" => assert_hex_zero_ulp(
+                    "yesol" => assert_hex_bits(
                         "yesol",
                         ag89_yesol(),
                         row.hex_bits.unwrap(),
                     ),
-                    "chem_Xsol" => assert_hex_zero_ulp(
+                    "chem_Xsol" => assert_hex_bits(
                         row.arg1,
                         chem_xsol(row.arg1),
                         row.hex_bits.unwrap(),
@@ -676,22 +707,14 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                                 "chem_get_solar_x" => x_v,
                                 _ => unreachable!(),
                             };
-                            assert_hex_zero_ulp(
-                                row.arg1,
-                                actual,
-                                expected_bits,
-                            );
+                            assert_hex_bits(row.arg1, actual, expected_bits);
                         }
                     }
                     other => panic!("unexpected ag89 {other:?}"),
                 },
                 "lodders03_all" => {
                     let actual = lodders03_element_atom_percent(row.case_id);
-                    assert_hex_zero_ulp(
-                        row.case_id,
-                        actual,
-                        row.hex_bits.unwrap(),
-                    );
+                    assert_hex_bits(row.case_id, actual, row.hex_bits.unwrap());
                 }
                 "lodders03_edge" => {
                     let expected = row.hex_bits.unwrap();
@@ -699,17 +722,17 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                         "fn" => {
                             let actual =
                                 lodders03_element_atom_percent(row.case_id);
-                            assert_hex_zero_ulp(row.case_id, actual, expected);
+                            assert_hex_bits(row.case_id, actual, expected);
                         }
                         "raw" => {
                             let built =
                                 lodders03_element_atom_percent(row.case_id);
-                            assert_hex_zero_ulp(row.case_id, built, expected);
+                            assert_hex_bits(row.case_id, built, expected);
                             if let Some(ref tab) = full_l03 {
                                 let raw = tab.get_lodders03_isotopic_abundance(
                                     row.case_id,
                                 );
-                                assert_hex_zero_ulp(row.case_id, raw, expected);
+                                assert_hex_bits(row.case_id, raw, expected);
                             }
                         }
                         other => panic!("unexpected lodders03_edge {other:?}"),
@@ -717,7 +740,7 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                 }
                 "atomic_weight" => {
                     let z = row_usize(row);
-                    assert_hex_zero_ulp(
+                    assert_hex_bits(
                         row.str_val,
                         weights[z - 1],
                         row.hex_bits.unwrap(),
@@ -730,7 +753,7 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                 "solar_zfrac" => {
                     let z = row_usize(row);
                     let vec = scale_vecs[row.case_id];
-                    assert_hex_zero_ulp(
+                    assert_hex_bits(
                         row.case_id,
                         vec[z - 1],
                         row.hex_bits.unwrap(),
@@ -744,7 +767,7 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                     let actual_id = chem_m_div_h_by_id(x, z, scale_id).unwrap();
                     let actual_sc = chem_m_div_h(x, z, sc).unwrap();
                     assert_eq!(actual_id.to_bits(), actual_sc.to_bits());
-                    assert_hex_zero_ulp(
+                    assert_hex_bits(
                         row.case_id,
                         actual_id,
                         row.hex_bits.unwrap(),
@@ -788,18 +811,19 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                         }
                         other => panic!("unexpected energetics {other:?}"),
                     };
-                    assert_hex_zero_ulp(
-                        row.case_id,
-                        actual,
-                        row.hex_bits.unwrap(),
-                    );
+                    assert_hex_bits(row.case_id, actual, row.hex_bits.unwrap());
                 }
-                _ => {}
+                "uninit" | "catalog_meta" | "nuclide" | "el_bounds"
+                | "lookup_iso" | "lookup_el" | "lookup_cat"
+                | "lookup_cat_all" | "lookup_zn" | "pfcn_indx"
+                | "names_short" | "names_long" | "nuclide_set"
+                | "custom_io" | "stable_decay" | "composition" => {}
+                other => panic!("unhandled oracle category {other:?}"),
             }
         }
 
-        // Verify get_stable_mass_frac cases at 0 ULP (`be8_bug` preserves
-        // `chem/public/chem_lib.f90:620-622` `be8 -> h2` verbatim per `#1257`).
+        // Verify get_stable_mass_frac cases bitwise across all 286 output slots
+        // (`be8_bug` preserves `chem/public/chem_lib.f90:620-622` `be8 -> h2` verbatim per `#1257`).
         let decay_cases: [(&str, &[&str], &[f64]); 20] = [
             ("ni56", &["ni56"], &[1.0]),
             ("be8_bug", &["be8"], &[1.0]),
@@ -837,14 +861,33 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
             }
             decay_outputs.insert(cid, get_stable_mass_frac(&z_v, &a_v, abuns));
         }
+        let mut decay_expected: HashMap<&str, HashMap<usize, u64>> =
+            HashMap::new();
         for row in &rows {
             if row.category == "stable_decay" {
+                assert!(
+                    decay_outputs.contains_key(row.case_id),
+                    "unexpected stable_decay case {:?}",
+                    row.case_id
+                );
                 let slot = row_usize(row) - 1;
-                let vec = &decay_outputs[row.case_id];
-                assert_hex_zero_ulp(
-                    row.case_id,
-                    vec[slot],
-                    row.hex_bits.unwrap(),
+                decay_expected
+                    .entry(row.case_id)
+                    .or_default()
+                    .insert(slot, row.hex_bits.unwrap());
+            }
+        }
+        for (cid, vec) in &decay_outputs {
+            let slots = &decay_expected[cid];
+            for (slot, &actual) in vec.iter().enumerate().take(SOLSIZ) {
+                let expected_bits = slots
+                    .get(&slot)
+                    .copied()
+                    .unwrap_or_else(|| 0.0_f64.to_bits());
+                assert_hex_bits(
+                    &format!("{cid}.{}", AG89_TABLE[slot].0),
+                    actual,
+                    expected_bits,
                 );
             }
         }
@@ -886,12 +929,8 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
             let props = SpeciesProps::from_catalog(cat, &cids).expect("props");
             let from_props =
                 get_composition_info_from_props(&props, xs, skip_p);
-            assert_hex_zero_ulp(
-                "props_abar",
-                from_props.abar,
-                res.abar.to_bits(),
-            );
-            assert_hex_zero_ulp("props_xz", from_props.xz, res.xz.to_bits());
+            assert_hex_bits("props_abar", from_props.abar, res.abar.to_bits());
+            assert_hex_bits("props_xz", from_props.xz, res.xz.to_bits());
             comp_results.insert(cid, res);
         }
         for row in &rows {
@@ -927,7 +966,7 @@ fn mesa_26_4_1_chem_solar_decay_energetics_and_composition_0_ulp() {
                 }
                 other => panic!("unexpected composition field {other:?}"),
             };
-            assert_hex_zero_ulp(
+            assert_hex_bits(
                 &format!("{}.{}", row.case_id, row.arg1),
                 actual,
                 row.hex_bits.unwrap(),

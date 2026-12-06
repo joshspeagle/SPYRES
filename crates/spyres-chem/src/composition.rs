@@ -169,6 +169,27 @@ pub fn eval_composition_moments_generic<T: ChemScalar>(
     assert_eq!(x.len(), n, "x length must equal props.z.len()");
     let zero = T::from_f64(0.0);
     let one = T::from_f64(1.0);
+    if n == 0 {
+        // Prevent LLVM loop-unswitching from constant-folding `0.0 / 0.0` to
+        // canonical `+NaN` (`0x7FF8...`), preserving runtime `divsd` NaN bits
+        // (`0xFFF8000000000000` matching `chem_lib.f90:203-216`, `#1151`, `#1260`).
+        let sumx_rt = T::from_f64(std::hint::black_box(0.0));
+        let sumy_rt = T::from_f64(std::hint::black_box(0.0));
+        let abar = sumx_rt / sumy_rt;
+        let zbar = sumx_rt * abar;
+        return CompositionMoments {
+            xh: zero,
+            xhe: zero,
+            xz: one,
+            abar,
+            zbar,
+            z2bar: sumx_rt * abar,
+            z53bar: sumx_rt * abar,
+            ye: zbar / abar,
+            mass_correction: zero,
+            sumx: zero,
+        };
+    }
     let mut xh = zero;
     let mut xhe = zero;
     let mut sumx = zero;
@@ -278,7 +299,8 @@ pub fn get_composition_info_from_props(
 ///
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `x.len() < chem_ids.len()` (OOB
-/// guard per `DECISIONS #43`) or any `chem_id` is unknown.
+/// guard for `X(1:species)` in `chem_lib.f90:164-243` per `DECISIONS #43`,
+/// `#1151`, `#1249`) or any `chem_id` is unknown.
 pub fn get_composition_info(
     catalog: &NuclideCatalog,
     chem_ids: &[usize],
@@ -289,7 +311,7 @@ pub fn get_composition_info(
         return Err(ChemError::InvalidInput {
             context: "get_composition_info",
             detail: format!(
-                "x length ({}) < chem_ids length ({})",
+                "x length ({}) < chem_ids length ({}) (#1151, #1249)",
                 x.len(),
                 chem_ids.len()
             ),

@@ -21,15 +21,17 @@ use spyres_chem::{
     chem_xsol, element_atomic_weights, element_long_name,
     element_main_iso_name, element_name, eval_composition_moments_generic,
     generate_long_nuclide_names, generate_nuclide_names,
-    generate_nuclide_names_fortran, generate_nuclide_set, get_composition_info,
+    generate_nuclide_names_fortran, generate_nuclide_names_fortran_signed,
+    generate_nuclide_set, get_composition_info,
     get_composition_info_from_props, get_composition_info_zones,
     get_nuclide_index_in_set, get_partition_fcn_indx, get_stable_mass_frac,
     lodders03_element_atom_percent, rates_category_id, solar_cno_fraction,
-    solar_element_zfrac, try_element_atomic_weights, try_solar_cno_fraction,
-    try_solar_element_zfrac, ChemError, DualOrder1, Lodders03Table,
-    NuclideCatalog, SolarScale, SpeciesProps, AG89_TABLE, DEL_MN, DEL_MP,
-    EL_LONG_NAME, EL_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES, NUM_CHEM_ELEMENTS,
-    PARALLEL_ZONE_THRESHOLD, SOLSIZ, T_PART,
+    solar_element_zfrac, try_element_atomic_weights,
+    try_generate_long_nuclide_names, try_generate_nuclide_names,
+    try_solar_cno_fraction, try_solar_element_zfrac, ChemError, DualOrder1,
+    Lodders03Table, NuclideCatalog, SolarScale, SpeciesProps, AG89_TABLE,
+    DEL_MN, DEL_MP, EL_LONG_NAME, EL_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES,
+    NUM_CHEM_ELEMENTS, PARALLEL_ZONE_THRESHOLD, SOLSIZ, T_PART,
 };
 use spyres_const::{AMU, CLIGHT, FIVE_THIRDS, MEV_TO_ERGS};
 use spyres_math::{log10, pow_strict};
@@ -251,7 +253,7 @@ fn composition_info_z2bar_associativity_autodiff_and_zones_parity() {
     }
 
     // Empty `chem_ids` (`num_isos == 0`) & longer `x` follow `chem_lib.f90:164-243`;
-    // short `x`, unknown `chem_id`, and malformed `zones` shape return Err (`DECISIONS #43`).
+    // short `x`, unknown `chem_id`, and malformed `zones` shape return Err (`DECISIONS #43`, `#1151`, `#1249`).
     let empty_comp =
         get_composition_info(cat, &[], &[], true).expect("num_isos == 0");
     assert_eq!(empty_comp.xh.to_bits(), 0.0_f64.to_bits());
@@ -574,7 +576,7 @@ h1 NaN 1 0 Inf 7.2 trailing_ignored
         .expect("NaN/Inf & >6 columns accepted");
     assert!(nan_cat.get_by_name("h1").unwrap().spin.is_infinite());
 
-    // Malformed variants fail loudly with `ChemError::TableParse` (`DECISIONS #43`).
+    // Malformed variants fail loudly with `ChemError::TableParse` (`DECISIONS #43`, `#1151`, `#1249`).
     let bad_inputs = [
         "",
         "only header\n\n",
@@ -602,7 +604,10 @@ h1 NaN 1 0 Inf 7.2 trailing_ignored
 
 #[test]
 fn nuclide_set_sort_and_binary_search_parity() {
-    assert_eq!(get_nuclide_index_in_set("h1", &[]), None);
+    assert!(matches!(
+        get_nuclide_index_in_set("h1", &[]),
+        Err(ChemError::InvalidInput { .. })
+    ));
 
     let names = ["o16", "h1", "he4", "c12", "fe56", "al26-1", "al26", "neut"];
     let set = generate_nuclide_set(&names);
@@ -613,14 +618,14 @@ fn nuclide_set_sort_and_binary_search_parity() {
     }
 
     for (idx, &nm) in names.iter().enumerate() {
-        assert_eq!(get_nuclide_index_in_set(nm, &set), Some(idx + 1));
+        assert_eq!(get_nuclide_index_in_set(nm, &set).unwrap(), Some(idx + 1));
     }
-    assert_eq!(get_nuclide_index_in_set("  h1  ", &set), Some(2));
-    assert_eq!(get_nuclide_index_in_set("al26", &set), Some(7));
-    assert_eq!(get_nuclide_index_in_set("al26-1", &set), Some(6));
-    assert_eq!(get_nuclide_index_in_set("a1", &set), None);
-    assert_eq!(get_nuclide_index_in_set("h2", &set), None);
-    assert_eq!(get_nuclide_index_in_set("zn70", &set), None);
+    assert_eq!(get_nuclide_index_in_set("  h1  ", &set).unwrap(), Some(2));
+    assert_eq!(get_nuclide_index_in_set("al26", &set).unwrap(), Some(7));
+    assert_eq!(get_nuclide_index_in_set("al26-1", &set).unwrap(), Some(6));
+    assert_eq!(get_nuclide_index_in_set("a1", &set).unwrap(), None);
+    assert_eq!(get_nuclide_index_in_set("h2", &set).unwrap(), None);
+    assert_eq!(get_nuclide_index_in_set("zn70", &set).unwrap(), None);
 }
 
 #[test]
@@ -671,8 +676,12 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
     let short_single = generate_nuclide_names(&[0, 13, 120], &[1, 26, 300]);
     assert_eq!(short_single, vec!["neut", "al26", "*****"]);
     let short_fortran =
-        generate_nuclide_names_fortran(&[0, 13, 120], &[1, 26, 300]);
+        generate_nuclide_names_fortran(&[0, 13, 120], &[1, 26, 300]).unwrap();
     assert_eq!(short_fortran, vec!["    neut", "    al26", "   *****"]);
+    let short_signed =
+        generate_nuclide_names_fortran_signed(&[1, 26, -1], &[1, 56, 1])
+            .unwrap();
+    assert_eq!(short_signed, vec!["      h1", "    fe56", "   *****"]);
     let short_dual = generate_nuclide_names(&[13, 13], &[26, 26]);
     assert_eq!(short_dual, vec!["al-6", "al*6"]);
     let long_dual =
@@ -681,6 +690,23 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
         long_dual,
         vec!["neutron", "Aluminum-gs", "Aluminum-ex", "********"]
     );
+    // 3rd al26 isomer -> OOB read on al_isomers(2:3) (`DECISIONS #43`, `#1263`).
+    assert!(matches!(
+        try_generate_nuclide_names(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_generate_long_nuclide_names(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        generate_nuclide_names_fortran(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_generate_nuclide_names(&[1], &[1, 2]),
+        Err(ChemError::InvalidInput { .. })
+    ));
 
     // `chem_get_solar`, `chem_xsol`, `lodders03_element_atom_percent`, `Lodders03Table`.
     assert_eq!(SOLSIZ, AG89_TABLE.len());
@@ -692,6 +718,17 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
     assert_eq!(lodders03_element_atom_percent(" fe56"), 0.0);
     assert_eq!(lodders03_element_atom_percent("does_not_exist"), 0.0);
     assert!(Lodders03Table::from_lodders03_str("! only 1 line").is_err());
+    // Out-of-bounds Z fails loudly (`#1263`), while >500 entries stop cleanly at 500 (`lodders_mod.f90:61`).
+    let bad_z_lodders = "! 1\n! 2\n! 3\n! 4\n! 5\n 113 X 285 100.0 1.0\n";
+    assert!(Lodders03Table::from_lodders03_str(bad_z_lodders).is_err());
+    let mut big_lodders = String::from("! 1\n! 2\n! 3\n! 4\n! 5\n");
+    for row_i in 0..505 {
+        use std::fmt::Write as _;
+        writeln!(big_lodders, " 1 H {} 1.0 1.0", row_i + 1).unwrap();
+    }
+    let big_tab = Lodders03Table::from_lodders03_str(&big_lodders)
+        .expect("stops cleanly at 500 rows per lodders_mod.f90:61");
+    assert_eq!(big_tab.entries().len(), 500);
 
     // `get_stable_mass_frac`: `total == 0 -> NaN` (`chem_lib.f90:660`).
     let zero_decay = get_stable_mass_frac(&[26], &[56], &[0.0]);

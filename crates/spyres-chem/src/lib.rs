@@ -73,9 +73,10 @@ pub use elements::{
     category_id, category_name, chem_get_element_id, element_long_name,
     element_main_iso_name, element_name, generate_long_nuclide_names,
     generate_nuclide_names, generate_nuclide_names_fortran,
-    get_partition_fcn_indx, rates_category_id, CATEGORY_NAME, EL_LONG_NAME,
-    EL_NAME, MAIN_ISO_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES, NUM_CHEM_ELEMENTS,
-    T_PART,
+    generate_nuclide_names_fortran_signed, get_partition_fcn_indx,
+    rates_category_id, try_generate_long_nuclide_names,
+    try_generate_nuclide_names, CATEGORY_NAME, EL_LONG_NAME, EL_NAME,
+    MAIN_ISO_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES, NUM_CHEM_ELEMENTS, T_PART,
 };
 pub use nuclides::{
     builtin_nuclide_rows, generate_nuclide_set, get_nuclide_index_in_set,
