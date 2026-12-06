@@ -597,12 +597,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/neu/inputs.py:69` (`NeuRate`) | `crates/spyres-neu/src/lib.rs:170` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:21` (`BobyqaResult`) | `crates/spyres-num/src/bobyqa.rs:13` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:35` (`bobyqa`) | `crates/spyres-num/src/bobyqa.rs:48` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:17` (`brent_safe_zero`) | `crates/spyres-num/src/brent.rs:42` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:56` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:82` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:158` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:179` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:267` (`local_min`) | `crates/spyres-num/src/brent.rs:301` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:291` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:337` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:456` (`glomin`) | `crates/spyres-num/src/brent.rs:523` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:17` (`brent_safe_zero`) | `crates/spyres-num/src/brent.rs:41` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:50` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:70` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:152` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:167` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:261` (`local_min`) | `crates/spyres-num/src/brent.rs:289` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:285` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:325` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:450` (`glomin`) | `crates/spyres-num/src/brent.rs:511` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:29` (`NewtonConfig`) | `crates/spyres-num/src/newton.rs:25` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:48` (`NewtonResult`) | `crates/spyres-num/src/newton.rs:52` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:168` (`newton_solve_dense`) | `crates/spyres-num/src/newton.rs:184` | `pure-python mirror` | `mirror-current` | - |
@@ -643,8 +643,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/num/simplex.py:39` (`i4_uniform`) | `crates/spyres-num/src/simplex.rs:67` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/num/simplex.py:58` (`perm_uniform`) | `crates/spyres-num/src/simplex.rs:81` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/num/simplex.py:77` (`SimplexConfig`) | `crates/spyres-num/src/simplex.rs:93` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/simplex.py:109` (`SimplexResult`) | `crates/spyres-num/src/simplex.rs:196` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/simplex.py:127` (`nm_simplex`) | `crates/spyres-num/src/simplex.rs:218` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/simplex.py:109` (`SimplexResult`) | `crates/spyres-num/src/simplex.rs:210` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/simplex.py:127` (`nm_simplex`) | `crates/spyres-num/src/simplex.rs:232` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/rates/core.py:29` (`ReactionInfo`) | `crates/spyres-rates/src/types.rs:175` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/rates/core.py:62` (`reaction_id_by_name`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/core.py:74` (`reaction_name_by_id`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
@@ -1580,7 +1580,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-num` | `crates/spyres-num/src/rosenbrock.rs:129` | `fn` | `rosenbrock_dense_autonomous` | `rust-only` |
 | `spyres-num` | `crates/spyres-num/src/rosenbrock.rs:308` | `fn` | `rosenbrock_banded_autonomous` | `rust-only` |
 | `spyres-num` | `crates/spyres-num/src/simplex.rs:144` | `enum` | `SimplexOp` | `rust-only` |
-| `spyres-num` | `crates/spyres-num/src/simplex.rs:239` | `fn` | `nm_simplex_with_op` | `rust-only` |
+| `spyres-num` | `crates/spyres-num/src/simplex.rs:253` | `fn` | `nm_simplex_with_op` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:314` | `fn` | `eval_mui_coulomb_with_derivs` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:334` | `fn` | `eval_vs_coulomb_with_derivs` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:354` | `struct` | `CoulombInfo` | `rust-only` |
