@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 from typing import Any
 
 import pytest
 
-from spyres.testing.dashboard import _coverage, _scorecard
+from spyres.testing.dashboard import _coverage, _scorecard, dashboard
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "docs" / "render_module_scorecard.py"
@@ -396,3 +399,234 @@ def test_renderer_cli_output_and_drift_detection(
     assert "benchmarks/module-scorecard.md" in (
         REPO_ROOT / "mkdocs.yml"
     ).read_text(encoding="utf-8")
+
+
+def _git(repo: pathlib.Path, args: list[str], *, date: str = "") -> None:
+    env = dict(os.environ)
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    if date:
+        env["GIT_AUTHOR_DATE"] = date
+        env["GIT_COMMITTER_DATE"] = date
+    subprocess.run(
+        ["git", *args],
+        cwd=str(repo),
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _write_minimal_routine_table(root: pathlib.Path) -> None:
+    star_row: dict[str, Any] = {
+        "files": 1,
+        "routines": 2,
+        "upstream_lines": 20,
+        "lines_in_routines": 18,
+        "lines_outside_routines": 2,
+        "routines_full": 2,
+        "lines_full": 18,
+        "routines_partial": 0,
+        "lines_partial": 0,
+        "routines_na": 0,
+        "lines_na": 0,
+        "routines_unmapped": 0,
+        "lines_unmapped": 0,
+        "routines_oracle_exact": 2,
+        "lines_oracle_exact": 18,
+        "routines_oracle_print": 0,
+        "lines_oracle_print": 0,
+    }
+    payload = {
+        "header": {
+            "mesa_version": "r26.4.1",
+            "upstream_commit": "c8c20266",
+            "files_in_table": 1,
+            "files_not_in_inventory": 0,
+            "na_declared": 0,
+        },
+        "engine": star_row,
+        "modules": {"star": star_row},
+    }
+    rt_path = root / _scorecard.ROUTINE_TABLE_JSON_REL
+    rt_path.parent.mkdir(parents=True, exist_ok=True)
+    rt_path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_scorecard_coverage_date_reads_file_only_no_git_fallback(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Coverage date comes solely from `measured_at_utc`, never git log."""
+    assert not hasattr(_scorecard, "_git_date")
+
+    plain = tmp_path / "plain_no_git"
+    _write_minimal_routine_table(plain)
+    cov_path = plain / _scorecard.COVERAGE_SUMMARY_JSON_REL
+    cov_path.parent.mkdir(parents=True, exist_ok=True)
+    cov_path.write_text(
+        json.dumps(
+            {
+                "measured_at_utc": "2026-11-15T23:59:59Z",
+                "measured_commit": "abc1234567",
+                "rust": {"overall": {"lines": 10, "covered": 8}},
+                "python": {"overall": {"statements": 5, "covered": 4}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    snap = _scorecard.collect_scorecard_snapshot(plain)
+    assert snap.coverage_run_date == "2026-11-15"
+    assert snap.coverage_commit == "abc1234567"
+
+    git_no_ts = tmp_path / "git_without_measured_at_utc"
+    _write_minimal_routine_table(git_no_ts)
+    cov_no_ts = git_no_ts / _scorecard.COVERAGE_SUMMARY_JSON_REL
+    cov_no_ts.parent.mkdir(parents=True, exist_ok=True)
+    cov_no_ts.write_text(
+        json.dumps(
+            {
+                "rust": {"overall": {"lines": 10, "covered": 8}},
+                "python": {"overall": {"statements": 5, "covered": 4}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    _git(git_no_ts, ["init"])
+    _git(git_no_ts, ["config", "user.name", "Test Bot"])
+    _git(git_no_ts, ["config", "user.email", "test@example.com"])
+    _git(git_no_ts, ["add", "."])
+    _git(
+        git_no_ts,
+        ["commit", "-m", "commit coverage without timestamp"],
+        date="2099-01-02T01:00:00Z",
+    )
+    snap_no_ts = _scorecard.collect_scorecard_snapshot(git_no_ts)
+    assert snap_no_ts.coverage_run_date == "unknown"
+
+
+def test_committed_scorecard_matches_in_shallow_clone_across_utc_day(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Shallow checkout across UTC day boundary reproduces scorecard (#1174)."""
+    src_repo = tmp_path / "src_repo"
+    rels = (
+        _scorecard.ROUTINE_TABLE_JSON_REL,
+        _scorecard.ORACLE_PROVENANCE_JSON_REL,
+        _scorecard.KNOWN_GAPS_TOML_REL,
+        _scorecard.BASELINE_JSON_REL,
+        _scorecard.COVERAGE_SUMMARY_JSON_REL,
+        _scorecard.COVERAGE_COMMIT_REL,
+        _scorecard.DASHBOARD_JSON_REL,
+        _scorecard.GITHUB_SNAPSHOT_JSON_REL,
+        _scorecard.SCORECARD_DOC_REL,
+    )
+    for rel in rels:
+        dst = src_repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+
+    _git(src_repo, ["init"])
+    _git(src_repo, ["config", "user.name", "Test Bot"])
+    _git(src_repo, ["config", "user.email", "test@example.com"])
+    _git(src_repo, ["add", "."])
+    _git(
+        src_repo,
+        ["commit", "-m", "coverage snapshot on previous UTC day"],
+        date="2026-12-05T18:56:50Z",
+    )
+    (src_repo / "utc_boundary.txt").write_text("next day\n", encoding="utf-8")
+    _git(src_repo, ["add", "utc_boundary.txt"])
+    _git(
+        src_repo,
+        ["commit", "-m", "PR commit on later UTC day"],
+        date="2099-01-02T01:00:00Z",
+    )
+
+    shallow_repo = tmp_path / "shallow_repo"
+    _git(
+        tmp_path,
+        [
+            "clone",
+            "--depth=1",
+            f"file://{src_repo}",
+            str(shallow_repo),
+        ],
+    )
+
+    snap = _scorecard.collect_scorecard_snapshot(shallow_repo)
+    assert snap.coverage_run_date == "2026-12-05"
+    committed_md = (REPO_ROOT / _scorecard.SCORECARD_DOC_REL).read_text(
+        encoding="utf-8"
+    )
+    assert (
+        _scorecard.render_module_scorecard_markdown(shallow_repo)
+        == committed_md
+    )
+    assert (
+        _load_renderer().main(["--repo-root", str(shallow_repo), "--check"])
+        == 0
+    )
+
+
+def test_dashboard_collect_coverage_cli_writes_measured_metadata(
+    tmp_path: pathlib.Path,
+) -> None:
+    """`dashboard collect-coverage` persists commit and UTC timestamp."""
+    rust_raw = tmp_path / "rust.json"
+    py_raw = tmp_path / "py.json"
+    rust_raw.write_text(
+        json.dumps(
+            {
+                "data": [
+                    {
+                        "files": [
+                            {
+                                "filename": (
+                                    "/repo/crates/spyres-math/src/lib.rs"
+                                ),
+                                "summary": {
+                                    "lines": {"count": 10, "covered": 9}
+                                },
+                            }
+                        ]
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    py_raw.write_text(
+        json.dumps(
+            {
+                "files": {
+                    "src/spyres/math/ops.py": {
+                        "summary": {"num_statements": 5, "covered_lines": 5}
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    rc = dashboard.dashboard_main(
+        [
+            "collect-coverage",
+            "--repo-root",
+            str(tmp_path),
+            "--rust-json",
+            str(rust_raw),
+            "--python-json",
+            str(py_raw),
+            "--measured-commit",
+            "deadbeef1234",
+            "--measured-at-utc",
+            "2026-12-05T18:56:50Z",
+        ]
+    )
+    assert rc == 0
+    saved = json.loads(
+        (tmp_path / _scorecard.COVERAGE_SUMMARY_JSON_REL).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert saved["measured_at_utc"] == "2026-12-05T18:56:50Z"
+    assert saved["measured_commit"] == "deadbeef1234"

@@ -426,6 +426,8 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     p_cov.add_argument("--repo-root", type=pathlib.Path, default=None)
     p_cov.add_argument("--rust-json", type=pathlib.Path, required=True)
     p_cov.add_argument("--python-json", type=pathlib.Path, required=True)
+    p_cov.add_argument("--measured-commit", type=str, default=None)
+    p_cov.add_argument("--measured-at-utc", type=str, default=None)
 
     p_hist = sub.add_parser(
         "record-history",
@@ -471,7 +473,11 @@ def dashboard_main(argv: list[str] | None = None) -> int:
     if ns.subcommand == "collect-coverage":
         out = repo_root / "benchmarks" / "dashboard" / "coverage_summary.json"
         _coverage.write_coverage_summary(
-            ns.rust_json.resolve(), ns.python_json.resolve(), out
+            ns.rust_json.resolve(),
+            ns.python_json.resolve(),
+            out,
+            measured_at_utc=ns.measured_at_utc,
+            measured_commit=ns.measured_commit,
         )
         print(f"Updated {out.relative_to(repo_root)}")
         return 0
