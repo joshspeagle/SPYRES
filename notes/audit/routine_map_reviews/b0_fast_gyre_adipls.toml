@@ -1,0 +1,23 @@
+# Independent review record for B0-fast-gyre-adipls (`DECISIONS #79`; format in README.md).
+schema_version = 1
+lane = "B0-fast-gyre-adipls"
+proposal = "B0-fast-gyre-adipls (#1100)"
+reviewed_commit = "8c6dfaa5"
+review = "notes/audit/routine_map_reviews/b0_fast_gyre_adipls.md"
+seed = 20261206
+sample_full = 50
+sample_partial = 34
+over_claims = 5
+under_claims = 0
+wrong_target = 0
+not_ported = 0
+gyre_sample_full = 41
+gyre_sample_non_full = 40
+gyre_over_claims = 4
+adipls_sample_full = 9
+adipls_sample_non_full = 36
+adipls_over_claims = 1
+files = [
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f",
+  "adipls/adipack.c/adipls/res_adipar.c.d.f",
+]

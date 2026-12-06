@@ -5,8 +5,6 @@
 upstream_path = "star/job/other_extras.f90"
 routine = "warn_run_star_extras"
 parent = ""
-first = 181
-last = 204
 category = "debug"
 reason = "Prints Fortran procedure-pointer and `./clean`/`./mk` compilation diagnostics and halts; replaced by static `StarExtras` trait dispatch (`warn_run_star_extras` is terminal-output-only in `inlist_inventory.rs`)."
 
@@ -14,8 +12,6 @@ reason = "Prints Fortran procedure-pointer and `./clean`/`./mk` compilation diag
 upstream_path = "star/private/history.f90"
 routine = "dealloc"
 parent = "do_history_info"
-first = 505
-last = 532
 category = "fortran_mem"
 reason = "Nullifies and deallocates temporary Fortran heap column arrays inside do_history_info."
 
@@ -23,8 +19,6 @@ reason = "Nullifies and deallocates temporary Fortran heap column arrays inside 
 upstream_path = "star/private/history.f90"
 routine = "show_regions"
 parent = "do_history_info"
-first = 792
-last = 806
 category = "debug"
 reason = "dbg-gated Fortran diagnostic stdout printout of mixing regions inside do_history_info."
 
@@ -32,26 +26,13 @@ reason = "dbg-gated Fortran diagnostic stdout printout of mixing regions inside 
 upstream_path = "star/private/history_specs.f90"
 routine = "count_specs"
 parent = "add_history_columns"
-first = 406
-last = 414
 category = "fortran_mem"
 reason = "Scans the fixed-capacity zero-terminated Fortran spec(:) array to count populated history column entries."
 
 [[na]]
 upstream_path = "star/private/history_specs.f90"
-routine = "make_room"
-parent = "add_history_columns"
-first = 417
-last = 423
-category = "fortran_mem"
-reason = "Reallocates the raw Fortran integer spec(:) array via realloc_integer."
-
-[[na]]
-upstream_path = "star/private/history_specs.f90"
 routine = "do_colors"
 parent = "add_history_columns"
-first = 456
-last = 469
 category = "stub"
 reason = "Upstream body is completely commented out (ierr = 0 only; marked TODO old module)."
 
@@ -59,35 +40,34 @@ reason = "Upstream body is completely commented out (ierr = 0 only; marked TODO 
 upstream_path = "star/private/history_specs.f90"
 routine = "error"
 parent = "add_history_columns"
-first = 491
-last = 494
 category = "fortran_io"
 reason = "Closes the Fortran iounit and sets ierr = -1 on history column parse failure."
 
 [[na]]
-upstream_path = "star/private/photo_in.f90"
-routine = "read_part_number"
-parent = "read_star_photo"
-first = 297
-last = 305
-category = "fortran_io"
-reason = "Contained unformatted Fortran binary section-marker reader in read_star_photo."
+upstream_path = "star/private/history_specs.f90"
+routine = "make_room"
+parent = "add_history_columns"
+category = "fortran_mem"
+reason = "Reallocates the raw Fortran integer spec(:) array via realloc_integer."
 
 [[na]]
 upstream_path = "star/private/photo_in.f90"
 routine = "failed"
 parent = "read_star_photo"
-first = 307
-last = 316
 category = "fortran_io"
 reason = "Contained Fortran iostat error helper in read_star_photo; replaced by Result."
+
+[[na]]
+upstream_path = "star/private/photo_in.f90"
+routine = "read_part_number"
+parent = "read_star_photo"
+category = "fortran_io"
+reason = "Contained unformatted Fortran binary section-marker reader in read_star_photo."
 
 [[na]]
 upstream_path = "star/private/photo_out.f90"
 routine = "write_part_number"
 parent = "output_star_photo"
-first = 171
-last = 175
 category = "fortran_io"
 reason = "Contained unformatted Fortran binary section-marker writer in output_star_photo."
 
@@ -95,43 +75,54 @@ reason = "Contained unformatted Fortran binary section-marker writer in output_s
 upstream_path = "star/private/profile.f90"
 routine = "count_specs"
 parent = "add_profile_columns"
-first = 215
-last = 223
 category = "fortran_mem"
 reason = "Scans the fixed-capacity zero-terminated Fortran profile spec(:) array."
 
 [[na]]
 upstream_path = "star/private/profile.f90"
-routine = "make_room"
-parent = "add_profile_columns"
-first = 226
-last = 232
-category = "fortran_mem"
-reason = "Reallocates the raw Fortran profile spec(:) integer array via realloc_integer."
-
-[[na]]
-upstream_path = "star/private/profile.f90"
 routine = "error"
 parent = "add_profile_columns"
-first = 252
-last = 255
 category = "fortran_io"
 reason = "Closes Fortran iounit and sets ierr = -1 on profile list parse failure."
 
 [[na]]
 upstream_path = "star/private/profile.f90"
+routine = "make_room"
+parent = "add_profile_columns"
+category = "fortran_mem"
+reason = "Reallocates the raw Fortran profile spec(:) integer array via realloc_integer."
+
+[[na]]
+upstream_path = "star/private/profile.f90"
 routine = "dealloc"
 parent = "do_save_profiles"
-first = 1017
-last = 1019
 category = "fortran_mem"
 reason = "Deallocates temporary Fortran heap vectors at the end of do_save_profiles."
+
+[[na]]
+upstream_path = "star/private/profile_getval.f90"
+routine = "pt"
+parent = "getval_for_profile"
+category = "dead_code"
+reason = "Contained face-interpolation helper inside getval_for_profile with zero callers in profile_getval.f90 or profile_getval.o; profile_getval calls star_utils::interp_val_to_pt instead."
 
 [[na]]
 upstream_path = "star/private/report.f90"
 routine = "failed"
 parent = "do_report"
-first = 447
-last = 453
 category = "fortran_io"
 reason = "Logs Fortran ierr status messages to stdout inside do_report instead of returning typed Result errors."
+
+[[na]]
+upstream_path = "star/private/star_history_def.f90"
+routine = "history_column_names_shutdown"
+parent = ""
+category = "fortran_mem"
+reason = "frees history_column_names_dict Fortran integer dictionary via integer_dict_free (star_history_def.f90:1368-1371)."
+
+[[na]]
+upstream_path = "star/private/star_profile_def.f90"
+routine = "profile_column_names_shutdown"
+parent = ""
+category = "fortran_mem"
+reason = "frees profile_column_names_dict Fortran integer dictionary via integer_dict_free (star_profile_def.f90:1435-1438)."

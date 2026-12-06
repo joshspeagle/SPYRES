@@ -63,7 +63,6 @@ fn eval_ejecta_mass_g(model: &StarModel) -> f64 {
                 model.dm[k - 1],
                 v_div_vesc - 1.0,
             )
-            .unwrap_or(0.0)
             .max(0.0);
             let outer_sum: f64 = if k >= 2 {
                 model.dm[..=(k - 2)].iter().sum()

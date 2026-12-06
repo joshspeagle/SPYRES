@@ -56,7 +56,8 @@ pub fn eval_cz_bdy_dq(model: &StarModel) -> Vec<f64> {
         if dg0 * dg1 >= 0.0 {
             continue;
         }
-        if let Ok(x0) = spyres_num::find0(0.0, dg0, model.dq[k], dg1) {
+        let x0 = spyres_num::find0(0.0, dg0, model.dq[k], dg1);
+        if !x0.is_nan() && model.dq[k] >= 0.0 {
             cz_bdy_dq[k] = x0.clamp(0.0, model.dq[k]);
         }
     }
@@ -297,9 +298,7 @@ pub fn eval_epsnuc_zones_checked(
     }
     let burn_min1 = model.controls.output.burn_min1;
     let burn_min2 = model.controls.output.burn_min2;
-    let find0_m = |x1: f64, y1: f64, x2: f64, y2: f64| -> f64 {
-        spyres_num::find0(x1, y1, x2, y2).unwrap_or(0.5 * (x1 + x2))
-    };
+    let find0_m = spyres_num::find0;
 
     let mut i_start: isize = (nz as isize) - 1;
     for zone_slot in 0..3 {
@@ -654,11 +653,9 @@ pub fn eval_history_burning_regions(
         } else {
             let q1 = model.q[k] - 0.5 * model.dq[k];
             let q0 = model.q[k - 1] - 0.5 * model.dq[k - 1];
-            let bq =
-                spyres_num::find0(q1, d1, q0, d0).unwrap_or(0.5 * (q0 + q1));
+            let bq = spyres_num::find0(q1, d1, q0, d0);
             let br =
                 spyres_num::find0(model.rmid[k], d1, model.rmid[k - 1], d0)
-                    .unwrap_or(0.5 * (model.rmid[k] + model.rmid[k - 1]))
                     / r_surf;
             out.push((bt, bq, br));
         }
@@ -917,8 +914,7 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 v_div_cs_00 - 1.0,
                 model.r[k - 1],
                 v_div_cs_m1 - 1.0,
-            )
-            .unwrap_or_else(|_| f64::midpoint(model.r[k], model.r[k - 1]));
+            );
             k_shock = k - 1;
             break;
         }
@@ -931,8 +927,7 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 v_div_cs_00 + 1.0,
                 model.r[k - 1],
                 v_div_cs_m1 + 1.0,
-            )
-            .unwrap_or_else(|_| f64::midpoint(model.r[k], model.r[k - 1]));
+            );
             k_shock = k - 1;
             break;
         }

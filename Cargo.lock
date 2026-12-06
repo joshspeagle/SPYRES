@@ -644,6 +644,7 @@ dependencies = [
  "spyres-autodiff",
  "spyres-const",
  "spyres-math",
+ "spyres-num",
  "spyres-schema",
  "spyres-star",
  "spyres-utils",
