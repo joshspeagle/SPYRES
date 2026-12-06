@@ -393,9 +393,7 @@ def test_star_unit_test_and_case_gap_routing() -> None:
         == "star__rsp"
     )
     assert (
-        _toml_fragments.star_path_subarea(
-            "crates/spyres-star/src/rsp/rsp2.rs"
-        )
+        _toml_fragments.star_path_subarea("crates/spyres-star/src/rsp/rsp2.rs")
         == "star__rsp"
     )
     gap = case_manifest.KnownGapSpec(
