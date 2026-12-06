@@ -301,7 +301,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/colors/sed.py:31` (`h10`) | `crates/spyres-colors/src/interp.rs:44` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/sed.py:36` (`h01`) | `crates/spyres-colors/src/interp.rs:54` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/sed.py:41` (`h11`) | `crates/spyres-colors/src/interp.rs:64` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/colors/sed.py:101` (`compute_interp_radius_jax`) | `crates/spyres-colors/src/utils.rs:541` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/colors/sed.py:101` (`compute_interp_radius_jax`) | `crates/spyres-colors/src/utils.rs:542` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/sed.py:208` (`eval_sed_hermite_jax`) | `crates/spyres-colors/src/interp.rs:142` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/colors/sed.py:237` (`eval_sed_linear_jax`) | `crates/spyres-colors/src/interp.rs:309` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/colors/sed.py:288` (`eval_sed_knn_jax`) | `crates/spyres-colors/src/interp.rs:385` | `JAX kernel` | `mirror-stale` | - |
@@ -1139,9 +1139,9 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-chem` | `crates/spyres-chem/src/solar_scales.rs:279` | `fn` | `chem_m_div_h_by_id` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/filters_data.rs:55` | `struct` | `FilterCurve` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/interp.rs:537` | `fn` | `hermite_tensor_interp3d` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/interp.rs:620` | `fn` | `trilinear_interp` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/interp.rs:617` | `fn` | `trilinear_interp` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/loader/file_stencil.rs:24` | `struct` | `SedFileGrid` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/loader/file_stencil.rs:403` | `fn` | `get_closest_stellar_models` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/loader/file_stencil.rs:402` | `fn` | `get_closest_stellar_models` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:43` | `fn` | `how_many_colors_history_columns` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:61` | `fn` | `colors_history_column_names` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/loader/mod.rs:80` | `struct` | `LoadedFilter` | `rust-only` |
@@ -1160,12 +1160,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-colors` | `crates/spyres-colors/src/utils.rs:177` | `fn` | `simpson_integration_fn` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/utils.rs:266` | `fn` | `linear_interpolate` | `rust-only` |
 | `spyres-colors` | `crates/spyres-colors/src/utils.rs:332` | `fn` | `interp_linear_internal` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:411` | `fn` | `is_dummy_axis` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:420` | `fn` | `find_interval` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:462` | `fn` | `find_containing_cell` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:480` | `fn` | `find_bracket_index` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:522` | `fn` | `find_nearest_point` | `rust-only` |
-| `spyres-colors` | `crates/spyres-colors/src/utils.rs:590` | `fn` | `compute_interp_radius_lookup` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:412` | `fn` | `is_dummy_axis` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:421` | `fn` | `find_interval` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:463` | `fn` | `find_containing_cell` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:481` | `fn` | `find_bracket_index` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:523` | `fn` | `find_nearest_point` | `rust-only` |
+| `spyres-colors` | `crates/spyres-colors/src/utils.rs:591` | `fn` | `compute_interp_radius_lookup` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/converters.rs:98` | `fn` | `convert_ascii_table_file` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/error.rs:8` | `enum` | `DataError` | `rust-only` |
 | `spyres-data` | `crates/spyres-data/src/safetensors.rs:304` | `fn` | `decode_safetensors_bytes` | `rust-only` |
