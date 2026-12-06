@@ -95,7 +95,7 @@ pub fn blin9c(
                     wdxtt = AutoDiffReal2VarOrder1::zero();
                 } else {
                     let jf = j as f64;
-                    c = -c / jf * (2.0 * jf - 3.0) / 4.0 * temp;
+                    c = -(c / jf * (2.0 * jf - 3.0) / 4.0 * temp);
                     w = w + c * f;
                     wdx = wdx + c * fdx;
                     wdt = wdt + c * jf / temp * f;
@@ -133,16 +133,17 @@ pub fn blin9c(
         let rx = 0.5 / chi + 0.25 * temp / d;
         let rdx = r * rx;
         let rdt = 0.25 * chi.pow2() / r;
-        let rxx = -0.5 / chi.pow2() - 0.125 * (temp / d).pow2();
+        let rxx = -(0.5 / chi.pow2()) - 0.125 * (temp / d).pow2();
         let rdxx = rdx * rx + r * rxx;
-        let rdtt = -0.25 * rdt * chi / d;
+        let rdtt = -(0.25 * rdt * chi / d);
         let rxt = 0.25 / d - 0.125 * chi * temp / (d * d);
         let rdxt = rdt * rx + r * rxt;
         let rxxx = 1.0 / chi.pow3() + 0.125 * (temp / d).pow3();
         let rdxxx = rdxx * rx + 2.0 * rdx * rxx + r * rxxx;
-        let rxtt = -0.25 / (d * d) * chi + 0.125 * chi.pow2() * temp / d.pow3();
+        let rxtt =
+            -(0.25 / (d * d) * chi) + 0.125 * chi.pow2() * temp / d.pow3();
         let rdxtt = rdtt * rx + 2.0 * rdt * rxt + r * rxtt;
-        let rxxt = -rxt * temp / d;
+        let rxxt = -(rxt * temp / d);
         let rdxxt = rdxt * rx + rdx * rxt + rdt * rxx + r * rxxt;
 
         let z = AutoDiffReal2VarOrder1::zero();
@@ -206,9 +207,9 @@ pub fn blin9c(
         let adx = temp + sq2t * rdx;
         let adt = chi + r / sq2t + sq2t * rdt;
         let adxx = sq2t * rdxx;
-        let adtt = -r / sq2t3 + 2.0 / sq2t * rdt + sq2t * rdtt;
+        let adtt = -(r / sq2t3) + 2.0 / sq2t * rdt + sq2t * rdtt;
         let adxt = 1.0 + rdx / sq2t + sq2t * rdxt;
-        let adxtt = -rdx / sq2t3 + 2.0 / sq2t * rdxt + sq2t * rdxtt;
+        let adxtt = -(rdx / sq2t3) + 2.0 / sq2t * rdxt + sq2t * rdxtt;
         let adxxt = rdxx / sq2t + sq2t * rdxxt;
         let xt1 = chi + 1.0 / temp;
         let aln = a.log();

@@ -5,6 +5,18 @@
 
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 
+/// Clamp the `FERMI10` transition width `xmax` using MESA `pc_eos.f90:1829`
+/// semantics (`if (XMAX < 3d0) XMAX = 3d0`, preserving `NaN`).
+#[must_use]
+#[inline]
+pub fn fermi10_clamped_xmax(xmax: f64) -> f64 {
+    if xmax < 3.0 {
+        3.0
+    } else {
+        xmax
+    }
+}
+
 /// Fermi weight function $f_+(x) = (e^x + 1)^{-1}$ and $f_-(x) = 1 - f_+(x)$
 /// (`FERMI10` in `eos/private/pc_eos.f90` lines 1818-1841).
 #[must_use]
@@ -13,7 +25,7 @@ pub fn fermi10(
     x: AutoDiffReal2VarOrder1,
     xmax: f64,
 ) -> (AutoDiffReal2VarOrder1, AutoDiffReal2VarOrder1) {
-    let xmax_eff = xmax.max(3.0);
+    let xmax_eff = fermi10_clamped_xmax(xmax);
     if x.val > xmax_eff {
         (
             AutoDiffReal2VarOrder1::constant(0.0),
@@ -34,11 +46,35 @@ pub fn fermi10(
 /// Inverse non-relativistic Fermi-Dirac integral $X_{k-1/2}(f)$ and its first
 /// and second derivatives with respect to $f$ for $n = k = 0, 1, 2, 3$
 /// (`FERINV7` in `eos/private/pc_eos.f90` lines 2165-2304, Antia 1993 ApJS
-/// 84, 101 rational approximation).
-#[must_use]
+/// 84, 101 rational approximation), mutating `f` to `1e-99` when `f <= 0`
+/// (`inout` dummy semantics).
+///
+/// # Errors
+/// Returns [`crate::types::EosError::InvalidState`] if `n > 3`.
 #[allow(clippy::too_many_lines)]
 pub fn ferinv7(
-    mut f: AutoDiffReal2VarOrder1,
+    f: &mut AutoDiffReal2VarOrder1,
+    n: usize,
+) -> Result<
+    (
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+        AutoDiffReal2VarOrder1,
+    ),
+    crate::types::EosError,
+> {
+    if n > 3 {
+        return Err(crate::types::EosError::InvalidState {
+            context: "ferinv7",
+            detail: format!("invalid order n={n} (expected 0..=3)"),
+        });
+    }
+    Ok(ferinv7_impl(f, n))
+}
+
+#[allow(clippy::too_many_lines)]
+fn ferinv7_impl(
+    f: &mut AutoDiffReal2VarOrder1,
     n: usize,
 ) -> (
     AutoDiffReal2VarOrder1,
@@ -195,11 +231,11 @@ pub fn ferinv7(
     ];
 
     if f.val <= 0.0 {
-        f = AutoDiffReal2VarOrder1::constant(1.0e-99);
+        *f = AutoDiffReal2VarOrder1::constant(1.0e-99);
     }
 
     if f.val < 4.0 {
-        let t = f;
+        let t = *f;
         let mut up = AutoDiffReal2VarOrder1::zero();
         let mut up1 = AutoDiffReal2VarOrder1::zero();
         let mut up2 = AutoDiffReal2VarOrder1::zero();
@@ -232,10 +268,11 @@ pub fn ferinv7(
             + (down1 / down).pow2();
         (x, xdf, xdff)
     } else {
+        let f_v = *f;
         let p = AutoDiffReal2VarOrder1::constant(-1.0 / (0.5 + n as f64));
-        let t = f.pow(p);
-        let t1 = p * t / f;
-        let t2 = p * (p - 1.0) * t / (f * f);
+        let t = f_v.pow(p);
+        let t1 = p * t / f_v;
+        let t2 = p * (p - 1.0) * t / (f_v * f_v);
         let mut up = AutoDiffReal2VarOrder1::zero();
         let mut up1 = AutoDiffReal2VarOrder1::zero();
         let mut up2 = AutoDiffReal2VarOrder1::zero();
@@ -311,7 +348,7 @@ pub fn chemfit(
     let g = (1.0 + q2 * temr * q3 + q1 * sqt) * temr;
     let h = (1.0 + 0.5 * temr / theta) * (1.0 + q2 * temr);
     let ct = 1.0 + g / h;
-    let f = (2.0 / 3.0) / theta32;
-    let (x, _, _) = ferinv7(f, 1);
+    let mut f = (2.0 / 3.0) / theta32;
+    let (x, _, _) = ferinv7_impl(&mut f, 1);
     x - 1.5 * ct.log()
 }

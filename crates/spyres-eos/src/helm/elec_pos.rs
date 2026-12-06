@@ -59,8 +59,8 @@ pub fn eval_electron_positron(
     let dinddaz = -ww_a;
 
     let c = table.cell(log_temp, din);
-    let xt = ((temp - c.t_lo) * c.dti).max(0.0);
-    let xd = ((din - c.d_lo) * c.ddi).max(0.0);
+    let xt = spyres_autodiff::f_max_mesa((temp - c.t_lo) * c.dti, 0.0);
+    let xd = spyres_autodiff::f_max_mesa((din - c.d_lo) * c.ddi, 0.0);
     let qt = QuinticBasis1D::eval(xt, c.dth, c.dt2, c.dti, c.dt2i, c.dt3i);
     let qd = QuinticBasis1D::eval(xd, c.dd, c.dd2, c.ddi, c.dd2i, c.dd3i);
     let ct = CubicBasis1D::eval(xt, c.dth, c.dti, c.dt2i, c.dt3i);
@@ -77,7 +77,8 @@ pub fn eval_electron_positron(
     let df_dtt = h5(&c.fi_f, &qt.w2, &qd.w1);
     let df_ttt = h5(&c.fi_f, &qt.w3, &qd.w0);
 
-    let dpepdd_in = h3(&c.fi_dpdf, &ct.w0, &cd.w0).max(1.0e-30);
+    let dpepdd_in =
+        spyres_autodiff::f_max_mesa(1.0e-30, h3(&c.fi_dpdf, &ct.w0, &cd.w0));
     let dpepddd_in = h3(&c.fi_dpdf, &ct.w0, &cd.w1);
     let dpepddt_in = h3(&c.fi_dpdf, &ct.w1, &cd.w0);
 
@@ -104,7 +105,8 @@ pub fn eval_electron_positron(
     };
 
     let xnefer_val = h3(&c.fi_xf, &ct.w0, &cd.w0);
-    let x_xf = h3(&c.fi_xf, &ct.w0, &cd.w1).max(1.0e-30);
+    let x_xf =
+        spyres_autodiff::f_max_mesa(1.0e-30, h3(&c.fi_xf, &ct.w0, &cd.w1));
     let y_xf = h3(&c.fi_xf, &ct.w0, &cd.w2);
     let z_xf = h3(&c.fi_xf, &ct.w1, &cd.w1);
     let xnefer = HelmThermoVar {
@@ -241,8 +243,8 @@ impl HelmTable {
         let ye = ytot1 * zbar;
         let din = ye * den;
         let c = self.cell(log_temp, din);
-        let xt = ((temp - c.t_lo) * c.dti).max(0.0);
-        let xd = ((din - c.d_lo) * c.ddi).max(0.0);
+        let xt = spyres_autodiff::f_max_mesa((temp - c.t_lo) * c.dti, 0.0);
+        let xd = spyres_autodiff::f_max_mesa((din - c.d_lo) * c.ddi, 0.0);
 
         let qt = QuinticBasis1D::eval(xt, c.dth, c.dt2, c.dti, c.dt2i, c.dt3i);
         let qd = QuinticBasis1D::eval(xd, c.dd, c.dd2, c.ddi, c.dd2i, c.dd3i);
@@ -280,7 +282,8 @@ impl HelmTable {
             d3val2: h3(&c.fi_ef, &ct.w0, &cd.w3) * ye3,
         };
 
-        let dxne_ddin = h3(&c.fi_xf, &ct.w0, &cd.w1).max(1.0e-30);
+        let dxne_ddin =
+            spyres_autodiff::f_max_mesa(h3(&c.fi_xf, &ct.w0, &cd.w1), 1.0e-30);
         let xne_fer = AutoDiffReal2VarOrder3 {
             val: h3(&c.fi_xf, &ct.w0, &cd.w0),
             d1val1: h3(&c.fi_xf, &ct.w1, &cd.w0),

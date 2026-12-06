@@ -40,13 +40,15 @@ fn test_excor7_table_coefficients_finite_and_reproduce_nodes() {
 
 #[test]
 fn test_excor7_table_derivatives_match_central_fd_and_bounds_skip() {
-    // Out-of-bounds and non-finite inputs must return `None` (`skip = .true.`).
+    // Out-of-bounds inputs return `None` (`skip = .true.`), while `NaN` falls
+    // through MESA's `<` / `>` checks and clamps to box `1` (`pc_support.o:0x5023..0x5046`, `0x11cb`).
     assert!(get_excor7(1.0e-5, 1.0).is_none());
     assert!(get_excor7(2.0, 1.0).is_none());
     assert!(get_excor7(0.01, 1.0e-3).is_none());
     assert!(get_excor7(0.01, 1.0e5).is_none());
     assert!(get_excor7(0.0, 1.0).is_none());
-    assert!(get_excor7(f64::NAN, 1.0).is_none());
+    assert!(get_excor7(f64::INFINITY, 1.0).is_none());
+    assert!(get_excor7(f64::NAN, 1.0).is_some());
 
     // Fallback to analytical `EXCOR7` outside table bounds.
     let rs_out = AutoDiffReal2VarOrder1 {

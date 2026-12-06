@@ -117,16 +117,7 @@ fn locate_uniform_axis(
         });
     }
     let pos = (val_in - v_min) / del_v + 1.0e-4;
-    if !pos.is_finite()
-        || pos < f64::from(i32::MIN)
-        || pos >= f64::from(i32::MAX)
-    {
-        return Err(EosError::OffTable {
-            context: ctx,
-            detail: format!("{name}={val_in} outside [{v_min}, {v_max}]"),
-        });
-    }
-    let i_raw = (pos as isize) + 1;
+    let i_raw = crate::fortran_cvttsd2si(pos) + 1;
     if i_raw < 1 || (i_raw as usize) >= n_pts {
         if return_err_beyond_bounds {
             return Err(EosError::OffTable {

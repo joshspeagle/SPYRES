@@ -58,9 +58,10 @@ pub use blend::{
     quintic_blend, winding_number,
 };
 pub use blend_dt::{
-    combine_two_eos_components, eos_dt_get, eos_dt_get_from_weights,
-    eos_dt_get_from_weights_with_tables, eos_dt_get_with_logs,
-    eos_dt_get_zones_with_logs, get_helm_alfa, EosConfig,
+    combine_two_eos_components, eos_dt_get, eos_dt_get_component,
+    eos_dt_get_from_weights, eos_dt_get_from_weights_with_tables,
+    eos_dt_get_with_logs, eos_dt_get_zones_with_logs, get_helm_alfa,
+    test_one_eosdt_component, EosComponent, EosConfig,
 };
 pub use cms::{
     eval_cms_eos, eval_cms_eos_from_weights, eval_cms_fixed_x, get_cms_alfa,
@@ -69,24 +70,32 @@ pub use cms::{
 };
 pub use eos_pt::{
     eos_pt_get, eos_pt_get_pgas, eos_pt_get_t, eos_pt_get_with_linear,
-    EosPtInverseOutput, EosPtOutput,
+    get_pt_args, EosPtInverseOutput, EosPtOutput,
 };
 pub use free_energy::{
     compute_derived_quantities, compute_f_ideal_ion, compute_f_rad,
     compute_xne, pack_for_export, sifac_constant,
     thermodynamics_from_free_energy, DerivedThermodynamics,
 };
-pub use gamma_de::{eos_gamma_de_get, EosGammaDeOutput};
+pub use gamma_de::{
+    eos_gamma_de_get, eos_gamma_de_get_pt, eos_gamma_dp_get_et,
+    eos_gamma_dt_get, eos_gamma_dt_get_p_energy, eos_gamma_prho_get_t_energy,
+    eos_gamma_pt_get, eos_gamma_pt_get_rho_energy, radiation_energy,
+    radiation_pressure, try_eos_gamma_de_get_with_log10, EosGammaDeOutput,
+    EosGammaDtOutput, EosGammaPtOutput,
+};
 pub use gauss_fermi::{
     dfermi, dfermi_order1, DQLAG020_WG, DQLAG020_XG, DQLEG020_WG, DQLEG020_XG,
 };
 pub use helm::{
-    do_convert_helm_results, eval_helm_coulomb, eval_helm_eos,
-    eval_helm_eos_zones, h3, h5, helmeos2, CubicBasis1D, HelmCell, HelmConfig,
-    HelmTable, HelmThermoVar, HelmVertex, QuinticBasis1D, NUM_HELM_RESULTS,
+    do_convert_helm_results, eos_get_helm_results, eval_helm_coulomb,
+    eval_helm_eos, eval_helm_eos_zones, get_helm_results, h3, h5, helmeos2,
+    CubicBasis1D, HelmCell, HelmConfig, HelmTable, HelmThermoVar, HelmVertex,
+    QuinticBasis1D, H_VALID, NUM_HELM_RESULTS,
 };
 pub use ideal::{
-    eval_ideal_eos, eval_ideal_eos_from_weights, IDEAL_MASS_FRACTION_LIMIT,
+    eval_ideal_eos, eval_ideal_eos_from_weights, get_ideal_alfa,
+    IDEAL_MASS_FRACTION_LIMIT,
 };
 pub use inverse::{
     eos_dt_get_rho, eos_dt_get_t, EosInverseOutput, WHICH_OTHER_EGAS,
@@ -102,8 +111,9 @@ pub use pc::{
 pub use skye::{
     decide_phase, eval_skye_eos, eval_skye_eos_from_weights,
     eval_skye_eos_zones, extrapolate_free_energy, get_skye_alfa,
-    get_skye_alfa_simple, nonideal_corrections, ocp_free_energy, SkyeConfig,
-    SkyeNonidealOutput, SkyeSolidMixingRule,
+    get_skye_alfa_simple, nonideal_corrections, ocp_free_energy,
+    try_get_skye_alfa_simple, SkyeConfig, SkyeNonidealOutput,
+    SkyeSolidMixingRule,
 };
 pub use tables_4d::{
     do_eos_interpolations, eosdt_relative_data_path,
@@ -121,6 +131,48 @@ pub use types::{
     I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, I_PHASE, NUM_EOS_BASIC_RESULTS,
     NUM_EOS_D_DXA_RESULTS, NUM_EOS_FRAC_RESULTS,
 };
+
+/// Emulate x86-64 SSE2 `cvttsd2si %xmm, %r32` used by Fortran `int(...)`
+/// (`-march=x86-64 -O2`): truncates toward zero when in `[-2^31, 2^31 - 1]`
+/// and returns `i32::MIN as isize` (`0x8000_0000`) on `NaN`, `±Inf`, or
+/// overflow (`DECISIONS #108`, `#1242`, `#1254`).
+#[inline]
+#[must_use]
+pub(crate) fn fortran_cvttsd2si(pos: f64) -> isize {
+    if pos > -2_147_483_649.0 && pos < 2_147_483_648.0 {
+        (pos as i32) as isize
+    } else {
+        i32::MIN as isize
+    }
+}
+
+/// Validate `int(Zion)` bounds (`1..=1000`) for MESA `pre_z` lookups
+/// (`math/public/math_def.f90:max_precomp_ints = 1000`, `DECISIONS #43`,
+/// `#1242`, `#1259`).
+#[inline]
+pub(crate) fn checked_pre_z_f64(
+    zion: f64,
+    context: &'static str,
+) -> Result<f64, crate::types::EosError> {
+    if !zion.is_finite() {
+        return Err(crate::types::EosError::InvalidState {
+            context,
+            detail: format!(
+                "non-finite nuclear charge Z={zion} indexing pre_z(1:1000) (#43, #1242)"
+            ),
+        });
+    }
+    let truncated = zion.trunc();
+    if !(1.0..=1000.0).contains(&truncated) {
+        return Err(crate::types::EosError::InvalidState {
+            context,
+            detail: format!(
+                "out-of-range nuclear charge Z={zion} (int={truncated}) indexing pre_z(1:1000) (#43, #1259)"
+            ),
+        });
+    }
+    Ok(truncated)
+}
 
 #[cfg(test)]
 mod unit_tests;

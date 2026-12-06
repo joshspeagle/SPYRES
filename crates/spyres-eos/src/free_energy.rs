@@ -36,7 +36,7 @@ pub fn compute_f_rad(
     temp: AutoDiffReal2VarOrder3,
     den: AutoDiffReal2VarOrder3,
 ) -> AutoDiffReal2VarOrder3 {
-    -CRAD * temp.pow4() / (3.0 * den)
+    -(CRAD * temp.pow4() / (3.0 * den))
 }
 
 /// Compute the specific ideal-ion Helmholtz free energy
@@ -214,7 +214,9 @@ pub fn pack_for_export(
     let ln_e = e.log();
     let ln_pgas = pgas.log();
     let mu = AutoDiffReal2VarOrder3::constant(abar / (1.0 + zbar));
-    let ln_free_e = (xnefer.max_scalar(1e-99) / (AVO * dens)).log();
+    let ln_free_e = (AutoDiffReal2VarOrder3::max_real_self(1.0e-99, xnefer)
+        / (AVO * dens))
+        .log();
 
     let d = compute_derived_quantities(temp, dens, s, e, p);
     let mut out = EosEvalOutput::zeros(species);

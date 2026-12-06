@@ -366,7 +366,10 @@ fn locate_axis(
     v_min: f64,
     dv: f64,
 ) -> (usize, f64, f64, f64) {
-    let iq = ((val - v_min) / dv + 1.0e-4) as isize + 1;
+    // Upstream `Locate_lnRS` / `Locate_lnGAME` (`pc_support.f90:386-437`,
+    // `pc_support.o:0x11cb` `cvttsd2si`) clamps `i_raw <= 0` (including
+    // `NaN`/`+-Inf` -> `INT_MIN`) to box `1` (`DECISIONS #108`).
+    let iq = crate::fortran_cvttsd2si((val - v_min) / dv + 1.0e-4) + 1;
     let (iq_1b, v0, v1) = if iq < 1 || (iq as usize) >= n {
         if iq < 1 {
             let v0 = v_min;
@@ -503,18 +506,22 @@ impl Excor7Table {
         }
     }
 
-    /// Evaluates `get_EXCOR7(RS, GAME)` (`pc_support.f90:310-383`).
+    /// Evaluates `get_EXCOR7(RS, GAME)` (`pc_support.f90:310-383`,
+    /// `pc_support.o:0x5023..0x5046`).
     ///
-    /// Returns `None` (`skip = .true.`) when `(ln RS, ln GAME)` lies outside
-    /// `[lnRS_min, lnRS_max] x [lnGAME_min, lnGAME_max]` or is non-finite.
+    /// Returns `None` (`skip = .true.`) when `(ln RS, ln GAME)` lies strictly
+    /// outside `[lnRS_min, lnRS_max] x [lnGAME_min, lnGAME_max]`; matches
+    /// Fortran's `lnRS < min .or. lnRS > max` semantics where `NaN` does not
+    /// trigger `skip` and instead clamps to box `1` in `locate_axis`
+    /// (`pc_support.o:0x11cb`).
     #[must_use]
     pub fn eval(&self, rs: f64, game: f64) -> Option<Excor7Interp> {
         let ln_rs = log(rs);
         let ln_game = log(game);
-        if !(ln_rs >= self.ln_rs_min
-            && ln_rs <= self.ln_rs_max
-            && ln_game >= self.ln_game_min
-            && ln_game <= self.ln_game_max)
+        if ln_rs < self.ln_rs_min
+            || ln_rs > self.ln_rs_max
+            || ln_game < self.ln_game_min
+            || ln_game > self.ln_game_max
         {
             return None;
         }

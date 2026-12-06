@@ -6,11 +6,11 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 821 |
-| Claims verified | 793 |
-| Routines claimed | 651 |
-| Routines verified exact (0 ULP) | 531 |
-| Routines verified at print precision only | 111 |
+| Claims (test, reference, routine) | 868 |
+| Claims verified | 840 |
+| Routines claimed | 687 |
+| Routines verified exact (0 ULP) | 570 |
+| Routines verified at print precision only | 108 |
 | Routines not counted | 9 |
 | Not counted only because of `scope` or `precision` | 2 |
 
@@ -150,32 +150,71 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `colors/private/hermite_interp.f90::hermite_interp_vector` | exact |
 | `eos/private/eos_blend.f90::is_contained` | exact |
 | `eos/private/eos_blend.f90::min_distance_to_polygon` | exact |
+| `eos/private/eos_helm_eval.f90::Get_HELM_Results` | exact |
 | `eos/private/eos_helm_eval.f90::do_convert_helm_results` | exact |
 | `eos/private/eoscms_eval.f90::get_CMS_for_eosdt` | exact |
+| `eos/private/eoscms_eval.f90::locate_logRho` | exact |
+| `eos/private/eoscms_eval.f90::locate_logT` | exact |
+| `eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results` | exact |
 | `eos/private/eosdt_eval.f90::Get1_eosdt_Results` | exact |
 | `eos/private/eosdt_eval.f90::Get1_eosdt_for_X` | exact |
+| `eos/private/eosdt_eval.f90::Get_FreeEOS_alfa` | exact |
 | `eos/private/eosdt_eval.f90::Get_eosDT_Results` | exact |
 | `eos/private/eosdt_eval.f90::Locate_logQ` | exact |
 | `eos/private/eosdt_eval.f90::Locate_logT` | exact |
 | `eos/private/eosdt_eval.f90::get1_for_eosdt` | exact |
 | `eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt` | exact |
+| `eos/private/eosdt_eval.f90::get_HELM_alfa` | exact |
 | `eos/private/eosdt_eval.f90::get_Rho` | exact |
 | `eos/private/eosdt_eval.f90::get_T` | exact |
 | `eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt` | exact |
 | `eos/private/eospc_eval.f90::Get_PC_alfa` | exact |
 | `eos/private/eospt_eval.f90::Get_PT_Results_using_DT` | exact |
 | `eos/private/eospt_eval.f90::Get_eosPT_Results` | exact |
+| `eos/private/eospt_eval.f90::get_PT_args` | exact |
 | `eos/private/eospt_eval.f90::get_Pgas` | exact |
 | `eos/private/helm.f90::helmeos2` | exact |
 | `eos/private/ideal.f90::get_ideal_eos_results` | exact |
 | `eos/private/ideal.f90::get_ideal_for_eosdt` | exact |
 | `eos/private/ion_offset.f90::compute_ion_offset` | exact |
+| `eos/private/pc_eos.f90::BLIN9b` | exact |
+| `eos/private/pc_eos.f90::CORMIX` | exact |
+| `eos/private/pc_eos.f90::ELECT11b` | exact |
+| `eos/private/pc_eos.f90::EXCOR7` | exact |
+| `eos/private/pc_eos.f90::FERINV7` | exact |
+| `eos/private/pc_eos.f90::FERMI10` | exact |
+| `eos/private/pc_eos.f90::FHARM12` | exact |
+| `eos/private/pc_eos.f90::FITION9` | exact |
+| `eos/private/pc_eos.f90::FSCRliq8` | exact |
+| `eos/private/pc_eos.f90::FSCRsol8` | exact |
+| `eos/private/pc_eos.f90::HLfit12` | exact |
+| `eos/private/pc_support.f90::get_EXCOR7` | exact |
 | `eos/private/pc_support.f90::load_eosPC_support_Info` | exact |
+| `eos/private/skye.f90::Get_Skye_alfa` | exact |
 | `eos/private/skye.f90::Get_Skye_alfa_simple` | exact |
+| `eos/private/skye_coulomb.f90::extrapolate_free_energy` | exact |
+| `eos/private/skye_coulomb.f90::nonideal_corrections` | exact |
+| `eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction` | exact |
+| `eos/private/skye_coulomb_solid.f90::ocp_solid_screening_free_energy_correction` | exact |
+| `eos/private/skye_coulomb_solid.f90::solid_mixing_rule_correction` | exact |
+| `eos/private/skye_ideal.f90::compute_F_rad` | exact |
+| `eos/private/skye_thermodynamics.f90::pack_for_export` | exact |
+| `eos/public/eos_lib.f90::Radiation_Energy` | exact |
+| `eos/public/eos_lib.f90::Radiation_Pressure` | exact |
 | `eos/public/eos_lib.f90::eosDT_get` | exact |
 | `eos/public/eos_lib.f90::eosDT_get_Rho` | exact |
 | `eos/public/eos_lib.f90::eosDT_get_T` | exact |
+| `eos/public/eos_lib.f90::eosDT_get_component` | exact |
 | `eos/public/eos_lib.f90::eosPT_get` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_DE_get` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_DE_get_PT` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_DP_get_ET` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_DT_get` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_DT_get_P_energy` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_PRho_get_T_energy` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_PT_get` | exact |
+| `eos/public/eos_lib.f90::eos_gamma_PT_get_rho_energy` | exact |
+| `eos/public/eos_lib.f90::eos_get_helm_results` | exact |
 | `eos/public/eos_lib.f90::helmeos2_eval` | exact |
 | `gyre/gyre/src/ext/ext_complex_m.fypp::abs_` | exact |
 | `gyre/gyre/src/ext/ext_complex_m.fypp::cmplx_` | exact |
@@ -629,15 +668,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `binary/private/binary_utils.f90::set_angular_momentum_j` | print |
 | `binary/public/binary_lib.f90::binary_eval_rlobe` | print |
 | `eos/private/eos_helm_eval.f90::get_helm_for_eosdt` | print |
-| `eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results` | print |
 | `eos/private/eospc_eval.f90::get_PC_for_eosdt` | print |
 | `eos/private/eospt_eval.f90::get_T` | print |
 | `eos/private/gauss_fermi.f90::dfermi` | print |
-| `eos/private/skye.f90::Get_Skye_alfa` | print |
 | `eos/private/skye.f90::get_Skye_for_eosdt` | print |
 | `eos/public/eos_lib.f90::eosPT_get_T` | print |
 | `eos/public/eos_lib.f90::eos_fermi_dirac_integral` | print |
-| `eos/public/eos_lib.f90::eos_gamma_DE_get` | print |
 | `interp_1d/public/interp_1d_lib.f90::interpolate_vector_pm` | print |
 | `mtx/private/bcyclic.f90::bcyclic_factor` | print |
 | `mtx/private/bcyclic.f90::bcyclic_solve` | print |

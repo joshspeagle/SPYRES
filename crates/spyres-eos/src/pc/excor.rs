@@ -165,12 +165,12 @@ pub fn excor7_analytic(
         - d * ddhh)
         / discr;
 
-    let s1 = -c / e * game;
+    let s1 = -(c / e * game);
     let s1h = cdh / c - edh / e;
     let s1dh = s1 * s1h;
     let s1dhh = s1dh * s1h
         + s1 * (cdhh / c - (cdh / c).pow2() - edhh / e + (edh / e).pow2());
-    let s1dg = -c / e;
+    let s1dg = -(c / e);
     let s1dhg = s1dg * (cdh / c - edh / e);
 
     let b2 = b - c * d / e;
@@ -180,20 +180,20 @@ pub fn excor7_analytic(
             / (e * e);
 
     let sqge = game.sqrt();
-    let s2 = -2.0 / e * b2 * sqge;
+    let s2 = -(2.0 / e * b2 * sqge);
     let s2h = b2dh / b2 - edh / e;
     let s2dh = s2 * s2h;
     let s2dhh = s2dh * s2h
         + s2 * (b2dhh / b2 - (b2dh / b2).pow2() - edhh / e + (edh / e).pow2());
     let s2dg = 0.5 * s2 / game;
-    let s2dgg = -0.5 * s2dg / game;
+    let s2dgg = -(0.5 * s2dg / game);
     let s2dhg = 0.5 * s2dh / game;
 
     let r3 = e * game + d * sqge + 1.0;
     let r3dh = edh * game + ddh * sqge;
     let r3dhh = edhh * game + ddhh * sqge;
     let r3dg = e + 0.5 * d / sqge;
-    let r3dgg = -0.25 * d / (game * sqge);
+    let r3dgg = -(0.25 * d / (game * sqge));
     let r3dhg = edh + 0.5 * ddh / sqge;
 
     let b3 = a - c / e;
@@ -240,13 +240,13 @@ pub fn excor7_analytic(
     let c4dh = 2.0 * edh * sqge + ddh;
     let c4dhh = 2.0 * edhh * sqge + ddhh;
     let c4dg = e / sqge;
-    let c4dgg = -0.5 * e / (game * sqge);
+    let c4dgg = -(0.5 * e / (game * sqge));
     let c4dhg = edh / sqge;
 
     let s4a = 2.0 / e / discr;
     let s4ah = edh / e + didh / discr;
-    let s4adh = -s4a * s4ah;
-    let s4adhh = -s4adh * s4ah
+    let s4adh = -(s4a * s4ah);
+    let s4adhh = -(s4adh * s4ah)
         - s4a
             * (edhh / e - (edh / e) * (edh / e) + didhh / discr
                 - (didh / discr).pow2());

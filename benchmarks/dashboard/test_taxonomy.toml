@@ -894,6 +894,67 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-eos/tests/eos/parity_1254_oracles.rs"
+language = "rust"
+module = "eos"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_parity_1254_oracles.tsv (MESA 26.4.1 libeos.a Wave-2 #1254 hex oracles)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_parity_1254_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/eos_parity_1254_oracles.toml"
+precision = "exact"
+routines = [
+  "eos/private/eos_helm_eval.f90::Get_HELM_Results",
+  "eos/private/eoscms_eval.f90::locate_logRho",
+  "eos/private/eoscms_eval.f90::locate_logT",
+  "eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_Results",
+  "eos/private/eosdt_eval.f90::Get1_eosdt_for_X",
+  "eos/private/eosdt_eval.f90::Get_FreeEOS_alfa",
+  "eos/private/eosdt_eval.f90::Locate_logQ",
+  "eos/private/eosdt_eval.f90::Locate_logT",
+  "eos/private/eosdt_eval.f90::get_HELM_alfa",
+  "eos/private/eospc_eval.f90::Get_PC_alfa",
+  "eos/private/eospt_eval.f90::get_PT_args",
+  "eos/private/helm.f90::helmeos2",
+  "eos/private/pc_eos.f90::BLIN9b",
+  "eos/private/pc_eos.f90::CORMIX",
+  "eos/private/pc_eos.f90::ELECT11b",
+  "eos/private/pc_eos.f90::EXCOR7",
+  "eos/private/pc_eos.f90::FERINV7",
+  "eos/private/pc_eos.f90::FERMI10",
+  "eos/private/pc_eos.f90::FHARM12",
+  "eos/private/pc_eos.f90::FITION9",
+  "eos/private/pc_eos.f90::FSCRliq8",
+  "eos/private/pc_eos.f90::FSCRsol8",
+  "eos/private/pc_eos.f90::HLfit12",
+  "eos/private/pc_support.f90::get_EXCOR7",
+  "eos/private/skye.f90::Get_Skye_alfa",
+  "eos/private/skye.f90::Get_Skye_alfa_simple",
+  "eos/private/skye_coulomb.f90::extrapolate_free_energy",
+  "eos/private/skye_coulomb.f90::nonideal_corrections",
+  "eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction",
+  "eos/private/skye_coulomb_solid.f90::ocp_solid_screening_free_energy_correction",
+  "eos/private/skye_coulomb_solid.f90::solid_mixing_rule_correction",
+  "eos/private/skye_ideal.f90::compute_F_rad",
+  "eos/private/skye_thermodynamics.f90::pack_for_export",
+  "eos/public/eos_lib.f90::Radiation_Energy",
+  "eos/public/eos_lib.f90::Radiation_Pressure",
+  "eos/public/eos_lib.f90::eosDT_get_component",
+  "eos/public/eos_lib.f90::eos_gamma_DE_get",
+  "eos/public/eos_lib.f90::eos_gamma_DE_get_PT",
+  "eos/public/eos_lib.f90::eos_gamma_DP_get_ET",
+  "eos/public/eos_lib.f90::eos_gamma_DT_get",
+  "eos/public/eos_lib.f90::eos_gamma_DT_get_P_energy",
+  "eos/public/eos_lib.f90::eos_gamma_PRho_get_T_energy",
+  "eos/public/eos_lib.f90::eos_gamma_PT_get",
+  "eos/public/eos_lib.f90::eos_gamma_PT_get_rho_energy",
+  "eos/public/eos_lib.f90::eos_get_helm_results",
+  "eos/public/eos_lib.f90::helmeos2_eval",
+]
+
+[[tests]]
 path = "crates/spyres-eos/tests/eos/pc_core.rs"
 language = "rust"
 module = "eos"

@@ -80,9 +80,19 @@ pub fn blin9(
         blin9a(temp, chi)
     } else if x2.val < xmax.val {
         let ((fp, fm), a, b) = if x1.val < xmax.val {
-            (fermi10(x1, xmax.val), blin9a(temp, chi), blin9b(temp, chi))
+            let mut chi_b = chi;
+            (
+                fermi10(x1, xmax.val),
+                blin9a(temp, chi),
+                blin9b(temp, &mut chi_b),
+            )
         } else {
-            (fermi10(x2, xmax.val), blin9b(temp, chi), blin9c(temp, chi))
+            let mut chi_b = chi;
+            (
+                fermi10(x2, xmax.val),
+                blin9b(temp, &mut chi_b),
+                blin9c(temp, chi),
+            )
         };
         Blin9Output {
             w0: blend_series(fp, fm, a.w0, b.w0),
@@ -209,12 +219,12 @@ pub fn blin9a(
 }
 
 /// Intermediate regime $0.6 \le \chi \le 14$ (`BLIN9b` in `eos/private/pc_eos.f90`
-/// lines 2528-2653).
+/// lines 2528-2653), clamping `chi` to `1e-3` in place (`inout` semantics).
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn blin9b(
     temp: AutoDiffReal2VarOrder1,
-    mut chi: AutoDiffReal2VarOrder1,
+    chi: &mut AutoDiffReal2VarOrder1,
 ) -> Blin9Output {
     const AX: [f64; 5] = [
         7.265_351e-2,
@@ -247,8 +257,9 @@ pub fn blin9b(
     const EPS: f64 = 1.0e-3;
 
     if chi.val < EPS {
-        chi = AutoDiffReal2VarOrder1::constant(EPS);
+        *chi = AutoDiffReal2VarOrder1::constant(EPS);
     }
+    let chi = *chi;
 
     let mut out = Blin9Output::default();
     let sqchi = chi.sqrt();
@@ -284,7 +295,7 @@ pub fn blin9b(
             let hdxx = hdx * hx - h * hxx;
             let ht = 0.25 * ax * chi / d;
             let hdt = h * ht;
-            let hdtt = -h * ht * ht;
+            let hdtt = -(h * ht * ht);
             let htx = 1.0 / chi - 0.5 * ax * temp / d;
             let hdxt = hdx * ht + hdt * htx;
 
@@ -298,7 +309,7 @@ pub fn blin9b(
             let vxx =
                 (kf + 0.5) / (xichi * xichi) + 0.125 * (temp / dxi).pow2();
             let vdxx = vdx * vx - v * vxx;
-            let vdtt = -v * vt * vt;
+            let vdtt = -(v * vt * vt);
             let vxt = 1.0 / xichi - 0.5 * temp / dxi;
             let vdxt = vdt * vxt + vdx * vt;
 

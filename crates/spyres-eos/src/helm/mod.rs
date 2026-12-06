@@ -31,7 +31,7 @@ pub use convert::{
 };
 pub use coulomb::eval_helm_coulomb;
 pub use elec_pos::eval_electron_positron;
-pub use eval::{helmeos2, HelmConfig};
+pub use eval::{eos_get_helm_results, get_helm_results, helmeos2, HelmConfig};
 pub use polynomials::{
     dddpsi0, dddpsi1, dddpsi2, ddpsi0, ddpsi1, ddpsi2, dpsi0, dpsi1, dpsi2, h3,
     h5, psi0, psi1, psi2, xdddpsi0, xdddpsi1, xddpsi0, xddpsi1, xdpsi0, xdpsi1,

@@ -53,7 +53,8 @@ pub fn do_convert_helm_results(
     let entropy = helm_res[H_STOT - 1];
     let pgas = helm_res[H_PGAS - 1];
     let mu = abar / (1.0 + zbar);
-    let free_e = helm_res[H_XNE - 1].max(1.0e-99) / (AVO * rho);
+    let free_e =
+        spyres_autodiff::f_max_mesa(helm_res[H_XNE - 1], 1.0e-99) / (AVO * rho);
 
     out.res[I_LN_PGAS] = spyres_math::log(pgas);
     out.res[I_LN_E] = spyres_math::log(energy);

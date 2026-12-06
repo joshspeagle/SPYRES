@@ -221,9 +221,18 @@ pub fn eos_get_skye_alfa(
 
 /// Evaluates `get_Skye_alfa_simple` (`skye.f90` lines 139-227), returning
 /// `(alfa, d_alfa_dlogT, d_alfa_dlogRho)`.
+///
+/// # Errors
+/// Returns [`PyValueError`] on non-finite or non-ordered inputs/thresholds
+/// where upstream `skye.f90:148-166` leaves blend weights uninitialized
+/// (`DECISIONS #43`, `#1272`).
 #[pyfunction]
-pub fn eos_get_skye_alfa_simple(log_rho: f64, log_t: f64) -> (f64, f64, f64) {
+pub fn eos_get_skye_alfa_simple(
+    log_rho: f64,
+    log_t: f64,
+) -> PyResult<(f64, f64, f64)> {
     get_skye_alfa_simple(&SkyeConfig::default(), log_rho, log_t)
+        .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Evaluates the 26-channel Jermyn et al. (2021) `Skye` equation of state at a

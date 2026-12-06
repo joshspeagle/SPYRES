@@ -199,7 +199,7 @@ pub fn eval_ideal_ions(
         ..HelmThermoVar::default()
     };
 
-    let pion_val = (xni_val * kt).max(1.0e-99);
+    let pion_val = spyres_autodiff::f_max_mesa(1.0e-99, xni_val * kt);
     let dpiondd = dxnidd * kt;
     let dpiondt = xni_val * KERG;
     let dpionda = -pion_val * ytot1;

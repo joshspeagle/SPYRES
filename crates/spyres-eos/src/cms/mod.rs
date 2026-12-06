@@ -41,15 +41,7 @@ fn locate_cms_axis(
         });
     }
     let pos = (val_in - min_val) / delta + 0.0001;
-    if !pos.is_finite()
-        || pos < f64::from(i32::MIN)
-        || pos >= f64::from(i32::MAX)
-    {
-        let v0 = min_val;
-        let v1 = v0 + delta;
-        return Ok((1, v0, v0, v1));
-    }
-    let idx_raw = (pos as isize) + 1;
+    let idx_raw = crate::fortran_cvttsd2si(pos) + 1;
     if idx_raw < 1 {
         let v0 = min_val;
         let v1 = v0 + delta;
@@ -67,6 +59,34 @@ fn locate_cms_axis(
     }
 }
 
+/// Locate the bracketing grid cell along `logT` in a CMS hydrogen table
+/// (`eos/private/eoscms_eval.f90::locate_logT`), clamping out-of-range or
+/// non-finite queries to the edge box matching upstream `cvttsd2si` behavior.
+///
+/// # Errors
+/// Returns `EosError::InvalidState` if the CMS table axis metadata is
+/// non-finite or non-positive (`DECISIONS #43`, `#1242`).
+pub fn locate_cms_log_t(
+    c: &CmsXTable,
+    log_t: f64,
+) -> Result<(usize, f64, f64, f64), EosError> {
+    locate_cms_axis(log_t, c.log_t_min, c.delta_log_t, c.num_log_ts)
+}
+
+/// Locate the bracketing grid cell along `logRho` in a CMS hydrogen table
+/// (`eos/private/eoscms_eval.f90::locate_logRho`), clamping out-of-range or
+/// non-finite queries to the edge box matching upstream `cvttsd2si` behavior.
+///
+/// # Errors
+/// Returns `EosError::InvalidState` if the CMS table axis metadata is
+/// non-finite or non-positive (`DECISIONS #43`, `#1242`).
+pub fn locate_cms_log_rho(
+    c: &CmsXTable,
+    log_rho: f64,
+) -> Result<(usize, f64, f64, f64), EosError> {
+    locate_cms_axis(log_rho, c.log_rho_min, c.delta_log_rho, c.num_log_rhos)
+}
+
 /// Evaluates a single fixed-$X$ `CMS` table (`eval_eosCMS_fixed_X`).
 pub fn eval_cms_fixed_x(
     c: &CmsXTable,
@@ -80,14 +100,9 @@ pub fn eval_cms_fixed_x(
     ),
     EosError,
 > {
-    let (it, log_t0, my_log_t, log_t1) =
-        locate_cms_axis(log_t, c.log_t_min, c.delta_log_t, c.num_log_ts)?;
-    let (irho, log_rho0, my_log_rho, log_rho1) = locate_cms_axis(
-        log_rho,
-        c.log_rho_min,
-        c.delta_log_rho,
-        c.num_log_rhos,
-    )?;
+    let (it, log_t0, my_log_t, log_t1) = locate_cms_log_t(c, log_t)?;
+    let (irho, log_rho0, my_log_rho, log_rho1) =
+        locate_cms_log_rho(c, log_rho)?;
 
     let v_ij =
         c.get_vertex(it, irho)

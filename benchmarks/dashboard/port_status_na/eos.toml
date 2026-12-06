@@ -171,3 +171,84 @@ first = 77
 last = 83
 category = "fortran_mem"
 reason = "Public wrapper around get_eos_ptr returning a Fortran EoS_General_Info pointer from an integer handle."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg010"
+parent = ""
+first = 236
+last = 310
+category = "dead_code"
+reason = "Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (lines 120-123) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg040"
+parent = ""
+first = 401
+last = 507
+category = "dead_code"
+reason = "Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (lines 134-137) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg080"
+parent = ""
+first = 509
+last = 656
+category = "dead_code"
+reason = "Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (lines 140-143) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag010"
+parent = ""
+first = 658
+last = 736
+category = "dead_code"
+reason = "Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (line 123) is commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag040"
+parent = ""
+first = 838
+last = 977
+category = "dead_code"
+reason = "Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (line 137) is commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag080"
+parent = ""
+first = 979
+last = 1197
+category = "dead_code"
+reason = "Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (line 143) is commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "FITION9"
+first = 756
+last = 777
+category = "debug"
+reason = "Disabled debug-only scalar assertion inside FITION9 guarded by debug_FITION9 = .false."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "FSCRliq8"
+first = 1008
+last = 1029
+category = "debug"
+reason = "Disabled debug-only scalar assertion inside FSCRliq8 guarded by debug_FSCRliq8 = .false."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "EXCOR7"
+first = 2138
+last = 2159
+category = "debug"
+reason = "Disabled debug-only table-vs-analytic comparison helper inside EXCOR7 guarded by debug_EXCOR7_table = .false."

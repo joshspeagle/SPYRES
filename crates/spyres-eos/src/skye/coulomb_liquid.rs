@@ -9,6 +9,8 @@
 use spyres_autodiff::AutoDiffReal2VarOrder3;
 use spyres_const::{AMU, FINE, ME, PI};
 
+use crate::types::EosError;
+
 /// Electron mass in atomic mass units (`m_e / \mathrm{amu}`).
 pub const ME_IN_AMU: f64 = ME / AMU;
 
@@ -54,14 +56,16 @@ pub fn quantum_ocp_liquid_free_energy_correction(
 
 /// Electron-ion screening free-energy correction per ion per `k_B T` in the
 /// liquid phase (`skye_coulomb_liquid.f90` lines 95-124).
-#[must_use]
 pub fn ocp_liquid_screening_free_energy_correction(
     z_in: f64,
     _mi: f64,
     ge: AutoDiffReal2VarOrder3,
     rs: AutoDiffReal2VarOrder3,
-) -> AutoDiffReal2VarOrder3 {
-    let zi = (z_in as i64) as f64;
+) -> Result<AutoDiffReal2VarOrder3, EosError> {
+    let zi = crate::checked_pre_z_f64(
+        z_in,
+        "ocp_liquid_screening_free_energy_correction",
+    )?;
     let z2 = zi * zi;
     let logz = spyres_math::log(zi);
     let sqlogz = logz * logz;
@@ -96,8 +100,8 @@ pub fn ocp_liquid_screening_free_energy_correction(
         / (1.0 + (0.18 * xr) * zm1_4 + (0.37 * zm1_2) * xr2 + 0.2 * xr2);
     let sq_ge = ge.sqrt();
     let ge_nu = ge.powf(nu);
-    -ge * (cdh * sq_ge + (ctf * a) * ge_nu * g1 * h)
-        / (1.0 + (b * sq_ge + a * g2 * ge_nu / rs) / gr)
+    Ok(-(ge * (cdh * sq_ge + (ctf * a) * ge_nu * g1 * h)
+        / (1.0 + (b * sq_ge + a * g2 * ge_nu / rs) / gr)))
 }
 
 /// Correction to the linear mixing rule for a Coulomb liquid mixture
@@ -186,10 +190,10 @@ pub fn excor7_order3(
     let exp1th = (-1.0 / theta).exp();
     let c = (0.872496 + 0.025248 * exp1th) * e;
     let discr = (4.0 * e - d * d).sqrt();
-    let s1 = -c / e * game;
+    let s1 = -(c / e * game);
     let b2 = b - c * d / e;
     let sqge = game.sqrt();
-    let s2 = -2.0 / e * b2 * sqge;
+    let s2 = -(2.0 / e * b2 * sqge);
     let r3 = e * game + d * sqge + 1.0;
     let b3 = a - c / e;
     let c3 = (d / e * b2 - b3) / e;

@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,237 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,246 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -51,7 +51,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
-| `eos` | 57 | 326 | 68 | 102 | 0 | 19 | 137 | 5 / 2 | 28,666 | 3,250 | 8,754 | 0 | 352 | 9,159 | 7,151 | 11.3% | 30.5% | 0.0% | 11.5% | 0.7% / 0.5% | 0.0% |
+| `eos` | 57 | 326 | 106 | 79 | 0 | 28 | 113 | 36 / 2 | 28,666 | 5,597 | 6,867 | 0 | 1,186 | 7,865 | 7,151 | 19.5% | 24.0% | 0.0% | 20.4% | 8.4% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 51 | 89 | 0 | 15 | 156 | 4 / 0 | 22,430 | 2,796 | 6,158 | 0 | 183 | 10,848 | 2,445 | 12.5% | 27.5% | 0.0% | 12.6% | 1.3% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
@@ -100,22 +100,22 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `turb/private/thermohaline.f90` | ported_unchecked | partial | 363 | 6 | 5 | 1 | 0 | 0 / 0 |
 | `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (28 files)
+### `partial` files with every applicable routine mapped in full (33 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
 | File | Status | Ceiling | Lines | Routines | Full | Partial | N/A | Oracle (exact / print) |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `num/private/mod_newuoa.f` | partial | ported_unchecked | 1,583 | 6 | 6 | 0 | 0 | 2 / 0 |
+| `eos/private/gauss_fermi.f90` | partial | ported_unchecked | 1,199 | 11 | 5 | 0 | 6 | 0 / 1 |
 | `turb/private/tdc_support.f90` | partial | ported_unchecked | 681 | 11 | 11 | 0 | 0 | 0 / 0 |
 | `star/private/mass_utils.f90` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 |
+| `eos/private/skye_coulomb.f90` | partial | ported_unchecked | 486 | 7 | 7 | 0 | 0 | 2 / 0 |
 | `rates/private/screen5.f90` | partial | kernel_reference_vectors | 396 | 2 | 2 | 0 | 0 | 2 / 0 |
 | `atm/private/atm_t_tau_relations.f90` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 |
 | `rates/private/load_ecapture.f90` | partial | kernel_reference_vectors | 353 | 5 | 3 | 0 | 2 | 3 / 0 |
 | `rates/private/eval_coulomb.f90` | partial | kernel_reference_vectors | 350 | 9 | 9 | 0 | 0 | 9 / 0 |
-| `rates/private/eval_ecapture.f90` | partial | kernel_reference_vectors | 334 | 1 | 1 | 0 | 0 | 1 / 0 |
-| `rates/private/screen_chugunov.f90` | partial | kernel_reference_vectors | 309 | 1 | 1 | 0 | 0 | 1 / 0 |
-| `rates/private/pycno.f90` | partial | kernel_reference_vectors | 308 | 1 | 1 | 0 | 0 | 1 / 0 |
+| `eos/private/skye_coulomb_solid.f90` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 2 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
@@ -269,17 +269,17 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `const/public/const_def.f90` | `const` | ported_unchecked | - | 218 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 42 | 0 | 176 |
 | `const/public/const_lib.f90` | `const` | ported_unchecked | - | 38 | 1 | 0 | 0 | 1 | 0 / 0 | 0 | 0 | 6 | 0 | 32 |
 | `eos/private/create_EXCOR7_table.f90` | `eos` | partial | partial | 302 | 2 | 1 | 0 | 0 | 0 / 0 | 208 | 0 | 0 | 54 | 40 |
-| `eos/private/eos_blend.f90` | `eos` | partial | partial | 208 | 5 | 4 | 1 | 0 | 1 / 0 | 113 | 27 | 0 | 0 | 68 |
+| `eos/private/eos_blend.f90` | `eos` | partial | ported_unchecked | 208 | 5 | 5 | 0 | 0 | 2 / 0 | 140 | 0 | 0 | 0 | 68 |
 | `eos/private/eos_ctrls_io.f90` | `eos` | partial | partial | 697 | 8 | 0 | 2 | 0 | 0 / 0 | 0 | 121 | 0 | 293 | 283 |
-| `eos/private/eos_helm_eval.f90` | `eos` | partial | partial | 361 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 272 | 0 | 47 | 42 |
-| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 5 | 2 | 0 | 0 / 0 | 329 | 295 | 0 | 5 | 74 |
+| `eos/private/eos_helm_eval.f90` | `eos` | partial | partial | 361 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 319 | 0 | 0 | 42 |
+| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 5 | 2 | 0 | 2 / 0 | 329 | 295 | 0 | 5 | 74 |
 | `eos/private/eosde_eval.f90` | `eos` | partial | partial | 113 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 82 | 0 | 0 | 31 |
-| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 4 | 23 | 0 | 2 / 0 | 368 | 1,829 | 0 | 218 | 122 |
+| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 6 | 22 | 0 | 4 / 0 | 591 | 1,719 | 0 | 105 | 122 |
 | `eos/private/eosdt_load_tables.f90` | `eos` | partial | partial | 643 | 12 | 1 | 5 | 0 | 0 / 0 | 11 | 414 | 0 | 154 | 64 |
 | `eos/private/eosdt_support.f90` | `eos` | partial | partial | 241 | 2 | 1 | 1 | 0 | 0 / 0 | 141 | 65 | 0 | 0 | 35 |
 | `eos/private/eospc_eval.f90` | `eos` | partial | partial | 365 | 4 | 1 | 3 | 0 | 1 / 0 | 66 | 263 | 0 | 0 | 36 |
-| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 533 | 0 | 29 | 44 |
-| `eos/private/gauss_fermi.f90` | `eos` | partial | partial | 1,199 | 11 | 5 | 0 | 0 | 0 / 1 | 373 | 0 | 0 | 768 | 58 |
+| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 1 | 7 | 0 | 1 / 0 | 29 | 533 | 0 | 0 | 44 |
+| `eos/private/gauss_fermi.f90` | `eos` | partial | ported_unchecked | 1,199 | 11 | 5 | 0 | 6 | 0 / 1 | 373 | 0 | 768 | 0 | 58 |
 | `eos/private/helm.f90` | `eos` | partial | partial | 350 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 265 | 44 | 0 | 41 |
 | `eos/private/helm_alloc.f90` | `eos` | partial | partial | 468 | 8 | 0 | 2 | 6 | 0 / 0 | 0 | 288 | 144 | 0 | 36 |
 | `eos/private/helm_coulomb2.dek` | `eos` | partial | - | 420 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 420 |
@@ -292,18 +292,18 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `eos/private/helm_radiation.dek` | `eos` | partial | - | 67 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 67 |
 | `eos/private/helm_store_results.dek` | `eos` | partial | - | 437 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 437 |
 | `eos/private/helm_sum_totals.dek` | `eos` | partial | - | 169 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 169 |
-| `eos/private/ideal.f90` | `eos` | partial | partial | 206 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 153 | 0 | 15 | 38 |
+| `eos/private/ideal.f90` | `eos` | partial | partial | 206 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 168 | 0 | 0 | 38 |
 | `eos/private/ion_offset.f90` | `eos` | partial | partial | 84 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 43 | 0 | 0 | 41 |
-| `eos/private/pc_eos.f90` | `eos` | partial | partial | 3,028 | 26 | 5 | 18 | 0 | 0 / 0 | 865 | 1,859 | 0 | 66 | 238 |
-| `eos/private/pc_support.f90` | `eos` | partial | partial | 1,043 | 13 | 3 | 4 | 0 | 0 / 0 | 124 | 452 | 0 | 392 | 75 |
-| `eos/private/skye.f90` | `eos` | partial | partial | 402 | 5 | 1 | 4 | 0 | 1 / 0 | 54 | 283 | 0 | 0 | 65 |
-| `eos/private/skye_coulomb.f90` | `eos` | partial | partial | 486 | 7 | 3 | 4 | 0 | 0 / 0 | 185 | 169 | 0 | 0 | 132 |
-| `eos/private/skye_coulomb_liquid.f90` | `eos` | partial | partial | 181 | 4 | 3 | 1 | 0 | 0 / 0 | 77 | 30 | 0 | 0 | 74 |
-| `eos/private/skye_coulomb_solid.f90` | `eos` | partial | partial | 348 | 8 | 4 | 4 | 0 | 0 / 0 | 112 | 124 | 0 | 0 | 112 |
-| `eos/private/skye_ideal.f90` | `eos` | partial | partial | 708 | 4 | 2 | 2 | 0 | 0 / 0 | 35 | 629 | 0 | 0 | 44 |
+| `eos/private/pc_eos.f90` | `eos` | partial | partial | 3,028 | 26 | 21 | 2 | 3 | 11 / 0 | 2,374 | 350 | 66 | 0 | 238 |
+| `eos/private/pc_support.f90` | `eos` | partial | partial | 1,043 | 13 | 4 | 3 | 0 | 1 / 0 | 265 | 311 | 0 | 392 | 75 |
+| `eos/private/skye.f90` | `eos` | partial | partial | 402 | 5 | 1 | 4 | 0 | 1 / 0 | 82 | 255 | 0 | 0 | 65 |
+| `eos/private/skye_coulomb.f90` | `eos` | partial | ported_unchecked | 486 | 7 | 7 | 0 | 0 | 2 / 0 | 354 | 0 | 0 | 0 | 132 |
+| `eos/private/skye_coulomb_liquid.f90` | `eos` | partial | ported_unchecked | 181 | 4 | 4 | 0 | 0 | 1 / 0 | 107 | 0 | 0 | 0 | 74 |
+| `eos/private/skye_coulomb_solid.f90` | `eos` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 2 / 0 | 236 | 0 | 0 | 0 | 112 |
+| `eos/private/skye_ideal.f90` | `eos` | partial | partial | 708 | 4 | 3 | 1 | 0 | 1 / 0 | 42 | 622 | 0 | 0 | 44 |
 | `eos/private/skye_thermodynamics.f90` | `eos` | partial | partial | 241 | 3 | 2 | 1 | 0 | 0 / 0 | 42 | 116 | 0 | 0 | 83 |
 | `eos/public/eos_def.f90` | `eos` | partial | - | 642 | 8 | 0 | 0 | 7 | 0 / 0 | 0 | 0 | 130 | 80 | 432 |
-| `eos/public/eos_lib.f90` | `eos` | partial | partial | 910 | 29 | 1 | 8 | 5 | 0 / 1 | 26 | 442 | 34 | 301 | 107 |
+| `eos/public/eos_lib.f90` | `eos` | partial | partial | 910 | 29 | 8 | 12 | 5 | 7 / 1 | 86 | 638 | 34 | 45 | 107 |
 | `eos/public/helm_def.dek` | `eos` | partial | - | 646 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 646 |
 | `gyre/gyre/src/ad/ad_bound_m.fypp` | `gyre` | partial | partial | 903 | 14 | 0 | 9 | 0 | 0 / 0 | 0 | 474 | 0 | 282 | 147 |
 | `gyre/gyre/src/ad/ad_bvp_m.fypp` | `gyre` | partial | partial | 262 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 130 | 0 | 38 | 94 |
