@@ -547,8 +547,7 @@ fn test_find0_clamps_to_bracket_on_steep_overshoot_boundary() {
     let dq = 0.000_435_829_416_274_917_85_f64;
     let d_val = 7.034_117_503_949_756e15_f64;
     let d_cutoff = 1.0e-2_f64;
-    let x0 = spyres_num::find0(0.0, d_val - d_cutoff, dq, -d_cutoff)
-        .expect("find0 steep bracket");
+    let x0 = spyres_num::find0(0.0, d_val - d_cutoff, dq, -d_cutoff);
     assert!(
         (0.0..=dq).contains(&x0),
         "find0 must clamp x0={x0:.17e} within [0, {dq:.17e}]"

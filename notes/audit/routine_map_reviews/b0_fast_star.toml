@@ -1,0 +1,28 @@
+# Independent review record for B0-fast-star (`DECISIONS #79`; format in README.md).
+schema_version = 1
+lane = "B0-fast-star"
+proposal = "B0-fast-star (#1100)"
+reviewed_commit = "b5ce83a8"
+review = "notes/audit/routine_map_reviews/b0_fast_star.md"
+seed = 20261206
+sample_full = 79
+sample_partial = 82
+over_claims = 3
+under_claims = 1
+wrong_target = 0
+not_ported = 0
+sample_na = 40
+sample_unmapped = 48
+files = [
+  "star/job/multi_stars_extras.inc",
+  "star/other/other_alpha_mlt.f90",
+  "star/other/other_cgrav.f90",
+  "star/private/adjust_net.f90",
+  "star/private/alloc.f90",
+  "star/private/create_initial_model.f90",
+  "star/private/gravity_darkening.f90",
+  "star/private/pulse_gsm.f90",
+  "star/private/remove_shells.f90",
+  "star/private/starspots.f90",
+  "star/public/star_lib.f90",
+]

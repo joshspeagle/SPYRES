@@ -202,7 +202,7 @@ pub(crate) fn check_dx_limits(
         let dxx_lim = dxx_raw * ts.time_delta_coeff;
         let dxx_hard = dxx_hard_raw * ts.time_delta_coeff;
         let (mut max_dx, mut max_dxx) = (-1.0_f64, -1.0_f64);
-        let mut bdy = 0_usize;
+        let mut bdy = 0_isize;
 
         for k in 0..nz {
             if model.d_mix[k] > d_mix_cutoff
@@ -212,9 +212,9 @@ pub(crate) fn check_dx_limits(
             }
             // `timestep.f90:551-559`.
             bdy = binary_search_1based(mix_bdy_q, model.q[k], bdy);
-            if bdy > 0 && bdy < n_mix_bdy {
-                let bdy_dist_dm =
-                    model.xmstar * (model.q[k] - mix_bdy_q[bdy - 1]).abs();
+            if bdy > 0 && (bdy as usize) < n_mix_bdy {
+                let bdy_dist_dm = model.xmstar
+                    * (model.q[k] - mix_bdy_q[(bdy - 1) as usize]).abs();
                 if bdy_dist_dm < cz_dist_limit {
                     continue;
                 }
@@ -662,11 +662,11 @@ pub(crate) fn check_lgl_nuc_cat_change(
         let cat_burn_min = spyres_math::exp10(ts.lgl_nuc_cat_burn_min);
         let lum_cat = eval_lum_by_category_erg_s(model);
         let mut max_diff = 0.0_f64;
-        let mut bdy = 0_usize;
+        let mut bdy = -1_isize;
         for k in 0..model.nz {
             bdy = binary_search_1based(mix_bdy_q, model.q[k], bdy);
             if bdy > 0
-                && (model.q[k] - mix_bdy_q[bdy - 1]).abs()
+                && (model.q[k] - mix_bdy_q[(bdy - 1) as usize]).abs()
                     < ts.lgl_nuc_mix_dist_limit
             {
                 continue;

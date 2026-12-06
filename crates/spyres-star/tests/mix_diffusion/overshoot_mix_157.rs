@@ -404,8 +404,7 @@ fn test_overshoot_step_cospi_find0_brunt_bmax_and_configs() {
         0.0 - d_min,
         m_step.dq[k_cut],
         m_step.d_mix[k_cut + 1] - d_min,
-    )
-    .expect("find0");
+    );
     assert!(
         (m_step.aux.mixing.cz_bdy_dq[k_cut] - expected_dq).abs()
             <= 1.0e-14 * m_step.dq[k_cut]

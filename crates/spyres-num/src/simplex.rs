@@ -174,20 +174,34 @@ impl SimplexOp {
         }
     }
 
-    /// Parses a MESA `simplex_op_code` label case-insensitively
-    /// (`num/public/num_simplex.dek:75-110`).
+    /// Parses a MESA `simplex_op_code` label (`num/public/num_simplex.dek:75-110`).
+    ///
+    /// Reproduces upstream Fortran semantics: assigns `StrLowCase(info_str)`
+    /// (`utils/public/utils_lib.f90:839-848`) to `character (len=64) :: option`
+    /// (truncating beyond 64 bytes and right-padding shorter strings with
+    /// ASCII spaces), then compares `option` against the 7 canonical labels.
+    /// Thus only trailing ASCII spaces (`' '`, `0x20`) within the 64-byte
+    /// window are ignored; leading spaces, tabs, newlines, carriage returns,
+    /// and non-space bytes are preserved and return `None` (`ierr = -1`).
     #[must_use]
     pub fn from_info_str(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "initial" => Some(Self::Initial),
-            "reflect" => Some(Self::Reflect),
-            "expand" => Some(Self::Expand),
-            "inside" => Some(Self::Inside),
-            "outside" => Some(Self::Outside),
-            "random" => Some(Self::Random),
-            "shrink" => Some(Self::Shrink),
-            _ => None,
+        const VARIANTS: [SimplexOp; 7] = [
+            SimplexOp::Initial,
+            SimplexOp::Reflect,
+            SimplexOp::Expand,
+            SimplexOp::Inside,
+            SimplexOp::Outside,
+            SimplexOp::Random,
+            SimplexOp::Shrink,
+        ];
+        let bytes = s.as_bytes();
+        let mut option = &bytes[..bytes.len().min(64)];
+        while let Some((&b' ', rest)) = option.split_last() {
+            option = rest;
         }
+        VARIANTS
+            .into_iter()
+            .find(|op| option.eq_ignore_ascii_case(op.info_str().as_bytes()))
     }
 }
 
