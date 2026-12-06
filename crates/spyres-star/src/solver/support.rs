@@ -7,6 +7,7 @@
 //! `star/private/solver_support.f90`, `star/private/star_utils.f90`, and
 //! `star/private/struct_burn_mix.f90` at MESA `26.4.1`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{FOUR_THIRDS_PI, LN10};
 
 use crate::controls::StarError;
@@ -25,32 +26,6 @@ pub(crate) fn fatal_bad_num_error(
     StarError::InvalidInput(format!(
         "mesa_error (stop_for_bad_nums) in {site}: {detail}"
     ))
-}
-
-/// Fortran `min(dst, src)` matching MESA `26.4.1` `gfortran 15.2 -O2` SSE2
-/// `minsd %xmm_src, %xmm_dst` (`star/private/solver_support.f90:1423`): returns
-/// `src` if either operand is `NaN` or on signed-zero ties.
-#[inline]
-#[must_use]
-fn f_min_mesa(dst: f64, src: f64) -> f64 {
-    if dst < src {
-        dst
-    } else {
-        src
-    }
-}
-
-/// Fortran `max(dst, src)` matching MESA `26.4.1` `gfortran 15.2 -O2` SSE2
-/// `maxsd %xmm_src, %xmm_dst` (`star/private/solver_support.f90:1423`): returns
-/// `src` if either operand is `NaN` or on signed-zero ties.
-#[inline]
-#[must_use]
-fn f_max_mesa(dst: f64, src: f64) -> f64 {
-    if dst > src {
-        dst
-    } else {
-        src
-    }
 }
 
 /// Evaluates the active negative mass-fraction hard limit interpolated by
@@ -295,9 +270,8 @@ pub fn set_solver_vars(
 /// # Errors
 /// Returns [`StarError::ConvergenceFailure`] if any state variable fails
 /// `is_bad_num` or violates `hydro_mtx_*`, `min_xa_hard_limit`, or
-/// `sum_xa_hard_limit`, [`StarError::InvalidInput`] with `stop_for_bad_nums`
-/// if `stop_for_bad_nums` is true on a bad number or on an out-of-bounds
-/// caller slice (`DECISIONS #43`).
+/// `sum_xa_hard_limit`, or [`StarError::InvalidInput`] if `stop_for_bad_nums`
+/// is true on a bad number.
 pub fn set_vars_for_solver(
     model: &mut StarModel,
     include_chem: bool,
@@ -310,28 +284,6 @@ pub fn set_vars_for_solver(
     }
     let nvar_hydro = model.layout.nvar_hydro;
     let nvar = model.layout.nvar(include_chem);
-    // `DECISIONS #43`: guard against out-of-bounds indexing before writing
-    // `xh`, `solver_dx`, `xa`, and radial profiles (`solver_support.f90:809-1091`).
-    if xh_start.len() < nz * nvar_hydro
-        || solver_dx.len() < nz * nvar
-        || model.dm.len() < nz
-        || model.cgrav.len() < nz
-        || model.m_grav.len() < nz
-        || model.lnd.len() < nz
-        || model.ln_t.len() < nz
-        || model.ln_r.len() < nz
-        || model.lum.len() < nz
-        || model.t.len() < nz
-        || model.r.len() < nz
-        || model.rho.len() < nz
-        || model.grav.len() < nz
-        || (include_chem && model.xa.len() < nz * model.species)
-    {
-        return Err(StarError::InvalidInput(String::from(
-            "DECISIONS #43: buffer length smaller than nz/nvar in set_vars_for_solver \
-             (star/private/solver_support.f90:809-1091)",
-        )));
-    }
     let min_xa_hard_limit = current_min_xa_hard_limit(model);
     let sum_xa_hard_limit = current_sum_xa_hard_limit(model);
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
@@ -550,9 +502,12 @@ pub fn set_vars_for_solver(
         }
 
         // Optional `alpha_RTI` (`solver_support.f90:1258-1274`).
+        // `DECISIONS #108`: `solver_support.o` compiles `max(0d0, x(i_alpha_RTI))`
+        // (`solver_support.f90:1259`) to `pxor xmm0; maxsd mem(x), xmm0`, keeping
+        // `NaN` (flagged as bad num below) and `-0.0`.
         if let Some(ia) = i_alpha_rti {
             let raw_a = model.xh[h_base + ia];
-            let a_k = raw_a.max(0.0);
+            let a_k = f_max_mesa(0.0, raw_a);
             model.aux.alpha_rti_xh[k] = raw_a;
             model.aux.alpha_rti[k] = a_k;
             model.aux.dxh_alpha_rti[k] = solver_dx[s_base + ia];
@@ -671,7 +626,7 @@ pub fn set_vars_for_solver(
                     }
                 }
             }
-            // Match upstream `s% xa(j,k) = max(0d0, min(1d0, s% xa(j,k)))`
+            // `DECISIONS #108`: match upstream `s% xa(j,k) = max(0d0, min(1d0, s% xa(j,k)))`
             // (`solver_support.f90:1423`; SSE2 `minsd`/`maxsd` under
             // `gfortran 15.2 -O2` maps `NaN -> 1.0`, recorded for `#728`).
             let mut sum_xa = 0.0_f64;

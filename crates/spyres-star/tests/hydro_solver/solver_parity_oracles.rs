@@ -523,20 +523,8 @@ fn test_set_solver_vars_and_set_vars_for_solver_match_mesa_26_4_1_zero_ulp() {
 }
 
 #[test]
-fn test_901_set_vars_for_solver_domain_propagation_and_bounds_guard() {
-    // 1. Out-of-bounds slices fail loudly with InvalidInput (DECISIONS #43).
-    let mut small = StarModel::new(
-        2,
-        basic_net_chem_ids(),
-        StarJobControls::default(),
-        StarControls::default(),
-    );
-    let mut short_dx = vec![0.0; 1];
-    let err = set_vars_for_solver(&mut small, true, &[0.0; 2], &mut short_dx)
-        .expect_err("undersized slices must fail loudly");
-    assert!(matches!(err, StarError::InvalidInput(_)));
-
-    // 2. Non-positive rho (underflow to 0.0 when logRho bounds are relaxed),
+fn test_901_set_vars_for_solver_domain_propagation() {
+    // Non-positive rho (underflow to 0.0 when logRho bounds are relaxed),
     // negative `vol00` (`r_center = -1.0`), and underflowed `r = 0.0` follow
     // upstream IEEE propagation without artificial <= 0 errors (#901).
     let ctrl = StarControls {
@@ -957,5 +945,372 @@ fn test_859_other_momentum_inlist_default_bit_identical_and_custom_hook() {
     assert_eq!(
         custom.aux.extra_grav[0].val.to_bits(),
         (-42.5_f64).to_bits()
+    );
+}
+
+#[test]
+fn test_901_alpha_rti_nan_and_neg_zero_parity() {
+    // `DECISIONS #108`: `alpha_RTI` `max(0d0, x)` compiles to
+    // `pxor xmm0; maxsd mem(x), xmm0` (`solver_support.f90:1259`), preserving
+    // `NaN` (`-> bad num`) and `-0.0` (`0x8000_0000_0000_0000`).
+    let mut ctrl = StarControls {
+        rti_flag: true,
+        hydro_mtx_min_allowed_logt: -1.0e99,
+        hydro_mtx_max_allowed_logt: 1.0e99,
+        hydro_mtx_min_allowed_logrho: -1.0e99,
+        hydro_mtx_max_allowed_logrho: 1.0e99,
+        min_logt_for_hydro_mtx_max_allowed: 1.0e99,
+        ..StarControls::default()
+    };
+    let make_rti_inputs = |m: &mut StarModel| -> (Vec<f64>, Vec<f64>) {
+        m.dm = vec![1.0e30, 1.0e30];
+        m.m_grav = vec![M_SUN, 0.5 * M_SUN];
+        m.cgrav = vec![STANDARD_CGRAV, STANDARD_CGRAV];
+        m.r_center = 1.0e8;
+        let nvar_hydro = m.layout.nvar_hydro;
+        let mut xh_start = vec![0.0; 2 * nvar_hydro];
+        for k in 0..2 {
+            xh_start[k * nvar_hydro + m.layout.i_lnd] = 0.0;
+            xh_start[k * nvar_hydro + m.layout.i_lnr] = 24.0;
+            xh_start[k * nvar_hydro + m.layout.i_lnt] = 15.0;
+            xh_start[k * nvar_hydro + m.layout.i_lum] = 1.0e33;
+        }
+        let solver_dx = vec![0.0; 2 * m.layout.nvar(false)];
+        (xh_start, solver_dx)
+    };
+
+    // `-0.0` stays `-0.0`.
+    let mut m_neg0 =
+        StarModel::new(2, vec![1], StarJobControls::default(), ctrl.clone());
+    let ia = m_neg0
+        .layout
+        .i_alpha_rti
+        .expect("rti_flag sets i_alpha_rti");
+    let (mut xh_start, mut solver_dx) = make_rti_inputs(&mut m_neg0);
+    // In IEEE-754 arithmetic, `-0.0 + (+0.0) = +0.0`, so both `xh_start` and
+    // `solver_dx` must carry `-0.0` for `xh = xh_start + solver_dx` to be `-0.0`.
+    xh_start[ia] = -0.0_f64;
+    solver_dx[ia] = -0.0_f64;
+    set_vars_for_solver(&mut m_neg0, false, &xh_start, &mut solver_dx)
+        .expect("-0.0 alpha_RTI succeeds");
+    assert_eq!(
+        m_neg0.aux.alpha_rti_xh[0].to_bits(),
+        (-0.0_f64).to_bits(),
+        "xh must carry -0.0 into alpha_RTI"
+    );
+    assert_eq!(
+        m_neg0.aux.alpha_rti[0].to_bits(),
+        (-0.0_f64).to_bits(),
+        "-0.0 must remain -0.0 under pxor xmm0; maxsd mem(x), xmm0"
+    );
+
+    // `NaN` stays `NaN` and triggers bad-number rejection (retriable when false).
+    let mut m_nan =
+        StarModel::new(2, vec![1], StarJobControls::default(), ctrl.clone());
+    let (mut xh_nan, mut dx_nan) = make_rti_inputs(&mut m_nan);
+    xh_nan[ia] = f64::NAN;
+    let err_retriable =
+        set_vars_for_solver(&mut m_nan, false, &xh_nan, &mut dx_nan)
+            .expect_err("NaN alpha_RTI must not collapse to 0.0");
+    assert!(matches!(err_retriable, StarError::ConvergenceFailure(_)));
+    assert!(m_nan.aux.alpha_rti[0].is_nan());
+    assert_eq!(m_nan.retry_message, "bad num for alpha_RTI");
+
+    // With `stop_for_bad_nums = true`, `NaN alpha_RTI` aborts fatally.
+    ctrl.stop_for_bad_nums = true;
+    let mut m_fatal =
+        StarModel::new(2, vec![1], StarJobControls::default(), ctrl);
+    let (mut xh_fatal, mut dx_fatal) = make_rti_inputs(&mut m_fatal);
+    xh_fatal[ia] = f64::NAN;
+    let err_fatal =
+        set_vars_for_solver(&mut m_fatal, false, &xh_fatal, &mut dx_fatal)
+            .expect_err("stop_for_bad_nums + NaN alpha_RTI must abort fatally");
+    assert!(!err_fatal.is_retriable());
+    assert!(matches!(err_fatal, StarError::InvalidInput(_)));
+}
+
+#[derive(Clone, Copy)]
+enum MatrixPoisonMode {
+    SingularZeroBlock,
+    IllConditionedRcond,
+}
+
+struct MatrixPoisonHook {
+    mode: MatrixPoisonMode,
+}
+
+impl OtherAfterSolverSetmatrix for MatrixPoisonHook {
+    fn call(
+        &self,
+        _model: &mut StarModel,
+        sys: &mut HenyeySystem,
+    ) -> Result<(), StarError> {
+        let blk_sz = sys.nvar * sys.nvar;
+        match self.mode {
+            MatrixPoisonMode::SingularZeroBlock => {
+                sys.lblk[..blk_sz].fill(0.0);
+                sys.dblk[..blk_sz].fill(0.0);
+                sys.ublk[..blk_sz].fill(0.0);
+            }
+            MatrixPoisonMode::IllConditionedRcond => {
+                sys.lblk[..blk_sz].fill(0.0);
+                sys.dblk[..blk_sz].fill(0.0);
+                sys.ublk[..blk_sz].fill(0.0);
+                for i in 0..sys.nvar {
+                    sys.dblk[i * sys.nvar + i] = 1.0;
+                }
+                if sys.nvar >= 2 {
+                    sys.dblk[0] = 1.0;
+                    sys.dblk[1] = 1.0;
+                    sys.dblk[sys.nvar] = 1.0;
+                    sys.dblk[sys.nvar + 1] = 1.0 + f64::EPSILON;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
+    // 1. Exact singular block under `use_dgesvx_in_bcyclic = true`:
+    //    `star_bcyclic.f90:654-657` calls `mesa_error` (non-retriable fatal).
+    let mut m_dgesvx = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            use_dgesvx_in_bcyclic: true,
+            ..StarControls::default()
+        },
+    );
+    m_dgesvx.aux.other_after_solver_setmatrix =
+        Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
+            mode: MatrixPoisonMode::SingularZeroBlock,
+        }));
+    let err_fatal = solve_henyey_step(&mut m_dgesvx, true, true)
+        .expect_err("singular DGESVX factor must fail fatally");
+    assert!(!err_fatal.is_retriable());
+    assert!(matches!(err_fatal, StarError::InvalidInput(_)));
+
+    // 2. Exact singular block under standard LU (`use_dgesvx_in_bcyclic = false`):
+    //    retriable StepFailure with upstream `info N   bad_matrix -- give up in solver`.
+    let mut m_lu = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            use_dgesvx_in_bcyclic: false,
+            ..StarControls::default()
+        },
+    );
+    m_lu.aux.other_after_solver_setmatrix =
+        Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
+            mode: MatrixPoisonMode::SingularZeroBlock,
+        }));
+    let err_lu = solve_henyey_step(&mut m_lu, true, true)
+        .expect_err("singular LU factor must be retriable StepFailure");
+    assert!(err_lu.is_retriable());
+    assert!(matches!(err_lu, StarError::StepFailure(_)));
+    assert_eq!(
+        m_lu.retry_message,
+        "info    1   bad_matrix -- give up in solver"
+    );
+
+    // 3. Ill-conditioned (`rcond < eps`) under `use_dgesvx_in_bcyclic = true`:
+    //    factor succeeds (`ierr = 0`), solve hits `info = nvar + 1` (retriable).
+    let mut m_rcond = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            use_dgesvx_in_bcyclic: true,
+            use_equilibration_in_dgesvx: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    m_rcond.doing_first_model_of_run = false;
+    m_rcond.save_start_values().expect("save_start_values");
+    spyres_star::record_start_of_step_energy_integrals(&mut m_rcond);
+    m_rcond.save_old_values();
+    m_rcond.aux.other_after_solver_setmatrix =
+        Some(OtherAfterSolverSetmatrixHandle::new(MatrixPoisonHook {
+            mode: MatrixPoisonMode::IllConditionedRcond,
+        }));
+    let err_rcond = solve_henyey_step(&mut m_rcond, true, true).expect_err(
+        "ill-conditioned DGESVX solve must be retriable StepFailure",
+    );
+    assert!(err_rcond.is_retriable(), "unexpected error: {err_rcond:?}");
+    assert!(matches!(err_rcond, StarError::StepFailure(_)));
+    let nvar = m_rcond.layout.nvar(true);
+    let want_rcond_msg =
+        format!("info{:>5}   bad_matrix -- give up in solver", nvar + 1);
+    assert_eq!(m_rcond.retry_message, want_rcond_msg);
+}
+
+#[derive(Clone, Copy)]
+enum ScriptedSetmatrixFault {
+    PoisonCall1,
+    PoisonEquAfterCall1,
+    FailEvalAfterCall1,
+}
+
+struct ScriptedSetmatrixHook {
+    calls: AtomicUsize,
+    mode: ScriptedSetmatrixFault,
+}
+
+impl OtherAfterSolverSetmatrix for ScriptedSetmatrixHook {
+    fn call(
+        &self,
+        _model: &mut StarModel,
+        sys: &mut HenyeySystem,
+    ) -> Result<(), StarError> {
+        let c = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
+        match self.mode {
+            ScriptedSetmatrixFault::PoisonCall1 => {
+                if c == 1 && !sys.equ.is_empty() {
+                    sys.equ[0] = f64::NAN;
+                }
+                Ok(())
+            }
+            ScriptedSetmatrixFault::PoisonEquAfterCall1 => {
+                if c >= 2 && !sys.equ.is_empty() {
+                    sys.equ[0] = f64::NAN;
+                }
+                Ok(())
+            }
+            ScriptedSetmatrixFault::FailEvalAfterCall1 => {
+                if c >= 2 {
+                    return Err(StarError::ConvergenceFailure(String::from(
+                        "eval failure in line search",
+                    )));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+#[test]
+fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops_wording(
+) {
+    // 1. Entry does NOT clear `retry_message` or zero `residual_norm`/`max_residual`
+    //    when returning early on initial `sizequ` (`evolve.f90:312`, `star_solver.f90:487-488`).
+    let mut m_keep = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            stop_for_bad_nums: false,
+            ..StarControls::default()
+        },
+    );
+    m_keep.retry_message = String::from("prior_step_message");
+    m_keep.residual_norm = 12.25;
+    m_keep.max_residual = 34.75;
+    m_keep.aux.other_after_solver_setmatrix = Some(
+        OtherAfterSolverSetmatrixHandle::new(ScriptedSetmatrixHook {
+            calls: AtomicUsize::new(0),
+            mode: ScriptedSetmatrixFault::PoisonCall1,
+        }),
+    );
+    let err_keep = solve_henyey_step(&mut m_keep, true, true)
+        .expect_err("poisoned initial sizequ returns StepFailure");
+    assert!(matches!(err_keep, StarError::StepFailure(_)));
+    assert_eq!(m_keep.retry_message, "prior_step_message");
+    assert_eq!(m_keep.residual_norm.to_bits(), 12.25_f64.to_bits());
+    assert_eq!(m_keep.max_residual.to_bits(), 34.75_f64.to_bits());
+
+    // 2. Healthy solve also leaves pre-existing `retry_message` untouched.
+    let mut m_ok = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    m_ok.doing_first_model_of_run = false;
+    m_ok.save_start_values().expect("save_start_values");
+    spyres_star::record_start_of_step_energy_integrals(&mut m_ok);
+    m_ok.save_old_values();
+    m_ok.retry_message = String::from("preserve_until_evolve");
+    solve_henyey_step(&mut m_ok, true, true).expect("solve succeeds");
+    assert_eq!(m_ok.retry_message, "preserve_until_evolve");
+
+    // 3. In-loop `sizequ` NaN sets upstream `residual_norm is a bad number (NaN or Infinity)`.
+    let mut m_resid = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            stop_for_bad_nums: false,
+            corr_coeff_limit: 1.0,
+            ..StarControls::default()
+        },
+    );
+    m_resid.solver_skip_global_corr_coeff_limit = true;
+    m_resid.aux.other_after_solver_setmatrix = Some(
+        OtherAfterSolverSetmatrixHandle::new(ScriptedSetmatrixHook {
+            calls: AtomicUsize::new(0),
+            mode: ScriptedSetmatrixFault::PoisonEquAfterCall1,
+        }),
+    );
+    let _ =
+        solve_henyey_step(&mut m_resid, true, true).expect_err("NaN residual");
+    assert_eq!(
+        m_resid.retry_message,
+        "residual_norm is a bad number (NaN or Infinity) -- give up in solver"
+    );
+
+    // 4. `adjust_correction` `eval_f` bad norm sets upstream `equ norm is NaN or other bad num`.
+    let mut m_equnorm = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            stop_for_bad_nums: false,
+            corr_coeff_limit: 0.1,
+            ..StarControls::default()
+        },
+    );
+    m_equnorm.aux.other_after_solver_setmatrix = Some(
+        OtherAfterSolverSetmatrixHandle::new(ScriptedSetmatrixHook {
+            calls: AtomicUsize::new(0),
+            mode: ScriptedSetmatrixFault::PoisonEquAfterCall1,
+        }),
+    );
+    let _ = solve_henyey_step(&mut m_equnorm, true, true)
+        .expect_err("bad eval_f in adjust_correction");
+    assert_eq!(
+        m_equnorm.retry_message,
+        "equ norm is NaN or other bad num -- give up in solver"
+    );
+
+    // 5. `adjust_correction` eval_equations error sets upstream `adjust_correction failed in eval_equations`.
+    let mut m_adjeq = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            corr_coeff_limit: 0.1,
+            ..StarControls::default()
+        },
+    );
+    m_adjeq.model_number = 2;
+    m_adjeq.aux.other_after_solver_setmatrix = Some(
+        OtherAfterSolverSetmatrixHandle::new(ScriptedSetmatrixHook {
+            calls: AtomicUsize::new(0),
+            mode: ScriptedSetmatrixFault::FailEvalAfterCall1,
+        }),
+    );
+    let _ = solve_henyey_step(&mut m_adjeq, true, true)
+        .expect_err("eval_equations error in adjust_correction");
+    assert_eq!(
+        m_adjeq.retry_message,
+        "adjust_correction failed in eval_equations -- give up in solver"
     );
 }

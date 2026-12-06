@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,231 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,232 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -23,22 +23,22 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 | Measure | Value |
 | :--- | ---: |
 | Upstream lines | 144,952 |
-| Lines in routines mapped in full | 2,937 |
+| Lines in routines mapped in full | 2,915 |
 | Lines in routines mapped in part | 95,181 |
 | Lines in deferred-scope routines | 0 |
-| Lines in not-applicable routines | 8,606 |
+| Lines in not-applicable routines | 8,628 |
 | Lines in unmapped routines | 16,610 |
 | Lines outside routines | 21,618 |
 | Lines in routines with exact oracle evidence | 296 |
 | Lines in routines with print-precision oracle evidence only | 17 |
 | Line-weighted full-mapping fraction (all lines) | 2.0% |
 | Line-weighted partial-mapping fraction (all lines) | 65.7% |
-| Full-mapping fraction excluding not-applicable lines | 2.2% |
+| Full-mapping fraction excluding not-applicable lines | 2.1% |
 | Partial-mapping fraction excluding not-applicable lines | 69.8% |
-| Not-applicable fraction of all lines | 5.9% |
+| Not-applicable fraction of all lines | 6.0% |
 | Line-weighted oracle fraction (exact / print) | 0.2% / 0.0% |
 | Whole-file ported fraction (existing headline) | 3.9% |
-| Routines (full / partial / deferred / N/A / unmapped / total) | 96 / 1,543 / 0 / 391 / 558 / 2,588 |
+| Routines (full / partial / deferred / N/A / unmapped / total) | 95 / 1,543 / 0 / 392 / 558 / 2,588 |
 | Routines with oracle evidence (exact / print) | 5 / 2 |
 
 The fractions answer different questions. The whole-file figure counts every line of a file whose hand-set status is ported; the line-weighted figures count only the own lines of routines that carry the named evidence. Neither is a statement about agreement with MESA.
@@ -47,7 +47,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 
 | Module | Files | Routines | Full | Partial | Deferred (#172) | N/A | Unmapped | Oracle (exact / print) | Upstream lines | Lines full | Lines partial | Lines deferred | Lines N/A | Lines unmapped | Outside routines | Full | Partial | Deferred | Full excl. N/A | Oracle (exact / print) | Whole-file ported |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 89 | 1,307 | 0 | 322 | 458 | 5 / 0 | 120,509 | 2,796 | 83,737 | 0 | 7,146 | 14,172 | 12,658 | 2.3% | 69.5% | 0.0% | 2.5% | 0.2% / 0.0% | 4.7% |
+| `star` | 173 | 2,176 | 88 | 1,307 | 0 | 323 | 458 | 5 / 0 | 120,509 | 2,774 | 83,737 | 0 | 7,168 | 14,172 | 12,658 | 2.3% | 69.5% | 0.0% | 2.4% | 0.2% / 0.0% | 4.7% |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
@@ -551,7 +551,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/hydro_rsp2.f90` | `star` | partial | partial | 1,243 | 34 | 0 | 34 | 0 | 0 / 0 | 0 | 1,135 | 0 | 0 | 108 |
 | `star/private/hydro_rsp2_support.f90` | `star` | partial | partial | 445 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | 407 | 0 | 0 | 38 |
 | `star/private/hydro_temperature.f90` | `star` | partial | partial | 464 | 6 | 0 | 5 | 1 | 0 / 0 | 0 | 390 | 21 | 0 | 53 |
-| `star/private/hydro_vars.f90` | `star` | partial | partial | 1,163 | 19 | 1 | 14 | 4 | 0 / 0 | 22 | 1,034 | 33 | 0 | 74 |
+| `star/private/hydro_vars.f90` | `star` | partial | partial | 1,163 | 19 | 0 | 14 | 5 | 0 / 0 | 0 | 1,034 | 55 | 0 | 74 |
 | `star/private/init.f90` | `star` | stub | partial | 1,232 | 27 | 0 | 11 | 14 | 0 / 0 | 0 | 909 | 209 | 12 | 102 |
 | `star/private/init_model.f90` | `star` | partial | partial | 468 | 7 | 0 | 4 | 2 | 0 / 0 | 0 | 392 | 6 | 29 | 41 |
 | `star/private/ionization_potentials.f90` | `star` | partial | - | 596 | 1 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 558 | 38 |

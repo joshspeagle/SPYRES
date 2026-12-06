@@ -392,6 +392,11 @@ fn apply_coeff(
     }
 }
 
+enum LinearSolveFail {
+    Fatal(StarError),
+    BadMatrix { info: isize, detail: String },
+}
+
 /// Solves $J\,\delta\tilde{x} = -\mathrm{equ}$ via separated `bcyclic_factor`
 /// and `bcyclic_solve` (optionally with `DGESVX`) or block-Thomas
 /// (`factor_mtx` + `solve_mtx` in `star/private/star_solver.f90:1015-1066`).
@@ -400,7 +405,7 @@ fn solve_linear_henyey_system(
     sys: &HenyeySystem,
     use_bcyclic: bool,
     rhs_buf: &mut Vec<f64>,
-) -> Result<Vec<f64>, StarError> {
+) -> Result<Vec<f64>, LinearSolveFail> {
     rhs_buf.clear();
     rhs_buf.extend(sys.equ.iter().map(|&r| -r));
     // Upstream factors and solves with `bcyclic_factor` / `bcyclic_solve`
@@ -410,7 +415,7 @@ fn solve_linear_henyey_system(
     // `bcyclic_factor_with_options` operates on private copies of `lblk`/`dblk`/`ublk`,
     // the caller's matrix blocks remain intact across `DGESVX` equilibration as
     // `save_*blk1` achieves upstream (`star_solver.f90:1015-1036`).
-    let res = if use_bcyclic {
+    if use_bcyclic {
         let opts = BcyclicDgesvxOptions {
             use_dgesvx: model.controls.use_dgesvx_in_bcyclic,
             use_equilibration: model.controls.use_equilibration_in_dgesvx,
@@ -419,23 +424,89 @@ fn solve_linear_henyey_system(
         let factor = bcyclic_factor_with_options(
             sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, true, opts,
         )
-        .map_err(|e| {
-            StarError::ConvergenceFailure(format!(
-                "block-tridiagonal linear factor failed: {e}"
-            ))
+        .map_err(|e| match e {
+            // `star_bcyclic.f90:654-657`: singular DGESVX factor calls
+            // `mesa_error` (fatal non-retriable abort).
+            spyres_mtx::MtxError::SingularMatrix(row) if opts.use_dgesvx => {
+                LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                    "factor_with_DGESVX: singular matrix at shell {row}"
+                )))
+            }
+            spyres_mtx::MtxError::InvalidParameter(msg) => {
+                LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                    "block-tridiagonal linear factor parameter error: {msg}"
+                )))
+            }
+            spyres_mtx::MtxError::SingularMatrix(row) => {
+                LinearSolveFail::BadMatrix {
+                    info: (row + 1) as isize,
+                    detail: format!(
+                        "block-tridiagonal linear factor failed: {e}"
+                    ),
+                }
+            }
+            other => LinearSolveFail::BadMatrix {
+                info: -1,
+                detail: format!(
+                    "block-tridiagonal linear factor failed: {other}"
+                ),
+            },
         })?;
         let mut soln = rhs_buf.clone();
-        bcyclic_solve(&factor, &mut soln, true).map(|()| soln)
+        bcyclic_solve(&factor, &mut soln, true)
+            .map(|()| soln)
+            .map_err(|e| match e {
+                spyres_mtx::MtxError::InvalidParameter(msg) => {
+                    LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                        "block-tridiagonal linear solve parameter error: {msg}"
+                    )))
+                }
+                spyres_mtx::MtxError::SingularMatrix(row) => {
+                    let info = if opts.use_dgesvx {
+                        (sys.nvar + 1) as isize
+                    } else {
+                        (row + 1) as isize
+                    };
+                    LinearSolveFail::BadMatrix {
+                        info,
+                        detail: format!(
+                            "block-tridiagonal linear solve failed: {e}"
+                        ),
+                    }
+                }
+                other => LinearSolveFail::BadMatrix {
+                    info: -1,
+                    detail: format!(
+                        "block-tridiagonal linear solve failed: {other}"
+                    ),
+                },
+            })
     } else {
         solve_block_tridiagonal(
             sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, rhs_buf,
         )
-    };
-    res.map_err(|e| {
-        StarError::ConvergenceFailure(format!(
-            "block-tridiagonal linear solve failed: {e}"
-        ))
-    })
+        .map_err(|e| match e {
+            spyres_mtx::MtxError::InvalidParameter(msg) => {
+                LinearSolveFail::Fatal(StarError::InvalidInput(format!(
+                    "block-tridiagonal linear solve parameter error: {msg}"
+                )))
+            }
+            spyres_mtx::MtxError::SingularMatrix(row) => {
+                LinearSolveFail::BadMatrix {
+                    info: (row + 1) as isize,
+                    detail: format!(
+                        "block-tridiagonal linear solve failed: {e}"
+                    ),
+                }
+            }
+            other => LinearSolveFail::BadMatrix {
+                info: -1,
+                detail: format!(
+                    "block-tridiagonal linear solve failed: {other}"
+                ),
+            },
+        })
+    }
 }
 
 fn worst_residual_site(
@@ -790,9 +861,6 @@ pub fn solve_henyey_step(
     model.total_num_solver_calls += 1;
     model.solver_call_number += 1;
     model.solver_adjust_iter = 0;
-    model.retry_message.clear();
-    model.residual_norm = 0.0;
-    model.max_residual = 0.0;
     model.used_extra_iter_in_solver_for_accretion = false;
     let gold_level = active_gold_level(model);
     model.using_gold_tolerances = gold_level > 0;
@@ -963,8 +1031,16 @@ pub fn solve_henyey_step(
             &mut rhs_buf,
         ) {
             Ok(v) => v,
-            Err(e) => {
-                failure_detail = oops(model, &format!("bad_matrix: {e}"));
+            Err(LinearSolveFail::Fatal(e)) => {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(e);
+            }
+            Err(LinearSolveFail::BadMatrix { info, detail }) => {
+                // `star_solver.f90:347`: `write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'`
+                let oops_msg =
+                    oops(model, &format!("info{info:>5}   bad_matrix"));
+                failure_detail = format!("{oops_msg} ({detail})");
                 break;
             }
         };
@@ -1161,6 +1237,7 @@ pub fn solve_henyey_step(
         let mut alam2 = 0.0_f64;
         let mut accepted_coeff: Option<f64> = None;
         let mut adjust_err = String::new();
+        let mut adjust_err_detail = String::new();
         // State of the last search iteration, for the exhausted-search exit
         // (`star_solver.f90:944-951`).
         let mut last_coeff_try = 0.0_f64;
@@ -1207,6 +1284,8 @@ pub fn solve_henyey_step(
                     continue;
                 }
                 adjust_err =
+                    String::from("adjust_correction failed in eval_equations");
+                adjust_err_detail =
                     format!("adjust_correction failed in eval_equations: {e}");
                 break;
             }
@@ -1286,7 +1365,9 @@ pub fn solve_henyey_step(
                 // The last trial was a model-1 rescue retry whose equations
                 // were not evaluated; upstream continues with whatever the
                 // failed evaluation left in `equ` (undefined behaviour).
-                adjust_err = String::from(
+                adjust_err =
+                    String::from("adjust_correction failed in eval_equations");
+                adjust_err_detail = String::from(
                     "adjust_correction exhausted after a failed evaluation",
                 );
             }
@@ -1322,8 +1403,12 @@ pub fn solve_henyey_step(
                     &format!("adjust_correction exhausted at iteration {iter}"),
                 )
             } else {
-                oops(model, "adjust_correction failed in eval_equations");
-                adjust_err
+                let oops_msg = oops(model, &adjust_err);
+                if adjust_err_detail.is_empty() {
+                    oops_msg
+                } else {
+                    adjust_err_detail
+                }
             };
             break;
         };
@@ -1340,22 +1425,30 @@ pub fn solve_henyey_step(
 
         let (rn_raw, mr_raw, resid_loc) =
             compute_residual_norms_with_argmax(model, sys.nvar, &sys.equ);
-        if !rn_raw.is_finite() || !mr_raw.is_finite() {
-            oops(
-                model,
-                "residual_norm or max_residual is a bad number (NaN or Infinity)",
-            );
+        if !rn_raw.is_finite() {
+            failure_detail =
+                oops(model, "residual_norm is a bad number (NaN or Infinity)");
             if model.controls.stop_for_bad_nums {
                 model.aux.doing_struct_burn_mix = saved_doing_sbm;
                 model.xa_sub_xa_start.clear();
                 return Err(fatal_bad_num_error(
                     "solver",
-                    format!("residual_norm={rn_raw}, max_residual={mr_raw}"),
+                    format!("residual_norm={rn_raw}"),
                 ));
             }
-            failure_detail = String::from(
-                "residual_norm or max_residual is a bad number (NaN or Inf)",
-            );
+            break;
+        }
+        if !mr_raw.is_finite() {
+            failure_detail =
+                oops(model, "max_residual is a bad number (NaN or Infinity)");
+            if model.controls.stop_for_bad_nums {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(fatal_bad_num_error(
+                    "solver",
+                    format!("max_residual={mr_raw}"),
+                ));
+            }
             break;
         }
         // Written once sizequ has succeeded, as the MESA overlay does.

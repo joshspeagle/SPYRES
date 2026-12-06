@@ -52,6 +52,13 @@ reason = "Populates diagnostic `xtra1_array..xtra6_array` slots and is only call
 
 [[na]]
 upstream_path = "star/private/hydro_vars.f90"
+routine = "check_rs"
+parent = ""
+category = "dead_code"
+reason = "Subroutine in hydro_vars.f90 with zero callers anywhere in upstream MESA 26.4.1 (hydro_vars.f90:672-693)."
+
+[[na]]
+upstream_path = "star/private/hydro_vars.f90"
 routine = "dealloc"
 parent = "set_grads"
 category = "fortran_mem"

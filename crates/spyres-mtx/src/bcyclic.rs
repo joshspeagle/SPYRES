@@ -104,10 +104,12 @@ fn normalize_odd_matrix(
 }
 
 fn map_lapack_err(err: &LapackError) -> MtxError {
+    // Explicit errors for unported LAPACK paths (`nvar > 64`, `dgecon`
+    // `anorm` / `scale != 1.0`, tracked in `#1240` under `#1064`).
     match err {
         LapackError::IllegalArgument { .. } | LapackError::UnportedPath { .. } => {
             MtxError::InvalidParameter(
-                "LAPACK DGESVX encountered unported path (e.g. nvar > 64) or invalid arg",
+                "LAPACK DGESVX encountered unported path (e.g. nvar > 64, #1240) or invalid arg",
             )
         }
     }
@@ -207,7 +209,8 @@ fn dgesvx_factored_col_major(
             }
         }
     }
-    if rcond < dlamch::EPS || rcond.is_nan() {
+    // Reference LAPACK 3.12.0 `SRC/dgesvx.f` tests only `RCOND .LT. EPS`.
+    if rcond < dlamch::EPS {
         return Err(MtxError::SingularMatrix(row_idx));
     }
     Ok(())

@@ -277,7 +277,6 @@ spyres_files = ["crates/spyres-star/src/evolve/struct_burn_mix.rs", "crates/spyr
 routine_map_partial = ["get_surf_PT", "set_Teff", "set_Teff_info_for_eqns", "set_basic_vars", "set_cgrav", "set_final_vars", "set_grads", "set_grads::compute_smoothed_brunt_B", "set_hydro_vars", "set_some_vars", "set_vars", "set_vars_if_needed", "unpack_xh", "update_vars"]
 notes = "seeded from coverage-map.md (partial): deep. `set_hydro_vars` order of micro/MLT/brunt/surf present; `set_vars_if_needed`/`update_vars` skip logic, `set_Teff` variants, `set_cgrav`/`other_cgrav` flow simplified"
 [files.routine_map]
-"check_rs" = "crates/spyres-star/src/hydro/vars.rs::check_rs"
 "get_surf_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
 "set_Teff" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
 "set_Teff_info_for_eqns" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"

@@ -938,7 +938,7 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
         }
     });
 
-    // LAPACK DGESVX unported block size (> 64) reports a clear parameter error.
+    // LAPACK DGESVX unported block size (> 64) reports a clear parameter error (#1240).
     let nvar_big = 65;
     let blk = vec![1.0_f64; nvar_big * nvar_big];
     let err = bcyclic_factor_with_options(
@@ -956,4 +956,17 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
     )
     .expect_err("nvar > 64 must return InvalidParameter rather than panicking");
     assert!(matches!(err, MtxError::InvalidParameter(_)));
+
+    // `#1240`: `dgecon` keeps explicit errors for NaN/overflow `anorm`.
+    let af_id = [1.0_f64, 0.0, 0.0, 1.0];
+    let err_anorm =
+        spyres_mtx::lapack::lu::dgecon(b'1', 2, &af_id, 2, f64::NAN)
+            .expect_err("dgecon NaN anorm must error explicitly (#1240)");
+    assert!(matches!(
+        err_anorm,
+        spyres_mtx::lapack::LapackError::IllegalArgument {
+            routine: "DGECON",
+            info: -5
+        }
+    ));
 }

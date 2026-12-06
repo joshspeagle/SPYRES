@@ -148,6 +148,7 @@ pub fn dgetrf(
     if nb <= 1 || nb >= m.min(n) {
         dgetrf2(m, n, a, lda, ipiv)
     } else {
+        // Blocked DGETRF (`min(m, n) > 64`) is not yet ported (`#1240`, `#1064`).
         Err(unported("DGETRF", "174-216"))
     }
 }
@@ -223,8 +224,8 @@ pub fn dgecon(
     } else if anorm == 0.0 {
         return Ok((0.0, 0));
     } else if anorm.is_nan() || anorm > hugeval {
-        // dgecon.f: INFO = -5 and RETURN without XERBLA; reported as an error
-        // here (fail loudly on a NaN or overflowing norm).
+        // dgecon.f: INFO = -5 and RETURN without XERBLA; reported as an explicit
+        // error here (`#1240` under `#1064`).
         return Err(LapackError::IllegalArgument {
             routine: "DGECON",
             info: -5,
@@ -256,6 +257,8 @@ pub fn dgecon(
         let scale = sl * su;
         normin = b'Y';
         if scale != 1.0 {
+            // Rescaled `dgecon` (`scale != 1.0`, `dlatrs` + `drscl`) is not
+            // yet ported (`#1240` under `#1064`); keep the explicit error.
             return Err(unported("DGECON", "256-261"));
         }
     }
