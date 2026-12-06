@@ -184,8 +184,13 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         f"`{hh_suites[s]['total']}`" for s in case_manifest.VALID_SUITES
     )
 
-    pm_link = _blob(
-        "`port_manifest.toml`", "benchmarks/dashboard/port_manifest.toml"
+    pm_link = (
+        f"[`port_manifest/`]({REPO_URL}/tree/main/"
+        "benchmarks/dashboard/port_manifest)"
+    )
+    na_link = (
+        f"[`port_status_na/`]({REPO_URL}/tree/main/"
+        "benchmarks/dashboard/port_status_na)"
     )
     gh_link = _blob(
         "`github_snapshot.json`", "benchmarks/dashboard/github_snapshot.json"
@@ -227,9 +232,9 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         f"{deferred_tot['upstream_lines']:,} LOC "
         f"({deferred_tot['routines_deferred_scope']:,} routines; "
         f"neither N/A nor unmapped) | {pm_link} |",
-        "| Out-of-scope N/A routines (`port_status_na.toml`) | "
+        "| Out-of-scope N/A routines (`port_status_na/`) | "
         f"{all_tot['routines_na']:,} routines ({all_tot['lines_na']:,} "
-        f"routine lines) | {pm_link} |",
+        f"routine lines) | {na_link} |",
         f"| End-to-end MESA `26.4.1` cases passing ({suite_split}) | "
         f"{hh_tot['passing']} / {hh_tot['total']} ({hh_tot['tolerance_pass']} "
         f"tolerance pass, {hh_tot['declared_gaps']} declared gaps, "
@@ -717,8 +722,8 @@ def render_docs_index_summary(data: dict[str, Any]) -> str:
         "`star`/`star_data`/`binary`/`astero` upstream lines ported "
         f"(`{all_tot['pct_mesa_checked']:.1f}%` with MESA reference "
         "evidence in "
-        "`port_manifest.toml`; routine-level evidence is in "
-        "`notes/audit/routine_table.md`), "
+        "`port_manifest/`; per-module routine evidence is on the "
+        "[Module Scorecard](benchmarks/module-scorecard.md)), "
         f"**{hh_tot['passing']} / {hh_tot['total']}** end-to-end test-suite "
         "cases passing acceptance (`pass`, bit-identical in "
         "`notes/audit/case_table.md`; "

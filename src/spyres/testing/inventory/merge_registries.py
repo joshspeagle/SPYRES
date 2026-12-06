@@ -397,6 +397,7 @@ PORT_MANIFEST_SPEC = _toml_fragments.RegistrySpec[
     entry_key=lambda e: e.upstream_path,
     render_fragment=port_manifest.dump_port_manifest_entries,
     render_merged=_render_port_manifest_merged,
+    committed_composite=False,
 )
 
 TEST_TAXONOMY_SPEC = _toml_fragments.RegistrySpec[
@@ -416,6 +417,7 @@ TEST_TAXONOMY_SPEC = _toml_fragments.RegistrySpec[
     entry_key=lambda r: r.path,
     render_fragment=taxonomy_types.dump_test_taxonomy_entries,
     render_merged=_render_taxonomy_merged,
+    committed_composite=False,
 )
 
 ROUTINE_MAP_ALLOWLIST_SPEC = _toml_fragments.RegistrySpec[
@@ -432,6 +434,7 @@ ROUTINE_MAP_ALLOWLIST_SPEC = _toml_fragments.RegistrySpec[
     entry_key=lambda v: v.ident(),
     render_fragment=routine_gate.render_allowlist_fragment,
     render_merged=_render_allowlist_merged,
+    committed_composite=False,
 )
 
 KNOWN_GAPS_SPEC = _toml_fragments.RegistrySpec[KnownGapEntry, None](
@@ -464,6 +467,7 @@ PORT_STATUS_NA_SPEC = _toml_fragments.RegistrySpec[
     entry_key=_na_key,
     render_fragment=_render_na_fragment,
     render_merged=_render_na_merged,
+    committed_composite=False,
 )
 
 REGISTRY_SPECS: dict[str, _toml_fragments.RegistrySpec[Any, Any]] = {
@@ -479,7 +483,7 @@ def write_and_merge_allowlist(
     repo_root: pathlib.Path,
     violations: Sequence[routine_gate.Violation],
 ) -> None:
-    """Write allow-list fragments, delete empty stems, and merge monolith."""
+    """Write allow-list fragments, delete empty stems, and validate."""
     _toml_fragments.split_registry(
         ROUTINE_MAP_ALLOWLIST_SPEC,
         repo_root,
@@ -491,7 +495,7 @@ def write_and_merge_allowlist(
     _toml_fragments.merge_registry(
         ROUTINE_MAP_ALLOWLIST_SPEC,
         repo_root,
-        check=False,
+        check=not ROUTINE_MAP_ALLOWLIST_SPEC.committed_composite,
         quiet=True,
     )
 
@@ -502,7 +506,7 @@ def write_and_merge_port_manifest(
     *,
     quiet: bool = True,
 ) -> None:
-    """Write ``port_manifest/`` fragments and refresh the monolith."""
+    """Write ``port_manifest/`` fragments and validate merged output."""
     meta = ManifestMetadata(
         schema_version=manifest.schema_version,
         upstream_version=manifest.upstream_version,
@@ -520,7 +524,7 @@ def write_and_merge_port_manifest(
     _toml_fragments.merge_registry(
         PORT_MANIFEST_SPEC,
         repo_root,
-        check=False,
+        check=not PORT_MANIFEST_SPEC.committed_composite,
         quiet=quiet,
     )
 
@@ -629,12 +633,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--write",
         action="store_true",
-        help="Merge fragments and write regenerated monolithic TOML files.",
+        help="Merge fragments and write local monolithic TOML files.",
     )
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Validate fragments and assert byte-identity with monoliths.",
+        help="Validate fragments and check committed composite invariants.",
     )
     mode.add_argument(
         "--split",

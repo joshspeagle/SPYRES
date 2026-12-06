@@ -123,6 +123,16 @@ def test_mkdocs_nav_files_and_internal_links_resolve() -> None:
     assert len(nav_entries) >= 53
 
     generated = _generated_docs()
+    for ledger_uri in (
+        "benchmarks/routine-table.md",
+        "benchmarks/routine-table.json",
+        "benchmarks/oracle-provenance.md",
+        "benchmarks/oracle-provenance.json",
+        "benchmarks/python-inventory.md",
+        "benchmarks/python-inventory.json",
+    ):
+        assert generated.get(ledger_uri, "").strip(), ledger_uri
+        assert ledger_uri in nav_entries or ledger_uri.endswith(".json")
     for rel_md in nav_entries:
         target_md = DOCS_DIR / rel_md
         assert target_md.is_file() or rel_md in generated, (
@@ -296,7 +306,6 @@ def test_docs_writing_structural_gates() -> None:
             for name in (
                 "tolerance-and-discrepancy-ledger.md",
                 "mesa_paper_figures.md",
-                "coverage-map.md",
             )
         ),
     ]
@@ -308,10 +317,11 @@ def test_docs_writing_structural_gates() -> None:
             f"{path.relative_to(REPO_ROOT)}"
         )
     # The scorecard page was never in this gate; the other generated pages
-    # were checked as committed files before `#1179`.
+    # are rendered in memory by mkdocs_hooks (`#1179`, `#1279`).
     gated = (
         "benchmarks/progress-dashboard.md",
         "benchmarks/case-status-history.md",
+        "benchmarks/coverage-map.md",
     )
     for uri in gated:
         text = _generated_docs()[uri]
@@ -335,16 +345,25 @@ def test_executable_python_snippets_in_docs() -> None:
     )
     executed_count = 0
 
-    for md_path in _iter_user_facing_doc_files():
-        text = md_path.read_text(encoding="utf-8")
+    sources: list[tuple[str, str]] = [
+        (
+            md_path.relative_to(REPO_ROOT).as_posix(),
+            md_path.read_text(encoding="utf-8"),
+        )
+        for md_path in _iter_user_facing_doc_files()
+    ]
+    for uri, gen_text in sorted(_generated_docs().items()):
+        if uri.endswith(".md"):
+            sources.append((f"docs/{uri}", gen_text))
+
+    for rel_str, text in sources:
         blocks = code_re.findall(text)
         if not blocks:
             continue
-        rel = md_path.relative_to(REPO_ROOT)
         namespace: dict[str, object] = {"__name__": "__main__"}
         for idx, raw_code in enumerate(blocks, start=1):
             code = textwrap.dedent(raw_code)
-            compiled = compile(code, f"{rel}#block{idx}", "exec")
+            compiled = compile(code, f"{rel_str}#block{idx}", "exec")
             exec(compiled, namespace)
             plt.close("all")
             executed_count += 1

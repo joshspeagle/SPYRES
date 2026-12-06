@@ -140,7 +140,7 @@ def build_dashboard_data(
     loaded_manifest = (
         manifest
         if manifest is not None
-        else port_manifest.load_port_manifest(dash_dir / "port_manifest.toml")
+        else port_manifest.load_port_manifest_from_repo(repo_root)
     )
     cov_data: dict[str, Any] = json.loads(
         (dash_dir / "coverage_summary.json").read_text(encoding="utf-8")
@@ -220,10 +220,22 @@ def render_index_summary(index_text: str, data: dict[str, Any]) -> str:
     )
 
 
+def _git_show_text(repo_root: pathlib.Path, rev_path: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "show", rev_path],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return proc.stdout
+
+
 def _load_git_base_manifest(
     repo_root: pathlib.Path, base_ref: str
-) -> tuple[port_manifest.PortManifest | None, frozenset[str]]:
-    """Load ``port_manifest.toml`` and changed file list vs ``base_ref``."""
+) -> tuple[port_manifest.PortManifest, frozenset[str]]:
+    """Load base-ref ``port_manifest`` and changed paths vs ``base_ref``."""
+    import tomllib
+
     mb_proc = subprocess.run(
         ["git", "-C", str(repo_root), "merge-base", base_ref, "HEAD"],
         check=True,
@@ -240,6 +252,78 @@ def _load_git_base_manifest(
     changed = frozenset(
         ln.strip() for ln in diff_proc.stdout.splitlines() if ln.strip()
     )
+    tree_proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            merge_base,
+            "--",
+            "benchmarks/dashboard/port_manifest",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    tree_paths = sorted(
+        tok.decode("utf-8") for tok in tree_proc.stdout.split(b"\x00") if tok
+    )
+    if tree_paths:
+        meta: dict[str, Any] | None = None
+        entries: list[port_manifest.PortManifestEntry] = []
+        seen: set[str] = set()
+        for rel in tree_paths:
+            if not rel.endswith(".toml"):
+                raise ValueError(
+                    f"{base_ref}:{rel}: unexpected non-TOML entry in "
+                    "port_manifest/"
+                )
+            blob = _git_show_text(repo_root, f"{merge_base}:{rel}")
+            if rel.endswith("/_metadata.toml"):
+                raw_meta = tomllib.loads(blob)
+                meta_tbl = raw_meta.get("metadata")
+                if not isinstance(meta_tbl, dict):
+                    raise ValueError(
+                        f"{base_ref}:{rel}: missing [metadata] table"
+                    )
+                meta = meta_tbl
+                continue
+            # Translate pre-L28 base-ref blobs only during git-base diffing.
+            blob = blob.replace(
+                'status = "ported_unverified"',
+                'status = "ported_unchecked"',
+            )
+            parsed = port_manifest.parse_port_manifest_entries_text(
+                blob, f"{base_ref}:{rel}"
+            )
+            for entry in parsed:
+                if entry.upstream_path in seen:
+                    raise ValueError(
+                        f"{base_ref}:{rel}: duplicate upstream_path "
+                        f"{entry.upstream_path!r}"
+                    )
+                seen.add(entry.upstream_path)
+                entries.append(entry)
+        if meta is None or not entries:
+            raise ValueError(
+                f"{base_ref} ({merge_base}): incomplete benchmarks/dashboard/"
+                "port_manifest/ tree"
+            )
+        entries.sort(key=lambda e: e.upstream_path)
+        return (
+            port_manifest.PortManifest(
+                schema_version=int(meta.get("schema_version", 1)),
+                upstream_version=str(meta.get("upstream_version", "")),
+                upstream_commit=str(meta.get("upstream_commit", "")),
+                archive_md5=str(meta.get("archive_md5", "")),
+                entries=tuple(entries),
+            ),
+            changed,
+        )
+
     show_proc = subprocess.run(
         [
             "git",
@@ -253,7 +337,11 @@ def _load_git_base_manifest(
         text=True,
     )
     if show_proc.returncode != 0:
-        return None, changed
+        raise FileNotFoundError(
+            f"{base_ref} ({merge_base}): missing both "
+            "benchmarks/dashboard/port_manifest/ and "
+            "benchmarks/dashboard/port_manifest.toml"
+        )
     # Translate pre-L28 base-ref blobs only during git-base diffing; live
     # manifests strictly require ported_unchecked (PortStatus enforces it).
     base_text = show_proc.stdout.replace(
@@ -287,7 +375,7 @@ def verify_all_dashboard_invariants(
         List of validation error messages (empty when all checks pass).
     """
     dash_dir = repo_root / "benchmarks" / "dashboard"
-    manifest = port_manifest.load_port_manifest(dash_dir / "port_manifest.toml")
+    manifest = port_manifest.load_port_manifest_from_repo(repo_root)
     base_m: port_manifest.PortManifest | None = None
     changed: frozenset[str] | None = None
     if base_ref:
@@ -315,8 +403,8 @@ def verify_all_dashboard_invariants(
     errors.extend(
         test_taxonomy.verify_test_taxonomy(
             repo_root,
-            taxonomy_path=dash_dir / "test_taxonomy.toml",
-            manifest_path=dash_dir / "port_manifest.toml",
+            taxonomy_path=dash_dir / "test_taxonomy",
+            manifest_path=dash_dir / "port_manifest",
         )
     )
     errors.extend(
@@ -514,9 +602,7 @@ def dashboard_main(argv: list[str] | None = None) -> int:
         return 0
 
     if ns.subcommand == "verify-manifest":
-        manifest = port_manifest.load_port_manifest(
-            repo_root / "benchmarks" / "dashboard" / "port_manifest.toml"
-        )
+        manifest = port_manifest.load_port_manifest_from_repo(repo_root)
         base_m, changed = (
             _load_git_base_manifest(repo_root, ns.base_ref)
             if ns.base_ref

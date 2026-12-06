@@ -51,14 +51,7 @@ class NotApplicable:
         return f"{self.parent}::{self.routine}" if self.parent else self.routine
 
 
-def load_na(path: pathlib.Path) -> list[NotApplicable]:
-    """Load the N/A declarations (empty when the file does not exist).
-
-    Raises:
-        ValueError: If an entry lacks a required field.
-    """
-    if not path.is_file():
-        return []
+def _load_na_single_file(path: pathlib.Path) -> list[NotApplicable]:
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     out: list[NotApplicable] = []
     for item in raw.get("na", []):
@@ -77,6 +70,61 @@ def load_na(path: pathlib.Path) -> list[NotApplicable]:
             )
         )
     return out
+
+
+def _load_na_fragment_dir(frag_dir: pathlib.Path) -> list[NotApplicable]:
+    from spyres.testing.inventory import _toml_fragments
+
+    out: list[NotApplicable] = []
+    seen: set[tuple[str, str, str, int | None, int | None]] = set()
+    for frag_path in _toml_fragments.iter_fragment_toml_files(frag_dir):
+        for entry in _load_na_single_file(frag_path):
+            key = (
+                entry.upstream_path,
+                entry.routine,
+                entry.parent,
+                entry.first,
+                entry.last,
+            )
+            if key in seen:
+                raise ValueError(
+                    f"{frag_path}: duplicate N/A entry {entry.upstream_path}::"
+                    f"{entry.key()}"
+                )
+            seen.add(key)
+            out.append(entry)
+    out.sort(
+        key=lambda e: (
+            e.upstream_path,
+            e.first if e.first is not None else 0,
+            e.parent,
+            e.routine,
+        )
+    )
+    return out
+
+
+def load_na_from_repo(repo_root: pathlib.Path) -> list[NotApplicable]:
+    """Load repository N/A declarations (fragments first, file fallback)."""
+    return load_na(repo_root / NA_RELPATH)
+
+
+def load_na(path: pathlib.Path) -> list[NotApplicable]:
+    """Load the N/A declarations (empty when neither dir nor file exists).
+
+    Raises:
+        ValueError: If an entry lacks a required field.
+    """
+    from spyres.testing.inventory import _toml_fragments
+
+    return _toml_fragments.load_registry_source(
+        path,
+        "port_status_na.toml",
+        require_metadata=False,
+        parse_dir=_load_na_fragment_dir,
+        parse_file=_load_na_single_file,
+        missing_default=list,
+    )
 
 
 def render_na_lines(entry: NotApplicable) -> list[str]:
