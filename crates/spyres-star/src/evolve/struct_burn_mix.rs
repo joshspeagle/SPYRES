@@ -369,14 +369,11 @@ pub fn op_split_burn_zones(
         model.d_dxdt_nuc_dlnt[base_s..base_s + species].fill(0.0);
         model.d_dxdt_nuc_dx[base_ss..base_ss + species * species].fill(0.0);
     }
-    // `timestep.f90:418-423`: `maxval(burn_num_iters, mask = T > op_split_burn_min_T)`
-    // over all zones, where `burn_num_iters` counts accepted substeps
-    // (`struct_burn_mix.f90:909, 1109`). The mask uses `T` at burn time here;
-    // upstream evaluates it at the time-step limit check.
+    // `history.f90:2838-2840`: `maxval(burn_num_iters(1:nz))` across all
+    // zones (`check_burn_steps_limit` in `timestep.f90:420` applies the
+    // post-solve `T > op_split_burn_min_T` mask at timestep-limit time).
     for k in 0..nz {
-        if model.t[k] > min_t_split {
-            max_burn_iters = max_burn_iters.max(model.aux.burn_num_iters[k]);
-        }
+        max_burn_iters = max_burn_iters.max(model.aux.burn_num_iters[k]);
     }
     model.aux.step_hist.burn_max_num_substeps = max_burn_iters;
     Ok(())

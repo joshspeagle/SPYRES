@@ -438,8 +438,9 @@ pub fn star_evolve_step_part1(
             (0, 0, None)
         };
 
-    // `set_vars_if_needed(s, s% dt_next, 'prepare_for_new_step')`
-    // (`star/private/evolve.f90:1891`), on the first try only.
+    // `set_vars_if_needed(s, s% dt_next, 'prepare_for_new_step')` and
+    // `new_generation` (`star/private/evolve.f90:376, 1891-1897`), on the
+    // first try only (`#841`: retries/redos must not rewrite `*_old`).
     if first_try {
         if let Err(e) = set_vars_for_new_step(model) {
             model.aux.okay_to_set_mlt_vc = true;
@@ -449,26 +450,27 @@ pub fn star_evolve_step_part1(
         // (`star/private/evolve.f90:1893`), before `new_generation` copies
         // `Teff` to `Teff_old` (`evolve_support.f90:94`).
         crate::io::report::set_phot_info(model);
-    }
-    snapshot_step_old_extras(model);
-    // `new_generation`, once per step: `gradT_excess_alpha_old =
-    // gradT_excess_alpha` and `crystal_core_boundary_mass_old =
-    // crystal_core_boundary_mass` (`star/private/evolve_support.f90:104-105`;
-    // #777: not on every try, so retries keep the step's `alpha_old`).
-    if first_try {
+        snapshot_step_old_extras(model);
+        // `new_generation`, once per step: `gradT_excess_alpha_old =
+        // gradT_excess_alpha` and `crystal_core_boundary_mass_old =
+        // crystal_core_boundary_mass` (`star/private/evolve_support.f90:104-105`;
+        // #777: not on every try, so retries keep the step's `alpha_old`).
         model.aux.mixing.gradt_excess_alpha_old =
             model.aux.mixing.gradt_excess_alpha;
         model.aux.mixing.crystal_core_boundary_mass_old =
             model.aux.crystal_core_boundary_mass;
+        // `new_generation` stores `model_number_old = model_number` and
+        // `power_*_old = power_*` (`star/private/evolve_support.f90:80, 94-99`).
+        model.save_old_values();
+        // `prepare_for_new_step` (`star/private/evolve.f90:1897`).
+        model.generations = 2;
+        model.aux.step_hist.mstar_dot_old = prev_mstar_dot_old;
+        model.time_old_sec = model.time_sec;
+        model.dt_old = prev_dt_old;
     }
-    // `new_generation` stores `model_number_old = model_number` and
-    // `power_*_old = power_*` (`star/private/evolve_support.f90:80, 94-99`).
-    model.save_old_values();
     // `new_generation` ends with `need_to_setvars = .true.`
     // (`star/private/evolve_support.f90:121`).
     model.aux.need_to_setvars = true;
-    // `prepare_for_new_step` (`star/private/evolve.f90:1897`).
-    model.generations = 2;
     // The energy integrals are evaluated per try, after `set_start_of_step_info`
     // and `set_mdot` (`evolve.f90:409, 427-436`); RSP2 reads `total_energy_old`
     // before the try loop.
@@ -477,9 +479,6 @@ pub fn star_evolve_step_part1(
     }
     snapshot_step_start_extras(model);
     model.aux.okay_to_set_mlt_vc = true;
-    model.aux.step_hist.mstar_dot_old = prev_mstar_dot_old;
-    model.time_old_sec = model.time_sec;
-    model.dt_old = prev_dt_old;
     let rsp2_e_old = if model.controls.rsp2_flag {
         model.aux.step_hist.total_energy_old
     } else {
@@ -711,7 +710,7 @@ pub fn star_evolve_step_part2(
             .and_then(|()| do_adjust_mass_step(model, dt_try))
             .and_then(|()| {
                 if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                    refresh_mixing_state(model, dt_try.max(1.0), &[])?;
+                    refresh_mixing_state(model, dt_try, &[])?;
                 }
                 apply_step_pre_physics_with_extras(model, dt_try, extras)
             })
@@ -1383,7 +1382,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 .and_then(|()| do_adjust_mass_step(model, dt_try))
                 .and_then(|()| {
                     if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                        refresh_mixing_state(model, dt_try.max(1.0), &[])?;
+                        refresh_mixing_state(model, dt_try, &[])?;
                     }
                     apply_step_pre_physics_with_extras(model, dt_try, extras)
                 })
@@ -2828,7 +2827,6 @@ pub fn star_evolve(
         if is_at_or_past_max_age(model) {
             break;
         }
-        let was_first_model = model.doing_first_model_of_run;
         let rep = match star_evolve_step(
             model,
             do_remesh,
@@ -2840,16 +2838,18 @@ pub fn star_evolve(
             Err(e) => return Err(e),
         };
         reports.push(rep);
-        if model.aux.step_hist.termination_code.is_some()
-            || matches!(
-                do_check_limits(model, None, was_first_model)?,
-                LimitCheckOutcome::Terminate { .. }
-            )
-        {
+        if model.aux.step_hist.termination_code.is_some() {
             break;
         }
     }
     Ok(reports)
+}
+
+/// Sets the stellar clock (`s% time` in seconds and `s% star_age` in years)
+/// from an age in years (`set_age` in `star/private/evolve.f90:2390-2401`).
+pub fn set_age(model: &mut StarModel, age_years: f64) {
+    model.time_sec = age_years * SECYER;
+    model.star_age = age_years;
 }
 
 #[cfg(test)]

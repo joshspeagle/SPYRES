@@ -140,13 +140,37 @@ pub(crate) fn timestep_controller_with_extras(
             let (dir, r_ext) =
                 extras.other_timestep_limit(model, skip_hard_limit, dt_done);
             let why = tlim::OTHER_TIMESTEP_LIMIT;
-            let stop_rep = |dt_next: f64| TimestepReport {
-                dt_next,
-                varcontrol,
-                dt_limit_ratio: r_vc,
-                reason: reason_for_tlim(why),
-                why_tlim: why,
-            };
+            let finalize_early =
+                |model: &mut StarModel,
+                 action: TimestepAction,
+                 is_redo: bool| {
+                    let mut i_limit = why;
+                    let mut dt_next = model.dt_next;
+                    let capped_action = apply_post_limit_caps(
+                        model,
+                        &mut dt_next,
+                        &mut i_limit,
+                    );
+                    model.why_tlim = i_limit;
+                    let was_capped = capped_action.is_some();
+                    let final_action = capped_action.unwrap_or(action);
+                    if model.controls.ts_stop.force_timestep > 0.0
+                        || model.dt_next != dt_next
+                    {
+                        model.dt_next = dt_next;
+                    }
+                    (
+                        final_action,
+                        TimestepReport {
+                            dt_next,
+                            varcontrol,
+                            dt_limit_ratio: r_ext,
+                            reason: reason_for_tlim(i_limit),
+                            why_tlim: i_limit,
+                        },
+                        is_redo && !was_capped,
+                    )
+                };
             match dir {
                 ExtrasDirective::KeepGoing => {
                     dt_limit_ratio[why - 1] = r_ext;
@@ -160,16 +184,16 @@ pub(crate) fn timestep_controller_with_extras(
                     );
                 }
                 ExtrasDirective::Redo => {
-                    return Ok((
+                    return Ok(finalize_early(
+                        model,
                         TimestepAction::KeepGoing,
-                        stop_rep(dt_done),
                         true,
                     ));
                 }
                 ExtrasDirective::Terminate(code) => {
-                    return Ok((
+                    return Ok(finalize_early(
+                        model,
                         TimestepAction::Terminate(code),
-                        stop_rep(dt_done),
                         false,
                     ));
                 }
@@ -247,12 +271,23 @@ pub(crate) fn timestep_controller_with_extras(
             && max_lnt_start.is_finite()
             && spyres_math::exp(max_lnt_start) >= c.op_split_burn_min_t
         {
+            let max_burn_steps = model
+                .aux
+                .burn_num_iters
+                .iter()
+                .zip(model.t.iter())
+                .take(model.nz)
+                .filter_map(|(&iters, &t_k)| {
+                    (t_k > c.op_split_burn_min_t).then_some(iters)
+                })
+                .max()
+                .unwrap_or(0);
             run!(tlim::NUM_BURN_STEPS, {
                 int_limit(check_integer_limit(
                     ts.burn_steps_limit,
                     isize::try_from(c.burn_steps_hard_limit)
                         .unwrap_or(isize::MAX),
-                    sh.burn_max_num_substeps,
+                    max_burn_steps,
                     "num_burn_solver_steps",
                     skip_hard_limit,
                 ))
@@ -510,35 +545,9 @@ pub(crate) fn timestep_controller_with_extras(
         }
     }
 
-    // `timestep.f90:49-53`: `timestep_controller` checks only `force_timestep > 0`;
-    // `force_timestep_years` is applied at step start in `prepare_for_new_step`
-    // (`evolve.f90:1925-1928`).
-    if ts.force_timestep > 0.0 {
-        dt_next = ts.force_timestep;
-        i_limit = tlim::FORCE_TIMESTEP;
-    } else {
-        let mut max_dt = if ts.max_timestep > 0.0 {
-            ts.max_timestep
-        } else {
-            1.0e99
-        };
-        if c.max_years_for_timestep > 0.0 {
-            max_dt = max_dt.min(c.max_years_for_timestep * SECYER);
-        }
-        if dt_next > max_dt {
-            dt_next = max_dt;
-            i_limit = tlim::MAX_TIMESTEP;
-        }
-        if model.aux.step_hist.timestep_hold > model.model_number
-            && dt_next > model.dt
-        {
-            dt_next = model.dt;
-            i_limit = tlim::TIMESTEP_HOLD;
-        }
-    }
-
+    let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
     let reason = reason_for_tlim(i_limit);
-    if !dt_next.is_finite() || dt_next <= 0.0 {
+    if let Some(term_action) = bad_dt_next {
         let rep = TimestepReport {
             dt_next: model.dt,
             varcontrol,
@@ -546,13 +555,7 @@ pub(crate) fn timestep_controller_with_extras(
             reason,
             why_tlim: i_limit,
         };
-        return Ok((
-            TimestepAction::Terminate(String::from(
-                "invalid dt_next in timestep_controller",
-            )),
-            rep,
-            false,
-        ));
+        return Ok((term_action, rep, false));
     }
 
     model.dt_next = dt_next;
@@ -569,4 +572,47 @@ pub(crate) fn timestep_controller_with_extras(
         },
         false,
     ))
+}
+
+/// Applies `force_timestep`, `max_timestep` / `max_years_for_timestep`,
+/// `timestep_hold`, and the `is_bad_num(dt_next)` termination guard at the end
+/// of `timestep_controller` (`star/private/timestep.f90:49-77`).
+fn apply_post_limit_caps(
+    model: &StarModel,
+    dt_next: &mut f64,
+    i_limit: &mut usize,
+) -> Option<TimestepAction> {
+    let c = &model.controls;
+    let ts = &c.ts_stop;
+    // `timestep.f90:49-53`: `timestep_controller` checks only `force_timestep > 0`;
+    // `force_timestep_years` is applied at step start in `prepare_for_new_step`
+    // (`evolve.f90:1925-1928`).
+    if ts.force_timestep > 0.0 {
+        *dt_next = ts.force_timestep;
+        *i_limit = tlim::FORCE_TIMESTEP;
+        return (!dt_next.is_finite()).then(|| {
+            TimestepAction::Terminate(String::from("timestep_controller"))
+        });
+    }
+
+    let mut max_dt = if ts.max_timestep > 0.0 {
+        ts.max_timestep
+    } else {
+        1.0e99
+    };
+    if c.max_years_for_timestep > 0.0 {
+        max_dt = max_dt.min(c.max_years_for_timestep * SECYER);
+    }
+    if *dt_next > max_dt {
+        *dt_next = max_dt;
+        *i_limit = tlim::MAX_TIMESTEP;
+    }
+    if model.aux.step_hist.timestep_hold > model.model_number
+        && *dt_next > model.dt
+    {
+        *dt_next = model.dt;
+        *i_limit = tlim::TIMESTEP_HOLD;
+    }
+    (!dt_next.is_finite())
+        .then(|| TimestepAction::Terminate(String::from("timestep_controller")))
 }

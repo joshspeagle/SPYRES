@@ -263,7 +263,7 @@ pub fn apply_extra_heat_controls(
         model.aux.d_extra_heat_dlnd.resize(nz, 0.0);
         model.aux.d_extra_heat_dlnt.resize(nz, 0.0);
     }
-    let (extra_src, inject_heat, qmin_raw, qmax_raw) = {
+    let (extra_src, inject_heat, qmin, qmax) = {
         let mw = &model.controls.mix_wind;
         (
             mw.extra_power_source,
@@ -282,21 +282,19 @@ pub fn apply_extra_heat_controls(
     if let Some(target) = model.aux.relax_entropy.clone() {
         target.apply_other_energy(model)?;
     }
-    let qmin = qmin_raw.clamp(0.0, 1.0);
-    let qmax = qmax_raw.clamp(0.0, 1.0);
-    if model.aux.relax_entropy.is_none()
-        && inject_heat != 0.0
-        && qmax > qmin
-        && nz > 0
-    {
+    if model.aux.relax_entropy.is_none() && inject_heat != 0.0 && nz > 0 {
         let mut qp1 = 0.0_f64;
         for k in (0..nz).rev() {
             let q00 = model.q[k];
-            let q_top = q00.min(qmax);
-            let q_bot = qp1.max(qmin);
-            if q_top > q_bot {
-                model.aux.extra_heat[k] +=
-                    inject_heat * (q_top - q_bot) / model.dq[k].max(1.0e-30);
+            if qp1 >= qmin && q00 <= qmax {
+                model.aux.extra_heat[k] += inject_heat;
+            } else {
+                let q_top = q00.min(qmax);
+                let q_bot = qp1.max(qmin);
+                if q_top > q_bot {
+                    model.aux.extra_heat[k] +=
+                        inject_heat * (q_top - q_bot) / model.dq[k];
+                }
             }
             qp1 = q00;
         }
@@ -345,15 +343,10 @@ pub fn apply_extra_heat_controls(
 
     let left_to_inject = target_e - model.aux.step_hist.total_energy_old;
     let base_msun = model.controls.mix_wind.base_of_inject_extra_ergs_sec;
-    let xmstar = model.xmstar.max(1.0e-30);
+    let xmstar = model.xmstar;
     let qmin_inj = ((M_SUN * base_msun - model.m_center) / xmstar).max(0.0);
     let qmax_inj = (qmin_inj + (M_SUN * total_mass_msun) / xmstar).min(1.0);
     let qspan = qmax_inj - qmin_inj;
-    if qspan <= 0.0 {
-        return Err(StarError::MicrophysicsError(format!(
-            "check_for_extra_heat: empty injection mass range (qmin={qmin_inj}, qmax={qmax_inj})"
-        )));
-    }
     let mut extra = inject_ergs_sec / (xmstar * qspan);
     if model.time_sec > end_time || model.time_old_sec < start_time {
         extra *= (model.time_sec.min(end_time)
@@ -378,8 +371,7 @@ pub fn apply_extra_heat_controls(
             let qtop = q00.min(qmax_inj);
             let qbot = qp1.max(qmin_inj);
             if qtop > qbot {
-                model.aux.extra_heat[k] +=
-                    extra * (qtop - qbot) / model.dq[k].max(1.0e-30);
+                model.aux.extra_heat[k] += extra * (qtop - qbot) / model.dq[k];
             }
         }
         qp1 = q00;

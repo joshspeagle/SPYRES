@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp)]
 
+use spyres_const::{MixingType, SECYER};
 use spyres_star::{
     load_zams_model, set_hydro_vars, timestep_controller, StarControls,
     StarJobControls, StarModel, TimestepAction,
@@ -40,6 +41,9 @@ fn base_model() -> StarModel {
     spyres_star::io::report::set_phot_info(&mut m);
     m.save_start_values().expect("save_start_values");
     m.save_old_values();
+    // Synthetic `!doing_first_model_of_run` fixture needs non-zero
+    // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
+    m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     let last = m.iso_names.len() - 1;
     assert_eq!(m.iso_names[last], "mg24");
@@ -195,4 +199,131 @@ fn test_equal_ratios_select_the_lowest_tlim_index() {
     let (_, rep) = timestep_controller(&mut m);
     assert!((rep.dt_limit_ratio - 2.0).abs() <= 1.0e-14);
     assert_eq!(rep.why_tlim, TLIM_LG_XH_CNTR);
+}
+
+#[test]
+fn test_616_burn_steps_limit_uses_post_solve_t_mask_not_precomputed_max() {
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    let k_burn = model.nz - 1;
+    let min_t_split = 1.0e8;
+    model.controls.op_split_burn = true;
+    model.controls.op_split_burn_min_t = min_t_split;
+    model.controls.burn_steps_hard_limit = 100;
+    model.controls.ts_stop.never_skip_hard_limits = true;
+
+    model.ln_t_start[k_burn] = spyres_math::log(2.0 * min_t_split);
+    model.aux.burn_num_iters.fill(0);
+    model.aux.burn_num_iters[k_burn] = 500;
+
+    // 1. Even if `step_hist.burn_max_num_substeps` is large, cooling post-solve
+    //    `T <= op_split_burn_min_T` excludes the zone (`timestep.f90:420`).
+    model.aux.step_hist.burn_max_num_substeps = 500;
+    model.t.fill(0.5 * min_t_split);
+    let (act_cool, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_cool, TimestepAction::KeepGoing),
+        "post-solve T <= op_split_burn_min_T must exclude burn_num_iters, got {act_cool:?}"
+    );
+
+    // 2. Conversely, if `T > op_split_burn_min_T` post-solve even with
+    //    `burn_max_num_substeps == 0`, hard limit must fire.
+    model.aux.step_hist.burn_max_num_substeps = 0;
+    model.t[k_burn] = 1.5 * min_t_split;
+    let (act_hot, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_hot, TimestepAction::Retry(ref msg) if msg == "num_burn_solver_steps hard limit"),
+        "post-solve T > op_split_burn_min_T must trigger burn_steps hard limit, got {act_hot:?}"
+    );
+}
+
+#[test]
+fn test_616_dlog_eps_nuc_uses_stored_conv_bdy_loc_and_dx_is_case_sensitive() {
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    let nz = model.nz;
+    let k_test = nz / 2;
+
+    // 1. `check_dlog_eps_nuc_change` reads stored `conv_bdy_loc` (`timestep.f90:1458`).
+    model.mixing_type.fill(MixingType::NoMixing);
+    model.eps_nuc_start = vec![0.0; nz];
+    model.eps_nuc = vec![0.0; nz];
+    model.eps_nuc_start[k_test] = 10.0;
+    model.eps_nuc[k_test] = 100.0;
+    model.controls.ts_stop.delta_log_eps_nuc_limit = -1.0;
+    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = 0.5;
+    model.controls.ts_stop.never_skip_hard_limits = true;
+
+    model.aux.mixing.conv_bdy_loc = vec![k_test];
+    let (act_skip, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_skip, TimestepAction::KeepGoing),
+        "stored conv_bdy_loc within scale_height must exclude zone, got {act_skip:?}"
+    );
+
+    model.aux.mixing.conv_bdy_loc.clear();
+    let (act_hit, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_hit, TimestepAction::Retry(ref msg) if msg.contains("delta_log_eps_nuc")),
+        "empty conv_bdy_loc must trigger delta_log_eps_nuc hard limit, got {act_hit:?}"
+    );
+
+    // 2. `check_dX` matches species names case-sensitively (`timestep.f90:571`).
+    model.controls.ts_stop.delta_log_eps_nuc_hard_limit = -1.0;
+    model.controls.ts_stop.dx_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_hard_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_div_x_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_div_x_hard_limit.fill(1.0e99);
+    model.controls.ts_stop.dx_limit_min_x.fill(0.0);
+    model.controls.ts_stop.dx_mix_dist_limit = 0.0;
+    model.d_mix.fill(0.0);
+    let sp = model.species;
+    let k_rad = 1;
+    model.xa_old[k_rad * sp] = 0.7;
+    model.xa[k_rad * sp] = 0.2;
+
+    model.controls.ts_stop.dx_limit_species[0] = String::from("H1");
+    model.controls.ts_stop.dx_hard_limit[0] = 0.05;
+    let (act_upper, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_upper, TimestepAction::KeepGoing),
+        "uppercase 'H1' must not match 'h1', got {act_upper:?}"
+    );
+
+    model.controls.ts_stop.dx_limit_species[0] = String::from("h1");
+    let (act_lower, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_lower, TimestepAction::Retry(ref msg) if msg == "dX h1 hard limit"),
+        "exact 'h1' must trigger dX hard limit, got {act_lower:?}"
+    );
+}
+
+#[test]
+fn test_l32_revert_rel_energy_zero_denom_fails_fatally_in_check_change() {
+    // `check_rel_error_in_energy`: dividing by `total_energy_end == 0.0`
+    // must fail fatally in `check_change` (`Inf` for nonzero error, `NaN`
+    // for `0.0 / 0.0`, `timestep.f90:744-747`) rather than skipping (`> 1e-30`).
+    let mut model = base_model();
+    model.dt = 1.0e4 * SECYER;
+    model.dt_next = model.dt;
+    model.aux.doing_relax = false;
+    model.aux.step_hist.total_energy_end = 0.0;
+    model.aux.step_hist.error_in_energy_conservation = 1.0;
+    model
+        .controls
+        .ts_stop
+        .hard_limit_for_rel_error_in_energy_conservation = 1.0e-3;
+    let (act_inf, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_inf, TimestepAction::Terminate(ref s) if s.contains("delta_value is not finite")),
+        "nonzero / 0.0 in check_rel_error_in_energy must fail fatally in check_change, got {act_inf:?}"
+    );
+    model.aux.step_hist.error_in_energy_conservation = 0.0;
+    let (act_nan_e, _) = timestep_controller(&mut model);
+    assert!(
+        matches!(act_nan_e, TimestepAction::Terminate(ref s) if s.contains("delta_value is not finite")),
+        "0.0 / 0.0 in check_rel_error_in_energy must fail fatally in check_change, got {act_nan_e:?}"
+    );
 }
