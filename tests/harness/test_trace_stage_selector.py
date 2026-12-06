@@ -58,8 +58,21 @@ def test_stage_without_compare_is_an_error() -> None:
 def test_expected_stars_reads_header_or_falls_back_to_dump_and_inlist(
     tmp_path: pathlib.Path,
 ) -> None:
-    explicit = _dump(tmp_path, "# expected_stars: 2\n")
+    explicit = tmp_path / "explicit_two.stepdump"
+    explicit.write_text("# expected_stars: 2\nRUN\n", encoding="utf-8")
     assert cli_trace._stepdump_expected_stars(explicit, "star") == 2
+
+    # Present but malformed expected_stars headers must raise instead of falling
+    # back.
+    for bad in ("0", "-1", "17", "abc", ""):
+        bad_dump = tmp_path / f"bad_{abs(hash(bad))}.stepdump"
+        bad_dump.write_text(
+            f"# expected_stars: {bad}\n"
+            "RUN\nCALL 1 1 0 0 0 1 1\nCALL 2 1 0 0 0 1 1\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="expected_stars"):
+            cli_trace._stepdump_expected_stars(bad_dump, "binary")
 
     # Older dump lacking `# expected_stars:` infers from the first active RUN.
     legacy_two = tmp_path / "legacy_two.stepdump"
@@ -75,7 +88,9 @@ def test_expected_stars_reads_header_or_falls_back_to_dump_and_inlist(
     )
     assert cli_trace._stepdump_expected_stars(legacy_two, "binary") == 2
 
-    # A second RUN section (such as twin_studies) is ignored for star 2.
+    # Records in a later RUN section (a second ./rn stage) do not inflate the
+    # first active RUN's star count; star multi-star cases such as
+    # twin_studies evolve both stars in one RUN section.
     multi_run = tmp_path / "multi_run.stepdump"
     multi_run.write_text(
         "# steps_per_star: 3\n"
@@ -88,25 +103,46 @@ def test_expected_stars_reads_header_or_falls_back_to_dump_and_inlist(
     assert cli_trace._stepdump_expected_stars(multi_run, "star") == 1
 
     # Older binary dump with only star 1 still propagates 2 when
-    # `evolve_both_stars = .true.`.
+    # `evolve_both_stars` is true (using any Fortran logical spelling).
     case_dir = tmp_path / "double_bh"
     case_dir.mkdir()
     (case_dir / "inlist").write_text(
         "&binary_job\n"
-        "  read_extra_binary_job_inlist(1) = .true.\n"
+        "  read_extra_binary_job_inlist(1) = t\n"
         "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
         "/\n",
         encoding="utf-8",
     )
     (case_dir / "inlist_project").write_text(
-        "&binary_job\n  evolve_both_stars = .true.\n/\n",
+        "&binary_job\n  evolve_both_stars = .t.\n/\n",
         encoding="utf-8",
     )
-    legacy_one = _dump(tmp_path, "# steps_per_star: 3\n")
+    legacy_one = tmp_path / "legacy_one.stepdump"
+    legacy_one.write_text("# steps_per_star: 3\nRUN\n", encoding="utf-8")
     assert (
         cli_trace._stepdump_expected_stars(legacy_one, "binary", case_dir) == 2
     )
     assert cli_trace._stepdump_expected_stars(legacy_one, "star", case_dir) == 1
+
+    # Present `# expected_stars:` disagreeing with inlists must raise.
+    one_hdr = tmp_path / "one_hdr.stepdump"
+    one_hdr.write_text("# expected_stars: 1\nRUN\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(one_hdr, "binary", case_dir)
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(explicit, "star", case_dir)
+
+    # Star multi-star case (twin_studies) infers 2 from inlist_multi_stars_job.
+    twin_dir = tmp_path / "twin_studies"
+    twin_dir.mkdir()
+    (twin_dir / "inlist_multi_stars_job").write_text(
+        "&multi_stars_job\n  num_stars = 2\n/\n",
+        encoding="utf-8",
+    )
+    assert cli_trace._stepdump_expected_stars(legacy_two, "star", twin_dir) == 2
+    assert cli_trace._stepdump_expected_stars(explicit, "star", twin_dir) == 2
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(one_hdr, "star", twin_dir)
 
 
 def test_trace_main_compare_propagates_nstars_env(
@@ -114,6 +150,10 @@ def test_trace_main_compare_propagates_nstars_env(
 ) -> None:
     case_dir = tmp_path / "fake_case"
     case_dir.mkdir()
+    (case_dir / "inlist_project").write_text(
+        "&binary_job\n  evolve_both_stars = .true.\n/\n",
+        encoding="utf-8",
+    )
     dump = tmp_path / "ref.stepdump"
     dump.write_text(
         "# steps_per_star: 2\n"

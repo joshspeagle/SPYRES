@@ -71,7 +71,6 @@ import argparse
 import hashlib
 import os
 import pathlib
-import re
 import shutil
 import signal
 import subprocess
@@ -80,13 +79,17 @@ import time
 from concurrent import futures
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+REPO = HERE.parents[2]
+for _path in (str(HERE), str(REPO / "src")):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 import phase_tap_patch  # noqa: E402
 import snapshot_patch  # noqa: E402
 import stepdump_patch  # noqa: E402
 import xtra_patch  # noqa: E402
 
-REPO = HERE.parents[2]
+from spyres.testing.harness.cli import trace as _cli_trace  # noqa: E402
+
 POLL_SEC = 5.0  # how often a watched run is checked for a finished stage
 RUN_CASE = REPO / "scripts" / "mesa_reference" / "run_mesa_case_26_4_1.sh"
 SUITES = ("star", "binary", "astero")
@@ -286,115 +289,17 @@ def meta_xtra_lines(meta: dict[str, str]) -> list[str]:
     return [f"# xtra: {meta['xtra']}"] if meta.get("xtra") else []
 
 
-def _strip_fortran_comments(text: str) -> str:
-    """Returns Fortran source with ``!`` comments removed outside strings."""
-    out: list[str] = []
-    for line in text.splitlines():
-        quote = ""
-        i = 0
-        while i < len(line):
-            ch = line[i]
-            if quote:
-                if ch == quote:
-                    if i + 1 < len(line) and line[i + 1] == quote:
-                        out.append(ch)
-                        i += 1
-                    else:
-                        quote = ""
-                out.append(ch)
-            elif ch in ("'", '"'):
-                quote = ch
-                out.append(ch)
-            elif ch == "!":
-                break
-            else:
-                out.append(ch)
-            i += 1
-        out.append("\n")
-    return "".join(out)
-
-
-def _binary_job_blocks(text: str) -> list[str]:
-    """Extracts ``&binary_job ... /`` namelist bodies from ``text``."""
-    cleaned = _strip_fortran_comments(text)
-    blocks: list[str] = []
-    pos = 0
-    while True:
-        match = re.search(r"(?i)(?:^|[\s,])&binary_job(?:\s|$)", cleaned[pos:])
-        if match is None:
-            break
-        start = pos + match.end()
-        quote = ""
-        i = start
-        while i < len(cleaned):
-            ch = cleaned[i]
-            if quote:
-                if ch == quote:
-                    if i + 1 < len(cleaned) and cleaned[i + 1] == quote:
-                        i += 1
-                    else:
-                        quote = ""
-            elif ch in ("'", '"'):
-                quote = ch
-            elif ch == "/":
-                blocks.append(cleaned[start:i])
-                pos = i + 1
-                break
-            i += 1
-        else:
-            blocks.append(cleaned[start:])
-            break
-    return blocks
-
-
 def expected_stars_for_case(case_dir: pathlib.Path, suite: str) -> int:
-    """Returns expected star count (``2`` for two-star binaries, else ``1``).
+    """Returns expected star count for ``case_dir`` in ``suite``.
 
-    Walks ``inlist`` (falling back to ``inlist_project``) and any included
-    ``extra_binary_job_inlist_name(k)`` files when ``suite == "binary"``,
-    returning ``2`` if ``evolve_both_stars = .true.`` and ``1`` otherwise.
+    Delegates to
+    :func:`spyres.testing.harness.cli.trace._expected_stars_for_case` so
+    ``run_stepdumps.py`` and ``spyres trace --compare`` share one namelist
+    parser and multi-star detection rule (supporting ``&binary_job
+    evolve_both_stars`` and star-suite ``inlist_multi_stars_job`` such as
+    ``star/twin_studies``).
     """
-    if suite != "binary" or not case_dir.is_dir():
-        return 1
-    entry = case_dir / "inlist"
-    if not entry.is_file():
-        entry = case_dir / "inlist_project"
-    if not entry.is_file():
-        return 1
-    evolve_both = False
-    seen: set[pathlib.Path] = set()
-
-    def scan(path: pathlib.Path) -> None:
-        nonlocal evolve_both
-        resolved = path.resolve()
-        if resolved in seen or not path.is_file():
-            return
-        seen.add(resolved)
-        read_flags: dict[int, bool] = {}
-        extra_names: dict[int, str] = {}
-        for body in _binary_job_blocks(path.read_text(encoding="utf-8")):
-            for m in re.finditer(
-                r"(?i)\bevolve_both_stars\s*=\s*\.(true|false)\.", body
-            ):
-                evolve_both = m.group(1).lower() == "true"
-            for m in re.finditer(
-                r"(?i)\bread_extra_binary_job_inlist\s*\(\s*(\d+)\s*\)"
-                r"\s*=\s*\.(true|false)\.",
-                body,
-            ):
-                read_flags[int(m.group(1))] = m.group(2).lower() == "true"
-            for m in re.finditer(
-                r"(?i)\bextra_binary_job_inlist_name\s*\(\s*(\d+)\s*\)"
-                r"\s*=\s*(['\"])(.*?)\2",
-                body,
-            ):
-                extra_names[int(m.group(1))] = m.group(3)
-        for idx in sorted(read_flags):
-            if read_flags[idx] and extra_names.get(idx, "").strip():
-                scan(case_dir / extra_names[idx].strip())
-
-    scan(entry)
-    return 2 if evolve_both else 1
+    return _cli_trace._expected_stars_for_case(case_dir, suite)
 
 
 def _header(
@@ -928,10 +833,31 @@ def _write_dump(
     if meta.get("stage"):
         # The other processes of the case wrote only their RUN line.
         records = _selected_section(records)
+    expected_stars = int(meta.get("expected_stars", "1"))
+    done = "DONE" in records
+    if done:
+        done_idx = records.index("DONE")
+        recorded_stars = {
+            int(parts[1])
+            for line in records[:done_idx]
+            if line.startswith("CALL ")
+            and len(parts := line.split(maxsplit=2)) >= 2
+            and parts[1].isascii()
+            and parts[1].isdigit()
+        }
+        missing = [
+            sid
+            for sid in range(1, expected_stars + 1)
+            if sid not in recorded_stars
+        ]
+        if missing:
+            raise ValueError(
+                f"{ident}: DONE emitted before stars 1..{expected_stars} "
+                f"all recorded CALLs (missing {missing})"
+            )
     dest.parent.mkdir(parents=True, exist_ok=True)
     header = _header(case_dir, ident, steps, meta)
     dest.write_text("\n".join(header + records) + "\n", encoding="utf-8")
-    done = "DONE" in records
     return f"{ident}: {status}, {len(records)} records, done={done}"
 
 

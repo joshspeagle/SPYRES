@@ -92,15 +92,38 @@ def test_run_does_not_close_a_window_that_never_opened(
 def test_expected_stars_for_case_inspects_binary_job_inlists(
     tmp_path: pathlib.Path,
 ) -> None:
+    # Missing case directory or missing inlists must raise rather than default
+    # to 1.
+    with pytest.raises(FileNotFoundError, match="case directory"):
+        rs.expected_stars_for_case(tmp_path / "missing_case", "binary")
+
+    empty_dir = tmp_path / "empty_star"
+    empty_dir.mkdir()
+    with pytest.raises(FileNotFoundError, match="missing inlist"):
+        rs.expected_stars_for_case(empty_dir, "star")
+    with pytest.raises(FileNotFoundError, match="missing binary inlist"):
+        rs.expected_stars_for_case(empty_dir, "binary")
+
     star_dir = tmp_path / "star_case"
     star_dir.mkdir()
+    (star_dir / "inlist_1.3M").write_text("&star_job\n/\n", encoding="utf-8")
     assert rs.expected_stars_for_case(star_dir, "star") == 1
+
+    # Star multi-star case (such as twin_studies) reads num_stars from
+    # inlist_multi_stars_job.
+    twin_dir = tmp_path / "twin_studies"
+    twin_dir.mkdir()
+    (twin_dir / "inlist_multi_stars_job").write_text(
+        "&multi_stars_job\n  num_stars = 2\n/\n",
+        encoding="utf-8",
+    )
+    assert rs.expected_stars_for_case(twin_dir, "star") == 2
 
     bin_two = tmp_path / "two_star"
     bin_two.mkdir()
     (bin_two / "inlist").write_text(
         "&binary_job\n"
-        "  read_extra_binary_job_inlist(1) = .true.\n"
+        "  read_extra_binary_job_inlist(1) = T\n"
         "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
         "/\n",
         encoding="utf-8",
@@ -108,7 +131,7 @@ def test_expected_stars_for_case_inspects_binary_job_inlists(
     (bin_two / "inlist_project").write_text(
         "&binary_job\n"
         "  ! evolve_both_stars = .false.\n"
-        "  evolve_both_stars = .true.\n"
+        "  evolve_both_stars = .T.\n"
         "/\n",
         encoding="utf-8",
     )
@@ -119,7 +142,7 @@ def test_expected_stars_for_case_inspects_binary_job_inlists(
     (bin_one / "inlist_project").write_text(
         "&binary_job\n"
         "  ! evolve_both_stars = .true.\n"
-        "  evolve_both_stars = .false.\n"
+        "  evolve_both_stars = .f.\n"
         "/\n",
         encoding="utf-8",
     )
@@ -145,6 +168,7 @@ def test_run_case_sets_nstars_env_header_and_rejects_mismatched_existing_dump(
         encoding="utf-8",
     )
     seen_env: dict[str, str] = {}
+    star_ids_to_write = [1]
 
     def fake_run(
         ident: str,
@@ -155,7 +179,11 @@ def test_run_case_sets_nstars_env_header_and_rejects_mismatched_existing_dump(
     ) -> str:
         seen_env.update(run_env)
         assert raw is not None
-        raw.write_text("RUN\nCALL 1 1 0 0 0 1 1\nDONE\n", encoding="utf-8")
+        lines = ["RUN"]
+        for sid in star_ids_to_write:
+            lines.append(f"CALL {sid} 1 0 0 0 1 1")
+        lines.append("DONE")
+        raw.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return "rc=0"
 
     monkeypatch.setattr(rs, "_run", fake_run)
@@ -169,7 +197,27 @@ def test_run_case_sets_nstars_env_header_and_rejects_mismatched_existing_dump(
         "omp_num_threads": "4",
         "occurrence": "1",
     }
-    rs.run_case(
+
+    # With NSTARS=2, a star-1-only raw dump must fail instead of recording
+    # done=True.
+    with pytest.raises(ValueError, match="missing \\[2\\]"):
+        rs.run_case(
+            "binary/double_bh",
+            {"MESA_DIR": str(mesa_dir)},
+            work_dir,
+            out_dir,
+            3,
+            60,
+            meta,
+        )
+    assert not (out_dir / "binary" / "double_bh.stepdump").exists()
+
+    # Clean work dir for rerun with both stars present.
+    for p in work_dir.rglob("*"):
+        if p.is_file():
+            p.unlink()
+    star_ids_to_write[:] = [1, 2]
+    status = rs.run_case(
         "binary/double_bh",
         {"MESA_DIR": str(mesa_dir)},
         work_dir,
@@ -178,6 +226,7 @@ def test_run_case_sets_nstars_env_header_and_rejects_mismatched_existing_dump(
         60,
         meta,
     )
+    assert "done=True" in status
     assert seen_env["SPYRES_STEPDUMP_NSTARS"] == "2"
     written = (out_dir / "binary" / "double_bh.stepdump").read_text(
         encoding="utf-8"

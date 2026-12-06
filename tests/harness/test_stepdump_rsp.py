@@ -116,7 +116,9 @@ def _rsp_dump(
 def test_stepdump_patch_adds_nstars_gating_to_star_solver() -> None:
     out = sdp.patch_text(_star_source_with_public())
     assert "SPYRES_STEPDUMP_NSTARS" in out
-    assert "nstars = max(1, min(max_ids, nstars))" in out
+    assert "nstars < 1 .or. nstars > max_ids" in out
+    assert "error stop 'SPYRES_STEPDUMP_NSTARS:" in out
+    assert "if (st /= 0) nstars = 1" not in out
     assert "all(nseen(1:nstars) >= nmax)" in out
     assert "finished(max_ids) = .false." in out
 

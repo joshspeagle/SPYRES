@@ -10,9 +10,9 @@ the first ``SPYRES_STEPDUMP_STEPS`` (default 3) distinct model numbers of
 each star, starting at model number ``SPYRES_STEPDUMP_FIRST`` when that is
 set (a window later in the run). Three further variables place that window:
 
-* ``SPYRES_STEPDUMP_NSTARS`` (default 1, clamped to ``1..16``): expected
-  number of stars (ids ``1..N``). Each star stops dumping once it has seen
-  ``SPYRES_STEPDUMP_STEPS`` models, while ``DONE`` and
+* ``SPYRES_STEPDUMP_NSTARS`` (default 1, valid range ``1..16``; invalid values
+  stop with an error): expected number of stars (ids ``1..N``). Each star stops
+  dumping once it has seen ``SPYRES_STEPDUMP_STEPS`` models, while ``DONE`` and
   ``SPYRES_STEPDUMP_STOP`` fire only once every expected star ``1..N`` has
   dumped ``SPYRES_STEPDUMP_STEPS`` models.
 * ``SPYRES_STEPDUMP_OCCURRENCE`` (default 1): the window opens at the
@@ -312,11 +312,15 @@ HELPER = f"""
                if (st == 0 .and. len_trim(path) > 0) read(path, *) nmax
                call get_environment_variable('{MARKER}_NSTARS', path, &
                   status=st)
-               if (st == 0 .and. len_trim(path) > 0) then
+               if (st /= 1) then
+                  if (st /= 0 .or. len_trim(path) == 0) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: invalid value'
+                  if (verify(trim(adjustl(path)), '+-0123456789') /= 0) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: invalid integer'
                   read(path, *, iostat=st) nstars
-                  if (st /= 0) nstars = 1
+                  if (st /= 0 .or. nstars < 1 .or. nstars > max_ids) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: must be in 1..16'
                end if
-               nstars = max(1, min(max_ids, nstars))
                call get_environment_variable('{MARKER}_FIRST', path, &
                   status=st)
                if (st == 0 .and. len_trim(path) > 0) read(path, *) first_model

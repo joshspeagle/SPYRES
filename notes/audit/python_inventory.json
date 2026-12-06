@@ -30678,40 +30678,10 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 351,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:351",
+      "rust_line": 380,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:380",
       "item_kind": "fn",
       "rust_name": "begin_stage",
-      "state": "rust-only"
-    },
-    {
-      "group": "star",
-      "crate": "spyres-star",
-      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 362,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:362",
-      "item_kind": "fn",
-      "rust_name": "stop_after_window",
-      "state": "rust-only"
-    },
-    {
-      "group": "star",
-      "crate": "spyres-star",
-      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 371,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:371",
-      "item_kind": "fn",
-      "rust_name": "selected_stage_ended",
-      "state": "rust-only"
-    },
-    {
-      "group": "star",
-      "crate": "spyres-star",
-      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 382,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:382",
-      "item_kind": "fn",
-      "rust_name": "stage_dump_complete",
       "state": "rust-only"
     },
     {
@@ -30721,6 +30691,36 @@
       "rust_line": 391,
       "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:391",
       "item_kind": "fn",
+      "rust_name": "stop_after_window",
+      "state": "rust-only"
+    },
+    {
+      "group": "star",
+      "crate": "spyres-star",
+      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
+      "rust_line": 400,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:400",
+      "item_kind": "fn",
+      "rust_name": "selected_stage_ended",
+      "state": "rust-only"
+    },
+    {
+      "group": "star",
+      "crate": "spyres-star",
+      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
+      "rust_line": 411,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:411",
+      "item_kind": "fn",
+      "rust_name": "stage_dump_complete",
+      "state": "rust-only"
+    },
+    {
+      "group": "star",
+      "crate": "spyres-star",
+      "rust_path": "crates/spyres-star/src/io/stepdump.rs",
+      "rust_line": 420,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:420",
+      "item_kind": "fn",
       "rust_name": "active",
       "state": "rust-only"
     },
@@ -30728,8 +30728,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 402,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:402",
+      "rust_line": 431,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:431",
       "item_kind": "fn",
       "rust_name": "with_star_id",
       "state": "rust-only"
@@ -30738,8 +30738,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 414,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:414",
+      "rust_line": 443,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:443",
       "item_kind": "fn",
       "rust_name": "record",
       "state": "rust-only"
@@ -30748,8 +30748,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 425,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:425",
+      "rust_line": 454,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:454",
       "item_kind": "fn",
       "rust_name": "record_kind",
       "state": "rust-only"
@@ -30758,8 +30758,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 449,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:449",
+      "rust_line": 478,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:478",
       "item_kind": "fn",
       "rust_name": "push_hex",
       "state": "rust-only"
@@ -30768,8 +30768,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/io/stepdump.rs",
-      "rust_line": 455,
-      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:455",
+      "rust_line": 484,
+      "rust_path_line": "crates/spyres-star/src/io/stepdump.rs:484",
       "item_kind": "fn",
       "rust_name": "push_line",
       "state": "rust-only"

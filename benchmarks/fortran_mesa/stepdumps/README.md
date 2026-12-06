@@ -51,7 +51,7 @@ the case. These options place a longer or later window.
 | Option | Environment variable of the patch | Meaning |
 | :--- | :--- | :--- |
 | `--steps N` | `SPYRES_STEPDUMP_STEPS` | Distinct consecutive model numbers dumped per star. |
-| (from `evolve_both_stars`) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1`..`16`, default `1`; `2` when a binary case sets `evolve_both_stars = .true.`). `DONE` and `SPYRES_STEPDUMP_STOP` wait until every expected star `1..N` has dumped `SPYRES_STEPDUMP_STEPS` models. |
+| (from inlists) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1`..`16`, default `1` when unset; invalid values error; `2` when a binary case sets `evolve_both_stars = .true.`, or `num_stars` for a `star` case with `inlist_multi_stars_job` such as `star/twin_studies`). `DONE` and `SPYRES_STEPDUMP_STOP` wait until every expected star `1..N` has dumped `SPYRES_STEPDUMP_STEPS` models. |
 | `--first-model F` | `SPYRES_STEPDUMP_FIRST` | The window opens when the model number crosses `F`; models below `F` are never written. |
 | `--occurrence K` | `SPYRES_STEPDUMP_OCCURRENCE` | The window opens at the K-th crossing of `F` (default 1). |
 | `--stage S` | `SPYRES_STEPDUMP_STAGE` | Dump only the S-th process of the case that calls the solver (default every process). |
@@ -263,16 +263,18 @@ window selectors as the MESA patch, through `spyres trace --compare`:
 | `spyres trace` option | Environment variable | Meaning |
 | :--- | :--- | :--- |
 | (from the dump) | `SPYRES_STEPDUMP_STEPS` | Models dumped per star. |
-| (from the dump / case) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1..16`, from `# expected_stars:`, else reference star IDs or binary `evolve_both_stars = .true.`). |
+| (from the dump / case) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1..16`, validated from `# expected_stars:` against case inlists, else inferred for legacy `v2` dumps from first-`RUN` star IDs and case inlists). |
 | (from the dump) | `SPYRES_STEPDUMP_FIRST` | First model of the window. |
 | `--occurrence K` | `SPYRES_STEPDUMP_OCCURRENCE` | The window opens at the K-th crossing of the first model (the same rule as the MESA patch: a rise to it, or a restart that lands at or above it). |
 | `--stage S` | `SPYRES_STEPDUMP_STAGE` | Dump only the S-th stage that reaches the solver. Earlier stages run without dumping and uncapped; the run stops after the window. |
 
 Without the options, `trace --compare` takes the stage, occurrence, and
 expected star count from the MESA dump's `# stage:`, `# occurrence:`, and
-`# expected_stars:` header lines (falling back to the star IDs present in
-older dumps or `evolve_both_stars = .true.` for binary cases), so a window
-dump compares against the run that matches it. The SPYRES dump records the
+`# expected_stars:` header lines, validating `# expected_stars:` against the
+case's inlists (and falling back to first-`RUN` star IDs plus case inlists
+only for legacy `v2` dumps lacking `# expected_stars:`, including multi-star
+cases in one `RUN` section such as `star/twin_studies`), so a window dump
+compares against the run that matches it. The SPYRES dump records the
 same header lines, plus `# restarts: recorded` and a `RESTART id model
 previous` record at every drop of a star's model number in the dumped stage
 (written whether or not the window is open; the comparison skips it). A stage is one `./rn` inlist stage that reaches the solver,

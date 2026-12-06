@@ -378,3 +378,23 @@ fn test_stage_dump_complete_waits_for_all_expected_stars() {
     st.nseen[1] = 3;
     assert!(st.is_stage_dump_complete());
 }
+
+#[test]
+fn test_parse_nstars_value_accepts_valid_and_rejects_invalid() {
+    assert_eq!(parse_nstars_value("1"), Ok(1));
+    assert_eq!(parse_nstars_value(" 2 "), Ok(2));
+    assert_eq!(parse_nstars_value(&MAX_IDS.to_string()), Ok(MAX_IDS));
+    for bad in [
+        "",
+        "   ",
+        "0",
+        "-1",
+        "abc",
+        "1.5",
+        &format!("{}", MAX_IDS + 1),
+    ] {
+        let err = parse_nstars_value(bad)
+            .expect_err(&format!("expected error for {bad:?}"));
+        assert!(err.contains("SPYRES_STEPDUMP_NSTARS"), "{err}");
+    }
+}

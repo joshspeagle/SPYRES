@@ -8,10 +8,10 @@
 //! output file. Records are written for the first `SPYRES_STEPDUMP_STEPS`
 //! (default 3) distinct model numbers of each star, from model number
 //! `SPYRES_STEPDUMP_FIRST` on when that is set (a window later in the run).
-//! `SPYRES_STEPDUMP_NSTARS` (default 1, clamped to `1..=16`) sets the expected
-//! star count (`1..=nstars`): each star stops dumping once it reaches
-//! `SPYRES_STEPDUMP_STEPS` models, while `DONE` and window completion wait
-//! until every expected star has reached that count.
+//! `SPYRES_STEPDUMP_NSTARS` (default 1, valid range `1..=16`; panics on invalid
+//! values) sets the expected star count (`1..=nstars`): each star stops dumping
+//! once it reaches `SPYRES_STEPDUMP_STEPS` models, while `DONE` and window
+//! completion wait until every expected star has reached that count.
 //!
 //! Two optional selectors place the window as the MESA overlay does.
 //! `SPYRES_STEPDUMP_OCCURRENCE` (default 1, used with `..._FIRST`) opens
@@ -285,7 +285,7 @@ fn dump() -> Option<&'static Mutex<DumpState>> {
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
             .unwrap_or(3);
-        let nstars = env_count("SPYRES_STEPDUMP_NSTARS", 1).clamp(1, MAX_IDS);
+        let nstars = nstars_from_env();
         let first_env = std::env::var("SPYRES_STEPDUMP_FIRST")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok());
@@ -343,6 +343,35 @@ fn env_count(name: &str, default: usize) -> usize {
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(default)
+}
+
+fn parse_nstars_value(raw: &str) -> Result<usize, String> {
+    let trimmed = raw.trim();
+    let n = trimmed.parse::<usize>().map_err(|_| {
+        format!(
+            "invalid SPYRES_STEPDUMP_NSTARS={raw:?}: \
+             expected integer in 1..={MAX_IDS}"
+        )
+    })?;
+    if n == 0 || n > MAX_IDS {
+        return Err(format!(
+            "invalid SPYRES_STEPDUMP_NSTARS={n}: \
+             expected integer in 1..={MAX_IDS}"
+        ));
+    }
+    Ok(n)
+}
+
+fn nstars_from_env() -> usize {
+    match std::env::var("SPYRES_STEPDUMP_NSTARS") {
+        Ok(raw) => {
+            parse_nstars_value(&raw).unwrap_or_else(|msg| panic!("{msg}"))
+        }
+        Err(std::env::VarError::NotPresent) => 1,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            panic!("invalid SPYRES_STEPDUMP_NSTARS: not valid UTF-8")
+        }
+    }
 }
 
 /// Marks the start of a `./rn` stage (one MESA process). The stage counts
