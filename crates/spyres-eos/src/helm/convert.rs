@@ -71,7 +71,6 @@ pub fn do_convert_helm_results(
     out.res[I_DS_DRHO] = helm_res[H_DSD - 1];
     out.res[I_GAMMA1] = helm_res[H_GAM1 - 1];
     out.res[I_GAMMA3] = helm_res[H_GAM3 - 1];
-    out.res[I_FRAC_HELM] = 1.0;
 
     out.d_dlnd[I_LN_PGAS] = helm_res[H_DPGASD - 1] * rho / pgas;
     out.d_dlnd[I_LN_E] = helm_res[H_DED - 1] * rho / energy;
@@ -172,7 +171,10 @@ pub fn eval_helm_eos(
         zbar,
         &config,
     )?;
-    Ok(do_convert_helm_results(abar, zbar, den, temp, &helm_res))
+    let (mut out, d_dabar, d_dzbar) =
+        do_convert_helm_results(abar, zbar, den, temp, &helm_res);
+    out.res[I_FRAC_HELM] = 1.0;
+    Ok((out, d_dabar, d_dzbar))
 }
 
 /// Evaluates `eval_helm_eos` across a batch of stellar zones in parallel when

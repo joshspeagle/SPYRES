@@ -15,7 +15,7 @@ use spyres_const::{KEV, LN2};
 use spyres_eos::{eval_helm_eos, I_ETA};
 use spyres_rates::{
     eval_ecapture_pair, eval_fl_epsnuc_3alf, eval_mui_coulomb, eval_vs_coulomb,
-    eval_weak_reaction_pair, eval_weaklib_one, screen_pair, set_raw_rates,
+    eval_weak_reaction_pair, screen_pair, set_raw_rates, try_eval_weaklib_one,
     CoulombMuiOption, CoulombVsOption, RatesCatalog, ScreeningMode, TFactors,
     NUM_BUNDLED_REACTIONS,
 };
@@ -169,7 +169,7 @@ fn test_section2_weak_tables_282_rows_match_golden_oracle() {
             )
             .unwrap()
         } else {
-            eval_weaklib_one(tab, t9, l_ye_rho)
+            try_eval_weaklib_one(tab, t9, l_ye_rho).unwrap()
         };
         if w.qneu >= 1.0e-20 && w.lambda >= 1.0e-20 {
             rows.push((

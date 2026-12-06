@@ -38,21 +38,20 @@ use spyres_rates::ecapture_psi::{
     fd_integral, psi_iec_and_jec, psi_iee_and_jee,
 };
 use spyres_rates::{
-    compute_rev_ratio_coeff1, coulomb_set_context, coulomb_set_context_full,
-    do_mui_coulomb, do_vs_coulomb, eval_analytic_rate, eval_ecapnuc_rate,
+    compute_rev_ratio_coeff1, coulomb_set_context, do_mui_coulomb,
+    do_vs_coulomb, eval_analytic_rate, eval_ecapnuc_rate,
     eval_ecapture_pair_with_derivs, eval_ecapture_pair_with_tables,
     eval_fl_epsnuc_3alf, eval_fl_epsnuc_3alf_with_derivs,
     eval_interp_rate_table, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
     eval_reaclib_handle, eval_reaclib_inverse_ratio, eval_reaclib_terms,
     eval_reaclib_terms_with_mode, eval_reaction_raw,
-    eval_reaction_raw_with_overrides, eval_suzuki_one, eval_vs_coulomb,
-    eval_vs_coulomb_with_derivs, eval_weak_reaction_pair, eval_weaklib_one,
-    screen5_init_az_info, screen_chugunov, screen_extended, screen_pair,
-    screen_salpeter, set_raw_rate, set_raw_rates, try_bilinear_interp_2d,
-    try_eval_suzuki_one, try_eval_weak_reaction_with_table,
-    try_eval_weaklib_one, CoulombMuiOption, CoulombVsOption, EcaptureTables,
-    RateTable1D, RatesCatalog, ScreenInfo, ScreeningMode, SpecialWeakRates,
-    TFactors,
+    eval_reaction_raw_with_overrides, eval_vs_coulomb,
+    eval_vs_coulomb_with_derivs, eval_weak_reaction_pair, screen5_init_az_info,
+    screen_chugunov, screen_extended, screen_pair, screen_salpeter,
+    set_raw_rate, set_raw_rates, try_bilinear_interp_2d, try_eval_suzuki_one,
+    try_eval_weak_reaction_with_table, try_eval_weaklib_one, CoulombMuiOption,
+    CoulombVsOption, EcaptureTables, RateTable1D, RatesCatalog, ScreenInfo,
+    ScreeningMode, SpecialWeakRates, TFactors,
 };
 
 fn oracles_dir() -> PathBuf {
@@ -494,13 +493,9 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                     } else {
                         spyres_math::log10(x[1])
                     };
-                    let cc = if row.label == "wd_dense" {
-                        coulomb_set_context_full(
-                            x[0], x[1], lt, lr, x[2], x[3], x[4],
-                        )
-                    } else {
-                        coulomb_set_context(x[0], x[1], x[2], x[3])
-                    };
+                    let cc = coulomb_set_context(
+                        x[0], x[1], lt, lr, x[2], x[3], x[4],
+                    );
                     let got = match row.out_name.as_str() {
                         "temp" => cc.temp,
                         "den" => cc.den,
@@ -508,17 +503,7 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                         "logRho" => cc.log_rho,
                         "zbar" => cc.zbar,
                         "abar" => cc.abar,
-                        "z2bar" => {
-                            if row.label == "wd_dense" {
-                                cc.z2bar
-                            } else {
-                                let cc_full = coulomb_set_context_full(
-                                    x[0], x[1], lt, lr, x[2], x[3], x[4],
-                                );
-                                cc_full.z2bar
-                            }
-                        }
-                        "ye" => cc.ye,
+                        "z2bar" => cc.z2bar,
                         s if s.starts_with("gamma_e_") => {
                             pick_ad3(cc.gamma_e, s)
                         }
@@ -530,7 +515,15 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                 "coulomb_mui" => {
                     let (_, opt_s) =
                         row.label.split_once(':').expect("mui lbl");
-                    let cc = coulomb_set_context(x[0], x[1], x[2], x[3]);
+                    let cc = coulomb_set_context(
+                        x[0],
+                        x[1],
+                        spyres_math::log10(x[0]),
+                        spyres_math::log10(x[1]),
+                        x[2],
+                        x[3],
+                        0.0,
+                    );
                     let ad = match opt_s {
                         "direct_DGC1973" => mui_coulomb_dcw1973(&cc, x[4]),
                         "direct_I1993" => mui_coulomb_i1993(&cc, x[4]),
@@ -570,7 +563,15 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                 }
                 "coulomb_vs" => {
                     let (_, opt_s) = row.label.split_once(':').expect("vs lbl");
-                    let cc = coulomb_set_context(x[0], x[1], x[2], x[3]);
+                    let cc = coulomb_set_context(
+                        x[0],
+                        x[1],
+                        spyres_math::log10(x[0]),
+                        spyres_math::log10(x[1]),
+                        x[2],
+                        x[3],
+                        0.0,
+                    );
                     let ad = match opt_s {
                         "direct_TF" => vs_coulomb_tf(&cc, x[4]),
                         "direct_Itoh2002" => vs_coulomb_itoh(&cc, x[4]),
@@ -903,9 +904,8 @@ fn test_extended_ecapture_and_psi_oracles_match_zero_ulp() {
                         ab,
                     )
                     .expect("eval_ecapture_pair_with_tables");
-                    let cc = coulomb_set_context_full(
-                        temp, rho, 8.45, 9.35, zb, ab, z2b,
-                    );
+                    let cc =
+                        coulomb_set_context(temp, rho, 8.45, 9.35, zb, ab, z2b);
                     let swr = SpecialWeakRates {
                         tables: parsed_tables.clone(),
                         which_mui: mui,
@@ -1265,18 +1265,10 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         let lyerho = spyres_math::log10(x[1]);
                         let w3 = try_eval_weaklib_one(wtab, x[0], lyerho)
                             .expect("try_eval_weaklib_one");
-                        let w4 = eval_weaklib_one(wtab, x[0], lyerho);
                         assert_eq!(
                             ulp_distance(
                                 pick_weak9(w1, &row.out_name),
                                 pick_weak9(w3, &row.out_name)
-                            ),
-                            0
-                        );
-                        assert_eq!(
-                            ulp_distance(
-                                pick_weak9(w1, &row.out_name),
-                                pick_weak9(w4, &row.out_name)
                             ),
                             0
                         );
@@ -1294,8 +1286,6 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         cat.suzuki_by_pair(lhs, rhs).expect("suzuki_by_pair");
                     let ev = try_eval_suzuki_one(stab, x[0], x[1])
                         .expect("try_eval_suzuki_one");
-                    let ev2 = eval_suzuki_one(stab, x[0], x[1]);
-                    assert_eq!(ulp_distance(ev.lambda, ev2.lambda), 0);
                     if stab.has_capture && row.out_name == "lambda" {
                         let log_t = spyres_math::log10(x[0]) + 9.0;
                         let (bval, _, _) = try_bilinear_interp_2d(

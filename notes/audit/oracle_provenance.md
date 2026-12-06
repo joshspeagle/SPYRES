@@ -6,18 +6,19 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 661 |
-| Claims verified | 649 |
-| Routines claimed | 517 |
-| Routines verified exact (0 ULP) | 403 |
-| Routines verified at print precision only | 112 |
-| Routines not counted | 2 |
-| Not counted only because of `scope` or `precision` | 1 |
+| Claims (test, reference, routine) | 688 |
+| Claims verified | 675 |
+| Routines claimed | 536 |
+| Routines verified exact (0 ULP) | 422 |
+| Routines verified at print precision only | 111 |
+| Routines not counted | 3 |
+| Not counted only because of `scope` or `precision` | 2 |
 
 ## Routines claimed but not counted
 
 | Routine | Test | Reference | Failing checks |
 | :--- | :--- | :--- | :--- |
+| `eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr` | `crates/spyres-eos/tests/eos/parity_1161_oracles.rs` | `benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv` | `precision`: exact entry shows no 0-ULP comparison on a qualifying test path |
 | `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | `crates/spyres-star/tests/micro/equ_he3_parity.rs` | `mesa_stepdumps:mesa_stepdumps/star/1.3M_ms_high_Z.stepdump` | `consts`: embedded values need a committed repository reference, not a bundle member |
 | `star/private/rsp_lina.f90::do_LINA` | `crates/spyres-star/tests/rsp/rsp_parity.rs` | `tests/fixtures/golden/rsp/lina_26_4_1.tsv` | `scope`: no #[test] function reaches both a call to ['do_lina'] and the reference data |
 
@@ -26,6 +27,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | Routine | Level |
 | :--- | :--- |
 | `adipls/adipack.c/adipls/adipls.c.d.f::adipls` | exact |
+| `adipls/adipack.c/adipls/kiner.n.d.f::kiner` | exact |
 | `atm/private/atm_irradiated.f90::eval_irradiated` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau` | exact |
@@ -85,6 +87,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_real_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self` | exact |
 | `auto_diff/private/auto_diff_real_star_order1_module.f90::min_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::max_self_real` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_real_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self` | exact |
+| `auto_diff/private/auto_diff_real_tdc_module.f90::min_self_real` | exact |
 | `chem/private/lodders_mod.f90::get_lodders03_isotopic_abundance` | exact |
 | `chem/public/chem_def.f90::get_nuclide_index` | exact |
 | `chem/public/chem_def.f90::init_ag_data` | exact |
@@ -98,7 +106,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `colors/private/hermite_interp.f90::hermite_interp_vector` | exact |
 | `eos/private/eos_blend.f90::is_contained` | exact |
 | `eos/private/eos_blend.f90::min_distance_to_polygon` | exact |
+| `eos/private/eos_helm_eval.f90::do_convert_helm_results` | exact |
+| `eos/private/eoscms_eval.f90::get_CMS_for_eosdt` | exact |
+| `eos/private/eosdt_eval.f90::Get1_eosdt_Results` | exact |
+| `eos/private/eosdt_eval.f90::Get1_eosdt_for_X` | exact |
 | `eos/private/eosdt_eval.f90::Get_eosDT_Results` | exact |
+| `eos/private/eosdt_eval.f90::Locate_logQ` | exact |
+| `eos/private/eosdt_eval.f90::Locate_logT` | exact |
 | `eos/private/eosdt_eval.f90::get1_for_eosdt` | exact |
 | `eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt` | exact |
 | `eos/private/eosdt_eval.f90::get_Rho` | exact |
@@ -106,6 +120,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt` | exact |
 | `eos/private/eospc_eval.f90::Get_PC_alfa` | exact |
 | `eos/private/eospt_eval.f90::Get_PT_Results_using_DT` | exact |
+| `eos/private/eospt_eval.f90::Get_eosPT_Results` | exact |
 | `eos/private/eospt_eval.f90::get_Pgas` | exact |
 | `eos/private/helm.f90::helmeos2` | exact |
 | `eos/private/ideal.f90::get_ideal_eos_results` | exact |
@@ -195,11 +210,13 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `kap/private/kap_eval.f90::get_kap_Results` | exact |
 | `math/public/math_lib_crmath.f90::math_init` | exact |
 | `math/public/math_lib_crmath.f90::pow_r_` | exact |
+| `mtx/private/mtx_support.f90::do_band_multiply_xa` | exact |
 | `mtx/private/mtx_support.f90::do_multiply_xa` | exact |
 | `mtx/private/my_lapack95.f90::my_getf2` | exact |
 | `mtx/private/my_lapack95.f90::my_getrs` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getf2_95` | exact |
 | `mtx/public/mtx_lapack95.dek::my_getrs_95` | exact |
+| `mtx/public/mtx_lib.f90::band_multiply_xa` | exact |
 | `mtx/public/mtx_lib.f90::multiply_xa` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getf2` | exact |
 | `mtx/public/mtx_solve_routines.inc::my_getrs` | exact |
@@ -410,6 +427,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/diffusion_support.f90::get_matrix_coeffs` | exact |
 | `star/private/eps_mdot.f90::calculate_eps_mdot` | exact |
 | `star/private/init_model.f90::get_zams_model` | exact |
+| `star/private/mesh_plan.f90::do_mesh_plan` | exact |
 | `star/private/mix_info.f90::update_rotation_mixing_info` | exact |
 | `star/private/neu.f90::do_neu_for_cell` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_Hp` | exact |
@@ -417,6 +435,8 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/paquette_coeffs.f90::initialise_collision_integrals` | exact |
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
 | `star/private/pre_ms_model.f90::pre_ms_f` | exact |
+| `star/private/rsp_step.f90::calc_Hp_face` | exact |
+| `star/private/rsp_step.f90::calc_Lc` | exact |
 | `star/private/solve_omega_mix.f90::do_solve_omega_mix` | exact |
 | `star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV` | exact |
 | `star/private/winds.f90::do_set_mdot` | exact |
@@ -494,7 +514,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `binary/private/binary_utils.f90::set_angular_momentum_j` | print |
 | `binary/public/binary_lib.f90::binary_eval_rlobe` | print |
 | `eos/private/eos_helm_eval.f90::get_helm_for_eosdt` | print |
-| `eos/private/eoscms_eval.f90::get_CMS_for_eosdt` | print |
 | `eos/private/eosde_eval.f90::Get_eos_gamma_DE_Results` | print |
 | `eos/private/eospc_eval.f90::get_PC_for_eosdt` | print |
 | `eos/private/eospt_eval.f90::get_T` | print |

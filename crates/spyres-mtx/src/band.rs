@@ -12,8 +12,11 @@
 //!   `row = ldab - 1 - kl`.
 //! - In left band-vector multiplication (`band_multiply_xa`), entry $A_{i,j}$
 //!   is stored in compact upper-aligned layout at `row = ku + i - j`.
-//! - All routines reject non-finite matrix and vector entries (`NaN`, `Inf`)
-//!   with [`MtxError::NonFiniteInput`].
+//! - Banded LU factorization, solve, and condition-number routines (`dgbtrf`,
+//!   `dgbtrs`, `dgbtrs_trans`, `solve_banded`, `rcond_banded`) reject non-finite
+//!   matrix and vector entries (`NaN`, `Inf`) with [`MtxError::NonFiniteInput`],
+//!   whereas `dense_to_band`, `band_to_dense`, and `band_multiply_xa` follow
+//!   IEEE-754 propagation directly.
 
 use crate::MtxError;
 use spyres_utils::is_bad_slice;
@@ -107,13 +110,19 @@ pub fn band_to_dense(
 }
 
 /// Evaluates $b = x^{\top} A = A^{\top} x$ for a compact banded matrix `ab` of
-/// shape `(ldab, n)` (`ldab >= kl + ku + 1`) where $A_{i,j}$ is stored at
-/// `row = ku + i - j` (matching upstream `do_band_multiply_xa`).
+/// shape `(ldab, n)` where $A_{i,j}$ is stored at `row = ku + i - j`
+/// (matching upstream `mtx/private/mtx_support.f90:782-812` and
+/// `mtx/public/mtx_lib.f90:263-285`).
+///
+/// When `n == 0`, returns `Ok(())` without requiring `ldab > 0` or reading `ab`.
+/// When `n > 0`, requires `ldab >= ku + kl.min(n - 1) + 1`, the exact maximum
+/// band row accessed by `ku + i - j` across valid column and row indices.
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if `ldab < kl + ku + 1` or
-/// [`MtxError::DimensionMismatch`] if slice lengths do not match.
+/// Returns [`MtxError::DimensionMismatch`] if `x.len() != n`, `b.len() != n`,
+/// or (when `n > 0`) `ab.len() < ldab * n`, or [`MtxError::InvalidParameter`]
+/// if `n > 0` and `ldab < ku + kl.min(n - 1) + 1` (or band sizes overflow).
 pub fn band_multiply_xa(
     n: usize,
     kl: usize,
@@ -123,22 +132,41 @@ pub fn band_multiply_xa(
     x: &[f64],
     b: &mut [f64],
 ) -> Result<(), MtxError> {
-    if ldab < kl + ku + 1 {
-        return Err(MtxError::InvalidParameter(
-            "ldab must be >= kl + ku + 1 for band_multiply_xa",
+    if x.len() != n || b.len() != n {
+        return Err(MtxError::DimensionMismatch(
+            "slice lengths do not match (ldab, n) for band_multiply_xa",
         ));
     }
-    if ab.len() < ldab * n || x.len() != n || b.len() != n {
+    if n == 0 {
+        return Ok(());
+    }
+    // Upstream `ab(ku + 1 + i - j, j)` (`mtx_support.f90:797,806-810`) peaks at
+    // `j = 1, i = min(n, 1 + kl)`, giving 0-based `row <= ku + kl.min(n - 1)`.
+    let min_ldab = ku
+        .checked_add(kl.min(n - 1))
+        .and_then(|v| v.checked_add(1))
+        .ok_or(MtxError::InvalidParameter(
+            "band dimensions overflow for band_multiply_xa",
+        ))?;
+    if ldab < min_ldab {
+        return Err(MtxError::InvalidParameter(
+            "ldab must be >= ku + kl.min(n - 1) + 1 for band_multiply_xa",
+        ));
+    }
+    let required_ab = ldab.checked_mul(n).ok_or(MtxError::InvalidParameter(
+        "ldab * n overflows for band_multiply_xa",
+    ))?;
+    if ab.len() < required_ab {
         return Err(MtxError::DimensionMismatch(
             "slice lengths do not match (ldab, n) for band_multiply_xa",
         ));
     }
     for j in 0..n {
         let i_min = j.saturating_sub(ku);
-        let i_max = (j + kl).min(n.saturating_sub(1));
+        let i_max = j.saturating_add(kl).min(n - 1);
         let mut sum = 0.0;
         for i in i_min..=i_max {
-            let row = (ku + i) - j;
+            let row = if i >= j { ku + (i - j) } else { ku - (j - i) };
             sum += x[i] * ab[row * n + j];
         }
         b[j] = sum;
@@ -341,8 +369,7 @@ pub fn dgbtrs_trans(
             let bj = b[j];
             for i in 1..=lm {
                 let idx = j + i;
-                b[idx] =
-                    spyres_math::fma(-ab[(diag + i) * n + j], bj, b[idx]);
+                b[idx] = spyres_math::fma(-ab[(diag + i) * n + j], bj, b[idx]);
             }
         }
 

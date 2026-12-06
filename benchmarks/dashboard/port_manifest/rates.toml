@@ -10,7 +10,7 @@ status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/coulomb.rs"]
 notes = "Audited under PR-B (#1198/#1262): 1 full, 0 partial, 0 N/A, 0 unmapped (cc%ye uninitialized upstream; 9 initialized context outputs match 0 ULP)."
 [files.routine_map]
-"do_coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context+coulomb_set_context_full"
+"do_coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context+coulomb_plasma_params_ad"
 
 [[files]]
 upstream_path = "rates/private/eval_coulomb.f90"
@@ -459,10 +459,10 @@ spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.
 routine_map_partial = ["private_load_suzuki_tables"]
 notes = "Audited under PR-B (#1198/#1262): 4 full, 1 partial, 4 N/A, 1 unmapped (private_load_suzuki_tables uses bundled binary cache)."
 [files.routine_map]
-"interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::eval_suzuki_one+try_eval_suzuki_one"
-"interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d+try_bilinear_interp_2d"
+"interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::try_eval_suzuki_one"
+"interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_suzuki_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
-"interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d+try_bilinear_interp_2d"
+"interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "private_load_suzuki_tables" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::parse_builtin"
 
 [[files]]
@@ -488,10 +488,10 @@ spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.
 routine_map_partial = ["interpolate_weaklib_table"]
 notes = "Audited under PR-B (#1198/#1262): 3 full, 1 partial, 3 N/A, 5 unmapped (interpolate_weaklib_table omits weak_bicubic)."
 [files.routine_map]
-"interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::eval_weaklib_one"
-"interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d+try_bilinear_interp_2d"
+"interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::try_eval_weaklib_one"
+"interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
-"interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::bilinear_interp_2d+try_bilinear_interp_2d"
+"interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 
 [[files]]
 upstream_path = "rates/public/rates_def.f90"
@@ -533,7 +533,7 @@ notes = "Audited under PR-B (#1198/#1262): 19 full, 13 partial, 2 N/A, 21 unmapp
 [files.routine_map]
 "add_reaction_for_handle" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
 "add_reaction_from_reaclib" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
-"coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context+coulomb_set_context_full"
+"coulomb_set_context" = "crates/spyres-rates/src/coulomb.rs::coulomb_set_context"
 "eval_FL_epsnuc_3alf" = "crates/spyres-rates/src/pycno.rs::eval_fl_epsnuc_3alf_with_derivs"
 "eval_ecapnuc_rate" = "crates/spyres-rates/src/ecapnuc.rs::eval_ecapnuc_rate"
 "eval_ecapture_reaction_info" = "crates/spyres-rates/src/ecapture.rs::SpecialWeakRates::eval_reaction+eval_ecapture_pair_with_derivs"

@@ -9,6 +9,7 @@
 use numpy::{PyArray2, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use spyres_math::exp10;
 use spyres_neu::{neu_get as rust_neu_get, NeuFlags};
 
 use crate::eval_batch_2d;
@@ -211,9 +212,9 @@ fn neu_get_full_zones<'py>(
         (lts.to_vec(), lrhos.to_vec(), as_.to_vec(), zs.to_vec());
     eval_batch_2d::<30, _>(py, nz, parallel, 64, move |k| {
         match rust_neu_get(
-            None,
+            Some(exp10(ltv[k])),
             Some(ltv[k]),
-            None,
+            Some(exp10(lrv[k])),
             Some(lrv[k]),
             av[k],
             zv[k],

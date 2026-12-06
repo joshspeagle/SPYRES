@@ -22,7 +22,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use spyres_math::{exp10, with_numerics_mode, NumericsMode};
-use spyres_neu::{ifermi12, neu_get, zfermim12, NeuFlags};
+use spyres_neu::{
+    ifermi12, neu_get, zfermim12, NeuError, NeuFlags, NeuResult, LOG10_TMIN_NEU,
+};
 
 fn oracles_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -190,7 +192,10 @@ fn test_all_1080_mesa_26_4_1_neu_oracles_match_to_zero_ulp_in_strict_mode() {
                 panic!("neu_get failed on case {case_id} ({}): {e}", c.label)
             });
 
-            // Also verify `None` linear T/Rho reconstruction matches bit-for-bit.
+            // Upstream #1194 (`mod_neu.f90:240,266`): when `T` is omitted while
+            // `log10_T` is passed, sub-cutoff returns `0.0` before validation
+            // (`:223-228`), whereas above cutoff `:240` sees the `-9d99` dummy
+            // (`T <= 0`) and returns `Err(InvalidInput)`.
             let res_from_logs = neu_get(
                 None,
                 Some(c.log10_t),
@@ -200,10 +205,16 @@ fn test_all_1080_mesa_26_4_1_neu_oracles_match_to_zero_ulp_in_strict_mode() {
                 c.zbar,
                 c.log10_tlim,
                 c.flags,
-            )
-            .expect("neu_get from log10_T/log10_Rho");
-            assert_eq!(res.loss, res_from_logs.loss);
-            assert_eq!(res.sources, res_from_logs.sources);
+            );
+            if c.log10_t <= LOG10_TMIN_NEU {
+                assert_eq!(res_from_logs, Ok(NeuResult::default()));
+            } else {
+                assert!(
+                    matches!(res_from_logs, Err(NeuError::InvalidInput(_))),
+                    "expected InvalidInput (#1194) on case {case_id} ({}), got {res_from_logs:?}",
+                    c.label
+                );
+            }
 
             let mut actual = [0.0_f64; 30];
             actual[..5].copy_from_slice(&res.loss);

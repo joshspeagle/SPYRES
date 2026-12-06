@@ -322,8 +322,8 @@ upstream_lines = 1301
 upstream_sha256 = "06aa29b63e7c193d7238ff47bb0a4a7c4cb6f4f3e0dc036a58fb317a31ebf75e"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/plan.rs"]
-routine_map_partial = ["do_mesh_plan", "do_mesh_plan::okay_to_split1", "do_mesh_plan::pick_new_points", "do_mesh_plan::smooth_new_points", "do_mesh_plan::split1", "pick1_dq", "pick_next_dq", "round_off_xq"]
-notes = "updated for #153: do_mesh_plan, pick_new_points, pick_next_dq, split1, smooth_new_points, and round_off_xq Pass 2 demoted do_mesh_plan::split1 to partial (#1177)."
+routine_map_partial = ["do_mesh_plan", "do_mesh_plan::okay_to_split1", "do_mesh_plan::pick_new_points", "do_mesh_plan::smooth_new_points", "pick1_dq", "pick_next_dq", "round_off_xq"]
+notes = "updated for #153 and #1177 (do_mesh_plan::split1 parity verified against libstar.a hex oracle)"
 [files.routine_map]
 "do_mesh_plan" = "crates/spyres-star/src/mesh/plan.rs::do_mesh_plan+do_mesh_plan_with_xa"
 "do_mesh_plan::is_convective_boundary" = "crates/spyres-star/src/mesh/plan.rs::PlanCtx::is_convective_boundary"

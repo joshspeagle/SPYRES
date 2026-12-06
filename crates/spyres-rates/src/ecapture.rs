@@ -358,7 +358,15 @@ fn eval_ecapture_pair_standalone(
     let (_, _, _, _, _, q_tot) = tables.pair_data(lhs_name, rhs_name)?;
     let temp = t9 * 1.0e9;
     let den = ye_rho / (zbar / abar);
-    let cc = coulomb_set_context(temp, den, zbar, abar);
+    let cc = coulomb_set_context(
+        temp,
+        den,
+        spyres_math::log10(temp),
+        spyres_math::log10(den),
+        zbar,
+        abar,
+        0.0,
+    );
     let ev = eval_ecapture_reaction(
         tables,
         which_mui,

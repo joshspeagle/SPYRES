@@ -534,14 +534,15 @@ pub fn compute_rev_ratio_coeff1(
     w_out: &[f64],
     spin_out: &[f64],
 ) -> f64 {
-    let fac =
-        spyres_math::pow(1.0e9 * BOLTZM / (2.0 * PI * HBAR * HBAR * AVO), 1.5)
-            / AVO;
+    let fac = spyres_math::pow_strict(
+        1.0e9 * BOLTZM / (2.0 * PI * HBAR * HBAR * AVO),
+        1.5,
+    ) / AVO;
     let g_in: f64 = spin_in.iter().map(|&s| 2.0 * s + 1.0).product();
     let g_out: f64 = spin_out.iter().map(|&s| 2.0 * s + 1.0).product();
     let m_in: f64 = w_in.iter().copied().product();
     let m_out: f64 = w_out.iter().copied().product();
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let inv_exp = (w_in.len() as i32) - (w_out.len() as i32);
-    compute_rev_ratio_c1_with_fac(m_in, g_in, m_out, g_out, inv_exp, fac, false)
+    compute_rev_ratio_c1_with_fac(m_in, g_in, m_out, g_out, inv_exp, fac, true)
 }

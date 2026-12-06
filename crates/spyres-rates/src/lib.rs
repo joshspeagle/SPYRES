@@ -53,9 +53,9 @@ pub mod user_tables;
 pub mod weak;
 
 pub use coulomb::{
-    coulomb_set_context, coulomb_set_context_full, do_mui_coulomb,
-    do_vs_coulomb, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
-    eval_vs_coulomb, eval_vs_coulomb_with_derivs, CoulombInfo,
+    coulomb_set_context, do_mui_coulomb, do_vs_coulomb, eval_mui_coulomb,
+    eval_mui_coulomb_with_derivs, eval_vs_coulomb, eval_vs_coulomb_with_derivs,
+    CoulombInfo,
 };
 pub use ecapnuc::eval_ecapnuc_rate;
 pub use ecapture::{
@@ -85,8 +85,8 @@ pub use types::{
     NUM_PREDEFINED_REACTIONS,
 };
 pub use weak::{
-    bilinear_interp_2d, eval_suzuki_one, eval_weak_reaction_pair,
-    eval_weak_reaction_with_table, eval_weaklib_one, try_bilinear_interp_2d,
-    try_eval_suzuki_one, try_eval_weak_reaction_with_table,
+    eval_weak_reaction_pair, eval_weak_reaction_pair_ierr,
+    try_bilinear_interp_2d, try_eval_suzuki_one,
+    try_eval_weak_reaction_with_table, try_eval_weak_reaction_with_table_ierr,
     try_eval_weaklib_one,
 };

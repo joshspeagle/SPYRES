@@ -500,8 +500,7 @@ upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["kiner"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine mapped as partial (`kiner.n.d.f:1-85`; delegates to partial gensr::{vinta,lir} and diverges on nn=1/iekinr=1 and non-monotonic x early return, #1175)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). 1/1 routine ported (`kiner.n.d.f:1-85`). Returns `Err(AdiplsError::InvalidModel)` per DECISIONS #43 (#1191, #1175) when `vinta_checked` hits an early exit (`common/worksp/` stale `wrk(2, nn)`) or `iekinr == 1` gets `lir` `inter < 0` (unset `SAVE yi(1:2)`)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 

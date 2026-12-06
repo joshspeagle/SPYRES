@@ -28,7 +28,16 @@ fn locate_cms_axis(
     delta: f64,
     num_pts: usize,
 ) -> (usize, f64, f64, f64) {
-    let idx_raw = ((val_in - min_val) / delta + 0.0001) as isize + 1;
+    let pos = (val_in - min_val) / delta + 0.0001;
+    if !pos.is_finite()
+        || pos < f64::from(i32::MIN)
+        || pos >= f64::from(i32::MAX)
+    {
+        let v0 = min_val;
+        let v1 = v0 + delta;
+        return (1, v0, v0, v1);
+    }
+    let idx_raw = (pos as isize) + 1;
     if idx_raw < 1 {
         let v0 = min_val;
         let v1 = v0 + delta;
@@ -164,8 +173,7 @@ pub fn include_cms_radiation(
     let eta = unpack(I_ETA);
 
     let pgas = ln_pgas.exp();
-    let t2 = t * t;
-    let prad = (ONE_THIRD * CRAD) * (t2 * t2);
+    let prad = (ONE_THIRD * CRAD) * t.pow4();
     let p = pgas + prad;
     ln_e = (ln_e.exp() + 3.0 * prad / rho).ln();
     ln_s = (ln_s.exp() + 4.0 * prad / (rho * t)).ln();
