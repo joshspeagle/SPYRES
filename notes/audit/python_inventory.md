@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1607** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1608** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,10 +39,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 19 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
-| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 715 | 8 |
+| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 716 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1607** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1608** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1607)
+## Public Rust Items With No Python Access (1608)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1754,13 +1754,14 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:134` | `fn` | `restore_from_old` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:294` | `fn` | `star_evolve_step_with_extras` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:331` | `fn` | `star_evolve_step_part1` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:647` | `fn` | `star_evolve_step_part2` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:881` | `fn` | `star_pick_next_timestep_after_step` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:942` | `fn` | `star_finalize_terminated_step` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2470` | `fn` | `do_step_part1_set_qs_m_and_dm` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2490` | `fn` | `restore_prev_mesh_dq_on_retry` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2515` | `fn` | `do_step_part1_rotation` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2850` | `fn` | `set_age` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:642` | `fn` | `star_evolve_step_part2` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:876` | `fn` | `star_pick_next_timestep_after_step` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:937` | `fn` | `star_finalize_terminated_step` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2455` | `fn` | `do_step_part1_set_qs_m_and_dm` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2475` | `fn` | `restore_prev_mesh_dq_on_retry` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2492` | `fn` | `sync_snapshot_step_generation` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2583` | `fn` | `do_step_part1_rotation` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2918` | `fn` | `set_age` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/struct_burn_mix.rs:71` | `fn` | `op_split_burn_zones` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:26` | `enum` | `LimitCheckOutcome` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:1388` | `fn` | `do_check_limits` | `rust-only` |
