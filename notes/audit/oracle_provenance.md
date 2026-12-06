@@ -6,12 +6,12 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 772 |
-| Claims verified | 744 |
-| Routines claimed | 603 |
-| Routines verified exact (0 ULP) | 482 |
+| Claims (test, reference, routine) | 821 |
+| Claims verified | 793 |
+| Routines claimed | 651 |
+| Routines verified exact (0 ULP) | 531 |
 | Routines verified at print precision only | 111 |
-| Routines not counted | 10 |
+| Routines not counted | 9 |
 | Not counted only because of `scope` or `precision` | 2 |
 
 ## Routines claimed but not counted
@@ -26,7 +26,6 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `interp_2d/private/bicub_db.f::zonfind_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_rgbi3p_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
 | `interp_2d/public/interp_2d_lib_db.f90::interp_rgsf3p_db` | `crates/spyres-interp2d/tests/interp2d/interp2d_zonfind_oracles.rs` | `benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv` | `origin`: 'benchmarks/fortran_mesa/interp2d_zonfind_oracles/mesa_26_4_1_interp2d_zonfind_oracles.tsv' has no MESA 26.4.1 version header |
-| `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | `crates/spyres-star/tests/micro/equ_he3_parity.rs` | `mesa_stepdumps:mesa_stepdumps/star/1.3M_ms_high_Z.stepdump` | `consts`: embedded values need a committed repository reference, not a bundle member |
 | `star/private/rsp_lina.f90::do_LINA` | `crates/spyres-star/tests/rsp/rsp_parity.rs` | `tests/fixtures/golden/rsp/lina_26_4_1.tsv` | `scope`: no #[test] function reaches both a call to ['do_lina'] and the reference data |
 
 ## Verified routines
@@ -484,9 +483,52 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `rates/public/rates_lib.f90::screen_set_context` | exact |
 | `rates/public/rates_lib.f90::screening_option` | exact |
 | `star/private/diffusion_support.f90::get_matrix_coeffs` | exact |
+| `star/private/eps_grav.f90::do_lnS_eps_grav` | exact |
+| `star/private/eps_grav.f90::do_std_eps_grav` | exact |
+| `star/private/eps_grav.f90::eval1_eps_grav_and_partials` | exact |
+| `star/private/eps_grav.f90::eval_eps_grav_and_partials` | exact |
+| `star/private/eps_grav.f90::eval_eps_grav_composition` | exact |
+| `star/private/eps_grav.f90::zero_eps_grav_and_partials` | exact |
 | `star/private/eps_mdot.f90::calculate_eps_mdot` | exact |
+| `star/private/hydro_alpha_rti_eqns.f90::do1_dalpha_RTI_dt_eqn` | exact |
+| `star/private/hydro_chem_eqns.f90::do1_chem_eqns` | exact |
+| `star/private/hydro_chem_eqns.f90::do_chem_eqns` | exact |
+| `star/private/hydro_energy.f90::do1_energy_eqn` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::init` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::setup_RTI_diffusion` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::setup_dL_dm` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::setup_d_turbulent_energy_dt` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::setup_de_dt_and_friends` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::setup_eps_grav` | exact |
+| `star/private/hydro_energy.f90::get1_energy_eqn::unpack_res18` | exact |
+| `star/private/hydro_eqns.f90::PT_eqns_surf` | exact |
+| `star/private/hydro_eqns.f90::PT_eqns_surf::get_PT_bc_ad` | exact |
+| `star/private/hydro_eqns.f90::PT_eqns_surf::set_Psurf_BC` | exact |
+| `star/private/hydro_eqns.f90::PT_eqns_surf::set_Tsurf_BC` | exact |
+| `star/private/hydro_eqns.f90::do1_density_eqn` | exact |
+| `star/private/hydro_eqns.f90::eval_equ_for_solver` | exact |
+| `star/private/hydro_momentum.f90::do1_radius_eqn` | exact |
+| `star/private/hydro_momentum.f90::expected_non_HSE_term` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::init` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::setup_HSE` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::setup_RTI_terms` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::setup_d_mlt_Pturb` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::setup_non_HSE` | exact |
+| `star/private/hydro_momentum.f90::get1_momentum_eqn::unpack_res18` | exact |
+| `star/private/hydro_riemann.f90::do1_dudt_eqn::setup_diffusion_source` | exact |
+| `star/private/hydro_riemann.f90::do1_dudt_eqn::setup_gravity_source` | exact |
+| `star/private/hydro_riemann.f90::do1_dudt_eqn::setup_momentum_flux` | exact |
+| `star/private/hydro_riemann.f90::do1_uface_and_Pface` | exact |
+| `star/private/hydro_riemann.f90::do_uface_and_Pface` | exact |
+| `star/private/hydro_riemann.f90::get_G` | exact |
+| `star/private/hydro_temperature.f90::do1_dlnT_dm_eqn` | exact |
+| `star/private/hydro_temperature.f90::do1_gradT_eqn` | exact |
+| `star/private/hydro_temperature.f90::eval_dlnPdm_qhse` | exact |
+| `star/private/hydro_temperature.f90::set_RSP_Lsurf_BC` | exact |
 | `star/private/init_model.f90::get_zams_model` | exact |
 | `star/private/mesh_plan.f90::do_mesh_plan` | exact |
+| `star/private/mix_info.f90::set_RTI_mixing_info` | exact |
+| `star/private/mix_info.f90::set_dPdr_dRhodr_info` | exact |
 | `star/private/mix_info.f90::update_rotation_mixing_info` | exact |
 | `star/private/neu.f90::do_neu_for_cell` | exact |
 | `star/private/overshoot_utils.f90::eval_conv_bdy_Hp` | exact |
@@ -502,10 +544,16 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/solver_support.f90::set_solver_vars` | exact |
 | `star/private/solver_support.f90::set_vars_for_solver` | exact |
 | `star/private/solver_support.f90::set_vars_for_solver::set1` | exact |
+| `star/private/solver_support.f90::set_xscale_info` | exact |
 | `star/private/star_bcyclic.f90::bcyclic_factor` | exact |
 | `star/private/star_bcyclic.f90::bcyclic_solve` | exact |
 | `star/private/star_bcyclic.f90::dense_solve1` | exact |
+| `star/private/star_utils.f90::calc_Ptot_ad_tw` | exact |
+| `star/private/star_utils.f90::set_energy_eqn_scal` | exact |
 | `star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV` | exact |
+| `star/private/tdc_hydro.f90::compute_tdc_Eq_div_w_face` | exact |
+| `star/private/tdc_hydro.f90::compute_tdc_Uq_dm_cell` | exact |
+| `star/private/tdc_hydro.f90::compute_tdc_Uq_face` | exact |
 | `star/private/winds.f90::do_set_mdot` | exact |
 | `star/private/winds.f90::eval_rlo_wind` | exact |
 | `star/private/winds.f90::eval_super_eddington_wind` | exact |

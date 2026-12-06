@@ -226,13 +226,10 @@ fn test_do1_radius_eqn_force_zero_v_checks_u_flag_before_v_flag() {
     let mut sys = new_sys(&m);
     do1_radius_eqn(&m, 0, &mut sys).expect("do1_radius_eqn");
     let i_equ = m.layout.i_dlnr_dt.expect("i_dlnr_dt");
-    assert_close(
-        "force_zero_v checks u_flag before v_flag",
-        sys.equ[i_equ],
-        m.u[0] / m.aux.csound_start[0],
-        1.0e-15,
-        0.0,
-    );
+    // Upstream `hydro_momentum.f90:565-575` calls `save_eqn_residual_info`
+    // and returns before writing `s% equ` (`#1258`), so `equ` remains zero
+    // while `d_vel = 1 / csound_start` populates the Jacobian.
+    assert_eq!(sys.equ[i_equ].to_bits(), 0.0_f64.to_bits());
     let j_vel = m.layout.i_v.or(m.layout.i_u).expect("velocity col");
     assert_close(
         "force_zero_v d_vel",

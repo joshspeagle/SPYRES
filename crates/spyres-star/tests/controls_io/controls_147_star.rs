@@ -983,15 +983,18 @@ fn test_147_max_dt_yrs_for_velocity_logt_lower_bound_behavior() {
     let nvar = model.layout.nvar(true);
     let x_scale = vec![1.0; model.nz * nvar];
 
-    // 1. `dt = 0.05 yr < max_dt_yrs = 0.1 yr` -> `force_zero_v` enforces `v00 / csound_start`.
+    // 1. `dt = 0.05 yr < max_dt_yrs = 0.1 yr` -> `force_zero_v` populates `v00 / csound_start`
+    //    partials while leaving `equ` zeroed per upstream `#1258`.
     model.dt = 0.05 * SECYER;
+    let iv = model.layout.i_v.expect("i_v");
     let mut sys_small = HenyeySystem::new(model.nz, nvar, x_scale.clone());
     do1_radius_eqn(&model, 0, &mut sys_small).expect("do1_radius_eqn");
-    let expected_zero = model.v[0] / model.aux.csound_start[0];
+    assert_eq!(sys_small.equ[i_dlnr].to_bits(), 0.0_f64.to_bits());
+    let expected_dv = 1.0 / model.aux.csound_start[0];
     assert!(
-        (sys_small.equ[i_dlnr] - expected_zero).abs() < 1.0e-12,
-        "got {:.12e} vs {expected_zero:.12e}",
-        sys_small.equ[i_dlnr]
+        (sys_small.dblk[i_dlnr * nvar + iv] - expected_dv).abs() < 1.0e-18,
+        "got {:.12e} vs {expected_dv:.12e}",
+        sys_small.dblk[i_dlnr * nvar + iv]
     );
 
     // 2. `dt = 0.20 yr >= max_dt_yrs = 0.1 yr` -> normal radius-velocity equation.
@@ -1006,7 +1009,7 @@ fn test_147_max_dt_yrs_for_velocity_logt_lower_bound_behavior() {
         "got {:.12e} vs {expected_normal:.12e}",
         sys_large.equ[i_dlnr]
     );
-    assert!((sys_large.equ[i_dlnr] - expected_zero).abs() > 1.0e-6);
+    assert!(sys_large.equ[i_dlnr].abs() > 1.0e-6);
 
     let photo = write_photo_bytes(&model);
     let reloaded = load_photo_bytes(&photo).expect("load photo");

@@ -61,6 +61,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         "chem/public/chem_lib.f90",
         "star/private/diffusion.f90",
         "star/private/diffusion_support.f90",
+        "star/private/hydro_alpha_rti_eqns.f90",
         "star/private/paquette_coeffs.f90",
         "star/private/phase_separation.f90",
         "star/private/solve_omega_mix.f90",
