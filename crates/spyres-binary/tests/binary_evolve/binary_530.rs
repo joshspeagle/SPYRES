@@ -489,8 +489,8 @@ fn coupled_binary_steps_preserve_star_mdot_controls_and_track_mstar_dot_old() {
         );
         assert_eq!(
             bin.donor.aux.step_hist.mstar_dot_old.to_bits(),
-            bin.donor.mstar_dot.to_bits(),
-            "step {step}: accepted donor mstar_dot_old must advance to current mstar_dot"
+            prev_donor_mdot.to_bits(),
+            "step {step}: accepted donor mstar_dot_old keeps step-start value until next new_generation (evolve_support.f90:100)"
         );
         assert_eq!(
             bin.last_mdot.component_mdot[0].to_bits(),
@@ -510,8 +510,8 @@ fn coupled_binary_steps_preserve_star_mdot_controls_and_track_mstar_dot_old() {
         );
         assert_eq!(
             acc.aux.step_hist.mstar_dot_old.to_bits(),
-            acc.mstar_dot.to_bits(),
-            "step {step}: accepted accretor mstar_dot_old must advance to current mstar_dot"
+            prev_accretor_mdot.to_bits(),
+            "step {step}: accepted accretor mstar_dot_old keeps step-start value until next new_generation (evolve_support.f90:100)"
         );
         assert_eq!(
             bin.last_mdot.component_mdot[1].to_bits(),

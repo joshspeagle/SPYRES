@@ -15,7 +15,8 @@ use crate::step::extras::{
 use crate::step::retry_timestep::StarTimestepsResult;
 use crate::step::timestep::B_TLIM_COMP;
 use crate::step::trial::{
-    combine_worst_result, SavedAccretorTrial, SingleTrialOutcome, TrialDecision,
+    combine_worst_result, SavedAccretorTrial, SingleTrialOutcome, StepGenSnaps,
+    TrialDecision,
 };
 use crate::system::rlof::{
     blend_explicit_mdot, eval_scheme_explicit_mdot_with_steps,
@@ -455,12 +456,22 @@ impl BinarySystem {
                         };
                     }
                     let attempt_first_try = first_try && redo_idx == 0;
+                    let gen_snaps = if attempt_first_try {
+                        Some(StepGenSnaps {
+                            pre_mesh: pre_mesh_snap.as_mut(),
+                            post_mesh: post_mesh_snap.as_mut(),
+                            trial: None,
+                        })
+                    } else {
+                        None
+                    };
                     match self.run_single_trial(
                         explicit_trial_mdot,
                         dt_try,
                         attempt_first_try,
                         extras,
                         None,
+                        gen_snaps,
                     ) {
                         Ok(SingleTrialOutcome::Completed {
                             dt_used,
@@ -836,6 +847,15 @@ impl BinarySystem {
                 }
                 self.counters.num_implicit_trials += 1;
                 let attempt_first_try = first_try && try_idx == 1;
+                let gen_snaps = if attempt_first_try {
+                    Some(StepGenSnaps {
+                        pre_mesh: pre_mesh_snap.as_mut(),
+                        post_mesh: post_mesh_snap.as_mut(),
+                        trial: Some(&mut trial_snap),
+                    })
+                } else {
+                    None
+                };
                 let (dt_used, ts_ctrl, donor_conv, acc_conv, new_saved_acc) =
                     match self.run_single_trial(
                         trial_mdot,
@@ -847,6 +867,7 @@ impl BinarySystem {
                         } else {
                             None
                         },
+                        gen_snaps,
                     ) {
                         Ok(SingleTrialOutcome::Completed {
                             dt_used,

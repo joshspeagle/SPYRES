@@ -256,3 +256,81 @@ fn test_explicit_mdot_requires_and_reads_cached_photosphere() {
     .expect("explicit mdot ignores uncached live photosphere change");
     assert_eq!(mdot_after.to_bits(), mdot_before.to_bits());
 }
+
+#[test]
+fn test_binary_step2_redo_and_retry_preserve_dt_old_and_model_number() {
+    struct Step2GenCheckExtras {
+        calls: usize,
+        expected_dt_old: f64,
+        seen_donor_models: Vec<usize>,
+        seen_dt_olds: Vec<u64>,
+    }
+
+    impl BinaryExtras for Step2GenCheckExtras {
+        fn check_model(
+            &mut self,
+            bin: &mut BinarySystem,
+        ) -> BinaryExtrasAction {
+            self.calls += 1;
+            self.seen_donor_models.push(bin.donor.model_number);
+            self.seen_dt_olds.push(bin.donor.dt_old.to_bits());
+            assert_eq!(bin.donor.model_number, 2);
+            assert_eq!(
+                bin.donor.dt_old.to_bits(),
+                self.expected_dt_old.to_bits(),
+                "dt_old must keep step 1 dt across first_try, redo, and retry"
+            );
+            match self.calls {
+                1 => BinaryExtrasAction::Redo,
+                2 => BinaryExtrasAction::Retry,
+                _ => BinaryExtrasAction::KeepGoing,
+            }
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    spyres_star::io::report::set_phot_info(&mut donor);
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        mdot_scheme: String::from("roche_lobe"),
+        max_tries_to_achieve: 4,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("detached point-mass binary");
+    let dt1 = 1.0e5;
+    let _ = sys.try_step(dt1).expect("step 1");
+    assert_eq!(sys.donor.model_number, 1);
+    assert_eq!(sys.donor.dt.to_bits(), dt1.to_bits());
+
+    let dt2 = 2.0e5;
+    let mut extras = Step2GenCheckExtras {
+        calls: 0,
+        expected_dt_old: dt1,
+        seen_donor_models: Vec::new(),
+        seen_dt_olds: Vec::new(),
+    };
+    let _ = sys
+        .try_step_with_extras(dt2, &mut extras)
+        .expect("step 2 succeeds across redo and outer retry");
+    assert_eq!(extras.calls, 3);
+    assert_eq!(extras.seen_donor_models, vec![2, 2, 2]);
+    assert_eq!(extras.seen_dt_olds, vec![dt1.to_bits(); 3]);
+    assert_eq!(sys.donor.model_number, 2);
+    assert_eq!(sys.donor.model_number_old, 1);
+    assert!(sys.donor.dt > 0.0 && sys.donor.dt < dt2);
+    // Upstream sets `dt_old = dt` only in `new_generation` (`star/private/evolve_support.f90:83`),
+    // so accepted Step 2 keeps `dt_old == dt1` until Step 3 begins.
+    assert_eq!(sys.donor.dt_old.to_bits(), dt1.to_bits());
+}
