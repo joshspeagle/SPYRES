@@ -395,15 +395,13 @@ fn fit_bicubic_with_bc(
         KapSplineBc::NotAKnot => {
             for j_t in 0..ny {
                 for i_r in 0..nx {
-                    let v = raw_vals[j_t * nx + i_r];
-                    coeffs[i_r * ny + j_t][0] =
-                        if v.is_finite() { v } else { 0.0 };
+                    coeffs[i_r * ny + j_t][0] = raw_vals[j_t * nx + i_r];
                 }
             }
         }
         KapSplineBc::ZeroFirstDeriv => {
             for (dst, &v) in coeffs.iter_mut().zip(raw_vals.iter()) {
-                dst[0] = if v.is_finite() { v } else { 0.0 };
+                dst[0] = v;
             }
         }
     }
@@ -438,12 +436,5 @@ fn fit_bicubic_with_bc(
         }
     }
 
-    for node in &mut coeffs {
-        for v in node {
-            if !v.is_finite() {
-                *v = 0.0;
-            }
-        }
-    }
     Ok((coeffs, ili_x, ili_y))
 }

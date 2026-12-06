@@ -30,6 +30,8 @@ def _validate_bc_slice(
     code: int,
     expected_len: int,
     name: str,
+    *,
+    check_finite: bool = True,
 ) -> np.ndarray:
     """Validates and normalizes a 1D boundary-condition array.
 
@@ -38,6 +40,7 @@ def _validate_bc_slice(
         code: Boundary condition integer code in ``-1..=7``.
         expected_len: Required length along the transverse grid axis.
         name: Parameter name for error reporting.
+        check_finite: Whether to reject non-finite boundary entries.
 
     Returns:
         1D ``float64`` NumPy array of shape ``(expected_len,)``.
@@ -52,7 +55,7 @@ def _validate_bc_slice(
             f"{name} must have shape ({expected_len},) when provided or "
             f"when boundary code is {code}."
         )
-    if not np.all(np.isfinite(arr)):
+    if check_finite and not np.all(np.isfinite(arr)):
         raise ValueError(f"{name} must contain only finite float64 values.")
     return arr
 
@@ -107,15 +110,33 @@ def interp_mkbicub_db(
     nx, ny = x_arr.size, y_arr.size
     if nx < 4 or ny < 4:
         raise ValueError("2D bicubic spline requires nx >= 4 and ny >= 4.")
-    z_arr = spline1d.reshape_grid_2d(z, nx, ny, "z")
+    if resolved == "rust":
+        z_raw = np.asarray(z, dtype=np.float64)
+        if z_raw.shape not in ((nx, ny), (nx * ny,)):
+            raise ValueError(
+                f"z must have shape ({nx}, {ny}) or ({nx * ny},), "
+                f"got {z_raw.shape}."
+            )
+        z_arr = z_raw.reshape(nx, ny)
+    else:
+        z_arr = spline1d.reshape_grid_2d(z, nx, ny, "z")
 
     ilinx = splinck_db(x_arr, 1.0e-3, "x")
     iliny = splinck_db(y_arr, 1.0e-3, "y")
 
-    bc_x0 = _validate_bc_slice(bcxmin, int(ibcxmin), ny, "bcxmin")
-    bc_x1 = _validate_bc_slice(bcxmax, int(ibcxmax), ny, "bcxmax")
-    bc_y0 = _validate_bc_slice(bcymin, int(ibcymin), nx, "bcymin")
-    bc_y1 = _validate_bc_slice(bcymax, int(ibcymax), nx, "bcymax")
+    check_bc_finite = resolved != "rust"
+    bc_x0 = _validate_bc_slice(
+        bcxmin, int(ibcxmin), ny, "bcxmin", check_finite=check_bc_finite
+    )
+    bc_x1 = _validate_bc_slice(
+        bcxmax, int(ibcxmax), ny, "bcxmax", check_finite=check_bc_finite
+    )
+    bc_y0 = _validate_bc_slice(
+        bcymin, int(ibcymin), nx, "bcymin", check_finite=check_bc_finite
+    )
+    bc_y1 = _validate_bc_slice(
+        bcymax, int(ibcymax), nx, "bcymax", check_finite=check_bc_finite
+    )
 
     if resolved == "rust":
         return _rust.interp_mkbicub_db(

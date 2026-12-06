@@ -71,8 +71,10 @@ pub fn splinck_db(
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `x.len() < 4`, lengths mismatch, `x` is not
-/// strictly ascending, or boundary conditions are invalid.
+/// Returns [`Interp2dError`] if `x.len() < 4`, lengths mismatch, `x` is
+/// non-finite or non-ascending (`splinck_db`), or boundary conditions are
+/// invalid. Non-finite `y`, `bcxmin`, and `bcxmax` propagate in IEEE-754
+/// arithmetic matching upstream `mkspline_db` (`interp_2d/private/bicub_db.f:2918-3056`, `#1211`).
 pub fn mkspline_db(
     x: &[f64],
     y: &[f64],
@@ -94,9 +96,6 @@ pub fn mkspline_db(
             min_points: 4,
             actual: n,
         });
-    }
-    if y.iter().any(|&v| is_bad(v)) || is_bad(bcxmin) || is_bad(bcxmax) {
-        return Err(Interp2dError::NonFiniteInput);
     }
     if ibcxmin != BicubicBc::Periodic && ibcxmax == BicubicBc::Periodic {
         return Err(Interp2dError::InvalidBoundaryCondition(-1));

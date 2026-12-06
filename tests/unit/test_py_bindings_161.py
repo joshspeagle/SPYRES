@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from spyres import _rust
+from spyres import _rust, interp_2d
 
 _D_10PC_CM = 3.0857e19
 _AVO = 6.02214076e23
@@ -67,6 +67,26 @@ def test_interp_evbicub_batch_nonuniform_consistency_and_guards() -> None:
     bad_c[0] = math.nan
     with pytest.raises(ValueError, match="non-finite"):
         _rust.interp_evbicub_batch(xq[:1], yq[:1], x, y, bad_c, False)
+
+    # Non-finite data/boundary slices propagate via IEEE-754 (#1211),
+    # while non-finite grid axes keep ValueError (#43, #1212).
+    z_nan = z.copy()
+    z_nan[2, 1] = math.nan
+    c_nan_r, _, _ = _rust.interp_mkbicub_db(
+        x, y, z_nan.ravel(), 0, empty, 0, empty, 0, empty, 0, empty
+    )
+    assert np.isnan(c_nan_r[2, 1, 0])
+    assert np.isnan(c_nan_r[0, 0, 3])
+    c_nan_py, _, _ = interp_2d.interp_mkbicub_db(x, y, z_nan, backend="rust")
+    assert np.isnan(c_nan_py[2, 1, 0])
+    bad_x = x.copy()
+    bad_x[1] = math.nan
+    with pytest.raises(ValueError):
+        _rust.interp_mkbicub_db(
+            bad_x, y, z.ravel(), 0, empty, 0, empty, 0, empty, 0, empty
+        )
+    with pytest.raises(ValueError):
+        interp_2d.interp_mkbicub_db(bad_x, y, z, backend="rust")
 
 
 def test_chem_boundary_length_and_finiteness_guards() -> None:

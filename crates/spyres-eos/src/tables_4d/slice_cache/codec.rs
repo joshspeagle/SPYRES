@@ -425,13 +425,8 @@ pub(crate) fn decode_cms_slice_bytes(
         .iter()
         .map(decode_dt_vertex)
         .collect();
-    validate_dense_vertices(
-        "decode_cms_slice_bytes",
-        table_label,
-        num_log_ts,
-        num_log_rhos,
-        &dense,
-    )?;
+    // Upstream `eoscms_eval.f90:685-697` does not apply `Check_XEoS_Interpolation_Data`
+    // to CMS splines, so `FMCMS001` caches preserve non-finite payload entries (`#1195`).
     Ok(CmsXTable {
         version,
         x,

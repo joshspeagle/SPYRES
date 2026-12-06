@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
+use spyres_math::str_to_double;
 use spyres_utils::is_bad;
 use spyres_utils::sha256::Sha256Hasher;
 
@@ -76,7 +77,7 @@ fn parse_ion_header_line(
             .map_err(|_| err(format!("negative header field {label}")))
     };
     let real = |idx: usize, label: &str| -> Result<f64, IonError> {
-        let val = hdr[idx].parse::<f64>().map_err(|e| {
+        let val = str_to_double(hdr[idx]).map_err(|e| {
             err(format!("invalid header field {label} '{}': {e}", hdr[idx]))
         })?;
         if is_bad(val) {
@@ -286,11 +287,12 @@ pub(crate) fn ion_table_filename(
 /// `Make_ion_Interpolation_Data`).
 ///
 /// Uses the grid of the already validated reference header `grid`, parses
-/// all `nq * nt` rows across the 28 output channels (rejecting non-finite
-/// raw inputs loudly), fits a 2D not-a-knot bicubic spline to each channel
-/// via [`interp_mkbicub_db`], and replaces non-finite fitted spline
-/// coefficients with `0.0` matching upstream `Check_ion_Interpolation_Data`
-/// (`ionization/private/ion_tables_load.f90:362-382`).
+/// all `nq * nt` rows across the 28 output channels (accepting IEEE
+/// non-finite raw ASCII tokens as Fortran `IOSTAT = 0` per
+/// `Load1_ion_Table`), fits a 2D not-a-knot bicubic spline to each channel via
+/// [`interp_mkbicub_db`], and replaces non-finite fitted
+/// spline coefficients with `0.0` matching upstream
+/// `Check_ion_Interpolation_Data` (`ionization/private/ion_tables_load.f90:362-382`).
 ///
 /// # Errors
 /// Returns [`IonError`] if the file cannot be read, is truncated, or fails
@@ -324,7 +326,7 @@ pub(crate) fn parse_ion_ascii_table(
                         path: path.display().to_string(),
                         detail: format!("short row at iQ={iq}, jT={jt}"),
                     })?;
-                let parsed = val_str.parse::<f64>().map_err(|e| {
+                let parsed = str_to_double(val_str).map_err(|e| {
                     IonError::TableParse {
                         path: path.display().to_string(),
                         detail: format!(
@@ -332,14 +334,6 @@ pub(crate) fn parse_ion_ascii_table(
                         ),
                     }
                 })?;
-                if is_bad(parsed) {
-                    return Err(IonError::TableParse {
-                        path: path.display().to_string(),
-                        detail: format!(
-                            "non-finite value ({parsed}) var={v} at iQ={iq}, jT={jt}"
-                        ),
-                    });
-                }
                 ch[iq * nt + jt] = parsed;
             }
         }

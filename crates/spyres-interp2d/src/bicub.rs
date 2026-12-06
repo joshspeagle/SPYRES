@@ -21,7 +21,6 @@ pub use crate::bicub_eval::{
 };
 use crate::spline1d::{mkspline_db, splinck_db};
 use crate::{BicubicBc, Interp2dError};
-use spyres_utils::is_bad;
 
 /// Validates that a boundary-condition slice `bc` has length `expected` when
 /// `code` is [`BicubicBc::FirstDeriv`] or [`BicubicBc::SecondDeriv`].
@@ -35,9 +34,6 @@ fn validate_bc_len(
     bc: &[f64],
     expected: usize,
 ) -> Result<(), Interp2dError> {
-    if bc.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
-    }
     let requires_bc =
         matches!(code, BicubicBc::FirstDeriv | BicubicBc::SecondDeriv);
     if (requires_bc || !bc.is_empty()) && bc.len() != expected {
@@ -69,9 +65,11 @@ fn validate_bc_len(
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if grid dimensions are `< 4`, non-ascending,
-/// mismatched with `z` or boundary condition slices, or contain non-finite
-/// values.
+/// Returns [`Interp2dError`] if grid dimensions are `< 4`, `x`/`y` grid
+/// coordinates contain non-finite or non-ascending values (`splinck_db`), or
+/// `z`/boundary condition slices have mismatched lengths. Non-finite entries in
+/// `z` and boundary condition slices propagate in IEEE-754 arithmetic matching
+/// upstream `do_mkbicub_db` (`interp_2d/private/bicub_db.f:2620-2916`, `#1211`).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn interp_mkbicub_db(
     x: &[f64],
@@ -106,9 +104,6 @@ pub fn interp_mkbicub_db(
             expected: nx * ny,
             actual: z.len(),
         });
-    }
-    if z.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
     }
     validate_bc_len(ibcxmin, bcxmin, ny)?;
     validate_bc_len(ibcxmax, bcxmax, ny)?;

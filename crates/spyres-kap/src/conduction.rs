@@ -9,7 +9,7 @@ use crate::spline::{do_kap_interpolations, fit_bicubic_zero_first_deriv};
 use crate::types::{KapConfig, KapError};
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_const::{BOLTZ_SIGMA, ILN10};
-use spyres_math::exp10;
+use spyres_math::{exp10, str_to_double};
 use std::sync::OnceLock;
 
 const NUM_LOG_RHOS: usize = 71;
@@ -54,11 +54,10 @@ fn init_potekhin() -> Result<PotekhinTable, KapError> {
     let mut f_ary = Vec::with_capacity(NUM_LOG_ZS);
 
     let parse_tok = |tok: Option<&str>, label: &str| -> Result<f64, KapError> {
-        tok.ok_or_else(|| {
+        let raw = tok.ok_or_else(|| {
             KapError::TableIo(format!("missing {label} in condtabl.data"))
-        })?
-        .parse()
-        .map_err(|e| {
+        })?;
+        str_to_double(raw).map_err(|e| {
             KapError::TableIo(format!("invalid {label} in condtabl.data: {e}"))
         })
     };
@@ -98,6 +97,15 @@ fn init_potekhin() -> Result<PotekhinTable, KapError> {
         let (coeffs, _, _) =
             fit_bicubic_zero_first_deriv(&log_rhos, &log_ts, &z_slice)?;
         f_ary.push(coeffs);
+    }
+
+    if log_zs.iter().any(|v| !v.is_finite())
+        || log_zs.windows(2).any(|w| w[0] >= w[1])
+    {
+        return Err(KapError::TableIo(
+            "non-finite or non-ascending log_zs grid in condtabl.data"
+                .to_string(),
+        ));
     }
 
     Ok(PotekhinTable {

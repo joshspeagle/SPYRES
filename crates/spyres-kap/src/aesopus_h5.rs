@@ -242,13 +242,8 @@ pub fn load_aesopus_hdf5_bytes(bytes: &[u8]) -> Result<AesopusData, KapError> {
                 kap_ds.dims, expected_dims
             )));
         }
-        for (idx, &v) in kap_ds.vals.iter().enumerate() {
-            if !v.is_finite() {
-                return Err(io_err(format!(
-                    "non-finite opacity in '{z_name}/kap' at flat index {idx}"
-                )));
-            }
-        }
+        // Raw AESOPUS `f32` opacities may hold IEEE `NaN`/`Inf` without erroring
+        // (`kap/private/kap_aesopus.f90:244-292`); grids/scalars above remain checked.
 
         // Reorder C-order `(n_lt, n_lr, n_x, n_fco, n_fc, n_fn)` into per-composition
         // slices `(n_lt, n_lr)` matching `scripts/data/build_physics_bundles.py:451`

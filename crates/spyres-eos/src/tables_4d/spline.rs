@@ -349,21 +349,54 @@ pub fn eval_xtable(
     })
 }
 
-/// Validates and rejects non-finite coordinates, grid sizes, or raw/fitted
-/// 4D EOS spline arrays (`N1-12`).
-///
-/// Upstream MESA's `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-424`)
-/// replaces `is_bad` spline coefficients with `0.0`. All 116 pinned MESA `26.4.1`
-/// raw slices (`eos_opal_scvh`, `eos_free_eos`, `eos_cms`) have zero non-finite
-/// values or spline coefficients, so rejecting any non-finite entry with an error
-/// naming table, variable, and cell detects corruption without changing MESA
-/// `26.4.1` physics.
+/// Fits 4D `eosDT`/`FreeEOS` bicubic spline arrays and applies upstream MESA's
+/// `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`),
+/// replacing `is_bad` entries across all four spline slots (`f`, `f_xx`, `f_yy`,
+/// `f_xxyy`) with `0.0` (`#1195`, `DECISIONS #109`).
 pub(crate) fn build_4d_slice_vertices(
     context: &'static str,
     table_label: &str,
     axis1: &[f64],
     axis2: &[f64],
     raw_vars: &[f64],
+) -> Result<Vec<EosDtVertex>, EosError> {
+    build_4d_slice_vertices_impl(
+        context,
+        table_label,
+        axis1,
+        axis2,
+        raw_vars,
+        true,
+    )
+}
+
+/// Fits 4D `CMS` bicubic spline arrays matching `eos/private/eoscms_eval.f90:685-697`,
+/// which runs `interp_mkbicub_db` without `Check_XEoS_Interpolation_Data` zeroing
+/// (`#1195`, `#1211`, `DECISIONS #109`).
+pub(crate) fn build_cms_slice_vertices(
+    context: &'static str,
+    table_label: &str,
+    axis1: &[f64],
+    axis2: &[f64],
+    raw_vars: &[f64],
+) -> Result<Vec<EosDtVertex>, EosError> {
+    build_4d_slice_vertices_impl(
+        context,
+        table_label,
+        axis1,
+        axis2,
+        raw_vars,
+        false,
+    )
+}
+
+fn build_4d_slice_vertices_impl(
+    context: &'static str,
+    table_label: &str,
+    axis1: &[f64],
+    axis2: &[f64],
+    raw_vars: &[f64],
+    zero_is_bad: bool,
 ) -> Result<Vec<EosDtVertex>, EosError> {
     let n1 = axis1.len();
     let n2 = axis2.len();
@@ -394,25 +427,6 @@ pub(crate) fn build_4d_slice_vertices(
                 raw_vars.len()
             ),
         });
-    }
-
-    for (v, &val) in raw_vars.iter().enumerate() {
-        if is_bad(val) {
-            let var_idx = v / ngrid;
-            let cell = v % ngrid;
-            let i1 = cell / n2;
-            let i2 = cell % n2;
-            let var_name = EOS_BASIC_RESULT_NAMES
-                .get(var_idx)
-                .copied()
-                .unwrap_or("var");
-            return Err(EosError::InvalidState {
-                context,
-                detail: format!(
-                    "non-finite input value ({val}) in {table_label} var={var_idx} ({var_name}) at cell=({i1}, {i2})"
-                ),
-            });
-        }
     }
 
     // Fit the 16 quantities sequentially: callers reach `EosDtTableSet::get_table`
@@ -452,27 +466,19 @@ pub(crate) fn build_4d_slice_vertices(
 
     let mut dense = vec![EosDtVertex::default(); ngrid];
     for (v, coeffs) in fitted.iter().enumerate() {
-        let var_name = EOS_BASIC_RESULT_NAMES.get(v).copied().unwrap_or("var");
         for (cell, c4) in coeffs.iter().enumerate() {
-            let i1 = cell / n2;
-            let i2 = cell % n2;
             for (m, &val) in c4.iter().enumerate() {
-                if is_bad(val) {
-                    return Err(EosError::InvalidState {
-                        context,
-                        detail: format!(
-                            "non-finite bicubic spline coefficient ({val}) in {table_label} var={v} ({var_name}) cell=({i1}, {i2}) coeff={m}"
-                        ),
-                    });
-                }
-                dense[cell].coeffs[v * 4 + m] = val;
+                dense[cell].coeffs[v * 4 + m] =
+                    if zero_is_bad && is_bad(val) { 0.0 } else { val };
             }
         }
     }
     Ok(dense)
 }
 
-/// Validates that every fitted spline coefficient in `dense` is finite (`N1-12`).
+/// Validates that every fitted spline coefficient in a verified `FMDT4D01` cache
+/// buffer is finite (`DECISIONS #33` item 1 / `#43`; `Check_XEoS_Interpolation_Data`
+/// already zeroes non-finite entries before `FMDT4D01` encoding).
 pub(crate) fn validate_dense_vertices(
     context: &'static str,
     table_label: &str,

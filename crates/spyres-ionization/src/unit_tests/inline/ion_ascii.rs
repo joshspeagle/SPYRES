@@ -350,3 +350,88 @@ fn test_build_table_splines_zeros_non_finite_coefficients_matching_upstream() {
         );
     }
 }
+
+#[test]
+fn test_parse_ion_ascii_table_accepts_non_finite_and_zeros_post_fit() {
+    let root = std::env::temp_dir()
+        .join(format!("spyres_ion_nonfinite_tok_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("mkdir");
+
+    let hdr = IonAsciiHeader {
+        version: 51,
+        x: 0.70,
+        z: 0.02,
+        num_log_ts: 4,
+        log_t_min: 3.00,
+        log_t_max: 3.18,
+        del_log_t: 0.06,
+        num_log_qs: 4,
+        log_q_min: -6.00,
+        log_q_max: -5.73,
+        del_log_q: 0.09,
+    };
+
+    for tok in ["NaN", "Inf", "-Inf", "Infinity"] {
+        let p = root.join(format!("ion_nonfinite_{tok}.data"));
+        let mut out = String::from("version X Z ...\n");
+        let _ =
+            writeln!(out, "{}", small_header_row(hdr.version, hdr.x, hdr.z));
+        out.push('\n');
+        for iq in 0..4_u32 {
+            out.push_str("\n      logQ\n\n logT vals\n");
+            for jt in 0..4_u32 {
+                let _ = write!(out, "{:.2}", 3.0 + 0.06 * f64::from(jt));
+                for v in 0..NUM_ION_VALS {
+                    if iq == 2 && jt == 1 && v == 0 {
+                        let _ = write!(out, " {tok}");
+                    } else {
+                        let v_u32 = u32::try_from(v).unwrap_or(0);
+                        let val = 0.25
+                            + 0.011 * f64::from(iq * iq)
+                            + 0.007 * f64::from(jt)
+                            + 0.001 * f64::from(v_u32);
+                        let _ = write!(out, " {val:.3}");
+                    }
+                }
+                out.push('\n');
+            }
+            if iq + 1 < 4 {
+                out.push_str("\n\n");
+            }
+        }
+        fs::write(&p, out).expect("write ion ascii");
+
+        let coeffs = parse_ion_ascii_table(&p, &hdr)
+            .unwrap_or_else(|e| panic!("tok '{tok}' must parse cleanly: {e}"));
+        assert!(
+            coeffs.iter().flatten().all(|&c| !is_bad(c)),
+            "Check_ion_Interpolation_Data must zero all is_bad entries"
+        );
+        // Cell `(iq=2, jt=1)` -> flat cell `2*4 + 1 = 9`: all 4 slots zeroed.
+        assert_eq!(&coeffs[0][9 * 4..9 * 4 + 4], &[0.0; 4]);
+        // Tridiagonal solve propagated NaN/Inf to `f_xxyy` at `(0, 0)` before zeroing.
+        assert_eq!(coeffs[0][3], 0.0);
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_fe56_he4_from_grid_leaves_non_finite_unzeroed() {
+    use crate::fe56_he4::Fe56He4Table;
+
+    let log_ne = vec![10.0, 11.0, 12.0, 13.0];
+    let log_t = vec![5.0, 5.5, 6.0, 6.5];
+    let mut z_flat = vec![20.0_f64; 16];
+    z_flat[2 * 4 + 1] = f64::NAN;
+
+    let tbl = Fe56He4Table::from_grid(log_ne, log_t.clone(), &z_flat)
+        .expect("Fe56_He4 has no Check_* and must preserve IEEE NaN");
+    assert!(tbl.coeffs[2 * 4 + 1][0].is_nan());
+    assert!(tbl.coeffs[0][3].is_nan());
+
+    // #43 grid check remains active on non-finite grid axis.
+    let bad_grid = vec![10.0, f64::NAN, 12.0, 13.0];
+    assert!(Fe56He4Table::from_grid(bad_grid, log_t, &z_flat).is_err());
+}

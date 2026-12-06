@@ -24,33 +24,24 @@ pub fn get_dx_lookup(dx: f64, z: f64) -> f64 {
 pub(crate) type SplineCell =
     OnceLock<Result<(Vec<[f64; 4]>, bool, bool), KapError>>;
 
-fn fit_kap_spline(
+pub(crate) fn fit_kap_spline(
     log_rs: &[f64],
     log_ts: &[f64],
     vals: &[f64],
     context: &'static str,
-    table_label: &str,
+    check_interpolation_data: bool,
 ) -> Result<(Vec<[f64; 4]>, bool, bool), KapError> {
-    let n_t = log_ts.len();
-    for (idx, &val) in vals.iter().enumerate() {
-        if is_bad(val) {
-            let i_r = idx.checked_div(n_t).unwrap_or(idx);
-            let j_t = idx.checked_rem(n_t).unwrap_or(0);
-            return Err(KapError::TableIo(format!(
-                "non-finite input log_kap ({val}) in {table_label} cell=({i_r}, {j_t})"
-            )));
-        }
-    }
-    let fitted = fit_bicubic_not_a_knot(log_rs, log_ts, vals)
+    let mut fitted = fit_bicubic_not_a_knot(log_rs, log_ts, vals)
         .map_err(|_| KapError::NumericalFailure(context))?;
-    for (cell, c4) in fitted.0.iter().enumerate() {
-        let i_r = cell.checked_div(n_t).unwrap_or(cell);
-        let j_t = cell.checked_rem(n_t).unwrap_or(0);
-        for (m, &c) in c4.iter().enumerate() {
-            if is_bad(c) {
-                return Err(KapError::TableIo(format!(
-                    "non-finite spline coefficient ({c}) in {table_label} cell=({i_r}, {j_t}) coeff={m}"
-                )));
+    if check_interpolation_data {
+        // Match MESA `Check_Interpolation_Data` (`load_kap.f90:650-671`,
+        // `load_co_kap.f90:782-803`): zero `is_bad` spline entries across
+        // all 4 slots (`f`, `f_xx`, `f_yy`, `f_xxyy`) post-fit.
+        for c4 in &mut fitted.0 {
+            for c in c4 {
+                if is_bad(*c) {
+                    *c = 0.0;
+                }
             }
         }
     }
@@ -97,13 +88,12 @@ impl KapXTable {
             .get_or_init(|| {
                 let vals: Vec<f64> =
                     raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
-                let label = format!("fixed(X={}, Z={})", self.x, self.z);
                 fit_kap_spline(
                     &self.log_rs,
                     &self.log_ts,
                     &vals,
                     "bicubic spline fit failed on fixed kap table",
-                    &label,
+                    true,
                 )
             })
             .as_ref()
@@ -162,13 +152,12 @@ impl KapCoSubTable {
             .get_or_init(|| {
                 let vals: Vec<f64> =
                     raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
-                let label = format!("CO(dXC={}, dXO={})", self.dxc, self.dxo);
                 fit_kap_spline(
                     log_rs,
                     log_ts,
                     &vals,
                     "bicubic spline fit failed on CO kap table",
-                    &label,
+                    true,
                 )
             })
             .as_ref()
@@ -266,7 +255,7 @@ impl AesopusSlice {
                     log_ts,
                     &vals,
                     "bicubic spline fit failed on AESOPUS slice",
-                    "AESOPUS",
+                    false,
                 )
             })
             .as_ref()
@@ -346,13 +335,12 @@ impl KapCnZSet {
         cell.get_or_init(|| {
             let vals: Vec<f64> =
                 raw.iter().map(|&v| f64::from(v) / 1000.0).collect();
-            let label = format!("kapCN(Z={}, subtable={tbl_idx})", self.z);
             fit_kap_spline(
                 log_rs,
                 log_ts,
                 &vals,
                 "bicubic spline fit failed on kapCN table",
-                &label,
+                false,
             )
         })
         .as_ref()
