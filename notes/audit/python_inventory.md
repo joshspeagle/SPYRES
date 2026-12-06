@@ -1816,9 +1816,9 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/hydro/energy.rs:416` | `fn` | `set_energy_eqn_scal` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/hydro/energy.rs:446` | `fn` | `eval_surface_and_center_work` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/hydro/energy.rs:489` | `fn` | `do1_energy_eqn` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:228` | `fn` | `eval_eps_grav_std_cell` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:243` | `fn` | `eval_eps_grav_lns_cell` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:356` | `fn` | `eval_eps_grav` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:231` | `fn` | `eval_eps_grav_std_cell` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:246` | `fn` | `eval_eps_grav_lns_cell` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/hydro/eps_grav.rs:361` | `fn` | `eval_eps_grav` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/hydro/eqns.rs:39` | `struct` | `HenyeySystem` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/hydro/eqns.rs:180` | `fn` | `compute_x_scale_into` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/hydro/eqns.rs:259` | `fn` | `compute_x_scale` | `rust-only` |
