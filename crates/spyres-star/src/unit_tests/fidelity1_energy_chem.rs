@@ -308,14 +308,16 @@ fn test_hydro_chem_eqns_op_split_do_burn_do_mix_and_mix_factor() {
         sys_coupled.dblk[k * nvar * nvar + i_chem0 * nvar + model.layout.i_lnt];
     assert!(d_lnt_coupled != 0.0);
 
-    // 2. Operator-split burn active (`op_split_burn = true`, `t_start >= op_split_burn_min_t`)
+    // 2. Operator-split burn active (`op_split_burn = true`, `t_start >= op_split_burn_min_t`):
+    // residual skips `dxdt_nuc` (`hydro_chem_eqns.f90:114`), whereas the
+    // Jacobian block keeps `do_burn` terms (`hydro_chem_eqns.f90:157,170`).
     model.controls.op_split_burn = true;
     model.controls.op_split_burn_min_t = 1.0e5;
     let mut sys_opsplit = HenyeySystem::new(model.nz, nvar, x_scale);
     do1_chem_eqns(&model, k, &mut sys_opsplit);
     let d_lnt_opsplit =
         sys_opsplit.dblk[k * nvar * nvar + i_chem0 * nvar + model.layout.i_lnt];
-    assert_eq!(d_lnt_opsplit, 0.0);
+    assert_eq!(d_lnt_opsplit.to_bits(), d_lnt_coupled.to_bits());
 
     // Verify full system assembly still succeeds cleanly
     let full = eval_henyey_equations(&mut model, true)

@@ -154,9 +154,10 @@ fn eval_eps_grav_std_cell_with_ctx(
     let one_m_grada_chit = StarAdOrder1::ONE - grada_ad * chi_t_ad;
     let grada_chirho = grada_ad * chi_rho_ad;
 
-    // MESA I, Equation (12) (`star/private/eps_grav.f90:162-163`).
+    // MESA I, Equation (12) (`star/private/eps_grav.f90:162-163`,
+    // `eps_grav.o:0x57c-0x6bf` parses unary `-` outside the product).
     let mut eps_grav =
-        -t_ad * cp_ad * (one_m_grada_chit * dlnt_dt - grada_chirho * dlnd_dt);
+        -(t_ad * cp_ad * (one_m_grada_chit * dlnt_dt - grada_chirho * dlnd_dt));
 
     // Phase-transition latent heat, `wrap_latent_ddlnRho_00` and
     // `wrap_latent_ddlnT_00` with their EOS partials
@@ -177,9 +178,11 @@ fn eval_eps_grav_std_cell_with_ctx(
         let chi_t_s = model.aux.chi_t_start[k];
         let chi_rho_s = model.aux.chi_rho_start[k];
         let t_s = spyres_math::exp(model.ln_t_start[k]);
-        let mut eps_grav_start = (-t_s * cp_s)
+        // `star/private/eps_grav.f90:176-177` (`eps_grav.o:0x16ce-0x16e7`) applies
+        // unary `-` after the product.
+        let mut eps_grav_start = -((t_s * cp_s)
             * ((1.0 - grada_s * chi_t_s) * dlnt_dt
-                - (grada_s * chi_rho_s) * dlnd_dt);
+                - (grada_s * chi_rho_s) * dlnd_dt));
         // Start-of-step latent heat (`eps_grav.f90:179-180`).
         eps_grav_start = eps_grav_start
             - (dlnd_dt * model.aux.latent_ddlnrho_start[k]
@@ -253,7 +256,9 @@ pub fn eval_eps_grav_lns_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
         ds_dt_for_partials * model.t[k],
     );
     let s_start = spyres_math::exp(model.ln_s_start[k]);
-    -t_ad * (s_ad - s_start) / dt
+    // `star/private/eps_grav.f90:229`: Fortran unary `-` has lower precedence
+    // than `*`/`/` (`eps_grav.o:0x181`).
+    -(t_ad * (s_ad - s_start) / dt)
 }
 
 fn do_ln_s_eps_grav(

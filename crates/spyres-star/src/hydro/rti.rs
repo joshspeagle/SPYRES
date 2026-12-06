@@ -150,7 +150,8 @@ pub fn set_dpdr_drhodr_info(model: &mut StarModel) -> Result<(), StarError> {
     for k in 0..nz {
         model.aux.dpdr_info[k] = dpdr[k];
         model.aux.drhodr_info[k] = drhodr[k];
-        model.aux.dpdr_drhodr_info[k] = (dpdr[k] * drhodr[k]).min(0.0);
+        model.aux.dpdr_drhodr_info[k] =
+            spyres_autodiff::f_min_mesa(dpdr[k] * drhodr[k], 0.0);
     }
     Ok(())
 }
@@ -267,6 +268,9 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
     if nz == 0 {
         return Ok(());
     }
+    if !model.controls.rti_flag {
+        return Ok(());
+    }
     for v in [
         &mut model.aux.eta_rti,
         &mut model.aux.etamid_rti,
@@ -279,7 +283,7 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
         }
         v.fill(0.0);
     }
-    if !model.controls.rti_flag || model.controls.rti_c <= 0.0 {
+    if model.controls.rti_c <= 0.0 {
         return Ok(());
     }
 
@@ -292,6 +296,12 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
         )));
     }
 
+    if !model.controls.u_flag && model.v.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "set_rti_mixing_info: v has {} entries for nz = {nz}",
+            model.v.len()
+        )));
+    }
     // Mass of the first cell moving faster than sound, unless it is the
     // surface cell (`mix_info.f90:1986-1997`).
     let mut shock_mass_start = 1.0e99_f64;
@@ -299,7 +309,7 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
         let v = if model.controls.u_flag {
             model.u[k]
         } else {
-            model.v.get(k).copied().unwrap_or(0.0)
+            model.v[k]
         };
         if v > model.csound[k] {
             if k > 0 {
@@ -366,8 +376,10 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
             model.aux.eta_rti[k] = eta_k;
         }
 
-        model.aux.etamid_rti[k] =
-            min_eta.max(c * a_k * model.csound[k] * model.rmid[k]);
+        model.aux.etamid_rti[k] = spyres_autodiff::f_max_mesa(
+            c * a_k * model.csound[k] * model.rmid[k],
+            min_eta,
+        );
         // `s% boost_for_eta_RTI(k) = C/s% RTI_C` (`mix_info.f90:2053`).
         model.aux.boost_for_eta_rti[k] = c / model.controls.rti_c;
         // `mix_info.f90:2055-2058`.
@@ -535,8 +547,10 @@ pub fn do1_dalpha_rti_dt_eqn(
     dadt_actual.d1[1] = 1.0 / dt;
 
     // `eqn_scale = max(1d0, s% x_scale(i_dalpha_RTI_dt,k)/s% dt)` (`:157`).
-    let eqn_scale =
-        1.0_f64.max(sys.x_scale[k * sys.nvar + i_dalpha_rti_dt] / dt);
+    let eqn_scale = spyres_autodiff::f_max_mesa(
+        sys.x_scale[k * sys.nvar + i_dalpha_rti_dt] / dt,
+        1.0,
+    );
     let resid = (dadt_expected - dadt_actual) / eqn_scale;
 
     // `s% source_minus_alpha_RTI(k) = source_minus%val` and
