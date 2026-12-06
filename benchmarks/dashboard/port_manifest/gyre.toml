@@ -326,8 +326,8 @@ upstream_lines = 921
 upstream_sha256 = "781df1821132ba6031823fc119f5977691e35ba874c65f20eeb5699e36ba6a18"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_complex.rs"]
-routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "scale_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
+routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range complex arithmetic (ExtC); scale_ wraps i32 exponent addition via wrapping_add (#1175). fraction_, exponent_, op_neq_cx_cx_, and mixed-type operator templates are unported (callers convert via from_*)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_complex.rs::abs"
 "cmplx_" = "crates/spyres-gyre/src/ext_complex.rs::to_cplx"
@@ -369,8 +369,8 @@ upstream_lines = 810
 upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd0f7"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
-routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_${N}$_rx_r_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "scale_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range real arithmetic (ExtR). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate). Pass 2 demoted scale_ to partial (#1175 checked i32 overflow panic vs Fortran wrapping)."
+routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_${N}$_rx_r_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "split_", "sqrt_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (DECISIONS #79). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). ext_rt_c_, standalone op_neq_rx_rx_, r_rx helpers, and the 6 relational op_{eq,neq,lt,gt,le,ge}_rx_r_ overloads are unported (op_${N}$_rx_r_ maps 4/10 arithmetic ops only; std::ops traits wrap plus/minus/times/divide/negate)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"

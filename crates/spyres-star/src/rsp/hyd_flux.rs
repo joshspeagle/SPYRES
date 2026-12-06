@@ -27,16 +27,30 @@ pub(crate) struct RspLtOut {
 
 /// Face convective luminosity $L_c$ and analytical partials.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct RspLcOut {
+pub struct RspLcOut {
+    /// Face convective luminosity $L_c$ ($\mathrm{erg\,s^{-1}}$).
     pub lc_00: f64,
+    /// Analytical partial $\partial L_c / \partial V_{00}$.
+    pub dlc_dvol_00: f64,
+    /// Analytical partial $\partial L_c / \partial V_{\mathrm{out}}$.
+    pub dlc_dvol_out: f64,
+    /// Analytical partial $\partial L_c / \partial r_{\mathrm{in}}$.
     pub dlc_dr_in: f64,
+    /// Analytical partial $\partial L_c / \partial r_{00}$.
     pub dlc_dr_00: f64,
+    /// Analytical partial $\partial L_c / \partial r_{\mathrm{out}}$.
     pub dlc_dr_out: f64,
+    /// Analytical partial $\partial L_c / \partial T_{00}$.
     pub dlc_dt_00: f64,
+    /// Analytical partial $\partial L_c / \partial T_{\mathrm{out}}$.
     pub dlc_dt_out: f64,
+    /// Analytical partial $\partial L_c / \partial e_{r,00}$.
     pub dlc_der_00: f64,
+    /// Analytical partial $\partial L_c / \partial e_{r,\mathrm{out}}$.
     pub dlc_der_out: f64,
+    /// Analytical partial $\partial L_c / \partial w_{00}$.
     pub dlc_dw_00: f64,
+    /// Analytical partial $\partial L_c / \partial w_{\mathrm{out}}$.
     pub dlc_dw_out: f64,
 }
 
@@ -126,7 +140,7 @@ pub(crate) fn calc_lt(
 
 /// Evaluates convective luminosity $L_c$ at face `i` (`0..=nzn`)
 /// (`calc_Lc` in `rsp_step.f90:2218-2318`).
-pub(crate) fn calc_lc(
+pub fn calc_lc(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &RspHydWork,
@@ -173,6 +187,8 @@ pub(crate) fn calc_lc(
 
     RspLcOut {
         lc_00,
+        dlc_dvol_00: pom * wk.dpii_dvol_00[i] - pom2 * t0 / (v0 * v0),
+        dlc_dvol_out: pom * wk.dpii_dvol_out[i] - pom2 * to / (vo * vo),
         dlc_dr_00: pom * wk.dpii_dr_00[i] + 2.0 * lc_00 / r_k
             - pom2
                 * (t0 / (v0 * v0) * wk.dvol_dr_00[i]
@@ -301,3 +317,7 @@ pub(crate) fn rsp_calc_xp(
             + dc.thetat * wk.dptrb_dr_00[i],
     }
 }
+
+#[cfg(test)]
+#[path = "../unit_tests/inline/rsp_hyd_flux.rs"]
+mod tests;

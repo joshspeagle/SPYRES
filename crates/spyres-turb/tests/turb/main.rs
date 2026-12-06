@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod tdc_hex_oracle;
+mod tdc_minmax_oracle;
 mod turb_161;
 mod turb_autodiff_and_mixing;
 mod turb_core;

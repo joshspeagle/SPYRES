@@ -33,6 +33,21 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/kiner_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS kiner IEEE-754 hex oracles (benchmarks/fortran_mesa/adipls_kiner_oracles/, libadipls.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"
+recipe = "benchmarks/fortran_mesa/adipls_kiner_oracles/Makefile"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
+]
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/modes_parity.rs"
 language = "rust"
 module = "adipls"
