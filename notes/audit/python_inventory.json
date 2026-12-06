@@ -288,7 +288,7 @@
       "mirror_current": 19,
       "mirror_stale": 6,
       "python_only": 0,
-      "rust_only": 30,
+      "rust_only": 29,
       "xfail_295": 0
     },
     {
@@ -367,7 +367,7 @@
     "mirror_current": 448,
     "mirror_stale": 199,
     "python_only": 44,
-    "rust_only": 1613,
+    "rust_only": 1612,
     "xfail_295": 21
   },
   "oldest_mirror_stale": [
@@ -14785,8 +14785,8 @@
       "python_name": "eval_ecapture_pair",
       "python_type": "function",
       "rust_path": "crates/spyres-rates/src/ecapture.rs",
-      "rust_line": 397,
-      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:397",
+      "rust_line": 405,
+      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:405",
       "rust_name": "eval_ecapture_pair",
       "rust_crate": "spyres-rates",
       "match_source": "pyo3-call",
@@ -25298,8 +25298,8 @@
       "group": "net",
       "crate": "spyres-net",
       "rust_path": "crates/spyres-net/src/derivs.rs",
-      "rust_line": 103,
-      "rust_path_line": "crates/spyres-net/src/derivs.rs:103",
+      "rust_line": 108,
+      "rust_path_line": "crates/spyres-net/src/derivs.rs:108",
       "item_kind": "fn",
       "rust_name": "eval_net",
       "state": "rust-only"
@@ -25308,8 +25308,8 @@
       "group": "net",
       "crate": "spyres-net",
       "rust_path": "crates/spyres-net/src/derivs.rs",
-      "rust_line": 481,
-      "rust_path_line": "crates/spyres-net/src/derivs.rs:481",
+      "rust_line": 490,
+      "rust_path_line": "crates/spyres-net/src/derivs.rs:490",
       "item_kind": "fn",
       "rust_name": "get_derivs",
       "state": "rust-only"
@@ -25748,8 +25748,8 @@
       "group": "rates",
       "crate": "spyres-rates",
       "rust_path": "crates/spyres-rates/src/coulomb.rs",
-      "rust_line": 413,
-      "rust_path_line": "crates/spyres-rates/src/coulomb.rs:413",
+      "rust_line": 418,
+      "rust_path_line": "crates/spyres-rates/src/coulomb.rs:418",
       "item_kind": "struct",
       "rust_name": "CoulombInfo",
       "state": "rust-only"
@@ -25758,18 +25758,8 @@
       "group": "rates",
       "crate": "spyres-rates",
       "rust_path": "crates/spyres-rates/src/coulomb.rs",
-      "rust_line": 459,
-      "rust_path_line": "crates/spyres-rates/src/coulomb.rs:459",
-      "item_kind": "fn",
-      "rust_name": "coulomb_set_context_full",
-      "state": "rust-only"
-    },
-    {
-      "group": "rates",
-      "crate": "spyres-rates",
-      "rust_path": "crates/spyres-rates/src/coulomb.rs",
-      "rust_line": 488,
-      "rust_path_line": "crates/spyres-rates/src/coulomb.rs:488",
+      "rust_line": 463,
+      "rust_path_line": "crates/spyres-rates/src/coulomb.rs:463",
       "item_kind": "fn",
       "rust_name": "coulomb_set_context",
       "state": "rust-only"
@@ -25798,8 +25788,8 @@
       "group": "rates",
       "crate": "spyres-rates",
       "rust_path": "crates/spyres-rates/src/ecapture.rs",
-      "rust_line": 423,
-      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:423",
+      "rust_line": 431,
+      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:431",
       "item_kind": "fn",
       "rust_name": "eval_ecapture_pair_with_tables",
       "state": "rust-only"
@@ -25808,8 +25798,8 @@
       "group": "rates",
       "crate": "spyres-rates",
       "rust_path": "crates/spyres-rates/src/ecapture.rs",
-      "rust_line": 465,
-      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:465",
+      "rust_line": 473,
+      "rust_path_line": "crates/spyres-rates/src/ecapture.rs:473",
       "item_kind": "fn",
       "rust_name": "eval_ecapture_pair_with_derivs",
       "state": "rust-only"

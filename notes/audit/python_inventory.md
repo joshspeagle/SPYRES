@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1613** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **448** `mirror-current`, **199** `mirror-stale`, **44** `python-only`), plus **1612** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,13 +36,13 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `net` | 12 | 5 | 6 | 1 | 0 | 11 | 1 | 0 | 29 | 0 |
 | `neu` | 6 | 4 | 1 | 1 | 0 | 6 | 0 | 0 | 8 | 0 |
 | `num` | 50 | 48 | 0 | 2 | 0 | 31 | 19 | 0 | 10 | 0 |
-| `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 30 | 0 |
+| `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 29 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 710 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1613** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **448** | **199** | **44** | **1612** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -667,7 +667,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/rates/weak.py:19` (`WeakRateEval`) | `crates/spyres-rates/src/types.rs:270` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:66` (`eval_coulomb`) | `crates/spyres-rates/src/coulomb.rs:26` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:109` (`eval_weak_pair`) | `crates/spyres-rates/src/types.rs:270` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/rates/weak.py:135` (`eval_ecapture_pair`) | `crates/spyres-rates/src/ecapture.rs:397` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/rates/weak.py:135` (`eval_ecapture_pair`) | `crates/spyres-rates/src/ecapture.rs:405` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:180` (`weak_info_by_names`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/rates/weak.py:193` (`eval_weak_table_index`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/schema/defaults.py:27` (`ControlType`) | `crates/spyres-schema/src/types.rs:8` | `pure-python mirror` | `mirror-stale` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1613)
+## Public Rust Items With No Python Access (1612)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1550,8 +1550,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-net` | `crates/spyres-net/src/approx21_rates.rs:14` | `fn` | `approx21_pa_pg_fractions` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_rates.rs:82` | `fn` | `approx21_weak_rates` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/approx21_special.rs:28` | `fn` | `approx21_special_reactions` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs.rs:103` | `fn` | `eval_net` | `rust-only` |
-| `spyres-net` | `crates/spyres-net/src/derivs.rs:481` | `fn` | `get_derivs` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:108` | `fn` | `eval_net` | `rust-only` |
+| `spyres-net` | `crates/spyres-net/src/derivs.rs:490` | `fn` | `get_derivs` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/derivs_support.rs:23` | `fn` | `fl_epsnuc_3alf_with_derivs` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/derivs_support.rs:36` | `fn` | `do_in_out` | `rust-only` |
 | `spyres-net` | `crates/spyres-net/src/derivs_support.rs:83` | `fn` | `do_in_out_neu` | `rust-only` |
@@ -1595,13 +1595,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:330` | `fn` | `do_vs_coulomb` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:374` | `fn` | `eval_mui_coulomb_with_derivs` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:394` | `fn` | `eval_vs_coulomb_with_derivs` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:413` | `struct` | `CoulombInfo` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:459` | `fn` | `coulomb_set_context_full` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:488` | `fn` | `coulomb_set_context` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:418` | `struct` | `CoulombInfo` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/coulomb.rs:463` | `fn` | `coulomb_set_context` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/ecapnuc.rs:10` | `fn` | `eval_ecapnuc_rate` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/ecapture.rs:29` | `struct` | `SpecialWeakRates` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/ecapture.rs:423` | `fn` | `eval_ecapture_pair_with_tables` | `rust-only` |
-| `spyres-rates` | `crates/spyres-rates/src/ecapture.rs:465` | `fn` | `eval_ecapture_pair_with_derivs` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/ecapture.rs:431` | `fn` | `eval_ecapture_pair_with_tables` | `rust-only` |
+| `spyres-rates` | `crates/spyres-rates/src/ecapture.rs:473` | `fn` | `eval_ecapture_pair_with_derivs` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/loader/mod.rs:25` | `struct` | `WeakTable` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/loader/mod.rs:52` | `struct` | `SuzukiTable` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/other_screening.rs:218` | `struct` | `Screening` | `rust-only` |
