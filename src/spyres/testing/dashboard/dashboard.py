@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Progress dashboard generator, freshness gate, and CLI (`#174`).
+"""Progress dashboard generator, manifest gate, and CLI (`#174`, `#1179`).
 
 Orchestrates collection across ``benchmarks/dashboard/port_manifest.toml``,
 repository source counts, ``benchmarks/history_harness/``, control defaults,
 ``cargo llvm-cov`` and ``pytest --cov`` summaries, ``#[ignore]``/``xfail``
 annotations, GitHub issue/PR snapshots, and merge history, and renders the
-marked blocks in ``README.md``, ``docs/benchmarks/progress-dashboard.md``,
-``docs/index.md``, and ``benchmarks/dashboard/dashboard.json``.
+documentation-site files: ``benchmarks/progress-dashboard.md``, the
+``dashboard.json`` data file, shields.io badge endpoints, and the status
+summary on the site's home page. These are generated when the site is built
+(``scripts/docs/mkdocs_hooks.py``) and are not committed.
+
+The merge-by-merge headline history lives on the ``dashboard-data`` branch
+(``history.tsv``), which only the post-merge workflow writes, so pull
+requests never touch it.
 """
 
 from __future__ import annotations
@@ -19,9 +25,19 @@ import sys
 from typing import Any
 
 from spyres.data import fetch
-from spyres.testing.dashboard import _collect, _coverage, _github, _render
+from spyres.testing.dashboard import (
+    _collect,
+    _coverage,
+    _github,
+    _overview,
+    _render,
+)
 from spyres.testing.harness import case_manifest
 from spyres.testing.inventory import port_manifest, routine_gate, test_taxonomy
+
+HISTORY_BRANCH = "dashboard-data"
+HISTORY_FILE = "history.tsv"
+LOCAL_HISTORY_REL = pathlib.PurePosixPath("benchmarks/dashboard/history.tsv")
 
 HISTORY_HEADER = (
     "date_utc\tcommit\tevent\tengine_ported_pct\tall_mesa_checked_pct\t"
@@ -41,10 +57,20 @@ def load_history_tsv(history_path: pathlib.Path) -> list[dict[str, str]]:
     """
     if not history_path.is_file():
         return []
+    return parse_history_tsv(history_path.read_text(encoding="utf-8"))
+
+
+def parse_history_tsv(text: str) -> list[dict[str, str]]:
+    """Parse headline history rows from ``history.tsv`` text.
+
+    Args:
+        text: File contents; ``#`` lines are comments.
+
+    Returns:
+        Ordered list of row dictionaries keyed by ``HISTORY_HEADER`` columns.
+    """
     lines = [
-        ln
-        for ln in history_path.read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.startswith("#")
+        ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")
     ]
     if not lines:
         return []
@@ -56,10 +82,46 @@ def load_history_tsv(history_path: pathlib.Path) -> list[dict[str, str]]:
     ]
 
 
+def load_published_history(repo_root: pathlib.Path) -> list[dict[str, str]]:
+    """Read the headline history for a site build.
+
+    A local ``benchmarks/dashboard/history.tsv`` (git-ignored) takes
+    precedence, so a contributor can preview edits; otherwise the file is
+    read from ``origin/dashboard-data``.
+
+    Args:
+        repo_root: Repository checkout root directory.
+
+    Returns:
+        Ordered history rows.
+
+    Raises:
+        FileNotFoundError: If neither source is available, so a site is
+            never published with an empty history.
+    """
+    local = repo_root / LOCAL_HISTORY_REL
+    if local.is_file():
+        return load_history_tsv(local)
+    ref = f"origin/{HISTORY_BRANCH}:{HISTORY_FILE}"
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "show", ref],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise FileNotFoundError(
+            f"Cannot read {ref} ({proc.stderr.strip()}); run "
+            f"`git fetch origin {HISTORY_BRANCH}` before building the site."
+        )
+    return parse_history_tsv(proc.stdout)
+
+
 def build_dashboard_data(
     repo_root: pathlib.Path,
     mesa_dir: pathlib.Path | None = None,
     manifest: port_manifest.PortManifest | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Assemble the complete dashboard data dictionary from repository files.
 
@@ -67,6 +129,9 @@ def build_dashboard_data(
         repo_root: Root directory of the ``SPYRES`` repository checkout.
         mesa_dir: Optional MESA 26.4.1 ``mesa_test_inputs`` directory.
         manifest: Optional pre-loaded ``PortManifest`` instance.
+        history: Headline history rows; defaults to the git-ignored local
+            ``benchmarks/dashboard/history.tsv`` (empty when absent). Site
+            builds pass `load_published_history`.
 
     Returns:
         JSON-serializable dictionary backing all Markdown and JSON outputs.
@@ -104,51 +169,55 @@ def build_dashboard_data(
             repo_root, loaded_manifest
         ),
         "github": gh_data,
-        "history": load_history_tsv(dash_dir / "history.tsv"),
+        "history": (
+            history
+            if history is not None
+            else load_history_tsv(repo_root / LOCAL_HISTORY_REL)
+        ),
     }
 
 
-def render_expected_files(
-    repo_root: pathlib.Path,
-    mesa_dir: pathlib.Path | None = None,
-    data: dict[str, Any] | None = None,
-) -> dict[pathlib.Path, str]:
-    """Compute the expected UTF-8 contents of all four dashboard target files.
+PROGRESS_PAGE_URI = "benchmarks/progress-dashboard.md"
+DASHBOARD_JSON_URI = "benchmarks/dashboard.json"
+
+
+def render_site_files(data: dict[str, Any]) -> dict[str, str]:
+    """Render the generated documentation-site files.
 
     Args:
-        repo_root: Repository checkout root directory.
-        mesa_dir: Optional MESA 26.4.1 ``mesa_test_inputs`` directory.
-        data: Optional pre-computed ``build_dashboard_data`` dictionary.
+        data: ``build_dashboard_data`` dictionary.
 
     Returns:
-        Mapping from target ``pathlib.Path`` to expected file contents.
+        Mapping from site source path (relative to ``docs/``) to UTF-8
+        contents: the progress page, ``dashboard.json``, and one shields.io
+        endpoint file ``badges/<slug>.json`` per headline badge.
     """
-    dash_data = (
-        data if data is not None else build_dashboard_data(repo_root, mesa_dir)
-    )
-    dash_json_path = repo_root / "benchmarks" / "dashboard" / "dashboard.json"
-    readme_path = repo_root / "README.md"
-    docs_page_path = repo_root / "docs" / "benchmarks" / "progress-dashboard.md"
-    docs_index_path = repo_root / "docs" / "index.md"
+    files = {
+        PROGRESS_PAGE_URI: _render.render_docs_page(data),
+        DASHBOARD_JSON_URI: json.dumps(data, indent=2) + "\n",
+    }
+    head = _render.summarize_headline(data)
+    for slug, payload in _overview.badge_endpoints(data, head).items():
+        files[f"badges/{slug}.json"] = json.dumps(payload, indent=2) + "\n"
+    return files
 
-    readme_updated = _render.replace_marked_block(
-        readme_path.read_text(encoding="utf-8"),
-        _render.render_readme_block(dash_data),
-        _render.BEGIN_MARKER,
-        _render.END_MARKER,
-    )
-    docs_index_updated = _render.replace_marked_block(
-        docs_index_path.read_text(encoding="utf-8"),
-        _render.render_docs_index_summary(dash_data),
+
+def render_index_summary(index_text: str, data: dict[str, Any]) -> str:
+    """Fill the status summary block of the site's home page.
+
+    Args:
+        index_text: Markdown of ``docs/index.md`` with the summary markers.
+        data: ``build_dashboard_data`` dictionary.
+
+    Returns:
+        ``index_text`` with the marked block replaced by the live summary.
+    """
+    return _render.replace_marked_block(
+        index_text,
+        _render.render_docs_index_summary(data),
         _render.BEGIN_SUMMARY_MARKER,
         _render.END_SUMMARY_MARKER,
     )
-    return {
-        dash_json_path: json.dumps(dash_data, indent=2) + "\n",
-        readme_path: readme_updated,
-        docs_page_path: _render.render_docs_page(dash_data),
-        docs_index_path: docs_index_updated,
-    }
 
 
 def _load_git_base_manifest(
@@ -201,20 +270,18 @@ def verify_all_dashboard_invariants(
     repo_root: pathlib.Path,
     mesa_dir: pathlib.Path | None = None,
     base_ref: str | None = None,
-    check_outputs: bool = True,
 ) -> list[str]:
-    """Run manifest, skip-link, and byte-exact freshness checks.
+    """Run manifest, skip-link, taxonomy and routine-map checks.
+
+    The dashboard is also rendered, so a rendering failure is reported; its
+    output is not committed and so is not compared with anything
+    (`#1179`).
 
     Args:
         repo_root: Repository checkout root directory.
         mesa_dir: Optional MESA 26.4.1 ``mesa_test_inputs`` directory.
         base_ref: Optional git base ref (e.g. ``origin/main``) for PR status
             promotion checks.
-        check_outputs: When ``False``, the dashboard is still rendered, so
-            a rendering failure is reported, but the rendered text is not
-            compared with the committed files. Pull requests use this:
-            ``main`` regenerates the files after each merge
-            (``DECISIONS #47``).
 
     Returns:
         List of validation error messages (empty when all checks pass).
@@ -241,16 +308,7 @@ def verify_all_dashboard_invariants(
     )
 
     data = build_dashboard_data(repo_root, mesa_dir, manifest=manifest)
-    expected = render_expected_files(repo_root, mesa_dir, data=data)
-    for path, exp_text in expected.items() if check_outputs else ():
-        rel = path.relative_to(repo_root).as_posix()
-        if not path.is_file():
-            errors.append(f"{rel}: missing generated dashboard file")
-        elif path.read_text(encoding="utf-8") != exp_text:
-            errors.append(
-                f"{rel}: committed content differs from "
-                "`spyres dashboard render`"
-            )
+    render_site_files(data)
 
     for loc in data["skips"]["unlinked_locations"]:
         errors.append(f"{loc}: #[ignore]/xfail/skip lacks an #<issue> link")
@@ -273,6 +331,7 @@ def record_history_entry(
     date_utc: str,
     commit_short: str,
     event_label: str,
+    history_path: pathlib.Path,
 ) -> None:
     """Append or update one merge headline line in ``history.tsv``.
 
@@ -282,6 +341,8 @@ def record_history_entry(
         date_utc: ISO date ``YYYY-MM-DD`` in UTC.
         commit_short: Short git commit SHA.
         event_label: Short merge event label (e.g. ``PR #200 (#174)``).
+        history_path: ``history.tsv`` to update, normally in a checkout of
+            the ``dashboard-data`` branch.
     """
     data = build_dashboard_data(repo_root, mesa_dir)
     head = _render.summarize_headline(data)
@@ -300,10 +361,9 @@ def record_history_entry(
         "deferred_169": str(head["deferred_169_count"]),
     }
 
-    hist_path = repo_root / "benchmarks" / "dashboard" / "history.tsv"
     existing = [
         r
-        for r in load_history_tsv(hist_path)
+        for r in load_history_tsv(history_path)
         if r.get("commit") != commit_short
     ]
     existing.append(new_row)
@@ -314,7 +374,7 @@ def record_history_entry(
         HISTORY_HEADER,
         *("\t".join(r[c] for c in cols) for r in existing),
     ]
-    hist_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    history_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
 
 
 def _resolve_mesa_dir(
@@ -342,8 +402,8 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
     for cmd_name, help_txt in (
-        ("render", "Write updated dashboard blocks to README, docs, and JSON."),
-        ("check", "Fail if port_manifest or committed dashboard is stale."),
+        ("render", "Write the site's dashboard files under docs/ to preview."),
+        ("check", "Validate the port manifest and render the dashboard."),
         ("verify-manifest", "Validate port_manifest.toml schema and evidence."),
     ):
         p = sub.add_parser(cmd_name, help=help_txt)
@@ -352,16 +412,6 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         p.add_argument("--allow-missing-mesa-dir", action="store_true")
         if cmd_name in {"check", "verify-manifest"}:
             p.add_argument("--base-ref", type=str, default=None)
-        if cmd_name == "check":
-            p.add_argument(
-                "--no-outputs",
-                action="store_true",
-                help=(
-                    "Render the dashboard but do not compare it with the "
-                    "committed README, docs page and JSON (pull requests; "
-                    "main regenerates them after each merge)."
-                ),
-            )
 
     p_gh = sub.add_parser(
         "sync-github", help="Refresh github_snapshot.json from the GitHub API."
@@ -376,10 +426,18 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     p_cov.add_argument("--repo-root", type=pathlib.Path, default=None)
     p_cov.add_argument("--rust-json", type=pathlib.Path, required=True)
     p_cov.add_argument("--python-json", type=pathlib.Path, required=True)
+    p_cov.add_argument("--measured-commit", type=str, default=None)
+    p_cov.add_argument("--measured-at-utc", type=str, default=None)
 
     p_hist = sub.add_parser(
         "record-history",
         help="Append or update a merge headline entry in history.tsv.",
+    )
+    p_hist.add_argument(
+        "--history-file",
+        type=pathlib.Path,
+        required=True,
+        help="history.tsv to update (a dashboard-data branch checkout).",
     )
     p_hist.add_argument("--repo-root", type=pathlib.Path, default=None)
     p_hist.add_argument("--mesa-dir", type=str, default=None)
@@ -415,7 +473,11 @@ def dashboard_main(argv: list[str] | None = None) -> int:
     if ns.subcommand == "collect-coverage":
         out = repo_root / "benchmarks" / "dashboard" / "coverage_summary.json"
         _coverage.write_coverage_summary(
-            ns.rust_json.resolve(), ns.python_json.resolve(), out
+            ns.rust_json.resolve(),
+            ns.python_json.resolve(),
+            out,
+            measured_at_utc=ns.measured_at_utc,
+            measured_commit=ns.measured_commit,
         )
         print(f"Updated {out.relative_to(repo_root)}")
         return 0
@@ -431,13 +493,21 @@ def dashboard_main(argv: list[str] | None = None) -> int:
 
     if ns.subcommand == "record-history":
         record_history_entry(
-            repo_root, mesa_dir, ns.date_utc, ns.commit, ns.event
+            repo_root,
+            mesa_dir,
+            ns.date_utc,
+            ns.commit,
+            ns.event,
+            ns.history_file.resolve(),
         )
-        print("Updated benchmarks/dashboard/history.tsv")
+        print(f"Updated {ns.history_file}")
         return 0
 
     if ns.subcommand == "render":
-        for path, text in render_expected_files(repo_root, mesa_dir).items():
+        # Preview copies only; these paths are git-ignored (#1179).
+        data = build_dashboard_data(repo_root, mesa_dir)
+        for uri, text in render_site_files(data).items():
+            path = repo_root / "docs" / uri
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
             print(f"Wrote {path.relative_to(repo_root)}")
@@ -479,16 +549,12 @@ def dashboard_main(argv: list[str] | None = None) -> int:
             repo_root=repo_root,
             mesa_dir=mesa_dir,
             base_ref=ns.base_ref,
-            check_outputs=not ns.no_outputs,
         )
         if errs:
             for e in errs:
                 print(f"ERROR: {e}", file=sys.stderr)
             return 1
-        if ns.no_outputs:
-            print("Port manifest is valid and the dashboard renders.")
-            return 0
-        print("Dashboard and port manifest are up to date.")
+        print("Port manifest is valid and the dashboard renders.")
         return 0
 
     return 2

@@ -3,8 +3,8 @@
 **SPYRES** ports [MESA](https://docs.mesastar.org) release `26.4.1` (Zenodo record `19722306`) to Safe Rust (`crates/`) with a Python front end (`src/spyres/`). Every physics crate enforces `#![forbid(unsafe_code)]` except the vendored `crlibm` FFI wrapper `spyres-crlibm-sys`. You run single stars, interacting binaries, and microphysics kernels from Python on CPU without Fortran compilation.
 
 <!-- BEGIN GENERATED DASHBOARD SUMMARY -->
-!!! info "Development Status Toward MESA `26.4.1` Targets (`v0.1.0`)"
-    `SPYRES` is measured against **MESA release `26.4.1`** ([#140](https://github.com/joshspeagle/SPYRES/issues/140)). Current script-generated status: **5.4%** of `star`/`star_data`/`binary`/`astero` upstream lines ported (`1.1%` with MESA reference evidence in `port_manifest.toml`; routine-level evidence is in `notes/audit/routine_table.md`), **106 / 106** end-to-end test-suite cases passing acceptance (`pass`, bit-identical in `notes/audit/case_table.md`; `0` tolerance pass, `0` declared gaps, `0` unmeasured pre-strict, `0` undeclared failures), **84.3%** Rust / **90.2%** Python line coverage, and **36 / 69** `#140` packages closed. See the [Live Progress & Verification Dashboard](benchmarks/progress-dashboard.md) for per-module, per-crate, and per-phase tables.
+!!! info "Development Status"
+    The live status summary is filled in when the site is built. See the [Live Progress & Verification Dashboard](benchmarks/progress-dashboard.md).
 <!-- END GENERATED DASHBOARD SUMMARY -->
 
 ---

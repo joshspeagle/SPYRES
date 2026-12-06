@@ -57,3 +57,15 @@ Thumbs.db
 site/
 docs/assets/figures/*.png
 docs/assets/figures/mesa_papers/*/*.png
+
+# Generated when the documentation site is built (#1179); `spyres dashboard
+# render` and the page scripts write local preview copies here.
+/docs/benchmarks/progress-dashboard.md
+/docs/benchmarks/module-scorecard.md
+/docs/benchmarks/case-status-history.md
+/docs/benchmarks/dashboard.json
+/docs/badges/
+/benchmarks/dashboard/dashboard.json
+# The headline history lives on the dashboard-data branch; a local copy here
+# overrides it for site previews.
+/benchmarks/dashboard/history.tsv

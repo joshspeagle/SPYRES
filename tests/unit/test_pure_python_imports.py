@@ -55,14 +55,14 @@ module_gaps, module_dups = module_hex_gate.load_declared_module_gaps(
 assert not module_dups and module_gaps
 assert (
     dashboard.verify_all_dashboard_invariants(
-        repo_root=pathlib.Path(root), mesa_dir=None, check_outputs=False
+        repo_root=pathlib.Path(root), mesa_dir=None
     )
     == []
 )
 if fetch.resolve_mesa_test_inputs_dir().is_dir():
     assert (
         dashboard.dashboard_main(
-            ["check", "--no-outputs", "--repo-root", root]
+            ["check", "--repo-root", root]
         )
         == 0
     )

@@ -1,25 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Compact, visual README view of the progress dashboard (`#174`).
+"""Compact, visual overview at the top of the progress dashboard (`#174`).
 
-The README shows badges, one headline, a status chart, a module map and two
-short tables. Everything here is computed from the same data as the detailed
-page (`docs/benchmarks/progress-dashboard.md`), which keeps the full tables.
+The overview shows badges, one headline, a status chart, a module map and two
+short tables, ahead of the detailed tables of the same page
+(`benchmarks/progress-dashboard.md` on the documentation site, rendered when
+the site is built). The badges are also published as shields.io endpoint
+JSON files so the README can show live values without a generated block.
 """
 
 from __future__ import annotations
 
 import itertools
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from spyres.testing.harness import case_manifest
 
 REPO_URL = "https://github.com/joshspeagle/SPYRES"
-_DOCS_PAGE = f"{REPO_URL}/blob/main/docs/benchmarks/progress-dashboard.md"
+SITE_URL = "https://joshspeagle.github.io/SPYRES"
+_DOCS_PAGE = f"{SITE_URL}/benchmarks/progress-dashboard/"
 _CASE_TABLE = f"{REPO_URL}/blob/main/notes/audit/case_table.md"
 
 # Module groups, in display order. Every module of the port manifest must
-# appear exactly once; `render_readme_dashboard` raises otherwise.
+# appear exactly once; `render_overview` raises otherwise.
 MODULE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Foundations",
@@ -196,10 +199,112 @@ def _mermaid_map(by_module: dict[str, dict[str, Any]]) -> list[str]:
     return lines
 
 
-def render_readme_dashboard(
+class BadgeSpec(NamedTuple):
+    """One headline badge, shown inline and published as endpoint JSON.
+
+    Attributes:
+        slug: File stem of the published endpoint JSON (``badges/<slug>``).
+        label: Left-hand badge text.
+        message: Right-hand badge text (the measured value).
+        color: Hexadecimal badge colour without ``#``.
+        link: URL the inline badge links to.
+    """
+
+    slug: str
+    label: str
+    message: str
+    color: str
+    link: str
+
+
+def badge_specs(data: dict[str, Any], head: dict[str, Any]) -> list[BadgeSpec]:
+    """Return the headline badges in display order.
+
+    Args:
+        data: Dashboard data from `dashboard.build_dashboard_data`.
+        head: Headline metrics from `_render.summarize_headline`.
+
+    Returns:
+        Badge specifications, one per headline metric.
+    """
+    eng = head["engine_tot"]
+    hh = head["hh_tot"]
+    cov = data["coverage"]
+    rs_pct = float(cov["rust"]["overall"]["percent"])
+    py_pct = float(cov["python"]["overall"]["percent"])
+    case_color = "1a7f37" if hh["passing"] == hh["total"] else "d4a72c"
+    undeclared_color = "1a7f37" if hh["undeclared_failures"] == 0 else "cf222e"
+    return [
+        BadgeSpec(
+            "engine-ported",
+            "engine ported",
+            f"{eng['pct_ported']:.1f}%",
+            "2da44e",
+            _DOCS_PAGE,
+        ),
+        BadgeSpec(
+            "cases-passing",
+            "cases passing",
+            f"{hh['passing']} / {hh['total']}",
+            case_color,
+            _CASE_TABLE,
+        ),
+        BadgeSpec(
+            "undeclared-failures",
+            "undeclared failures",
+            str(hh["undeclared_failures"]),
+            undeclared_color,
+            _CASE_TABLE,
+        ),
+        BadgeSpec(
+            "rust-coverage",
+            "Rust coverage",
+            f"{rs_pct:.1f}%",
+            "0969da",
+            _DOCS_PAGE,
+        ),
+        BadgeSpec(
+            "python-coverage",
+            "Python coverage",
+            f"{py_pct:.1f}%",
+            "0969da",
+            _DOCS_PAGE,
+        ),
+        BadgeSpec(
+            "packages-closed",
+            "packages closed",
+            f"{head['closed_140']} / {head['total_140']}",
+            "8250df",
+            f"{REPO_URL}/issues/140",
+        ),
+    ]
+
+
+def badge_endpoints(
     data: dict[str, Any], head: dict[str, Any]
-) -> list[str]:
-    """Render the README dashboard body (without the block markers).
+) -> dict[str, dict[str, Any]]:
+    """Return shields.io endpoint payloads keyed by badge slug.
+
+    Args:
+        data: Dashboard data from `dashboard.build_dashboard_data`.
+        head: Headline metrics from `_render.summarize_headline`.
+
+    Returns:
+        Mapping from slug to a ``schemaVersion`` 1 endpoint payload.
+    """
+    return {
+        spec.slug: {
+            "schemaVersion": 1,
+            "label": spec.label,
+            "message": spec.message,
+            "color": spec.color,
+        }
+        for spec in badge_specs(data, head)
+    }
+
+
+def render_overview(data: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    """Render the overview section of the progress dashboard page.
 
     Args:
         data: Dashboard data from `dashboard.build_dashboard_data`.
@@ -217,7 +322,7 @@ def render_readme_dashboard(
     grouped = [m for _, mods in MODULE_GROUPS for m in mods]
     if sorted(grouped) != sorted(by_module):
         raise ValueError(
-            "README module groups do not match the port manifest: "
+            "Overview module groups do not match the port manifest: "
             f"{sorted(set(grouped) ^ set(by_module))}"
         )
 
@@ -234,44 +339,12 @@ def render_readme_dashboard(
     engine_up = int(eng["upstream_lines"])
     n_prs = len(data["github"]["open_pull_requests"])
 
-    case_color = "1a7f37" if hh["passing"] == hh["total"] else "d4a72c"
-    undeclared_color = "1a7f37" if hh["undeclared_failures"] == 0 else "cf222e"
     badges = " ".join(
-        [
-            _badge(
-                "engine ported",
-                f"{eng['pct_ported']:.1f}%",
-                "2da44e",
-                _DOCS_PAGE,
-            ),
-            _badge(
-                "cases passing",
-                f"{hh['passing']} / {hh['total']}",
-                case_color,
-                _CASE_TABLE,
-            ),
-            _badge(
-                "undeclared failures",
-                str(hh["undeclared_failures"]),
-                undeclared_color,
-                _CASE_TABLE,
-            ),
-            _badge("Rust coverage", f"{rs_pct:.1f}%", "0969da", _DOCS_PAGE),
-            _badge("Python coverage", f"{py_pct:.1f}%", "0969da", _DOCS_PAGE),
-            _badge(
-                "packages closed",
-                f"{head['closed_140']} / {head['total_140']}",
-                "8250df",
-                f"{REPO_URL}/issues/140",
-            ),
-        ]
+        _badge(spec.label, spec.message, spec.color, spec.link)
+        for spec in badge_specs(data, head)
     )
 
     lines: list[str] = [
-        "Generated by `spyres dashboard render`; do not edit by hand. "
-        f"Full tables: [progress dashboard]({_DOCS_PAGE}) and "
-        f"[per-case table]({_CASE_TABLE}).",
-        "",
         badges,
         "",
         f"**{eng['pct_ported']:.1f}% of the stellar-evolution engine is "

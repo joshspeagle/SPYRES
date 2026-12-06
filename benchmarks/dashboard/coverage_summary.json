@@ -1,4 +1,5 @@
 {
+  "measured_at_utc": "2026-12-05T18:56:50Z",
   "rust": {
     "tool": "cargo llvm-cov",
     "overall": {
@@ -354,5 +355,6 @@
         "percent": 92.2
       }
     ]
-  }
+  },
+  "measured_commit": "1129765e3b8e4c8828cd9a9b990913281a8ba48a"
 }
