@@ -267,8 +267,12 @@ pub fn run_test_suite_case_with_extras(
             for o in outcomes {
                 let (rep, model) = (o.report, o.model);
                 last_stage_terminated_by_extras = o.terminated_by_extras;
-                let stage_abnormal = model.aux.step_hist.result_reason
-                    != crate::state::aux_hooks::ResultReason::Normal;
+                // A star stopped by the multi-star loop (`stop_when_1st_finishes` or
+                // `stopping_age`, `star/job/multi_stars_extras.inc:74-101`) ends with
+                // `ResultReason::ForcedStop` rather than an evolve error.
+                let stage_abnormal = !o.forced_stop
+                    && model.aux.step_hist.result_reason
+                        != crate::state::aux_hooks::ResultReason::Normal;
                 abnormal_termination |= stage_abnormal;
                 // A star the loop stopped never reaches
                 // `terminate_normal_evolve_loop`, the only place upstream
@@ -284,7 +288,9 @@ pub fn run_test_suite_case_with_extras(
                 }
                 let is_capped_smoke = max_steps_per_stage.is_some()
                     && rep.termination_code == "max_steps_cap";
-                if verify_restart && !photo_restart_verified && !stage_abnormal
+                if verify_restart
+                    && !photo_restart_verified
+                    && !abnormal_termination
                 {
                     let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
                     photo_restart_verified = c1 == c2;
@@ -414,7 +420,9 @@ pub fn run_test_suite_case_with_extras(
                 let is_stepdump_done =
                     rep.termination_code == "stepdump_window_done";
                 let stage_term_mismatch = !stage_term_ok && !is_capped_smoke;
-                if verify_restart && !photo_restart_verified && !stage_abnormal
+                if verify_restart
+                    && !photo_restart_verified
+                    && !abnormal_termination
                 {
                     let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
                     photo_restart_verified = c1 == c2;

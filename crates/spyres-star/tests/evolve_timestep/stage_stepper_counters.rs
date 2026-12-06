@@ -100,6 +100,7 @@ fn two_star_run_reports_counters_for_finished_and_force_stopped_star() {
         &mut DefaultStarExtras,
     )
     .expect("two-star case runs");
+    assert!(rep.passed);
     assert_eq!(rep.stages.len(), 2);
     assert_eq!(rep.stages[0].termination_code, "max_model_number");
     assert_eq!(rep.stages[1].termination_code, "forced_stop");
@@ -168,6 +169,7 @@ fn two_star_run_stops_every_star_once_youngest_reaches_stopping_age() {
         &star_inlist(1.0, 50),
     );
     let rep = run_case(&tmp.root);
+    assert!(rep.passed);
     assert_eq!(rep.stages.len(), 2);
     for st in &rep.stages {
         assert_eq!(st.termination_code, "forced_stop", "{}", st.inlist_name);
@@ -210,6 +212,7 @@ fn two_star_run_without_stop_when_1st_finishes_runs_every_star_to_its_end() {
         &star_inlist(1.0, 6),
     );
     let rep = run_case(&tmp.root);
+    assert!(rep.passed);
     assert_eq!(rep.stages.len(), 2);
     for st in &rep.stages {
         assert_eq!(
