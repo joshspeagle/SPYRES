@@ -48,7 +48,7 @@ def _write_mini_manifest(repo: pathlib.Path) -> pathlib.Path:
                 'module = "turb"',
                 "upstream_lines = 100",
                 'upstream_sha256 = "' + "0" * 64 + '"',
-                'status = "ported_unverified"',
+                'status = "ported_unchecked"',
                 'notes = "fixture"',
                 'rust_targets = ["crates/spyres-turb/src/mlt.rs"]',
                 "",
@@ -117,7 +117,7 @@ def test_live_repository_test_taxonomy_is_valid_and_bijective() -> None:
     summary = test_taxonomy.summarize_test_taxonomy(REPO_ROOT, tax, man)
     assert summary["total_files"] == len(discovered)
     assert summary["total_tests"] > 0
-    assert summary["mislabeled_count"] > 0
+    assert summary["mislabeled_count"] == 0
     assert summary["mapped_routines_total"] > 0
     assert summary["listed_oracle_routines_total"] > 0
     assert summary["listed_oracle_routines_pct"] > 0.0
@@ -575,7 +575,7 @@ def test_taxonomy_enforces_call_sites_and_rust_imports(
         'module = "turb"\n'
         "upstream_lines = 10\n"
         f'upstream_sha256 = "{"2" * 64}"\n'
-        'status = "ported_unverified"\n'
+        'status = "ported_unchecked"\n'
         'notes = "method fixture"\n'
         "[files.routine_map]\n"
         'run_MLT = "crates/spyres-turb/src/mlt.rs::run_mlt"\n'
@@ -586,7 +586,7 @@ def test_taxonomy_enforces_call_sites_and_rust_imports(
         'module = "auto_diff"\n'
         "upstream_lines = 10\n"
         f'upstream_sha256 = "{"1" * 64}"\n'
-        'status = "ported_unverified"\n'
+        'status = "ported_unchecked"\n'
         'notes = "fixture"\n'
         "[files.routine_map]\n"
         'diff1 = "crates/spyres-autodiff/src/order1.rs::d1val1"\n'
@@ -1104,7 +1104,7 @@ def _write_alias_ctor_fixture(tmp_path: pathlib.Path) -> pathlib.Path:
         + 'module = "turb"\n'
         + "upstream_lines = 20\n"
         + f'upstream_sha256 = "{"3" * 64}"\n'
-        + 'status = "ported_unverified"\n'
+        + 'status = "ported_unchecked"\n'
         + 'notes = "alias and cross-file ctor fixture"\n'
         + "[files.routine_map]\n"
         + f'run_alias = "{alias_target}"\n'

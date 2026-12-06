@@ -565,9 +565,9 @@ def classify_non_coverage_map_file(
         )
     if relpath in _EXACT_PORTED_MICRO:
         return (
-            p.PORTED_UNVERIFIED,
+            p.PORTED_UNCHECKED,
             _EXACT_PORTED_MICRO[relpath],
-            "seeded from coverage-map.md section 7 (unverified)",
+            "seeded from coverage-map.md section 7 (unchecked)",
         )
     if any(relpath.startswith(pref) for pref in _ABSENT_MICRO_PREFIXES):
         return p.ABSENT, [], "seeded from coverage-map.md section 7: absent"

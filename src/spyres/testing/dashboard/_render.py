@@ -35,7 +35,7 @@ def _sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "absent",
         "stub",
         "partial",
-        "ported_unverified",
+        "ported_unchecked",
         "kernel_reference_vectors",
         "case_level_evidence",
         "deferred_scope",
@@ -46,7 +46,7 @@ def _sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "lines_na",
         "routines_unmapped",
         "ported_total",
-        "verified_total",
+        "mesa_checked_total",
         "rust_lines",
         "python_jax_lines",
     )
@@ -57,8 +57,8 @@ def _sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["pct_ported"] = (
         round(100.0 * int(out["ported_total"]) / up, 1) if up else 0.0
     )
-    out["pct_verified"] = (
-        round(100.0 * int(out["verified_total"]) / up, 1) if up else 0.0
+    out["pct_mesa_checked"] = (
+        round(100.0 * int(out["mesa_checked_total"]) / up, 1) if up else 0.0
     )
     return out
 
@@ -67,12 +67,12 @@ def _fmt_mod_row(label: str, r: dict[str, Any], bold: bool = False) -> str:
     tag = f"**{label}**" if bold else f"`{label}`"
     return (
         f"| {tag} | {r['upstream_lines']:,} | {r['absent']:,} | "
-        f"{r['stub']:,} | {r['partial']:,} | {r['ported_unverified']:,} | "
+        f"{r['stub']:,} | {r['partial']:,} | {r['ported_unchecked']:,} | "
         f"{r['kernel_reference_vectors']:,} | {r['case_level_evidence']:,} | "
         f"{int(r.get('deferred_scope', 0)):,} | "
         f"{int(r.get('routines_na', 0)):,} | "
         f"{r['rust_lines']:,} | {r['python_jax_lines']:,} | "
-        f"{r['pct_ported']:.1f}% | {r['pct_verified']:.1f}% |"
+        f"{r['pct_ported']:.1f}% | {r['pct_mesa_checked']:.1f}% |"
     )
 
 
@@ -212,14 +212,14 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "",
         "| Metric | Value | Source |",
         "| :--- | ---: | :--- |",
-        f"| `star` + `star_data` + `binary` + `astero` ported (unverified) | "
+        f"| `star` + `star_data` + `binary` + `astero` ported (unchecked) | "
         f"{eng['ported_total']:,} / {eng['upstream_lines']:,} "
         f"({eng['pct_ported']:.1f}%; `star`+`binary`+`astero`: "
         f"{non_plot['pct_ported']:.1f}%) | {pm_link} |",
         "| Upstream lines with MESA reference evidence "
         f"(all {len(rows)} modules) | "
-        f"{all_tot['verified_total']:,} / {all_tot['upstream_lines']:,} "
-        f"({all_tot['pct_verified']:.1f}%) | {pm_link} |",
+        f"{all_tot['mesa_checked_total']:,} / {all_tot['upstream_lines']:,} "
+        f"({all_tot['pct_mesa_checked']:.1f}%) | {pm_link} |",
         f"| In-scope `v0.1.0` ported (excl. `stella` `#172` and "
         f"`plotting` `#173`) | "
         f"{in_scope_tot['ported_total']:,} / "
@@ -264,7 +264,7 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "routine map, recorded in `notes/audit/routine_map_reviews/`.",
         "",
         "| Module | Upstream LOC | Absent | Stub | Partial | "
-        "Ported (unverified) | Kernel ref. vectors | Case-level evidence | "
+        "Ported (unchecked) | Kernel ref. vectors | Case-level evidence | "
         "Deferred (#172) | N/A routines | "
         "Rust LOC | Python/JAX LOC | % Ported | % With Evidence |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
@@ -661,7 +661,7 @@ def _render_controls_health_and_work(
             "---: | ---: |",
             *(
                 f"| `{hr['date_utc']}` | `{hr['commit']}` | {hr['event']} | "
-                f"{hr['engine_ported_pct']}% | {hr['all_verified_pct']}% | "
+                f"{hr['engine_ported_pct']}% | {hr['all_mesa_checked_pct']}% | "
                 f"{hr['cases_passing']}/{hh_tot['total']} | "
                 f"{hr['rust_cov_pct']}% | {hr['python_cov_pct']}% | "
                 f"{hr['closed_140']}/{hr['total_140']} | "
@@ -715,7 +715,8 @@ def render_docs_index_summary(data: dict[str, Any]) -> str:
         f"({_issue_link(140)}). Current script-generated status: "
         f"**{eng['pct_ported']:.1f}%** of "
         "`star`/`star_data`/`binary`/`astero` upstream lines ported "
-        f"(`{all_tot['pct_verified']:.1f}%` with MESA reference evidence in "
+        f"(`{all_tot['pct_mesa_checked']:.1f}%` with MESA reference "
+        "evidence in "
         "`port_manifest.toml`; routine-level evidence is in "
         "`notes/audit/routine_table.md`), "
         f"**{hh_tot['passing']} / {hh_tot['total']}** end-to-end test-suite "

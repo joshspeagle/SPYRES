@@ -68,7 +68,7 @@ class PortStatus(enum.StrEnum):
     ABSENT = "absent"
     STUB = "stub"
     PARTIAL = "partial"
-    PORTED_UNVERIFIED = "ported_unverified"
+    PORTED_UNCHECKED = "ported_unchecked"
     KERNEL_REFERENCE_VECTORS = "kernel_reference_vectors"
     CASE_LEVEL_EVIDENCE = "case_level_evidence"
 
@@ -79,7 +79,7 @@ class PortStatus(enum.StrEnum):
             PortStatus.ABSENT,
             PortStatus.STUB,
             PortStatus.PARTIAL,
-            PortStatus.PORTED_UNVERIFIED,
+            PortStatus.PORTED_UNCHECKED,
             PortStatus.KERNEL_REFERENCE_VECTORS,
             PortStatus.CASE_LEVEL_EVIDENCE,
         )
@@ -87,11 +87,11 @@ class PortStatus(enum.StrEnum):
 
     @property
     def is_ported(self) -> bool:
-        """Whether status is at least ``ported_unverified``."""
-        return self.rank >= PortStatus.PORTED_UNVERIFIED.rank
+        """Whether status is at least ``ported_unchecked``."""
+        return self.rank >= PortStatus.PORTED_UNCHECKED.rank
 
     @property
-    def is_verified(self) -> bool:
+    def is_mesa_checked(self) -> bool:
         """Whether status is backed by committed MESA 26.4.1 evidence."""
         return self.rank >= PortStatus.KERNEL_REFERENCE_VECTORS.rank
 
@@ -102,7 +102,7 @@ class PortStatus(enum.StrEnum):
             PortStatus.ABSENT: "absent",
             PortStatus.STUB: "stub",
             PortStatus.PARTIAL: "partial",
-            PortStatus.PORTED_UNVERIFIED: "ported (unverified)",
+            PortStatus.PORTED_UNCHECKED: "ported (unchecked)",
             PortStatus.KERNEL_REFERENCE_VECTORS: (
                 "kernel matches MESA reference vectors"
             ),

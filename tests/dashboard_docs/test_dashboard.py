@@ -45,7 +45,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         ),
     )
     assert not errs
-    verified_entries = [e for e in manifest.entries if e.status.is_verified]
+    verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
     expected_kernel_verified = {
         "star/private/diffusion.f90",
         "star/private/diffusion_support.f90",
@@ -69,7 +69,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
 
 
 def test_port_manifest_rejects_ported_without_routine_counterpart() -> None:
-    """Raising an entry to ported_unverified without routine_map must fail."""
+    """Raising an entry to ported_unchecked without routine_map must fail."""
     mesa_dir = fetch.resolve_mesa_test_inputs_dir()
     manifest = port_manifest.load_port_manifest(
         REPO_ROOT / "benchmarks" / "dashboard" / "port_manifest.toml"
@@ -722,7 +722,7 @@ def test_port_manifest_accepts_na_routines_without_routine_map_entry(
         module="const",
         upstream_lines=len(raw.splitlines()),
         upstream_sha256=hashlib.sha256(raw).hexdigest(),
-        status=port_manifest.PortStatus.PORTED_UNVERIFIED,
+        status=port_manifest.PortStatus.PORTED_UNCHECKED,
         spyres_files=("crates/spyres-const/src/lib.rs",),
         notes="init routine declared N/A",
     )
@@ -805,3 +805,22 @@ def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
     assert "Deferred (#172)" in dash_doc
     assert "N/A routines" in dash_doc
     assert "stella" in dash_doc and "238 routines" in dash_doc
+
+
+def test_port_manifest_rejects_retired_ported_unverified_status() -> None:
+    """Live manifests reject the retired ported_unverified status (L28)."""
+    bad_toml = (
+        "[metadata]\n"
+        "schema_version = 1\n"
+        f'upstream_version = "{port_manifest.EXPECTED_UPSTREAM_VERSION}"\n'
+        f'upstream_commit = "{port_manifest.EXPECTED_UPSTREAM_COMMIT}"\n'
+        f'archive_md5 = "{port_manifest.EXPECTED_ARCHIVE_MD5}"\n\n'
+        "[[files]]\n"
+        'upstream_path = "const/public/const_def.f90"\n'
+        'module = "const"\n'
+        "upstream_lines = 10\n"
+        f'upstream_sha256 = "{"0" * 64}"\n'
+        'status = "ported_unverified"\n'
+    )
+    with pytest.raises(ValueError, match="ported_unverified"):
+        port_manifest.parse_port_manifest_text(bad_toml, "synthetic.toml")

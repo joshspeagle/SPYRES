@@ -124,7 +124,7 @@ def _write_minimal_coverage_tree(root: pathlib.Path) -> None:
         'status = "partial"\n\n'
         '[[files]]\nupstream_path = "star/private/d.f90"\nmodule = "star"\n'
         'upstream_lines = 30\nupstream_sha256 = "' + "3" * 64 + '"\n'
-        'status = "ported_unverified"\n'
+        'status = "ported_unchecked"\n'
         'spyres_files = ["crates/spyres-star/src/d.rs"]\n'
         "[files.routine_map]\n"
         'sub_d = "crates/spyres-star/src/d.rs::sub_d"\n\n'
@@ -281,10 +281,10 @@ def test_coverage_map_column_sums_and_no_dashboard_json(
             absent = int(cols[2])
             stub = int(cols[3])
             partial = int(cols[4])
-            ported_unverified = int(cols[5])
+            ported_unchecked = int(cols[5])
             verified = int(cols[6])
             assert (
-                absent + stub + partial + ported_unverified + verified == up_loc
+                absent + stub + partial + ported_unchecked + verified == up_loc
             )
             checked_totals += 1
     assert checked_totals == 4

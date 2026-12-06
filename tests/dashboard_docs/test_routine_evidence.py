@@ -28,8 +28,8 @@ S = port_manifest.PortStatus
         (4, 0, 0, None),
         (4, 1, 1, S.PARTIAL),
         (4, 3, 3, S.PARTIAL),
-        (4, 4, 0, S.PORTED_UNVERIFIED),
-        (4, 4, 3, S.PORTED_UNVERIFIED),
+        (4, 4, 0, S.PORTED_UNCHECKED),
+        (4, 4, 3, S.PORTED_UNCHECKED),
         (4, 4, 4, S.KERNEL_REFERENCE_VECTORS),
     ],
 )
@@ -98,7 +98,7 @@ def test_oracle_level_needs_a_listed_routine_id_and_a_mapped_target(
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
     assert row["lines_oracle_exact"] == 10
-    assert row["ceiling"] == "ported_unverified"
+    assert row["ceiling"] == "ported_unchecked"
     assert t["engine"]["routines_oracle_exact"] == 1
 
 
@@ -116,7 +116,7 @@ def test_print_precision_evidence_does_not_raise_the_ceiling(
         0,
         2,
     )
-    assert row["ceiling"] == "ported_unverified"
+    assert row["ceiling"] == "ported_unchecked"
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(both, both), gaps=[]
     )
@@ -151,7 +151,7 @@ def test_ceiling_report_lists_exceeding_and_raise_candidate_files(
     )
     rep = t["ceiling"]
     assert [f["ceiling"] for f in rep["files_exceeding_ceiling"]] == [
-        "ported_unverified"
+        "ported_unchecked"
     ]
     assert rep["raise_candidates"] == []
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
@@ -166,7 +166,7 @@ def test_ceiling_report_makes_no_claim_for_files_without_mapped_routines(
     tmp_path: pathlib.Path,
 ) -> None:
     """A ported file with no mapped routine is counted, not flagged."""
-    manifest, inv = _mini(tmp_path, S.PORTED_UNVERIFIED, ())
+    manifest, inv = _mini(tmp_path, S.PORTED_UNCHECKED, ())
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
     )
@@ -462,7 +462,7 @@ def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
         oracle_ids=(set(), set()),
         gaps=[],
     )
-    assert _row(t)["ceiling"] == "ported_unverified"
+    assert _row(t)["ceiling"] == "ported_unchecked"
     assert len(t["ceiling"]["raise_candidates"]) == 1
 
 
@@ -489,7 +489,7 @@ def test_na_routines_stay_in_the_denominator_and_do_not_block_the_ceiling(
     row = _row(t)
     assert (row["routines_na"], row["lines_na"]) == (1, 5)
     assert (row["routines_full"], row["lines_full"]) == (3, 45)
-    assert row["ceiling"] == "ported_unverified"
+    assert row["ceiling"] == "ported_unchecked"
     eng = t["engine"]
     assert eng["pct_lines_na"] == _pct(5, 60)
     assert eng["pct_lines_full"] == _pct(45, 60)

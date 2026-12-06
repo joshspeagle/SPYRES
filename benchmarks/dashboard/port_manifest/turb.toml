@@ -6,9 +6,9 @@ upstream_path = "turb/private/mlt.f90"
 module = "turb"
 upstream_lines = 183
 upstream_sha256 = "7837296cacb59a9f96375da8166a077613ca13d32734ec484529c2c8a598bfc2"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/mlt.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+notes = "seeded from coverage-map.md section 7 (unchecked)"
 [files.routine_map]
 "calc_MLT" = "crates/spyres-turb/src/mlt.rs::set_mlt"
 
@@ -17,9 +17,9 @@ upstream_path = "turb/private/semiconvection.f90"
 module = "turb"
 upstream_lines = 131
 upstream_sha256 = "9e12d2122c6ba005cb0a76f7ac002cba1b019915d89dec02a740326f9431ffac"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/semiconvection.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+notes = "seeded from coverage-map.md section 7 (unchecked)"
 [files.routine_map]
 "calc_semiconvection" = "crates/spyres-turb/src/semiconvection.rs::set_semiconvection"
 
@@ -28,10 +28,10 @@ upstream_path = "turb/private/tdc.f90"
 module = "turb"
 upstream_lines = 381
 upstream_sha256 = "7d653824883b736a241943da0a103117a94b6095156c72df9cf4af911e4a13b9"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/tdc.rs", "crates/spyres-turb/src/tdc_search.rs"]
 routine_map_partial = ["bracket_plus_Newton_search"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+notes = "seeded from coverage-map.md section 7 (unchecked)"
 [files.routine_map]
 "bracket_plus_Newton_search" = "crates/spyres-turb/src/tdc_search.rs::bracket_plus_newton_search"
 "get_TDC_solution" = "crates/spyres-turb/src/tdc.rs::get_tdc_solution"
@@ -62,10 +62,10 @@ upstream_path = "turb/private/thermohaline.f90"
 module = "turb"
 upstream_lines = 363
 upstream_sha256 = "da5e83aa591b1b2d50e3100e882c254f4ef8a21989b6b1837e3217a77bc8a877"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/thermohaline.rs"]
 routine_map_partial = ["NR"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+notes = "seeded from coverage-map.md section 7 (unchecked)"
 [files.routine_map]
 "NR" = "crates/spyres-turb/src/thermohaline.rs::nr_solve"
 "analytical_estimate_th" = "crates/spyres-turb/src/thermohaline.rs::analytical_estimate_th"
@@ -79,9 +79,9 @@ upstream_path = "turb/public/turb.f90"
 module = "turb"
 upstream_lines = 294
 upstream_sha256 = "551913f04564ef47ff9bd43a4f7ba6570492ca0b15b6f0078616b30f8ebc1d32"
-status = "ported_unverified"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/lib.rs", "crates/spyres-turb/src/mlt.rs", "crates/spyres-turb/src/semiconvection.rs", "crates/spyres-turb/src/tdc.rs", "crates/spyres-turb/src/thermohaline.rs"]
-notes = "seeded from coverage-map.md section 7 (unverified)"
+notes = "seeded from coverage-map.md section 7 (unchecked)"
 [files.routine_map]
 "set_MLT" = "crates/spyres-turb/src/mlt.rs::set_mlt"
 "set_TDC" = "crates/spyres-turb/src/tdc.rs::set_tdc+get_tdc_solution"

@@ -157,28 +157,32 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
 
     c_loc = f"{core['upstream_lines']:,}"
     c_unver = (
-        f"{core['ported_unverified']:,} "
-        f"({100.0 * core['ported_unverified'] / core['upstream_lines']:.1f}%)"
+        f"{core['ported_unchecked']:,} "
+        f"({100.0 * core['ported_unchecked'] / core['upstream_lines']:.1f}%)"
         if core["upstream_lines"]
-        else f"{core['ported_unverified']:,} (0.0%)"
+        else f"{core['ported_unchecked']:,} (0.0%)"
     )
-    c_ver = f"{core['verified_total']:,} ({core['pct_verified']:.1f}%)"
+    c_ver = f"{core['mesa_checked_total']:,} ({core['pct_mesa_checked']:.1f}%)"
     t_loc = f"{totals['upstream_lines']:,}"
     t_unver_pct = (
-        100.0 * totals["ported_unverified"] / totals["upstream_lines"]
+        100.0 * totals["ported_unchecked"] / totals["upstream_lines"]
         if totals["upstream_lines"]
         else 0.0
     )
-    t_unver = f"{totals['ported_unverified']:,} ({t_unver_pct:.1f}%)"
-    t_ver = f"{totals['verified_total']:,} ({totals['pct_verified']:.1f}%)"
+    t_unver = f"{totals['ported_unchecked']:,} ({t_unver_pct:.1f}%)"
+    t_ver_n = totals["mesa_checked_total"]
+    t_ver_p = totals["pct_mesa_checked"]
+    t_ver = f"{t_ver_n:,} ({t_ver_p:.1f}%)"
     s_loc = f"{in_scope['upstream_lines']:,}"
     s_unver_pct = (
-        100.0 * in_scope["ported_unverified"] / in_scope["upstream_lines"]
+        100.0 * in_scope["ported_unchecked"] / in_scope["upstream_lines"]
         if in_scope["upstream_lines"]
         else 0.0
     )
-    s_unver = f"{in_scope['ported_unverified']:,} ({s_unver_pct:.1f}%)"
-    s_ver = f"{in_scope['verified_total']:,} ({in_scope['pct_verified']:.1f}%)"
+    s_unver = f"{in_scope['ported_unchecked']:,} ({s_unver_pct:.1f}%)"
+    s_ver_n = in_scope["mesa_checked_total"]
+    s_ver_p = in_scope["pct_mesa_checked"]
+    s_ver = f"{s_ver_n:,} ({s_ver_p:.1f}%)"
     d_loc = f"{deferred['upstream_lines']:,}"
     d_routines = int(deferred.get("routines_deferred_scope", 0))
     na_routines = int(totals.get("routines_na", 0))
@@ -208,12 +212,12 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         "status** and by routine-level evidence (`notes/audit/"
         "routine_table.md`), never by written Rust or Python lines "
         "(`#174`). A file's status is raised above "
-        "`ported_unverified` only with committed MESA `26.4.1` vector or "
+        "`ported_unchecked` only with committed MESA `26.4.1` vector or "
         "history evidence in a pull request.",
         "",
         "## Headline Coverage Reconciliation",
         "",
-        "| Denominator Scope | Upstream Lines | Ported (Unverified) | "
+        "| Denominator Scope | Upstream Lines | Ported (Unchecked) | "
         "Compared Against MESA `26.4.1` | Notes |",
         "| :--- | ---: | ---: | ---: | :--- |",
         (
@@ -281,7 +285,7 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         f"## Per-Module Port Status (`{len(modules)}` MESA `26.4.1` Modules)",
         "",
         "| Module | Upstream LOC | Absent | Stub | Partial | "
-        "Ported (Unverified) | LOC With MESA Evidence | Deferred (#172) | "
+        "Ported (Unchecked) | LOC With MESA Evidence | Deferred (#172) | "
         "Deferred Routines | N/A Routines | % Ported | "
         "% With MESA Evidence |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
@@ -292,11 +296,11 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
         lines.append(
             f"| `{row['module']}` | {row['upstream_lines']:,} | "
             f"{row['absent']:,} | {row['stub']:,} | {row['partial']:,} | "
-            f"{row['ported_unverified']:,} | {row['verified_total']:,} | "
+            f"{row['ported_unchecked']:,} | {row['mesa_checked_total']:,} | "
             f"{int(row.get('deferred_scope', 0)):,} | "
             f"{int(row.get('routines_deferred_scope', 0)):,} | "
             f"{int(row.get('routines_na', 0)):,} | "
-            f"{row['pct_ported']:.1f}% | {row['pct_verified']:.1f}% |"
+            f"{row['pct_ported']:.1f}% | {row['pct_mesa_checked']:.1f}% |"
         )
 
     lines.extend(
@@ -305,38 +309,38 @@ def render_coverage_map_markdown(repo_root: pathlib.Path) -> str:
                 f"| **Core Engine Subtotal** | **{c_loc}** | "
                 f"**{core['absent']:,}** | **{core['stub']:,}** | "
                 f"**{core['partial']:,}** | "
-                f"**{core['ported_unverified']:,}** | "
-                f"**{core['verified_total']:,}** | "
+                f"**{core['ported_unchecked']:,}** | "
+                f"**{core['mesa_checked_total']:,}** | "
                 f"**{int(core.get('deferred_scope', 0)):,}** | "
                 f"**{int(core.get('routines_deferred_scope', 0)):,}** | "
                 f"**{int(core.get('routines_na', 0)):,}** | "
                 f"**{core['pct_ported']:.1f}%** | "
-                f"**{core['pct_verified']:.1f}%** |"
+                f"**{core['pct_mesa_checked']:.1f}%** |"
             ),
             (
                 "| **In-Scope v0.1.0 Subtotal (excl. #172 & #173)** | "
                 f"**{s_loc}** | "
                 f"**{in_scope['absent']:,}** | **{in_scope['stub']:,}** | "
                 f"**{in_scope['partial']:,}** | "
-                f"**{in_scope['ported_unverified']:,}** | "
-                f"**{in_scope['verified_total']:,}** | "
+                f"**{in_scope['ported_unchecked']:,}** | "
+                f"**{in_scope['mesa_checked_total']:,}** | "
                 f"**{int(in_scope.get('deferred_scope', 0)):,}** | "
                 f"**{int(in_scope.get('routines_deferred_scope', 0)):,}** | "
                 f"**{int(in_scope.get('routines_na', 0)):,}** | "
                 f"**{in_scope['pct_ported']:.1f}%** | "
-                f"**{in_scope['pct_verified']:.1f}%** |"
+                f"**{in_scope['pct_mesa_checked']:.1f}%** |"
             ),
             (
                 f"| **All {len(modules)} Modules Total** | **{t_loc}** | "
                 f"**{totals['absent']:,}** | **{totals['stub']:,}** | "
                 f"**{totals['partial']:,}** | "
-                f"**{totals['ported_unverified']:,}** | "
-                f"**{totals['verified_total']:,}** | "
+                f"**{totals['ported_unchecked']:,}** | "
+                f"**{totals['mesa_checked_total']:,}** | "
                 f"**{int(totals.get('deferred_scope', 0)):,}** | "
                 f"**{int(totals.get('routines_deferred_scope', 0)):,}** | "
                 f"**{int(totals.get('routines_na', 0)):,}** | "
                 f"**{totals['pct_ported']:.1f}%** | "
-                f"**{totals['pct_verified']:.1f}%** |"
+                f"**{totals['pct_mesa_checked']:.1f}%** |"
             ),
             "",
             "## Namelist Controls & Defaults Alignment",

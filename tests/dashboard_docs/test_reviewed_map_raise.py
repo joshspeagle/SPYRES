@@ -204,14 +204,14 @@ def test_partial_raise_without_routine_map_is_rejected(
 def test_raise_above_partial_with_record_still_needs_code(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The record never evidences a raise to ``ported_unverified``."""
+    """The record never evidences a raise to ``ported_unchecked``."""
     errs = _raise_errors(
         _repo(tmp_path, GOOD_RECORD),
         {MANIFEST, RECORD},
-        status=port_manifest.PortStatus.PORTED_UNVERIFIED,
+        status=port_manifest.PortStatus.PORTED_UNCHECKED,
     )
     assert len(errs) == 1
-    assert "absent to ported_unverified without modifying" in errs[0]
+    assert "absent to ported_unchecked without modifying" in errs[0]
 
 
 def test_lowering_a_reviewed_partial_back_to_absent_is_allowed(

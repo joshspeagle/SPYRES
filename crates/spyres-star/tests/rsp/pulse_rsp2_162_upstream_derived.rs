@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Standalone zero-MESA_DIR parity tests for Wave 11 (`#162`/`#170`/`#171`)
+//! Standalone zero-MESA_DIR upstream-derived checks for Wave 11 (`#162`/`#170`/`#171`)
 //! fixes across pulsation exporters (`pulse`, `pulse_utils`, `pulse_exporters`)
 //! and coupled `RSP2` (`rsp2_ad`, `rsp2_eqns`, `rsp2_remesh`).
 

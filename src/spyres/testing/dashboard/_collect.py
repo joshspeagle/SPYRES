@@ -165,7 +165,7 @@ def collect_module_coverage(
         is_deferred = mod in port_manifest.DEFERRED_SCOPE_MODULES
         rt_mod = rt_modules.get(mod, {})
         ported_loc = (
-            d[st_enum.PORTED_UNVERIFIED.value]
+            d[st_enum.PORTED_UNCHECKED.value]
             + d[st_enum.KERNEL_REFERENCE_VECTORS.value]
             + d[st_enum.CASE_LEVEL_EVIDENCE.value]
         )
@@ -182,7 +182,7 @@ def collect_module_coverage(
                 "absent": d[st_enum.ABSENT.value],
                 "stub": d[st_enum.STUB.value],
                 "partial": d[st_enum.PARTIAL.value],
-                "ported_unverified": d[st_enum.PORTED_UNVERIFIED.value],
+                "ported_unchecked": d[st_enum.PORTED_UNCHECKED.value],
                 "kernel_reference_vectors": d[
                     st_enum.KERNEL_REFERENCE_VECTORS.value
                 ],
@@ -199,11 +199,11 @@ def collect_module_coverage(
                 "lines_na": int(rt_mod.get("lines_na", 0)),
                 "routines_unmapped": int(rt_mod.get("routines_unmapped", 0)),
                 "ported_total": ported_loc,
-                "verified_total": verified_loc,
+                "mesa_checked_total": verified_loc,
                 "pct_ported": (
                     round(100.0 * ported_loc / up_loc, 1) if up_loc else 0.0
                 ),
-                "pct_verified": (
+                "pct_mesa_checked": (
                     round(100.0 * verified_loc / up_loc, 1) if up_loc else 0.0
                 ),
                 "rust_lines": _count_dir_lines(repo_root, rs_dirs, ".rs"),
