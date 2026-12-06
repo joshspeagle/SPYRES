@@ -217,7 +217,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/bench/kernels_wave2.py:286` (`bench_colors_sed`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_wave2.py:338` (`run_all_wave2_benchmarks`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/bench/kernels_wave3a.py:77` (`bench_eos_ideal`) | `crates/spyres-eos/src/ideal.rs:27` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/bench/kernels_wave3a.py:154` (`bench_eos_helm`) | `crates/spyres-eos/src/helm/convert.rs:150` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/bench/kernels_wave3a.py:154` (`bench_eos_helm`) | `crates/spyres-eos/src/helm/convert.rs:149` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_wave3a.py:214` (`bench_eos_pc`) | `crates/spyres-eos/src/pc/mod.rs:33` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:208::test_wave3a_eos_pc_stages_agree` |
 | `src/spyres/bench/kernels_wave3a.py:348` (`bench_eos_skye`) | `crates/spyres-eos/src/helm/table.rs:99` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_wave3a.py:452` (`run_all_wave3a_benchmarks`) | - | `pure-python mirror` | `python-only` | - |
@@ -367,7 +367,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/data/verify.py:24` (`clean_runtime_cache`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/data/verify.py:60` (`is_bundle_ready`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/data/verify.py:75` (`verify_bundles`) | - | `pure-python mirror` | `python-only` | - |
-| `src/spyres/eos/core.py:95` (`EosEvalOutput`) | `crates/spyres-eos/src/types.rs:114` | `JAX kernel` | `mirror-current` | - |
+| `src/spyres/eos/core.py:95` (`EosEvalOutput`) | `crates/spyres-eos/src/types.rs:119` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/eos/core.py:125` (`quintic_blend_jax`) | `crates/spyres-eos/src/blend.rs:169` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/eos/core.py:138` (`quintic_blend`) | `crates/spyres-eos/src/blend.rs:169` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/core.py:158` (`blend_eos_results`) | `crates/spyres-eos/src/blend.rs:190` | `PyO3 wrapper` | `mirror-current` | - |
@@ -377,11 +377,11 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/eos/core.py:335` (`compute_ion_offset_from_za`) | `crates/spyres-eos/src/ion_offset.rs:60` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/core.py:374` (`nuclide_arrays_jax`) | - | `JAX kernel` | `python-only` | - |
 | `src/spyres/eos/core.py:393` (`pack_dt_jvp`) | - | `JAX kernel` | `python-only` | - |
-| `src/spyres/eos/core.py:423` (`compute_ion_offset`) | `crates/spyres-eos/src/ion_offset.rs:93` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/core.py:423` (`compute_ion_offset`) | `crates/spyres-eos/src/ion_offset.rs:90` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/fermi.py:232` (`dfermi_jax`) | `crates/spyres-eos/src/gauss_fermi.rs:225` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/eos/fermi.py:255` (`dfermi`) | `crates/spyres-eos/src/gauss_fermi.rs:225` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/eos/helm.py:153` (`eval_helm_eos`) | `crates/spyres-eos/src/helm/convert.rs:150` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/eos/helm.py:198` (`eval_helm_eos_zones`) | `crates/spyres-eos/src/helm/convert.rs:150` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/helm.py:153` (`eval_helm_eos`) | `crates/spyres-eos/src/helm/convert.rs:149` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/helm.py:198` (`eval_helm_eos_zones`) | `crates/spyres-eos/src/helm/convert.rs:149` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/ideal.py:20` (`eval_ideal_eos`) | `crates/spyres-eos/src/ideal.rs:147` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/ideal.py:55` (`eval_ideal_eos_from_weights`) | `crates/spyres-eos/src/ideal.rs:27` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/ideal.py:111` (`eval_ideal_eos_zones`) | `crates/spyres-eos/src/ideal.rs:27` | `PyO3 wrapper` | `mirror-current` | - |
@@ -399,11 +399,11 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/eos/skye.py:326` (`eval_skye_eos_jax`) | `crates/spyres-eos/src/skye/mod.rs:319` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/eos/skye.py:378` (`eval_skye_eos`) | `crates/spyres-eos/src/skye/mod.rs:319` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/eos/skye.py:435` (`eval_skye_eos_zones`) | `crates/spyres-eos/src/helm/table.rs:99` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/eos/solver.py:44` (`eos_dt_get_jax`) | `crates/spyres-eos/src/blend_dt.rs:564` | `JAX kernel` | `mirror-stale` | `tests/physics/test_eos_wave3b1.py:816::test_helm_ideal_edge_skip_blend_rust_and_jax_agree` |
-| `src/spyres/eos/solver.py:101` (`eos_dt_get`) | `crates/spyres-eos/src/blend_dt.rs:564` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_eos_wave3b1.py:816::test_helm_ideal_edge_skip_blend_rust_and_jax_agree` |
-| `src/spyres/eos/solver.py:238` (`eval_opal_scvh_eos`) | `crates/spyres-eos/src/tables_4d/mod.rs:464` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/eos/solver.py:260` (`eval_free_eos`) | `crates/spyres-eos/src/tables_4d/mod.rs:487` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/eos/solver.py:282` (`eval_cms_eos`) | `crates/spyres-eos/src/cms/mod.rs:338` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/solver.py:44` (`eos_dt_get_jax`) | `crates/spyres-eos/src/blend_dt.rs:566` | `JAX kernel` | `mirror-stale` | `tests/physics/test_eos_wave3b1.py:816::test_helm_ideal_edge_skip_blend_rust_and_jax_agree` |
+| `src/spyres/eos/solver.py:101` (`eos_dt_get`) | `crates/spyres-eos/src/blend_dt.rs:566` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_eos_wave3b1.py:816::test_helm_ideal_edge_skip_blend_rust_and_jax_agree` |
+| `src/spyres/eos/solver.py:238` (`eval_opal_scvh_eos`) | `crates/spyres-eos/src/tables_4d/mod.rs:526` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/solver.py:260` (`eval_free_eos`) | `crates/spyres-eos/src/tables_4d/mod.rs:549` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/eos/solver.py:282` (`eval_cms_eos`) | `crates/spyres-eos/src/cms/mod.rs:346` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_1d/eval.py:102` (`interp_values_and_slopes`) | `crates/spyres-interp1d/src/eval.rs:177` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_1d/eval.py:137` (`interp_values`) | `crates/spyres-interp1d/src/eval.rs:120` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/interp_1d/eval.py:166` (`interp_value_and_slope`) | `crates/spyres-interp1d/src/eval.rs:148` | `JAX kernel` | `mirror-stale` | - |
@@ -1021,9 +1021,9 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-bench` | `crates/spyres-bench/src/kernels_chem_colors.rs:318` | `fn` | `run_all_chem_colors_benchmarks` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:95` | `fn` | `bench_eos_ideal` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:161` | `fn` | `bench_eos_helm` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:219` | `fn` | `bench_eos_pc` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:269` | `fn` | `bench_eos_skye` | `rust-only` |
-| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:325` | `fn` | `run_all_eos_benchmarks` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:220` | `fn` | `bench_eos_pc` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:270` | `fn` | `bench_eos_skye` | `rust-only` |
+| `spyres-bench` | `crates/spyres-bench/src/kernels_eos.rs:326` | `fn` | `run_all_eos_benchmarks` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:79` | `fn` | `bench_eos_4d` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:151` | `fn` | `bench_kap_fixed` | `rust-only` |
 | `spyres-bench` | `crates/spyres-bench/src/kernels_kap_net_atm.rs:213` | `fn` | `bench_rates_screen` | `rust-only` |
@@ -1147,19 +1147,19 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-eos` | `crates/spyres-eos/src/blend.rs:81` | `fn` | `winding_number` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/blend.rs:90` | `fn` | `is_contained` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/blend.rs:112` | `fn` | `min_distance_from_point_to_line_segment` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:153` | `fn` | `get_helm_alfa` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:187` | `fn` | `combine_two_eos_components` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:346` | `fn` | `eos_dt_get_from_weights_with_tables` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:525` | `fn` | `eos_dt_get_from_weights` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:583` | `fn` | `eos_dt_get_with_logs` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:627` | `fn` | `eos_dt_get_zones_with_logs` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:154` | `fn` | `get_helm_alfa` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:188` | `fn` | `combine_two_eos_components` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:348` | `fn` | `eos_dt_get_from_weights_with_tables` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:527` | `fn` | `eos_dt_get_from_weights` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:585` | `fn` | `eos_dt_get_with_logs` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/blend_dt.rs:629` | `fn` | `eos_dt_get_zones_with_logs` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/cms/config.rs:129` | `fn` | `get_cms_alfa` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:50` | `fn` | `eval_cms_fixed_x` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:139` | `fn` | `include_cms_radiation` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:215` | `fn` | `eval_cms_eos_from_weights` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:59` | `fn` | `eval_cms_fixed_x` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:148` | `fn` | `include_cms_radiation` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/cms/mod.rs:223` | `fn` | `eval_cms_eos_from_weights` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/cms/table.rs:31` | `struct` | `CmsXTable` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:21` | `struct` | `EosPtOutput` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:38` | `struct` | `EosPtInverseOutput` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:24` | `struct` | `EosPtOutput` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/eos_pt.rs:41` | `struct` | `EosPtInverseOutput` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/free_energy.rs:25` | `fn` | `sifac_constant` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/free_energy.rs:35` | `fn` | `compute_f_rad` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/free_energy.rs:54` | `fn` | `compute_f_ideal_ion` | `rust-only` |
@@ -1173,7 +1173,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-eos` | `crates/spyres-eos/src/helm/components.rs:104` | `fn` | `eval_radiation` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/components.rs:170` | `fn` | `eval_ideal_ions` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/convert.rs:37` | `fn` | `do_convert_helm_results` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/helm/convert.rs:181` | `fn` | `eval_helm_eos_zones` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/helm/convert.rs:183` | `fn` | `eval_helm_eos_zones` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/coulomb.rs:37` | `fn` | `eval_helm_coulomb` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/elec_pos.rs:20` | `fn` | `eval_electron_positron` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/helm/eval.rs:32` | `struct` | `HelmConfig` | `rust-only` |
@@ -1263,20 +1263,20 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/blend_alfa.rs:186` | `fn` | `get_free_eos_alfa` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/blend_alfa.rs:287` | `fn` | `get_opal_scvh_alfa_and_partials` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/mod.rs:72` | `fn` | `get1_eosdt_for_x` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/mod.rs:397` | `fn` | `eval_eosdt_table_from_weights` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/mod.rs:459` | `fn` | `eval_eosdt_table_from_weights` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/slice_cache/mod.rs:172` | `fn` | `load_or_build_dt_slice_in` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/slice_cache/mod.rs:312` | `fn` | `load_or_build_cms_slice` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/slice_cache/mod.rs:332` | `fn` | `load_or_build_cms_slice_in` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:44` | `struct` | `EosDtVertex` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:59` | `struct` | `EosDtXzTable` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:172` | `fn` | `do_eos_interpolations` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:269` | `fn` | `eval_xtable_16` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:332` | `fn` | `eval_xtable` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:182` | `fn` | `do_eos_interpolations` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:279` | `fn` | `eval_xtable_16` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/spline.rs:342` | `fn` | `eval_xtable` | `rust-only` |
 | `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:94` | `struct` | `DtXzInfo` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:151` | `fn` | `format_xz_str` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:163` | `fn` | `eosdt_table_stem` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:185` | `fn` | `eosdt_relative_data_path` | `rust-only` |
-| `spyres-eos` | `crates/spyres-eos/src/types.rs:155` | `enum` | `EosError` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:155` | `fn` | `format_xz_str` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:177` | `fn` | `eosdt_table_stem` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/tables_4d/table_set.rs:199` | `fn` | `eosdt_relative_data_path` | `rust-only` |
+| `spyres-eos` | `crates/spyres-eos/src/types.rs:160` | `enum` | `EosError` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ad.rs:39` | `struct` | `AdTrans` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ad.rs:304` | `struct` | `AdEqns` | `rust-only` |
 | `spyres-gyre` | `crates/spyres-gyre/src/ad.rs:461` | `struct` | `AdBound` | `rust-only` |

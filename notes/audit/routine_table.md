@@ -51,7 +51,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
-| `eos` | 57 | 326 | 66 | 103 | 0 | 19 | 138 | 3 / 2 | 28,666 | 3,084 | 8,841 | 0 | 352 | 9,238 | 7,151 | 10.8% | 30.8% | 0.0% | 10.9% | 0.5% / 0.5% | 0.0% |
+| `eos` | 57 | 326 | 68 | 102 | 0 | 19 | 137 | 5 / 2 | 28,666 | 3,250 | 8,754 | 0 | 352 | 9,159 | 7,151 | 11.3% | 30.5% | 0.0% | 11.5% | 0.7% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 17 | 209 | 0 | 45 | 206 | 0 / 0 | 17,217 | 736 | 7,839 | 0 | 742 | 4,959 | 2,941 | 4.3% | 45.5% | 0.0% | 4.5% | 0.0% / 0.0% | 0.0% |
@@ -272,13 +272,13 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `eos/private/eos_blend.f90` | `eos` | partial | partial | 208 | 5 | 4 | 1 | 0 | 1 / 0 | 113 | 27 | 0 | 0 | 68 |
 | `eos/private/eos_ctrls_io.f90` | `eos` | partial | partial | 697 | 8 | 0 | 2 | 0 | 0 / 0 | 0 | 121 | 0 | 293 | 283 |
 | `eos/private/eos_helm_eval.f90` | `eos` | partial | partial | 361 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 272 | 0 | 47 | 42 |
-| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 4 | 3 | 0 | 0 / 0 | 174 | 450 | 0 | 5 | 74 |
+| `eos/private/eoscms_eval.f90` | `eos` | partial | partial | 703 | 8 | 5 | 2 | 0 | 0 / 0 | 329 | 295 | 0 | 5 | 74 |
 | `eos/private/eosde_eval.f90` | `eos` | partial | partial | 113 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 82 | 0 | 0 | 31 |
-| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 4 | 23 | 0 | 0 / 0 | 368 | 1,829 | 0 | 218 | 122 |
-| `eos/private/eosdt_load_tables.f90` | `eos` | partial | partial | 643 | 12 | 0 | 6 | 0 | 0 / 0 | 0 | 425 | 0 | 154 | 64 |
+| `eos/private/eosdt_eval.f90` | `eos` | partial | partial | 2,537 | 30 | 4 | 23 | 0 | 2 / 0 | 368 | 1,829 | 0 | 218 | 122 |
+| `eos/private/eosdt_load_tables.f90` | `eos` | partial | partial | 643 | 12 | 1 | 5 | 0 | 0 / 0 | 11 | 414 | 0 | 154 | 64 |
 | `eos/private/eosdt_support.f90` | `eos` | partial | partial | 241 | 2 | 1 | 1 | 0 | 0 / 0 | 141 | 65 | 0 | 0 | 35 |
 | `eos/private/eospc_eval.f90` | `eos` | partial | partial | 365 | 4 | 1 | 3 | 0 | 1 / 0 | 66 | 263 | 0 | 0 | 36 |
-| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 0 | 6 | 0 | 0 / 0 | 0 | 454 | 0 | 108 | 44 |
+| `eos/private/eospt_eval.f90` | `eos` | partial | partial | 606 | 8 | 0 | 7 | 0 | 0 / 0 | 0 | 533 | 0 | 29 | 44 |
 | `eos/private/gauss_fermi.f90` | `eos` | partial | partial | 1,199 | 11 | 5 | 0 | 0 | 0 / 1 | 373 | 0 | 0 | 768 | 58 |
 | `eos/private/helm.f90` | `eos` | partial | partial | 350 | 3 | 0 | 2 | 1 | 0 / 0 | 0 | 265 | 44 | 0 | 41 |
 | `eos/private/helm_alloc.f90` | `eos` | partial | partial | 468 | 8 | 0 | 2 | 6 | 0 / 0 | 0 | 288 | 144 | 0 | 36 |
