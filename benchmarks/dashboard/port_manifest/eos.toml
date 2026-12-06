@@ -215,7 +215,7 @@ upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
 routine_map_partial = ["get_CMS_for_eosdt", "load_eosCMS_table"]
-notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table enforces DECISIONS #33 non-finite errors. Tracked by #1161."
+notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity on valid axes, #43 eval guard on non-finite axes/deltas #1242), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table preserves raw IEEE headers/payloads without Check_XEoS zeroing. Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
@@ -283,7 +283,7 @@ upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9d
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
 routine_map_partial = ["Get_eosDT_Table_Filenames", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
-notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); Load1_eosDT_Table and Check_XEoS_Interpolation_Data enforce loud Err on non-finite raw inputs and fitted bicubic spline entries per DECISIONS #33 (vs upstream zeroing is_bad spline slots; all 116 pinned MESA 26.4.1 slices fit with 0 non-finite entries per raw_slices_fit_finite.rs)."
+notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); build_4d_slice_vertices mirrors Check_XEoS_Interpolation_Data post-fit 0.0 zeroing after interp_mkbicub_db (DECISIONS #109, #1195) with #43 evaluation-time non-finite axis guards (#1242) and FMDT4D01 post-Check_* cache guards (parse_dt_slice_header, validate_dense_vertices)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -374,7 +374,7 @@ upstream_sha256 = "b0eee07cbd93ea9afc2b3360c09e2c2f626072e1a3aca962fb1d70a8e2644
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/helm/table.rs", "crates/spyres-eos/src/helm/table_io.rs"]
 routine_map_partial = ["read_helm_table", "setup_td_deltas"]
-notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, validates non-finite entries, and never writes into `SPYRES_DATA_DIR`."
+notes = "2/8 routines mapped as partial; 6 `fortran_mem` routines (`alloc_helm_table`, `alloc_1d_array`, `alloc_2d_array`, `free_helm_table`, `do_free`, `do_free2`) declared N/A in `port_status_na/eos.toml`. `setup_td_deltas` -> `HelmTable::with_dense_vertices` constructs grids directly for fixed `2701 x 1001` dimensions (`imax-1` deltas vs allocated arrays); `read_helm_table` -> `table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader` prefers immutable `helm_table_full.bin` and verified `FMCENV01` caches, preserves raw IEEE vertex floats without non-finite rejection (#1195), validates vertex count (#43), and never writes into `SPYRES_DATA_DIR`."
 [files.routine_map]
 "read_helm_table" = "crates/spyres-eos/src/helm/table_io.rs::load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+parse_helm_ascii_reader"
 "setup_td_deltas" = "crates/spyres-eos/src/helm/table.rs::HelmTable::with_dense_vertices"

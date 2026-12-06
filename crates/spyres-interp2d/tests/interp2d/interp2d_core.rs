@@ -27,9 +27,10 @@
 )]
 
 use spyres_interp2d::{
-    interp_evbicub_db, interp_evbicub_mask_db, interp_evbipm_db,
-    interp_mkbicub_db, interp_mkbipm_db, interp_rgbi3p_db, interp_rgsf3p_db,
-    BicubicBc,
+    herm2xy_db, interp_evbicub_db, interp_evbicub_mask_db,
+    interp_evbicub_prevalidated_db, interp_evbipm_db, interp_mkbicub_db,
+    interp_mkbipm_db, interp_rgbi3p_db, interp_rgsf3p_db, mkspline_db,
+    splinck_db, BicubicBc, Interp2dError,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 use std::f64::consts::PI;
@@ -507,4 +508,114 @@ fn test_renka790_cshep2_cubic_reproduction_and_scattered_2d_db() {
         assert!((dz_dy - exp_dzdy).abs() < 1.0e-12);
         assert!((z_scat - z_exact).abs() < 5.0e-4);
     }
+}
+
+#[test]
+fn test_interp_mkbicub_db_and_mkspline_db_propagate_ieee_and_keep_grid_checks()
+{
+    let xs = [0.0_f64, 1.0, 2.0, 3.0];
+    let ys = [0.0_f64, 1.0, 2.0, 3.0];
+    let mut z = vec![1.0_f64; 16];
+    z[2 * 4 + 1] = f64::NAN;
+
+    let (c_1d, _) = mkspline_db(
+        &xs,
+        &[1.0, f64::INFINITY, 2.0, 3.0],
+        BicubicBc::NotAKnot,
+        0.0,
+        BicubicBc::NotAKnot,
+        0.0,
+    )
+    .expect("mkspline_db allows IEEE Inf in y");
+    assert!(c_1d.iter().any(|v| !v.is_finite()));
+
+    let (c_2d, _, _) = interp_mkbicub_db(
+        &xs,
+        &ys,
+        &z,
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .expect("interp_mkbicub_db allows IEEE NaN in z on valid grids");
+    assert!(c_2d[2 * 4 + 1][0].is_nan());
+    // Tridiagonal solve propagates NaN across f_xx[:, 1], f_yy[2, :], f_xxyy[:, :].
+    assert!(c_2d[0][3].is_nan());
+
+    // Boundary slice `bcxmin` with non-finite entry propagates in IEEE arithmetic.
+    let bc_nan = [0.0, f64::NAN, 0.0, 0.0];
+    let (c_bc, _, _) = interp_mkbicub_db(
+        &xs,
+        &ys,
+        &[1.0_f64; 16],
+        BicubicBc::FirstDeriv,
+        &bc_nan,
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .expect("interp_mkbicub_db allows IEEE NaN in bc slices");
+    assert!(c_bc[0][3].is_nan());
+
+    // `splinck_db` follows `bicub_db.f:3086-3093` (only flagging `zdiffx <= 0`), so
+    // non-finite grid knots pass load/fit and error only at evaluation index
+    // derivation (`#43`, `#1242`); non-ascending grids keep `NonAscendingGrid`.
+    let bad_xs = [0.0_f64, f64::NAN, 2.0, 3.0];
+    assert_eq!(splinck_db(&bad_xs, 1.0e-3, "x"), Ok(true));
+    assert_eq!(
+        splinck_db(&[0.0_f64, 1.0, 2.0, f64::INFINITY], 1.0e-3, "x"),
+        Ok(true)
+    );
+    assert_eq!(
+        splinck_db(&[0.0_f64, 2.0, 1.0, 3.0], 1.0e-3, "x"),
+        Err(Interp2dError::NonAscendingGrid { axis: "x" })
+    );
+    let (c_badx, ilinx_bad, iliny_bad) = interp_mkbicub_db(
+        &bad_xs,
+        &ys,
+        &[1.0_f64; 16],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .expect("interp_mkbicub_db accepts IEEE NaN x-grid matching bicub_db.f");
+    assert!(ilinx_bad && iliny_bad);
+    assert!(c_badx[0][1].is_nan());
+    let (fxx_bad, ilinx_1d) = mkspline_db(
+        &bad_xs,
+        &[1.0_f64; 4],
+        BicubicBc::NotAKnot,
+        0.0,
+        BicubicBc::NotAKnot,
+        0.0,
+    )
+    .expect("mkspline_db allows IEEE NaN x-grid");
+    assert!(ilinx_1d && fxx_bad[0].is_nan());
+    assert_eq!(
+        herm2xy_db(1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad),
+        Err(Interp2dError::NonFiniteInput)
+    );
+    assert_eq!(
+        interp_evbicub_db(1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad, &c_2d),
+        Err(Interp2dError::NonFiniteInput)
+    );
+    assert_eq!(
+        interp_evbicub_prevalidated_db(
+            1.5, 1.5, &bad_xs, &ys, ilinx_bad, iliny_bad, &c_2d
+        ),
+        Err(Interp2dError::NonFiniteInput)
+    );
 }

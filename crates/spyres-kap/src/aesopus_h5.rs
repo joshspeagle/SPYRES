@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_math::safe_log10;
-use spyres_utils::{
-    is_bad, resolve_mesa_test_inputs_dir, resolve_spyres_data_dir,
-};
+use spyres_utils::{resolve_mesa_test_inputs_dir, resolve_spyres_data_dir};
 
 use crate::h5::{GroupChild, Hdf5File};
 use crate::loader::{kap_tables, AesopusData, AesopusSlice, AesopusZSet};
@@ -165,9 +163,9 @@ pub fn load_aesopus_hdf5_bytes(bytes: &[u8]) -> Result<AesopusData, KapError> {
             .get(name)
             .ok_or_else(|| io_err(format!("missing root dataset '{name}'")))?;
         let ds = h5.read_dataset_f64(child.oh_addr)?;
-        if ds.vals.len() != 1 || is_bad(ds.vals[0]) {
+        if ds.vals.len() != 1 {
             return Err(io_err(format!(
-                "expected finite scalar dataset '{name}', got len={}",
+                "expected scalar dataset '{name}', got len={}",
                 ds.vals.len()
             )));
         }
@@ -186,13 +184,6 @@ pub fn load_aesopus_hdf5_bytes(bytes: &[u8]) -> Result<AesopusData, KapError> {
                 "expected non-empty 1D dataset '{context}/{name}', got dims={:?}",
                 ds.dims
             )));
-        }
-        for (idx, &v) in ds.vals.iter().enumerate() {
-            if is_bad(v) {
-                return Err(io_err(format!(
-                    "non-finite value in '{context}/{name}'[{idx}]"
-                )));
-            }
         }
         Ok(ds.vals)
     };
@@ -242,13 +233,9 @@ pub fn load_aesopus_hdf5_bytes(bytes: &[u8]) -> Result<AesopusData, KapError> {
                 kap_ds.dims, expected_dims
             )));
         }
-        for (idx, &v) in kap_ds.vals.iter().enumerate() {
-            if !v.is_finite() {
-                return Err(io_err(format!(
-                    "non-finite opacity in '{z_name}/kap' at flat index {idx}"
-                )));
-            }
-        }
+        // Raw AESOPUS `f32` opacities (along with root scalars and 1D axis
+        // arrays above) may hold IEEE `NaN`/`Inf` without load-time rejection
+        // (`kap/private/kap_aesopus.f90:120-292`).
 
         // Reorder C-order `(n_lt, n_lr, n_x, n_fco, n_fc, n_fn)` into per-composition
         // slices `(n_lt, n_lr)` matching `scripts/data/build_physics_bundles.py:451`

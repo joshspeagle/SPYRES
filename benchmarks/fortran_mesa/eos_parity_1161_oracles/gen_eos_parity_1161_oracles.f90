@@ -101,6 +101,7 @@ program gen_eos_parity_1161_oracles
    call emit_item1_cms_radiation(u, rc)
    call emit_item2_format_xz_str(u, rc)
    call emit_item3_table_dt_guards(u, rc)
+   call emit_item3_logfree_e_load_oracles(u, rc)
    call emit_item4_helm_ion_eospt(u, rc)
    call emit_item4_d_dxa_channels(u, rc)
 
@@ -449,6 +450,107 @@ contains
       call free_eos_handle(eh)
       deallocate(cid, niso)
    end subroutine emit_item3_table_dt_guards
+
+   ! ---------------------------------------------------------------------------
+   ! Item 3b (`logfree_e` max(-4d0, x) maxsd parity + Check_XEoS post-fit zeroing)
+   ! ---------------------------------------------------------------------------
+   subroutine emit_item3_logfree_e_load_oracles(unit_no, rc)
+      integer, intent(in) :: unit_no
+      integer, intent(inout) :: rc
+      integer :: eh, ierr_loc, icase, iu, iqu, iq, jt, k, m
+      type(EoS_General_Info), pointer :: rq
+      type(DT_xz_Info), target :: xz_bad
+      type(DT_xz_Info), pointer :: xz_p
+      type(EosDT_XZ_Info), target :: ep_synth
+      type(EosDT_XZ_Info), pointer :: ep_p
+      real(dp), pointer :: tbl(:,:,:,:)
+      real(dp) :: lq, lt, fe_val
+      character(len=8) :: toks(5)
+      character(len=16) :: tags(5)
+      character(len=256) :: tmp_data, tmp_c1, tmp_c2
+      character(len=64) :: cid_name, fld_name
+
+      toks = [character(len=8) :: 'NaN', '-Inf', 'Inf', '-0.0', '0.0']
+      tags = [character(len=16) :: 'nan', 'ninf', 'pinf', 'nzero', 'pzero']
+
+      eh = alloc_eos_handle(ierr_loc)
+      call eos_ptr(eh, rq, ierr_loc)
+      if (ierr_loc /= 0) stop 'emit_item3_logfree_e_load_oracles eos_ptr failed'
+
+      xz_bad = eosDT_XZ_struct
+      xz_bad% Zs(1) = 0.0_dp
+      xz_bad% Xs_for_Z(1, 1) = 0.0_dp
+      xz_p => xz_bad
+
+      tmp_data = 'build/synth_logfree_e.data'
+      tmp_c1 = 'build/synth_logfree_e_1.bin'
+      tmp_c2 = 'build/synth_logfree_e_2.bin'
+
+      do icase = 1, 5
+         ep_synth% num_logTs = 0
+         ep_synth% num_logQs = 0
+         nullify(ep_synth% tbl1, ep_synth% logQs, ep_synth% logTs)
+         ep_p => ep_synth
+
+         open(newunit=iu, file=trim(tmp_data), status='replace', action='write')
+         write(iu, '(A)') '   version   X   Z   num_logTs   logT_min   logT_max   del_logT   num_logQs   logQ_min   logQ_max   del_logQ'
+         write(iu, '(A)') '   51   0.0000   0.0000   5   3.0000   7.0000   1.0000   5   -4.0000   0.0000   1.0000'
+         do iq = 1, 5
+            lq = -4.0_dp + real(iq - 1, dp)
+            if (iq > 1) write(iu, '(A)') ''
+            write(iu, '(A)') ''
+            write(iu, '(A)') '       logQ = logRho - 2*logT + 12'
+            write(iu, '(F15.6)') lq
+            write(iu, '(A)') ''
+            write(iu, '(A)') 'logT logPgas logE logS chiRho chiT Cp Cv dE_dRho dS_dT dS_dRho mu log_free_e gamma1 gamma3 grad_ad eta'
+            do jt = 1, 5
+               lt = 3.0_dp + real(jt - 1, dp)
+               write(iu, '(F6.2)', advance='no') lt
+               do k = 1, 16
+                  if (k == 12) then
+                     if (iq == 2 .and. jt == 3) then
+                        write(iu, '(1X,A)', advance='no') trim(toks(icase))
+                     else
+                        fe_val = -3.0_dp + 0.25_dp * real(iq - 1, dp) &
+                           - 0.125_dp * real(jt - 1, dp) &
+                           + 0.0625_dp * real((iq - 1) * (jt - 1), dp)
+                        write(iu, '(1X,F10.4)', advance='no') fe_val
+                     end if
+                  else
+                     write(iu, '(1X,F5.1)', advance='no') 2.0_dp
+                  end if
+               end do
+               write(iu, '(A)') ''
+            end do
+         end do
+         close(iu)
+
+         open(newunit=iu, status='scratch')
+         close(iu)
+         open(newunit=iqu, status='scratch', form='unformatted')
+         call Load1_eosDT_Table(rq, eosdt_OPAL_SCVH, ep_p, xz_p, 1, 1, &
+            trim(tmp_data), trim(tmp_c1), trim(tmp_c2), iu, iqu, .false., ierr_loc)
+         close(iqu)
+         open(newunit=iu, file=trim(tmp_data), status='old', iostat=iqu)
+         if (iqu == 0) close(iu, status='delete')
+         if (ierr_loc /= 0) stop 'Load1_eosDT_Table failed in emit_item3_logfree_e_load_oracles'
+
+         tbl(1:sz_per_eos_point, 1:nv, 1:5, 1:5) => &
+            ep_p% tbl1(1:sz_per_eos_point*nv*5*5)
+         cid_name = 'item3_logfree_e_' // trim(tags(icase))
+         do m = 1, 4
+            write(fld_name, '(A,I0)') 'v12_m', m
+            call emit_num(unit_no, rc, trim(cid_name), 'out', trim(fld_name), 'val', &
+               tbl(m, i_lnfree_e, 2, 3))
+            write(fld_name, '(A,I0)') 'nb00_m', m
+            call emit_num(unit_no, rc, trim(cid_name), 'out', trim(fld_name), 'val', &
+               tbl(m, i_lnfree_e, 1, 1))
+         end do
+         deallocate(ep_p% tbl1, ep_p% logQs, ep_p% logTs)
+      end do
+
+      call free_eos_handle(eh)
+   end subroutine emit_item3_logfree_e_load_oracles
 
    ! ---------------------------------------------------------------------------
    ! Item 4 (non-d_dxa): `do_convert_helm_results`, `compute_ion_offset`, `eosPT`

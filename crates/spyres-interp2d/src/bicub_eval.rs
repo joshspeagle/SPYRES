@@ -41,9 +41,11 @@ use spyres_utils::is_bad;
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `(xget, yget)` is non-finite, `x` or `y` fails
-/// grid validation (`nx < 2`, `ny < 2`, or non-ascending), or `(xget, yget)`
-/// lies outside the grid beyond relative tolerance $4 \times 10^{-7}$.
+/// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
+/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// calculation), `x` or `y` fails grid validation (`nx < 2`, `ny < 2`, or
+/// non-ascending), or `(xget, yget)` lies outside the grid beyond relative
+/// tolerance $4 \times 10^{-7}$.
 pub fn herm2xy_db(
     xget: f64,
     yget: f64,
@@ -109,9 +111,10 @@ fn clamp_axis_query(
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `(xget, yget)` is non-finite or lies outside
-/// `[x[0], x[nx - 1]]` or `[y[0], y[ny - 1]]` beyond relative tolerance
-/// $4 \times 10^{-7}$.
+/// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
+/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// calculation), or `(xget, yget)` lies outside `[x[0], x[nx - 1]]` or
+/// `[y[0], y[ny - 1]]` beyond relative tolerance $4 \times 10^{-7}$.
 #[inline]
 pub fn herm2xy_prevalidated_db(
     xget: f64,
@@ -122,6 +125,12 @@ pub fn herm2xy_prevalidated_db(
     iliny: bool,
 ) -> Result<(usize, usize, f64, f64, f64, f64, f64, f64), Interp2dError> {
     if is_bad(xget) || is_bad(yget) {
+        return Err(Interp2dError::NonFiniteInput);
+    }
+    // Upstream `splinck_db` allows IEEE `NaN`/`Inf` axes (`bicub_db.f:3086-3093`),
+    // but `herm2xy_db` uniform cell indexing (`int(...)`) is undefined on `NaN`
+    // (`bicub_db.f:2089`). Guard at evaluation (`DECISIONS #43`, `#1242`).
+    if x.iter().any(|&v| is_bad(v)) || y.iter().any(|&v| is_bad(v)) {
         return Err(Interp2dError::NonFiniteInput);
     }
     let zxget = clamp_axis_query(xget, x, "x")?;

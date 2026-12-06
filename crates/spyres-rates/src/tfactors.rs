@@ -4,12 +4,15 @@
 //! (`rates/private/ratelib.f90`, `rates/private/reaclib_eval.f90`, and
 //! `rates/private/reaclib_support.f90:217-257`).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{
     AVO, BOLTZM, FIVE_THIRDS, FOUR_THIRDS, HBAR, LN10, ONE_THIRD, PI,
     TWO_THIRDS,
 };
 
-use crate::types::{mesa_max, ReaclibTerm, MAX_LN_LAMBDA};
+use crate::types::{ReaclibTerm, MAX_LN_LAMBDA};
+
+const LAM_MAX: f64 = 1.0e99;
 
 pub use spyres_chem::{get_partition_fcn_indx, T_PART as TPART};
 
@@ -103,6 +106,8 @@ pub struct TFactors {
     pub t9i15: f64,
     /// $T_9^{3/5}$.
     pub t935: f64,
+    /// $T_9^{-3/5}$.
+    pub t9i35: f64,
     /// $T_9^{4/5}$.
     pub t945: f64,
     /// $T_9^{-4/5}$.
@@ -125,6 +130,8 @@ pub struct TFactors {
     pub t9i17: f64,
     /// $T_9^{2/7}$.
     pub t927: f64,
+    /// $T_9^{-2/7}$.
+    pub t9i27: f64,
     /// $T_9^{4/7}$.
     pub t947: f64,
     /// $T_9^{-4/7}$.
@@ -148,9 +155,10 @@ impl TFactors {
     /// operation order (`ratelib.f90:tfactors`).
     #[must_use]
     pub fn from_log_t(log_t_in: f64, temp_in: f64) -> Self {
-        // `rates/private/ratelib.f90:3521-3606` (`tfactors`)
-        let log_t = mesa_max(log_t_in, 0.0);
-        let temp = mesa_max(temp_in, 1.0);
+        // `rates/private/ratelib.f90:3530-3531` (`ratelib.o:0x3ef5` `maxsd (%rsi),%xmm0`,
+        // `0x3ee9` `maxsd (%rdx),%xmm1`, `DECISIONS #108`).
+        let log_t = f_max_mesa(0.0, log_t_in);
+        let temp = f_max_mesa(1.0, temp_in);
         let ln_t = log_t * LN10;
         let ln_t9 = (log_t - 9.0) * LN10;
         let t9 = temp * 1.0e-9;
@@ -274,6 +282,7 @@ impl TFactors {
             t915,
             t9i15,
             t935,
+            t9i35,
             t945,
             t9i45,
             t965,
@@ -285,6 +294,7 @@ impl TFactors {
             t917,
             t9i17,
             t927,
+            t9i27,
             t947,
             t9i47,
             t918,
@@ -299,7 +309,8 @@ impl TFactors {
     /// Initializes [`TFactors`] directly from temperature $T$ ($\mathrm{K}$).
     #[must_use]
     pub fn from_temp(temp_in: f64) -> Self {
-        let temp = mesa_max(temp_in, 1.0);
+        // `ratelib.f90:3531` (`ratelib.o:0x3ee9`: `maxsd (%rdx),%xmm1`, `DECISIONS #108`).
+        let temp = f_max_mesa(1.0, temp_in);
         Self::from_log_t(spyres_math::log10(temp), temp)
     }
 }
@@ -320,7 +331,6 @@ pub fn eval_reaclib_terms_with_mode(
     forward_only: bool,
 ) -> (f64, f64, f64, f64) {
     // `rates/private/reaclib_eval.f90:86-222`
-    const LAM_MAX: f64 = 1.0e99;
 
     if terms.is_empty() {
         return (0.0, 0.0, 0.0, 0.0);
@@ -395,45 +405,92 @@ pub fn eval_reaclib_terms_with_mode(
             continue;
         }
 
-        let (qratio, dqratio_dln_t) = if indx < 1 {
-            (1.0, 0.0)
-        } else {
-            let m = indx - 1;
-            let dt = TPART[m + 1] - TPART[m];
-            let tfac = (t9 - TPART[m]) / dt;
-            let dtfac_dln_t = t9 / dt;
-            let a = term.inv_part[m + 1] / term.inv_part[m];
-            let blurp = spyres_math::pow(a, tfac);
-            let qr = term.inv_part[m] * blurp;
-            let dqr = qr * spyres_math::log(a) * dtfac_dln_t;
-            (qr, dqr)
-        };
-
-        let inv_exp = f64::from(term.inv_exp);
-        let dt9i_dln_t = -t9inv;
-        let ln1_inv =
-            ln_l + term.inv_c1 + term.inv_c2 * t9inv + 1.5 * inv_exp * ln_t9;
-        let (fac1, dfac1_dln_t) = if ln1_inv < MAX_LN_LAMBDA {
-            let f1 = spyres_math::exp(ln1_inv);
-            let dln1 = dlam / mesa_max(1.0e-99, lam)
-                + term.inv_c2 * dt9i_dln_t
-                + 1.5 * inv_exp;
-            (f1, dln1 * f1)
-        } else {
-            (LAM_MAX, 0.0)
-        };
-
-        let inv_lam = fac1 * qratio;
-        let dinv_lam = if lam < 1.0e-99 {
-            0.0
-        } else {
-            dfac1_dln_t * qratio + fac1 * dqratio_dln_t
-        };
+        let (inv_lam, dinv_lam) = eval_reaclib_inverse_term_pre(
+            term, t9, t9inv, ln_t9, indx, ln_l, lam, dlam,
+        );
         rlam_sum += inv_lam;
         drlam_sum += dinv_lam;
     }
 
     (lam_sum, dlam_sum, rlam_sum, drlam_sum)
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn eval_reaclib_inverse_term_pre(
+    term: &ReaclibTerm,
+    t9: f64,
+    t9inv: f64,
+    ln_t9: f64,
+    indx: usize,
+    ln_l: f64,
+    lam: f64,
+    dlam: f64,
+) -> (f64, f64) {
+    let (qratio, dqratio_dln_t) = if indx < 1 {
+        (1.0, 0.0)
+    } else {
+        let m = indx - 1;
+        let dt = TPART[m + 1] - TPART[m];
+        let tfac = (t9 - TPART[m]) / dt;
+        let dtfac_dln_t = t9 / dt;
+        let a = term.inv_part[m + 1] / term.inv_part[m];
+        let blurp = spyres_math::pow(a, tfac);
+        let qr = term.inv_part[m] * blurp;
+        let dqr = qr * spyres_math::log(a) * dtfac_dln_t;
+        (qr, dqr)
+    };
+
+    let inv_exp = f64::from(term.inv_exp);
+    let dt9i_dln_t = -t9inv;
+    let ln1_inv =
+        ln_l + term.inv_c1 + term.inv_c2 * t9inv + 1.5 * inv_exp * ln_t9;
+    let (fac1, dfac1_dln_t) = if ln1_inv < MAX_LN_LAMBDA {
+        let f1 = spyres_math::exp(ln1_inv);
+        // `reaclib_eval.f90:199` (`reaclib_eval.o:0x7cf`: `maxsd .LC8(1e-99),%xmm10`, `DECISIONS #108`).
+        let dln1 = dlam / f_max_mesa(lam, 1.0e-99)
+            + term.inv_c2 * dt9i_dln_t
+            + 1.5 * inv_exp;
+        (f1, dln1 * f1)
+    } else {
+        (LAM_MAX, 0.0)
+    };
+
+    let inv_lam = fac1 * qratio;
+    let dinv_lam = if lam < 1.0e-99 {
+        0.0
+    } else {
+        dfac1_dln_t * qratio + fac1 * dqratio_dln_t
+    };
+    (inv_lam, dinv_lam)
+}
+
+/// Evaluates one detailed-balance reverse reaction rate
+/// `(inv_lambda, dinv_lambda_dlnT)` from caller-supplied forward
+/// `(ln_l, lam, dlam)` matching `compute_some_inverse_lambdas`
+/// (`rates/private/reaclib_eval.f90:144-222`).
+#[must_use]
+pub fn eval_reaclib_inverse_term(
+    term: &ReaclibTerm,
+    t9: f64,
+    ln_l: f64,
+    lam: f64,
+    dlam: f64,
+) -> (f64, f64) {
+    let mut indx = get_partition_fcn_indx(t9);
+    if indx >= 24 {
+        indx = 23;
+    }
+    eval_reaclib_inverse_term_pre(
+        term,
+        t9,
+        1.0 / t9,
+        spyres_math::log(t9),
+        indx,
+        ln_l,
+        lam,
+        dlam,
+    )
 }
 
 /// Evaluates a slice of [`ReaclibTerm`]s at temperature
@@ -456,8 +513,6 @@ pub fn eval_reaclib_terms(
 /// called by `eval_table_reverse` in `rates/private/raw_rates.f90:880-920`).
 #[must_use]
 pub fn eval_reaclib_inverse_ratio(term: &ReaclibTerm, t9: f64) -> f64 {
-    const LAM_MAX: f64 = 1.0e99;
-
     let mut indx = get_partition_fcn_indx(t9);
     if indx >= 24 {
         indx = 23;
