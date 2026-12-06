@@ -62,6 +62,9 @@ fn setup_zams_for_timestep_test() -> StarModel {
     model.aux.step_hist.l_surf_old = model.surface_l_lsun();
     model.aux.step_hist.last_solver_iterations = 1;
     model.aux.step_hist.timestep_hold = 0;
+    // Synthetic `!doing_first_model_of_run` fixture needs non-zero
+    // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
+    model.aux.step_hist.total_energy_end = -1.0e48;
 
     // Disable unrelated defaults so each test isolates one MESA limiter path.
     let ts = &mut model.controls.ts_stop;

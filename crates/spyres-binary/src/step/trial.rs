@@ -23,6 +23,7 @@ use crate::system::jdot::{
 use crate::system::rlof::{
     prepare_coupled_mdots_for_trial, set_accretion_composition,
 };
+use crate::system::snapshot::BinaryStepSnapshot;
 use crate::system::star_attempt::{
     begin_single_star_attempt_with_extras,
     finish_single_star_attempt_with_extras,
@@ -97,6 +98,26 @@ pub(crate) fn combine_worst_result(
     }
 }
 
+pub(crate) struct StepGenSnaps<'a> {
+    pub(crate) pre_mesh: Option<&'a mut BinaryStepSnapshot>,
+    pub(crate) post_mesh: Option<&'a mut BinaryStepSnapshot>,
+    pub(crate) trial: Option<&'a mut BinaryStepSnapshot>,
+}
+
+impl StepGenSnaps<'_> {
+    fn sync_from(self, donor: &StarModel, companion_star: Option<&StarModel>) {
+        if let Some(pre) = self.pre_mesh {
+            pre.sync_step_generation_from(donor, companion_star, false);
+        }
+        if let Some(post) = self.post_mesh {
+            post.sync_step_generation_from(donor, companion_star, true);
+        }
+        if let Some(trial) = self.trial {
+            trial.sync_step_generation_from(donor, companion_star, true);
+        }
+    }
+}
+
 impl BinarySystem {
     /// Checks `accretor_overflow_terminate`, `terminate_if_initial_overflow`,
     /// and `terminate_if_L2_overflow` (`binary/private/binary_evolve.f90:455-489`).
@@ -138,6 +159,7 @@ impl BinarySystem {
         first_try: bool,
         extras: &mut dyn BinaryExtras,
         skip_acc: Option<&SavedAccretorTrial>,
+        mut gen_snaps: Option<StepGenSnaps<'_>>,
     ) -> Result<SingleTrialOutcome, StarError> {
         let doing_first_model_of_run = self.doing_first_model_of_run;
         let skip_accretor = skip_acc.is_some();
@@ -199,6 +221,11 @@ impl BinarySystem {
                     ) {
                         Ok(p1) => Some(p1),
                         Err(e) => {
+                            if first_try {
+                                if let Some(snaps) = gen_snaps.take() {
+                                    snaps.sync_from(&self.donor, None);
+                                }
+                            }
                             donor_part1.restore_guards(&mut self.donor);
                             return Err(e);
                         }
@@ -206,6 +233,15 @@ impl BinarySystem {
                 }
             }
         };
+        if first_try {
+            if let Some(snaps) = gen_snaps.take() {
+                let acc_ref = match &self.companion {
+                    BinaryCompanion::Star(s2) if !skip_accretor => Some(&**s2),
+                    _ => None,
+                };
+                snaps.sync_from(&self.donor, acc_ref);
+            }
+        }
 
         // `default_jdot_ls` takes the change in spin angular momentum from
         // `total_angular_momentum_old` (`binary/private/binary_jdot.f90:152-163`),
