@@ -107,32 +107,57 @@ impl SolarScale {
 }
 
 /// Compute `element_atomic_weight(1..=112)` as the double-precision atomic
+/// Look up the dominant isotope atomic weights (`MAIN_ISO_NAME[z]`) for
+/// elements $Z \in [1, 112]$ (`init_element_atomic_weights` in
+/// `chem/public/chem_def.f90:1030-1043`).
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if any dominant isotope in
+/// `MAIN_ISO_NAME[1..=112]` is absent from `catalog`.
+pub fn try_element_atomic_weights(
+    catalog: &NuclideCatalog,
+) -> Result<[f64; NUM_CHEM_ELEMENTS], ChemError> {
+    let mut weights = [0.0_f64; NUM_CHEM_ELEMENTS];
+    for z in 1..=NUM_CHEM_ELEMENTS {
+        let name = MAIN_ISO_NAME[z];
+        let iso = catalog.get_by_name(name).ok_or_else(|| {
+            ChemError::InvalidInput {
+                context: "init_element_atomic_weights",
+                detail: format!(
+                    "missing dominant isotope '{name}' (Z={z}) in catalog"
+                ),
+            }
+        })?;
+        weights[z - 1] = iso.w;
+    }
+    Ok(weights)
+}
+
+/// Populate the 112-element atomic weight vector using the exact-mass atomic
 /// weight $W_i$ of each element's dominant isotope (`MAIN_ISO_NAME[z]`).
+///
+/// # Panics
+/// Panics if any dominant isotope in `MAIN_ISO_NAME[1..=112]` is absent from
+/// `catalog` (mirroring fatal `mesa_error` in `chem_def.f90:1038`); prefer
+/// [`try_element_atomic_weights`] when handling incomplete custom catalogs.
 #[must_use]
 pub fn element_atomic_weights(
     catalog: &NuclideCatalog,
 ) -> [f64; NUM_CHEM_ELEMENTS] {
-    let mut weights = [0.0_f64; NUM_CHEM_ELEMENTS];
-    for z in 1..=NUM_CHEM_ELEMENTS {
-        if let Some(iso) = catalog.get_by_name(MAIN_ISO_NAME[z]) {
-            weights[z - 1] = iso.w;
-        }
-    }
-    weights
+    try_element_atomic_weights(catalog)
+        .expect("init_element_atomic_weights: missing dominant isotope")
 }
 
 /// Compute the 112-element solar metal mass-fraction array `*_element_zfrac`
-/// for `scale`, matching `init_*_data` in `chem_def.f90`.
+/// for `scale`, matching `init_*_data` in `chem/public/chem_def.f90:1046-2035`.
 ///
-/// Note that for spectroscopic/meteoritic $\log_{10}\epsilon$ tables (`GN93`
-/// through `AAG21`), elements $Z \in \{1, 2\}$ and $Z \in [93, 112]$ remain at
-/// the sentinel `-20.0`, while elements $Z \in [3, 92]$ are normalized to sum
-/// to `1.0`.
-#[must_use]
-pub fn solar_element_zfrac(
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] for log-$\epsilon$ scales (`GN93`
+/// through `AAG21`) if `catalog` omits any dominant element isotope.
+pub fn try_solar_element_zfrac(
     scale: SolarScale,
     catalog: &NuclideCatalog,
-) -> [f64; NUM_CHEM_ELEMENTS] {
+) -> Result<[f64; NUM_CHEM_ELEMENTS], ChemError> {
     match scale {
         SolarScale::Ag89 => {
             let mut out = AG89_RAW;
@@ -140,7 +165,7 @@ pub fn solar_element_zfrac(
             for v in &mut out {
                 *v /= z_sum;
             }
-            out
+            Ok(out)
         }
         SolarScale::L09 => {
             let mut out = L09_RAW;
@@ -148,7 +173,7 @@ pub fn solar_element_zfrac(
             for v in &mut out[2..92] {
                 *v /= z_sum;
             }
-            out
+            Ok(out)
         }
         other => {
             let eps = match other {
@@ -162,7 +187,7 @@ pub fn solar_element_zfrac(
                 SolarScale::Aag21Photospheric => &AAG21_EPS,
                 SolarScale::Ag89 | SolarScale::L09 => unreachable!(),
             };
-            let weights = element_atomic_weights(catalog);
+            let weights = try_element_atomic_weights(catalog)?;
             let mut out = *eps;
             let mut z_sum = 0.0_f64;
             for idx in 2..92 {
@@ -172,40 +197,98 @@ pub fn solar_element_zfrac(
             for item in &mut out[2..92] {
                 *item /= z_sum;
             }
-            out
+            Ok(out)
         }
     }
 }
 
-/// Return the CNO mass fraction of total metallicity
-/// $(Z_\mathrm{C} + Z_\mathrm{N} + Z_\mathrm{O}) / Z$ for `scale`.
+/// Compute the 112-element solar metal mass-fraction array `*_element_zfrac`
+/// for `scale`, matching `init_*_data` in `chem_def.f90`.
+///
+/// Note that for spectroscopic/meteoritic $\log_{10}\epsilon$ tables (`GN93`
+/// through `AAG21`), elements $Z \in \{1, 2\}$ and $Z \in [93, 112]$ remain at
+/// the sentinel `-20.0`, while elements $Z \in [3, 92]$ are normalized to sum
+/// to `1.0`.
+///
+/// # Panics
+/// Panics if a log-$\epsilon$ scale (`GN93` through `AAG21`) is called with a
+/// custom catalog missing any dominant isotope (`MAIN_ISO_NAME[1..=112]`); use
+/// [`try_solar_element_zfrac`] for fallible lookup.
 #[must_use]
-pub fn solar_cno_fraction(scale: SolarScale, catalog: &NuclideCatalog) -> f64 {
-    let zfrac = solar_element_zfrac(scale, catalog);
-    zfrac[5] + zfrac[6] + zfrac[7]
+pub fn solar_element_zfrac(
+    scale: SolarScale,
+    catalog: &NuclideCatalog,
+) -> [f64; NUM_CHEM_ELEMENTS] {
+    try_solar_element_zfrac(scale, catalog)
+        .expect("solar_element_zfrac: missing dominant isotope in catalog")
 }
 
-/// Compute the logarithmic metallicity `[M/H]` (`chem_M_div_h`):
+/// Return the CNO mass fraction of total metallicity
+/// $(Z_\mathrm{C} + Z_\mathrm{N} + Z_\mathrm{O}) / Z$ for `scale`.
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `catalog` omits any dominant element
+/// isotope on log-$\epsilon$ scales.
+pub fn try_solar_cno_fraction(
+    scale: SolarScale,
+    catalog: &NuclideCatalog,
+) -> Result<f64, ChemError> {
+    let zfrac = try_solar_element_zfrac(scale, catalog)?;
+    Ok(zfrac[5] + zfrac[6] + zfrac[7])
+}
+
+/// Return the CNO mass fraction of total metallicity
+/// $(Z_\mathrm{C} + Z_\mathrm{N} + Z_\mathrm{O}) / Z$ for `scale`.
+///
+/// # Panics
+/// Panics if `catalog` omits a dominant element isotope on log-$\epsilon$
+/// scales; use [`try_solar_cno_fraction`] for fallible handling.
+#[must_use]
+pub fn solar_cno_fraction(scale: SolarScale, catalog: &NuclideCatalog) -> f64 {
+    try_solar_cno_fraction(scale, catalog)
+        .expect("solar_cno_fraction: missing dominant isotope in catalog")
+}
+
+/// Compute the logarithmic metallicity `[M/H]` (`chem_M_div_h` in
+/// `chem/public/chem_lib.f90:665-715`):
 ///
 /// $$[\mathrm{M/H}] = \log_{10}(Z / X)
 ///   - \log_{10}\!\left(\frac{Z_\odot}{1 - Z_\odot - Y_\odot}\right).$$
 ///
+/// Propagates non-positive and non-finite `x`/`z` IEEE values directly through
+/// `log10(z / x)` matching upstream MESA `26.4.1`.
+///
 /// # Errors
-/// Returns [`ChemError::InvalidInput`] if $X$ or $Z$ is non-finite or $\le 0$.
+/// Reserved for future invalid scale errors via [`chem_m_div_h_by_id`].
 pub fn chem_m_div_h(
     x: f64,
     z: f64,
     scale: SolarScale,
 ) -> Result<f64, ChemError> {
-    if !x.is_finite() || !z.is_finite() || x <= 0.0 || z <= 0.0 {
-        return Err(ChemError::InvalidInput {
-            context: "chem_m_div_h",
-            detail: format!(
-                "x ({x}) and z ({z}) must be finite and strictly positive"
-            ),
-        });
-    }
     let (ysol, zsol) = scale.bulk_yz();
     let xsol = 1.0 - zsol - ysol;
     Ok(log10(z / x) - log10(zsol / xsol))
+}
+
+/// Compute `[M/H]` from a MESA integer `zfrac_choice` (`1..=10`), failing on
+/// `Custom_zfracs` (`0`) or unrecognized choices (`chem/public/chem_lib.f90:665-715`).
+///
+/// # Errors
+/// Returns [`ChemError::InvalidInput`] if `zfrac_choice == 0` (`Custom_zfracs`)
+/// or `zfrac_choice > 10`.
+pub fn chem_m_div_h_by_id(
+    x: f64,
+    z: f64,
+    zfrac_choice: usize,
+) -> Result<f64, ChemError> {
+    if zfrac_choice == 0 {
+        return Err(ChemError::InvalidInput {
+            context: "chem_m_div_h",
+            detail: "[M/H] not supported with custom zfracs \
+                     (Custom_zfracs = 0)"
+                .to_string(),
+        });
+    }
+    let scale = SolarScale::from_id(zfrac_choice)?;
+    chem_m_div_h(x, z, scale)
 }

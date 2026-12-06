@@ -17,17 +17,21 @@
 
 use spyres_chem::{
     ag89_yesol, ag89_zsol, builtin_nuclide_rows, category_id, category_name,
-    chem_get_element_id, chem_get_solar, chem_m_div_h, chem_xsol,
-    element_atomic_weights, element_long_name, element_main_iso_name,
-    element_name, eval_composition_moments_generic,
-    generate_long_nuclide_names, generate_nuclide_names, generate_nuclide_set,
-    get_composition_info, get_composition_info_from_props,
-    get_composition_info_zones, get_nuclide_index_in_set,
-    get_partition_fcn_indx, get_stable_mass_frac,
-    lodders03_element_atom_percent, solar_cno_fraction, solar_element_zfrac,
-    ChemError, DualOrder1, NuclideCatalog, SolarScale, SpeciesProps,
-    AG89_TABLE, DEL_MN, DEL_MP, EL_LONG_NAME, EL_NAME, MAX_EL_Z, NPART,
-    NUM_CATEGORIES, NUM_CHEM_ELEMENTS, PARALLEL_ZONE_THRESHOLD, SOLSIZ, T_PART,
+    chem_get_element_id, chem_get_solar, chem_m_div_h, chem_m_div_h_by_id,
+    chem_xsol, element_atomic_weights, element_long_name,
+    element_main_iso_name, element_name, eval_composition_moments_generic,
+    generate_long_nuclide_names, generate_nuclide_names,
+    generate_nuclide_names_fortran, generate_nuclide_names_fortran_signed,
+    generate_nuclide_set, get_composition_info,
+    get_composition_info_from_props, get_composition_info_zones,
+    get_nuclide_index_in_set, get_partition_fcn_indx, get_stable_mass_frac,
+    lodders03_element_atom_percent, rates_category_id, solar_cno_fraction,
+    solar_element_zfrac, try_element_atomic_weights,
+    try_generate_long_nuclide_names, try_generate_nuclide_names,
+    try_solar_cno_fraction, try_solar_element_zfrac, ChemError, DualOrder1,
+    Lodders03Table, NuclideCatalog, SolarScale, SpeciesProps, AG89_TABLE,
+    DEL_MN, DEL_MP, EL_LONG_NAME, EL_NAME, MAX_EL_Z, NPART, NUM_CATEGORIES,
+    NUM_CHEM_ELEMENTS, PARALLEL_ZONE_THRESHOLD, SOLSIZ, T_PART,
 };
 use spyres_const::{AMU, CLIGHT, FIVE_THIRDS, MEV_TO_ERGS};
 use spyres_math::{log10, pow_strict};
@@ -248,11 +252,28 @@ fn composition_info_z2bar_associativity_autodiff_and_zones_parity() {
         }
     }
 
-    // Error paths on bad lengths / empty / unknown chem_id.
-    assert!(matches!(
-        get_composition_info(cat, &[], &[], true),
-        Err(ChemError::InvalidInput { .. })
-    ));
+    // Empty `chem_ids` (`num_isos == 0`) & longer `x` follow `chem_lib.f90:164-243`;
+    // short `x`, unknown `chem_id`, and malformed `zones` shape return Err (`DECISIONS #43`, `#1151`, `#1249`).
+    let empty_comp =
+        get_composition_info(cat, &[], &[], true).expect("num_isos == 0");
+    assert_eq!(empty_comp.xh.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(empty_comp.xhe.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(empty_comp.xz.to_bits(), 1.0_f64.to_bits());
+    assert!(empty_comp.abar.is_nan());
+    assert!(empty_comp.zbar.is_nan());
+    assert!(empty_comp.z2bar.is_nan());
+    assert!(empty_comp.z53bar.is_nan());
+    assert!(empty_comp.ye.is_nan());
+    assert_eq!(empty_comp.mass_correction.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(empty_comp.sumx.to_bits(), 0.0_f64.to_bits());
+
+    let prefixed =
+        get_composition_info(cat, &[c10, n11], &[0.5, 0.5, 99.0], true)
+            .expect("prefix x[..num_isos]");
+    let exact = get_composition_info(cat, &[c10, n11], &[0.5, 0.5], true)
+        .expect("exact len");
+    assert_eq!(prefixed.abar.to_bits(), exact.abar.to_bits());
+
     assert!(matches!(
         get_composition_info(cat, &[c10, n11], &[0.5], true),
         Err(ChemError::InvalidInput { .. })
@@ -354,16 +375,59 @@ fn solar_scales_all_ten_normalization_bulk_yz_and_m_div_h() {
         Err(ChemError::InvalidInput { .. })
     ));
 
-    for bad_val in [0.0, -0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(matches!(
-            chem_m_div_h(bad_val, 0.02, SolarScale::Gs98),
-            Err(ChemError::InvalidInput { .. })
-        ));
-        assert!(matches!(
-            chem_m_div_h(0.7, bad_val, SolarScale::Gs98),
-            Err(ChemError::InvalidInput { .. })
-        ));
+    assert!(matches!(
+        chem_m_div_h_by_id(0.7, 0.02, 0),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        chem_m_div_h_by_id(0.7, 0.02, 11),
+        Err(ChemError::InvalidInput { .. })
+    ));
+
+    // Non-positive / non-finite IEEE inputs propagate through `log10(z / x)`
+    // identically to `chem/public/chem_lib.f90:713`.
+    assert_eq!(
+        chem_m_div_h(0.7, 0.0, SolarScale::Gs98).unwrap(),
+        f64::NEG_INFINITY
+    );
+    assert_eq!(
+        chem_m_div_h(0.0, 0.02, SolarScale::Gs98).unwrap(),
+        f64::INFINITY
+    );
+    assert_eq!(
+        chem_m_div_h(f64::NEG_INFINITY, 0.02, SolarScale::Gs98).unwrap(),
+        f64::NEG_INFINITY
+    );
+    assert!(chem_m_div_h(0.7, f64::NEG_INFINITY, SolarScale::Gs98)
+        .unwrap()
+        .is_nan());
+    for bad_val in [-0.1, f64::NAN] {
+        assert!(chem_m_div_h(bad_val, 0.02, SolarScale::Gs98)
+            .unwrap()
+            .is_nan());
+        assert!(chem_m_div_h(0.7, bad_val, SolarScale::Gs98)
+            .unwrap()
+            .is_nan());
     }
+
+    // Incomplete custom catalog returns Err from fallible solar scale helpers
+    // (`init_element_atomic_weights` `chem/public/chem_def.f90:1036-1039`).
+    let partial_cat = NuclideCatalog::from_isotopes_str(
+        "hdr\nh1 1.007825 1 0 0.5 7.28897\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        try_element_atomic_weights(&partial_cat),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_solar_element_zfrac(SolarScale::Gs98, &partial_cat),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_solar_cno_fraction(SolarScale::Gs98, &partial_cat),
+        Err(ChemError::InvalidInput { .. })
+    ));
 }
 
 #[test]
@@ -499,14 +563,27 @@ neut        1.0086649    0    1   0.5   8.500000000
         7.5 + 8.5 - 13.0
     );
 
-    // Every malformed variant must fail loudly with `ChemError::TableParse`.
+    // Fortran `str_to_double`/`str_to_vector`/`parse_line` accept NaN/Inf and
+    // ignore trailing columns beyond 6 (`chem_isos_io.f90:172-209`).
+    let with_nan_and_extra = "\
+hdr skipped
+h1 NaN 1 0 Inf 7.2 trailing_ignored
+ 1.0  1.0  1.0  1.0  1.0  1.0  1.0  1.0
+ 1.0  1.0  1.0  1.0  1.0  1.0  1.0  1.0
+ 1.0  1.0  1.0  1.0  1.0  1.0  1.0  1.0
+";
+    let nan_cat = NuclideCatalog::from_isotopes_str(with_nan_and_extra)
+        .expect("NaN/Inf & >6 columns accepted");
+    assert!(nan_cat.get_by_name("h1").unwrap().spin.is_infinite());
+
+    // Malformed variants fail loudly with `ChemError::TableParse` (`DECISIONS #43`, `#1151`, `#1249`).
     let bad_inputs = [
         "",
         "only header\n\n",
         "hdr\nh1 1.0 1 0 0.5 7.2\n1 1 1 1 1 1 1 1\n",
         "hdr\nh1 1.0 1 0 0.5\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
         "hdr\nh1 badw 1 0 0.5 7.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
-        "hdr\nh1 NaN 1 0 0.5 7.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
+        "hdr\nh1 1.0 -1 0 0.5 7.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
         "hdr\nal26-abc 26.0 13 13 5.0 -12.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
         "hdr\nal26-100 26.0 13 13 5.0 -12.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
         "hdr\nal26--1 26.0 13 13 5.0 -12.2\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n1 1 1 1 1 1 1 1\n",
@@ -527,7 +604,10 @@ neut        1.0086649    0    1   0.5   8.500000000
 
 #[test]
 fn nuclide_set_sort_and_binary_search_parity() {
-    assert_eq!(get_nuclide_index_in_set("h1", &[]), None);
+    assert!(matches!(
+        get_nuclide_index_in_set("h1", &[]),
+        Err(ChemError::InvalidInput { .. })
+    ));
 
     let names = ["o16", "h1", "he4", "c12", "fe56", "al26-1", "al26", "neut"];
     let set = generate_nuclide_set(&names);
@@ -538,14 +618,14 @@ fn nuclide_set_sort_and_binary_search_parity() {
     }
 
     for (idx, &nm) in names.iter().enumerate() {
-        assert_eq!(get_nuclide_index_in_set(nm, &set), Some(idx + 1));
+        assert_eq!(get_nuclide_index_in_set(nm, &set).unwrap(), Some(idx + 1));
     }
-    assert_eq!(get_nuclide_index_in_set("  h1  ", &set), Some(2));
-    assert_eq!(get_nuclide_index_in_set("al26", &set), Some(7));
-    assert_eq!(get_nuclide_index_in_set("al26-1", &set), Some(6));
-    assert_eq!(get_nuclide_index_in_set("a1", &set), None);
-    assert_eq!(get_nuclide_index_in_set("h2", &set), None);
-    assert_eq!(get_nuclide_index_in_set("zn70", &set), None);
+    assert_eq!(get_nuclide_index_in_set("  h1  ", &set).unwrap(), Some(2));
+    assert_eq!(get_nuclide_index_in_set("al26", &set).unwrap(), Some(7));
+    assert_eq!(get_nuclide_index_in_set("al26-1", &set).unwrap(), Some(6));
+    assert_eq!(get_nuclide_index_in_set("a1", &set).unwrap(), None);
+    assert_eq!(get_nuclide_index_in_set("h2", &set).unwrap(), None);
+    assert_eq!(get_nuclide_index_in_set("zn70", &set).unwrap(), None);
 }
 
 #[test]
@@ -559,16 +639,22 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
     assert_eq!(EL_LONG_NAME[83], "bisumth");
     assert_eq!(element_long_name(83), Some("bisumth"));
 
-    assert_eq!(chem_get_element_id(" he "), Some(2));
-    assert_eq!(chem_get_element_id("FE"), Some(26));
+    // Exact-case trailing-space-only dictionary lookups (`utils_dict.f90:101-141`).
+    assert_eq!(chem_get_element_id(" he "), None);
+    assert_eq!(chem_get_element_id("he  "), Some(2));
+    assert_eq!(chem_get_element_id("FE"), None);
     assert_eq!(chem_get_element_id("neut"), None);
     assert_eq!(chem_get_element_id("unobtainium"), None);
 
     for id in 1..=NUM_CATEGORIES {
         let name = category_name(id).expect("valid category");
         assert_eq!(category_id(name), id);
+        assert_eq!(rates_category_id(name), id);
     }
-    assert_eq!(category_id("  pnhe4 "), 20);
+    assert_eq!(category_id("  pnhe4 "), 0);
+    assert_eq!(category_id("pnhe4  "), 20);
+    assert_eq!(category_id("pp              X"), 1);
+    assert_eq!(rates_category_id("pp              X"), 0);
     assert_eq!(category_id("photo"), 21);
     assert_eq!(category_id("other"), 24);
     assert_eq!(category_id("PP"), 0);
@@ -586,9 +672,16 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
     assert_eq!(get_partition_fcn_indx(25.0), NPART - 1);
     assert_eq!(get_partition_fcn_indx(f64::NAN), NPART - 1);
 
-    // Short & long nuclide name formatting including dual Al-26 isomers.
+    // Short (trimmed + Fortran 8-char `adjustr`) & long nuclide name formatting.
     let short_single = generate_nuclide_names(&[0, 13, 120], &[1, 26, 300]);
     assert_eq!(short_single, vec!["neut", "al26", "*****"]);
+    let short_fortran =
+        generate_nuclide_names_fortran(&[0, 13, 120], &[1, 26, 300]).unwrap();
+    assert_eq!(short_fortran, vec!["    neut", "    al26", "   *****"]);
+    let short_signed =
+        generate_nuclide_names_fortran_signed(&[1, 26, -1], &[1, 56, 1])
+            .unwrap();
+    assert_eq!(short_signed, vec!["      h1", "    fe56", "   *****"]);
     let short_dual = generate_nuclide_names(&[13, 13], &[26, 26]);
     assert_eq!(short_dual, vec!["al-6", "al*6"]);
     let long_dual =
@@ -597,16 +690,51 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
         long_dual,
         vec!["neutron", "Aluminum-gs", "Aluminum-ex", "********"]
     );
+    // 3rd al26 isomer -> OOB read on al_isomers(2:3) (`DECISIONS #43`, `#1263`).
+    assert!(matches!(
+        try_generate_nuclide_names(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_generate_long_nuclide_names(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        generate_nuclide_names_fortran(&[13, 13, 13], &[26, 26, 26]),
+        Err(ChemError::InvalidInput { .. })
+    ));
+    assert!(matches!(
+        try_generate_nuclide_names(&[1], &[1, 2]),
+        Err(ChemError::InvalidInput { .. })
+    ));
 
-    // `chem_get_solar`, `chem_xsol`, `lodders03_element_atom_percent`.
+    // `chem_get_solar`, `chem_xsol`, `lodders03_element_atom_percent`, `Lodders03Table`.
     assert_eq!(SOLSIZ, AG89_TABLE.len());
     assert_eq!(chem_get_solar("p"), chem_get_solar("h1"));
-    assert_eq!(chem_get_solar(" d "), chem_get_solar("h2"));
+    assert_eq!(chem_get_solar(" d "), None);
+    assert_eq!(chem_get_solar("d  "), chem_get_solar("h2"));
     assert_eq!(chem_get_solar("does_not_exist"), None);
-    assert_eq!(lodders03_element_atom_percent("fe56"), 91.754);
+    assert_eq!(lodders03_element_atom_percent("fe56  "), 91.754);
+    assert_eq!(lodders03_element_atom_percent(" fe56"), 0.0);
     assert_eq!(lodders03_element_atom_percent("does_not_exist"), 0.0);
+    assert!(Lodders03Table::from_lodders03_str("! only 1 line").is_err());
+    // Out-of-bounds Z fails loudly (`#1263`), while >500 entries stop cleanly at 500 (`lodders_mod.f90:61`).
+    let bad_z_lodders = "! 1\n! 2\n! 3\n! 4\n! 5\n 113 X 285 100.0 1.0\n";
+    assert!(Lodders03Table::from_lodders03_str(bad_z_lodders).is_err());
+    let mut big_lodders = String::from("! 1\n! 2\n! 3\n! 4\n! 5\n");
+    for row_i in 0..505 {
+        use std::fmt::Write as _;
+        writeln!(big_lodders, " 1 H {} 1.0 1.0", row_i + 1).unwrap();
+    }
+    let big_tab = Lodders03Table::from_lodders03_str(&big_lodders)
+        .expect("stops cleanly at 500 rows per lodders_mod.f90:61");
+    assert_eq!(big_tab.entries().len(), 500);
 
-    // `get_stable_mass_frac`: upstream `be8 -> h2` (`abun_out[1]`, `chem_lib.f90:621`),
+    // `get_stable_mass_frac`: `total == 0 -> NaN` (`chem_lib.f90:660`).
+    let zero_decay = get_stable_mass_frac(&[26], &[56], &[0.0]);
+    assert!(zero_decay.iter().all(|v| v.is_nan()));
+
+    // `get_stable_mass_frac`: upstream `be8 -> h2` (`abun_out[1]`, `chem_lib.f90:620-622`, `#1257`),
     // `jc == 1/2/3`, and odd-odd exceptions (`mn54 -> cr54`, `br80 -> kr80`, `rb84 -> kr84`).
     let idx_of = |nm: &str| {
         AG89_TABLE

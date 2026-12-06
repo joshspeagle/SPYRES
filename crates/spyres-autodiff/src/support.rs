@@ -3,8 +3,9 @@
 //!
 //! `sgn` and `heaviside` follow `auto_diff/private/support_functions.f90:48-68`
 //! at MESA `26.4.1`. `f_abs` and `f_sqrt` stand for Fortran `Abs` and `sqrt`,
-//! while `f_max`, `f_min`, `f_max_mesa`, and `f_min_mesa` emulate `gfortran`'s
-//! SSE2 `maxsd`/`minsd` lowering (`DECISIONS #108`, `#1148`, `#1176`).
+//! while `f_max`, `f_min`, `f_max_mesa`, `f_min_mesa`, and `f_add_mesa` emulate
+//! `gfortran`'s SSE2 `maxsd`/`minsd`/`addsd` lowering (`DECISIONS #108`, `#1148`,
+//! `#1176`, `#1250`).
 
 /// `sgn` (`support_functions.f90:48-57`): `-1`, `0` or `1`; a `NaN` argument
 /// takes the last branch.
@@ -73,6 +74,23 @@ pub fn f_min_mesa(dst: f64, src: f64) -> f64 {
         dst
     } else {
         src
+    }
+}
+
+/// Fortran `dst + src` matching MESA `26.4.1` SSE2 `addsd src, dst` NaN
+/// precedence when both operands are `NaN` (`DECISIONS #108`, `#1250`).
+///
+/// Selects `dst` first on `NaN`, then `src`, avoiding LLVM commutative `fadd`
+/// and `(-a)*x + b*y -> b*y - a*x` rewrites that drop `dst`'s `NaN` sign bit.
+#[inline]
+#[must_use]
+pub fn f_add_mesa(dst: f64, src: f64) -> f64 {
+    if dst.is_nan() {
+        dst
+    } else if src.is_nan() {
+        src
+    } else {
+        dst + src
     }
 }
 

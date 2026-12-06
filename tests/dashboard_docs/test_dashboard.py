@@ -54,6 +54,11 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
     assert not errs
     verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
     expected_kernel_verified = {
+        "chem/private/chem_isos_io.f90",
+        "chem/private/lodders_mod.f90",
+        "chem/private/nuclide_set_mod.f90",
+        "chem/public/chem_def.f90",
+        "chem/public/chem_lib.f90",
         "star/private/diffusion.f90",
         "star/private/diffusion_support.f90",
         "star/private/paquette_coeffs.f90",

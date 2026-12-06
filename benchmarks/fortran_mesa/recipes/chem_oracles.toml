@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1249).
+
+schema_version = 1
+
+[recipe]
+id = "chem_oracles"
+kind = "driver"
+description = "Comprehensive chem catalog, Lodders (2003), solar scales, composition, Q-value, nuclide-set, and edge-case IEEE-754 hex oracles from libchem.a."
+modules = ["chem"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/chem_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/chem_oracles/Makefile",
+  "benchmarks/fortran_mesa/chem_oracles/gen_chem_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,232 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,236 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -52,13 +52,13 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `binary` | 47 | 218 | 4 | 120 | 0 | 24 | 70 | 0 / 2 | 11,638 | 28 | 6,226 | 0 | 869 | 1,758 | 2,757 | 0.2% | 53.5% | 0.0% | 0.3% | 0.0% / 0.1% | 0.0% |
 | `astero` | 14 | 189 | 3 | 116 | 0 | 40 | 30 | 0 / 0 | 7,935 | 113 | 5,218 | 0 | 542 | 680 | 1,382 | 1.4% | 65.8% | 0.0% | 1.5% | 0.0% / 0.0% | 0.0% |
 | `eos` | 57 | 326 | 68 | 102 | 0 | 19 | 137 | 5 / 2 | 28,666 | 3,250 | 8,754 | 0 | 352 | 9,159 | 7,151 | 11.3% | 30.5% | 0.0% | 11.5% | 0.7% / 0.5% | 0.0% |
-| `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
+| `kap` | 38 | 311 | 51 | 89 | 0 | 15 | 156 | 4 / 0 | 22,430 | 2,796 | 6,158 | 0 | 183 | 10,848 | 2,445 | 12.5% | 27.5% | 0.0% | 12.6% | 1.3% / 0.0% | 0.0% |
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
 | `neu` | 4 | 15 | 13 | 0 | 0 | 0 | 2 | 2 / 0 | 2,184 | 1,662 | 0 | 0 | 0 | 352 | 170 | 76.1% | 0.0% | 0.0% | 76.1% | 13.3% / 0.0% | 83.9% |
 | `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
-| `chem` | 7 | 67 | 7 | 38 | 0 | 5 | 17 | 1 / 0 | 4,195 | 228 | 1,918 | 0 | 535 | 649 | 865 | 5.4% | 45.7% | 0.0% | 6.2% | 0.4% / 0.0% | 0.0% |
+| `chem` | 7 | 67 | 46 | 0 | 0 | 9 | 12 | 46 / 0 | 4,195 | 2,199 | 0 | 0 | 813 | 318 | 865 | 52.4% | 0.0% | 0.0% | 65.0% | 52.4% / 0.0% | 91.1% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
 | `num` | 66 | 273 | 41 | 63 | 0 | 20 | 149 | 13 / 0 | 20,045 | 2,500 | 6,944 | 0 | 326 | 7,678 | 2,597 | 12.5% | 34.6% | 0.0% | 12.7% | 4.4% / 0.0% | 0.0% |
@@ -251,11 +251,11 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `binary/public/binary_data.inc` | `binary` | partial | - | 326 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 326 |
 | `binary/public/binary_def.f90` | `binary` | absent | - | 292 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 25 | 0 | 267 |
 | `binary/public/binary_lib.f90` | `binary` | partial | partial | 272 | 17 | 1 | 12 | 0 | 0 / 1 | 8 | 156 | 0 | 60 | 48 |
-| `chem/private/chem_isos_io.f90` | `chem` | partial | partial | 233 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 200 | 0 | 0 | 33 |
-| `chem/private/lodders_mod.f90` | `chem` | partial | partial | 106 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 23 | 0 | 53 | 30 |
-| `chem/private/nuclide_set_mod.f90` | `chem` | partial | partial | 112 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 80 | 0 | 0 | 32 |
-| `chem/public/chem_def.f90` | `chem` | partial | partial | 2,654 | 22 | 2 | 12 | 4 | 0 / 0 | 140 | 1,154 | 515 | 278 | 567 |
-| `chem/public/chem_lib.f90` | `chem` | partial | partial | 717 | 24 | 5 | 18 | 1 | 1 / 0 | 88 | 461 | 20 | 0 | 148 |
+| `chem/private/chem_isos_io.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 233 | 4 | 4 | 0 | 0 | 4 / 0 | 200 | 0 | 0 | 0 | 33 |
+| `chem/private/lodders_mod.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 106 | 2 | 2 | 0 | 0 | 2 / 0 | 76 | 0 | 0 | 0 | 30 |
+| `chem/private/nuclide_set_mod.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 112 | 3 | 3 | 0 | 0 | 3 / 0 | 80 | 0 | 0 | 0 | 32 |
+| `chem/public/chem_def.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 2,654 | 22 | 14 | 0 | 8 | 14 / 0 | 1,294 | 0 | 793 | 0 | 567 |
+| `chem/public/chem_lib.f90` | `chem` | kernel_reference_vectors | kernel_reference_vectors | 717 | 24 | 23 | 0 | 1 | 23 / 0 | 549 | 0 | 20 | 0 | 148 |
 | `colors/private/bolometric.f90` | `colors` | partial | partial | 191 | 4 | 1 | 3 | 0 | 0 / 0 | 9 | 140 | 0 | 0 | 42 |
 | `colors/private/colors_ctrls_io.f90` | `colors` | partial | partial | 271 | 8 | 0 | 4 | 0 | 0 / 0 | 0 | 103 | 0 | 98 | 70 |
 | `colors/private/colors_history.f90` | `colors` | partial | partial | 157 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 122 | 0 | 0 | 35 |
@@ -391,11 +391,11 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `ionization/public/ionization_lib.f90` | `ionization` | partial | partial | 92 | 5 | 0 | 3 | 1 | 0 / 0 | 0 | 37 | 9 | 4 | 42 |
 | `kap/private/condint.f90` | `kap` | partial | partial | 449 | 5 | 1 | 4 | 0 | 0 / 0 | 45 | 355 | 0 | 0 | 49 |
 | `kap/private/cubic_interpolator.f90` | `kap` | partial | partial | 185 | 5 | 1 | 4 | 0 | 0 / 0 | 5 | 125 | 0 | 0 | 55 |
-| `kap/private/kap_aesopus.f90` | `kap` | partial | partial | 608 | 9 | 0 | 8 | 1 | 0 / 0 | 0 | 548 | 4 | 0 | 56 |
+| `kap/private/kap_aesopus.f90` | `kap` | partial | partial | 608 | 9 | 5 | 3 | 1 | 0 / 0 | 458 | 90 | 4 | 0 | 56 |
 | `kap/private/kap_ctrls_io.f90` | `kap` | partial | partial | 527 | 8 | 0 | 2 | 0 | 0 / 0 | 0 | 169 | 0 | 205 | 153 |
-| `kap/private/kap_eval.f90` | `kap` | partial | partial | 874 | 6 | 1 | 5 | 0 | 0 / 0 | 80 | 746 | 0 | 0 | 48 |
-| `kap/private/kap_eval_co.f90` | `kap` | partial | partial | 1,241 | 17 | 0 | 17 | 0 | 0 / 0 | 0 | 1,189 | 0 | 0 | 52 |
-| `kap/private/kap_eval_fixed.f90` | `kap` | partial | partial | 762 | 9 | 0 | 9 | 0 | 0 / 0 | 0 | 712 | 0 | 0 | 50 |
+| `kap/private/kap_eval.f90` | `kap` | partial | partial | 874 | 6 | 2 | 4 | 0 | 2 / 0 | 232 | 594 | 0 | 0 | 48 |
+| `kap/private/kap_eval_co.f90` | `kap` | partial | partial | 1,241 | 17 | 14 | 3 | 0 | 0 / 0 | 847 | 342 | 0 | 0 | 52 |
+| `kap/private/kap_eval_fixed.f90` | `kap` | partial | partial | 762 | 9 | 8 | 1 | 0 | 0 / 0 | 579 | 133 | 0 | 0 | 50 |
 | `kap/private/kap_eval_support.f90` | `kap` | partial | partial | 311 | 4 | 1 | 3 | 0 | 0 / 0 | 138 | 132 | 0 | 0 | 41 |
 | `kap/private/kapcn.f90` | `kap` | partial | partial | 441 | 10 | 1 | 8 | 1 | 0 / 0 | 17 | 349 | 4 | 0 | 71 |
 | `kap/private/load_co_kap.f90` | `kap` | partial | partial | 913 | 15 | 1 | 13 | 0 | 0 / 0 | 4 | 797 | 0 | 53 | 59 |
@@ -407,8 +407,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `kap/private/op_load.f` | `kap` | partial | partial | 766 | 10 | 5 | 5 | 0 | 0 / 0 | 159 | 559 | 0 | 0 | 48 |
 | `kap/private/op_load_master.f90` | `kap` | partial | partial | 80 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 46 | 0 | 0 | 34 |
 | `kap/private/op_radacc.f90` | `kap` | partial | partial | 310 | 5 | 3 | 2 | 0 | 0 / 0 | 97 | 168 | 0 | 0 | 45 |
-| `kap/public/kap_def.f90` | `kap` | partial | partial | 834 | 11 | 0 | 1 | 9 | 0 / 0 | 0 | 22 | 148 | 150 | 514 |
-| `kap/public/kap_lib.f90` | `kap` | partial | partial | 868 | 26 | 0 | 13 | 4 | 0 / 0 | 0 | 507 | 27 | 163 | 171 |
+| `kap/public/kap_def.f90` | `kap` | partial | partial | 834 | 11 | 1 | 0 | 9 | 1 / 0 | 22 | 0 | 148 | 150 | 514 |
+| `kap/public/kap_lib.f90` | `kap` | partial | partial | 868 | 26 | 4 | 9 | 4 | 1 / 0 | 127 | 380 | 27 | 163 | 171 |
 | `math/private/math_io.f90` | `math` | partial | ported_unchecked | 107 | 3 | 3 | 0 | 0 | 0 / 0 | 68 | 0 | 0 | 0 | 39 |
 | `math/private/math_pown.f90` | `math` | partial | ported_unchecked | 143 | 8 | 8 | 0 | 0 | 0 / 0 | 64 | 0 | 0 | 0 | 79 |
 | `math/public/math_def.f90` | `math` | partial | - | 49 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 49 |
