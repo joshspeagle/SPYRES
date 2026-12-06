@@ -1,0 +1,478 @@
+--- a/interp_2d/private/bicub_db.f
++++ b/interp_2d/private/bicub_db.f
+@@ -22,6 +22,7 @@
+       use const_def, only: dp
+ 
+       !implicit none
++      private :: tap_eval_axis
+ 
+ 
+       contains
+@@ -1351,8 +1352,10 @@
+ !  ** the interface is very similar to herm2ev.for; can use herm2xy **
+ !---------------------------------------------------------------------
+ 
++      call herm2xy_tap_push(1)
+       call herm2xy_db(xget,yget,x,nx,y,ny,ilinx,iliny,
+      &   i,j,xparam,yparam,hx,hxi,hy,hyi,ier)
++      call herm2xy_tap_pop()
+       if(ier /= 0) return
+ 
+       call fvbicub_db(ict,1,1,
+@@ -2024,8 +2027,10 @@
+ 
+ !---------------------------------------------------------------------
+ 
++      call herm2xy_tap_push(2)
+       call herm2xy_db(xget,yget,x,nx,y,ny,ilinx,iliny,
+      &   i,j,xparam,yparam,hx,hxi,hy,hyi,ier)
++      call herm2xy_tap_pop()
+       if(ier /= 0) return
+ 
+       call herm2fcn_db(ict,1,1,
+@@ -2081,9 +2086,18 @@
+ !------------------------------------
+       real(dp) zxget,zyget,zxtol,zytol
+       integer nxm,nym,ii,jj
++      integer tap_i_in,tap_j_in,tap_xm,tap_xk,tap_ym,tap_yk
++      real(dp) tap_x0,tap_xn,tap_y0,tap_yn
++      external herm2xy_tap_log
+ 
+ 
+       ier=0
++      tap_i_in=i
++      tap_j_in=j
++      tap_x0=x(1)
++      tap_xn=x(nx)
++      tap_y0=y(1)
++      tap_yn=y(ny)
+ 
+ !  range check
+ 
+@@ -2121,7 +2135,11 @@
+             end if
+          end if
+       end if
+-      if(ier /= 0) return
++      if(ier /= 0) then
++         call herm2xy_tap_log(tap_i_in,tap_j_in,nx,ny,ilinx,iliny,
++     &      zxget,zyget,tap_x0,tap_xn,tap_y0,tap_yn,0,-1,0,0,-1,0,0)
++         return
++      end if
+ 
+ !  now find interval in which target point lies..
+ 
+@@ -2168,6 +2186,12 @@
+          end if
+       end if
+ 
++      call tap_eval_axis(tap_i_in,i,ilinx,zxget,x,nx,nxm,tap_xm,tap_xk)
++      call tap_eval_axis(tap_j_in,j,iliny,zyget,y,ny,nym,tap_ym,tap_yk)
++      call herm2xy_tap_log(tap_i_in,tap_j_in,nx,ny,ilinx,iliny,
++     &   zxget,zyget,tap_x0,tap_xn,tap_y0,tap_yn,1,
++     &   tap_xm,tap_xk,i,tap_ym,tap_yk,j)
++
+       hx=(x(i+1)-x(i))
+       hy=(y(j+1)-y(j))
+ 
+@@ -3484,4 +3508,29 @@
+ 
+       end subroutine zonfind_db
+ 
++      subroutine tap_eval_axis(i_in,i_out,ilin,zget,g,ng,ngm,mode_out,knot_out)
++      implicit none
++      integer, intent(in) :: i_in,i_out,ilin,ng,ngm
++      real(dp), intent(in) :: zget
++      real(dp), intent(in) :: g(:)
++      integer, intent(out) :: mode_out,knot_out
++      if (ilin == 1) then
++         mode_out = 0
++      else if ((1 <= i_in) .and. (i_in < ngm)) then
++         if ((g(i_in) <= zget) .and. (zget <= g(i_in+1))) then
++            mode_out = 2
++         else if (zget < g(i_in)) then
++            mode_out = 3
++         else
++            mode_out = 4
++         end if
++      else
++         mode_out = 1
++      end if
++      knot_out = 0
++      if ((1 <= i_out) .and. (i_out <= ngm)) then
++         if ((zget == g(i_out)) .or. (zget == g(i_out+1))) knot_out = 1
++      end if
++      end subroutine tap_eval_axis
++
+       end module bicub_db
+--- a/interp_2d/make/makefile_base
++++ b/interp_2d/make/makefile_base
+@@ -40,7 +40,7 @@
+ 
+ LIB = libinterp_2d.$(LIB_SUFFIX)
+ 
+-OBJS = $(patsubst %.f,%.o,$(patsubst %.f90,%.o,$(SRCS)))
++OBJS = $(patsubst %.f,%.o,$(patsubst %.f90,%.o,$(SRCS))) herm2xy_tap.o
+ 
+ $(LIB) : $(OBJS)
+ ifneq ($(QUIET),)
+@@ -88,6 +88,9 @@
+ 	$(COMPILE_LEGACY) $<
+ endif
+ 
++herm2xy_tap.o : herm2xy_tap.c
++	$(CC) -O2 -pthread -fPIC -c $< -o $@
++
+ %.o : %.mod
+ 
+ %.o : %.f
+--- /dev/null
++++ b/interp_2d/make/herm2xy_tap.c
+@@ -0,0 +1,347 @@
++
++#define _GNU_SOURCE
++#include <execinfo.h>
++#include <inttypes.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++static __thread int g_caller_id = 0;
++static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
++
++typedef struct {
++    int caller_id;
++    int nxm, nym, ilinx, iliny;
++    double x0, xn, y0, yn;
++    uint64_t calls;
++    uint64_t oob;
++    uint64_t i_in_range;
++    uint64_t j_in_range;
++    uint64_t either_in_range;
++    uint64_t both_in_range;
++    int nbt;
++    void *bt[8];
++} GridStat;
++
++typedef struct {
++    int caller_id;
++    int i_in, j_in, nxm, nym, ilinx, iliny;
++    uint64_t count;
++} ValHist;
++
++typedef struct {
++    int caller_id;
++    int i_in, j_in, nxm, nym, ilinx, iliny;
++    int in_bounds;
++    int x_mode, x_knot, x_out;
++    int y_mode, y_knot, y_out;
++    double zxget, zyget, x0, xn, y0, yn;
++    int nbt;
++    void *bt[8];
++} SampleRow;
++
++typedef struct {
++    uint64_t total_calls;
++    uint64_t in_bounds;
++    uint64_t oob;
++    uint64_t i_in_range;
++    uint64_t j_in_range;
++    uint64_t either_in_range;
++    uint64_t both_in_range;
++    uint64_t i_eq_nxm;
++    uint64_t j_eq_nym;
++    uint64_t x_mode_cnt[5];
++    uint64_t x_mode_knot[5];
++    uint64_t y_mode_cnt[5];
++    uint64_t y_mode_knot[5];
++} CallerTotals;
++
++static CallerTotals g_totals[3];
++
++#define MAX_GRIDS 256
++static GridStat g_grids[MAX_GRIDS];
++static int g_num_grids = 0;
++static uint64_t g_grid_overflow = 0;
++
++#define MAX_HIST 512
++static ValHist g_inrange_hist[MAX_HIST];
++static int g_num_inrange_hist = 0;
++static uint64_t g_inrange_hist_overflow = 0;
++
++static ValHist g_oor_hist[MAX_HIST];
++static int g_num_oor_hist = 0;
++static uint64_t g_oor_hist_overflow = 0;
++
++#define MAX_SAMPLES 64
++static SampleRow g_samples[MAX_SAMPLES];
++static int g_num_samples = 0;
++
++void herm2xy_tap_push_(const int *cid) {
++    g_caller_id = *cid;
++}
++
++void herm2xy_tap_pop_(void) {
++    g_caller_id = 0;
++}
++
++static void add_hist(
++    ValHist *arr, int *n, uint64_t *overflow,
++    int cid, int i_in, int j_in, int nxm, int nym, int ilinx, int iliny
++) {
++    for (int k = 0; k < *n; k++) {
++        if (arr[k].caller_id == cid &&
++            arr[k].i_in == i_in && arr[k].j_in == j_in &&
++            arr[k].nxm == nxm && arr[k].nym == nym &&
++            arr[k].ilinx == ilinx && arr[k].iliny == iliny) {
++            arr[k].count++;
++            return;
++        }
++    }
++    if (*n < MAX_HIST) {
++        ValHist *h = &arr[(*n)++];
++        h->caller_id = cid;
++        h->i_in = i_in;
++        h->j_in = j_in;
++        h->nxm = nxm;
++        h->nym = nym;
++        h->ilinx = ilinx;
++        h->iliny = iliny;
++        h->count = 1;
++    } else {
++        (*overflow)++;
++    }
++}
++
++void herm2xy_tap_log_(
++    const int *i_in_p, const int *j_in_p,
++    const int *nx_p, const int *ny_p,
++    const int *ilinx_p, const int *iliny_p,
++    const double *zxget_p, const double *zyget_p,
++    const double *x0_p, const double *xn_p,
++    const double *y0_p, const double *yn_p,
++    const int *in_bounds_p,
++    const int *x_mode_p, const int *x_knot_p, const int *x_out_p,
++    const int *y_mode_p, const int *y_knot_p, const int *y_out_p
++) {
++    int cid = g_caller_id;
++    if (cid < 0 || cid > 2) cid = 0;
++    int i_in = *i_in_p;
++    int j_in = *j_in_p;
++    int nxm = *nx_p - 1;
++    int nym = *ny_p - 1;
++    int ilinx = *ilinx_p;
++    int iliny = *iliny_p;
++    int in_bounds = *in_bounds_p;
++    int x_mode = *x_mode_p;
++    int x_knot = *x_knot_p;
++    int x_out = *x_out_p;
++    int y_mode = *y_mode_p;
++    int y_knot = *y_knot_p;
++    int y_out = *y_out_p;
++    double zxget = *zxget_p;
++    double zyget = *zyget_p;
++    double x0 = *x0_p, xn = *xn_p, y0 = *y0_p, yn = *yn_p;
++
++    int i_in_rng = (1 <= i_in && i_in < nxm);
++    int j_in_rng = (1 <= j_in && j_in < nym);
++    int either = i_in_rng || j_in_rng;
++    int both = i_in_rng && j_in_rng;
++
++    pthread_mutex_lock(&g_mu);
++    CallerTotals *t = &g_totals[cid];
++    t->total_calls++;
++    if (in_bounds) {
++        t->in_bounds++;
++    } else {
++        t->oob++;
++    }
++    if (i_in_rng) t->i_in_range++;
++    if (j_in_rng) t->j_in_range++;
++    if (either) t->either_in_range++;
++    if (both) t->both_in_range++;
++    if (i_in == nxm) t->i_eq_nxm++;
++    if (j_in == nym) t->j_eq_nym++;
++
++    if (in_bounds) {
++        if (x_mode >= 0 && x_mode <= 4) {
++            t->x_mode_cnt[x_mode]++;
++            if (x_knot) t->x_mode_knot[x_mode]++;
++        }
++        if (y_mode >= 0 && y_mode <= 4) {
++            t->y_mode_cnt[y_mode]++;
++            if (y_knot) t->y_mode_knot[y_mode]++;
++        }
++    }
++
++    int gidx = -1;
++    for (int k = 0; k < g_num_grids; k++) {
++        GridStat *g = &g_grids[k];
++        if (g->caller_id == cid && g->nxm == nxm && g->nym == nym &&
++            g->ilinx == ilinx && g->iliny == iliny &&
++            g->x0 == x0 && g->xn == xn && g->y0 == y0 && g->yn == yn) {
++            gidx = k;
++            break;
++        }
++    }
++    if (gidx >= 0) {
++        GridStat *g = &g_grids[gidx];
++        g->calls++;
++        if (!in_bounds) g->oob++;
++        if (i_in_rng) g->i_in_range++;
++        if (j_in_rng) g->j_in_range++;
++        if (either) g->either_in_range++;
++        if (both) g->both_in_range++;
++    } else if (g_num_grids < MAX_GRIDS) {
++        GridStat *g = &g_grids[g_num_grids++];
++        g->caller_id = cid;
++        g->nxm = nxm;
++        g->nym = nym;
++        g->ilinx = ilinx;
++        g->iliny = iliny;
++        g->x0 = x0; g->xn = xn; g->y0 = y0; g->yn = yn;
++        g->calls = 1;
++        g->oob = in_bounds ? 0 : 1;
++        g->i_in_range = i_in_rng ? 1 : 0;
++        g->j_in_range = j_in_rng ? 1 : 0;
++        g->either_in_range = either ? 1 : 0;
++        g->both_in_range = both ? 1 : 0;
++        g->nbt = backtrace(g->bt, 8);
++    } else {
++        g_grid_overflow++;
++    }
++
++    if (either) {
++        add_hist(g_inrange_hist, &g_num_inrange_hist, &g_inrange_hist_overflow,
++                 cid, i_in, j_in, nxm, nym, ilinx, iliny);
++        if (g_num_samples < MAX_SAMPLES) {
++            SampleRow *s = &g_samples[g_num_samples++];
++            s->caller_id = cid;
++            s->i_in = i_in; s->j_in = j_in;
++            s->nxm = nxm; s->nym = nym;
++            s->ilinx = ilinx; s->iliny = iliny;
++            s->in_bounds = in_bounds;
++            s->x_mode = x_mode; s->x_knot = x_knot; s->x_out = x_out;
++            s->y_mode = y_mode; s->y_knot = y_knot; s->y_out = y_out;
++            s->zxget = zxget; s->zyget = zyget;
++            s->x0 = x0; s->xn = xn; s->y0 = y0; s->yn = yn;
++            s->nbt = backtrace(s->bt, 8);
++        }
++    } else {
++        add_hist(g_oor_hist, &g_num_oor_hist, &g_oor_hist_overflow,
++                 cid, i_in, j_in, nxm, nym, ilinx, iliny);
++    }
++    pthread_mutex_unlock(&g_mu);
++}
++
++static const char *caller_name(int cid) {
++    if (cid == 0) return "interp_evbicub_db";
++    if (cid == 1) return "evbicub_db";
++    if (cid == 2) return "herm2ev_db";
++    return "unknown";
++}
++
++static const char *mode_name(int m) {
++    switch (m) {
++        case 0: return "uniform";
++        case 1: return "binsearch";
++        case 2: return "already_zone";
++        case 3: return "scan_down";
++        case 4: return "scan_up";
++        default: return "oob";
++    }
++}
++
++__attribute__((destructor))
++static void herm2xy_tap_dump(void) {
++    uint64_t any = g_totals[0].total_calls + g_totals[1].total_calls + g_totals[2].total_calls;
++    const char *out_path = getenv("HERM2XY_TAP_OUT");
++    if (!out_path || !*out_path) out_path = "herm2xy_tap.txt";
++    const char *label = getenv("HERM2XY_TAP_LABEL");
++    if (!label) label = "unknown";
++
++    FILE *f = fopen(out_path, "a");
++    if (!f) return;
++
++    fprintf(f, "=== HERM2XY_TAP label=%s pid=%d total_all=%" PRIu64 " ===\n",
++            label, (int)getpid(), any);
++    for (int cid = 0; cid < 3; cid++) {
++        CallerTotals *t = &g_totals[cid];
++        if (t->total_calls == 0) continue;
++        fprintf(f,
++            "CALLER name=%s total=%" PRIu64 " in_bounds=%" PRIu64 " oob=%" PRIu64
++            " i_in_range=%" PRIu64 " j_in_range=%" PRIu64
++            " either_in_range=%" PRIu64 " both_in_range=%" PRIu64
++            " i_eq_nxm=%" PRIu64 " j_eq_nym=%" PRIu64 "\n",
++            caller_name(cid), t->total_calls, t->in_bounds, t->oob,
++            t->i_in_range, t->j_in_range, t->either_in_range, t->both_in_range,
++            t->i_eq_nxm, t->j_eq_nym);
++        for (int m = 0; m < 5; m++) {
++            if (t->x_mode_cnt[m] || t->y_mode_cnt[m]) {
++                fprintf(f,
++                    "  MODE caller=%s mode=%s x_cnt=%" PRIu64 " x_knot=%" PRIu64
++                    " y_cnt=%" PRIu64 " y_knot=%" PRIu64 "\n",
++                    caller_name(cid), mode_name(m),
++                    t->x_mode_cnt[m], t->x_mode_knot[m],
++                    t->y_mode_cnt[m], t->y_mode_knot[m]);
++            }
++        }
++    }
++    fprintf(f, "GRIDS count=%d overflow=%" PRIu64 "\n", g_num_grids, g_grid_overflow);
++    for (int k = 0; k < g_num_grids; k++) {
++        GridStat *g = &g_grids[k];
++        fprintf(f,
++            "  GRID caller=%s nxm=%d nym=%d ilinx=%d iliny=%d"
++            " x=[%.6g,%.6g] y=[%.6g,%.6g]"
++            " calls=%" PRIu64 " oob=%" PRIu64
++            " i_in_rng=%" PRIu64 " j_in_rng=%" PRIu64
++            " either=%" PRIu64 " both=%" PRIu64 " bt=",
++            caller_name(g->caller_id), g->nxm, g->nym, g->ilinx, g->iliny,
++            g->x0, g->xn, g->y0, g->yn,
++            g->calls, g->oob, g->i_in_range, g->j_in_range,
++            g->either_in_range, g->both_in_range);
++        for (int b = 0; b < g->nbt; b++) {
++            fprintf(f, "%s%p", (b ? "," : ""), g->bt[b]);
++        }
++        fprintf(f, "\n");
++    }
++    fprintf(f, "IN_RANGE_HIST count=%d overflow=%" PRIu64 "\n",
++            g_num_inrange_hist, g_inrange_hist_overflow);
++    for (int k = 0; k < g_num_inrange_hist; k++) {
++        ValHist *h = &g_inrange_hist[k];
++        fprintf(f,
++            "  IN_HIST caller=%s i_in=%d j_in=%d nxm=%d nym=%d ilinx=%d iliny=%d count=%" PRIu64 "\n",
++            caller_name(h->caller_id), h->i_in, h->j_in,
++            h->nxm, h->nym, h->ilinx, h->iliny, h->count);
++    }
++    fprintf(f, "OOR_HIST count=%d overflow=%" PRIu64 "\n",
++            g_num_oor_hist, g_oor_hist_overflow);
++    for (int k = 0; k < g_num_oor_hist; k++) {
++        ValHist *h = &g_oor_hist[k];
++        fprintf(f,
++            "  OOR_HIST caller=%s i_in=%d j_in=%d nxm=%d nym=%d ilinx=%d iliny=%d count=%" PRIu64 "\n",
++            caller_name(h->caller_id), h->i_in, h->j_in,
++            h->nxm, h->nym, h->ilinx, h->iliny, h->count);
++    }
++    fprintf(f, "IN_RANGE_SAMPLES count=%d\n", g_num_samples);
++    for (int k = 0; k < g_num_samples; k++) {
++        SampleRow *s = &g_samples[k];
++        fprintf(f,
++            "  SAMPLE caller=%s i_in=%d j_in=%d nxm=%d nym=%d ilinx=%d iliny=%d"
++            " in_b=%d x_mode=%s x_knot=%d x_out=%d y_mode=%s y_knot=%d y_out=%d"
++            " zxget=%.17g zyget=%.17g x=[%.6g,%.6g] y=[%.6g,%.6g] bt=",
++            caller_name(s->caller_id), s->i_in, s->j_in, s->nxm, s->nym,
++            s->ilinx, s->iliny, s->in_bounds,
++            mode_name(s->x_mode), s->x_knot, s->x_out,
++            mode_name(s->y_mode), s->y_knot, s->y_out,
++            s->zxget, s->zyget, s->x0, s->xn, s->y0, s->yn);
++        for (int b = 0; b < s->nbt; b++) {
++            fprintf(f, "%s%p", (b ? "," : ""), s->bt[b]);
++        }
++        fprintf(f, "\n");
++    }
++    fprintf(f, "=== END ===\n");
++    fclose(f);
++}

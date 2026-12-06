@@ -6,3 +6,4 @@
 mod interp2d_161_parity;
 mod interp2d_core;
 mod interp2d_module_hex;
+mod interp2d_zonfind_oracles;

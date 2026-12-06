@@ -501,27 +501,91 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     }
 }
 
-/// With `u_flag`, upstream switches the work term to `eval_simple_PdV_work`
+/// Self-generated SPYRES internal algebraic consistency regression snapshot
+/// (#146; not an upstream MESA reference, which is verified bit-for-bit in
+/// `hydro_parity_oracles.rs::test_oracle_energy_vflag_simple_pdv_and_scal_edges_bit_identical`
+/// under `energy_uflag_simple_pdv`):
+/// with `u_flag`, upstream switches the work term to `eval_simple_PdV_work`
 /// on the Riemann face velocity when velocity time centering and
 /// `use_P_d_1_div_rho_form_of_work_when_time_centering_velocity` hold
-/// (`star/private/hydro_energy.f90:170-175`); that path is not ported and
-/// the energy equation returns an error.
+/// (`star/private/hydro_energy.f90:170-175, 807-810, 824-877`).
 #[test]
-fn test_u_flag_simple_pdv_work_form_is_an_explicit_error() {
+fn test_u_flag_simple_pdv_work_form_regression_snapshot() {
+    use spyres_const::FOUR_PI;
     let mut model = build_solar_test_model(true);
     let k = 4;
     model.controls.v_flag = false;
     model.controls.u_flag = true;
+    model.layout = crate::controls::VarLayout::new(model.species, false, true);
     model.controls.using_velocity_time_centering = true;
     model
         .controls
         .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity = true;
+    model.controls.include_p_in_velocity_time_centering = true;
+    model.controls.p_theta_for_velocity_time_centering = 0.5;
+    model
+        .controls
+        .max_logt_for_include_p_and_l_in_velocity_time_centering = 99.0;
+    for j in 0..model.nz {
+        model.u[j] = 2.0e4 + 5.0e3 * (j as f64);
+        model.u_start[j] = 1.0e4 + 3.0e3 * (j as f64);
+    }
+    crate::hydro::riemann_ad::do_uface_and_pface(&mut model)
+        .expect("do_uface_and_pface");
+    model.aux.u_face_start[k] = 1.5e4;
+    model.aux.u_face_start[k + 1] = 2.5e4;
+
     let nvar = model.layout.nvar(false);
     let x_scale = compute_x_scale(&model, false);
-    let mut sys = HenyeySystem::new(model.nz, nvar, x_scale);
-    let err = do1_energy_eqn(&model, k, false, &mut sys)
-        .expect_err("u_flag simple PdV work");
-    assert!(err.to_string().contains("hydro_energy.f90:170-175"));
+    let mut sys = HenyeySystem::new(model.nz, nvar, x_scale.clone());
+    do1_energy_eqn(&model, k, false, &mut sys)
+        .expect("u_flag simple_PdV energy equation");
+
+    let face_av = |f_idx: usize| {
+        let lnr = StarAdOrder1::variable(
+            model.ln_r[f_idx],
+            crate::state::star_ad::I_LNR_00,
+        );
+        let r_start = spyres_math::exp(model.ln_r_start[f_idx]);
+        let r = lnr.exp();
+        let area = FOUR_PI * (r * r + r * r_start + r_start * r_start) / 3.0;
+        let u_tc =
+            0.5 * (model.aux.u_face_ad[f_idx] + model.aux.u_face_start[f_idx]);
+        area * u_tc
+    };
+    let dv = face_av(k) - face_av(k + 1).shift_p1();
+    let p_00 = crate::hydro::momentum::wrap_peos_00(&model, k);
+    let p_tot = 0.5 * p_00 + 0.5 * model.peos_start[k];
+    let dwork_dm_expected = (p_tot * dv) / model.dm[k];
+    let dl_dm = crate::hydro::energy::setup_dl_dm(&model, k);
+    let (sources, others, _) =
+        setup_sources_and_others(&model, k).expect("sources");
+    let e_k = model.energy[k];
+    let de_drho = model.eos_d_dlnd[k][spyres_eos::I_LN_E] * e_k / model.rho[k];
+    let cv = model.eos_d_dlnt[k][spyres_eos::I_LN_E] * e_k / model.t[k];
+    let mut de_dt =
+        StarAdOrder1::constant((e_k - model.energy_start[k]) / model.dt);
+    de_dt.d1[I_LND_00] = de_drho * model.rho[k] / model.dt;
+    de_dt.d1[crate::state::star_ad::I_LNT_00] = cv * model.t[k] / model.dt;
+    let scal = crate::hydro::energy::set_energy_eqn_scal(&model, k)
+        .expect("set_energy_eqn_scal");
+    let expected_res =
+        (-dl_dm + sources + others - dwork_dm_expected - de_dt) * scal;
+
+    let actual_equ = sys.equ[k * nvar + model.layout.i_dlne_dt];
+    assert!(
+        (actual_equ - expected_res.val).abs() <= 1.0e-14,
+        "u_flag simple_PdV residual mismatch: actual={actual_equ}, expected={}",
+        expected_res.val
+    );
+    let i_u = model.layout.i_u.expect("i_u");
+    let actual_du =
+        sys.dblk[k * nvar * nvar + model.layout.i_dlne_dt * nvar + i_u];
+    let expected_du = expected_res.d1[I_V_00] * x_scale[k * nvar + i_u];
+    assert!(
+        (actual_du - expected_du).abs() <= 1.0e-14,
+        "u_flag simple_PdV u00 partial mismatch: actual={actual_du}, expected={expected_du}",
+    );
 }
 
 /// `compute_tdc_Uq_dm_cell` for `u_flag` (`star/private/tdc_hydro.f90:395-445`):

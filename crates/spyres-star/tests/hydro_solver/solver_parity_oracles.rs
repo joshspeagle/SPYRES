@@ -839,7 +839,11 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
     assert!(!err_step.is_retriable());
     assert!(matches!(err_step, StarError::InvalidInput(_)));
 
-    // 3. eval_equations equ NaN check with stop_for_bad_nums = true (`lum_start = NaN`).
+    // 3. eval_equations equ NaN check with stop_for_bad_nums = true.
+    // `lum_start` is unread under default hydrostatic controls (`hydro_energy.f90:136-152`),
+    // whereas `non_nuc_neu_start` enters `setup_sources_and_others` (`:240-245`) without
+    // contaminating `set_energy_eqn_scal` or `check_dequ` composition partials, exercising
+    // `eval_equations: equ has a bad num`.
     let mut m3 = build_compact_zams(
         8,
         StarControls {
@@ -849,13 +853,31 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
             ..StarControls::default()
         },
     );
-    m3.energy_start[0] = f64::NAN;
+    m3.non_nuc_neu_start[0] = f64::NAN;
     let err_equ = solve_henyey_step(&mut m3, true, true).expect_err(
         "stop_for_bad_nums on NaN equation output must abort fatally",
     );
     assert!(!err_equ.is_retriable());
     assert!(matches!(err_equ, StarError::InvalidInput(_)));
     assert_eq!(m3.retry_message, "eval_equations: equ has a bad num");
+
+    // 4. get1_energy_eqn::check_dequ (`hydro_energy.f90:476, 538-547`) with stop_for_bad_nums = true.
+    let mut m4 = build_compact_zams(
+        8,
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            stop_for_bad_nums: true,
+            ..StarControls::default()
+        },
+    );
+    m4.energy_start[0] = f64::NAN;
+    let err_dequ = solve_henyey_step(&mut m4, true, true).expect_err(
+        "stop_for_bad_nums on NaN energy partial in check_dequ must abort fatally",
+    );
+    assert!(!err_dequ.is_retriable());
+    assert!(matches!(err_dequ, StarError::InvalidInput(_)));
+    assert!(err_dequ.to_string().contains("get1_energy_eqn"));
 }
 
 #[test]

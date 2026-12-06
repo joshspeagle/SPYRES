@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod hydro_parity_oracles;
 mod hydro_riem_152;
 mod hydro_solver;
 mod rti_shock_mod_load;

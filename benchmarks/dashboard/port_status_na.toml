@@ -5569,17 +5569,24 @@ reason = "Contained debug partial checker with hardcoded checking = .false.."
 
 [[na]]
 upstream_path = "star/private/hydro_energy.f90"
-routine = "check_dequ"
-parent = "get1_energy_eqn"
-category = "debug"
-reason = "Contained Jacobian/residual sanity checker in get1_energy_eqn printing bad partials."
-
-[[na]]
-upstream_path = "star/private/hydro_energy.f90"
 routine = "unpack1"
 parent = "get1_energy_eqn"
 category = "stub"
 reason = "Unused/dead internal Fortran subroutine declared inside get1_energy_eqn with zero callers."
+
+[[na]]
+upstream_path = "star/private/hydro_eqns.f90"
+routine = "equ_data_for_extra_profile_columns"
+parent = ""
+category = "fortran_io"
+reason = "Exports per-zone solver residual vector s% equ as MESA LOGS/profile*.data columns via add_extra_profile_columns callback (hydro_eqns.f90:1139-1162)."
+
+[[na]]
+upstream_path = "star/private/hydro_eqns.f90"
+routine = "equ_extra_profile_columns"
+parent = ""
+category = "fortran_io"
+reason = "Returns count s% nvar_hydro of diagnostic s% equ columns for MESA LOGS/profile*.data extra-columns callback (hydro_eqns.f90:1127-1136)."
 
 [[na]]
 upstream_path = "star/private/hydro_eqns.f90"

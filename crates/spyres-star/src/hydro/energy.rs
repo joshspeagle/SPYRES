@@ -29,6 +29,7 @@
 //!   including `d_epsnuc_dx`, `dln_e_dxa_for_partials`, `d_eps_grav_dx`, and
 //!   `dln_peos_dxa_for_partials`.
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{FOUR_PI, LN10};
 use spyres_eos::I_LN_E;
 use spyres_turb::MltOption;
@@ -137,15 +138,11 @@ pub(crate) fn eval_l_theta(model: &StarModel, k: usize) -> f64 {
 #[must_use]
 pub fn setup_dl_dm(model: &StarModel, k: usize) -> StarAdOrder1 {
     let l_theta = eval_l_theta(model, k);
-    let l_start_00 = model.lum_start.get(k).copied().unwrap_or(model.lum[k]);
+    let l_start_00 = model.lum_start[k];
     let lum_00 = StarAdOrder1::variable(model.lum[k], I_L_00) * l_theta
         + l_start_00 * (1.0 - l_theta);
     let lum_p1 = if k + 1 < model.nz {
-        let l_start_p1 = model
-            .lum_start
-            .get(k + 1)
-            .copied()
-            .unwrap_or(model.lum[k + 1]);
+        let l_start_p1 = model.lum_start[k + 1];
         StarAdOrder1::variable(model.lum[k + 1], I_L_P1) * l_theta
             + l_start_p1 * (1.0 - l_theta)
     } else {
@@ -185,9 +182,10 @@ pub(crate) fn setup_rti_diffusion(model: &StarModel, k: usize) -> StarAdOrder1 {
     let (sigp1, e_p1) = if k + 1 < nz {
         // `star/private/hydro_energy.f90:325-332`.
         if model.aux.alpha_rti[k] > 1.0e-10 && k > 0 {
-            let emin_start = model.energy_start[k + 1]
-                .min(model.energy_start[k])
-                .min(model.energy_start[k - 1]);
+            let emin_start = f_min_mesa(
+                f_min_mesa(model.energy_start[k + 1], model.energy_start[k]),
+                model.energy_start[k - 1],
+            );
             let floor = model.controls.rti_energy_floor;
             if emin_start < 5.0 * floor {
                 diffusion_factor *=
@@ -432,8 +430,10 @@ pub fn set_energy_eqn_scal(
             })?;
         let cell_energy_fraction_start =
             model.energy_start[k] * model.dm[k] / total_internal_energy_old;
-        scal = scal
-            .min(cell_energy_fraction_start * model.controls.dedt_eqn_r_scale);
+        scal = f_min_mesa(
+            scal,
+            cell_energy_fraction_start * model.controls.dedt_eqn_r_scale,
+        );
     }
     Ok(scal * model.dt / model.energy_start[k])
 }
@@ -450,21 +450,18 @@ pub fn eval_surface_and_center_work(model: &StarModel) -> (f64, f64) {
     }
     let u_flag_only = model.controls.u_flag && !model.controls.v_flag;
     let vel_tc = model.controls.using_velocity_time_centering && model.dt > 0.0;
-    let simple_pdv = !u_flag_only
-        && vel_tc
+    let simple_pdv = vel_tc
         && model
             .controls
             .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity;
     // `skip_P = eps_grav_form` (`star/private/hydro_energy.f90:166`).
     let skip_peos = eps_grav_form(model);
 
-    let p_in = model.peos_start.get(nz - 1).copied().unwrap_or(0.0);
+    let p_in = model.peos_start[nz - 1];
     let work_inward_at_center =
         FOUR_PI * spyres_math::pow2(model.r_center) * p_in * model.v_center;
 
-    let work_outward_at_surface = if u_flag_only {
-        crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, 0).val
-    } else if simple_pdv {
+    let work_outward_at_surface = if simple_pdv {
         let av_00 = crate::hydro::work::eval1_a_times_v_face_v_flag_ad(
             model, 0, vel_tc,
         )
@@ -472,6 +469,8 @@ pub fn eval_surface_and_center_work(model: &StarModel) -> (f64, f64) {
         let (p_tot_ad, _) =
             crate::hydro::work::eval_simple_pdv_p_tot_ad(model, 0, skip_peos);
         p_tot_ad.val * av_00
+    } else if u_flag_only {
+        crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, 0).val
     } else if model.dt <= 0.0
         && !(model.controls.v_flag || model.controls.u_flag)
     {
@@ -578,7 +577,36 @@ pub(crate) fn fdotv_drag_energy_value(model: &StarModel, k: usize) -> f64 {
     eval_drag_energy_ad(model, k).val
 }
 
-pub(crate) fn do1_energy_eqn_with_ergs_error(
+/// Checks a single composition Jacobian contribution in `get1_energy_eqn`
+/// (`check_dequ` in `star/private/hydro_energy.f90:534-548` with
+/// `checking = .true.` at `:476`).
+fn check_dequ(
+    model: &StarModel,
+    k: usize,
+    dequ: f64,
+    label: &str,
+) -> Result<(), StarError> {
+    // `save_eqn_dxa_partials` unconditionally resets `ierr = 0` after
+    // `check_dequ` (`hydro_energy.f90:526-527` -> `star_utils.f90:1594`),
+    // so non-`stop_for_bad_nums` stores the partial and continues.
+    if spyres_utils::is_bad(dequ) && model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "get1_energy_eqn",
+            format!("bad {label} at zone {k}: {dequ}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Fallible energy conservation equation at cell `k` returning `ergs_error(k)`
+/// in $\mathrm{erg}$ (`do1_energy_eqn` in `star/private/hydro_energy.f90:52-243`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] on invalid cell `dm`/`dt` or when
+/// `stop_for_bad_nums` aborts on a non-finite composition partial in
+/// `check_dequ`, or [`StarError::MicrophysicsError`] on a non-finite equation
+/// scale (`set_energy_eqn_scal`).
+pub fn do1_energy_eqn_with_ergs_error(
     model: &StarModel,
     k: usize,
     include_chem: bool,
@@ -629,113 +657,82 @@ pub(crate) fn do1_energy_eqn_with_ergs_error(
     };
     let mut has_dedt_dxa = false;
 
-    let esum = if u_flag_only {
-        has_dedt_dxa = true;
-        if vel_tc
-            && model
-                .controls
-                .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity
-        {
-            // Upstream switches to `eval_simple_PdV_work` here
-            // (`hydro_energy.f90:170-175`), which is not ported for the
-            // Riemann face velocity `u_face_ad`.
-            return Err(StarError::InvalidInput(format!(
-                "energy equation at cell {k}: use_P_d_1_div_rho_form_of_work_when_time_centering_velocity with u_flag (star/private/hydro_energy.f90:170-175)"
-            )));
-        }
-        // `esum_ad` terms in upstream order (`hydro_energy.f90:107-108`):
-        // `dwork_dm` from `eval_dwork` divided by `dm`, then `dke_dt`,
-        // `dpe_dt` and `de_dt` (`setup_de_dt_and_friends`).
-        let work_00 =
-            crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, k);
-        let work_p1 = if k + 1 < model.nz {
-            crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, k + 1)
-                .shift_p1()
-        } else {
-            crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, model.nz)
-        };
-        let dwork_dm = (work_00 - work_p1) / dm_k;
-        let de_dt = setup_de_dt(model, k, dt);
-        let dke_dt = crate::hydro::work::eval_dke_dt_ad(model, k, dt);
-        let dpe_dt = crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt);
-        -dl_dm + sources + others
-            - d_eturb_dt
-            - dwork_dm
-            - dke_dt
-            - dpe_dt
-            - de_dt
-    } else if v_flag_only || eps_grav_form(model) {
-        // The hydrostatic `eps_grav` form reaches here too: upstream always
-        // subtracts `dwork_dm` evaluated with `skip_P = eps_grav_form`
-        // (`star/private/hydro_energy.f90:102-104,166-192`), which keeps
-        // the non-`Peos` work terms (`Ptrb`, `mlt_Pturb`, `extra_P`) and the
+    let simple_pdv = vel_tc
+        && model
+            .controls
+            .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity;
+    let esum = if eps_grav_form(model) {
+        // The hydrostatic and `v_flag` `eps_grav` form always subtracts
+        // `dwork_dm` evaluated with `skip_P = eps_grav_form`
+        // (`star/private/hydro_energy.f90:102-104, 166-192`), which keeps the
+        // non-`Peos` work terms (`Ptrb`, `mlt_Pturb`, `extra_P`) and the
         // surface and centre work.
-        let simple_pdv = vel_tc
-            && model
-                .controls
-                .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity;
-        if eps_grav_form(model) {
-            let dwork_dm = if simple_pdv {
-                crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
-                    model, k, true, vel_tc,
-                )
-                .0
-            } else {
-                crate::hydro::work::eval_v_flag_dwork_dm_ad(
-                    model, k, true, vel_tc,
-                )
-                .0
-            };
-            -dl_dm + sources + others - d_eturb_dt - dwork_dm
-                + model.eps_grav_ad[k]
+        let dwork_dm = if simple_pdv {
+            crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
+                model, k, true, vel_tc,
+            )
+            .0
         } else {
-            has_dedt_dxa = true;
-            let de_dt = setup_de_dt(model, k, dt);
-            if simple_pdv {
-                let (dwork_dm, dxa00) =
-                    crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
-                        model, k, false, vel_tc,
-                    );
-                d_dwork.dxa00 = dxa00;
-                -dl_dm + sources + others - d_eturb_dt - dwork_dm - de_dt
-            } else {
-                let (dwork_dm, dxa) =
-                    crate::hydro::work::eval_v_flag_dwork_dm_ad(
-                        model, k, false, vel_tc,
-                    );
-                d_dwork = dxa;
-                let dke_dt =
-                    crate::hydro::work::eval_v_flag_dke_dt_ad(model, k, dt);
-                let dpe_dt =
-                    crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt);
-                -dl_dm + sources + others
-                    - d_eturb_dt
-                    - dwork_dm
-                    - dke_dt
-                    - dpe_dt
-                    - de_dt
-            }
-        }
+            crate::hydro::work::eval_v_flag_dwork_dm_ad(model, k, true, vel_tc)
+                .0
+        };
+        -dl_dm + sources + others - d_eturb_dt - dwork_dm + model.eps_grav_ad[k]
+    } else if simple_pdv {
+        // `star/private/hydro_energy.f90:105-108, 170-175`: `simple_PdV`
+        // handles hydrostatic, `v_flag`, and `u_flag` (via `u_face_ad` in
+        // `eval1_a_times_v_face_v_flag_ad`, `hydro_energy.f90:807-810`).
+        has_dedt_dxa = true;
+        let de_dt = setup_de_dt(model, k, dt);
+        let (dwork_dm, dxa00) =
+            crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
+                model, k, false, vel_tc,
+            );
+        d_dwork.dxa00 = dxa00;
+        -dl_dm + sources + others - d_eturb_dt - dwork_dm - de_dt
     } else {
         has_dedt_dxa = true;
         let de_dt = setup_de_dt(model, k, dt);
-        let simple_pdv = vel_tc
-            && model
-                .controls
-                .use_p_d_1_div_rho_form_of_work_when_time_centering_velocity;
-        if simple_pdv {
-            let (dwork_dm, dxa00) =
-                crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
-                    model, k, false, vel_tc,
-                );
-            d_dwork.dxa00 = dxa00;
-            -dl_dm + sources + others - d_eturb_dt - dwork_dm - de_dt
+        let dpe_dt = crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt);
+        if u_flag_only {
+            // `esum_ad` terms in upstream order (`hydro_energy.f90:110-111`):
+            // `dwork_dm` from `eval_dwork` divided by `dm`, then `dke_dt`,
+            // `dpe_dt` and `de_dt` (`setup_de_dt_and_friends`).
+            let work_00 =
+                crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, k);
+            let work_p1 = if k + 1 < model.nz {
+                crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, k + 1)
+                    .shift_p1()
+            } else {
+                crate::hydro::riemann_eqns::eval1_work_u_flag_ad(
+                    model, model.nz,
+                )
+            };
+            let dwork_dm = (work_00 - work_p1) / dm_k;
+            let dke_dt = crate::hydro::work::eval_dke_dt_ad(model, k, dt);
+            -dl_dm + sources + others
+                - d_eturb_dt
+                - dwork_dm
+                - dke_dt
+                - dpe_dt
+                - de_dt
+        } else if v_flag_only {
+            let (dwork_dm, dxa) = crate::hydro::work::eval_v_flag_dwork_dm_ad(
+                model, k, false, vel_tc,
+            );
+            d_dwork = dxa;
+            let dke_dt =
+                crate::hydro::work::eval_v_flag_dke_dt_ad(model, k, dt);
+            -dl_dm + sources + others
+                - d_eturb_dt
+                - dwork_dm
+                - dke_dt
+                - dpe_dt
+                - de_dt
         } else {
             let (dwork_dm, dxa) = crate::hydro::work::eval_v_flag_dwork_dm_ad(
                 model, k, false, vel_tc,
             );
             d_dwork = dxa;
-            let dpe_dt = crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt);
             -dl_dm + sources + others - d_eturb_dt - dwork_dm - dpe_dt - de_dt
         }
     };
@@ -757,46 +754,74 @@ pub(crate) fn do1_energy_eqn_with_ergs_error(
             || doing_op_split_burn)
             && model.controls.dxdt_nuc_factor > 0.0;
         let dw = |v: &Vec<f64>, j: usize| v.get(j).copied().unwrap_or(0.0);
-        for j in 0..sp {
-            let ivar = model.layout.chem_var_index(j);
-            let mut dxa00 = 0.0_f64;
-            if active_nuc_dxa {
-                dxa00 += scal * model.d_epsnuc_dx[base + j];
+        let mut stack_dxa00 = [0.0_f64; 128];
+        let mut heap_dxa00 = Vec::new();
+        let dxa00: &mut [f64] = if sp <= 128 {
+            &mut stack_dxa00[..sp]
+        } else {
+            heap_dxa00.resize(sp, 0.0);
+            &mut heap_dxa00[..]
+        };
+        if active_nuc_dxa {
+            for (j, dxa) in dxa00.iter_mut().enumerate() {
+                let dequ = scal * model.d_epsnuc_dx[base + j];
+                check_dequ(model, k, dequ, "d_epsnuc_dx")?;
+                *dxa += dequ;
             }
-            if has_dedt_dxa {
-                // `-scal*(s%energy(k)/dt)*s% dlnE_dxa_for_partials(j,k)`
-                // (`hydro_energy.f90:491-495`).
+        }
+        if has_dedt_dxa {
+            // `-scal*(s%energy(k)/dt)*s% dlnE_dxa_for_partials(j,k)`
+            // (`hydro_energy.f90:491-495`).
+            for (j, dxa) in dxa00.iter_mut().enumerate() {
                 let dlne_dx = model
                     .aux
                     .dln_e_dxa_for_partials
                     .get(base + j)
                     .copied()
                     .unwrap_or(0.0);
-                dxa00 += -(scal * (model.energy[k] / dt) * dlne_dx);
-            } else if !doing_op_split_burn
-                && (model.controls.dxdt_nuc_factor > 0.0
-                    || model.controls.mix_factor > 0.0)
-            {
-                // `star/private/hydro_energy.f90:497-503`.
+                let dequ = -(scal * (model.energy[k] / dt) * dlne_dx);
+                check_dequ(model, k, dequ, "dlnE_dxa_for_partials")?;
+                *dxa += dequ;
+            }
+        } else if !doing_op_split_burn
+            && (model.controls.dxdt_nuc_factor > 0.0
+                || model.controls.mix_factor > 0.0)
+        {
+            // `star/private/hydro_energy.f90:497-503`.
+            for (j, dxa) in dxa00.iter_mut().enumerate() {
                 let deg_dx = model
                     .aux
                     .d_eps_grav_dx
                     .get(base + j)
                     .copied()
                     .unwrap_or(0.0);
-                dxa00 += scal * deg_dx;
+                let dequ = scal * deg_dx;
+                check_dequ(model, k, dequ, "d_eps_grav_dx")?;
+                *dxa += dequ;
             }
-            // `-scal*d_dwork_dxa00(j)/dm` (`hydro_energy.f90:506-510`).
-            dxa00 += -(scal * dw(&d_dwork.dxa00, j) / dm);
-            sys.add_partial(k, i_equ, k, ivar, dxa00);
-            if k > 0 {
-                // `hydro_energy.f90:511-517`.
+        }
+        // `-scal*d_dwork_dxa00(j)/dm` (`hydro_energy.f90:506-510`).
+        for (j, &dxa) in dxa00.iter().enumerate() {
+            let dequ = -(scal * dw(&d_dwork.dxa00, j) / dm);
+            check_dequ(model, k, dequ, "d_dwork_dxa00")?;
+            let ivar = model.layout.chem_var_index(j);
+            sys.add_partial(k, i_equ, k, ivar, dxa + dequ);
+        }
+        if k > 0 {
+            // `hydro_energy.f90:511-517`.
+            for j in 0..sp {
                 let dxam1 = -(scal * dw(&d_dwork.dxam1, j) / dm);
+                check_dequ(model, k, dxam1, "d_dwork_dxam1")?;
+                let ivar = model.layout.chem_var_index(j);
                 sys.add_partial(k, i_equ, k - 1, ivar, dxam1);
             }
-            if k + 1 < model.nz {
-                // `hydro_energy.f90:518-524`.
+        }
+        if k + 1 < model.nz {
+            // `hydro_energy.f90:518-524`.
+            for j in 0..sp {
                 let dxap1 = -(scal * dw(&d_dwork.dxap1, j) / dm);
+                check_dequ(model, k, dxap1, "d_dwork_dxap1")?;
+                let ivar = model.layout.chem_var_index(j);
                 sys.add_partial(k, i_equ, k + 1, ivar, dxap1);
             }
         }
