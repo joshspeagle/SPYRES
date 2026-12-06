@@ -18,7 +18,7 @@
 //!   (`mod_root.f90:27-45`, #667).
 //! - [`safe_root_with_guess`] tries guarded Newton steps before bracketing.
 
-use crate::brent::{brent_safe_zero, eval_brent_safe_zero};
+use crate::brent::eval_brent_safe_zero;
 use crate::NumError;
 use spyres_autodiff::DualOrder1;
 
@@ -285,7 +285,6 @@ pub fn safe_root_dual<const K: usize, FPrimal, FDual>(
     mut f_param_dual: FDual,
     x1: f64,
     x3: f64,
-    imax: usize,
     epsx: f64,
     epsy: f64,
 ) -> Result<DualOrder1<K>, NumError>
@@ -295,18 +294,15 @@ where
 {
     let (y1, _) = f_primal(x1)?;
     let (y3, _) = f_primal(x3)?;
-    // SPYRES-internal (no upstream counterpart), so it keeps the bounded
-    // Brent with its iteration cap.
-    let (x_star, _) = brent_safe_zero(
+    let (x_star, _) = eval_brent_safe_zero(
         x1,
         x3,
         1.0e-14,
         epsx,
         epsy,
         |x| Ok(f_primal(x)?.0),
-        Some(y1),
-        Some(y3),
-        imax.max(200),
+        y1,
+        y3,
     )?;
     let (_, df_dx) = f_primal(x_star)?;
     if df_dx == 0.0 || !df_dx.is_finite() {

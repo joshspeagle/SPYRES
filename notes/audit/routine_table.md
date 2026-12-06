@@ -29,17 +29,17 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 | Lines in not-applicable routines | 2,576 |
 | Lines in unmapped routines | 30,417 |
 | Lines outside routines | 21,618 |
-| Lines in routines with exact oracle evidence | 2,234 |
-| Lines in routines with print-precision oracle evidence only | 779 |
+| Lines in routines with exact oracle evidence | 2,261 |
+| Lines in routines with print-precision oracle evidence only | 1,190 |
 | Line-weighted full-mapping fraction (all lines) | 27.2% |
 | Line-weighted partial-mapping fraction (all lines) | 35.1% |
 | Full-mapping fraction excluding not-applicable lines | 27.7% |
 | Partial-mapping fraction excluding not-applicable lines | 35.8% |
 | Not-applicable fraction of all lines | 1.8% |
-| Line-weighted oracle fraction (exact / print) | 1.5% / 0.5% |
+| Line-weighted oracle fraction (exact / print) | 1.6% / 0.8% |
 | Whole-file ported fraction (existing headline) | 31.1% |
 | Routines (full / partial / deferred / N/A / unmapped / total) | 800 / 602 / 0 / 109 / 1,077 / 2,588 |
-| Routines with oracle evidence (exact / print) | 14 / 4 |
+| Routines with oracle evidence (exact / print) | 15 / 11 |
 
 The fractions answer different questions. The whole-file figure counts every line of a file whose hand-set status is ported; the line-weighted figures count only the own lines of routines that carry the named evidence. Neither is a statement about agreement with MESA.
 
@@ -47,9 +47,9 @@ The fractions answer different questions. The whole-file figure counts every lin
 
 | Module | Files | Routines | Full | Partial | Deferred (#172) | N/A | Unmapped | Oracle (exact / print) | Upstream lines | Lines full | Lines partial | Lines deferred | Lines N/A | Lines unmapped | Outside routines | Full | Partial | Deferred | Full excl. N/A | Oracle (exact / print) | Whole-file ported |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 14 / 4 | 120,509 | 37,035 | 43,386 | 0 | 1,858 | 25,572 | 12,658 | 30.7% | 36.0% | 0.0% | 31.2% | 1.9% / 0.6% | 35.6% |
+| `star` | 173 | 2,176 | 721 | 472 | 0 | 73 | 910 | 15 / 8 | 120,509 | 37,035 | 43,386 | 0 | 1,858 | 25,572 | 12,658 | 30.7% | 36.0% | 0.0% | 31.2% | 1.9% / 1.0% | 35.6% |
 | `star_data` | 12 | 5 | 0 | 0 | 0 | 5 | 0 | 0 / 0 | 4,870 | 0 | 0 | 0 | 49 | 0 | 4,821 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
-| `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 0 | 11,638 | 2,124 | 3,963 | 0 | 367 | 2,427 | 2,757 | 18.3% | 34.1% | 0.0% | 18.8% | 0.0% / 0.0% | 18.7% |
+| `binary` | 47 | 218 | 65 | 51 | 0 | 11 | 91 | 0 / 3 | 11,638 | 2,124 | 3,963 | 0 | 367 | 2,427 | 2,757 | 18.3% | 34.1% | 0.0% | 18.8% | 0.0% / 0.3% | 18.7% |
 | `astero` | 14 | 189 | 14 | 79 | 0 | 20 | 76 | 0 / 0 | 7,935 | 261 | 3,572 | 0 | 302 | 2,418 | 1,382 | 3.3% | 45.0% | 0.0% | 3.4% | 0.0% / 0.0% | 0.0% |
 | `eos` | 57 | 326 | 66 | 103 | 0 | 19 | 138 | 3 / 2 | 28,666 | 3,084 | 8,841 | 0 | 352 | 9,238 | 7,151 | 10.8% | 30.8% | 0.0% | 10.9% | 0.5% / 0.5% | 0.0% |
 | `kap` | 38 | 311 | 18 | 122 | 0 | 15 | 156 | 0 / 0 | 22,430 | 611 | 8,343 | 0 | 183 | 10,848 | 2,445 | 2.7% | 37.2% | 0.0% | 2.7% | 0.0% / 0.0% | 0.0% |
@@ -61,7 +61,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `chem` | 7 | 67 | 7 | 38 | 0 | 5 | 17 | 1 / 0 | 4,195 | 228 | 1,918 | 0 | 535 | 649 | 865 | 5.4% | 45.7% | 0.0% | 6.2% | 0.4% / 0.0% | 0.0% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
 | `colors` | 10 | 89 | 8 | 44 | 0 | 23 | 14 | 0 / 0 | 3,823 | 111 | 1,875 | 0 | 346 | 823 | 668 | 2.9% | 49.0% | 0.0% | 3.2% | 0.0% / 0.0% | 0.0% |
-| `num` | 66 | 273 | 37 | 67 | 0 | 20 | 149 | 8 / 0 | 20,045 | 2,355 | 7,089 | 0 | 326 | 7,678 | 2,597 | 11.7% | 35.4% | 0.0% | 11.9% | 2.7% / 0.0% | 0.0% |
+| `num` | 66 | 273 | 38 | 66 | 0 | 20 | 149 | 10 / 0 | 20,045 | 2,368 | 7,076 | 0 | 326 | 7,678 | 2,597 | 11.8% | 35.3% | 0.0% | 12.0% | 3.8% / 0.0% | 0.0% |
 | `mtx` | 23 | 163 | 17 | 83 | 0 | 16 | 47 | 2 / 0 | 5,802 | 367 | 2,479 | 0 | 337 | 1,964 | 655 | 6.3% | 42.7% | 0.0% | 6.7% | 0.4% / 0.0% | 0.0% |
 | `interp_1d` | 11 | 111 | 2 | 35 | 0 | 0 | 74 | 0 / 0 | 4,969 | 82 | 1,445 | 0 | 0 | 2,824 | 618 | 1.7% | 29.1% | 0.0% | 1.7% | 0.0% / 0.0% | 0.0% |
 | `interp_2d` | 10 | 82 | 15 | 18 | 0 | 0 | 49 | 2 / 0 | 13,565 | 2,242 | 2,524 | 0 | 0 | 8,289 | 510 | 16.5% | 18.6% | 0.0% | 16.5% | 2.4% / 0.0% | 0.9% |
@@ -69,7 +69,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `math` | 6 | 35 | 18 | 1 | 0 | 0 | 16 | 2 / 0 | 936 | 296 | 25 | 0 | 0 | 164 | 451 | 31.6% | 2.7% | 0.0% | 31.6% | 4.8% / 0.0% | 0.0% |
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
-| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 0 / 0 | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% | 8.8% | 0.0% | 14.1% | 0.0% / 0.0% | 0.0% |
+| `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 48 / 0 | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% | 8.8% | 0.0% | 14.1% | 1.9% / 0.0% | 0.0% |
 | `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% | 12.6% | 0.0% | 18.2% | 0.0% / 0.0% | 0.0% |
 | `stella` | 109 | 238 | 0 | 0 | 238 | 0 | 0 | 0 / 0 | 45,351 | 0 | 0 | 39,716 | 0 | 0 | 5,635 | 0.0% | 0.0% | 87.6% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
@@ -199,14 +199,14 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `binary/private/binary_history.f90` | `binary` | partial | partial | 880 | 21 | 0 | 14 | 1 | 0 / 0 | 0 | 662 | 6 | 167 | 45 |
 | `binary/private/binary_history_specs.f90` | `binary` | partial | partial | 286 | 7 | 0 | 4 | 3 | 0 / 0 | 0 | 224 | 20 | 0 | 42 |
 | `binary/private/binary_irradiation.f90` | `binary` | ported_unchecked | ported_unchecked | 62 | 1 | 1 | 0 | 0 | 0 / 0 | 28 | 0 | 0 | 0 | 34 |
-| `binary/private/binary_jdot.f90` | `binary` | ported_unchecked | ported_unchecked | 330 | 7 | 7 | 0 | 0 | 0 / 0 | 290 | 0 | 0 | 0 | 40 |
+| `binary/private/binary_jdot.f90` | `binary` | ported_unchecked | ported_unchecked | 330 | 7 | 7 | 0 | 0 | 0 / 1 | 290 | 0 | 0 | 0 | 40 |
 | `binary/private/binary_job_controls.inc` | `binary` | partial | - | 43 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 43 |
 | `binary/private/binary_job_ctrls_io.f90` | `binary` | partial | partial | 331 | 8 | 0 | 4 | 1 | 0 / 0 | 0 | 118 | 46 | 80 | 87 |
 | `binary/private/binary_mdot.f90` | `binary` | ported_unchecked | partial | 1,023 | 14 | 7 | 7 | 0 | 0 / 0 | 288 | 685 | 0 | 0 | 50 |
 | `binary/private/binary_roche_deformation.f90` | `binary` | partial | partial | 416 | 11 | 9 | 0 | 1 | 0 / 0 | 291 | 0 | 24 | 36 | 65 |
 | `binary/private/binary_tides.f90` | `binary` | partial | partial | 461 | 8 | 7 | 1 | 0 | 0 / 0 | 357 | 57 | 0 | 0 | 47 |
 | `binary/private/binary_timestep.f90` | `binary` | partial | partial | 325 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 289 | 0 | 0 | 36 |
-| `binary/private/binary_utils.f90` | `binary` | partial | partial | 215 | 9 | 7 | 1 | 0 | 0 / 0 | 130 | 22 | 0 | 20 | 43 |
+| `binary/private/binary_utils.f90` | `binary` | partial | partial | 215 | 9 | 7 | 1 | 0 | 0 / 1 | 130 | 22 | 0 | 20 | 43 |
 | `binary/private/binary_wind.f90` | `binary` | ported_unchecked | ported_unchecked | 173 | 3 | 3 | 0 | 0 | 0 / 0 | 137 | 0 | 0 | 0 | 36 |
 | `binary/private/pgbinary_ctrls_io.f90` | `plotting` | absent | - | 2,846 | 4 | 0 | 0 | 4 | 0 / 0 | 0 | 0 | 1,470 | 0 | 1,376 |
 | `binary/private/pgbinary_full.f90` | `plotting` | absent | - | 1,071 | 21 | 0 | 0 | 21 | 0 / 0 | 0 | 0 | 1,002 | 0 | 69 |
@@ -224,7 +224,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `binary/public/binary_controls.inc` | `binary` | partial | - | 190 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 190 |
 | `binary/public/binary_data.inc` | `binary` | partial | - | 326 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 326 |
 | `binary/public/binary_def.f90` | `binary` | partial | - | 292 | 4 | 0 | 0 | 3 | 0 / 0 | 0 | 0 | 20 | 5 | 267 |
-| `binary/public/binary_lib.f90` | `binary` | partial | partial | 272 | 17 | 11 | 2 | 0 | 0 / 0 | 113 | 51 | 0 | 60 | 48 |
+| `binary/public/binary_lib.f90` | `binary` | partial | partial | 272 | 17 | 11 | 2 | 0 | 0 / 1 | 113 | 51 | 0 | 60 | 48 |
 | `chem/private/chem_isos_io.f90` | `chem` | partial | partial | 233 | 4 | 0 | 4 | 0 | 0 / 0 | 0 | 200 | 0 | 0 | 33 |
 | `chem/private/lodders_mod.f90` | `chem` | partial | partial | 106 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 23 | 0 | 53 | 30 |
 | `chem/private/nuclide_set_mod.f90` | `chem` | partial | partial | 112 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 80 | 0 | 0 | 32 |
@@ -296,8 +296,8 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `gyre/gyre/src/diff/colloc_diff_m.fypp` | `gyre` | partial | partial | 391 | 6 | 1 | 4 | 0 | 0 / 0 | 29 | 202 | 0 | 21 | 139 |
 | `gyre/gyre/src/diff/diff_factory_m.fypp` | `gyre` | partial | partial | 102 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 36 | 0 | 0 | 66 |
 | `gyre/gyre/src/diff/magnus_diff_m.fypp` | `gyre` | partial | partial | 358 | 5 | 1 | 2 | 0 | 0 / 0 | 23 | 159 | 0 | 66 | 110 |
-| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 24 | 0 | 0 | 0 / 0 | 525 | 0 | 0 | 133 | 263 |
-| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 23 | 1 | 0 | 0 / 0 | 520 | 15 | 0 | 44 | 231 |
+| `gyre/gyre/src/ext/ext_complex_m.fypp` | `gyre` | partial | partial | 921 | 33 | 24 | 0 | 0 | 23 / 0 | 525 | 0 | 0 | 133 | 263 |
+| `gyre/gyre/src/ext/ext_real_m.fypp` | `gyre` | partial | partial | 810 | 27 | 23 | 1 | 0 | 21 / 0 | 520 | 15 | 0 | 44 | 231 |
 | `gyre/gyre/src/forum/src/lib/order_m.fypp` | `gyre` | partial | partial | 554 | 6 | 0 | 5 | 0 | 0 / 0 | 0 | 418 | 0 | 42 | 94 |
 | `gyre/gyre/src/grid/grid_m.fypp` | `gyre` | partial | ported_unchecked | 466 | 13 | 13 | 0 | 0 | 0 / 0 | 358 | 0 | 0 | 0 | 108 |
 | `gyre/gyre/src/grid/grid_refine_m.fypp` | `gyre` | partial | partial | 701 | 7 | 3 | 2 | 0 | 0 / 0 | 274 | 202 | 0 | 145 | 80 |
@@ -305,15 +305,15 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `gyre/gyre/src/grid/grid_util_m.fypp` | `gyre` | partial | ported_unchecked | 227 | 3 | 3 | 0 | 0 | 0 / 0 | 170 | 0 | 0 | 0 | 57 |
 | `gyre/gyre/src/interp/cubic_interp_m.fypp` | `gyre` | partial | partial | 369 | 10 | 2 | 3 | 0 | 0 / 0 | 60 | 105 | 0 | 89 | 115 |
 | `gyre/gyre/src/interp/deriv_m.fypp` | `gyre` | partial | partial | 272 | 4 | 1 | 1 | 0 | 0 / 0 | 59 | 29 | 0 | 115 | 69 |
-| `gyre/gyre/src/lib/gyre_mesa_m.fypp` | `gyre` | partial | partial | 484 | 9 | 2 | 3 | 0 | 0 / 0 | 48 | 239 | 0 | 96 | 101 |
-| `gyre/gyre/src/math/crmath/math_m.fypp` | `gyre` | partial | partial | 153 | 2 | 1 | 1 | 0 | 0 / 0 | 14 | 15 | 0 | 0 | 124 |
+| `gyre/gyre/src/lib/gyre_mesa_m.fypp` | `gyre` | partial | partial | 484 | 9 | 2 | 3 | 0 | 2 / 0 | 48 | 239 | 0 | 96 | 101 |
+| `gyre/gyre/src/math/crmath/math_m.fypp` | `gyre` | partial | partial | 153 | 2 | 1 | 1 | 0 | 1 / 0 | 14 | 15 | 0 | 0 | 124 |
 | `gyre/gyre/src/math/integ_m.fypp` | `gyre` | partial | partial | 124 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 57 | 0 | 0 | 67 |
 | `gyre/gyre/src/math/root_m.fypp` | `gyre` | partial | partial | 1,030 | 9 | 0 | 2 | 0 | 0 / 0 | 0 | 383 | 0 | 539 | 108 |
 | `gyre/gyre/src/matrix/block_sysmtx_m.fypp` | `gyre` | partial | partial | 744 | 13 | 9 | 0 | 0 | 0 / 0 | 451 | 0 | 0 | 166 | 127 |
 | `gyre/gyre/src/matrix/linalg_m.fypp` | `gyre` | partial | partial | 872 | 19 | 4 | 2 | 0 | 0 / 0 | 298 | 63 | 0 | 344 | 167 |
 | `gyre/gyre/src/matrix/sysmtx_factory_m.fypp` | `gyre` | partial | partial | 87 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 25 | 0 | 0 | 62 |
 | `gyre/gyre/src/mode/mode_m.fypp` | `gyre` | partial | partial | 356 | 4 | 2 | 1 | 0 | 0 / 0 | 97 | 144 | 0 | 28 | 87 |
-| `gyre/gyre/src/mode/wave_m.fypp` | `gyre` | partial | partial | 2,522 | 62 | 15 | 2 | 0 | 0 / 0 | 633 | 70 | 0 | 1,465 | 354 |
+| `gyre/gyre/src/mode/wave_m.fypp` | `gyre` | partial | partial | 2,522 | 62 | 15 | 2 | 0 | 1 / 0 | 633 | 70 | 0 | 1,465 | 354 |
 | `gyre/gyre/src/model/evol_model_m.fypp` | `gyre` | partial | partial | 790 | 17 | 7 | 3 | 0 | 0 / 0 | 337 | 157 | 0 | 157 | 139 |
 | `gyre/gyre/src/model/mesa_file_m.fypp` | `gyre` | partial | partial | 513 | 6 | 0 | 2 | 0 | 0 / 0 | 0 | 213 | 0 | 238 | 62 |
 | `gyre/gyre/src/model/model_util_m.fypp` | `gyre` | partial | partial | 311 | 6 | 2 | 0 | 0 | 0 / 0 | 100 | 0 | 0 | 143 | 68 |
@@ -414,7 +414,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `neu/public/neu_def.f90` | `neu` | ported_unchecked | - | 46 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 46 |
 | `neu/public/neu_lib.f90` | `neu` | ported_unchecked | partial | 71 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 34 | 0 | 0 | 37 |
 | `num/private/mod_bobyqa.f` | `num` | partial | - | 2,243 | 7 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 2,224 | 19 |
-| `num/private/mod_brent.f90` | `num` | partial | partial | 707 | 3 | 1 | 2 | 0 | 0 / 0 | 193 | 495 | 0 | 0 | 19 |
+| `num/private/mod_brent.f90` | `num` | partial | partial | 707 | 3 | 1 | 2 | 0 | 1 / 0 | 193 | 495 | 0 | 0 | 19 |
 | `num/private/mod_dop853.f` | `num` | partial | partial | 836 | 4 | 0 | 3 | 0 | 0 / 0 | 0 | 760 | 0 | 42 | 34 |
 | `num/private/mod_dopri5.f` | `num` | partial | partial | 645 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 551 | 0 | 55 | 39 |
 | `num/private/mod_integrate.f90` | `num` | partial | partial | 114 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 80 | 0 | 0 | 34 |
@@ -428,7 +428,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `num/public/accurate_sum.f90` | `num` | partial | partial | 285 | 21 | 15 | 0 | 1 | 0 / 0 | 137 | 0 | 6 | 40 | 102 |
 | `num/public/num_binary_search.dek` | `num` | partial | partial | 259 | 3 | 0 | 1 | 0 | 0 / 0 | 0 | 78 | 0 | 156 | 25 |
 | `num/public/num_bobyqa.dek` | `num` | partial | - | 106 | 1 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 13 | 93 |
-| `num/public/num_brent.dek` | `num` | partial | partial | 225 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 43 | 0 | 0 | 182 |
+| `num/public/num_brent.dek` | `num` | partial | partial | 225 | 3 | 1 | 2 | 0 | 1 / 0 | 13 | 30 | 0 | 0 | 182 |
 | `num/public/num_def.f90` | `num` | partial | - | 220 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 220 |
 | `num/public/num_dfridr.dek` | `num` | partial | partial | 55 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 55 | 0 | 0 | 0 |
 | `num/public/num_dop853.dek` | `num` | partial | partial | 183 | 2 | 0 | 1 | 1 | 0 / 0 | 0 | 125 | 8 | 0 | 50 |
@@ -577,9 +577,9 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/profile_getval.f90` | `star` | partial | partial | 2,466 | 14 | 0 | 7 | 0 | 0 / 0 | 0 | 2,217 | 0 | 177 | 72 |
 | `star/private/pulse.f90` | `star` | partial | partial | 185 | 3 | 0 | 3 | 0 | 0 / 0 | 0 | 138 | 0 | 0 | 47 |
 | `star/private/pulse_cafein.f90` | `star` | partial | partial | 722 | 6 | 2 | 3 | 0 | 0 / 0 | 99 | 479 | 0 | 102 | 42 |
-| `star/private/pulse_fgong.f90` | `star` | partial | partial | 710 | 5 | 3 | 2 | 0 | 0 / 0 | 321 | 339 | 0 | 0 | 50 |
+| `star/private/pulse_fgong.f90` | `star` | partial | partial | 710 | 5 | 3 | 2 | 0 | 0 / 3 | 321 | 339 | 0 | 0 | 50 |
 | `star/private/pulse_gr1d.f90` | `star` | partial | partial | 182 | 3 | 0 | 1 | 0 | 0 / 0 | 0 | 51 | 0 | 93 | 38 |
-| `star/private/pulse_gyre.f90` | `star` | partial | partial | 476 | 5 | 1 | 3 | 0 | 0 / 0 | 56 | 335 | 0 | 44 | 41 |
+| `star/private/pulse_gyre.f90` | `star` | partial | partial | 476 | 5 | 1 | 3 | 0 | 0 / 1 | 56 | 335 | 0 | 44 | 41 |
 | `star/private/pulse_osc.f90` | `star` | partial | partial | 608 | 5 | 0 | 4 | 0 | 0 / 0 | 0 | 458 | 0 | 101 | 49 |
 | `star/private/pulse_saio.f90` | `star` | partial | partial | 347 | 4 | 1 | 3 | 0 | 0 / 0 | 48 | 259 | 0 | 0 | 40 |
 | `star/private/pulse_utils.f90` | `star` | ported_unchecked | ported_unchecked | 525 | 9 | 9 | 0 | 0 | 0 / 0 | 466 | 0 | 0 | 0 | 59 |
@@ -600,7 +600,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/star_bcyclic.f90` | `star` | ported_unchecked | partial | 981 | 15 | 1 | 8 | 0 | 0 / 0 | 14 | 738 | 0 | 157 | 72 |
 | `star/private/star_job_ctrls_io.f90` | `star` | partial | partial | 1,763 | 9 | 0 | 4 | 0 | 0 / 0 | 0 | 591 | 0 | 620 | 552 |
 | `star/private/star_solver.f90` | `star` | ported_unchecked | partial | 1,940 | 35 | 4 | 8 | 0 | 0 / 0 | 115 | 890 | 0 | 894 | 41 |
-| `star/private/star_utils.f90` | `star` | partial | partial | 4,149 | 156 | 88 | 32 | 5 | 0 / 0 | 1,964 | 1,032 | 131 | 533 | 489 |
+| `star/private/star_utils.f90` | `star` | partial | partial | 4,149 | 156 | 88 | 32 | 5 | 1 / 0 | 1,964 | 1,032 | 131 | 533 | 489 |
 | `star/private/struct_burn_mix.f90` | `star` | partial | partial | 1,213 | 19 | 1 | 13 | 2 | 0 / 0 | 6 | 1,045 | 39 | 60 | 63 |
 | `star/private/tdc_hydro.f90` | `star` | ported_unchecked | partial | 658 | 16 | 7 | 5 | 1 | 0 / 0 | 229 | 267 | 15 | 84 | 63 |
 | `star/private/timestep.f90` | `star` | ported_unchecked | partial | 2,432 | 64 | 58 | 5 | 0 | 0 / 0 | 1,687 | 574 | 0 | 10 | 161 |

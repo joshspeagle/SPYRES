@@ -378,8 +378,8 @@ upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["brent_global_min", "brent_local_min", "brent_safe_zero"]
-notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0; brent_safe_zero adds max_iter/BracketingFailed/NonFiniteValue guards vs eval_brent_safe_zero."
+routine_map_partial = ["brent_global_min", "brent_local_min"]
+notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_safe_zero forwards directly to eval_brent_safe_zero (#1114), while brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0."
 
 [files.routine_map]
 "brent_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"

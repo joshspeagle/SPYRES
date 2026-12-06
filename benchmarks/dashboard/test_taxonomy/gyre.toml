@@ -8,12 +8,74 @@ module = "gyre"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/gyre_oracles/data/astero__* (MESA 26.4.1 GYRE radial adiabatic, #170)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.modes.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/astero__astero_gyre__e000001.taps.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/astero/astero_gyre/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
 [[tests]]
 path = "crates/spyres-gyre/tests/g3_fast_from_file_test/main.rs"
 language = "rust"
 module = "gyre"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.* (MESA 26.4.1 GYRE adiabatic l=0,1,2 JCD, #170)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.modes.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/astero__fast_from_file__e000216.taps.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/astero/fast_from_file/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
 
 [[tests]]
 path = "crates/spyres-gyre/tests/g4_gyre_in_mesa_ms_test/main.rs"
@@ -22,12 +84,103 @@ module = "gyre"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__* (MESA 26.4.1 nonadiabatic, #170)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.modes.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_ms__e000001.taps.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_oracles/run_oracles.py"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/grid/grid_scaffold_m.fypp::grid_t_scaffold_",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_ms/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+]
+
 [[tests]]
 path = "crates/spyres-gyre/tests/gyre/g1_vectors.rs"
 language = "rust"
 module = "gyre"
 kind = "oracle"
 provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv & benchmarks/fortran_mesa/gyre_g1_vectors/ (#170)"
+
+[[tests.oracles]]
+reference = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_g1_vectors.tsv"
+recipe = "benchmarks/fortran_mesa/gyre_g1_vectors/gen_gyre_g1_vectors.f90"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/ext/ext_complex_m.fypp::abs_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::cmplx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::conjg_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::exp_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_c_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_i_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_ix_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_rt_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::imag_part_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_divide_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_eq_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_plus_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_times_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::product_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::real_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::real_part_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::scale_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::sqrt_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::valid_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::abs_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::exp_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::exponent_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_r_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::max_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::min_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_${N}$_rx_r_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_divide_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_eq_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_ge_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_gt_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_le_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_lt_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_plus_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_times_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::product_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::real_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::scale_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::sqrt_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::valid_",
+  "gyre/gyre/src/forum/src/lib/order_m.fypp::locate_${suffix}$_",
+  "gyre/gyre/src/forum/src/lib/order_m.fypp::sort_indices_${suffix}$_",
+  "gyre/gyre/src/math/crmath/math_m.fypp::init_math",
+  "gyre/gyre/src/math/crmath/math_m.fypp::pow_${S_X}$_${S_Y}$_",
+  "gyre/gyre/src/math/integ_m.fypp::integral_${S}$_",
+  "gyre/gyre/src/math/integ_m.fypp::integrate_${S}$_",
+]
 
 [[tests]]
 path = "crates/spyres-gyre/tests/gyre/g2_vectors.rs"
@@ -56,6 +209,77 @@ language = "rust"
 module = "gyre"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/gyre_oracles/data/star__gyre_in_mesa_* (6 MESA 26.4.1 cases, #170)"
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_bcep/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_envelope/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_rsg/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_spb/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/rsp_gyre/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes::process_mode_nad",
+]
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/star/gyre_in_mesa_wd/pulse_tap/modes.tsv"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::get_modes",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::init",
+  "gyre/gyre/src/lib/gyre_mesa_m.fypp::set_model",
+  "gyre/gyre/src/mode/wave_m.fypp::E_norm",
+  "gyre/gyre/src/mode/wave_m.fypp::freq",
+]
 
 [[tests]]
 path = "crates/spyres-gyre/tests/gyre/gyre_core_170.rs"

@@ -69,6 +69,14 @@ module = "binary"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/{zams_model0,first_call_state}_26_4_1.tsv (#360, #363)"
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/first_call_state_26_4_1.tsv"
+recipe = "benchmarks/fortran_mesa/binary_rlof_fixture/instrumented/run_instrumented.py"
+precision = "exact"
+routines = [
+  "star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV",
+]
+
 [[tests]]
 path = "crates/spyres-binary/tests/binary_evolve/checkpoint_child_process_restart.rs"
 language = "rust"
@@ -99,6 +107,17 @@ language = "rust"
 module = "binary"
 kind = "oracle"
 provenance = "binary/test_suite/star_plus_point_mass (`runs/binary/star_plus_point_mass/binary_history.data` in `mesa_histories`, MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1, date 20261115, model 100; #446, #594)"
+
+[[tests.oracles]]
+reference = "mesa_histories:runs/binary/star_plus_point_mass/binary_history.data"
+precision = "print"
+tolerance = "3e-5"
+routines = [
+  "binary/private/binary_jdot.f90::default_jdot_gr",
+  "binary/private/binary_utils.f90::eval_rlobe",
+  "binary/private/binary_utils.f90::set_angular_momentum_j",
+  "binary/public/binary_lib.f90::binary_eval_rlobe",
+]
 
 [[tests]]
 path = "crates/spyres-binary/tests/binary_history_numerics_mode_test/main.rs"
