@@ -33,7 +33,9 @@ pub use master_grid::{
     NP, NPTOT, RECORD_LEN,
 };
 pub use mombarg::{mombarg_state, MombargBranch, MombargKap, MombargKapResult};
-pub use op4stars::{load_op_mono_data, loaded_op4stars, Op4Stars};
+pub use op4stars::{
+    load_op_mono_data, load_op_mono_data_with_cache, loaded_op4stars, Op4Stars,
+};
 pub use radacc::{op_mono_get_radacc, OpMonoRadacc};
 
 /// Failure of an OP mono routine, classified by what upstream does there.
@@ -79,7 +81,7 @@ pub(crate) fn combine_with_ierr(
     dlnkap_rad_dlnrho: f64,
     dlnkap_rad_dlnt: f64,
 ) -> Result<(f64, f64, f64, i32), OpMonoError> {
-    let (kap, d_rho, d_t) = crate::eval::combine_rad_with_conduction(
+    let (kap, d_rho, d_t) = crate::eval::combine_rad_with_conduction_raw(
         cfg,
         log_rho,
         log_t,
@@ -87,15 +89,24 @@ pub(crate) fn combine_with_ierr(
         kap_rad,
         dlnkap_rad_dlnrho,
         dlnkap_rad_dlnt,
+        None,
     )
-    .map_err(|e| {
-        OpMonoError::Ierr(
-            -1,
-            format!(
+    .map_err(|e| match e {
+        crate::eval::CombineRawError::ElectronCond(kap_err) => {
+            OpMonoError::Ierr(
+                -1,
+                format!(
+                    "combine_rad_with_conduction \
+                     (kap/private/kap_eval.f90:731-735): {kap_err}"
+                ),
+            )
+        }
+        crate::eval::CombineRawError::BadKapEc => {
+            OpMonoError::Stop(String::from(
                 "combine_rad_with_conduction \
-                 (kap/private/kap_eval.f90:731-735): {e}"
-            ),
-        )
+                 (kap/private/kap_eval.f90:737-740): non-finite kap_ec",
+            ))
+        }
     })?;
     let (mut ierr, mut dlnkap_dlnrho, mut dlnkap_dlnt) = (0, d_rho, d_t);
     if cfg.include_electron_conduction {

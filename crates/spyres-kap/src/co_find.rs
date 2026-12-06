@@ -20,7 +20,7 @@ fn lerp_co_pair(
     dlk_b_dr: f64,
     dlk_b_dt: f64,
 ) -> (f64, f64, f64, f64) {
-    let alfa = if (pri_a_l - pri_b_l).abs() == 0.0 {
+    let alfa = if pri_a_l == pri_b_l {
         0.0
     } else {
         (target_l - pri_b_l) / (pri_a_l - pri_b_l)
@@ -89,28 +89,44 @@ pub(crate) fn find_co_tables(
 ) -> Result<(i32, i32, i32, i32), KapError> {
     const TINY: f64 = 1.0e-7;
 
-    let mut idxc = 7_usize;
-    for (idx, &val) in KAP_CO_DXS.iter().enumerate().skip(1) {
-        if val >= dxc {
-            idxc = idx;
-            break;
-        }
-    }
-    let mut idxo = 7_usize;
-    for (idx, &val) in KAP_CO_DXS.iter().enumerate().skip(1) {
-        if val >= dxo {
-            idxo = idx;
-            break;
-        }
-    }
+    // `kap/private/kap_eval_co.f90:930-938,951,958,961` + `kap_def.f90:195`:
+    // `CO_table_numbers` is declared `8x8` (`num_kap_CO_dXs = 8`); on `NaN` `dXC` or
+    // `dXO` (e.g. `dXC = +Inf -> NaN` via `renorm`, measured via `--probe co_dxc_pinf`
+    // on `libkap.a`), `do idXC/idXO = 2, 8` exits with `9` and reads
+    // `CO_table_numbers(9, ...)` / `(..., 9)` OOB (`DECISIONS #43`, `#1252`).
+    let idxc = KAP_CO_DXS
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|&(_, &val)| val >= dxc)
+        .map(|(idx, _)| idx)
+        .ok_or(KapError::OutOfBounds(
+            "Find_CO_Tables: dXC outside KAP_CO_DXS or NaN (#43, #1252)",
+        ))?;
+    let idxo = KAP_CO_DXS
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|&(_, &val)| val >= dxo)
+        .map(|(idx, _)| idx)
+        .ok_or(KapError::OutOfBounds(
+            "Find_CO_Tables: dXO outside KAP_CO_DXS or NaN (#43, #1252)",
+        ))?;
 
-    let matches_table = |i_1based: i32| -> bool {
-        if i_1based < 1 {
-            return false;
-        }
-        let sub = &xt.co_tables[(i_1based as usize) - 1];
-        (dxc_lookup - sub.dxc_lookup).abs() < TINY
-            && (dxo_lookup - sub.dxo_lookup).abs() < TINY
+    // `kap/private/kap_eval_co.f90:943,982,985,988,1088-1099`: `matches_table(i)`
+    // indexes `co_tables(i)` unchecked for `i < 1` or `i > num_CO_tables`
+    // (`DECISIONS #43`, #703).
+    let matches_table = |i_1based: i32| -> Result<bool, KapError> {
+        let idx = usize::try_from(i_1based)
+            .ok()
+            .and_then(|v| v.checked_sub(1))
+            .filter(|&i| i < xt.co_tables.len())
+            .ok_or(KapError::NumericalFailure(
+                "Find_CO_Tables::matches_table index out of range (#43, #703)",
+            ))?;
+        let sub = &xt.co_tables[idx];
+        Ok((dxc_lookup - sub.dxc_lookup).abs() < TINY
+            && (dxo_lookup - sub.dxo_lookup).abs() < TINY)
     };
     let on_midline = |i_1based: i32| -> bool {
         let sub = &xt.co_tables[(i_1based as usize) - 1];
@@ -122,7 +138,7 @@ pub(crate) fn find_co_tables(
     };
 
     let mut i1 = xt.co_table_numbers[idxc - 1][idxo - 1];
-    if matches_table(i1) {
+    if matches_table(i1)? {
         return Ok((i1, -1, -1, -1));
     }
 
@@ -145,13 +161,13 @@ pub(crate) fn find_co_tables(
                 "logical failure in Find_CO_Tables",
             ));
         }
-        if matches_table(i2) {
+        if matches_table(i2)? {
             return Ok((i2, -1, -1, -1));
         }
-        if matches_table(i3) {
+        if matches_table(i3)? {
             return Ok((i3, -1, -1, -1));
         }
-        if matches_table(i4) {
+        if matches_table(i4)? {
             return Ok((i4, -1, -1, -1));
         }
         return Ok((i1, i2, i3, i4));

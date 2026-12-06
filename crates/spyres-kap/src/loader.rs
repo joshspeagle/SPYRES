@@ -7,6 +7,7 @@
 use crate::loader_ascii::load_or_build_kap_tables;
 use crate::spline::fit_bicubic_not_a_knot;
 use crate::types::{KapConfig, KapError, KapLowTOption};
+use spyres_autodiff::f_min_mesa;
 use spyres_utils::is_bad;
 use std::sync::OnceLock;
 
@@ -404,8 +405,10 @@ impl KapTables {
             .ok_or(KapError::MissingTable(
                 "missing Type 2 CO x_table for Compton blend bounds",
             ))?;
+        // `kap/private/load_kap.f90:65-67` (`load_kap.o:0x6344`, `DECISIONS #108`):
+        // compiler emits `minsd (%t1), %xmm0(=co_logT_max - 0.01)`.
         let log_t_compton_blend_hi =
-            (t1_x0.log_t_max - 0.01).min(co_x0.log_t_max - 0.01);
+            f_min_mesa(co_x0.log_t_max - 0.01, t1_x0.log_t_max - 0.01);
         let log_r_compton_blend_lo = t1_x0.log_r_min + 0.01;
         Ok((log_t_compton_blend_hi, log_r_compton_blend_lo))
     }
@@ -419,17 +422,18 @@ impl KapTables {
         &self,
         cfg: &KapConfig,
     ) -> Result<(f64, f64), KapError> {
-        let high_t_min = if cfg.use_type2_opacities {
-            let co_prefix = cfg.kap_co_option.prefix();
+        let co_prefix = cfg.kap_co_option.prefix();
+        let co_x0 = if cfg.use_type2_opacities {
             self.co_sets
                 .iter()
                 .find(|s| s.prefix == co_prefix)
                 .and_then(|s| s.z_tables.first())
                 .and_then(|z| z.x_tables.first())
-                .ok_or(KapError::MissingTable(
-                    "missing Type 2 CO x_table for blend lower bound",
-                ))?
-                .log_t_min
+        } else {
+            None
+        };
+        let high_t_min = if let Some(co_tbl) = co_x0 {
+            co_tbl.log_t_min
         } else {
             let fixed_prefix = cfg.kap_option.prefix();
             self.fixed_sets

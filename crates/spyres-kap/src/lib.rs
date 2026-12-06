@@ -73,14 +73,18 @@ pub use conduction::{
     do_electron_conduction_potekhin,
 };
 pub use eval::{
-    combine_rad_with_conduction, get_kap_high_t_results, get_kap_low_t_results,
-    get_kap_results, get_kap_results_blend_t, kap_get, kap_get_zones,
+    combine_rad_with_conduction, combine_rad_with_conduction_with_hooks,
+    get_kap_high_t_results, get_kap_low_t_results, get_kap_results,
+    get_kap_results_blend_t, get_kap_results_with_hooks, kap_get,
+    kap_get_compton_opacity, kap_get_elect_cond_opacity,
+    kap_get_radiative_opacity, kap_get_with_hooks, kap_get_zones,
 };
 pub use fixed::get1_kap_fixed_metal_results;
 pub use low_t::{aesopus_get, aesopus_get_with_data, kapcn_get};
 pub use types::{
-    KapCoOption, KapConfig, KapError, KapEvalOutput, KapLowTOption, KapOption,
-    I_FRAC_COMPTON, I_FRAC_HIGH_T, I_FRAC_LOW_T, I_FRAC_TYPE2, NUM_KAP_FRACS,
+    KapCoOption, KapConfig, KapError, KapEvalOutput, KapHooks, KapLowTOption,
+    KapOption, I_FRAC_COMPTON, I_FRAC_HIGH_T, I_FRAC_LOW_T, I_FRAC_TYPE2,
+    NUM_KAP_FRACS,
 };
 
 #[cfg(test)]
