@@ -25,7 +25,7 @@ Progress is measured by **upstream MESA `26.4.1` source lines by status**, never
 
 | Module | Upstream LOC | Absent | Stub | Partial | Ported (unchecked) | Kernel ref. vectors | Case-level evidence | Deferred (#172) | N/A routines | Rust LOC | Python/JAX LOC | % Ported | % With Evidence |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `star` | 120,509 | 17,101 | 6,378 | 54,084 | 37,306 | 5,640 | 0 | 0 | 73 | 134,887 | 4,009 | 35.6% | 4.7% |
+| `star` | 120,509 | 17,101 | 6,378 | 54,084 | 37,306 | 5,640 | 0 | 0 | 73 | 134,884 | 4,009 | 35.6% | 4.7% |
 | `star_data` | 4,870 | 34 | 0 | 4,836 | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0.0% | 0.0% |
 | `binary` | 11,638 | 2,885 | 0 | 6,572 | 2,181 | 0 | 0 | 0 | 11 | 16,710 | 1,244 | 18.7% | 0.0% |
 | `astero` | 7,935 | 2,185 | 0 | 5,750 | 0 | 0 | 0 | 0 | 20 | 14,245 | 1,295 | 0.0% | 0.0% |
@@ -39,7 +39,7 @@ Progress is measured by **upstream MESA `26.4.1` source lines by status**, never
 | `chem` | 4,195 | 373 | 0 | 3,822 | 0 | 0 | 0 | 0 | 5 | 2,626 | 930 | 0.0% | 0.0% |
 | `ionization` | 3,859 | 2,226 | 0 | 1,633 | 0 | 0 | 0 | 0 | 3 | 4,507 | 1,033 | 0.0% | 0.0% |
 | `colors` | 3,823 | 0 | 0 | 3,823 | 0 | 0 | 0 | 0 | 23 | 4,385 | 1,521 | 0.0% | 0.0% |
-| `num` | 20,045 | 3,507 | 0 | 16,538 | 0 | 0 | 0 | 0 | 20 | 7,426 | 3,744 | 0.0% | 0.0% |
+| `num` | 20,045 | 3,507 | 0 | 16,538 | 0 | 0 | 0 | 0 | 20 | 7,322 | 3,663 | 0.0% | 0.0% |
 | `mtx` | 5,802 | 676 | 0 | 5,126 | 0 | 0 | 0 | 0 | 16 | 16,872 | 1,851 | 0.0% | 0.0% |
 | `interp_1d` | 4,969 | 2,015 | 0 | 2,954 | 0 | 0 | 0 | 0 | 0 | 1,181 | 1,311 | 0.0% | 0.0% |
 | `interp_2d` | 13,565 | 6,661 | 0 | 6,784 | 120 | 0 | 0 | 0 | 0 | 2,853 | 2,288 | 0.9% | 0.0% |
@@ -51,9 +51,9 @@ Progress is measured by **upstream MESA `26.4.1` source lines by status**, never
 | `adipls` | 30,923 | 20,829 | 0 | 10,094 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.0% | 0.0% |
 | `stella` | 62,117 | 62,117 | 0 | 0 | 0 | 0 | 0 | 62,117 | 0 | 0 | 0 | 0.0% | 0.0% |
 | `plotting` | 35,732 | 35,732 | 0 | 0 | 0 | 0 | 0 | 0 | 559 | 0 | 12,579 | 0.0% | 0.0% |
-| **Subtotal: star + star_data + binary + astero** | 144,952 | 22,205 | 6,378 | 71,242 | 39,487 | 5,640 | 0 | 0 | 109 | 165,842 | 6,548 | 31.1% | 3.9% |
-| **Subtotal: in-scope v0.1.0 (excl. #172 & #173)** | 399,854 | 109,890 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 0 | 256 | 279,542 | 45,172 | 12.2% | 1.4% |
-| **Total (all 26 modules)** | 497,703 | 207,739 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 62,117 | 815 | 279,542 | 57,751 | 9.8% | 1.1% |
+| **Subtotal: star + star_data + binary + astero** | 144,952 | 22,205 | 6,378 | 71,242 | 39,487 | 5,640 | 0 | 0 | 109 | 165,839 | 6,548 | 31.1% | 3.9% |
+| **Subtotal: in-scope v0.1.0 (excl. #172 & #173)** | 399,854 | 109,890 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 0 | 256 | 279,435 | 45,091 | 12.2% | 1.4% |
+| **Total (all 26 modules)** | 497,703 | 207,739 | 6,378 | 234,899 | 43,047 | 5,640 | 0 | 62,117 | 815 | 279,435 | 57,670 | 9.8% | 1.1% |
 
 *Notes*: `star_data` state structs reside in `crates/spyres-star`. `stella` (`#172`, `238` routines, `62,117` upstream LOC) is tracked as deferred post-`v0.1.0` work (`deferred_scope`), never N/A and never unmapped. Bridge, testing, and benchmark infrastructure account for an additional `25,374` Rust lines (`spyres-py`, `spyres-testing`, `spyres-bench`) and `43,910` Python lines (`spyres.testing`, `spyres.bench`). For plotting ([#173](https://github.com/joshspeagle/SPYRES/issues/173)), `spyres.plotting` currently provides `34` `plot_*` builders against `46` upstream `pgstar`/`pgbinary` panel modules.
 
@@ -126,7 +126,7 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 - **Python package statement coverage (`pytest --cov`)**: **90.2%** (`32,373` / `35,885` statements across `27` subpackages).
 - **Ignored / skipped tests**: `21` Rust `#[ignore]` ([#143](https://github.com/joshspeagle/SPYRES/issues/143), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#160](https://github.com/joshspeagle/SPYRES/issues/160), [#162](https://github.com/joshspeagle/SPYRES/issues/162), [#286](https://github.com/joshspeagle/SPYRES/issues/286)) and `24` Python `xfail`/`skip` ([#43](https://github.com/joshspeagle/SPYRES/issues/43), [#154](https://github.com/joshspeagle/SPYRES/issues/154), [#156](https://github.com/joshspeagle/SPYRES/issues/156), [#161](https://github.com/joshspeagle/SPYRES/issues/161), [#291](https://github.com/joshspeagle/SPYRES/issues/291), [#295](https://github.com/joshspeagle/SPYRES/issues/295), [#340](https://github.com/joshspeagle/SPYRES/issues/340), [#349](https://github.com/joshspeagle/SPYRES/issues/349), [#358](https://github.com/joshspeagle/SPYRES/issues/358), [#402](https://github.com/joshspeagle/SPYRES/issues/402), [#413](https://github.com/joshspeagle/SPYRES/issues/413), [#420](https://github.com/joshspeagle/SPYRES/issues/420), [#433](https://github.com/joshspeagle/SPYRES/issues/433), [#672](https://github.com/joshspeagle/SPYRES/issues/672), [#680](https://github.com/joshspeagle/SPYRES/issues/680); `0` unlinked).
 - **Static & documentation gates**: `cargo clippy --all-targets -- -D warnings`, `RUSTDOCFLAGS='-D warnings' cargo doc`, `ruff check`, `ruff format --check`, `mypy --strict`, `mkdocs build --strict`, and MESA `26.4.1` `file:line` citation resolution enforced in CI.
-- **Test classification & listed routine oracles (`W4`, `#563`)**: `144` oracle files, `252` invariant files, `2` regression files (out of `398` test files totaling `2,634` test functions); `0` tracked mislabeled files; `229` / `3423` mapped MESA routines (`6.7%`) have a listed oracle test.
+- **Test classification & listed routine oracles (`W4`, `#563`)**: `145` oracle files, `252` invariant files, `2` regression files (out of `399` test files totaling `2,637` test functions); `0` tracked mislabeled files; `231` / `3423` mapped MESA routines (`6.7%`) have a listed oracle test.
 
 #### Test Classification & Routines with a Listed Oracle Test (W4)
 
@@ -145,7 +145,7 @@ Full scalar diff: [`notes/audit/defaults_diff_26_4_1.md`](https://github.com/jos
 | `chem` | `3` | `1` | `0` | `0` | `8/45` (`17.8%`) |
 | `ionization` | `2` | `2` | `0` | `0` | `0/32` (`0.0%`) |
 | `colors` | `3` | `0` | `0` | `0` | `3/52` (`5.8%`) |
-| `num` | `5` | `2` | `0` | `0` | `41/104` (`39.4%`) |
+| `num` | `6` | `2` | `0` | `0` | `43/104` (`41.3%`) |
 | `mtx` | `6` | `1` | `0` | `0` | `15/100` (`15.0%`) |
 | `interp_1d` | `4` | `0` | `0` | `0` | `8/37` (`21.6%`) |
 | `interp_2d` | `4` | `1` | `0` | `0` | `8/33` (`24.2%`) |

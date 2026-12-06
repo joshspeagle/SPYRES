@@ -747,6 +747,106 @@ def test_property_brent_and_safe_root_agree_across_brackets(
     assert abs(rb - target ** (1.0 / 3.0)) < 1e-12 and abs(rb - rn) < 1e-12
 
 
+def test_brent_safe_zero_matches_eval_brent_safe_zero_edge_cases() -> None:
+    """Verifies brent_safe_zero delegates to eval_brent_safe_zero (#1114)."""
+    # Same-sign positive and negative endpoints (no BracketingFailed).
+    r_pos, _ = num.brent_safe_zero(
+        0.0,
+        2.0,
+        1e-14,
+        1e-12,
+        1e-12,
+        lambda x: x * x + 1.0,
+        1.0,
+        5.0,
+        max_iter=1,
+    )
+    e_pos, _ = num.eval_brent_safe_zero(
+        0.0, 2.0, 1e-14, 1e-12, 1e-12, lambda x: x * x + 1.0, 1.0, 5.0
+    )
+    assert r_pos == e_pos and r_pos == float.fromhex("0x1.5560000000000p-28")
+
+    r_neg, _ = num.brent_safe_zero(
+        -2.0,
+        1.0,
+        1e-14,
+        1e-12,
+        1e-12,
+        lambda x: -(x * x + 1.0),
+        -5.0,
+        -2.0,
+    )
+    e_neg, _ = num.eval_brent_safe_zero(
+        -2.0, 1.0, 1e-14, 1e-12, 1e-12, lambda x: -(x * x + 1.0), -5.0, -2.0
+    )
+    assert r_neg == e_neg and r_neg == float.fromhex("-0x1.0000000000000p-41")
+
+    # Both endpoints zero -> returns b (2.0), preserving -0.0 sign bits.
+    r_zero, _ = num.brent_safe_zero(
+        1.0, 2.0, 1e-14, 1e-12, 1e-12, lambda x: x, 0.0, 0.0
+    )
+    assert r_zero == 2.0
+
+    ra_nz, fa_nz = num.brent_safe_zero(
+        1.0, 2.0, 1e-14, 1e-12, 1e-12, lambda x: x, -0.0, 1.0
+    )
+    assert ra_nz == 1.0 and math.copysign(1.0, fa_nz) == -1.0
+
+    rb_nz, fb_nz = num.brent_safe_zero(
+        1.0, 2.0, 1e-14, 1e-12, 1e-12, lambda x: x, 1.0, -0.0
+    )
+    assert rb_nz == 2.0 and math.copysign(1.0, fb_nz) == -1.0
+
+    # Quiet NaN on first evaluation falls back to bisection (no NonFiniteValue).
+    ncall = 0
+
+    def _nan_once(x: float) -> float:
+        nonlocal ncall
+        ncall += 1
+        return float("nan") if ncall == 1 else x - 0.3
+
+    r_nan, _ = num.brent_safe_zero(
+        0.0, 1.0, 1e-14, 1e-12, 1e-12, _nan_once, -0.3, 0.7
+    )
+    assert r_nan == pytest.approx(0.3, abs=1e-11)
+
+    # +Inf endpoint succeeds and max_iter=1 is ignored as upstream.
+    r_inf, _ = num.brent_safe_zero(
+        0.0,
+        1.0,
+        1e-14,
+        1e-12,
+        1e-12,
+        lambda x: x - 0.25,
+        -1.0,
+        float("inf"),
+        max_iter=1,
+    )
+    assert r_inf == 0.25
+
+    # Normal sin root ignores max_iter=1 and matches eval_brent_safe_zero.
+    r_sin, _ = num.brent_safe_zero(
+        0.0,
+        10.0,
+        1e-14,
+        1e-6,
+        1e-6,
+        lambda x: _fn_sin(x)[0],
+        max_iter=1,
+    )
+    e_sin, _ = num.eval_brent_safe_zero(
+        0.0,
+        10.0,
+        1e-14,
+        1e-6,
+        1e-6,
+        lambda x: _fn_sin(x)[0],
+        _fn_sin(0.0)[0],
+        _fn_sin(10.0)[0],
+    )
+    assert r_sin == e_sin
+
+
 def test_jax_implicit_autodiff_for_safe_root_and_newton() -> None:
     """Verifies jax.grad and jax.jacrev on safe_root_jax and newton_solve."""
     p0 = jnp.array([2.0, 5.0], dtype=jnp.float64)

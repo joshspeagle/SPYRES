@@ -11,7 +11,7 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **447** `mirror-current`, **200** `mirror-stale`, **44** `python-only`), plus **1569** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **447** `mirror-current`, **200** `mirror-stale`, **44** `python-only`), plus **1598** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -37,12 +37,12 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `neu` | 6 | 4 | 1 | 1 | 0 | 6 | 0 | 0 | 8 | 0 |
 | `num` | 50 | 48 | 0 | 2 | 0 | 30 | 20 | 0 | 10 | 0 |
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 19 | 0 |
-| `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 29 | 0 |
+| `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
 | `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 709 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **447** | **200** | **44** | **1569** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **447** | **200** | **44** | **1598** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -598,11 +598,11 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/num/bobyqa.py:21` (`BobyqaResult`) | `crates/spyres-num/src/bobyqa.rs:13` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/bobyqa.py:35` (`bobyqa`) | `crates/spyres-num/src/bobyqa.rs:48` | `pure-python mirror` | `mirror-stale` | - |
 | `src/spyres/num/brent.py:17` (`brent_safe_zero`) | `crates/spyres-num/src/brent.rs:42` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:137` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:184` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:239` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:281` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:348` (`local_min`) | `crates/spyres-num/src/brent.rs:403` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/num/brent.py:372` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:439` | `pure-python mirror` | `mirror-stale` | - |
-| `src/spyres/num/brent.py:537` (`glomin`) | `crates/spyres-num/src/brent.rs:625` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:56` (`eval_brent_safe_zero`) | `crates/spyres-num/src/brent.rs:82` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:158` (`brent_local_min`) | `crates/spyres-num/src/brent.rs:179` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:267` (`local_min`) | `crates/spyres-num/src/brent.rs:301` | `pure-python mirror` | `mirror-current` | - |
+| `src/spyres/num/brent.py:291` (`brent_global_min`) | `crates/spyres-num/src/brent.rs:337` | `pure-python mirror` | `mirror-stale` | - |
+| `src/spyres/num/brent.py:456` (`glomin`) | `crates/spyres-num/src/brent.rs:523` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:29` (`NewtonConfig`) | `crates/spyres-num/src/newton.rs:25` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:48` (`NewtonResult`) | `crates/spyres-num/src/newton.rs:52` | `pure-python mirror` | `mirror-current` | - |
 | `src/spyres/num/newton.py:168` (`newton_solve_dense`) | `crates/spyres-num/src/newton.rs:184` | `pure-python mirror` | `mirror-current` | - |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1569)
+## Public Rust Items With No Python Access (1598)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -1600,35 +1600,64 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-rates` | `crates/spyres-rates/src/raw_rates.rs:444` | `fn` | `eval_interp_rate_table` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/tfactors.rs:440` | `fn` | `eval_reaclib_inverse_ratio` | `rust-only` |
 | `spyres-rates` | `crates/spyres-rates/src/types.rs:223` | `struct` | `ReaclibTerm` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:27` | `type` | `Key` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:131` | `struct` | `RecordDiff` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:341` | `struct` | `FieldStats` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:354` | `struct` | `FamilyMatch` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:370` | `struct` | `ArgDiffSummary` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:421` | `fn` | `compare_captures` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:30` | `struct` | `CompareConfig` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:93` | `type` | `Key` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:312` | `struct` | `RecordDiff` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:553` | `struct` | `FieldStats` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:566` | `struct` | `FamilyMatch` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:582` | `struct` | `ArgDiffSummary` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:633` | `fn` | `compare_captures` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/argdiff.rs:647` | `fn` | `compare_captures_with` | `rust-only` |
 | `spyres-replay` | `crates/spyres-replay/src/compare.rs:12` | `fn` | `ulp_distance` | `rust-only` |
 | `spyres-replay` | `crates/spyres-replay/src/compare.rs:34` | `struct` | `Mismatch` | `rust-only` |
 | `spyres-replay` | `crates/spyres-replay/src/compare.rs:68` | `struct` | `CallDiff` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/compare.rs:125` | `struct` | `FieldTally` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/compare.rs:138` | `struct` | `FamilySummary` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/eos.rs:250` | `fn` | `eos_config_from_config` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/eos.rs:495` | `fn` | `element_name` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/eos.rs:539` | `fn` | `replay_eos` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/lib.rs:52` | `struct` | `ReplaySummary` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/lib.rs:77` | `fn` | `replay` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:37` | `type` | `MesaAd` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:41` | `struct` | `FormatError` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:53` | `enum` | `FieldType` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:84` | `enum` | `Value` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:103` | `struct` | `Schema` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:150` | `struct` | `Record` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:165` | `fn` | `encode_real` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:172` | `fn` | `encode_ad` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:185` | `fn` | `encode_vec` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/record.rs:369` | `struct` | `CaptureReader` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/turb.rs:52` | `enum` | `Replayed` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/turb.rs:69` | `fn` | `replay_tdc` | `rust-only` |
-| `spyres-replay` | `crates/spyres-replay/src/turb.rs:144` | `fn` | `replay_mlt` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/compare.rs:294` | `struct` | `FieldTally` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/compare.rs:307` | `struct` | `FamilySummary` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:169` | `fn` | `eos_config_spec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:187` | `fn` | `eos_spec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:270` | `fn` | `eos_config_from_config` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:283` | `fn` | `eos_config_from_map` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:504` | `fn` | `element_name` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/eos.rs:546` | `fn` | `replay_eos` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/lib.rs:53` | `struct` | `ReplaySummary` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/lib.rs:86` | `fn` | `replay` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/lib.rs:97` | `fn` | `replay_with_manifest` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:40` | `type` | `MesaAd` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:44` | `struct` | `FormatError` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:56` | `enum` | `FieldType` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:112` | `enum` | `Value` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:211` | `struct` | `Schema` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:268` | `struct` | `Record` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:283` | `fn` | `encode_real` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:290` | `fn` | `encode_ad` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:303` | `fn` | `encode_vec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:312` | `fn` | `encode_int_vec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:322` | `fn` | `encode_sparse_vec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:334` | `fn` | `encode_sparse_entries` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:428` | `type` | `SparseVecSlice` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:650` | `struct` | `RecordBuilder` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:722` | `struct` | `CaptureWriter` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/record.rs:847` | `struct` | `CaptureReader` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/registry.rs:22` | `trait` | `KernelHandler` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/registry.rs:88` | `fn` | `compare_outputs` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/registry.rs:117` | `struct` | `CheckFamilyStats` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/registry.rs:133` | `struct` | `CheckSummary` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/registry.rs:152` | `struct` | `ReplayRegistry` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:20` | `enum` | `FamilyKind` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:56` | `enum` | `FieldRole` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:85` | `struct` | `FieldSpec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:96` | `enum` | `ElementLabels` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:143` | `struct` | `ConfigFieldSpec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:155` | `struct` | `ConfigSpec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:279` | `struct` | `ConfigMap` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:385` | `struct` | `FamilySpec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/spec.rs:518` | `struct` | `ProbeManifest` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:54` | `enum` | `Replayed` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:70` | `fn` | `tdc_spec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:87` | `fn` | `mlt_spec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:104` | `fn` | `getr_spec` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:132` | `fn` | `replay_tdc` | `rust-only` |
+| `spyres-replay` | `crates/spyres-replay/src/turb.rs:207` | `fn` | `replay_mlt` | `rust-only` |
 | `spyres-schema` | `crates/spyres-schema/src/types.rs:81` | `enum` | `SchemaError` | `rust-only` |
 | `spyres-schema` | `crates/spyres-schema/src/validation.rs:48` | `fn` | `upstream_section_keys` | `rust-only` |
 | `spyres-schema` | `crates/spyres-schema/src/validation.rs:58` | `fn` | `is_headless_plotting_section` | `rust-only` |

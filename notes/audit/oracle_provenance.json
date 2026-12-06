@@ -1,10 +1,10 @@
 {
- "claims": 281,
- "claims_verified": 269,
+ "claims": 283,
+ "claims_verified": 271,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 229,
+ "routines_claimed": 231,
  "routines_exact": [
   "atm/private/atm_irradiated.f90::eval_irradiated",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington",
@@ -83,6 +83,7 @@
   "mtx/public/mtx_solve_routines.inc::my_getrs1",
   "neu/private/mod_neu.f90::neutrinos",
   "neu/public/neu_lib.f90::neu_get",
+  "num/private/mod_brent.f90::eval_brent_safe_zero",
   "num/private/mod_brent.f90::eval_global_min",
   "num/private/mod_brent.f90::eval_local_min",
   "num/private/mod_dop853.f::do_dop853",
@@ -105,6 +106,7 @@
   "num/public/num_binary_search.dek::binary_search",
   "num/public/num_brent.dek::brent_global_min",
   "num/public/num_brent.dek::brent_local_min",
+  "num/public/num_brent.dek::brent_safe_zero",
   "num/public/num_dop853.dek::dop853",
   "num/public/num_dopri5.dek::dopri5",
   "num/public/num_lib.f90::find0_quadratic",
