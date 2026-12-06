@@ -185,8 +185,14 @@ def _load_git_base_manifest(
     )
     if show_proc.returncode != 0:
         return None, changed
+    # Translate pre-L28 base-ref blobs only during git-base diffing; live
+    # manifests strictly require ported_unchecked (PortStatus enforces it).
+    base_text = show_proc.stdout.replace(
+        'status = "ported_unverified"',
+        'status = "ported_unchecked"',
+    )
     base_m = port_manifest.parse_port_manifest_text(
-        show_proc.stdout, f"{base_ref}:benchmarks/dashboard/port_manifest.toml"
+        base_text, f"{base_ref}:benchmarks/dashboard/port_manifest.toml"
     )
     return base_m, changed
 

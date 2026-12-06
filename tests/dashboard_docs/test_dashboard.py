@@ -805,3 +805,22 @@ def test_dashboard_reports_deferred_scope_stella_and_na_routines() -> None:
     assert "Deferred (#172)" in dash_doc
     assert "N/A routines" in dash_doc
     assert "stella" in dash_doc and "238 routines" in dash_doc
+
+
+def test_port_manifest_rejects_retired_ported_unverified_status() -> None:
+    """Live manifests reject the retired ported_unverified status (L28)."""
+    bad_toml = (
+        "[metadata]\n"
+        "schema_version = 1\n"
+        f'upstream_version = "{port_manifest.EXPECTED_UPSTREAM_VERSION}"\n'
+        f'upstream_commit = "{port_manifest.EXPECTED_UPSTREAM_COMMIT}"\n'
+        f'archive_md5 = "{port_manifest.EXPECTED_ARCHIVE_MD5}"\n\n'
+        "[[files]]\n"
+        'upstream_path = "const/public/const_def.f90"\n'
+        'module = "const"\n'
+        "upstream_lines = 10\n"
+        f'upstream_sha256 = "{"0" * 64}"\n'
+        'status = "ported_unverified"\n'
+    )
+    with pytest.raises(ValueError, match="ported_unverified"):
+        port_manifest.parse_port_manifest_text(bad_toml, "synthetic.toml")
