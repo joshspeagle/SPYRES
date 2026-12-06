@@ -60,8 +60,12 @@ fn decode_hex_f64(hex_tok: &str) -> f64 {
 }
 
 fn ulp_distance(a: f64, b: f64) -> u64 {
-    if a.is_nan() && b.is_nan() {
-        return 0;
+    if a.is_nan() || b.is_nan() {
+        return if a.to_bits() == b.to_bits() {
+            0
+        } else {
+            u64::MAX
+        };
     }
     if a == 0.0 && b == 0.0 {
         return 0;

@@ -47,12 +47,12 @@ def _hex_to_f64(tok: str) -> float:
 
 def _ulp_diff(a: float, b: float) -> int:
     """Compute IEEE-754 ULP distance between two `float` values."""
-    if math.isnan(a) and math.isnan(b):
-        return 0
-    if a == 0.0 and b == 0.0:
-        return 0
     ua = int(struct.unpack(">Q", struct.pack(">d", a))[0])
     ub = int(struct.unpack(">Q", struct.pack(">d", b))[0])
+    if math.isnan(a) or math.isnan(b):
+        return 0 if ua == ub else (1 << 62)
+    if a == 0.0 and b == 0.0:
+        return 0
     if (ua >> 63) != (ub >> 63):
         return 1 << 62
     return abs(ua - ub)

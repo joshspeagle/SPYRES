@@ -82,7 +82,10 @@ pub fn eval_paczynski_gradr(
 /// Returns [`AtmError::CallbackError`] if spline evaluation fails.
 pub fn eval_e2(x: f64) -> Result<(f64, f64), AtmError> {
     if x.is_nan() {
-        return Ok((f64::NAN, f64::NAN));
+        // Upstream `interp_1d_misc.f90` + `exp10` preserve sign and payload of
+        // quiet NaNs (`0x7FF8...` -> `0x7FF8...`, `0xFFF8...` -> `0xFFF8...`).
+        let q = f64::from_bits(x.to_bits() | (1_u64 << 51));
+        return Ok((q, q));
     }
     let tables = AtmTables::builtin();
     let n = tables.e2_x.len();

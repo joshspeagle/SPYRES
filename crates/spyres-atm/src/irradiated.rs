@@ -12,6 +12,10 @@ use crate::types::{
 use crate::utils::{eval_e2, eval_teff_g};
 use spyres_eos::{I_CHI_RHO, I_CHI_T};
 
+/// Reference-build `x86_64` SSE2 `0.0 / 0.0` / `inf * 0.0` `-qNaN` bits
+/// (`atm/private/atm_irradiated.f90:257-266, 281-285`, `DECISIONS #108`).
+const MESA_X86_RUNTIME_NAN: f64 = f64::from_bits(0xFFF8_0000_0000_0000);
+
 #[allow(clippy::too_many_arguments)]
 fn eval_irradiated_data(
     t_int: f64,
@@ -25,14 +29,36 @@ fn eval_irradiated_data(
     skip_partials: bool,
 ) -> Result<AtmIrradiatedOutput, AtmError> {
     let tau = p_surf * kap / g;
-    let gamma_eff = if gamma > 0.0 { gamma } else { kap_v / kap };
-    let x = gamma_eff * tau;
+    let gamma_eff = if gamma > 0.0 {
+        gamma
+    } else if kap == 0.0 && kap_v == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        kap_v / kap
+    };
+    let x = if (gamma_eff.is_infinite() && tau == 0.0)
+        || (tau.is_infinite() && gamma_eff == 0.0)
+    {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        gamma_eff * tau
+    };
 
     let (e2, de2_dx) = eval_e2(x)?;
 
-    let f_1 =
-        2.0 * (1.0 + (x / 2.0 - 1.0) * spyres_math::exp(-x)) * tau / (3.0 * x);
-    let f_2 = 2.0 * x * (1.0 - tau * tau / 2.0) * e2 / (3.0 * tau);
+    // Upstream `atm_irradiated.f90:265-266` executes `0.0 / 0.0` at runtime when
+    // `x == 0` or `tau == 0`, yielding x86_64 `divsd` `-qNaN` (`0xFFF8...`,
+    // `DECISIONS #108`). Explicit selects match `x86_64`, `aarch64`, and const-fold.
+    let f_1 = if x == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        2.0 * (1.0 + (x / 2.0 - 1.0) * spyres_math::exp(-x)) * tau / (3.0 * x)
+    };
+    let f_2 = if tau == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        2.0 * x * (1.0 - tau * tau / 2.0) * e2 / (3.0 * tau)
+    };
 
     let t4_int = t_int * t_int * t_int * t_int;
     let t4_eq = t_eq * t_eq * t_eq * t_eq;
@@ -52,12 +78,28 @@ fn eval_irradiated_data(
         });
     }
 
-    let df_1_dtau = (2.0 + (x - 2.0) * spyres_math::exp(-x)) / (3.0 * x);
-    let df_2_dtau = -x * (2.0 + tau * tau) * e2 / (3.0 * tau * tau);
+    let df_1_dtau = if x == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        (2.0 + (x - 2.0) * spyres_math::exp(-x)) / (3.0 * x)
+    };
+    let df_2_dtau = if tau == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        -x * (2.0 + tau * tau) * e2 / (3.0 * tau * tau)
+    };
 
-    let df_1_dx = -(2.0 - (2.0 + (2.0 - x) * x) * spyres_math::exp(-x)) * tau
-        / (3.0 * x * x);
-    let df_2_dx = -(tau * tau - 2.0) * (e2 + x * de2_dx) / (3.0 * tau);
+    let df_1_dx = if x == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        -(2.0 - (2.0 + (2.0 - x) * x) * spyres_math::exp(-x)) * tau
+            / (3.0 * x * x)
+    };
+    let df_2_dx = if tau == 0.0 {
+        MESA_X86_RUNTIME_NAN
+    } else {
+        -(tau * tau - 2.0) * (e2 + x * de2_dx) / (3.0 * tau)
+    };
 
     let dln_t_dln_t_int = 0.75 * (tau + 2.0 / 3.0) * t4_int / t4;
     let dln_t_dln_tau =

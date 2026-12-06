@@ -467,14 +467,17 @@ fn assert_irr_nan_edge(
     exp_tau_bits: u64,
     msg: &str,
 ) {
+    // MESA 26.4.1 `libatm.a` returns x86_64 SSE2 `divsd 0.0, 0.0` / `inf * 0.0`
+    // negative quiet NaN (`0xFFF8_0000_0000_0000`) for `lnT` and all 4 partials.
+    const MESA_NEG_QNAN_BITS: u64 = 0xFFF8_0000_0000_0000;
     let out = eval_fixed_planet_irr(p, false).expect(msg);
     assert_eq!(out.kap.to_bits(), exp_kap_bits);
     assert_eq!(out.tau.to_bits(), exp_tau_bits);
-    assert!(out.ln_t.is_nan());
-    assert!(out.dln_t_dl.is_nan());
-    assert!(out.dln_t_dln_r.is_nan());
-    assert!(out.dln_t_dln_m.is_nan());
-    assert!(out.dln_t_dln_kap.is_nan());
+    assert_eq!(out.ln_t.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dl.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_r.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_m.to_bits(), MESA_NEG_QNAN_BITS);
+    assert_eq!(out.dln_t_dln_kap.to_bits(), MESA_NEG_QNAN_BITS);
 }
 
 #[test]

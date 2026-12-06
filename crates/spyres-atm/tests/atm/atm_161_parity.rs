@@ -1441,10 +1441,15 @@ fn test_table_and_e2_edge_inputs_match_mesa_26_4_1() {
         Err(AtmError::UnknownId { .. })
     ));
 
-    // Upstream interp_1d/private/interp_1d_misc.f90:278-315 passes NaN
-    // through as (NaN, NaN) and clamps +Inf/-Inf to exterior domain bounds.
+    // Upstream interp_1d/private/interp_1d_misc.f90:278-315 preserves NaN
+    // sign/payload bits and clamps +Inf/-Inf to exterior domain bounds.
     let (e2_nan, de2_nan) = eval_e2(f64::NAN).expect("eval_e2(NaN)");
-    assert!(e2_nan.is_nan() && de2_nan.is_nan());
+    assert_eq!(e2_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(de2_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    let neg_qnan = f64::from_bits(0xFFF8_0000_0000_0000);
+    let (e2_neg_nan, de2_neg_nan) = eval_e2(neg_qnan).expect("eval_e2(-qNaN)");
+    assert_eq!(e2_neg_nan.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(de2_neg_nan.to_bits(), 0xFFF8_0000_0000_0000);
     let (e2_inf, de2_inf) = eval_e2(f64::INFINITY).expect("eval_e2(Inf)");
     let (e2_x30, de2_x30) = eval_e2(30.0).expect("eval_e2(30.0)");
     assert_eq!(e2_inf.to_bits(), e2_x30.to_bits());
