@@ -31,14 +31,15 @@
 //!   optional velocity time-centering.
 
 use spyres_const::{FOUR_PI, LN10, SECYER};
+use spyres_utils::is_bad;
 
 use crate::controls::StarError;
 use crate::hydro::energy::eval_pvsc_cell_ad;
 use crate::hydro::eqns::HenyeySystem;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
-    StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_LNT_00, I_V_00,
-    I_V_M1, I_V_P1,
+    StarAdExt, StarAdOrder1, I_LND_00, I_LNR_00, I_LNT_00, I_V_00, I_V_M1,
+    I_V_P1,
 };
 
 /// Evaluates the pressure time-centering weight $\theta_P \in [0, 1]$ at cell
@@ -60,31 +61,6 @@ pub fn eval_p_theta(model: &StarModel, k: usize) -> f64 {
     }
 }
 
-/// Evaluates cell MLT turbulent pressure
-/// $P_{\mathrm{turb,MLT},k} = \tfrac{1}{3}\,\mathrm{mlt\_pturb\_factor}\,\rho_k v_{\mathrm{conv,old},k}^2$
-/// (`star/private/star_utils.f90`).
-#[must_use]
-#[inline]
-pub fn eval_mlt_pturb_cell_ad(
-    model: &StarModel,
-    k: usize,
-    shift_m1: bool,
-) -> StarAdOrder1 {
-    if model.controls.mlt_pturb_factor <= 0.0 {
-        return StarAdOrder1::ZERO;
-    }
-    let vc_old = model.aux.mlt_vc_old[k];
-    if vc_old <= 0.0 {
-        return StarAdOrder1::ZERO;
-    }
-    let rho_slot = if shift_m1 { I_LND_M1 } else { I_LND_00 };
-    let rho_ad = StarAdOrder1::variable(model.lnd[k], rho_slot).exp();
-    // `star/private/star_utils.f90:3426`:
-    // `s% mlt_Pturb_factor * pow2(s% mlt_vc_old(k))`
-    // `* get_rho_face(s, k) / 3d0`.
-    (model.controls.mlt_pturb_factor * spyres_math::pow2(vc_old) * rho_ad) / 3.0
-}
-
 /// Returns `true` when an explicit outer-boundary momentum equation is active
 /// at `k = 0` (`use_momentum_outer_bc`, `use_zero_pgas_outer_bc`, or
 /// `use_fixed_psurf_outer_bc`).
@@ -102,12 +78,7 @@ pub const fn has_surf_momentum_bc(c: &crate::controls::StarControls) -> bool {
 #[must_use]
 pub fn eval_surf_momentum_bc_pressure_ad(model: &StarModel) -> StarAdOrder1 {
     if model.controls.use_zero_pgas_outer_bc {
-        let t_s0 =
-            spyres_math::exp(
-                model.ln_t_start.first().copied().unwrap_or_else(|| {
-                    model.ln_t.first().copied().unwrap_or(0.0)
-                }),
-            );
+        let t_s0 = spyres_math::exp(model.ln_t_start[0]);
         // `P_bc_ad = Radiation_Pressure(s% T_start(1))`
         // (`star/private/hydro_eqns.f90:761`, `eos/public/eos_lib.f90:91`:
         // `crad*T*T*T*T/3d0`).
@@ -224,7 +195,7 @@ pub fn eval_cell_peos_time_centered_ad(
     } else {
         wrap_peos_00(model, k)
     };
-    let peos_start = model.peos_start.get(k).copied().unwrap_or(model.peos[k]);
+    let peos_start = model.peos_start[k];
     (p_theta * peos_ad + (1.0 - p_theta) * peos_start, p_theta)
 }
 
@@ -339,6 +310,17 @@ pub fn wrap_d_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     StarAdOrder1::from_dlnd_dlnt_m1(model.rho[k - 1], model.rho[k - 1], 0.0)
 }
 
+/// `wrap_d_p1` (`star/private/auto_diff_support.f90:278-286`): zero at the
+/// innermost cell.
+#[must_use]
+#[inline]
+pub fn wrap_d_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k + 1 >= model.nz {
+        return StarAdOrder1::ZERO;
+    }
+    wrap_d_00(model, k + 1).shift_p1()
+}
+
 /// `other_ad = extra_ad - accel_ad + drag + Uq_ad` at face `k`
 /// (`expected_non_HSE_term` in `star/private/hydro_momentum.f90:363-433`).
 /// Artificial viscosity and `RSP2` turbulent pressure enter `Ptot`
@@ -360,8 +342,10 @@ pub fn expected_non_hse_term(model: &StarModel, k: usize) -> StarAdOrder1 {
     // Upstream applies Lagrangian acceleration, drag, and `Uq_ad` only when
     // `v_flag` is active (`hydro_momentum.f90:401-438`).
     if model.controls.v_flag && dt > 0.0 {
-        let ln_t_old_k =
-            model.ln_t_old.get(k).copied().unwrap_or(model.ln_t[k]);
+        // `VarLayout.i_lnt` is always active (`1`) in `SPYRES`, so the
+        // `i_lnT == 0` branch is unreachable; read `ln_t_old` without
+        // fallback (`hydro_momentum.f90:402-408`, `#720`).
+        let ln_t_old_k = model.ln_t_old[k];
         let local_v_flag =
             ln_t_old_k / LN10 >= model.controls.velocity_logt_lower_bound;
         let (accel, d_accel_dv) = if local_v_flag {
@@ -425,11 +409,26 @@ pub fn calc_ptot_ad_tw(
     peos_ad + pvsc_ad + ptrb_ad
 }
 
-/// Hydrostatic / hydrodynamic momentum equation at face `k` (`do1_momentum_eqn`
-/// in `star/private/hydro_momentum.f90:79-436`).
-pub fn do1_momentum_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+/// Fallible variant of [`do1_momentum_eqn`] checking `ln_t_old` bounds (`#720`)
+/// and non-finite residuals (`star/private/hydro_momentum.f90:156-160`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `v_flag` is enabled and `ln_t_old`
+/// lacks face `k`, or [`StarError::MicrophysicsError`] when the residual is
+/// non-finite (`is_bad`).
+pub fn try_do1_momentum_eqn(
+    model: &StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
     if k == 0 && !has_surf_momentum_bc(&model.controls) {
-        return;
+        return Ok(());
+    }
+    if model.controls.v_flag && model.dt > 0.0 && k >= model.ln_t_old.len() {
+        return Err(StarError::InvalidInput(format!(
+            "do1_momentum_eqn at face {k}: ln_t_old has len {} (hydro_momentum.f90:405)",
+            model.ln_t_old.len()
+        )));
     }
     // `get1_momentum_eqn` (`star/private/hydro_momentum.f90:62-118`).
     let dm_face = eval_face_dm_bar(model, k);
@@ -485,6 +484,12 @@ pub fn do1_momentum_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
         other_dm_div_a_ad + grav_dm_div_a_ad - dptot_ad - d_mlt_pturb_ad
             + rti_terms_dm_div_a_ad;
     let resid = resid1_ad * iptotavg_ad;
+    if is_bad(resid.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "get1_momentum_eqn at face {k}: non-finite residual ({}) (hydro_momentum.f90:156-160)",
+            resid.val
+        )));
+    }
 
     let i_equ = model.layout.i_dv_dt;
     sys.save_eqn_residual(&model.layout, k, i_equ, &resid);
@@ -532,6 +537,13 @@ pub fn do1_momentum_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
             }
         }
     }
+    Ok(())
+}
+
+/// Hydrostatic / hydrodynamic momentum equation at face `k` (`do1_momentum_eqn`
+/// in `star/private/hydro_momentum.f90:79-436`).
+pub fn do1_momentum_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+    try_do1_momentum_eqn(model, k, sys).expect("do1_momentum_eqn");
 }
 
 /// Optional kinematic radius-velocity equation for face `k` (`do1_radius_eqn`
@@ -565,48 +577,52 @@ pub fn do1_radius_eqn(
                 < SECYER
                     * model.controls.max_dt_yrs_for_velocity_logt_lower_bound);
 
-    let resid = if force_zero_v {
-        // `resid_ad = v00/s% csound_start(k)` (`hydro_momentum.f90:565-574`),
-        // checking `u_flag` before `v_flag`.
+    if force_zero_v {
+        // `hydro_momentum.f90:565-575` calls `save_eqn_residual_info` and
+        // returns before `s% equ(i_dlnR_dt, k) = resid_ad%val` (`:589`), leaving
+        // `equ` zeroed while storing `lblk`/`dblk`/`ublk` (`star_utils.f90:1603-1713`,
+        // upstream bug tracked in `#1258`).
         let vel_curr = if model.controls.u_flag {
             model.u[k]
         } else {
             model.v[k]
         };
         let v00 = StarAdOrder1::variable(vel_curr, I_V_00);
-        v00 / model.aux.csound_start[k]
-    } else {
-        let vel_tc = model.controls.using_velocity_time_centering;
-        // `wrap_opt_time_center_v_00` (`star/private/auto_diff_support.f90:1090-1101,1171-1185`).
-        let v_ad = if model.controls.v_flag {
-            let mut v_tc = if model.controls.u_flag {
-                model.aux.u_face_ad[k]
-            } else {
-                StarAdOrder1::variable(model.v[k], I_V_00)
-            };
-            if vel_tc {
-                v_tc = 0.5 * (v_tc + model.v_start[k]);
-            }
-            v_tc
+        let resid = v00 / model.aux.csound_start[k];
+        sys.save_eqn_partials(&model.layout, k, i_dlnr_dt, &resid);
+        return Ok(());
+    }
+
+    let vel_tc = model.controls.using_velocity_time_centering;
+    // `wrap_opt_time_center_v_00` (`star/private/auto_diff_support.f90:1090-1101,1171-1185`).
+    let v_ad = if model.controls.v_flag {
+        let mut v_tc = if model.controls.u_flag {
+            model.aux.u_face_ad[k]
         } else {
-            let mut v_tc = model.aux.u_face_ad[k];
-            if vel_tc {
-                v_tc = 0.5 * (v_tc + model.aux.u_face_start[k]);
-            }
-            v_tc
+            StarAdOrder1::variable(model.v[k], I_V_00)
         };
-        // `dxh_lnR = wrap_dxh_lnR(s,k)` carries the Newton change of `lnR`
-        // before `edit_lnR` (`auto_diff_support.f90:977-984`), and
-        // `dr_div_r0_actual = expm1(dxh_lnR)`
-        // (`star/private/hydro_momentum.f90:582-583`).
-        let dxh_lnr = StarAdOrder1::variable(model.aux.dxh_lnr[k], I_LNR_00);
-        let dr_div_r0_actual = dxh_lnr.expm1();
-        // `dr_div_r0_expected = v00*s% dt/s% r_start(k)` (`:585-586`), with
-        // `r_start = exp(lnR_start)` as `set_rv_info` sets `r`.
-        let r_start = spyres_math::exp(model.ln_r_start[k]);
-        let dr_div_r0_expected = v_ad * model.dt / r_start;
-        dr_div_r0_expected - dr_div_r0_actual
+        if vel_tc {
+            v_tc = 0.5 * (v_tc + model.v_start[k]);
+        }
+        v_tc
+    } else {
+        let mut v_tc = model.aux.u_face_ad[k];
+        if vel_tc {
+            v_tc = 0.5 * (v_tc + model.aux.u_face_start[k]);
+        }
+        v_tc
     };
+    // `dxh_lnR = wrap_dxh_lnR(s,k)` carries the Newton change of `lnR`
+    // before `edit_lnR` (`auto_diff_support.f90:977-984`), and
+    // `dr_div_r0_actual = expm1(dxh_lnR)`
+    // (`star/private/hydro_momentum.f90:582-583`).
+    let dxh_lnr = StarAdOrder1::variable(model.aux.dxh_lnr[k], I_LNR_00);
+    let dr_div_r0_actual = dxh_lnr.expm1();
+    // `dr_div_r0_expected = v00*s% dt/s% r_start(k)` (`:585-586`), with
+    // `r_start = exp(lnR_start)` as `set_rv_info` sets `r`.
+    let r_start = spyres_math::exp(model.ln_r_start[k]);
+    let dr_div_r0_expected = v_ad * model.dt / r_start;
+    let resid = dr_div_r0_expected - dr_div_r0_actual;
     sys.save_eqn_residual(&model.layout, k, i_dlnr_dt, &resid);
     Ok(())
 }

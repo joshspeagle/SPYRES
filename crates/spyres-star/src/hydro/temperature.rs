@@ -21,8 +21,11 @@
 //!   (`set_RSP_Lsurf_BC`, `hydro_eqns.f90:961-983`)** when
 //!   `use_rsp_l_eqn_outer_bc` is enabled.
 
-use spyres_const::{MixingType, CLIGHT, CRAD, FOUR_PI, LN10, L_SUN};
+use spyres_autodiff::f_max_mesa;
+use spyres_const::{MixingType, CLIGHT, CRAD, FOUR_PI, LN10};
+use spyres_utils::is_bad;
 
+use crate::controls::StarError;
 use crate::hydro::eqns::HenyeySystem;
 use crate::hydro::momentum::{
     expected_hse_grav_and_area, get_area_info_opt_time_center, wrap_peos_00,
@@ -33,11 +36,43 @@ use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LNR_00, I_LNT_00, I_LNT_M1, I_L_00,
 };
 
+/// Evaluates `gfortran`'s `maxval(s% L_start(1:s% nz))` lowering
+/// (`hydro_temperature.o:0x15e3-0x1655, 0x1f39`): scans for the first element
+/// satisfying `v >= -inf` (skipping leading `NaN`s via `comisd -inf, v; jb`)
+/// or returns `NaN` if all elements are `NaN`, then folds the tail with
+/// `maxsd %xmm0(=acc), %xmm1(=elem)` (`f_max_mesa(elem, acc)`).
+#[must_use]
+fn maxval_mesa_f64(vals: &[f64]) -> f64 {
+    let Some(first_idx) = vals.iter().position(|&v| v >= f64::NEG_INFINITY)
+    else {
+        return f64::NAN;
+    };
+    let mut acc = vals[first_idx];
+    for &v in &vals[first_idx + 1..] {
+        acc = f_max_mesa(v, acc);
+    }
+    acc
+}
+
 /// Evaluates the RSP outer Stefan-Boltzmann luminosity boundary condition at
 /// `k = 0` (`set_RSP_Lsurf_BC` in `star/private/hydro_temperature.f90:318-388`).
-pub fn set_rsp_lsurf_bc(model: &StarModel, sys: &mut HenyeySystem) {
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `lum_start` is shorter than `nz` or
+/// [`StarError::MicrophysicsError`] when the residual is non-finite.
+pub fn try_set_rsp_lsurf_bc(
+    model: &StarModel,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
     if model.nz == 0 {
-        return;
+        return Ok(());
+    }
+    if model.lum_start.len() < model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "set_RSP_Lsurf_BC: lum_start len {} < nz {}",
+            model.lum_start.len(),
+            model.nz
+        )));
     }
     let (area_ad, _) = get_area_info_opt_time_center(model, 0);
     let lum_0 = StarAdOrder1::variable(model.lum[0], I_L_00);
@@ -49,57 +84,61 @@ pub fn set_rsp_lsurf_bc(model: &StarModel, sys: &mut HenyeySystem) {
         * CLIGHT
         * (CRAD * t_0.pow4());
     let resid_ad = lum_0 - rhs_ad;
-    let max_l_start = model
-        .lum_start
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let scale = if max_l_start > 0.0 && max_l_start.is_finite() {
-        max_l_start
-    } else {
-        L_SUN
-    };
+    // `scale = maxval(s% L_start(1:s% nz))` (`hydro_temperature.o:0x15e3-0x1655`,
+    // `DECISIONS #108`).
+    let scale = maxval_mesa_f64(&model.lum_start[..model.nz]);
     let resid = resid_ad / scale;
     sys.save_eqn_residual(&model.layout, 0, model.layout.i_equ_l, &resid);
+    if is_bad(resid.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "set_RSP_Lsurf_BC: bad residual ({}) (hydro_temperature.f90:379-382)",
+            resid.val
+        )));
+    }
+    Ok(())
+}
+
+/// Evaluates the RSP outer Stefan-Boltzmann luminosity boundary condition at
+/// `k = 0` (`set_RSP_Lsurf_BC` in `star/private/hydro_temperature.f90:318-388`).
+pub fn set_rsp_lsurf_bc(model: &StarModel, sys: &mut HenyeySystem) {
+    try_set_rsp_lsurf_bc(model, sys).expect("set_rsp_lsurf_bc");
 }
 
 /// Evaluates the direct $\nabla_T$ temperature equation at interior face `k >= 1`
 /// (`do1_gradT_eqn` in `star/private/hydro_temperature.f90:158-204`).
-fn do1_gradt_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+fn try_do1_gradt_eqn(
+    model: &StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
     let lnt_00 = StarAdOrder1::variable(model.ln_t[k], I_LNT_00);
     let lnt_m1 = StarAdOrder1::variable(model.ln_t[k - 1], I_LNT_M1);
     let dln_t = lnt_m1 - lnt_00;
     let dln_p = model.ln_peos_ad[k - 1].shift_m1() - model.ln_peos_ad[k];
 
     let resid = model.gradt_ad[k] * dln_p - dln_t;
+    if is_bad(resid.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "do1_gradT_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:186-190)",
+            resid.val
+        )));
+    }
     sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
+    Ok(())
 }
 
 /// Evaluates the radiation-pressure gradient temperature equation with optional
 /// Levermore & Pomraning (1981) flux limiting at interior face `k >= 1`
 /// (`do1_alt_dlnT_dm_eqn` in `star/private/hydro_temperature.f90:37-155`).
-fn do1_alt_dlnt_dm_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
-    let e_start = model
-        .energy_start
-        .get(k)
-        .copied()
-        .unwrap_or(model.energy[k]);
-    let rho_start = model
-        .lnd_start
-        .get(k)
-        .copied()
-        .map_or_else(|| model.rho[k], spyres_math::exp);
-    let raw_scale = e_start * rho_start;
-    let scale = if raw_scale != 0.0 && raw_scale.is_finite() {
-        raw_scale
-    } else {
-        1.0e-30
-    };
-    let dm_bar = if model.dm_bar[k] == 0.0 {
-        1.0e-30
-    } else {
-        model.dm_bar[k]
-    };
+fn try_do1_alt_dlnt_dm_eqn(
+    model: &StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    let e_start = model.energy_start[k];
+    let rho_start = spyres_math::exp(model.lnd_start[k]);
+    let scale = e_start * rho_start;
+    let dm_bar = model.dm_bar[k];
 
     let lum_k = StarAdOrder1::variable(model.lum[k], I_L_00);
     let r_k = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
@@ -112,7 +151,6 @@ fn do1_alt_dlnt_dm_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
         && model.gradr[k] > 0.0
         && (model.gradr[k] - model.gradt[k]).abs()
             > model.gradr[k].abs() * 1.0e-5
-        && model.gradr_ad[k].val != 0.0
     {
         lum_k * model.gradt_ad[k] / model.gradr_ad[k]
     } else {
@@ -147,37 +185,46 @@ fn do1_alt_dlnt_dm_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
     }
 
     let resid = (d_p_rad_expected - d_p_rad_actual) / scale;
+    if is_bad(resid.val) && model.controls.stop_for_bad_nums {
+        return Err(StarError::MicrophysicsError(format!(
+            "do1_alt_dlnT_dm_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:133-138)",
+            resid.val
+        )));
+    }
     sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
+    Ok(())
 }
 
-/// Interior temperature transport equation at face `k`
-/// (`do1_temperature_eqn`, `do1_dlnT_dm_eqn`, `do1_gradT_eqn`, and
-/// `do1_alt_dlnT_dm_eqn` in `star/private/hydro_temperature.f90:36-310`).
-pub fn do1_temperature_eqn(
+/// Fallible variant of [`do1_temperature_eqn`] returning [`StarError`] on
+/// non-finite residuals or `dlnPdm_qhse` (`hydro_temperature.f90:186,294,446`).
+///
+/// # Errors
+/// Returns [`StarError`] when `set_RSP_Lsurf_BC`, `do1_gradT_eqn`,
+/// `do1_alt_dlnT_dm_eqn`, `eval_dlnPdm_qhse`, or `do1_dlnT_dm_eqn` encounters a
+/// non-finite residual or invalid `lum_start`.
+pub fn try_do1_temperature_eqn(
     model: &StarModel,
     k: usize,
     sys: &mut HenyeySystem,
-) {
+) -> Result<(), StarError> {
     if k == 0 {
         if model.controls.use_rsp_l_eqn_outer_bc {
-            set_rsp_lsurf_bc(model, sys);
+            try_set_rsp_lsurf_bc(model, sys)?;
         }
-        return;
+        return Ok(());
     }
     if model
         .controls
         .use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn
     {
-        do1_gradt_eqn(model, k, sys);
-        return;
+        return try_do1_gradt_eqn(model, k, sys);
     }
     if model.controls.use_dprad_dm_form_of_t_gradient_eqn {
-        do1_alt_dlnt_dm_eqn(model, k, sys);
-        return;
+        return try_do1_alt_dlnt_dm_eqn(model, k, sys);
     }
 
     // `do1_dlnT_dm_eqn` (`star/private/hydro_temperature.f90:277-296`).
-    let (dlnp_dm, _p_point) = eval_dlnpdm_qhse(model, k);
+    let (dlnp_dm, _p_point) = eval_dlnpdm_qhse(model, k)?;
 
     let grad_t = model.gradt_ad[k];
     let dln_t_dm = dlnp_dm * grad_t;
@@ -192,7 +239,25 @@ pub fn do1_temperature_eqn(
     let delm = (model.dm[k] + model.dm[k - 1]) / 2.0;
 
     let resid = delm * dln_t_dm - ln_t_diff;
+    if is_bad(resid.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "do1_dlnT_dm_eqn at face {k}: bad residual ({}) (hydro_temperature.f90:294-298)",
+            resid.val
+        )));
+    }
     sys.save_eqn_residual(&model.layout, k, model.layout.i_equ_l, &resid);
+    Ok(())
+}
+
+/// Interior temperature transport equation at face `k`
+/// (`do1_temperature_eqn`, `do1_dlnT_dm_eqn`, `do1_gradT_eqn`, and
+/// `do1_alt_dlnT_dm_eqn` in `star/private/hydro_temperature.f90:36-310`).
+pub fn do1_temperature_eqn(
+    model: &StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) {
+    try_do1_temperature_eqn(model, k, sys).expect("do1_temperature_eqn");
 }
 
 /// `eval_dlnPdm_qhse` (`star/private/hydro_temperature.f90:391-458`) at
@@ -205,7 +270,7 @@ pub fn do1_temperature_eqn(
 fn eval_dlnpdm_qhse(
     model: &StarModel,
     k: usize,
-) -> (StarAdOrder1, StarAdOrder1) {
+) -> Result<(StarAdOrder1, StarAdOrder1), StarError> {
     let (grav, area) = expected_hse_grav_and_area(model, k);
     let using_tc = model.controls.using_velocity_time_centering;
 
@@ -219,6 +284,12 @@ fn eval_dlnpdm_qhse(
     }
     let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
     let p_point = alfa * p00 + (1.0 - alfa) * pm1;
-
-    (grav / (area * p_point), p_point)
+    let dlnp_dm = grav / (area * p_point);
+    if is_bad(dlnp_dm.val) {
+        return Err(StarError::MicrophysicsError(format!(
+            "eval_dlnPdm_qhse at face {k}: non-finite dlnPdm ({}) (hydro_temperature.f90:446-459)",
+            dlnp_dm.val
+        )));
+    }
+    Ok((dlnp_dm, p_point))
 }

@@ -79,12 +79,18 @@ pub fn eval1_a_times_v_face_v_flag_ad(
     let vc_f = if model.controls.v_flag {
         let v_f = StarAdOrder1::variable(model.v[f_idx], I_V_00);
         if vel_tc {
-            let vs_f =
-                model.v_start.get(f_idx).copied().unwrap_or(model.v[f_idx]);
-            (v_f + vs_f) * 0.5
+            (v_f + model.v_start[f_idx]) * 0.5
         } else {
             v_f
         }
+    } else if model.controls.u_flag {
+        // `u_face_ad` with optional velocity time-centering
+        // (`star/private/hydro_energy.f90:807-810`).
+        let mut u_face = model.aux.u_face_ad[f_idx];
+        if vel_tc {
+            u_face = 0.5 * (u_face + model.aux.u_face_start[f_idx]);
+        }
+        u_face
     } else {
         // `u_face_ad%val = (s% r(k) - s% r_start(k))/s% dt` with
         // `d1Array(i_lnR_00) = s% r(k)/s% dt`, both halved first when time
@@ -128,7 +134,7 @@ pub fn eval1_work_v_flag_ad(
 ) -> (StarAdOrder1, Vec<f64>, Vec<f64>) {
     let sp = model.species;
     if f_idx >= model.nz {
-        let p_in = model.peos_start.last().copied().unwrap_or(0.0);
+        let p_in = model.peos_start[model.nz - 1];
         // `star/private/hydro_energy.f90:643`:
         // `pi4*pow2(s% r_center)*s% Peos_start(nz)*s% v_center`.
         let work_center =
@@ -157,11 +163,7 @@ pub fn eval1_work_v_flag_ad(
     let peos_ad = if skip_peos {
         StarAdOrder1::ZERO
     } else {
-        let p_s_l = model
-            .peos_start
-            .get(f_idx)
-            .copied()
-            .unwrap_or(model.peos[f_idx]);
+        let p_s_l = model.peos_start[f_idx];
         // `PL_ad = P_theta*wrap_Peos_00(s,k) + (1d0-P_theta)*s% Peos_start(k)`
         // and `PR_ad` with `wrap_Peos_m1` (`star/private/hydro_energy.f90:685-691`):
         // value `Peos`, partials `Peos*chi*_for_partials`.
@@ -169,11 +171,7 @@ pub fn eval1_work_v_flag_ad(
             * p_theta
             + p_s_l * (1.0 - p_theta);
         let pr_ad = if f_idx > 0 {
-            let p_s_r = model
-                .peos_start
-                .get(f_idx - 1)
-                .copied()
-                .unwrap_or(model.peos[f_idx - 1]);
+            let p_s_r = model.peos_start[f_idx - 1];
             crate::hydro::momentum::wrap_peos_m1(model, f_idx) * p_theta
                 + p_s_r * (1.0 - p_theta)
         } else {
@@ -363,17 +361,18 @@ pub(crate) fn eval_simple_pdv_p_tot_ad(
 /// applies (`:3392-3394`) it is blended with the start-of-step value
 /// `mlt_Pturb_factor*pow2(mlt_vc_old(k))*(rho_start(k-1) + rho_start(k))/6`
 /// using `alfa = P_theta_for_velocity_time_centering`.
-fn eval_simple_pdv_mlt_pturb_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
+#[must_use]
+pub fn eval_simple_pdv_mlt_pturb_ad(
+    model: &StarModel,
+    k: usize,
+) -> StarAdOrder1 {
     let vc_old = model.aux.mlt_vc_old[k];
-    if vc_old <= 0.0 {
-        return StarAdOrder1::ZERO;
-    }
     let (alfa_f, beta_f) = model.get_face_weights(k);
     let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
     let rho_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
-    let rho_face = rho_00 * alfa_f + rho_m1 * beta_f;
+    let rho_face = alfa_f * rho_00 + beta_f * rho_m1;
     let coef = model.controls.mlt_pturb_factor * spyres_math::pow2(vc_old);
-    let mlt_pturb = (rho_face * coef) / 3.0;
+    let mlt_pturb = (coef * rho_face) / 3.0;
     let alfa = crate::hydro::momentum::eval_p_theta(model, k);
     let time_center = model.controls.using_velocity_time_centering
         && model.controls.include_p_in_velocity_time_centering

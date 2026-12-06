@@ -2195,6 +2195,69 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-star/tests/hydro_solver/hydro_parity_oracles.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv MESA 26.4.1 libstar.a IEEE-754 hex oracles for hydro equations, Riemann, eps_grav, TDC viscosity, and RTI (#1247)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/hydro_eqns_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/eps_grav.f90::do_lnS_eps_grav",
+  "star/private/eps_grav.f90::do_std_eps_grav",
+  "star/private/eps_grav.f90::eval1_eps_grav_and_partials",
+  "star/private/eps_grav.f90::eval_eps_grav_and_partials",
+  "star/private/eps_grav.f90::eval_eps_grav_composition",
+  "star/private/eps_grav.f90::zero_eps_grav_and_partials",
+  "star/private/hydro_alpha_rti_eqns.f90::do1_dalpha_RTI_dt_eqn",
+  "star/private/hydro_chem_eqns.f90::do1_chem_eqns",
+  "star/private/hydro_chem_eqns.f90::do_chem_eqns",
+  "star/private/hydro_energy.f90::do1_energy_eqn",
+  "star/private/hydro_energy.f90::get1_energy_eqn::init",
+  "star/private/hydro_energy.f90::get1_energy_eqn::setup_RTI_diffusion",
+  "star/private/hydro_energy.f90::get1_energy_eqn::setup_dL_dm",
+  "star/private/hydro_energy.f90::get1_energy_eqn::setup_d_turbulent_energy_dt",
+  "star/private/hydro_energy.f90::get1_energy_eqn::setup_de_dt_and_friends",
+  "star/private/hydro_energy.f90::get1_energy_eqn::setup_eps_grav",
+  "star/private/hydro_energy.f90::get1_energy_eqn::unpack_res18",
+  "star/private/hydro_eqns.f90::PT_eqns_surf",
+  "star/private/hydro_eqns.f90::PT_eqns_surf::get_PT_bc_ad",
+  "star/private/hydro_eqns.f90::PT_eqns_surf::set_Psurf_BC",
+  "star/private/hydro_eqns.f90::PT_eqns_surf::set_Tsurf_BC",
+  "star/private/hydro_eqns.f90::do1_density_eqn",
+  "star/private/hydro_eqns.f90::eval_equ_for_solver",
+  "star/private/hydro_momentum.f90::do1_radius_eqn",
+  "star/private/hydro_momentum.f90::expected_non_HSE_term",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::init",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_HSE",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_RTI_terms",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_d_mlt_Pturb",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_non_HSE",
+  "star/private/hydro_momentum.f90::get1_momentum_eqn::unpack_res18",
+  "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_diffusion_source",
+  "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_gravity_source",
+  "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_momentum_flux",
+  "star/private/hydro_riemann.f90::do1_uface_and_Pface",
+  "star/private/hydro_riemann.f90::do_uface_and_Pface",
+  "star/private/hydro_riemann.f90::get_G",
+  "star/private/hydro_temperature.f90::do1_dlnT_dm_eqn",
+  "star/private/hydro_temperature.f90::do1_gradT_eqn",
+  "star/private/hydro_temperature.f90::eval_dlnPdm_qhse",
+  "star/private/hydro_temperature.f90::set_RSP_Lsurf_BC",
+  "star/private/mix_info.f90::set_RTI_mixing_info",
+  "star/private/mix_info.f90::set_dPdr_dRhodr_info",
+  "star/private/solver_support.f90::set_xscale_info",
+  "star/private/star_utils.f90::calc_Ptot_ad_tw",
+  "star/private/star_utils.f90::set_energy_eqn_scal",
+  "star/private/tdc_hydro.f90::compute_tdc_Eq_div_w_face",
+  "star/private/tdc_hydro.f90::compute_tdc_Uq_dm_cell",
+  "star/private/tdc_hydro.f90::compute_tdc_Uq_face",
+]
+
+[[tests]]
 path = "crates/spyres-star/tests/hydro_solver/hydro_riem_152.rs"
 language = "rust"
 module = "star"
