@@ -40,8 +40,11 @@ fn solar_zams_controls() -> StarControls {
     }
 }
 
+// Internal `#146` regression snapshot locking SPYRES's Brassard et al. (1991)
+// finite-difference EOS Brunt $B$ calculation and qualitative $\nabla_\mu$
+// regime behavior; this is NOT an external MESA oracle.
 #[test]
-fn test_brunt_b_brassard_eos_finite_difference() {
+fn regression_snapshot_brunt_b_brassard_eos_finite_difference() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
@@ -119,7 +122,7 @@ fn test_brunt_b_brassard_eos_finite_difference() {
     };
 
     // #146 qualitative sanity estimate for fully ionized / radiation-significant
-    // grad_mu regimes (not an exact upstream oracle).
+    // grad_mu regimes (internal regression snapshot, not an external oracle).
     let gradmux_approx = |m: &crate::StarModel, k: usize| {
         let chi_t_f = m.get_face_value(&m.chi_t, k);
         let chi_rho_f = m.get_face_value(&m.chi_rho, k);
@@ -128,18 +131,16 @@ fn test_brunt_b_brassard_eos_finite_difference() {
         (chi_rho_f / chi_t_f) * (dln_mu / dlnp)
     };
 
-    // 1. Upstream Brassard et al. (1991) MHM finite-difference EOS form
-    //    must match direct `eos_dt_get` finite differencing (`brunt.f90:282-312`)
-    //    to 0 ULP and leave `brunt_n2_composition_term` untouched (`#685`).
+    // Internal `#146` snapshot check (not an external MESA oracle).
     let sentinel = 1.23456789;
     model.aux.brunt_n2_composition_term[k_test] = sentinel;
     do_brunt_b(&mut model).expect("do_brunt_b Brassard");
     let b_brassard = model.aux.mixing.unsmoothed_brunt_b[k_test];
-    let b_oracle = expected_brunt_b_mhm(&model, k_test);
+    let b_snapshot = expected_brunt_b_mhm(&model, k_test);
     assert_eq!(
         b_brassard.to_bits(),
-        b_oracle.to_bits(),
-        "unsmoothed_brunt_b must match brunt.f90:282-312 EOS oracle to 0 ULP"
+        b_snapshot.to_bits(),
+        "unsmoothed_brunt_b must match internal #146 finite-difference snapshot"
     );
     assert!(
         b_brassard > 0.0 && model.brunt_b[k_test] > 0.0,
@@ -173,11 +174,11 @@ fn test_brunt_b_brassard_eos_finite_difference() {
     crate::micro::micro::do_eos(&mut model).expect("do_eos high-T");
     do_brunt_b(&mut model).expect("do_brunt_b Brassard high-T");
     let b_mhm_rad = model.aux.mixing.unsmoothed_brunt_b[k_test];
-    let b_oracle_rad = expected_brunt_b_mhm(&model, k_test);
+    let b_snapshot_rad = expected_brunt_b_mhm(&model, k_test);
     assert_eq!(
         b_mhm_rad.to_bits(),
-        b_oracle_rad.to_bits(),
-        "high-T unsmoothed_brunt_b must match brunt.f90:282-312 EOS oracle to 0 ULP"
+        b_snapshot_rad.to_bits(),
+        "high-T unsmoothed_brunt_b must match internal #146 finite-difference snapshot"
     );
     let b_gradmu_rad = gradmux_approx(&model, k_test);
     let rel_diff_rad =
@@ -752,8 +753,11 @@ fn test_627_630_719_688_micro_face_values_tau_checks_and_basic_vars() {
     );
 }
 
+// Internal `#146` regression snapshot verifying SPYRES's `eval_superad_reduction`
+// uses `beta_ad.powf(0.5)` (distinct by 1 ULP from `sqrt` at `beta = 0.0274`)
+// and preserves `I_LND_00` derivatives; this is NOT an external MESA oracle.
 #[test]
-fn test_888_eval_superad_reduction_uses_powf_half_and_preserves_ad() {
+fn regression_snapshot_888_eval_superad_reduction_uses_powf_half() {
     use crate::state::star_ad::StarAdOrder1;
 
     let mut model =
@@ -908,5 +912,29 @@ fn test_634_rsp2_set_hydro_vars_runs_set_mixing_info_before_set_rsp2_vars() {
     assert_eq!(
         model.aux.mixing.gradt_sub_grada[k_conv].to_bits(),
         0.271828_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_get_face_weights_zero_denom_produces_ieee_nan_without_fallback() {
+    let mut model = crate::StarModel::new(
+        2,
+        vec![2, 7],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.dq = vec![0.0, 0.0];
+    let (alfa, beta) = model.get_face_weights(1);
+    assert!(alfa.is_nan(), "expected NaN alfa for dq_m1 + dq_00 == 0.0");
+    assert!(beta.is_nan(), "expected NaN beta for dq_m1 + dq_00 == 0.0");
+    let expected_alfa = model.dq[0] / (model.dq[0] + model.dq[1]);
+    let expected_beta = 1.0 - expected_alfa;
+    assert_eq!(alfa.to_bits(), expected_alfa.to_bits());
+    assert_eq!(beta.to_bits(), expected_beta.to_bits());
+
+    let face_val = model.face_value_alfa_beta(&[10.0, 20.0], 1);
+    assert!(
+        face_val.is_nan(),
+        "face_value_alfa_beta must propagate IEEE NaN rather than falling back to 0.5"
     );
 }
