@@ -9,3 +9,4 @@ mod g4_zlapack_vectors;
 mod g5_eig_vectors;
 mod g5_gyre_in_mesa;
 mod gyre_core_170;
+mod scale_oracle;

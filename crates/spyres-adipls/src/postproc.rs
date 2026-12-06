@@ -19,8 +19,8 @@ use spyres_math::intrinsic_pow;
 
 use crate::error::AdiplsError;
 use crate::gensr::{
-    aramax, derive, derivk, lir, notwin, notwni, vinta, vintk, DerivkCache,
-    LirState, VintkCache,
+    aramax, derive, derivk, lir, notwin, notwni, vinta_checked, vintk,
+    DerivkCache, LirState, VintkCache,
 };
 use crate::model::AmdlAa;
 use crate::output::{AdiModeStore, Csummm, ObsSt};
@@ -106,8 +106,10 @@ pub struct KinerOutput {
 /// `ynorm`, matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0` or input slices are
-/// too short, or propagates [`AdiplsError::UnsetAmdlRow`] /
+/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
+/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
+/// a `vinta` early exit or `lir` `-1` return (`#1191`, `DECISIONS #43`), or
+/// propagates [`AdiplsError::UnsetAmdlRow`] /
 /// [`AdiplsError::InvalidAmdlIndex`] from `aa`.
 #[allow(clippy::too_many_arguments)]
 pub fn kiner(
@@ -129,8 +131,10 @@ pub fn kiner(
 /// matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0` or input slices are
-/// too short, or propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
+/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
+/// a `vinta` early exit or `lir` `-1` return (`#1191`, `DECISIONS #43`), or
+/// propagates [`AdiplsError`] from `aa`.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn kiner_with_observer(
     x: &[f64],
@@ -162,6 +166,72 @@ pub fn kiner_with_observer(
 
     let mut wrk1 = vec![0.0_f64; nn];
     let mut wrk2 = vec![0.0_f64; nn];
+    let (elli, mut y1) = compute_kiner_integrand(
+        x, y, aa, el, iy, nn, iplneq, eprufl, &mut wrk1,
+    )?;
+
+    if !vinta_checked(x, &wrk1, &mut wrk2, nn, 1, 1) {
+        // `kiner.n.d.f:19, 68, 83`, `vinta.d.f:51-52, 66, 96` (`#1191`,
+        // `DECISIONS #43`): `vinta` exits early without setting `wrk(2, nn)`,
+        // so upstream reads stale `common/worksp/` memory.
+        return Err(AdiplsError::InvalidModel {
+            message: format!(
+                "kiner vinta early exit on non-monotonic or degenerate grid \
+                 (nn={nn}, x[0]={}, x[nn-1]={}) leaves wrk(2, nn) unset \
+                 (#1191, DECISIONS #43)",
+                x[0],
+                x[nn - 1],
+            ),
+        });
+    }
+
+    let ynorm = if iekinr == 1 {
+        let mut yi = [0.0_f64; 2];
+        let mut lir_state = LirState::default();
+        let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, &mut lir_state);
+        if inter < 0 {
+            // `kiner.n.d.f:25, 76-82`, `lir.d.f:51, 60, 68, 101-102` (`#1191`,
+            // `DECISIONS #43`): `lir` returns `-1` without setting `yi(1:2)`,
+            // so upstream reads unset/stale `SAVE` `.bss` memory.
+            return Err(AdiplsError::InvalidModel {
+                message: format!(
+                    "kiner iekinr=1 with lir inter={inter} \
+                     (nn={nn}, x[0]={}, x[nn-1]={}) leaves SAVE yi unset \
+                     (#1191, DECISIONS #43)",
+                    x[0],
+                    x[nn - 1],
+                ),
+            });
+        }
+        if el <= sp_radial_eps() {
+            yi[0] * yi[0]
+        } else {
+            yi[0] * yi[0] + (elli * yi[1]) * yi[1]
+        }
+    } else {
+        if y1 == 0.0_f64 {
+            y1 = 1.0_f64;
+        }
+        y1 * y1
+    };
+
+    let ekin = wrk2[nn - 1] / (PI4 * ynorm);
+    observer.on_tap(AdiplsTapEvent::Kiner { el, ynorm, ekin });
+    Ok(KinerOutput { ynorm, ekin })
+}
+
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+fn compute_kiner_integrand(
+    x: &[f64],
+    y: &[f64],
+    aa: &AmdlAa,
+    el: f64,
+    iy: usize,
+    nn: usize,
+    iplneq: i32,
+    eprufl: f64,
+    wrk1: &mut [f64],
+) -> Result<(f64, f64), AdiplsError> {
     let mut y1 = 0.0_f64;
     let mut elli = 0.0_f64;
 
@@ -210,27 +280,7 @@ pub fn kiner_with_observer(
         }
     }
 
-    vinta(x, &wrk1, &mut wrk2, nn, 1, 1);
-
-    let ynorm = if iekinr == 1 {
-        let mut yi = [0.0_f64; 2];
-        let mut lir_state = LirState::default();
-        let _ = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, &mut lir_state);
-        if el <= sp_radial_eps() {
-            yi[0] * yi[0]
-        } else {
-            yi[0] * yi[0] + (elli * yi[1]) * yi[1]
-        }
-    } else {
-        if y1 == 0.0_f64 {
-            y1 = 1.0_f64;
-        }
-        y1 * y1
-    };
-
-    let ekin = wrk2[nn - 1] / (PI4 * ynorm);
-    observer.on_tap(AdiplsTapEvent::Kiner { el, ynorm, ekin });
-    Ok(KinerOutput { ynorm, ekin })
+    Ok((elli, y1))
 }
 
 /// Compute variational squared dimensionless frequency `sigv`, matching

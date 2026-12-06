@@ -85,6 +85,15 @@ pub fn get1_eosdt_for_x(
     };
     let xs = &xz.xs_for_z[iz_1based - 1];
     let num_xs = xs.len();
+    if num_xs == 0 || xs[0] != 0.0 {
+        return Err(EosError::InvalidState {
+            context: "get1_eosdt_for_x",
+            detail: format!(
+                "invalid Xs_for_Z grid for iz={iz_1based}: num_xs={num_xs}, xs[0]={}",
+                xs.first().copied().unwrap_or(f64::NAN)
+            ),
+        });
+    }
 
     if x < tiny || num_xs == 1 {
         let out = eval_kind_ix_iz(tables, kind, 1, iz_1based, log_rho, log_t)?;
@@ -144,6 +153,15 @@ pub fn get1_eosdt_for_x(
             d_dln_t[j] = alfa * t1[j] + beta * t2[j];
             d_dx[j] = dalfa_dx * r1[j] + dbeta_dx * r2[j];
         }
+        if is_bad(d_dx[0]) {
+            return Err(EosError::InvalidState {
+                context: "get1_eosdt_for_x",
+                detail: format!(
+                    "non-finite d_dX[0]={} in linear X interp",
+                    d_dx[0]
+                ),
+            });
+        }
 
         Ok((
             EosEvalOutput {
@@ -165,14 +183,17 @@ pub fn get1_eosdt_for_x(
     } else if x >= xs[num_xs - 2] {
         (num_xs - 2, num_xs)
     } else {
-        let mut found = (1, 3);
+        let mut found: Option<(usize, usize)> = None;
         for ix in 3..num_xs {
             if x <= xs[ix - 1] {
-                found = (ix - 2, ix + 1);
+                found = Some((ix - 2, ix + 1));
                 break;
             }
         }
-        found
+        found.ok_or_else(|| EosError::InvalidState {
+            context: "get1_eosdt_for_x",
+            detail: format!("failed to bracket X={x} in xs"),
+        })?
     };
 
     let dx1 = xs[ix_lo] - xs[ix_lo - 1];
@@ -229,8 +250,19 @@ pub fn get1_eosdt_for_x(
                 + dcdx[1] * r_outs[1][j]
                 + dcdx[2] * r_outs[2][j];
         }
+        if is_bad(d_dx[0]) {
+            return Err(EosError::InvalidState {
+                context: "get1_eosdt_for_x",
+                detail: format!(
+                    "non-finite d_dX[0]={} in quadratic X interp",
+                    d_dx[0]
+                ),
+            });
+        }
     } else {
-        let coef = ((x - xs[ix_lo]) / dx).clamp(0.0, 1.0);
+        let raw_coef = (x - xs[ix_lo]) / dx;
+        let coef_ge0 = if 0.0 > raw_coef { 0.0 } else { raw_coef };
+        let coef = if 1.0 < coef_ge0 { 1.0 } else { coef_ge0 };
         let c = [
             -coef * (coef - 1.0) * (coef - 1.0) / 2.0,
             (2.0 - coef * coef * (5.0 - 3.0 * coef)) / 2.0,
@@ -258,6 +290,15 @@ pub fn get1_eosdt_for_x(
                 + dcdx[1] * r_outs[1][j]
                 + dcdx[2] * r_outs[2][j]
                 + dcdx[3] * r_outs[3][j];
+        }
+        if is_bad(d_dx[0]) {
+            return Err(EosError::InvalidState {
+                context: "get1_eosdt_for_x",
+                detail: format!(
+                    "non-finite d_dX[0]={} in cubic X interp",
+                    d_dx[0]
+                ),
+            });
         }
     }
 
@@ -298,6 +339,27 @@ pub fn get1_eosdt_results(
         EosDtTableKind::FreeEos => &tables.free_xz,
     };
     let n_zs = xz.zs.len();
+    if n_zs < 3 {
+        return Err(EosError::InvalidState {
+            context: "get1_eosdt_results",
+            detail: format!("nZs={n_zs} < 3"),
+        });
+    }
+    if xz.zs[0] != 0.0 {
+        return Err(EosError::InvalidState {
+            context: "get1_eosdt_results",
+            detail: format!("zs[0]={} != 0.0", xz.zs[0]),
+        });
+    }
+    if (xz.zs[0] - 2.0 * xz.zs[1] + xz.zs[2]).abs() > tiny {
+        return Err(EosError::InvalidState {
+            context: "get1_eosdt_results",
+            detail: format!(
+                "non-uniform first 3 Zs: [{}, {}, {}]",
+                xz.zs[0], xz.zs[1], xz.zs[2]
+            ),
+        });
+    }
 
     if z <= xz.zs[0].max(1.0e-20) {
         let (out, d_dx) = get1_eosdt_for_x(

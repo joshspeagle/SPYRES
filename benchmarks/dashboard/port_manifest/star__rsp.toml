@@ -370,8 +370,8 @@ upstream_lines = 3834
 upstream_sha256 = "f0fc12b02bbe0c7eb3673648fcf582c89cb69a7c6afc6d548956b3ba05e4e6ba"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/eqns.rs", "crates/spyres-star/src/rsp/eqns_cell.rs", "crates/spyres-star/src/rsp/hyd.rs", "crates/spyres-star/src/rsp/hyd_flux.rs", "crates/spyres-star/src/rsp/hyd_turb.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/rsp/hyd_work.rs"]
-routine_map_partial = ["Fr_eqn", "HYD", "HYD::doing_retry", "HYD::set_min_k_for_turbulent_flux", "T_form_of_Fr_eqn", "T_form_of_calc_Fr", "acceleration_eqn", "apply_corrections", "calc_Chi", "calc_Eq", "calc_Hp_face", "calc_Lc", "calc_Lt", "calc_cell_equations", "calc_cell_equations::get_Lt", "calc_cell_equations::inner_boundary_eqn", "calc_equations", "calc_face_equations", "calc_source_sink", "calculate_energies", "check_omega", "do1_eos_and_kap", "do1_specific_volume", "eval_eqns", "eval_vars", "get_Psurf", "init_HYD", "restore_start_vars", "rsp_calc_XP", "rsp_set_Teff", "set_1st_iter_R_using_v_start", "solve_for_corrections", "total_energy_eqn"]
-notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k lines vs 3.8k Pass 2 demoted calc_Hp_face and calc_Lc to partial (#1177)."
+routine_map_partial = ["Fr_eqn", "HYD", "HYD::doing_retry", "HYD::set_min_k_for_turbulent_flux", "T_form_of_Fr_eqn", "T_form_of_calc_Fr", "acceleration_eqn", "apply_corrections", "calc_Chi", "calc_Eq", "calc_Lt", "calc_cell_equations", "calc_cell_equations::get_Lt", "calc_cell_equations::inner_boundary_eqn", "calc_equations", "calc_face_equations", "calc_source_sink", "calculate_energies", "check_omega", "do1_eos_and_kap", "do1_specific_volume", "eval_eqns", "eval_vars", "get_Psurf", "init_HYD", "restore_start_vars", "rsp_calc_XP", "rsp_set_Teff", "set_1st_iter_R_using_v_start", "solve_for_corrections", "total_energy_eqn"]
+notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k lines vs 3.8k calc_Hp_face and calc_Lc parity verified against libstar.a hex oracle (#1177)."
 [files.routine_map]
 "Fr_eqn" = "crates/spyres-star/src/rsp/eqns.rs::fr_eqn"
 "HYD" = "crates/spyres-star/src/rsp/hyd.rs::hyd"
