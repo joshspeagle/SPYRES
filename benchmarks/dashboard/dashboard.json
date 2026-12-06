@@ -644,7 +644,7 @@
     },
     "infrastructure_lines": {
       "rust_bridge_testing_bench": 25374,
-      "python_testing_bench": 43910
+      "python_testing_bench": 43883
     }
   },
   "numerics": {
@@ -911,6 +911,7 @@
     }
   ],
   "coverage": {
+    "measured_at_utc": "2026-12-05T18:56:50Z",
     "rust": {
       "tool": "cargo llvm-cov",
       "overall": {
@@ -1266,7 +1267,8 @@
           "percent": 92.2
         }
       ]
-    }
+    },
+    "measured_commit": "1129765e3b8e4c8828cd9a9b990913281a8ba48a"
   },
   "skips": {
     "rust_ignore_count": 21,
@@ -1504,7 +1506,7 @@
   },
   "test_taxonomy": {
     "total_files": 399,
-    "total_tests": 2636,
+    "total_tests": 2639,
     "by_kind": {
       "oracle": {
         "files": 139
@@ -1523,7 +1525,7 @@
       },
       "python": {
         "files": 129,
-        "tests": 1238
+        "tests": 1241
       }
     },
     "mislabeled_count": 0,
@@ -2163,7 +2165,7 @@
         "invariant_files": 64,
         "regression_files": 1,
         "total_files": 67,
-        "total_tests": 775,
+        "total_tests": 778,
         "mislabeled_files": 0,
         "mapped_routines": 0,
         "listed_oracle_routines": 0,

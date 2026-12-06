@@ -13,7 +13,6 @@ import dataclasses
 import json
 import pathlib
 import re
-import subprocess
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -436,17 +435,6 @@ def _resolve_coverage_source(
     return {}, {}
 
 
-def _git_date(repo_root: pathlib.Path, args: list[str]) -> str:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=str(repo_root),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    return proc.stdout.strip() if proc.returncode == 0 else ""
-
-
 def _resolve_coverage_provenance(
     repo_root: pathlib.Path,
     cov_src: Mapping[str, Any],
@@ -460,27 +448,6 @@ def _resolve_coverage_provenance(
     if raw_ts:
         date_str = raw_ts[:10] if len(raw_ts) >= 10 else raw_ts
         return date_str, commit
-
-    if not cov_src:
-        return "unknown", commit
-
-    if commit:
-        git_dt = _git_date(repo_root, ["show", "-s", "--format=%cs", commit])
-        if git_dt:
-            return git_dt, commit
-    if (repo_root / COVERAGE_SUMMARY_JSON_REL).is_file():
-        git_dt = _git_date(
-            repo_root,
-            [
-                "log",
-                "-1",
-                "--format=%cs",
-                "--",
-                COVERAGE_SUMMARY_JSON_REL.as_posix(),
-            ],
-        )
-        if git_dt:
-            return git_dt, commit
     return "unknown", commit
 
 
