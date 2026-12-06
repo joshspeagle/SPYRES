@@ -3,6 +3,7 @@
 //! adjacent-ratio smoothing (`star/private/mesh_plan.f90:1-1301`).
 
 use spyres_const::MixingType;
+use spyres_num::find0;
 
 use crate::controls::mix_wind::MixWindControls;
 use crate::controls::StarError;
@@ -21,32 +22,6 @@ pub struct MeshPlanOutput {
     pub which_gval: Vec<usize>,
     /// 0-based parent zone index `comes_from[k]` in `0..nz_old`.
     pub comes_from: Vec<usize>,
-}
-
-/// Linear root-finder matching `find0` in `num/public/num_lib.f90:517-534`.
-#[must_use]
-pub(crate) fn find0(xx1: f64, yy1: f64, xx2: f64, yy2: f64) -> f64 {
-    let a = (xx1 * yy2) - (xx2 * yy1);
-    let b = yy2 - yy1;
-    let mut x = if b == 0.0
-        || ((a.abs() >= b.abs() * 1.0e99)
-            && ((yy1 >= 0.0 && yy2 <= 0.0) || (yy1 <= 0.0 && yy2 >= 0.0)))
-    {
-        0.5 * (xx1 + xx2)
-    } else {
-        a / b
-    };
-    if yy1 * yy2 <= 0.0 {
-        let hi = xx1.max(xx2);
-        let lo = xx1.min(xx2);
-        if x > hi {
-            x = hi;
-        }
-        if x < lo {
-            x = lo;
-        }
-    }
-    x
 }
 
 struct PlanState {

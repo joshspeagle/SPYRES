@@ -122,11 +122,6 @@ impl Default for PowerCategories {
     }
 }
 
-#[inline]
-fn find0_or_mid(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
-    spyres_num::find0(x1, y1, x2, y2).unwrap_or(0.5 * (x1 + x2))
-}
-
 pub(crate) fn dominant_species_index(row: &[f64]) -> usize {
     let mut best_j = 0usize;
     let mut best_x = f64::NEG_INFINITY;
@@ -180,7 +175,7 @@ fn eval_set_core_info(model: &StarModel, k: usize) -> CoreBoundaryInfo {
         } else if d00 == 0.0 {
             q00
         } else {
-            find0_or_mid(qm1, dm1, q00, d00)
+            spyres_num::find0(qm1, dm1, q00, d00)
         }
     };
     get_info_at_q(model, core_q)

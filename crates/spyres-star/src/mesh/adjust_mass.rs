@@ -846,10 +846,10 @@ fn find_old_outer_cell(
         return Some(nz - 1);
     }
     let loc = binary_search_1based(&old_xbdy[..nz], xm_outer, 0);
-    if loc == 0 || loc > nz {
+    if loc <= 0 || (loc as usize) > nz {
         return None;
     }
-    let k_outer = loc - 1;
+    let k_outer = (loc - 1) as usize;
     if xm_outer < old_xbdy[k_outer] {
         return None;
     }

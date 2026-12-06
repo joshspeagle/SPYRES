@@ -85,7 +85,6 @@ recipe = "benchmarks/fortran_mesa/diffusion_oracles/gen_diffusion_oracles.f90"
 precision = "exact"
 routines = [
   "star/private/diffusion_support.f90::get_matrix_coeffs",
-  "star/private/paquette_coeffs.f90::free_collision_integrals",
   "star/private/paquette_coeffs.f90::initialise_collision_integrals",
   "star/private/paquette_coeffs.f90::paquette_coefficients",
 ]

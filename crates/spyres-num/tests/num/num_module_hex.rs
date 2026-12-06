@@ -593,7 +593,9 @@ fn test_num_module_hex_zero_ulp() {
         assert_eq!(l0, 0);
         bs_vals.extend_from_slice(&[val_bs[0], vec_bs[0]]);
         let l1 = binary_search_1based(&vec_bs, val_bs[1], 0);
-        bs_vals.extend_from_slice(&[vec_bs[l1 - 1], val_bs[1], vec_bs[l1]]);
+        assert!(l1 > 0);
+        let l1_u = usize::try_from(l1).expect("positive loc");
+        bs_vals.extend_from_slice(&[vec_bs[l1_u - 1], val_bs[1], vec_bs[l1_u]]);
         let l2 = binary_search_1based(&vec_bs, val_bs[2], 0);
         assert_eq!(l2, 100);
         bs_vals.extend_from_slice(&[val_bs[2], vec_bs[99]]);
@@ -612,7 +614,9 @@ fn test_num_module_hex_zero_ulp() {
         assert_eq!(d0, 0);
         bs_vals.extend_from_slice(&[val_bs[0], vec_bs[0]]);
         let d1 = binary_search_1based(&vec_bs, val_bs[1], 0);
-        bs_vals.extend_from_slice(&[vec_bs[d1], val_bs[1], vec_bs[d1 - 1]]);
+        assert!(d1 > 0);
+        let d1_u = usize::try_from(d1).expect("positive loc");
+        bs_vals.extend_from_slice(&[vec_bs[d1_u], val_bs[1], vec_bs[d1_u - 1]]);
         let d2 = binary_search_1based(&vec_bs, val_bs[2], 0);
         assert_eq!(d2, 100);
         bs_vals.extend_from_slice(&[val_bs[2], vec_bs[99]]);
