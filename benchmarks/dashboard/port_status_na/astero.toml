@@ -2,6 +2,186 @@
 # Port-status N/A fragment for 'astero' (merged by merge_registries).
 
 [[na]]
+upstream_path = "astero/private/astero_support.f90"
+routine = "get_kjeldsen_nonradial_freq_corr_alt_up"
+parent = ""
+first = 780
+last = 782
+category = "stub"
+reason = "Empty upstream placeholder subroutine with commented-out mesa_error."
+
+[[na]]
+upstream_path = "astero/private/astero_support.f90"
+routine = "get_kjeldsen_nonradial_freq_corr_alt_down"
+parent = ""
+first = 785
+last = 787
+category = "stub"
+reason = "Empty upstream placeholder subroutine with commented-out mesa_error."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "alloc_extra_info"
+parent = ""
+first = 1147
+last = 1151
+category = "stub"
+reason = "Empty Fortran extra-info allocation hook setting num_ints=0, num_dbls=0."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "unpack_extra_info"
+parent = ""
+first = 1154
+last = 1158
+category = "stub"
+reason = "Empty Fortran photo-unpack hook for zero extra_info scalars."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "store_extra_info"
+parent = ""
+first = 1161
+last = 1165
+category = "stub"
+reason = "Empty Fortran photo-pack hook for zero extra_info scalars."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "move_extra_info"
+parent = ""
+first = 1168
+last = 1236
+category = "fortran_mem"
+reason = "Empty-payload Fortran extra_info photo/state move boilerplate."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "move_dbl"
+parent = "move_extra_info"
+first = 1199
+last = 1208
+category = "fortran_mem"
+reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "move_int"
+parent = "move_extra_info"
+first = 1210
+last = 1219
+category = "fortran_mem"
+reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
+
+[[na]]
+upstream_path = "astero/private/extras_support.f90"
+routine = "move_flg"
+parent = "move_extra_info"
+first = 1221
+last = 1234
+category = "fortran_mem"
+reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "init_astero_def"
+parent = ""
+first = 658
+last = 670
+category = "fortran_global"
+reason = "Zeroes Fortran module globals/pointers; replaced by AsteroSearchControls::default()."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "init_sample_ptrs"
+parent = ""
+first = 719
+last = 741
+category = "fortran_mem"
+reason = "Nullifies Fortran sample pointer arrays; replaced by owned Vec<AsteroSampleResult>."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "alloc_sample_ptrs"
+parent = ""
+first = 744
+last = 778
+category = "fortran_mem"
+reason = "Allocates/grows Fortran sample pointer arrays; replaced by Rust Vec growth."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "realloc_double2_modes"
+parent = ""
+first = 784
+last = 810
+category = "fortran_mem"
+reason = "Reallocates Fortran 2D real mode pointer array; replaced by Rust Vec<Vec<f64>>."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "realloc_integer2_modes"
+parent = ""
+first = 813
+last = 839
+category = "fortran_mem"
+reason = "Reallocates Fortran 2D integer mode pointer array; replaced by Rust Vec<Vec<i32>>."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "read_astero_pgstar_controls"
+parent = ""
+first = 943
+last = 953
+category = "pgstar_plotting"
+reason = "Reads PGPLOT &astero_pgstar controls for graphical plotting."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "read1_astero_pgstar_inlist"
+parent = ""
+first = 956
+last = 1009
+category = "pgstar_plotting"
+reason = "Opens/reads Fortran &astero_pgstar namelist inlist files."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "done"
+parent = "read_samples_from_file"
+first = 1576
+last = 1579
+category = "fortran_io"
+reason = "Contained Fortran I/O cleanup helper closing unit iounit in read_samples_from_file."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "failed"
+parent = "read1_sample_from_file"
+first = 1686
+last = 1693
+category = "fortran_io"
+reason = "Contained Fortran iostat failure reporter in read1_sample_from_file; replaced by Result."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "read1_dbl"
+parent = "read1_sample_from_file"
+first = 1695
+last = 1699
+category = "fortran_io"
+reason = "Contained Fortran list-directed float parser in read1_sample_from_file; replaced by split_sample_row_tokens."
+
+[[na]]
+upstream_path = "astero/public/astero_def.f90"
+routine = "read1_int"
+parent = "read1_sample_from_file"
+first = 1701
+last = 1705
+category = "fortran_io"
+reason = "Contained Fortran list-directed int parser in read1_sample_from_file; replaced by split_sample_row_tokens."
+
+[[na]]
 upstream_path = "astero/private/adipls_support_procs.f90"
 routine = "modmod"
 parent = ""
@@ -155,87 +335,6 @@ category = "stub"
 reason = "USE_ADIPLS=NO conditional-build empty/ierr=-1 stub in MESA 26.4.1; spyres-adipls links unconditionally in Rust."
 
 [[na]]
-upstream_path = "astero/private/astero_support.f90"
-routine = "get_kjeldsen_nonradial_freq_corr_alt_up"
-parent = ""
-first = 780
-last = 782
-category = "stub"
-reason = "Empty upstream placeholder subroutine with commented-out mesa_error."
-
-[[na]]
-upstream_path = "astero/private/astero_support.f90"
-routine = "get_kjeldsen_nonradial_freq_corr_alt_down"
-parent = ""
-first = 785
-last = 787
-category = "stub"
-reason = "Empty upstream placeholder subroutine with commented-out mesa_error."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "alloc_extra_info"
-parent = ""
-first = 1147
-last = 1151
-category = "stub"
-reason = "Empty Fortran extra-info allocation hook setting num_ints=0, num_dbls=0."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "unpack_extra_info"
-parent = ""
-first = 1154
-last = 1158
-category = "stub"
-reason = "Empty Fortran photo-unpack hook for zero extra_info scalars."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "store_extra_info"
-parent = ""
-first = 1161
-last = 1165
-category = "stub"
-reason = "Empty Fortran photo-pack hook for zero extra_info scalars."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "move_extra_info"
-parent = ""
-first = 1168
-last = 1236
-category = "fortran_mem"
-reason = "Empty-payload Fortran extra_info photo/state move boilerplate."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "move_dbl"
-parent = "move_extra_info"
-first = 1199
-last = 1208
-category = "fortran_mem"
-reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "move_int"
-parent = "move_extra_info"
-first = 1210
-last = 1219
-category = "fortran_mem"
-reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
-
-[[na]]
-upstream_path = "astero/private/extras_support.f90"
-routine = "move_flg"
-parent = "move_extra_info"
-first = 1221
-last = 1234
-category = "fortran_mem"
-reason = "Contained pointer-swap helper inside unused move_extra_info boilerplate."
-
-[[na]]
 upstream_path = "astero/private/gyre_support.f90"
 routine = "null_gyre_call_back"
 parent = ""
@@ -261,102 +360,3 @@ first = 38
 last = 46
 category = "stub"
 reason = "Compile-time disabled-GYRE build stub returning ierr = -1 (gyre_support_stub.f90:38-46); spyres-gyre is linked unconditionally in Rust without Makefile stub modules."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "init_astero_def"
-parent = ""
-first = 658
-last = 670
-category = "fortran_global"
-reason = "Zeroes Fortran module globals/pointers; replaced by AsteroSearchControls::default()."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "init_sample_ptrs"
-parent = ""
-first = 719
-last = 741
-category = "fortran_mem"
-reason = "Nullifies Fortran sample pointer arrays; replaced by owned Vec<AsteroSampleResult>."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "alloc_sample_ptrs"
-parent = ""
-first = 744
-last = 778
-category = "fortran_mem"
-reason = "Allocates/grows Fortran sample pointer arrays; replaced by Rust Vec growth."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "realloc_double2_modes"
-parent = ""
-first = 784
-last = 810
-category = "fortran_mem"
-reason = "Reallocates Fortran 2D real mode pointer array; replaced by Rust Vec<Vec<f64>>."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "realloc_integer2_modes"
-parent = ""
-first = 813
-last = 839
-category = "fortran_mem"
-reason = "Reallocates Fortran 2D integer mode pointer array; replaced by Rust Vec<Vec<i32>>."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "read_astero_pgstar_controls"
-parent = ""
-first = 943
-last = 953
-category = "pgstar_plotting"
-reason = "Reads PGPLOT &astero_pgstar controls for graphical plotting."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "read1_astero_pgstar_inlist"
-parent = ""
-first = 956
-last = 1009
-category = "pgstar_plotting"
-reason = "Opens/reads Fortran &astero_pgstar namelist inlist files."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "done"
-parent = "read_samples_from_file"
-first = 1576
-last = 1579
-category = "fortran_io"
-reason = "Contained Fortran I/O cleanup helper closing unit iounit in read_samples_from_file."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "failed"
-parent = "read1_sample_from_file"
-first = 1686
-last = 1693
-category = "fortran_io"
-reason = "Contained Fortran iostat failure reporter in read1_sample_from_file; replaced by Result."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "read1_dbl"
-parent = "read1_sample_from_file"
-first = 1695
-last = 1699
-category = "fortran_io"
-reason = "Contained Fortran list-directed float parser in read1_sample_from_file; replaced by split_sample_row_tokens."
-
-[[na]]
-upstream_path = "astero/public/astero_def.f90"
-routine = "read1_int"
-parent = "read1_sample_from_file"
-first = 1701
-last = 1705
-category = "fortran_io"
-reason = "Contained Fortran list-directed int parser in read1_sample_from_file; replaced by split_sample_row_tokens."

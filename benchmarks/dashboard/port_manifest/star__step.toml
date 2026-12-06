@@ -67,7 +67,6 @@ spyres_files = ["crates/spyres-star/src/diffusion/procs.rs"]
 routine_map_partial = ["calc_g_rad_hu", "fix_negative_masses", "fix_single_point_extremes", "fix_species_conservation", "fixup", "get1_dX_dm", "get_limit_coeffs", "redistribute_mass", "redistribute_mass::integrate_mass", "set1_g_rad_hu", "set_new_xa", "setup_struct_info", "setup_struct_info::do1", "smooth_x", "update_rad_accel_face"]
 notes = "updated for #156: fixup, fix_single_point_extremes, fix_negative_masses, fix_species_conservation, smooth_x, get1_dx_dm, redistribute_mass, get_limit_coeffs, setup_struct_info (#288 2-zone smoothing guard), and set_new_xa ported; calc_g_rad_mombarg/calc_g_rad_hu/update_rad_accel_face fail loudly pending op_mono (#286)"
 [files.routine_map]
-"calc_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::calc_g_rad_hu"
 "fix_negative_masses" = "crates/spyres-star/src/diffusion/procs.rs::fix_negative_masses"
 "fix_single_point_extremes" = "crates/spyres-star/src/diffusion/procs.rs::fix_single_point_extremes"
 "fix_species_conservation" = "crates/spyres-star/src/diffusion/procs.rs::fix_species_conservation"
@@ -76,11 +75,12 @@ notes = "updated for #156: fixup, fix_single_point_extremes, fix_negative_masses
 "get_limit_coeffs" = "crates/spyres-star/src/diffusion/procs.rs::get_limit_coeffs"
 "redistribute_mass" = "crates/spyres-star/src/diffusion/procs.rs::redistribute_mass"
 "redistribute_mass::integrate_mass" = "crates/spyres-star/src/diffusion/procs.rs::redistribute_mass"
-"set1_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::set1_g_rad_hu"
 "set_new_xa" = "crates/spyres-star/src/diffusion/procs.rs::set_new_xa"
 "setup_struct_info" = "crates/spyres-star/src/diffusion/procs.rs::setup_struct_info"
 "setup_struct_info::do1" = "crates/spyres-star/src/diffusion/procs.rs::setup_struct_info"
 "smooth_x" = "crates/spyres-star/src/diffusion/procs.rs::smooth_x"
+"calc_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::calc_g_rad_hu"
+"set1_g_rad_hu" = "crates/spyres-star/src/diffusion/procs.rs::set1_g_rad_hu"
 "update_rad_accel_face" = "crates/spyres-star/src/diffusion/procs.rs::update_rad_accel_face"
 
 [[files]]
@@ -122,13 +122,13 @@ spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-s
 routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_check_limits::compare_to_target", "do_check_limits::get_species_mass", "do_one_check_model", "get_history_info", "set_save_profiles_info"]
 notes = "updated for #159: full do_check_limits, compare_to_target (when_to_stop_rtol/atol), all 13 stop_at_phase_* checks, verbatim #264/#265; terminal/log formatting not ported"
 [files.routine_map]
-"do_bare_bones_check_model" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked+eval_get_history_info"
 "do_check_limits" = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
-"do_check_limits::compare_to_target" = "crates/spyres-star/src/evolve/termination.rs::compare_to_target"
-"do_check_limits::get_species_mass" = "crates/spyres-star/src/evolve/termination.rs::get_species_mass_msun"
 "do_one_check_model" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::record_step_with_extras"
 "get_history_info" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::is_history_due"
 "set_save_profiles_info" = "crates/spyres-star/src/evolve/evolve.rs::latch_report_flags_after_limit_outcome"
+"do_bare_bones_check_model" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked+eval_get_history_info"
+"do_check_limits::compare_to_target" = "crates/spyres-star/src/evolve/termination.rs::compare_to_target"
+"do_check_limits::get_species_mass" = "crates/spyres-star/src/evolve/termination.rs::get_species_mass_msun"
 
 [[files]]
 upstream_path = "star/private/element_diffusion.f90"
@@ -183,9 +183,9 @@ routine_map_partial = ["new_generation", "output", "output_to_file", "set_curren
 notes = "updated for #152: new_generation, set_current_to_old / restore_from_old (M/R/L/v_center, time_sec, mlt_vc), and prepare_for_new_step / prepare_for_new_try; output_to_file photo/history hooks live in inlist_runner.rs"
 [files.routine_map]
 "new_generation" = "crates/spyres-star/src/mesh/mesh.rs::StarModel::save_old_values"
+"set_current_to_old" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old"
 "output" = "crates/spyres-star/src/inlist/runner/helpers.rs::write_photo_to_case_dir+photo_restart_filename"
 "output_to_file" = "crates/spyres-star/src/inlist/runner/helpers.rs::write_photo_to_case_dir"
-"set_current_to_old" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old"
 
 [[files]]
 upstream_path = "star/private/gravity_darkening.f90"
@@ -197,10 +197,10 @@ spyres_files = ["crates/spyres-star/src/io/report/scalars.rs"]
 routine_map_partial = ["GD_coeff", "GD_init", "gravity_darkening_L_coeff", "gravity_darkening_Teff_coeff"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (4 mapped routines)."
 [files.routine_map]
-"GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"
 "GD_init" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_splines"
-"gravity_darkening_L_coeff" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_l_coeff"
+"GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"
 "gravity_darkening_Teff_coeff" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_teff_coeff"
+"gravity_darkening_L_coeff" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_l_coeff"
 
 [[files]]
 upstream_path = "star/private/hydro_rotation.f90"
@@ -269,18 +269,12 @@ notes = "Ported under #155: verbatim set_mixing_info ordering, glitch/gap/single
 "close_semiconvection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
 "close_thermohaline_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
 "do_mix_envelope" = "crates/spyres-star/src/mix/mix_info.rs::do_mix_envelope"
-"do_smoothing_by_mass" = "crates/spyres-star/src/hydro/rti.rs::do_smoothing_by_mass"
 "get_RTI_sigmas" = "crates/spyres-star/src/hydro/rti.rs::get_rti_sigmas"
 "get_convection_sigmas" = "crates/spyres-star/src/mix/mix_info.rs::compute_convection_sigmas"
-"get_convection_sigmas::do1" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
-"get_convection_sigmas::do1_region" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
 "locate_convection_boundaries" = "crates/spyres-star/src/mix/mix_info.rs::locate_convection_boundaries_in_place"
-"locate_convection_boundaries::end_of_convective_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_convective_region"
 "locate_mixing_boundaries" = "crates/spyres-star/src/mix/mix_info.rs::locate_mixing_boundaries_in_place"
-"locate_mixing_boundaries::end_of_mixing_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_mixing_region"
 "remove_embedded_semiconvection" = "crates/spyres-star/src/mix/mix_info.rs::remove_embedded_semiconvection_zones"
 "remove_embedded_semiconvection::check" = "crates/spyres-star/src/mix/mix_info.rs::remove_embedded_semiconvection_zones"
-"remove_embedded_semiconvection::clean_region" = "crates/spyres-star/src/mix/mix_info.rs::clean_embedded_region"
 "remove_mixing_singletons" = "crates/spyres-star/src/mix/mix_info.rs::remove_mixing_singletons"
 "remove_thermohaline_dropouts" = "crates/spyres-star/src/mix/mix_info.rs::remove_thermohaline_dropouts"
 "remove_tiny_mixing" = "crates/spyres-star/src/mix/mix_info.rs::remove_tiny_mixing"
@@ -293,7 +287,13 @@ notes = "Ported under #155: verbatim set_mixing_info ordering, glitch/gap/single
 "set_mixing_info::check" = "crates/spyres-star/src/mix/mix_info.rs::check_d_mix_finite"
 "set_use_gradr" = "crates/spyres-star/src/hydro/vars.rs::switch_to_radiative"
 "update_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix.rs::update_rotation_mixing_info"
+"locate_convection_boundaries::end_of_convective_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_convective_region"
+"locate_mixing_boundaries::end_of_mixing_region" = "crates/spyres-star/src/mix/mix_info.rs::end_of_mixing_region"
+"remove_embedded_semiconvection::clean_region" = "crates/spyres-star/src/mix/mix_info.rs::clean_embedded_region"
+"get_convection_sigmas::do1_region" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
+"get_convection_sigmas::do1" = "crates/spyres-star/src/mix/mix_info.rs::taper_sig_region"
 "update_rotation_mixing_info::set_am_nu_rot" = "crates/spyres-star/src/rotation/mix.rs::set_am_nu_rot"
+"do_smoothing_by_mass" = "crates/spyres-star/src/hydro/rti.rs::do_smoothing_by_mass"
 
 [[files]]
 upstream_path = "star/private/overshoot.f90"
@@ -410,16 +410,16 @@ notes = "seeded from coverage-map.md (partial): quick. Heger-type DSI/SH/SSI/ES/
 [files.routine_map]
 "set_ST" = "crates/spyres-star/src/rotation/mix_info.rs::set_st"
 "set_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix_info.rs::set_rotation_mixing_info+do_st+set_d_omega"
-"set_rotation_mixing_info::mix_D_omega" = "crates/spyres-star/src/rotation/mix_info.rs::mix_rotational_coefficient"
-"set_rotation_mixing_info::set_D_DSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_dsi"
-"set_rotation_mixing_info::set_D_ES" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_es"
-"set_rotation_mixing_info::set_D_GSF" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_gsf"
-"set_rotation_mixing_info::set_D_SH" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_sh"
-"set_rotation_mixing_info::set_D_SSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_ssi"
-"set_rotation_mixing_info::setup" = "crates/spyres-star/src/rotation/mix_info.rs::setup"
 "smooth_for_rotation" = "crates/spyres-star/src/rotation/mix_info.rs::smooth_for_rotation"
 "zero_if_convective" = "crates/spyres-star/src/rotation/mix_info.rs::zero_if_convective"
 "zero_if_tiny" = "crates/spyres-star/src/rotation/mix_info.rs::zero_if_tiny"
+"set_rotation_mixing_info::mix_D_omega" = "crates/spyres-star/src/rotation/mix_info.rs::mix_rotational_coefficient"
+"set_rotation_mixing_info::setup" = "crates/spyres-star/src/rotation/mix_info.rs::setup"
+"set_rotation_mixing_info::set_D_DSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_dsi"
+"set_rotation_mixing_info::set_D_SH" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_sh"
+"set_rotation_mixing_info::set_D_SSI" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_ssi"
+"set_rotation_mixing_info::set_D_ES" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_es"
+"set_rotation_mixing_info::set_D_GSF" = "crates/spyres-star/src/rotation/mix_info.rs::set_d_gsf"
 
 [[files]]
 upstream_path = "star/private/solve_omega_mix.f90"
@@ -448,9 +448,9 @@ spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-sta
 routine_map_partial = ["starspot_restore_PT", "starspot_tweak_PT", "starspot_tweak_gradr"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (3 mapped routines)."
 [files.routine_map]
-"starspot_restore_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
-"starspot_tweak_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
 "starspot_tweak_gradr" = "crates/spyres-star/src/hydro/vars.rs::starspot_tweak_gradr"
+"starspot_tweak_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
+"starspot_restore_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
 
 [[files]]
 upstream_path = "star/private/struct_burn_mix.f90"
@@ -464,11 +464,9 @@ notes = "seeded from coverage-map.md (partial): deep-ish. `do_struct_burn_mix`, 
 [files.routine_map]
 "RTI_check_after_converge" = "crates/spyres-star/src/solver/support.rs::rti_check_after_converge"
 "burn1_zone" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::op_split_burn_zones"
-"burn1_zone::get_eos_info_for_burn_at_const_density" = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
 "check_after_converge" = "crates/spyres-star/src/solver/support.rs::check_after_converge"
 "do_burn" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::op_split_burn_zones"
 "do_mix_omega" = "crates/spyres-star/src/evolve/evolve.rs::run_post_henyey_omega_mix"
-"do_rsp_step" = "crates/spyres-star/src/evolve/evolve.rs::do_evolve_one_step_rsp"
 "do_solver" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
 "do_solver_converge" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
 "do_struct_burn_mix" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::do_struct_burn_mix+run_struct_burn_mix_core"
@@ -478,6 +476,8 @@ notes = "seeded from coverage-map.md (partial): deep-ish. `do_struct_burn_mix`, 
 "set_surf_info" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::run_struct_burn_mix_core"
 "set_tol_correction" = "crates/spyres-star/src/solver/norms.rs::active_correction_tolerances"
 "set_xh" = "crates/spyres-star/src/mesh/mesh.rs::pack_xh"
+"do_rsp_step" = "crates/spyres-star/src/evolve/evolve.rs::do_evolve_one_step_rsp"
+"burn1_zone::get_eos_info_for_burn_at_const_density" = "crates/spyres-net/src/burn_const_density.rs::burn_1_zone_const_density"
 
 [[files]]
 upstream_path = "star/private/timestep.f90"
@@ -543,7 +543,6 @@ notes = "updated for #152: H211 and first-order dt controller plus all timestep.
 "check_solver_iters_timestep_limit" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 "check_varcontrol_limit" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 "do_timestep_limits" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
-"do_timestep_limits::return_now" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 "eval_varcontrol" = "crates/spyres-star/src/evolve/timestep.rs::eval_varcontrol+smoothed_var_sum"
 "filter_dt_next" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 "filter_dt_next::limiter" = "crates/spyres-star/src/evolve/timestep.rs::filter_limit"
@@ -553,6 +552,7 @@ notes = "updated for #152: H211 and first-order dt controller plus all timestep.
 "get_dlgRho_info" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_dlg_rho_change"
 "get_dlgT_info" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_dlg_t_change"
 "timestep_controller" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller+timestep_controller_with_extras"
+"do_timestep_limits::return_now" = "crates/spyres-star/src/evolve/timestep_limits.rs::timestep_controller_with_extras"
 
 [[files]]
 upstream_path = "star/private/turb_info.f90"

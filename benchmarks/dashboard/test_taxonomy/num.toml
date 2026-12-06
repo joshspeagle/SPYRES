@@ -198,7 +198,9 @@ provenance = "MESA 26.4.1 simplex_op_code hex-encoded input/output oracles (benc
 reference = "benchmarks/fortran_mesa/simplex_op_code_oracles/mesa_26_4_1_simplex_op_code.hex"
 recipe = "benchmarks/fortran_mesa/simplex_op_code_oracles/Makefile"
 precision = "exact"
-routines = ["num/public/num_simplex.dek::simplex_op_code"]
+routines = [
+  "num/public/num_simplex.dek::simplex_op_code",
+]
 
 [[tests]]
 path = "tests/physics/test_num.py"

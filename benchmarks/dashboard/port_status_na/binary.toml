@@ -2,24 +2,6 @@
 # Port-status N/A fragment for 'binary' (merged by merge_registries).
 
 [[na]]
-upstream_path = "binary/other/mod_other_binary_extras.f90"
-routine = "warn_run_star_extras"
-parent = ""
-first = 171
-last = 185
-category = "debug"
-reason = "Prints Fortran procedure-pointer and ./clean/./mk compilation diagnostics and halts; replaced by static BinaryExtras trait dispatch (matches star/job/other_extras.f90::warn_run_star_extras)."
-
-[[na]]
-upstream_path = "binary/other/mod_other_pgbinary_plots.f90"
-routine = "null_other_pgbinary_plots_info"
-parent = ""
-first = 33
-last = 38
-category = "pgstar_plotting"
-reason = "Empty PGPLOT/PGSTAR/PGBINARY other-plots callback stub setting ierr = 0 only; graphical plotting is superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
-
-[[na]]
 upstream_path = "binary/private/binary_ctrls_io.f90"
 routine = "set_binary_controls_for_writing"
 parent = ""
@@ -27,60 +9,6 @@ first = 549
 last = 745
 category = "fortran_global"
 reason = "Copies fields from binary_info back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "write_binary_terminal_header"
-parent = ""
-first = 30
-last = 37
-category = "terminal_output"
-reason = "Guards and emits MESA formatted ASCII binary terminal table headers omitted by SPYRES (matches star/private/do_one_utils.f90)."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "do_show_binary_log_description"
-parent = ""
-first = 40
-last = 91
-category = "terminal_output"
-reason = "Prints explanatory binary terminal column descriptions to Fortran stdout (matches star/private/do_one_utils.f90::do_show_log_description)."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "do_show_binary_terminal_header"
-parent = ""
-first = 94
-last = 99
-category = "terminal_output"
-reason = "Writes binary terminal column headers to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "output_binary_terminal_header"
-parent = ""
-first = 102
-last = 123
-category = "terminal_output"
-reason = "Formats multi-line ASCII binary terminal header tables onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "do_binary_terminal_summary"
-parent = ""
-first = 126
-last = 133
-category = "terminal_output"
-reason = "Writes per-step binary terminal summary lines to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
-
-[[na]]
-upstream_path = "binary/private/binary_do_one_utils.f90"
-routine = "output_binary_terminal_summary"
-parent = ""
-first = 136
-last = 369
-category = "terminal_output"
-reason = "Formats 3-line ASCII binary terminal step summaries onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
 
 [[na]]
 upstream_path = "binary/private/binary_evolve.f90"
@@ -137,6 +65,114 @@ category = "fortran_global"
 reason = "Copies b% job fields back into Fortran module-global namelist variables prior to Fortran NAMELIST I/O, which is unnecessary on Rust BinaryInlistControls."
 
 [[na]]
+upstream_path = "binary/private/binary_roche_deformation.f90"
+routine = "assign_stars"
+parent = ""
+first = 338
+last = 361
+category = "fortran_global"
+reason = "Dereferences global star_ptr/binary_ptr handle tables to test b% s1% id == s% id and return (this_star, other_star) indices, whereas Rust BinarySystem binds BinaryTidalDeformationHook per component directly."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "binary_ptr"
+parent = ""
+first = 261
+last = 266
+category = "fortran_global"
+reason = "Delegates binary_id to get_binary_ptr to index the global Fortran binary_handles(:) array into a pointer, whereas Rust passes &BinarySystem / &mut BinarySystem directly."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "get_binary_ptr"
+parent = ""
+first = 269
+last = 279
+category = "fortran_global"
+reason = "Validates binary_id bounds against max_binary_handles and returns a pointer into global binary_handles(:), which Rust ownership eliminates."
+
+[[na]]
+upstream_path = "binary/public/binary_def.f90"
+routine = "init_binary_data"
+parent = ""
+first = 288
+last = 290
+category = "stub"
+reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."
+
+[[na]]
+upstream_path = "binary/other/mod_other_binary_extras.f90"
+routine = "warn_run_star_extras"
+parent = ""
+first = 171
+last = 185
+category = "debug"
+reason = "Prints Fortran procedure-pointer and ./clean/./mk compilation diagnostics and halts; replaced by static BinaryExtras trait dispatch (matches star/job/other_extras.f90::warn_run_star_extras)."
+
+[[na]]
+upstream_path = "binary/other/mod_other_pgbinary_plots.f90"
+routine = "null_other_pgbinary_plots_info"
+parent = ""
+first = 33
+last = 38
+category = "pgstar_plotting"
+reason = "Empty PGPLOT/PGSTAR/PGBINARY other-plots callback stub setting ierr = 0 only; graphical plotting is superseded by Python Matplotlib diagnostics (spyres.plotting, #173)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "write_binary_terminal_header"
+parent = ""
+first = 30
+last = 37
+category = "terminal_output"
+reason = "Guards and emits MESA formatted ASCII binary terminal table headers omitted by SPYRES (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_show_binary_log_description"
+parent = ""
+first = 40
+last = 91
+category = "terminal_output"
+reason = "Prints explanatory binary terminal column descriptions to Fortran stdout (matches star/private/do_one_utils.f90::do_show_log_description)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_show_binary_terminal_header"
+parent = ""
+first = 94
+last = 99
+category = "terminal_output"
+reason = "Writes binary terminal column headers to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "output_binary_terminal_header"
+parent = ""
+first = 102
+last = 123
+category = "terminal_output"
+reason = "Formats multi-line ASCII binary terminal header tables onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "do_binary_terminal_summary"
+parent = ""
+first = 126
+last = 133
+category = "terminal_output"
+reason = "Writes per-step binary terminal summary lines to terminal_iounit and optional extra_binary_terminal_iounit (matches star/private/do_one_utils.f90)."
+
+[[na]]
+upstream_path = "binary/private/binary_do_one_utils.f90"
+routine = "output_binary_terminal_summary"
+parent = ""
+first = 136
+last = 369
+category = "terminal_output"
+reason = "Formats 3-line ASCII binary terminal step summaries onto a Fortran I/O unit (matches star/private/do_one_utils.f90)."
+
+[[na]]
 upstream_path = "binary/private/binary_photos.f90"
 routine = "failed"
 parent = "binary_photo_read"
@@ -173,33 +209,6 @@ category = "fortran_global"
 reason = "Marks a slot unused in the global Fortran binary_handles(:) table; replaced by Rust RAII ownership/Drop."
 
 [[na]]
-upstream_path = "binary/private/binary_roche_deformation.f90"
-routine = "assign_stars"
-parent = ""
-first = 338
-last = 361
-category = "fortran_global"
-reason = "Dereferences global star_ptr/binary_ptr handle tables to test b% s1% id == s% id and return (this_star, other_star) indices, whereas Rust BinarySystem binds BinaryTidalDeformationHook per component directly."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "binary_ptr"
-parent = ""
-first = 261
-last = 266
-category = "fortran_global"
-reason = "Delegates binary_id to get_binary_ptr to index the global Fortran binary_handles(:) array into a pointer, whereas Rust passes &BinarySystem / &mut BinarySystem directly."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "get_binary_ptr"
-parent = ""
-first = 269
-last = 279
-category = "fortran_global"
-reason = "Validates binary_id bounds against max_binary_handles and returns a pointer into global binary_handles(:), which Rust ownership eliminates."
-
-[[na]]
 upstream_path = "binary/public/binary_def.f90"
 routine = "is_donor"
 parent = ""
@@ -207,12 +216,3 @@ first = 282
 last = 286
 category = "fortran_global"
 reason = "Compares Fortran star handle identity s% id == b% d_i across global binary_info/star_info pointers (parallel to binary_roche_deformation.f90::assign_stars); Rust BinarySystem owns donor vs companion directly and binds is_donor: star_idx == self.donor_i on BinarySpinOrbitTorqueHook in system/init.rs:557."
-
-[[na]]
-upstream_path = "binary/public/binary_def.f90"
-routine = "init_binary_data"
-parent = ""
-first = 288
-last = 290
-category = "stub"
-reason = "Empty Fortran subroutine stub containing no statements in MESA 26.4.1."

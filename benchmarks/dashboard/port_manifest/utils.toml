@@ -26,10 +26,11 @@ status = "partial"
 spyres_files = ["crates/spyres-utils/src/dict.rs"]
 routine_map_partial = ["do_get_dict_entries", "do_integer_dict_create_hash"]
 notes = "Core IntegerDict operations ported in dict.rs; do_integer_dict_create_hash is a compatibility no-op on BTreeMap; do_get_dict_entries emits ascending BTreeMap order vs upstream descending tree walk."
+
 [files.routine_map]
 "do_get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
-"do_integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
 "do_integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
+"do_integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
 "do_integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
 "size_integer_dict" = "crates/spyres-utils/src/dict.rs::IntegerDict::len"
 
@@ -42,10 +43,11 @@ status = "partial"
 spyres_files = ["crates/spyres-utils/src/dict.rs"]
 routine_map_partial = ["do_get_idict_entries", "do_integer_idict_create_hash"]
 notes = "Core IntegerIdict operations ported in dict.rs; do_integer_idict_create_hash is a compatibility no-op on BTreeMap; do_get_idict_entries emits ascending BTreeMap order vs upstream descending tree walk."
+
 [files.routine_map]
 "do_get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
-"do_integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
 "do_integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
+"do_integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
 "do_integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
 "size_integer_idict" = "crates/spyres-utils/src/dict.rs::IntegerIdict::len"
 
@@ -66,6 +68,7 @@ upstream_sha256 = "c0935511aba0c5c52aef9a154241b7e72097ccd90084492bc929fbde58a1f
 status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs"]
 notes = "is_bad_dp ported as is_bad in array_utils.rs."
+
 [files.routine_map]
 "is_bad_dp" = "crates/spyres-utils/src/array_utils.rs::is_bad"
 
@@ -127,20 +130,21 @@ status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs"]
 routine_map_partial = ["get_dict_entries", "get_idict_entries", "integer_dict_create_hash", "integer_idict_create_hash", "remove_underbars", "split_line"]
 notes = "Ported 16 dictionary, tokenizer, string, and NaN helpers; create_hash hooks are no-ops on BTreeMap, and split_line returns Err instead of out-of-bounds read on short lines; get_{dict,idict}_entries emit ascending BTreeMap order vs upstream descending tree walk; remove_underbars uses trim_end() stripping tabs/newlines instead of Fortran len_trim ASCII spaces only."
+
 [files.routine_map]
-"get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
-"get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
-"integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
-"integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define"
+"remove_underbars" = "crates/spyres-utils/src/array_utils.rs::remove_underbars"
+"token" = "crates/spyres-utils/src/tokenize.rs::Tokenizer::next_token"
 "integer_dict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
+"integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define"
+"integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
 "integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
 "integer_dict_size" = "crates/spyres-utils/src/dict.rs::IntegerDict::len"
-"integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
-"integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define"
+"get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
 "integer_idict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
+"integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define"
+"integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
 "integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
 "integer_idict_size" = "crates/spyres-utils/src/dict.rs::IntegerIdict::len"
-"is_bad_num" = "crates/spyres-utils/src/array_utils.rs::is_bad"
-"remove_underbars" = "crates/spyres-utils/src/array_utils.rs::remove_underbars"
+"get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
 "split_line" = "crates/spyres-utils/src/array_utils.rs::split_line"
-"token" = "crates/spyres-utils/src/tokenize.rs::Tokenizer::next_token"
+"is_bad_num" = "crates/spyres-utils/src/array_utils.rs::is_bad"

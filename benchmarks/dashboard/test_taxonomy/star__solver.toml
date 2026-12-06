@@ -100,9 +100,9 @@ consts = [
   "FREE_EOS_SOLAR_1EM2_1E6_DDXA",
 ]
 routines = [
-  "eos/private/eosdt_eval.f90::get1_for_eosdt",
-  "eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt",
   "eos/private/eosdt_eval.f90::get_opal_scvh_for_eosdt",
+  "eos/private/eosdt_eval.f90::get_FreeEOS_for_eosdt",
+  "eos/private/eosdt_eval.f90::get1_for_eosdt",
 ]
 
 [[tests]]

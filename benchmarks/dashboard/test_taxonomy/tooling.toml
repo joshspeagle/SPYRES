@@ -40,13 +40,73 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_artifact_compare.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_assemble_mesa_bundle.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/physics/test_bench.py"
+language = "python"
+module = "tooling"
+kind = "regression"
+
+[[tests]]
 path = "tests/dashboard_docs/test_benchmark_provenance.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_build_mesa_histories.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_campaign_step_cap.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_case_budgets.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_case_data_bundles.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_case_run_inputs.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_case_status_history.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_ci_merge_baseline.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_ci_shards.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
@@ -88,108 +148,6 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
-path = "tests/dashboard_docs/test_mesa_paper_figures.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_module_scorecard.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_oracle_provenance.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_port_parsers_rust_strip.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_python_inventory.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_registry_fragments.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_reviewed_map_raise.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_routine_evidence.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_routine_inventory.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/dashboard_docs/test_test_taxonomy.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_artifact_compare.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_assemble_mesa_bundle.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_build_mesa_histories.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_campaign_step_cap.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_case_budgets.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_case_data_bundles.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/harness/test_case_run_inputs.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
 path = "tests/harness/test_extract_stage_steps.py"
 language = "python"
 module = "tooling"
@@ -209,6 +167,12 @@ kind = "invariant"
 
 [[tests]]
 path = "tests/harness/test_full_history_compare.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_golden.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
@@ -238,6 +202,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_hybrid_bridge.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_known_gaps_gate.py"
 language = "python"
 module = "tooling"
@@ -245,6 +215,12 @@ kind = "invariant"
 
 [[tests]]
 path = "tests/harness/test_measure_mesa_spread.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_mesa_paper_figures.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
@@ -268,6 +244,18 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/dashboard_docs/test_module_scorecard.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_oracle_provenance.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_phase_tap_compare.py"
 language = "python"
 module = "tooling"
@@ -286,7 +274,61 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/dashboard_docs/test_port_parsers_rust_strip.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_pure_python_imports.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_py_bindings_161.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_python_inventory.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_regenerated_inputs.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_registry_fragments.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_reviewed_map_raise.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_routine_evidence.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_routine_inventory.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_smoke.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
@@ -322,6 +364,18 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_strict_determinism_script.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/dashboard_docs/test_test_taxonomy.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_testhub_counters.py"
 language = "python"
 module = "tooling"
@@ -347,60 +401,6 @@ kind = "invariant"
 
 [[tests]]
 path = "tests/harness/test_window_planner.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/physics/test_bench.py"
-language = "python"
-module = "tooling"
-kind = "regression"
-
-[[tests]]
-path = "tests/unit/test_ci_merge_baseline.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_ci_shards.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_golden.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_hybrid_bridge.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_pure_python_imports.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_py_bindings_161.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_smoke.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
-path = "tests/unit/test_strict_determinism_script.py"
 language = "python"
 module = "tooling"
 kind = "invariant"

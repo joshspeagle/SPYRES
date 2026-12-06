@@ -39,6 +39,15 @@ reason = "Releases one slot in Fortran global colors_handles pool; Rust Drop dea
 
 [[na]]
 upstream_path = "colors/public/colors_def.f90"
+routine = "do_free_colors_tables"
+parent = ""
+first = 308
+last = 317
+category = "fortran_mem"
+reason = "Deallocates legacy colors_data BC pointer tables on a Fortran handle; SPYRES omits legacy BC tables and uses Drop."
+
+[[na]]
+upstream_path = "colors/public/colors_def.f90"
 routine = "free_colors_cache"
 parent = ""
 first = 209
@@ -56,33 +65,6 @@ category = "fortran_global"
 reason = "Maps integer Fortran handle to colors_general_info pointer; SPYRES passes &ColorsContext / &SedCube references."
 
 [[na]]
-upstream_path = "colors/public/colors_def.f90"
-routine = "do_free_colors_tables"
-parent = ""
-first = 308
-last = 317
-category = "fortran_mem"
-reason = "Deallocates legacy colors_data BC pointer tables on a Fortran handle; SPYRES omits legacy BC tables and uses Drop."
-
-[[na]]
-upstream_path = "colors/public/colors_lib.f90"
-routine = "colors_init"
-parent = ""
-first = 54
-last = 64
-category = "fortran_global"
-reason = "Public Fortran wrapper initializing global colors handles and locks; SPYRES creates owned ColorsContext / SedCube values without global init."
-
-[[na]]
-upstream_path = "colors/public/colors_lib.f90"
-routine = "colors_shutdown"
-parent = ""
-first = 66
-last = 70
-category = "fortran_mem"
-reason = "Global Fortran cache teardown wrapper calling free_colors_cache; Rust manages lifetimes via Drop and Arc/OnceLock."
-
-[[na]]
 upstream_path = "colors/public/colors_lib.f90"
 routine = "alloc_colors_handle"
 parent = ""
@@ -93,12 +75,12 @@ reason = "Allocates an integer handle from global colors_handles pool; SPYRES re
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
-routine = "free_colors_handle"
+routine = "colors_init"
 parent = ""
-first = 103
-last = 108
-category = "fortran_mem"
-reason = "Frees an integer colors handle via do_free_colors; Rust deallocates owned ColorsContext values via Drop."
+first = 54
+last = 64
+category = "fortran_global"
+reason = "Public Fortran wrapper initializing global colors handles and locks; SPYRES creates owned ColorsContext / SedCube values without global init."
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
@@ -120,12 +102,48 @@ reason = "Upstream subroutine body is an empty placeholder ('! TODO: currently d
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
-routine = "get_bc_by_name"
+routine = "colors_shutdown"
 parent = ""
-first = 217
-last = 226
+first = 66
+last = 70
+category = "fortran_mem"
+reason = "Global Fortran cache teardown wrapper calling free_colors_cache; Rust manages lifetimes via Drop and Arc/OnceLock."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "free_colors_handle"
+parent = ""
+first = 103
+last = 108
+category = "fortran_mem"
+reason = "Frees an integer colors handle via do_free_colors; Rust deallocates owned ColorsContext values via Drop."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_bolometric_mag"
+parent = ""
+first = 255
+last = 260
 category = "stub"
-reason = "Legacy placeholder BC table accessor returning -99.9_dp and ierr = 0; superseded by SED-based ColorsContext and SedCube APIs."
+reason = "Legacy placeholder bolometric magnitude stub returning -99.9_dp (no ierr); superseded by calculate_bolometric_phot / eval_colors."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_mag_by_id"
+parent = ""
+first = 274
+last = 284
+category = "stub"
+reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_abs_mag_by_name"
+parent = ""
+first = 262
+last = 272
+category = "stub"
+reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
@@ -133,6 +151,15 @@ routine = "get_bc_by_id"
 parent = ""
 first = 228
 last = 237
+category = "stub"
+reason = "Legacy placeholder BC table accessor returning -99.9_dp and ierr = 0; superseded by SED-based ColorsContext and SedCube APIs."
+
+[[na]]
+upstream_path = "colors/public/colors_lib.f90"
+routine = "get_bc_by_name"
+parent = ""
+first = 217
+last = 226
 category = "stub"
 reason = "Legacy placeholder BC table accessor returning -99.9_dp and ierr = 0; superseded by SED-based ColorsContext and SedCube APIs."
 
@@ -156,33 +183,6 @@ reason = "Legacy placeholder BC name lookup returning '' and ierr = 0; supersede
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
-routine = "get_abs_bolometric_mag"
-parent = ""
-first = 255
-last = 260
-category = "stub"
-reason = "Legacy placeholder bolometric magnitude stub returning -99.9_dp (no ierr); superseded by calculate_bolometric_phot / eval_colors."
-
-[[na]]
-upstream_path = "colors/public/colors_lib.f90"
-routine = "get_abs_mag_by_name"
-parent = ""
-first = 262
-last = 272
-category = "stub"
-reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
-
-[[na]]
-upstream_path = "colors/public/colors_lib.f90"
-routine = "get_abs_mag_by_id"
-parent = ""
-first = 274
-last = 284
-category = "stub"
-reason = "Legacy placeholder absolute magnitude stub returning -99.9_dp and ierr = 0; superseded by SedCube::eval_colors and ColorsContext."
-
-[[na]]
-upstream_path = "colors/public/colors_lib.f90"
 routine = "get_bcs_all"
 parent = ""
 first = 286
@@ -192,18 +192,18 @@ reason = "Legacy placeholder returning -99.0_dp vector and ierr = 0; superseded 
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
-routine = "get_lum_band_by_name"
+routine = "get_lum_band_by_id"
 parent = ""
-first = 297
-last = 307
+first = 309
+last = 319
 category = "stub"
 reason = "Legacy placeholder band-luminosity stub returning -99.0_dp and ierr = 0; superseded by SED synthetic flux routines."
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"
-routine = "get_lum_band_by_id"
+routine = "get_lum_band_by_name"
 parent = ""
-first = 309
-last = 319
+first = 297
+last = 307
 category = "stub"
 reason = "Legacy placeholder band-luminosity stub returning -99.0_dp and ierr = 0; superseded by SED synthetic flux routines."

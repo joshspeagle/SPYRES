@@ -63,13 +63,13 @@ module = "astero"
 kind = "invariant"
 
 [[tests]]
-path = "tests/harness/test_astero_search_tracks.py"
+path = "tests/physics/test_astero_plotting_wave5_4.py"
 language = "python"
 module = "astero"
 kind = "invariant"
 
 [[tests]]
-path = "tests/physics/test_astero_plotting_wave5_4.py"
+path = "tests/harness/test_astero_search_tracks.py"
 language = "python"
 module = "astero"
 kind = "invariant"
