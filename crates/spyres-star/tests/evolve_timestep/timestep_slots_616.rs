@@ -663,7 +663,7 @@ fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
 }
 
 #[test]
-fn test_review_item6_pick_next_timestep_negative_dt_and_struc_only_relabel() {
+fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
     // 1. `NuclearBurn` (`DX_NUC_DROP`) hitting `min_timestep_factor` must NOT
     //    be relabeled to `MinTimestepFactor` (`star/private/timestep.f90:362`).
     let mut m_burn = base_model();

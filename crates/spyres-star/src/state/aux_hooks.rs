@@ -337,17 +337,24 @@ impl StepHistoryScalars {
     /// Records one `do_timestep_limits` limit selection in `dt_why_count` for
     /// 1-based `tlim_idx` (`star/private/timestep.f90:366`).
     ///
+    /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    ///
     /// # Errors
-    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx` is
-    /// outside `1..=NUM_TLIM`.
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
+    /// exceeds `NUM_TLIM`.
     pub(crate) fn record_dt_why(
         &mut self,
         tlim_idx: usize,
     ) -> Result<(), crate::controls::StarError> {
+        if tlim_idx == 0 {
+            return Ok(());
+        }
         let n = crate::evolve::timestep::tlim::NUM_TLIM;
-        if tlim_idx == 0 || tlim_idx > n {
+        if tlim_idx > n {
             return Err(crate::controls::StarError::InvalidInput(format!(
-                "record_dt_why: Tlim index {tlim_idx} out of 1..={n}"
+                "record_dt_why: Tlim index {tlim_idx} exceeds {n} \
+                 (star/private/timestep.f90:366; DECISIONS #43)"
             )));
         }
         if self.dt_why_count.len() < n {
@@ -361,17 +368,24 @@ impl StepHistoryScalars {
     /// for 1-based `tlim_idx` (`star/private/timestep.f90:378`,
     /// `struct_burn_mix.f90:550, 587, 601`).
     ///
+    /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    ///
     /// # Errors
-    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx` is
-    /// outside `1..=NUM_TLIM`.
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
+    /// exceeds `NUM_TLIM`.
     pub(crate) fn record_dt_why_retry(
         &mut self,
         tlim_idx: usize,
     ) -> Result<(), crate::controls::StarError> {
+        if tlim_idx == 0 {
+            return Ok(());
+        }
         let n = crate::evolve::timestep::tlim::NUM_TLIM;
-        if tlim_idx == 0 || tlim_idx > n {
+        if tlim_idx > n {
             return Err(crate::controls::StarError::InvalidInput(format!(
-                "record_dt_why_retry: Tlim index {tlim_idx} out of 1..={n}"
+                "record_dt_why_retry: Tlim index {tlim_idx} exceeds {n} \
+                 (star/private/timestep.f90:378; DECISIONS #43)"
             )));
         }
         if self.dt_why_retry_count.len() < n {

@@ -414,7 +414,10 @@ pub fn star_evolve_step_part1(
     // the caller has prepared the step itself (the binary step loop resets
     // both stars before remeshing them, `DECISIONS #55`).
     if first_try && prepare_new_step {
-        set_rho_to_dm_div_dv_for_new_step(model)?;
+        if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
         // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
         crate::rotation::mix_info::store_prev_mesh_st_info(model);
     }
@@ -433,6 +436,8 @@ pub fn star_evolve_step_part1(
                 Ok(res) => res,
                 Err(e) => {
                     model.aux.okay_to_set_mlt_vc = true;
+                    model.aux.step_hist.result_reason =
+                        ResultReason::AdjustMeshFailed;
                     return Err(e);
                 }
             }
@@ -446,6 +451,7 @@ pub fn star_evolve_step_part1(
     if first_try {
         if let Err(e) = set_vars_for_new_step(model) {
             model.aux.okay_to_set_mlt_vc = true;
+            set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
         // `call set_phot_info(s)  ! this sets Teff and other stuff`
@@ -551,11 +557,13 @@ pub fn star_evolve_step_part1(
         set_start_of_step_info(model, StartOfStepCall::AfterPrepareForNewTry)
     {
         model.model_number = model.model_number_old;
+        set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
     if let Err(e) = set_step_mdot(model, explicit_step_mdot, extras) {
         model.controls.mix_wind.accreted_material_j = saved.accreted_material_j;
         model.model_number = model.model_number_old;
+        set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
     // Energy integrals for the new mesh after `set_mdot`, on every try
@@ -711,52 +719,29 @@ pub fn star_evolve_step_part2(
             || model.aux.step_hist.model_number_for_last_retry
                 != Some(target_mod);
 
-        let step_try = ensure_no_unported_evolve_controls(model)
-            .and_then(|()| do_adjust_mass_step(model, dt_try))
-            .and_then(|()| {
-                if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                    refresh_mixing_state(model, dt_try, &[])?;
-                }
-                apply_step_pre_physics_with_extras(model, dt_try, extras)
-            })
-            .and_then(|()| {
-                do_struct_burn_mix(
-                    model,
-                    dt_try,
-                    op_split_burn,
-                    use_bcyclic,
-                    &[],
-                )
-            });
+        let step_try = run_step_pre_solve_and_burn_mix(
+            model,
+            dt_try,
+            op_split_burn,
+            use_bcyclic,
+            extras,
+        );
 
         match step_try {
             Ok(rep) if rep.converged => {
-                if exceeds_clight_velocity(model) {
-                    break Err(StarError::ConvergenceFailure(format!(
-                        "velocity exceeded clight at model {target_mod}"
-                    )));
-                }
-                if let Err(e) =
-                    run_post_henyey_omega_mix(model, dt_try, target_mod, extras)
-                {
-                    break Err(e);
-                }
-                match mdot_redo.select_action_with_extras(model, dt_try, extras)
-                {
-                    Ok(crate::winds::mdot_redo::SelectMdotAction::Accept) => {
-                        break Ok(rep);
-                    }
-                    Ok(
-                        crate::winds::mdot_redo::SelectMdotAction::RedoWithMdot(
-                            new_mdot,
-                        ),
-                    ) => {
+                match finish_mdot_attempt(
+                    model,
+                    &mut mdot_redo,
+                    dt_try,
+                    target_mod,
+                    extras,
+                ) {
+                    Ok(MdotPostSolveOutcome::Accept) => break Ok(rep),
+                    Ok(MdotPostSolveOutcome::Redo(new_mdot)) => {
                         reset_for_mdot_redo(model, new_mdot)?;
                         attempt_first_try = false;
                     }
-                    Ok(
-                        crate::winds::mdot_redo::SelectMdotAction::ForceRetry,
-                    ) => {
+                    Ok(MdotPostSolveOutcome::ForceRetry) => {
                         force_outer_retry = true;
                         break Ok(rep);
                     }
@@ -826,7 +811,10 @@ pub fn star_evolve_step_part2(
             // `entropy` conversion (`star/private/report.f90:278`).
             crate::evolve::support::do_report_rotation_info(model);
             crate::io::report::set_phot_info(model);
-            crate::io::report::do_report_entropy(model)?;
+            if let Err(e) = crate::io::report::do_report_entropy(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
             return Ok(StarStepAttemptOutcome::Converged(StarStepConverged {
                 solver_report: rep,
                 dt: dt_try,
@@ -994,6 +982,80 @@ fn exceeds_clight_velocity(model: &StarModel) -> bool {
         || (model.controls.u_flag && model.u.iter().any(|u| u.abs() > CLIGHT))
 }
 
+#[inline]
+fn set_nonzero_ierr_if_retriable(model: &mut StarModel, err: &StarError) {
+    if err.is_retriable() {
+        model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
+    }
+}
+
+enum MdotPostSolveOutcome {
+    Accept,
+    Redo(f64),
+    ForceRetry,
+}
+
+fn run_step_pre_solve_and_burn_mix(
+    model: &mut StarModel,
+    dt_try: f64,
+    op_split_burn: bool,
+    use_bcyclic: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<crate::solver::henyey::HenyeySolverReport, StarError> {
+    ensure_no_unported_evolve_controls(model)?;
+    if let Err(e) = do_adjust_mass_step(model, dt_try) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
+        if let Err(e) = refresh_mixing_state(model, dt_try, &[]) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
+    }
+    if let Err(e) = apply_step_pre_physics_with_extras(model, dt_try, extras) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    do_struct_burn_mix(model, dt_try, op_split_burn, use_bcyclic, &[])
+}
+
+fn finish_mdot_attempt(
+    model: &mut StarModel,
+    mdot_redo: &mut crate::winds::mdot_redo::MdotRedoState,
+    dt_try: f64,
+    target_mod: usize,
+    extras: &mut dyn StarExtras,
+) -> Result<MdotPostSolveOutcome, StarError> {
+    if exceeds_clight_velocity(model) {
+        return Err(StarError::ConvergenceFailure(format!(
+            "velocity exceeded clight at model {target_mod}"
+        )));
+    }
+    if let Err(e) = run_post_henyey_omega_mix(model, dt_try, target_mod, extras)
+    {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    match mdot_redo.select_action_with_extras(model, dt_try, extras) {
+        Ok(crate::winds::mdot_redo::SelectMdotAction::Accept) => {
+            Ok(MdotPostSolveOutcome::Accept)
+        }
+        Ok(crate::winds::mdot_redo::SelectMdotAction::RedoWithMdot(
+            new_mdot,
+        )) => Ok(MdotPostSolveOutcome::Redo(new_mdot)),
+        Ok(crate::winds::mdot_redo::SelectMdotAction::ForceRetry) => {
+            // `star/private/evolve.f90:972`: forced retry sets `nonzero_ierr`.
+            model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
+            Ok(MdotPostSolveOutcome::ForceRetry)
+        }
+        Err(e) => {
+            set_nonzero_ierr_if_retriable(model, &e);
+            Err(e)
+        }
+    }
+}
+
 pub(crate) fn star_evolve_step_outcome_with_extras(
     model: &mut StarModel,
     do_remesh: bool,
@@ -1149,7 +1211,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     do_step_part1_set_qs_m_and_dm(model);
     do_step_part1_rotation(model);
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`).
-    set_rho_to_dm_div_dv_for_new_step(model)?;
+    if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
     crate::rotation::mix_info::store_prev_mesh_st_info(model);
     // The same block stores `prev_mesh_xh`, `prev_mesh_xa`, `prev_mesh_dq`
@@ -1184,6 +1249,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
             Ok(res) => res,
             Err(e) => {
                 model.aux.okay_to_set_mlt_vc = true;
+                model.aux.step_hist.result_reason =
+                    ResultReason::AdjustMeshFailed;
                 return Err(e);
             }
         }
@@ -1195,6 +1262,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // (`star/private/evolve.f90:1891`).
     if let Err(e) = set_vars_for_new_step(model) {
         model.aux.okay_to_set_mlt_vc = true;
+        set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
     // `call set_phot_info(s)  ! this sets Teff and other stuff`
@@ -1283,6 +1351,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     let mut save_profiles_priority = DELTA_PROFILE_PRIORITY;
 
     loop {
+        // `prepare_for_new_try` (`star/private/evolve.f90:2007, 2016`): reset
+        // `result_reason` at the start of every try so retries/redos start clean
+        // and only retain the cause of the terminating retry/redo.
+        model.aux.step_hist.result_reason = ResultReason::Normal;
         model.dt = dt_try;
         model.step_retry_cnt = retries;
         // `need_to_setvars = .true.  ! always start fresh`
@@ -1323,12 +1395,14 @@ pub(crate) fn star_evolve_step_outcome_checked(
             StartOfStepCall::AfterPrepareForNewTry,
         ) {
             model.model_number = model.model_number_old;
+            set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
         if let Err(e) = set_step_mdot(model, explicit_step_mdot, extras) {
             model.controls.mix_wind.accreted_material_j =
                 saved.accreted_material_j;
             model.model_number = model.model_number_old;
+            set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
         // Energy integrals for the new mesh after `set_mdot`, on every try
@@ -1387,51 +1461,29 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 || model.aux.step_hist.model_number_for_last_retry
                     != Some(target_mod);
 
-            let step_try = ensure_no_unported_evolve_controls(model)
-                .and_then(|()| do_adjust_mass_step(model, dt_try))
-                .and_then(|()| {
-                    if model.mstar_dot != 0.0 && !model.controls.rsp_flag {
-                        refresh_mixing_state(model, dt_try, &[])?;
-                    }
-                    apply_step_pre_physics_with_extras(model, dt_try, extras)
-                })
-                .and_then(|()| {
-                    do_struct_burn_mix(
-                        model,
-                        dt_try,
-                        op_split_burn,
-                        use_bcyclic,
-                        &[],
-                    )
-                });
+            let step_try = run_step_pre_solve_and_burn_mix(
+                model,
+                dt_try,
+                op_split_burn,
+                use_bcyclic,
+                extras,
+            );
 
             match step_try {
                 Ok(rep) if rep.converged => {
-                    if exceeds_clight_velocity(model) {
-                        break Err(StarError::ConvergenceFailure(format!(
-                            "velocity exceeded clight at model {target_mod}"
-                        )));
-                    }
-                    if let Err(e) = run_post_henyey_omega_mix(
-                        model, dt_try, target_mod, extras,
+                    match finish_mdot_attempt(
+                        model,
+                        &mut mdot_redo,
+                        dt_try,
+                        target_mod,
+                        extras,
                     ) {
-                        break Err(e);
-                    }
-                    match mdot_redo
-                        .select_action_with_extras(model, dt_try, extras)
-                    {
-                        Ok(crate::winds::mdot_redo::SelectMdotAction::Accept) => {
-                            break Ok(rep);
-                        }
-                        Ok(
-                            crate::winds::mdot_redo::SelectMdotAction::RedoWithMdot(
-                                new_mdot,
-                            ),
-                        ) => {
+                        Ok(MdotPostSolveOutcome::Accept) => break Ok(rep),
+                        Ok(MdotPostSolveOutcome::Redo(new_mdot)) => {
                             reset_for_mdot_redo(model, new_mdot)?;
                             first_try = false;
                         }
-                        Ok(crate::winds::mdot_redo::SelectMdotAction::ForceRetry) => {
+                        Ok(MdotPostSolveOutcome::ForceRetry) => {
                             force_outer_retry = true;
                             break Ok(rep);
                         }
@@ -1503,6 +1555,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     )?;
                     return Err(e);
                 }
+                model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
                 attempt = Err(e);
             }
         }
@@ -2272,6 +2325,7 @@ fn do_evolve_one_step_rsp(
             set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)
         {
             model.aux.okay_to_set_mlt_vc = true;
+            set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
         let mw = &model.controls.mix_wind;
@@ -2289,6 +2343,7 @@ fn do_evolve_one_step_rsp(
     }
     if let Err(e) = set_vars_for_new_step(model) {
         model.aux.okay_to_set_mlt_vc = true;
+        set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
     // `call set_phot_info(s)  ! this sets Teff and other stuff`
@@ -2325,7 +2380,12 @@ fn do_evolve_one_step_rsp(
         model.doing_first_model_of_run;
     model.model_number += 1;
 
-    set_start_of_step_info(model, StartOfStepCall::AfterPrepareForNewTry)?;
+    if let Err(e) =
+        set_start_of_step_info(model, StartOfStepCall::AfterPrepareForNewTry)
+    {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     crate::mix::mix_info::set_cz_bdy_mass(model);
     model.mstar_dot = 0.0;
     let (e_old, _) = crate::rsp::driver::rsp_total_energy_integrals(model);
@@ -2335,7 +2395,10 @@ fn do_evolve_one_step_rsp(
 
     // `do_step_part2` (`evolve.f90:580-723`).
     if model.aux.need_to_setvars {
-        set_vars_for_new_try(model)?;
+        if let Err(e) = set_vars_for_new_try(model) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
     }
     let (iterations, retries) =
         crate::rsp::driver::rsp_one_step_with_extras(model, None, extras)?;
@@ -2367,7 +2430,10 @@ fn do_evolve_one_step_rsp(
     crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
-    crate::io::report::do_report_entropy(model)?;
+    if let Err(e) = crate::io::report::do_report_entropy(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     crate::evolve::core_masses::set_phase_of_evolution_checked(
         model,
         model.doing_first_model_of_run,
@@ -2524,9 +2590,11 @@ fn restore_attempt_state(
         let saved_why = std::mem::take(&mut model.aux.step_hist.dt_why_count);
         let saved_why_retry =
             std::mem::take(&mut model.aux.step_hist.dt_why_retry_count);
+        let saved_result_reason = model.aux.step_hist.result_reason;
         buf.restore_into(model)?;
         model.aux.step_hist.dt_why_count = saved_why;
         model.aux.step_hist.dt_why_retry_count = saved_why_retry;
+        model.aux.step_hist.result_reason = saved_result_reason;
         if prev_mesh_retry {
             restore_prev_mesh_dq_on_retry(model)?;
         }

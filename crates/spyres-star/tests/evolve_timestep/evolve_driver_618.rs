@@ -1339,7 +1339,7 @@ fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
 }
 
 #[test]
-fn test_review_item7_standalone_timestep_controller_terminate_sets_result_reason(
+fn test_standalone_timestep_controller_terminate_sets_result_reason_timestep_limits(
 ) {
     let controls = StarControls {
         initial_mass: 1.0,

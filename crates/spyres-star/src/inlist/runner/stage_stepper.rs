@@ -59,20 +59,6 @@ pub fn run_inlist_stage_with_logs(
     Ok(rep)
 }
 
-pub(crate) fn is_abnormal_termination(code: &str) -> bool {
-    // `star/private/timestep.f90:71-76` leaves `result_reason == result_reason_normal`
-    // on `t_timestep_controller` (`timestep_controller`), so it is treated as
-    // normal rather than abnormal.
-    matches!(
-        code,
-        "min_timestep_limit"
-            | "max_number_retries"
-            | "redo_limit"
-            | "dt_is_zero"
-            | "varcontrol_target < min_allowed_varcontrol_target"
-    )
-}
-
 /// One star's evolve loop, split as upstream's `run1_star` drives it
 /// (`star/job/run_star_support.f90`): [`StageStepper::begin`] is the set-up
 /// before the loop, each [`StageStepper::step`] is one `do_evolve_one_step`
@@ -205,6 +191,7 @@ impl<'a> StageStepper<'a> {
     }
 
     /// The termination code so far (`max_steps_cap` while running).
+    #[cfg(test)]
     pub(crate) fn termination_code(&self) -> &str {
         &self.termination_code
     }
@@ -426,20 +413,22 @@ impl<'a> StageStepper<'a> {
                 is_normal_step_end,
             )?;
         }
-        // `star_finish_step` (`star/private/evolve.f90:2366`) runs when
+        // `star_finish_step` (`star/private/evolve.f90:2340-2366`) runs when
         // `after_step_loop` remains `keep_going` (`run_star_support.f90:740-744`)
         // or inside `terminate_normal_evolve_loop` (`:787`), not on abnormal
         // termination (`result_reason /= result_reason_normal`, `:254`).
+        // Periodic restart photo output belongs to `star_finish_step`, so
+        // abnormal terminations skip both clearing `doing_first_model_of_run`
+        // and writing periodic photos.
         if !will_terminate || is_normal_step_end {
             model.doing_first_model_of_run = false;
-        }
-        // Periodic restart photo output (`star/private/evolve.f90:2340-2361`).
-        let photo_interval = model.controls.output.photo_interval;
-        if photo_interval > 0
-            && model.model_number.is_multiple_of(photo_interval as usize)
-        {
-            write_photo_to_case_dir(model, &self.bundle.case_dir, "")?;
-            self.last_default_photo_model = Some(model.model_number);
+            let photo_interval = model.controls.output.photo_interval;
+            if photo_interval > 0
+                && model.model_number.is_multiple_of(photo_interval as usize)
+            {
+                write_photo_to_case_dir(model, &self.bundle.case_dir, "")?;
+                self.last_default_photo_model = Some(model.model_number);
+            }
         }
         // Mid-run `save_photo_number` save (`star/job/run_star_support.f90:263,1276-1281`).
         if !is_terminating
@@ -531,7 +520,6 @@ impl<'a> StageStepper<'a> {
     ) -> Result<(), StarError> {
         if self.termination_saves_done
             || model.aux.step_hist.result_reason != ResultReason::Normal
-            || is_abnormal_termination(&self.termination_code)
         {
             return Ok(());
         }

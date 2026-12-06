@@ -353,7 +353,7 @@ impl StarExtras for BadDtNextThenForceExtras {
 }
 
 #[test]
-fn test_review_item7_stage_stepper_distinguishes_normal_bad_dt_next_vs_early_timestep_limits(
+fn test_stage_stepper_treats_bad_dt_next_as_normal_and_timestep_limits_as_abnormal(
 ) {
     // Case A: `bad_dt_next` (`!dt_next.is_finite()`) in `timestep_controller`
     // returns `t_timestep_controller` with `ResultReason::Normal`, so
@@ -454,4 +454,107 @@ fn test_review_item7_stage_stepper_distinguishes_normal_bad_dt_next_vs_early_tim
         .finish_inner_with_stepdump(&mut model_tl, &mut extras_tl, true, false)
         .expect("finish early_ts");
     assert!(!tmp_tl.root.join("stage_end.mod").is_file());
+}
+
+#[test]
+fn test_stage_stepper_photo_interval_skips_abnormal_stop_and_writes_normal_stop(
+) {
+    // 1. Abnormal termination (`TimestepLimits`) skips `star_finish_step`,
+    //    so periodic `photo_interval = 1` output is withheld.
+    let (tmp_abn, bundle_abn, mut model_abn, mut extras_abn) = setup_stage(
+        "photo_interval_abnormal_stop",
+        "",
+        "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
+    );
+    model_abn.controls.output.photo_interval = 1;
+    let mut stepper_abn = StageStepper::begin(
+        &mut model_abn,
+        &bundle_abn,
+        &mut extras_abn,
+        None,
+        None,
+    )
+    .expect("begin abnormal photo_interval");
+    assert!(stepper_abn
+        .step(&mut model_abn, &mut extras_abn, None)
+        .expect("step abnormal"));
+    assert_eq!(model_abn.model_number, 1);
+    assert_eq!(
+        model_abn.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    assert!(
+        !tmp_abn.root.join("photos").join("x001").exists(),
+        "abnormal termination must not write periodic photo"
+    );
+
+    // 2. Normal termination (`max_model_number = 1`) enters
+    //    `terminate_normal_evolve_loop` -> `star_finish_step`, writing
+    //    the periodic `photo_interval = 1` restart file.
+    let (tmp_norm, bundle_norm, mut model_norm, mut extras_norm) =
+        setup_stage("photo_interval_normal_stop", "", "max_model_number = 1\n");
+    model_norm.controls.output.photo_interval = 1;
+    let mut stepper_norm = StageStepper::begin(
+        &mut model_norm,
+        &bundle_norm,
+        &mut extras_norm,
+        None,
+        None,
+    )
+    .expect("begin normal photo_interval");
+    assert!(stepper_norm
+        .step(&mut model_norm, &mut extras_norm, None)
+        .expect("step normal"));
+    assert_eq!(stepper_norm.termination_code(), "max_model_number");
+    assert_eq!(model_norm.model_number, 1);
+    assert_eq!(model_norm.aux.step_hist.result_reason, ResultReason::Normal);
+    assert!(
+        tmp_norm.root.join("photos").join("x001").is_file(),
+        "normal termination must write periodic photo at star_finish_step"
+    );
+}
+
+#[test]
+fn test_stage_stepper_max_number_retries_preserves_result_reason_and_skips_saves(
+) {
+    struct AlwaysRetryExtras;
+    impl StarExtras for AlwaysRetryExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (ExtrasDirective::Retry, 0.0)
+        }
+    }
+
+    let (tmp, bundle, mut model, _) = setup_stage(
+        "max_retries_preserves_reason",
+        "save_photo_when_terminate = .true.\n  save_photo_filename = 'term.photo'\n",
+        "max_model_number = 10\n  max_number_retries = 1\n  use_other_timestep_limit = .true.\n",
+    );
+    let mut extras = AlwaysRetryExtras;
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin max_number_retries");
+    assert!(
+        !stepper
+            .step(&mut model, &mut extras, None)
+            .expect("step 1 advances past doing_first_model_of_run"),
+        "first step should advance normally"
+    );
+    assert!(stepper
+        .step(&mut model, &mut extras, None)
+        .expect("step 2 stops at max_number_retries"));
+    assert_eq!(stepper.termination_code(), "max_number_retries");
+    assert_eq!(
+        model.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    let _ = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish max_number_retries");
+    assert!(!tmp.root.join("stage_end.mod").is_file());
+    assert!(!tmp.root.join("term.photo").exists());
 }
