@@ -13,11 +13,16 @@ use spyres_rates::{
     eval_reaction_raw, eval_reaction_raw_with_overrides, RateTable1D,
     RatesCatalog, ReactionInfo, TFactors,
 };
+use spyres_utils::is_bad;
 
 use crate::reverse_pairs::reactions_are_stoichiometric_reverses;
 use crate::types::{
     NetError, NetGeneralInfo, NRATTAB, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP,
 };
+
+/// Upper bound on caller `rate_factors` in `do_get_raw_rates`
+/// (`rates/public/rates_def.f90:822`, `rates/private/rates_support.f90:120`).
+pub const MAX_SAFE_RATE_FOR_ANY_TEMP: f64 = 1.0e40;
 
 static LOGTTAB: OnceLock<Vec<f64>> = OnceLock::new();
 static TTAB: OnceLock<Vec<f64>> = OnceLock::new();
@@ -55,44 +60,97 @@ impl NetGeneralInfo {
         rate_raw_dt: &mut [f64],
         rate_raw_drho: &mut [f64],
     ) -> Result<(), NetError> {
-        let cap_logt = self.max_safe_logt_for_rates;
-        let clamped = log_t_in >= cap_logt;
-        let logtemp = if clamped { cap_logt } else { log_t_in };
+        eval_raw_rates_with_grid(
+            &self.reactions,
+            &self.rattab_splines,
+            self.max_safe_logt_for_rates,
+            global_logttab(),
+            ye,
+            log_t_in,
+            btemp,
+            bden,
+            rate_factors,
+            rate_raw,
+            rate_raw_dt,
+            rate_raw_drho,
+        )
+    }
+}
+
+/// Evaluates raw unscreened reaction rates from `splines` and `logttab`,
+/// handling both multi-point cubic tables (`nrattab > 1`) and single-temperature
+/// tables (`nrattab == 1`) plus the `max_safe_rate_for_any_temp` stop
+/// (`do_get_raw_rates` in `rates/private/rates_support.f90:33-179`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_raw_rates_with_grid(
+    reactions: &[ReactionInfo],
+    splines: &[Arc<Vec<CubicCoeffs>>],
+    cap_logt: f64,
+    logttab: &[f64],
+    ye: f64,
+    log_t_in: f64,
+    btemp: f64,
+    bden: f64,
+    rate_factors: &[f64],
+    rate_raw: &mut [f64],
+    rate_raw_dt: &mut [f64],
+    rate_raw_drho: &mut [f64],
+) -> Result<(), NetError> {
+    if logttab.is_empty() {
+        return Err(NetError::IntegrationError(
+            "empty rate temperature grid in eval_raw_rates_with_grid"
+                .to_string(),
+        ));
+    }
+    let nrattab = logttab.len();
+    let clamped = log_t_in >= cap_logt;
+    let logtemp = if clamped { cap_logt } else { log_t_in };
+
+    let (k, dt) = if nrattab > 1 {
         if !logtemp.is_finite() || logtemp > RATTAB_THI {
             return Err(NetError::IntegrationError(format!(
                 "logT={logtemp} exceeds RATTAB_THI={RATTAB_THI}"
             )));
         }
-        let logttab = global_logttab();
         let iat0 = ((logtemp - RATTAB_TLO) / RATTAB_TSTP) as isize + 1;
         let iat = iat0 - 1;
-        let mut k = iat.clamp(1, (NRATTAB as isize) - 3) as usize;
-        while k > 0 && logtemp < logttab[k] {
-            k -= 1;
+        let mut idx = iat.clamp(1, (nrattab as isize) - 3) as usize;
+        while idx > 0 && logtemp < logttab[idx] {
+            idx -= 1;
         }
-        while k + 1 < NRATTAB && logtemp > logttab[k + 1] {
-            k += 1;
+        while idx + 1 < nrattab && logtemp > logttab[idx + 1] {
+            idx += 1;
         }
-        let dt = logtemp - logttab[k];
-        let bt_ln10 = btemp * LN10;
+        (idx, logtemp - logttab[idx])
+    } else {
+        (0, 0.0)
+    };
+    let bt_ln10 = btemp * LN10;
 
-        for (i, rxn) in self.reactions.iter().enumerate() {
-            let mut dtab = match rxn.ye_exp {
-                1 => ye,
-                2 => ye * ye,
-                _ => 1.0,
-            };
-            let irho = rxn.rho_exp;
-            match irho {
-                1 => dtab *= bden,
-                2 => dtab = (dtab * bden) * bden,
-                3 => dtab = ((dtab * bden) * bden) * bden,
-                4 => dtab = (((dtab * bden) * bden) * bden) * bden,
-                _ => {}
-            }
-            let ddtab = f64::from(irho) * dtab / bden;
-            let c = &self.rattab_splines[i][k];
-            let fac = rate_factors.get(i).copied().unwrap_or(1.0);
+    for (i, rxn) in reactions.iter().enumerate() {
+        let mut dtab = match rxn.ye_exp {
+            1 => ye,
+            2 => ye * ye,
+            _ => 1.0,
+        };
+        let irho = rxn.rho_exp;
+        match irho {
+            1 => dtab *= bden,
+            2 => dtab = (dtab * bden) * bden,
+            3 => dtab = ((dtab * bden) * bden) * bden,
+            4 => dtab = (((dtab * bden) * bden) * bden) * bden,
+            _ => {}
+        }
+        let ddtab = f64::from(irho) * dtab / bden;
+        let fac = rate_factors.get(i).copied().unwrap_or(1.0);
+        if fac > MAX_SAFE_RATE_FOR_ANY_TEMP {
+            return Err(NetError::IntegrationError(format!(
+                "rate_factors[{i}]={fac} exceeds max_safe_rate_for_any_temp={MAX_SAFE_RATE_FOR_ANY_TEMP} for reaction '{}'",
+                rxn.name
+            )));
+        }
+        let c = &splines[i][k];
+        if nrattab > 1 {
             let poly = c[0] + dt * (c[1] + dt * (c[2] + dt * c[3]));
             let dpoly = c[1] + 2.0 * dt * (c[2] + 1.5 * dt * c[3]);
             let r = poly * dtab;
@@ -103,9 +161,15 @@ impl NetGeneralInfo {
             } else {
                 (dpoly * dtab / bt_ln10) * fac
             };
+        } else {
+            // Single-temperature table branch (`rates/private/rates_support.f90:111-116`).
+            let base = c[0] * dtab;
+            rate_raw[i] = base * fac;
+            rate_raw_dt[i] = 0.0;
+            rate_raw_drho[i] = (base * ddtab / dtab) * fac;
         }
-        Ok(())
     }
+    Ok(())
 }
 
 fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
@@ -164,7 +228,7 @@ pub(crate) fn compute_net_identity_id(
 /// Maps `weaklib_only` (`op_code == 2`) sentinel returns (`< 0.0`, returned by
 /// raw REACLIB evaluation before `eval_weak` lookup) to `exp(-99.0)`, matching
 /// MESA REACLIB initialization (`coefficients(1) = -99.0`).
-fn spline_reaction_rate_table<E, F>(
+pub(crate) fn spline_reaction_rate_table<E, F>(
     rxn: &ReactionInfo,
     logttab: &[f64],
     ttab: &[f64],
@@ -191,6 +255,12 @@ where
         } else {
             raw
         };
+        if is_bad(rate) {
+            return Err(NetError::IntegrationError(format!(
+                "non-finite rate {rate} while building {label} '{}' at logT={}",
+                rxn.name, logttab[idx]
+            )));
+        }
         y.push(rate);
     }
     let coeffs = interp_m3q(logttab, &y).map_err(|e| {

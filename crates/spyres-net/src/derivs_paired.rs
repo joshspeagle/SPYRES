@@ -5,7 +5,7 @@
 use spyres_const::{AVO, QCONV};
 
 use crate::derivs_support::NetWorkState;
-use crate::types::{NetGeneralInfo, NUM_RVS};
+use crate::types::{NetError, NetGeneralInfo, NUM_RVS};
 use spyres_math::Quad;
 
 fn poly_y_term(c: u8, y: f64) -> (f64, f64) {
@@ -27,7 +27,7 @@ pub(crate) fn get_general_1_to_1_derivs(
     i: usize,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
@@ -42,7 +42,7 @@ pub(crate) fn get_general_1_to_1_derivs(
                 w.d_dydt_dy[r * ni + c] = 1.0;
             }
         }
-        return;
+        return Ok(());
     }
 
     let (d_f, d_ysf_dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
@@ -60,10 +60,10 @@ pub(crate) fn get_general_1_to_1_derivs(
     w.screened_rate[r_i] = d_r * w.rate_screened[r_i] * AVO;
 
     if just_dydt {
-        return;
+        return Ok(());
     }
 
-    let q = rxn.std_q;
+    let q = w.reaction_q(g, i)?;
     let icat_f = (rxn.category as usize).saturating_sub(1);
     let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
     let bf_q = b_f * q;
@@ -97,6 +97,7 @@ pub(crate) fn get_general_1_to_1_derivs(
     w.d_dydt_dy[i2 * ni + i1] += c2 * d1;
     w.d_dydt_dy[i1 * ni + i2] += c1 * d2;
     w.d_dydt_dy[i2 * ni + i2] -= c2 * d2;
+    Ok(())
 }
 
 /// Evaluates a paired $2 \leftrightarrow 1$ stoichiometric reaction
@@ -109,7 +110,7 @@ pub(crate) fn get_general_2_to_1_derivs(
     i: usize,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
@@ -126,7 +127,7 @@ pub(crate) fn get_general_2_to_1_derivs(
                 w.d_dydt_dy[r * ni + c] = 1.0;
             }
         }
-        return;
+        return Ok(());
     }
 
     let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
@@ -149,10 +150,10 @@ pub(crate) fn get_general_2_to_1_derivs(
     w.screened_rate[r_i] = d_r * w.rate_screened[r_i] * AVO;
 
     if just_dydt {
-        return;
+        return Ok(());
     }
 
-    let q = rxn.std_q;
+    let q = w.reaction_q(g, i)?;
     let icat_f = (rxn.category as usize).saturating_sub(1);
     let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
     let bf_q = b_f * q;
@@ -190,6 +191,7 @@ pub(crate) fn get_general_2_to_1_derivs(
         w.d_dydt_dy[row * ni + i2] += coeff * d2;
         w.d_dydt_dy[row * ni + i3] -= coeff * d3;
     }
+    Ok(())
 }
 
 /// Evaluates a paired $2 \leftrightarrow 2$ stoichiometric reaction
@@ -202,7 +204,7 @@ pub(crate) fn get_general_2_to_2_derivs(
     i: usize,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
@@ -221,7 +223,7 @@ pub(crate) fn get_general_2_to_2_derivs(
                 w.d_dydt_dy[r * ni + c] = 1.0;
             }
         }
-        return;
+        return Ok(());
     }
 
     let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
@@ -250,10 +252,10 @@ pub(crate) fn get_general_2_to_2_derivs(
     w.screened_rate[r_i] = d_r * w.rate_screened[r_i] * AVO;
 
     if just_dydt {
-        return;
+        return Ok(());
     }
 
-    let q = rxn.std_q;
+    let q = w.reaction_q(g, i)?;
     let icat_f = (rxn.category as usize).saturating_sub(1);
     let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
     let bf_q = b_f * q;
@@ -295,6 +297,7 @@ pub(crate) fn get_general_2_to_2_derivs(
         w.d_dydt_dy[row * ni + i3] -= coeff * d3;
         w.d_dydt_dy[row * ni + i4] -= coeff * d4;
     }
+    Ok(())
 }
 
 /// Evaluates a basic $1 + 1 \leftrightarrow 1 + 1$ reaction (`(p, n)`,
@@ -307,7 +310,7 @@ pub(crate) fn get_basic_2_to_2_derivs(
     i: usize,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
@@ -322,7 +325,7 @@ pub(crate) fn get_basic_2_to_2_derivs(
                 w.d_dydt_dy[r * ni + c] = 1.0;
             }
         }
-        return;
+        return Ok(());
     }
 
     let y1 = w.y[i1];
@@ -346,10 +349,10 @@ pub(crate) fn get_basic_2_to_2_derivs(
     w.screened_rate[r_i] = d_r * w.rate_screened[r_i] * AVO;
 
     if just_dydt {
-        return;
+        return Ok(());
     }
 
-    let q = rxn.std_q;
+    let q = w.reaction_q(g, i)?;
     let icat_f = (rxn.category as usize).saturating_sub(1);
     let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
     eps_nuc_mev[0] += b * q;
@@ -392,6 +395,7 @@ pub(crate) fn get_basic_2_to_2_derivs(
         w.d_dydt_dy[i3 * ni + col] += dval;
         w.d_dydt_dy[i4 * ni + col] += dval;
     }
+    Ok(())
 }
 
 /// Evaluates a basic $1 + 1 \leftrightarrow 1$ reaction (`(n, \gamma)`,
@@ -404,7 +408,7 @@ pub(crate) fn get_basic_2_to_1_derivs(
     i: usize,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
@@ -418,7 +422,7 @@ pub(crate) fn get_basic_2_to_1_derivs(
                 w.d_dydt_dy[r * ni + c] = 1.0;
             }
         }
-        return;
+        return Ok(());
     }
 
     let y1 = w.y[i1];
@@ -440,10 +444,10 @@ pub(crate) fn get_basic_2_to_1_derivs(
     w.screened_rate[r_i] = d_r * w.rate_screened[r_i] * AVO;
 
     if just_dydt {
-        return;
+        return Ok(());
     }
 
-    let q = rxn.std_q;
+    let q = w.reaction_q(g, i)?;
     let icat_f = (rxn.category as usize).saturating_sub(1);
     let icat_r = (g.reactions[r_i].category as usize).saturating_sub(1);
     eps_nuc_mev[0] += b * q;
@@ -482,4 +486,5 @@ pub(crate) fn get_basic_2_to_1_derivs(
         w.d_dydt_dy[i2 * ni + col] -= dval;
         w.d_dydt_dy[i3 * ni + col] += dval;
     }
+    Ok(())
 }

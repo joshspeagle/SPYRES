@@ -2,12 +2,13 @@
 //! Reaction-network derivative accumulation helpers and special reaction
 //! updates (`net_derivs_support.f90` and `net_eval.f90`).
 
+use spyres_chem::NuclideCatalog;
 use spyres_const::{AVO, QCONV};
 use spyres_math::Quad;
 use spyres_rates::eval_fl_epsnuc_3alf_with_derivs;
 
 use crate::types::{
-    NetGeneralInfo, IC12, IHE4, IN14, INE20, NUM_CATEGORIES, NUM_RVS,
+    NetError, NetGeneralInfo, IC12, IHE4, IN14, INE20, NUM_CATEGORIES, NUM_RVS,
 };
 
 pub(crate) use crate::weak_eval::is_weaklib_placeholder;
@@ -50,9 +51,8 @@ pub fn do_in_out(
     dr: [f64; 3],
     symbolic: bool,
     just_dydt: bool,
-) {
-    let q = g.reactions[i].std_q;
-    let qneu = g.reactions[i].std_qneu * g.reaction_neuqs_factor;
+) -> Result<(), NetError> {
+    let (q, qneu) = w.reaction_q_pair(g, i)?;
     do_in_out_neu(
         g,
         w,
@@ -74,7 +74,7 @@ pub fn do_in_out(
         0.0,
         symbolic,
         just_dydt,
-    );
+    )
 }
 
 /// Accumulates reaction rate, neutrino energy derivative, and Jacobian
@@ -101,15 +101,20 @@ pub fn do_in_out_neu(
     dqneu_drho: f64,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let r = if r_in < R_MIN || w.rate_screened[i] < R_MIN {
         0.0
     } else {
         r_in
     };
-    let icat = (g.reactions[i].category as usize)
-        .saturating_sub(1)
-        .min(NUM_CATEGORIES - 1);
+    let category = usize::from(g.reactions[i].category);
+    if category == 0 || category > NUM_CATEGORIES {
+        return Err(NetError::IntegrationError(format!(
+            "do_in_out_neu: invalid category {category} for reaction '{}' (net/private/net_derivs_support.f90:134)",
+            g.reactions[i].name
+        )));
+    }
+    let icat = category - 1;
     let d = w.rate_screened[i];
     let d1 = dr[0] * d;
     let d2 = dr[1] * d;
@@ -125,33 +130,64 @@ pub fn do_in_out_neu(
     w.eps_nuc_rate[i] = w.rate_screened[i] * r * (q - qneu) * QCONV;
     w.eps_neu_rate[i] = w.rate_screened[i] * r * qneu * QCONV;
 
+    let nuclides = NuclideCatalog::builtin_ref();
+    let mut lhs = 0.0_f64;
     for j in 0..n_in {
+        let ii = i_in[j];
+        if ii == 0 || ii > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "do_in_out: bad iso num for input {} of reaction '{}' (net/private/net_derivs_support.f90:253)",
+                j + 1,
+                g.reactions[i].name
+            )));
+        }
+        let cid = g.chem_id[ii - 1];
+        let iso = nuclides.get_by_id(cid).ok_or_else(|| {
+            NetError::InvalidReactionOrIso(format!("id={cid}"))
+        })?;
         do_signed_iso(
             g.num_isos,
             w,
             dydt,
             -c_in[j],
-            i_in[j],
+            ii,
             &rvs,
             idr,
             [d1, d2, d3],
             symbolic,
             just_dydt,
-        );
+            &g.reactions[i].name,
+        )?;
+        lhs += c_in[j] * ((iso.z + iso.n) as f64);
     }
+    let mut rhs = 0.0_f64;
     for j in 0..n_out {
+        let ii = i_out[j];
+        if ii == 0 || ii > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "do_in_out: bad iso num for output {} of reaction '{}' (net/private/net_derivs_support.f90:253)",
+                j + 1,
+                g.reactions[i].name
+            )));
+        }
+        let cid = g.chem_id[ii - 1];
+        let iso = nuclides.get_by_id(cid).ok_or_else(|| {
+            NetError::InvalidReactionOrIso(format!("id={cid}"))
+        })?;
         do_signed_iso(
             g.num_isos,
             w,
             dydt,
             c_out[j],
-            i_out[j],
+            ii,
             &rvs,
             idr,
             [d1, d2, d3],
             symbolic,
             just_dydt,
-        );
+            &g.reactions[i].name,
+        )?;
+        rhs += c_out[j] * ((iso.z + iso.n) as f64);
     }
 
     let q_net = q - qneu;
@@ -170,6 +206,17 @@ pub fn do_in_out_neu(
             w.d_eps_nuc_dy[idx_k - 1] += dk * q_net;
         }
     }
+    check_balance(&g.reactions[i].name, lhs, rhs)
+}
+
+fn check_balance(name: &str, lhs: f64, rhs: f64) -> Result<(), NetError> {
+    let diff = lhs - rhs;
+    if lhs != rhs && (diff.abs() >= 1.0e-6 || diff.is_nan()) {
+        return Err(NetError::IntegrationError(format!(
+            "non-conservation of nucleons in reaction '{name}': lhs aion sum={lhs}, rhs aion sum={rhs} (net/private/net_derivs_support.f90:439-450)"
+        )));
+    }
+    Ok(())
 }
 
 fn do_signed_iso(
@@ -183,27 +230,36 @@ fn do_signed_iso(
     dr: [f64; 3],
     symbolic: bool,
     just_dydt: bool,
-) {
+    rxn_name: &str,
+) -> Result<(), NetError> {
+    if idr[0] == 0 {
+        return Err(NetError::IntegrationError(format!(
+            "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:280,375; DECISIONS #43)"
+        )));
+    }
     let r1 = i1 - 1;
     if symbolic {
         for idx_k in idr {
-            if idx_k > 0 {
-                w.d_dydt_dy[r1 * ni + (idx_k - 1)] = 1.0;
+            if idx_k == 0 {
+                return Ok(());
             }
+            w.d_dydt_dy[r1 * ni + (idx_k - 1)] = 1.0;
         }
-        return;
+        return Ok(());
     }
     for j in 0..NUM_RVS {
         dydt[r1][j] += signed_c * rvs[j];
     }
     if just_dydt {
-        return;
+        return Ok(());
     }
     for (idx_k, dk) in idr.into_iter().zip(dr) {
-        if idx_k > 0 {
-            w.d_dydt_dy[r1 * ni + (idx_k - 1)] += signed_c * dk;
+        if idx_k == 0 {
+            return Ok(());
         }
+        w.d_dydt_dy[r1 * ni + (idx_k - 1)] += signed_c * dk;
     }
+    Ok(())
 }
 
 /// Evaluates special composition-dependent reactions (`update_special_rates`
@@ -222,10 +278,10 @@ pub fn update_special_rates(
     use_3a_fl87: bool,
     symbolic: bool,
     just_dydt: bool,
-) {
+) -> Result<(), NetError> {
     let rxn = &g.reactions[i];
     if rxn.out_num[0] == 0 {
-        return;
+        return Ok(());
     }
     if rxn.name == "r_he4_he4_he4_to_c12" && use_3a_fl87 {
         let he4 = g.net_iso[IHE4];
@@ -241,7 +297,8 @@ pub fn update_special_rates(
         } else {
             let (fl_eps, dfl_dt, dfl_drho) =
                 fl_epsnuc_3alf_with_derivs(temp, den, x_he4, ue);
-            let conv = QCONV * rxn.std_q;
+            let q = w.reaction_q(g, i)?;
+            let conv = QCONV * q;
             let r_val = y_he4 * y_he4 * y_he4 / 6.0;
             let dr1_val = 0.5 * y_he4 * y_he4;
             let fac = rate_factors.get(i).copied().unwrap_or(1.0);
@@ -267,7 +324,7 @@ pub fn update_special_rates(
             [dr1, 0.0, 0.0],
             symbolic,
             just_dydt,
-        );
+        )?;
     } else if rxn.name == "rn14ag_lite" {
         let he4 = g.net_iso[IHE4];
         let n14 = g.net_iso[IN14];
@@ -292,6 +349,7 @@ pub fn update_special_rates(
             [dr1, dr2, 0.0],
             symbolic,
             just_dydt,
-        );
+        )?;
     }
+    Ok(())
 }

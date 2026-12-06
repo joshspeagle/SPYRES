@@ -95,9 +95,9 @@ pub fn parse_reaction_handle(
     Ok((iso_ids[..num_in].to_vec(), iso_ids[num_in..].to_vec(), op))
 }
 
-fn is_pp_reaction(h: &str) -> bool {
+pub(crate) fn is_pp_reaction(h: &str) -> bool {
     matches!(
-        h,
+        h.trim_end_matches(' '),
         "r_h1_h1_wk_h2"
             | "r_h1_h1_ec_h2"
             | "r_h2_pg_he3"
@@ -111,9 +111,9 @@ fn is_pp_reaction(h: &str) -> bool {
     )
 }
 
-fn is_cno_reaction(h: &str) -> bool {
+pub(crate) fn is_cno_reaction(h: &str) -> bool {
     matches!(
-        h,
+        h.trim_end_matches(' '),
         "r_c12_pg_n13"
             | "r_c13_pg_n14"
             | "r_n13_wk_c13"

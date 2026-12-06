@@ -291,3 +291,376 @@ fn test_approx21_special_reactions_nan_dratdumdy1_iralf2_returns_error() {
         "{err}"
     );
 }
+
+#[test]
+fn test_approx21_rfe56ec_lookup_independent_of_net_and_errors_on_short_slice() {
+    use spyres_chem::{get_composition_info, NuclideCatalog};
+    use spyres_net::approx21_qs::Approx21ReactionQs;
+    use spyres_net::{
+        net_get_with_qs, std_reaction_qs_tables, try_global_approx21_qs,
+    };
+    use spyres_rates::ScreeningMode;
+
+    let qs = try_global_approx21_qs().expect("approx21 global qs");
+    assert!(qs.qtotal_rpp > 0.0 && qs.qr3alf > 0.0);
+
+    // Every net using approx21(cr60) / approx21(mn56) / approx21(cr56) gets standard
+    // Qs matching std_reaction_qs_tables regardless of whether rfe56ec_fake_* is in g.reactions
+    let mut g =
+        NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").expect("net");
+    assert!(
+        g.reaction_index_by_name("rfe56ec_fake_to_cr60").is_none(),
+        "fake ec reaction is outside g.reactions"
+    );
+    let (mut std_qs, mut std_neu_qs) = std_reaction_qs_tables();
+    let ir_cr60 = RatesCatalog::builtin()
+        .reaction_id_by_name("rfe56ec_fake_to_cr60")
+        .expect("id");
+    std_qs[ir_cr60 - 1] += 25.0;
+    std_neu_qs[ir_cr60 - 1] += 10.0;
+
+    let idx = Approx21Indices::from_net(&g);
+    let mut x = vec![0.0_f64; g.num_isos];
+    x[idx.ih1] = 0.25;
+    x[idx.ihe4] = 0.25;
+    x[idx.ife56] = 0.25;
+    x[idx.ico56] = 0.25;
+    let comp = get_composition_info(
+        NuclideCatalog::builtin_ref(),
+        &g.chem_id,
+        &x,
+        false,
+    )
+    .expect("comp");
+    let rf = vec![1.0_f64; g.num_reactions];
+    let log_t = 9.6;
+    let temp = spyres_math::exp10(log_t);
+    let log_rho = 8.0;
+    let rho = spyres_math::exp10(log_rho);
+
+    let out_std = net_get_with_qs(
+        &g,
+        false,
+        &x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        comp.abar,
+        comp.zbar,
+        comp.z2bar,
+        comp.ye,
+        0.5,
+        0.0,
+        0.0,
+        &rf,
+        1.0,
+        &[],
+        &[],
+        ScreeningMode::Extended,
+    )
+    .expect("std");
+    let out_pert = net_get_with_qs(
+        &g,
+        false,
+        &x,
+        temp,
+        log_t,
+        rho,
+        log_rho,
+        comp.abar,
+        comp.zbar,
+        comp.z2bar,
+        comp.ye,
+        0.5,
+        0.0,
+        0.0,
+        &rf,
+        1.0,
+        &std_qs,
+        &std_neu_qs,
+        ScreeningMode::Extended,
+    )
+    .expect("pert");
+    assert_ne!(
+        out_std.eval.eps_nuc.to_bits(),
+        out_pert.eval.eps_nuc.to_bits()
+    );
+    assert_ne!(
+        out_std.eval.eps_neu_total.to_bits(),
+        out_pert.eval.eps_neu_total.to_bits()
+    );
+
+    let err =
+        Approx21ReactionQs::from_caller_tables(&g, &[1.0], &[]).unwrap_err();
+    assert!(err.to_string().contains("caller Q table length"));
+
+    // Perturbed reaction_neuqs_factor applies when caller slice is empty
+    g.reaction_neuqs_factor = 0.5;
+    let scaled =
+        Approx21ReactionQs::from_caller_tables(&g, &[], &[]).expect("scaled");
+    assert_eq!(scaled.qneu_rpp, qs.qneu_rpp * 0.5);
+}
+
+fn approx21_he_burn_inputs(
+    net_name: &str,
+) -> (
+    NetGeneralInfo,
+    Approx21Indices,
+    Vec<f64>,
+    spyres_chem::CompositionResult,
+    Vec<f64>,
+) {
+    use spyres_chem::{get_composition_info, NuclideCatalog};
+
+    let g = NetGeneralInfo::from_name(net_name).expect("net");
+    let idx = Approx21Indices::from_net(&g);
+    let mut x = vec![0.0_f64; g.num_isos];
+    x[idx.ih1] = 0.35;
+    x[idx.ihe4] = 0.35;
+    x[idx.ic12] = 0.10;
+    x[idx.io16] = 0.10;
+    x[idx.ini56] = 0.05;
+    x[idx.ife56] = 0.05;
+    if idx.plus_co56 {
+        x[idx.ico56] = 0.01;
+        x[idx.ih1] -= 0.01;
+    }
+    let comp = get_composition_info(
+        NuclideCatalog::builtin_ref(),
+        &g.chem_id,
+        &x,
+        false,
+    )
+    .expect("comp");
+    let rf = vec![1.0_f64; g.num_reactions];
+    (g, idx, x, comp, rf)
+}
+
+#[test]
+fn test_approx21_populates_per_reaction_rates() {
+    use spyres_net::{
+        eval_net_with_work_and_qs, NetWorkState, APPROX21_CO56_NUM_REACTIONS,
+        APPROX21_NUM_REACTIONS, NUM_RVS,
+    };
+    use spyres_rates::ScreeningMode;
+
+    let log_t = 8.8;
+    let temp = spyres_math::exp10(log_t);
+    let log_rho = 5.0;
+    let rho = spyres_math::exp10(log_rho);
+
+    for (net_name, expected_total_r) in [
+        ("approx21.net", APPROX21_NUM_REACTIONS),
+        ("approx21_plus_co56.net", APPROX21_CO56_NUM_REACTIONS),
+    ] {
+        let (g, idx, x, comp, rf) = approx21_he_burn_inputs(net_name);
+        let mut w = NetWorkState::new(&g);
+        let mut dydt = vec![[spyres_net::Quad::default(); NUM_RVS]; g.num_isos];
+        let (_enuc, _dt, _dr, eneu) = eval_net_with_work_and_qs(
+            &g,
+            &mut w,
+            &mut dydt,
+            false,
+            &x,
+            temp,
+            log_t,
+            rho,
+            log_rho,
+            comp.abar,
+            comp.zbar,
+            comp.z2bar,
+            comp.ye,
+            0.5,
+            0.0,
+            0.0,
+            &rf,
+            1.0,
+            &[],
+            &[],
+            ScreeningMode::Extended,
+            false,
+            false,
+        )
+        .expect("eval_net_with_work_and_qs");
+
+        assert!(w.raw_rate.len() >= expected_total_r);
+        assert!(w.raw_rate[..idx.ifa].iter().any(|&v| v > 0.0));
+        assert!(w.screened_rate[..idx.ifa].iter().any(|&v| v > 0.0));
+        assert!(w.eps_nuc_rate[..idx.ifa].iter().any(|&v| v != 0.0));
+        let sum_neu_rate: f64 = w.eps_neu_rate[..expected_total_r].iter().sum();
+        assert!(
+            (sum_neu_rate - eneu).abs() <= 1.0e-12 * eneu.abs().max(1.0),
+            "{net_name}: sum eps_neu_rate {sum_neu_rate} vs eps_neu_total {eneu}"
+        );
+        for k in idx.ifa..expected_total_r {
+            assert_eq!(w.raw_rate[k], 0.0);
+            assert_eq!(w.screened_rate[k], 0.0);
+            assert_eq!(w.eps_nuc_rate[k], 0.0);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_approx21_with_qs(
+    g: &NetGeneralInfo,
+    x: &[f64],
+    log_t: f64,
+    log_rho: f64,
+    eta: f64,
+    rf: &[f64],
+    qs: &[f64],
+    neu_qs: &[f64],
+) -> spyres_net::NetEvalWithQsResult {
+    use spyres_chem::{get_composition_info, NuclideCatalog};
+    use spyres_net::net_get_with_qs;
+    use spyres_rates::ScreeningMode;
+
+    let comp = get_composition_info(
+        NuclideCatalog::builtin_ref(),
+        &g.chem_id,
+        x,
+        false,
+    )
+    .expect("comp");
+    net_get_with_qs(
+        g,
+        false,
+        x,
+        spyres_math::exp10(log_t),
+        log_t,
+        spyres_math::exp10(log_rho),
+        log_rho,
+        comp.abar,
+        comp.zbar,
+        comp.z2bar,
+        comp.ye,
+        eta,
+        0.0,
+        0.0,
+        rf,
+        1.0,
+        qs,
+        neu_qs,
+        ScreeningMode::Extended,
+    )
+    .expect("net_get_with_qs")
+}
+
+#[test]
+fn test_approx21_caller_qs_affect_categories_neutrinos_and_pp() {
+    use spyres_net::std_reaction_qs_tables;
+
+    let (mut qs, mut neu_qs) = std_reaction_qs_tables();
+    let ir_pp = RatesCatalog::builtin()
+        .reaction_id_by_name("rpp_to_he3")
+        .unwrap();
+    let ir_c12 = RatesCatalog::builtin()
+        .reaction_id_by_name("r_c12_ag_o16")
+        .unwrap();
+    let ir_cpg = RatesCatalog::builtin()
+        .reaction_id_by_name("rc12_to_n14")
+        .unwrap();
+    qs[ir_pp - 1] *= 2.0;
+    qs[ir_c12 - 1] *= 3.0;
+    neu_qs[ir_pp - 1] *= 4.0;
+    neu_qs[ir_cpg - 1] *= 4.0;
+
+    for net_name in ["approx21.net", "approx21_plus_co56.net"] {
+        let (g, idx, x, _comp, rf) = approx21_he_burn_inputs(net_name);
+        let out_std =
+            eval_approx21_with_qs(&g, &x, 8.8, 5.0, 0.5, &rf, &[], &[]);
+        let out_pert =
+            eval_approx21_with_qs(&g, &x, 8.8, 5.0, 0.5, &rf, &qs, &neu_qs);
+        assert_ne!(
+            out_std.eval.eps_neu_total.to_bits(),
+            out_pert.eval.eps_neu_total.to_bits()
+        );
+        assert!(out_std
+            .eval
+            .eps_nuc_categories
+            .iter()
+            .zip(&out_pert.eval.eps_nuc_categories)
+            .any(|(a, b)| a.to_bits() != b.to_bits()));
+
+        let mut x_pp = vec![0.0_f64; g.num_isos];
+        x_pp[idx.ih1] = 0.70;
+        x_pp[idx.ihe4] = 0.28;
+        x_pp[idx.ic12] = 0.02;
+        let pp_std =
+            eval_approx21_with_qs(&g, &x_pp, 7.3, 2.0, 0.0, &rf, &[], &[]);
+        let pp_pert =
+            eval_approx21_with_qs(&g, &x_pp, 7.3, 2.0, 0.0, &rf, &qs, &neu_qs);
+        assert_ne!(
+            pp_std.eval.eps_nuc.to_bits(),
+            pp_pert.eval.eps_nuc.to_bits()
+        );
+        assert_ne!(
+            pp_std.eval.eps_neu_total.to_bits(),
+            pp_pert.eval.eps_neu_total.to_bits()
+        );
+        assert_ne!(
+            pp_std.eval.d_eps_nuc_dx[idx.ih1].to_bits(),
+            pp_pert.eval.d_eps_nuc_dx[idx.ih1].to_bits()
+        );
+    }
+}
+
+#[test]
+fn test_approx21_symbolic_d_dxdt_dx_matches_numeric() {
+    use spyres_net::{net_get, net_get_symbolic_d_dxdt_dx};
+    use spyres_rates::ScreeningMode;
+
+    let log_t = 8.8;
+    let temp = spyres_math::exp10(log_t);
+    let log_rho = 5.0;
+    let rho = spyres_math::exp10(log_rho);
+
+    for net_name in ["approx21.net", "approx21_plus_co56.net"] {
+        let (g, _idx, x, comp, rf) = approx21_he_burn_inputs(net_name);
+        // #1170.1 non-departure: net_get_symbolic_d_dxdt_dx matches numeric approx21 Jacobian
+        let full = net_get(
+            &g,
+            false,
+            &x,
+            temp,
+            log_t,
+            rho,
+            log_rho,
+            comp.abar,
+            comp.zbar,
+            comp.z2bar,
+            comp.ye,
+            0.5,
+            0.0,
+            0.0,
+            &rf,
+            1.0,
+            ScreeningMode::Extended,
+        )
+        .expect("full");
+        let sym = net_get_symbolic_d_dxdt_dx(
+            &g,
+            &x,
+            temp,
+            log_t,
+            rho,
+            log_rho,
+            comp.abar,
+            comp.zbar,
+            comp.z2bar,
+            comp.ye,
+            0.5,
+            0.0,
+            0.0,
+            &rf,
+            1.0,
+            ScreeningMode::Extended,
+        )
+        .expect("sym");
+        assert_eq!(sym.len(), full.d_dxdt_dx.len());
+        for (a, b) in sym.iter().zip(&full.d_dxdt_dx) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+}

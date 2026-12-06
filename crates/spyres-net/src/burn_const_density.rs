@@ -17,7 +17,7 @@ use crate::burn::{
     OneZoneStepBuf,
 };
 use crate::burn_stepper::netint;
-use crate::derivs::{eval_net_with_work, with_thread_local_work};
+use crate::derivs::{eval_net_with_work_and_qs, with_thread_local_work};
 use crate::derivs_support::NetWorkOutputs;
 use crate::types::{NetError, NetGeneralInfo};
 use crate::Quad;
@@ -93,6 +93,23 @@ pub fn burn_1_zone_const_density(
     eos_cfg: &EosConfig,
     input: &BurnConstDensityInput<'_>,
 ) -> Result<BurnConstDensityOutput, NetError> {
+    burn_1_zone_const_density_with_qs(g, ht, eos_cfg, input, &[], &[])
+}
+
+/// Integrates a single zone at constant mass density while threading optional
+/// caller-supplied `reaction_qs` and `reaction_neu_qs` tables (`#731`).
+///
+/// # Errors
+/// Returns [`NetError`] if EOS evaluation, network evaluation, Q-table indexing,
+/// or stiff ODE integration fails.
+pub fn burn_1_zone_const_density_with_qs(
+    g: &NetGeneralInfo,
+    ht: &HelmTable,
+    eos_cfg: &EosConfig,
+    input: &BurnConstDensityInput<'_>,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+) -> Result<BurnConstDensityOutput, NetError> {
     let species = g.num_isos;
     if input.starting_x.len() != species {
         return Err(NetError::IntegrationError(format!(
@@ -166,7 +183,7 @@ pub fn burn_1_zone_const_density(
         let dxdt_only = dfdy_out.is_none();
         let (cats, eps_neu_total) = with_thread_local_work(g, |w| {
             let (eps_nuc, d_eps_nuc_dt, _deps_drho, eps_neu) =
-                eval_net_with_work(
+                eval_net_with_work_and_qs(
                     g,
                     w,
                     &mut buf.dydt_buf,
@@ -185,6 +202,8 @@ pub fn burn_1_zone_const_density(
                     d_eta_dlnrho,
                     input.rate_factors,
                     input.weak_rate_factor,
+                    reaction_qs,
+                    reaction_neu_qs,
                     input.screening_mode,
                     g.use_3a_fl87,
                     g.use_suzuki_weak_rates,

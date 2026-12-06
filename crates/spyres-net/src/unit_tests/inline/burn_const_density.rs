@@ -84,7 +84,7 @@ fn test_eos_dt_get_with_logs_takes_the_supplied_logs() {
 use spyres_eos::{eos_dt_get, I_LN_E};
 
 use super::*;
-use crate::{Quad, NUM_RVS};
+use crate::{eval_net_with_work, Quad, NUM_RVS};
 
 #[test]
 fn test_burn_1_zone_const_density_first_law_energy_and_jacobian_parity() {
@@ -300,4 +300,182 @@ fn test_burn_1_zone_const_density_first_law_energy_and_jacobian_parity() {
             );
         }
     }
+}
+
+#[test]
+fn test_burners_honor_caller_reaction_qs_and_neu_qs() {
+    use crate::{
+        burn_1_zone, burn_1_zone_const_p, std_reaction_qs_tables,
+        Burn1ZoneInput, BurnConstPInput,
+    };
+    use spyres_num::RosenbrockVariant;
+
+    let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let eos_cfg = EosConfig::default();
+    let nuclides = NuclideCatalog::builtin_ref();
+    let species = g.num_isos;
+
+    let mut x0 = vec![0.0_f64; species];
+    let idx_of = |name: &str| {
+        g.chem_id
+            .iter()
+            .position(|&c| {
+                nuclides.get_by_id(c).is_some_and(|n| n.name == name)
+            })
+            .expect("iso")
+    };
+    x0[idx_of("he4")] = 0.85;
+    x0[idx_of("c12")] = 0.10;
+    x0[idx_of("o16")] = 0.05;
+    let rf = vec![1.0_f64; g.num_reactions];
+
+    let (mut qs, mut neu_qs) = std_reaction_qs_tables();
+    let i_3a = g.reaction_index_by_name("r_he4_he4_he4_to_c12").unwrap() - 1;
+    let i_cag = g.reaction_index_by_name("r_c12_ag_o16").unwrap() - 1;
+    let cd_input = BurnConstDensityInput {
+        t_start: 0.0,
+        t_end: 1.0,
+        starting_x: &x0,
+        starting_log10_t: 8.5,
+        log10_rho: 4.0,
+        rate_factors: &rf,
+        weak_rate_factor: 1.0,
+        screening_mode: ScreeningMode::Extended,
+        stptry_in: 0.0,
+        max_steps: 1000,
+        eps: 1.0e-8,
+        odescal: 1.0e-10,
+    };
+    let cd_std = burn_1_zone_const_density_with_qs(
+        &g, ht, &eos_cfg, &cd_input, &qs, &neu_qs,
+    )
+    .expect("cd std");
+
+    let times = [0.0, 1.0];
+    let log10_ts = [8.5, 8.5];
+    let log10_rhos = [4.0, 4.0];
+    let etas = [0.0, 0.0];
+    let b1_std = burn_1_zone(
+        &g,
+        ht,
+        &eos_cfg,
+        &Burn1ZoneInput {
+            t_start: 0.0,
+            t_end: 1.0,
+            starting_x: &x0,
+            times: &times,
+            log10_ts: &log10_ts,
+            log10_rhos: &log10_rhos,
+            etas: &etas,
+            dxdt_source_term: None,
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &qs,
+            reaction_neu_qs: &neu_qs,
+            screening_mode: ScreeningMode::Extended,
+            stptry_in: 0.0,
+            max_steps: 1000,
+            eps: 1.0e-8,
+            odescal: 1.0e-10,
+        },
+    )
+    .expect("burn_1_zone std");
+
+    let cp_std = burn_1_zone_const_p(
+        &g,
+        ht,
+        &eos_cfg,
+        &BurnConstPInput {
+            solver: RosenbrockVariant::Rodas4,
+            starting_temp: exp10(8.5),
+            starting_x: &x0,
+            clip: true,
+            t_end: 1.0,
+            pressure: 1.0e20,
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &qs,
+            reaction_neu_qs: &neu_qs,
+            screening_mode: ScreeningMode::Extended,
+            h0: 1.0e-4,
+            max_step_size: 1.0,
+            max_steps: 1000,
+            rtol: 1.0e-8,
+            atol: 1.0e-10,
+            x_min: -1.0e-10,
+        },
+    )
+    .expect("const_p std");
+
+    // Perturb Q and Qneu strongly on dominant helium-burning pairs
+    qs[g.reactions[i_3a].id - 1] *= 5.0;
+    qs[g.reactions[i_cag].id - 1] *= 5.0;
+    neu_qs[g.reactions[i_cag].id - 1] = 1.5;
+
+    let cd_pert = burn_1_zone_const_density_with_qs(
+        &g, ht, &eos_cfg, &cd_input, &qs, &neu_qs,
+    )
+    .expect("cd pert");
+    let b1_pert = burn_1_zone(
+        &g,
+        ht,
+        &eos_cfg,
+        &Burn1ZoneInput {
+            t_start: 0.0,
+            t_end: 1.0,
+            starting_x: &x0,
+            times: &times,
+            log10_ts: &log10_ts,
+            log10_rhos: &log10_rhos,
+            etas: &etas,
+            dxdt_source_term: None,
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &qs,
+            reaction_neu_qs: &neu_qs,
+            screening_mode: ScreeningMode::Extended,
+            stptry_in: 0.0,
+            max_steps: 1000,
+            eps: 1.0e-8,
+            odescal: 1.0e-10,
+        },
+    )
+    .expect("burn_1_zone pert");
+    let cp_pert = burn_1_zone_const_p(
+        &g,
+        ht,
+        &eos_cfg,
+        &BurnConstPInput {
+            solver: RosenbrockVariant::Rodas4,
+            starting_temp: exp10(8.5),
+            starting_x: &x0,
+            clip: true,
+            t_end: 1.0,
+            pressure: 1.0e20,
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &qs,
+            reaction_neu_qs: &neu_qs,
+            screening_mode: ScreeningMode::Extended,
+            h0: 1.0e-4,
+            max_step_size: 1.0,
+            max_steps: 1000,
+            rtol: 1.0e-8,
+            atol: 1.0e-10,
+            x_min: -1.0e-10,
+        },
+    )
+    .expect("const_p pert");
+
+    assert_ne!(
+        cd_std.ending_log10_t.to_bits(),
+        cd_pert.ending_log10_t.to_bits()
+    );
+    assert_ne!(b1_std.avg_eps_nuc.to_bits(), b1_pert.avg_eps_nuc.to_bits());
+    assert_ne!(
+        b1_std.eps_neu_total.to_bits(),
+        b1_pert.eps_neu_total.to_bits()
+    );
+    assert_ne!(cp_std.ending_temp.to_bits(), cp_pert.ending_temp.to_bits());
 }
