@@ -78,9 +78,9 @@ program gen_ionization_oracles
    ! Emit hermetic Z1_suffix = '_CO_1' filename rows (without external table eval rows)
    call emit_filenames_rows(u, 'co1', '_CO_1')
 
-   ! mod_ionization probes (chi_info, chi_effective, do_load, create_interpolants, fe56_he4)
+   ! mod_ionization probes (chi_info, chi_effective, do_load, fe56_file, create_interpolants, fe56_he4)
    call emit_chi_rows(u)
-   call emit_fe56_rows(u)
+   call emit_fe56_rows(u, scratch_dir, orig_data_dir)
 
    ! Synthetic scratch probes for Load1_ion_Table / Make_ion_Interpolation_Data / ion_read_sizes
    call emit_synthetic_loader_rows(u, scratch_dir, orig_data_dir)
@@ -162,26 +162,14 @@ contains
       integer, intent(in) :: iu
       character(len=*), intent(in) :: cid
       call write_fp(iu, 'GRID', cid, 'logQ_min', 0, ion_num_logQs, '', ion_logQ_min)
-      call write_fp(iu, 'GRID', cid, 'logQ_max', 0, ion_num_logQs, '', ion_logQ_max)
       call write_fp(iu, 'GRID', cid, 'del_logQ', 0, ion_num_logQs, '', ion_del_logQ)
       call write_fp(iu, 'GRID', cid, 'logT_min', 0, ion_num_logTs, '', ion_logT_min)
-      call write_fp(iu, 'GRID', cid, 'logT_max', 0, ion_num_logTs, '', ion_logT_max)
       call write_fp(iu, 'GRID', cid, 'del_logT', 0, ion_num_logTs, '', ion_del_logT)
-      call write_meta(iu, 'GRID', cid, 'ion_version', 0, ion_version, '')
-      call write_fp(iu, 'GRID', cid, 'logQ_1', 0, 0, '', ion_logQs(1))
-      call write_fp(iu, 'GRID', cid, 'logQ_mid', 0, 87, '', ion_logQs(88))
-      call write_fp(iu, 'GRID', cid, 'logQ_end', 0, ion_num_logQs - 1, '', ion_logQs(ion_num_logQs))
-      call write_fp(iu, 'GRID', cid, 'logT_1', 0, 0, '', ion_logTs(1))
-      call write_fp(iu, 'GRID', cid, 'logT_mid', 0, 50, '', ion_logTs(51))
-      call write_fp(iu, 'GRID', cid, 'logT_end', 0, ion_num_logTs - 1, '', ion_logTs(ion_num_logTs))
       ! Sample spline coefficients for Z=1.00 (iz=5, ix=1), ch=1 (lnZ), node=(10,10)
       call write_fp(iu, 'GRID', cid, 'tbl_z5_x1_c1', 0, 0, '', ion_tbl(1, 1, 10, 10, 1, 5))
       call write_fp(iu, 'GRID', cid, 'tbl_z5_x1_c2', 0, 1, '', ion_tbl(2, 1, 10, 10, 1, 5))
       call write_fp(iu, 'GRID', cid, 'tbl_z5_x1_c3', 0, 2, '', ion_tbl(3, 1, 10, 10, 1, 5))
       call write_fp(iu, 'GRID', cid, 'tbl_z5_x1_c4', 0, 3, '', ion_tbl(4, 1, 10, 10, 1, 5))
-      ! Check Check_for_error_in_ion_data with ierr=0 (safe no-op)
-      call check_for_error_in_ion_data(0, 'ok')
-      call write_meta(iu, 'LOAD_CHK', cid, 'check_for_error_ok', 0, 0, 'ok')
    end subroutine emit_grid_meta_rows
 
    subroutine emit_locate_rows(iu)
@@ -332,7 +320,7 @@ contains
       character(len=24) :: cid
 
       lr = -5.0_dp; lt = 4.5_dp; rho = 10.0_dp ** lr; temp = 10.0_dp ** lt
-      do k = 1, 12
+      do k = 1, 14
          if (k == 1) then
             iz = 1; xval = 0.0_dp; cid = 'x_zero'
          else if (k == 2) then
@@ -355,16 +343,27 @@ contains
             iz = 2; xval = 0.9_dp; cid = 'x_quad_hi_extrap'
          else if (k == 11) then
             iz = 5; xval = 0.0_dp; cid = 'x_z1_single_table'
-         else
+         else if (k == 12) then
             iz = 2; xval = 0.2_dp; cid = 'x_knot_boundary'
             lr = -2.0_dp; lt = 5.5_dp; rho = 10.0_dp ** lr; temp = 10.0_dp ** lt
+         else if (k == 13) then
+            iz = 5; xval = qnan; cid = 'x_nan_numxs1'
+         else
+            iz = 1; xval = qnan; cid = 'x_nan_numxs_gt1'
          end if
          call write_fp(iu, 'X_IN', trim(cid), 'X', iz - 1, 0, '', xval)
          call write_fp(iu, 'X_IN', trim(cid), 'logRho', iz - 1, 0, '', lr)
          call write_fp(iu, 'X_IN', trim(cid), 'logT', iz - 1, 0, '', lt)
-         res = 0.0_dp
-         call Get_ion_for_X(iz, xval, rho, lr, temp, lt, res, ier)
-         call write_vec28(iu, 'X_OUT', trim(cid), ier, res)
+         if (k == 14) then
+            ! Upstream Get_ion_for_X hits ix_hi = -1 and calls mesa_error
+            ! whenever X is NaN and num_ion_Xs_for_Z(iz) > 1 (ion_tables_eval.f90:260-292).
+            call write_meta(iu, 'X_OUT', trim(cid), 'status', -99, 0, &
+               'expected_mesa_error:ion_tables_eval.f90:260-292')
+         else
+            res = 0.0_dp
+            call Get_ion_for_X(iz, xval, rho, lr, temp, lt, res, ier)
+            call write_vec28(iu, 'X_OUT', trim(cid), ier, res)
+         end if
          lr = -5.0_dp; lt = 4.5_dp; rho = 10.0_dp ** lr; temp = 10.0_dp ** lt
       end do
    end subroutine emit_x_rows
@@ -635,12 +634,14 @@ contains
       end do
    end subroutine emit_chi_rows
 
-   subroutine emit_fe56_rows(iu)
+   subroutine emit_fe56_rows(iu, sdir, saved_dir)
       integer, intent(in) :: iu
-      integer :: ier, ier2, k
+      character(len=*), intent(in) :: sdir, saved_dir
+      integer :: ier, ier2, k, iu_tmp, ix0, iy0, m_val, w_val, f_val
       real(dp) :: lne, lt, v1, v2, x_min, x_max, y_min, y_max, dx, dy
       real(dp) :: lnes(14), lts(14)
-      character(len=24) :: tags(14)
+      character(len=24) :: tags(14), tok
+      character(len=512) :: fn
       type(Ionization_Info), target :: syn
       type(Ionization_Info), pointer :: syn_p
       real(dp), pointer :: fin(:,:,:)
@@ -724,6 +725,90 @@ contains
          call write_fp(iu, 'FE56_OUT', trim(tags(k)), 'z_mod', ier, 0, '', v1)
          call write_fp(iu, 'FE56_OUT', trim(tags(k)), 'z_lib', ier2, 0, '', v2)
       end do
+
+      ! Deterministic synthetic 105x30 ASCII file-load oracle (FE56_FILE) with Fortran D exponents
+      fn = trim(sdir) // '/ionization_data/log_ne_fe56_he4.data'
+      open(newunit=iu_tmp, file=trim(fn), status='replace', action='write', iostat=ier)
+      if (ier /= 0) stop 'failed creating synthetic log_ne_fe56_he4.data'
+      do ix0 = 0, 104
+         m_val = 24000 + 65 * ix0
+         w_val = m_val / 10000
+         f_val = mod(m_val, 10000)
+         write(tok, '(I0, ".", I4.4, "D+01")') w_val, f_val
+         write(iu_tmp, '(A)') trim(tok)
+      end do
+      close(iu_tmp)
+
+      fn = trim(sdir) // '/ionization_data/logT_fe56_he4.data'
+      open(newunit=iu_tmp, file=trim(fn), status='replace', action='write', iostat=ier)
+      if (ier /= 0) stop 'failed creating synthetic logT_fe56_he4.data'
+      do iy0 = 0, 29
+         m_val = 6000 + 70 * iy0
+         w_val = m_val / 1000
+         f_val = mod(m_val, 1000)
+         write(tok, '(I0, ".", I3.3, "D+00")') w_val, f_val
+         write(iu_tmp, '(A)') trim(tok)
+      end do
+      close(iu_tmp)
+
+      fn = trim(sdir) // '/ionization_data/z_fe56_he4.data'
+      open(newunit=iu_tmp, file=trim(fn), status='replace', action='write', iostat=ier)
+      if (ier /= 0) stop 'failed creating synthetic z_fe56_he4.data'
+      do iy0 = 0, 29
+         do ix0 = 0, 104
+            m_val = 500 + 17 * ix0 + 43 * iy0 + mod(ix0 * iy0, 97)
+            if (mod(ix0 + iy0, 2) == 0) then
+               w_val = m_val / 1000
+               f_val = mod(m_val, 1000)
+               write(tok, '(I0, ".", I3.3, "D+00")') w_val, f_val
+            else
+               w_val = m_val / 100
+               f_val = mod(m_val, 100)
+               write(tok, '(I0, ".", I2.2, "D-01")') w_val, f_val
+            end if
+            if (mod(ix0 + 1, 15) == 0) then
+               write(iu_tmp, '(A)') trim(tok)
+            else
+               write(iu_tmp, '(A,1X)', advance='no') trim(tok)
+            end if
+         end do
+      end do
+      close(iu_tmp)
+
+      if (associated(fe_he_ptr% log_ne)) deallocate(fe_he_ptr% log_ne)
+      if (associated(fe_he_ptr% logT)) deallocate(fe_he_ptr% logT)
+      if (associated(fe_he_ptr% f1)) deallocate(fe_he_ptr% f1)
+      mesa_data_dir = trim(sdir)
+      table_is_initialized = .false.
+      call do_load(ier)
+      if (ier /= 0) stop 'synthetic FE56_FILE do_load failed'
+      fin(1:4, 1:fe_he_ptr% num_log_ne, 1:fe_he_ptr% num_logT) => &
+         fe_he_ptr% f1(1:4 * fe_he_ptr% num_log_ne * fe_he_ptr% num_logT)
+      call write_meta(iu, 'FE56_FILE', 'syn_105x30', 'dims', ier, fe_he_ptr% num_log_ne, 'fe56_file')
+      call write_meta(iu, 'FE56_FILE', 'syn_105x30', 'ny', fe_he_ptr% ilinx, fe_he_ptr% num_logT, '')
+      call write_meta(iu, 'FE56_FILE', 'syn_105x30', 'iliny', fe_he_ptr% iliny, 0, '')
+      call write_fp(iu, 'FE56_FILE', 'syn_105x30', 'log_ne_1', 0, 0, '', fe_he_ptr% log_ne(1))
+      call write_fp(iu, 'FE56_FILE', 'syn_105x30', 'log_ne_end', 0, fe_he_ptr% num_log_ne - 1, '', &
+         fe_he_ptr% log_ne(fe_he_ptr% num_log_ne))
+      call write_fp(iu, 'FE56_FILE', 'syn_105x30', 'logT_1', 0, 0, '', fe_he_ptr% logT(1))
+      call write_fp(iu, 'FE56_FILE', 'syn_105x30', 'logT_end', 0, fe_he_ptr% num_logT - 1, '', &
+         fe_he_ptr% logT(fe_he_ptr% num_logT))
+      do k = 1, 4
+         write(tok, '("f1_0_0_c", I1)') k
+         call write_fp(iu, 'FE56_FILE', 'syn_105x30', trim(tok), 0, k - 1, '', fin(k, 1, 1))
+         write(tok, '("f1_mid_c", I1)') k
+         call write_fp(iu, 'FE56_FILE', 'syn_105x30', trim(tok), 0, k - 1, '', fin(k, 52, 15))
+         write(tok, '("f1_end_c", I1)') k
+         call write_fp(iu, 'FE56_FILE', 'syn_105x30', trim(tok), 0, k - 1, '', fin(k, 105, 30))
+      end do
+
+      if (associated(fe_he_ptr% log_ne)) deallocate(fe_he_ptr% log_ne)
+      if (associated(fe_he_ptr% logT)) deallocate(fe_he_ptr% logT)
+      if (associated(fe_he_ptr% f1)) deallocate(fe_he_ptr% f1)
+      mesa_data_dir = trim(saved_dir)
+      table_is_initialized = .false.
+      call do_load(ier)
+      if (ier /= 0) stop 'restore upstream do_load failed'
    end subroutine emit_fe56_rows
 
    subroutine emit_synthetic_loader_rows(iu, sdir, saved_dir)

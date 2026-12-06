@@ -264,7 +264,9 @@ fn test_ion_table_dual_order1_jacobian_matches_finite_differences() {
             let xd = DualOrder1::<4>::independent(x, 1);
             let lrd = DualOrder1::<4>::independent(lrho, 2);
             let ltd = DualOrder1::<4>::independent(lt, 3);
-            let dual_out = grid.eval_generic(zd, xd, lrd, ltd);
+            let dual_out = grid
+                .eval_generic(zd, xd, lrd, ltd)
+                .expect("valid dual eval_generic");
 
             let base = grid
                 .eval(z, x, None, Some(lrho), None, Some(lt))

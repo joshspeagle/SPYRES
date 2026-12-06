@@ -27,10 +27,9 @@ use spyres_ionization::fe56_he4::Fe56He4Table;
 use spyres_ionization::ion_table::quad_3pt;
 use spyres_ionization::ion_table_load::{locate_axis, IonTableGrid};
 use spyres_ionization::{
-    build_ion_axis, build_table_splines, chi_effective, chi_info,
-    eval_charge_of_fe56_in_he4, eval_ionization, ion_table_filename,
-    parse_float_tokens, IonError, ION_XS, ION_ZS, NUM_ION_VALS,
-    NUM_ION_XS_FOR_Z,
+    build_table_splines, chi_effective, chi_info, eval_charge_of_fe56_in_he4,
+    eval_ionization, ion_table_filename, parse_float_tokens, IonError, ION_XS,
+    ION_ZS, NUM_ION_VALS, NUM_ION_XS_FOR_Z,
 };
 use spyres_math::{with_numerics_mode, NumericsMode};
 use spyres_utils::require_zero_skips_enabled;
@@ -177,12 +176,18 @@ fn verify_vec28<'a>(
     expected: &HashMap<&'a str, &'a OracleRow<'a>>,
     consumed: &mut [bool],
 ) {
+    assert_eq!(
+        expected.len(),
+        NUM_ION_VALS,
+        "{label} expected 28 channel rows"
+    );
     for (k, &got) in actual.iter().enumerate() {
         let key = ch_slot(k);
         let row = expected
             .get(key.as_str())
             .unwrap_or_else(|| panic!("missing channel {key} for {label}"));
         assert_eq!(row.ierr, 0, "{label} {key} expected ierr=0");
+        assert_eq!(row.int_val, k as i64, "{label} {key} int_val mismatch");
         assert_bits(
             &format!("{label} {key}"),
             got,
@@ -192,71 +197,62 @@ fn verify_vec28<'a>(
     }
 }
 
-fn verify_grid_and_load_chk(
+fn verify_grid(
     rows: &[OracleRow<'_>],
     grid: &IonTableGrid,
     consumed: &mut [bool],
 ) {
     let grids = slot_map(rows, "GRID");
-    let chk = slot_map(rows, "LOAD_CHK");
-    for (&cid, g) in &grids {
-        assert_eq!(cid, "suffix_empty");
-        let lq_min = row_f64(g["logQ_min"]);
-        let lq_max = row_f64(g["logQ_max"]);
-        let dq = row_f64(g["del_logQ"]);
-        let lt_min = row_f64(g["logT_min"]);
-        let lt_max = row_f64(g["logT_max"]);
-        let dt = row_f64(g["del_logT"]);
-        assert_bits("GRID logQ_min", grid.log_q_min, lq_min.to_bits());
-        assert_bits("GRID del_logQ", grid.del_log_q, dq.to_bits());
-        assert_eq!(grid.num_log_qs as i64, g["logQ_min"].int_val);
-        assert_bits("GRID logT_min", grid.log_t_min, lt_min.to_bits());
-        assert_bits("GRID del_logT", grid.del_log_t, dt.to_bits());
-        assert_eq!(grid.num_log_ts as i64, g["logT_min"].int_val);
-        assert_eq!(g["ion_version"].int_val, 51);
+    assert_eq!(grids.len(), 1);
+    let g = &grids["suffix_empty"];
+    assert_eq!(g.len(), 8);
 
-        let log_qs = build_ion_axis(lq_min, lq_max, dq, grid.num_log_qs);
-        let log_ts = build_ion_axis(lt_min, lt_max, dt, grid.num_log_ts);
-        assert_bits("GRID logQ_1", log_qs[0], g["logQ_1"].hex_bits.unwrap());
-        assert_bits(
-            "GRID logQ_mid",
-            log_qs[87],
-            g["logQ_mid"].hex_bits.unwrap(),
-        );
-        assert_bits(
-            "GRID logQ_end",
-            log_qs[grid.num_log_qs - 1],
-            g["logQ_end"].hex_bits.unwrap(),
-        );
-        assert_bits("GRID logT_1", log_ts[0], g["logT_1"].hex_bits.unwrap());
-        assert_bits(
-            "GRID logT_mid",
-            log_ts[50],
-            g["logT_mid"].hex_bits.unwrap(),
-        );
-        assert_bits(
-            "GRID logT_end",
-            log_ts[grid.num_log_ts - 1],
-            g["logT_end"].hex_bits.unwrap(),
-        );
+    assert_eq!(g["logQ_min"].ierr, 0);
+    assert_eq!(grid.num_log_qs as i64, g["logQ_min"].int_val);
+    assert_bits(
+        "GRID logQ_min",
+        grid.log_q_min,
+        g["logQ_min"].hex_bits.unwrap(),
+    );
 
-        let nt = grid.num_log_ts;
-        let base = (9 * nt + 9) * 4;
-        for c in 0..4 {
-            let slot = format!("tbl_z5_x1_c{}", c + 1);
-            assert_bits(
-                &slot,
-                grid.coeffs[4][0][0][base + c],
-                g[slot.as_str()].hex_bits.unwrap(),
-            );
-        }
-        consume_group(consumed, &grids, cid);
+    assert_eq!(g["del_logQ"].ierr, 0);
+    assert_eq!(grid.num_log_qs as i64, g["del_logQ"].int_val);
+    assert_bits(
+        "GRID del_logQ",
+        grid.del_log_q,
+        g["del_logQ"].hex_bits.unwrap(),
+    );
+
+    assert_eq!(g["logT_min"].ierr, 0);
+    assert_eq!(grid.num_log_ts as i64, g["logT_min"].int_val);
+    assert_bits(
+        "GRID logT_min",
+        grid.log_t_min,
+        g["logT_min"].hex_bits.unwrap(),
+    );
+
+    assert_eq!(g["del_logT"].ierr, 0);
+    assert_eq!(grid.num_log_ts as i64, g["del_logT"].int_val);
+    assert_bits(
+        "GRID del_logT",
+        grid.del_log_t,
+        g["del_logT"].hex_bits.unwrap(),
+    );
+
+    let nt = grid.num_log_ts;
+    let base = (9 * nt + 9) * 4;
+    for c in 0..4 {
+        let slot = format!("tbl_z5_x1_c{}", c + 1);
+        let row = g[slot.as_str()];
+        assert_eq!(row.ierr, 0);
+        assert_eq!(row.int_val, c as i64);
+        assert_bits(
+            &slot,
+            grid.coeffs[4][0][0][base + c],
+            row.hex_bits.unwrap(),
+        );
     }
-    for r in rows.iter().filter(|r| r.kind == "LOAD_CHK") {
-        assert_eq!(r.ierr, 0);
-        consumed[r.idx] = true;
-        let _ = chk[r.case_id];
-    }
+    consume_group(consumed, &grids, "suffix_empty");
 }
 
 fn verify_locate(
@@ -272,14 +268,19 @@ fn verify_locate(
     let outputs = slot_map(rows, out_kind);
     assert_eq!(inputs.len(), outputs.len());
     for (&cid, inp) in &inputs {
-        let val = row_f64(inp["val_in"]);
+        let vin = inp["val_in"];
+        assert_eq!(vin.ierr, 0, "{in_kind} {cid} val_in ierr=0");
+        let val = row_f64(vin);
         let out = &outputs[cid];
         let (idx, x0, x1, val_out) =
             locate_axis(val, min_val, del_val, num_pts);
-        assert_eq!(
-            idx as i64, out["x0"].int_val,
-            "{out_kind} {cid} idx mismatch"
-        );
+        for slot in ["x0", "x1", "val_out"] {
+            assert_eq!(out[slot].ierr, 0, "{out_kind} {cid} {slot} ierr=0");
+            assert_eq!(
+                idx as i64, out[slot].int_val,
+                "{out_kind} {cid} {slot} idx mismatch"
+            );
+        }
         assert_bits(
             &format!("{out_kind} {cid} x0"),
             x0,
@@ -313,6 +314,15 @@ fn verify_stage1_and_stage2_and_stage3(
         let ix = inp["logQ_in"].int_val as usize;
         let iq = inp["logQ0"].ierr as usize;
         let jt = inp["logQ0"].int_val as usize;
+        assert_eq!(inp["logT_in"].ierr as usize, iz);
+        assert_eq!(inp["logT_in"].int_val as usize, ix);
+        for slot in ["logQ1", "logT0", "logT1"] {
+            assert_eq!(inp[slot].ierr as usize, iq, "DOINT_IN {cid} {slot} iq");
+            assert_eq!(
+                inp[slot].int_val as usize, jt,
+                "DOINT_IN {cid} {slot} jt"
+            );
+        }
         let res = grid.do_ion_interpolations(
             iz,
             ix,
@@ -335,6 +345,13 @@ fn verify_stage1_and_stage2_and_stage3(
     for (&cid, inp) in &xt_in {
         let iz = inp["logRho"].ierr as usize;
         let ix = inp["logRho"].int_val as usize;
+        for slot in ["logT", "Rho", "T"] {
+            assert_eq!(inp[slot].ierr as usize, iz, "XTBL_IN {cid} {slot} iz");
+            assert_eq!(
+                inp[slot].int_val as usize, ix,
+                "XTBL_IN {cid} {slot} ix"
+            );
+        }
         let lr = row_f64(inp["logRho"]);
         let lt = row_f64(inp["logT"]);
         let qt = grid.prepare_qt_basis(lr, lt);
@@ -346,19 +363,82 @@ fn verify_stage1_and_stage2_and_stage3(
     // 3. Get_ion_for_X (X)
     let x_in = slot_map(rows, "X_IN");
     let x_out = slot_map(rows, "X_OUT");
-    let qt_probe = grid.prepare_qt_basis(-5.0, 4.5);
-    assert!(matches!(
-        grid.try_eval_for_x(0, f64::NAN, &qt_probe),
-        Err(IonError::InvalidInput { .. })
-    ));
     for (&cid, inp) in &x_in {
         let iz = inp["X"].ierr as usize;
+        assert_eq!(inp["X"].int_val, 0, "X_IN {cid} X int_val=0");
+        for slot in ["logRho", "logT"] {
+            assert_eq!(inp[slot].ierr as usize, iz, "X_IN {cid} {slot} iz");
+            assert_eq!(inp[slot].int_val, 0, "X_IN {cid} {slot} int_val=0");
+        }
         let x = row_f64(inp["X"]);
         let lr = row_f64(inp["logRho"]);
         let lt = row_f64(inp["logT"]);
         let qt = grid.prepare_qt_basis(lr, lt);
-        let res = grid.try_eval_for_x(iz, x, &qt).expect("finite X succeeds");
-        verify_vec28(&format!("X {cid}"), &res, &x_out[cid], consumed);
+        if let Some(st) = x_out[cid].get("status") {
+            assert_eq!(cid, "x_nan_numxs_gt1");
+            assert_eq!(x_out[cid].len(), 1);
+            assert_eq!(st.ierr, -99);
+            assert_eq!(st.int_val, 0);
+            assert_eq!(
+                st.str_val,
+                "expected_mesa_error:ion_tables_eval.f90:260-292"
+            );
+            assert!(st.hex_bits.is_none());
+            assert!(x.is_nan());
+            assert!(matches!(
+                grid.try_eval_for_x(iz, x, &qt),
+                Err(IonError::InvalidInput { .. })
+            ));
+            assert!(matches!(
+                grid.eval_generic(0.0, x, lr, lt),
+                Err(IonError::InvalidInput { .. })
+            ));
+            assert!(matches!(
+                grid.eval_generic(0.02, x, lr, lt),
+                Err(IonError::InvalidInput { .. })
+            ));
+            assert!(matches!(
+                grid.eval_generic(0.12, x, lr, lt),
+                Err(IonError::InvalidInput { .. })
+            ));
+            assert!(matches!(
+                grid.eval_generic(0.5, x, lr, lt),
+                Err(IonError::InvalidInput { .. })
+            ));
+            assert!(matches!(
+                grid.eval_zones(&[0.0], &[x], &[lr], &[lt]),
+                Err(IonError::InvalidInput { .. })
+            ));
+            let mut xs_par = vec![0.5; 64];
+            xs_par[47] = x;
+            let zs_par = vec![0.02; 64];
+            let lrs_par = vec![lr; 64];
+            let lts_par = vec![lt; 64];
+            assert!(matches!(
+                grid.eval_zones(&zs_par, &xs_par, &lrs_par, &lts_par),
+                Err(IonError::InvalidInput { .. })
+            ));
+            consumed[st.idx] = true;
+        } else {
+            let res = grid
+                .try_eval_for_x(iz, x, &qt)
+                .expect("eval_for_x succeeds");
+            verify_vec28(&format!("X {cid}"), &res, &x_out[cid], consumed);
+            if cid == "x_nan_numxs1" {
+                assert!(x.is_nan());
+                assert_eq!(iz, 4);
+                let g_res = grid
+                    .eval_generic(1.0, x, lr, lt)
+                    .expect("num_xs==1 ignores NaN X");
+                for (k, (&a, &b)) in g_res.iter().zip(res.iter()).enumerate() {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "eval_generic(1.0, NaN) {cid} k={k}"
+                    );
+                }
+            }
+        }
         consume_group(consumed, &x_in, cid);
     }
 
@@ -366,18 +446,24 @@ fn verify_stage1_and_stage2_and_stage3(
     let z_in = slot_map(rows, "Z_IN");
     let z_out = slot_map(rows, "Z_OUT");
     for (&cid, inp) in &z_in {
+        for slot in ["Z", "X", "logRho", "logT"] {
+            assert_eq!(inp[slot].ierr, 0, "Z_IN {cid} {slot} ierr=0");
+            assert_eq!(inp[slot].int_val, 0, "Z_IN {cid} {slot} int_val=0");
+        }
         let z = row_f64(inp["Z"]);
         let x = row_f64(inp["X"]);
         let lr = row_f64(inp["logRho"]);
         let lt = row_f64(inp["logT"]);
-        let res = grid.eval_generic(z, x, lr, lt);
+        let res = grid.eval_generic(z, x, lr, lt).expect("Z eval_generic");
         verify_vec28(&format!("Z {cid}"), &res, &z_out[cid], consumed);
 
         let qt = grid.prepare_qt_basis(lr, lt);
         let x_clamped = if x < 1.0e-20 { 0.0 } else { x };
         if z > ION_ZS[2] && z <= ION_ZS[4] - 1.0e-6 {
             let (iz1, iz2) = if z <= ION_ZS[3] { (2, 3) } else { (3, 4) };
-            let r2z = grid.interp2_z(iz1, iz2, z, x_clamped, &qt);
+            let r2z = grid
+                .interp2_z(iz1, iz2, z, x_clamped, &qt)
+                .expect("interp2_z succeeds");
             for (k, (&a, &b)) in res.iter().zip(r2z.iter()).enumerate() {
                 assert_eq!(a.to_bits(), b.to_bits(), "interp2_z {cid} k={k}");
             }
@@ -407,6 +493,10 @@ fn verify_eval_results_and_errors(
             cid.starts_with("empty_"),
             "unexpected non-hermetic RES_IN case {cid}"
         );
+        for row in inp.values() {
+            assert_eq!(row.ierr, 0, "RES_IN {cid} {} ierr=0", row.slot);
+            assert_eq!(row.int_val, 0, "RES_IN {cid} {} int_val=0", row.slot);
+        }
         let z = row_f64(inp["Z"]);
         let x = row_f64(inp["X"]);
         let rho = row_opt_f64(inp["Rho"]);
@@ -429,6 +519,14 @@ fn verify_eval_results_and_errors(
     let err_in = slot_map(rows, "RES_ERR_IN");
     let err_out = slot_map(rows, "RES_ERR_OUT");
     for (&cid, inp) in &err_in {
+        for row in inp.values() {
+            assert_eq!(row.ierr, 0, "RES_ERR_IN {cid} {} ierr=0", row.slot);
+            assert_eq!(
+                row.int_val, 0,
+                "RES_ERR_IN {cid} {} int_val=0",
+                row.slot
+            );
+        }
         let z = row_f64(inp["Z"]);
         let x = row_f64(inp["X"]);
         let rho = row_opt_f64(inp["Rho"]);
@@ -437,10 +535,11 @@ fn verify_eval_results_and_errors(
         let lt = row_opt_f64(inp["logT"]);
         let err = eval_ionization(z, x, rho, lr, t, lt)
             .expect_err(&format!("RES_ERR {cid} should return Err"));
-        let expected_ierr = err_out[cid]["ierr"].ierr;
+        let expected_row = err_out[cid]["ierr"];
+        assert_eq!(expected_row.int_val, 0);
         assert_eq!(
             err.mesa_ierr(),
-            expected_ierr,
+            expected_row.ierr,
             "RES_ERR {cid} mesa_ierr mismatch for {err:?}"
         );
         consume_group(consumed, &err_in, cid);
@@ -453,16 +552,22 @@ fn verify_filenames(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let fn_out = slot_map(rows, "FNAME_OUT");
     let base = Path::new("mesa_data/ionization_data");
     for (&cid, inp) in &fn_in {
+        assert_eq!(inp["v"].ierr, 0);
+        assert_eq!(inp["v"].int_val, 0);
         let v = row_f64(inp["v"]);
         let suffix = if cid.starts_with("co1_") { "_CO_1" } else { "" };
         let z1_xv = ion_table_filename(base, "ion", suffix, 1.0, v);
         let zv_xp2 = ion_table_filename(base, "ion", suffix, v, 0.2);
         let out = &fn_out[cid];
+        assert_eq!(out["z1_xv"].ierr, 0);
+        assert_eq!(out["z1_xv"].int_val, 0);
         assert_eq!(
             z1_xv.to_string_lossy(),
             out["z1_xv"].str_val,
             "FNAME {cid} z1_xv mismatch"
         );
+        assert_eq!(out["zv_xp2"].ierr, 0);
+        assert_eq!(out["zv_xp2"].int_val, 0);
         assert_eq!(
             zv_xp2.to_string_lossy(),
             out["zv_xp2"].str_val,
@@ -477,6 +582,10 @@ fn verify_typical_charge_chi(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let ci_in = slot_map(rows, "CHI_INFO_IN");
     let ci_out = slot_map(rows, "CHI_INFO_OUT");
     for (&cid, inp) in &ci_in {
+        for row in inp.values() {
+            assert_eq!(row.ierr, 0);
+            assert_eq!(row.int_val, 0);
+        }
         let (chi, c0, c1, c2) = chi_info(
             row_f64(inp["a1"]),
             row_f64(inp["z1"]),
@@ -486,6 +595,10 @@ fn verify_typical_charge_chi(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
             row_f64(inp["logrho"]),
         );
         let out = &ci_out[cid];
+        for row in out.values() {
+            assert_eq!(row.ierr, 0);
+            assert_eq!(row.int_val, 0);
+        }
         assert_bits(
             &format!("CHI_INFO {cid} chi"),
             chi,
@@ -513,6 +626,10 @@ fn verify_typical_charge_chi(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let ce_in = slot_map(rows, "CHIEFF_IN");
     let ce_out = slot_map(rows, "CHIEFF_OUT");
     for (&cid, inp) in &ce_in {
+        for row in inp.values() {
+            assert_eq!(row.ierr, 0);
+            assert_eq!(row.int_val, 0);
+        }
         let ceff = chi_effective(
             row_f64(inp["chi"]),
             row_f64(inp["c0"]),
@@ -522,6 +639,8 @@ fn verify_typical_charge_chi(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
             row_f64(inp["z2"]),
         );
         let out = &ce_out[cid];
+        assert_eq!(out["chi_eff"].ierr, 0);
+        assert_eq!(out["chi_eff"].int_val, 0);
         assert_bits(
             &format!("CHIEFF {cid}"),
             ceff,
@@ -532,43 +651,90 @@ fn verify_typical_charge_chi(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     }
 }
 
-fn write_ascii_vec(path: &Path, vals: &[f64]) {
-    let mut s = String::new();
-    for &v in vals {
-        let _ = writeln!(s, "{v:.17e}");
+fn write_synthetic_fe56_d_files(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    fs::create_dir_all(dir).expect("mkdir fe56 temp");
+    let p_ne = dir.join("log_ne_fe56_he4.data");
+    let p_t = dir.join("logT_fe56_he4.data");
+    let p_z = dir.join("z_fe56_he4.data");
+
+    let mut s_ne = String::new();
+    for ix0 in 0..105_usize {
+        let m = 24_000 + 65 * ix0;
+        let _ = writeln!(s_ne, "{}.{:04}D+01", m / 10_000, m % 10_000);
     }
-    fs::write(path, s).expect("write float tokens file");
+    fs::write(&p_ne, s_ne).expect("write log_ne_fe56_he4.data");
+
+    let mut s_t = String::new();
+    for iy0 in 0..30_usize {
+        let m = 6_000 + 70 * iy0;
+        let _ = writeln!(s_t, "{}.{:03}D+00", m / 1_000, m % 1_000);
+    }
+    fs::write(&p_t, s_t).expect("write logT_fe56_he4.data");
+
+    let mut s_z = String::new();
+    for iy0 in 0..30_usize {
+        for ix0 in 0..105_usize {
+            let m = 500 + 17 * ix0 + 43 * iy0 + (ix0 * iy0) % 97;
+            if (ix0 + iy0).is_multiple_of(2) {
+                let _ = write!(s_z, "{}.{:03}D+00", m / 1_000, m % 1_000);
+            } else {
+                let _ = write!(s_z, "{}.{:02}D-01", m / 100, m % 100);
+            }
+            if (ix0 + 1).is_multiple_of(15) {
+                s_z.push('\n');
+            } else {
+                s_z.push(' ');
+            }
+        }
+    }
+    fs::write(&p_z, s_z).expect("write z_fe56_he4.data");
+    (p_ne, p_t, p_z)
 }
 
 fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let tbl = Fe56He4Table::builtin();
     let load = slot_map(rows, "FE56_LOAD");
     let ld = &load["builtin"];
+    assert_eq!(ld["dims"].ierr, 0);
+    assert_eq!(ld["dims"].str_val, "fe56_he4");
     assert_eq!(tbl.log_ne.len() as i64, ld["dims"].int_val);
     assert_eq!(tbl.log_t.len() as i64, ld["ny"].int_val);
     assert_eq!(tbl.ilinx, ld["ny"].ierr == 1);
     assert_eq!(tbl.iliny, ld["iliny"].ierr == 1);
+    assert_eq!(ld["iliny"].int_val, 0);
+    assert_eq!(ld["log_ne_1"].ierr, 0);
+    assert_eq!(ld["log_ne_1"].int_val, 0);
     assert_bits(
         "FE56 log_ne_1",
         tbl.log_ne[0],
         ld["log_ne_1"].hex_bits.unwrap(),
     );
+    assert_eq!(ld["log_ne_end"].ierr, 0);
+    assert_eq!(ld["log_ne_end"].int_val, (tbl.log_ne.len() - 1) as i64);
     assert_bits(
         "FE56 log_ne_end",
         tbl.log_ne[tbl.log_ne.len() - 1],
         ld["log_ne_end"].hex_bits.unwrap(),
     );
+    assert_eq!(ld["logT_1"].ierr, 0);
+    assert_eq!(ld["logT_1"].int_val, 0);
     assert_bits("FE56 logT_1", tbl.log_t[0], ld["logT_1"].hex_bits.unwrap());
+    assert_eq!(ld["logT_end"].ierr, 0);
+    assert_eq!(ld["logT_end"].int_val, (tbl.log_t.len() - 1) as i64);
     assert_bits(
         "FE56 logT_end",
         tbl.log_t[tbl.log_t.len() - 1],
         ld["logT_end"].hex_bits.unwrap(),
     );
+    assert_eq!(ld["f1_1_1_c1"].ierr, 0);
+    assert_eq!(ld["f1_1_1_c1"].int_val, 0);
     assert_bits(
         "FE56 f1_1_1_c1",
         tbl.coeffs[0][0],
         ld["f1_1_1_c1"].hex_bits.unwrap(),
     );
+    assert_eq!(ld["f1_1_1_c2"].ierr, 0);
+    assert_eq!(ld["f1_1_1_c2"].int_val, 1);
     assert_bits(
         "FE56 f1_1_1_c2",
         tbl.coeffs[0][1],
@@ -577,42 +743,84 @@ fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let mid = 49 * tbl.log_t.len() + 14;
     for (c, &val) in tbl.coeffs[mid].iter().enumerate() {
         let slot = format!("f1_mid_c{}", c + 1);
-        assert_bits(&slot, val, ld[slot.as_str()].hex_bits.unwrap());
+        let row = ld[slot.as_str()];
+        assert_eq!(row.ierr, 0);
+        assert_eq!(row.int_val, c as i64);
+        assert_bits(&slot, val, row.hex_bits.unwrap());
     }
     consume_group(consumed, &load, "builtin");
 
-    // Verify Fe56He4Table::from_files + parse_float_tokens parity against builtin.
-    let tmp_fe: PathBuf = std::env::temp_dir()
-        .join(format!("spyres_ion_fe56_oracle_{}", std::process::id()));
+    // Verify Fe56He4Table::from_files + parse_float_tokens (Fortran D exponent)
+    // directly against deterministic MESA FE56_FILE synthetic 105x30 oracle.
+    let tmp_fe: PathBuf = std::env::temp_dir().join(format!(
+        "spyres_ion_fe56_file_oracle_{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&tmp_fe);
-    fs::create_dir_all(&tmp_fe).expect("mkdir fe56 temp");
-    let p_ne = tmp_fe.join("log_ne.data");
-    let p_t = tmp_fe.join("log_t.data");
-    let p_z = tmp_fe.join("z.data");
-    let nx = tbl.log_ne.len();
-    let ny = tbl.log_t.len();
-    let mut z_transposed = Vec::with_capacity(nx * ny);
-    for iy in 0..ny {
-        for ix in 0..nx {
-            z_transposed.push(tbl.coeffs[ix * ny + iy][0]);
-        }
-    }
-    write_ascii_vec(&p_ne, &tbl.log_ne);
-    write_ascii_vec(&p_t, &tbl.log_t);
-    write_ascii_vec(&p_z, &z_transposed);
-    assert_eq!(parse_float_tokens(&p_ne).expect("parse log_ne").len(), nx);
-    let from_f = Fe56He4Table::from_files(&p_ne, &p_t, &p_z)
+    let (p_ne, p_t, p_z) = write_synthetic_fe56_d_files(&tmp_fe);
+    assert_eq!(parse_float_tokens(&p_ne).expect("parse log_ne").len(), 105);
+    let f_tbl = Fe56He4Table::from_files(&p_ne, &p_t, &p_z)
         .expect("Fe56He4Table::from_files");
-    for (i, (a, b)) in tbl.coeffs.iter().zip(from_f.coeffs.iter()).enumerate() {
-        for c in 0..4 {
-            assert_eq!(
-                a[c].to_bits(),
-                b[c].to_bits(),
-                "from_files cell {i} c={c}"
+    let _ = fs::remove_dir_all(&tmp_fe);
+
+    let fe_file = slot_map(rows, "FE56_FILE");
+    let ff = &fe_file["syn_105x30"];
+    assert_eq!(ff["dims"].ierr, 0);
+    assert_eq!(ff["dims"].str_val, "fe56_file");
+    assert_eq!(f_tbl.log_ne.len() as i64, ff["dims"].int_val);
+    assert_eq!(f_tbl.log_t.len() as i64, ff["ny"].int_val);
+    assert_eq!(f_tbl.ilinx, ff["ny"].ierr == 1);
+    assert_eq!(f_tbl.iliny, ff["iliny"].ierr == 1);
+    assert_eq!(ff["iliny"].int_val, 0);
+    assert_eq!(ff["log_ne_1"].ierr, 0);
+    assert_eq!(ff["log_ne_1"].int_val, 0);
+    assert_bits(
+        "FE56_FILE log_ne_1",
+        f_tbl.log_ne[0],
+        ff["log_ne_1"].hex_bits.unwrap(),
+    );
+    assert_eq!(ff["log_ne_end"].ierr, 0);
+    assert_eq!(ff["log_ne_end"].int_val, (f_tbl.log_ne.len() - 1) as i64);
+    assert_bits(
+        "FE56_FILE log_ne_end",
+        f_tbl.log_ne[f_tbl.log_ne.len() - 1],
+        ff["log_ne_end"].hex_bits.unwrap(),
+    );
+    assert_eq!(ff["logT_1"].ierr, 0);
+    assert_eq!(ff["logT_1"].int_val, 0);
+    assert_bits(
+        "FE56_FILE logT_1",
+        f_tbl.log_t[0],
+        ff["logT_1"].hex_bits.unwrap(),
+    );
+    assert_eq!(ff["logT_end"].ierr, 0);
+    assert_eq!(ff["logT_end"].int_val, (f_tbl.log_t.len() - 1) as i64);
+    assert_bits(
+        "FE56_FILE logT_end",
+        f_tbl.log_t[f_tbl.log_t.len() - 1],
+        ff["logT_end"].hex_bits.unwrap(),
+    );
+    let ny_f = f_tbl.log_t.len();
+    let f_mid = 51 * ny_f + 14;
+    let f_end = 104 * ny_f + 29;
+    for (prefix, cell_idx) in [
+        ("f1_0_0_c", 0_usize),
+        ("f1_mid_c", f_mid),
+        ("f1_end_c", f_end),
+    ] {
+        for (c, &got) in f_tbl.coeffs[cell_idx].iter().enumerate() {
+            let slot = format!("{prefix}{}", c + 1);
+            let row = ff[slot.as_str()];
+            assert_eq!(row.ierr, 0);
+            assert_eq!(row.int_val, c as i64);
+            assert_bits(
+                &format!("FE56_FILE {slot}"),
+                got,
+                row.hex_bits.unwrap(),
             );
         }
     }
-    let _ = fs::remove_dir_all(&tmp_fe);
+    consume_group(consumed, &fe_file, "syn_105x30");
 
     // FE56_CRE synthetic 4x4 grid with 1 NaN cell (#1242).
     let cre = slot_map(rows, "FE56_CRE");
@@ -629,17 +837,24 @@ fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     syn_z[4 + 1] = f64::from_bits(0x7FF8_0000_0000_0000);
     let syn_tbl =
         Fe56He4Table::from_grid(syn_lne, syn_lt, &syn_z).expect("from_grid");
+    assert_eq!(cr["status"].ierr, 0);
     assert_eq!(syn_tbl.ilinx, cr["status"].int_val == 1);
+    assert_eq!(cr["f_0_0_c1"].ierr, 0);
+    assert_eq!(cr["f_0_0_c1"].int_val, 0);
     assert_bits(
         "FE56_CRE f_0_0_c1",
         syn_tbl.coeffs[0][0],
         cr["f_0_0_c1"].hex_bits.unwrap(),
     );
+    assert_eq!(cr["f_1_1_c1"].ierr, 0);
+    assert_eq!(cr["f_1_1_c1"].int_val, 0);
     assert_bits(
         "FE56_CRE f_1_1_c1",
         syn_tbl.coeffs[5][0],
         cr["f_1_1_c1"].hex_bits.unwrap(),
     );
+    assert_eq!(cr["f_1_1_c2"].ierr, 0);
+    assert_eq!(cr["f_1_1_c2"].int_val, 1);
     assert_bits(
         "FE56_CRE f_1_1_c2",
         syn_tbl.coeffs[5][1],
@@ -651,9 +866,14 @@ fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let fe_in = slot_map(rows, "FE56_IN");
     let fe_out = slot_map(rows, "FE56_OUT");
     for (&cid, inp) in &fe_in {
+        assert_eq!(inp["log10_ne"].ierr, 0);
+        assert_eq!(inp["log10_t"].ierr, 0);
         let lne = row_f64(inp["log10_ne"]);
         let lt = row_f64(inp["log10_t"]);
         let out = &fe_out[cid];
+        assert_eq!(out["z_mod"].ierr, out["z_lib"].ierr);
+        assert_eq!(out["z_mod"].int_val, 0);
+        assert_eq!(out["z_lib"].int_val, 0);
         if out["z_mod"].ierr != 0 {
             assert!(
                 matches!(cid, "fe_oob_low" | "fe_oob_high"),
@@ -743,11 +963,23 @@ fn verify_synthetic_loader(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let _ = fs::remove_dir_all(&tmp_syn);
 
     let s1 = &syn["syn_4x4"];
+    assert_eq!(s1["ion_read_sizes"].ierr, 0);
     assert_eq!(grid_syn.num_log_qs as i64, s1["ion_read_sizes"].int_val);
+    assert_eq!(s1["ion_num_logTs"].ierr, 0);
     assert_eq!(grid_syn.num_log_ts as i64, s1["ion_num_logTs"].int_val);
     assert_eq!(s1["load1_status"].ierr, 0);
+    assert_eq!(s1["load1_status"].int_val, 0);
     // (iq=1, jt=1) -> 4 * (1 * 4 + 1) = 20
     let idx_cell = (4 + 1) * 4;
+    for slot in [
+        "nan_cell_c1",
+        "nan_cell_c2",
+        "clean_cell_c1",
+        "clean_cell_c2",
+    ] {
+        assert_eq!(s1[slot].ierr, 0, "LOAD_SYN {slot} ierr=0");
+        assert_eq!(s1[slot].int_val, 0, "LOAD_SYN {slot} int_val=0");
+    }
     assert_bits(
         "LOAD_SYN nan_cell_c1",
         grid_syn.coeffs[0][0][0][idx_cell],
@@ -785,12 +1017,17 @@ fn verify_synthetic_loader(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
     let coeffs = build_table_splines(&log_qs, &log_ts, &raw)
         .expect("build_table_splines");
     let s2 = &syn["syn_make_interp"];
+    assert_eq!(s2["status"].ierr, 0);
+    assert_eq!(s2["status"].int_val, 0);
     for c in 0..4 {
         let key = format!("c{}", c + 1);
+        let row = s2[key.as_str()];
+        assert_eq!(row.ierr, 0, "LOAD_SYN {key} ierr=0");
+        assert_eq!(row.int_val, c as i64, "LOAD_SYN {key} int_val mismatch");
         assert_bits(
             &format!("LOAD_SYN {key}"),
             coeffs[0][idx_cell + c],
-            s2[key.as_str()].hex_bits.unwrap(),
+            row.hex_bits.unwrap(),
         );
     }
     consume_group(consumed, &syn, "syn_make_interp");
@@ -804,7 +1041,7 @@ fn mesa_26_4_1_ionization_0_ulp_all_oracles() {
         let mut consumed = vec![false; rows.len()];
         let grid = IonTableGrid::from_embedded_full();
 
-        verify_grid_and_load_chk(&rows, &grid, &mut consumed);
+        verify_grid(&rows, &grid, &mut consumed);
         verify_locate(
             &rows,
             "LOCQ_IN",

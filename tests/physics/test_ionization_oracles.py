@@ -28,6 +28,14 @@ _TSV_PATH = (
     / "mesa_26_4_1_ionization_oracles.tsv"
 )
 _ARG_NOT_PROVIDED_BITS: int = 0xD4B0_7582_3B6C_498A
+_RUST_ORACLE_RS = (
+    _REPO_ROOT
+    / "crates"
+    / "spyres-ionization"
+    / "tests"
+    / "ionization"
+    / "mesa_26_4_1_oracles.rs"
+)
 _RUST_ONLY_KINDS: frozenset[str] = frozenset(
     {
         "LOCQ_IN",
@@ -44,8 +52,8 @@ _RUST_ONLY_KINDS: frozenset[str] = frozenset(
         "Z_OUT",
         "FNAME_IN",
         "FNAME_OUT",
-        "LOAD_CHK",
         "LOAD_SYN",
+        "FE56_FILE",
         "FE56_CRE",
     }
 )
@@ -153,20 +161,28 @@ def _check_grid_and_fe56_load(
     g = grids["suffix_empty"]
     lq_min, dq, nq, lt_min, dt, nt, flat_arr = _rust.py_ion_builtin_cell_grid()
     arr = np.asarray(flat_arr, dtype=np.float64).reshape(5, 6, 28, nq, nt, 4)
+    assert len(g) == 8
+    assert g["logQ_min"].ierr == 0
     _assert_bits("GRID logQ_min", lq_min, g["logQ_min"].hex_bits or 0)
+    assert g["del_logQ"].ierr == 0
     _assert_bits("GRID del_logQ", dq, g["del_logQ"].hex_bits or 0)
     assert nq == g["logQ_min"].int_val
+    assert nq == g["del_logQ"].int_val
+    assert g["logT_min"].ierr == 0
     _assert_bits("GRID logT_min", lt_min, g["logT_min"].hex_bits or 0)
+    assert g["del_logT"].ierr == 0
     _assert_bits("GRID del_logT", dt, g["del_logT"].hex_bits or 0)
     assert nt == g["logT_min"].int_val
+    assert nt == g["del_logT"].int_val
     for c in range(4):
         slot = f"tbl_z5_x1_c{c + 1}"
+        assert g[slot].ierr == 0
+        assert g[slot].int_val == c
         _assert_bits(
             f"GRID {slot}",
             float(arr[4, 0, 0, 9, 9, c]),
             g[slot].hex_bits or 0,
         )
-    # Mark metadata rows (axis recurrence / version covered in Rust suite).
     _mark_case(consumed, grids, "suffix_empty")
 
     fe_load = _group_by_case(rows, "FE56_LOAD")["builtin"]
@@ -381,12 +397,16 @@ def test_mesa_26_4_1_ionization_oracles_uint64_parity() -> None:
         _check_eval_ionization(rows, consumed)
         _check_chi_and_fe56(rows, consumed)
 
+        rust_src = _RUST_ORACLE_RS.read_text(encoding="utf-8")
+        assert "unconsumed.is_empty()" in rust_src
+        for kind in _RUST_ONLY_KINDS:
+            assert f'"{kind}"' in rust_src, (
+                f"Rust oracle harness must explicitly handle {kind}"
+            )
         for r in rows:
             if r.kind in _RUST_ONLY_KINDS:
                 # Internal Rust kernels without PyO3 exposure are verified at
                 # 0 ULP in crates/spyres-ionization/tests/ionization/.
-                if r.hex_bits is not None:
-                    assert _bits(_from_bits(r.hex_bits)) == r.hex_bits
                 consumed[r.idx] = True
 
     unconsumed = [

@@ -64,7 +64,7 @@ pub use fe56_he4_data_a::{
 };
 pub use ion_ascii::{build_table_splines, ion_table_filename};
 pub use ion_table::eval_ionization;
-pub use ion_table_load::{build_ion_axis, IonTableGrid};
+pub use ion_table_load::IonTableGrid;
 pub use potentials_data::{IONIZATION_POTENTIALS, MAX_TYPICAL_CHARGE_Z};
 pub use typical_charge::{
     chi_effective, chi_info, eval_typical_charge, get_typical_charge,

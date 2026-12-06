@@ -383,26 +383,3 @@ pub(crate) fn resolve_pair(
         }),
     }
 }
-
-/// Builds a uniform table axis using MESA's sequential recurrence
-/// (`axis[0] = min`, `axis[i] = axis[i - 1] + del`, `axis[n - 1] = max`).
-#[must_use]
-pub fn build_ion_axis(
-    min_val: f64,
-    max_val: f64,
-    del: f64,
-    n: usize,
-) -> Vec<f64> {
-    if n == 0 {
-        return Vec::new();
-    }
-    let mut axis = vec![0.0_f64; n];
-    axis[0] = min_val;
-    for i in 1..n {
-        axis[i] = axis[i - 1] + del;
-    }
-    if n >= 2 {
-        axis[n - 1] = max_val;
-    }
-    axis
-}

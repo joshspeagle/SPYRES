@@ -20,7 +20,7 @@ Captures 0-ULP reference vectors across:
 - `ion_tables_load.f90` (`Init_ion_tables`, `Get_ion_Table_Filenames`,
   `Get_ion_Table_Filenames::setstr`, `ion_read_sizes`, `Load_ion_Table`,
   `Load1_ion_Table`, `Load1_ion_Table::Check_ion_Interpolation_Data`,
-  `Make_ion_Interpolation_Data`, `check_for_error_in_ion_data`)
+  `Make_ion_Interpolation_Data`)
 
 ## Regeneration
 
