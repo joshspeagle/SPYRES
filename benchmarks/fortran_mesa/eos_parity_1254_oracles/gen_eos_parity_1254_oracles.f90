@@ -12,6 +12,9 @@
 !   - `PC1162` / `GAMMA_DE`: #1162 `inout` mutations and error guards
 !   - `EOSLIB`: `Radiation_*`, `eos_gamma_*`, `eos_get_helm_results`,
 !     `eosDT_get_component`, `get_PT_args`, `get_ideal_alfa`
+!   - Uninitialised-read rows (NOT reference values, rejected by SPYRES under
+!     DECISIONS #43): `ALFA/{skye_lr_nan,skye_lt_nan}/skye_simple` (#1272,
+!     skye.f90:148-166) and `IDEAL_ALFA/*` (#1273, ideal.f90:34-48).
 !
 ! CLI modes:
 !   gen_eos_parity_1254_oracles <out_tsv>
@@ -110,6 +113,7 @@ program gen_eos_parity_1254_oracles
    write(u, '(A)') '# fflags=' // trim(adjustl(fflags_str))
    write(u, '(A)') '# schema: REC<TAB>section<TAB>case_id<TAB>field<TAB>ierr<TAB>hex0<TAB>hex1<TAB>hex2'
    write(u, '(A)') '# schema_prez: PREZ<TAB>iz<TAB>z5_3<TAB>z7_6<TAB>z0p475<TAB>sqlogz<TAB>logz<TAB>zp1_3_2<TAB>z3_2<TAB>z7_3<TAB>zm1_3<TAB>zm1_2<TAB>z2<TAB>zm1_4<TAB>logz_3_2<TAB>zm0p267<TAB>z5<TAB>z6<TAB>z2_3<TAB>zm3_2'
+   write(u, '(A)') '# uninitialised_read_rows: REC ALFA {skye_lr_nan,skye_lt_nan} skye_simple (#1272) & IDEAL_ALFA/* (#1273) rejected under #43, NOT reference values'
 
    call emit_prez_sample(u, rc)
    call emit_cormix_cases(u, rc)
@@ -331,6 +335,7 @@ contains
       ! Get_Skye_alfa / Get_Skye_alfa_simple (skye.o:0x1340,0x1389,0x13c8,0x1405,0x15d4,0x15f7)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_nominal', 2.0_dp, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_blend', 3.0_dp, 6.5_dp, 0.0_dp, 12.0_dp, 6.0_dp)
+      ! Uninitialised-read rows (#1272, skye.f90:148-166): skye_simple output is NOT a reference value (rejected by SPYRES under #43).
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_nan', nan_v, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_lt_nan', 2.0_dp, nan_v, 0.0_dp, 12.0_dp, 6.0_dp)
       call probe_skye_alfa(unit_no, cnt, rq, 'skye_lr_far_hi', 100.0_dp, 7.0_dp, 0.0_dp, 12.0_dp, 6.0_dp)

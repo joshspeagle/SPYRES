@@ -5,6 +5,18 @@
 
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 
+/// Clamp the `FERMI10` transition width `xmax` using MESA `pc_eos.f90:1829`
+/// semantics (`if (XMAX < 3d0) XMAX = 3d0`, preserving `NaN`).
+#[must_use]
+#[inline]
+pub fn fermi10_clamped_xmax(xmax: f64) -> f64 {
+    if xmax < 3.0 {
+        3.0
+    } else {
+        xmax
+    }
+}
+
 /// Fermi weight function $f_+(x) = (e^x + 1)^{-1}$ and $f_-(x) = 1 - f_+(x)$
 /// (`FERMI10` in `eos/private/pc_eos.f90` lines 1818-1841).
 #[must_use]
@@ -13,7 +25,7 @@ pub fn fermi10(
     x: AutoDiffReal2VarOrder1,
     xmax: f64,
 ) -> (AutoDiffReal2VarOrder1, AutoDiffReal2VarOrder1) {
-    let xmax_eff = if xmax < 3.0 { 3.0 } else { xmax };
+    let xmax_eff = fermi10_clamped_xmax(xmax);
     if x.val > xmax_eff {
         (
             AutoDiffReal2VarOrder1::constant(0.0),

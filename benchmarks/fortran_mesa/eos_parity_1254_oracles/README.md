@@ -16,6 +16,7 @@ big-endian hexadecimal (`Z16.16`).
 - **Unary negation order (`#1254`)**: `-((A * B) / C)` vs `-(A) * B / C` across `compute_F_rad`, `ocp_liquid_screening_free_energy_correction`, `FITION9`, `FSCRliq8`, `FSCRsol8`, `EXCOR7`, `ELECT11b`, `SOMMERF`, `BLIN9b`, `FHARM12`.
 - **`#1162`**: `eos_gamma_DE_get` (`rho<=0` / `energy<=0` / `log10E` / `inout`), `ELECT11b`, `SOMMERF`, `FERINV7` (`inout f`), `CHEMFIT`, `BLIN9b` (`inout chi`), `HLfit12` (`inout eta`), `FHARM12`.
 - **Callable `eos_lib` helpers (`#1254`)**: `Radiation_Pressure`, `Radiation_Energy`, `eos_gamma_DP_get_ET`, `eos_gamma_DE_get_PT`, `eos_gamma_DT_get_P_energy`, `eos_gamma_PRho_get_T_energy`, `eos_gamma_PT_get_rho_energy`, `eos_gamma_PT_get`, `eos_gamma_DT_get`, `eos_get_helm_results` / `Get_HELM_Results`, `eosDT_get_component` / `Test_one_eosDT_component`, `get_PT_args`, and `get_ideal_alfa` sentinel check.
+- **Uninitialised-read diagnostic rows (`DECISIONS #43`, NOT reference values)**: `REC ALFA {skye_lr_nan,skye_lt_nan} skye_simple` (`eos/private/skye.f90:148-166`, `#1272`) and `REC IDEAL_ALFA/*` (`eos/private/ideal.f90:34-48`, `#1273`) capture MESA `26.4.1` uninitialized local/return state and are rejected with explicit errors by SPYRES rather than compared as reference outputs.
 
 ## Regeneration
 

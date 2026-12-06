@@ -142,10 +142,10 @@
       "pyo3_wrapper": 23,
       "jax_kernel": 14,
       "jax_engine_twin_frozen": 0,
-      "mirror_current": 29,
-      "mirror_stale": 5,
+      "mirror_current": 28,
+      "mirror_stale": 6,
       "python_only": 3,
-      "rust_only": 157,
+      "rust_only": 158,
       "xfail_295": 3
     },
     {
@@ -364,10 +364,10 @@
     "pyo3_wrapper": 211,
     "jax_kernel": 200,
     "jax_engine_twin_frozen": 55,
-    "mirror_current": 442,
-    "mirror_stale": 205,
+    "mirror_current": 441,
+    "mirror_stale": 206,
     "python_only": 44,
-    "rust_only": 1683,
+    "rust_only": 1684,
     "xfail_295": 21
   },
   "oldest_mirror_stale": [
@@ -928,8 +928,8 @@
     },
     {
       "test_path": "tests/physics/test_eos_wave3a3.py",
-      "line": 496,
-      "test_ref": "tests/physics/test_eos_wave3a3.py:496",
+      "line": 503,
+      "test_ref": "tests/physics/test_eos_wave3a3.py:503",
       "test_name": "test_eval_pc_eos_and_zones_match_across_rust_and_jax",
       "subpackage": "eos",
       "targets": [
@@ -940,8 +940,8 @@
     },
     {
       "test_path": "tests/physics/test_eos_wave3a3.py",
-      "line": 1013,
-      "test_ref": "tests/physics/test_eos_wave3a3.py:1013",
+      "line": 1020,
+      "test_ref": "tests/physics/test_eos_wave3a3.py:1020",
       "test_name": "test_pc_multispecies_buckets_rust_matches_frozen_jax",
       "subpackage": "eos",
       "targets": [
@@ -8101,8 +8101,8 @@
       "rs_last_sha": "97265a53",
       "xfail_295": [
         "tests/physics/test_bench.py:208::test_wave3a_eos_pc_stages_agree",
-        "tests/physics/test_eos_wave3a3.py:1013::test_pc_multispecies_buckets_rust_matches_frozen_jax",
-        "tests/physics/test_eos_wave3a3.py:496::test_eval_pc_eos_and_zones_match_across_rust_and_jax"
+        "tests/physics/test_eos_wave3a3.py:1020::test_pc_multispecies_buckets_rust_matches_frozen_jax",
+        "tests/physics/test_eos_wave3a3.py:503::test_eval_pc_eos_and_zones_match_across_rust_and_jax"
       ]
     },
     {
@@ -8128,8 +8128,8 @@
       "rs_last_date": "2026-11-07T01:46Z",
       "rs_last_sha": "c97ebe3b",
       "xfail_295": [
-        "tests/physics/test_eos_wave3a3.py:1013::test_pc_multispecies_buckets_rust_matches_frozen_jax",
-        "tests/physics/test_eos_wave3a3.py:496::test_eval_pc_eos_and_zones_match_across_rust_and_jax"
+        "tests/physics/test_eos_wave3a3.py:1020::test_pc_multispecies_buckets_rust_matches_frozen_jax",
+        "tests/physics/test_eos_wave3a3.py:503::test_eval_pc_eos_and_zones_match_across_rust_and_jax"
       ]
     },
     {
@@ -8165,19 +8165,19 @@
       "python_name": "get_skye_alfa_simple_jax",
       "python_type": "function",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 132,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:132",
+      "rust_line": 136,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:136",
       "rust_name": "get_skye_alfa_simple",
       "rust_crate": "spyres-eos",
       "match_source": "name-match",
       "kind": "JAX kernel",
-      "state": "mirror-current",
+      "state": "mirror-stale",
       "py_last_ts": 1795083014,
       "py_last_date": "2026-11-19T10:10Z",
       "py_last_sha": "e8d916fb",
-      "rs_last_ts": 1794015969,
-      "rs_last_date": "2026-11-07T01:46Z",
-      "rs_last_sha": "c97ebe3b",
+      "rs_last_ts": 1796578579,
+      "rs_last_date": "2026-12-06T17:36Z",
+      "rs_last_sha": "00000000",
       "xfail_295": []
     },
     {
@@ -8213,8 +8213,8 @@
       "python_name": "get_skye_alfa_simple",
       "python_type": "function",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 132,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:132",
+      "rust_line": 136,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:136",
       "rust_name": "get_skye_alfa_simple",
       "rust_crate": "spyres-eos",
       "match_source": "pyo3-call",
@@ -8223,9 +8223,9 @@
       "py_last_ts": 1794420442,
       "py_last_date": "2026-11-11T18:07Z",
       "py_last_sha": "bd33084b",
-      "rs_last_ts": 1794015969,
-      "rs_last_date": "2026-11-07T01:46Z",
-      "rs_last_sha": "c97ebe3b",
+      "rs_last_ts": 1796578579,
+      "rs_last_date": "2026-12-06T17:36Z",
+      "rs_last_sha": "00000000",
       "xfail_295": []
     },
     {
@@ -8261,8 +8261,8 @@
       "python_name": "eval_skye_eos_jax",
       "python_type": "function",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 369,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:369",
+      "rust_line": 353,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:353",
       "rust_name": "eval_skye_eos",
       "rust_crate": "spyres-eos",
       "match_source": "name-match",
@@ -8285,8 +8285,8 @@
       "python_name": "eval_skye_eos",
       "python_type": "function",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 369,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:369",
+      "rust_line": 353,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:353",
       "rust_name": "eval_skye_eos",
       "rust_crate": "spyres-eos",
       "match_source": "pyo3-call",
@@ -22328,8 +22328,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/pc/coulomb_ion.rs",
-      "rust_line": 321,
-      "rust_path_line": "crates/spyres-eos/src/pc/coulomb_ion.rs:321",
+      "rust_line": 322,
+      "rust_path_line": "crates/spyres-eos/src/pc/coulomb_ion.rs:322",
       "item_kind": "fn",
       "rust_name": "fharm12",
       "state": "rust-only"
@@ -22338,8 +22338,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/pc/coulomb_ion.rs",
-      "rust_line": 351,
-      "rust_path_line": "crates/spyres-eos/src/pc/coulomb_ion.rs:351",
+      "rust_line": 352,
+      "rust_path_line": "crates/spyres-eos/src/pc/coulomb_ion.rs:352",
       "item_kind": "fn",
       "rust_name": "anharm8",
       "state": "rust-only"
@@ -22511,6 +22511,16 @@
       "rust_line": 12,
       "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:12",
       "item_kind": "fn",
+      "rust_name": "fermi10_clamped_xmax",
+      "state": "rust-only"
+    },
+    {
+      "group": "eos",
+      "crate": "spyres-eos",
+      "rust_path": "crates/spyres-eos/src/pc/ferinv.rs",
+      "rust_line": 24,
+      "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:24",
+      "item_kind": "fn",
       "rust_name": "fermi10",
       "state": "rust-only"
     },
@@ -22518,8 +22528,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/pc/ferinv.rs",
-      "rust_line": 43,
-      "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:43",
+      "rust_line": 55,
+      "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:55",
       "item_kind": "fn",
       "rust_name": "ferinv7",
       "state": "rust-only"
@@ -22528,8 +22538,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/pc/ferinv.rs",
-      "rust_line": 308,
-      "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:308",
+      "rust_line": 320,
+      "rust_path_line": "crates/spyres-eos/src/pc/ferinv.rs:320",
       "item_kind": "fn",
       "rust_name": "chemfit",
       "state": "rust-only"
@@ -22728,8 +22738,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 166,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:166",
+      "rust_line": 189,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:189",
       "item_kind": "fn",
       "rust_name": "try_get_skye_alfa_simple",
       "state": "rust-only"
@@ -22738,8 +22748,8 @@
       "group": "eos",
       "crate": "spyres-eos",
       "rust_path": "crates/spyres-eos/src/skye/mod.rs",
-      "rust_line": 427,
-      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:427",
+      "rust_line": 411,
+      "rust_path_line": "crates/spyres-eos/src/skye/mod.rs:411",
       "item_kind": "fn",
       "rust_name": "eval_skye_eos_zones",
       "state": "rust-only"

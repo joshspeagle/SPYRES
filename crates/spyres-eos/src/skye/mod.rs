@@ -128,42 +128,12 @@ pub fn get_skye_alfa(
 /// Evaluate `Get_Skye_alfa_simple` (`skye.f90` lines 120-173) using
 /// rectangular `logRho` and `logT` ramps. Returns
 /// `(alfa, d_alfa_dlogT, d_alfa_dlogRho)`.
-#[must_use]
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] on non-finite or non-ordered inputs or
+/// thresholds where upstream `skye.f90:148-166` leaves
+/// `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1272`).
 pub fn get_skye_alfa_simple(
-    config: &SkyeConfig,
-    log_rho: f64,
-    log_t: f64,
-) -> (f64, f64, f64) {
-    let log_rho_auto = AutoDiffReal2VarOrder1::var1(log_rho);
-    let log_t_auto = AutoDiffReal2VarOrder1::var2(log_t);
-
-    let blend_log_t = if log_t_auto.val < config.log_t_min_for_any_skye {
-        AutoDiffReal2VarOrder1::zero()
-    } else if log_t_auto.val <= config.log_t_min_for_all_skye {
-        (log_t_auto - config.log_t_min_for_any_skye)
-            / (config.log_t_min_for_all_skye - config.log_t_min_for_any_skye)
-    } else {
-        AutoDiffReal2VarOrder1::constant(1.0)
-    };
-
-    let blend_log_rho = if log_rho_auto.val < config.log_rho_min_for_any_skye {
-        AutoDiffReal2VarOrder1::zero()
-    } else if log_rho_auto.val <= config.log_rho_min_for_all_skye {
-        (log_rho_auto - config.log_rho_min_for_any_skye)
-            / (config.log_rho_min_for_all_skye
-                - config.log_rho_min_for_any_skye)
-    } else {
-        AutoDiffReal2VarOrder1::constant(1.0)
-    };
-
-    let blend = (-blend_log_rho + 1.0) * (-blend_log_t + 1.0);
-    (blend.val, blend.d1[1], blend.d1[0])
-}
-
-/// Fallible counterpart of [`get_skye_alfa_simple`] that rejects non-finite
-/// inputs or thresholds where upstream `skye.f90:148-166` leaves
-/// `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1254`).
-pub fn try_get_skye_alfa_simple(
     config: &SkyeConfig,
     log_rho: f64,
     log_t: f64,
@@ -182,7 +152,7 @@ pub fn try_get_skye_alfa_simple(
         return Err(EosError::InvalidState {
             context: "get_skye_alfa_simple",
             detail: format!(
-                "non-ordered logT={log_t} against [{}, {}] leaves blend_logT uninitialized in skye.f90:148-156 (#43, #1254)",
+                "non-ordered logT={log_t} against [{}, {}] leaves blend_logT uninitialized in skye.f90:148-156 (#43, #1272)",
                 config.log_t_min_for_any_skye, config.log_t_min_for_all_skye
             ),
         });
@@ -200,7 +170,7 @@ pub fn try_get_skye_alfa_simple(
         return Err(EosError::InvalidState {
             context: "get_skye_alfa_simple",
             detail: format!(
-                "non-ordered logRho={log_rho} against [{}, {}] leaves blend_logRho uninitialized in skye.f90:158-166 (#43, #1254)",
+                "non-ordered logRho={log_rho} against [{}, {}] leaves blend_logRho uninitialized in skye.f90:158-166 (#43, #1272)",
                 config.log_rho_min_for_any_skye, config.log_rho_min_for_all_skye
             ),
         });
@@ -208,6 +178,20 @@ pub fn try_get_skye_alfa_simple(
 
     let blend = (-blend_log_rho + 1.0) * (-blend_log_t + 1.0);
     Ok((blend.val, blend.d1[1], blend.d1[0]))
+}
+
+/// Forwarding alias for [`get_skye_alfa_simple`] (`DECISIONS #43`, `#1272`).
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] under the same conditions as
+/// [`get_skye_alfa_simple`].
+#[inline]
+pub fn try_get_skye_alfa_simple(
+    config: &SkyeConfig,
+    log_rho: f64,
+    log_t: f64,
+) -> Result<(f64, f64, f64), EosError> {
+    get_skye_alfa_simple(config, log_rho, log_t)
 }
 
 /// Evaluate `skye_eos` / `get_Skye_for_eosdt` (`skye.f90` lines 176-399)

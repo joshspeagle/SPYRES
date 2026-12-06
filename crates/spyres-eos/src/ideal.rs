@@ -20,7 +20,7 @@ pub const IDEAL_MASS_FRACTION_LIMIT: f64 = 1.0e-10;
 /// leaves `intent(out) :: ierr` uninitialized (producing indeterminate return
 /// codes under optimization, observed as `-3` in MESA `26.4.1` `libeos.a`,
 /// with zero callers inside MESA), so Spyres rejects calls explicitly
-/// (`DECISIONS #43`, `#1254`).
+/// (`DECISIONS #43`, `#1273`).
 pub fn get_ideal_alfa(
     _log_rho: f64,
     _log_t: f64,
@@ -30,7 +30,7 @@ pub fn get_ideal_alfa(
 ) -> Result<(f64, f64, f64), EosError> {
     Err(EosError::InvalidState {
         context: "get_ideal_alfa",
-        detail: "upstream eos/private/ideal.f90:34-48 leaves intent(out) ierr uninitialized (#43, #1254)"
+        detail: "upstream eos/private/ideal.f90:34-48 leaves intent(out) ierr uninitialized (#43, #1273)"
             .to_string(),
     })
 }

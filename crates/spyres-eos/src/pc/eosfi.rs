@@ -35,7 +35,7 @@ pub fn eosfi8(
     let cotpt = AutoDiffReal2VarOrder1::constant(
         (3.0 / AUM / cmi).sqrt() / spyres_math::pow(zion, 7.0 / 6.0),
     );
-    let tpt = gami / rs.sqrt() * cotpt;
+    let mut tpt = gami / rs.sqrt() * cotpt;
     let fid_ion = 1.5 * (tpt * tpt / gami).ln() - 1.323515;
 
     let (
@@ -66,7 +66,7 @@ pub fn eosfi8(
             cvitot, scitot, pdti, pdri,
         )
     } else {
-        let harm = fharm12(gami, tpt);
+        let harm = fharm12(gami, &mut tpt);
         let ah = anharm8(gami, tpt);
         let fitot = harm.f + ah.f;
         let fion = fitot - fid_ion;

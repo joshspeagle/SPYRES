@@ -60,7 +60,8 @@ fn check_skye_alfa_simple_bits(case_id: &str, cfg: &SkyeConfig) {
             ));
         }
     }
-    let (a, dt, dr) = get_skye_alfa_simple(cfg, 2.35, 7.3);
+    let (a, dt, dr) =
+        get_skye_alfa_simple(cfg, 2.35, 7.3).expect("get_skye_alfa_simple");
     for (fld, got) in
         [("alfa", a), ("d_alfa_dlogT", dt), ("d_alfa_dlogRho", dr)]
     {
@@ -311,7 +312,8 @@ fn test_skye_alfa_blend_and_inverse_solvers_match_mesa_26_4_1_oracle() {
     };
     let exp_sm_f64 =
         common::load_scalar_row::<3>("ALFA", "skye_alfa_simple_f64_2p35_7p3");
-    let (a_sm, dt_sm, dr_sm) = get_skye_alfa_simple(&skye_cfg_f64, 2.35, 7.3);
+    let (a_sm, dt_sm, dr_sm) = get_skye_alfa_simple(&skye_cfg_f64, 2.35, 7.3)
+        .expect("get_skye_alfa_simple");
     assert!((a_sm - exp_sm_f64[0]).abs() < 1.0e-13);
     assert!((dt_sm - exp_sm_f64[1]).abs() < 1.0e-13);
     assert!((dr_sm - exp_sm_f64[2]).abs() < 1.0e-13);
@@ -390,7 +392,8 @@ fn test_skye_alfa_simple_default_bounds_match_mesa_26_4_1_unwidened() {
     let skye_cfg = SkyeConfig::default();
     let exp_def =
         common::load_scalar_row::<3>("ALFA", "skye_alfa_simple_2p35_7p3");
-    let (a_sm, dt_sm, dr_sm) = get_skye_alfa_simple(&skye_cfg, 2.35, 7.3);
+    let (a_sm, dt_sm, dr_sm) = get_skye_alfa_simple(&skye_cfg, 2.35, 7.3)
+        .expect("get_skye_alfa_simple");
     assert!((a_sm - exp_def[0]).abs() < 1.0e-13);
     assert!((dt_sm - exp_def[1]).abs() < 1.0e-13);
     assert!((dr_sm - exp_def[2]).abs() < 1.0e-13);

@@ -3870,7 +3870,7 @@ upstream_sha256 = "76a4990a5a4df6953231c86ae5688dec1a97f0537841a1cbd1c870040eb88
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/ideal.rs"]
 routine_map_partial = ["get_ideal_alfa", "get_ideal_eos_results", "get_ideal_for_eosdt", "ideal_eos"]
-notes = "4/4 routines mapped as partial (`get_ideal_alfa` -> `ideal.rs::get_ideal_alfa` rejects calls with `Err(InvalidState)` because upstream `eos/private/ideal.f90:34-48` leaves `intent(out) ierr` uninitialized per `DECISIONS #43`/`#1254`; `get_ideal_eos_results`, `get_ideal_for_eosdt`, `ideal_eos` -> `ideal.rs::eval_ideal_eos*`). Rust evaluators return `Err(InvalidState)` when `T<=0`, `rho<=0`, `abar<=0`, or `count==0`, leave `d_dxa` empty (`Vec::new()` vs `(nv, species)` zeroed), and set `I_FRAC_IDEAL = 1.0` inside `eval_ideal_eos_from_weights`. Tracked by #1161 and #1254."
+notes = "4/4 routines mapped as partial (`get_ideal_alfa` -> `ideal.rs::get_ideal_alfa` rejects calls with `Err(InvalidState)` because upstream `eos/private/ideal.f90:34-48` leaves `intent(out) ierr` uninitialized per `DECISIONS #43`/`#1273`; `get_ideal_eos_results`, `get_ideal_for_eosdt`, `ideal_eos` -> `ideal.rs::eval_ideal_eos*`). Rust evaluators return `Err(InvalidState)` when `T<=0`, `rho<=0`, `abar<=0`, or `count==0`, leave `d_dxa` empty (`Vec::new()` vs `(nv, species)` zeroed), and set `I_FRAC_IDEAL = 1.0` inside `eval_ideal_eos_from_weights`. Tracked by #1161, #1254, and #1273."
 [files.routine_map]
 "get_ideal_alfa" = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
 "get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos+eval_ideal_eos_from_weights"
@@ -3949,7 +3949,7 @@ upstream_sha256 = "8c559eecb5c13d748d91a77bf4750d01ba7041a9de65f4571b8cd348c64ec
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/skye/mod.rs"]
 routine_map_partial = ["Get_Skye_EOS_Results", "Get_Skye_alfa_simple", "get_Skye_for_eosdt", "skye_eos"]
-notes = "Get_Skye_alfa matches (`skye.o:0x1340..0x15f7`, `#1160` fixed); `Get_Skye_alfa_simple` keeps legacy `get_skye_alfa_simple` alongside fallible `try_get_skye_alfa_simple` (`DECISIONS #43`, `#1254`); top-level drivers drop guards/mutability and pack 20..26 zeros; Tracked by #1161 and #1254."
+notes = "Get_Skye_alfa matches (`skye.o:0x1340..0x15f7`, `#1160` fixed); `Get_Skye_alfa_simple` -> `skye/mod.rs::{get_skye_alfa_simple,try_get_skye_alfa_simple}` rejects non-finite/non-ordered `logRho`/`logT` where upstream `skye.f90:148-166` leaves `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1272`); top-level drivers drop guards/mutability and pack 20..26 zeros; Tracked by #1161, #1254, and #1272."
 [files.routine_map]
 "Get_Skye_EOS_Results" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos+eval_skye_eos_from_weights"
 "Get_Skye_alfa" = "crates/spyres-eos/src/skye/mod.rs::get_skye_alfa"

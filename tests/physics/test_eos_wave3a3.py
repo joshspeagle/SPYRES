@@ -197,6 +197,13 @@ def test_skye_alfa_simple_default_bounds_match_mesa_26_4_1_real4() -> None:
         )
 
 
+def test_skye_alfa_simple_rejects_nonfinite_inputs_rust() -> None:
+    """Rust `get_skye_alfa_simple` rejects non-finite inputs (#43, #1272)."""
+    for lr, lt in ((float("nan"), 7.0), (2.0, float("nan"))):
+        with pytest.raises(ValueError, match="uninitialized"):
+            eos.get_skye_alfa_simple(lr, lt, backend="rust")
+
+
 def test_pc_and_skye_rust_strict_match_mesa_26_4_1_at_base_tolerance() -> None:
     """Rust strict `PC` and `Skye` against MESA `26.4.1` with no allowances.
 

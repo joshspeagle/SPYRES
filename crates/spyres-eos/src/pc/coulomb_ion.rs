@@ -316,16 +316,17 @@ fn hlfit12_impl(
 
 /// Evaluate `FHARM12(GAMI, TPT)` for the harmonic bcc Coulomb crystal
 /// including static Madelung and zero-point lattice energy (`pc_eos.f90`
-/// lines 1261-1292).
+/// lines 1261-1292), propagating `HLfit12`'s `tpt = 1e-99` (`tpt < 1e-99`)
+/// pass-by-reference clamp back to `tpt` (matching MESA `26.4.1` `libeos.a`).
 #[must_use]
 pub fn fharm12(
     gami: AutoDiffReal2VarOrder1,
-    mut tpt: AutoDiffReal2VarOrder1,
+    tpt: &mut AutoDiffReal2VarOrder1,
 ) -> PcIonContrib {
     const CM: f64 = 0.895929256;
-    let (f, u, cv_th, s_th, u1) = hlfit12_impl(&mut tpt, false);
+    let (f, u, cv_th, s_th, u1) = hlfit12_impl(tpt, false);
     let u0 = -(CM * gami);
-    let e0 = 1.5 * u1 * tpt;
+    let e0 = 1.5 * u1 * *tpt;
     let u_th = u + e0;
     let f_th = f + e0;
     let u_harm = u0 + u_th;
