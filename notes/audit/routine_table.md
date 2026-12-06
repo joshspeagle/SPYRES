@@ -70,7 +70,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `const` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 / 0 | 256 | 0 | 0 | 0 | 48 | 0 | 208 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 100.0% |
 | `utils` | 11 | 150 | 17 | 10 | 0 | 40 | 83 | 0 / 0 | 3,398 | 332 | 171 | 0 | 595 | 1,516 | 784 | 9.8% | 5.0% | 0.0% | 11.8% | 0.0% / 0.0% | 0.0% |
 | `gyre` | 171 | 983 | 198 | 85 | 0 | 0 | 700 | 48 / 0 | 55,708 | 7,874 | 4,891 | 0 | 0 | 27,976 | 14,967 | 14.1% | 8.8% | 0.0% | 14.1% | 1.9% / 0.0% | 0.0% |
-| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 0 / 0 | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% | 12.6% | 0.0% | 18.2% | 0.0% / 0.0% | 0.0% |
+| `adipls` | 133 | 221 | 36 | 10 | 0 | 0 | 175 | 1 / 0 | 30,923 | 5,633 | 3,889 | 0 | 0 | 21,242 | 159 | 18.2% | 12.6% | 0.0% | 18.2% | 0.3% / 0.0% | 0.0% |
 | `stella` | 109 | 238 | 0 | 0 | 238 | 0 | 0 | 0 / 0 | 45,351 | 0 | 0 | 39,716 | 0 | 0 | 5,635 | 0.0% | 0.0% | 87.6% | 0.0% | 0.0% / 0.0% | 0.0% |
 | `plotting` | 58 | 559 | 0 | 0 | 0 | 559 | 0 | 0 / 0 | 35,732 | 0 | 0 | 0 | 25,133 | 0 | 10,599 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% / 0.0% | 0.0% |
 
@@ -127,7 +127,7 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `adipls/adipack.c/adipls/adirhs.c.d.f` | `adipls` | partial | ported_unchecked | 252 | 1 | 1 | 0 | 0 | 0 / 0 | 252 | 0 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/danorm.d.f` | `adipls` | partial | ported_unchecked | 34 | 1 | 1 | 0 | 0 | 0 / 0 | 32 | 0 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/geninh.d.f` | `adipls` | partial | partial | 60 | 2 | 0 | 1 | 0 | 0 / 0 | 0 | 51 | 0 | 9 | 0 |
-| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | ported_unchecked | 87 | 1 | 1 | 0 | 0 | 0 / 0 | 85 | 0 | 0 | 0 | 2 |
+| `adipls/adipack.c/adipls/kiner.n.d.f` | `adipls` | partial | kernel_reference_vectors | 87 | 1 | 1 | 0 | 0 | 1 / 0 | 85 | 0 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchcff.d.f` | `adipls` | partial | ported_unchecked | 151 | 2 | 2 | 0 | 0 | 0 / 0 | 149 | 0 | 0 | 0 | 2 |
 | `adipls/adipack.c/adipls/mchsol.n.d.f` | `adipls` | partial | partial | 166 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | 166 | 0 | 0 | 0 |
 | `adipls/adipack.c/adipls/order.d.f` | `adipls` | partial | ported_unchecked | 293 | 1 | 1 | 0 | 0 | 0 / 0 | 293 | 0 | 0 | 0 | 0 |

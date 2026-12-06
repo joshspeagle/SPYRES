@@ -1,12 +1,13 @@
 {
- "claims": 506,
- "claims_verified": 494,
+ "claims": 509,
+ "claims_verified": 497,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 369,
+ "routines_claimed": 370,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+  "adipls/adipack.c/adipls/kiner.n.d.f::kiner",
   "atm/private/atm_irradiated.f90::eval_irradiated",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau",

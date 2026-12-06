@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 506 |
-| Claims verified | 494 |
-| Routines claimed | 369 |
-| Routines verified exact (0 ULP) | 255 |
+| Claims (test, reference, routine) | 509 |
+| Claims verified | 497 |
+| Routines claimed | 370 |
+| Routines verified exact (0 ULP) | 256 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -26,6 +26,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | Routine | Level |
 | :--- | :--- |
 | `adipls/adipack.c/adipls/adipls.c.d.f::adipls` | exact |
+| `adipls/adipack.c/adipls/kiner.n.d.f::kiner` | exact |
 | `atm/private/atm_irradiated.f90::eval_irradiated` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington` | exact |
 | `atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau` | exact |

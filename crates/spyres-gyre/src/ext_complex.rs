@@ -105,7 +105,9 @@ impl ExtC {
             .plus(Self::from_parts(0.0, 1.0).times(Self::from_extr(ix)))
     }
 
-    /// `scale(cx, de)` (`scale_`).
+    /// `scale(cx, de)` (`scale_`): exponent shift; a zero fraction resets
+    /// the exponent to 0, while nonzero fractions wrap two's-complement
+    /// integer addition (`ext_complex_m.fypp:836-856`, `#1175`).
     #[must_use]
     #[inline]
     pub fn scale(self, de: i32) -> Self {
@@ -114,7 +116,7 @@ impl ExtC {
         } else {
             Self {
                 f: self.f,
-                e: self.e + de,
+                e: self.e.wrapping_add(de),
             }
         }
     }
