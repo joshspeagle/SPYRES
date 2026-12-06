@@ -65,3 +65,49 @@ fn test_weak_low_t_rate_matches_mesa_init_order() {
         assert_eq!(RATTAB_TEMP_LO.to_bits(), exp10(RATTAB_TLO).to_bits());
     });
 }
+
+#[test]
+fn test_eval_weak_blended_no_special_propagates_bad_ye_rho_and_qneu() {
+    let nuclides = NuclideCatalog::builtin_ref();
+    let cid = |name: &str| nuclides.get_nuclide_index(name).unwrap() as u16;
+    let weak_info = [cid("n14"), cid("c14")];
+
+    for bad_yr in [0.0, -1.0, f64::NAN] {
+        let err = eval_weak_blended_no_special(
+            "r_n14_wk_c14",
+            weak_info,
+            true,
+            None,
+            1.0,
+            bad_yr,
+            false,
+        )
+        .expect_err("bad ye_rho must propagate error instead of silent zero");
+        assert!(err.to_string().contains("ye_rho"), "{err}");
+    }
+
+    let bad_qneu_tab = WeakTable {
+        id: 1,
+        lhs_name: String::from("n14"),
+        rhs_name: String::from("c14"),
+        lhs_id: cid("n14"),
+        rhs_id: cid("c14"),
+        q_tot: 1.0,
+        t9s: vec![0.1, 1.0],
+        lyerhos: vec![0.0, 1.0],
+        lcapture: vec![0.0; 4],
+        ldecay: vec![0.0; 4],
+        lneutrino: vec![400.0; 4],
+    };
+    let err_user = eval_weak_blended_no_special(
+        "r_n14_wk_c14",
+        weak_info,
+        true,
+        Some(&bad_qneu_tab),
+        0.5,
+        1.0,
+        false,
+    )
+    .expect_err("user weak table non-finite Qneu must propagate error");
+    assert!(err_user.to_string().contains("Qneu"), "{err_user}");
+}

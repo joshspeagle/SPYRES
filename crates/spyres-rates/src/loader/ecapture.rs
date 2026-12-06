@@ -18,19 +18,10 @@ const MAX_NUM_ECAPTURE_STATES: usize = 25;
 const MAX_NUM_ECAPTURE_REACTIONS: usize = 25;
 const MAX_NUM_ECAPTURE_TRANSITIONS: usize = 25;
 
-fn collect_ecapture_tokens(src: &str) -> Vec<String> {
-    // `rates/private/load_ecapture.f90:92,241`: skip the entire line if `!`
-    // appears anywhere or if the line is blank.
-    let mut tokens = Vec::new();
-    for line in src.lines() {
-        if line.contains('!') || line.trim().is_empty() {
-            continue;
-        }
-        for tok in line.split_whitespace() {
-            tokens.push(tok.to_string());
-        }
-    }
-    tokens
+fn next_header_line<'a>(lines: &mut std::str::Lines<'a>) -> Option<&'a str> {
+    // `rates/private/load_ecapture.f90:92,241`: skip lines containing `!` or
+    // blank lines only while scanning for the next block header.
+    lines.find(|line| !line.contains('!') && !line.trim().is_empty())
 }
 
 fn parse_ecapture_f64(tok: &str, what: &str) -> Result<f64, RatesError> {
@@ -80,34 +71,29 @@ impl EcaptureTables {
         trans_src: &str,
     ) -> Result<Self, RatesError> {
         let nuclides = NuclideCatalog::builtin_ref();
-        let st_toks = collect_ecapture_tokens(states_src);
+        let mut st_lines = states_src.lines();
         let mut states: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
-        let mut idx = 0_usize;
         let mut num_nuclei = 0_usize;
-        while idx < st_toks.len() {
+        while let Some(hdr_line) = next_header_line(&mut st_lines) {
+            let mut hdr = hdr_line.split_whitespace();
+            let (Some(iso_s), Some(n_tok)) = (hdr.next(), hdr.next()) else {
+                break;
+            };
+            let Ok(nstates_signed) = n_tok.parse::<isize>() else {
+                break;
+            };
             if num_nuclei + 1 >= MAX_NUM_ECAPTURE_NUCLEI {
                 return Err(RatesError::InvalidTableData(String::from(
                     "failed trying to read special_weak_states_file -- too many nuclei?",
                 )));
             }
-            let iso = st_toks[idx].clone();
-            idx += 1;
-            let n_tok = st_toks.get(idx).ok_or_else(|| {
-                RatesError::InvalidTableData(format!(
-                    "missing state count for '{iso}'"
-                ))
-            })?;
-            idx += 1;
-            let nstates = n_tok.parse::<usize>().map_err(|_| {
-                RatesError::InvalidTableData(format!(
-                    "invalid state count '{n_tok}' for '{iso}'"
-                ))
-            })?;
-            if nstates > MAX_NUM_ECAPTURE_STATES {
+            if nstates_signed > MAX_NUM_ECAPTURE_STATES as isize {
                 return Err(RatesError::InvalidTableData(format!(
-                    "ecapture: too many states ({nstates} > {MAX_NUM_ECAPTURE_STATES}) for '{iso}'"
+                    "ecapture: too many states ({nstates_signed} > {MAX_NUM_ECAPTURE_STATES}) for '{iso_s}'"
                 )));
             }
+            let nstates = usize::try_from(nstates_signed).unwrap_or(0);
+            let iso = iso_s.to_string();
             if nuclides.get_nuclide_index(&iso).is_none() {
                 return Err(RatesError::InvalidTableData(format!(
                     "ecapture FATAL ERROR: unknown nuclide {iso}"
@@ -115,22 +101,25 @@ impl EcaptureTables {
             }
             num_nuclei += 1;
             let mut levels = Vec::with_capacity(nstates);
-            for k in 0..nstates {
-                let e_tok = st_toks.get(idx).ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing energy for '{iso}' level {}",
-                        k + 1
-                    ))
-                })?;
-                let j_tok = st_toks.get(idx + 1).ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing spin J for '{iso}' level {}",
-                        k + 1
-                    ))
-                })?;
-                idx += 2;
-                let e = parse_ecapture_f64(e_tok, "ecapture level energy")?;
-                let j = parse_ecapture_f64(j_tok, "ecapture level spin")?;
+            // `load_ecapture.f90:127-131`: data rows are read line-by-line
+            // without skipping comments/blanks; a failed read truncates the block.
+            for _ in 0..nstates {
+                let Some(dline) = st_lines.next() else {
+                    break;
+                };
+                let mut dtoks = dline.split_whitespace();
+                let (Some(e_tok), Some(j_tok)) = (dtoks.next(), dtoks.next())
+                else {
+                    break;
+                };
+                let Ok(e) = parse_ecapture_f64(e_tok, "ecapture level energy")
+                else {
+                    break;
+                };
+                let Ok(j) = parse_ecapture_f64(j_tok, "ecapture level spin")
+                else {
+                    break;
+                };
                 levels.push((e, j));
             }
             states.insert(iso, levels);
@@ -141,38 +130,28 @@ impl EcaptureTables {
             )));
         }
 
-        let tr_toks = collect_ecapture_tokens(trans_src);
+        let mut tr_lines = trans_src.lines();
         let mut trans: HashMap<(String, String), Vec<(usize, usize, f64)>> =
             HashMap::new();
-        let mut tidx = 0_usize;
         let mut num_reactions = 0_usize;
         let mut total_transitions = 0_usize;
-        while tidx < tr_toks.len() {
+        while let Some(hdr_line) = next_header_line(&mut tr_lines) {
+            let mut hdr = hdr_line.split_whitespace();
+            let (Some(lhs_s), Some(rhs_s), Some(n_tok)) =
+                (hdr.next(), hdr.next(), hdr.next())
+            else {
+                break;
+            };
+            let Ok(ntrans_signed) = n_tok.parse::<isize>() else {
+                break;
+            };
             if num_reactions + 1 >= MAX_NUM_ECAPTURE_REACTIONS {
                 return Err(RatesError::InvalidTableData(String::from(
                     "failed trying to read special_weak_transitions_file -- too many reactions?",
                 )));
             }
-            let lhs = tr_toks[tidx].clone();
-            let rhs = tr_toks
-                .get(tidx + 1)
-                .ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing rhs isotope after '{lhs}'"
-                    ))
-                })?
-                .clone();
-            let n_tok = tr_toks.get(tidx + 2).ok_or_else(|| {
-                RatesError::InvalidTableData(format!(
-                    "missing transition count for '{lhs}->{rhs}'"
-                ))
-            })?;
-            tidx += 3;
-            let ntrans = n_tok.parse::<usize>().map_err(|_| {
-                RatesError::InvalidTableData(format!(
-                    "invalid transition count '{n_tok}' for '{lhs}->{rhs}'"
-                ))
-            })?;
+            let lhs = lhs_s.to_string();
+            let rhs = rhs_s.to_string();
             if nuclides.get_nuclide_index(&lhs).is_none() {
                 return Err(RatesError::InvalidTableData(format!(
                     "ecapture FATAL ERROR: unknown nuclide {lhs}"
@@ -183,6 +162,7 @@ impl EcaptureTables {
                     "ecapture FATAL ERROR: unknown nuclide {rhs}"
                 )));
             }
+            let ntrans = usize::try_from(ntrans_signed).unwrap_or(0);
             if total_transitions + ntrans
                 > MAX_NUM_ECAPTURE_REACTIONS * MAX_NUM_ECAPTURE_TRANSITIONS
             {
@@ -195,36 +175,28 @@ impl EcaptureTables {
             let lhs_n = states.get(&lhs).map_or(0, Vec::len);
             let rhs_n = states.get(&rhs).map_or(0, Vec::len);
             let mut items = Vec::with_capacity(ntrans);
-            for k in 0..ntrans {
-                let si_tok = tr_toks.get(tidx).ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing Si for '{lhs}->{rhs}' transition {}",
-                        k + 1
-                    ))
-                })?;
-                let sf_tok = tr_toks.get(tidx + 1).ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing Sf for '{lhs}->{rhs}' transition {}",
-                        k + 1
-                    ))
-                })?;
-                let logft_tok = tr_toks.get(tidx + 2).ok_or_else(|| {
-                    RatesError::InvalidTableData(format!(
-                        "missing logft for '{lhs}->{rhs}' transition {}",
-                        k + 1
-                    ))
-                })?;
-                tidx += 3;
-                let si = si_tok.parse::<usize>().map_err(|_| {
-                    RatesError::InvalidTableData(format!(
-                        "invalid Si '{si_tok}' for '{lhs}->{rhs}'"
-                    ))
-                })?;
-                let sf = sf_tok.parse::<usize>().map_err(|_| {
-                    RatesError::InvalidTableData(format!(
-                        "invalid Sf '{sf_tok}' for '{lhs}->{rhs}'"
-                    ))
-                })?;
+            // `load_ecapture.f90:286-290`: data rows are read line-by-line
+            // without skipping comments/blanks; a failed read truncates the block.
+            for _ in 0..ntrans {
+                let Some(dline) = tr_lines.next() else {
+                    break;
+                };
+                let mut dtoks = dline.split_whitespace();
+                let (Some(si_tok), Some(sf_tok), Some(logft_tok)) =
+                    (dtoks.next(), dtoks.next(), dtoks.next())
+                else {
+                    break;
+                };
+                let Ok(si) = si_tok.parse::<usize>() else {
+                    break;
+                };
+                let Ok(sf) = sf_tok.parse::<usize>() else {
+                    break;
+                };
+                let Ok(logft) = parse_ecapture_f64(logft_tok, "ecapture logft")
+                else {
+                    break;
+                };
                 if si == 0
                     || sf == 0
                     || (lhs_n > 0 && si > lhs_n)
@@ -234,7 +206,6 @@ impl EcaptureTables {
                         "out-of-range state index ({si}, {sf}) for '{lhs}->{rhs}' ({lhs_n}, {rhs_n})"
                     )));
                 }
-                let logft = parse_ecapture_f64(logft_tok, "ecapture logft")?;
                 items.push((si, sf, logft));
             }
             trans.insert((lhs, rhs), items);

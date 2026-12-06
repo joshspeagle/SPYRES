@@ -8,9 +8,9 @@ use spyres_chem::NuclideCatalog;
 use spyres_math::{with_numerics_mode, NumericsMode};
 
 use crate::coulomb::{
-    coulomb_set_context, coulomb_set_context_full, do_mui_coulomb,
-    do_vs_coulomb, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
-    eval_vs_coulomb, eval_vs_coulomb_with_derivs, pcr2009_fie, pcr2009_fii,
+    coulomb_set_context, do_mui_coulomb, do_vs_coulomb, eval_mui_coulomb,
+    eval_mui_coulomb_with_derivs, eval_vs_coulomb, eval_vs_coulomb_with_derivs,
+    pcr2009_fie, pcr2009_fii,
 };
 use crate::loader::{EcaptureTables, RatesCatalog, SuzukiTable, WeakTable};
 use crate::ratelib::eval_analytic_rate;
@@ -26,13 +26,64 @@ use crate::types::{
     ScreenEval, ScreeningMode, DEFAULT_REACLIB_MIN_T9,
 };
 use crate::weak::{
-    eval_weak_reaction_pair, try_bilinear_interp_2d, try_eval_suzuki_one,
+    eval_weak_reaction_pair, eval_weak_reaction_with_tables,
+    try_bilinear_interp_2d, try_eval_suzuki_one,
     try_eval_weak_reaction_with_table, try_eval_weaklib_one,
 };
 
 #[test]
 fn test_738_load_ecapture_comment_rule_limits_and_eager_lookup() {
-    // Line with `!` anywhere is skipped entirely (`load_ecapture.f90:92,241`).
+    // `load_ecapture.f90:92,241`: `!` or blank lines skipped only before headers;
+    // data rows are read raw and a failed read truncates the block (`:128,287`).
+    // Here `!` truncates `na24` to 1 state, then `1.0 2.0` fails header integer
+    // parse and stops the loop (`ierr = 0; exit` at `:104-106`), leaving `ne24` unread.
+    let trunc_states = EcaptureTables::from_str_pair(
+        "! file comment\n\nna24 2\n0.0 4.0\n! comment inside data block\n1.0 2.0\nne24 1\n0.0 0.0\n",
+        "na24 ne24 2\n1 1 4.0\n! comment inside transitions block\n1 1 5.0\n",
+    )
+    .expect("non-integer header count after truncated block exits cleanly");
+    assert_eq!(trunc_states.lookup_states("na24").unwrap().len(), 1);
+    assert!(trunc_states.lookup_states("ne24").is_none());
+    assert_eq!(
+        trunc_states
+            .lookup_transitions("na24", "ne24")
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // If the unskipped line after a truncated block has an integer second token (`1.0 2`),
+    // it fails eager nuclide lookup as a malformed header (`unknown nuclide 1.0`).
+    let bad_hdr_after_trunc = EcaptureTables::from_str_pair(
+        "na24 2\n0.0 4.0\n! comment inside data block\n1.0 2\n",
+        "na24 na24 1\n1 1 4.0\n",
+    );
+    assert!(bad_hdr_after_trunc.is_err());
+
+    let truncated_clean = EcaptureTables::from_str_pair(
+        "! leading comment\n\nna24 2\n0.0 4.0\n! inline data comment truncates na24 to 1 state\nne24 1\n0.0 0.0\n",
+        "! leading comment\nna24 ne24 2\n1 1 4.0\n! inline comment truncates transitions to 1\n",
+    )
+    .expect("comment inside data block must truncate rather than skip");
+    assert_eq!(truncated_clean.lookup_states("na24").unwrap().len(), 1);
+    assert_eq!(truncated_clean.lookup_states("ne24").unwrap().len(), 1);
+    assert_eq!(
+        truncated_clean
+            .lookup_transitions("na24", "ne24")
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let trunc_bad_hdr = EcaptureTables::from_str_pair(
+        "na24 1\n0.0 4.0\nne24 bad_count\n",
+        "na24 na24 1\n1 1 4.0\n",
+    )
+    .expect("bad count on later header truncates cleanly like upstream exit");
+    assert!(trunc_bad_hdr.lookup_states("na24").is_some());
+    assert!(trunc_bad_hdr.lookup_states("ne24").is_none());
+
+    // Header containing `!` is skipped cleanly before reading header (`0.0` then fails unknown nuclide).
     let err = EcaptureTables::from_str_pair(
         "na24 1 ! ignored comment line\n0.0 4\nne24 1\n0.0 0\n",
         "na24 ne24 1\n1 1 4.0\n",
@@ -305,8 +356,10 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
     assert_eq!(ev_low.dqneu_dln_t, 0.0);
     assert_eq!(ev_low.dqneu_dln_rho, 0.0);
 
-    // Direct Suzuki NaN table data fails via `try_eval_suzuki_one`.
-    let nan_stab = SuzukiTable {
+    // Direct Suzuki NaN in final channel (`decay_nu`) fails via `try_eval_suzuki_one`,
+    // whereas NaN only in an earlier channel (`decay_rate`) gets `ierr` overwritten
+    // to `0` by the final `do_linear_interp` (`decay_nu`) per `suzuki_tables.f90:160-209`.
+    let nan_last_stab = SuzukiTable {
         lhs_id: 1,
         rhs_id: 2,
         q_tot: 1.0,
@@ -314,12 +367,117 @@ fn test_741_weak_non_finite_errors_and_suzuki_fallback() {
         lyerhos: vec![0.0, 1.0],
         has_decay: true,
         has_capture: false,
-        decay_rate: vec![f64::NAN; 4],
-        decay_nu: vec![0.0; 4],
+        decay_rate: vec![0.0; 4],
+        decay_nu: vec![f64::NAN; 4],
         capture_rate: vec![],
         capture_nu: vec![],
     };
-    assert!(try_eval_suzuki_one(&nan_stab, 0.5, 0.5).is_err());
+    assert!(try_eval_suzuki_one(&nan_last_stab, 0.5, 0.5).is_err());
+
+    let nan_early_stab = SuzukiTable {
+        decay_rate: vec![f64::NAN; 4],
+        decay_nu: vec![0.0; 4],
+        ..nan_last_stab.clone()
+    };
+    let early_ev = try_eval_suzuki_one(&nan_early_stab, 0.5, 0.5)
+        .expect("final channel ierr=0 preserves upstream Suzuki outcome");
+    assert!(early_ev.lambda.is_nan());
+
+    // `suzuki_tables.f90:144-155` does NOT check `is_bad(logT)`/`is_bad(lYeRho)`
+    // up front: NaN reaches `do_linear_interp` (`is_bad(fval)`), returning Err.
+    assert!(try_eval_suzuki_one(&nan_early_stab, f64::NAN, 0.5).is_err());
+
+    // Bad `Qneu` (`decay_nu = 400.0` -> `exp10(400) = +Inf` with finite grid)
+    // chooses Suzuki (`ierr = 0`) and fails at `eval_weak.f90:295` WITHOUT falling
+    // back to weaklib. Note `mg24 -> na24` exercises real `suzuki_by_pair`.
+    let stab_bad_qneu = SuzukiTable {
+        decay_rate: vec![0.0; 4],
+        decay_nu: vec![400.0; 4],
+        ..nan_last_stab
+    };
+    let qneu_ev = try_eval_suzuki_one(&stab_bad_qneu, 0.5, 0.5)
+        .expect("suzuki_tables.f90 itself returns ierr=0 on overflowed Qneu");
+    assert!(qneu_ev.qneu.is_infinite());
+
+    // `weaklib_tables.f90` / `eval_weak.f90:295`: `lneutrino = 400.0` with finite
+    // rates makes `Qneu = +Inf` -> Err in `try_eval_weak_reaction_with_table`.
+    let inf_qneu_wtab = WeakTable {
+        id: 998,
+        lhs_name: String::from("mg24"),
+        rhs_name: String::from("na24"),
+        lhs_id: 1,
+        rhs_id: 2,
+        q_tot: 1.0,
+        t9s: vec![0.1, 1.0],
+        lyerhos: vec![0.0, 1.0],
+        lcapture: vec![-2.0; 4],
+        ldecay: vec![-2.0; 4],
+        lneutrino: vec![400.0; 4],
+    };
+    let err_qneu = try_eval_weak_reaction_with_table(
+        &inf_qneu_wtab,
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+        false,
+    )
+    .expect_err("overflowed Qneu must error cleanly");
+    assert!(err_qneu.to_string().contains("Qneu"), "{err_qneu}");
+
+    // End-to-end `eval_weak_reaction_with_tables` control flow (`eval_weak.f90:255-297`):
+    // 1. Earlier-channel NaN in Suzuki keeps `last_ierr=0`, choosing Suzuki instead of weaklib.
+    let finite_wtab = WeakTable {
+        lneutrino: vec![-2.0; 4],
+        ..inf_qneu_wtab.clone()
+    };
+    let suz_early_nan = SuzukiTable {
+        decay_rate: vec![f64::NAN; 4],
+        decay_nu: vec![0.0; 4],
+        ..stab_bad_qneu.clone()
+    };
+    let chosen_early = eval_weak_reaction_with_tables(
+        &finite_wtab,
+        Some(&suz_early_nan),
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+    )
+    .expect("last_ierr=0 selects Suzuki values rather than weaklib fallback");
+    assert!(chosen_early.lambda.is_nan());
+
+    // 2. Overflowed Qneu in Suzuki chooses Suzuki (last_ierr=0) then errors at `eval_weak.f90:295`
+    //    WITHOUT falling back to finite `weaklib` values.
+    let err_suz_qneu = eval_weak_reaction_with_tables(
+        &finite_wtab,
+        Some(&stab_bad_qneu),
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+    )
+    .expect_err(
+        "bad Suzuki Qneu must error instead of falling back to weaklib",
+    );
+    assert!(err_suz_qneu.to_string().contains("Qneu"), "{err_suz_qneu}");
+
+    // 3. Final-channel NaN sets `last_ierr=-1`, so `if (ierr == 0)` skips Suzuki and keeps weaklib.
+    let suz_last_nan = SuzukiTable {
+        decay_rate: vec![0.0; 4],
+        decay_nu: vec![f64::NAN; 4],
+        ..stab_bad_qneu
+    };
+    let chosen_fallback = eval_weak_reaction_with_tables(
+        &finite_wtab,
+        Some(&suz_last_nan),
+        "mg24",
+        "na24",
+        0.5,
+        1.0,
+    )
+    .expect("final-channel Suzuki ierr!=0 falls back to finite weaklib");
+    assert!(chosen_fallback.lambda > 0.0 && chosen_fallback.qneu.is_finite());
 }
 
 #[test]
@@ -333,21 +491,25 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
         Ok(ScreeningMode::NoScreening)
     );
 
-    // `#744.2`: runtime `reaclib_support.f90` 0-ULP parity on `Ni - No = 2` (`neut+neut+he4 -> he6`).
-    with_numerics_mode(NumericsMode::Strict, || {
-        let chem = NuclideCatalog::builtin_ref();
-        let n = chem.get_by_name("neut").unwrap();
-        let he4 = chem.get_by_name("he4").unwrap();
-        let he6 = chem.get_by_name("he6").unwrap();
-        let got = compute_rev_ratio_coeff1(
-            &[n.w, n.w, he4.w],
-            &[n.spin, n.spin, he4.spin],
-            &[he6.w],
-            &[he6.spin],
-        );
-        let (_, terms) = cat.reaclib_terms("r_neut_neut_he4_to_he6").unwrap();
-        assert_eq!(got.to_bits(), terms[0].inv_c1.to_bits());
-    });
+    // `#744.2`: runtime `reaclib_support.f90` 0-ULP parity on `Ni - No = 2` (`neut+neut+he4 -> he6`)
+    // in BOTH `Strict` and `Fast` modes (always uses `spyres_math::*_strict`, DECISIONS #35).
+    for mode in [NumericsMode::Strict, NumericsMode::Fast] {
+        with_numerics_mode(mode, || {
+            let chem = NuclideCatalog::builtin_ref();
+            let n = chem.get_by_name("neut").unwrap();
+            let he4 = chem.get_by_name("he4").unwrap();
+            let he6 = chem.get_by_name("he6").unwrap();
+            let got = compute_rev_ratio_coeff1(
+                &[n.w, n.w, he4.w],
+                &[n.spin, n.spin, he4.spin],
+                &[he6.w],
+                &[he6.spin],
+            );
+            let (_, terms) =
+                cat.reaclib_terms("r_neut_neut_he4_to_he6").unwrap();
+            assert_eq!(got.to_bits(), terms[0].inv_c1.to_bits());
+        });
+    }
 
     // `#744.1`: `eval_reaction_raw` rejects negative analytic `fr` / `rr` (`rate_png_fxt` at T9=1000).
     let tf_hot = TFactors::from_temp(1.0e12);
@@ -395,9 +557,15 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
     assert!(inv_ratio.is_nan() || inv_ratio == 0.0 || inv_ratio.is_infinite());
     assert_ne!(inv_ratio, 1.0);
 
-    // `#1169.2`: `TFactors` and `ratelib` NaN propagation vs `c12o16_fxt` -> 0.
+    // `#1169.2` + `mesa_max` NaN propagation in both operand orders (`ratelib.o -O2`).
+    assert!(crate::types::mesa_max(f64::NAN, 1.0).is_nan());
+    assert!(crate::types::mesa_max(1.0, f64::NAN).is_nan());
+    assert!(crate::types::mesa_max(f64::NAN, f64::NAN).is_nan());
+    assert_eq!(crate::types::mesa_max(-2.0, 3.0), 3.0);
     let tf_nan_lt = TFactors::from_log_t(f64::NAN, 1.0e8);
     assert!(tf_nan_lt.log_t.is_nan());
+    let tf_nan_t_rev = TFactors::from_log_t(1.0, f64::NAN);
+    assert!(tf_nan_t_rev.t9.is_nan());
     let tf_nan = TFactors::from_temp(f64::NAN);
     assert!(tf_nan.t9.is_nan());
     for op in [6, 10, 21, 25, 28] {
@@ -410,21 +578,31 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
     let (_, rr_1212) = eval_analytic_rate(7, &tf_inf_low);
     assert!(rr_1212.is_nan());
 
-    // `#1169.3`: `CoulombInfo` full fields and split AD helpers match public API at 0 ULP.
+    // `#1169.3`: `CoulombInfo` preserves caller `(log_t, log_rho, z2bar)` verbatim
+    // (no `log10` recomputation, no `z2bar = 0` default, no `ye` field `#1232`)
+    // and split AD helpers match public API at 0 ULP.
     with_numerics_mode(NumericsMode::Strict, || {
-        let cc = coulomb_set_context_full(
-            5.0e8, 1.0e11, 8.698_97, 11.0, 12.0, 24.0, 144.0,
+        let custom_log_t = 8.123_456;
+        let custom_log_rho = 10.654_321;
+        let cc = coulomb_set_context(
+            5.0e8,
+            1.0e11,
+            custom_log_t,
+            custom_log_rho,
+            12.0,
+            24.0,
+            144.0,
         );
         assert_eq!(cc.temp, 5.0e8);
         assert_eq!(cc.den, 1.0e11);
-        assert_eq!(cc.log_t, 8.698_97);
-        assert_eq!(cc.log_rho, 11.0);
+        assert_eq!(cc.log_t.to_bits(), custom_log_t.to_bits());
+        assert_eq!(cc.log_rho.to_bits(), custom_log_rho.to_bits());
         assert_eq!(cc.abar, 24.0);
         assert_eq!(cc.z2bar, 144.0);
-        assert_eq!(cc.ye, 0.5);
-        let cc4 = coulomb_set_context(5.0e8, 1.0e11, 12.0, 24.0);
-        assert_eq!(cc4.gamma_e.val.to_bits(), cc.gamma_e.val.to_bits());
-        assert_eq!(cc4.rs.val.to_bits(), cc.rs.val.to_bits());
+        let cc_alt =
+            coulomb_set_context(5.0e8, 1.0e11, 0.0, 0.0, 12.0, 24.0, 0.0);
+        assert_eq!(cc_alt.gamma_e.val.to_bits(), cc.gamma_e.val.to_bits());
+        assert_eq!(cc_alt.rs.val.to_bits(), cc.rs.val.to_bits());
 
         let gam = cc.gamma_e * spyres_math::pow(12.0, 5.0 / 3.0);
         let split_pcr = pcr2009_fii(gam) + pcr2009_fie(cc.rs, cc.gamma_e, 12.0);

@@ -409,6 +409,11 @@ pub fn eval_vs_coulomb_with_derivs(
 
 /// The Coulomb context `Coulomb_Info` (`rates/public/rates_def.f90:848-859`)
 /// as filled by `do_coulomb_set_context` (`rates/private/coulomb.f90:32-68`).
+///
+/// Upstream `do_coulomb_set_context` computes `ye = zbar / abar` in a local
+/// variable and leaves `Coulomb_Info% ye` uninitialized (`#1232`), so `ye` is
+/// omitted here and `zbar / abar` is derived directly when computing
+/// `gamma_e` and `rs`.
 #[derive(Debug, Clone, Copy)]
 pub struct CoulombInfo {
     /// Temperature $T$ ($\mathrm{K}$, `cc% temp`).
@@ -425,8 +430,6 @@ pub struct CoulombInfo {
     pub abar: f64,
     /// Mean squared nuclear charge $\langle Z^2 \rangle$ (`cc% z2bar`).
     pub z2bar: f64,
-    /// Electron fraction $Y_e = \bar{Z} / \bar{A}$ (`cc% ye`).
-    pub ye: f64,
     /// Electron coupling parameter $\Gamma_e$ with `(lnT, lnRho)` derivatives
     /// (`cc% gamma_e`).
     pub gamma_e: AutoDiffReal2VarOrder1,
@@ -446,17 +449,18 @@ impl CoulombInfo {
             zbar: 0.0,
             abar: 0.0,
             z2bar: 0.0,
-            ye: 0.0,
             gamma_e: AutoDiffReal2VarOrder1::zero(),
             rs: AutoDiffReal2VarOrder1::zero(),
         }
     }
 }
 
-/// Fills a full [`CoulombInfo`] matching `do_coulomb_set_context`
-/// (`rates/private/coulomb.f90:32-68`).
+/// Fills a [`CoulombInfo`] matching `coulomb_set_context`
+/// (`rates/public/rates_lib.f90` / `rates/private/coulomb.f90:32-68`),
+/// accepting `(temp, den, log_t, log_rho, zbar, abar, z2bar)` directly from the
+/// caller without recomputing logarithms or defaulting `z2bar`.
 #[must_use]
-pub fn coulomb_set_context_full(
+pub fn coulomb_set_context(
     temp: f64,
     den: f64,
     log_t: f64,
@@ -465,7 +469,6 @@ pub fn coulomb_set_context_full(
     abar: f64,
     z2bar: f64,
 ) -> CoulombInfo {
-    let ye = zbar / abar;
     let (gamma_e, rs) = coulomb_plasma_params_ad(temp, den, zbar, abar);
     CoulombInfo {
         temp,
@@ -475,29 +478,7 @@ pub fn coulomb_set_context_full(
         zbar,
         abar,
         z2bar,
-        ye,
         gamma_e,
         rs,
     }
-}
-
-/// Fills a [`CoulombInfo`] from `(temp, rho, zbar, abar)` (`coulomb_set_context`
-/// called from `net/private/net_eval.f90:704`, deriving `log_t` and `log_rho`
-/// via `log10` and defaulting `z2bar` to `0.0`).
-#[must_use]
-pub fn coulomb_set_context(
-    temp: f64,
-    den: f64,
-    zbar: f64,
-    abar: f64,
-) -> CoulombInfo {
-    coulomb_set_context_full(
-        temp,
-        den,
-        spyres_math::log10(temp),
-        spyres_math::log10(den),
-        zbar,
-        abar,
-        0.0,
-    )
 }

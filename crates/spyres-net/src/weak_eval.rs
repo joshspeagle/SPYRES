@@ -7,7 +7,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::LN2;
 use spyres_rates::{
     coulomb_set_context, eval_reaclib_terms, eval_weak_reaction_pair,
-    eval_weak_reaction_with_table, CoulombInfo, RatesCatalog, ReaclibTerm,
+    try_eval_weak_reaction_with_table, CoulombInfo, RatesCatalog, ReaclibTerm,
     SpecialWeakRates, WeakRateEval, WeakTable, DEFAULT_REACLIB_MIN_T9,
 };
 
@@ -40,7 +40,11 @@ const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
 /// the built-in table of the pair (`rates/private/load_weak.f90:618`); the
 /// evaluation reads whichever table sits at the pair's index
 /// (`eval_weak.f90:207`).
-#[must_use]
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] when weak table evaluation fails
+/// (such as non-finite `log10(ye_rho)` or non-finite `Qneu`, matching
+/// `eval_weak.f90:169,295`).
 pub fn eval_weak_blended_no_special(
     rxn_name: &str,
     weak_info: [u16; 2],
@@ -49,19 +53,19 @@ pub fn eval_weak_blended_no_special(
     t9: f64,
     ye_rho: f64,
     use_suzuki: bool,
-) -> WeakRateEval {
+) -> Result<WeakRateEval, NetError> {
     let nuclides = NuclideCatalog::builtin_ref();
     let cat = RatesCatalog::builtin();
     let cid_lhs = weak_info[0] as usize;
     let cid_rhs = weak_info[1] as usize;
     if cid_lhs == 0 || cid_rhs == 0 {
-        return ZERO_WEAK;
+        return Ok(ZERO_WEAK);
     }
     let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
     let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
 
     let mut ev = if let (true, Some(table)) = (has_weaklib, user_table) {
-        eval_weak_reaction_with_table(
+        try_eval_weak_reaction_with_table(
             table,
             &e_lhs.name,
             &e_rhs.name,
@@ -69,9 +73,13 @@ pub fn eval_weak_blended_no_special(
             ye_rho,
             use_suzuki,
         )
+        .map_err(|e| {
+            NetError::IntegrationError(format!(
+                "weak reaction '{rxn_name}' ({} -> {}): {e}",
+                e_lhs.name, e_rhs.name
+            ))
+        })?
     } else if has_weaklib {
-        // Optional weaklib pair lookup: fall back to Reaclib / half-life below
-        // when the pair has no tabulated weaklib entry (upstream weaklib table guard).
         eval_weak_reaction_pair(
             &e_lhs.name,
             &e_rhs.name,
@@ -79,7 +87,12 @@ pub fn eval_weak_blended_no_special(
             ye_rho,
             use_suzuki,
         )
-        .unwrap_or(ZERO_WEAK)
+        .map_err(|e| {
+            NetError::IntegrationError(format!(
+                "weak reaction '{rxn_name}' ({} -> {}): {e}",
+                e_lhs.name, e_rhs.name
+            ))
+        })?
     } else {
         ZERO_WEAK
     };
@@ -115,7 +128,7 @@ pub fn eval_weak_blended_no_special(
             ev.dlambda_dln_rho *= alfa;
         }
     }
-    ev
+    Ok(ev)
 }
 
 /// Evaluates a single weak reaction with low-$T_9$ Reaclib/halflife blending
@@ -187,7 +200,7 @@ pub fn eval_single_weak_blended_with_table(
         t9,
         ye_rho,
         use_suzuki,
-    );
+    )?;
     let nuclides = NuclideCatalog::builtin_ref();
     let cid_lhs = weak_info[0] as usize;
     let cid_rhs = weak_info[1] as usize;
@@ -302,25 +315,31 @@ fn weak_low_t_rate(
 /// # Errors
 /// Returns [`NetError`] when a special weak-rate evaluation fails
 /// (upstream `ierr /= 0` or `stop`).
+#[allow(clippy::too_many_arguments)]
 pub fn get_weaklib_rates(
     g: &NetGeneralInfo,
     w: &mut NetWorkState,
     temp: f64,
+    log_t: f64,
     rho: f64,
+    log_rho: f64,
     ye: f64,
     abar: f64,
     zbar: f64,
+    z2bar: f64,
     eta: f64,
     d_eta_dln_t: f64,
     d_eta_dln_rho: f64,
     weak_rate_factor: f64,
     use_suzuki: bool,
 ) -> Result<(), NetError> {
-    // `net_eval.f90:704`: the Coulomb context the ecapture routines read.
-    let special = g
-        .special_weak_rates
-        .as_deref()
-        .map(|sw| (sw, coulomb_set_context(temp, rho, zbar, abar)));
+    // `net_eval.f90:707`: the Coulomb context the ecapture routines read.
+    let special = g.special_weak_rates.as_deref().map(|sw| {
+        (
+            sw,
+            coulomb_set_context(temp, rho, log_t, log_rho, zbar, abar, z2bar),
+        )
+    });
     // `net_eval.f90:710`: `T9 = n% temp*1d-9`, `YeRho = n% ye * n% rho`.
     let t9 = temp * 1.0e-9;
     let ye_rho = ye * rho;

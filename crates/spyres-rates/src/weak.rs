@@ -34,6 +34,104 @@ fn find_location(xs: &[f64], x: f64) -> usize {
     nx - 2
 }
 
+struct LinearCell {
+    ix: usize,
+    iy: usize,
+    nx: usize,
+    ny: usize,
+    xa: f64,
+    xb: f64,
+    ya: f64,
+    yb: f64,
+    dx: f64,
+    dy: f64,
+    x_clamped: f64,
+    y_clamped: f64,
+}
+
+fn setup_linear_cell(
+    xs: &[f64],
+    ys: &[f64],
+    x_in: f64,
+    y_in: f64,
+    clamp_axes: bool,
+) -> Result<LinearCell, RatesError> {
+    let nx = xs.len();
+    let ny = ys.len();
+    if nx < 2 || ny < 2 {
+        return Err(RatesError::InvalidTableData(format!(
+            "weak table requires >= 2x2 grid (got {nx}x{ny})"
+        )));
+    }
+    let (x, y) = if clamp_axes {
+        (
+            clamp_table_axis(x_in, xs[0], xs[nx - 1]),
+            clamp_table_axis(y_in, ys[0], ys[ny - 1]),
+        )
+    } else {
+        (x_in, y_in)
+    };
+    let ix = find_location(xs, x);
+    let iy = find_location(ys, y);
+    let (x0, x1) = (xs[ix], xs[ix + 1]);
+    let (y0, y1) = (ys[iy], ys[iy + 1]);
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let xb = (x - x0) / dx;
+    let xa = 1.0 - xb;
+    if xa < 0.0 || xa > 1.0 {
+        return Err(RatesError::InvalidTableData(format!(
+            "weak table interpolation x_alfa={xa} outside [0, 1] \
+             (x={x}, cell=[{x0}, {x1}])"
+        )));
+    }
+    let yb = (y - y0) / dy;
+    let ya = 1.0 - yb;
+    Ok(LinearCell {
+        ix,
+        iy,
+        nx,
+        ny,
+        xa,
+        xb,
+        ya,
+        yb,
+        dx,
+        dy,
+        x_clamped: x,
+        y_clamped: y,
+    })
+}
+
+fn interp_linear_cell(
+    cell: &LinearCell,
+    z_flat: &[f64],
+) -> Result<(f64, f64, f64, bool), RatesError> {
+    if z_flat.len() < cell.nx * cell.ny {
+        return Err(RatesError::InvalidTableData(format!(
+            "weak table matrix len={} smaller than {}x{}",
+            z_flat.len(),
+            cell.nx,
+            cell.ny
+        )));
+    }
+    let ny = cell.ny;
+    let f00 = z_flat[cell.ix * ny + cell.iy];
+    let f01 = z_flat[cell.ix * ny + cell.iy + 1];
+    let f10 = z_flat[(cell.ix + 1) * ny + cell.iy];
+    let f11 = z_flat[(cell.ix + 1) * ny + cell.iy + 1];
+
+    let fx0 = cell.ya * f00 + cell.yb * f01;
+    let fx1 = cell.ya * f10 + cell.yb * f11;
+    let fy0 = cell.xa * f00 + cell.xb * f10;
+    let fy1 = cell.xa * f01 + cell.xb * f11;
+
+    let val = cell.xa * fx0 + cell.xb * fx1;
+    let df_dx = (fx1 - fx0) / cell.dx;
+    let df_dy = (fy1 - fy0) / cell.dy;
+    Ok((val, df_dx, df_dy, is_bad(val)))
+}
+
 /// Performs 2D bilinear interpolation on a row-major `(nx, ny)` matrix `z_flat`
 /// with axis clamping and exact partial derivatives `(f, df_dx, df_dy)` matching
 /// `weaklib_tables.f90:409-493` and `suzuki_tables.f90:278-362`.
@@ -51,118 +149,34 @@ pub fn try_bilinear_interp_2d(
     x_in: f64,
     y_in: f64,
 ) -> Result<(f64, f64, f64), RatesError> {
-    let nx = xs.len();
-    let ny = ys.len();
-    if nx < 2 || ny < 2 || z_flat.len() < nx * ny {
+    let cell = setup_linear_cell(xs, ys, x_in, y_in, true)?;
+    let (val, df_dx, df_dy, bad) = interp_linear_cell(&cell, z_flat)?;
+    if bad {
         return Err(RatesError::InvalidTableData(format!(
-            "weak table requires >= 2x2 grid (got {nx}x{ny}, len={})",
-            z_flat.len()
+            "non-finite weak table interpolant fval={val} at (x={}, y={})",
+            cell.x_clamped, cell.y_clamped
         )));
     }
-    let x = clamp_table_axis(x_in, xs[0], xs[nx - 1]);
-    let y = clamp_table_axis(y_in, ys[0], ys[ny - 1]);
-
-    let ix = find_location(xs, x);
-    let iy = find_location(ys, y);
-
-    let (x0, x1) = (xs[ix], xs[ix + 1]);
-    let (y0, y1) = (ys[iy], ys[iy + 1]);
-    let xb = (x - x0) / (x1 - x0);
-    let xa = 1.0 - xb;
-    if xa < 0.0 || xa > 1.0 {
-        return Err(RatesError::InvalidTableData(format!(
-            "weak table interpolation x_alfa={xa} outside [0, 1] \
-             (x={x}, cell=[{x0}, {x1}])"
-        )));
-    }
-    let yb = (y - y0) / (y1 - y0);
-    let ya = 1.0 - yb;
-
-    let f00 = z_flat[ix * ny + iy];
-    let f01 = z_flat[ix * ny + iy + 1];
-    let f10 = z_flat[(ix + 1) * ny + iy];
-    let f11 = z_flat[(ix + 1) * ny + iy + 1];
-
-    let fx0 = ya * f00 + yb * f01;
-    let fx1 = ya * f10 + yb * f11;
-    let fy0 = xa * f00 + xb * f10;
-    let fy1 = xa * f01 + xb * f11;
-
-    let val = xa * fx0 + xb * fx1;
-    if is_bad(val) {
-        return Err(RatesError::InvalidTableData(format!(
-            "non-finite weak table interpolant fval={val} at (x={x}, y={y})"
-        )));
-    }
-    let df_dx = (fx1 - fx0) / (x1 - x0);
-    let df_dy = (fy1 - fy0) / (y1 - y0);
     Ok((val, df_dx, df_dy))
 }
 
-/// Compatibility wrapper around [`try_bilinear_interp_2d`] returning `(0, 0, 0)`
-/// on invalid tables or non-finite values.
-#[must_use]
-pub fn bilinear_interp_2d(
-    xs: &[f64],
-    ys: &[f64],
-    z_flat: &[f64],
-    x_in: f64,
-    y_in: f64,
-) -> (f64, f64, f64) {
-    try_bilinear_interp_2d(xs, ys, z_flat, x_in, y_in)
-        .unwrap_or((0.0, 0.0, 0.0))
-}
-
-/// Evaluates a single [`WeakTable`] at `(t9, l_ye_rho)` with full upstream
-/// error checking (`eval_weak.f90:226-297`, `weaklib_tables.f90:185-493`).
-///
-/// # Errors
-/// Returns [`RatesError::InvalidTableData`] if the table axes are degenerate,
-/// `try_bilinear_interp_2d` fails (`x_alfa` outside `[0, 1]` or non-finite
-/// interpolant), or `qneu` is non-finite (`eval_weak.f90:295`).
-pub fn try_eval_weaklib_one(
+fn eval_weaklib_raw(
     tab: &WeakTable,
     t9_in: f64,
     l_ye_rho_in: f64,
-) -> Result<WeakRateEval, RatesError> {
-    if tab.t9s.len() < 2 || tab.lyerhos.len() < 2 {
-        return Err(RatesError::InvalidTableData(format!(
-            "weaklib table '{} -> {}' has insufficient grid points ({}x{})",
-            tab.lhs_name,
-            tab.rhs_name,
-            tab.t9s.len(),
-            tab.lyerhos.len()
-        )));
-    }
-    // `eval_weak.f90:226-235` + `weaklib_tables.f90:249-265`
-    let t9 = clamp_table_axis(t9_in, tab.t9s[0], tab.t9s[tab.t9s.len() - 1]);
-    let l_ye_rho = clamp_table_axis(
-        l_ye_rho_in,
-        tab.lyerhos[0],
-        tab.lyerhos[tab.lyerhos.len() - 1],
-    );
-
-    let (ldec, dldec_dt9, dldec_dly) = try_bilinear_interp_2d(
-        &tab.t9s,
-        &tab.lyerhos,
-        &tab.ldecay,
-        t9,
-        l_ye_rho,
-    )?;
-    let (lcap, dlcap_dt9, dlcap_dly) = try_bilinear_interp_2d(
-        &tab.t9s,
-        &tab.lyerhos,
-        &tab.lcapture,
-        t9,
-        l_ye_rho,
-    )?;
-    let (lneu, dlneu_dt9, dlneu_dly) = try_bilinear_interp_2d(
-        &tab.t9s,
-        &tab.lyerhos,
-        &tab.lneutrino,
-        t9,
-        l_ye_rho,
-    )?;
+) -> Result<(WeakRateEval, bool), RatesError> {
+    // `eval_weak.f90:226-235` + `weaklib_tables.f90:185-265`:
+    // clamp axes, run all 3 `do_linear_interp` calls resetting `ierr` per call,
+    // and compute `(lambda, Qneu)` directly without short-circuiting.
+    let cell =
+        setup_linear_cell(&tab.t9s, &tab.lyerhos, t9_in, l_ye_rho_in, true)?;
+    let t9 = cell.x_clamped;
+    let (ldec, dldec_dt9, dldec_dly, _) =
+        interp_linear_cell(&cell, &tab.ldecay)?;
+    let (lcap, dlcap_dt9, dlcap_dly, _) =
+        interp_linear_cell(&cell, &tab.lcapture)?;
+    let (lneu, dlneu_dt9, dlneu_dly, last_ierr) =
+        interp_linear_cell(&cell, &tab.lneutrino)?;
 
     let decay = spyres_math::exp10(ldec);
     let capture = spyres_math::exp10(lcap);
@@ -170,129 +184,113 @@ pub fn try_eval_weaklib_one(
     let dlambda_dln_t = LN10 * t9 * (decay * dldec_dt9 + capture * dlcap_dt9);
     let dlambda_dln_rho = decay * dldec_dly + capture * dlcap_dly;
 
-    let (qneu, dqneu_dln_t, dqneu_dln_rho) = if lambda < 1.0e-30 {
-        (0.0, 0.0, 0.0)
-    } else {
-        let qn = spyres_math::exp10(lneu) / lambda;
-        let dqn_dt = LN10 * t9 * qn * dlneu_dt9 - dlambda_dln_t * qn / lambda;
-        let dqn_dr = qn * dlneu_dly - dlambda_dln_rho * qn / lambda;
-        (qn, dqn_dt, dqn_dr)
-    };
-    if is_bad(qneu) {
-        return Err(RatesError::InvalidTableData(format!(
-            "non-finite weaklib Qneu={qneu} for '{} -> {}'",
-            tab.lhs_name, tab.rhs_name
-        )));
-    }
+    let qneu = spyres_math::exp10(lneu) / lambda;
+    let dqneu_dln_t =
+        LN10 * t9 * qneu * dlneu_dt9 - dlambda_dln_t * qneu / lambda;
+    let dqneu_dln_rho = qneu * dlneu_dly - dlambda_dln_rho * qneu / lambda;
 
-    Ok(WeakRateEval {
-        lambda,
-        dlambda_dln_t,
-        dlambda_dln_rho,
-        q: tab.q_tot,
-        dq_dln_t: 0.0,
-        dq_dln_rho: 0.0,
-        qneu,
-        dqneu_dln_t,
-        dqneu_dln_rho,
-    })
-}
-
-/// Evaluates a single [`WeakTable`] at `(t9, l_ye_rho)` (compatibility wrapper
-/// returning [`WeakRateEval::ZERO`] on error; prefer [`try_eval_weaklib_one`]).
-#[must_use]
-pub fn eval_weaklib_one(
-    tab: &WeakTable,
-    t9_in: f64,
-    l_ye_rho_in: f64,
-) -> WeakRateEval {
-    try_eval_weaklib_one(tab, t9_in, l_ye_rho_in).unwrap_or(WeakRateEval::ZERO)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn try_eval_suzuki_channel(
-    enabled: bool,
-    logts: &[f64],
-    lyerhos: &[f64],
-    rate_grid: &[f64],
-    nu_grid: &[f64],
-    log_t: f64,
-    l_ye_rho: f64,
-) -> Result<(f64, f64, f64, f64, f64, f64), RatesError> {
-    if !enabled {
-        return Ok((0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
-    }
-    let (lr, dlr_dt, dlr_dr) =
-        try_bilinear_interp_2d(logts, lyerhos, rate_grid, log_t, l_ye_rho)?;
-    let (ln, dln_dt, dln_dr) =
-        try_bilinear_interp_2d(logts, lyerhos, nu_grid, log_t, l_ye_rho)?;
     Ok((
-        spyres_math::exp10(lr),
-        dlr_dt,
-        dlr_dr,
-        spyres_math::exp10(ln),
-        dln_dt,
-        dln_dr,
+        WeakRateEval {
+            lambda,
+            dlambda_dln_t,
+            dlambda_dln_rho,
+            q: tab.q_tot,
+            dq_dln_t: 0.0,
+            dq_dln_rho: 0.0,
+            qneu,
+            dqneu_dln_t,
+            dqneu_dln_rho,
+        },
+        last_ierr,
     ))
 }
 
-/// Evaluates a single [`SuzukiTable`] at `(t9, l_ye_rho)` matching
-/// `rates/private/suzuki_tables.f90:110-362` and `eval_weak.f90:289-297`.
+/// Evaluates a single [`WeakTable`] at `(t9, l_ye_rho)` with full upstream
+/// error checking (`eval_weak.f90:226-297`, `weaklib_tables.f90:185-493`).
 ///
 /// # Errors
-/// Returns [`RatesError::InvalidTableData`] if `(log10(t9) + 9, l_ye_rho)` is
-/// outside the table bounds (`suzuki_tables.f90:144-155`), interpolation fails
-/// (`x_alfa` or `is_bad(fval)`), or `qneu` is non-finite.
-pub fn try_eval_suzuki_one(
+/// Returns [`RatesError::InvalidTableData`] if the table axes are degenerate,
+/// `x_alfa` is outside `[0, 1]`, the final `do_linear_interp` channel
+/// (`lneutrino`) is non-finite (`weaklib_tables.f90:244,478`), or `qneu` is
+/// non-finite (`eval_weak.f90:295`).
+pub fn try_eval_weaklib_one(
+    tab: &WeakTable,
+    t9_in: f64,
+    l_ye_rho_in: f64,
+) -> Result<WeakRateEval, RatesError> {
+    let (mut ev, last_ierr) = eval_weaklib_raw(tab, t9_in, l_ye_rho_in)?;
+    if ev.lambda < 1.0e-30 {
+        ev.qneu = 0.0;
+        ev.dqneu_dln_t = 0.0;
+        ev.dqneu_dln_rho = 0.0;
+    }
+    if last_ierr || is_bad(ev.qneu) {
+        return Err(RatesError::InvalidTableData(format!(
+            "non-finite weaklib Qneu={} for '{} -> {}'",
+            ev.qneu, tab.lhs_name, tab.rhs_name
+        )));
+    }
+    Ok(ev)
+}
+
+enum SuzukiRawOutcome {
+    OutOfBounds(f64, f64),
+    Interpolated { eval: WeakRateEval, last_ierr: bool },
+}
+
+fn eval_suzuki_raw(
     tab: &SuzukiTable,
     t9: f64,
     l_ye_rho: f64,
-) -> Result<WeakRateEval, RatesError> {
+) -> Result<SuzukiRawOutcome, RatesError> {
+    if tab.logts.len() < 2 || tab.lyerhos.len() < 2 {
+        return Err(RatesError::InvalidTableData(format!(
+            "Suzuki table {} -> {} has insufficient grid points ({}x{})",
+            tab.lhs_id,
+            tab.rhs_id,
+            tab.logts.len(),
+            tab.lyerhos.len()
+        )));
+    }
     let log_t = spyres_math::log10(t9) + 9.0;
-    if tab.logts.len() < 2
-        || tab.lyerhos.len() < 2
-        || is_bad(log_t)
-        || is_bad(l_ye_rho)
-        || log_t < tab.logts[0]
+    // `suzuki_tables.f90:144-155`: literal `<` / `>` comparisons (NaN is NOT
+    // flagged out-of-bounds here; it proceeds to interpolation where `is_bad(fval)`
+    // triggers).
+    if log_t < tab.logts[0]
         || log_t > tab.logts[tab.logts.len() - 1]
         || l_ye_rho < tab.lyerhos[0]
         || l_ye_rho > tab.lyerhos[tab.lyerhos.len() - 1]
     {
-        return Err(RatesError::InvalidTableData(format!(
-            "Suzuki table {} -> {} out of bounds (logT={log_t}, lYeRho={l_ye_rho})",
-            tab.lhs_id, tab.rhs_id
-        )));
+        return Ok(SuzukiRawOutcome::OutOfBounds(log_t, l_ye_rho));
     }
-    let (decay, dldec_dlogt, dldec_dly, decay_nu, dldec_nu_dlogt, dldec_nu_dly) =
-        try_eval_suzuki_channel(
-            tab.has_decay,
-            &tab.logts,
-            &tab.lyerhos,
-            &tab.decay_rate,
-            &tab.decay_nu,
-            log_t,
-            l_ye_rho,
-        )?;
-    let (
-        capture,
-        dlcap_dlogt,
-        dlcap_dly,
-        capture_nu,
-        dlcap_nu_dlogt,
-        dlcap_nu_dly,
-    ) = try_eval_suzuki_channel(
-        tab.has_capture,
-        &tab.logts,
-        &tab.lyerhos,
-        &tab.capture_rate,
-        &tab.capture_nu,
-        log_t,
-        l_ye_rho,
-    )?;
+    let cell =
+        setup_linear_cell(&tab.logts, &tab.lyerhos, log_t, l_ye_rho, false)?;
+    // `suzuki_tables.f90:159-209`: each `do_linear_interp` resets `ierr = 0`
+    // and keeps only the last executed channel's `ierr` without early returns.
+    let mut last_ierr = false;
+    let mut interp_chan =
+        |enabled: bool, grid: &[f64]| -> Result<(f64, f64, f64), RatesError> {
+            if !enabled {
+                return Ok((0.0, 0.0, 0.0));
+            }
+            let (lf, dlf_dt, dlf_dr, err) = interp_linear_cell(&cell, grid)?;
+            last_ierr = err;
+            Ok((spyres_math::exp10(lf), dlf_dt, dlf_dr))
+        };
+
+    let (decay, dldec_dlogt, dldec_dly) =
+        interp_chan(tab.has_decay, &tab.decay_rate)?;
+    let (capture, dlcap_dlogt, dlcap_dly) =
+        interp_chan(tab.has_capture, &tab.capture_rate)?;
 
     let lambda = decay + capture;
     let dlambda_dln_t = decay * dldec_dlogt + capture * dlcap_dlogt;
     let dlambda_dln_rho = decay * dldec_dly + capture * dlcap_dly;
+
+    let (decay_nu, dldec_nu_dlogt, dldec_nu_dly) =
+        interp_chan(tab.has_decay, &tab.decay_nu)?;
+    let (capture_nu, dlcap_nu_dlogt, dlcap_nu_dly) =
+        interp_chan(tab.has_capture, &tab.capture_nu)?;
 
     let (qneu, dqneu_dln_t, dqneu_dln_rho) = if lambda > 1.0e-30 {
         let nu = capture_nu + decay_nu;
@@ -321,46 +319,68 @@ pub fn try_eval_suzuki_one(
     } else {
         (0.0, 0.0, 0.0)
     };
-    if is_bad(qneu) {
-        return Err(RatesError::InvalidTableData(format!(
-            "non-finite Suzuki Qneu={qneu} for {} -> {}",
-            tab.lhs_id, tab.rhs_id
-        )));
-    }
 
-    Ok(WeakRateEval {
-        lambda,
-        dlambda_dln_t,
-        dlambda_dln_rho,
-        q: tab.q_tot,
-        dq_dln_t: 0.0,
-        dq_dln_rho: 0.0,
-        qneu,
-        dqneu_dln_t,
-        dqneu_dln_rho,
+    Ok(SuzukiRawOutcome::Interpolated {
+        eval: WeakRateEval {
+            lambda,
+            dlambda_dln_t,
+            dlambda_dln_rho,
+            q: tab.q_tot,
+            dq_dln_t: 0.0,
+            dq_dln_rho: 0.0,
+            qneu,
+            dqneu_dln_t,
+            dqneu_dln_rho,
+        },
+        last_ierr,
     })
 }
 
-/// Evaluates a single [`SuzukiTable`] at `(t9, l_ye_rho)` (compatibility wrapper
-/// returning [`WeakRateEval::ZERO`] on error; prefer [`try_eval_suzuki_one`]).
-#[must_use]
-pub fn eval_suzuki_one(
+/// Evaluates a single [`SuzukiTable`] at `(t9, l_ye_rho)` matching
+/// `rates/private/suzuki_tables.f90:110-364`.
+///
+/// Note that upstream `interpolate_suzuki_table` resets `ierr = 0` inside every
+/// `do_linear_interp` call without early returns, keeping only the last
+/// channel's `ierr` and leaving `is_bad(Qneu)` checks to `eval_weak.f90:295`.
+///
+/// # Errors
+/// Returns [`RatesError::InvalidTableData`] if `(log10(t9) + 9, l_ye_rho)`
+/// compares outside the table bounds (`suzuki_tables.f90:144-155`), `x_alfa` is
+/// outside `[0, 1]`, or the final `do_linear_interp` channel produces a
+/// non-finite `fval`.
+pub fn try_eval_suzuki_one(
     tab: &SuzukiTable,
     t9: f64,
     l_ye_rho: f64,
-) -> WeakRateEval {
-    try_eval_suzuki_one(tab, t9, l_ye_rho).unwrap_or(WeakRateEval::ZERO)
+) -> Result<WeakRateEval, RatesError> {
+    match eval_suzuki_raw(tab, t9, l_ye_rho)? {
+        SuzukiRawOutcome::OutOfBounds(log_t, l_yr) => {
+            Err(RatesError::InvalidTableData(format!(
+                "Suzuki table {} -> {} out of bounds (logT={log_t}, lYeRho={l_yr})",
+                tab.lhs_id, tab.rhs_id
+            )))
+        }
+        SuzukiRawOutcome::Interpolated { eval, last_ierr } => {
+            if last_ierr {
+                return Err(RatesError::InvalidTableData(format!(
+                    "non-finite Suzuki interpolant in final channel for {} -> {}",
+                    tab.lhs_id, tab.rhs_id
+                )));
+            }
+            Ok(eval)
+        }
+    }
 }
 
 /// Evaluates weak reaction rates for `(lhs_name, rhs_name)` at `(t9, ye_rho)`
 /// using either `weaklib` (`use_suzuki = false`) or `Suzuki2016` (`use_suzuki = true`),
-/// falling back to `weaklib` when `(log_t, l_ye_rho)` fails or lies outside the
-/// `Suzuki2016` grid bounds (`eval_weak.f90:168-310`, `suzuki_tables.f90:144-155`).
+/// keeping the `weaklib` values when `Suzuki2016` returns `ierr /= 0`
+/// (`eval_weak.f90:168-310`, `suzuki_tables.f90:144-155`).
 ///
 /// # Errors
 /// Returns [`RatesError::UnknownWeakPair`] if `(lhs_name, rhs_name)` is not
 /// found, or [`RatesError::InvalidTableData`] if `log10(ye_rho)` or the
-/// resulting interpolation/`Qneu` is non-finite (`eval_weak.f90:169,295,306`).
+/// final chosen `Qneu` is non-finite (`eval_weak.f90:169,295,306`).
 pub fn eval_weak_reaction_pair(
     lhs_name: &str,
     rhs_name: &str,
@@ -375,15 +395,16 @@ pub fn eval_weak_reaction_pair(
     )
 }
 
-/// Evaluates the weak reaction `(lhs_name, rhs_name)` from `wtab` with full
-/// upstream `do_eval_weaklib_reaction_info` checks (`eval_weak.f90:168-310`):
-/// rejects non-finite `log10(ye_rho)` without clamping `ye_rho`, falls back to
-/// `weaklib` when `Suzuki2016` interpolation fails (`eval_weak.f90:258-267`),
-/// and zeros `Qneu` when `lambda < 1e-30` (`eval_weak.f90:289-293`).
+/// Evaluates the weak reaction `(lhs_name, rhs_name)` from `wtab` with exact
+/// upstream `do_eval_weaklib_reaction_info` control flow (`eval_weak.f90:168-310`):
+/// rejects non-finite `log10(ye_rho)` without clamping `ye_rho`, evaluates
+/// `weaklib` first (`:237`), replaces with `Suzuki2016` only when its
+/// `interpolate` finishes with `ierr == 0` (`:258-267`), zeros `Qneu` when
+/// `lambda < 1e-30` (`:289-293`), and fails loudly if `is_bad(Qneu)` (`:295-297`).
 ///
 /// # Errors
 /// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
-/// table bounds/grid are invalid, or `Qneu` is non-finite.
+/// table axes/cells are invalid, or the final chosen `Qneu` is non-finite.
 pub fn try_eval_weak_reaction_with_table(
     wtab: &WeakTable,
     lhs_name: &str,
@@ -392,6 +413,24 @@ pub fn try_eval_weak_reaction_with_table(
     ye_rho: f64,
     use_suzuki: bool,
 ) -> Result<WeakRateEval, RatesError> {
+    let stab = if use_suzuki {
+        RatesCatalog::builtin().suzuki_by_pair(lhs_name, rhs_name)
+    } else {
+        None
+    };
+    eval_weak_reaction_with_tables(
+        wtab, stab, lhs_name, rhs_name, t9_in, ye_rho,
+    )
+}
+
+pub(crate) fn eval_weak_reaction_with_tables(
+    wtab: &WeakTable,
+    stab: Option<&SuzukiTable>,
+    lhs_name: &str,
+    rhs_name: &str,
+    t9_in: f64,
+    ye_rho: f64,
+) -> Result<WeakRateEval, RatesError> {
     let l_ye_rho_raw = spyres_math::log10(ye_rho);
     if is_bad(l_ye_rho_raw) {
         return Err(RatesError::InvalidTableData(format!(
@@ -399,53 +438,45 @@ pub fn try_eval_weak_reaction_with_table(
              (ye_rho={ye_rho})"
         )));
     }
-    if wtab.t9s.len() < 2 || wtab.lyerhos.len() < 2 {
+    let t9 = if wtab.t9s.len() >= 2 {
+        clamp_table_axis(t9_in, wtab.t9s[0], wtab.t9s[wtab.t9s.len() - 1])
+    } else {
         return Err(RatesError::InvalidTableData(format!(
             "weak table '{lhs_name} -> {rhs_name}' has insufficient grid points"
         )));
-    }
-    let cat = RatesCatalog::builtin();
-    let t9 = clamp_table_axis(t9_in, wtab.t9s[0], wtab.t9s[wtab.t9s.len() - 1]);
-    let l_ye_rho = clamp_table_axis(
-        l_ye_rho_raw,
-        wtab.lyerhos[0],
-        wtab.lyerhos[wtab.lyerhos.len() - 1],
-    );
-    if use_suzuki {
-        if let Some(stab) = cat.suzuki_by_pair(lhs_name, rhs_name) {
-            if let Ok(mut ev) = try_eval_suzuki_one(stab, t9, l_ye_rho) {
-                if ev.lambda < 1.0e-30 {
-                    ev.qneu = 0.0;
-                    ev.dqneu_dln_t = 0.0;
-                    ev.dqneu_dln_rho = 0.0;
-                }
-                if is_bad(ev.qneu) {
-                    return Err(RatesError::InvalidTableData(format!(
-                        "non-finite Suzuki Qneu={} for '{lhs_name} -> {rhs_name}'",
-                        ev.qneu
-                    )));
-                }
-                return Ok(ev);
-            }
+    };
+    let l_ye_rho = if wtab.lyerhos.len() >= 2 {
+        clamp_table_axis(
+            l_ye_rho_raw,
+            wtab.lyerhos[0],
+            wtab.lyerhos[wtab.lyerhos.len() - 1],
+        )
+    } else {
+        return Err(RatesError::InvalidTableData(format!(
+            "weak table '{lhs_name} -> {rhs_name}' has insufficient grid points"
+        )));
+    };
+
+    let (mut ev, _wk_last_ierr) = eval_weaklib_raw(wtab, t9, l_ye_rho)?;
+    if let Some(stab) = stab {
+        if let SuzukiRawOutcome::Interpolated {
+            eval: sev,
+            last_ierr: false,
+        } = eval_suzuki_raw(stab, t9, l_ye_rho)?
+        {
+            ev = sev;
         }
     }
-    try_eval_weaklib_one(wtab, t9, l_ye_rho)
-}
-
-/// Evaluates the weak reaction `(lhs_name, rhs_name)` from `wtab`
-/// (compatibility wrapper returning [`WeakRateEval::ZERO`] on error; prefer
-/// [`try_eval_weak_reaction_with_table`]).
-#[must_use]
-pub fn eval_weak_reaction_with_table(
-    wtab: &WeakTable,
-    lhs_name: &str,
-    rhs_name: &str,
-    t9_in: f64,
-    ye_rho: f64,
-    use_suzuki: bool,
-) -> WeakRateEval {
-    try_eval_weak_reaction_with_table(
-        wtab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
-    )
-    .unwrap_or(WeakRateEval::ZERO)
+    if ev.lambda < 1.0e-30 {
+        ev.qneu = 0.0;
+        ev.dqneu_dln_t = 0.0;
+        ev.dqneu_dln_rho = 0.0;
+    }
+    if is_bad(ev.qneu) {
+        return Err(RatesError::InvalidTableData(format!(
+            "non-finite weak Qneu={} for '{lhs_name} -> {rhs_name}'",
+            ev.qneu
+        )));
+    }
+    Ok(ev)
 }
