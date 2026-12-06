@@ -283,6 +283,13 @@ reason = "associates Fortran 3D pointer views s% ublk/dblk/lblk => ublk1/dblk1/l
 
 [[na]]
 upstream_path = "star/private/star_solver.f90"
+routine = "set_xtras"
+parent = "do_solver"
+category = "dead_code"
+reason = "contained helper in do_solver with zero callers anywhere in upstream MESA 26.4.1 (star_solver.f90:1668-1692)."
+
+[[na]]
+upstream_path = "star/private/star_solver.f90"
 routine = "solver_test_partials"
 parent = "do_solver"
 category = "debug"

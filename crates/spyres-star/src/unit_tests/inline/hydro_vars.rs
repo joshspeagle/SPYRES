@@ -855,3 +855,19 @@ fn solver_rsp_locked_and_set_final_vars_preserve_adjust_mlt_gradt_fraction() {
         sentinel.to_bits()
     );
 }
+
+#[test]
+fn test_check_rs_validates_monotone_radii_and_sets_retry_message() {
+    let mut m = model(&["h1", "he4"], &[0.7, 0.3, 0.7, 0.3]);
+    m.r = vec![2.0e10, 1.0e10];
+    check_rs(&mut m).expect("strictly decreasing outward-to-inward passes");
+
+    m.r = vec![1.0e10, 1.0e10];
+    check_rs(&mut m)
+        .expect("equal adjacent radii pass (okay tracks r[k] > r[k-1])");
+
+    m.r = vec![1.0e10, 1.1e10];
+    let err = check_rs(&mut m).expect_err("r[k] > r[k-1] must fail");
+    assert_eq!(m.retry_message, "invalid values for r");
+    assert!(matches!(err, StarError::ConvergenceFailure(_)));
+}

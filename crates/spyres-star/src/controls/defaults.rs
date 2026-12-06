@@ -203,6 +203,7 @@ impl Default for StarControls {
             rsp2: crate::rsp::config::Rsp2Controls::default(),
             use_other_cgrav: false,
             use_other_before_struct_burn_mix: false,
+            use_other_solver_monitor: false,
             use_other_alpha_mlt: false,
             use_other_wind: false,
             use_other_adjust_mdot: false,
@@ -415,6 +416,10 @@ impl Default for StarControls {
             dedt_eqn_r_scale: 1.0e8,
             include_rotation_in_total_energy: false,
             absolute_cumulative_energy_err: true,
+            stop_for_bad_nums: false,
+            use_dgesvx_in_bcyclic: false,
+            use_equilibration_in_dgesvx: false,
+            report_min_rcond_from_dgesxv: false,
             mix_wind: crate::controls::mix_wind::MixWindControls::default(),
             ts_stop:
                 crate::controls::timestep_stop::TimestepStopControls::default(),

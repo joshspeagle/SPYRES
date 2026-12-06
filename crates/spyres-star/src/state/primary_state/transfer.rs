@@ -36,7 +36,10 @@ macro_rules! make_empty_buf {
             other_adjust_mlt_gradt_fraction: None,
             other_cgrav: None,
             other_alpha_mlt: None,
+            other_momentum: None,
             other_surface_pt: None,
+            other_after_solver_setmatrix: None,
+            other_solver_monitor: None,
             extra_grav_if_nonzero: None,
             model_number: 0,
             model_number_old: 0,
@@ -92,7 +95,7 @@ impl PrimaryStateBuffer {
                 dt_old, mstar, mstar_start, mstar_old, xmstar, xmstar_old,
                 mstar_dot, m_center, m_center_old, r_center, r_center_old,
                 l_center, l_center_old, v_center, v_center_old, surf_lns,
-                tau_base, teff, total_energy,
+                tau_base, teff, residual_norm, max_residual, total_energy,
                 cumulative_energy_error,
                 non_epsnuc_energy_change_from_split_burn,
                 crystal_core_boundary_mass, phase_sep_mixing_mass,
@@ -293,7 +296,10 @@ impl PrimaryStateBuffer {
                 other_adjust_mlt_gradt_fraction,
                 other_cgrav,
                 other_alpha_mlt,
-                other_surface_pt
+                other_momentum,
+                other_surface_pt,
+                other_after_solver_setmatrix,
+                other_solver_monitor
             ]
         );
         let has_nonzero = a
@@ -483,7 +489,10 @@ impl PrimaryStateBuffer {
                     other_adjust_mlt_gradt_fraction,
                     other_cgrav,
                     other_alpha_mlt,
-                    other_surface_pt
+                    other_momentum,
+                    other_surface_pt,
+                    other_after_solver_setmatrix,
+                    other_solver_monitor
                 ]
             );
             // A new try starts outside the solver (`prepare_for_new_try`,
@@ -497,6 +506,10 @@ impl PrimaryStateBuffer {
                 a.extra_grav.fill(StarAdOrder1::ZERO);
             }
         }
+        // Clear `solver_adjust_iter` and `retry_message` outside `let a = &mut model.aux`
+        // (`star/private/evolve.f90:312, 2010-2020`).
+        model.solver_adjust_iter = 0;
+        model.retry_message.clear();
 
         if self.nz > 0 {
             crate::hydro::vars::set_hydro_vars(model, false, false)?;

@@ -41,6 +41,9 @@ use crate::block_tridiag::{
     check_blocks, sub_block_mv, sub_two_block_mv,
 };
 use crate::dense::{dgetrf, dgetrs, dgetrs_multi};
+use crate::lapack::aux::{dlacpy, dlange, dlantr};
+use crate::lapack::lu::{dgecon, dgerfs, dgesvx, dgetrs as lapack_dgetrs};
+use crate::lapack::{dlamch, lsame, LapackError};
 use crate::MtxError;
 use spyres_utils::is_bad_slice;
 
@@ -100,7 +103,221 @@ fn normalize_odd_matrix(
     Ok(())
 }
 
-/// Normalizes an eliminated block row $j = (2m + 1)p$ in place matching
+fn map_lapack_err(err: &LapackError) -> MtxError {
+    match err {
+        LapackError::IllegalArgument { .. } | LapackError::UnportedPath { .. } => {
+            MtxError::InvalidParameter(
+                "LAPACK DGESVX encountered unported path (e.g. nvar > 64) or invalid arg",
+            )
+        }
+    }
+}
+
+#[inline]
+fn transpose_square(n: usize, src: &[f64], dst: &mut [f64]) {
+    for r in 0..n {
+        for c in 0..n {
+            dst[r + c * n] = src[r * n + c];
+        }
+    }
+}
+
+/// Dense diagonal factorization matching `factor_with_DGESVX`
+/// (`star/private/star_bcyclic.f90:623-681`): copies row-major `mtx_f` into
+/// column-major `a`, invokes Reference LAPACK `DGESVX(FACT='E'/'N', NRHS=0)`,
+/// writes the equilibrated matrix back into row-major `mtx_equil` and the LU
+/// factors into row-major `mtx_f`, and returns `(rcond, rpvgrw)`.
+#[allow(clippy::too_many_arguments)]
+fn factor_with_dgesvx(
+    nvar: usize,
+    row_idx: usize,
+    use_equilibration: bool,
+    mtx_equil: &mut [f64],
+    mtx_f: &mut [f64],
+    ipiv: &mut [usize],
+    row_scale: &mut [f64],
+    col_scale: &mut [f64],
+    equed: &mut u8,
+) -> Result<(f64, f64), MtxError> {
+    let blk_sz = nvar * nvar;
+    let mut a = vec![0.0_f64; blk_sz];
+    let mut af = vec![0.0_f64; blk_sz];
+    transpose_square(nvar, mtx_f, &mut a);
+    let fact = if use_equilibration { b'E' } else { b'N' };
+    let out =
+        dgesvx(fact, b'N', nvar, 0, &mut a, &mut af, ipiv, &mut [], &mut [])
+            .map_err(|e| map_lapack_err(&e))?;
+    if out.info > 0 && out.info <= nvar {
+        return Err(MtxError::SingularMatrix(row_idx));
+    }
+    // `ierr == nvar + 1` (`rcond < eps`) is non-fatal during `factor_with_DGESVX`
+    // (`star/private/star_bcyclic.f90:658-661`).
+    transpose_square(nvar, &a, mtx_equil);
+    transpose_square(nvar, &af, mtx_f);
+    row_scale.copy_from_slice(&out.r);
+    col_scale.copy_from_slice(&out.c);
+    *equed = out.equed;
+    Ok((out.rcond, out.rpvgrw))
+}
+
+/// Core `DGESVX(FACT='F', TRANS='N')` solver in column-major order matching
+/// Reference LAPACK 3.12.0 (`SRC/dgesvx.f`) for `solve_with_DGESVX` and
+/// `solve1_with_DGESVX` (`star/private/star_bcyclic.f90:849-894, 927-967`).
+#[allow(clippy::too_many_arguments)]
+fn dgesvx_factored_col_major(
+    nvar: usize,
+    nrhs: usize,
+    row_idx: usize,
+    a_col: &[f64],
+    af_col: &[f64],
+    ipiv: &[usize],
+    equed: u8,
+    row_scale: &[f64],
+    col_scale: &[f64],
+    b_col: &mut [f64],
+    x_col: &mut [f64],
+) -> Result<(), MtxError> {
+    let rowequ = lsame(equed, b'R') || lsame(equed, b'B');
+    let colequ = lsame(equed, b'C') || lsame(equed, b'B');
+    if rowequ {
+        for c in 0..nrhs {
+            for r in 0..nvar {
+                b_col[r + c * nvar] *= row_scale[r];
+            }
+        }
+    }
+    let anorm = dlange(b'1', nvar, nvar, a_col, nvar)
+        .map_err(|e| map_lapack_err(&e))?;
+    let _rpvgrw = dlantr(b'M', b'U', b'N', nvar, nvar, af_col, nvar)
+        .map_err(|e| map_lapack_err(&e))?;
+    let (rcond, _) = dgecon(b'1', nvar, af_col, nvar, anorm)
+        .map_err(|e| map_lapack_err(&e))?;
+    dlacpy(b'F', nvar, nrhs, b_col, nvar, x_col, nvar);
+    lapack_dgetrs(b'N', nvar, nrhs, af_col, nvar, ipiv, x_col, nvar)
+        .map_err(|e| map_lapack_err(&e))?;
+    dgerfs(
+        b'N', nvar, nrhs, a_col, nvar, af_col, nvar, ipiv, b_col, nvar, x_col,
+        nvar,
+    )
+    .map_err(|e| map_lapack_err(&e))?;
+    if colequ {
+        for c in 0..nrhs {
+            for r in 0..nvar {
+                x_col[r + c * nvar] *= col_scale[r];
+            }
+        }
+    }
+    if rcond < dlamch::EPS || rcond.is_nan() {
+        return Err(MtxError::SingularMatrix(row_idx));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_with_dgesvx(
+    nvar: usize,
+    row_idx: usize,
+    mtx_equil: &[f64],
+    mtx_f: &[f64],
+    ipiv: &[usize],
+    equed: u8,
+    row_scale: &[f64],
+    col_scale: &[f64],
+    x_mtx_row_major: &mut [f64],
+) -> Result<(), MtxError> {
+    let blk_sz = nvar * nvar;
+    let mut a_col = vec![0.0_f64; blk_sz];
+    let mut af_col = vec![0.0_f64; blk_sz];
+    let mut b_col = vec![0.0_f64; blk_sz];
+    let mut x_col = vec![0.0_f64; blk_sz];
+    transpose_square(nvar, mtx_equil, &mut a_col);
+    transpose_square(nvar, mtx_f, &mut af_col);
+    transpose_square(nvar, x_mtx_row_major, &mut b_col);
+    dgesvx_factored_col_major(
+        nvar, nvar, row_idx, &a_col, &af_col, ipiv, equed, row_scale,
+        col_scale, &mut b_col, &mut x_col,
+    )?;
+    transpose_square(nvar, &x_col, x_mtx_row_major);
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve1_with_dgesvx(
+    nvar: usize,
+    row_idx: usize,
+    mtx_equil: &[f64],
+    mtx_f: &[f64],
+    ipiv: &[usize],
+    equed: u8,
+    row_scale: &[f64],
+    col_scale: &[f64],
+    x_vec: &mut [f64],
+) -> Result<(), MtxError> {
+    let blk_sz = nvar * nvar;
+    let mut a_col = vec![0.0_f64; blk_sz];
+    let mut af_col = vec![0.0_f64; blk_sz];
+    let mut b_col = x_vec.to_vec();
+    let mut x_col = vec![0.0_f64; nvar];
+    transpose_square(nvar, mtx_equil, &mut a_col);
+    transpose_square(nvar, mtx_f, &mut af_col);
+    dgesvx_factored_col_major(
+        nvar, 1, row_idx, &a_col, &af_col, ipiv, equed, row_scale, col_scale,
+        &mut b_col, &mut x_col,
+    )?;
+    x_vec.copy_from_slice(&x_col);
+    Ok(())
+}
+
+/// Normalizes an eliminated matrix row $j = (2m + 1)p$ using `DGESVX`
+/// (`star/private/star_bcyclic.f90:280-295, 312-355, 623-681, 849-894`).
+#[allow(clippy::too_many_arguments)]
+fn normalize_odd_matrix_dgesvx(
+    nvar: usize,
+    row_idx: usize,
+    has_right: bool,
+    use_equilibration: bool,
+    l_j: &mut [f64],
+    d_equil_j: &mut [f64],
+    d_f_j: &mut [f64],
+    u_j: &mut [f64],
+    ipiv: &mut [usize],
+    row_scale: &mut [f64],
+    col_scale: &mut [f64],
+    equed: &mut u8,
+) -> Result<(f64, f64), MtxError> {
+    let (rcond, rpvgrw) = factor_with_dgesvx(
+        nvar,
+        row_idx,
+        use_equilibration,
+        d_equil_j,
+        d_f_j,
+        ipiv,
+        row_scale,
+        col_scale,
+        equed,
+    )?;
+    solve_with_dgesvx(
+        nvar, row_idx, d_equil_j, d_f_j, ipiv, *equed, row_scale, col_scale,
+        l_j,
+    )?;
+    for val in l_j.iter_mut() {
+        *val = -*val;
+    }
+    if has_right {
+        solve_with_dgesvx(
+            nvar, row_idx, d_equil_j, d_f_j, ipiv, *equed, row_scale,
+            col_scale, u_j,
+        )?;
+        for val in u_j.iter_mut() {
+            *val = -*val;
+        }
+    } else {
+        u_j.fill(0.0);
+    }
+    Ok((rcond, rpvgrw))
+}
+
+/// Normalizes an eliminated matrix row $j = (2m + 1)p$ in place matching
 /// `cycle_onestep` (`star/private/star_bcyclic.f90:312-355`) and `cycle_rhs`
 /// (`star/private/star_bcyclic.f90:467-485`): factors $D_j$, solves and negates
 /// $\hat{L}_j = -D_j^{-1} L_j$ and $\hat{U}_j = -D_j^{-1} U_j$, and solves
@@ -269,9 +486,47 @@ fn back_substitute_bcyclic(
     }
 }
 
+/// Options controlling optional LAPACK `DGESVX` dense-block factorization and
+/// iterative refinement inside [`bcyclic_factor_with_options`] and
+/// [`bcyclic_solve`] (`star/private/star_bcyclic.f90:71, 608-681, 835-967`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BcyclicDgesvxOptions {
+    /// Use LAPACK `DGESVX` (`FACT = 'E'/'N'` on factor, `'F'` on solve) instead
+    /// of custom `dgetrf`/`dgetrs` (`use_DGESVX_in_bcyclic`).
+    pub use_dgesvx: bool,
+    /// Enable row/column equilibration (`FACT = 'E'`) in `DGESVX`
+    /// (`use_equilibration_in_DGESVX`).
+    pub use_equilibration: bool,
+    /// Track the minimum reciprocal condition number `rcond` across factored
+    /// blocks (`report_min_rcond_from_DGESXV`).
+    pub report_min_rcond: bool,
+}
+
+/// Conditioning summary recorded when `DGESVX` runs with `report_min_rcond`
+/// (`star/private/star_bcyclic.f90:71-72, 186-189, 673-679`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DgesvxDiagnostics {
+    /// Minimum reciprocal 1-norm condition number across all factored blocks.
+    pub min_rcond: f64,
+    /// 0-based shell index achieving `min_rcond`.
+    pub min_rcond_row: usize,
+    /// Reciprocal pivot growth factor (`WORK(1)`) at `min_rcond_row`.
+    pub rpvgrw: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct DgesvxFactorMeta {
+    d_equil: Vec<f64>,
+    r_scale: Vec<f64>,
+    c_scale: Vec<f64>,
+    equed: Vec<u8>,
+    diagnostics: Option<DgesvxDiagnostics>,
+}
+
 /// Reusable cyclic-reduction LU factorization produced by [`bcyclic_factor`],
 /// storing per-level odd/even block factors (`odd_storage`) for repeated
-/// solves via [`bcyclic_solve`] (`mtx/private/bcyclic.f90:44-270`).
+/// solves via [`bcyclic_solve`] (`mtx/private/bcyclic.f90:44-270`,
+/// `star/private/star_bcyclic.f90:43-200`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct BcyclicFactorization {
     nvar: usize,
@@ -284,6 +539,7 @@ pub struct BcyclicFactorization {
     ipiv_work: Vec<usize>,
     level_even_l: Vec<Vec<f64>>,
     level_even_u: Vec<Vec<f64>>,
+    dgesvx_meta: Option<DgesvxFactorMeta>,
 }
 
 impl BcyclicFactorization {
@@ -297,6 +553,13 @@ impl BcyclicFactorization {
     #[must_use]
     pub const fn nz(&self) -> usize {
         self.nz
+    }
+
+    /// Returns `DGESVX` minimum condition-number diagnostics when
+    /// `use_dgesvx && report_min_rcond` was enabled during factorization.
+    #[must_use]
+    pub fn dgesvx_diagnostics(&self) -> Option<DgesvxDiagnostics> {
+        self.dgesvx_meta.as_ref().and_then(|m| m.diagnostics)
     }
 
     /// Solves $A x = b$ for right-hand side `rhs` without mutating the caller
@@ -334,6 +597,34 @@ pub fn bcyclic_factor(
     ublk: &[f64],
     parallel: bool,
 ) -> Result<BcyclicFactorization, MtxError> {
+    bcyclic_factor_with_options(
+        nvar,
+        nz,
+        lblk,
+        dblk,
+        ublk,
+        parallel,
+        BcyclicDgesvxOptions::default(),
+    )
+}
+
+/// Factors a `(nz, nvar, nvar)` block-tridiagonal matrix with explicit
+/// `DGESVX` options matching `star/private/star_bcyclic.f90:43-200`.
+///
+/// # Errors
+///
+/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`],
+/// [`MtxError::InvalidParameter`], or [`MtxError::SingularMatrix`] if any
+/// diagonal block or Schur complement is singular.
+pub fn bcyclic_factor_with_options(
+    nvar: usize,
+    nz: usize,
+    lblk: &[f64],
+    dblk: &[f64],
+    ublk: &[f64],
+    parallel: bool,
+    options: BcyclicDgesvxOptions,
+) -> Result<BcyclicFactorization, MtxError> {
     let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
     if is_bad_slice(lblk) || is_bad_slice(dblk) || is_bad_slice(ublk) {
         return Err(MtxError::NonFiniteInput(
@@ -347,6 +638,32 @@ pub fn bcyclic_factor(
     let mut l_tmp = vec![0.0_f64; nz * blk_sz];
     let mut u_tmp = vec![0.0_f64; nz * blk_sz];
     let mut ipiv_work = vec![0usize; nz * nvar];
+
+    let mut d_equil = if options.use_dgesvx {
+        dblk.to_vec()
+    } else {
+        Vec::new()
+    };
+    let mut r_scale = if options.use_dgesvx {
+        vec![0.0_f64; nz * nvar]
+    } else {
+        Vec::new()
+    };
+    let mut c_scale = if options.use_dgesvx {
+        vec![0.0_f64; nz * nvar]
+    } else {
+        Vec::new()
+    };
+    let mut equed = if options.use_dgesvx {
+        vec![b'N'; nz]
+    } else {
+        Vec::new()
+    };
+    let mut rconds = if options.use_dgesvx && options.report_min_rcond {
+        vec![(1.0e99_f64, 0.0_f64); nz]
+    } else {
+        Vec::new()
+    };
 
     let mut stride = 1usize;
     let mut strides = Vec::new();
@@ -370,7 +687,28 @@ pub fn bcyclic_factor(
         level_even_u.push(even_u);
 
         let n_odd = (nz.saturating_sub(stride)).div_ceil(step);
-        if parallel && n_odd >= MIN_PARALLEL_ROWS {
+        if options.use_dgesvx {
+            for m in 0..n_odd {
+                let j = (2 * m + 1) * stride;
+                let pair = normalize_odd_matrix_dgesvx(
+                    nvar,
+                    j,
+                    j + stride < nz,
+                    options.use_equilibration,
+                    &mut l_work[blk_range(j, blk_sz)],
+                    &mut d_equil[blk_range(j, blk_sz)],
+                    &mut d_work[blk_range(j, blk_sz)],
+                    &mut u_work[blk_range(j, blk_sz)],
+                    &mut ipiv_work[vec_range(j, nvar)],
+                    &mut r_scale[vec_range(j, nvar)],
+                    &mut c_scale[vec_range(j, nvar)],
+                    &mut equed[j],
+                )?;
+                if !rconds.is_empty() {
+                    rconds[j] = pair;
+                }
+            }
+        } else if parallel && n_odd >= MIN_PARALLEL_ROWS {
             let blk_step = step * blk_sz;
             let vec_step = step * nvar;
             let b_off = stride * blk_sz;
@@ -459,12 +797,60 @@ pub fn bcyclic_factor(
         stride = step;
     }
 
-    dgetrf(nvar, &mut d_work[0..blk_sz], &mut ipiv_work[0..nvar]).map_err(
-        |e| match e {
-            MtxError::SingularMatrix(_) => MtxError::SingularMatrix(0),
-            other => other,
-        },
-    )?;
+    if options.use_dgesvx {
+        let pair = factor_with_dgesvx(
+            nvar,
+            0,
+            options.use_equilibration,
+            &mut d_equil[0..blk_sz],
+            &mut d_work[0..blk_sz],
+            &mut ipiv_work[0..nvar],
+            &mut r_scale[0..nvar],
+            &mut c_scale[0..nvar],
+            &mut equed[0],
+        )?;
+        if !rconds.is_empty() {
+            rconds[0] = pair;
+        }
+    } else {
+        dgetrf(nvar, &mut d_work[0..blk_sz], &mut ipiv_work[0..nvar]).map_err(
+            |e| match e {
+                MtxError::SingularMatrix(_) => MtxError::SingularMatrix(0),
+                other => other,
+            },
+        )?;
+    }
+
+    let dgesvx_meta = if options.use_dgesvx {
+        let diagnostics = if options.report_min_rcond {
+            let mut min_rcond = 1.0e99_f64;
+            let mut min_row = 0usize;
+            let mut min_rpvgrw = 0.0_f64;
+            for (k, &(rc, rp)) in rconds.iter().enumerate() {
+                if rc < min_rcond {
+                    min_rcond = rc;
+                    min_row = k;
+                    min_rpvgrw = rp;
+                }
+            }
+            Some(DgesvxDiagnostics {
+                min_rcond,
+                min_rcond_row: min_row,
+                rpvgrw: min_rpvgrw,
+            })
+        } else {
+            None
+        };
+        Some(DgesvxFactorMeta {
+            d_equil,
+            r_scale,
+            c_scale,
+            equed,
+            diagnostics,
+        })
+    } else {
+        None
+    };
 
     Ok(BcyclicFactorization {
         nvar,
@@ -477,6 +863,7 @@ pub fn bcyclic_factor(
         ipiv_work,
         level_even_l,
         level_even_u,
+        dgesvx_meta,
     })
 }
 
@@ -516,7 +903,22 @@ pub fn bcyclic_solve(
     for (lvl, &stride) in factor.strides.iter().enumerate() {
         let step = 2 * stride;
         let n_odd = (nz.saturating_sub(stride)).div_ceil(step);
-        if parallel && n_odd >= MIN_PARALLEL_ROWS {
+        if let Some(ref meta) = factor.dgesvx_meta {
+            for m in 0..n_odd {
+                let j = (2 * m + 1) * stride;
+                solve1_with_dgesvx(
+                    nvar,
+                    j,
+                    &meta.d_equil[blk_range(j, blk_sz)],
+                    &factor.d_work[blk_range(j, blk_sz)],
+                    &factor.ipiv_work[vec_range(j, nvar)],
+                    meta.equed[j],
+                    &meta.r_scale[vec_range(j, nvar)],
+                    &meta.c_scale[vec_range(j, nvar)],
+                    &mut rhs[vec_range(j, nvar)],
+                )?;
+            }
+        } else if parallel && n_odd >= MIN_PARALLEL_ROWS {
             let vec_step = step * nvar;
             let v_off = stride * nvar;
             rhs.par_chunks_mut(vec_step).enumerate().try_for_each(
@@ -591,12 +993,26 @@ pub fn bcyclic_solve(
         }
     }
 
-    dgetrs(
-        nvar,
-        &factor.d_work[0..blk_sz],
-        &factor.ipiv_work[0..nvar],
-        &mut rhs[0..nvar],
-    )?;
+    if let Some(ref meta) = factor.dgesvx_meta {
+        solve1_with_dgesvx(
+            nvar,
+            0,
+            &meta.d_equil[0..blk_sz],
+            &factor.d_work[0..blk_sz],
+            &factor.ipiv_work[0..nvar],
+            meta.equed[0],
+            &meta.r_scale[0..nvar],
+            &meta.c_scale[0..nvar],
+            &mut rhs[0..nvar],
+        )?;
+    } else {
+        dgetrs(
+            nvar,
+            &factor.d_work[0..blk_sz],
+            &factor.ipiv_work[0..nvar],
+            &mut rhs[0..nvar],
+        )?;
+    }
 
     back_substitute_bcyclic(
         nvar,

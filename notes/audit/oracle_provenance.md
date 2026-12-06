@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 508 |
-| Claims verified | 496 |
-| Routines claimed | 370 |
-| Routines verified exact (0 ULP) | 256 |
+| Claims (test, reference, routine) | 516 |
+| Claims verified | 504 |
+| Routines claimed | 378 |
+| Routines verified exact (0 ULP) | 264 |
 | Routines verified at print precision only | 112 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -271,6 +271,14 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `star/private/paquette_coeffs.f90::paquette_coefficients` | exact |
 | `star/private/pre_ms_model.f90::pre_ms_f` | exact |
 | `star/private/solve_omega_mix.f90::do_solve_omega_mix` | exact |
+| `star/private/solver_support.f90::check1_chem` | exact |
+| `star/private/solver_support.f90::edit_lnR` | exact |
+| `star/private/solver_support.f90::set_solver_vars` | exact |
+| `star/private/solver_support.f90::set_vars_for_solver` | exact |
+| `star/private/solver_support.f90::set_vars_for_solver::set1` | exact |
+| `star/private/star_bcyclic.f90::bcyclic_factor` | exact |
+| `star/private/star_bcyclic.f90::bcyclic_solve` | exact |
+| `star/private/star_bcyclic.f90::dense_solve1` | exact |
 | `star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV` | exact |
 | `star/private/winds.f90::do_set_mdot` | exact |
 | `star/private/winds.f90::eval_rlo_wind` | exact |

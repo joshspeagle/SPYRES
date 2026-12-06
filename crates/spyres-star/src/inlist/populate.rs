@@ -1046,6 +1046,7 @@ impl InlistBundle {
                 use_other_cgrav,
                 use_other_alpha_mlt,
                 use_other_before_struct_burn_mix,
+                use_other_solver_monitor,
                 use_other_wind,
                 use_other_adjust_mdot,
                 use_other_torque,

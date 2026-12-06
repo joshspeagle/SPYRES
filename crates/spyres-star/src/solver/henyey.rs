@@ -4,16 +4,18 @@
 //!
 //! Solves the coupled 1D stellar structure (and optional nuclear composition)
 //! equations across all `nz` Lagrangian zones simultaneously at each
-//! evolutionary timestep $\Delta t$ using [`solve_block_tridiag_bcyclic`]
-//! (Hirshman et al. 2010 odd-even cyclic reduction) or sequential block-Thomas
+//! evolutionary timestep $\Delta t$ using [`bcyclic_factor_with_options`] and
+//! [`bcyclic_solve`] (Hirshman et al. 2010 odd-even cyclic reduction, with optional
+//! `DGESVX`) or sequential block-Thomas
 //! elimination ([`solve_block_tridiagonal`]), reproducing MESA `26.4.1`'s
 //! `do_solver_work`, `adjust_correction` quadratic/cubic backtracking line
 //! search, `Bdomain`, `sizequ`/`sizeB` norms, `max_tries` retry schedule,
 //! `solver_itermin`, and post-convergence checks.
 
-use spyres_mtx::{
-    block_multiply_xa, solve_block_tridiag_bcyclic, solve_block_tridiagonal,
+use spyres_mtx::bcyclic::{
+    bcyclic_factor_with_options, bcyclic_solve, BcyclicDgesvxOptions,
 };
+use spyres_mtx::{block_multiply_xa, solve_block_tridiagonal};
 
 use crate::controls::{StarError, StepFailureInfo};
 use crate::hydro::eqns::{eval_henyey_equations_into, HenyeySystem};
@@ -28,10 +30,103 @@ use crate::solver::norms::{
     compute_residual_norms_with_argmax,
 };
 use crate::solver::support::{
-    apply_bdomain, check_after_converge, force_another_iteration,
-    rti_check_after_converge, set_vars_for_solver,
+    apply_bdomain, check_after_converge, fatal_bad_num_error,
+    force_another_iteration, rti_check_after_converge, set_solver_vars,
 };
 use crate::state::model::StarModel;
+
+const TOL_MSG: [&str; 15] = [
+    "avg corr",
+    "max corr ",
+    "avg+max corr",
+    "avg resid",
+    "avg corr+resid",
+    "max corr, avg resid",
+    "avg+max corr, avg resid",
+    "max resid",
+    "avg corr, max resid",
+    "max corr+resid",
+    "avg+max corr, max resid",
+    "avg+max resid",
+    "avg corr, avg+max resid",
+    "max corr, avg+max resid",
+    "avg+max corr+resid",
+];
+
+/// Builds the active failure description matching `get_message`
+/// (`star/private/star_solver.f90:173-187, 678-690`).
+#[allow(clippy::too_many_arguments)]
+fn get_message(
+    correction_norm: f64,
+    tol_cn: f64,
+    max_abs_correction: f64,
+    tol_mc: f64,
+    residual_norm: f64,
+    tol_rn: f64,
+    max_residual: f64,
+    tol_mr: f64,
+    coeff: f64,
+) -> &'static str {
+    let mut i = 0_usize;
+    if correction_norm > tol_cn * coeff {
+        i += 1;
+    }
+    if max_abs_correction > tol_mc * coeff {
+        i += 2;
+    }
+    if residual_norm > tol_rn * coeff {
+        i += 4;
+    }
+    if max_residual > tol_mr * coeff {
+        i += 8;
+    }
+    if i == 0 {
+        "out of tries"
+    } else {
+        TOL_MSG[i - 1]
+    }
+}
+
+/// Records `model.retry_message` when unset and returns the `oops` diagnostic
+/// (`star/private/star_solver.f90:701-709`).
+fn oops(model: &mut StarModel, msg: &str) -> String {
+    let full_msg = format!("{} -- give up", msg.trim());
+    if model.retry_message.trim().is_empty() {
+        model.retry_message = format!("{full_msg} in solver");
+    }
+    full_msg
+}
+
+/// Evaluates equations, checks `stop_for_bad_nums` on `equ`, and runs
+/// `other_after_solver_setmatrix` (`do_equations` in
+/// `star/private/star_solver.f90:712-719`, `eval_equations` in
+/// `star/private/solver_support.f90:141-163`).
+fn do_solver_equations(
+    model: &mut StarModel,
+    include_chem: bool,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    eval_henyey_equations_into(model, include_chem, sys)?;
+    if model.controls.stop_for_bad_nums {
+        for (idx, &val) in sys.equ.iter().enumerate() {
+            if !val.is_finite() {
+                model.retry_message =
+                    String::from("eval_equations: equ has a bad num");
+                let nvar = sys.nvar.max(1);
+                let k = idx / nvar;
+                let j = idx % nvar;
+                return Err(fatal_bad_num_error(
+                    "eval_equations",
+                    format!("equ({j}, {k}) = {val}"),
+                ));
+            }
+        }
+    }
+    if let Some(hook) = model.aux.other_after_solver_setmatrix.clone() {
+        hook.call(model, sys)?;
+    }
+    Ok(())
+}
 
 /// Convergence and diagnostic summary returned by [`solve_henyey_step`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -297,8 +392,11 @@ fn apply_coeff(
     }
 }
 
-/// Solves $J\,\delta\tilde{x} = -\mathrm{equ}$ using `bcyclic` or block-Thomas.
+/// Solves $J\,\delta\tilde{x} = -\mathrm{equ}$ via separated `bcyclic_factor`
+/// and `bcyclic_solve` (optionally with `DGESVX`) or block-Thomas
+/// (`factor_mtx` + `solve_mtx` in `star/private/star_solver.f90:1015-1066`).
 fn solve_linear_henyey_system(
+    model: &StarModel,
     sys: &HenyeySystem,
     use_bcyclic: bool,
     rhs_buf: &mut Vec<f64>,
@@ -308,13 +406,26 @@ fn solve_linear_henyey_system(
     // Upstream factors and solves with `bcyclic_factor` / `bcyclic_solve`
     // for every `nz`, including `nz == 1`, where the cyclic reduction loop is
     // skipped and only the dense factorization of row 1 runs
-    // (`star_bcyclic.f90:96-171`, `star_solver.f90:1043-1056`). It has no
-    // sequential alternative; `use_bcyclic == false` keeps the block-Thomas
-    // path only as an API option.
+    // (`star_bcyclic.f90:96-171`, `star_solver.f90:1043-1066`). Because
+    // `bcyclic_factor_with_options` operates on private copies of `lblk`/`dblk`/`ublk`,
+    // the caller's matrix blocks remain intact across `DGESVX` equilibration as
+    // `save_*blk1` achieves upstream (`star_solver.f90:1015-1036`).
     let res = if use_bcyclic {
-        solve_block_tridiag_bcyclic(
-            sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, rhs_buf, true,
+        let opts = BcyclicDgesvxOptions {
+            use_dgesvx: model.controls.use_dgesvx_in_bcyclic,
+            use_equilibration: model.controls.use_equilibration_in_dgesvx,
+            report_min_rcond: model.controls.report_min_rcond_from_dgesxv,
+        };
+        let factor = bcyclic_factor_with_options(
+            sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, true, opts,
         )
+        .map_err(|e| {
+            StarError::ConvergenceFailure(format!(
+                "block-tridiagonal linear factor failed: {e}"
+            ))
+        })?;
+        let mut soln = rhs_buf.clone();
+        bcyclic_solve(&factor, &mut soln, true).map(|()| soln)
     } else {
         solve_block_tridiagonal(
             sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, rhs_buf,
@@ -648,7 +759,7 @@ fn stepdump_xtra_jacobian(model: &StarModel, sys: &HenyeySystem) {
 ///   system; when `false`, solves the `nvar_hydro` hydrostatic/hydrodynamic
 ///   equations at fixed composition `xa`.
 /// * `use_bcyclic` - When `true`, uses Hirshman et al. (2010) odd-even parallel
-///   cyclic reduction ([`solve_block_tridiag_bcyclic`]); when `false`, uses
+///   cyclic reduction ([`bcyclic_factor_with_options`] / [`bcyclic_solve`]); when `false`, uses
 ///   sequential block-Thomas elimination ([`solve_block_tridiagonal`]).
 ///
 /// # Errors
@@ -677,6 +788,11 @@ pub fn solve_henyey_step(
     let nvar = model.layout.nvar(include_chem);
 
     model.total_num_solver_calls += 1;
+    model.solver_call_number += 1;
+    model.solver_adjust_iter = 0;
+    model.retry_message.clear();
+    model.residual_norm = 0.0;
+    model.max_residual = 0.0;
     model.used_extra_iter_in_solver_for_accretion = false;
     let gold_level = active_gold_level(model);
     model.using_gold_tolerances = gold_level > 0;
@@ -737,7 +853,7 @@ pub fn solve_henyey_step(
     model.aux.doing_struct_burn_mix = true;
 
     let mut sys = HenyeySystem::new(0, 0, Vec::new());
-    if let Err(e) = eval_henyey_equations_into(model, include_chem, &mut sys) {
+    if let Err(e) = do_solver_equations(model, include_chem, &mut sys) {
         model.aux.doing_struct_burn_mix = saved_doing_sbm;
         model.xa_sub_xa_start.clear();
         return Err(e);
@@ -748,6 +864,15 @@ pub fn solve_henyey_step(
     if !residual_norm.is_finite() || !max_residual.is_finite() {
         model.aux.doing_struct_burn_mix = saved_doing_sbm;
         model.xa_sub_xa_start.clear();
+        if model.controls.stop_for_bad_nums {
+            return Err(fatal_bad_num_error(
+                "sizequ",
+                format!(
+                    "initial sizequ bad num: residual_norm={residual_norm}, \
+                     max_residual={max_residual}"
+                ),
+            ));
+        }
         return Err(StarError::StepFailure(Box::new(build_step_failure_info(
             model,
             &sys,
@@ -831,14 +956,18 @@ pub fn solve_henyey_step(
         if crate::io::stepdump::active() {
             stepdump_xtra_jacobian(model, &sys);
         }
-        let mut soln =
-            match solve_linear_henyey_system(&sys, use_bcyclic, &mut rhs_buf) {
-                Ok(v) => v,
-                Err(e) => {
-                    failure_detail = format!("bad_matrix: {e}");
-                    break;
-                }
-            };
+        let mut soln = match solve_linear_henyey_system(
+            model,
+            &sys,
+            use_bcyclic,
+            &mut rhs_buf,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                failure_detail = oops(model, &format!("bad_matrix: {e}"));
+                break;
+            }
+        };
 
         let (cn_raw, mc_raw, corr_argmax) =
             compute_model_correction_norms_in_solver(
@@ -854,6 +983,21 @@ pub fn solve_henyey_step(
         max_corr_min = max_corr_min.min(max_correction);
 
         if !correction_norm.is_finite() || !max_correction.is_finite() {
+            oops(
+                model,
+                "bad result from sizeB -- correction info either NaN or Inf",
+            );
+            if model.controls.stop_for_bad_nums {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(fatal_bad_num_error(
+                    "solver sizeB",
+                    format!(
+                        "correction_norm={correction_norm}, \
+                         max_correction={max_correction}"
+                    ),
+                ));
+            }
             failure_detail = String::from(
                 "bad result from sizeB: correction info either NaN or Inf",
             );
@@ -885,7 +1029,7 @@ pub fn solve_henyey_step(
                 > corr_param_factor * model.controls.scale_correction_norm
             && !model.doing_first_model_of_run
         {
-            failure_detail = String::from("avg corr too large");
+            failure_detail = oops(model, "avg corr too large");
             break;
         }
 
@@ -944,6 +1088,14 @@ pub fn solve_henyey_step(
                 break;
             }
             slope = eval_slope(sys.nvar, sys.nz, &grad_f, &soln);
+            if !slope.is_finite() && model.controls.stop_for_bad_nums {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(fatal_bad_num_error(
+                    "solver",
+                    format!("slope = {slope}"),
+                ));
+            }
             if !slope.is_finite() || slope > 0.0 {
                 slope = 0.0;
                 min_corr_coeff = 1.0;
@@ -977,8 +1129,16 @@ pub fn solve_henyey_step(
         } else {
             let f0 = eval_f(sys.nvar, sys.nz, &sys.equ);
             if !f0.is_finite() {
+                if model.controls.stop_for_bad_nums {
+                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                    model.xa_sub_xa_start.clear();
+                    return Err(fatal_bad_num_error(
+                        "solver adjust_correction",
+                        format!("f = {f0}"),
+                    ));
+                }
                 failure_detail =
-                    String::from("adjust_correction failed in eval_f");
+                    oops(model, "adjust_correction failed in eval_f");
                 break;
             }
             f0
@@ -1008,6 +1168,7 @@ pub fn solve_henyey_step(
 
         for adj_iter in 1..=1000_usize {
             let coeff_try = eff_min_coeff.max(alam);
+            model.solver_adjust_iter = adj_iter;
             last_coeff_try = coeff_try;
             last_eval_ok = false;
             apply_coeff(
@@ -1021,17 +1182,22 @@ pub fn solve_henyey_step(
                 &mut solver_dx,
             );
 
-            let eq_res = set_vars_for_solver(
+            let eq_res = set_solver_vars(
                 model,
                 include_chem,
                 &xh_start_buf,
                 &mut solver_dx,
             )
             .and_then(|()| {
-                eval_henyey_equations_into(model, include_chem, &mut trial_sys)
+                do_solver_equations(model, include_chem, &mut trial_sys)
             });
 
             if let Err(e) = eq_res {
+                if !e.is_retriable() {
+                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                    model.xa_sub_xa_start.clear();
+                    return Err(e);
+                }
                 // `star/private/star_solver.f90:819`: rescue only the
                 // first step of a newly created model. `model_number`
                 // is already `model_number_old + 1` during the solve
@@ -1055,6 +1221,14 @@ pub fn solve_henyey_step(
 
             let f = eval_f(trial_sys.nvar, trial_sys.nz, &trial_sys.equ);
             if !f.is_finite() {
+                if model.controls.stop_for_bad_nums {
+                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                    model.xa_sub_xa_start.clear();
+                    return Err(fatal_bad_num_error(
+                        "solver adjust_correction eval_f",
+                        format!("f = {f}"),
+                    ));
+                }
                 if alam > eff_min_coeff {
                     alam = (alam / 10.0).max(eff_min_coeff);
                     continue;
@@ -1143,12 +1317,18 @@ pub fn solve_henyey_step(
                 }
             }
             failure_detail = if adjust_err.is_empty() {
-                format!("adjust_correction exhausted at iteration {iter}")
+                oops(
+                    model,
+                    &format!("adjust_correction exhausted at iteration {iter}"),
+                )
             } else {
+                oops(model, "adjust_correction failed in eval_equations");
                 adjust_err
             };
             break;
         };
+        // `s% solver_adjust_iter = 0` (`star/private/star_solver.f90:450`).
+        model.solver_adjust_iter = 0;
 
         if coeff > model.controls.tiny_corr_factor * min_corr_coeff
             || min_corr_coeff >= 1.0
@@ -1161,6 +1341,18 @@ pub fn solve_henyey_step(
         let (rn_raw, mr_raw, resid_loc) =
             compute_residual_norms_with_argmax(model, sys.nvar, &sys.equ);
         if !rn_raw.is_finite() || !mr_raw.is_finite() {
+            oops(
+                model,
+                "residual_norm or max_residual is a bad number (NaN or Infinity)",
+            );
+            if model.controls.stop_for_bad_nums {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(fatal_bad_num_error(
+                    "solver",
+                    format!("residual_norm={rn_raw}, max_residual={mr_raw}"),
+                ));
+            }
             failure_detail = String::from(
                 "residual_norm or max_residual is a bad number (NaN or Inf)",
             );
@@ -1179,6 +1371,8 @@ pub fn solve_henyey_step(
         }
         residual_norm = rn_raw.abs();
         max_residual = mr_raw.abs();
+        model.residual_norm = residual_norm;
+        model.max_residual = max_residual;
         resid_norm_min = resid_norm_min.min(residual_norm);
         max_resid_min = max_resid_min.min(max_residual);
 
@@ -1226,36 +1420,52 @@ pub fn solve_henyey_step(
 
         if !passed_tol_tests {
             if iter >= max_tries {
-                failure_detail =
-                    format!("solver did not converge within {iter} iterations");
+                let msg = get_message(
+                    correction_norm,
+                    tol_cn,
+                    max_correction,
+                    tol_mc,
+                    residual_norm,
+                    tol_rn,
+                    max_residual,
+                    tol_mr,
+                    coeff,
+                );
+                let full_msg = format!("{} -- give up", msg.trim());
+                if model.retry_message.trim().is_empty() {
+                    model.retry_message = format!("{full_msg} in solver");
+                }
+                failure_detail = format!(
+                    "solver did not converge within {iter} iterations ({full_msg})"
+                );
                 break;
             } else if !first_iter && !model.doing_first_model_of_run {
                 if correction_norm > corr_norm_jump_limit * corr_norm_min {
-                    failure_detail = String::from("avg correction jumped");
+                    failure_detail = oops(model, "avg correction jumped");
                     break;
                 } else if residual_norm
                     > model.controls.resid_norm_jump_limit * resid_norm_min
                 {
-                    failure_detail = String::from("avg residual jumped");
+                    failure_detail = oops(model, "avg residual jumped");
                     break;
                 } else if max_correction > max_corr_jump_limit * max_corr_min {
-                    failure_detail = String::from("max correction jumped");
+                    failure_detail = oops(model, "max correction jumped");
                     break;
                 } else if max_residual
                     > model.controls.max_resid_jump_limit * max_resid_min
                 {
-                    failure_detail = String::from("max residual jumped");
+                    failure_detail = oops(model, "max residual jumped");
                     break;
                 } else if tiny_corr_cnt >= model.controls.tiny_corr_coeff_limit
                     && min_corr_coeff < 1.0
                 {
-                    failure_detail = String::from("tiny corrections");
+                    failure_detail = oops(model, "tiny corrections");
                     break;
                 }
             } else if !model.doing_first_model_of_run
                 && coeff < min_corr_coeff.min(correction_factor)
             {
-                failure_detail = String::from("coeff too small");
+                failure_detail = oops(model, "coeff too small");
                 break;
             }
         }
@@ -1269,6 +1479,29 @@ pub fn solve_henyey_step(
                 resid_norm_min = 1.0e99;
                 max_corr_min = 1.0e99;
                 max_resid_min = 1.0e99;
+            }
+        }
+
+        if model.controls.use_other_solver_monitor {
+            if let Some(monitor) = model.aux.other_solver_monitor.clone() {
+                if let Err(e) = monitor.call(
+                    model,
+                    iter,
+                    passed_tol_tests,
+                    correction_norm,
+                    mc_raw,
+                    residual_norm,
+                    max_residual,
+                ) {
+                    if !e.is_retriable() {
+                        model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                        model.xa_sub_xa_start.clear();
+                        return Err(e);
+                    }
+                    failure_detail = oops(model, "other_solver_monitor");
+                    passed_tol_tests = false;
+                    break;
+                }
             }
         }
 

@@ -1702,6 +1702,34 @@ pub(crate) fn default_other_alpha_mlt(model: &mut StarModel) {
         .fill(model.controls.mixing_length_alpha);
 }
 
+/// `default_other_momentum` (`star/other/other_momentum.f90:30-42`), the
+/// `other_momentum` routine upstream installs before `extras_controls`
+/// (`star/private/init.f90:610`) and so runs when `use_other_momentum` is set
+/// without a case hook: leaves `extra_grav` unchanged (`ierr = 0`).
+pub(crate) fn default_other_momentum(_model: &mut StarModel) {}
+
+/// Validates strictly decreasing face radii outward-to-inward
+/// (`check_rs` in `star/private/hydro_vars.f90:672-693`).
+///
+/// # Errors
+/// Sets `model.retry_message = "invalid values for r"` and returns
+/// [`StarError::ConvergenceFailure`] if any `r[k] > r[k - 1]`.
+pub fn check_rs(model: &mut StarModel) -> Result<(), StarError> {
+    let mut okay = true;
+    for k in 1..model.nz {
+        if model.r[k] > model.r[k - 1] {
+            okay = false;
+        }
+    }
+    if okay {
+        return Ok(());
+    }
+    model.retry_message = String::from("invalid values for r");
+    Err(StarError::ConvergenceFailure(String::from(
+        "invalid values for r: non-monotonic radius profile in check_rs",
+    )))
+}
+
 /// Besides `set_hydro_vars`, upstream calls `set_cgrav` from the step driver
 /// in two places: at the start of `do_step_part1` when `rotation_flag`
 /// (`star/private/evolve.f90:339-341`, before `set_vars` runs for the step)
@@ -1833,13 +1861,17 @@ pub(crate) fn set_hydro_vars_with_skips(
     }
     // Upstream calls `s% other_momentum` in `update_vars` when
     // `use_other_momentum` is set (`star/private/hydro_vars.f90:249-256`)
-    // before setting `irradiation_heat` (`:258-265`); the solver leaves both,
-    // and `set_final_vars` restores start-of-step values at its call site.
+    // before setting `irradiation_heat` (`:258-265`), with `default_other_momentum`
+    // (`star/private/init.f90:610`, `star/other/other_momentum.f90:30-42`)
+    // installed by default when no custom hook is registered; the solver
+    // leaves both, and `set_final_vars` restores start-of-step values at its
+    // call site.
     if !(skips.solver || skips.irradiation_heat) {
         if model.controls.use_other_momentum {
-            return Err(StarError::InvalidInput(String::from(
-                "use_other_momentum = .true. requires an other_momentum hook (star/private/hydro_vars.f90:249-256)",
-            )));
+            match model.aux.other_momentum.clone() {
+                Some(hook) => hook.apply(model)?,
+                None => default_other_momentum(model),
+            }
         }
         set_irradiation_heat(model);
     }

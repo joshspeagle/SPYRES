@@ -1,10 +1,10 @@
 {
- "claims": 508,
- "claims_verified": 496,
+ "claims": 516,
+ "claims_verified": 504,
  "not_counted_only_on_scope_or_precision": [
   "star/private/rsp_lina.f90::do_LINA"
  ],
- "routines_claimed": 370,
+ "routines_claimed": 378,
  "routines_exact": [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
   "atm/private/atm_irradiated.f90::eval_irradiated",
@@ -252,6 +252,14 @@
   "star/private/paquette_coeffs.f90::paquette_coefficients",
   "star/private/pre_ms_model.f90::pre_ms_f",
   "star/private/solve_omega_mix.f90::do_solve_omega_mix",
+  "star/private/solver_support.f90::check1_chem",
+  "star/private/solver_support.f90::edit_lnR",
+  "star/private/solver_support.f90::set_solver_vars",
+  "star/private/solver_support.f90::set_vars_for_solver",
+  "star/private/solver_support.f90::set_vars_for_solver::set1",
+  "star/private/star_bcyclic.f90::bcyclic_factor",
+  "star/private/star_bcyclic.f90::bcyclic_solve",
+  "star/private/star_bcyclic.f90::dense_solve1",
   "star/private/star_utils.f90::use_xh_to_set_rho_to_dm_div_dV",
   "star/private/winds.f90::do_set_mdot",
   "star/private/winds.f90::eval_rlo_wind",
