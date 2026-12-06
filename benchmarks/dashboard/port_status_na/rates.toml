@@ -1,0 +1,379 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'rates' (merged by merge_registries).
+
+[[na]]
+upstream_path = "rates/private/eval_weak.f90"
+routine = "show_stuff"
+parent = "do_eval_weaklib_reaction_info"
+first = 315
+last = 342
+category = "debug"
+reason = "Contained Fortran stdout diagnostic dump printing thermodynamic and weaklib failure state before returning ierr = -1."
+
+[[na]]
+upstream_path = "rates/private/load_ecapture.f90"
+routine = "failed"
+parent = "load_ecapture_states_list"
+first = 170
+last = 176
+category = "fortran_io"
+reason = "Contained Fortran iostat check and stdout 'failed:' print helper; replaced by RatesError Result propagation."
+
+[[na]]
+upstream_path = "rates/private/load_ecapture.f90"
+routine = "failed"
+parent = "load_ecapture_transitions_list"
+first = 340
+last = 346
+category = "fortran_io"
+reason = "Contained Fortran iostat check and stdout 'failed:' print helper; replaced by RatesError Result propagation."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "failed"
+parent = "load_weak_info_list"
+first = 142
+last = 148
+category = "fortran_io"
+reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; replaced by Result error propagation."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "alloc"
+parent = "private_load_weak_tables"
+first = 371
+last = 390
+category = "fortran_mem"
+reason = "Contained Fortran helper allocating global weak_reactions_* pointer arrays and table wrappers; replaced by Vec::with_capacity in RatesCatalog::parse_builtin."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "failed"
+parent = "private_load_weak_tables"
+first = 444
+last = 450
+category = "fortran_io"
+reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; replaced by Result error propagation."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "extend"
+parent = "load_user_weak_tables"
+first = 637
+last = 691
+category = "fortran_mem"
+reason = "Manual Fortran pointer reallocation helper copying 5 weak metadata arrays and move_alloc-growing weak_reactions_tables by +1; note appending new weak reactions in load_user_weak_tables itself is unported (#895)."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "error"
+parent = "load_user_weak_tables"
+first = 693
+last = 696
+category = "fortran_io"
+reason = "Contained helper setting ierr = -1 and closing Fortran iounit; replaced by RAII File drop and RatesError return."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "failed"
+parent = "load_user_weak_tables"
+first = 698
+last = 704
+category = "fortran_io"
+reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; replaced by Result error propagation."
+
+[[na]]
+upstream_path = "rates/private/ratelib.f90"
+routine = "show_nacre_terms"
+first = 3609
+last = 3630
+category = "fortran_io"
+reason = "Stdout-only diagnostic printing helper (write(*,1) for aa, bb, aa*bb, cc, dd, ee) with zero intent(out) parameters and zero callers across MESA 26.4.1 rates/net/chem (debug_helper category per routine_na.py)."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "alloc_reaction_ir"
+first = 242
+last = 269
+category = "fortran_mem"
+reason = "Reserves a 1-based global Fortran SoA slot via increase_num_reactions (mirrors alloc_*_handle in kap.toml); Rust allocates dynamic ReactionInfo IDs directly via ParsedNetDef::next_dynamic_id."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "free_raw_rates_records"
+first = 505
+last = 516
+category = "fortran_mem"
+reason = "Manually deallocates global raw_rates_records pointer array and T8s/f1 pointers; Rust frees RateTable1D via Drop."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "check"
+parent = "init_raw_rates_records"
+first = 585
+last = 607
+category = "debug"
+reason = "Commented-out dead internal debug routine inside init_raw_rates_records (!call check at :579) that looped set_raw_rate at logT=8; covered by Rust tests."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "failed"
+parent = "init_raw_rates_records"
+first = 610
+last = 621
+category = "stub"
+reason = "Unused nested error-checking helper inside init_raw_rates_records (has zero call sites in :519-584); Rust propagates errors via RatesError."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "error"
+parent = "init_raw_rates_records"
+first = 624
+last = 627
+category = "fortran_mem"
+reason = "Nested file-unit cleanup helper inside init_raw_rates_records (sets ierr = -1 and calls close(iounit)); Rust fs::read_to_string closes files via Drop."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "increase_num_reactions"
+first = 1133
+last = 1168
+category = "fortran_mem"
+reason = "Increments rates_reaction_id_max and manually reallocates raw_rates_records + global reaction arrays; Rust grows HashMap/Vec automatically."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "alloc_and_init_reaction_parameters"
+first = 1171
+last = 1207
+category = "fortran_mem"
+reason = "Allocates 14 module-global reaction SoA arrays and writes Fortran sentinel defaults (-1d99, 0, ''); Rust constructs typed ReactionInfo structs."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "grow_reactions_arrays"
+first = 1305
+last = 1370
+category = "fortran_mem"
+reason = "Manually allocates larger pointer arrays, copies elements, deallocates old pointers, and reallocates 15 global reaction arrays; Rust uses Vec/HashMap growth."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "free_reaction_arrays"
+first = 1373
+last = 1410
+category = "fortran_mem"
+reason = "Manually deallocates and nullifies 15 module-global reaction pointer arrays; Rust frees via Drop / OnceLock."
+
+[[na]]
+upstream_path = "rates/private/rates_support.f90"
+routine = "do_show_reaction_from_cache"
+first = 517
+last = 564
+category = "debug"
+reason = "Standalone diagnostic routine dumping T8 and rate records from a Fortran binary reaction cache file to stdout."
+
+[[na]]
+upstream_path = "rates/private/raw_rates.f90"
+routine = "rate_fcn_null"
+first = 788
+last = 794
+category = "stub"
+reason = "Unused null rate_fcn placeholder subroutine setting fr = -1 and rr = -1 with zero callers across rates/ and net/."
+
+[[na]]
+upstream_path = "rates/private/raw_rates.f90"
+routine = "failed"
+parent = "get_interp_table"
+first = 1007
+last = 1015
+category = "fortran_io"
+reason = "Contained helper checking ierr /= 0, closing iounit, and printing failure message; replaced by RatesError Result propagation."
+
+[[na]]
+upstream_path = "rates/private/reaclib_input.f90"
+routine = "failed"
+parent = "do_extract_rates"
+first = 59
+last = 67
+category = "fortran_io"
+reason = "Contained Fortran ierr /= 0 check and stdout print helper inside do_extract_rates."
+
+[[na]]
+upstream_path = "rates/private/suzuki_tables.f90"
+routine = "new_suzuki_rate_table"
+first = 87
+last = 100
+category = "fortran_mem"
+reason = "Fortran constructor allocating logTs, lYeRhos, and data(1, num_T, num_lYeRho, 12) on suzuki_rate_table; replaced by owned SuzukiTable struct literal."
+
+[[na]]
+upstream_path = "rates/private/suzuki_tables.f90"
+routine = "setup_suzuki_table"
+first = 103
+last = 108
+category = "stub"
+reason = "Empty Fortran type-bound method containing only ierr = 0; bilinear interpolation uses raw grid values directly."
+
+[[na]]
+upstream_path = "rates/private/suzuki_tables.f90"
+routine = "alloc"
+parent = "private_load_suzuki_tables"
+first = 530
+last = 541
+category = "fortran_mem"
+reason = "Contained Fortran pointer allocation helper for global suzuki_reactions_* arrays; replaced by HashMap::with_capacity in RatesCatalog::parse_builtin."
+
+[[na]]
+upstream_path = "rates/private/suzuki_tables.f90"
+routine = "failed"
+parent = "private_load_suzuki_tables"
+first = 543
+last = 549
+category = "fortran_io"
+reason = "Contained Fortran ierr /= 0 check and stdout 'failed:' print helper; replaced by Result error propagation."
+
+[[na]]
+upstream_path = "rates/private/weaklib_tables.f90"
+routine = "new_weaklib_rate_table"
+first = 50
+last = 65
+category = "fortran_mem"
+reason = "Fortran constructor allocating T9s, lYeRhos, and data(4, num_T9, num_lYeRho, 3) on weaklib_rate_table; replaced by owned WeakTable construction."
+
+[[na]]
+upstream_path = "rates/private/weaklib_tables.f90"
+routine = "deallocate_weaklib_rate_table"
+first = 498
+last = 503
+category = "fortran_mem"
+reason = "Fortran type finalizer explicitly deallocating T9s, lYeRhos, and data fields; replaced by automatic Rust Drop on WeakTable."
+
+[[na]]
+upstream_path = "rates/private/weaklib_tables.f90"
+routine = "deallocate_weaklib_rate_table_array"
+first = 505
+last = 511
+category = "fortran_mem"
+reason = "Fortran array finalizer explicitly deallocating each weaklib_rate_table element; replaced by Rust Vec<WeakTable> Drop."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "set_rates_cache_dir"
+first = 871
+last = 890
+category = "fortran_global"
+reason = "Sets module-global Fortran cache directory strings (rates_dir, rates_cache_dir, rates_temp_cache_dir) and calls mkdir; SPYRES embeds data bundles and keeps no MESA disk cache directories."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "error"
+parent = "create_skip_warnings_dict"
+first = 968
+last = 971
+category = "fortran_mem"
+reason = "Nested file-unit cleanup helper inside create_skip_warnings_dict (sets ierr = -1 and calls close(iounit)); Rust fs::read_to_string / Result closes files automatically on Drop."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "weaklib_init"
+first = 996
+last = 1003
+category = "fortran_global"
+reason = "Sets module-global weak_data_dir string and nullifies weak_reactions_dict / weak_info_list_dict Fortran pointers; SPYRES owns weak tables inside immutable RatesCatalog."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "free_weak_info"
+first = 1006
+last = 1031
+category = "fortran_mem"
+reason = "Manually deallocates global weaklib pointer arrays (weak_reactions_tables, weak_*_nuclide_*, weak_info_list_*) and integer_dicts; Rust frees via Drop / OnceLock."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "ecapture_init"
+first = 1034
+last = 1046
+category = "fortran_global"
+reason = "Nullifies 5 module-global Fortran ecapture integer_dict pointers; SPYRES stores parsed tables in EcaptureTables."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "free_ecapture_info"
+first = 1049
+last = 1069
+category = "fortran_mem"
+reason = "Manually deallocates global ecapture pointer arrays and frees 5 integer_dicts; Rust frees EcaptureTables via Drop / OnceLock."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "reaclib_init"
+first = 1072
+last = 1080
+category = "fortran_global"
+reason = "Sets module-global reaclib_dir and default jina_reaclib_filename string; SPYRES decodes precompiled REACLIB terms inside RatesCatalog."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "allocate_reaclib_data"
+first = 1083
+last = 1092
+category = "fortran_mem"
+reason = "Allocates Fortran struct-of-arrays allocatable buffers on type(reaclib_data); Rust stores owned Vec<ReaclibTerm> entries."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "free_reaclib_data"
+first = 1095
+last = 1101
+category = "fortran_mem"
+reason = "Deallocates type(reaclib_data) allocatable arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "allocate_reaction_data"
+first = 1104
+last = 1119
+category = "fortran_mem"
+reason = "Allocates Fortran pointer fields and nullifies reaction_dict/reverse_dict inside type(reaction_data); Rust uses owned Vec/HashMap."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "free_reaction_data"
+first = 1122
+last = 1134
+category = "fortran_mem"
+reason = "Manually deallocates type(reaction_data) pointer arrays and calls integer_dict_free; Rust frees via Drop."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "create_ecapture_dict_key"
+first = 1188
+last = 1192
+category = "fortran_mem"
+reason = "Joins 'lhs rhs' into a single Fortran string key for integer_dict linked-list lookup; Rust EcaptureTables::pair_data keys HashMap directly by (String, String) tuple."
+
+[[na]]
+upstream_path = "rates/public/rates_def.f90"
+routine = "create_weak_dict_key"
+first = 1195
+last = 1199
+category = "fortran_mem"
+reason = "Joins 'lhs rhs' into a single Fortran string key for integer_dict lookup; Rust RatesCatalog::weak_by_pair keys HashMap directly by (String, String) tuple."
+
+[[na]]
+upstream_path = "rates/public/rates_lib.f90"
+routine = "rates_shutdown"
+first = 153
+last = 170
+category = "fortran_mem"
+reason = "Frees module-global Fortran dicts (skip_warnings_dict, reaction_names_dict) and global pointer arrays (weak_info, ecapture_info, reaclib, reaclib_rates, reaction_arrays, raw_rates_records); SPYRES uses static OnceLock catalogs and RAII Drop."
+
+[[na]]
+upstream_path = "rates/public/rates_lib.f90"
+routine = "show_reaction_rates_from_cache"
+first = 206
+last = 211
+category = "debug"
+reason = "CLI diagnostic printing '# T8 rate' from an unformatted Fortran rate-cache binary file to stdout (do_show_reaction_from_cache); SPYRES uses in-memory RATTAB_CACHE splines without binary disk cache files."

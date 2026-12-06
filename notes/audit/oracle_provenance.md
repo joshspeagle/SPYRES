@@ -6,10 +6,10 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 
 | Measure | Value |
 | :--- | ---: |
-| Claims (test, reference, routine) | 466 |
-| Claims verified | 454 |
-| Routines claimed | 335 |
-| Routines verified exact (0 ULP) | 215 |
+| Claims (test, reference, routine) | 464 |
+| Claims verified | 452 |
+| Routines claimed | 333 |
+| Routines verified exact (0 ULP) | 213 |
 | Routines verified at print precision only | 118 |
 | Routines not counted | 2 |
 | Not counted only because of `scope` or `precision` | 1 |
@@ -212,9 +212,7 @@ Each `[[tests.oracles]]` entry of `benchmarks/dashboard/test_taxonomy.toml` is c
 | `rates/private/ratelib.f90::tfactors` | exact |
 | `rates/private/raw_rates.f90::set_raw_rate` | exact |
 | `rates/public/rates_lib.f90::eval_tfactors` | exact |
-| `rates/public/rates_lib.f90::get_mui_value` | exact |
 | `rates/public/rates_lib.f90::get_raw_rate` | exact |
-| `rates/public/rates_lib.f90::get_vs_value` | exact |
 | `rates/public/rates_lib.f90::rates_reaction_id` | exact |
 | `rates/public/rates_lib.f90::screen_pair` | exact |
 | `rates/public/rates_lib.f90::screening_option` | exact |
