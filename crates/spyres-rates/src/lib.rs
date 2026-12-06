@@ -53,7 +53,8 @@ pub mod user_tables;
 pub mod weak;
 
 pub use coulomb::{
-    coulomb_set_context, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
+    coulomb_set_context, coulomb_set_context_full, do_mui_coulomb,
+    do_vs_coulomb, eval_mui_coulomb, eval_mui_coulomb_with_derivs,
     eval_vs_coulomb, eval_vs_coulomb_with_derivs, CoulombInfo,
 };
 pub use ecapnuc::eval_ecapnuc_rate;
@@ -73,7 +74,7 @@ pub use screen::{screen_extended, screen_pair, screen_salpeter};
 pub use screen_chugunov::screen_chugunov;
 pub use tfactors::{
     compute_rev_ratio_coeff1, eval_reaclib_inverse_ratio, eval_reaclib_terms,
-    get_partition_fcn_indx, TFactors, TPART,
+    eval_reaclib_terms_with_mode, get_partition_fcn_indx, TFactors, TPART,
 };
 pub use types::{
     CoulombMuiOption, CoulombVsOption, RatesError, ReaclibTerm, ReactionInfo,
@@ -83,5 +84,7 @@ pub use types::{
 };
 pub use weak::{
     bilinear_interp_2d, eval_suzuki_one, eval_weak_reaction_pair,
-    eval_weak_reaction_with_table, eval_weaklib_one,
+    eval_weak_reaction_with_table, eval_weaklib_one, try_bilinear_interp_2d,
+    try_eval_suzuki_one, try_eval_weak_reaction_with_table,
+    try_eval_weaklib_one,
 };

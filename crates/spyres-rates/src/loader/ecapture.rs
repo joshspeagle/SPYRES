@@ -13,20 +13,20 @@ use crate::types::RatesError;
 
 const AIC_STATES_SRC: &str = include_str!("../../data/aic.states");
 const AIC_TRANSITIONS_SRC: &str = include_str!("../../data/aic.transitions");
-
-fn normalize_ecapture_iso(name: &str) -> &str {
-    match name.trim() {
-        "al-6" => "al26-1",
-        "al*6" => "al26-2",
-        other => other,
-    }
-}
+const MAX_NUM_ECAPTURE_NUCLEI: usize = 25;
+const MAX_NUM_ECAPTURE_STATES: usize = 25;
+const MAX_NUM_ECAPTURE_REACTIONS: usize = 25;
+const MAX_NUM_ECAPTURE_TRANSITIONS: usize = 25;
 
 fn collect_ecapture_tokens(src: &str) -> Vec<String> {
+    // `rates/private/load_ecapture.f90:92,241`: skip the entire line if `!`
+    // appears anywhere or if the line is blank.
     let mut tokens = Vec::new();
     for line in src.lines() {
-        let stripped = line.split('!').next().unwrap_or("");
-        for tok in stripped.split_whitespace() {
+        if line.contains('!') || line.trim().is_empty() {
+            continue;
+        }
+        for tok in line.split_whitespace() {
             tokens.push(tok.to_string());
         }
     }
@@ -79,11 +79,18 @@ impl EcaptureTables {
         states_src: &str,
         trans_src: &str,
     ) -> Result<Self, RatesError> {
+        let nuclides = NuclideCatalog::builtin_ref();
         let st_toks = collect_ecapture_tokens(states_src);
         let mut states: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut idx = 0_usize;
+        let mut num_nuclei = 0_usize;
         while idx < st_toks.len() {
-            let iso = normalize_ecapture_iso(&st_toks[idx]).to_string();
+            if num_nuclei + 1 >= MAX_NUM_ECAPTURE_NUCLEI {
+                return Err(RatesError::InvalidTableData(String::from(
+                    "failed trying to read special_weak_states_file -- too many nuclei?",
+                )));
+            }
+            let iso = st_toks[idx].clone();
             idx += 1;
             let n_tok = st_toks.get(idx).ok_or_else(|| {
                 RatesError::InvalidTableData(format!(
@@ -96,6 +103,17 @@ impl EcaptureTables {
                     "invalid state count '{n_tok}' for '{iso}'"
                 ))
             })?;
+            if nstates > MAX_NUM_ECAPTURE_STATES {
+                return Err(RatesError::InvalidTableData(format!(
+                    "ecapture: too many states ({nstates} > {MAX_NUM_ECAPTURE_STATES}) for '{iso}'"
+                )));
+            }
+            if nuclides.get_nuclide_index(&iso).is_none() {
+                return Err(RatesError::InvalidTableData(format!(
+                    "ecapture FATAL ERROR: unknown nuclide {iso}"
+                )));
+            }
+            num_nuclei += 1;
             let mut levels = Vec::with_capacity(nstates);
             for k in 0..nstates {
                 let e_tok = st_toks.get(idx).ok_or_else(|| {
@@ -117,21 +135,33 @@ impl EcaptureTables {
             }
             states.insert(iso, levels);
         }
+        if num_nuclei == 0 {
+            return Err(RatesError::InvalidTableData(String::from(
+                "failed trying to read special_weak_states_file -- no nuclei?",
+            )));
+        }
 
         let tr_toks = collect_ecapture_tokens(trans_src);
         let mut trans: HashMap<(String, String), Vec<(usize, usize, f64)>> =
             HashMap::new();
         let mut tidx = 0_usize;
+        let mut num_reactions = 0_usize;
+        let mut total_transitions = 0_usize;
         while tidx < tr_toks.len() {
-            let lhs = normalize_ecapture_iso(&tr_toks[tidx]).to_string();
+            if num_reactions + 1 >= MAX_NUM_ECAPTURE_REACTIONS {
+                return Err(RatesError::InvalidTableData(String::from(
+                    "failed trying to read special_weak_transitions_file -- too many reactions?",
+                )));
+            }
+            let lhs = tr_toks[tidx].clone();
             let rhs = tr_toks
                 .get(tidx + 1)
                 .ok_or_else(|| {
                     RatesError::InvalidTableData(format!(
                         "missing rhs isotope after '{lhs}'"
                     ))
-                })
-                .map(|s| normalize_ecapture_iso(s).to_string())?;
+                })?
+                .clone();
             let n_tok = tr_toks.get(tidx + 2).ok_or_else(|| {
                 RatesError::InvalidTableData(format!(
                     "missing transition count for '{lhs}->{rhs}'"
@@ -143,6 +173,25 @@ impl EcaptureTables {
                     "invalid transition count '{n_tok}' for '{lhs}->{rhs}'"
                 ))
             })?;
+            if nuclides.get_nuclide_index(&lhs).is_none() {
+                return Err(RatesError::InvalidTableData(format!(
+                    "ecapture FATAL ERROR: unknown nuclide {lhs}"
+                )));
+            }
+            if nuclides.get_nuclide_index(&rhs).is_none() {
+                return Err(RatesError::InvalidTableData(format!(
+                    "ecapture FATAL ERROR: unknown nuclide {rhs}"
+                )));
+            }
+            if total_transitions + ntrans
+                > MAX_NUM_ECAPTURE_REACTIONS * MAX_NUM_ECAPTURE_TRANSITIONS
+            {
+                return Err(RatesError::InvalidTableData(format!(
+                    "ecapture: too many transitions for '{lhs}->{rhs}'"
+                )));
+            }
+            num_reactions += 1;
+            total_transitions += ntrans;
             let lhs_n = states.get(&lhs).map_or(0, Vec::len);
             let rhs_n = states.get(&rhs).map_or(0, Vec::len);
             let mut items = Vec::with_capacity(ntrans);
@@ -191,6 +240,12 @@ impl EcaptureTables {
             trans.insert((lhs, rhs), items);
         }
 
+        if num_reactions == 0 {
+            return Err(RatesError::InvalidTableData(String::from(
+                "failed trying to read special_weak_transitions_file -- no reactions?",
+            )));
+        }
+
         Ok(Self { states, trans })
     }
 
@@ -236,25 +291,7 @@ impl EcaptureTables {
         states_path: impl AsRef<Path>,
         trans_path: impl AsRef<Path>,
     ) -> Result<Self, RatesError> {
-        let tables = Self::from_files(states_path, trans_path)?;
-        if tables.states.is_empty() {
-            return Err(RatesError::InvalidTableData(String::from(
-                "failed trying to read special_weak_states_file -- no nuclei?",
-            )));
-        }
-        let nuclides = NuclideCatalog::builtin_ref();
-        let names = tables
-            .states
-            .keys()
-            .chain(tables.trans.keys().flat_map(|(l, r)| [l, r]));
-        for name in names {
-            if nuclides.get_nuclide_index(name).is_none() {
-                return Err(RatesError::InvalidTableData(format!(
-                    "ecapture FATAL ERROR: unknown nuclide {name}"
-                )));
-            }
-        }
-        Ok(tables)
+        Self::from_files(states_path, trans_path)
     }
 
     /// Returns the `(Si, Sf, logft)` transitions for `lhs -> rhs`, or `None`
@@ -267,10 +304,7 @@ impl EcaptureTables {
         lhs: &str,
         rhs: &str,
     ) -> Option<&[(usize, usize, f64)]> {
-        let key = (
-            normalize_ecapture_iso(lhs).to_string(),
-            normalize_ecapture_iso(rhs).to_string(),
-        );
+        let key = (lhs.trim().to_string(), rhs.trim().to_string());
         self.trans.get(&key).map(Vec::as_slice)
     }
 
@@ -279,9 +313,7 @@ impl EcaptureTables {
     /// `rates/private/eval_ecapture.f90:184-205`).
     #[must_use]
     pub fn lookup_states(&self, iso: &str) -> Option<&[(f64, f64)]> {
-        self.states
-            .get(normalize_ecapture_iso(iso))
-            .map(Vec::as_slice)
+        self.states.get(iso.trim()).map(Vec::as_slice)
     }
 
     /// Returns all parsed nuclear level tables keyed by nuclide name.
@@ -320,8 +352,8 @@ impl EcaptureTables {
         ),
         RatesError,
     > {
-        let l_key = normalize_ecapture_iso(lhs).to_string();
-        let r_key = normalize_ecapture_iso(rhs).to_string();
+        let l_key = lhs.trim().to_string();
+        let r_key = rhs.trim().to_string();
         let key = (l_key.clone(), r_key.clone());
         let Some(trans) = self.trans.get(&key) else {
             return Err(RatesError::UnknownWeakPair(key.0, key.1));

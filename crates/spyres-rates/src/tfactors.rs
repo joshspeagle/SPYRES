@@ -9,7 +9,7 @@ use spyres_const::{
     TWO_THIRDS,
 };
 
-use crate::types::{ReaclibTerm, MAX_LN_LAMBDA};
+use crate::types::{mesa_max, ReaclibTerm, MAX_LN_LAMBDA};
 
 pub use spyres_chem::{get_partition_fcn_indx, T_PART as TPART};
 
@@ -149,8 +149,8 @@ impl TFactors {
     #[must_use]
     pub fn from_log_t(log_t_in: f64, temp_in: f64) -> Self {
         // `rates/private/ratelib.f90:3521-3606` (`tfactors`)
-        let log_t = log_t_in.max(0.0);
-        let temp = temp_in.max(1.0);
+        let log_t = mesa_max(log_t_in, 0.0);
+        let temp = mesa_max(temp_in, 1.0);
         let ln_t = log_t * LN10;
         let ln_t9 = (log_t - 9.0) * LN10;
         let t9 = temp * 1.0e-9;
@@ -299,20 +299,25 @@ impl TFactors {
     /// Initializes [`TFactors`] directly from temperature $T$ ($\mathrm{K}$).
     #[must_use]
     pub fn from_temp(temp_in: f64) -> Self {
-        let temp = temp_in.max(1.0);
+        let temp = mesa_max(temp_in, 1.0);
         Self::from_log_t(spyres_math::log10(temp), temp)
     }
 }
 
 /// Evaluates a slice of [`ReaclibTerm`]s at temperature
-/// $T_9 = T / 10^9\,\mathrm{K}$, returning
+/// $T_9 = T / 10^9\,\mathrm{K}$ matching `reaction_rates`
+/// (`rates/private/reaclib_eval.f90:34-222`), returning
 /// `(lambda, dlambda_dlnT, rlambda, drlambda_dlnT)`.
+///
+/// When `forward_only` is `true`, reverse detailed-balance evaluation is skipped
+/// and `(rlambda, drlambda_dlnT)` are returned as `(0.0, 0.0)`.
 #[must_use]
-pub fn eval_reaclib_terms(
+pub fn eval_reaclib_terms_with_mode(
     terms: &[ReaclibTerm],
     t9: f64,
     reaclib_min_t9: f64,
     check_e_flag: bool,
+    forward_only: bool,
 ) -> (f64, f64, f64, f64) {
     // `rates/private/reaclib_eval.f90:86-222`
     const LAM_MAX: f64 = 1.0e99;
@@ -386,7 +391,7 @@ pub fn eval_reaclib_terms(
         lam_sum += lam;
         dlam_sum += dlam;
 
-        if term.rflag == b'w' || term.rflag == b'e' || term.inv_part[0] == 0.0 {
+        if forward_only || term.rflag == b'w' || term.rflag == b'e' {
             continue;
         }
 
@@ -410,7 +415,7 @@ pub fn eval_reaclib_terms(
             ln_l + term.inv_c1 + term.inv_c2 * t9inv + 1.5 * inv_exp * ln_t9;
         let (fac1, dfac1_dln_t) = if ln1_inv < MAX_LN_LAMBDA {
             let f1 = spyres_math::exp(ln1_inv);
-            let dln1 = dlam / lam.max(1.0e-99)
+            let dln1 = dlam / mesa_max(1.0e-99, lam)
                 + term.inv_c2 * dt9i_dln_t
                 + 1.5 * inv_exp;
             (f1, dln1 * f1)
@@ -429,6 +434,19 @@ pub fn eval_reaclib_terms(
     }
 
     (lam_sum, dlam_sum, rlam_sum, drlam_sum)
+}
+
+/// Evaluates a slice of [`ReaclibTerm`]s at temperature
+/// $T_9 = T / 10^9\,\mathrm{K}$ with both forward and reverse rates, returning
+/// `(lambda, dlambda_dlnT, rlambda, drlambda_dlnT)`.
+#[must_use]
+pub fn eval_reaclib_terms(
+    terms: &[ReaclibTerm],
+    t9: f64,
+    reaclib_min_t9: f64,
+    check_e_flag: bool,
+) -> (f64, f64, f64, f64) {
+    eval_reaclib_terms_with_mode(terms, t9, reaclib_min_t9, check_e_flag, false)
 }
 
 /// Evaluates the detailed-balance reverse-to-forward multiplier
@@ -450,14 +468,10 @@ pub fn eval_reaclib_inverse_ratio(term: &ReaclibTerm, t9: f64) -> f64 {
         let m = indx - 1;
         let p0 = term.inv_part[m];
         let p1 = term.inv_part[m + 1];
-        if p0 > 0.0 && p1 > 0.0 {
-            let dt = TPART[m + 1] - TPART[m];
-            let tfac = (t9 - TPART[m]) / dt;
-            let a = p1 / p0;
-            p0 * spyres_math::pow(a, tfac)
-        } else {
-            1.0
-        }
+        let dt = TPART[m + 1] - TPART[m];
+        let tfac = (t9 - TPART[m]) / dt;
+        let a = p1 / p0;
+        p0 * spyres_math::pow(a, tfac)
     };
 
     let ln_t9 = spyres_math::log(t9);
@@ -472,10 +486,41 @@ pub fn eval_reaclib_inverse_ratio(term: &ReaclibTerm, t9: f64) -> f64 {
     fac1 * qratio
 }
 
+#[inline]
+pub(crate) fn compute_rev_ratio_c1_with_fac(
+    m_in: f64,
+    g_in: f64,
+    m_out: f64,
+    g_out: f64,
+    inv_exp: i32,
+    fac: f64,
+    strict: bool,
+) -> f64 {
+    let tmp = m_in / m_out;
+    let (pow_fn, powi_fn, log_fn): (
+        fn(f64, f64) -> f64,
+        fn(f64, i32) -> f64,
+        fn(f64) -> f64,
+    ) = if strict {
+        (
+            spyres_math::pow_strict,
+            spyres_math::powi_strict,
+            spyres_math::log_strict,
+        )
+    } else {
+        (spyres_math::pow, spyres_math::powi, spyres_math::log)
+    };
+    let mut c1 = pow_fn(tmp, 1.5) * (g_in / g_out);
+    if inv_exp != 0 {
+        c1 *= powi_fn(fac, inv_exp);
+    }
+    log_fn(c1)
+}
+
 /// Computes the detailed-balance first reverse coefficient
 /// `inverse_coefficients(1)` from nuclear masses `w` (`AMU`) and ground-state
-/// spins `spin` (`rates/private/reaclib_support.f90:217-257` and
-/// `rates/test/src/test_rates.f90:305-378`).
+/// spins `spin` matching runtime `compute_rev_ratio`
+/// (`rates/private/reaclib_support.f90:217-257`).
 #[must_use]
 pub fn compute_rev_ratio_coeff1(
     w_in: &[f64],
@@ -490,12 +535,7 @@ pub fn compute_rev_ratio_coeff1(
     let g_out: f64 = spin_out.iter().map(|&s| 2.0 * s + 1.0).product();
     let m_in: f64 = w_in.iter().copied().product();
     let m_out: f64 = w_out.iter().copied().product();
-    let tmp = m_in / m_out;
-    let mut log_c1 =
-        spyres_math::log(spyres_math::pow(tmp, 1.5) * (g_in / g_out));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let inv_exp = (w_in.len() as i32) - (w_out.len() as i32);
-    if inv_exp != 0 {
-        log_c1 += f64::from(inv_exp) * spyres_math::log(fac);
-    }
-    log_c1
+    compute_rev_ratio_c1_with_fac(m_in, g_in, m_out, g_out, inv_exp, fac, false)
 }
