@@ -327,7 +327,7 @@
       "mirror_current": 25,
       "mirror_stale": 18,
       "python_only": 3,
-      "rust_only": 710,
+      "rust_only": 711,
       "xfail_295": 8
     },
     {
@@ -367,7 +367,7 @@
     "mirror_current": 448,
     "mirror_stale": 199,
     "python_only": 44,
-    "rust_only": 1599,
+    "rust_only": 1600,
     "xfail_295": 21
   },
   "oldest_mirror_stale": [
@@ -27308,8 +27308,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 648,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:648",
+      "rust_line": 647,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:647",
       "item_kind": "fn",
       "rust_name": "star_evolve_step_part2",
       "state": "rust-only"
@@ -27318,8 +27318,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 882,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:882",
+      "rust_line": 881,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:881",
       "item_kind": "fn",
       "rust_name": "star_pick_next_timestep_after_step",
       "state": "rust-only"
@@ -27328,8 +27328,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 943,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:943",
+      "rust_line": 942,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:942",
       "item_kind": "fn",
       "rust_name": "star_finalize_terminated_step",
       "state": "rust-only"
@@ -27338,8 +27338,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 2471,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2471",
+      "rust_line": 2470,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2470",
       "item_kind": "fn",
       "rust_name": "do_step_part1_set_qs_m_and_dm",
       "state": "rust-only"
@@ -27348,8 +27348,8 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 2491,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2491",
+      "rust_line": 2490,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2490",
       "item_kind": "fn",
       "rust_name": "restore_prev_mesh_dq_on_retry",
       "state": "rust-only"
@@ -27358,10 +27358,20 @@
       "group": "star",
       "crate": "spyres-star",
       "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
-      "rust_line": 2516,
-      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2516",
+      "rust_line": 2515,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2515",
       "item_kind": "fn",
       "rust_name": "do_step_part1_rotation",
+      "state": "rust-only"
+    },
+    {
+      "group": "star",
+      "crate": "spyres-star",
+      "rust_path": "crates/spyres-star/src/evolve/evolve.rs",
+      "rust_line": 2850,
+      "rust_path_line": "crates/spyres-star/src/evolve/evolve.rs:2850",
+      "item_kind": "fn",
+      "rust_name": "set_age",
       "state": "rust-only"
     },
     {
