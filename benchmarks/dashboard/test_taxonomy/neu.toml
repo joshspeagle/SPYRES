@@ -24,6 +24,22 @@ module = "neu"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-neu/tests/neu/neu_get_oracle.rs"
+language = "rust"
+module = "neu"
+kind = "oracle"
+provenance = "MESA 26.4.1 neu_get cutoff and validation IEEE-754 hex oracles (benchmarks/fortran_mesa/neu_get_oracles/, libneu.a driver, #1153)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/neu_get_oracles/mesa_26_4_1_neu_get.hex"
+recipe = "benchmarks/fortran_mesa/neu_get_oracles/Makefile"
+precision = "exact"
+routines = [
+  "neu/private/mod_neu.f90::neutrinos",
+  "neu/public/neu_lib.f90::neu_get",
+]
+
+[[tests]]
 path = "crates/spyres-neu/tests/neu/neu_core.rs"
 language = "rust"
 module = "neu"
