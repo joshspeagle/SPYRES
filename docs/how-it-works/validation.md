@@ -43,4 +43,4 @@ spyres harness table --check
 spyres diff mod reference.mod candidate.mod
 ```
 
-Automated CI additionally runs `known_gaps_gate`, `module_hex_gate`, and `diff_mesa_defaults.py --check --enforce` on every change. See [Troubleshooting](../guides/troubleshooting.md) for matching solver step dumps (`mesa-stepdumps-v2`) to specific divergence mechanisms.
+Automated CI additionally runs `known_gaps_gate`, `module_hex_gate`, and `diff_mesa_defaults.py --check --enforce` on every change. See [Troubleshooting](../guides/troubleshooting.md) for matching solver step dumps (`mesa-stepdumps-v3`) to specific divergence mechanisms.

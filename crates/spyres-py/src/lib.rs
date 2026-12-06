@@ -55,6 +55,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, Thread};
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 const STATE_IDLE: u8 = 0;
@@ -155,22 +156,59 @@ pub(crate) fn eval_batch_2d<'py, const W: usize, F>(
 where
     F: Fn(usize) -> [f64; W] + Send + Sync + 'static,
 {
+    try_eval_batch_2d(py, nz, parallel, min_par, move |k| {
+        Ok::<_, std::convert::Infallible>(eval_zone(k))
+    })
+}
+
+fn try_eval_range<const W: usize, E, F>(
+    rows: &mut [[f64; W]],
+    start: usize,
+    eval_zone: &F,
+) -> Option<String>
+where
+    E: std::fmt::Display,
+    F: Fn(usize) -> Result<[f64; W], E>,
+{
+    for (offset, dst) in rows.iter_mut().enumerate() {
+        match eval_zone(start + offset) {
+            Ok(row) => *dst = row,
+            Err(err) => return Some(err.to_string()),
+        }
+    }
+    None
+}
+
+/// Evaluates fallible `eval_zone(k)` across `nz` zones into a `(nz, W)` `f64`
+/// array, propagating the first error as [`PyValueError`].
+///
+/// Dispatches across the persistent 4-thread adaptive spin-then-park worker
+/// team when `parallel == true` and `nz >= min_par`, and executes sequentially
+/// otherwise.
+pub(crate) fn try_eval_batch_2d<'py, const W: usize, E, F>(
+    py: Python<'py>,
+    nz: usize,
+    parallel: bool,
+    min_par: usize,
+    eval_zone: F,
+) -> PyResult<Bound<'py, PyArray2<f64>>>
+where
+    E: std::fmt::Display + Send + 'static,
+    F: Fn(usize) -> Result<[f64; W], E> + Send + Sync + 'static,
+{
     let mut out = vec![0.0_f64; nz * W];
     let (rows, _) = out.as_chunks_mut::<W>();
-    if parallel && nz >= min_par {
+    let batch_err = if parallel && nz >= min_par {
         let eval_arc = Arc::new(eval_zone);
         let slots = worker_slots();
         py.detach(|| {
             let Ok(_guard) = team_dispatch_lock().try_lock() else {
-                for (k, dst) in rows.iter_mut().enumerate() {
-                    *dst = eval_arc(k);
-                }
-                return;
+                return try_eval_range(rows, 0, eval_arc.as_ref());
             };
             let chunk_z = nz.div_ceil(4).max(1);
             let done = Arc::new(AtomicUsize::new(0));
-            let mut results: [Option<Arc<Mutex<Vec<[f64; W]>>>>; 3] =
-                [None, None, None];
+            let mut results: [Option<Arc<Mutex<Result<Vec<[f64; W]>, String>>>>;
+                3] = [None, None, None];
             let mut active = 0_usize;
             for (w, slot_ref) in slots.iter().enumerate() {
                 let z0 = (w + 1) * chunk_z;
@@ -178,16 +216,18 @@ where
                     break;
                 }
                 let z1 = (z0 + chunk_z).min(nz);
-                let res_buf = Arc::new(Mutex::new(Vec::new()));
+                let res_buf = Arc::new(Mutex::new(Ok(Vec::new())));
                 results[w] = Some(Arc::clone(&res_buf));
                 let eval_w = Arc::clone(&eval_arc);
                 let done_w = Arc::clone(&done);
                 *slot_ref.task.lock().unwrap() = Some(Box::new(move || {
-                    let mut local = Vec::with_capacity(z1 - z0);
-                    for k in z0..z1 {
-                        local.push(eval_w(k));
-                    }
-                    *res_buf.lock().unwrap() = local;
+                    let mut local = vec![[0.0_f64; W]; z1 - z0];
+                    let chunk_res =
+                        match try_eval_range(&mut local, z0, eval_w.as_ref()) {
+                            Some(err) => Err(err),
+                            None => Ok(local),
+                        };
+                    *res_buf.lock().unwrap() = chunk_res;
                     done_w.fetch_add(1, Ordering::Release);
                 }));
                 if slot_ref.state.swap(STATE_READY, Ordering::AcqRel)
@@ -200,24 +240,32 @@ where
                 active += 1;
             }
             let z0_end = chunk_z.min(nz);
-            for (k, dst) in rows[..z0_end].iter_mut().enumerate() {
-                *dst = eval_arc(k);
-            }
+            let main_err =
+                try_eval_range(&mut rows[..z0_end], 0, eval_arc.as_ref());
             while done.load(Ordering::Acquire) < active {
                 std::hint::spin_loop();
+            }
+            if main_err.is_some() {
+                return main_err;
             }
             for (w, res_opt) in results.into_iter().enumerate() {
                 if let Some(res_arc) = res_opt {
                     let z0 = (w + 1) * chunk_z;
-                    let local = res_arc.lock().unwrap();
-                    rows[z0..z0 + local.len()].copy_from_slice(&local);
+                    match &*res_arc.lock().unwrap() {
+                        Ok(local) => {
+                            rows[z0..z0 + local.len()].copy_from_slice(local);
+                        }
+                        Err(err) => return Some(err.clone()),
+                    }
                 }
             }
-        });
+            None
+        })
     } else {
-        for (k, dst) in rows.iter_mut().enumerate() {
-            *dst = eval_zone(k);
-        }
+        try_eval_range(rows, 0, &eval_zone)
+    };
+    if let Some(msg) = batch_err {
+        return Err(PyValueError::new_err(msg));
     }
     PyArray1::from_vec(py, out).reshape([nz, W])
 }

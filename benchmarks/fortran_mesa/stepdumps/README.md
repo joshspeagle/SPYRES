@@ -51,6 +51,7 @@ the case. These options place a longer or later window.
 | Option | Environment variable of the patch | Meaning |
 | :--- | :--- | :--- |
 | `--steps N` | `SPYRES_STEPDUMP_STEPS` | Distinct consecutive model numbers dumped per star. |
+| (from inlists) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1`..`16`, default `1` when unset; invalid values error; `2` when a binary case sets `evolve_both_stars = .true.`, or `num_stars` for a `star` case with `inlist_multi_stars_job` such as `star/twin_studies`). `DONE` and `SPYRES_STEPDUMP_STOP` wait until every expected star `1..N` has dumped `SPYRES_STEPDUMP_STEPS` models. |
 | `--first-model F` | `SPYRES_STEPDUMP_FIRST` | The window opens when the model number crosses `F`; models below `F` are never written. |
 | `--occurrence K` | `SPYRES_STEPDUMP_OCCURRENCE` | The window opens at the K-th crossing of `F` (default 1). |
 | `--stage S` | `SPYRES_STEPDUMP_STAGE` | Dump only the S-th process of the case that calls the solver (default every process). |
@@ -115,8 +116,9 @@ models below `F`.
 
 `--keep-running` leaves the process running after the window, for a run whose
 later output is wanted next to the dump (histories, terminal output in the
-case's scratch copy). The `DONE` record is written once either way, when the
-first star dumps its last model.
+case's scratch copy). The `DONE` record is written once either way, when every
+expected star has dumped its last model (default star 1; both stars 1 and 2 for
+two-star binaries with `evolve_both_stars = .true.`).
 
 A window that ends on the last model of its stage never meets a later model,
 so the patch cannot write `DONE` there. With `--stage` (and no
@@ -127,8 +129,9 @@ stages. A stage that ends before the window opens gets no `DONE`.
 
 ## What is recorded
 
-The `#` header carries `steps_per_star`, `first_model`, `occurrence` and
-`stage` (`all` when every process is dumped), so a dump says which window it
+The `#` header carries `steps_per_star`, `expected_stars`, `first_model`,
+`occurrence` and `stage` (`all` when every process is dumped), so a dump says
+which window it
 is. Records are documented in `stepdump_patch.py`. A dump is written complete;
 the comparison tolerates record types it does not know (diagnostic records
 from a locally patched solver, for example): it skips them, counts them per
@@ -260,13 +263,18 @@ window selectors as the MESA patch, through `spyres trace --compare`:
 | `spyres trace` option | Environment variable | Meaning |
 | :--- | :--- | :--- |
 | (from the dump) | `SPYRES_STEPDUMP_STEPS` | Models dumped per star. |
+| (from the dump / case) | `SPYRES_STEPDUMP_NSTARS` | Expected stars (`1..16`, validated from `# expected_stars:` against case inlists, else inferred for legacy `v2` dumps from first-`RUN` star IDs and case inlists). |
 | (from the dump) | `SPYRES_STEPDUMP_FIRST` | First model of the window. |
 | `--occurrence K` | `SPYRES_STEPDUMP_OCCURRENCE` | The window opens at the K-th crossing of the first model (the same rule as the MESA patch: a rise to it, or a restart that lands at or above it). |
 | `--stage S` | `SPYRES_STEPDUMP_STAGE` | Dump only the S-th stage that reaches the solver. Earlier stages run without dumping and uncapped; the run stops after the window. |
 
-Without the options, `trace --compare` takes the stage and occurrence from
-the MESA dump's `# stage:` and `# occurrence:` header lines, so a window
-dump compares against the run that matches it. The SPYRES dump records the
+Without the options, `trace --compare` takes the stage, occurrence, and
+expected star count from the MESA dump's `# stage:`, `# occurrence:`, and
+`# expected_stars:` header lines, validating `# expected_stars:` against the
+case's inlists (and falling back to first-`RUN` star IDs plus case inlists
+only for legacy `v2` dumps lacking `# expected_stars:`, including multi-star
+cases in one `RUN` section such as `star/twin_studies`), so a window dump
+compares against the run that matches it. The SPYRES dump records the
 same header lines, plus `# restarts: recorded` and a `RESTART id model
 previous` record at every drop of a star's model number in the dumped stage
 (written whether or not the window is open; the comparison skips it). A stage is one `./rn` inlist stage that reaches the solver,

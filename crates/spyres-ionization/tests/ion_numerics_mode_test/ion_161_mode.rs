@@ -91,28 +91,34 @@ fn test_ion_z36th_constant_and_eval_input_validation() {
         eval_ionization(0.02, 0.7, Some(1.0e-5), None, Some(-10.0), None),
         Err(IonError::InvalidInput { .. })
     ));
-    assert!(matches!(
-        eval_ionization(
-            0.02,
-            0.7,
-            Some(1.0e-5),
-            Some(f64::NAN),
-            Some(1.0e4),
-            Some(4.0)
-        ),
-        Err(IonError::InvalidInput { .. })
-    ));
-    assert!(matches!(
-        eval_ionization(
-            0.02,
-            0.7,
-            Some(1.0e-5),
-            Some(-5.0),
-            Some(1.0e4),
-            Some(f64::INFINITY)
-        ),
-        Err(IonError::InvalidInput { .. })
-    ));
+    // Upstream `Get_ion_Results` (`ion_tables_eval.f90:92-126`, verified in
+    // `ion_tables_eval.o:0x13d0..0x15fe`) skips non-finite checks on `log10Rho` /
+    // `log10T` whenever positive finite `Rho` / `T` are passed, passing the
+    // raw `log10Rho` / `log10T` bits through to `Locate_logQ` / `Locate_logT`
+    // (`RES_OUT empty_unused_lrho_qnan`, `RES_OUT empty_unused_both_inf`). (#146)
+    let unused_qnan = eval_ionization(
+        0.02,
+        0.7,
+        Some(1.0e-5),
+        Some(f64::NAN),
+        Some(1.0e4),
+        Some(4.0),
+    )
+    .expect("positive finite Rho/T allows unused non-finite log10_rho");
+    assert_eq!(unused_qnan[0].to_bits(), 0xBFF3_3333_3333_3337);
+    assert_eq!(unused_qnan[27].to_bits(), 0x3E7D_5B09_81F1_8A7F);
+
+    let unused_inf = eval_ionization(
+        0.02,
+        0.7,
+        Some(1.0e-5),
+        Some(f64::INFINITY),
+        Some(1.0e4),
+        Some(f64::NEG_INFINITY),
+    )
+    .expect("positive finite Rho/T allows unused infinite log10_rho/log10_t");
+    assert_eq!(unused_inf[0].to_bits(), 0xC020_4F9D_B22D_0E56);
+    assert_eq!(unused_inf[27].to_bits(), 0x3FEF_FFFF_FFFF_FFFF);
 }
 
 #[test]
@@ -258,7 +264,9 @@ fn test_ion_table_dual_order1_jacobian_matches_finite_differences() {
             let xd = DualOrder1::<4>::independent(x, 1);
             let lrd = DualOrder1::<4>::independent(lrho, 2);
             let ltd = DualOrder1::<4>::independent(lt, 3);
-            let dual_out = grid.eval_generic(zd, xd, lrd, ltd);
+            let dual_out = grid
+                .eval_generic(zd, xd, lrd, ltd)
+                .expect("valid dual eval_generic");
 
             let base = grid
                 .eval(z, x, None, Some(lrho), None, Some(lt))

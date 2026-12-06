@@ -5,6 +5,8 @@
 use spyres_ionization::eval_charge_of_fe56_in_he4;
 use spyres_math::{with_numerics_mode, NumericsMode};
 
+mod mesa_26_4_1_oracles;
+
 #[test]
 fn test_fe56_he4_strict_bit_exact_hex() {
     let cases: [(f64, f64, u64); 3] = [
