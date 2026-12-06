@@ -988,7 +988,7 @@ fn test_q1_q4_eoslib_rad_and_gamma_helpers_match_mesa_0ulp() {
 }
 
 #[test]
-fn test_q4_components_pt_args_and_ideal_alfa_match_mesa_0ulp() {
+fn test_q4_components_match_mesa_0ulp() {
     let ht = HelmTable::builtin().expect("builtin HELM table");
     let cat = spyres_chem::NuclideCatalog::builtin_ref();
     let chem_id = [
@@ -1075,7 +1075,11 @@ fn test_q4_components_pt_args_and_ideal_alfa_match_mesa_0ulp() {
     )
     .expect("test_one_eosdt_component");
     assert_eq!(out_direct.res[I_FRAC_IDEAL], 1.0);
+    let _ = (NUM_EOS_BASIC_RESULTS, NUM_HELM_RESULTS);
+}
 
+#[test]
+fn test_q4_pt_args_and_ideal_alfa_match_mesa_0ulp() {
     let (p1, lp1, t1, _) =
         get_pt_args(Some(1.0e12), None, None, Some(6.0)).expect("pgas_logt");
     let (_, h_pa1) = rec_row("PT_ARGS", "pgas_logt", "p_lp_t");
@@ -1095,6 +1099,4 @@ fn test_q4_components_pt_args_and_ideal_alfa_match_mesa_0ulp() {
         assert_eq!(rec_row("IDEAL_ALFA", cid, "alfa").0, -3);
     }
     assert!(get_ideal_alfa(0.0, 5.0, 0.02, 1.3, 1.1).is_err());
-
-    let _ = (NUM_EOS_BASIC_RESULTS, NUM_HELM_RESULTS);
 }
