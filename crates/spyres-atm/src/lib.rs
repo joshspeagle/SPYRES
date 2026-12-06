@@ -78,9 +78,10 @@ pub use utils::{
 ///
 /// - `'fixed'` (`atm_support.f90:280-291`): calls [`eval_t_tau_uniform`] with
 ///   `max_iters = 0` and `pextra_factor`, returning `kap = kap_guess`.
-/// - `'iterated'` (`atm_support.f90:292-315`): requires `max_iters > 0` and
-///   calls [`eval_t_tau_uniform`] with `pextra_factor`, 0.5-underrelaxed fixed-point
-///   opacity iteration, and implicit $(\chi_\rho, \chi_T, \kappa_\rho, \kappa_T)$
+/// - `'iterated'` (`atm_support.f90:292-315`): calls [`eval_t_tau_uniform`]
+///   with `max_iters`, `pextra_factor`, 0.5-underrelaxed fixed-point opacity
+///   iteration (when `max_iters > 0`, or direct `kap_guess` evaluation when
+///   `max_iters == 0`), and implicit $(\chi_\rho, \chi_T, \kappa_\rho, \kappa_T)$
 ///   partial derivative correction, returning converged `kap`.
 /// - `'varying'` (`atm_support.f90:316-335`): calls [`eval_t_tau_varying`] via
 ///   inward `dopri5` integration and central finite differencing in $\ln T_{\mathrm{eff}}$,
@@ -88,8 +89,7 @@ pub use utils::{
 ///
 /// # Errors
 /// Returns [`AtmError`] on non-positive $(L, R, M)$, unknown `t_tau_relation` or
-/// `t_tau_opacity` strings, `max_iters == 0` when `'iterated'` is requested,
-/// callback failure, or non-convergence.
+/// `t_tau_opacity` strings, callback failure, or non-convergence.
 pub fn eval_t_tau_atm<E, K>(
     tau_surf: f64,
     l: f64,
@@ -116,18 +116,10 @@ where
         &AtmEosCallbackResult,
     ) -> Result<AtmKapCallbackResult, AtmError>,
 {
-    if !l.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-    {
+    if l < 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "eval_t_tau_atm",
-            detail: format!(
-                "require finite L, R, M > 0, got L={l}, R={r}, M={m}"
-            ),
+            detail: format!("require L >= 0, got L={l}"),
         });
     }
     let t_tau_id = get_t_tau_id(t_tau_relation)?;
@@ -149,32 +141,22 @@ where
             skip_partials,
             teff,
         ),
-        AtmTTauOpacity::Iterated => {
-            if max_iters == 0 {
-                return Err(AtmError::InvalidArgument {
-                    context: "eval_t_tau_atm",
-                    detail:
-                        "atm_T_tau_opacity = 'iterated' requires max_iters > 0"
-                            .to_string(),
-                });
-            }
-            eval_t_tau_uniform(
-                tau_surf,
-                l,
-                r,
-                m,
-                cgrav,
-                kap_guess,
-                pextra_factor,
-                t_tau_id,
-                eos_proc,
-                kap_proc,
-                errtol,
-                max_iters,
-                skip_partials,
-                teff,
-            )
-        }
+        AtmTTauOpacity::Iterated => eval_t_tau_uniform(
+            tau_surf,
+            l,
+            r,
+            m,
+            cgrav,
+            kap_guess,
+            pextra_factor,
+            t_tau_id,
+            eos_proc,
+            kap_proc,
+            errtol,
+            max_iters,
+            skip_partials,
+            teff,
+        ),
         AtmTTauOpacity::Varying => {
             let mut out = eval_t_tau_varying(
                 tau_surf,
@@ -246,18 +228,10 @@ where
             ),
         });
     }
-    if !l.is_finite()
-        || !r.is_finite()
-        || !m.is_finite()
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-    {
+    if l < 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "eval_table_atm",
-            detail: format!(
-                "require finite L, R, M > 0, got L={l}, R={r}, M={m}"
-            ),
+            detail: format!("require L >= 0, got L={l}"),
         });
     }
     let table_id = get_table_id(atm_table)?;
@@ -303,7 +277,7 @@ where
             kap: 0.0,
         }
     } else {
-        match atm_off_table_option.trim() {
+        match atm_off_table_option.trim_end_matches(' ') {
             "T_tau" => eval_t_tau_atm(
                 tau_base,
                 l,

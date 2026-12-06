@@ -74,19 +74,18 @@ pub fn eval_paczynski_gradr(
 /// using the 571-point Steffen monotonic cubic spline of $\log_{10} E_2(x)$
 /// (`eval_E2` in `atm_utils.f90`).
 ///
-/// Queries outside the tabulated domain $[0, 10]$ clamp to the nearest
+/// Queries outside the tabulated domain $[0, 30]$ clamp to the nearest
 /// boundary knot while retaining the boundary cubic's slope, matching MESA
-/// `do_interp_values_and_slopes`.
+/// `do_interp_values_and_slopes`, while `NaN` inputs propagate `(NaN, NaN)`.
 ///
 /// # Errors
-/// Returns [`AtmError::InvalidArgument`] if `x` is non-finite, or
-/// [`AtmError::CallbackError`] if spline evaluation fails.
+/// Returns [`AtmError::CallbackError`] if spline evaluation fails.
 pub fn eval_e2(x: f64) -> Result<(f64, f64), AtmError> {
-    if !x.is_finite() {
-        return Err(AtmError::InvalidArgument {
-            context: "eval_e2",
-            detail: format!("require finite x, got {x}"),
-        });
+    if x.is_nan() {
+        // Upstream `interp_1d_misc.f90` + `exp10` preserve sign and payload of
+        // quiet NaNs (`0x7FF8...` -> `0x7FF8...`, `0xFFF8...` -> `0xFFF8...`).
+        let q = f64::from_bits(x.to_bits() | (1_u64 << 51));
+        return Ok((q, q));
     }
     let tables = AtmTables::builtin();
     let n = tables.e2_x.len();
