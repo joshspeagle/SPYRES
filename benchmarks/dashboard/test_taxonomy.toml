@@ -213,13 +213,14 @@ path = "crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"
 language = "rust"
 module = "atm"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv (libatm.a + CRMATH, #161)"
+provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv (libatm.a + CRMATH, #161, #1158, #1159)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"
 recipe = "benchmarks/fortran_mesa/recipes/atm_oracles.toml"
 precision = "exact"
 routines = [
+  "atm/private/atm_irradiated.f90::eval_data",
   "atm/private/atm_irradiated.f90::eval_irradiated",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington",
   "atm/private/atm_t_tau_relations.f90::eval_Eddington_dq_dtau",
@@ -232,11 +233,19 @@ routines = [
   "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf",
   "atm/private/atm_t_tau_relations.f90::eval_solar_Hopf_dq_dtau",
   "atm/private/atm_t_tau_relations.f90::get_T_tau_base",
+  "atm/private/atm_t_tau_uniform.f90::eval_T_tau_uniform",
+  "atm/private/atm_t_tau_uniform.f90::eval_data",
   "atm/private/atm_table.f90::eval_table",
   "atm/private/atm_table.f90::get_table_alfa_beta",
   "atm/private/atm_table.f90::get_table_base",
   "atm/private/atm_utils.f90::eval_E2",
   "atm/private/atm_utils.f90::eval_Paczynski_gradr",
+  "atm/private/atm_utils.f90::eval_Teff_g",
+  "atm/private/table_atm.f90::get_table_values",
+  "atm/private/table_atm.f90::get_table_values::do_interp",
+  "atm/public/atm_lib.f90::atm_L",
+  "atm/public/atm_lib.f90::atm_Teff",
+  "atm/public/atm_lib.f90::atm_black_body_T",
 ]
 
 [[tests]]
@@ -3931,6 +3940,13 @@ module = "astero"
 kind = "invariant"
 
 [[tests]]
+path = "tests/physics/test_atm_oracles.py"
+language = "python"
+module = "atm"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv (libatm.a + CRMATH, #161, #1158, #1159)"
+
+[[tests]]
 path = "tests/physics/test_bench.py"
 language = "python"
 module = "tooling"
@@ -4071,7 +4087,7 @@ path = "tests/physics/test_net_atm_wave3b4.py"
 language = "python"
 module = "net"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv & atm/test/test_output & net/test/test_output"
+provenance = "atm/test/test_output & net/test/test_output"
 
 [[tests]]
 path = "tests/physics/test_neu.py"

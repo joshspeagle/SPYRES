@@ -5,7 +5,7 @@
 //! with implicit partial derivative fixup) and `build_T_tau_uniform` (outward
 //! `dopri5` integration of $dr / d\ln\tau = -\tau / (\kappa \rho)$).
 
-use crate::t_tau_relations::eval_t_tau;
+use crate::t_tau_relations::{eval_t_tau, get_t_tau_base};
 use crate::types::{
     AtmEosCallbackResult, AtmError, AtmEvalOutput, AtmKapCallbackResult,
     AtmStructure, ATM_CHIRHO, ATM_CHIT, ATM_CP, ATM_CV, ATM_DELTA_R,
@@ -47,12 +47,6 @@ fn eval_uniform_data(
         });
     }
     let ln_t = eval_t_tau(t_tau_id, tau, teff)?;
-    if is_bad(ln_t) {
-        return Err(AtmError::CallbackError {
-            context: "eval_uniform_data",
-            detail: format!("bad lnT={ln_t}"),
-        });
-    }
 
     if skip_partials {
         return Ok(AtmEvalOutput {
@@ -119,7 +113,8 @@ fn eval_uniform_data(
 /// and applies the implicit partial derivative correction.
 ///
 /// # Errors
-/// Returns [`AtmError`] on invalid arguments, callback errors, or non-convergence.
+/// Returns [`AtmError`] if $L, R, M \le 0$, callbacks fail, or opacity
+/// iteration fails to converge.
 #[allow(clippy::too_many_arguments)]
 pub fn eval_t_tau_uniform<E, K>(
     tau_surf: f64,
@@ -145,39 +140,10 @@ where
         &AtmEosCallbackResult,
     ) -> Result<AtmKapCallbackResult, AtmError>,
 {
-    if is_bad(l)
-        || is_bad(r)
-        || is_bad(m)
-        || is_bad(cgrav)
-        || is_bad(tau_surf)
-        || is_bad(teff)
-        || is_bad(pextra_factor)
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || cgrav <= 0.0
-        || tau_surf <= 0.0
-        || teff <= 0.0
-        || pextra_factor < 0.0
-    {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "eval_t_tau_uniform",
-            detail: "require finite L, R, M, cgrav, tau_surf, Teff > 0 and Pextra_factor >= 0"
-                .to_string(),
-        });
-    }
-    if kap_guess <= 0.0 || is_bad(kap_guess) {
-        return Err(AtmError::InvalidArgument {
-            context: "eval_t_tau_uniform",
-            detail: format!("require kap_guess > 0, got {kap_guess}"),
-        });
-    }
-    if max_iters > 0 && (is_bad(errtol) || errtol <= 0.0) {
-        return Err(AtmError::InvalidArgument {
-            context: "eval_t_tau_uniform",
-            detail: format!(
-                "require finite errtol > 0 when max_iters > 0, got {errtol}"
-            ),
+            detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
     let g = cgrav * m / (r * r);
@@ -194,6 +160,12 @@ where
         t_tau_id,
         skip_partials,
     )?;
+    if is_bad(out.ln_t) || is_bad(out.ln_p) {
+        return Err(AtmError::CallbackError {
+            context: "eval_t_tau_uniform",
+            detail: format!("bad lnT={} or lnP={}", out.ln_t, out.ln_p),
+        });
+    }
 
     if max_iters == 0 {
         return Ok(out);
@@ -325,42 +297,16 @@ pub fn build_t_tau_uniform<E>(
 where
     E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
 {
-    if is_bad(dlogtau) || dlogtau <= 0.0 {
+    if dlogtau <= 0.0 {
         return Err(AtmError::InvalidArgument {
             context: "build_t_tau_uniform",
             detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
-    if is_bad(l)
-        || is_bad(r)
-        || is_bad(m)
-        || is_bad(teff)
-        || is_bad(cgrav)
-        || is_bad(kap)
-        || is_bad(pextra_factor)
-        || is_bad(tau_surf)
-        || is_bad(tau_outer)
-        || is_bad(errtol)
-        || l <= 0.0
-        || r <= 0.0
-        || m <= 0.0
-        || teff <= 0.0
-        || cgrav <= 0.0
-        || kap <= 0.0
-        || pextra_factor < 0.0
-        || tau_surf <= 0.0
-        || tau_outer <= 0.0
-        || errtol <= 0.0
-    {
-        return Err(AtmError::InvalidArgument {
-            context: "build_t_tau_uniform",
-            detail: "require finite positive stellar, opacity, optical-depth, and tolerance inputs"
-                .to_string(),
-        });
-    }
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
+    let _ = get_t_tau_base(t_tau_id)?;
     let g = cgrav * m / (r * r);
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
@@ -429,10 +375,13 @@ where
         errtol,
         0,
         |x, y| {
-            let sgl = build_single(x, y[0]).map_err(|_| {
-                NumError::NonFiniteValue(
+            let sgl = build_single(x, y[0]).map_err(|e| match e {
+                AtmError::UnknownId { .. } => NumError::InvalidParameter(
+                    "unknown T_tau_id in build_t_tau_uniform",
+                ),
+                _ => NumError::NonFiniteValue(
                     "callback failed in build_t_tau_uniform",
-                )
+                ),
             })?;
             let tau = spyres_math::exp(x);
             let rho = spyres_math::exp(sgl[ATM_LND]);

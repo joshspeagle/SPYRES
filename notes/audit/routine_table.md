@@ -11,7 +11,7 @@ Every routine is at one level. Lines are credited to a routine for its own lines
 * `full`: the `routine_map` names the routine, the target passes the `routine_map` gate, and the routine is not listed in `routine_map_partial`.
 * `partial`: mapped as above and listed in the file's `routine_map_partial`, because the Rust counterpart implements only part of the upstream routine.
 * `deferred_scope`: deferred post-`v0.1.0` target module scope (`stella`, `#172`); counted separately as in-scope deferred work, never `N/A` and never `unmapped`.
-* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,247 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
+* `N/A`: declared not applicable to a Rust port in `benchmarks/dashboard/port_status_na.toml` (1,248 declared). Never counted as mapped and never removed from a denominator; both fractions are shown.
 * `unmapped`: none of the above.
 * `oracle exact` / `oracle print`: the routine is mapped in full and a verified `[[tests.oracles]]` entry of an `oracle` test compares it with a committed MESA 26.4.1 artifact, at 0 ULP (`exact`) or within a stated tolerance of printed MESA values (`print`). A routine with both is counted as exact. Entries are verified by `spyres.testing.inventory._oracle_provenance` (DECISIONS #80); claims that fail a check are listed in `notes/audit/oracle_provenance.md` and do not count.
 * `exercised` (reached by a strict-pass history case) is not derived.
@@ -56,7 +56,7 @@ The fractions answer different questions. The whole-file figure counts every lin
 | `net` | 16 | 195 | 3 | 121 | 0 | 32 | 39 | 0 / 0 | 13,452 | 51 | 10,775 | 0 | 883 | 510 | 1,233 | 0.4% | 80.1% | 0.0% | 0.4% | 0.0% / 0.0% | 0.0% |
 | `rates` | 26 | 477 | 154 | 72 | 0 | 45 | 206 | 153 / 0 | 17,217 | 4,947 | 3,628 | 0 | 742 | 4,959 | 2,941 | 28.7% | 21.1% | 0.0% | 30.0% | 28.6% / 0.0% | 0.0% |
 | `neu` | 4 | 15 | 13 | 0 | 0 | 0 | 2 | 2 / 0 | 2,184 | 1,662 | 0 | 0 | 0 | 352 | 170 | 76.1% | 0.0% | 0.0% | 76.1% | 13.3% / 0.0% | 83.9% |
-| `atm` | 19 | 93 | 17 | 26 | 0 | 4 | 46 | 13 / 0 | 6,853 | 425 | 2,757 | 0 | 66 | 2,102 | 1,503 | 6.2% | 40.2% | 0.0% | 6.3% | 5.7% / 0.0% | 0.0% |
+| `atm` | 19 | 93 | 26 | 17 | 0 | 5 | 45 | 26 / 0 | 6,853 | 1,753 | 1,429 | 0 | 75 | 2,093 | 1,503 | 25.6% | 20.9% | 0.0% | 25.9% | 25.6% / 0.0% | 18.1% |
 | `turb` | 6 | 25 | 23 | 2 | 0 | 0 | 0 | 6 / 0 | 2,033 | 1,191 | 236 | 0 | 0 | 0 | 606 | 58.6% | 11.6% | 0.0% | 58.6% | 17.5% / 0.0% | 66.5% |
 | `chem` | 7 | 67 | 46 | 0 | 0 | 9 | 12 | 46 / 0 | 4,195 | 2,199 | 0 | 0 | 813 | 318 | 865 | 52.4% | 0.0% | 0.0% | 65.0% | 52.4% / 0.0% | 91.1% |
 | `ionization` | 22 | 67 | 1 | 31 | 0 | 3 | 32 | 0 / 0 | 3,859 | 10 | 1,251 | 0 | 67 | 1,727 | 804 | 0.3% | 32.4% | 0.0% | 0.3% | 0.0% / 0.0% | 0.0% |
@@ -100,7 +100,7 @@ Files whose status needs more than the routine evidence gives. Files with no cei
 | `turb/private/thermohaline.f90` | ported_unchecked | partial | 363 | 6 | 5 | 1 | 0 | 0 / 0 |
 | `interp_2d/private/bipm_db.f90` | ported_unchecked | partial | 120 | 2 | 0 | 2 | 0 | 0 / 0 |
 
-### `partial` files with every applicable routine mapped in full (33 files)
+### `partial` files with every applicable routine mapped in full (31 files)
 
 Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 
@@ -112,10 +112,10 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `star/private/mass_utils.f90` | partial | ported_unchecked | 594 | 9 | 9 | 0 | 0 | 0 / 0 |
 | `eos/private/skye_coulomb.f90` | partial | ported_unchecked | 486 | 7 | 7 | 0 | 0 | 2 / 0 |
 | `rates/private/screen5.f90` | partial | kernel_reference_vectors | 396 | 2 | 2 | 0 | 0 | 2 / 0 |
-| `atm/private/atm_t_tau_relations.f90` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 |
 | `rates/private/load_ecapture.f90` | partial | kernel_reference_vectors | 353 | 5 | 3 | 0 | 2 | 3 / 0 |
 | `rates/private/eval_coulomb.f90` | partial | kernel_reference_vectors | 350 | 9 | 9 | 0 | 0 | 9 / 0 |
 | `eos/private/skye_coulomb_solid.f90` | partial | ported_unchecked | 348 | 8 | 8 | 0 | 0 | 2 / 0 |
+| `rates/private/eval_ecapture.f90` | partial | kernel_reference_vectors | 334 | 1 | 1 | 0 | 0 | 1 / 0 |
 
 ## Per file (files with a non-absent status or a mapped routine)
 
@@ -191,16 +191,16 @@ Candidates for a reviewed raise to `ported_unchecked`. Largest ten:
 | `astero/private/pgstar_astero_plots_stub.f90` | `plotting` | absent | - | 45 | 2 | 0 | 0 | 2 | 0 / 0 | 0 | 0 | 13 | 0 | 32 |
 | `astero/public/astero_def.f90` | `astero` | partial | partial | 1,709 | 31 | 0 | 20 | 11 | 0 / 0 | 0 | 793 | 212 | 0 | 704 |
 | `astero/public/astero_lib.f90` | `astero` | partial | partial | 146 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 88 | 0 | 0 | 58 |
-| `atm/private/atm_irradiated.f90` | `atm` | partial | partial | 334 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | 294 | 0 | 0 | 40 |
-| `atm/private/atm_t_tau_relations.f90` | `atm` | partial | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 | 311 | 0 | 0 | 0 | 56 |
-| `atm/private/atm_t_tau_uniform.f90` | `atm` | partial | partial | 702 | 6 | 0 | 6 | 0 | 0 / 0 | 0 | 655 | 0 | 0 | 47 |
+| `atm/private/atm_irradiated.f90` | `atm` | kernel_reference_vectors | kernel_reference_vectors | 334 | 2 | 2 | 0 | 0 | 2 / 0 | 294 | 0 | 0 | 0 | 40 |
+| `atm/private/atm_t_tau_relations.f90` | `atm` | kernel_reference_vectors | kernel_reference_vectors | 367 | 11 | 11 | 0 | 0 | 11 / 0 | 311 | 0 | 0 | 0 | 56 |
+| `atm/private/atm_t_tau_uniform.f90` | `atm` | partial | partial | 702 | 6 | 2 | 4 | 0 | 2 / 0 | 335 | 320 | 0 | 0 | 47 |
 | `atm/private/atm_t_tau_varying.f90` | `atm` | partial | partial | 824 | 9 | 0 | 8 | 1 | 0 / 0 | 0 | 746 | 30 | 0 | 48 |
-| `atm/private/atm_table.f90` | `atm` | partial | partial | 447 | 3 | 1 | 2 | 0 | 1 / 0 | 35 | 372 | 0 | 0 | 40 |
-| `atm/private/atm_utils.f90` | `atm` | partial | partial | 207 | 6 | 2 | 3 | 1 | 1 / 0 | 63 | 84 | 7 | 0 | 53 |
+| `atm/private/atm_table.f90` | `atm` | kernel_reference_vectors | kernel_reference_vectors | 447 | 3 | 3 | 0 | 0 | 3 / 0 | 407 | 0 | 0 | 0 | 40 |
+| `atm/private/atm_utils.f90` | `atm` | partial | partial | 207 | 6 | 3 | 2 | 1 | 3 / 0 | 96 | 51 | 7 | 0 | 53 |
 | `atm/private/e2_pairs.dek` | `atm` | partial | - | 581 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 581 |
-| `atm/private/table_atm.f90` | `atm` | partial | partial | 684 | 8 | 0 | 5 | 2 | 0 / 0 | 0 | 606 | 29 | 9 | 40 |
+| `atm/private/table_atm.f90` | `atm` | partial | partial | 684 | 8 | 2 | 3 | 3 | 2 / 0 | 294 | 312 | 38 | 0 | 40 |
 | `atm/public/atm_def.f90` | `atm` | partial | - | 146 | 0 | 0 | 0 | 0 | 0 / 0 | 0 | 0 | 0 | 0 | 146 |
-| `atm/public/atm_lib.f90` | `atm` | partial | ported_unchecked | 93 | 3 | 3 | 0 | 0 | 0 / 0 | 16 | 0 | 0 | 0 | 77 |
+| `atm/public/atm_lib.f90` | `atm` | kernel_reference_vectors | kernel_reference_vectors | 93 | 3 | 3 | 0 | 0 | 3 / 0 | 16 | 0 | 0 | 0 | 77 |
 | `auto_diff/private/auto_diff_real_15var_order1_module.f90` | `auto_diff` | partial | partial | 1,132 | 101 | 58 | 4 | 0 | 6 / 0 | 394 | 30 | 0 | 290 | 418 |
 | `auto_diff/private/auto_diff_real_1var_order1_module.f90` | `auto_diff` | partial | partial | 1,319 | 116 | 76 | 0 | 0 | 6 / 29 | 524 | 0 | 0 | 296 | 499 |
 | `auto_diff/private/auto_diff_real_2var_order1_module.f90` | `auto_diff` | partial | partial | 1,545 | 117 | 76 | 0 | 0 | 6 / 30 | 698 | 0 | 0 | 341 | 506 |

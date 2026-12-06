@@ -11,13 +11,13 @@ Scope: `src/spyres/<pkg>/` (excluding `testing/` and `plotting/`) and externally
 
 ## Per-Subpackage Summary
 
-Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **441** `mirror-current`, **206** `mirror-stale`, **44** `python-only`), plus **1694** `rust-only` public items and **21** `#295` JAX `xfail` tests.
+Headline totals: **691** public Python items (**225** pure-python mirror, **211** PyO3 wrapper, **200** JAX kernel, **55** frozen JAX twin; **440** `mirror-current`, **207** `mirror-stale`, **44** `python-only`), plus **1695** `rust-only` public items and **21** `#295` JAX `xfail` tests.
 
 | Subpackage | Python | `pure-python mirror` | `PyO3 wrapper` | `JAX kernel` | `JAX engine twin (frozen)` | `mirror-current` | `mirror-stale` | `python-only` | `rust-only` | `#295` xfails |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `adipls` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 127 | 0 |
 | `astero` | 30 | 0 | 18 | 0 | 12 | 24 | 6 | 0 | 41 | 0 |
-| `atm` | 20 | 2 | 15 | 3 | 0 | 19 | 1 | 0 | 9 | 0 |
+| `atm` | 20 | 2 | 15 | 3 | 0 | 18 | 2 | 0 | 9 | 0 |
 | `auto_diff` | 43 | 4 | 0 | 39 | 0 | 35 | 7 | 1 | 42 | 0 |
 | `bench` | 48 | 15 | 23 | 10 | 0 | 31 | 7 | 10 | 34 | 6 |
 | `binary` | 24 | 0 | 12 | 0 | 12 | 14 | 10 | 0 | 67 | 0 |
@@ -39,10 +39,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `rates` | 25 | 3 | 16 | 6 | 0 | 19 | 6 | 0 | 34 | 0 |
 | `replay` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 58 | 0 |
 | `schema` | 16 | 12 | 4 | 0 | 0 | 8 | 8 | 0 | 8 | 0 |
-| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 730 | 8 |
+| `star` | 46 | 0 | 15 | 0 | 31 | 25 | 18 | 3 | 731 | 8 |
 | `turb` | 47 | 44 | 1 | 2 | 0 | 36 | 11 | 0 | 2 | 0 |
 | `utils` | 11 | 5 | 5 | 1 | 0 | 5 | 6 | 0 | 16 | 0 |
-| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **441** | **206** | **44** | **1694** | **21** |
+| **TOTAL** | **691** | **225** | **211** | **200** | **55** | **440** | **207** | **44** | **1695** | **21** |
 
 ## Oldest `mirror-stale` Rows
 
@@ -136,19 +136,19 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/atm/_core.py:116` (`get_t_tau_base`) | `crates/spyres-atm/src/t_tau_relations.rs:21` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:128` (`get_t_tau_id`) | `crates/spyres-atm/src/types.rs:193` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:141` (`get_table_id`) | `crates/spyres-atm/src/types.rs:212` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:155` (`eval_e2`) | `crates/spyres-atm/src/utils.rs:84` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:155` (`eval_e2`) | `crates/spyres-atm/src/utils.rs:83` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:168` (`eval_paczynski_gradr`) | `crates/spyres-atm/src/utils.rs:48` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:210` (`eval_table`) | `crates/spyres-atm/src/table.rs:272` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:248` (`get_table_alfa_beta`) | `crates/spyres-atm/src/table.rs:381` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:281` (`get_table_base`) | `crates/spyres-atm/src/table.rs:475` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:293` (`eval_t_tau_uniform`) | `crates/spyres-atm/src/t_tau_uniform.rs:124` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:359` (`eval_t_tau_varying`) | `crates/spyres-atm/src/t_tau_varying.rs:150` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:210` (`eval_table`) | `crates/spyres-atm/src/table.rs:261` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:248` (`get_table_alfa_beta`) | `crates/spyres-atm/src/table.rs:362` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:281` (`get_table_base`) | `crates/spyres-atm/src/table.rs:447` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:293` (`eval_t_tau_uniform`) | `crates/spyres-atm/src/t_tau_uniform.rs:119` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:359` (`eval_t_tau_varying`) | `crates/spyres-atm/src/t_tau_varying.rs:156` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_core.py:417` (`eval_t_tau_atm`) | `crates/spyres-atm/src/lib.rs:93` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/atm/_core.py:494` (`eval_table_atm`) | `crates/spyres-atm/src/lib.rs:212` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
-| `src/spyres/atm/_core.py:575` (`eval_irradiated`) | `crates/spyres-atm/src/irradiated.rs:124` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/atm/_core.py:494` (`eval_table_atm`) | `crates/spyres-atm/src/lib.rs:194` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
+| `src/spyres/atm/_core.py:575` (`eval_irradiated`) | `crates/spyres-atm/src/irradiated.rs:156` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/atm/_jax.py:21` (`eval_t_tau_jax`) | `crates/spyres-atm/src/t_tau_relations.rs:41` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/atm/_jax.py:65` (`eval_paczynski_gradr_jax`) | `crates/spyres-atm/src/utils.rs:48` | `JAX kernel` | `mirror-current` | - |
-| `src/spyres/atm/_jax.py:235` (`eval_table_jax`) | `crates/spyres-atm/src/table.rs:272` | `JAX kernel` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
+| `src/spyres/atm/_jax.py:235` (`eval_table_jax`) | `crates/spyres-atm/src/table.rs:261` | `JAX kernel` | `mirror-stale` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
 | `src/spyres/auto_diff/base.py:21` (`AutoDiffBase`) | - | `JAX kernel` | `python-only` | - |
 | `src/spyres/auto_diff/kernels.py:27` (`unary_sign`) | `crates/spyres-autodiff/src/kernels.rs:22` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/auto_diff/kernels.py:33` (`unary_abs`) | `crates/spyres-autodiff/src/kernels.rs:30` | `JAX kernel` | `mirror-current` | - |
@@ -225,7 +225,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/bench/kernels_wave3b.py:209` (`bench_kap_fixed`) | `crates/spyres-kap/src/eval.rs:29` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_wave3b.py:299` (`bench_rates_screen`) | `crates/spyres-rates/src/loader/mod.rs:79` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/bench/kernels_wave3b.py:356` (`bench_net_eval`) | `crates/spyres-chem/src/nuclides.rs:281` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/bench/kernels_wave3b.py:501` (`bench_atm_table`) | `crates/spyres-atm/src/table.rs:58` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
+| `src/spyres/bench/kernels_wave3b.py:501` (`bench_atm_table`) | `crates/spyres-atm/src/table.rs:59` | `PyO3 wrapper` | `mirror-current` | `tests/physics/test_bench.py:241::test_wave3b_atm_table_stages_agree` |
 | `src/spyres/bench/kernels_wave3b.py:568` (`run_all_wave3b_benchmarks`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/bench/kernels_wave4.py:122` (`make_wave4_zams_model`) | - | `pure-python mirror` | `python-only` | - |
 | `src/spyres/bench/kernels_wave4.py:183` (`bench_star_micro_vars`) | `crates/spyres-bench/src/kernels_star.rs:133` | `JAX kernel` | `mirror-stale` | `tests/physics/test_wave4_bench.py:163::test_wave4_star_micro_vars_rust_matches_frozen_jax` |
@@ -791,7 +791,7 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/utils/__init__.py:282` (`tokenize`) | `crates/spyres-utils/src/tokenize.rs:220` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/utils/__init__.py:302` (`Tokenizer`) | `crates/spyres-utils/src/tokenize.rs:84` | `pure-python mirror` | `mirror-stale` | - |
 
-## Public Rust Items With No Python Access (1694)
+## Public Rust Items With No Python Access (1695)
 
 | Crate | Rust path:line | Item kind | Name | State |
 | :--- | :--- | :--- | :--- | :--- |
@@ -963,10 +963,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-astero` | `crates/spyres-astero/src/search/powell_grid.rs:267` | `fn` | `powell_quadratic_minimize` | `rust-only` |
 | `spyres-astero` | `crates/spyres-astero/src/search/simplex.rs:17` | `fn` | `nelder_mead_minimize` | `rust-only` |
 | `spyres-astero` | `crates/spyres-astero/src/search/simplex.rs:50` | `fn` | `simplex_minimize_with_options` | `rust-only` |
-| `spyres-atm` | `crates/spyres-atm/src/t_tau_uniform.rs:310` | `fn` | `build_t_tau_uniform` | `rust-only` |
+| `spyres-atm` | `crates/spyres-atm/src/t_tau_uniform.rs:282` | `fn` | `build_t_tau_uniform` | `rust-only` |
 | `spyres-atm` | `crates/spyres-atm/src/t_tau_varying.rs:289` | `fn` | `build_t_tau_varying` | `rust-only` |
-| `spyres-atm` | `crates/spyres-atm/src/table.rs:26` | `struct` | `AtmTableInfo` | `rust-only` |
-| `spyres-atm` | `crates/spyres-atm/src/table.rs:94` | `fn` | `get_table_values` | `rust-only` |
+| `spyres-atm` | `crates/spyres-atm/src/table.rs:27` | `struct` | `AtmTableInfo` | `rust-only` |
+| `spyres-atm` | `crates/spyres-atm/src/table.rs:95` | `fn` | `get_table_values` | `rust-only` |
 | `spyres-atm` | `crates/spyres-atm/src/types.rs:148` | `enum` | `AtmTTauOpacity` | `rust-only` |
 | `spyres-atm` | `crates/spyres-atm/src/types.rs:300` | `struct` | `AtmStructure` | `rust-only` |
 | `spyres-atm` | `crates/spyres-atm/src/utils.rs:13` | `fn` | `atm_black_body_t` | `rust-only` |
@@ -1819,21 +1819,21 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/evolve/core_masses.rs:464` | `fn` | `eval_phase_of_evolution` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/core_masses.rs:481` | `fn` | `set_phase_of_evolution_checked` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/core_masses.rs:494` | `fn` | `set_phase_of_evolution` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:62` | `struct` | `StarStepPart1State` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:78` | `struct` | `StarStepConverged` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:94` | `enum` | `StarStepAttemptOutcome` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:116` | `enum` | `StarPickTimestepOutcome` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:134` | `fn` | `restore_from_old` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:296` | `fn` | `star_evolve_step_with_extras` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:333` | `fn` | `star_evolve_step_part1` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:648` | `fn` | `star_evolve_step_part2` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:882` | `fn` | `star_pick_next_timestep_after_step` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:943` | `fn` | `star_finalize_terminated_step` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2567` | `fn` | `do_step_part1_set_qs_m_and_dm` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2587` | `fn` | `restore_prev_mesh_dq_on_retry` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2604` | `fn` | `sync_snapshot_step_generation` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2699` | `fn` | `do_step_part1_rotation` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:3035` | `fn` | `set_age` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:63` | `struct` | `StarStepPart1State` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:79` | `struct` | `StarStepConverged` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:95` | `enum` | `StarStepAttemptOutcome` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:117` | `enum` | `StarPickTimestepOutcome` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:135` | `fn` | `restore_from_old` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:297` | `fn` | `star_evolve_step_with_extras` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:334` | `fn` | `star_evolve_step_part1` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:651` | `fn` | `star_evolve_step_part2` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:887` | `fn` | `star_pick_next_timestep_after_step` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:948` | `fn` | `star_finalize_terminated_step` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2640` | `fn` | `do_step_part1_set_qs_m_and_dm` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2660` | `fn` | `restore_prev_mesh_dq_on_retry` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2677` | `fn` | `sync_snapshot_step_generation` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:2772` | `fn` | `do_step_part1_rotation` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/evolve/evolve.rs:3093` | `fn` | `set_age` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/struct_burn_mix.rs:71` | `fn` | `op_split_burn_zones` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:26` | `enum` | `LimitCheckOutcome` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/evolve/termination.rs:1388` | `fn` | `do_check_limits` | `rust-only` |
@@ -1999,8 +1999,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/helpers.rs:220` | `fn` | `write_pulse_data_to_case_dir` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/helpers.rs:255` | `struct` | `StageRunReport` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/helpers.rs:283` | `struct` | `StageCounters` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/inlist/runner/stage_stepper.rs:29` | `fn` | `run_inlist_stage` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/inlist/runner/stage_stepper.rs:44` | `fn` | `run_inlist_stage_with_logs` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/inlist/runner/stage_stepper.rs:30` | `fn` | `run_inlist_stage` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/inlist/runner/stage_stepper.rs:45` | `fn` | `run_inlist_stage_with_logs` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/suite_driver.rs:135` | `fn` | `run_test_suite_case` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/suite_driver.rs:158` | `fn` | `run_test_suite_case_with_logs` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/inlist/runner/suite_driver.rs:180` | `fn` | `run_test_suite_case_with_options` | `rust-only` |
@@ -2084,15 +2084,15 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:494` | `fn` | `eval_ledd_erg_s` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:528` | `struct` | `PhotosphereInfo` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:566` | `fn` | `eval_photosphere_info` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:728` | `struct` | `SurfAvgRotationInfo` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:761` | `fn` | `star_surface_omega_crit` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:914` | `fn` | `eval_astero_report_scalars` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:991` | `fn` | `get_delta_pg_traditional` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1020` | `fn` | `get_delta_pg_bildsten2012` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1319` | `fn` | `gravity_darkening_table` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1337` | `fn` | `gravity_darkening_teff_coeff` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1345` | `fn` | `gravity_darkening_l_coeff` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1353` | `fn` | `eval_surface_w_div_w_kep` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:742` | `struct` | `SurfAvgRotationInfo` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:775` | `fn` | `star_surface_omega_crit` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:928` | `fn` | `eval_astero_report_scalars` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1005` | `fn` | `get_delta_pg_traditional` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1034` | `fn` | `get_delta_pg_bildsten2012` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1333` | `fn` | `gravity_darkening_table` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1351` | `fn` | `gravity_darkening_teff_coeff` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1359` | `fn` | `gravity_darkening_l_coeff` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/io/report/scalars.rs:1367` | `fn` | `eval_surface_w_div_w_kep` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/report/summaries.rs:27` | `fn` | `eval_cz_bdy_dq` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/report/summaries.rs:70` | `struct` | `ConvAndMixSummary` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/io/report/summaries.rs:278` | `fn` | `eval_epsnuc_zones_checked` | `rust-only` |
@@ -2419,16 +2419,17 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-star` | `crates/spyres-star/src/solver/support.rs:275` | `fn` | `set_vars_for_solver` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/solver/support.rs:731` | `fn` | `check_after_converge` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/solver/support.rs:777` | `fn` | `rti_check_after_converge` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:9` | `struct` | `StepHistoryScalars` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:344` | `struct` | `TidalShellDeformation` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:364` | `trait` | `TidalDeformationHook` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:378` | `struct` | `TidalDeformationHandle` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:391` | `trait` | `BinaryOtherTorqueHook` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:405` | `struct` | `BinaryOtherTorqueHandle` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:702` | `trait` | `OtherAfterSolverSetmatrix` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:717` | `struct` | `OtherAfterSolverSetmatrixHandle` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:751` | `trait` | `OtherSolverMonitor` | `rust-only` |
-| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:772` | `struct` | `OtherSolverMonitorHandle` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:17` | `enum` | `ResultReason` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:41` | `struct` | `StepHistoryScalars` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:402` | `struct` | `TidalShellDeformation` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:422` | `trait` | `TidalDeformationHook` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:436` | `struct` | `TidalDeformationHandle` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:449` | `trait` | `BinaryOtherTorqueHook` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:463` | `struct` | `BinaryOtherTorqueHandle` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:760` | `trait` | `OtherAfterSolverSetmatrix` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:775` | `struct` | `OtherAfterSolverSetmatrixHandle` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:809` | `trait` | `OtherSolverMonitor` | `rust-only` |
+| `spyres-star` | `crates/spyres-star/src/state/aux_hooks.rs:830` | `struct` | `OtherSolverMonitorHandle` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/state/core_boundaries.rs:27` | `struct` | `CoreBoundaryInfo` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/state/core_boundaries.rs:52` | `struct` | `CoreMasses` | `rust-only` |
 | `spyres-star` | `crates/spyres-star/src/state/core_boundaries.rs:88` | `struct` | `PowerCategories` | `rust-only` |
