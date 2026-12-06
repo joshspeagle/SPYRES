@@ -288,10 +288,10 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `src/spyres/chem/catalog.py:366` (`chem_m_div_h`) | `crates/spyres-chem/src/solar_scales.rs:263` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/catalog.py:383` (`reaction_qtotal`) | `crates/spyres-chem/src/nuclides.rs:281` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/chem/composition.py:39` (`CompositionInfo`) | `crates/spyres-chem/src/composition.rs:20` | `pure-python mirror` | `mirror-current` | - |
-| `src/spyres/chem/composition.py:187` (`get_composition_info_jax`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/chem/composition.py:223` (`get_composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `PyO3 wrapper` | `mirror-current` | - |
-| `src/spyres/chem/composition.py:334` (`basic_composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
-| `src/spyres/chem/composition.py:358` (`composition_info`) | `crates/spyres-chem/src/composition.rs:304` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:187` (`get_composition_info_jax`) | `crates/spyres-chem/src/composition.rs:302` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:223` (`get_composition_info`) | `crates/spyres-chem/src/composition.rs:302` | `PyO3 wrapper` | `mirror-current` | - |
+| `src/spyres/chem/composition.py:334` (`basic_composition_info`) | `crates/spyres-chem/src/composition.rs:302` | `JAX kernel` | `mirror-stale` | - |
+| `src/spyres/chem/composition.py:358` (`composition_info`) | `crates/spyres-chem/src/composition.rs:302` | `JAX kernel` | `mirror-stale` | - |
 | `src/spyres/chem/composition.py:382` (`get_composition_info_zones`) | `crates/spyres-chem/src/composition.rs:102` | `PyO3 wrapper` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:98` (`eval_colors_jax`) | `crates/spyres-colors/src/photometry.rs:295` | `JAX kernel` | `mirror-current` | - |
 | `src/spyres/colors/photometry.py:137` (`eval_colors`) | `crates/spyres-colors/src/sed_cube.rs:560` | `PyO3 wrapper` | `mirror-current` | - |
@@ -1115,8 +1115,8 @@ Headline totals: **691** public Python items (**225** pure-python mirror, **211*
 | `spyres-binary` | `crates/spyres-binary/src/system/tides.rs:88` | `fn` | `apply_initial_orbit_sync` | `rust-only` |
 | `spyres-binary` | `crates/spyres-binary/src/system/wind.rs:54` | `fn` | `eval_star_intrinsic_wind_cgs_eccentric` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/composition.rs:57` | `struct` | `CompositionMoments` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/composition.rs:253` | `fn` | `get_composition_info_from_props` | `rust-only` |
-| `spyres-chem` | `crates/spyres-chem/src/composition.rs:335` | `fn` | `get_composition_info_zones` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/composition.rs:251` | `fn` | `get_composition_info_from_props` | `rust-only` |
+| `spyres-chem` | `crates/spyres-chem/src/composition.rs:333` | `fn` | `get_composition_info_zones` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/elements.rs:165` | `fn` | `rates_category_id` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/elements.rs:289` | `fn` | `try_generate_nuclide_names` | `rust-only` |
 | `spyres-chem` | `crates/spyres-chem/src/elements.rs:329` | `fn` | `generate_nuclide_names_fortran` | `rust-only` |
