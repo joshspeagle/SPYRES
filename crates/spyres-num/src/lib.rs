@@ -23,8 +23,8 @@
 //! - [`root`]: Safeguarded Newton-Raphson + secant/bisection root-finding
 //!   (`safe_root_with_brackets`, `safe_root_with_guess`) and implicit dual
 //!   differentiation (`safe_root_dual`).
-//! - [`simplex`]: Nelder-Mead (`1965`) downhill simplex optimization
-//!   (`nm_simplex`) and Park-Miller `ran1_zah` uniform PRNG.
+//! - [`mod_simplex`]: Nelder-Mead (`1965`) downhill simplex optimization
+//!   (`do_simplex`) and [`mod_random`], the `r8_uniform_01` uniform PRNG.
 //! - [`rk`], [`dop853`](mod@dop853), and `rk_tableau`: Explicit Runge-Kutta
 //!   integrators (`rk2`, `rk4`, `dopri5`, `dop853`) with Shampine 4th-order
 //!   dense output (`dense_eval`).

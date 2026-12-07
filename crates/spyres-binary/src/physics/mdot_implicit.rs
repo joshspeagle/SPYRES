@@ -4,9 +4,9 @@
 //! root-finding solvers (`check_implicit_rlo` and `pick_mdot_for_implicit_rlo`
 //! in `binary/private/binary_mdot.f90:36-425`).
 
-use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{MSUN, SECYER};
-use spyres_math::{pow, pow2};
+use spyres_math::pow;
 use spyres_star::StarError;
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -30,9 +30,8 @@ pub(crate) fn mesa_find0_quadratic(
     xx3: f64,
     yy3: f64,
 ) -> Option<f64> {
-    let (x, ierr) = spyres_num::num_lib_port::find0_quadratic(
-        xx1, yy1, xx2, yy2, xx3, yy3,
-    );
+    let (x, ierr) =
+        spyres_num::num_lib_port::find0_quadratic(xx1, yy1, xx2, yy2, xx3, yy3);
     (ierr == 0).then_some(x)
 }
 
