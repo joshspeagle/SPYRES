@@ -33,7 +33,7 @@ upstream_sha256 = "3df92eb0784d9760d3ebda7ae1d42f017e604b84c67ddc36320e1e7e7e8c7
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
 routine_map_partial = ["ad_bvp_t_", "wave_t_y_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5. Chunk 8: scale_rows_ is checked bit for bit by 324 real and 648 complex rows (NaN, +-Inf, +-0 first and later in rows, E_l and E_r at equal and different positions) through factor() with one block (benchmarks/fortran_mesa/gyre_minmax_oracle/, minmax_oracle.rs)."
 [files.routine_map]
 "ad_bvp_t_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/ad.rs::ad_wave_hom"
@@ -404,7 +404,7 @@ upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
 routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported. Chunk 8: FRACTION and EXPONENT of Inf or NaN follow the object (positive quiet NaN and HUGE(0), ext_real_m.o ext_rt_r_ +0x9fd..+0xa59); the scale_rows_ oracle rows cover ext_rt/ext_ct construction from Inf and NaN."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"

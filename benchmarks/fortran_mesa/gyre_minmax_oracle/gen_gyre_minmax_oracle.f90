@@ -5,7 +5,7 @@
 !           build: grid_t(gr_base, x_i, x_o), ext_rt max/min, and
 !           deriv(..., 'MONO'). Used by the SPYRES port (#1301).
 !
-! Usage: gen_gyre_minmax_oracle <out.tsv>
+! Usage: gen_gyre_minmax_oracle <out.tsv> <scratch.h5>
 !
 ! Output records (tab separated): section id inputs outputs, reals as
 ! 16-digit hex bit patterns, integers in decimal.
@@ -16,11 +16,15 @@ module gen_minmax_m
    use grid_m
    use ext_real_m
    use deriv_m
+   use block_sysmtx_m
+   use ext_complex_m, only: ext_ct
+   use hdf5io_m
 
    implicit none
 
    integer, parameter :: RD = KIND(0.D0)
    integer            :: u
+   character(256)     :: h5file
 
 contains
 
@@ -35,6 +39,194 @@ contains
       real(RD)                   :: x
       x = TRANSFER(bits, 0._RD)
    end function mkreal
+
+   function val(k) result(x)
+      integer, intent(in) :: k
+      real(RD)            :: x
+      x = (0.5_RD + MODULO(7*k, 13)*0.375_RD)*(-1._RD)**k
+   end function val
+
+   function special(i) result(x)
+      integer, intent(in) :: i
+      real(RD)            :: x
+      select case (i)
+      case (1)
+         x = mkreal(INT(Z'7FF8000000000000', INT64))
+      case (2)
+         x = mkreal(INT(Z'7FF0000000000000', INT64))
+      case (3)
+         x = mkreal(INT(Z'FFF0000000000000', INT64))
+      case (4)
+         x = mkreal(INT(Z'8000000000000000', INT64))
+      case (5)
+         x = 0._RD
+      case default
+         x = 7._RD
+      end select
+   end function special
+
+   subroutine emit_r(x)
+      real(RD), intent(in) :: x(:)
+      integer              :: i
+      do i = 1, SIZE(x)
+         write(u, '(A,A)', ADVANCE='NO') hx(x(i)), ' '
+      end do
+   end subroutine emit_r
+
+   subroutine emit_c(z)
+      complex(RD), intent(in) :: z(:)
+      integer                 :: i
+      do i = 1, SIZE(z)
+         write(u, '(A,A,A,A)', ADVANCE='NO') hx(REAL(z(i))), ' ', hx(AIMAG(z(i))), ' '
+      end do
+   end subroutine emit_c
+
+   subroutine tab()
+      write(u, '(A)', ADVANCE='NO') CHAR(9)
+   end subroutine tab
+
+   ! block_sysmtx_rt rows (block_sysmtx_m.fypp:314-351, scale_rows_): with n = 1
+   ! the factorization loop does not run, so the dump after factor() holds the
+   ! scaled rows and scales. Special values sit first and later in rows, in E_l
+   ! and E_r at the same and at different positions.
+   subroutine scale_real()
+      integer              :: ia, ib, p1, p2, id, k
+      real(RD)             :: bi(1,3), bo(2,3), el(3,3), er(3,3), si(1), so(2)
+      real(RD)             :: obi(1,3), obo(2,3), oel(3,3,1), oer(3,3,1), osi(1), oso(2), osf(1)
+      integer              :: ose(1)
+      type(block_sysmtx_rt) :: sm
+      type(hdf5io_t)       :: hi
+
+      id = 0
+      do ia = 1, 6
+         do p1 = 1, 3
+            do ib = 1, 6
+               do p2 = 1, 3
+                  bi = RESHAPE([(val(k), k=1,3)], [1,3])
+                  bo = RESHAPE([(val(k), k=4,9)], [2,3])
+                  el = RESHAPE([(val(k), k=10,18)], [3,3])
+                  er = RESHAPE([(val(k), k=19,27)], [3,3])
+                  si = [1.5_RD]
+                  so = [0.75_RD, 2._RD]
+                  bi(1,p1) = special(ia)
+                  bo(1,p2) = special(ib)
+                  bo(2,p1) = special(ib)
+                  el(1,p1) = special(ia)
+                  er(1,p2) = special(ib)
+                  el(2,p2) = special(ib)
+                  er(2,p1) = special(ia)
+                  el(3,p1) = special(ia)
+                  er(3,p1) = special(ib)
+
+                  sm = block_sysmtx_rt(1, 3, 1, 2)
+                  call sm%set_B_i(bi, si)
+                  call sm%set_B_o(bo, so)
+                  call sm%set_E(1, el, er, ext_rt(1._RD))
+                  call sm%factor()
+
+                  hi = hdf5io_t(TRIM(h5file), CREATE_FILE)
+                  call sm%dump(hi)
+                  call hi%final()
+                  hi = hdf5io_t(TRIM(h5file), OPEN_FILE_RO)
+                  call hi%read_dset('B_i', obi)
+                  call hi%read_dset('B_o', obo)
+                  call hi%read_dset('E_l', oel)
+                  call hi%read_dset('E_r', oer)
+                  call hi%read_dset('scl_i', osi)
+                  call hi%read_dset('scl_o', oso)
+                  call hi%read_dset('scl_f', osf)
+                  call hi%read_dset('scl_e', ose)
+                  call hi%final()
+
+                  id = id + 1
+                  write(u, '(A,A,I0,A)', ADVANCE='NO') 'SCALE_RT', CHAR(9), id, CHAR(9)
+                  call emit_r([bi, bo, el, er, si, so])
+                  call tab()
+                  call emit_r([obi, obo, oel(:,:,1), oer(:,:,1), osi, oso, osf])
+                  write(u, '(I0)') ose(1)
+               end do
+            end do
+         end do
+      end do
+
+   end subroutine scale_real
+
+   ! block_sysmtx_ct rows: as above with complex entries; the special value is
+   ! placed in the real part (part = 1) or the imaginary part (part = 2).
+   subroutine scale_cplx()
+      integer              :: part, ia, ib, p1, p2, id, k
+      complex(RD)          :: bi(1,3), bo(2,3), el(3,3), er(3,3), si(1), so(2)
+      complex(RD)          :: obi(1,3), obo(2,3), oel(3,3,1), oer(3,3,1), osi(1), oso(2), osf(1)
+      integer              :: ose(1)
+      type(block_sysmtx_ct) :: sm
+      type(hdf5io_t)       :: hi
+
+      id = 0
+      do part = 1, 2
+         do ia = 1, 6
+            do p1 = 1, 3
+               do ib = 1, 6
+                  do p2 = 1, 3
+                     bi = RESHAPE([(CMPLX(val(k), val(k+31), RD), k=1,3)], [1,3])
+                     bo = RESHAPE([(CMPLX(val(k), val(k+31), RD), k=4,9)], [2,3])
+                     el = RESHAPE([(CMPLX(val(k), val(k+31), RD), k=10,18)], [3,3])
+                     er = RESHAPE([(CMPLX(val(k), val(k+31), RD), k=19,27)], [3,3])
+                     si = [CMPLX(1.5_RD, 0.25_RD, RD)]
+                     so = [CMPLX(0.75_RD, -0.5_RD, RD), CMPLX(2._RD, 1._RD, RD)]
+                     call put(bi(1,p1), special(ia), part)
+                     call put(bo(1,p2), special(ib), part)
+                     call put(bo(2,p1), special(ib), part)
+                     call put(el(1,p1), special(ia), part)
+                     call put(er(1,p2), special(ib), part)
+                     call put(el(2,p2), special(ib), part)
+                     call put(er(2,p1), special(ia), part)
+                     call put(el(3,p1), special(ia), part)
+                     call put(er(3,p1), special(ib), part)
+
+                     sm = block_sysmtx_ct(1, 3, 1, 2)
+                     call sm%set_B_i(bi, si)
+                     call sm%set_B_o(bo, so)
+                     call sm%set_E(1, el, er, ext_ct(CMPLX(1._RD, 0._RD, RD)))
+                     call sm%factor()
+
+                     hi = hdf5io_t(TRIM(h5file), CREATE_FILE)
+                     call sm%dump(hi)
+                     call hi%final()
+                     hi = hdf5io_t(TRIM(h5file), OPEN_FILE_RO)
+                     call hi%read_dset('B_i', obi)
+                     call hi%read_dset('B_o', obo)
+                     call hi%read_dset('E_l', oel)
+                     call hi%read_dset('E_r', oer)
+                     call hi%read_dset('scl_i', osi)
+                     call hi%read_dset('scl_o', oso)
+                     call hi%read_dset('scl_f', osf)
+                     call hi%read_dset('scl_e', ose)
+                     call hi%final()
+
+                     id = id + 1
+                     write(u, '(A,A,I0,A)', ADVANCE='NO') 'SCALE_CT', CHAR(9), id, CHAR(9)
+                     call emit_c([bi, bo, el, er, si, so])
+                     call tab()
+                     call emit_c([obi, obo, oel(:,:,1), oer(:,:,1), osi, oso, osf])
+                     write(u, '(I0)') ose(1)
+                  end do
+               end do
+            end do
+         end do
+      end do
+
+   end subroutine scale_cplx
+
+   subroutine put(z, x, part)
+      complex(RD), intent(inout) :: z
+      real(RD), intent(in)       :: x
+      integer, intent(in)        :: part
+      if (part == 1) then
+         z = CMPLX(x, AIMAG(z), RD)
+      else
+         z = CMPLX(REAL(z), x, RD)
+      end if
+   end subroutine put
 
 end module gen_minmax_m
 
@@ -62,6 +254,7 @@ program gen_gyre_minmax_oracle
    integer                    :: id
 
    call GET_COMMAND_ARGUMENT(1, fname)
+   call GET_COMMAND_ARGUMENT(2, h5file)
    open(NEWUNIT=u, FILE=TRIM(fname), STATUS='REPLACE', ACTION='WRITE')
 
    ! Values: NaN, -0, +0, +Inf, -Inf, and finite values on both sides
@@ -127,6 +320,10 @@ program gen_gyre_minmax_oracle
          end do
       end do
    end do
+
+   ! block_sysmtx scale_rows_ (block_sysmtx_m.fypp:314-351)
+   call scale_real()
+   call scale_cplx()
 
    close(u)
 

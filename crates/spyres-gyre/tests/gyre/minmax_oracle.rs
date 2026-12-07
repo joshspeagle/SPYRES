@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Bit-for-bit check of the Fortran `MAX`/`MIN` operand order and NaN,
 //! signed-zero and infinity behaviour of `grid_t(gr_base, x_i, x_o)`,
-//! `ext_rt` `max`/`min` and `deriv(..., 'MONO')` against the MESA 26.4.1
-//! GYRE build (`tests/data/mesa_26_4_1_gyre_minmax_rows.tsv`, produced by
+//! `ext_rt` `max`/`min`, `deriv(..., 'MONO')` and the row scaling of
+//! `block_sysmtx_rt`/`block_sysmtx_ct` (`scale_rows_`, reached through
+//! `factor` with one block) against the MESA 26.4.1 GYRE build (`tests/data/mesa_26_4_1_gyre_minmax_rows.tsv`, produced by
 //! `benchmarks/fortran_mesa/gyre_minmax_oracle/gen_gyre_minmax_oracle.f90`).
 //! Every row the driver wrote is compared; unknown sections fail.
 
@@ -10,9 +11,13 @@
 
 use std::path::PathBuf;
 
+use spyres_gyre::ext_complex::ExtC;
 use spyres_gyre::ext_real::ExtR;
+use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::grid::Grid;
 use spyres_gyre::interp::deriv_mono_r_;
+use spyres_gyre::scalar::Scalar;
+use spyres_gyre::sysmtx::BlockSysmtx;
 
 /// Recipe that produced the rows file.
 const DRIVER_DIR: &str = "benchmarks/fortran_mesa/gyre_minmax_oracle/";
@@ -23,6 +28,57 @@ fn hexf(s: &str) -> f64 {
 
 fn bits(x: f64) -> u64 {
     x.to_bits()
+}
+
+/// Parses `n` hex words into reals.
+fn reals(s: &str) -> Vec<f64> {
+    s.split(' ').filter(|w| !w.is_empty()).map(hexf).collect()
+}
+
+/// Parses hex words into complex numbers (real part, imaginary part).
+fn cplxs(s: &str) -> Vec<Cplx> {
+    let w = reals(s);
+    w.chunks(2).map(|c| Cplx::new(c[0], c[1])).collect()
+}
+
+/// `block_sysmtx_rt` / `block_sysmtx_ct` with `n = 1`: `factor` runs only
+/// `scale_rows_`, so the blocks and scales after `factor` are its output.
+/// Inputs: `B_i(1,3) B_o(2,3) E_l(3,3) E_r(3,3) scl_i(1) scl_o(2)`; outputs:
+/// the same arrays, then `scl` fraction, then the `scl` exponent.
+fn check_scale<T: Scalar + std::fmt::Debug>(
+    id: &str,
+    inp: &[T],
+    out: &[T],
+    scl_f: T,
+    scl_e: i32,
+    same: impl Fn(T, T) -> bool,
+    ext: impl Fn(&T::Ext) -> (T, i32),
+) {
+    let mut sm = BlockSysmtx::<T>::new(1, 3, 1, 2);
+    sm.set_b_i(&inp[0..3], &inp[27..28]);
+    sm.set_b_o(&inp[3..9], &inp[28..30]);
+    sm.set_e(0, &inp[9..18], &inp[18..27], T::ext_r(1.0));
+    sm.factor().unwrap();
+    let got: Vec<T> = sm
+        .b_i
+        .iter()
+        .chain(&sm.b_o)
+        .chain(&sm.e_l[0])
+        .chain(&sm.e_r[0])
+        .chain(&sm.scl_i)
+        .chain(&sm.scl_o)
+        .copied()
+        .collect();
+    assert_eq!(got.len(), out.len(), "{id}");
+    for (k, (g, w)) in got.iter().zip(out).enumerate() {
+        assert!(same(*g, *w), "{id} [{k}]: got {g:?}, want {w:?}");
+    }
+    let (f, e) = ext(&sm.scl[0]);
+    assert!(
+        same(f, scl_f),
+        "{id} scl fraction: got {f:?}, want {scl_f:?}"
+    );
+    assert_eq!(e, scl_e, "{id} scl exponent");
 }
 
 #[test]
@@ -79,6 +135,41 @@ fn minmax_rows_match_reference_bits() {
                     assert_eq!(bits(df[k]), bits(hexf(o)), "{sec} {id} [{k}]");
                 }
             }
+            "SCALE_RT" | "SCALE_CT" => {
+                let words: Vec<&str> =
+                    c[3].split(' ').filter(|w| !w.is_empty()).collect();
+                let (e_word, f_words) = words.split_last().unwrap();
+                let scl_e: i32 = e_word.parse().unwrap();
+                let out_s = f_words.join(" ");
+                if sec == "SCALE_RT" {
+                    let mut out = reals(&out_s);
+                    let scl_f = out.pop().unwrap();
+                    check_scale::<f64>(
+                        &format!("{sec} {id}"),
+                        &reals(c[2]),
+                        &out,
+                        scl_f,
+                        scl_e,
+                        |a, b| a.to_bits() == b.to_bits(),
+                        |x: &ExtR| (x.f, x.e),
+                    );
+                } else {
+                    let mut out = cplxs(&out_s);
+                    let scl_f = out.pop().unwrap();
+                    check_scale::<Cplx>(
+                        &format!("{sec} {id}"),
+                        &cplxs(c[2]),
+                        &out,
+                        scl_f,
+                        scl_e,
+                        |a, b| {
+                            a.re.to_bits() == b.re.to_bits()
+                                && a.im.to_bits() == b.im.to_bits()
+                        },
+                        |x: &ExtC| (x.f, x.e),
+                    );
+                }
+            }
             other => panic!("unknown section {other}"),
         }
         *counts.entry(sec.to_string()).or_default() += 1;
@@ -87,4 +178,6 @@ fn minmax_rows_match_reference_bits() {
     assert_eq!(counts["EXT_MAX"], 64);
     assert_eq!(counts["EXT_MIN"], 64);
     assert_eq!(counts["DERIV_MONO"], 200);
+    assert_eq!(counts["SCALE_RT"], 324);
+    assert_eq!(counts["SCALE_CT"], 648);
 }
