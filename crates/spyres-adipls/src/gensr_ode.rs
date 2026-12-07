@@ -849,6 +849,9 @@ pub fn lirt(
             }
             n += 1;
         } else if diff == 0.0_f64 {
+            // label 102 (lirt.d.f:174-175): `n` was reassigned at
+            // lirt.d.f:64-65 and is `save`d (lirt.d.f:39).
+            state.n = n;
             return -1;
         } else {
             let t = zi_at(n) - z;

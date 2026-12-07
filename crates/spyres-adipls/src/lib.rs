@@ -70,7 +70,10 @@ pub use adipls_nrkint::{
     bcnrk, bcnrm, nrkint, rhsnrm, NrkintArgs, NrkintCommon, NrkintOutput,
     NrkintState, RhsnrmMesh,
 };
-pub use adipls_nrkm::{nrkm, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs, NrkmState};
+pub use adipls_nrkm::{
+    nrkm, nrkme, nrkme_workspace_len, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs,
+    NrkmState,
+};
 pub use adipls_rdfrqr::{
     rdfrqr, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
 };
@@ -79,7 +82,7 @@ pub use adipls_readml::{
 };
 pub use adipls_rotation::{
     bckdbh, bckdbsph, delta1, delta2, delta3, oms2_single, rhskdbh, rhskdbsph,
-    rotker, sph, uhx, RotkerOutput,
+    rotker, sph, uhx, Delta2State, RotkerOutput,
 };
 pub use adipls_signew::{signew_full, SignewCommon, SignewOutput, SignewState};
 pub use adipls_srdist::{
@@ -129,7 +132,8 @@ pub use postproc::{
 pub use rhs::{
     adirhs, danorm, geninh, res_adimod, sclasl, setbcs, setups_adi, xlmult,
     AdiplsSetupState, BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, ResAdimodOutput,
-    RhsDat, RotDat, XlmultCache, ADIPLS_AMSUN, ADIPLS_NNMAX, ADIPLS_NOBS_STMAX,
+    RhsDat, RotDat, SetbcsSaved, XlmultCache, ADIPLS_AMSUN, ADIPLS_NNMAX,
+    ADIPLS_NOBS_STMAX,
 };
 pub use solve::{
     mchcf1, mchcff, mchsol, order, rsnfit, setlog, shtint, sigint, sigitc,

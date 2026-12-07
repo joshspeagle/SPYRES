@@ -54,9 +54,12 @@ c
       end
 c
       program adipls_gensr_oracle
+      use, intrinsic :: iso_fortran_env, only: compiler_version
       implicit double precision(a-h,o-z)
+      character*64 sdkv
       dimension a(36),b(12),x(12),f(40),yv(40),xs(12),yi(24),zi(12)
       dimension yo(2),y(24),dy(24),d(12),e(12),yl(4,8),ylf(32),xl(8)
+      dimension zq(12),zz3(12),scq(6)
       character*256 out_path
       dimension xg(10),yg(2,10),aag(10,10),ypg(1,10),yrg(2,10)
       dimension xt(10),yt(2,10),yrt(2,10),aat(10,10),dat(8)
@@ -77,6 +80,10 @@ c
       open(iout, file=trim(out_path), status='replace')
       write(iout,'(a)') '# MESA r26.4.1 ADIPLS gensr oracle output'//
      *  ' (linked libadipls.a, #1301)'
+      call get_environment_variable('MESASDK_VERSION_STR',sdkv)
+      write(iout,'(a)') '# mesa_version: r26.4.1'
+      write(iout,'(a)') '# compiler: '//trim(compiler_version())
+      write(iout,'(a)') '# mesasdk_version: '//trim(sdkv)
 c derive, deriv2
       do n=1,12
         x(n)=0.05d0*(n-1)+0.003d0*sin(1.7d0*n)
@@ -145,10 +152,82 @@ c lir
       call orec(iout,'LI_Y',yi,24)
       do ic=1,6
         z=0.05d0+0.27d0*(ic-1)
+        call orec(iout,'LI_X',z,1)
         call lir(z,zi,yo,yi,2,2,8,1,inter)
         call orec(iout,'LI_O',yo,2)
         yo(1)=inter
         call orec(iout,'LI_I',yo,1)
+      end do
+c lir1 (linear only, same saved n), mesh values equal to zero and to -0
+c (lir.d.f:78, label 7, stores +0 over either), and a mesh of three points
+      zr=0.d0
+      yi(5)=0.d0
+      yi(6)=-zr
+      yi(7)=-zr
+      call orec(iout,'LR_Y',yi,24)
+      do ic=1,8
+        nt=8
+        l=2
+        if(ic.eq.1) l=1
+        z=0.05d0+0.27d0*(ic-1)
+        if(ic.eq.3.or.ic.eq.5) z=zi(3)
+        if(ic.eq.4.or.ic.eq.6) z=zi(4)
+        if(ic.eq.7) nt=3
+        if(ic.eq.7) z=0.31d0
+        if(ic.eq.8) nt=3
+        if(ic.eq.8) z=0.55d0
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(ic.le.4.or.ic.eq.8) then
+          call lir1(z,zi,yo,yi,2,2,nt,l,inter)
+        else
+          call lir(z,zi,yo,yi,2,2,nt,l,inter)
+        end if
+        scq(1)=z
+        scq(2)=l
+        scq(3)=nt
+        scq(4)=inter
+        scq(5)=ic
+        call orec(iout,'LR_C',scq,5)
+        call orec(iout,'LR_O',yo,2)
+      end do
+c lir error exit: zi(nt) = zi(1) returns inter = -1 after n has been
+c reassigned (lir.d.f:63-65), and the saved n starts the next search
+      do n=1,10
+        zq(n)=0.2d0*(n-1)+0.03d0*sin(1.d0*n)
+        zz3(n)=0.3d0
+      end do
+      call orec(iout,'LV_Z',zq,10)
+      call orec(iout,'LV_ZZ',zz3,10)
+      do ic=1,5
+        l=1
+        im=1
+        z=zq(9)-0.01d0
+        if(ic.eq.2) then
+          im=2
+          l=2
+          z=0.31d0
+        else if(ic.eq.3.or.ic.eq.5) then
+          l=2
+          z=zq(3)+0.01d0
+        else if(ic.eq.4) then
+          im=2
+          z=0.31d0
+        end if
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(im.eq.1) then
+          call lir(z,zq,yo,yi,2,2,10,l,inter)
+        else
+          call lir(z,zz3,yo,yi,2,2,10,l,inter)
+        end if
+        scq(1)=z
+        scq(2)=l
+        scq(3)=10
+        scq(4)=inter
+        scq(5)=im
+        call orec(iout,'LV_C',scq,5)
+        call orec(iout,'LV_O',yo,2)
       end do
 c derivk, vintk
       do n=1,10
@@ -313,6 +392,30 @@ c with x(1) > 0 and then x(1) = 0 (nc = 1 and nc = 2, :2234-2237)
       call tcase(iout,'TR7',xt,yt,yrt,aag,10,1,2.d0,0.1d0)
       call tcase(iout,'TR8',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
       call isweep(iout)
+c lir with -0 mesh values at four adjacent points: the linear path
+c (lir.d.f:146, label 21) sums two -0 products and stores +0 over the -0;
+c the cubic path (label 18) starts its sum at +0, so it gives +0 anyway
+      do i=5,12
+        yi(i)=-zr
+      end do
+      call orec(iout,'LZ_Y',yi,24)
+      do ic=1,2
+        z=0.5d0*(zi(4)+zi(5))
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(ic.eq.1) then
+          call lir1(z,zi,yo,yi,2,2,8,1,inter)
+        else
+          call lir(z,zi,yo,yi,2,2,8,1,inter)
+        end if
+        scq(1)=z
+        scq(2)=1
+        scq(3)=8
+        scq(4)=inter
+        scq(5)=ic
+        call orec(iout,'LZ_C',scq,5)
+        call orec(iout,'LZ_O',yo,2)
+      end do
       close(iout)
       end
 c
@@ -1041,6 +1144,13 @@ c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call dltsn(iout)
       call dltsq(iout,1)
       call dltsq(iout,2)
+      call dirsw(iout)
+      call rotksw(iout)
+      call dirsy(iout)
+      call setsw(iout)
+      call rdfsw(iout)
+      call rdmsw(iout)
+      call nrisw(iout)
       call gmksw(iout)
       call uhxsw(iout)
       call bcsw(iout)
@@ -3904,8 +4014,9 @@ c cont_ccore: adda4 = 0, no convective core, convective core
         sc(2)=nxc
         call orec(iout,'SX_CC_OUT',sc,2)
       end do
-c test_mono: monotonic, one dip, dip that never recovers
-      do icase=1,3
+c test_mono: monotonic, one dip, dip that never recovers, dip at n = 3
+c (reads xsi1(2), never written: static zero, srdist.c.d.f:1994, #1371)
+      do icase=1,4
         nh=12
         call srmod(nh,x,aa,0)
         do n=1,nh
@@ -3921,6 +4032,7 @@ c test_mono: monotonic, one dip, dip that never recovers
             xsi(n)=xsi(5)-0.03d0
           end do
         end if
+        if(icase.eq.4) xsi(3)=xsi(2)-0.02d0
         call orec(iout,'SX_TM_X',x,12)
         call orec(iout,'SX_TM_XN',xn,12)
         call orec(iout,'SX_TM_IN',xsi,12)
@@ -4607,9 +4719,25 @@ c  from x*x (and 4./3. single fold); inputs placed on such values
       call delta1(x,y,d1,d1as,aa,om,sig,2,5,nn,0.d0)
       call orec(iout,'DL_D10',d1,nn)
       call orec(iout,'DL_D10A',d1as,nn)
+c  delta2 with dom(nn) /= 0 reads f3int(n) (delta2.d.f:155), a static
+c  array: zeros on the first call of the process, then whatever the last
+c  call left in it (#1320). First call of the run, rotation not constant:
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2F',d2,nn)
+      call orec(iout,'DL_D2FA',d2as,nn)
       call delta2(x,y,d2,d2as,xis,aa,omc,sig,2,5,nn,el)
       call orec(iout,'DL_D2',d2,nn)
       call orec(iout,'DL_D2A',d2as,nn)
+c  after the constant-rotation call: f3int = f3aint + f3bint of that call
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2N',d2,nn)
+      call orec(iout,'DL_D2NA',d2as,nn)
+c  a constant-rotation call on the first 20 points, then a 40-point call
+c  that reads f3int(1:20) from it and f3int(21:40) from the call above
+      call delta2(x,y,d2,d2as,xis,aa,omc,sig,2,5,20,el)
+      call orec(iout,'DL_D2H',d2,20)
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2M',d2,nn)
       call delta3(x,y,d3,d3as,u,aa,om,sig,2,5,nn,el)
       call orec(iout,'DL_D3',d3,nn)
       sc(1)=d3as(nn)
@@ -7090,6 +7218,44 @@ c  initial-value version, km=2, which skips the final boundary)
       end if
       return
       end
+c  nrke called directly (#1301): the workspace is divided as in
+c  nrk.d.f:60-98, and iw is the print unit
+      subroutine nrkdir(x,y,zk,ap,aq,rhs,bc,ii,kk,ka,kb,ki,nn,id,ucy,
+     .  ea,det,v)
+      implicit double precision (a-h,o-z)
+      integer v
+      dimension x(nn),y(id,nn),zk(kk+1),ea(id,1,3),ap(1),aq(1),v(ii)
+      dimension w(2000)
+      external rhs,bc
+      common/cstdio/ istdin, istdou, istdpr, istder
+      do i=1,2000
+        w(i)=0.d0
+      end do
+      ik=ii+kk
+      ik1=ik+1
+      ikka1=ik-ka+1
+      ip=ii*ikka1
+      ipn=ip*nn
+      iiik=ii*ik
+      iiik1=ii+ik1
+      kid=ki
+      if(ki.le.0)kid=1
+      lq=1
+      lf=lq+ip
+      lh=lf+ii+ii
+      lfd=lh+kid
+      lhd=lfd+iiik+iiik
+      lg=lhd+ki*ik1
+      lgp=lg+ik1
+      la=lgp+2*ik1*ik1
+      ld=la+ii*iiik1
+      lp=ld+iiik+ii
+      iw=istdou
+      call nrke(x,y,zk,ap,aq,rhs,bc,ii,kk,ka,kb,ki,nn,id,ucy,ea,det,v
+     .,w(lf),w(lfd),w(lg),w(lg),w(lgp),w(lgp),w(lp),w(la),w(ld),w(lh)
+     .,w(lhd),w(lq),w(lp),w(lg),ik,ik1,ikka1,iiik1,ip,ipn,iw,kid)
+      return
+      end
       subroutine nrksw(iout)
       implicit double precision(a-h,o-z)
       integer v(8)
@@ -7145,6 +7311,24 @@ c  initial-value version, km=2, which skips the final boundary)
             y(3,n)=0.d0
             y(4,n)=0.d0
           end do
+c  the same problem through nrke with the workspace split of nrk.d.f:60-98
+          v(1)=1
+          v(2)=2
+          call nrkdir(x,y,zk,ap,aq,rhsl,bcl,2,0,1,1,0,nn,4,ucy,ea,det,v)
+          call orec(iout,'NE_DET',det,1)
+          do j=1,3
+            do i=1,2
+              rea(i+2*(j-1))=ea(i,1,j)
+            end do
+          end do
+          call orec(iout,'NE_EA',rea,6)
+          call orec(iout,'NE_Y',y,4*nn)
+          do n=1,nn
+            y(1,n)=0.d0
+            y(2,n)=0.d0
+            y(3,n)=0.d0
+            y(4,n)=0.d0
+          end do
         end if
         v(1)=1
         v(2)=2
@@ -7155,5 +7339,1345 @@ c  initial-value version, km=2, which skips the final boundary)
         call orec(iout,'NM_DET',det,1)
         call orec(iout,'NM_Y',y,4*nn)
       end do
+      return
+      end
+c  direct calls of small routines (#1301): zero, store, notwin, notwni,
+c  length, strcompr, intgpt, leqsd, leqdet, anldet, trnmod, rsnfit and
+c  signw_pg. Special values: +NaN with payload, -NaN, +Inf, -0.
+      subroutine dirsw(iout)
+      implicit double precision(a-h,o-z)
+      logical notwin, notwni, lg
+      external notwin, notwni
+      integer*8 ib(4)
+      double precision pn(4)
+      equivalence (ib,pn)
+      data ib/Z'7FF8000000001234',Z'FFF8000000000000',
+     *  Z'7FF0000000000000',Z'8000000000000000'/
+      dimension a(8),b(8),sc(120),v(10)
+      integer*4 kw(8)
+      character*100 str
+      character*100 strcompr
+      integer length, intgpt
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      istdou=98
+c  zero
+      a(1)=pn(1)
+      a(2)=pn(2)
+      a(3)=pn(3)
+      a(4)=pn(4)
+      a(5)=1.5d0
+      a(6)=-2.5d0
+      a(7)=3.25d0
+      a(8)=-7.d0
+      call orec(iout,'DR_ZI',a,8)
+      call zero(a,5)
+      call orec(iout,'DR_ZO',a,8)
+c  store
+      do i=1,8
+        b(i)=100.d0+i
+      end do
+      a(1)=pn(1)
+      a(2)=pn(2)
+      a(3)=pn(3)
+      a(4)=pn(4)
+      a(5)=1.5d0
+      a(6)=-2.5d0
+      a(7)=3.25d0
+      a(8)=-7.d0
+      call store(a,b,6)
+      call orec(iout,'DR_SO',b,8)
+c  notwin on triples drawn from v
+      v(1)=0.d0
+      v(2)=pn(4)
+      v(3)=1.d0
+      v(4)=-1.d0
+      v(5)=2.5d0
+      v(6)=pn(1)
+      v(7)=pn(3)
+      v(8)=-pn(3)
+      v(9)=3.d0
+      v(10)=1.d300
+      nc=0
+      do i1=1,10
+        do i2=1,10
+          do i3=1,10
+            nc=nc+1
+            if(mod(nc,7).eq.1.or.i1.ge.6.and.i2.ge.6.or.
+     *        i3.eq.6.and.i1.eq.3) then
+              lg=notwin(v(i1),v(i2),v(i3))
+              sc(1)=v(i1)
+              sc(2)=v(i2)
+              sc(3)=v(i3)
+              sc(4)=0.d0
+              if(lg) sc(4)=1.d0
+              call orec(iout,'DR_NW',sc,4)
+            end if
+          end do
+        end do
+      end do
+c  notwni
+      kw(1)=-3
+      kw(2)=0
+      kw(3)=4
+      kw(4)=7
+      kw(5)=2147483647
+      kw(6)=-2147483647
+      do i1=1,6
+        do i2=1,6
+          do i3=1,6
+            lg=notwni(kw(i1),kw(i2),kw(i3))
+            sc(1)=kw(i1)
+            sc(2)=kw(i2)
+            sc(3)=kw(i3)
+            sc(4)=0.d0
+            if(lg) sc(4)=1.d0
+            call orec(iout,'DR_NI',sc,4)
+          end do
+        end do
+      end do
+c  length and strcompr on blank-padded strings
+      do ic=1,6
+        str=' '
+        if(ic.eq.1) str='ab c  d'
+        if(ic.eq.2) str='   '
+        if(ic.eq.3) str='abc'
+        if(ic.eq.4) str='   x   '
+        if(ic.eq.5) str=' 12 34 56 78 90 12 34 56 78 90 12 34 56 78 90'
+     *    //' 12 34 56 78 90 12 34 56 78 90 12 34 56 78 90 12 34 56 78'
+        if(ic.eq.6) str='a'
+        ln=length(str)
+        sc(1)=ln
+        do i=1,100
+          sc(1+i)=ichar(str(i:i))
+        end do
+        call orec(iout,'DR_LN',sc,101)
+        str=strcompr(str)
+        do i=1,100
+          sc(i)=ichar(str(i:i))
+        end do
+        call orec(iout,'DR_SC',sc,100)
+      end do
+c  intgpt
+      sc(1)=3.7d0
+      sc(2)=-3.7d0
+      sc(3)=-3.d0
+      sc(4)=3.d0
+      sc(5)=-0.5d0
+      sc(6)=0.d0
+      sc(7)=pn(4)
+      sc(8)=-1.d-300
+      sc(9)=2147483000.5d0
+      sc(10)=-2147483000.5d0
+      call orec(iout,'DR_GI',sc,10)
+      do i=1,10
+        sc(10+i)=intgpt(sc(i))
+      end do
+      call orec(iout,'DR_GO',sc(11),10)
+      call dirsx(iout)
+      return
+      end
+c  second part of the direct calls (see dirsw)
+      subroutine dirsx(iout)
+      implicit double precision(a-h,o-z)
+      logical fulmod
+      dimension a(9),b(6),sc(40),ds(4,4),c(4),x(11),y(8,6),aa(10,5)
+      dimension ds0(4,4),xs(120)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8)
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      istdou=98
+c  leqsd and leqdet on 3 x 3 systems with two right-hand sides
+      do ic=1,3
+        a(1)=2.d0
+        a(2)=-3.d0
+        a(3)=-2.d0
+        a(4)=1.d0
+        a(5)=-1.d0
+        a(6)=1.d0
+        a(7)=-1.d0
+        a(8)=2.d0
+        a(9)=2.d0
+        if(ic.eq.3) a(5)=1.d-17
+        b(1)=8.d0
+        b(2)=-11.d0
+        b(3)=-3.d0
+        b(4)=1.d0
+        b(5)=0.5d0
+        b(6)=-2.d0
+        call orec(iout,'DR_LI',a,9)
+        call orec(iout,'DR_LB',b,6)
+        if(ic.eq.1) call leqsd(a,b,3,2,3,3,det,1,1)
+        if(ic.ge.2) call leqdet(a,b,3,2,3,3,det)
+        sc(1)=det
+        call orec(iout,'DR_LD',sc,1)
+        call orec(iout,'DR_LO',a,9)
+        call orec(iout,'DR_LX',b,6)
+      end do
+c  anldet
+      do ic=1,3
+        do j=1,4
+          do i=1,4
+            ds(i,j)=0.3d0*i-0.17d0*j+0.05d0*i*j+ic*0.11d0
+          end do
+        end do
+        ds(1,1)=ds(1,1)+1.3d0
+        ds(2,2)=ds(2,2)-0.7d0
+        ds(3,3)=ds(3,3)+0.9d0
+        ds(4,4)=ds(4,4)+2.1d0
+        c(1)=1.d0
+        c(2)=0.25d0*ic
+        c(3)=-0.5d0
+        c(4)=0.125d0
+        do n=1,6
+          do i=1,8
+            y(i,n)=0.1d0*i+0.01d0*n*i-0.003d0*ic*n
+          end do
+        end do
+        do n=1,5
+          x(n)=0.2d0*n
+          do i=1,10
+            aa(i,n)=0.5d0+0.07d0*i*n+0.01d0*ic
+          end do
+        end do
+        alb=0.9d0+0.2d0*ic
+        els=6.d0
+        el=2.d0
+        ell=6.d0
+        call orec(iout,'DR_AI',ds,16)
+        call orec(iout,'DR_AY',y,48)
+        call orec(iout,'DR_AA',aa,50)
+        sc(1)=alb
+        sc(2)=els
+        call orec(iout,'DR_AS',sc,2)
+        call orec(iout,'DR_AK',c,4)
+        call anldet(ds,c,x,y,8,aa,10,5,3)
+        call orec(iout,'DR_AO',ds,16)
+        call orec(iout,'DR_AC',c,4)
+        call orec(iout,'DR_AU',y,48)
+      end do
+c  trnmod
+      nc=0
+      do ix0=1,4
+       do ixt=1,3
+        do ins=0,2,2
+         do ir=0,1
+          do isf=1,2
+            nn=11
+            do n=1,nn
+              x(n)=0.1d0*(n-1)
+            end do
+            if(ix0.eq.1) x(1)=0.d0
+            if(ix0.eq.2) x(1)=1.d-4
+            if(ix0.eq.3) x(1)=1.d-10
+            if(ix0.eq.4) x(1)=9.9999999d-10
+            if(isf.eq.1) then
+              data(7)=-1.d0
+            else
+              data(7)=0.5d0
+            end if
+            iriche=ir
+            xtr=0.d0
+            if(ixt.eq.2) xtr=0.3d0
+            if(ixt.eq.3) xtr=0.95d0
+            nn0=nn
+            call orec(iout,'DR_TX',x,nn0)
+            call trnmod(x,nn0,xtr,ins,ntrnct,xtrnc1,ntrns1,
+     *        nw1,nibc,nn,fulmod)
+            sc(1)=x(1)
+            sc(2)=xtr
+            sc(3)=ins
+            sc(4)=data(7)
+            sc(5)=ir
+            sc(6)=ntrnct
+            sc(7)=xtrnc1
+            sc(8)=ntrns1
+            sc(9)=nw1
+            sc(10)=nibc
+            sc(11)=nn
+            sc(12)=0.d0
+            if(fulmod) sc(12)=1.d0
+            call orec(iout,'DR_TR',sc,12)
+          end do
+         end do
+        end do
+       end do
+      end do
+c  rsnfit
+      do n=1,110
+        xs(n)=0.01d0*n
+      end do
+      call orec(iout,'DR_RX',xs,110)
+      do nnx=30,110,20
+      do n=1,nnx
+        xs(n)=0.01d0*n
+      end do
+      do nftrcs=0,1
+        do nibc=1,2
+          do nfit0=12,28,8
+            nftcnt=0
+            xfit1=0.4d0+0.01d0*nfit0
+            do it=1,4
+              nfit=nfit0
+              sc(8)=xfit1
+              sc(9)=nftcnt
+              call rsnfit(xs,nibc,nnx,nev1,nfit,xfit1,xfitst,
+     *          nftcnt,nftrcs)
+              sc(1)=nfit0
+              sc(2)=nibc
+              sc(3)=nftrcs
+              sc(4)=it
+              sc(5)=nfit
+              sc(6)=xfit1
+              sc(7)=nftcnt
+              sc(10)=nnx
+              call orec(iout,'DR_RS',sc,10)
+            end do
+          end do
+        end do
+      end do
+      end do
+c  signw_pg
+      do ic=1,2
+        if(ic.eq.1) then
+          sig1=0.5d0
+          sig2=30.d0
+          iscan=10
+        else
+          sig1=1.d0
+          sig2=100.d0
+          iscan=7
+        end if
+        do isig=1,iscan
+          sn=signw_pg(4,sig1,sig2,iscan,isig,icry)
+          sc(1)=sig1
+          sc(2)=sig2
+          sc(3)=iscan
+          sc(4)=isig
+          sc(5)=sn
+          sc(6)=icry
+          call orec(iout,'DR_PG',sc,6)
+        end do
+      end do
+      return
+      end
+c  rotker (#1301): kernel, beta, cs(36) and the splittings for irotkr =
+c  1, 11 and 21, radial and nonradial; the record on idsrkr is read back
+      subroutine rotksw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=24)
+      dimension x(nn),y(2,nn),aa(5,nn),om(nn),sc(8),xr(nn),wr(nn)
+      dimension csr(50)
+      common/csumma/ cs(50)
+      common/comgrp/ isprtp, irotcp, omgrtp(nn)
+      common/crot_split/ beta, split(4)
+      common/coutpt/ nout,nprcen,iper,irotkr,nprtk1,igm1kr,npgmkr,
+     *  nfmode,nfmesh,ispcpr,npout,nobs_stmx,nfmscn
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=98
+      istder=98
+      idsrkr=32
+      call openfs(idsrkr,'rotker_tmp.bin','u','u')
+      call close_file(idsrkr)
+      xm=0.8450707037686612d0
+      do ic=1,6
+        do j=1,50
+          cs(j)=0.d0
+        end do
+        cs(2)=1.989d33
+        cs(3)=6.96d10
+        cs(19)=0.31d0*ic
+        cs(20)=2.2d0
+        el=2.d0
+        if(ic.ge.4) el=0.d0
+        sig=1.7d0
+        irotkr=1
+        if(mod(ic-1,3).eq.1) irotkr=11
+        if(mod(ic-1,3).eq.2) irotkr=21
+        do n=1,nn
+          x(n)=dble(n-1)/dble(nn-1)*xm
+          aa(1,n)=5.d0*(1.d0-0.8d0*x(n)**2)
+          aa(2,n)=0.7d0+0.1d0*x(n)
+          aa(3,n)=1.6d0
+          aa(4,n)=0.3d0*x(n)+0.05d0
+          aa(5,n)=0.9d0+0.2d0*x(n)**2
+          om(n)=1.d-3*(1.d0+0.2d0*x(n)**2+0.05d0*x(n)**3)
+c  irotkr = 21 with constant rotation: the dom(nn) = 0 half of delta2
+          if(irotkr.eq.21) om(n)=1.7d-3
+          omgrtp(n)=om(n)
+          y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+          y(2,n)=1.1d0+0.4d0*x(n)
+        end do
+        beta=-7.d0
+        split(1)=0.d0
+        split(2)=0.d0
+        split(3)=0.d0
+        split(4)=0.d0
+        call orec(iout,'RK_X',x,nn)
+        call orec(iout,'RK_Y',y,2*nn)
+        call orec(iout,'RK_AA',aa,5*nn)
+        call orec(iout,'RK_OM',om,nn)
+        call orec(iout,'RK_CS',cs,50)
+        sc(1)=el
+        sc(2)=sig
+        sc(3)=irotkr
+        sc(4)=beta
+        call orec(iout,'RK_IN',sc,4)
+        call openf(idsrkr,'u','u')
+        rewind(idsrkr)
+        endfile(idsrkr)
+        rewind(idsrkr)
+        call rotker(idsrkr,x,y,aa,el,sig,2,5,nn,0)
+        call close_file(idsrkr)
+        sc(1)=beta
+        sc(2)=split(1)
+        sc(3)=split(2)
+        sc(4)=split(3)
+        sc(5)=split(4)
+        call orec(iout,'RK_OUT',sc,5)
+        nrd=0
+        do n=1,nn
+          xr(n)=0.d0
+          wr(n)=0.d0
+        end do
+        do j=1,50
+          csr(j)=0.d0
+        end do
+        if(el.gt.1.d-6) then
+          open(idsrkr,file='rotker_tmp.bin',form='unformatted',
+     *      status='old')
+          read(idsrkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+          close(idsrkr)
+        end if
+        open(idsrkr,file='rotker_tmp.bin',status='unknown')
+        close(idsrkr,status='delete')
+        sc(1)=nrd
+        call orec(iout,'RK_NRD',sc,1)
+        call orec(iout,'RK_CSR',csr,50)
+        call orec(iout,'RK_XR',xr,nn)
+        call orec(iout,'RK_W',wr,nn)
+      end do
+      return
+      end
+c  egenv2, lirt, set_rotation, setssm and nrtssl (#1301)
+      subroutine rhsd(x,y,zk,ap,aq,f,fd,h,hd,ii,n,ic)
+      implicit double precision(a-h,o-z)
+      dimension y(*),zk(1),ap(1),aq(1),f(*),fd(*),h(*),hd(*)
+      f(1)=y(2)*x+0.3d0*x
+      f(2)=-0.7d0*y(1)+x*x
+      return
+      end
+      subroutine bcd
+      return
+      end
+      subroutine dirsy(iout)
+      implicit double precision(a-h,o-z)
+      dimension a(2,2),xe(2,2),al(2),sc(40),am(4,12)
+      dimension zi(14),yi(28),yo(2),zl(12),cs(50),ssmod(6),ss(5)
+      dimension xs(12),xr(8),om(8),omgrt(12),zz(14)
+      common/comgrp/ isprtp, irotcp, omgrt
+      integer*4 icsm(100),iss(2)
+      equivalence (cs(1),icsm(1))
+      external rhsd, bcd
+      common/work/ w(20000)
+      dimension xn(10),yn(2,10),zk(1),ap(1),aq(1)
+      character*40 fname
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      istder=98
+      istdou=98
+c  egenv2: complex, distinct real, repeated, diagonal and triangular
+      data am/1.d0,2.d0,3.d0,4.d0,
+     *  1.d0,-2.d0,2.d0,1.d0,
+     *  2.d0,1.d-12,3.d-12,2.d0,
+     *  3.d0,0.d0,0.d0,3.d0,
+     *  3.d0,0.d0,1.d0,3.d0,
+     *  1.d0,2.d0,0.d0,5.d0,
+     *  1.d0,1.d-11,0.d0,4.d0,
+     *  0.d0,1.d0,1.d0,0.d0,
+     *  1.d0,0.5d0,0.5d0,0.25d0,
+     *  -1.d0,1.d-6,1.d-6,-1.00000001d0,
+     *  2.d0,0.d0,0.d0,2.d0,
+     *  0.d0,0.d0,0.d0,0.d0/
+      do ic=1,12
+        a(1,1)=am(1,ic)
+        a(2,1)=am(2,ic)
+        a(1,2)=am(3,ic)
+        a(2,2)=am(4,ic)
+        do j=1,2
+          do i=1,2
+            xe(i,j)=999.d0
+          end do
+          al(j)=999.d0
+        end do
+        call orec(iout,'ER_A',a,4)
+        call egenv2(a,xe,al,i)
+        call orec(iout,'ER_X',xe,4)
+        call orec(iout,'ER_L',al,2)
+        sc(1)=i
+        call orec(iout,'ER_I',sc,1)
+      end do
+c  lirt on a smooth mesh, a mesh with a jump in spacing, a mesh of three
+c  points, a descending mesh and a mesh of one point
+      icall=0
+      do im=1,5
+        nt=12
+        if(im.eq.3) nt=3
+        if(im.eq.5) nt=1
+        do n=1,nt
+          zi(n)=0.2d0*(n-1)+0.03d0*sin(1.d0*n)
+          if(im.eq.2.and.n.gt.5) zi(n)=zi(5)+0.04d0*(n-5)**3
+          if(im.eq.4) zi(n)=2.4d0-0.2d0*(n-1)-0.03d0*sin(1.d0*n)
+        end do
+        do i=1,2*nt
+          yi(i)=cos(0.31d0*i)+0.25d0
+        end do
+        call orec(iout,'LT_Z',zi,nt)
+        call orec(iout,'LT_Y',yi,2*nt)
+        do ic=1,12
+          z=zi(1)-0.15d0+0.21d0*(ic-1)
+          if(ic.eq.4) z=zi(min(3,nt))
+          if(ic.eq.5) z=zi(nt)
+          if(ic.eq.12) z=zi(nt)+0.3d0
+          l=1
+          if(ic.ge.3.and.ic.ne.5.and.ic.ne.6) l=ic
+          yo(1)=-5.d0
+          yo(2)=-6.d0
+          call lirt(z,zi,yo,yi,2,2,nt,l,inter)
+          sc(1)=z
+          sc(2)=l
+          sc(3)=nt
+          sc(4)=inter
+          call orec(iout,'LT_C',sc,4)
+          call orec(iout,'LT_O',yo,2)
+        end do
+      end do
+c  lirt error exit: zi(nt) = zi(1) returns inter = -1 after n has been
+c  reassigned at lirt.d.f:64-65, and the saved n then starts the next
+c  search (lirt.d.f:39, 174-175). Mesh 1 is ascending and mesh 2 has
+c  equal end points.
+      nt=10
+      do n=1,nt
+        zi(n)=0.2d0*(n-1)+0.03d0*sin(1.d0*n)
+      end do
+      do i=1,2*nt
+        yi(i)=cos(0.31d0*i)+0.25d0
+      end do
+      call orec(iout,'LU_Z',zi,nt)
+      call orec(iout,'LU_Y',yi,2*nt)
+      do n=1,nt
+        zz(n)=0.3d0
+      end do
+      call orec(iout,'LU_ZZ',zz,nt)
+      do ic=1,5
+        l=1
+        im=1
+        z=zi(9)-0.01d0
+        if(ic.eq.2) then
+          im=2
+          l=2
+          z=0.31d0
+        else if(ic.eq.3.or.ic.eq.5) then
+          l=2
+          z=zi(3)+0.01d0
+        else if(ic.eq.4) then
+          im=2
+          z=0.31d0
+        end if
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(im.eq.1) then
+          call lirt(z,zi,yo,yi,2,2,nt,l,inter)
+        else
+          call lirt(z,zz,yo,yi,2,2,nt,l,inter)
+        end if
+        sc(1)=z
+        sc(2)=l
+        sc(3)=nt
+        sc(4)=inter
+        sc(5)=im
+        call orec(iout,'LU_C',sc,5)
+        call orec(iout,'LU_O',yo,2)
+      end do
+c  lirt with -0 mesh values: cubic on the ten-point mesh (label 18
+c  starts its sum at +0) and linear on a three-point mesh (label 21 sums
+c  two -0 products); both store +0, as does z on a mesh point
+      zr0=0.d0
+      do ic=1,3
+        if(ic.eq.2) then
+          nt=3
+          zi(1)=0.1d0
+          zi(2)=0.4d0
+          zi(3)=0.9d0
+        end if
+        do i=1,2*nt
+          yi(i)=-zr0
+        end do
+        z=0.5d0*(zi(4)+zi(5))
+        if(ic.eq.2) z=0.25d0
+        if(ic.eq.3) z=zi(2)
+        call orec(iout,'LW_Z',zi,nt)
+        call orec(iout,'LW_Y',yi,2*nt)
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        call lirt(z,zi,yo,yi,2,2,nt,1,inter)
+        sc(1)=z
+        sc(2)=1
+        sc(3)=nt
+        sc(4)=inter
+        sc(5)=ic
+        call orec(iout,'LW_C',sc,5)
+        call orec(iout,'LW_O',yo,2)
+      end do
+c  set_rotation: rotation rate read from a file named on unit istdin
+      do n=1,8
+        xr(n)=0.13d0*(n-1)+0.01d0*sin(1.d0*n)
+        om(n)=1.d-3*(1.d0+0.3d0*xr(n)**2)
+      end do
+      open(95,file='rot_in.txt',status='replace')
+      write(95,'(a)') '# rotation'
+      do n=1,8
+        write(95,'(1p2e25.17)') xr(n),om(n)
+      end do
+      close(95)
+      open(96,file='rot_name.txt',status='replace')
+      write(96,'(a)') 'rot_in.txt'
+      close(96)
+      open(96,file='rot_name.txt',status='old')
+      istdin=96
+      do n=1,12
+        xs(n)=-0.05d0+0.09d0*(n-1)
+      end do
+      call orec(iout,'SR_XR',xr,8)
+      call orec(iout,'SR_OM',om,8)
+      call orec(iout,'SR_X',xs,12)
+      call set_rotation(xs,12,0)
+      call orec(iout,'SR_O',omgrt,12)
+      close(96)
+      open(95,file='rot_in.txt',status='old')
+      close(95,status='delete')
+      open(96,file='rot_name.txt',status='old')
+      close(96,status='delete')
+c  setssm: four calls on one model, then a change in cs(3) of
+c  9.99999987e-6 (between the single and double 1e-5) and a new model
+      do ic=1,6
+        if(ic.le.3) then
+          do j=1,50
+            cs(j)=0.d0
+          end do
+          cs(1)=7.d0
+          cs(2)=1.989d33
+          cs(3)=1.00000999999987d0
+          cs(4)=0.5d0
+          cs(5)=2.d0
+          cs(18)=1.5d0
+          cs(19)=2.d0
+          cs(20)=3.5d0
+          cs(24)=4.25d0
+          cs(25)=2.d0
+          icsm(77)=11
+          icsm(78)=-3
+          icsm(79)=5
+          icsm(80)=6
+          icsm(81)=7
+          icsm(82)=8
+          icsm(83)=9
+          icsm(84)=10
+          if(ic.eq.3) cs(3)=1.d0
+          if(ic.eq.2) cs(21)=1.25d0
+        else
+          cs(3)=1.d0
+          cs(2)=2.d33
+          if(ic.eq.5) cs(27)=0.5d0
+          if(ic.eq.6) cs(21)=0.d0
+        end if
+        do i=1,6
+          ssmod(i)=-9.d0
+        end do
+        call orec(iout,'SS_C',cs,50)
+        call setssm(cs,icsm(77),ss,iss,ssmod,irmod)
+        call orec(iout,'SS_S',ss,5)
+        sc(1)=iss(1)
+        sc(2)=iss(2)
+        sc(3)=irmod
+        call orec(iout,'SS_I',sc,3)
+        call orec(iout,'SS_M',ssmod,6)
+      end do
+c  nrtssl: workspace blocks f, dy/dx, mean f and relative difference
+      nn=10
+      ii=2
+      kk=0
+      do n=1,nn
+        xn(n)=0.1d0*(n-1)+0.01d0*sin(2.d0*n)
+        yn(1,n)=0.4d0+0.3d0*xn(n)-0.1d0*xn(n)**2
+        yn(2,n)=1.d0-0.5d0*xn(n)+0.2d0*sin(3.d0*xn(n))
+      end do
+      do i=1,20000
+        w(i)=0.d0
+      end do
+      call orec(iout,'NT_X',xn,nn)
+      call orec(iout,'NT_Y',yn,2*nn)
+      call nrtssl(xn,yn,zk,ap,aq,rhsd,bcd,ii,kk,0,nn,2,0,0)
+      ik=ii+kk
+      nfd=ik*ii
+      ifd=1+ii+ii
+      ih=ifd+nfd+nfd
+      ierr=ih+1+2
+      call orec(iout,'NT_W',w(ierr),4*ii*nn)
+      return
+      end
+c  setups_adi (#1301): nnmax is the parameter of adipls.c.d.incl
+      subroutine setsw(iout)
+      implicit double precision(a-h,o-z)
+      include 'adipls.c.d.incl'
+      dimension sc(4)
+      common/coutpt/ nout,nprcen,iper,irotkr,nprtk1,igm1kr,npgmkr,
+     *  nfmode,nfmesh,ispcpr,npout,nobs_stmx,nfmscn
+      common/nrmchk/ nnww, ncfac, irsdif
+      common/cstdio_in/ istdin_in, istdpr_in
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdou=98
+      nobs_stmx=-1
+      nnww=-1
+      istdpr_in=-1
+      call setups_adi
+      sc(1)=nnmax
+      sc(2)=nobs_stmx
+      sc(3)=nnww
+      sc(4)=istdpr_in
+      call orec(iout,'SU_S',sc,4)
+      return
+      end
+c  rdfrqr (#1301): unformatted 50-word and 7-word records and formatted
+c  lists read back from files written here (icase = 1, 2, 3, 4, 5)
+      subroutine rdfsw(iout)
+      implicit double precision(a-h,o-z)
+      dimension c1(50),c2(50),c3(50),c7(7),cs(50),sc(8),tl(80)
+      character*40 line
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      istdou=98
+      do j=1,50
+        c1(j)=0.37d0*j
+        c2(j)=0.37d0*j+0.1d0
+        c3(j)=0.41d0*j
+      end do
+c  c1: x-record (cs(2) <= 1) skipped; c2: frequencies set; c3: derived
+      c1(2)=0.5d0
+      c2(2)=1.989d33
+      c2(3)=6.96d10
+      c2(18)=2.d0
+      c2(19)=3.d0
+      c2(20)=3.1d0
+      c2(21)=2.9d0
+      c2(24)=0.75d0
+      c2(25)=60.d0
+      c2(27)=0.0012d0
+      c2(37)=0.0013d0
+      c3(2)=1.989d33
+      c3(3)=6.96d10
+      c3(18)=4.d0
+      c3(19)=5.d0
+      c3(20)=3.3d0
+      c3(21)=-1.d0
+      c3(24)=0.5d0
+      c3(25)=66.d0
+      c3(27)=0.d0
+      c3(37)=0.d0
+      do ic=1,3
+        icase=1
+        if(ic.eq.2) icase=4
+        if(ic.eq.3) icase=5
+        ids=60
+        open(ids,file='rdf_tmp.bin',form='unformatted',status='replace')
+        write(ids) c1
+        write(ids) c2
+        write(ids) c3
+        close(ids)
+        call orec(iout,'RF_R1',c1,50)
+        call orec(iout,'RF_R2',c2,50)
+        call orec(iout,'RF_R3',c3,50)
+        open(ids,file='rdf_tmp.bin',form='unformatted',status='old')
+        do k=1,3
+          do j=1,50
+            cs(j)=77.d0
+          end do
+          call rdfrqr(icase,ids,cs,el,nord,sig,frq,ekin,ierr)
+          sc(1)=icase
+          sc(2)=ids
+          sc(3)=el
+          sc(4)=nord
+          sc(5)=sig
+          sc(6)=frq
+          sc(7)=ekin
+          sc(8)=ierr
+          call orec(iout,'RF_O',sc,8)
+          call orec(iout,'RF_CS',cs,50)
+        end do
+        close(ids,status='delete')
+      end do
+c  icase = 2: 7-word records
+      do j=1,7
+        c7(j)=0.7d0*j+0.05d0
+      end do
+      ids=60
+      open(ids,file='rdf_tmp.bin',form='unformatted',status='replace')
+      call orec(iout,'RF_C7A',c7,7)
+      write(ids) c7
+      c7(2)=4.d0
+      call orec(iout,'RF_C7B',c7,7)
+      write(ids) c7
+      close(ids)
+      open(ids,file='rdf_tmp.bin',form='unformatted',status='old')
+      do k=1,3
+        do j=1,50
+          cs(j)=77.d0
+        end do
+        call rdfrqr(2,ids,cs,el,nord,sig,frq,ekin,ierr)
+        sc(1)=2
+        sc(2)=ids
+        sc(3)=el
+        sc(4)=nord
+        sc(5)=sig
+        sc(6)=frq
+        sc(7)=ekin
+        sc(8)=ierr
+        call orec(iout,'RF_O',sc,8)
+        call orec(iout,'RF_CS',cs,50)
+      end do
+      close(ids,status='delete')
+c  icase = 3: lists on two different units, the second with a header
+c  that has a negative first value
+      do ic=1,2
+        ids=60+ic
+        open(ids,file='rdf_tmp.txt',status='replace')
+        write(ids,'(a)') '# observed frequencies'
+        if(ic.eq.1) then
+          write(ids,'(a)') '3.0  11  1234.5'
+          write(ids,'(a)') '4.0  12  2345.75'
+        else
+          write(ids,'(a)') '-1.0'
+          write(ids,'(a)') '5'
+          write(ids,'(a)') '2.0  7  999.5'
+        end if
+        close(ids)
+        open(ids,file='rdf_tmp.txt',status='old')
+        rewind(ids)
+        nl=3
+        if(ic.eq.2) nl=4
+        do k=1,nl
+          read(ids,'(a)') line
+          do j=1,40
+            tl(j)=ichar(line(j:j))
+          end do
+          call orec(iout,'RF_T',tl,40)
+        end do
+        close(ids)
+        open(ids,file='rdf_tmp.txt',status='old')
+        nk=3
+        if(ic.eq.2) nk=2
+        do k=1,nk
+          do j=1,50
+            cs(j)=77.d0
+          end do
+          call rdfrqr(3,ids,cs,el,nord,sig,frq,ekin,ierr)
+          sc(1)=3
+          sc(2)=ids
+          sc(3)=el
+          sc(4)=nord
+          sc(5)=sig
+          sc(6)=frq
+          sc(7)=ekin
+          sc(8)=ierr
+          call orec(iout,'RF_O',sc,8)
+        end do
+        close(ids,status='delete')
+      end do
+      return
+      end
+c  readml (#1301): AMDL records written here and read back through
+c  readml with ifind = 1 and 2, in = 1, 2 and 3, iriche = 0 and 1, and a
+c  model that carries g/(g tilde) (data(8) = 25)
+      subroutine wrmod(ids,nmod,nn,data,aa1,ivarrd,iout,tag)
+      implicit double precision(a-h,o-z)
+      dimension data(8),aa1(7,nn),sc(10),pk(7*12)
+      character*4 tag
+      write(ids) nmod,nn,data,((aa1(i,n),i=1,ivarrd),n=1,nn)
+      sc(1)=nmod
+      sc(2)=nn
+      sc(3)=ivarrd
+      call orec(iout,tag//'H',sc,3)
+      call orec(iout,tag//'D',data,8)
+      k=0
+      do n=1,nn
+        do i=1,ivarrd
+          k=k+1
+          pk(k)=aa1(i,n)
+        end do
+      end do
+      call orec(iout,tag//'A',pk,k)
+      return
+      end
+      subroutine rdmsw(iout)
+      implicit double precision(a-h,o-z)
+      dimension data(8),aa1(7,12),x(12),aa(10,12),sc(10),mlname(4)
+      dimension d1(8)
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cstdio/ istdin, istdou, istdpr, istder
+      character*5 tag
+      istdpr=0
+      istdou=98
+      ids=70
+      ids2=71
+c  file A: ivar = 6 (data(8) + 0.1 uses the single-precision 0.1); model 1 has a central point, model 2 has not
+      do n=1,9
+        aa1(1,n)=0.12d0*(n-1)
+        do i=2,7
+          aa1(i,n)=0.3d0*i+0.07d0*n+0.01d0*i*n
+        end do
+      end do
+      do i=1,8
+        data(i)=0.5d0*i
+      end do
+      data(1)=1.989d33
+      data(2)=6.96d10
+      data(7)=-1.d0
+c  data(8)+0.1 is just below 10 in double precision and above it with
+c  the single-precision 0.1
+      data(8)=9.9d0-1.d-14
+      aa1(1,9)=0.999d0
+      open(ids,file='rdm_a.bin',form='unformatted',status='replace')
+      call wrmod(ids,1,9,data,aa1,7,iout,'RM_1')
+      do n=1,10
+        aa1(1,n)=0.05d0+0.095d0*(n-1)
+        do i=2,7
+          aa1(i,n)=0.4d0*i-0.05d0*n+0.02d0*i*n
+        end do
+      end do
+      data(1)=1.99d33
+      call wrmod(ids,2,10,data,aa1,7,iout,'RM_2')
+      close(ids)
+c  file B: g/(g tilde) in aa(6,.), ivar = 6, surface value at n = nn
+      do n=1,10
+        aa1(1,n)=0.1d0*n
+        do i=2,7
+          aa1(i,n)=0.2d0*i+0.03d0*n
+        end do
+      end do
+      data(7)=1.d0
+      data(8)=25.d0
+      open(ids2,file='rdm_b.bin',form='unformatted',status='replace')
+      call wrmod(ids2,1,10,data,aa1,7,iout,'RM_3')
+      close(ids2)
+      call openfs(ids,'rdm_a.bin','o','u')
+      call close_file(ids)
+      call openfs(ids2,'rdm_b.bin','o','u')
+      call close_file(ids2)
+      idsp=0
+      ncall=0
+      do ic=1,9
+        ifind=1
+        xmod=0.d0
+        in=1
+        iriche=0
+        iturpr=0
+        idsx=ids
+        if(ic.eq.2) iriche=1
+        if(ic.eq.3) then
+          ifind=2
+          xmod=1.d0
+          in=2
+        end if
+        if(ic.eq.4) then
+          ifind=2
+          xmod=1.d0
+          in=3
+          iturpr=1
+        end if
+        if(ic.eq.5) then
+          ifind=2
+          xmod=2.d0
+          in=1
+          iriche=1
+        end if
+        if(ic.eq.6) then
+          ifind=2
+          xmod=5.d0
+        end if
+        if(ic.eq.7) then
+          ifind=2
+          xmod=1.5d0
+        end if
+        if(ic.eq.8) then
+          idsx=ids2
+        end if
+        if(ic.eq.9) then
+          idsx=ids2
+          ifind=0
+          iturpr=1
+        end if
+        do i=1,8
+          d1(i)=-1.d0
+        end do
+        do n=1,12
+          x(n)=55.d0
+          do i=1,10
+            aa(i,n)=55.d0
+          end do
+        end do
+        nn=0
+        sc(1)=ifind
+        sc(2)=xmod
+        sc(3)=idsx
+        sc(4)=in
+        sc(5)=iriche
+        sc(6)=iturpr
+        call orec(iout,'RM_C',sc,6)
+        call readml(ifind,xmod,0,idsx,idsp,in,d1,x,aa,10,nn,0,ivar,
+     *    mlname,nwmod,icry)
+        sc(1)=icry
+        sc(2)=nwmod
+        sc(3)=xmod
+        sc(4)=iturpr
+        sc(5)=ivar
+        sc(6)=nn
+        call orec(iout,'RM_O',sc,6)
+        if(icry.ne.-1) then
+          call orec(iout,'RM_X',x,12)
+          call orec(iout,'RM_AA',aa,120)
+          call orec(iout,'RM_DT',d1,8)
+        end if
+      end do
+      return
+      end
+c  nrkint family (#1301): a 40-point model, setbcs as sigint calls it
+c  (istnrk = 1), then nrkint with every ibcnrk branch (one region,
+c  two regions, inner boundary), a reused mesh (initnr = 0), rhsnrm at
+c  points of the reduced mesh, and bcnrk and bcnrm called directly
+      subroutine nrisw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=40,iy=8,ncase=10)
+      dimension y(iy,nn+1),cs(ncase,8),rec(60),csx(20)
+      dimension g(4),gd(4,8),y1(4),y2(4),zk(1),ap(1),aq(1)
+      dimension f(4),fd(4,4),hh(1),hd(1)
+      common/xarra/ x(nn)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
+     *  aa(10,nn)
+      common/bcsdat/ fctsbc, fcttbc, istsbc, ibotbc
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cnrkbc/ cbc(4,4),cavc(4,4),cavs(4,4),isngbt,isngsf,ibcnrk,
+     *  nnq1,nnq2,idgnrk,ibotb1
+      common/cnrkrh/ imcase,nibcc,nev1c,nfitc,nns,nev11,nev12,
+     *  nfit11,nfit12,nns1,iasnc
+      common/csexpc/ y11, y13, y21, y23, y31, y33, y41, y43,
+     *  yt11, yt13, yt21, yt23, yt31, yt33, yt41, yt43,
+     *  yt241, yt243, ytt41, ytt43
+      common/cdgsbr/ kdgbcs
+      common/nrmchk/ nnww,ncfac,irsdif
+      common/cstdio/ istdin, istdou, istdpr, istder
+      common/cprcns/ epsprc,epsufl,epsofl,eprufl
+      common/ccgrav/ cgrav
+      common/rotdat/ em, irotsl
+      common/sysord/ iisys
+      common/coutpt/ nout,nprcen,iper,irotkr,nprtkr,igm1kr,npgmkr,
+     *  nfmode,nfmesh,ispcpr,npout,nobs_stmx,nfmscn
+c case table: el ii ig nibc nev1 nfit iasn an7
+      data (cs(1,j),j=1,8)/2.d0,4,1,2,40,40,1,-1.d0/
+      data (cs(2,j),j=1,8)/2.d0,4,1,2,20,30,1,-1.d0/
+      data (cs(3,j),j=1,8)/2.d0,4,1,5,5,5,1,-1.d0/
+      data (cs(4,j),j=1,8)/0.d0,2,1,2,40,40,1,-1.d0/
+      data (cs(5,j),j=1,8)/0.d0,2,1,2,14,25,1,-1.d0/
+      data (cs(6,j),j=1,8)/2.d0,4,1,2,12,32,2,-1.d0/
+      data (cs(7,j),j=1,8)/2.d0,4,1,2,39,40,1,1.5d0/
+      data (cs(8,j),j=1,8)/2.d0,4,1,2,20,30,1,1.5d0/
+      data (cs(9,j),j=1,8)/0.d0,2,1,5,5,5,1,-1.d0/
+c case 10 repeats case 2 without the nnww reset, after a smaller case 9:
+c nrkm keeps the workspace size in common/nrmchk/ and overflows
+      data (cs(10,j),j=1,8)/2.d0,4,1,2,20,30,1,-1.d0/
+      istdpr=0
+      istdou=0
+      idgnrk=0
+      nnwwin=0
+      epsprc=1.d-13
+      epsufl=1.d-37
+      epsofl=1.d0/epsufl
+      eprufl=sqrt(epsufl)
+      cgrav=6.67428d-8
+      em=0.d0
+      irotsl=0
+      icow=0
+      iturpr=0
+      iplneq=0
+      iriche=0
+      irsevn=0
+      fcnorm=0.8d0
+      ibotbc=0
+      fctsbc=0.3d0
+      fcttbc=0.4d0
+      istsbc=1
+      do n=1,nn
+        x(n)=dble(n-1)/dble(nn-1)
+        xx=x(n)
+        aa(1,n)=1.d0+xx*xx
+        aa(2,n)=0.5d0+0.2d0*xx
+        aa(3,n)=1.6d0+0.01d0*xx
+        aa(4,n)=0.3d0-0.2d0*xx
+        aa(5,n)=3.d0-2.5d0*xx*xx
+        aa(6,n)=1.d0
+        aa(7,n)=0.d0
+        aa(8,n)=0.d0
+        aa(9,n)=0.d0
+        aa(10,n)=1.d0+0.1d0*xx
+      end do
+      call orec(iout,'NI_X',x,nn)
+      call orec(iout,'NI_AA',aa,10*nn)
+      do ic=1,ncase
+        el=cs(ic,1)
+        ii=nint(cs(ic,2))
+        iisys=ii
+        ig=nint(cs(ic,3))
+        nibc=nint(cs(ic,4))
+        nev1=nint(cs(ic,5))
+        nfit=nint(cs(ic,6))
+        iasn=nint(cs(ic,7))
+        an7=cs(ic,8)
+        ell=el*(el+1.d0)
+        els=sqrt(ell)
+        alb=0.6d0
+        el1=el-1.d0
+        sig=2.5d0
+        perfac=0.d0
+        anres=0.d0
+        do j=1,8
+          data(j)=0.d0
+        end do
+        data(1)=1.d33
+        data(2)=7.d10
+        data(3)=1.d0
+        data(5)=0.35d0
+        data(6)=0.9d0
+        data(7)=an7
+        do j=1,iy
+          do n=1,nn+1
+            y(j,n)=0.d0
+          end do
+        end do
+        do i=1,4
+          do j=1,4
+            cbc(i,j)=0.d0
+            cavc(i,j)=0.d0
+            cavs(i,j)=0.d0
+          end do
+        end do
+        isngbt=0
+        isngsf=0
+        ibotb1=0
+        y11=0.d0
+        y13=0.d0
+        y21=0.d0
+        y23=0.d0
+        y31=0.d0
+        y33=0.d0
+        y41=0.d0
+        y43=0.d0
+        yt11=0.d0
+        yt13=0.d0
+        yt21=0.d0
+        yt23=0.d0
+        yt31=0.d0
+        yt33=0.d0
+        yt41=0.d0
+        yt43=0.d0
+        yt241=0.d0
+        yt243=0.d0
+        ytt41=0.d0
+        ytt43=0.d0
+        kdgbcs=0
+        if(nibc.eq.nev1.and.irsevn.lt.3) then
+          icncbc=2
+        else
+          icncbc=1
+        end if
+        istsb1=1
+        nd=0
+        ny=0
+        rec(1)=ic
+        rec(2)=nibc
+        rec(3)=nev1
+        rec(4)=nfit
+        rec(5)=iasn
+        rec(6)=ii
+        rec(7)=el
+        rec(8)=an7
+        rec(9)=ig
+        rec(10)=icncbc
+        call orec(iout,'NI_C',rec,10)
+        call setbcs(x,y,iy,nn,nibc,icncbc,istsb1,ii,ig,nd,ny,1,1)
+        do i=1,4
+          do j=1,4
+            rec(4*(i-1)+j)=cbc(i,j)
+            rec(16+4*(i-1)+j)=cavc(i,j)
+            rec(32+4*(i-1)+j)=cavs(i,j)
+          end do
+        end do
+        rec(49)=isngbt
+        rec(50)=isngsf
+        rec(51)=ibotb1
+        rec(52)=istsb1
+        rec(53)=ibotbc
+        call orec(iout,'NI_CB',rec,53)
+        csx(1)=y11
+        csx(2)=y13
+        csx(3)=y21
+        csx(4)=y23
+        csx(5)=y31
+        csx(6)=y33
+        csx(7)=y41
+        csx(8)=y43
+        csx(9)=yt11
+        csx(10)=yt13
+        csx(11)=yt21
+        csx(12)=yt23
+        csx(13)=yt31
+        csx(14)=yt33
+        csx(15)=yt41
+        csx(16)=yt43
+        csx(17)=yt241
+        csx(18)=yt243
+        csx(19)=ytt41
+        csx(20)=ytt43
+        call orec(iout,'NI_CS',csx,20)
+        ncnorm=nibc+fcnorm*(nn-nibc)
+        initnr=1
+        nw1=1
+c sigint.n.d.f:77 resets nnww before every initnr = 1 call when nnwwin = 0
+        if(ic.ne.10.and.initnr.eq.1.and.nnwwin.eq.0) nnww=0
+        det=0.d0
+        ddsol=0.d0
+        call nrkint(x,y,iy,nw1,nibc,nn,nev1,iasn,ii,initnr,nfit,
+     *    ncnorm,det,ddsol,icry)
+        rec(1)=det
+        rec(2)=ddsol
+        rec(3)=icry
+        rec(4)=ncnorm
+        rec(5)=ibcnrk
+        rec(6)=nnq1
+        rec(7)=nnq2
+        rec(8)=imcase
+        rec(9)=nibcc
+        rec(10)=nev1c
+        rec(11)=nfitc
+        rec(12)=nns
+        rec(13)=nev11
+        rec(14)=nev12
+        rec(15)=nfit11
+        rec(16)=nfit12
+        rec(17)=nns1
+        rec(18)=iasnc
+        call orec(iout,'NI_O',rec,18)
+        call orec(iout,'NI_Y',y,iy*nn)
+        if(icry.eq.0) then
+c  second call reuses the mesh (initnr = 0)
+          initnr=0
+          do j=1,iy
+            do n=1,nn+1
+              y(j,n)=0.d0
+            end do
+          end do
+          call nrkint(x,y,iy,nw1,nibc,nn,nev1,iasn,ii,initnr,nfit,
+     *      ncnorm,det,ddsol,icry)
+          rec(1)=det
+          rec(2)=ddsol
+          rec(3)=icry
+          rec(4)=ncnorm
+          call orec(iout,'NI_O2',rec,4)
+          call orec(iout,'NI_Y2',y,iy*nn)
+        end if
+c  rhsnrm at three points of the reduced mesh
+        y1(1)=0.3d0
+        y1(2)=-0.7d0
+        y1(3)=1.1d0
+        y1(4)=0.4d0
+        do ip=1,3
+          if(ip.eq.1) n1=1
+          if(ip.eq.2) n1=nns1/2
+          if(ip.eq.3) n1=nns1
+          if(n1.le.nev11) then
+            n=nibcc+(n1-1)*iasnc
+          else if(n1.le.nfit11) then
+            n=nev1c+(n1-nev12)*iasnc
+          else
+            n=nfitc+(n1-nfit12)*iasnc
+          end if
+          do i=1,4
+            f(i)=55.d0
+            do j=1,4
+              fd(i,j)=55.d0
+            end do
+          end do
+          iq=1
+          call rhsnrm(x(n),y1,zk,ap,aq,f,fd,hh,hd,4,n1,iq)
+          rec(1)=n1
+          rec(2)=n
+          rec(3)=el1
+          call orec(iout,'NR_I',rec,3)
+          call orec(iout,'NR_F',f,4)
+          call orec(iout,'NR_FD',fd,16)
+        end do
+c  bcnrk and bcnrm directly, with the cbc that setbcs left
+        y2(1)=0.45d0
+        y2(2)=1.3d0
+        y2(3)=-0.2d0
+        y2(4)=0.8d0
+        do ib=1,2
+          ibcnrk=ib
+          do iq=1,2
+            call nbcsw(iout,'NB_K',1,ib,iq,ii,g,gd,y1,y2,zk,ap,aq)
+          end do
+        end do
+        do iq=1,3
+          call nbcsw(iout,'NB_M',2,0,iq,ii,g,gd,y1,y2,zk,ap,aq)
+        end do
+      end do
+      return
+      end
+      subroutine nbcsw(iout,tag,kind,ib,iq,ii,g,gd,y1,y2,zk,ap,aq)
+      implicit double precision(a-h,o-z)
+      character*4 tag
+      dimension g(4),gd(4,8),y1(4),y2(4),zk(1),ap(1),aq(1),rec(8)
+      common/xarra/ x(40)
+      do i=1,4
+        g(i)=55.d0
+        do j=1,8
+          gd(i,j)=55.d0
+        end do
+      end do
+      ka=0
+      iis=0
+      kk=0
+      nnb=0
+      if(kind.eq.1) then
+        call bcnrk(x(2),x(3),y1,y2,zk,zk,ap,aq,g,gd,4,1,ka,iis,kk,nnb,
+     *    iq)
+      else
+        call bcnrm(x(2),x(3),y1,y2,zk,zk,ap,aq,g,gd,4,1,ka,iis,kk,nnb,
+     *    iq)
+      end if
+      rec(1)=ib
+      rec(2)=iq
+      rec(3)=ka
+      rec(4)=iis
+      rec(5)=kk
+      rec(6)=nnb
+      call orec(iout,tag,rec,6)
+      call orec(iout,tag//'G',g,4)
+      call orec(iout,tag//'D',gd,32)
       return
       end

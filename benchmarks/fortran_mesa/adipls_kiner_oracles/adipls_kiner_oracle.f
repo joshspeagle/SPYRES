@@ -171,6 +171,37 @@ c     16. nonrad_eprufl_zero
       call run_one(iout, 'nonrad_eprufl_zero', x, y, aa, 2.0d0,
      *  IYMAX, IAAMAX, nn, 0, 0, eprufl)
 
+c     17. pp_el_zero_inf: el = 0 with iplneq = 1 gives elli = Inf
+      nn = 4
+      x(1)=0.0d0; x(2)=0.30d0; x(3)=0.70d0; x(4)=1.0d0
+      call fill_base(x, y, aa, nn, IYMAX, IAAMAX)
+      call run_one(iout, 'pp_el_zero_inf', x, y, aa, 0.0d0,
+     *  IYMAX, IAAMAX, nn, 1, 0, eprufl)
+
+c     18. pp_el_zero_y2_zero: Inf * 0 gives NaN in the integrand
+      nn = 4
+      x(1)=0.0d0; x(2)=0.30d0; x(3)=0.70d0; x(4)=1.0d0
+      call fill_base(x, y, aa, nn, IYMAX, IAAMAX)
+      y(2, 2) = 0.0d0
+      call run_one(iout, 'pp_el_zero_y2_zero_nan', x, y, aa, 0.0d0,
+     *  IYMAX, IAAMAX, nn, 1, 0, eprufl)
+
+c     19. el_negative_radial: el .le. 1e-6 takes the radial branch
+      nn = 4
+      x(1)=0.0d0; x(2)=0.30d0; x(3)=0.70d0; x(4)=1.0d0
+      call fill_base(x, y, aa, nn, IYMAX, IAAMAX)
+      call run_one(iout, 'el_negative_radial', x, y, aa, -0.5d0,
+     *  IYMAX, IAAMAX, nn, 0, 0, eprufl)
+
+c     20. nonrad_nan_inf_y: NaN and Inf mode amplitudes propagate
+      nn = 4
+      x(1)=0.0d0; x(2)=0.30d0; x(3)=0.70d0; x(4)=1.0d0
+      call fill_base(x, y, aa, nn, IYMAX, IAAMAX)
+      y(1, 3) = transfer(int(z'7FF8000000000000', 8), 0.0d0)
+      y(2, 2) = transfer(int(z'7FF0000000000000', 8), 0.0d0)
+      call run_one(iout, 'nonrad_nan_inf_y', x, y, aa, 2.0d0,
+     *  IYMAX, IAAMAX, nn, 0, 0, eprufl)
+
       close(iout)
       write(*,'(A,A)') 'wrote ', trim(out_path)
       end

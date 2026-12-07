@@ -324,8 +324,26 @@ pub fn sigint(
     let mut nd = 0_usize;
     let mut ny = 0_usize;
     setbcs(
-        x, y, iy, nn, nibc, icncbc, istsb1, ii, ig, &mut nd, &mut ny, istnrk,
-        aa, ctx.rhs, ctx.bcs, ctx.cincnt, ctx.csexpc, ctx.cnrkbc, ctx.kdgbcs,
+        x,
+        y,
+        iy,
+        nn,
+        nibc,
+        icncbc,
+        istsb1,
+        ii,
+        ig,
+        &mut nd,
+        &mut ny,
+        istnrk,
+        aa,
+        ctx.rhs,
+        ctx.bcs,
+        ctx.cincnt,
+        ctx.csexpc,
+        ctx.cnrkbc,
+        ctx.kdgbcs,
+        ctx.setbcs_saved,
     )?;
     ctx.rhs.anres = 0.0_f64;
 
@@ -1035,6 +1053,11 @@ pub fn order(
 /// The modes that read trial frequencies from a summary file
 /// (`|itrsig| >= 2`) are [`signew_full`](crate::adipls_signew::signew_full).
 ///
+/// `sign_saved` receives the value upstream stores in its `save`d `sign`
+/// (`signew.n.d.f:68,92-141`) before the window test, so a later call that
+/// returns the saved `sign` sees it (`:243-265`); it is left untouched when
+/// `nsig` is out of range, as upstream returns before assigning `sign`.
+///
 /// # Errors
 /// Returns [`AdiplsError::Solver`] when upstream leaves its function value
 /// unset (`icry = -1`, see `signew_unset_error`).
@@ -1046,6 +1069,7 @@ pub fn signew(
     sgtrw1: f64,
     sgtrw2: f64,
     icry: &mut i32,
+    sign_saved: &mut Option<f64>,
 ) -> Result<f64, AdiplsError> {
     *icry = 1;
 
@@ -1064,6 +1088,7 @@ pub fn signew(
         *icry = -1;
         return Err(signew_unset_error());
     };
+    *sign_saved = Some(sign);
 
     if notwin(sgtrw1, sgtrw2, sign) {
         *icry = -1;
@@ -1076,7 +1101,7 @@ pub fn signew(
 /// `signew` leaves its function value unset when it sets `icry = -1`
 /// (`signew.n.d.f:119-135`: `nsig` out of range or `sigma**2` outside the
 /// window); every caller assigns and then uses it (`adipls.c.d.f:1837`,
-/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`, `:191`). The value
+/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`). The value
 /// is undefined upstream (deferred issues #1465 and #1421).
 fn signew_unset_error() -> AdiplsError {
     AdiplsError::Solver {
@@ -1966,7 +1991,8 @@ pub fn sigsol(
 /// # Errors
 /// Returns [`AdiplsError::UnsupportedControl`] if `nsig` is outside `1..=4` or
 /// propagates errors from [`stevft`], [`sigint`], [`signew`], [`sigsol`], and
-/// `sigout_handler`.
+/// `sigout_handler`. `sign_saved` carries the value `signew` last saved
+/// (`sigscn.c.d.f:177`) back to the caller.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -1998,6 +2024,7 @@ pub fn sigscn(
     ctx: &mut SolverContext<'_>,
     observer: &mut impl AdiplsTapObserver,
     sigout: &mut impl SigoutHandler,
+    sign_saved: &mut Option<f64>,
 ) -> Result<(), AdiplsError> {
     let iscan_orig = *iscan;
     let nsig_orig = *nsig;
@@ -2085,8 +2112,8 @@ pub fn sigscn(
             } else {
                 // `signew` errors itself when its value is unset
                 // (`icry = -1`, signew.n.d.f:128-135; used at
-                // sigscn.c.d.f:177, :191; #1421, #1465).
-                signew(*nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?
+                // sigscn.c.d.f:177; #1421, #1465).
+                signew(*nsig, sigp, dsigs, sgtrw1, sgtrw2, icry, sign_saved)?
             };
         }
 

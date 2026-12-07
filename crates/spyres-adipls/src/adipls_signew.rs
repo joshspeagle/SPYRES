@@ -164,6 +164,9 @@ pub fn signew_full(
         } else {
             return done(None, -1);
         }
+        // `sign` is the `save`d variable (`signew.n.d.f:68,97`): it is set
+        // before the window test and outlives the call.
+        st.sign = sign;
         if notwin(sgtrw1, sgtrw2, sign) {
             return done(None, -1);
         }

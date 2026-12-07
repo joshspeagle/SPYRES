@@ -454,13 +454,13 @@ fn test_mono_repairs_non_monotonic_xsi_and_rseta4_is_identity_without_reset() {
     let x = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
     let xn = [1.0_f64; 7];
     let mut xsi = [0.0_f64, 0.1, 0.2, 0.3, 0.25, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi, 7).unwrap();
+    test_mono(&x, &xn, &mut xsi, 7);
     // violation at n=5: xsi1(5)=xsi1(4)+0.5*0.1*2 uses xsi1(4)=xsi(4)
     assert_eq!(xsi[0], 0.0);
     assert!(xsi[4] > xsi[3]);
     // monotonic input is unchanged
     let mut xsi2 = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi2, 7).unwrap();
+    test_mono(&x, &xn, &mut xsi2, 7);
     assert_eq!(xsi2[2..], [0.2, 0.3, 0.4, 0.5, 0.6]);
     // rseta4 with A4/x^2 constant leaves aa unchanged
     let xx = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5];

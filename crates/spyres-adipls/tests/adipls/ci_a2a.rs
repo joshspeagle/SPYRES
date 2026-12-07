@@ -10,12 +10,13 @@ use spyres_adipls::{
     vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
     AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
     Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
-    NoopTapObserver, RhsDat, RotDat, SignwPgState, SigoutArgs, SigoutHandler,
-    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
-    ADIPLS_DEFAULT_EPSUFL, IVARMD,
+    NoopTapObserver, RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs,
+    SigoutHandler, SolverContext, TapRecorder, VintkCache, XlmultCache,
+    ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_adipls::{
-    cont_rcore, reset_nfit_after_truncation, rhsnrm, stcvzb, RhsnrmMesh,
+    cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
+    Delta2State, RhsnrmMesh,
 };
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::{cos, sin};
@@ -574,6 +575,7 @@ fn test_479_unset_amdl_row6_errors_and_res_adimod_adirhs_setbcs() {
         &mut csexpc_mut,
         &mut cnrkbc,
         &mut kdgbcs,
+        &mut SetbcsSaved::default(),
     )
     .expect("setbcs radial");
     assert_eq!(nd, x.len() - 1);
@@ -762,18 +764,24 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
 
     // `signew` exact arithmetic and window bounds + `setlog`
     let mut cry = 0_i32;
+    let mut saved = None;
     assert!(
-        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 4.5_f64).abs()
+        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 4.5_f64)
+            .abs()
             < 1.0e-14_f64
     );
     assert_eq!(cry, 1);
+    assert_eq!(saved.map(f64::to_bits), Some(4.5_f64.to_bits()));
     assert!(
-        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
+        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 6.25_f64)
+            .abs()
             < 1.0e-14_f64
     );
     // Outside the window `signew` leaves its value unset (icry = -1,
     // signew.n.d.f:128-135): explicit error (#1465).
-    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry)
+    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry, &mut saved)
         .expect_err("signew outside the window has no defined value");
     assert!(matches!(
         err,
@@ -783,6 +791,12 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         }
     ));
     assert_eq!(cry, -1);
+    // `sign` is saved before the window test (signew.n.d.f:97-134).
+    assert_eq!(saved.map(f64::to_bits), Some(10.3_f64.to_bits()));
+    let mut kept = Some(1.0_f64);
+    signew(9, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut kept)
+        .expect_err("nsig out of range");
+    assert_eq!(kept, Some(1.0_f64), "out-of-range nsig leaves sign alone");
 
     let mut slog: Vec<AdiStatusLogEntry> = Vec::new();
     setlog(
@@ -873,6 +887,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             cnrkbc: &mut cnrkbc,
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
+            setbcs_saved: &mut SetbcsSaved::default(),
             cgrav: STANDARD_CGRAV,
             order_state: &mut order_state,
             sigsol_state: &mut sigsol_state,
@@ -922,6 +937,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             &mut ctx,
             &mut obs,
             &mut noop_out,
+            &mut None,
         )
         .expect_err("sigscn bad nsig must fail loudly (#147)");
         assert!(matches!(
@@ -1025,6 +1041,164 @@ impl SigoutHandler for ModeCollector {
             .push((args.iord, args.sig, args.isolcv, args.isigcv));
         Ok(())
     }
+}
+
+/// Handler standing in for `sigout`: records the `f3int` state it is given
+/// and leaves a different one behind by running `delta2` on it, the way
+/// `rotker` does upstream (`delta2.d.f:21`, `#1320`).
+#[derive(Default)]
+struct F3intProbe {
+    installed: Vec<Delta2State>,
+    current: Option<Delta2State>,
+}
+
+impl SigoutHandler for F3intProbe {
+    fn on_sigout(
+        &mut self,
+        _args: &mut SigoutArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        Ok(())
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        self.installed.push(state.clone());
+        self.current = Some(state);
+        None
+    }
+
+    #[allow(clippy::items_after_statements, clippy::cast_precision_loss)]
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        const NN: usize = 6;
+        let mut state = self.current.take()?;
+        let x: Vec<f64> = (0..NN).map(|n| 0.2 * (n as f64 + 1.0)).collect();
+        let y: Vec<f64> = (0..2 * NN).map(|k| 0.3 + 0.1 * k as f64).collect();
+        let aa: Vec<f64> = (0..5 * NN).map(|k| 1.0 + 0.05 * k as f64).collect();
+        let om = vec![0.7_f64; NN];
+        let mut cs = [0.0_f64; 50];
+        cs[1] = 1.989e33;
+        cs[2] = 6.96e10;
+        cs[19] = 2.2;
+        let _ =
+            delta2(&cs, 0.7, &x, &y, &y, &aa, &om, 2, 5, NN, 2.0, &mut state);
+        Some(state)
+    }
+}
+
+#[test]
+fn delta2_f3int_carries_from_one_adipls_call_to_the_next() {
+    // Upstream's `f3int` is process-wide static (`delta2.d.f:21`, `#1320`),
+    // so the second `adipls` call of one solver must see what the first left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    for _ in 0..3 {
+        let mut recorder = TapRecorder::new();
+        solver
+            .run_call_with_hooks(
+                &controls,
+                &x,
+                &aa,
+                data,
+                &mut recorder,
+                &mut probe,
+            )
+            .unwrap();
+    }
+    assert_eq!(probe.installed.len(), 3);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], probe.installed[0]);
+    assert_ne!(probe.installed[2], probe.installed[1]);
+
+    // A second solver starts from zeros: the state belongs to the solver.
+    let other = AdiplsSolver::new(input);
+    let mut probe2 = F3intProbe::default();
+    let mut recorder = TapRecorder::new();
+    other
+        .run_call_with_hooks(
+            &controls,
+            &x,
+            &aa,
+            data,
+            &mut recorder,
+            &mut probe2,
+        )
+        .unwrap();
+    assert_eq!(probe2.installed[0], Delta2State::default());
+}
+
+fn call<H: SigoutHandler>(
+    solver: &AdiplsSolver,
+    controls: &AdiplsControlState,
+    model: (&[f64], &AmdlAa, [f64; 8]),
+    h: &mut H,
+) {
+    let mut recorder = TapRecorder::new();
+    solver
+        .run_call_with_hooks(
+            controls,
+            model.0,
+            model.1,
+            model.2,
+            &mut recorder,
+            h,
+        )
+        .unwrap();
+}
+
+#[test]
+fn delta2_f3int_survives_a_call_through_a_handler_that_ignores_it() {
+    // A handler that keeps the default `install_delta2` / `take_delta2`
+    // (`NoopSigoutHandler`) must not make the solver lose the state: the
+    // call after it sees what the call before it left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    let mut noop = spyres_adipls::NoopSigoutHandler;
+    let model = (x.as_slice(), &aa, data);
+    call(&solver, &controls, model, &mut probe);
+    call(&solver, &controls, model, &mut noop);
+    call(&solver, &controls, model, &mut probe);
+    assert_eq!(probe.installed.len(), 2);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], Delta2State::default());
 }
 
 #[test]
@@ -1407,6 +1581,7 @@ fn test_setbcs_one_point_singular_surface_reads_x0_and_is_an_error() {
         &mut csexpc,
         &mut cnrkbc,
         &mut kdgbcs,
+        &mut SetbcsSaved::default(),
     )
     .expect_err("nn = 1 with a singular surface reads before x and aa");
     assert!(format!("{err:?}").contains("#1483"), "{err:?}");
