@@ -22,7 +22,7 @@ c
 c
       program adipls_solver_oracle
       implicit double precision(a-h,o-z)
-      parameter(nn=12,iy=8,ncase=62)
+      parameter(nn=12,iy=8,ncase=66)
       dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
       dimension cs(ncase,13)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
@@ -48,6 +48,8 @@ c
       common/rotdat/ em, irotsl
       dimension dsm(4,4), cmc(4), dmo(8), dmi(3), pinf(2)
       character*256 out_path
+      dimension ds1h(4,5), shr(24)
+      common/cdiagn/ idgrhs, idgrh1, iprdet
 c case table: el nibc ibotbc istnrk ig ii icncbc istsb1 data7 anres
 c             icow aamode isig (aamode 3: aa(3,1) just above 0.1d0)
       data (cs(1,j),j=1,13)/2.d0,2,0,0,1,4,1,1,-1.d0,0.d0,0,0,0/
@@ -123,6 +125,14 @@ c             icow aamode isig (aamode 3: aa(3,1) just above 0.1d0)
      *,0/
       data (cs(62,j),j=1,13)/0.d0,2,0,0,1,2,1,1,1.000000006d-10,0.d0,0,0
      *,0/
+      data (cs(63,j),j=1,13)/2.d0,2,0,0,1,4,1,1,0.5225787518934399d0,0.d
+     *0,0,0,0/
+      data (cs(64,j),j=1,13)/2.d0,2,0,0,2,4,1,1,0.3870294553756309d0,1.d
+     *0,0,0,0/
+      data (cs(65,j),j=1,13)/2.d0,2,0,0,1,4,1,1,0.7460833091522507d0,0.d
+     *0,0,0,0/
+      data (cs(66,j),j=1,13)/3.d0,2,0,0,1,4,1,1,0.5350424194098942d0,0.d
+     *0,0,0,0/
       istdpr=0
       istdou=0
       call get_command_argument(1, out_path)
@@ -284,6 +294,28 @@ c ig ii icncbc istsb1 icow fctsbc fcttbc isig  (25 values)
         cf(19)=ytt41
         cf(20)=ytt43
         call orec(iout,'CSX',cf,20)
+c shtint (mdintg = 1) from the setbcs result, when 0 < data(7) < 1 and
+c ii = 4, so that t**anres is taken out of y4 (shtint.c.d.f:150)
+        if(data(7).gt.0.d0.and.data(7).lt.1.d0.and.ii.eq.4) then
+          do j=1,20
+            ds1h(mod(j-1,4)+1,(j-1)/4+1)=0.d0
+          end do
+          shdd=0.d0
+          shdet=0.d0
+          kev1=4
+          kfit=7
+          call shtint(x,y,iy,1,nibc,nn,kev1,nd,ny,1,ii,ig,kfit,1,
+     *      shdet,shdd,ds1h,kiord,kicry)
+          shr(1)=shdet
+          shr(2)=shdd
+          shr(3)=kiord
+          shr(4)=kicry
+          do j=1,16
+            shr(4+j)=ds1h(mod(j-1,4)+1,(j-1)/4+1)
+          end do
+          call orec(iout,'SHT',shr,20)
+          call orec(iout,'SHY',y,iy*(nn+1))
+        end if
       end do
 c signew: summary file on unit 30, sequential calls
       epsprc=1.d-13

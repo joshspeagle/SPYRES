@@ -26,3 +26,7 @@ The replay test is `crates/spyres-adipls/tests/adipls/gensr_oracle.rs`. Singular
 ## Single-precision literal rows
 
 Upstream compares and assigns default-real literals (`el.le.1.e-6`, `aa(3,1).gt.0.1`, `abs(dgm1).lt.1.e-10`), which gfortran widens as the single-precision value. `varsw` cases 19-22 (`varfrq`: `el = 1.d-6`, `aa(3,1) = 0.1000000001d0`, `dgm1` just above `1.d-10`), `rotsw` (`delta1` at `el = 1.d-6`) and `adipls_solver_oracle.f` cases 57-62 (`setbcs`: `el = 1.d-6`, `aa(3,1)` just above `0.1d0`, `an = 1.000000006d-10`) sit between the double and the single value, so replacing any of those `f32` constants by the double literal fails a row.
+
+## Inhomogeneous-term rows
+
+`rhssw` calls `adirhs` with `anres != 0` at points where glibc and crlibm `pow(t, anres)` differ (`adirhs.c.d.f:150`). `adipls_solver_oracle.f` cases 63-66 plus the existing `0 < data(7) < 1`, `ii = 4` cases also run `shtint` with `mdintg = 1` after `setbcs` (three `geninh` regions, `shtint.c.d.f:150` for `t**anres`), recorded as `SHT` and `SHY`. Reverting either `pow` to crlibm fails a row.
