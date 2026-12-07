@@ -2,6 +2,7 @@
 //! Unwired `rates/private/ratelib.f90` utilities, Mazurek (1973) `ni56`
 //! electron-capture evaluator, and N14 electron-capture estimate.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::ONE_THIRD;
 
 use crate::tfactors::TFactors;
@@ -190,8 +191,13 @@ pub fn mazurek(
         return (0.0, 0.0);
     }
 
-    let t9 = btemp.min(1.4e10) * 1.0e-9;
-    let r = (spyres_math::log10(bden * ye)).clamp(6.0, 11.0);
+    // Upstream `ratelib.f90:4358-4359` lowers in `ratelib.o`
+    // (`__ratelib_MOD_mazurek`) to `minsd .LC47(%rip), %xmm0` at `0xaa5`
+    // (`src = 1.4e10`, `dst = btemp`) and `minsd .LC48(%rip), %xmm0` at `0xada`
+    // (`src = 11.0`, `dst = log10(bden*ye)`) followed by
+    // `maxsd .LC14(%rip), %xmm0` at `0xae2` (`src = 6.0`).
+    let t9 = f_min_mesa(btemp, 1.4e10) * 1.0e-9;
+    let r = f_max_mesa(f_min_mesa(spyres_math::log10(bden * ye), 11.0), 6.0);
     // Fortran `jp = min(max(2, int(0.5d0*t9)), 5)` -> 0-based `j_zero` in `1..=4`,
     // `tfd_idx = jp - 2` in `0..=3`.
     let jp = ((0.5 * t9) as i32).clamp(2, 5) as usize;

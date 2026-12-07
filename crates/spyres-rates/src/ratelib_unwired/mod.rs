@@ -11,8 +11,6 @@ pub mod jina;
 pub mod light_and_cno;
 pub mod weak_and_utils;
 
-use crate::tfactors::TFactors;
-
 pub use heavy_fxt::{
     rate_al27pg_c96, rate_ar36ag_fxt, rate_ar36ap_fxt, rate_ca40ag_fxt,
     rate_ca40ap_fxt, rate_cl35pg_fxt, rate_co55pg_fxt, rate_cr48ag_fxt,
@@ -51,55 +49,16 @@ pub use weak_and_utils::{
     do_reaclib, mazurek, mazurek_init, n14_electron_capture_rate, MazurekCoeffs,
 };
 
+pub(crate) use crate::ratelib::{rnacre, rnacre_rev};
+
 pub(crate) const LOW_T9_CUTOFF: f64 = 1.0e-3;
 pub(crate) const FIVE_SIXTHS: f64 = 5.0 / 6.0;
-
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn rnacre(
-    tf: &TFactors,
-    a0: f64,
-    a1: f64,
-    a2: f64,
-    b0: f64,
-    b1: f64,
-    b2: f64,
-    b3: f64,
-    b4: f64,
-    c0: f64,
-    c1: f64,
-    d0: f64,
-    d1: f64,
-    e0: f64,
-    e1: f64,
-    e2: f64,
-) -> f64 {
-    let aa =
-        a0 * tf.t9i23 * spyres_math::exp(-a1 * tf.t9i13 - tf.t92 * (a2 * a2));
-    let mut bb = 1.0
-        + b0 * tf.t9
-        + b1 * tf.t92
-        + b2 * tf.t93
-        + b3 * tf.t94
-        + b4 * tf.t95;
-    if bb < 0.0 {
-        bb = 0.0;
-    }
-    let cc = c0 * tf.t9i32 * spyres_math::exp(-c1 * tf.t9i);
-    let dd = d0 * tf.t9i32 * spyres_math::exp(-d1 * tf.t9i);
-    let ee = e0 * spyres_math::pow(tf.t9, e1) * spyres_math::exp(-e2 * tf.t9i);
-    aa * bb + cc + dd + ee
-}
-
-#[inline]
-pub(crate) fn rnacre_rev(tf: &TFactors, a0: f64, a1: f64) -> f64 {
-    a0 * tf.t932 * spyres_math::exp(-a1 * tf.t9i)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::raw_rates::eval_reaclib_handle;
+    use crate::tfactors::TFactors;
     use crate::types::RatesError;
 
     #[test]
@@ -367,5 +326,96 @@ mod tests {
         let (fp, _, rp, _) =
             eval_reaclib_handle("r_c12_o16_to_h1_al27", tf.t9, true).unwrap();
         assert_eq!(rate_c12o16_jina(&tf).unwrap(), (fa + fp, ra + rp));
+    }
+
+    #[test]
+    fn cubic_fxt_and_mazurek_preserve_mesa_minsd_maxsd_nan_semantics() {
+        // `ratelib.o`: `__ratelib_MOD_rate_si28ag_fxt` uses `minsd 10.0, %xmm0(tf.t9)`,
+        // so `NaN` in `tf.t9` lowers `z = f_min_mesa(NaN, 10.0) = 10.0`, while all
+        // remaining `tf.*` fields stay finite (or test `NaN` equality directly).
+        let mut tf_nan_t9 = TFactors::from_log_t(9.0, 10.0e9);
+        let mut tf_ten = tf_nan_t9;
+        tf_nan_t9.t9 = f64::NAN;
+        tf_ten.t9 = 10.0;
+        let (fr_nan, rr_nan) = rate_si28ag_fxt(&tf_nan_t9);
+        let (fr_ten, rr_ten) = rate_si28ag_fxt(&tf_ten);
+        assert_eq!(fr_nan.to_bits(), fr_ten.to_bits());
+        assert_eq!(rr_nan.to_bits(), rr_ten.to_bits());
+
+        // `ratelib.o`: `__ratelib_MOD_mazurek` uses `minsd 1.4e10, %xmm0(btemp)` (`0xaa5`),
+        // `minsd 11.0, %xmm0` (`0xada`), and `maxsd 6.0, %xmm0` (`0xae2`), so `NaN`
+        // `btemp` / `bden` clamp to `(14.0, 11.0)` rather than propagating `NaN`.
+        let coeffs = mazurek_init();
+        let (rn_ref, sn_ref) = mazurek(&coeffs, 1.4e10, 2.0e11, 1.0, 0.5);
+        let (rn_nan_t, sn_nan_t) = mazurek(&coeffs, f64::NAN, 2.0e11, 1.0, 0.5);
+        assert_eq!(rn_nan_t.to_bits(), rn_ref.to_bits());
+        assert_eq!(sn_nan_t.to_bits(), sn_ref.to_bits());
+        let (rn_nan_rho, sn_nan_rho) =
+            mazurek(&coeffs, 1.4e10, f64::NAN, 1.0, 0.5);
+        assert_eq!(rn_nan_rho.to_bits(), rn_ref.to_bits());
+        assert_eq!(sn_nan_rho.to_bits(), sn_ref.to_bits());
+    }
+
+    #[test]
+    fn reaclib_handle_formatter_matches_reaclib_support_branches() {
+        use jina::{format_reaclib_handle, get1_reaction_handle};
+
+        // `one_one` (`reaclib_support.f90:584-597`)
+        assert_eq!(
+            format_reaclib_handle(&["be7"], &["li7"]).unwrap(),
+            "r_be7_wk_li7"
+        );
+        assert_eq!(
+            format_reaclib_handle(&["c14"], &["n14"]).unwrap(),
+            "r_c14_wk-minus_n14"
+        );
+        assert_eq!(
+            format_reaclib_handle(&["c12"], &["c13"]).unwrap(),
+            "r_c12_to_c13"
+        );
+
+        // `one_two` (`_wk_h1`, `_wk_he4`, `out1 == out2` guard; `reaclib_support.f90:599-626`)
+        assert_eq!(
+            format_reaclib_handle(&["o13"], &["h1", "c12"]).unwrap(),
+            "r_o13_wk_h1_c12"
+        );
+        assert_eq!(
+            format_reaclib_handle(&["o15"], &["he4", "b11"]).unwrap(),
+            "r_o15_wk_he4_b11"
+        );
+        assert_eq!(
+            format_reaclib_handle(&["b8"], &["he4", "he4"]).unwrap(),
+            "r_b8_to_he4_he4"
+        );
+        assert_eq!(
+            format_reaclib_handle(&["n13"], &["h1", "c12"]).unwrap(),
+            "r_n13_gp_c12"
+        );
+
+        // `ec_flag` / `wk_flag` / `reverse` (`reaclib_support.f90:430-509`)
+        assert_eq!(
+            get1_reaction_handle(&["h1", "h1"], &["h2"], false, 'e').unwrap(),
+            "r_h1_h1_ec_h2"
+        );
+        assert_eq!(
+            get1_reaction_handle(&["h1", "h1"], &["h2"], false, 'w').unwrap(),
+            "r_h1_h1_wk_h2"
+        );
+        assert_eq!(
+            get1_reaction_handle(&["h1", "he3"], &["he4"], false, 'w').unwrap(),
+            "r_h1_he3_wk_he4"
+        );
+        assert_eq!(
+            get1_reaction_handle(&["h1", "h1"], &["h2"], true, 'e').unwrap(),
+            ""
+        );
+        assert_eq!(
+            get1_reaction_handle(&["h1", "c12"], &["n13"], true, '-').unwrap(),
+            "r_n13_gp_c12"
+        );
+        assert_eq!(
+            get1_reaction_handle(&["o13"], &["h1", "c12"], true, '-').unwrap(),
+            "r_h1_c12_to_o13"
+        );
     }
 }

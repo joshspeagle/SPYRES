@@ -2,6 +2,7 @@
 //! Unwired Mg-to-Co analytic Timmes (`fxt`) and Champagne (`c96`) nuclear
 //! reaction rate evaluators ported from `rates/private/ratelib.f90:2391-3371`.
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{ONE_THIRD, TWO_THIRDS};
 
 use crate::tfactors::TFactors;
@@ -32,7 +33,11 @@ fn eval_fxt_cubic(tf: &TFactors, p: FxtCubicParams) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let z = tf.t9.min(10.0);
+    // Upstream `min(tf% T9, 10.0d0)` (`rates/private/ratelib.f90:2535` and
+    // the 20 sibling cubic `*_fxt` routines) lowers in `ratelib.o`
+    // (`0x45af`..`0x653f`) to `minsd .LC31(%rip), %xmm0` (`src = 10.0`,
+    // `dst = tf.t9`).
+    let z = f_min_mesa(tf.t9, 10.0);
     let z2 = z * z;
     let z3 = z2 * z;
     let aa = 1.0 + p.c1 * z + p.c2 * z2 + p.c3 * z3;

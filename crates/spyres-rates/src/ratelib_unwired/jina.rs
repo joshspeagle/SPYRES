@@ -69,11 +69,140 @@ fn switch_if_necessary<'a>(
     }
 }
 
-/// Formats a canonical MESA REACLIB reaction handle for strong reactions
-/// (`reaction_flag = '-'`, `rates/private/reaclib_support.f90:371-763`).
-pub(crate) fn format_reaclib_handle(
+#[inline]
+fn one_one(in1: &NuclideEntry, out1: &NuclideEntry) -> Option<&'static str> {
+    if out1.z + 1 == in1.z && out1.n == in1.n + 1 {
+        Some("wk")
+    } else if out1.z == in1.z + 1 && out1.n + 1 == in1.n {
+        Some("wk-minus")
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn one_two(
+    in1: &NuclideEntry,
+    out1: &NuclideEntry,
+    out2: &NuclideEntry,
+) -> Option<&'static str> {
+    if out1.chem_id == out2.chem_id {
+        return None;
+    }
+    if is_neut(out1) && out2.z == in1.z && out2.n + 1 == in1.n {
+        Some("gn")
+    } else if is_h1(out1) && out2.z + 1 == in1.z && out2.n == in1.n {
+        Some("gp")
+    } else if is_he4(out1) && out2.z + 2 == in1.z && out2.n + 2 == in1.n {
+        Some("ga")
+    } else if is_h1(out1) && out2.z + 2 == in1.z && out2.n == in1.n + 1 {
+        Some("wk_h1")
+    } else if is_he4(out1) && out2.z + 3 == in1.z && out2.n + 1 == in1.n {
+        Some("wk_he4")
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn two_one(
+    in1: &NuclideEntry,
+    in2: &NuclideEntry,
+    out1: &NuclideEntry,
+) -> Option<&'static str> {
+    if in1.chem_id == in2.chem_id {
+        return None;
+    }
+    if is_neut(in1) && out1.z == in2.z && out1.n == in2.n + 1 {
+        Some("ng")
+    } else if is_h1(in1) && out1.z == in2.z + 1 && out1.n == in2.n {
+        Some("pg")
+    } else if is_he4(in1) && out1.z == in2.z + 2 && out1.n == in2.n + 2 {
+        Some("ag")
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn two_two(
+    in1: &NuclideEntry,
+    in2: &NuclideEntry,
+    out1: &NuclideEntry,
+    out2: &NuclideEntry,
+) -> Option<&'static str> {
+    // Special case `r_li7_pa_he4` precedes `in1 == in2 || out1 == out2`
+    // (`rates/private/reaclib_support.f90:655-666`).
+    if is_h1(in1) && in2.z == 3 && in2.n == 4 && is_he4(out1) && is_he4(out2) {
+        return Some("pa");
+    }
+    if in1.chem_id == in2.chem_id || out1.chem_id == out2.chem_id {
+        return None;
+    }
+    if is_he4(in1) && is_h1(out1) && out2.z == in2.z + 1 && out2.n == in2.n + 2
+    {
+        Some("ap")
+    } else if is_h1(in1)
+        && is_he4(out1)
+        && out2.z + 1 == in2.z
+        && out2.n + 2 == in2.n
+    {
+        Some("pa")
+    } else if is_he4(in1)
+        && is_neut(out1)
+        && out2.z == in2.z + 2
+        && out2.n == in2.n + 1
+    {
+        Some("an")
+    } else if is_neut(in1)
+        && is_he4(out1)
+        && out2.z + 2 == in2.z
+        && out2.n + 1 == in2.n
+    {
+        Some("na")
+    } else if is_h1(in1)
+        && is_neut(out1)
+        && out2.z == in2.z + 1
+        && out2.n + 1 == in2.n
+    {
+        Some("pn")
+    } else if is_neut(in1)
+        && is_h1(out1)
+        && out2.z + 1 == in2.z
+        && out2.n == in2.n + 1
+    {
+        Some("np")
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn long_form(
+    in_side: &[&NuclideEntry],
+    out_side: &[&NuclideEntry],
+    ec_flag: bool,
+    wk_flag: bool,
+) -> String {
+    let op = if wk_flag {
+        "wk"
+    } else if ec_flag {
+        "ec"
+    } else {
+        "to"
+    };
+    let in_names: Vec<&str> = in_side.iter().map(|e| e.name.trim()).collect();
+    let out_names: Vec<&str> = out_side.iter().map(|e| e.name.trim()).collect();
+    format!("r_{}_{op}_{}", in_names.join("_"), out_names.join("_"))
+}
+
+/// Builds a canonical MESA REACLIB reaction handle matching
+/// `get1_reaction_handle` (`rates/private/reaclib_support.f90:411-763`).
+pub(crate) fn get1_reaction_handle(
     ins: &[&str],
     outs: &[&str],
+    reverse: bool,
+    reaction_flag: char,
 ) -> Result<String, RatesError> {
     let cat = NuclideCatalog::builtin_ref();
     let mut in_isos = lookup_isos(cat, ins)?;
@@ -83,125 +212,109 @@ pub(crate) fn format_reaclib_handle(
 
     let nin = in_isos.len();
     let nout = out_isos.len();
+    let ec_flag = reaction_flag == 'e';
+    let wk_flag = reaction_flag == 'w';
 
-    if (nin == 2 || nin == 1) && (nout == 1 || nout == 2) {
-        let mut in1 = in_isos[0];
-        let in2 = if nin == 2 {
-            let mut b = in_isos[1];
+    if ec_flag {
+        if reverse {
+            return Ok(String::new());
+        }
+        if nin == 2
+            && nout == 1
+            && is_h1(in_isos[0])
+            && is_h1(in_isos[1])
+            && out_isos[0].z == 1
+            && out_isos[0].n == 1
+        {
+            return Ok(String::from("r_h1_h1_ec_h2"));
+        } else if nin == 1 && nout == 1 {
+            if in_isos[0].z == 2
+                && in_isos[0].n == 1
+                && out_isos[0].z == 1
+                && out_isos[0].n == 2
+            {
+                return Ok(String::from("r_he3_ec_h3"));
+            }
+            if in_isos[0].z == 4
+                && in_isos[0].n == 3
+                && out_isos[0].z == 3
+                && out_isos[0].n == 4
+            {
+                return Ok(String::from("r_be7_wk_li7"));
+            }
+        }
+    } else if wk_flag {
+        if reverse {
+            return Ok(String::new());
+        }
+        if nin == 2
+            && nout == 1
+            && is_h1(in_isos[0])
+            && is_h1(in_isos[1])
+            && out_isos[0].z == 1
+            && out_isos[0].n == 1
+        {
+            return Ok(String::from("r_h1_h1_wk_h2"));
+        }
+    }
+
+    let (in_side, out_side) = if reverse {
+        (&out_isos[..], &in_isos[..])
+    } else {
+        (&in_isos[..], &out_isos[..])
+    };
+    let eff_nin = in_side.len();
+    let eff_nout = out_side.len();
+
+    if (eff_nin == 1 || eff_nin == 2) && (eff_nout == 1 || eff_nout == 2) {
+        let mut in1 = in_side[0];
+        let in2 = if eff_nin == 2 {
+            let mut b = in_side[1];
             switch_if_necessary(&mut in1, &mut b);
             b
         } else {
             in1
         };
-        let mut out1 = out_isos[0];
-        let out2 = if nout == 2 {
-            let mut b = out_isos[1];
+        let mut out1 = out_side[0];
+        let out2 = if eff_nout == 2 {
+            let mut b = out_side[1];
             switch_if_necessary(&mut out1, &mut b);
             Some(b)
         } else {
             None
         };
-        let base_name = if nin == 2 {
+        let base_name = if eff_nin == 2 {
             in2.name.trim()
         } else {
             in1.name.trim()
         };
 
-        let short_suffix = match (nin, nout, out2) {
-            (1, 2, Some(o2))
-                if in1.chem_id != o2.chem_id && out1.chem_id != o2.chem_id =>
-            {
-                if is_neut(out1) && o2.z == in1.z && o2.n + 1 == in1.n {
-                    Some(("gn", o2.name.trim()))
-                } else if is_h1(out1) && o2.z + 1 == in1.z && o2.n == in1.n {
-                    Some(("gp", o2.name.trim()))
-                } else if is_he4(out1) && o2.z + 2 == in1.z && o2.n + 2 == in1.n
-                {
-                    Some(("ga", o2.name.trim()))
-                } else {
-                    None
-                }
-            }
-            (2, 1, None) if in1.chem_id != in2.chem_id => {
-                if is_neut(in1) && out1.z == in2.z && out1.n == in2.n + 1 {
-                    Some(("ng", out1.name.trim()))
-                } else if is_h1(in1) && out1.z == in2.z + 1 && out1.n == in2.n {
-                    Some(("pg", out1.name.trim()))
-                } else if is_he4(in1)
-                    && out1.z == in2.z + 2
-                    && out1.n == in2.n + 2
-                {
-                    Some(("ag", out1.name.trim()))
-                } else {
-                    None
-                }
-            }
-            (2, 2, Some(o2)) => {
-                if is_h1(in1)
-                    && in2.z == 3
-                    && in2.n == 4
-                    && is_he4(out1)
-                    && is_he4(o2)
-                {
-                    Some(("pa", o2.name.trim()))
-                } else if in1.chem_id == in2.chem_id
-                    || out1.chem_id == o2.chem_id
-                {
-                    None
-                } else if is_he4(in1)
-                    && is_h1(out1)
-                    && o2.z == in2.z + 1
-                    && o2.n == in2.n + 2
-                {
-                    Some(("ap", o2.name.trim()))
-                } else if is_h1(in1)
-                    && is_he4(out1)
-                    && o2.z + 1 == in2.z
-                    && o2.n + 2 == in2.n
-                {
-                    Some(("pa", o2.name.trim()))
-                } else if is_he4(in1)
-                    && is_neut(out1)
-                    && o2.z == in2.z + 2
-                    && o2.n == in2.n + 1
-                {
-                    Some(("an", o2.name.trim()))
-                } else if is_neut(in1)
-                    && is_he4(out1)
-                    && o2.z + 2 == in2.z
-                    && o2.n + 1 == in2.n
-                {
-                    Some(("na", o2.name.trim()))
-                } else if is_h1(in1)
-                    && is_neut(out1)
-                    && o2.z == in2.z + 1
-                    && o2.n + 1 == in2.n
-                {
-                    Some(("pn", o2.name.trim()))
-                } else if is_neut(in1)
-                    && is_h1(out1)
-                    && o2.z + 1 == in2.z
-                    && o2.n == in2.n + 1
-                {
-                    Some(("np", o2.name.trim()))
-                } else {
-                    None
-                }
-            }
+        let short_suffix = match (eff_nin, eff_nout, out2) {
+            (1, 1, None) => one_one(in1, out1),
+            (1, 2, Some(o2)) => one_two(in1, out1, o2),
+            (2, 1, None) => two_one(in1, in2, out1),
+            (2, 2, Some(o2)) => two_two(in1, in2, out1, o2),
             _ => None,
         };
-        if let Some((op, tail)) = short_suffix {
+        if let Some(op) = short_suffix {
+            let tail = match out2 {
+                Some(o2) => o2.name.trim(),
+                None => out1.name.trim(),
+            };
             return Ok(format!("r_{base_name}_{op}_{tail}"));
         }
     }
 
-    let in_names: Vec<&str> = in_isos.iter().map(|e| e.name.trim()).collect();
-    let out_names: Vec<&str> = out_isos.iter().map(|e| e.name.trim()).collect();
-    Ok(format!(
-        "r_{}_to_{}",
-        in_names.join("_"),
-        out_names.join("_")
-    ))
+    Ok(long_form(in_side, out_side, ec_flag, wk_flag))
+}
+
+/// Formats a canonical MESA REACLIB reaction handle for strong reactions
+/// (`reaction_flag = '-'`, `rates/private/reaclib_support.f90:371-379`).
+pub(crate) fn format_reaclib_handle(
+    ins: &[&str],
+    outs: &[&str],
+) -> Result<String, RatesError> {
+    get1_reaction_handle(ins, outs, false, '-')
 }
 
 #[inline]
