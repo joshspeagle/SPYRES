@@ -1,0 +1,11 @@
+# FlexMESA ADIPLS oracle: fitting-point reset rows (#1489, package A0)
+# mesa_version: r26.4.1
+# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd
+# mesasdk_version: x86_64-linux-26.6.1
+# compiler: GCC version 15.2.0 (gfortran)
+# adipls_build: pristine libadipls.a of MESA 26.4.1 (adipls/make/makefile_adipls:78-86, -O0)
+# model: fitting_point_reset/model.tsv (bundle fast_scan_grid pulse_tap/models/adipls_eval_000001_step_0000194.amdl.bin; rows 6-9 of aa zero); sha256 7f003693ee0ca1749940d6810ccaa069fad7bd1ed531c308bdc7bdaedf2dd666
+# input: pruned_A.in, calls.list
+# values: IEEE-754 binary64 bit patterns in hex
+CALL	1	-1	5	497
+CFIT	1	40AB0A8A1D18A091	3E972468535B1469	3FBA6D76DD785426	0000000000000000	3FB70B3FAE4AC715

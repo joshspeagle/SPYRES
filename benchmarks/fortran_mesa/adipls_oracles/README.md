@@ -98,6 +98,8 @@ python3 run_oracles.py libm --driver $W/bin/driver_libm --out $W/libm
 
 ## Output Formats
 
+`adipls_oracle_driver` takes an optional sixth argument `cfit` (after `eig_stride`), which adds one `CFIT call csummm(10:14)` record after every call. The entries are set at `adipls.c.d.f:1658-1696`, before the solver runs, so they exist for a call that returns no mode.
+
 Driver files (`*.modes.tsv`) contain, per call: `MODE call k el order em freq_uHz inertia`, `OBS call k obs_st(1:10)`, `CSUM call k csummm(1:50)`, optional `EIG call k n x y(1:8,n)` samples (every `eig_stride` points plus the last), and `CALL call ierr_param control_mismatches nn`.
 
 Tap files (`*.taps.tsv`) have one record per line, `TAG <tab> count <tab> values`, in execution order:
@@ -170,3 +172,29 @@ The expected agreement level for a port that routes these calls through `spyres_
 ## Stored models of the five tap rows (`data/tap_inputs/`, #1508)
 
 `modes_parity.rs` compares the five `*.taps.tsv` files at 0 ULP from models committed here, so the comparison runs without the `mesa_adipls_captures` bundle. `calls.tsv` holds the five control rows of the bundle's `a0tap/calls.tsv` (call 1 of `astero_adipls`, 29 of `example_astero`, 211 of `fast_scan_grid`, 2 and 4 of `surface_effects`), and each `<case>__call_*.amdl.tsv` holds the words of the bundle's `call_*.amdl.bin` as hex (`NN`, `DATA`, then `x` and `aa(1:10)` per mesh point; no value is computed). `python3 -I tap_inputs.py extract <bundle>` writes them and `check <bundle>` rebuilds each binary payload and compares its SHA-256 with the bundle's file. Call 4 of `surface_effects` stores its model as `call_000003.amdl.bin` (the bundle stores a model once and `calls.tsv` points later calls at it). The files total 1.4 MB.
+
+## Fitting Point After Truncation (`#1489`)
+
+`data/fitting_point_reset/` holds four runs of one radial scan (`calls.list`: `l = 0`, sigma squared 540 to 700 in 61 steps) on a 497-point model from the `fast_scan_grid` bundle (`model.tsv`, the `x`, `aa` rows 1 to 5 and 10 and `data` that ADIPLS reads; `fitting_point_model.py extract` makes it from the bundle's `adipls_eval_000001_step_0000194.amdl.bin`, and `fitting_point_model.py bin` turns it back into the binary file the driver reads, with rows 6 to 9 zero). The four `pruned_*.in` files differ from the case's `adipls.c.pruned.in` only in `xtrnct`, `xfit`, `mdintg = 5` and `ibotbc = 1`. Each `oracle_*.tsv` is the driver output with `cfit`:
+
+| Row | `xtrnct` | `xfit` | `nfit` before the reset | `nfit` after (`csummm(14) = x(nfit)`) | Result |
+| :-- | --: | --: | --: | --: | :-- |
+| A | 0.1 | 0 | -1 | 26 | `ierr_param = -1`: `shtint` finds `detnrm = 0` because `y(nfit)` lies below the truncated mesh (`nw1 = 28`) |
+| B | 0.1 | 0.02 | 15 | 41 | 3 modes |
+| D | 0.1 | 0.5 | 140 | 140 | 3 modes, no reset |
+| E | 0 | 0.02 | 15 | 15 | 3 modes, no truncation |
+
+Row A is the only one in which truncating the whole sum `nw1-1+frfit*(nn+1-nw1)` (`adipls.c.d.f:1689-1690`) and truncating the product alone differ: `frfit = -1/nn` in single precision gives a product of -0.9457, so `27 - 0.9457` truncates to 26 and the product alone would give 27. The Rust replay is `crates/spyres-adipls/tests/adipls/fitting_point_oracle.rs`.
+
+Two notes on these files. The driver reports `control_mismatches = 5` on every row, and that is expected: the controls are a hand-made variation of the case's pruned input (`calls.list` and `pruned_*.in`), not a MESA capture, and the 5 common-block controls the driver does not take from `calls.list` differ from that list. The Rust replay builds the same control state from the same two files, so the comparison is consistent. The nine `#` lines at the top of each `oracle_*.tsv` (title, `mesa_version`, `mesa_git_commit`, `mesasdk_version`, `compiler`, `adipls_build`, `model` with the SHA-256 of `model.tsv`, `input`, `values`) are written by hand, not by the driver: after the run below, prepend them to `out.tsv` and compare the data lines (`grep -v '^#'`) with the committed file. The replay ignores them.
+
+```bash
+cd benchmarks/fortran_mesa/adipls_oracles
+W=$ADIPLS_ORACLE_WORK/fitting_point; mkdir -p $W; D=$PWD/data/fitting_point_reset
+python3 -I fitting_point_model.py bin $D/model.tsv $W/model.bin
+cp $D/calls.list $W/
+for r in A B D E; do
+  mkdir -p $W/$r && cp $W/model.bin $W/calls.list $W/$r/
+  (cd $W/$r && $ADIPLS_ORACLE_WORK/bin/driver_pristine $D/pruned_$r.in - calls.list out.tsv 0 cfit)
+done
+```

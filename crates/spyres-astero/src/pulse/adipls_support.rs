@@ -951,6 +951,17 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
         self.save_err = save_err;
         Ok(())
     }
+
+    fn install_delta2(
+        &mut self,
+        state: spyres_adipls::Delta2State,
+    ) -> Option<spyres_adipls::Delta2State> {
+        self.inner.install_delta2(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<spyres_adipls::Delta2State> {
+        self.inner.take_delta2()
+    }
 }
 
 /// Public wrapper forwarding `adipls_get_one_el_info` to

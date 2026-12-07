@@ -147,7 +147,7 @@ fn kiner_matches_libadipls_bit_for_bit() {
     }
 
     assert_eq!(
-        case_count, 16,
+        case_count, 20,
         "unexpected ADIPLS kiner oracle record count"
     );
 }
