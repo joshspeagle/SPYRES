@@ -19,6 +19,7 @@ use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
+use spyres_adipls::{delta1, rhskdbh, rhskdbsph};
 use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
@@ -358,6 +359,16 @@ fn intrinsic_calls_match_mesa_libadipls(rec: &Rec) {
         sclasl(&xs2, &mut y, 2, 2, 2, 2, 1, el, 1, &mut cache);
         same(&format!("sclasl plane {k}"), &y, &rec["SC_P"][k]);
     }
+    // iclcon called directly: `atan2` (ie < 1) and `log` (ie > 1) branches
+    // on inputs where glibc and crlibm give different zero counts.
+    for k in 0..rec.map["ICL"].len() {
+        let q = fv_k(rec, "ICL_IN", k);
+        let a = [q[0], q[1], q[2], q[3]];
+        let al = [q[5], q[6]];
+        let cc = [q[7], 0.0, q[8], 0.0];
+        let got = iclcon(0.0, &a, q[4], &al, &cc, q[9] as i32);
+        assert_eq!(f64::from(got).to_bits(), rec["ICL"][k][0], "iclcon {k}");
+    }
     // ieigst and iclcon: oscillatory, degenerate and two real roots.
     let mut k = 0;
     for (im, ncase) in [3_usize, 3, 9].into_iter().enumerate() {
@@ -393,18 +404,19 @@ fn fv_k(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
 /// `xx**el` and `xx**(-1-el)` through glibc `pow`.
 fn varfrq_matches_mesa_libadipls(rec: &Rec) {
     const NV: usize = 60;
-    let x = fv(rec, "VF_X");
-    let y = fv(rec, "VF_Y");
-    let av = fv(rec, "VF_AA");
     let data: [f64; 8] = fv(rec, "VF_D").try_into().unwrap();
-    let mut aa = AmdlAa::new_unset(NV);
-    for row in [1_usize, 2, 3, 4, 5, 10] {
-        let vals: Vec<f64> = (0..NV).map(|n| av[n * 10 + row - 1]).collect();
-        aa.set_row(row, vals).unwrap();
-    }
     let cprcns = Cprcns::default();
     let mut cache = VarfrqCache::default();
     for k in 0..rec.map["VF_S"].len() {
+        let x = fv_k(rec, "VF_X", k);
+        let y = fv_k(rec, "VF_Y", k);
+        let av = fv_k(rec, "VF_AA", k);
+        let mut aa = AmdlAa::new_unset(NV);
+        for row in [1_usize, 2, 3, 4, 5, 10] {
+            let vals: Vec<f64> =
+                (0..NV).map(|n| av[n * 10 + row - 1]).collect();
+            aa.set_row(row, vals).unwrap();
+        }
         let inp = fv_k(rec, "VF_IN", k);
         let el = inp[0];
         let mut varcon = Varcon {
@@ -441,6 +453,53 @@ fn varfrq_matches_mesa_libadipls(rec: &Rec) {
         .unwrap();
         let want = &rec["VF_S"][k];
         assert_eq!(sigv.to_bits(), want[0], "varfrq {k}");
+        // `ivarf` is reset from 3 to 1 for non-radial modes.
+        assert_eq!(f64::from(varcon.ivarf).to_bits(), want[1], "ivarf {k}");
+    }
+}
+
+/// `rhskdbh` (`uhx.d.f:116`, `q**2.`), `rhskdbsph` (`sph.d.f:202`,
+/// `freq**2.`) and `delta1` (`delta1.d.f:65,76-77,84,86`): real-constant
+/// squares are `pow` calls in the reference object, which differ from
+/// `x * x` on the inputs chosen here.
+fn rotation_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 12;
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    cs[19] = 2.2;
+    for k in 0..rec.map["RH"].len() {
+        let q = fv_k(rec, "RH_IN", k);
+        let mut aq = [0.0_f64; 10];
+        aq[..5].copy_from_slice(&q[3..8]);
+        let (mut f, mut fd) = ([0.0_f64; 2], [0.0_f64; 4]);
+        rhskdbh(&cs, q[0], &q[1..3], &aq, &mut f, &mut fd, 2, 1);
+        let got: Vec<f64> = f.iter().chain(&fd).copied().collect();
+        same(&format!("rhskdbh {k}"), &got, &rec["RH"][k]);
+    }
+    for k in 0..rec.map["SP"].len() {
+        let q = fv_k(rec, "SP_IN", k);
+        let (mut f, mut fd) = ([0.0_f64; 2], [0.0_f64; 6]);
+        rhskdbsph(q[0], &q[1..3], &q[3..4], &q[4..24], &mut f, &mut fd, 2, 1);
+        let got: Vec<f64> = f.iter().chain(&fd).copied().collect();
+        same(&format!("rhskdbsph {k}"), &got, &rec["SP"][k]);
+    }
+    for k in 0..rec.map["D1"].len() {
+        let el = fv_k(rec, "D1_IN", k)[0];
+        let x: Vec<f64> = (0..NN).map(|n| n as f64 / (NN - 1) as f64).collect();
+        let (d1, d1as) = delta1(
+            &cs,
+            &x,
+            &fv_k(rec, "D1_Y", k),
+            &fv_k(rec, "D1_A", k),
+            &fv_k(rec, "D1_O", k),
+            2,
+            10,
+            NN,
+            el,
+        );
+        same(&format!("delta1 {k}"), &d1, &rec["D1"][k]);
+        same(&format!("delta1as {k}"), &d1as, &rec["D1AS"][k]);
     }
 }
 
@@ -457,6 +516,7 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     eiginh_matches_mesa_libadipls_forward_and_inward(&rec);
     intrinsic_calls_match_mesa_libadipls(&rec);
     varfrq_matches_mesa_libadipls(&rec);
+    rotation_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();

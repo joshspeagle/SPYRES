@@ -22,7 +22,7 @@ c
 c
       program adipls_solver_oracle
       implicit double precision(a-h,o-z)
-      parameter(nn=12,iy=8,ncase=49)
+      parameter(nn=12,iy=8,ncase=56)
       dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
       dimension cs(ncase,13)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
@@ -101,6 +101,20 @@ c             icow aamode isig
      *d0,1,0,1/
       data (cs(48,j),j=1,13)/7.182d0,2,0,0,2,2,2,0,-1.d0,0.d0,0,0,0/
       data (cs(49,j),j=1,13)/7.182d0,5,0,0,2,4,2,1,-1.d0,0.d0,1,0,1/
+      data (cs(50,j),j=1,13)/2.d0,2,0,0,1,4,1,1,1.0248701162206562d0,0.d
+     *0,0,0,0/
+      data (cs(51,j),j=1,13)/0.d0,2,0,0,1,2,1,1,1.389408739952403d0,0.d0
+     *,0,0,0/
+      data (cs(52,j),j=1,13)/2.d0,2,0,0,1,4,1,1,1.1819486900792415d0,0.d
+     *0,0,0,0/
+      data (cs(53,j),j=1,13)/2.d0,2,0,0,1,4,1,1,0.42311936791613564d0,0.
+     *d0,0,0,0/
+      data (cs(54,j),j=1,13)/2.d0,2,0,0,2,4,1,1,2.7206842182093016d0,1.d
+     *0,0,0,0/
+      data (cs(55,j),j=1,13)/0.d0,2,0,0,1,2,1,1,0.3925045953491929d0,0.d
+     *0,0,0,0/
+      data (cs(56,j),j=1,13)/2.d0,2,0,0,2,4,1,1,1.691720736196334d0,1.d0
+     *,0,0,0/
       istdpr=0
       istdou=0
       call get_command_argument(1, out_path)
