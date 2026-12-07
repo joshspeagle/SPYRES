@@ -21,7 +21,6 @@ use crate::dense_ops::{
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c,
 };
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Validates common block-tridiagonal dimensions `(nvar, nz)` and slice lengths
 /// for `lblk`, `dblk`, and `ublk`.
@@ -378,8 +377,9 @@ pub fn lu_factored_block_dble_mv(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`], or
-/// [`MtxError::SingularMatrix`] if any diagonal block is singular.
+/// Returns [`MtxError::DimensionMismatch`] or [`MtxError::SingularMatrix`] if
+/// any diagonal block is singular (`#1213` IEEE propagation for non-finite
+/// entries).
 pub fn block_thomas_factor(
     nvar: usize,
     nz: usize,
@@ -392,11 +392,6 @@ pub fn block_thomas_factor(
     if ipiv.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "ipiv length mismatch in block_thomas_factor",
-        ));
-    }
-    if is_bad_slice(lblk) || is_bad_slice(dblk) || is_bad_slice(ublk) {
-        return Err(MtxError::NonFiniteInput(
-            "block-tridiagonal matrix contains NaN/Inf",
         ));
     }
 
@@ -422,8 +417,8 @@ pub fn block_thomas_factor(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`], or
-/// propagates errors from [`dgetrs`].
+/// Returns [`MtxError::DimensionMismatch`] or propagates errors from
+/// [`dgetrs`] (`#1213` IEEE propagation for non-finite `rhs`).
 pub fn block_thomas_solve(
     nvar: usize,
     nz: usize,
@@ -438,9 +433,6 @@ pub fn block_thomas_solve(
         return Err(MtxError::DimensionMismatch(
             "ipiv or rhs length mismatch in block_thomas_solve",
         ));
-    }
-    if is_bad_slice(rhs) {
-        return Err(MtxError::NonFiniteInput("rhs contains NaN/Inf"));
     }
 
     for k in 0..nz {
