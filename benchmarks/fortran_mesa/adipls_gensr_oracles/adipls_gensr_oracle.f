@@ -1047,6 +1047,7 @@ c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call setsw(iout)
       call rdfsw(iout)
       call rdmsw(iout)
+      call nrisw(iout)
       call gmksw(iout)
       call uhxsw(iout)
       call bcsw(iout)
@@ -8144,5 +8145,324 @@ c  file B: g/(g tilde) in aa(6,.), ivar = 6, surface value at n = nn
           call orec(iout,'RM_DT',d1,8)
         end if
       end do
+      return
+      end
+c  nrkint family (#1301): a 40-point model, setbcs as sigint calls it
+c  (istnrk = 1), then nrkint with every ibcnrk branch (one region,
+c  two regions, inner boundary), a reused mesh (initnr = 0), rhsnrm at
+c  points of the reduced mesh, and bcnrk and bcnrm called directly
+      subroutine nrisw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=40,iy=8,ncase=9)
+      dimension y(iy,nn+1),cs(ncase,8),rec(60),csx(20)
+      dimension g(4),gd(4,8),y1(4),y2(4),zk(1),ap(1),aq(1)
+      dimension f(4),fd(4,4),hh(1),hd(1)
+      common/xarra/ x(nn)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
+     *  aa(10,nn)
+      common/bcsdat/ fctsbc, fcttbc, istsbc, ibotbc
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cnrkbc/ cbc(4,4),cavc(4,4),cavs(4,4),isngbt,isngsf,ibcnrk,
+     *  nnq1,nnq2,idgnrk,ibotb1
+      common/cnrkrh/ imcase,nibcc,nev1c,nfitc,nns,nev11,nev12,
+     *  nfit11,nfit12,nns1,iasnc
+      common/csexpc/ y11, y13, y21, y23, y31, y33, y41, y43,
+     *  yt11, yt13, yt21, yt23, yt31, yt33, yt41, yt43,
+     *  yt241, yt243, ytt41, ytt43
+      common/cdgsbr/ kdgbcs
+      common/cstdio/ istdin, istdou, istdpr, istder
+      common/cprcns/ epsprc,epsufl,epsofl,eprufl
+      common/ccgrav/ cgrav
+      common/rotdat/ em, irotsl
+      common/sysord/ iisys
+      common/coutpt/ nout,nprcen,iper,irotkr,nprtkr,igm1kr,npgmkr,
+     *  nfmode,nfmesh,ispcpr,npout,nobs_stmx,nfmscn
+c case table: el ii ig nibc nev1 nfit iasn an7
+      data (cs(1,j),j=1,8)/2.d0,4,1,2,40,40,1,-1.d0/
+      data (cs(2,j),j=1,8)/2.d0,4,1,2,20,30,1,-1.d0/
+      data (cs(3,j),j=1,8)/2.d0,4,1,5,5,5,1,-1.d0/
+      data (cs(4,j),j=1,8)/0.d0,2,1,2,40,40,1,-1.d0/
+      data (cs(5,j),j=1,8)/0.d0,2,1,2,14,25,1,-1.d0/
+      data (cs(6,j),j=1,8)/2.d0,4,1,2,12,32,2,-1.d0/
+      data (cs(7,j),j=1,8)/2.d0,4,1,2,39,40,1,1.5d0/
+      data (cs(8,j),j=1,8)/2.d0,4,1,2,20,30,1,1.5d0/
+      data (cs(9,j),j=1,8)/0.d0,2,1,5,5,5,1,-1.d0/
+      istdpr=0
+      istdou=0
+      idgnrk=0
+      epsprc=1.d-13
+      epsufl=1.d-37
+      epsofl=1.d0/epsufl
+      eprufl=sqrt(epsufl)
+      cgrav=6.67428d-8
+      em=0.d0
+      irotsl=0
+      icow=0
+      iturpr=0
+      iplneq=0
+      iriche=0
+      irsevn=0
+      fcnorm=0.8d0
+      ibotbc=0
+      fctsbc=0.3d0
+      fcttbc=0.4d0
+      istsbc=1
+      do n=1,nn
+        x(n)=dble(n-1)/dble(nn-1)
+        xx=x(n)
+        aa(1,n)=1.d0+xx*xx
+        aa(2,n)=0.5d0+0.2d0*xx
+        aa(3,n)=1.6d0+0.01d0*xx
+        aa(4,n)=0.3d0-0.2d0*xx
+        aa(5,n)=3.d0-2.5d0*xx*xx
+        aa(6,n)=1.d0
+        aa(7,n)=0.d0
+        aa(8,n)=0.d0
+        aa(9,n)=0.d0
+        aa(10,n)=1.d0+0.1d0*xx
+      end do
+      call orec(iout,'NI_X',x,nn)
+      call orec(iout,'NI_AA',aa,10*nn)
+      do ic=1,ncase
+        el=cs(ic,1)
+        ii=nint(cs(ic,2))
+        iisys=ii
+        ig=nint(cs(ic,3))
+        nibc=nint(cs(ic,4))
+        nev1=nint(cs(ic,5))
+        nfit=nint(cs(ic,6))
+        iasn=nint(cs(ic,7))
+        an7=cs(ic,8)
+        ell=el*(el+1.d0)
+        els=sqrt(ell)
+        alb=0.6d0
+        el1=el-1.d0
+        sig=2.5d0
+        perfac=0.d0
+        anres=0.d0
+        do j=1,8
+          data(j)=0.d0
+        end do
+        data(1)=1.d33
+        data(2)=7.d10
+        data(3)=1.d0
+        data(5)=0.35d0
+        data(6)=0.9d0
+        data(7)=an7
+        do j=1,iy
+          do n=1,nn+1
+            y(j,n)=0.d0
+          end do
+        end do
+        do i=1,4
+          do j=1,4
+            cbc(i,j)=0.d0
+            cavc(i,j)=0.d0
+            cavs(i,j)=0.d0
+          end do
+        end do
+        isngbt=0
+        isngsf=0
+        ibotb1=0
+        y11=0.d0
+        y13=0.d0
+        y21=0.d0
+        y23=0.d0
+        y31=0.d0
+        y33=0.d0
+        y41=0.d0
+        y43=0.d0
+        yt11=0.d0
+        yt13=0.d0
+        yt21=0.d0
+        yt23=0.d0
+        yt31=0.d0
+        yt33=0.d0
+        yt41=0.d0
+        yt43=0.d0
+        yt241=0.d0
+        yt243=0.d0
+        ytt41=0.d0
+        ytt43=0.d0
+        kdgbcs=0
+        if(nibc.eq.nev1.and.irsevn.lt.3) then
+          icncbc=2
+        else
+          icncbc=1
+        end if
+        istsb1=1
+        nd=0
+        ny=0
+        rec(1)=ic
+        rec(2)=nibc
+        rec(3)=nev1
+        rec(4)=nfit
+        rec(5)=iasn
+        rec(6)=ii
+        rec(7)=el
+        rec(8)=an7
+        rec(9)=ig
+        rec(10)=icncbc
+        call orec(iout,'NI_C',rec,10)
+        call setbcs(x,y,iy,nn,nibc,icncbc,istsb1,ii,ig,nd,ny,1,1)
+        do i=1,4
+          do j=1,4
+            rec(4*(i-1)+j)=cbc(i,j)
+            rec(16+4*(i-1)+j)=cavc(i,j)
+            rec(32+4*(i-1)+j)=cavs(i,j)
+          end do
+        end do
+        rec(49)=isngbt
+        rec(50)=isngsf
+        rec(51)=ibotb1
+        rec(52)=istsb1
+        rec(53)=ibotbc
+        call orec(iout,'NI_CB',rec,53)
+        csx(1)=y11
+        csx(2)=y13
+        csx(3)=y21
+        csx(4)=y23
+        csx(5)=y31
+        csx(6)=y33
+        csx(7)=y41
+        csx(8)=y43
+        csx(9)=yt11
+        csx(10)=yt13
+        csx(11)=yt21
+        csx(12)=yt23
+        csx(13)=yt31
+        csx(14)=yt33
+        csx(15)=yt41
+        csx(16)=yt43
+        csx(17)=yt241
+        csx(18)=yt243
+        csx(19)=ytt41
+        csx(20)=ytt43
+        call orec(iout,'NI_CS',csx,20)
+        ncnorm=nibc+fcnorm*(nn-nibc)
+        initnr=1
+        nw1=1
+        det=0.d0
+        ddsol=0.d0
+        call nrkint(x,y,iy,nw1,nibc,nn,nev1,iasn,ii,initnr,nfit,
+     *    ncnorm,det,ddsol,icry)
+        rec(1)=det
+        rec(2)=ddsol
+        rec(3)=icry
+        rec(4)=ncnorm
+        rec(5)=ibcnrk
+        rec(6)=nnq1
+        rec(7)=nnq2
+        rec(8)=imcase
+        rec(9)=nibcc
+        rec(10)=nev1c
+        rec(11)=nfitc
+        rec(12)=nns
+        rec(13)=nev11
+        rec(14)=nev12
+        rec(15)=nfit11
+        rec(16)=nfit12
+        rec(17)=nns1
+        rec(18)=iasnc
+        call orec(iout,'NI_O',rec,18)
+        call orec(iout,'NI_Y',y,iy*nn)
+        if(icry.eq.0) then
+c  second call reuses the mesh (initnr = 0)
+          initnr=0
+          do j=1,iy
+            do n=1,nn+1
+              y(j,n)=0.d0
+            end do
+          end do
+          call nrkint(x,y,iy,nw1,nibc,nn,nev1,iasn,ii,initnr,nfit,
+     *      ncnorm,det,ddsol,icry)
+          rec(1)=det
+          rec(2)=ddsol
+          rec(3)=icry
+          rec(4)=ncnorm
+          call orec(iout,'NI_O2',rec,4)
+          call orec(iout,'NI_Y2',y,iy*nn)
+        end if
+c  rhsnrm at three points of the reduced mesh
+        y1(1)=0.3d0
+        y1(2)=-0.7d0
+        y1(3)=1.1d0
+        y1(4)=0.4d0
+        do ip=1,3
+          if(ip.eq.1) n1=1
+          if(ip.eq.2) n1=nns1/2
+          if(ip.eq.3) n1=nns1
+          if(n1.le.nev11) then
+            n=nibcc+(n1-1)*iasnc
+          else if(n1.le.nfit11) then
+            n=nev1c+(n1-nev12)*iasnc
+          else
+            n=nfitc+(n1-nfit12)*iasnc
+          end if
+          do i=1,4
+            f(i)=55.d0
+            do j=1,4
+              fd(i,j)=55.d0
+            end do
+          end do
+          iq=1
+          call rhsnrm(x(n),y1,zk,ap,aq,f,fd,hh,hd,4,n1,iq)
+          rec(1)=n1
+          rec(2)=n
+          rec(3)=el1
+          call orec(iout,'NR_I',rec,3)
+          call orec(iout,'NR_F',f,4)
+          call orec(iout,'NR_FD',fd,16)
+        end do
+c  bcnrk and bcnrm directly, with the cbc that setbcs left
+        y2(1)=0.45d0
+        y2(2)=1.3d0
+        y2(3)=-0.2d0
+        y2(4)=0.8d0
+        do ib=1,2
+          ibcnrk=ib
+          do iq=1,2
+            call nbcsw(iout,'NB_K',1,ib,iq,ii,g,gd,y1,y2,zk,ap,aq)
+          end do
+        end do
+        do iq=1,3
+          call nbcsw(iout,'NB_M',2,0,iq,ii,g,gd,y1,y2,zk,ap,aq)
+        end do
+      end do
+      return
+      end
+      subroutine nbcsw(iout,tag,kind,ib,iq,ii,g,gd,y1,y2,zk,ap,aq)
+      implicit double precision(a-h,o-z)
+      character*4 tag
+      dimension g(4),gd(4,8),y1(4),y2(4),zk(1),ap(1),aq(1),rec(8)
+      common/xarra/ x(40)
+      do i=1,4
+        g(i)=55.d0
+        do j=1,8
+          gd(i,j)=55.d0
+        end do
+      end do
+      ka=0
+      iis=0
+      kk=0
+      nnb=0
+      if(kind.eq.1) then
+        call bcnrk(x(2),x(3),y1,y2,zk,zk,ap,aq,g,gd,4,1,ka,iis,kk,nnb,
+     *    iq)
+      else
+        call bcnrm(x(2),x(3),y1,y2,zk,zk,ap,aq,g,gd,4,1,ka,iis,kk,nnb,
+     *    iq)
+      end if
+      rec(1)=ib
+      rec(2)=iq
+      rec(3)=ka
+      rec(4)=iis
+      rec(5)=kk
+      rec(6)=nnb
+      call orec(iout,tag,rec,6)
+      call orec(iout,tag//'G',g,4)
+      call orec(iout,tag//'D',gd,32)
       return
       end

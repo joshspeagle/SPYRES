@@ -1255,6 +1255,321 @@ fn readml_matches_mesa_libadipls(rec: &Rec) {
     }
 }
 
+/// `nrkint`, `rhsnrm`, `bcnrk` and `bcnrm` on a 40-point model after
+/// `setbcs` as `sigint` calls it (`nrisw`, `bcnsw` of the driver): one
+/// region, two regions and the inner boundary, a reused mesh
+/// (`initnr = 0`), `rhsnrm` at three reduced-mesh points, and the boundary
+/// routines called directly with the `cbc` `setbcs` left. `setbcs` is
+/// not re-run here: its outputs are read from the record.
+fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
+    use spyres_adipls::{
+        bcnrk, bcnrm, nrkint, rhsnrm, BcsDat, Cnrkbc, Cprcns, NrkintArgs,
+        NrkintCommon, NrkintState, RhsnrmMesh, RotDat,
+    };
+    const NN: usize = 40;
+    let x = row(rec, "NI_X", 0);
+    let aa_flat = row(rec, "NI_AA", 0);
+    let mut aa = AmdlAa::new_unset(NN);
+    for r in 1..=10 {
+        let vals: Vec<f64> = (0..NN).map(|n| aa_flat[n * 10 + r - 1]).collect();
+        aa.set_row(r, vals).unwrap();
+    }
+    let input =
+        parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+    let mut cincnt = Cincnt::from_input(&input);
+    cincnt.icow = 0;
+    cincnt.iturpr = 0;
+    cincnt.iplneq = 0;
+    cincnt.iriche = 0;
+    cincnt.irsevn = 0;
+    cincnt.fcnorm = 0.8;
+    let cprcns = Cprcns::default();
+    let rot = RotDat::default();
+    let (mut rhs_row, mut kappa_row, mut mrow_m, mut reuse_row) =
+        (0_usize, 0_usize, 0_usize, 0_usize);
+    assert_eq!(rec["NI_C"].len(), 9);
+    let mut nrkm_carry = spyres_adipls::NrkmState::default();
+    for k in 0..9 {
+        let c = row(rec, "NI_C", k);
+        let (nibc, nev1, nfit, iasn) =
+            (c[1] as i64, c[2] as i64, c[3] as i64, c[4] as i64);
+        let ii = c[5] as usize;
+        let (el, an7) = (c[6], c[7]);
+        let cb = row(rec, "NI_CB", k);
+        let mut cnrkbc = Cnrkbc::default();
+        for i in 0..4 {
+            for j in 0..4 {
+                cnrkbc.cbc[i][j] = cb[4 * i + j];
+                cnrkbc.cavc[i][j] = cb[16 + 4 * i + j];
+                cnrkbc.cavs[i][j] = cb[32 + 4 * i + j];
+            }
+        }
+        cnrkbc.isngbt = cb[48] as i32;
+        cnrkbc.isngsf = cb[49] as i32;
+        cnrkbc.ibotb1 = cb[50] as i32;
+        let cs = row(rec, "NI_CS", k);
+        let csexpc = Csexpc {
+            y11: cs[0],
+            y13: cs[1],
+            y21: cs[2],
+            y23: cs[3],
+            y31: cs[4],
+            y33: cs[5],
+            y41: cs[6],
+            y43: cs[7],
+            yt11: cs[8],
+            yt13: cs[9],
+            yt21: cs[10],
+            yt23: cs[11],
+            yt31: cs[12],
+            yt33: cs[13],
+            yt41: cs[14],
+            yt43: cs[15],
+            yt241: cs[16],
+            yt243: cs[17],
+            ytt41: cs[18],
+            ytt43: cs[19],
+        };
+        let bcs = BcsDat {
+            fctsbc: 0.3,
+            fcttbc: 0.4,
+            istsbc: 1,
+            ibotbc: cb[52] as i32,
+        };
+        let ell = el * (el + 1.0);
+        let mut rhsdat = RhsDat {
+            el,
+            ell,
+            alb: 0.6,
+            els: ell.sqrt(),
+            el1: el - 1.0,
+            sig: 2.5,
+            anres: 0.0,
+            perfac: 0.0,
+            data: [1.0e33, 7.0e10, 1.0, 0.0, 0.35, 0.9, an7, 0.0],
+        };
+        let cm = NrkintCommon {
+            cnrkbc: &cnrkbc,
+            bcs: &bcs,
+            cprcns: &cprcns,
+            cincnt: &cincnt,
+            aa: &aa,
+            rot: &rot,
+            csexpc: &csexpc,
+        };
+        let ncnorm_in =
+            (nibc as f64 + 0.8 * ((NN as i64 - nibc) as f64)) as i64;
+        // `common/nrmchk/` keeps the workspace size across calls: the first
+        // call records it and a later call that needs more fails (nrkm.d.f).
+        let mut st = NrkintState {
+            nrkm: std::mem::take(&mut nrkm_carry),
+            ..Default::default()
+        };
+        let mut y = vec![0.0_f64; 8 * (NN + 1)];
+        let run = |initnr: i32,
+                   y: &mut Vec<f64>,
+                   st: &mut NrkintState,
+                   rhsdat: &mut RhsDat| {
+            nrkint(
+                &x,
+                y,
+                NrkintArgs {
+                    iy: 8,
+                    nw1: 1,
+                    nibc,
+                    nn: NN as i64,
+                    nev1,
+                    iasn,
+                    ii,
+                    initnr,
+                    nfit,
+                },
+                ncnorm_in,
+                rhsdat,
+                &cm,
+                st,
+            )
+        };
+        let tag = format!("nrkint case {}", k + 1);
+        let o = row(rec, "NI_O", k);
+        let out = match run(1, &mut y, &mut st, &mut rhsdat) {
+            Ok(v) => v,
+            Err(e) => panic!("{tag}: {e:?}"),
+        };
+        same(
+            &format!("{tag} det, ddsol, icry, ncnorm"),
+            &[out.det, out.ddsol, f64::from(out.icry), out.ncnorm as f64],
+            &rec["NI_O"][k][..4],
+        );
+        let scal = [
+            f64::from(st.ibcnrk),
+            st.nnq1 as f64,
+            f64::from(st.imcase),
+            st.nibcc as f64,
+            st.nev1c as f64,
+            st.nfitc as f64,
+            st.nns as f64,
+            st.nev11 as f64,
+            st.nev12 as f64,
+            st.nfit11 as f64,
+            st.nfit12 as f64,
+            st.nns1 as f64,
+            st.iasnc as f64,
+        ];
+        let want: Vec<u64> = [4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+            .iter()
+            .map(|&i| rec["NI_O"][k][i])
+            .collect();
+        same(&format!("{tag} mesh scalars"), &scal, &want);
+        if st.ibcnrk == 0 {
+            same(
+                &format!("{tag} nnq2"),
+                &[st.nnq2 as f64],
+                &rec["NI_O"][k][6..7],
+            );
+        }
+        same(&format!("{tag} y"), &y[..8 * NN], &rec["NI_Y"][k]);
+        let _ = o;
+        if out.icry == 0 {
+            let mut y2 = vec![0.0_f64; 8 * (NN + 1)];
+            let out2 = run(0, &mut y2, &mut st, &mut rhsdat).unwrap();
+            same(
+                &format!("{tag} reused mesh det, ddsol, icry, ncnorm"),
+                &[
+                    out2.det,
+                    out2.ddsol,
+                    f64::from(out2.icry),
+                    out2.ncnorm as f64,
+                ],
+                &rec["NI_O2"][reuse_row],
+            );
+            same(
+                &format!("{tag} reused mesh y"),
+                &y2[..8 * NN],
+                &rec["NI_Y2"][reuse_row],
+            );
+            reuse_row += 1;
+        }
+        // rhsnrm at the three reduced-mesh points
+        let mesh = RhsnrmMesh {
+            nibcc: st.nibcc,
+            nev1c: st.nev1c,
+            nfitc: st.nfitc,
+            nev11: st.nev11,
+            nev12: st.nev12,
+            nfit11: st.nfit11,
+            nfit12: st.nfit12,
+            iasnc: st.iasnc,
+        };
+        for _ in 0..3 {
+            let ri = row(rec, "NR_I", rhs_row);
+            let (n1, n) = (ri[0] as usize, ri[1] as usize);
+            let mut f = vec![55.0_f64; 4];
+            let mut fd = vec![55.0_f64; 16];
+            rhsdat.el1 = f64::NAN;
+            rhsnrm(
+                &mesh,
+                x[n - 1],
+                &[0.3, -0.7, 1.1, 0.4],
+                &mut f,
+                &mut fd,
+                4,
+                n1,
+                ii,
+                &mut rhsdat,
+                &aa,
+                &rot,
+                &cincnt,
+                &csexpc,
+            )
+            .unwrap();
+            same(
+                &format!("rhsnrm {k} point {n1} el1"),
+                &[rhsdat.el1],
+                &rec["NR_I"][rhs_row][2..3],
+            );
+            same(
+                &format!("rhsnrm {k} point {n1} f"),
+                &f,
+                &rec["NR_F"][rhs_row],
+            );
+            same(
+                &format!("rhsnrm {k} point {n1} fd"),
+                &fd,
+                &rec["NR_FD"][rhs_row],
+            );
+            rhs_row += 1;
+        }
+        // bcnrk and bcnrm directly
+        let y1 = [0.3_f64, -0.7, 1.1, 0.4];
+        let y2 = [0.45_f64, 1.3, -0.2, 0.8];
+        let nnq2 = rec["NI_O"][k][6];
+        let nnq2 = f64::from_bits(nnq2) as usize;
+        for ib in 1..=2_i32 {
+            for iq in 1..=2_usize {
+                let mut g = vec![55.0_f64; 4];
+                let mut gd = vec![55.0_f64; 32];
+                let o = bcnrk(
+                    &cnrkbc.cbc,
+                    ib,
+                    st.nnq1,
+                    ii,
+                    &y1,
+                    &y2,
+                    &mut g,
+                    &mut gd,
+                    4,
+                    iq,
+                );
+                let kk = row(rec, "NB_K", kappa_row);
+                assert_eq!((kk[0] as i32, kk[1] as usize), (ib, iq));
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} dims"),
+                    &[o.km as f64, o.ii as f64, o.kk as f64, o.nn as f64],
+                    &rec["NB_K"][kappa_row][2..6],
+                );
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} g"),
+                    &g,
+                    &rec["NB_KG"][kappa_row],
+                );
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} gd"),
+                    &gd,
+                    &rec["NB_KD"][kappa_row],
+                );
+                kappa_row += 1;
+            }
+        }
+        for iq in 1..=3_usize {
+            let mut g = vec![55.0_f64; 4];
+            let mut gd = vec![55.0_f64; 32];
+            let o = bcnrm(
+                &cnrkbc.cbc,
+                st.nnq1,
+                nnq2,
+                ii,
+                &y1,
+                &y2,
+                &mut g,
+                &mut gd,
+                4,
+                iq,
+            );
+            same(
+                &format!("bcnrm {k} iq {iq} dims"),
+                &[o.km as f64, o.ii as f64, o.kk as f64, o.nn as f64],
+                &rec["NB_M"][mrow_m][2..6],
+            );
+            same(&format!("bcnrm {k} iq {iq} g"), &g, &rec["NB_MG"][mrow_m]);
+            same(&format!("bcnrm {k} iq {iq} gd"), &gd, &rec["NB_MD"][mrow_m]);
+            mrow_m += 1;
+        }
+        nrkm_carry = std::mem::take(&mut st.nrkm);
+    }
+    assert_eq!((rhs_row, kappa_row, mrow_m), (27, 36, 27));
+}
+
 fn row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
     one_row(rec, name, k)
 }
@@ -1803,6 +2118,7 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     small_solver_routines_match_mesa_libadipls(&rec);
     rdfrqr_matches_mesa_libadipls(&rec);
     readml_matches_mesa_libadipls(&rec);
+    nrkint_family_matches_mesa_libadipls(&rec);
     let su = setups_adi();
     same(
         "setups_adi",
