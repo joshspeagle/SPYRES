@@ -181,19 +181,19 @@ upstream_path = "star/private/eos_support.f90"
 module = "star"
 upstream_lines = 413
 upstream_sha256 = "b5a0f3896d61be48fb9eec226c24810ad2068ddf1245d10d43ed3f923c4c9b7c"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/hydro/solver_support_unwired.rs", "crates/spyres-star/src/init/pre_ms.rs", "crates/spyres-star/src/mesh/remap.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/rsp/eos_inv.rs", "crates/spyres-star/src/state/star_lib.rs"]
-routine_map_partial = ["get_eos", "solve_eos_given_DE", "solve_eos_given_DEgas", "solve_eos_given_DP", "solve_eos_given_PT", "solve_eos_given_PgasT", "solve_eos_given_PgasT_auto"]
-notes = "seeded from coverage-map.md (partial): quick. `get_eos` path only; `solve_eos_given_DE/PgasT/...` helpers and `eos_frac_*` reporting not found (0/8 names)"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/micro/eos_support.rs"]
+routine_map_partial = []
+notes = "Ported get_eos (logRho < -25 and stop_for_bad_nums -> do_eos_for_cell) and all 7 solve_eos_given_* inverse helpers (MAX_ITER_FOR_SOLVE = 100, eos_gamma_pt_get ideal guess for PgasT_auto) in micro/eos_support.rs; wired into micro.rs, solver_support_unwired.rs, and state/star_lib.rs."
 [files.routine_map]
-"get_eos" = "crates/spyres-star/src/micro/micro.rs::EosZoneContext::eval_cell"
-"solve_eos_given_DE" = "crates/spyres-star/src/mesh/remap.rs::solve_cell_lnt_for_energy"
-"solve_eos_given_DEgas" = "crates/spyres-star/src/rsp/eos_inv.rs::eval1_mesa_eos_degas_and_kap"
-"solve_eos_given_DP" = "crates/spyres-star/src/rsp/eos_inv.rs::eval1_mesa_t_given_dp"
-"solve_eos_given_DS" = "crates/spyres-star/src/hydro/solver_support_unwired.rs::solve_eos_given_ds"
-"solve_eos_given_PT" = "crates/spyres-star/src/rsp/eos_inv.rs::eval1_mesa_rho_given_pt"
-"solve_eos_given_PgasT" = "crates/spyres-star/src/state/star_lib.rs::star_solve_eos_given_pgas_t"
-"solve_eos_given_PgasT_auto" = "crates/spyres-star/src/state/star_lib.rs::star_solve_eos_given_pgas_t_auto"
+"get_eos" = "crates/spyres-star/src/micro/eos_support.rs::get_eos"
+"solve_eos_given_DE" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_de"
+"solve_eos_given_DEgas" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_degas"
+"solve_eos_given_DP" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_dp"
+"solve_eos_given_DS" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_ds"
+"solve_eos_given_PT" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_pt"
+"solve_eos_given_PgasT" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_pgas_t"
+"solve_eos_given_PgasT_auto" = "crates/spyres-star/src/micro/eos_support.rs::solve_eos_given_pgas_t_auto"
 
 [[files]]
 upstream_path = "star/private/eps_grav.f90"
@@ -244,10 +244,10 @@ upstream_path = "star/private/hydro_energy.f90"
 module = "star"
 upstream_lines = 879
 upstream_sha256 = "5ffffe7a035f5c0d3f8db03691d13a7b46d9fa8f526940869f98624120ff4a98"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/energy.rs", "crates/spyres-star/src/hydro/riemann_eqns.rs", "crates/spyres-star/src/hydro/work.rs"]
-routine_map_partial = ["eval1_work", "eval_dwork", "eval_simple_PdV_work", "get1_energy_eqn", "get1_energy_eqn::setup_dwork_dm", "get1_energy_eqn::setup_sources_and_others"]
-notes = "Updated for #1247 (#623, #1148): ported get1_energy_eqn::check_dequ (checking = .true.) and verified 0-ULP parity for hydrostatic eps_grav_form (with dwork_dm), u_flag + simple_PdV (with u_face_ad time-centering), RTI_diffusion emin_start f_min_mesa, and dedt_eqn_r_scale. Deferrals: other_energy, TDC Eq_div_w heating error in setup_sources_and_others, and use_other_pressure/extra_pressure (#637 Q2)."
+routine_map_partial = []
+notes = "Updated for #1247 (#623, #1148) and M4 PR-b1 (#1349): ported get1_energy_eqn::check_dequ (checking = .true.), work_inward_at_center is_bad check, stored r_start/rho_start (#1349), direct indexing of partial and start arrays (no unwrap_or fallback), and 0-ULP parity for hydrostatic eps_grav_form, u_flag + simple_PdV, RTI_diffusion emin_start f_min_mesa, and dedt_eqn_r_scale. Deferrals: other_energy, TDC Eq_div_w heating error in setup_sources_and_others, and use_other_pressure/extra_pressure (#637 Q2)."
 [files.routine_map]
 "do1_energy_eqn" = "crates/spyres-star/src/hydro/energy.rs::do1_energy_eqn"
 "eval1_A_times_v_face_ad" = "crates/spyres-star/src/hydro/work.rs::eval1_a_times_v_face_v_flag_ad"
@@ -271,10 +271,10 @@ upstream_path = "star/private/hydro_eqns.f90"
 module = "star"
 upstream_lines = 1164
 upstream_sha256 = "95f825f229efe223c9be84c4b01212c5e08a8702ab4db256d2a12afbd633a780"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/hydro/solver_support_unwired.rs", "crates/spyres-star/src/micro/micro.rs"]
-routine_map_partial = ["do1_w_div_wc_eqn", "eval_equ"]
-notes = "Updated for #1247 (#622, #933, #1148) and Mass-Port M4: eval_henyey_equations_into invokes do_uface_and_pface and rejects u_flag + use_mass_corrections; set_momentum_bc updates dvdt_drag[0]; PT_eqns_surf uses StarAdOrder1::max_real_self(1.0, x); do1_dj_rot_dt_eqn ported unwired in solver_support_unwired.rs; equ_*_extra_profile_columns in port_status_na. Remaining: other_energy_implicit hook absent."
+routine_map_partial = []
+notes = "Updated for #1247 (#622, #933, #1148) and M4 PR-b1: eval_henyey_equations_into invokes do_uface_and_pface and rejects u_flag + use_mass_corrections; set_momentum_bc calls try_do_surf_momentum_eqn and updates dudt_rti[0]; assemble_henyey_system writes dedt_rti and dudt_rti unconditionally wrt rti_flag (star/private/hydro_riemann.f90:283, star/private/hydro_energy.f90:351); do1_w_div_wc_eqn indexes aux.w_div_wc directly; PT_eqns_surf uses StarAdOrder1::max_real_self(1.0, x); do1_dj_rot_dt_eqn ported unwired in solver_support_unwired.rs; equ_*_extra_profile_columns in port_status_na. Remaining: other_energy_implicit hook absent."
 [files.routine_map]
 "PT_eqns_surf" = "crates/spyres-star/src/hydro/eqns.rs::do_surf_bc_eqns"
 "do1_density_eqn" = "crates/spyres-star/src/hydro/eqns.rs::do1_density_eqn+assemble_henyey_system"
@@ -296,25 +296,25 @@ upstream_path = "star/private/hydro_momentum.f90"
 module = "star"
 upstream_lines = 603
 upstream_sha256 = "a76112b95571180b51fec2a3fecd7a942e4c9f87115fb126c1dfbfb5b1d46d56"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/momentum.rs"]
-routine_map_partial = ["do1_momentum_eqn", "do_surf_momentum_eqn", "get1_momentum_eqn", "get1_momentum_eqn::setup_dPtot", "get_dPtot_face_info"]
-notes = "Updated for #1247 (#720, #885, #933, #1258): mandatory ln_t_old under v_flag, removed orphan eval_mlt_pturb_cell_ad, bad-residual check, upstream force_zero_v partials-only match (#1258), and 0-ULP verification across hydro_eqns_oracles. Defers use_other_pressure/extra_pressure (#637 Q2)."
+routine_map_partial = []
+notes = "Updated for #1247 (#720, #885, #933, #1258) and M4 PR-b1 (#1347, #1349): mandatory ln_t_old under v_flag, try_do_surf_momentum_eqn, get_dptot_face_info, check_dequ_mom (save_eqn_dxa_partials resets ierr = 0), dvdt_drag written inside expected_non_hse_term (#1347), stored r and r_start (#1349), upstream force_zero_v partials-only match (#1258), and 0-ULP verification across hydro_eqns_oracles. Defers use_other_pressure/extra_pressure (#637 Q2)."
 [files.routine_map]
 "do1_momentum_eqn" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_do1_momentum_eqn"
 "do1_radius_eqn" = "crates/spyres-star/src/hydro/momentum.rs::do1_radius_eqn"
-"do_surf_momentum_eqn" = "crates/spyres-star/src/hydro/momentum.rs::eval_surf_momentum_bc_pressure_ad+do1_momentum_eqn+try_do1_momentum_eqn"
+"do_surf_momentum_eqn" = "crates/spyres-star/src/hydro/momentum.rs::try_do_surf_momentum_eqn+eval_surf_momentum_bc_pressure_ad+do1_momentum_eqn+try_do1_momentum_eqn"
 "expected_HSE_grav_term" = "crates/spyres-star/src/hydro/momentum.rs::expected_hse_grav_and_area+expected_hse_grav_term"
 "expected_non_HSE_term" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+expected_non_hse_term"
-"get1_momentum_eqn" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_do1_momentum_eqn"
-"get1_momentum_eqn::init" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+eval_face_dm_bar"
-"get1_momentum_eqn::setup_HSE" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+expected_hse_grav_and_area"
-"get1_momentum_eqn::setup_RTI_terms" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+setup_rti_momentum_terms"
-"get1_momentum_eqn::setup_dPtot" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+calc_ptot_ad_tw"
-"get1_momentum_eqn::setup_d_mlt_Pturb" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+wrap_d_00+wrap_d_m1"
-"get1_momentum_eqn::setup_non_HSE" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+expected_non_hse_term"
-"get1_momentum_eqn::unpack_res18" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_do1_momentum_eqn"
-"get_dPtot_face_info" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+calc_ptot_ad_tw"
+"get1_momentum_eqn" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_do1_momentum_eqn+try_get1_momentum_eqn"
+"get1_momentum_eqn::init" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+eval_face_dm_bar"
+"get1_momentum_eqn::setup_HSE" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+expected_hse_grav_and_area"
+"get1_momentum_eqn::setup_RTI_terms" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+setup_rti_momentum_terms"
+"get1_momentum_eqn::setup_dPtot" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+calc_ptot_ad_tw+get_dptot_face_info"
+"get1_momentum_eqn::setup_d_mlt_Pturb" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+wrap_d_00+wrap_d_m1"
+"get1_momentum_eqn::setup_non_HSE" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+expected_non_hse_term"
+"get1_momentum_eqn::unpack_res18" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+try_get1_momentum_eqn+check_dequ_mom"
+"get_dPtot_face_info" = "crates/spyres-star/src/hydro/momentum.rs::do1_momentum_eqn+calc_ptot_ad_tw+get_dptot_face_info"
 
 [[files]]
 upstream_path = "star/private/hydro_riemann.f90"
@@ -358,25 +358,25 @@ upstream_path = "star/private/hydro_vars.f90"
 module = "star"
 upstream_lines = 1163
 upstream_sha256 = "8ff7fb41bb28819f649e6842fb97d98678876de7298fa3a24cd57463f70b9bb9"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/evolve/struct_burn_mix.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mixing_state.rs"]
-routine_map_partial = ["get_surf_PT", "set_Teff", "set_Teff_info_for_eqns", "set_basic_vars", "set_cgrav", "set_final_vars", "set_grads", "set_grads::compute_smoothed_brunt_B", "set_hydro_vars", "set_some_vars", "set_vars", "set_vars_if_needed", "unpack_xh", "update_vars"]
-notes = "Updated for #1275 (#627, #634, #888): verbatim `set_vars`/`update_vars`/`set_hydro_vars` ordering (unconditional `do_get_tau` after `set_cgrav`, `set_micro_face_values` after `latch_csound_start`, `set_abs_du_div_cs` + `set_mixing_info` before `set_RSP2_vars`, `other_momentum` + `set_irradiation_heat` in `update_vars`/`set_hydro_vars_keep_rotation_info`); defers `use_other_opacity_factor`/`use_other_brunt*`/`use_other_gradr_factor` hooks and `include_mlt_in_velocity_time_centering` (#628)."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mixing_state.rs"]
+routine_map_partial = []
+notes = "Updated for #1275 (#627, #634, #888) and M4 PR-b1 (#1349): verbatim `set_vars_if_needed`/`set_vars`/`set_final_vars`/`set_some_vars`/`update_vars`/`unpack_xh`/`set_hydro_vars`, stored `r`/`r_start`/`rho_start` (#1349), `set_teff` and `get_surf_pt` (`is_bad`/`stop_for_bad_nums`), `compute_smoothed_brunt_b` and `try_set_grads` (loud error on unknown `chem_id`); defers `use_other_opacity_factor`/`use_other_brunt*`/`use_other_gradr_factor` hooks and `include_mlt_in_velocity_time_centering` (#628)."
 [files.routine_map]
 "get_surf_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
-"set_Teff" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
+"set_Teff" = "crates/spyres-star/src/hydro/brunt_surf.rs::set_teff"
 "set_Teff_info_for_eqns" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
-"set_basic_vars" = "crates/spyres-star/src/micro/micro.rs::set_basic_vars"
+"set_basic_vars" = "crates/spyres-star/src/micro/micro.rs::set_basic_vars+set_basic_vars_with"
 "set_cgrav" = "crates/spyres-star/src/hydro/vars.rs::set_cgrav"
-"set_final_vars" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::do_struct_burn_mix"
-"set_grads" = "crates/spyres-star/src/mix/mixing_state.rs::set_grads"
+"set_final_vars" = "crates/spyres-star/src/hydro/vars.rs::set_final_vars"
+"set_grads" = "crates/spyres-star/src/mix/mixing_state.rs::try_set_grads+set_grads"
 "set_hydro_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars+set_hydro_vars_with_skips"
-"set_some_vars" = "crates/spyres-star/src/hydro/vars.rs::set_hydro_vars_with_skips"
+"set_some_vars" = "crates/spyres-star/src/hydro/vars.rs::set_some_vars+set_hydro_vars_with_skips"
 "set_vars" = "crates/spyres-star/src/hydro/vars.rs::set_vars"
-"set_vars_if_needed" = "crates/spyres-star/src/evolve/support.rs::set_vars_for_new_step+set_vars_for_new_try"
-"unpack_xh" = "crates/spyres-star/src/mesh/mesh.rs::unpack_xh"
-"update_vars" = "crates/spyres-star/src/hydro/vars.rs::set_vars+set_hydro_vars_keep_rotation_info+run_update_vars_post_hooks+set_irradiation_heat"
-"set_grads::compute_smoothed_brunt_B" = "crates/spyres-star/src/mix/mixing_state.rs::set_grads"
+"set_vars_if_needed" = "crates/spyres-star/src/hydro/vars.rs::set_vars_if_needed"
+"unpack_xh" = "crates/spyres-star/src/hydro/vars.rs::unpack_xh"
+"update_vars" = "crates/spyres-star/src/hydro/vars.rs::update_vars+run_update_vars_post_hooks+set_irradiation_heat"
+"set_grads::compute_smoothed_brunt_B" = "crates/spyres-star/src/mix/mixing_state.rs::compute_smoothed_brunt_b"
 
 [[files]]
 upstream_path = "star/private/ionization_potentials.f90"
@@ -410,16 +410,16 @@ upstream_path = "star/private/micro.f90"
 module = "star"
 upstream_lines = 766
 upstream_sha256 = "5a75a4c4540996446a4f7d1f99a173f72864a175f5b61f6ecfb6a332b591c40d"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/micro/cache.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/state/star_lib.rs"]
-routine_map_partial = ["do_eos", "do_eos_for_cell", "do_eos_for_cell::store_stuff", "do_kap_for_cell", "set_eos_with_mask", "set_micro_vars", "set_micro_vars::do1_neu_kap", "set_micro_vars::set_eos", "store_eos_for_cell"]
-notes = "Updated for #1275 (#627, #688, #630, #719): `set_basic_vars` lets non-finite state propagate to EOS; per-cell `EosZoneContext::eval_cell` (`logRho < -25` & `stop_for_bad_nums`); `set_micro_face_values` when `!u_flag`; `stop_for_bad_nums` in `eval_kap_for_range`; `get_dtau1` & `get_tau_checked_inner` early exit; removed non-upstream `min_t_for_neu`; `set_eos_with_mask`, `shutdown_microphys` (N/A), `other_*` hooks absent."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/micro/cache.rs", "crates/spyres-star/src/micro/micro.rs"]
+routine_map_partial = []
+notes = "Updated for #1275 (#627, #688, #630, #719) and M4 PR-b1 (#1348): `do_eos_for_cell`, `set_eos_with_mask`, and `mass_correction` write (#1348); `store_eos_for_cell` `stop_for_bad_nums` + direct `d_dxa` indexing; `set_basic_vars` lets non-finite state propagate to EOS; per-cell `EosZoneContext::eval_cell`; `set_micro_face_values` when `!u_flag`; `stop_for_bad_nums` in `eval_kap_for_range`; `get_dtau1` & `get_tau_checked_inner` early exit; removed non-upstream `min_t_for_neu`; `shutdown_microphys` (N/A), `other_*` hooks absent."
 [files.routine_map]
 "do_eos" = "crates/spyres-star/src/micro/micro.rs::do_eos+do_eos_inner"
-"do_eos_for_cell" = "crates/spyres-star/src/state/star_lib.rs::star_do_eos_for_cell"
-"do_eos_for_cell::store_stuff" = "crates/spyres-star/src/micro/micro.rs::store_eos_for_cell"
+"do_eos_for_cell" = "crates/spyres-star/src/micro/micro.rs::do_eos_for_cell"
+"do_eos_for_cell::store_stuff" = "crates/spyres-star/src/micro/micro.rs::do_eos_for_cell+store_eos_for_cell"
 "do_kap_for_cell" = "crates/spyres-star/src/micro/micro.rs::eval_kap_for_range"
-"set_eos_with_mask" = "crates/spyres-star/src/mix/mixing_micro.rs::eval_eos_kap_range_by_mode"
+"set_eos_with_mask" = "crates/spyres-star/src/micro/micro.rs::set_eos_with_mask+do_eos_fix_pgas_range"
 "set_micro_vars" = "crates/spyres-star/src/micro/cache.rs::eval_raw_microphysics+eval_or_restore+eval_or_restore_inner"
 "set_micro_vars::do1_neu_kap" = "crates/spyres-star/src/micro/micro.rs::do_neu_inner+eval_kap_for_range"
 "set_micro_vars::set_eos" = "crates/spyres-star/src/micro/cache.rs::eval_raw_microphysics"

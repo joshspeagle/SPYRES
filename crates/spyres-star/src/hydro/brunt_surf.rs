@@ -273,6 +273,15 @@ pub(crate) fn get_atm_tau_base(
     }
 }
 
+/// Sets photosphere/effective temperature (`set_Teff` in
+/// `star/private/hydro_vars.f90:370-385`) via [`eval_surf_bc`].
+///
+/// # Errors
+/// Propagates any error from [`eval_surf_bc`].
+pub fn set_teff(model: &mut StarModel) -> Result<(), StarError> {
+    eval_surf_bc(model)
+}
+
 /// Evaluates the surface atmosphere boundary condition
 /// $(P_{\mathrm{surf}}, T_{\mathrm{surf}})$ and its 3-cell stencil
 /// [`StarAdOrder1`] partials (`get_surf_PT` in
@@ -399,6 +408,17 @@ pub(crate) fn get_surf_pt(
     let m_surf = model.m[0];
     let cgrav = model.cgrav[0];
     let tau_surf = model.controls.tau_factor * model.tau_base;
+    if spyres_utils::is_bad(tau_surf) {
+        let msg = format!("bad num for tau_surf in get_surf_PT: {tau_surf}");
+        model.retry_message.clone_from(&msg);
+        if model.controls.stop_for_bad_nums {
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "get_surf_PT",
+                msg,
+            ));
+        }
+        return Err(StarError::MicrophysicsError(msg));
+    }
 
     // `need_P_surf` and `need_T_surf` (`star/private/hydro_eqns.f90:757-779`),
     // both forced on with starspots (`hydro_vars.f90:443-445`). The solver
@@ -440,6 +460,22 @@ pub(crate) fn get_surf_pt(
             model, tau_surf, l_surf, r_surf, m_surf, cgrav, teff,
         )?,
     };
+    if spyres_utils::is_bad(model.surf_pt.ln_t)
+        || spyres_utils::is_bad(model.surf_pt.ln_p)
+    {
+        let msg = format!(
+            "bad surf PT in get_surf_PT: lnT={}, lnP={}",
+            model.surf_pt.ln_t, model.surf_pt.ln_p
+        );
+        model.retry_message.clone_from(&msg);
+        if model.controls.stop_for_bad_nums {
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "get_surf_PT",
+                msg,
+            ));
+        }
+        return Err(StarError::MicrophysicsError(msg));
+    }
     Ok(())
 }
 

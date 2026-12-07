@@ -23,7 +23,7 @@ use crate::micro::cache::MicrophysicsCache;
 use crate::mix::mixing_state::driving_species_for_cid;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
-    StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_L_00,
+    StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_L_00,
 };
 
 /// Evaluates face-centered radiative, adiabatic, Ledoux, and actual temperature
@@ -314,14 +314,8 @@ pub(crate) fn do1_mlt_2(
     let chi_rho_f = model.interp_eos_ad_to_face(&model.chi_rho, I_CHI_RHO, k);
     let chi_t_f = model.interp_eos_ad_to_face(&model.chi_t, I_CHI_T, k);
 
-    // `wrap_r_00` (`star/private/auto_diff_support.f90:922-929`).
-    let r_k = if model.r[k] > 0.0 {
-        let mut r_ad = StarAdOrder1::constant(model.r[k]);
-        r_ad.d1[I_LNR_00] = model.r[k];
-        r_ad
-    } else {
-        StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp()
-    };
+    // `wrap_r_00` (`star/private/auto_diff_support.f90:922-929`, `#1349`).
+    let r_k = crate::hydro::momentum::wrap_r_00(model, k);
     let lum_k = StarAdOrder1::variable(model.lum[k], I_L_00);
     let cgrav_k = model.cgrav[k];
     let m_grav_k = model.m_grav[k];
@@ -1091,16 +1085,16 @@ fn face_dv_and_energy(
     };
     // `dV = 1d0/rho - 1d0/rho_start` with `rho_start = get_rho_start_face`
     // (`star/private/turb_support.f90:166-168`, `star_utils.f90:3811-3822`):
-    // `wrap_d_00_start`/`wrap_d_m1_start` carry `rho_start` with the
-    // partial `d/dlnd = rho_start` (`auto_diff_support.f90:288-306`).
-    let rho_start_00 = spyres_math::exp(model.lnd_start[k]);
+    // `wrap_d_00_start`/`wrap_d_m1_start` read stored `s% rho_start(k)`
+    // (`star/private/hydro_vars.f90:722`, `star/private/auto_diff_support.f90:288-306`, `#1349`).
+    let rho_start_00 = model.aux.rho_start[k];
     let mut d_00_start = StarAdOrder1::ZERO;
     d_00_start.val = rho_start_00;
     d_00_start.d1[I_LND_00] = rho_start_00;
     let rho_start_f = if k == 0 {
         d_00_start
     } else {
-        let rho_start_m1 = spyres_math::exp(model.lnd_start[k - 1]);
+        let rho_start_m1 = model.aux.rho_start[k - 1];
         let mut d_m1_start = StarAdOrder1::ZERO;
         d_m1_start.val = rho_start_m1;
         d_m1_start.d1[I_LND_M1] = rho_start_m1;
@@ -1761,27 +1755,133 @@ fn run_update_vars_post_hooks(model: &mut StarModel) -> Result<(), StarError> {
     Ok(())
 }
 
-/// `set_vars` (`star/private/hydro_vars.f90:60-85`, `update_vars` `:223-268`):
-/// resets the start values to the current state and evaluates all variables.
+/// Unpacks solver vector `xh` into `(lnd, rho, lnT, T, lnR, r, lum, ...)`
+/// (`unpack_xh` in `star/private/hydro_vars.f90:271-367`).
 ///
 /// # Errors
-/// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
-pub(crate) fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
-    // `update_vars` -> `unpack_xh` (`star/private/hydro_vars.f90:225-226`).
+/// Propagates layout/unpack validation errors from `StarModel::try_unpack_xh`.
+pub fn unpack_xh(model: &mut StarModel) -> Result<(), StarError> {
+    model.try_unpack_xh()
+}
+
+/// Evaluates variables if `need_to_setvars` is set (`set_vars_if_needed` in
+/// `star/private/hydro_vars.f90:47-59`).
+///
+/// # Errors
+/// Returns [`StarError`] from `set_vars`.
+pub fn set_vars_if_needed(model: &mut StarModel) -> Result<(), StarError> {
+    if !model.aux.need_to_setvars {
+        return Ok(());
+    }
+    set_vars(model)
+}
+
+/// Unpacks `xh`, evaluates variables, and runs post-`set_hydro_vars` hooks
+/// (`update_vars` in `star/private/hydro_vars.f90:205-268`).
+///
+/// # Errors
+/// Returns [`StarError`] from [`unpack_xh`], [`set_hydro_vars`], or
+/// `other_momentum`.
+pub fn update_vars(model: &mut StarModel) -> Result<(), StarError> {
+    update_vars_with_skips(
+        model,
+        SetHydroVarsSkips {
+            reset_starting_vectors: false,
+            ..SetHydroVarsSkips::default()
+        },
+    )
+}
+
+/// Unpacks `xh`, evaluates variables with caller-supplied skip flags, and runs
+/// post-`set_hydro_vars` hooks (`set_some_vars` in
+/// `star/private/hydro_vars.f90:167-202`).
+///
+/// # Errors
+/// Returns [`StarError`] from [`unpack_xh`], [`set_hydro_vars`], or
+/// `other_momentum`.
+#[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+pub fn set_some_vars(
+    model: &mut StarModel,
+    skip_micro_vars: bool,
+    skip_mlt: bool,
+    skip_grads: bool,
+    skip_rotation: bool,
+    skip_brunt: bool,
+    skip_other_cgrav: bool,
+    skip_mixing_info: bool,
+    skip_set_cz_bdy_mass: bool,
+) -> Result<(), StarError> {
+    update_vars_with_skips(
+        model,
+        SetHydroVarsSkips {
+            micro: skip_micro_vars,
+            mlt: skip_mlt,
+            grads: skip_grads,
+            rotation: skip_rotation,
+            brunt: skip_brunt,
+            other_cgrav: skip_other_cgrav,
+            mixing_info: skip_mixing_info,
+            set_cz_bdy_mass: skip_set_cz_bdy_mass,
+            ..SetHydroVarsSkips::default()
+        },
+    )
+}
+
+/// Evaluates final-of-step variables with `skip = !need_to_setvars` for basic,
+/// micro, and MLT quantities while refreshing `cgrav`, gravity, gradients,
+/// rotation, Brunt, mixing info, and `other_momentum`/`irradiation_heat`
+/// (`set_final_vars` in `star/private/hydro_vars.f90:91-164`).
+///
+/// # Errors
+/// Returns [`StarError`] from [`unpack_xh`], [`set_hydro_vars`], or
+/// `other_momentum`.
+pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
     if model.nz > 0
         && (model.aux.doing_finish_load_model || !model.controls.rsp_flag)
     {
-        model.try_unpack_xh()?;
+        unpack_xh(model)?;
     }
+    let skip = !model.aux.need_to_setvars;
     set_hydro_vars_with_skips(
         model,
         false,
         false,
         SetHydroVarsSkips {
-            reset_starting_vectors: true,
+            micro: skip,
+            mlt: skip,
+            skip_update_vars_mixing_reset: true,
             ..SetHydroVarsSkips::default()
         },
     )?;
+    run_update_vars_post_hooks(model)
+}
+
+/// `set_vars` (`star/private/hydro_vars.f90:62-88`, `update_vars` `:205-268`):
+/// resets the start values to the current state and evaluates all variables.
+///
+/// # Errors
+/// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
+pub(crate) fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
+    update_vars_with_skips(
+        model,
+        SetHydroVarsSkips {
+            reset_starting_vectors: true,
+            ..SetHydroVarsSkips::default()
+        },
+    )
+}
+
+fn update_vars_with_skips(
+    model: &mut StarModel,
+    skips: SetHydroVarsSkips,
+) -> Result<(), StarError> {
+    // `update_vars` -> `unpack_xh` (`star/private/hydro_vars.f90:225-226`).
+    if model.nz > 0
+        && (model.aux.doing_finish_load_model || !model.controls.rsp_flag)
+    {
+        unpack_xh(model)?;
+    }
+    set_hydro_vars_with_skips(model, false, false, skips)?;
     run_update_vars_post_hooks(model)
 }
 
@@ -1878,7 +1978,7 @@ pub(crate) fn set_hydro_vars_with_skips(
     }
     if !(skips.solver || skips.grads) {
         do_brunt_b(model)?;
-        crate::mix::mixing_state::set_grads(model);
+        crate::mix::mixing_state::try_set_grads(model)?;
     }
 
     // `other_adjust_mlt_gradT_fraction` and `set_abs_du_div_cs`

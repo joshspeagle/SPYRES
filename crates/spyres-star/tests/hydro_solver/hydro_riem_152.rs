@@ -142,7 +142,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     m.ln_t_old = vec![5.0 * LN10, 5.0 * LN10, 3.0 * LN10];
 
     // `local_v_flag == true` at zone 1 (`logT_old = 5 >= 4`): `-dxh_v/dt`.
-    let res_local_true = expected_non_hse_term(&m, 1);
+    let res_local_true = expected_non_hse_term(&mut m, 1);
     let exp_val_true = -(m.v[1] - m.v_start[1]) / m.dt;
     assert_close(
         "local_v_flag true val",
@@ -160,7 +160,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     );
 
     // `local_v_flag == false` at zone 2 (`logT_old = 3 < 4`): `-2*v/dt`.
-    let res_local_false = expected_non_hse_term(&m, 2);
+    let res_local_false = expected_non_hse_term(&mut m, 2);
     let exp_val_false = -2.0 * m.v[2] / m.dt;
     assert_close(
         "local_v_flag false val",
@@ -183,7 +183,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     let mut uq = StarAdOrder1::constant(120.0);
     uq.d1[I_V_00] = -0.3;
     m.aux.uq_ad[1] = uq;
-    let res_drag_uq = expected_non_hse_term(&m, 1);
+    let res_drag_uq = expected_non_hse_term(&mut m, 1);
     let exp_drag_val =
         exp_val_true - m.controls.drag_coefficient * m.v[1] / m.dt + 120.0;
     let exp_drag_dv = -1.0 / m.dt - m.controls.drag_coefficient / m.dt - 0.3;
@@ -205,7 +205,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     mu.u = vec![2.0e5, 3.0e5, 4.0e5];
     mu.u_start = vec![0.0; 3];
     mu.aux.uq_ad[1] = uq;
-    let res_u = expected_non_hse_term(&mu, 1);
+    let res_u = expected_non_hse_term(&mut mu, 1);
     assert_close("u_flag excludes accel/drag/uq", res_u.val, 0.0, 0.0, 0.0);
     assert_eq!(res_u.d1, [0.0; NUM_STAR_AD_VARS]);
 }
@@ -253,6 +253,7 @@ fn test_set_rsp_lsurf_bc_formula_time_centering_and_ad_vs_fd() {
         m.lum_start = vec![1.0e35, 2.5e35, 1.8e35];
         if use_tc {
             m.ln_r_start[0] -= 0.05;
+            m.aux.r_start[0] = spyres_math::exp(m.ln_r_start[0]);
         }
 
         let mut sys = new_sys(&m);
@@ -794,6 +795,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     m.save_start_values().expect("save_start_values");
     m.ln_r_start[1] -= 0.02;
     m.ln_r_start[2] -= 0.03;
+    m.aux.r_start[1] = spyres_math::exp(m.ln_r_start[1]);
+    m.aux.r_start[2] = spyres_math::exp(m.ln_r_start[2]);
     // Perturb `lnd`, `ln_r`, `u` away from start values and decouple `m_grav`
     // from `m` to isolate the gravity source term's mass array.
     m.lnd[1] += 0.01;

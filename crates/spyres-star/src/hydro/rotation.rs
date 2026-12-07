@@ -591,11 +591,8 @@ pub fn w_div_wc_residual(model: &StarModel, k: usize) -> StarAdOrder1 {
     let jr_lim1 = dimless_jrot_of_w(model.controls.mix_wind.w_div_wcrit_max);
     let jr_lim2 = dimless_jrot_of_w(model.controls.mix_wind.w_div_wcrit_max2);
 
-    // `w_d_wc00 = wrap_w_div_wc_00(s, k)` (`auto_diff_support.f90:1313-1320`).
-    let w = StarAdOrder1::variable(
-        model.aux.w_div_wc.get(k).copied().unwrap_or(0.0),
-        I_W_DIV_WC_00,
-    );
+    // `w_d_wc00 = wrap_w_div_wc_00(s, k)` (`star/private/auto_diff_support.f90:1313-1320`).
+    let w = StarAdOrder1::variable(model.aux.w_div_wc[k], I_W_DIV_WC_00);
     let w4 = w.pow4();
     let w6 = w.pow6();
     let w_log_term = (1.0 - w.powf(LOG_TERM_POWER)).log();

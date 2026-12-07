@@ -12,7 +12,7 @@ use spyres_atm::{
 };
 use spyres_autodiff::AutoDiffRealStarOrder1;
 use spyres_const::LN10;
-use spyres_eos::{eos_dt_get_t, EosInverseOutput, I_ETA, I_LN_FREE_E, I_LN_S};
+use spyres_eos::{EosInverseOutput, I_ETA, I_LN_FREE_E};
 use spyres_ionization::IONIZATION_POTENTIALS;
 use spyres_kap::get_kap_results;
 use spyres_net::{NetGeneralInfo, NetWorkState};
@@ -31,10 +31,6 @@ use crate::solver::auto_diff_unwired::{
     I33_W_DIV_WC_00, I33_W_DIV_WC_M1, I33_W_DIV_WC_P1, I33_W_M1, I33_W_P1,
 };
 use crate::state::model::StarModel;
-
-/// Maximum Newton-Raphson iterations in `eos_support.f90`
-/// (`MAX_ITER_FOR_SOLVE = 100`, `star/private/eos_support.f90:38`).
-const MAX_ITER_FOR_SOLVE: usize = 100;
 
 /// Populates the $30 \times 30$ ionization potential matrix ($\mathrm{eV}$,
 /// row = element $Z \in 1..=30$, column = ionization stage $1..=Z$)
@@ -410,23 +406,16 @@ pub fn solve_eos_given_ds(
     log_t_tol: f64,
     log_s_tol: f64,
 ) -> Result<EosInverseOutput, StarError> {
-    let ht = builtin_helm_table()?;
-    eos_dt_get_t(
-        ht,
-        &model.chem_id,
+    crate::micro::eos_support::solve_eos_given_ds(
+        model,
+        0,
         xa,
         log_rho,
-        I_LN_S as isize,
-        log_s * LN10,
+        log_s,
         log_t_guess,
         log_t_tol,
-        log_s_tol * LN10,
-        MAX_ITER_FOR_SOLVE,
-        &model.eos_config,
+        log_s_tol,
     )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!("solve_eos_given_DS failed: {e}"))
-    })
 }
 
 /// Per-zone saved nuclear reaction rate arrays populated by [`save_rates`]
@@ -624,7 +613,7 @@ mod tests {
             &model.eos_config,
         )
         .unwrap();
-        let log_s = out0.res[I_LN_S] / LN10;
+        let log_s = out0.res[spyres_eos::I_LN_S] / LN10;
         let inv = solve_eos_given_ds(
             &model,
             &[1.0],

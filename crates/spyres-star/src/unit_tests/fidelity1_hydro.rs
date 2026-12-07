@@ -81,7 +81,7 @@ fn test_hydro_momentum_and_radius_rotational_fp_drag_pvsc_rti_and_bounds() {
     let nvar = model.layout.nvar(false);
     let x_scale = compute_x_scale(&model, false);
     let mut sys = HenyeySystem::new(model.nz, nvar, x_scale.clone());
-    do1_momentum_eqn(&model, k, &mut sys);
+    do1_momentum_eqn(&mut model, k, &mut sys);
     do1_radius_eqn(&model, k, &mut sys).expect("do1_radius_eqn");
 
     // Finite-difference check on `do1_momentum_eqn` w.r.t. `v[k]`
@@ -96,11 +96,11 @@ fn test_hydro_momentum_and_radius_rotational_fp_drag_pvsc_rti_and_bounds() {
     model.v[k] = v_orig + eps;
     model.aux.dxh_v[k] = dxh_v_orig + eps;
     let mut sys_p = HenyeySystem::new(model.nz, nvar, x_scale.clone());
-    do1_momentum_eqn(&model, k, &mut sys_p);
+    do1_momentum_eqn(&mut model, k, &mut sys_p);
     model.v[k] = v_orig - eps;
     model.aux.dxh_v[k] = dxh_v_orig - eps;
     let mut sys_m = HenyeySystem::new(model.nz, nvar, x_scale.clone());
-    do1_momentum_eqn(&model, k, &mut sys_m);
+    do1_momentum_eqn(&mut model, k, &mut sys_m);
     model.v[k] = v_orig;
     model.aux.dxh_v[k] = dxh_v_orig;
     let fd_dv =

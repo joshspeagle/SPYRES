@@ -8,6 +8,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::MixingType;
 use spyres_turb::DrivingSpecies;
 
+use crate::controls::StarError;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{StarAdExt, StarAdOrder1};
 
@@ -572,47 +573,67 @@ pub fn threshold_smoothing(
     }
 }
 
-/// Computes `smoothed_brunt_B`, `gradL_composition_term`, and
-/// `dominant_iso_for_thermohaline` from `unsmoothed_brunt_B` and zone
-/// abundances (`set_grads` in `star/private/hydro_vars.f90:1078-1133`).
-pub fn set_grads(model: &mut StarModel) {
+/// Smooths `unsmoothed_brunt_b` into `model.aux.smoothed_brunt_b`
+/// (`compute_smoothed_brunt_B` in `star/private/hydro_vars.f90:1122-1133`).
+pub fn compute_smoothed_brunt_b(model: &mut StarModel) {
     let nz = model.nz;
     if nz == 0 {
         return;
     }
-    // `grad_density`, `grad_temperature` (`star/private/hydro_vars.f90:1050-1076`).
-    crate::rotation::mix_info::set_grad_density_and_temperature(model);
     if model.aux.smoothed_brunt_b.len() != nz {
         model.aux.smoothed_brunt_b.resize(nz, 0.0);
     }
     if model.aux.mixing.unsmoothed_brunt_b.len() != nz {
         model.aux.mixing.resize(nz);
     }
-
-    if model.controls.calculate_brunt_b {
-        model
-            .aux
-            .smoothed_brunt_b
-            .copy_from_slice(&model.aux.mixing.unsmoothed_brunt_b[..nz]);
-        let ns = model
+    model
+        .aux
+        .smoothed_brunt_b
+        .copy_from_slice(&model.aux.mixing.unsmoothed_brunt_b[..nz]);
+    let ns = model
+        .controls
+        .mix_wind
+        .num_cells_for_smooth_gradl_composition_term;
+    if ns > 0 {
+        let thresh = model
             .controls
             .mix_wind
-            .num_cells_for_smooth_gradl_composition_term;
-        if ns > 0 {
-            let thresh = model
-                .controls
-                .mix_wind
-                .threshold_for_smooth_gradl_composition_term;
-            let mut work = vec![0.0_f64; nz];
-            threshold_smoothing(
-                &mut model.aux.smoothed_brunt_b[..nz],
-                thresh,
-                ns,
-                false,
-                &mut work,
-            );
-        }
+            .threshold_for_smooth_gradl_composition_term;
+        let mut work = vec![0.0_f64; nz];
+        threshold_smoothing(
+            &mut model.aux.smoothed_brunt_b[..nz],
+            thresh,
+            ns,
+            false,
+            &mut work,
+        );
+    }
+}
+
+/// Evaluates `grad_density`, `grad_temperature`, `smoothed_brunt_b`,
+/// `gradl_composition_term`, and `dominant_iso_for_thermohaline`
+/// (`set_grads` in `star/private/hydro_vars.f90:1033-1161`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `model.chem_id` contains an
+/// unknown nuclide catalog ID.
+pub fn try_set_grads(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
+    if nz == 0 {
+        return Ok(());
+    }
+    // `grad_density`, `grad_temperature` (`star/private/hydro_vars.f90:1050-1076`).
+    crate::rotation::mix_info::set_grad_density_and_temperature(model);
+    if model.aux.mixing.gradl_composition_term.len() != nz {
+        model.aux.mixing.resize(nz);
+    }
+
+    if model.controls.calculate_brunt_b {
+        compute_smoothed_brunt_b(model);
     } else {
+        if model.aux.smoothed_brunt_b.len() != nz {
+            model.aux.smoothed_brunt_b.resize(nz, 0.0);
+        }
         model.aux.smoothed_brunt_b[..nz].fill(0.0);
     }
 
@@ -631,18 +652,15 @@ pub fn set_grads(model: &mut StarModel) {
     dom[..nz].fill(0);
     if nz >= 5 && species > 0 {
         let cat = NuclideCatalog::builtin_ref();
-        let zn_pairs: Vec<(usize, f64, f64)> = model
-            .chem_id
-            .iter()
-            .take(species)
-            .map(|&cid| {
-                if let Some(entry) = cat.get_by_id(cid) {
-                    (cid, entry.z as f64, entry.z_plus_n as f64)
-                } else {
-                    (cid, 0.0, 1.0)
-                }
-            })
-            .collect();
+        let mut zn_pairs = Vec::with_capacity(species);
+        for &cid in model.chem_id.iter().take(species) {
+            let entry = cat.get_by_id(cid).ok_or_else(|| {
+                StarError::MicrophysicsError(format!(
+                    "set_grads: unknown chem_id {cid} in nuclide catalog"
+                ))
+            })?;
+            zn_pairs.push((cid, entry.z as f64, entry.z_plus_n as f64));
+        }
         for k in 2..(nz - 2) {
             let mut max_cid = 0_usize;
             let mut max_val = -1.0e99_f64;
@@ -671,6 +689,13 @@ pub fn set_grads(model: &mut StarModel) {
         dom[nz - 2] = dom[nz - 3];
         dom[nz - 1] = dom[nz - 3];
     }
+    Ok(())
+}
+
+/// Convenience wrapper for [`try_set_grads`] (`set_grads` in
+/// `star/private/hydro_vars.f90:1033-1161`).
+pub fn set_grads(model: &mut StarModel) {
+    try_set_grads(model).expect("set_grads");
 }
 
 /// Converts a 1-based catalog `chem_id` from `dominant_iso_for_thermohaline`

@@ -128,23 +128,19 @@ pub fn wrap_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `get_area_info_opt_time_center` (`star/private/star_utils.f90:3658-3675`):
-/// face area and `1/r^2`, time-centered with `r_start(k)` when
-/// `using_velocity_time_centering`.
+/// face area and `1/r^2`, optionally time-centered with stored `r_start(k)`.
 #[must_use]
-pub fn get_area_info_opt_time_center(
+pub fn get_area_info_opt_time_center_with_tc(
     model: &StarModel,
     k: usize,
+    time_center: bool,
 ) -> (StarAdOrder1, StarAdOrder1) {
-    let r_00 = if model.r[k] > 0.0 {
-        wrap_r_00(model, k)
-    } else {
-        StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp()
-    };
+    // `r_00 = wrap_r_00(s, k)` (`star/private/star_utils.f90:3661`),
+    // reading stored `s% r(k)` directly (`star/private/auto_diff_support.f90:923-930`).
+    let r_00 = wrap_r_00(model, k);
     let r2_00 = r_00.pow2();
-    if model.controls.using_velocity_time_centering {
-        // `r_start(k)` is saved from `r(k) = exp(lnR(k))` at the start of the
-        // step; `ln_r_start` holds that `lnR(k)`.
-        let r_start = spyres_math::exp(model.ln_r_start[k]);
+    if time_center {
+        let r_start = model.aux.r_start[k];
         let area = FOUR_PI * (r2_00 + r_00 * r_start + r_start * r_start) / 3.0;
         let inv_r2 = 1.0 / (r_00 * r_start);
         (area, inv_r2)
@@ -153,6 +149,21 @@ pub fn get_area_info_opt_time_center(
         let inv_r2 = 1.0 / r2_00;
         (area, inv_r2)
     }
+}
+
+/// `get_area_info_opt_time_center` (`star/private/star_utils.f90:3658-3675`):
+/// face area and `1/r^2`, time-centered with `r_start(k)` when
+/// `using_velocity_time_centering`.
+#[must_use]
+pub fn get_area_info_opt_time_center(
+    model: &StarModel,
+    k: usize,
+) -> (StarAdOrder1, StarAdOrder1) {
+    get_area_info_opt_time_center_with_tc(
+        model,
+        k,
+        model.controls.using_velocity_time_centering,
+    )
 }
 
 /// `expected_HSE_grav_term` (`star/private/hydro_momentum.f90:335-357`):
@@ -210,12 +221,11 @@ pub fn eval_face_dm_bar(model: &StarModel, k: usize) -> f64 {
             0.5 * (model.dm[k - 1] + model.dm[k])
         };
     }
-    let mc_00 = model.aux.mass_correction.get(k).copied().unwrap_or(1.0);
+    let mc_00 = model.aux.mass_correction[k];
     if k == 0 {
         0.5 * model.dm[0] * mc_00
     } else {
-        let mc_m1 =
-            model.aux.mass_correction.get(k - 1).copied().unwrap_or(1.0);
+        let mc_m1 = model.aux.mass_correction[k - 1];
         0.5 * (model.dm[k - 1] * mc_m1 + model.dm[k] * mc_00)
     }
 }
@@ -236,7 +246,7 @@ pub fn expected_hse_grav_term(
             let fp = crate::hydro::rotation::wrap_fp_rot_00(model, k);
             return -(model.cgrav[k] * model.m_grav[k] * fp) / r2;
         }
-        let fp = model.aux.fp_rot.get(k).copied().unwrap_or(1.0);
+        let fp = model.aux.fp_rot[k];
         return -(model.cgrav[k] * model.m_grav[k] * fp) / r2;
     }
     -(model.cgrav[k] * model.m_grav[k] * 1.0) / r2
@@ -322,12 +332,18 @@ pub fn wrap_d_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `other_ad = extra_ad - accel_ad + drag + Uq_ad` at face `k`
-/// (`expected_non_HSE_term` in `star/private/hydro_momentum.f90:363-433`).
+/// (`expected_non_HSE_term` in `star/private/hydro_momentum.f90:371-453`),
+/// clearing `dvdt_drag[k] = 0` (`:400`) and recording `drag.val` (`:427`).
 /// Artificial viscosity and `RSP2` turbulent pressure enter `Ptot`
 /// ([`calc_ptot_ad_tw`]); MLT turbulent pressure and the `RTI` terms are
-/// separate terms of the residual (`hydro_momentum.f90:110-111`).
-#[must_use]
-pub fn expected_non_hse_term(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// separate terms of the residual (`star/private/hydro_momentum.f90:113-128`).
+pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
+    if model.aux.dvdt_drag.len() < model.nz {
+        model.aux.dvdt_drag.resize(model.nz, 0.0);
+    }
+    // `s% dvdt_drag(k) = 0d0` (`star/private/hydro_momentum.f90:400`).
+    model.aux.dvdt_drag[k] = 0.0;
+
     // Upstream reads `extra_grav` only when `use_other_momentum` or
     // `use_other_momentum_implicit` is set (`hydro_momentum.f90:392-395`).
     let mut non_hse = if model.controls.use_other_momentum
@@ -339,9 +355,9 @@ pub fn expected_non_hse_term(model: &StarModel, k: usize) -> StarAdOrder1 {
     };
 
     let dt = model.dt;
-    // Upstream applies Lagrangian acceleration, drag, and `Uq_ad` only when
-    // `v_flag` is active (`hydro_momentum.f90:401-438`).
-    if model.controls.v_flag && dt > 0.0 {
+    // Upstream applies Lagrangian acceleration, drag, and `Uq_ad` whenever
+    // `v_flag` is active (`star/private/hydro_momentum.f90:401-438`).
+    if model.controls.v_flag {
         // `VarLayout.i_lnt` is always active (`1`) in `SPYRES`, so the
         // `i_lnT == 0` branch is unreachable; read `ln_t_old` without
         // fallback (`hydro_momentum.f90:402-408`, `#720`).
@@ -362,13 +378,14 @@ pub fn expected_non_hse_term(model: &StarModel, k: usize) -> StarAdOrder1 {
         non_hse = non_hse - accel_ad;
 
         // `drag = -s% drag_coefficient*v_00/s% dt` (`hydro_momentum.f90:424-428`).
-        non_hse = non_hse + eval_drag_accel_ad(model, k);
+        let drag = eval_drag_accel_ad(model, k);
+        model.aux.dvdt_drag[k] = drag.val;
+        non_hse = non_hse + drag;
 
         if model.controls.rsp2_flag {
-            if let Some(&uq) = model.aux.uq_ad.get(k) {
-                if uq.val != 0.0 || uq.d1.iter().any(|&d| d != 0.0) {
-                    non_hse = non_hse + uq;
-                }
+            let uq = model.aux.uq_ad[k];
+            if uq.val != 0.0 || uq.d1.iter().any(|&d| d != 0.0) {
+                non_hse = non_hse + uq;
             }
         } else if model.controls.tdc_alpha_m > 0.0
             && model.controls.mlt_option == spyres_turb::MltOption::Tdc
@@ -409,38 +426,48 @@ pub fn calc_ptot_ad_tw(
     peos_ad + pvsc_ad + ptrb_ad
 }
 
-/// Fallible variant of [`do1_momentum_eqn`] checking `ln_t_old` bounds (`#720`)
-/// and non-finite residuals (`star/private/hydro_momentum.f90:156-160`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] if `v_flag` is enabled and `ln_t_old`
-/// lacks face `k`, or when the residual is non-finite (`mesa_error` at
-/// `hydro_momentum.f90:156-160`).
-pub fn try_do1_momentum_eqn(
+/// Checks a single composition Jacobian contribution in `get1_momentum_eqn`
+/// (`check_dequ` in `star/private/hydro_momentum.f90:315-329` with
+/// `checking = .true.` at `:288`).
+fn check_dequ_mom(
     model: &StarModel,
     k: usize,
-    sys: &mut HenyeySystem,
+    dequ: f64,
+    label: &str,
 ) -> Result<(), StarError> {
-    if k == 0 && !has_surf_momentum_bc(&model.controls) {
-        return Ok(());
+    // `save_eqn_dxa_partials` unconditionally resets `ierr = 0` after
+    // `check_dequ` (`star/private/hydro_momentum.f90:308-310` ->
+    // `star/private/star_utils.f90:1594`), so non-`stop_for_bad_nums` stores
+    // the partial and continues.
+    if is_bad(dequ) && model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "get1_momentum_eqn",
+            format!("bad {label} at face {k}: {dequ}"),
+        ));
     }
-    if model.controls.v_flag && model.dt > 0.0 && k >= model.ln_t_old.len() {
-        return Err(StarError::InvalidInput(format!(
-            "do1_momentum_eqn at face {k}: ln_t_old has len {} (hydro_momentum.f90:405)",
-            model.ln_t_old.len()
-        )));
-    }
-    // `get1_momentum_eqn` (`star/private/hydro_momentum.f90:62-118`).
-    let dm_face = eval_face_dm_bar(model, k);
-    // `setup_HSE`
-    let (grav_ad, area_ad) = expected_hse_grav_and_area(model, k);
-    let dm_div_a_ad = dm_face / area_ad;
-    // `setup_non_HSE`
-    let other_ad = expected_non_hse_term(model, k);
-    // `setup_dPtot` (`get_dPtot_face_info`, `hydro_momentum.f90:446-526`)
+    Ok(())
+}
+
+/// Face total-pressure difference and inverse face-averaged total pressure
+/// returned by [`get_dptot_face_info`] (`star/private/hydro_momentum.f90:457-542`).
+pub(crate) struct DptotFaceInfo {
+    pub dptot_ad: StarAdOrder1,
+    pub iptotavg_ad: StarAdOrder1,
+    pub alfa: f64,
+    pub beta: f64,
+    pub ptotavg: f64,
+}
+
+/// Evaluates `dPtot_ad` and `iPtotavg_ad` across face `k` (`get_dPtot_face_info`
+/// in `star/private/hydro_momentum.f90:457-542`).
+pub(crate) fn get_dptot_face_info(
+    model: &StarModel,
+    k: usize,
+    p_surf_ad: Option<StarAdOrder1>,
+) -> DptotFaceInfo {
     let ptot00_ad = calc_ptot_ad_tw(model, k, false);
     let ptotm1_ad = if k == 0 {
-        eval_surf_momentum_bc_pressure_ad(model)
+        p_surf_ad.unwrap_or_else(|| eval_surf_momentum_bc_pressure_ad(model))
     } else {
         calc_ptot_ad_tw(model, k - 1, true)
     };
@@ -456,6 +483,36 @@ pub fn try_do1_momentum_eqn(
         alfa * ptot00_ad + beta * ptotm1_ad
     };
     let iptotavg_ad = 1.0 / ptotavg_ad;
+    DptotFaceInfo {
+        dptot_ad,
+        iptotavg_ad,
+        alfa,
+        beta,
+        ptotavg: ptotavg_ad.val,
+    }
+}
+
+fn try_get1_momentum_eqn(
+    model: &mut StarModel,
+    k: usize,
+    p_surf_ad: Option<StarAdOrder1>,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    if model.controls.v_flag && k >= model.ln_t_old.len() {
+        return Err(StarError::InvalidInput(format!(
+            "do1_momentum_eqn at face {k}: ln_t_old has len {} (star/private/hydro_momentum.f90:407)",
+            model.ln_t_old.len()
+        )));
+    }
+    // `get1_momentum_eqn` (`star/private/hydro_momentum.f90:79-331`).
+    let dm_face = eval_face_dm_bar(model, k);
+    // `setup_HSE`
+    let (grav_ad, area_ad) = expected_hse_grav_and_area(model, k);
+    let dm_div_a_ad = dm_face / area_ad;
+    // `setup_non_HSE`
+    let other_ad = expected_non_hse_term(model, k);
+    // `setup_dPtot` (`get_dPtot_face_info`, `star/private/hydro_momentum.f90:457-542`)
+    let dptot_info = get_dptot_face_info(model, k, p_surf_ad);
     // `setup_d_mlt_Pturb`
     let vc_old = model.aux.mlt_vc_old[k];
     let d_mlt_pturb_ad =
@@ -475,18 +532,14 @@ pub fn try_do1_momentum_eqn(
     let other_dm_div_a_ad = other_ad * dm_div_a_ad;
     let grav_dm_div_a_ad = grav_ad * dm_div_a_ad;
     let rti_terms_dm_div_a_ad = rti_terms_ad * dm_div_a_ad;
-    // `residual_sum_ad = other_dm_div_A_ad + grav_dm_div_A_ad - dPtot_ad -
-    // d_mlt_Pturb_ad + RTI_terms_dm_div_A_ad` is evaluated in
-    // `auto_diff_real_star_order1` and only then assigned to the accurate
-    // type, whose compensator is then zero (`set_acc_adr`,
-    // `num/public/accurate_sum_auto_diff_star_order1.f90`).
-    let resid1_ad =
-        other_dm_div_a_ad + grav_dm_div_a_ad - dptot_ad - d_mlt_pturb_ad
-            + rti_terms_dm_div_a_ad;
-    let resid = resid1_ad * iptotavg_ad;
+    let resid1_ad = other_dm_div_a_ad + grav_dm_div_a_ad
+        - dptot_info.dptot_ad
+        - d_mlt_pturb_ad
+        + rti_terms_dm_div_a_ad;
+    let resid = resid1_ad * dptot_info.iptotavg_ad;
     if is_bad(resid.val) {
         return Err(StarError::InvalidInput(format!(
-            "mesa_error in get1_momentum_eqn at face {k}: non-finite residual ({}) (hydro_momentum.f90:156-160)",
+            "mesa_error in get1_momentum_eqn at face {k}: non-finite residual ({}) (star/private/hydro_momentum.f90:156-160)",
             resid.val
         )));
     }
@@ -494,23 +547,17 @@ pub fn try_do1_momentum_eqn(
     let i_equ = model.layout.i_dv_dt;
     sys.save_eqn_residual(&model.layout, k, i_equ, &resid);
 
-    // Composition partials: `get_dPtot_face_info` (`hydro_momentum.f90:470-526`,
-    // `d_Ptot_dxa(j) = alfa*Peos(k)*dlnPeos_dxa_for_partials(j,k)` from
-    // `calc_Ptot_ad_tw`, `star_utils.f90:3400-3406`) and `unpack_res18`
-    // (`hydro_momentum.f90:126-152`).
+    // Composition partials: `get_dPtot_face_info` (`star/private/hydro_momentum.f90:485-530`,
+    // `d_Ptot_dxa(j) = Peos(k)*dlnPeos_dxa_for_partials(j,k)` scaled by `P_theta`)
+    // and `unpack_res18` (`star/private/hydro_momentum.f90:283-313`).
     if sys.nvar > model.layout.nvar_hydro && model.species > 0 {
         let sp = model.species;
         let resid1 = resid1_ad.val;
-        let ptotavg = ptotavg_ad.val;
-        let iptotavg = 1.0 / ptotavg;
+        let ptotavg = dptot_info.ptotavg;
+        let iptotavg = dptot_info.iptotavg_ad.val;
         let d_ptot_dxa = |cell: usize, j: usize| {
             let d = model.peos[cell]
-                * model
-                    .aux
-                    .dln_peos_dxa_for_partials
-                    .get(cell * sp + j)
-                    .copied()
-                    .unwrap_or(0.0);
+                * model.aux.dln_peos_dxa_for_partials[cell * sp + j];
             eval_p_theta(model, cell) * d
         };
         for j in 0..sp {
@@ -520,17 +567,26 @@ pub fn try_do1_momentum_eqn(
             let d_ptotavg_dxa00 = if k == 0 {
                 d_ptot00_dxa00
             } else {
-                alfa * d_ptot00_dxa00
+                dptot_info.alfa * d_ptot00_dxa00
             };
             let d_iptotavg_dxa00 = -iptotavg * d_ptotavg_dxa00 / ptotavg;
+            check_dequ_mom(model, k, d_dptot_dxa00, "d_dPtot_dxa00(j)")?;
+            check_dequ_mom(model, k, d_iptotavg_dxa00, "d_iPtotavg_dxa00(j)")?;
             let d_residual_dxa00 =
                 resid1 * d_iptotavg_dxa00 - iptotavg * d_dptot_dxa00;
             sys.add_partial(k, i_equ, k, ivar, d_residual_dxa00);
             if k > 0 {
                 let d_ptotm1_dxam1 = d_ptot_dxa(k - 1, j);
                 let d_dptot_dxam1 = d_ptotm1_dxam1;
-                let d_ptotavg_dxam1 = beta * d_ptotm1_dxam1;
+                let d_ptotavg_dxam1 = dptot_info.beta * d_ptotm1_dxam1;
                 let d_iptotavg_dxam1 = -iptotavg * d_ptotavg_dxam1 / ptotavg;
+                check_dequ_mom(model, k, d_dptot_dxam1, "d_dPtot_dxam1(j)")?;
+                check_dequ_mom(
+                    model,
+                    k,
+                    d_iptotavg_dxam1,
+                    "d_iPtotavg_dxam1(j)",
+                )?;
                 let d_residual_dxam1 =
                     resid1 * d_iptotavg_dxam1 - iptotavg * d_dptot_dxam1;
                 sys.add_partial(k, i_equ, k - 1, ivar, d_residual_dxam1);
@@ -540,9 +596,48 @@ pub fn try_do1_momentum_eqn(
     Ok(())
 }
 
+/// Surface momentum boundary equation with caller-supplied surface pressure
+/// `p_surf_ad` (`do_surf_momentum_eqn` in `star/private/hydro_momentum.f90:38-55`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `v_flag` is enabled and `ln_t_old`
+/// lacks face `0`, or when the residual or `check_dequ` triggers a fatal error.
+pub fn try_do_surf_momentum_eqn(
+    model: &mut StarModel,
+    p_surf_ad: StarAdOrder1,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    if model.nz == 0 {
+        return Ok(());
+    }
+    try_get1_momentum_eqn(model, 0, Some(p_surf_ad), sys)
+}
+
+/// Fallible variant of [`do1_momentum_eqn`] checking `ln_t_old` bounds (`#720`)
+/// and non-finite residuals (`star/private/hydro_momentum.f90:58-331`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `v_flag` is enabled and `ln_t_old`
+/// lacks face `k`, or when the residual is non-finite (`mesa_error` at
+/// `star/private/hydro_momentum.f90:156-160`).
+pub fn try_do1_momentum_eqn(
+    model: &mut StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) -> Result<(), StarError> {
+    if k == 0 && !has_surf_momentum_bc(&model.controls) {
+        return Ok(());
+    }
+    try_get1_momentum_eqn(model, k, None, sys)
+}
+
 /// Hydrostatic / hydrodynamic momentum equation at face `k` (`do1_momentum_eqn`
-/// in `star/private/hydro_momentum.f90:79-436`).
-pub fn do1_momentum_eqn(model: &StarModel, k: usize, sys: &mut HenyeySystem) {
+/// in `star/private/hydro_momentum.f90:58-331`).
+pub fn do1_momentum_eqn(
+    model: &mut StarModel,
+    k: usize,
+    sys: &mut HenyeySystem,
+) {
     try_do1_momentum_eqn(model, k, sys).expect("do1_momentum_eqn");
 }
 
@@ -618,9 +713,9 @@ pub fn do1_radius_eqn(
     // (`star/private/hydro_momentum.f90:582-583`).
     let dxh_lnr = StarAdOrder1::variable(model.aux.dxh_lnr[k], I_LNR_00);
     let dr_div_r0_actual = dxh_lnr.expm1();
-    // `dr_div_r0_expected = v00*s% dt/s% r_start(k)` (`:585-586`), with
-    // `r_start = exp(lnR_start)` as `set_rv_info` sets `r`.
-    let r_start = spyres_math::exp(model.ln_r_start[k]);
+    // `dr_div_r0_expected = v00*s% dt/s% r_start(k)`
+    // (`star/private/hydro_momentum.f90:585-586`).
+    let r_start = model.aux.r_start[k];
     let dr_div_r0_expected = v_ad * model.dt / r_start;
     let resid = dr_div_r0_expected - dr_div_r0_actual;
     sys.save_eqn_residual(&model.layout, k, i_dlnr_dt, &resid);

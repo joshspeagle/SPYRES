@@ -110,6 +110,7 @@ fn build_two_zone_mlt_model(case: &MltCaseHex) -> StarModel {
     populate_cell(&mut model, 0, case.km1);
     populate_cell(&mut model, 1, case.k0);
     model.lnd_start.clone_from(&model.lnd);
+    model.aux.rho_start.clone_from(&model.rho);
     model.lnd_old.clone_from(&model.lnd);
     model.ln_t_start.clone_from(&model.ln_t);
     model
@@ -837,6 +838,10 @@ fn test_set_mlt_vars_uses_face_energy_and_lnd_start_per_upstream() {
     dv_start_differs.controls.tdc_alpha_pt = 1.0;
     dv_start_differs.lnd_start[0] -= 0.05;
     dv_start_differs.lnd_start[1] -= 0.05;
+    dv_start_differs.aux.rho_start[0] =
+        spyres_math::exp(dv_start_differs.lnd_start[0]);
+    dv_start_differs.aux.rho_start[1] =
+        spyres_math::exp(dv_start_differs.lnd_start[1]);
     // Keep `lnd_old == lnd` so only `lnd_start` drives `dv_f`.
     set_mlt_vars(&mut dv_start_differs).expect("set_mlt_vars with lnd_start");
 
