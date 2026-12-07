@@ -740,7 +740,7 @@ fn do_dop853_and_do_dopri5_integrate_exponential_decay_with_dense_output() {
             )
             .unwrap()
         };
-        assert_eq!(idid, 1);
+        assert_eq!(idid, 1, "x={x} h={h} y={y:?} stats={:?}", &iwork[13..20]);
         assert!((y[0] - spyres_math::exp(-1.0)).abs() < 1e-8);
         assert!(mid.len() > 1);
         for (xm, v) in mid {
@@ -753,8 +753,8 @@ fn do_dop853_and_do_dopri5_integrate_exponential_decay_with_dense_output() {
 #[test]
 fn ros_coeffs_fill_the_method_tables_and_reject_wrong_stage_counts() {
     use crate::ros_coeffs::{
-        rodas3_coeffs, rodas4_coeffs, rodasp_coeffs, ros2_coeffs,
-        ros3p_coeffs, ros3pl_coeffs, rose2_coeffs,
+        rodas3_coeffs, rodas4_coeffs, rodasp_coeffs, ros2_coeffs, ros3p_coeffs,
+        ros3pl_coeffs, rose2_coeffs,
     };
     for (c, name, ns) in [
         (ros2_coeffs(2).unwrap(), "ros2", 2),
@@ -772,4 +772,309 @@ fn ros_coeffs_fill_the_method_tables_and_reject_wrong_stage_counts() {
     assert!(ros2_coeffs(3).is_err());
     let c = rodas3_coeffs(4).unwrap();
     assert_eq!(c.rc[3 + 2 * 4], -(8.0 / 3.0));
+}
+
+struct ScalarSolver;
+
+impl Decsol for ScalarSolver {
+    fn decsol(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _ndim: usize,
+        a: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        b: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        if iop == 1 {
+            b[0] /= a[0];
+        }
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsols for ScalarSolver {
+    fn decsols(
+        &mut self,
+        _iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        _sa: &mut [f64],
+        _b: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+}
+
+impl DecsolBlk for ScalarSolver {
+    fn decsolblk(
+        &mut self,
+        _iop: i32,
+        _caller_id: i32,
+        _nvar: usize,
+        _nz: usize,
+        _lblk: &mut [f64],
+        _dblk: &mut [f64],
+        _ublk: &mut [f64],
+        _brhs: &mut [f64],
+        _ipiv: &mut [i32],
+    ) -> i32 {
+        -1
+    }
+}
+
+/// `y' = -y` with a dense one-by-one Jacobian and a dense-output check.
+struct DecayProcs {
+    steps: usize,
+    max_interp_err: f64,
+}
+
+impl crate::mod_rosenbrock::RosProcs for DecayProcs {
+    fn fcn(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+    ) -> i32 {
+        f[0] = -y[0];
+        0
+    }
+    fn fcn_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn jac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+        dfdy: &mut [f64],
+        _ldfy: usize,
+    ) -> i32 {
+        f[0] = -y[0];
+        dfdy[0] = -1.0;
+        0
+    }
+    fn jac_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _l: &mut [f64],
+        _d: &mut [f64],
+        _u: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn sjac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _nzmax: usize,
+        _ia: &mut [usize],
+        _ja: &mut [usize],
+        _v: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn dfx(&mut self, _n: usize, _x: f64, _y: &[f64], _fx: &mut [f64]) -> i32 {
+        -1
+    }
+    fn mas(&mut self, _n: usize, _am: &mut [f64], _lmas: usize) {}
+    fn solout(
+        &mut self,
+        nr: i32,
+        xold: f64,
+        x: f64,
+        _n: usize,
+        y: &mut [f64],
+        rwork: &mut [f64],
+        iwork: &mut [i32],
+        interp_y: crate::mod_dop853::InterpY<'_>,
+        _irtrn: &mut i32,
+    ) {
+        if nr > 0 {
+            self.steps += 1;
+            let xm = f64::midpoint(xold, x);
+            let (v, ierr) = interp_y(1, xm, rwork, iwork);
+            assert_eq!(ierr, 0);
+            let e = (v - spyres_math::exp(-xm)).abs();
+            if e > self.max_interp_err {
+                self.max_interp_err = e;
+            }
+            assert!((y[0] - spyres_math::exp(-x)).abs() < 1e-3);
+        }
+    }
+}
+
+#[test]
+fn rodas_family_integrates_scalar_decay_with_dense_output() {
+    use crate::mod_dc_decsol::BlockArgs;
+    use crate::mod_rosenbrock::{do_rodas4, do_ros2, RodasBlk, RodasSetup};
+    let rtol = [1.0e-8];
+    let atol = [1.0e-10];
+    let mk = |iout: i32| RodasSetup {
+        n: 1,
+        ifcn: 0,
+        xend: 1.0,
+        max_step_size: 0.0,
+        max_steps: 0,
+        rtol: &rtol,
+        atol: &atol,
+        itol: 0,
+        y_min: -1.0e300,
+        y_max: 1.0e300,
+        ijac: 1,
+        nzmax: 0,
+        isparse: 0,
+        mljac_in: 0,
+        mujac_in: 0,
+        idfx: 0,
+        imas: 0,
+        mlmas: 0,
+        mumas: 0,
+        iout,
+        lout: 0,
+    };
+    for four in [true, false] {
+        let mut procs = DecayProcs {
+            steps: 0,
+            max_interp_err: 0.0,
+        };
+        let mut solver = ScalarSolver;
+        let (mut l, mut d, mut u) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+        let (mut a, mut b, mut c) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+        let mut bk = RodasBlk {
+            blk: BlockArgs {
+                caller_id: 0,
+                nvar: 0,
+                nz: 0,
+                lblk: &mut l,
+                dblk: &mut d,
+                ublk: &mut u,
+            },
+            uf_lblk: &mut a,
+            uf_dblk: &mut b,
+            uf_ublk: &mut c,
+        };
+        let mut x = 0.0;
+        let mut y = [1.0];
+        let mut h = 1.0e-3;
+        let mut work = vec![0.0; 7];
+        let mut iwork = vec![0_i32; 20];
+        let st = mk(1);
+        let idid = if four {
+            do_rodas4(
+                &st,
+                &mut procs,
+                &mut solver,
+                &mut bk,
+                &mut x,
+                &mut y,
+                &mut h,
+                &mut work,
+                &mut iwork,
+            )
+        } else {
+            do_ros2(
+                &st,
+                &mut procs,
+                &mut solver,
+                &mut bk,
+                &mut x,
+                &mut y,
+                &mut h,
+                &mut work,
+                &mut iwork,
+            )
+        }
+        .unwrap();
+        assert_eq!(idid, 1, "x={x} h={h} y={y:?} stats={:?}", &iwork[13..20]);
+        assert!((x - 1.0).abs() < 1e-12);
+        let tol = if four { 1e-6 } else { 1e-3 };
+        assert!((y[0] - spyres_math::exp(-1.0)).abs() < tol, "{}", y[0]);
+        assert!(iwork[15] > 0 && iwork[16] > 0);
+        assert_eq!(usize::try_from(iwork[16]).unwrap(), procs.steps);
+        assert!(procs.max_interp_err < 1e-2);
+    }
+}
+
+#[test]
+fn num_lib_port_small_routines_behave() {
+    use crate::num_lib_port::{
+        dfridr, find0_quadratic, i4_uniform, integrate, linear_interp,
+        perm_uniform, rk2, rk4, two_piece_linear_coeffs,
+    };
+    // i4_uniform stays in range and updates the seed; perm is a permutation.
+    let mut seed = 123_456_789_i32;
+    for _ in 0..50 {
+        let v = i4_uniform(3, 9, &mut seed).unwrap();
+        assert!((3..=9).contains(&v));
+    }
+    assert!(i4_uniform(1, 2, &mut 0).is_err());
+    let mut p = [0_i32; 6];
+    perm_uniform(6, 0, &mut seed, &mut p).unwrap();
+    let mut q = p;
+    q.sort_unstable();
+    assert_eq!(q, [0, 1, 2, 3, 4, 5]);
+    // rk2 and rk4 on y' = y.
+    let mut derivs = |_n: usize, _x: f64, y: &mut [f64], dydx: &mut [f64]| {
+        dydx[0] = y[0];
+        0
+    };
+    let (mut y, dydx, mut yo) = ([1.0], [1.0], [0.0]);
+    assert_eq!(rk4(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-6);
+    assert_eq!(rk2(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-3);
+    // dfridr: d/dx exp(x) at 0.
+    let (d, err) = dfridr(0.5, &mut |dx| spyres_math::exp(dx));
+    assert!((d - 1.0).abs() < 1e-9 && err < 1e-8);
+    // integrate x^2 on [0, 3] with Simpson 3/8 (exact for cubics).
+    let mut ierr = 0;
+    let v = integrate(
+        &mut |x, _a, _e| x * x,
+        0.0,
+        3.0,
+        &[],
+        1e-12,
+        1e-12,
+        10,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
+    assert!((v - 9.0).abs() < 1e-12);
+    // find0_quadratic on y = x^2 - 2 through three points.
+    let (x, ierr) = find0_quadratic(1.0, -1.0, 1.5, 0.25, 2.0, 2.0);
+    assert_eq!(ierr, 0);
+    assert!((x - 2.0_f64.sqrt()).abs() < 1e-6);
+    assert_eq!(linear_interp(0.0, 0.0, 2.0, 4.0, 1.0), 2.0);
+    let ((a0, a1, a2), ierr) =
+        two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
+    assert_eq!((ierr, a0, a1, a2), (0, 0.5, 0.5, 0.0));
 }
