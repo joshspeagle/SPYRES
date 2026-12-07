@@ -833,7 +833,7 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
     same("delta3as", &[d3as], &rec["DL_D3A"][0]);
 
     // Four-point models: with few points one ulp in a single integrand
-    // value reaches the output bits (24 models, `el = 2`).
+    // value reaches the output bits (30 models, `el = 2`; the last six are chosen so glibc `pow` and crlibm `pow` differ at `x**3.` or `freq**4.`).
     for k in 0..rec["DM_X"].len() {
         let x = one_row(rec, "DM_X", k);
         let y = one_row(rec, "DM_Y", k);
@@ -853,6 +853,26 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
         let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, 4, 2.0);
         same(&format!("delta3 m{k}"), &d3, &rec["DM_D3"][k][..4]);
         same(&format!("delta3as m{k}"), &[d3as], &rec["DM_D3A"][k]);
+    }
+
+    // NaN rows (`delta3.d.o` operand order): row 0 has `oms2` = NaN and a
+    // NaN of another payload in `om(2)` (the product's destination is
+    // `oms2`), row 1 has NaN y(1,3), y(2,3) of different payloads (the last
+    // sum's destination is `t4int`).
+    for k in 0..rec["DN_X"].len() {
+        let x = one_row(rec, "DN_X", k);
+        let y = one_row(rec, "DN_Y", k);
+        let aa = one_row(rec, "DN_AA", k);
+        let om = one_row(rec, "DN_OM", k);
+        let u = one_row(rec, "DN_U", k);
+        let sg = one_row(rec, "DN_SIG", k);
+        let mut csn = cs;
+        csn[1] = sg[1];
+        csn[2] = sg[2];
+        let (d3, d3as) =
+            delta3(&csn, &x, &y, &u, &aa, &om, sg[0], 2, 5, 4, 2.0);
+        same(&format!("delta3 nan {k}"), &d3, &rec["DN_D3"][k][..4]);
+        same(&format!("delta3as nan {k}"), &[d3as], &rec["DN_D3A"][k]);
     }
 }
 
