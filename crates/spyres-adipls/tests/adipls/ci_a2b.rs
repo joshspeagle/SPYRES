@@ -744,7 +744,10 @@ fn test_adipls_solver_run_call_returns_complete_modes_obs_st_ssm_and_taps() {
         assert!(!res.modes.is_empty());
         assert_eq!(res.obs_st.len(), res.modes.len());
         assert_eq!(res.ssm_records.len(), res.modes.len());
-        assert_eq!(res.ssm_records[0].irmod, 1);
+        // `csmodp` of `setssm` is `save`d (`setssm.n.d.f:23-24`): the model
+        // record is written on the first call only, since the model does
+        // not change between the three calls.
+        assert_eq!(res.ssm_records[0].irmod, i32::from(el == 0));
         for ssm in &res.ssm_records[1..] {
             assert_eq!(ssm.irmod, 0);
         }

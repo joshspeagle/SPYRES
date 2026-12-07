@@ -39,6 +39,9 @@ impl PyAsteroAdipls {
         let dir = Path::new(case_dir);
         let ctrl = parse_astero_search_controls(dir)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        // One `_rust.AsteroAdipls` is one astero run (one upstream process),
+        // so the `save`d ADIPLS state starts fresh.
+        AsteroAdipls::begin_run(dir);
         let inner = AsteroAdipls::init_with_redistribute(
             dir,
             &ctrl,
