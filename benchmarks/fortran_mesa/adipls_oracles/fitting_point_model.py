@@ -3,6 +3,7 @@
 
   extract <bundle .amdl.bin> <out .tsv>   (x, aa rows 1-5 and 10, data) as hex
   bin <in .tsv> <out .bin>                the binary file adipls_oracle_driver reads
+  trial <out>                             the 4-record trial grand summary (#1501)
 
 `extract` writes only the rows ADIPLS reads. Rows 6 to 9 of `aa` hold
 uninitialised memory in MESA's arrays (see README.md, Findings), and
@@ -43,6 +44,31 @@ def to_bin(tsv: str, out: str) -> None:
     open(out, "wb").write(buf)
 
 
+def trial(out: str) -> None:
+    """Trial grand summary for the trial-scan-trial rows (#1501).
+
+    Four records of 50 float64 in gfortran's unformatted sequential layout
+    (4-byte record markers). `rdfrqr` (itrsig = 2) reads degree `cs(18)`,
+    order `cs(19)` and sigma**2 `cs(20)`; `cs(2) > 1` marks a mode record
+    and `cs(25)` is the time scale it divides by. Order k carries
+    sigma**2 = 556 + 5 k, so the first trial value is 561.
+    """
+    buf = bytearray()
+    for k in range(1, 5):
+        cs = [0.0] * 50
+        cs[1] = 2.0
+        cs[17] = 0.0
+        cs[18] = float(k)
+        cs[19] = 556.0 + 5.0 * k
+        cs[24] = 1.0
+        rec = struct.pack("<50d", *cs)
+        buf += struct.pack("<i", len(rec)) + rec + struct.pack("<i", len(rec))
+    open(out, "wb").write(buf)
+
+
 if __name__ == "__main__":
-    cmd, a, b = sys.argv[1:4]
-    {"extract": extract, "bin": to_bin}[cmd](a, b)
+    if sys.argv[1] == "trial":
+        trial(sys.argv[2])
+    else:
+        cmd, a, b = sys.argv[1:4]
+        {"extract": extract, "bin": to_bin}[cmd](a, b)

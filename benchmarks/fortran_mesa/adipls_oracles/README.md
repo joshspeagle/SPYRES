@@ -194,3 +194,16 @@ for r in A B D E; do
   (cd $W/$r && $ADIPLS_ORACLE_WORK/bin/driver_pristine $D/pruned_$r.in - calls.list out.tsv 0 cfit)
 done
 ```
+
+### Trial, scan, trial (`#1501`)
+
+`sigscn` saves the sign of its last `signew` step (`sigscn.c.d.f:177`), and a later trial-dataset call at `inomde == ninit` returns it (`signew.n.d.f:243-265`) instead of the dataset's own value. `oracle_T.tsv` is that sequence run through the pristine driver as three calls of one process on the same 497-point model: call 1 with `itrsig = 2` (trial dataset: first sigma squared 561, returns order 16), call 2 a scan with `itrsig = 1`, `iscan = 61` (orders 16 to 18), and call 3 with `itrsig = 2` again, which returns order 18, the mode the scan ended on. `pruned_T.in` is `pruned_E.in` plus `10 'trial.gsm'` (unit `itrds`), `calls_trial.list` holds the three calls (the controls are the ones the Rust replay builds with `set_adipls_controls`; `control_mismatches = 0`), and `trial.gsm` is the four-record trial grand summary in gfortran's unformatted sequential layout, written by `fitting_point_model.py trial`. The records are inputs of the run (degree 0, order `k`, sigma squared `556 + 5k`, `cs(2) = 2`, `cs(25) = 1`), not MESA values.
+
+```bash
+cd benchmarks/fortran_mesa/adipls_oracles
+W=$ADIPLS_ORACLE_WORK/fitting_point; mkdir -p $W/T; D=$PWD/data/fitting_point_reset
+python3 -I fitting_point_model.py bin $D/model.tsv $W/T/model.bin
+cp $D/trial.gsm $W/T/ && cp $D/calls_trial.list $W/T/calls.list
+(cd $W/T && $ADIPLS_ORACLE_WORK/bin/driver_pristine $D/pruned_T.in - calls.list out.tsv 0 cfit)
+# the data lines of out.tsv equal those of oracle_T.tsv (grep -v '^#')
+```
