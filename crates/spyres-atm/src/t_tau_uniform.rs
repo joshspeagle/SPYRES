@@ -18,7 +18,8 @@ use spyres_const::{CLIGHT, LN10, PI};
 use spyres_eos::{
     I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_GAMMA1, I_GRAD_AD, I_LN_FREE_E, I_LN_PGAS,
 };
-use spyres_num::{dopri5, NumError};
+use spyres_num::mod_dopri5::do_dopri5;
+use std::cell::RefCell;
 use spyres_utils::is_bad;
 
 #[allow(clippy::too_many_arguments)]
@@ -310,10 +311,10 @@ where
     let g = cgrav * m / (r * r);
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
-    let dlntau_max = dlogtau * LN10;
-    let dlntau = -0.5 * dlntau_max;
+    let dlntau_max = -dlogtau * LN10;
+    let dlntau = 0.5 * dlntau_max;
 
-    let mut build_single =
+    let build_single =
         |lntau: f64,
          delta_r: f64|
          -> Result<[f64; NUM_RESULTS_FOR_BUILD_ATM], AtmError> {
@@ -365,41 +366,63 @@ where
             Ok(sgl)
         };
 
-    let dopri = dopri5(
-        lntau_surf,
-        lntau_outer,
-        &[0.0],
-        dlntau,
-        dlntau_max,
-        errtol,
-        errtol,
-        0,
-        |x, y| {
-            let sgl = build_single(x, y[0]).map_err(|e| match e {
-                AtmError::UnknownId { .. } => NumError::InvalidParameter(
-                    "unknown T_tau_id in build_t_tau_uniform",
-                ),
-                _ => NumError::NonFiniteValue(
-                    "callback failed in build_t_tau_uniform",
-                ),
-            })?;
-            let tau = spyres_math::exp(x);
+    // `build_T_tau_uniform` (atm_t_tau_uniform.f90): dopri5 with itol = 1,
+    // iout = 1, max_steps = 0 and `build_solout` storing one point per call.
+    // A failing `build_data` in `build_solout` sets irtrn = -1, which
+    // dopri5 reports as idid = 2, so the partial structure is returned
+    // without an error; only idid < 0 is an error.
+    let build_single = RefCell::new(build_single);
+    let points: RefCell<Vec<[f64; NUM_RESULTS_FOR_BUILD_ATM]>> =
+        RefCell::new(Vec::new());
+    let mut y = [0.0_f64];
+    let mut x = lntau_surf;
+    let mut h = dlntau;
+    let mut work = vec![0.0_f64; 8 + 24];
+    let mut iwork = vec![0_i32; 21];
+    let rtol = [errtol];
+    let atol = [errtol];
+    let idid = do_dopri5(
+        1,
+        &mut |_n, xx, _h, yy, f| {
+            let Ok(sgl) = (build_single.borrow_mut())(xx, yy[0]) else {
+                return 1;
+            };
+            let tau = spyres_math::exp(xx);
             let rho = spyres_math::exp(sgl[ATM_LND]);
-            Ok(vec![-tau / (kap * rho)])
+            f[0] = -tau / (kap * rho);
+            0
         },
+        &mut x,
+        &mut y,
+        lntau_outer,
+        &mut h,
+        dlntau_max,
+        0,
+        &rtol,
+        &atol,
+        1,
+        &mut |_nr, _xold, xx, _n, yy, _rw, _iw, _interp, irtrn| {
+            match (build_single.borrow_mut())(xx, yy[0]) {
+                Ok(v) => points.borrow_mut().push(v),
+                Err(_) => *irtrn = -1,
+            }
+        },
+        1,
+        &mut work,
+        &mut iwork,
+        0,
     )
     .map_err(|e| AtmError::ConvergenceFailed {
         context: "build_t_tau_uniform",
         detail: e.to_string(),
     })?;
-
-    let mut points = Vec::with_capacity(dopri.history.len() + 1);
-    points.push(build_single(lntau_surf, 0.0)?);
-    for (x_old, h, rc) in &dopri.history {
-        let x_new = x_old + h;
-        let y_new = rc[0][0] + rc[1][0];
-        points.push(build_single(x_new, y_new)?);
+    if idid < 0 {
+        return Err(AtmError::ConvergenceFailed {
+            context: "build_t_tau_uniform",
+            detail: format!("dopri5 failed: idid={idid}"),
+        });
     }
+    let mut points = points.into_inner();
     points.reverse();
     Ok(AtmStructure { points })
 }

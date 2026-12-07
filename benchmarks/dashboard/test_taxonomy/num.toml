@@ -138,6 +138,8 @@ routines = [
   "num/private/mod_root.f90::do_look_for_brackets",
   "num/private/mod_root.f90::do_safe_root_with_brackets",
   "num/public/num_binary_search.dek::binary_search",
+  "num/private/mod_brent.f90::eval_global_min",
+  "num/private/mod_brent.f90::eval_local_min",
   "num/public/num_brent.dek::brent_global_min",
   "num/public/num_brent.dek::brent_local_min",
   "num/public/num_dop853.dek::dop853",
