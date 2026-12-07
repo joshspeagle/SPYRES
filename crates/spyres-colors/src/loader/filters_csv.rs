@@ -6,21 +6,30 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::filters_data::JOHNSON_FILTERS;
+use crate::filters_data::{JOHNSON_FILTERS, JOHNSON_FILTER_NAMES};
 use crate::photometry::{
     compute_ab_zero_point, compute_st_zero_point, compute_vega_zero_point,
 };
 use crate::types::ColorsError;
 use crate::utils::remove_dat;
 
-use super::atmosphere::VegaSpectrum;
+use super::atmosphere::{parse_fortran_f64, VegaSpectrum};
 use super::paths::{
     is_canon_builtin_key, resolve_colors_path, CANON_GAIA_INST,
     CANON_JOHNSON_INST, CANON_VEGA_SED,
 };
 use super::LoadedFilter;
 
-fn load_filter_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
+/// Parses a photometric filter transmission curve file `(wavelength,
+/// transmission)` (`colors/private/colors_utils.f90:165-217`).
+///
+/// # Errors
+/// Returns [`ColorsError::IoError`] if the file cannot be read or
+/// [`ColorsError::InvalidData`] if numeric parsing fails or fewer than 2 rows
+/// exist.
+pub fn load_filter_file(
+    path: &Path,
+) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
@@ -44,7 +53,7 @@ fn parse_filter_text(
             .split(|c: char| c == ',' || c.is_ascii_whitespace())
             .find(|t| !t.is_empty())
             .unwrap_or("");
-        if first_tok.parse::<f64>().is_err() {
+        if parse_fortran_f64(first_tok).is_err() {
             lines.next();
         }
     }
@@ -58,14 +67,18 @@ fn parse_filter_text(
         let (Some(w_s), Some(t_s)) = (toks.next(), toks.next()) else {
             continue;
         };
-        let w = w_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_filter_file",
-            detail: format!("invalid wavelength '{w_s}' in '{label}': {e}"),
-        })?;
-        let t = t_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_filter_file",
-            detail: format!("invalid transmission '{t_s}' in '{label}': {e}"),
-        })?;
+        let w =
+            parse_fortran_f64(w_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_filter_file",
+                detail: format!("invalid wavelength '{w_s}' in '{label}': {e}"),
+            })?;
+        let t =
+            parse_fortran_f64(t_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_filter_file",
+                detail: format!(
+                    "invalid transmission '{t_s}' in '{label}': {e}"
+                ),
+            })?;
         wavelengths.push(w);
         transmission.push(t);
     }
@@ -76,6 +89,76 @@ fn parse_filter_text(
         });
     }
     Ok((wavelengths, transmission))
+}
+
+/// Reads filter identifiers from an instrument directory's index file (or
+/// canonical built-in Johnson/Gaia defaults) without loading Vega or SED cubes
+/// (`colors/private/colors_utils.f90:read_strings_from_file`,
+/// `colors/private/colors_history.f90:how_many_colors_history_columns`).
+pub(super) fn read_instrument_filter_names(
+    instrument: &str,
+    case_dir: Option<&Path>,
+) -> Result<Vec<String>, ColorsError> {
+    match resolve_colors_path(instrument, case_dir, true) {
+        Ok(dir) => {
+            let (_dir, fnames) = read_instrument_index_lines(&dir)?;
+            Ok(fnames
+                .into_iter()
+                .map(|raw| remove_dat(&raw).to_string())
+                .collect())
+        }
+        Err(err) => {
+            if is_canon_builtin_key(instrument, CANON_JOHNSON_INST) {
+                Ok(JOHNSON_FILTER_NAMES
+                    .iter()
+                    .map(|&s| s.to_string())
+                    .collect())
+            } else if is_canon_builtin_key(instrument, CANON_GAIA_INST) {
+                Ok(["G", "Gbp", "Grp", "Grvs"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect())
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+fn read_instrument_index_lines(
+    dir: &Path,
+) -> Result<(std::path::PathBuf, Vec<String>), ColorsError> {
+    let basename_os = if let Some(name) = dir.file_name() {
+        name.to_os_string()
+    } else {
+        let canon = dir.canonicalize().map_err(|e| ColorsError::IoError {
+            path: dir.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        canon
+            .file_name()
+            .ok_or_else(|| ColorsError::InvalidControl {
+                name: "instrument",
+                detail: format!(
+                    "cannot determine index filename for '{}'",
+                    dir.display()
+                ),
+            })?
+            .to_os_string()
+    };
+    let index_path = dir.join(&basename_os);
+    let index_text =
+        fs::read_to_string(&index_path).map_err(|e| ColorsError::IoError {
+            path: index_path.display().to_string(),
+            detail: e.to_string(),
+        })?;
+    let fnames = index_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect();
+    Ok((dir.to_path_buf(), fnames))
 }
 
 pub(super) fn load_instrument_filters(
@@ -94,38 +177,9 @@ pub(super) fn load_instrument_filters(
                     ),
                 });
             };
-            let basename_os = if let Some(name) = dir.file_name() {
-                name.to_os_string()
-            } else {
-                let canon =
-                    dir.canonicalize().map_err(|e| ColorsError::IoError {
-                        path: dir.display().to_string(),
-                        detail: e.to_string(),
-                    })?;
-                canon
-                    .file_name()
-                    .ok_or_else(|| ColorsError::InvalidControl {
-                        name: "instrument",
-                        detail: format!(
-                            "cannot determine index filename for '{}'",
-                            dir.display()
-                        ),
-                    })?
-                    .to_os_string()
-            };
-            let index_path = dir.join(&basename_os);
-            let index_text = fs::read_to_string(&index_path).map_err(|e| {
-                ColorsError::IoError {
-                    path: index_path.display().to_string(),
-                    detail: e.to_string(),
-                }
-            })?;
-            let mut out = Vec::new();
-            for raw in index_text.lines() {
-                let fname = raw.trim();
-                if fname.is_empty() || fname.starts_with('#') {
-                    continue;
-                }
+            let (dir, fnames) = read_instrument_index_lines(&dir)?;
+            let mut out = Vec::with_capacity(fnames.len());
+            for fname in &fnames {
                 let fpath = dir.join(fname);
                 let (fw, ft) = load_filter_file(&fpath)?;
                 let vega_zp = compute_vega_zero_point(
@@ -137,7 +191,7 @@ pub(super) fn load_instrument_filters(
                 let ab_zp = compute_ab_zero_point(&fw, &ft)?;
                 let st_zp = compute_st_zero_point(&fw, &ft)?;
                 out.push(LoadedFilter {
-                    raw_filename: fname.to_string(),
+                    raw_filename: fname.clone(),
                     name: remove_dat(fname).to_string(),
                     wavelengths: fw,
                     transmission: ft,
@@ -248,22 +302,24 @@ pub(super) fn builtin_gaia_loaded_filters(
         .collect()
 }
 
-pub(super) fn write_sed_csv(
+pub(crate) fn write_sed_csv_arrays(
     results_dir: &Path,
-    filt: &LoadedFilter,
+    filter_stem: &str,
     wavelengths: &[f64],
     fluxes: &[f64],
-    filter_on_sed: &[f64],
+    filter_wavelengths: &[f64],
+    filter_trans: &[f64],
+    convolved_flux: &[f64],
     sed_per_model: bool,
     model_number: usize,
 ) -> Result<(), ColorsError> {
     let fname = if sed_per_model {
-        format!("{}_SED_{model_number:08}.csv", filt.name)
+        format!("{filter_stem}_SED_{model_number:08}.csv")
     } else {
-        format!("{}_SED.csv", filt.name)
+        format!("{filter_stem}_SED.csv")
     };
     let path = results_dir.join(fname);
-    let max_size = wavelengths.len().max(filt.wavelengths.len());
+    let max_size = wavelengths.len().max(filter_wavelengths.len());
     let mut out = String::with_capacity(64 + max_size * 80);
     out.push_str(
         "wavelengths,fluxes,convolved_flux,filter_wavelengths,filter_trans\n",
@@ -271,9 +327,9 @@ pub(super) fn write_sed_csv(
     for i in 0..max_size {
         let wv = wavelengths.get(i).copied().unwrap_or(0.0);
         let fl = fluxes.get(i).copied().unwrap_or(0.0);
-        let cf = fl * filter_on_sed.get(i).copied().unwrap_or(0.0);
-        let fwv = filt.wavelengths.get(i).copied().unwrap_or(0.0);
-        let ftr = filt.transmission.get(i).copied().unwrap_or(0.0);
+        let cf = convolved_flux.get(i).copied().unwrap_or(0.0);
+        let fwv = filter_wavelengths.get(i).copied().unwrap_or(0.0);
+        let ftr = filter_trans.get(i).copied().unwrap_or(0.0);
         push_fortran_es14_6(&mut out, wv);
         out.push(',');
         push_fortran_es14_6(&mut out, fl);
@@ -289,6 +345,36 @@ pub(super) fn write_sed_csv(
         path: path.display().to_string(),
         detail: e.to_string(),
     })
+}
+
+pub(super) fn write_sed_csv(
+    results_dir: &Path,
+    filt: &LoadedFilter,
+    wavelengths: &[f64],
+    fluxes: &[f64],
+    filter_on_sed: &[f64],
+    sed_per_model: bool,
+    model_number: usize,
+) -> Result<(), ColorsError> {
+    let convolved: Vec<f64> = wavelengths
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            fluxes.get(i).copied().unwrap_or(0.0)
+                * filter_on_sed.get(i).copied().unwrap_or(0.0)
+        })
+        .collect();
+    write_sed_csv_arrays(
+        results_dir,
+        &filt.name,
+        wavelengths,
+        fluxes,
+        &filt.wavelengths,
+        &filt.transmission,
+        &convolved,
+        sed_per_model,
+        model_number,
+    )
 }
 
 fn push_fortran_es14_6(out: &mut String, val: f64) {
