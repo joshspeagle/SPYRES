@@ -81,3 +81,9 @@ language = "python"
 module = "atm"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv (libatm.a + CRMATH, #161, #1158, #1159)"
+
+[[tests]]
+path = "crates/spyres-atm/tests/atm/atm_loaders.rs"
+language = "rust"
+module = "atm"
+kind = "invariant"

@@ -5,7 +5,7 @@
 use spyres_ionization::eval_charge_of_fe56_in_he4;
 use spyres_math::{with_numerics_mode, NumericsMode};
 
-mod ion_loaders_parity;
+mod ion_loaders;
 mod mesa_26_4_1_oracles;
 
 #[test]

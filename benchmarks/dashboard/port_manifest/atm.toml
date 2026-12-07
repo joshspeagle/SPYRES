@@ -193,7 +193,7 @@ spyres_files = ["crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_p
 notes = "All 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped, 0 partial); get_table_values and do_interp match upstream 0-ULP (#169 / #1242), and table_atm_init, load_table_summary, and load_atm_table parse upstream summary and .tbl ASCII files into bicubic splines matching atm_tables.bin bit-for-bit."
 [files.routine_map]
 "get_table_values" = "crates/spyres-atm/src/table.rs::get_table_values+get_table_values_from"
-"get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values_from"
+"get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values+get_table_values_from"
 "get_table_values::load_atm_table" = "crates/spyres-atm/src/table_parse.rs::load_atm_table"
 "table_atm_init" = "crates/spyres-atm/src/table_parse.rs::table_atm_init+load_atm_tables_from_data_dir"
 "table_atm_init::load_table_summary" = "crates/spyres-atm/src/table_parse.rs::load_table_summary"

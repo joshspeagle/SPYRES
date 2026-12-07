@@ -186,10 +186,8 @@ upstream_path = "ionization/private/mod_ionization.f90"
 module = "ionization"
 upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
-evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
 notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (do_init_ionization in port_status_na/ionization.toml); Fe56He4Table::from_data_dir, load_fe56_he4_table_summary, and open_fe56_he4_file load upstream 105x30 data_dir tables cleanly alongside compiled builtin table, and chi_effective matches minsd operand order; Fe56He4Table::eval rejects OOB/NaN (#43, #169, #1242, #1285)."
 [files.routine_map]
 "charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::eval+eval_charge_of_fe56_in_he4"

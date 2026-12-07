@@ -5,6 +5,6 @@
 
 mod atm_161_parity;
 mod atm_golden;
-mod atm_loaders_parity;
+mod atm_loaders;
 mod atm_module_hex;
 mod mesa_26_4_1_oracles;
