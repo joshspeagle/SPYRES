@@ -14,16 +14,29 @@
 //! | X | truncated (`xtrnct` 0.1), `ibotbc` 0 | `l` = 1, 0, 1, 0 | `icow = 2` (`adipls.c.d.f:1731-1736`) and `ibotbc = 1` (`setbcs.n.d.f:155-157`) set by an earlier call |
 //! | V | row X with `ivarf = 3` | `l` = 1, 0, 1, 0 | `ivarf` reset to 1 by `varfrq` for a nonradial mode (`varfrq.n.d.f:72`) |
 //! | S | row X | `l` = 0, 2 | `ibotbc = 1` set by `setbcs` for a radial call (`setbcs.n.d.f:155-157`) |
+//! | T | row X input, `l` = 1 scans on model A (`data(8) = 20`), then on the model of the other rows | `iturpr = 8` set by `res_adimod` when `mod(data(8) / 10, 10) = 2` (`res_adimod.c.d.f:42-45`) and kept for a model without that code |
 //! | I | `itsord = 1`, trial dataset | scan, trial, trial | `itsord = 0` set by a scan call (`adipls.c.d.f:1305-1308`) |
 //!
-//! Carried values with no effect on any record the driver writes, so not
-//! pinned by a MESA row: `nfmode = mod(nfmode, 10)` (it only changes whether
-//! scan eigenfunctions are written to a file), `eps` and `iriche` (every call
-//! applies the same test again), the `mdintg` 2/4 toggle (the same end value
-//! from either start), `iturpr` (`res_adimod` sets it again each call), `em`
-//! (needs `irotsl = 1`) and the `lir` cursor (`kiner` calls `lir` with
-//! `l = 1`, which resets it). Resetting any of them at the start of a call
-//! leaves every row passing (measured).
+//! Carried values that no row here pins:
+//!
+//! - `eps` and `iriche`: every call applies the same test again
+//!   (`adipls.c.d.f:1315-1316`, `:1322-1325`).
+//! - the `mdintg` 2/4 toggle: it ends at the same value from either start
+//!   (`:1731-1760`).
+//! - `em`: with `nsem /= 0` it is set again before use at each degree
+//!   (`:1789-1793`), and with `nsem = 0` it never changes.
+//! - the `lir` cursor: `kiner` calls `lir` with `l = 1`, which resets it.
+//! - `nfmode = mod(nfmode, 10)` (`:1342-1343`): it is observable, because
+//!   `nfmscn` also gates the `MODE` and `OBS` records `sigscn` writes at scan
+//!   points that bracket no mode (`sigscn.c.d.f:390-397`; with `nfmode >= 10`,
+//!   `itmax = 0`, `iscan > 1` and `itrsig = 1` the first call has `nfmscn = 1`
+//!   and the second has 0, `adipls.c.d.f:1342-1355`). No row yet: the pristine
+//!   driver on this model returns `ierr = -1` ("error in s/r shtint. detnrm =
+//!   0") for an `itmax = 0` scan with `nfmode` 1 and with 11, so a model and
+//!   scan that run with `itmax = 0` are needed first.
+//!
+//! Resetting `eps`, `iriche`, the `mdintg` toggle, `nfmode` or `em` at the
+//! start of a call leaves every row passing (measured).
 
 use std::fs;
 use std::path::PathBuf;
@@ -49,7 +62,10 @@ fn read(rel: &str) -> String {
 }
 
 /// `(data, x, aa)` of the 497-point model; rows 6 to 9 of `aa` stay unset.
-fn model() -> ([f64; 8], Vec<f64>, AmdlAa) {
+///
+/// `modelA.bin` is the same model with `data(8) = 20` and `aa(6, n) = 1`
+/// (`state_carry_inputs.py model-a`).
+fn model(file: &str) -> ([f64; 8], Vec<f64>, AmdlAa) {
     let text = read("fitting_point_reset/model.tsv");
     let mut lines = text.lines();
     let head: Vec<&str> = lines.next().unwrap().split('\t').collect();
@@ -71,6 +87,14 @@ fn model() -> ([f64; 8], Vec<f64>, AmdlAa) {
     let mut aa = AmdlAa::new_unset(x.len());
     for (k, row) in [1_usize, 2, 3, 4, 5, 10].into_iter().enumerate() {
         aa.set_row(row, cols[k].clone()).expect("set row");
+    }
+    match file {
+        "model.bin" => {}
+        "modelA.bin" => {
+            data[7] = 20.0;
+            aa.set_row(6, vec![1.0; x.len()]).expect("set row 6");
+        }
+        other => panic!("unknown model file {other}"),
     }
     (data, x, aa)
 }
@@ -175,7 +199,6 @@ fn oracle(name: &str) -> Vec<OracleCall> {
 #[allow(clippy::many_single_char_names)]
 fn check(row: &str, pruned: &str, calls: &str, trial: bool) {
     let want = oracle(&format!("oracle_{row}.tsv"));
-    let (data, x, aa) = model();
     let input = parse_adipls_pruned_in(&read(&format!("state_carry/{pruned}")))
         .expect("parse pruned input");
     let base = AdiplsControlState::from_input(&input);
@@ -192,6 +215,7 @@ fn check(row: &str, pruned: &str, calls: &str, trial: bool) {
         assert_eq!(f.len(), 28);
         let r = |i: usize| f64::from_bits(hex(f[4 + i]));
         let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer") };
+        let (data, x, aa) = model(f[2]);
         let el = r(0);
         #[allow(clippy::cast_possible_truncation)]
         let el_i32 = el as i32;
@@ -260,4 +284,9 @@ fn itsord_is_cleared_by_a_scan_call_for_the_trial_call_after_it() {
 #[test]
 fn ibotbc_set_by_a_radial_call_applies_to_the_nonradial_call_after_it() {
     check("S", "pruned_X.in", "calls_S.list", false);
+}
+
+#[test]
+fn iturpr_eight_from_a_ggt_model_stays_for_the_model_after_it() {
+    check("T", "pruned_X.in", "calls_T.list", false);
 }

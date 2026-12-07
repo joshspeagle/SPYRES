@@ -326,6 +326,12 @@ pub(crate) fn failed_sample_result(
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
 ///
+/// This does not start an ADIPLS run: the `save`d ADIPLS state of `case_dir`
+/// is whatever earlier tracks left, as for the later tracks of one upstream
+/// process. A caller that wants a fresh process calls
+/// `AsteroAdipls::begin_run(case_dir)` first, as
+/// `run_star_astero_with_case_hooks` does.
+///
 /// # Errors
 /// Returns [`StarError`] when a named search parameter has no hook, the hook
 /// fails, or the track fails.

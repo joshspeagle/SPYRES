@@ -997,8 +997,10 @@ pub struct HandlerSaved {
     /// it is carried for completeness.
     pub lir_state: LirState,
     /// `common/varcon/` as `varfrq` leaves it (`ivarf` set to 1 for
-    /// nonradial modes, `kvarfc` set to 2, `varfrq.n.d.f:72,93`); `None`
-    /// until a call has run, which starts from the parsed input.
+    /// nonradial modes, `varfrq.n.d.f:72`); `None` until a call has run,
+    /// which starts from the parsed input. Only `ivarf` is installed into
+    /// the next call: `kvarfc` is set from `kvarf` again for every model
+    /// input (`adipls.c.d.f:1598`).
     pub varcon: Option<Varcon>,
 }
 
@@ -1189,8 +1191,10 @@ impl SigoutHandler for DefaultSigoutHandler {
         self.state.varfrq_cache = saved.varfrq_cache;
         self.state.ssm_state = saved.ssm_state;
         self.state.lir_state = saved.lir_state;
+        // Only `ivarf` persists: `kvarfc = kvarf` is reset for every model
+        // input (`adipls.c.d.f:1598`, also `:1526-1529`).
         if let Some(varcon) = saved.varcon {
-            self.state.varcon = varcon;
+            self.state.varcon.ivarf = varcon.ivarf;
         }
         None
     }

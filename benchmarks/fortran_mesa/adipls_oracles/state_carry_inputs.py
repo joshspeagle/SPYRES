@@ -10,8 +10,16 @@ Writes into <data>/state_carry/:
   calls_X.list four calls, degrees 1, 0, 1, 0 (scan of sigma**2 540 to 700)
   calls_S.list two calls, degrees 0 and 2 (pruned_X.in)
   calls_I.list three calls: scan (itrsig 1), trial (itrsig 2), trial again
+  calls_T.list two scans of degree 1 (pruned_X.in): model A (data(8) = 20,
+               so res_adimod sets iturpr = 8), then the model of the other
+               rows (data(8) = 0)
   trial.gsm    four-record trial grand summary (orders 1 to 4, sigma**2
                556 + 5 order), gfortran unformatted sequential
+
+  state_carry_inputs.py model-a <data/ directory> <out.bin>
+Writes model A as the driver's binary model file: the model of
+fitting_point_reset/ with data(8) = 20 and aa(6, n) = 1 (g/gtilde, read when
+data(8) selects it); the other rows are those of model.tsv.
 
 Run inputs only: every expected value comes from the MESA driver output.
 """
@@ -47,10 +55,43 @@ def controls(el: int, itrsig: int, iscan: int) -> str:
 
 
 def call_list(rows) -> str:
-    return "".join(
-        f"{k + 1}\t{'T' if k == 0 else 'F'}\tmodel.bin\t-\t{controls(*row)}\n"
-        for k, row in enumerate(rows)
-    )
+    """Call lines; a row is (el, itrsig, iscan) or with a model file name.
+
+    The model is read again (`stored` T) when its name differs from the
+    previous call's.
+    """
+    out = []
+    prev = None
+    for k, row in enumerate(rows):
+        model = row[3] if len(row) == 4 else "model.bin"
+        stored = "T" if model != prev else "F"
+        out.append(
+            f"{k + 1}\t{stored}\t{model}\t-\t{controls(*row[:3])}\n"
+        )
+        prev = model
+    return "".join(out)
+
+
+def model_a_bin(data: Path, dest: Path) -> None:
+    """Writes model A (see the module docstring) as the driver's binary."""
+    lines = [
+        ln.rstrip("\n").split("\t")
+        for ln in (data / "fitting_point_reset" / "model.tsv").open()
+    ]
+    words = [int(v, 16) for v in lines[0][1:]]
+    words[7] = struct.unpack("<Q", struct.pack("<d", 20.0))[0]
+    rows = lines[1:]
+    one = struct.unpack("<Q", struct.pack("<d", 1.0))[0]
+    buf = bytearray(struct.pack("<ii", len(rows), 10))
+    for v in words:
+        buf += struct.pack("<Q", v)
+    for r in rows:
+        buf += struct.pack("<Q", int(r[0], 16))
+    for r in rows:
+        q = [int(v, 16) for v in r[1:]]
+        for v in q[:5] + [one, 0, 0, 0] + [q[5]]:
+            buf += struct.pack("<Q", v)
+    dest.write_bytes(bytes(buf))
 
 
 def trial_file() -> bytes:
@@ -86,8 +127,14 @@ def main(data: Path) -> None:
     (out / "calls_I.list").write_text(
         call_list([(0, 1, 61), (0, 2, 1), (0, 2, 1)])
     )
+    (out / "calls_T.list").write_text(
+        call_list([(1, 1, 61, "modelA.bin"), (1, 1, 61, "model.bin")])
+    )
     (out / "trial.gsm").write_bytes(trial_file())
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if sys.argv[1] == "model-a":
+        model_a_bin(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        main(Path(sys.argv[1]))

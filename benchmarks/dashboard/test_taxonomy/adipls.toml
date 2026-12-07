@@ -37,7 +37,7 @@ path = "crates/spyres-adipls/tests/adipls/state_carry_oracle.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 ADIPLS values carried between adipls calls (icow, ibotbc, ivarf, itsord), two- to four-call sequences from libadipls.a in one process (benchmarks/fortran_mesa/adipls_oracles/data/state_carry/, #1504)"
+provenance = "MESA 26.4.1 ADIPLS values carried between adipls calls (icow, ibotbc, ivarf, itsord, iturpr), two- to four-call sequences from libadipls.a in one process (benchmarks/fortran_mesa/adipls_oracles/data/state_carry/, #1504)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv"
@@ -57,6 +57,14 @@ routines = [
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
 precision = "exact"
 routines = [

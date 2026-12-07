@@ -1869,3 +1869,25 @@ fn setssm_and_lir_state_carry_between_calls_through_a_fresh_handler() {
     assert_eq!(records[0].1[0].irmod, 1);
     assert_eq!(records[1].1[0].irmod, 0);
 }
+
+#[test]
+fn only_ivarf_of_varcon_is_installed_into_the_next_call() {
+    // `kvarfc = kvarf` is set again for every model input
+    // (`adipls.c.d.f:1598`); only `ivarf` persists in `common/varcon/`.
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let mut handler =
+        spyres_adipls::DefaultSigoutHandler::new(&input, 0, 0, 0, 0, 0, 20_000);
+    let fresh = handler.state.varcon;
+    let saved = spyres_adipls::HandlerSaved {
+        varcon: Some(spyres_adipls::Varcon {
+            ivarf: 3,
+            npvarf: fresh.npvarf + 7,
+            kvarfc: fresh.kvarfc + 1,
+        }),
+        ..Default::default()
+    };
+    assert!(handler.install_saved(saved).is_none());
+    assert_eq!(handler.state.varcon.ivarf, 3);
+    assert_eq!(handler.state.varcon.kvarfc, fresh.kvarfc);
+    assert_eq!(handler.state.varcon.npvarf, fresh.npvarf);
+}
