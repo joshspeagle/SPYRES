@@ -41,8 +41,8 @@ pub mod fe56_he4;
 pub mod fe56_he4_data_a;
 pub mod fe56_he4_data_b;
 pub mod fe56_he4_data_c;
-mod ion_ascii;
-mod ion_cache;
+pub mod ion_ascii;
+pub mod ion_cache;
 pub mod ion_table;
 pub mod ion_table_load;
 pub mod potentials_data;
@@ -52,20 +52,31 @@ pub mod unwired_api;
 use std::error::Error;
 use std::fmt::{self, Debug, Display};
 use std::ops::{Add, Div, Mul, Neg, Sub};
+use std::path::Path;
 
 pub use spyres_autodiff::DualOrder1;
 use spyres_math::{cospi, log10, pow};
 
 pub use fe56_he4::{
-    eval_charge_of_fe56_in_he4, parse_float_tokens, Fe56He4Table,
+    eval_charge_of_fe56_in_he4, load_fe56_he4_table_summary,
+    open_fe56_he4_file, parse_float_tokens, Fe56He4Summary, Fe56He4Table,
     PARALLEL_ZONE_THRESHOLD,
 };
 pub use fe56_he4_data_a::{
     LOG_NE_FE56_HE4, LOG_T_FE56_HE4, NUM_LOG_NE_FE56_HE4, NUM_LOG_T_FE56_HE4,
 };
-pub use ion_ascii::{build_table_splines, ion_table_filename};
+pub use ion_ascii::{
+    build_table_splines, check_for_error_in_ion_data,
+    check_ion_interpolation_data, get_ion_table_filenames, ion_read_sizes,
+    ion_table_filename, load1_ion_table, request_user_to_reinstall,
+    IonAsciiHeader,
+};
+pub use ion_cache::read_ion_cache;
 pub use ion_table::eval_ionization;
-pub use ion_table_load::IonTableGrid;
+pub use ion_table_load::{
+    do_read_ion_tables, init_ion_tables, load_ion_table, read_one_ion_table,
+    IonTableGrid, IonTablesConfig,
+};
 pub use potentials_data::{IONIZATION_POTENTIALS, MAX_TYPICAL_CHARGE_Z};
 pub use typical_charge::{
     chi_effective, chi_info, eval_typical_charge, get_typical_charge,
@@ -299,6 +310,46 @@ impl<const N: usize> IonScalar for DualOrder1<N> {
     fn cospi(self) -> Self {
         Self::cospi(self)
     }
+}
+
+/// Initialized ionization table state returned by [`ionization_init`]
+/// (`ionization/public/ionization_lib.f90:30-44`).
+#[derive(Debug, Clone)]
+pub struct IonizationTables {
+    /// Loaded 4D $(Z, X, \log Q, \log T)$ ionization spline grid.
+    pub ion_grid: IonTableGrid,
+    /// Loaded $105 \times 30$ ${}^{56}\mathrm{Fe}$-in-${}^4\mathrm{He}$ spline table.
+    pub fe56_he4: Fe56He4Table,
+}
+
+/// Initializes ionization and ${}^{56}\mathrm{Fe}$-in-${}^4\mathrm{He}$ spline
+/// tables from `data_dir` (`ionization_init` in
+/// `ionization/public/ionization_lib.f90:30-44`).
+///
+/// Configures `file_prefix` (e.g. `"ion"`), `z1_suffix` (e.g. `""` or
+/// `"_CO_1"`), and per-table Fortran unformatted `.bin` caching via
+/// `cache_dir` (defaulting to `data_dir/cache` when `None`) and `use_cache`.
+///
+/// # Errors
+/// Returns [`IonError`] if any ionization or Fe56-in-He4 table cannot be
+/// opened, validated, or fitted.
+pub fn ionization_init(
+    data_dir: &Path,
+    file_prefix: &str,
+    z1_suffix: &str,
+    cache_dir: Option<&Path>,
+    use_cache: bool,
+) -> Result<IonizationTables, IonError> {
+    let config = init_ion_tables(
+        data_dir,
+        file_prefix,
+        z1_suffix,
+        cache_dir,
+        use_cache,
+    )?;
+    let ion_grid = load_ion_table(&config)?;
+    let fe56_he4 = Fe56He4Table::from_data_dir(data_dir)?;
+    Ok(IonizationTables { ion_grid, fe56_he4 })
 }
 
 #[cfg(test)]

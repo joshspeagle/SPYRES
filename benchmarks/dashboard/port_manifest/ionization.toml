@@ -162,43 +162,43 @@ upstream_path = "ionization/private/ion_tables_load.f90"
 module = "ionization"
 upstream_lines = 556
 upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305fcb"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
-routine_map_partial = ["Init_ion_tables", "Load1_ion_Table", "Load1_ion_Table::Check_ion_Interpolation_Data", "Load1_ion_Table::failed", "Load_ion_Table", "Load_ion_Table::do_read", "Load_ion_Table::read_one", "Read_ion_Cache", "check_for_error_in_ion_data", "ion_read_sizes", "request_user_to_reinstall"]
-notes = "3/14 full oracle parity (Get_ion_Table_Filenames, setstr, Make_ion_Interpolation_Data); 11/14 partial (#1155, #1277): ion_table_filename matches Fortran setstr '(i2)'/'(a,i1)' '*'-overflow formatting and build_table_splines matches Make_ion_Interpolation_Data min+i*del + Check_ion_Interpolation_Data NaN-zeroing; intentional SPYRES design keeps rayon-parallel owned IonTableGrid, trailing X slot clones, suffix '' default with FMION001 embedded table, Result header validation (rejecting n<2/del<=0), and SHA-256 FMCENV01 runtime cache."
+notes = "14/14 routines ported verbatim across ion_ascii.rs, ion_cache.rs, and ion_table_load.rs (0 unmapped, 0 partial): init_ion_tables, ion_read_sizes, request_user_to_reinstall, check_for_error_in_ion_data, load_ion_table, do_read_ion_tables, read_one_ion_table, load1_ion_table, check_ion_interpolation_data, load1_ion_failed, get_ion_table_filenames, build_table_splines, and gfortran sequential unformatted per-table .bin read_ion_cache + write_ion_cache alongside built-in FMION001 / FMCENV01 runtime cache (Refs #1155, #1277)."
 [files.routine_map]
-"Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
-"Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::ion_table_filename"
-"Init_ion_tables" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::builtin_checked+IonTableGrid::load_or_verify_cache_in"
-"Load1_ion_Table" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table+read_ion_ascii_header+validate_ion_headers"
-"Load1_ion_Table::Check_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
-"Load1_ion_Table::failed" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table"
-"Load_ion_Table" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir+IonTableGrid::load_or_verify_cache_in"
-"Load_ion_Table::do_read" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::from_data_dir"
-"Load_ion_Table::read_one" = "crates/spyres-ionization/src/ion_ascii.rs::parse_ion_ascii_table+ion_table_filename"
+"Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::get_ion_table_filenames+ion_table_filename"
+"Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::format_ion_stem+ion_table_filename"
+"Init_ion_tables" = "crates/spyres-ionization/src/ion_table_load.rs::init_ion_tables"
+"Load1_ion_Table" = "crates/spyres-ionization/src/ion_ascii.rs::load1_ion_table"
+"Load1_ion_Table::Check_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::check_ion_interpolation_data"
+"Load1_ion_Table::failed" = "crates/spyres-ionization/src/ion_ascii.rs::load1_ion_failed"
+"Load_ion_Table" = "crates/spyres-ionization/src/ion_table_load.rs::load_ion_table"
+"Load_ion_Table::do_read" = "crates/spyres-ionization/src/ion_table_load.rs::do_read_ion_tables"
+"Load_ion_Table::read_one" = "crates/spyres-ionization/src/ion_table_load.rs::read_one_ion_table"
 "Make_ion_Interpolation_Data" = "crates/spyres-ionization/src/ion_ascii.rs::build_table_splines"
-"Read_ion_Cache" = "crates/spyres-ionization/src/ion_cache.rs::IonTableGrid::decode_cache_payload"
-"check_for_error_in_ion_data" = "crates/spyres-ionization/src/ion_cache.rs::validate_ion_data_dir"
-"ion_read_sizes" = "crates/spyres-ionization/src/ion_ascii.rs::read_ion_ascii_header+parse_ion_header_line+read_and_validate_ion_headers"
-"request_user_to_reinstall" = "crates/spyres-ionization/src/ion_ascii.rs::validate_ion_headers"
+"Read_ion_Cache" = "crates/spyres-ionization/src/ion_cache.rs::read_ion_cache"
+"check_for_error_in_ion_data" = "crates/spyres-ionization/src/ion_ascii.rs::check_for_error_in_ion_data"
+"ion_read_sizes" = "crates/spyres-ionization/src/ion_ascii.rs::ion_read_sizes"
+"request_user_to_reinstall" = "crates/spyres-ionization/src/ion_ascii.rs::request_user_to_reinstall"
 
 [[files]]
 upstream_path = "ionization/private/mod_ionization.f90"
 module = "ionization"
 upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
-routine_map_partial = ["do_load::load_table_summary", "do_load::openfile"]
-notes = "5/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (charge_of_Fe56_in_He4, chi_effective, chi_info, create_interpolants, do_load via builtin + synthetic 105x30 FE56_FILE); 2/7 partial (do_load::openfile, do_load::load_table_summary: parse_float_tokens and Fe56He4Table::from_files verified on synthetic 105x30 Fortran D-exponent files, while default table embeds compiled FE56 data modules without mesa_data_dir I/O); 1/8 N/A (do_init_ionization Fortran global flag reset in port_status_na/ionization.toml). chi_effective matches mod_ionization.o minsd operand order via branch_b.val() < branch_a.val() and (z2*z2)*z2 + dep+(term1+chi); Fe56He4Table::eval rejects OOB via #43 Err(IonError::Interp) instead of reading upstream uninitialized fval(1) = 0x7FF4000000000000 (#1285) and rejects NaN (#1242)."
+evidence_artifacts = ["benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"]
+evidence_tests = ["crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"]
+notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (do_init_ionization in port_status_na/ionization.toml); Fe56He4Table::from_data_dir, load_fe56_he4_table_summary, and open_fe56_he4_file load upstream 105x30 data_dir tables cleanly alongside compiled builtin table, and chi_effective matches minsd operand order; Fe56He4Table::eval rejects OOB/NaN (#43, #169, #1242, #1285)."
 [files.routine_map]
 "charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::eval+eval_charge_of_fe56_in_he4"
 "chi_effective" = "crates/spyres-ionization/src/typical_charge.rs::chi_effective"
 "chi_info" = "crates/spyres-ionization/src/typical_charge.rs::chi_info"
 "create_interpolants" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::from_grid"
-"do_load" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::builtin+Fe56He4Table::from_files"
-"do_load::load_table_summary" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::from_files+parse_float_tokens"
-"do_load::openfile" = "crates/spyres-ionization/src/fe56_he4.rs::parse_float_tokens"
+"do_load" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::from_data_dir+Fe56He4Table::builtin+Fe56He4Table::from_files"
+"do_load::load_table_summary" = "crates/spyres-ionization/src/fe56_he4.rs::load_fe56_he4_table_summary+Fe56He4Table::from_files"
+"do_load::openfile" = "crates/spyres-ionization/src/fe56_he4.rs::open_fe56_he4_file+parse_float_tokens"
 
 [[files]]
 upstream_path = "ionization/public/ionization_def.f90"
@@ -214,12 +214,11 @@ upstream_path = "ionization/public/ionization_lib.f90"
 module = "ionization"
 upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs", "crates/spyres-ionization/src/unwired_api.rs"]
-routine_map_partial = ["ionization_init"]
-notes = "2/5 full Strict-mode 0-ULP oracle parity (eval_ionization, eval_charge_of_Fe56_in_He4; Fast mode default for eval_charge_of_Fe56_in_He4 and #43 Err on OOB #1285 / NaN #1242); 1/5 partial (ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'); 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). Tracked by #1154, #1155, #1277. PR-a added create_table_plot_files forwarding wrapper in unwired_api.rs (0 unmapped)."
+notes = "4/4 non-N/A routines full (create_ion_table_files stop stub N/A in port_status_na/ionization.toml; 0 unmapped, 0 partial): eval_ionization and eval_charge_of_Fe56_in_He4 match Strict 0-ULP oracles (#169 / #43 on OOB #1285 / NaN #1242), ionization_init supports arbitrary (file_prefix, z1_suffix, cache_dir, use_cache) loading, and create_table_plot_files forwards in unwired_api.rs (Refs #1154, #1155, #1277)."
 [files.routine_map]
 "create_table_plot_files" = "crates/spyres-ionization/src/unwired_api.rs::create_table_plot_files"
 "eval_charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::eval_charge_of_fe56_in_he4"
 "eval_ionization" = "crates/spyres-ionization/src/ion_table.rs::eval_ionization+IonTableGrid::eval"
-"ionization_init" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::builtin_checked+IonTableGrid::load_or_verify_cache_in"
+"ionization_init" = "crates/spyres-ionization/src/lib.rs::ionization_init"

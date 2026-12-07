@@ -5,20 +5,15 @@
 //! with implicit partial derivative fixup) and `build_T_tau_uniform` (outward
 //! `dopri5` integration of $dr / d\ln\tau = -\tau / (\kappa \rho)$).
 
-use crate::t_tau_relations::{eval_t_tau, get_t_tau_base};
+use crate::dopri5_atm::{dopri5_atm, map_dopri5_atm_error, SoloutAction};
+use crate::t_tau_relations::eval_t_tau;
 use crate::types::{
     AtmEosCallbackResult, AtmError, AtmEvalOutput, AtmKapCallbackResult,
-    AtmStructure, ATM_CHIRHO, ATM_CHIT, ATM_CP, ATM_CV, ATM_DELTA_R,
-    ATM_DLNKAP_DLND, ATM_DLNKAP_DLNT, ATM_GAMMA1, ATM_GRADA, ATM_GRADR,
-    ATM_GRADT, ATM_KAP, ATM_LND, ATM_LNFREE_E, ATM_LNP, ATM_LNPGAS, ATM_LNT,
-    ATM_TAU, ATM_XM, NUM_RESULTS_FOR_BUILD_ATM,
+    AtmStructure, ATM_LND, NUM_RESULTS_FOR_BUILD_ATM,
 };
-use crate::utils::eval_paczynski_gradr;
+use crate::utils::{eval_paczynski_gradr, pack_atm_structure_sgl};
 use spyres_const::{CLIGHT, LN10, PI};
-use spyres_eos::{
-    I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_GAMMA1, I_GRAD_AD, I_LN_FREE_E, I_LN_PGAS,
-};
-use spyres_num::{dopri5, NumError};
+use spyres_eos::{I_CHI_RHO, I_CHI_T};
 use spyres_utils::is_bad;
 
 #[allow(clippy::too_many_arguments)]
@@ -277,6 +272,101 @@ where
 /// `dopri5` under uniform opacity (`build_T_tau_uniform` in `atm_t_tau_uniform.f90`).
 ///
 /// # Errors
+struct UniformBuildCtx<'a, E> {
+    l: f64,
+    r: f64,
+    teff: f64,
+    m: f64,
+    cgrav: f64,
+    kap: f64,
+    pextra_factor: f64,
+    t_tau_id: i32,
+    g: f64,
+    eos_proc: &'a mut E,
+    points: Vec<[f64; NUM_RESULTS_FOR_BUILD_ATM]>,
+}
+
+impl<E> UniformBuildCtx<'_, E>
+where
+    E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
+{
+    /// Evaluates one uniform-opacity structure zone (`build_data`,
+    /// `atm/private/atm_t_tau_uniform.f90:479-561`).
+    fn build_data(
+        &mut self,
+        lntau: f64,
+        delta_r: f64,
+    ) -> Result<[f64; NUM_RESULTS_FOR_BUILD_ATM], AtmError> {
+        let tau = spyres_math::exp(lntau);
+        let ev = eval_uniform_data(
+            tau,
+            self.teff,
+            self.g,
+            self.l,
+            self.m,
+            self.cgrav,
+            self.kap,
+            self.pextra_factor,
+            self.t_tau_id,
+            true,
+        )?;
+        let eos_res = (self.eos_proc)(ev.ln_p, ev.ln_t)?;
+        let gradr = eval_paczynski_gradr(
+            spyres_math::exp(ev.ln_t),
+            spyres_math::exp(ev.ln_p),
+            spyres_math::exp(eos_res.ln_rho),
+            tau,
+            self.kap,
+            self.l,
+            self.m,
+            self.r,
+            self.cgrav,
+        );
+        Ok(pack_atm_structure_sgl(
+            delta_r, ev.ln_p, ev.ln_t, self.kap, 0.0, 0.0, tau, gradr, &eos_res,
+        ))
+    }
+
+    /// RHS for radial depth integration (`build_fcn`,
+    /// `atm/private/atm_t_tau_uniform.f90:381-417`).
+    fn build_fcn(
+        &mut self,
+        x: f64,
+        _h: f64,
+        y: [f64; 1],
+    ) -> Result<[f64; 1], AtmError> {
+        let sgl = self.build_data(x, y[0])?;
+        let tau = spyres_math::exp(x);
+        let rho = spyres_math::exp(sgl[ATM_LND]);
+        Ok([-tau / (self.kap * rho)])
+    }
+
+    /// Online step observer collecting outward structure points (`build_solout`,
+    /// `atm/private/atm_t_tau_uniform.f90:420-476`).
+    fn build_solout(
+        &mut self,
+        _nr: usize,
+        _xold: f64,
+        x: f64,
+        y: [f64; 1],
+    ) -> SoloutAction {
+        match self.build_data(x, y[0]) {
+            Ok(sgl) => {
+                self.points.push(sgl);
+                SoloutAction::Continue
+            }
+            Err(_) => SoloutAction::Stop,
+        }
+    }
+}
+
+/// Builds an outward-in uniform-opacity atmosphere structure (`build_T_tau_uniform`
+/// in `atm/private/atm_t_tau_uniform.f90:244-563`), omitting the unused
+/// `kap_proc` argument for backward compatibility with existing Rust callers.
+///
+/// See [`build_t_tau_uniform_with_kap`] for the full upstream signature.
+///
+/// # Errors
 /// Returns [`AtmError`] if `dlogtau <= 0` or ODE integration fails.
 #[allow(clippy::too_many_arguments)]
 pub fn build_t_tau_uniform<E>(
@@ -290,12 +380,69 @@ pub fn build_t_tau_uniform<E>(
     pextra_factor: f64,
     tau_outer: f64,
     t_tau_id: i32,
-    mut eos_proc: E,
+    eos_proc: E,
     errtol: f64,
     dlogtau: f64,
 ) -> Result<AtmStructure, AtmError>
 where
     E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
+{
+    let noop_kap = |_: f64,
+                    _: f64,
+                    _: &AtmEosCallbackResult|
+     -> Result<AtmKapCallbackResult, AtmError> {
+        unreachable!(
+            "uniform opacity build_T_tau_uniform never invokes kap_proc"
+        )
+    };
+    build_t_tau_uniform_with_kap(
+        tau_surf,
+        l,
+        r,
+        teff,
+        m,
+        cgrav,
+        kap,
+        pextra_factor,
+        tau_outer,
+        t_tau_id,
+        eos_proc,
+        noop_kap,
+        errtol,
+        dlogtau,
+    )
+}
+
+/// Builds an outward-in uniform-opacity atmosphere structure with upstream's
+/// full signature including the unused `kap_proc` dummy callback
+/// (`build_T_tau_uniform` in `atm/private/atm_t_tau_uniform.f90:244-563`).
+///
+/// # Errors
+/// Returns [`AtmError`] if `dlogtau <= 0` or ODE integration fails.
+#[allow(clippy::too_many_arguments)]
+pub fn build_t_tau_uniform_with_kap<E, K>(
+    tau_surf: f64,
+    l: f64,
+    r: f64,
+    teff: f64,
+    m: f64,
+    cgrav: f64,
+    kap: f64,
+    pextra_factor: f64,
+    tau_outer: f64,
+    t_tau_id: i32,
+    mut eos_proc: E,
+    _kap_proc: K,
+    errtol: f64,
+    dlogtau: f64,
+) -> Result<AtmStructure, AtmError>
+where
+    E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
+    K: FnMut(
+        f64,
+        f64,
+        &AtmEosCallbackResult,
+    ) -> Result<AtmKapCallbackResult, AtmError>,
 {
     if dlogtau <= 0.0 {
         return Err(AtmError::InvalidArgument {
@@ -303,103 +450,44 @@ where
             detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
+    let g = cgrav * m / (r * r);
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
-    let _ = get_t_tau_base(t_tau_id)?;
-    let g = cgrav * m / (r * r);
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
-    let dlntau_max = dlogtau * LN10;
-    let dlntau = -0.5 * dlntau_max;
+    let dlntau_max = -dlogtau * LN10;
+    let dlntau = 0.5 * dlntau_max;
 
-    let mut build_single =
-        |lntau: f64,
-         delta_r: f64|
-         -> Result<[f64; NUM_RESULTS_FOR_BUILD_ATM], AtmError> {
-            let tau = spyres_math::exp(lntau);
-            let ev = eval_uniform_data(
-                tau,
-                teff,
-                g,
-                l,
-                m,
-                cgrav,
-                kap,
-                pextra_factor,
-                t_tau_id,
-                true,
-            )?;
-            let eos_res = eos_proc(ev.ln_p, ev.ln_t)?;
-            let gradr = eval_paczynski_gradr(
-                spyres_math::exp(ev.ln_t),
-                spyres_math::exp(ev.ln_p),
-                spyres_math::exp(eos_res.ln_rho),
-                tau,
-                kap,
-                l,
-                m,
-                r,
-                cgrav,
-            );
-            let mut sgl = [0.0_f64; NUM_RESULTS_FOR_BUILD_ATM];
-            sgl[ATM_XM] = 0.0;
-            sgl[ATM_DELTA_R] = delta_r;
-            sgl[ATM_LNP] = ev.ln_p;
-            sgl[ATM_LND] = eos_res.ln_rho;
-            sgl[ATM_LNT] = ev.ln_t;
-            sgl[ATM_GRADT] = gradr;
-            sgl[ATM_KAP] = kap;
-            sgl[ATM_GAMMA1] = eos_res.res[I_GAMMA1];
-            sgl[ATM_GRADA] = eos_res.res[I_GRAD_AD];
-            sgl[ATM_CHIT] = eos_res.res[I_CHI_T];
-            sgl[ATM_CHIRHO] = eos_res.res[I_CHI_RHO];
-            sgl[ATM_CP] = eos_res.res[I_CP];
-            sgl[ATM_CV] = eos_res.res[I_CV];
-            sgl[ATM_TAU] = tau;
-            sgl[ATM_LNFREE_E] = eos_res.res[I_LN_FREE_E];
-            sgl[ATM_DLNKAP_DLNT] = 0.0;
-            sgl[ATM_DLNKAP_DLND] = 0.0;
-            sgl[ATM_LNPGAS] = eos_res.res[I_LN_PGAS];
-            sgl[ATM_GRADR] = gradr;
-            Ok(sgl)
-        };
+    let mut ctx = UniformBuildCtx {
+        l,
+        r,
+        teff,
+        m,
+        cgrav,
+        kap,
+        pextra_factor,
+        t_tau_id,
+        g,
+        eos_proc: &mut eos_proc,
+        points: Vec::with_capacity(100),
+    };
 
-    let dopri = dopri5(
+    dopri5_atm(
+        &mut ctx,
         lntau_surf,
         lntau_outer,
-        &[0.0],
+        [0.0],
         dlntau,
         dlntau_max,
         errtol,
         errtol,
         0,
-        |x, y| {
-            let sgl = build_single(x, y[0]).map_err(|e| match e {
-                AtmError::UnknownId { .. } => NumError::InvalidParameter(
-                    "unknown T_tau_id in build_t_tau_uniform",
-                ),
-                _ => NumError::NonFiniteValue(
-                    "callback failed in build_t_tau_uniform",
-                ),
-            })?;
-            let tau = spyres_math::exp(x);
-            let rho = spyres_math::exp(sgl[ATM_LND]);
-            Ok(vec![-tau / (kap * rho)])
-        },
+        UniformBuildCtx::build_fcn,
+        Some(UniformBuildCtx::build_solout),
     )
-    .map_err(|e| AtmError::ConvergenceFailed {
-        context: "build_t_tau_uniform",
-        detail: e.to_string(),
-    })?;
+    .map_err(|e| map_dopri5_atm_error(e, "build_t_tau_uniform"))?;
 
-    let mut points = Vec::with_capacity(dopri.history.len() + 1);
-    points.push(build_single(lntau_surf, 0.0)?);
-    for (x_old, h, rc) in &dopri.history {
-        let x_new = x_old + h;
-        let y_new = rc[0][0] + rc[1][0];
-        points.push(build_single(x_new, y_new)?);
-    }
-    points.reverse();
-    Ok(AtmStructure { points })
+    ctx.points.reverse();
+    Ok(AtmStructure { points: ctx.points })
 }
