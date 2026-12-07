@@ -39,25 +39,39 @@ if [ ! -d "$MESA_DIR/utils" ] || [ ! -d "$MESA_DIR/lib" ]; then
     exit 2
 fi
 
-MESA_REAL="$(realpath "$MESA_DIR")"
-OV_PARENT="$(dirname "$OVERLAY_DIR")"
-mkdir -p "$OV_PARENT"
-OV_REAL="$(realpath "$OV_PARENT")/$(basename "$OVERLAY_DIR")"
-
-if [ "$MESA_REAL" = "$OV_REAL" ]; then
-    echo "ERROR: OVERLAY_DIR must not point at MESA_DIR ($MESA_REAL)" >&2
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+INVENTORY_JSON="${INVENTORY_JSON:-$REPO_ROOT/benchmarks/dashboard/routine_inventory.json}"
+if [ ! -f "$INVENTORY_JSON" ]; then
+    echo "ERROR: missing routine_inventory.json at $INVENTORY_JSON" >&2
     exit 2
 fi
+
+python3 - "$MESA_DIR" "$OVERLAY_DIR" <<'PY'
+import pathlib
+import sys
+
+mesa = pathlib.Path(sys.argv[1]).resolve()
+ov = pathlib.Path(sys.argv[2]).resolve()
+if mesa == ov or ov.is_relative_to(mesa) or mesa.is_relative_to(ov):
+    raise SystemExit(
+        f"ERROR: OVERLAY_DIR ({ov}) must not equal or nest with MESA_DIR ({mesa})"
+    )
+PY
 
 if [ -e "$OVERLAY_DIR" ]; then
     echo "ERROR: refusing to overwrite existing overlay $OVERLAY_DIR; remove it first" >&2
     exit 2
 fi
 
+OV_PARENT="$(dirname "$OVERLAY_DIR")"
+mkdir -p "$OV_PARENT"
+
+MULTIARCH="${MESA_MULTIARCH:-$(uname -m)-linux-gnu}"
 if [ -n "$SYSDEPS_DIR" ] && [ -d "$SYSDEPS_DIR" ]; then
     export PATH="$SYSDEPS_DIR/bin:$SYSDEPS_DIR/usr/bin:$PATH"
-    export LIBRARY_PATH="$SYSDEPS_DIR/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}"
-    export CPATH="$SYSDEPS_DIR/usr/include:$SYSDEPS_DIR/usr/include/x86_64-linux-gnu${CPATH:+:$CPATH}"
+    export LIBRARY_PATH="$SYSDEPS_DIR/usr/lib/$MULTIARCH${LIBRARY_PATH:+:$LIBRARY_PATH}"
+    export CPATH="$SYSDEPS_DIR/usr/include:$SYSDEPS_DIR/usr/include/$MULTIARCH${CPATH:+:$CPATH}"
 fi
 
 export MESASDK_ROOT
@@ -68,6 +82,37 @@ source "$MESASDK_ROOT/bin/mesasdk_init.sh"
 set -u
 
 PRISTINE_MESA_DIR="$MESA_DIR"
+PRISTINE_SNAP="$(mktemp)"
+cleanup_pristine_snap() {
+    if [ -n "${PRISTINE_SNAP:-}" ]; then
+        python3 - "$PRISTINE_SNAP" <<'PY'
+import pathlib, sys
+pathlib.Path(sys.argv[1]).unlink(missing_ok=True)
+PY
+    fi
+}
+trap cleanup_pristine_snap EXIT
+
+python3 - "$PRISTINE_MESA_DIR" "$PRISTINE_SNAP" <<'PY'
+import json
+import os
+import stat
+import sys
+
+root = os.path.realpath(sys.argv[1])
+snap = {}
+st_root = os.lstat(root)
+snap["."] = [stat.S_IFMT(st_root.st_mode), st_root.st_size, st_root.st_mtime_ns]
+for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+    for name in (*dirnames, *filenames):
+        full = os.path.join(dirpath, name)
+        rel = os.path.relpath(full, root)
+        st = os.lstat(full)
+        snap[rel] = [stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime_ns]
+with open(sys.argv[2], "w", encoding="utf-8") as fh:
+    json.dump(snap, fh)
+PY
+
 BEFORE_HASHES="$(sha256sum \
     "$PRISTINE_MESA_DIR/utils/makefile_header" \
     "$PRISTINE_MESA_DIR/lib/libstar.a" \
@@ -298,11 +343,13 @@ BUILD_END="$(date +%s)"
 BUILD_S="$((BUILD_END - BUILD_START))"
 echo "=== Build finished in ${BUILD_S}s ==="
 
-python3 - "$PRISTINE_MESA_DIR" "$OVERLAY_DIR" "$BUILD_S" "$BEFORE_HASHES" "$GCOV_PROFILE_UPDATE" <<'PY'
+python3 - "$PRISTINE_MESA_DIR" "$OVERLAY_DIR" "$BUILD_S" "$BEFORE_HASHES" "$GCOV_PROFILE_UPDATE" "$PRISTINE_SNAP" "$INVENTORY_JSON" <<'PY'
 import hashlib
 import json
+import os
 import pathlib
 import shutil
+import stat
 import sys
 
 mesa_dir = pathlib.Path(sys.argv[1])
@@ -310,6 +357,8 @@ ov = pathlib.Path(sys.argv[2])
 build_s = int(sys.argv[3])
 before_lines = sys.argv[4].strip().splitlines()
 update_mode = sys.argv[5]
+snap_path = pathlib.Path(sys.argv[6])
+inv_path = pathlib.Path(sys.argv[7])
 
 build_gcda = ov / ".build_gcda"
 if build_gcda.exists():
@@ -353,15 +402,62 @@ mismatches = [k for k in before_map if before_map[k] != after_map[k]]
 if mismatches:
     raise SystemExit(f"ERROR: pristine tree hashes changed: {mismatches}")
 
+before_tree = json.loads(snap_path.read_text(encoding="utf-8"))
+root_real = os.path.realpath(mesa_dir)
+after_tree = {}
+st_root = os.lstat(root_real)
+after_tree["."] = [stat.S_IFMT(st_root.st_mode), st_root.st_size, st_root.st_mtime_ns]
+for dirpath, dirnames, filenames in os.walk(root_real, topdown=True, followlinks=False):
+    for name in (*dirnames, *filenames):
+        full = os.path.join(dirpath, name)
+        rel = os.path.relpath(full, root_real)
+        st = os.lstat(full)
+        after_tree[rel] = [stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime_ns]
+
+added_entries = sorted(set(after_tree) - set(before_tree))
+removed_entries = sorted(set(before_tree) - set(after_tree))
+modified_entries = sorted(
+    k for k in (set(after_tree) & set(before_tree)) if after_tree[k] != before_tree[k]
+)
+if added_entries or removed_entries or modified_entries:
+    raise SystemExit(
+        "ERROR: pristine MESA_DIR modified during build: "
+        f"added={added_entries[:5]} removed={removed_entries[:5]} modified={modified_entries[:5]}"
+    )
+
+inv = json.loads(inv_path.read_text(encoding="utf-8"))
+inv_files = inv.get("files", {})
+sha_mismatches = []
+checked_sources = 0
+for rel, rec in inv_files.items():
+    src = ov / rel
+    if not src.is_file() or src.is_symlink():
+        sha_mismatches.append(f"{rel} (missing_or_symlink)")
+        continue
+    checked_sources += 1
+    got_sha = sha256(src)
+    if got_sha != rec["sha256"]:
+        sha_mismatches.append(f"{rel} ({got_sha[:12]}!={rec['sha256'][:12]})")
+if sha_mismatches:
+    raise SystemExit(
+        f"ERROR: overlay sources diverge from routine_inventory.json: {sha_mismatches[:10]}"
+    )
+
 summary = {
     "build_s": build_s,
     "libs_count": len(libs),
     "gcno_counts": gcno_counts,
     "total_gcno": sum(gcno_counts.values()),
     "profile_update": update_mode,
+    "mesa_dir_real": str(mesa_dir.resolve()),
+    "overlay_dir_real": str(ov.resolve()),
+    "inventory_sha256": sha256(inv_path),
+    "source_files_sha256_checked": checked_sources,
     "pristine_sha256_before": before_map,
     "pristine_sha256_after": after_map,
     "pristine_unchanged": True,
+    "pristine_whole_tree_unchanged": True,
+    "pristine_entries_checked": len(after_tree),
 }
 (ov / "gcov_build_summary.json").write_text(
     json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"

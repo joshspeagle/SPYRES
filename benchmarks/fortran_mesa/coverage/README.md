@@ -11,7 +11,8 @@ runtime isolation, and aggregates executed lines onto
 - `build_gcov_overlay.sh`
   - Copies only `utils/`, `star_data/`, and the 26 compiled package trees while
     symlinking read-only `data/`, `*_test_suite/`, tarballs, and preprocessors.
-  - Refuses to overwrite an existing overlay and installs a guard against running
+  - Refuses to overwrite an existing overlay, rejects equal or nested
+    `$GCOV_OVERLAY` / `$MESA_DIR` paths, and installs a guard against running
     top-level `./install` on symlinked `data/`.
   - Cleans copied `.o`/`.mod`/`.a`/`.gcno`/`.gcda` artifacts before adding
     `-fprofile-arcs -ftest-coverage -fprofile-update=$GCOV_PROFILE_UPDATE`
@@ -21,33 +22,54 @@ runtime isolation, and aggregates executed lines onto
     in `utils/makefile_header`, `adipls/make/makefile_adipls`,
     `adipls/make/makefile_adiajobs`, `gyre/gyre/build/Make.inc` (outside the
     `-fsyntax-only` dependency step), and `forum/forum/build/Make.inc`.
-  - Records SHA-256 digests of `utils/makefile_header`, `lib/libstar.a`,
-    `lib/libbinary.a`, and `lib/libastero.a` in `$MESA_DIR` before and after
-    building and fails if any pristine digest changes.
+  - Records SHA-256 digests of core `$MESA_DIR` artifacts and walks the entire
+    pristine `$MESA_DIR` tree before and after building, failing if any entry
+    is added, removed, or modified. Also verifies every non-symlinked overlay
+    source file against `benchmarks/dashboard/routine_inventory.json` SHA-256
+    and writes provenance into `$GCOV_OVERLAY/gcov_build_summary.json`.
 
 - `run_gcov_cases.py`
+  - Requires `--caches-dir` (or `$MESA_CACHES_DIR`) outside `$MESA_DIR` and
+    `$GCOV_OVERLAY`, walks `$MESA_DIR` before and after runs so no MESA run can
+    write caches into the pristine tree, and records `caches_dir_started_empty`.
   - Reads `benchmarks/history_harness/case_manifest.toml` and baseline wall
     timings from `benchmarks/history_harness/case_timings.toml` (supports
     `--order fastest`, `--skip-existing`, `--exclude-cases`, dynamic
     `--timeout-mult` timeouts, manifest `max_rss_gb` caps defaulting to
-    `8.0` GiB, and automatic `../../..` relative host symlinks for cases such
-    as `star/starspots`).
-  - Builds `_overlay_gcno_catalog.json` via `$MESASDK_ROOT/bin/gcov --json-format --stdout`.
+    `5.5` GiB, and automatic `../../..` relative host symlinks for cases such
+    as `star/starspots`). `--skip-existing` skips only `ok` JSONs whose
+    schema and provenance match the active overlay, and implicitly overwrites
+    stale work directories for non-`ok` or stale cases.
+  - Verifies stage step counts, stage termination codes, and exception evidence
+    against `benchmarks/history_harness/mesa_terminations.toml`
+    (`status = "ref_mismatch"` on mismatch). Fails loudly on unset declared
+    `data_bundles` env vars and requires prior `rn_exit_code` for `--parse-only`.
+  - Builds `_overlay_gcno_catalog.json` via strict `$MESASDK_ROOT/bin/gcov --json-format --stdout`
+    (no PATH fallback).
   - Copies each selected case into `$GCOV_WORK/<suite>__<case>`, links
-    against `MESA_DIR=$GCOV_OVERLAY`, runs `./rn` with
+    against `MESA_DIR=$GCOV_OVERLAY`, sets `MESA_CACHES_DIR`, runs `./rn` with
     `OMP_NUM_THREADS=4`, `OPENBLAS_NUM_THREADS=4`, `MESA_SKIP_OPTIONAL=t`,
     passes through caller OP mono env vars (`MESA_OP_MONO_DATA_PATH`,
     `MESA_OP_MONO_DATA_CACHE_FILENAME`, `MESA_OP_MONO_MASTER_GRID`), and sets
     `GCOV_PREFIX=$GCOV_WORK/<suite>__<case>/gcda`, `GCOV_PREFIX_STRIP=0`.
-  - Maps executed `(file, line_number)` pairs (including `.dek`, `.inc`, `.fypp`
-    `--line-numbering`, `include/`, and `ofiles_blstio.f` splits) onto the
-    innermost span in `benchmarks/dashboard/routine_inventory.json` and writes
-    compact per-case JSONs under `$GCOV_PARSED/`.
+  - Maps executed `(file, line_number)` pairs (including single-site `.dek`/`.inc`
+    crediting onto host routines, multi-site `qsort_inline.inc:<fragment>` rows,
+    `forum/forum/` `functions`, `.fypp` `--line-numbering`, `include/`, and
+    `ofiles_blstio.f` splits) onto the innermost span in
+    `benchmarks/dashboard/routine_inventory.json` and writes provenance-stamped
+    (`schema_version = 2`) per-case JSONs under `$GCOV_PARSED/`.
 
 - `aggregate_gcov.py`
-  - Merges `_overlay_gcno_catalog.json` and per-case JSONs from `--parsed-dir`
-    (or `$GCOV_PARSED`) into a TSV with header:
-    `file\troutine\troutine_key\tmodule\tlines\tlines_executed\tpct_executed\tcases_count\tcases`.
+  - Requires `_overlay_gcno_catalog.json` (`schema_version = 2`), validates
+    per-case JSON provenance against the active catalog (ignoring stale or
+    unrelated JSONs cleanly), and refuses to emit a TSV when any manifest case is
+    missing, non-`ok`, or stale unless `--allow-incomplete` is passed.
+  - Writes a 10-column TSV:
+    `file\troutine\troutine_key\tmodule\tcoverage_status\tlines\tlines_executed\tpct_executed\tcases_count\tcases`
+    (with `coverage_status` in `executed`, `not_executed`, `not_executed_incomplete`,
+    `no_executable_lines`, `no_gcno`; `pct_executed = "-"` when `lines == 0`)
+    alongside a `<out>.summary.json` sidecar reporting `cases_by_status` and
+    provenance.
 
 ## Usage
 
@@ -57,16 +79,18 @@ export MESASDK_ROOT=/path/to/mesasdk
 export GCOV_OVERLAY=/path/to/gcov-overlay
 export GCOV_WORK=/path/to/gcov-work
 export GCOV_PARSED=/path/to/gcov-parsed
+export MESA_CACHES_DIR=/path/to/mesa-gcov-caches
 
 # 1. Build the overlay (without modifying $MESA_DIR)
 ./benchmarks/fortran_mesa/coverage/build_gcov_overlay.sh
 
-# 2. Run one pilot case and emit TSV
+# 2. Run one pilot case and emit a partial TSV + summary sidecar
 python benchmarks/fortran_mesa/coverage/run_gcov_cases.py \
   --cases star/1.3M_ms_high_Z \
+  --allow-incomplete \
   --out-tsv "$GCOV_PARSED/pilot_gcov_by_routine.tsv"
 
-# 3. Re-aggregate existing parsed JSONs
+# 3. Re-aggregate existing parsed JSONs once all manifest cases are ok
 python benchmarks/fortran_mesa/coverage/aggregate_gcov.py \
   --parsed-dir "$GCOV_PARSED" \
   --out "$GCOV_PARSED/r0_gcov_by_routine.tsv"

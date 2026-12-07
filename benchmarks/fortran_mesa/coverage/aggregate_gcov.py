@@ -12,12 +12,15 @@ from __future__ import annotations
 import argparse
 import collections
 import dataclasses
+import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -31,20 +34,42 @@ from spyres.testing.inventory import (  # noqa: E402
     routine_inventory,
 )
 
+SCHEMA_VERSION = 2
 TSV_HEADER = (
-    "file\troutine\troutine_key\tmodule\tlines\tlines_executed\t"
-    "pct_executed\tcases_count\tcases"
+    "file\troutine\troutine_key\tmodule\tcoverage_status\tlines\t"
+    "lines_executed\tpct_executed\tcases_count\tcases"
 )
+DEFAULT_MANIFEST = REPO_ROOT / "benchmarks/history_harness/case_manifest.toml"
 GCOV_JSON_FLAG = "--json-format"
 GCOV_CHUNK_SIZE = 40
 _INCLUDE_SUBDIRS = ("public", "private", "job", "other", "defaults")
 _FORTRAN_PRIMARY_SUFFIXES = (".f90", ".F90", ".f", ".fypp", ".fpp")
+_INCLUDE_STMT_RE = re.compile(
+    r"""^\s*(?:#\s*)?include\s+["']([^"']+)["']""", re.IGNORECASE
+)
+_LINE_SORT_TYPE = tuple[int, int, str]
 
 
 def _env_path(var_name: str) -> pathlib.Path | None:
     """Return a Path from non-empty environment variable ``var_name``."""
     val = os.environ.get(var_name, "").strip()
     return pathlib.Path(val) if val else None
+
+
+def sha256_file(path: pathlib.Path) -> str:
+    """Return lowercase hex SHA-256 digest of ``path``."""
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _line_sort_key(val: int | str) -> _LINE_SORT_TYPE:
+    """Sort key supporting host integer lines and composite lines."""
+    if isinstance(val, int):
+        return (0, val, "")
+    return (1, 0, str(val))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,10 +105,11 @@ class InventoryMapper:
 
     def __init__(self, repo_root: pathlib.Path = REPO_ROOT) -> None:
         self.repo_root = repo_root
-        inv = routine_inventory.load_inventory(
-            repo_root / routine_inventory.INVENTORY_RELPATH
-        )
+        inv_path = repo_root / routine_inventory.INVENTORY_RELPATH
+        inv = routine_inventory.load_inventory(inv_path)
         manifest = port_manifest.load_port_manifest_from_repo(repo_root)
+        self.inventory_path = inv_path
+        self.inventory_header: dict[str, Any] = dict(inv.get("header", {}))
         self.module_by_file: dict[str, str] = {
             e.upstream_path: e.module for e in manifest.entries
         }
@@ -196,7 +222,9 @@ class InventoryMapper:
 
         # If the gcov path resolves to a real non-inventory file inside the
         # overlay (e.g. forum/, sample/, *.defaults), do not guess by basename.
-        if rel is not None and (overlay_dir / rel).is_file():
+        if rel is not None and (
+            rel.startswith("forum/forum/") or (overlay_dir / rel).is_file()
+        ):
             return (None, 0)
 
         # Bare Fortran INCLUDE filename resolved relative to compiler unit dir.
@@ -228,13 +256,67 @@ class InventoryMapper:
 
 
 def find_gcov_bin() -> str:
-    """Locate MESA SDK ``gcov`` executable."""
+    """Locate MESA SDK ``gcov`` executable; never fall back to PATH."""
     sdk = os.environ.get("MESASDK_ROOT", "").strip()
-    if sdk:
-        cand = pathlib.Path(sdk) / "bin" / "gcov"
-        if cand.is_file():
-            return str(cand)
-    return "gcov"
+    if not sdk:
+        raise RuntimeError(
+            "MESASDK_ROOT environment variable must be set for SDK gcov"
+        )
+    cand = pathlib.Path(sdk) / "bin" / "gcov"
+    if not cand.is_file():
+        raise FileNotFoundError(f"Expected MESA SDK gcov executable at {cand}")
+    return str(cand)
+
+
+def verify_overlay_inventory_sha256(
+    overlay_dir: pathlib.Path,
+    mapper: InventoryMapper,
+) -> int:
+    """Verify non-symlinked inventory sources in ``overlay_dir`` sha256."""
+    checked = 0
+    mismatches: list[str] = []
+    for rel, rec in mapper.files.items():
+        ov_src = overlay_dir / rel
+        if not ov_src.is_file() or ov_src.is_symlink():
+            mismatches.append(f"{rel}: missing or symlinked in overlay")
+            continue
+        checked += 1
+        got = sha256_file(ov_src)
+        want = str(rec.get("sha256", ""))
+        if got != want:
+            mismatches.append(f"{rel}: sha256 {got[:12]} != {want[:12]}")
+    if mismatches:
+        raise ValueError(
+            "Overlay source files diverge from routine_inventory.json: "
+            f"{mismatches[:5]}"
+        )
+    return checked
+
+
+def compute_overlay_provenance(
+    overlay_dir: pathlib.Path,
+    mapper: InventoryMapper,
+    *,
+    verify_sources: bool = True,
+) -> dict[str, Any]:
+    """Build deterministic overlay and inventory fingerprint dict."""
+    summary_path = overlay_dir / "gcov_build_summary.json"
+    if not summary_path.is_file():
+        raise FileNotFoundError(
+            f"Overlay lacks gcov_build_summary.json: {summary_path}"
+        )
+    sources_checked = (
+        verify_overlay_inventory_sha256(overlay_dir, mapper)
+        if verify_sources
+        else 0
+    )
+    return {
+        "overlay_dir": str(overlay_dir.resolve()),
+        "build_summary_sha256": sha256_file(summary_path),
+        "inventory_sha256": sha256_file(mapper.inventory_path),
+        "inventory_header": mapper.inventory_header,
+        "source_files_checked": sources_checked,
+    }
 
 
 def run_gcov_staged(
@@ -287,35 +369,183 @@ def run_gcov_staged(
     return docs
 
 
+def _find_include_enclosing_spans(
+    overlay_dir: pathlib.Path,
+    mapper: InventoryMapper,
+    host_up_path: str,
+    inc_file: str,
+    host_lines_cache: dict[str, list[str]],
+) -> list[RoutineSpan]:
+    """Return RoutineSpans in ``host_up_path`` that include ``inc_file``."""
+    lines = host_lines_cache.get(host_up_path)
+    if lines is None:
+        host_src = overlay_dir / host_up_path
+        if not host_src.is_file():
+            host_lines_cache[host_up_path] = []
+            return []
+        lines = host_src.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+        host_lines_cache[host_up_path] = lines
+
+    want_base = pathlib.PurePosixPath(inc_file).name
+    spans: list[RoutineSpan] = []
+    seen_keys: set[str] = set()
+    for idx, line in enumerate(lines, start=1):
+        match = _INCLUDE_STMT_RE.match(line)
+        if not match:
+            continue
+        if pathlib.PurePosixPath(match.group(1)).name != want_base:
+            continue
+        span = mapper.lookup_span(host_up_path, idx)
+        if span is not None and span.routine_key not in seen_keys:
+            seen_keys.add(span.routine_key)
+            spans.append(span)
+    return spans
+
+
+def _map_forum_file(
+    rel: str,
+    fe: dict[str, Any],
+    forum_inst: dict[str, set[str]],
+    forum_hit: dict[str, set[str]],
+    forum_meta: dict[str, dict[str, Any]],
+) -> None:
+    """Map gcov data from ``forum/forum/`` sources using ``functions``."""
+    funcs = fe.get("functions", [])
+    disp_to_raws: dict[str, set[str]] = collections.defaultdict(set)
+    for fn in funcs:
+        raw_fn = str(fn.get("name", "")).strip()
+        if raw_fn:
+            disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
+            disp_to_raws[disp].add(raw_fn)
+    for ln_entry in fe.get("lines", []):
+        raw_fn = str(ln_entry.get("function_name", "")).strip()
+        if raw_fn:
+            disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
+            disp_to_raws[disp].add(raw_fn)
+
+    def _func_ids(raw_name: str) -> tuple[str, str]:
+        disp_name = (
+            raw_name.split("_MOD_", 1)[1] if "_MOD_" in raw_name else raw_name
+        )
+        if len(disp_to_raws.get(disp_name, ())) > 1:
+            return disp_name, raw_name
+        return disp_name, disp_name
+
+    span_fallbacks: list[tuple[int, int, str]] = []
+    for fn in funcs:
+        raw_fn = str(fn.get("name", "")).strip()
+        if not raw_fn:
+            continue
+        disp_name, func_id = _func_ids(raw_fn)
+        r_key = f"{rel}:{func_id}"
+        forum_inst.setdefault(r_key, set())
+        forum_meta.setdefault(
+            r_key,
+            {
+                "file": rel,
+                "routine": disp_name,
+                "routine_key": r_key,
+                "module": "forum",
+                "first": int(fn.get("start_line", 0)),
+            },
+        )
+        span_fallbacks.append(
+            (int(fn.get("start_line", 0)), int(fn.get("end_line", 0)), raw_fn)
+        )
+
+    for ln_entry in fe.get("lines", []):
+        ln_no = int(ln_entry["line_number"])
+        cnt = int(ln_entry.get("count", 0))
+        raw_fn = str(ln_entry.get("function_name", "")).strip()
+        if not raw_fn:
+            hits = [
+                (e - s, s, fn_n)
+                for s, e, fn_n in span_fallbacks
+                if s <= ln_no <= e
+            ]
+            raw_fn = min(hits)[2] if hits else "<module>"
+        disp_name, func_id = _func_ids(raw_fn)
+        r_key = f"{rel}:{func_id}"
+        forum_meta.setdefault(
+            r_key,
+            {
+                "file": rel,
+                "routine": disp_name,
+                "routine_key": r_key,
+                "module": "forum",
+                "first": ln_no,
+            },
+        )
+        comp_ln = f"{ln_no}:{raw_fn}"
+        forum_inst[r_key].add(comp_ln)
+        if cnt > 0:
+            forum_hit[r_key].add(comp_ln)
+
+
+def _overlay_relative_path(
+    raw_file: str,
+    cwd: str,
+    overlay_dir: pathlib.Path,
+) -> str | None:
+    """Return overlay-relative path if ``raw_file`` lies under overlay."""
+    ov_norms = {
+        os.path.normpath(str(overlay_dir)).rstrip("/"),
+        str(overlay_dir.resolve()).rstrip("/"),
+    }
+    joined = (
+        raw_file
+        if os.path.isabs(raw_file)
+        else os.path.normpath(os.path.join(cwd, raw_file))
+    )
+    norm_joined = os.path.normpath(joined)
+    for on in ov_norms:
+        if norm_joined.startswith(on + "/"):
+            return norm_joined[len(on) + 1 :]
+    real_joined = os.path.realpath(norm_joined)
+    for on in ov_norms:
+        if real_joined.startswith(on + "/"):
+            return real_joined[len(on) + 1 :]
+    return None
+
+
 def extract_gcov_coverage(
     docs: list[dict[str, Any]],
     mapper: InventoryMapper,
     overlay_dir: pathlib.Path,
     case_work_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Map ``gcov`` JSON documents onto routine spans and include files."""
+    """Map ``gcov`` JSON documents onto spans, forum, and fragments."""
     ofiles_path = overlay_dir / "adipls" / "adipack.c" / "gensr" / "ofiles.c.f"
     ofiles_lines = (
-        len(
-            ofiles_path.read_text(
-                encoding="utf-8", errors="replace"
-            ).splitlines()
-        )
-        if ofiles_path.is_file()
-        else None
+        ofiles_path.read_bytes().count(b"\n") if ofiles_path.is_file() else None
     )
 
-    inst_by_routine: dict[str, set[int]] = collections.defaultdict(set)
-    hit_by_routine: dict[str, set[int]] = collections.defaultdict(set)
+    inst_by_routine: dict[str, set[int | str]] = collections.defaultdict(set)
+    hit_by_routine: dict[str, set[int | str]] = collections.defaultdict(set)
+    forum_inst: dict[str, set[str]] = collections.defaultdict(set)
+    forum_hit: dict[str, set[str]] = collections.defaultdict(set)
+    forum_meta: dict[str, dict[str, Any]] = {}
+    frag_inst: dict[str, set[int]] = collections.defaultdict(set)
+    frag_hit: dict[str, set[int]] = collections.defaultdict(set)
+    frag_meta: dict[str, dict[str, Any]] = {}
     zero_inc_inst: dict[str, set[int]] = collections.defaultdict(set)
     zero_inc_hit: dict[str, set[int]] = collections.defaultdict(set)
     zero_inc_hosts: dict[str, set[str]] = collections.defaultdict(set)
+    compiled_files: set[str] = set()
     unresolved_files: set[str] = set()
+    host_lines_cache: dict[str, list[str]] = {}
 
     for doc in docs:
         cwd = str(doc.get("current_working_directory", ""))
         files_list = doc.get("files", [])
+        data_file_raw = str(doc.get("data_file", ""))
+        data_stem = (
+            pathlib.PurePosixPath(data_file_raw).stem if data_file_raw else ""
+        )
         primary_up_path: str | None = None
+        fallback_up_path: str | None = None
         for fe in files_list:
             cand_raw = str(fe.get("file", ""))
             if cand_raw.endswith(_FORTRAN_PRIMARY_SUFFIXES):
@@ -328,8 +558,16 @@ def extract_gcov_coverage(
                     ofiles_lines,
                 )
                 if resolved and not resolved.startswith("__"):
-                    primary_up_path = resolved
-                    break
+                    if fallback_up_path is None:
+                        fallback_up_path = resolved
+                    if data_stem and (
+                        pathlib.PurePosixPath(resolved).stem == data_stem
+                        or pathlib.PurePosixPath(cand_raw).stem == data_stem
+                    ):
+                        primary_up_path = resolved
+                        break
+        if primary_up_path is None:
+            primary_up_path = fallback_up_path
 
         for fe in files_list:
             raw_file = str(fe.get("file", ""))
@@ -342,14 +580,41 @@ def extract_gcov_coverage(
                 ofiles_lines,
             )
             if resolved is None:
-                if raw_file and not raw_file.startswith("/usr/"):
-                    joined = os.path.normpath(os.path.join(cwd, raw_file))
-                    ov_str = str(overlay_dir)
-                    if joined.startswith(
-                        ov_str + "/"
-                    ) and not joined.startswith(ov_str + "/forum/"):
-                        unresolved_files.add(joined[len(ov_str) + 1 :])
+                ov_rel = _overlay_relative_path(raw_file, cwd, overlay_dir)
+                if ov_rel is not None and ov_rel.startswith("forum/forum/"):
+                    compiled_files.add(ov_rel)
+                    _map_forum_file(
+                        ov_rel, fe, forum_inst, forum_hit, forum_meta
+                    )
+                elif ov_rel is not None:
+                    unresolved_files.add(ov_rel)
                 continue
+
+            if resolved == "__ADIPLS_OFILES_BLSTIO__":
+                compiled_files.update(
+                    (
+                        "adipls/adipack.c/gensr/ofiles.c.f",
+                        "adipls/adipack.c/gensr/blstio.f",
+                    )
+                )
+            else:
+                compiled_files.add(resolved)
+
+            enclosing_for_inc: list[RoutineSpan] | None = None
+            if (
+                resolved in mapper.files
+                and not mapper.files[resolved]["routines"]
+                and resolved.endswith((".dek", ".inc", ".incl"))
+                and primary_up_path is not None
+                and primary_up_path != resolved
+            ):
+                enclosing_for_inc = _find_include_enclosing_spans(
+                    overlay_dir,
+                    mapper,
+                    primary_up_path,
+                    resolved,
+                    host_lines_cache,
+                )
 
             for ln_entry in fe.get("lines", []):
                 ln_no = int(ln_entry["line_number"])
@@ -375,6 +640,38 @@ def extract_gcov_coverage(
                     inst_by_routine[span.routine_key].add(target_ln)
                     if cnt > 0:
                         hit_by_routine[span.routine_key].add(target_ln)
+                elif (
+                    enclosing_for_inc is not None
+                    and len(enclosing_for_inc) == 1
+                ):
+                    host_span = enclosing_for_inc[0]
+                    comp_ln = f"{target_file}:{target_ln}"
+                    inst_by_routine[host_span.routine_key].add(comp_ln)
+                    if cnt > 0:
+                        hit_by_routine[host_span.routine_key].add(comp_ln)
+                elif (
+                    enclosing_for_inc is not None and len(enclosing_for_inc) > 1
+                ):
+                    frag_key = f"{target_file}:<fragment>"
+                    frag_inst[frag_key].add(target_ln)
+                    if cnt > 0:
+                        frag_hit[frag_key].add(target_ln)
+                    frag_meta.setdefault(
+                        frag_key,
+                        {
+                            "file": target_file,
+                            "routine": "<fragment>",
+                            "routine_key": frag_key,
+                            "module": mapper.module_by_file.get(
+                                target_file, target_file.split("/", 1)[0]
+                            ),
+                            "host_file": primary_up_path,
+                            "enclosing_routines": [
+                                s.routine_key for s in enclosing_for_inc
+                            ],
+                            "first": min(s.first for s in enclosing_for_inc),
+                        },
+                    )
                 else:
                     zero_inc_inst[target_file].add(target_ln)
                     if cnt > 0:
@@ -391,8 +688,26 @@ def extract_gcov_coverage(
             "file": span.file,
             "routine": span.routine,
             "module": span.module,
-            "instrumented_lines": sorted(inst_set),
-            "hit_lines": sorted(hit_set),
+            "instrumented_lines": sorted(inst_set, key=_line_sort_key),
+            "hit_lines": sorted(hit_set, key=_line_sort_key),
+        }
+
+    forum_out: dict[str, dict[str, Any]] = {}
+    for r_key in sorted(forum_meta):
+        meta = forum_meta[r_key]
+        forum_out[r_key] = {
+            **meta,
+            "instrumented_lines": sorted(forum_inst.get(r_key, set())),
+            "hit_lines": sorted(forum_hit.get(r_key, set())),
+        }
+
+    frag_out: dict[str, dict[str, Any]] = {}
+    for f_key in sorted(frag_meta):
+        meta = frag_meta[f_key]
+        frag_out[f_key] = {
+            **meta,
+            "instrumented_lines": sorted(frag_inst.get(f_key, set())),
+            "hit_lines": sorted(frag_hit.get(f_key, set())),
         }
 
     zero_inc_out: dict[str, dict[str, Any]] = {}
@@ -408,7 +723,10 @@ def extract_gcov_coverage(
         }
 
     return {
+        "compiled_files": sorted(compiled_files),
         "routines": routines_out,
+        "forum_routines": forum_out,
+        "included_fragments": frag_out,
         "zero_routine_includes": zero_inc_out,
         "unresolved_overlay_files": sorted(unresolved_files),
     }
@@ -419,22 +737,49 @@ def build_overlay_catalog(
     out_path: pathlib.Path,
     mapper: InventoryMapper,
     gcov_bin: str | None = None,
+    *,
+    verify_sources: bool = True,
 ) -> dict[str, Any]:
     """Scan all ``.gcno`` files in ``overlay_dir`` and write base catalog."""
     gcov_exe = gcov_bin or find_gcov_bin()
+    provenance = compute_overlay_provenance(
+        overlay_dir, mapper, verify_sources=verify_sources
+    )
     gcnos = sorted(overlay_dir.rglob("*.gcno"))
     pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = [
         (p, None) for p in gcnos
     ]
     docs = run_gcov_staged(pairs, gcov_exe)
     mapped = extract_gcov_coverage(docs, mapper, overlay_dir, None)
-    # Catalog keeps instrumented line sets; drop per-run empty hit_lines.
+
     cat_routines: dict[str, dict[str, Any]] = {}
     for r_key, rec in mapped["routines"].items():
         cat_routines[r_key] = {
             "file": rec["file"],
             "routine": rec["routine"],
             "module": rec["module"],
+            "instrumented_lines": rec["instrumented_lines"],
+        }
+    cat_forum: dict[str, dict[str, Any]] = {}
+    for r_key, rec in mapped["forum_routines"].items():
+        cat_forum[r_key] = {
+            "file": rec["file"],
+            "routine": rec["routine"],
+            "routine_key": rec["routine_key"],
+            "module": rec["module"],
+            "first": rec.get("first", 0),
+            "instrumented_lines": rec["instrumented_lines"],
+        }
+    cat_frags: dict[str, dict[str, Any]] = {}
+    for f_key, rec in mapped["included_fragments"].items():
+        cat_frags[f_key] = {
+            "file": rec["file"],
+            "routine": rec["routine"],
+            "routine_key": rec["routine_key"],
+            "module": rec["module"],
+            "first": rec.get("first", 0),
+            "host_file": rec.get("host_file", ""),
+            "enclosing_routines": rec.get("enclosing_routines", []),
             "instrumented_lines": rec["instrumented_lines"],
         }
     cat_includes: dict[str, dict[str, Any]] = {}
@@ -446,10 +791,16 @@ def build_overlay_catalog(
             "host_files": rec["host_files"],
         }
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
+        "provenance": provenance,
         "gcno_count": len(gcnos),
+        "compiled_files": mapped["compiled_files"],
         "routines_count": len(cat_routines),
+        "forum_routines_count": len(cat_forum),
+        "included_fragments_count": len(cat_frags),
         "routines": cat_routines,
+        "forum_routines": cat_forum,
+        "included_fragments": cat_frags,
         "zero_routine_includes": cat_includes,
         "unresolved_overlay_files": mapped["unresolved_overlay_files"],
     }
@@ -460,6 +811,49 @@ def build_overlay_catalog(
     return payload
 
 
+def _load_expected_case_ids(
+    manifest_path: pathlib.Path,
+) -> set[str]:
+    """Load expected ``suite/case`` IDs from ``case_manifest.toml``."""
+    raw = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    return {f"{c['suite']}/{c['case']}" for c in raw["cases"]}
+
+
+def _provenance_matches(actual: Any, expected: dict[str, Any]) -> bool:
+    """Compare provenance records ignoring ephemeral check counts."""
+    if not isinstance(actual, dict):
+        return False
+    for key in (
+        "overlay_dir",
+        "build_summary_sha256",
+        "inventory_sha256",
+        "inventory_header",
+    ):
+        if actual.get(key) != expected.get(key):
+            return False
+    return True
+
+
+def _format_tsv_row(
+    file_path: str,
+    routine: str,
+    routine_key: str,
+    module: str,
+    coverage_status: str,
+    n_inst: int,
+    n_hit: int,
+    cases_list: list[str],
+) -> str:
+    """Format one 10-column TSV data row."""
+    pct_str = f"{round(100.0 * n_hit / n_inst, 2):.2f}" if n_inst > 0 else "-"
+    cases_str = ",".join(cases_list) if cases_list else "-"
+    return (
+        f"{file_path}\t{routine}\t{routine_key}\t{module}\t"
+        f"{coverage_status}\t{n_inst}\t{n_hit}\t{pct_str}\t"
+        f"{len(cases_list)}\t{cases_str}"
+    )
+
+
 def aggregate_parsed_cases(
     parsed_dir: pathlib.Path,
     catalog_path: pathlib.Path | None,
@@ -467,22 +861,86 @@ def aggregate_parsed_cases(
     *,
     executed_only: bool = False,
     all_inventory: bool = False,
+    allow_incomplete: bool = False,
+    overlay_dir: pathlib.Path | None = None,
+    manifest_path: pathlib.Path | None = None,
     repo_root: pathlib.Path = REPO_ROOT,
 ) -> dict[str, Any]:
-    """Merge ``_overlay_gcno_catalog.json`` and per-case JSONs into TSV."""
+    """Merge ``_overlay_gcno_catalog.json`` and matching per-case JSONs."""
+    if catalog_path is None or not catalog_path.is_file():
+        raise FileNotFoundError(
+            f"Missing required overlay catalog: {catalog_path}"
+        )
+
     mapper = InventoryMapper(repo_root)
-    inst_lines: dict[str, set[int]] = collections.defaultdict(set)
-    hit_lines: dict[str, set[int]] = collections.defaultdict(set)
+    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+    if cat.get("schema_version") != SCHEMA_VERSION or not isinstance(
+        cat.get("provenance"), dict
+    ):
+        raise ValueError(
+            f"Catalog {catalog_path} has stale schema or missing provenance; "
+            "rebuild catalog first"
+        )
+    expected_prov: dict[str, Any] = cat["provenance"]
+    if expected_prov.get("inventory_sha256") != sha256_file(
+        mapper.inventory_path
+    ):
+        raise ValueError(
+            "Overlay catalog inventory_sha256 does not match current "
+            f"{mapper.inventory_path}"
+        )
+    if overlay_dir is not None:
+        live_prov = compute_overlay_provenance(
+            overlay_dir, mapper, verify_sources=True
+        )
+        if not _provenance_matches(expected_prov, live_prov):
+            raise ValueError(
+                f"Overlay catalog provenance disagrees with {overlay_dir}"
+            )
+
+    eff_manifest = manifest_path or (
+        repo_root / "benchmarks/history_harness/case_manifest.toml"
+    )
+    expected_ids = _load_expected_case_ids(eff_manifest)
+
+    compiled_files: set[str] = set(cat.get("compiled_files", ()))
+    inst_lines: dict[str, set[int | str]] = collections.defaultdict(set)
+    hit_lines: dict[str, set[int | str]] = collections.defaultdict(set)
     cases_for_routine: dict[str, set[str]] = collections.defaultdict(set)
+
+    forum_inst: dict[str, set[str]] = collections.defaultdict(set)
+    forum_hit: dict[str, set[str]] = collections.defaultdict(set)
+    forum_cases: dict[str, set[str]] = collections.defaultdict(set)
+    forum_meta: dict[str, dict[str, Any]] = {}
+
+    frag_inst: dict[str, set[int]] = collections.defaultdict(set)
+    frag_hit: dict[str, set[int]] = collections.defaultdict(set)
+    frag_cases: dict[str, set[str]] = collections.defaultdict(set)
+    frag_meta: dict[str, dict[str, Any]] = {}
 
     if all_inventory:
         for r_key in mapper.routines_by_key:
             inst_lines.setdefault(r_key, set())
 
-    if catalog_path is not None and catalog_path.is_file():
-        cat = json.loads(catalog_path.read_text(encoding="utf-8"))
-        for r_key, rec in cat.get("routines", {}).items():
-            inst_lines[r_key].update(int(x) for x in rec["instrumented_lines"])
+    for r_key, rec in cat.get("routines", {}).items():
+        if r_key in mapper.routines_by_key:
+            inst_lines[r_key].update(rec.get("instrumented_lines", []))
+
+    for r_key, rec in cat.get("forum_routines", {}).items():
+        forum_meta[r_key] = rec
+        forum_inst[r_key].update(
+            str(x) for x in rec.get("instrumented_lines", [])
+        )
+
+    for f_key, rec in cat.get("included_fragments", {}).items():
+        frag_meta[f_key] = rec
+        frag_inst[f_key].update(
+            int(x) for x in rec.get("instrumented_lines", [])
+        )
+
+    cases_by_status: dict[str, list[str]] = collections.defaultdict(list)
+    seen_expected: set[str] = set()
+    unexpected_cases: list[str] = []
 
     case_files = sorted(
         p for p in parsed_dir.glob("*.json") if not p.name.startswith("_")
@@ -490,21 +948,92 @@ def aggregate_parsed_cases(
     for cf in case_files:
         data = json.loads(cf.read_text(encoding="utf-8"))
         case_id = str(data.get("case_id", cf.stem.replace("__", "/", 1)))
+        if data.get("schema_version") != SCHEMA_VERSION or not (
+            _provenance_matches(data.get("provenance"), expected_prov)
+        ):
+            cases_by_status["stale"].append(case_id)
+            continue
+
+        status = str(data.get("status", "unknown"))
+        if case_id not in expected_ids:
+            unexpected_cases.append(case_id)
+            continue
+
+        seen_expected.add(case_id)
+        cases_by_status[status].append(case_id)
+        if status != "ok":
+            continue
+
         for r_key, rec in data.get("routines", {}).items():
-            inst_lines[r_key].update(
-                int(x) for x in rec.get("instrumented_lines", [])
-            )
-            hits = [int(x) for x in rec.get("hit_lines", [])]
+            if r_key not in mapper.routines_by_key:
+                continue
+            inst_lines[r_key].update(rec.get("instrumented_lines", []))
+            hits = rec.get("hit_lines", [])
             if hits:
                 hit_lines[r_key].update(hits)
                 cases_for_routine[r_key].add(case_id)
 
+        for r_key, rec in data.get("forum_routines", {}).items():
+            forum_meta.setdefault(r_key, rec)
+            forum_inst[r_key].update(
+                str(x) for x in rec.get("instrumented_lines", [])
+            )
+            hits = [str(x) for x in rec.get("hit_lines", [])]
+            if hits:
+                forum_hit[r_key].update(hits)
+                forum_cases[r_key].add(case_id)
+
+        for f_key, rec in data.get("included_fragments", {}).items():
+            frag_meta.setdefault(f_key, rec)
+            frag_inst[f_key].update(
+                int(x) for x in rec.get("instrumented_lines", [])
+            )
+            hits = [int(x) for x in rec.get("hit_lines", [])]
+            if hits:
+                frag_hit[f_key].update(hits)
+                frag_cases[f_key].add(case_id)
+
+    missing_cases = sorted(expected_ids - seen_expected)
+    if missing_cases:
+        cases_by_status["missing"] = missing_cases
+    for st_key in cases_by_status:
+        cases_by_status[st_key].sort()
+    unexpected_cases.sort()
+
+    ok_cases = cases_by_status.get("ok", [])
+    non_ok_counts = {
+        k: len(v) for k, v in cases_by_status.items() if k != "ok" and v
+    }
+    complete = (
+        len(ok_cases) == len(expected_ids)
+        and not non_ok_counts
+        and not unexpected_cases
+    )
+
+    if not complete and not allow_incomplete:
+        raise RuntimeError(
+            "Incomplete or tainted coverage sweep; refusing to emit TSV "
+            f"(ok={len(ok_cases)}/{len(expected_ids)}, "
+            f"non_ok={non_ok_counts}, unexpected={len(unexpected_cases)}). "
+            "Pass --allow-incomplete for partial reports."
+        )
+
     rows_out: list[str] = [TSV_HEADER]
+    status_counts: collections.Counter[str] = collections.Counter()
     total_lines = 0
     total_exec = 0
     routines_exec = 0
+    forum_routines_exec = 0
+    frag_exec = 0
     dek_inc_routines_exec = 0
     fypp_routines_exec = 0
+
+    def _zero_status(is_compiled: bool, n_inst: int) -> str:
+        if not is_compiled:
+            return "no_gcno"
+        if n_inst == 0:
+            return "no_executable_lines"
+        return "not_executed" if complete else "not_executed_incomplete"
 
     sorted_keys = sorted(
         inst_lines.keys(),
@@ -519,13 +1048,24 @@ def aggregate_parsed_cases(
         n_inst = len(inst_lines[r_key])
         n_hit = len(hit_lines.get(r_key, set()))
         cs = sorted(cases_for_routine.get(r_key, set()))
+        is_compiled = span.file in compiled_files or n_inst > 0
+        cov_status = (
+            "executed" if n_hit > 0 else _zero_status(is_compiled, n_inst)
+        )
         if executed_only and n_hit == 0:
             continue
-        pct = round(100.0 * n_hit / n_inst, 2) if n_inst else 0.0
-        cases_str = ",".join(cs) if cs else "-"
+        status_counts[cov_status] += 1
         rows_out.append(
-            f"{span.file}\t{span.routine}\t{span.routine_key}\t{span.module}\t"
-            f"{n_inst}\t{n_hit}\t{pct:.2f}\t{len(cs)}\t{cases_str}"
+            _format_tsv_row(
+                span.file,
+                span.routine,
+                span.routine_key,
+                span.module,
+                cov_status,
+                n_inst,
+                n_hit,
+                cs,
+            )
         )
         total_lines += n_inst
         total_exec += n_hit
@@ -536,18 +1076,103 @@ def aggregate_parsed_cases(
             elif span.file.endswith((".fypp", ".fpp")):
                 fypp_routines_exec += 1
 
+    for r_key in sorted(
+        forum_meta,
+        key=lambda k: (
+            str(forum_meta[k]["file"]),
+            int(forum_meta[k].get("first", 0)),
+            str(forum_meta[k]["routine"]),
+        ),
+    ):
+        meta = forum_meta[r_key]
+        n_inst = len(forum_inst.get(r_key, set()))
+        n_hit = len(forum_hit.get(r_key, set()))
+        cs = sorted(forum_cases.get(r_key, set()))
+        cov_status = "executed" if n_hit > 0 else _zero_status(True, n_inst)
+        if executed_only and n_hit == 0:
+            continue
+        status_counts[cov_status] += 1
+        rows_out.append(
+            _format_tsv_row(
+                str(meta["file"]),
+                str(meta["routine"]),
+                str(meta.get("routine_key", r_key)),
+                str(meta.get("module", "forum")),
+                cov_status,
+                n_inst,
+                n_hit,
+                cs,
+            )
+        )
+        total_lines += n_inst
+        total_exec += n_hit
+        if n_hit > 0:
+            forum_routines_exec += 1
+            if str(meta["file"]).endswith((".fypp", ".fpp")):
+                fypp_routines_exec += 1
+
+    for f_key in sorted(
+        frag_meta,
+        key=lambda k: (
+            str(frag_meta[k]["file"]),
+            int(frag_meta[k].get("first", 0)),
+            str(frag_meta[k]["routine"]),
+        ),
+    ):
+        meta = frag_meta[f_key]
+        n_inst = len(frag_inst.get(f_key, set()))
+        n_hit = len(frag_hit.get(f_key, set()))
+        cs = sorted(frag_cases.get(f_key, set()))
+        cov_status = "executed" if n_hit > 0 else _zero_status(True, n_inst)
+        if executed_only and n_hit == 0:
+            continue
+        status_counts[cov_status] += 1
+        rows_out.append(
+            _format_tsv_row(
+                str(meta["file"]),
+                str(meta["routine"]),
+                str(meta.get("routine_key", f_key)),
+                str(meta["module"]),
+                cov_status,
+                n_inst,
+                n_hit,
+                cs,
+            )
+        )
+        total_lines += n_inst
+        total_exec += n_hit
+        if n_hit > 0:
+            frag_exec += 1
+            dek_inc_routines_exec += 1
+
     out_tsv.parent.mkdir(parents=True, exist_ok=True)
     out_tsv.write_text("\n".join(rows_out) + "\n", encoding="utf-8")
 
-    return {
-        "cases_parsed": len(case_files),
+    summary: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "complete": complete,
+        "allow_incomplete": allow_incomplete,
+        "expected_cases_count": len(expected_ids),
+        "ok_cases_count": len(ok_cases),
+        "cases_parsed": len(ok_cases),
+        "cases_by_status": dict(sorted(cases_by_status.items())),
+        "unexpected_cases": unexpected_cases,
         "rows_written": len(rows_out) - 1,
+        "rows_by_coverage_status": dict(sorted(status_counts.items())),
         "routines_executed": routines_exec,
+        "forum_routines_executed": forum_routines_exec,
+        "included_fragments_executed": frag_exec,
         "lines_instrumented": total_lines,
         "lines_executed": total_exec,
         "dek_inc_routines_executed": dek_inc_routines_exec,
         "fypp_routines_executed": fypp_routines_exec,
+        "provenance": expected_prov,
     }
+    summary_path = out_tsv.with_suffix(".summary.json")
+    summary_path.write_text(
+        json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -560,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--overlay-dir", type=pathlib.Path, default=_env_path("GCOV_OVERLAY")
     )
+    ap.add_argument("--manifest", type=pathlib.Path, default=DEFAULT_MANIFEST)
     ap.add_argument("--repo-root", type=pathlib.Path, default=REPO_ROOT)
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument(
@@ -569,6 +1195,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--executed-only", action="store_true")
     ap.add_argument("--all-inventory", action="store_true")
+    ap.add_argument(
+        "--allow-incomplete",
+        action="store_true",
+        help="Allow partial TSV/summary before all manifest cases are ok.",
+    )
     ns = ap.parse_args(argv)
 
     if ns.parsed_dir is None:
@@ -591,6 +1222,9 @@ def main(argv: list[str] | None = None) -> int:
         ns.out,
         executed_only=ns.executed_only,
         all_inventory=ns.all_inventory,
+        allow_incomplete=ns.allow_incomplete,
+        overlay_dir=ns.overlay_dir,
+        manifest_path=ns.manifest,
         repo_root=ns.repo_root,
     )
     print(json.dumps(summary, indent=2, sort_keys=True))

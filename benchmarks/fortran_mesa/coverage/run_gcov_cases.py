@@ -17,9 +17,11 @@ import glob
 import json
 import os
 import pathlib
+import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -35,12 +37,28 @@ import aggregate_gcov  # noqa: E402
 REPO_ROOT = aggregate_gcov.REPO_ROOT
 DEFAULT_MANIFEST = REPO_ROOT / "benchmarks/history_harness/case_manifest.toml"
 DEFAULT_TIMINGS = REPO_ROOT / "benchmarks/history_harness/case_timings.toml"
-DEFAULT_MAX_RSS_GB = 8.0
+DEFAULT_TERMINATIONS = (
+    REPO_ROOT / "benchmarks/history_harness/mesa_terminations.toml"
+)
+DEFAULT_EXCEPTIONS = (
+    REPO_ROOT / "benchmarks/history_harness/mesa_termination_exceptions.toml"
+)
+DEFAULT_MAX_RSS_GB = 5.5
 DEFAULT_MAX_TIMEOUT_SEC = 14400
 BUNDLE_ENV_VARS = {
     "op_mono_op4stars": "MESA_OP_MONO_DATA_PATH",
     "op_mono_master_grid": "MESA_OP_MONO_MASTER_GRID",
 }
+_CODE_RE = re.compile(r"^termination code:\s*(.*)$")
+_RUNTIME_RE = re.compile(
+    r"runtime \(minutes\), retries, steps\s+"
+    r"([0-9.Ee+-]+)\s+(\d+)\s+(\d+)\s*$"
+)
+_MULTI_RE = re.compile(r"^ read inlist_multi_stars_job\s*$", re.M)
+_NUM_STARS_RE = re.compile(r"^ num_stars\s+(\d+)\s*$", re.M)
+_BINARY_PHOTO_RE = re.compile(
+    r"^\s*save \S*\bb_[^,\s]+.*\bfor model\s+(\d+)\s*$", re.M
+)
 
 
 def _env_path(var_name: str) -> pathlib.Path | None:
@@ -95,6 +113,7 @@ def tree_rss_kb(root_pid: int) -> int:
 def build_mesa_env(
     overlay_dir: pathlib.Path,
     gcda_dir: pathlib.Path,
+    caches_dir: pathlib.Path,
     threads: int,
     mode: str,
 ) -> dict[str, str]:
@@ -106,17 +125,21 @@ def build_mesa_env(
     sdk = pathlib.Path(raw_sdk)
     raw_sysdeps = env.get("MESA_SYSDEPS_DIR", "").strip()
     sysdeps = pathlib.Path(raw_sysdeps) if raw_sysdeps else None
+    multiarch = (
+        env.get("MESA_MULTIARCH", "").strip()
+        or f"{platform.machine()}-linux-gnu"
+    )
     path_parts: list[str] = [str(sdk / "bin")]
     if sysdeps is not None and sysdeps.is_dir():
         path_parts.extend([str(sysdeps / "bin"), str(sysdeps / "usr" / "bin")])
-        lib_dir = str(sysdeps / "usr" / "lib" / "x86_64-linux-gnu")
+        lib_dir = str(sysdeps / "usr" / "lib" / multiarch)
         env["LIBRARY_PATH"] = (
             f"{lib_dir}:{env['LIBRARY_PATH']}"
             if env.get("LIBRARY_PATH")
             else lib_dir
         )
         inc_base = sysdeps / "usr" / "include"
-        cpath = f"{inc_base}:{inc_base / 'x86_64-linux-gnu'}"
+        cpath = f"{inc_base}:{inc_base / multiarch}"
         env["CPATH"] = f"{cpath}:{env['CPATH']}" if env.get("CPATH") else cpath
     if env.get("PATH"):
         path_parts.append(env["PATH"])
@@ -124,6 +147,7 @@ def build_mesa_env(
     env["MESASDK_ROOT"] = str(sdk)
     env["MESASDK_MATH_SLOT"] = "crmath"
     env["MESA_DIR"] = str(overlay_dir)
+    env["MESA_CACHES_DIR"] = str(caches_dir.resolve())
     env["OMP_NUM_THREADS"] = str(threads)
     env["OPENBLAS_NUM_THREADS"] = str(threads)
     env["GCOV_PREFIX"] = str(gcda_dir)
@@ -134,6 +158,73 @@ def build_mesa_env(
     else:
         env["MESA_SKIP_OPTIONAL"] = "t"
     return env
+
+
+def validate_isolated_dir(
+    path: pathlib.Path,
+    label: str,
+    forbidden_roots: list[tuple[str, pathlib.Path]],
+) -> pathlib.Path:
+    """Reject ``path`` equal to or nested with any forbidden root."""
+    resolved = path.resolve()
+    for root_label, root_path in forbidden_roots:
+        root_res = root_path.resolve()
+        if (
+            resolved == root_res
+            or resolved.is_relative_to(root_res)
+            or root_res.is_relative_to(resolved)
+        ):
+            raise ValueError(
+                f"{label} ({resolved}) must not equal or nest with "
+                f"{root_label} ({root_res})"
+            )
+    return resolved
+
+
+def snapshot_directory_tree(
+    root: pathlib.Path,
+) -> dict[str, tuple[int, int, int]]:
+    """Record ``(mode_type, size, mtime_ns)`` for all entries under tree."""
+    root_real = os.path.realpath(root)
+    snap: dict[str, tuple[int, int, int]] = {}
+    st_root = os.lstat(root_real)
+    snap["."] = (
+        stat.S_IFMT(st_root.st_mode),
+        st_root.st_size,
+        st_root.st_mtime_ns,
+    )
+    for dirpath, dirnames, filenames in os.walk(
+        root_real, topdown=True, followlinks=False
+    ):
+        for name in (*dirnames, *filenames):
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root_real)
+            st = os.lstat(full)
+            snap[rel] = (
+                stat.S_IFMT(st.st_mode),
+                st.st_size,
+                st.st_mtime_ns,
+            )
+    return snap
+
+
+def verify_tree_unchanged(
+    root: pathlib.Path,
+    before: dict[str, tuple[int, int, int]],
+    context: str,
+) -> None:
+    """Raise ``RuntimeError`` if any entry under ``root`` changed."""
+    after = snapshot_directory_tree(root)
+    added = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+    modified = sorted(
+        k for k in (set(after) & set(before)) if after[k] != before[k]
+    )
+    if added or removed or modified:
+        raise RuntimeError(
+            f"Pristine MESA_DIR modified during {context}: "
+            f"added={added[:5]} removed={removed[:5]} modified={modified[:5]}"
+        )
 
 
 def clean_case_build_artifacts(case_work: pathlib.Path) -> None:
@@ -157,48 +248,184 @@ def clean_case_build_artifacts(case_work: pathlib.Path) -> None:
                 p.unlink()
 
 
-def parse_mesa_telemetry(out_text: str) -> dict[str, Any]:
-    """Extract termination code, step counts, and retry counts from out.txt."""
+def _split_stages(
+    text: str,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Split a MESA terminal log into per-stage stats and termination codes."""
     stages: list[dict[str, Any]] = []
-    for m in re.finditer(
-        r"runtime \(minutes\), retries, steps\s+([0-9.Ee+-]+)\s+(\d+)\s+(\d+)",
-        out_text,
-    ):
-        stages.append(
-            {
-                "mesa_runtime_min": float(m.group(1)),
-                "retries": int(m.group(2)),
-                "steps": int(m.group(3)),
-            }
-        )
-    terms = [
-        m.group(1).strip()
-        for m in re.finditer(r"^termination code:\s*(.+?)\s*$", out_text, re.M)
+    codes: list[str] = []
+    current = ""
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        code_m = _CODE_RE.match(line)
+        if code_m:
+            current = code_m.group(1).strip()
+            continue
+        run_m = _RUNTIME_RE.search(line)
+        if run_m:
+            stages.append(
+                {
+                    "mesa_runtime_min": float(run_m.group(1)),
+                    "retries": int(run_m.group(2)),
+                    "steps": int(run_m.group(3)),
+                }
+            )
+            codes.append(current)
+            current = ""
+    if current:
+        if codes:
+            codes[-1] = current
+        else:
+            codes.append(current)
+    return stages, codes
+
+
+def last_final_message(text: str) -> str:
+    """Return last astero ``have reached ...`` message of the final stage."""
+    lines = text.splitlines()
+    runs = [
+        i for i, line in enumerate(lines) if _RUNTIME_RE.search(line.rstrip())
     ]
-    if not terms:
+    start = runs[-2] + 1 if len(runs) > 1 else 0
+    found = [ln.strip() for ln in lines[start:] if "have reached" in ln]
+    return found[-1] if found else ""
+
+
+def parse_mesa_telemetry(out_text: str, suite: str = "star") -> dict[str, Any]:
+    """Extract per-stage steps, termination codes, retries, and astero msg."""
+    stages, codes = _split_stages(out_text)
+    raw_steps = [int(s["steps"]) for s in stages]
+    stage_steps = raw_steps
+    stage_codes = codes
+    if suite == "binary" and raw_steps:
+        photos = _BINARY_PHOTO_RE.findall(out_text)
+        if len(raw_steps) == 1 and photos:
+            stage_steps = [int(photos[-1])]
+            stage_codes = codes
+    elif raw_steps:
+        found = _NUM_STARS_RE.search(out_text)
+        if _MULTI_RE.search(out_text) and found is not None:
+            n_stars = int(found.group(1))
+            if (
+                len(raw_steps) == n_stars + 1
+                and raw_steps[-1] == raw_steps[n_stars - 1]
+            ):
+                last_code = codes[-1] or codes[n_stars - 1]
+                stage_steps = raw_steps[:n_stars]
+                stage_codes = [*codes[: n_stars - 1], last_code]
+
+    non_empty_codes = [c for c in stage_codes if c]
+    term_code = (
+        stage_codes[-1]
+        if stage_codes and stage_codes[-1]
+        else (non_empty_codes[-1] if non_empty_codes else None)
+    )
+    if term_code is None:
         for pat in (
             r"^(Terminate\b.+?)\s*$",
             r"^(terminate due to\b.+?)\s*$",
             r"^(stop because\b.+?)\s*$",
         ):
-            found = [
+            hits = [
                 m.group(1).strip() for m in re.finditer(pat, out_text, re.M)
             ]
-            if found:
-                terms = found
+            if hits:
+                term_code = hits[-1]
                 break
+
     return {
-        "termination_code": terms[-1] if terms else None,
-        "steps": stages[-1]["steps"] if stages else None,
+        "termination_code": term_code,
+        "stage_steps": stage_steps,
+        "stage_codes": stage_codes,
+        "last_final_message": last_final_message(out_text),
+        "steps": stage_steps[-1] if stage_steps else None,
         "retries": stages[-1]["retries"] if stages else None,
-        "total_steps_all_stages": sum(s["steps"] for s in stages)
-        if stages
-        else None,
+        "total_steps_all_stages": sum(stage_steps) if stage_steps else None,
         "total_retries_all_stages": (
-            sum(s["retries"] for s in stages) if stages else None
+            sum(int(s["retries"]) for s in stages) if stages else None
         ),
         "stages": stages,
     }
+
+
+def load_terminations_reference(
+    terminations_path: pathlib.Path,
+    exceptions_path: pathlib.Path | None = None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Load MESA reference stage steps, codes, and evidence from ledger."""
+    if not terminations_path.is_file():
+        raise FileNotFoundError(
+            f"Missing MESA reference terminations ledger: {terminations_path}"
+        )
+    data = tomllib.loads(terminations_path.read_text(encoding="utf-8"))
+    exc_kinds: dict[tuple[str, str], str] = {}
+    if exceptions_path is not None and exceptions_path.is_file():
+        exc_raw = tomllib.loads(exceptions_path.read_text(encoding="utf-8"))
+        for row in exc_raw.get("exceptions", ()):
+            exc_kinds[(str(row["suite"]), str(row["case"]))] = str(
+                row.get("kind", "")
+            )
+    ref: dict[tuple[str, str], dict[str, Any]] = {}
+    for run in data.get("runs", ()):
+        key = (str(run["suite"]), str(run["case"]))
+        entry = dict(run)
+        if key in exc_kinds:
+            entry["exception_kind"] = exc_kinds[key]
+        ref[key] = entry
+    return ref
+
+
+def check_reference_match(
+    suite: str,
+    case: str,
+    out_text: str,
+    telem: dict[str, Any],
+    ref_entry: dict[str, Any] | None,
+) -> tuple[bool, str | None]:
+    """Verify run stage steps, codes, and exception messages vs MESA 26.4.1."""
+    if ref_entry is None:
+        return (
+            False,
+            f"Missing MESA reference entry for {suite}/{case}",
+        )
+    if str(ref_entry.get("run_status", "")) != "ok":
+        return (
+            False,
+            f"Reference ledger run_status={ref_entry.get('run_status')!r}",
+        )
+    want_codes = [str(c) for c in ref_entry.get("stage_codes", ())]
+    got_codes = [str(c) for c in telem.get("stage_codes", ())]
+    if got_codes != want_codes:
+        return (
+            False,
+            f"stage_codes mismatch: got {got_codes!r}, expected {want_codes!r}",
+        )
+
+    want_steps = [int(s) for s in ref_entry.get("stage_steps", ())]
+    got_steps = [int(s) for s in telem.get("stage_steps", ())]
+    steps_only_flag = bool(ref_entry.get("steps_from_case_result_only", False))
+    if not (steps_only_flag and not got_steps) and got_steps != want_steps:
+        return (
+            False,
+            f"stage_steps mismatch: got {got_steps!r}, expected {want_steps!r}",
+        )
+
+    exc_kind = str(ref_entry.get("exception_kind", ""))
+    for ev in ref_entry.get("evidence", ()):
+        msg = str(ev)
+        if exc_kind == "astero_search_message":
+            if msg != telem.get("last_final_message", ""):
+                return (
+                    False,
+                    f"astero final message mismatch: expected {msg!r}, "
+                    f"got {telem.get('last_final_message', '')!r}",
+                )
+        elif msg not in out_text:
+            return (
+                False,
+                f"expected reference termination evidence {msg!r} absent",
+            )
+    return (True, None)
 
 
 def collect_gcda_pairs(
@@ -400,6 +627,22 @@ def compute_case_timeout(
     return eff
 
 
+def validate_case_data_bundles(spec: CaseSpec) -> None:
+    """Require all declared data bundle env vars to be populated."""
+    case_id = f"{spec.suite}/{spec.case}"
+    for bundle in spec.data_bundles:
+        env_key = BUNDLE_ENV_VARS.get(bundle)
+        if env_key is None:
+            raise RuntimeError(
+                f"{case_id} declares unknown data_bundle={bundle!r}"
+            )
+        if not os.environ.get(env_key, "").strip():
+            raise RuntimeError(
+                f"{case_id} declares data_bundle={bundle!r} "
+                f"but required env var {env_key} is unset"
+            )
+
+
 def run_single_case(
     spec: CaseSpec,
     *,
@@ -407,6 +650,9 @@ def run_single_case(
     overlay_dir: pathlib.Path,
     work_dir: pathlib.Path,
     parsed_dir: pathlib.Path,
+    caches_dir: pathlib.Path,
+    caches_dir_started_empty: bool | None,
+    provenance: dict[str, Any],
     mapper: aggregate_gcov.InventoryMapper,
     gcov_bin: str,
     mode: str,
@@ -416,22 +662,18 @@ def run_single_case(
     overwrite: bool,
     parse_only: bool,
     cleanup_work: bool,
+    terminations_ref: dict[tuple[str, str], dict[str, Any]] | None = None,
+    pristine_snapshot: dict[str, tuple[int, int, int]] | None = None,
 ) -> dict[str, Any]:
-    """Build (if needed), execute, and parse gcov coverage for one MESA case."""
+    """Build (if needed), execute, and parse gcov coverage for one case."""
     suite = spec.suite
     case = spec.case
     case_id = f"{suite}/{case}"
     slug = f"{suite}__{case}"
     out_json = parsed_dir / f"{slug}.json"
 
-    for bundle in spec.data_bundles:
-        env_key = BUNDLE_ENV_VARS.get(bundle)
-        if env_key and not os.environ.get(env_key):
-            print(
-                f"WARNING: {case_id} declares data_bundle={bundle!r} "
-                f"but {env_key} is unset",
-                file=sys.stderr,
-            )
+    if not parse_only:
+        validate_case_data_bundles(spec)
 
     compile_s = 0.0
     wall_s = 0.0
@@ -444,6 +686,8 @@ def run_single_case(
     cleanup_root: pathlib.Path | None = None
     pairs: list[tuple[pathlib.Path, pathlib.Path]] = []
     compact_routines: dict[str, dict[str, Any]] = {}
+    compact_forum: dict[str, dict[str, Any]] = {}
+    compact_frags: dict[str, dict[str, Any]] = {}
     compact_zero_inc: dict[str, dict[str, Any]] = {}
     unresolved_overlay_files: list[str] = []
     lines_executed = 0
@@ -451,14 +695,26 @@ def run_single_case(
     fypp_exec = 0
     out_text = ""
 
-    if parse_only and out_json.is_file():
+    if parse_only:
+        if not out_json.is_file():
+            raise FileNotFoundError(
+                f"--parse-only requires prior per-case JSON at {out_json}"
+            )
         prev = json.loads(out_json.read_text(encoding="utf-8"))
+        prev_rc = prev.get("rn_exit_code")
+        if not isinstance(prev_rc, int):
+            raise ValueError(
+                f"--parse-only requires integer rn_exit_code in {out_json}"
+            )
         compile_s = float(prev.get("compile_s", 0.0))
         wall_s = float(prev.get("wall_s", 0.0))
         peak_rss_kb = round(float(prev.get("peak_rss_mb", 0.0)) * 1024.0)
-        rn_rc = int(prev.get("rn_exit_code", 0))
-
-    if parse_only:
+        rn_rc = prev_rc
+        if caches_dir_started_empty is None:
+            prev_ce = prev.get("caches_dir_started_empty")
+            caches_dir_started_empty = (
+                bool(prev_ce) if isinstance(prev_ce, bool) else None
+            )
         case_work = resolve_existing_case_work(work_dir, suite, case, slug)
         gcda_dir = case_work / "gcda"
     else:
@@ -478,7 +734,8 @@ def run_single_case(
         )
         gcda_dir = case_work / "gcda"
 
-    env = build_mesa_env(overlay_dir, gcda_dir, threads, mode)
+    caches_dir.mkdir(parents=True, exist_ok=True)
+    env = build_mesa_env(overlay_dir, gcda_dir, caches_dir, threads, mode)
 
     try:
         if not parse_only:
@@ -556,6 +813,9 @@ def run_single_case(
                             rn_rc = -1
                 wall_s = round(time.monotonic() - t_rn0, 3)
 
+            if pristine_snapshot is not None:
+                verify_tree_unchanged(mesa_dir, pristine_snapshot, case_id)
+
         leaked_overlay = list(overlay_dir.rglob("*.gcda"))
         if leaked_overlay:
             raise RuntimeError(
@@ -582,14 +842,48 @@ def run_single_case(
                     dek_inc_exec += 1
                 elif rec["file"].endswith((".fypp", ".fpp")):
                     fypp_exec += 1
-                entry_out: dict[str, Any] = {
+                compact_routines[r_key] = {
                     "file": rec["file"],
                     "routine": rec["routine"],
                     "module": rec["module"],
                     "instrumented_lines": rec["instrumented_lines"],
                     "hit_lines": hits,
                 }
-                compact_routines[r_key] = entry_out
+
+            for r_key, rec in mapped["forum_routines"].items():
+                hits = rec["hit_lines"]
+                if not hits:
+                    continue
+                lines_executed += len(hits)
+                if rec["file"].endswith((".fypp", ".fpp")):
+                    fypp_exec += 1
+                compact_forum[r_key] = {
+                    "file": rec["file"],
+                    "routine": rec["routine"],
+                    "routine_key": rec["routine_key"],
+                    "module": rec["module"],
+                    "first": rec.get("first", 0),
+                    "instrumented_lines": rec["instrumented_lines"],
+                    "hit_lines": hits,
+                }
+
+            for f_key, rec in mapped["included_fragments"].items():
+                hits = rec["hit_lines"]
+                if not hits:
+                    continue
+                lines_executed += len(hits)
+                dek_inc_exec += 1
+                compact_frags[f_key] = {
+                    "file": rec["file"],
+                    "routine": rec["routine"],
+                    "routine_key": rec["routine_key"],
+                    "module": rec["module"],
+                    "first": rec.get("first", 0),
+                    "host_file": rec.get("host_file", ""),
+                    "enclosing_routines": rec.get("enclosing_routines", []),
+                    "instrumented_lines": rec["instrumented_lines"],
+                    "hit_lines": hits,
+                }
 
             for inc_file, rec in mapped["zero_routine_includes"].items():
                 if rec["hit_lines"]:
@@ -620,7 +914,7 @@ def run_single_case(
                 raise ValueError(f"Refusing unsafe rmtree path: {cleanup_root}")
             shutil.rmtree(cleanup_root)
 
-    telem = parse_mesa_telemetry(out_text)
+    telem = parse_mesa_telemetry(out_text, suite=suite)
 
     status = "ok"
     if compile_failed:
@@ -638,8 +932,24 @@ def run_single_case(
     elif not pairs:
         status = "no_gcda"
 
+    ref_matched: bool | None = None
+    if status == "ok" and terminations_ref is not None:
+        ref_matched, ref_reason = check_reference_match(
+            suite,
+            case,
+            out_text,
+            telem,
+            terminations_ref.get((suite, case)),
+        )
+        if not ref_matched:
+            status = "ref_mismatch"
+            error_msg = ref_reason
+
     payload: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": aggregate_gcov.SCHEMA_VERSION,
+        "provenance": provenance,
+        "caches_dir": str(caches_dir.resolve()),
+        "caches_dir_started_empty": caches_dir_started_empty,
         "case_id": case_id,
         "suite": suite,
         "case": case,
@@ -652,15 +962,22 @@ def run_single_case(
         "wall_s": wall_s,
         "peak_rss_mb": round(peak_rss_kb / 1024.0, 2),
         "termination_code": telem["termination_code"],
+        "stage_steps": telem["stage_steps"],
+        "stage_codes": telem["stage_codes"],
         "steps": telem["steps"],
         "retries": telem["retries"],
+        "ref_matched": ref_matched,
         "gcda_count": len(pairs),
         "routines_executed": len(compact_routines),
+        "forum_routines_executed": len(compact_forum),
+        "included_fragments_executed": len(compact_frags),
         "lines_executed": lines_executed,
         "dek_inc_routines_executed": dek_inc_exec,
         "fypp_routines_executed": fypp_exec,
         "zero_routine_includes": compact_zero_inc,
         "routines": compact_routines,
+        "forum_routines": compact_forum,
+        "included_fragments": compact_frags,
         "unresolved_overlay_files": unresolved_overlay_files,
     }
     if error_msg is not None:
@@ -674,7 +991,13 @@ def run_single_case(
     return {
         k: v
         for k, v in payload.items()
-        if k not in ("routines", "zero_routine_includes")
+        if k
+        not in (
+            "routines",
+            "forum_routines",
+            "included_fragments",
+            "zero_routine_includes",
+        )
     }
 
 
@@ -684,6 +1007,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--manifest", type=pathlib.Path, default=DEFAULT_MANIFEST)
     ap.add_argument(
         "--timings-toml", type=pathlib.Path, default=DEFAULT_TIMINGS
+    )
+    ap.add_argument(
+        "--terminations-toml",
+        type=pathlib.Path,
+        default=DEFAULT_TERMINATIONS,
+    )
+    ap.add_argument(
+        "--exceptions-toml", type=pathlib.Path, default=DEFAULT_EXCEPTIONS
     )
     ap.add_argument(
         "--mesa-dir", type=pathlib.Path, default=_env_path("MESA_DIR")
@@ -696,6 +1027,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--parsed-dir", type=pathlib.Path, default=_env_path("GCOV_PARSED")
+    )
+    ap.add_argument(
+        "--caches-dir",
+        type=pathlib.Path,
+        default=_env_path("MESA_CACHES_DIR"),
+        help="Per-sweep MESA_CACHES_DIR outside $MESA_DIR and $GCOV_OVERLAY.",
     )
     ap.add_argument("--suites", default="star,binary,astero")
     ap.add_argument("--cases", nargs="*", default=None)
@@ -713,13 +1050,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--max-rss-gb", type=float, default=0.0)
     ap.add_argument("--overwrite", action="store_true")
-    ap.add_argument("--skip-existing", action="store_true")
+    ap.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help=(
+            "Skip cases with ok + matching-provenance JSONs; "
+            "implicitly overwrites work dirs for non-ok or stale cases."
+        ),
+    )
     ap.add_argument("--parse-only", action="store_true")
     ap.add_argument("--cleanup-work", action="store_true")
     ap.add_argument("--rebuild-catalog", action="store_true")
     ap.add_argument("--out-tsv", type=pathlib.Path, default=None)
     ap.add_argument("--executed-only", action="store_true")
     ap.add_argument("--all-inventory", action="store_true")
+    ap.add_argument("--allow-incomplete", action="store_true")
     ns = ap.parse_args(argv)
 
     if ns.mesa_dir is None:
@@ -730,9 +1075,32 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--work-dir or $GCOV_WORK is required")
     if ns.parsed_dir is None:
         ap.error("--parsed-dir or $GCOV_PARSED is required")
+    if ns.caches_dir is None:
+        ap.error("--caches-dir or $MESA_CACHES_DIR is required")
 
     if not (ns.overlay_dir / ".spyres_gcov_overlay").is_file():
         raise SystemExit(f"ERROR: {ns.overlay_dir} lacks .spyres_gcov_overlay")
+
+    validate_isolated_dir(
+        ns.overlay_dir,
+        "--overlay-dir",
+        [("MESA_DIR", ns.mesa_dir)],
+    )
+    validate_isolated_dir(
+        ns.caches_dir,
+        "--caches-dir",
+        [("MESA_DIR", ns.mesa_dir), ("GCOV_OVERLAY", ns.overlay_dir)],
+    )
+    validate_isolated_dir(
+        ns.work_dir,
+        "--work-dir",
+        [("MESA_DIR", ns.mesa_dir), ("GCOV_OVERLAY", ns.overlay_dir)],
+    )
+    validate_isolated_dir(
+        ns.parsed_dir,
+        "--parsed-dir",
+        [("MESA_DIR", ns.mesa_dir), ("GCOV_OVERLAY", ns.overlay_dir)],
+    )
 
     suites = (
         {"star", "binary", "astero"}
@@ -749,19 +1117,50 @@ def main(argv: list[str] | None = None) -> int:
         ns.order,
         ns.limit,
     )
+    if not ns.parse_only:
+        for spec in targets:
+            validate_case_data_bundles(spec)
 
+    terminations_ref = load_terminations_reference(
+        ns.terminations_toml, ns.exceptions_toml
+    )
     mapper = aggregate_gcov.InventoryMapper(REPO_ROOT)
     gcov_bin = aggregate_gcov.find_gcov_bin()
+    provenance = aggregate_gcov.compute_overlay_provenance(
+        ns.overlay_dir, mapper, verify_sources=True
+    )
+
     catalog_path = ns.parsed_dir / "_overlay_gcno_catalog.json"
     if ns.rebuild_catalog or not catalog_path.is_file():
         print(f"Building overlay .gcno catalog at {catalog_path}...")
         cat_summary = aggregate_gcov.build_overlay_catalog(
-            ns.overlay_dir, catalog_path, mapper, gcov_bin
+            ns.overlay_dir, catalog_path, mapper, gcov_bin, verify_sources=True
         )
         print(
             f"Catalog ready: gcno={cat_summary['gcno_count']} "
-            f"routines={cat_summary['routines_count']}"
+            f"routines={cat_summary['routines_count']} "
+            f"forum={cat_summary['forum_routines_count']} "
+            f"frags={cat_summary['included_fragments_count']}"
         )
+    else:
+        cat_doc = json.loads(catalog_path.read_text(encoding="utf-8"))
+        if cat_doc.get(
+            "schema_version"
+        ) != aggregate_gcov.SCHEMA_VERSION or not (
+            aggregate_gcov._provenance_matches(
+                cat_doc.get("provenance"), provenance
+            )
+        ):
+            raise SystemExit(
+                f"ERROR: catalog {catalog_path} provenance/schema is stale; "
+                "re-run with --rebuild-catalog"
+            )
+
+    ns.caches_dir.mkdir(parents=True, exist_ok=True)
+    caches_started_empty = not any(ns.caches_dir.iterdir())
+    pristine_snapshot = (
+        None if ns.parse_only else snapshot_directory_tree(ns.mesa_dir)
+    )
 
     summaries: list[dict[str, Any]] = []
     for spec in targets:
@@ -770,13 +1169,26 @@ def main(argv: list[str] | None = None) -> int:
         if ns.skip_existing and not ns.overwrite and out_json.is_file():
             try:
                 existing = json.loads(out_json.read_text(encoding="utf-8"))
-                if existing.get("status") == "ok":
+                if (
+                    existing.get("status") == "ok"
+                    and existing.get("schema_version")
+                    == aggregate_gcov.SCHEMA_VERSION
+                    and aggregate_gcov._provenance_matches(
+                        existing.get("provenance"), provenance
+                    )
+                ):
                     print(f"=== Skipping existing ok case {case_id} ===")
                     summaries.append(
                         {
                             k: v
                             for k, v in existing.items()
-                            if k not in ("routines", "zero_routine_includes")
+                            if k
+                            not in (
+                                "routines",
+                                "forum_routines",
+                                "included_fragments",
+                                "zero_routine_includes",
+                            )
                         }
                     )
                     continue
@@ -798,6 +1210,9 @@ def main(argv: list[str] | None = None) -> int:
                 overlay_dir=ns.overlay_dir,
                 work_dir=ns.work_dir,
                 parsed_dir=ns.parsed_dir,
+                caches_dir=ns.caches_dir,
+                caches_dir_started_empty=caches_started_empty,
+                provenance=provenance,
                 mapper=mapper,
                 gcov_bin=gcov_bin,
                 mode=ns.mode,
@@ -807,18 +1222,25 @@ def main(argv: list[str] | None = None) -> int:
                 overwrite=ns.overwrite or ns.skip_existing,
                 parse_only=ns.parse_only,
                 cleanup_work=ns.cleanup_work,
+                terminations_ref=terminations_ref,
+                pristine_snapshot=pristine_snapshot,
             )
         except Exception as exc:
-            if ".gcda leaked" in str(exc):
+            err_str = str(exc)
+            if (
+                ".gcda leaked" in err_str
+                or "Pristine MESA_DIR modified" in err_str
+            ):
                 raise
             res = {
-                "schema_version": 1,
+                "schema_version": aggregate_gcov.SCHEMA_VERSION,
+                "provenance": provenance,
                 "case_id": case_id,
                 "suite": spec.suite,
                 "case": spec.case,
                 "mode": ns.mode,
                 "status": "failed",
-                "error": str(exc),
+                "error": err_str,
             }
             ns.parsed_dir.mkdir(parents=True, exist_ok=True)
             out_json.write_text(
@@ -828,6 +1250,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, sort_keys=True))
         summaries.append(res)
 
+    if pristine_snapshot is not None:
+        verify_tree_unchanged(
+            ns.mesa_dir, pristine_snapshot, "end of coverage sweep"
+        )
+
     if ns.out_tsv is not None:
         agg = aggregate_gcov.aggregate_parsed_cases(
             ns.parsed_dir,
@@ -835,6 +1262,9 @@ def main(argv: list[str] | None = None) -> int:
             ns.out_tsv,
             executed_only=ns.executed_only,
             all_inventory=ns.all_inventory,
+            allow_incomplete=ns.allow_incomplete,
+            overlay_dir=ns.overlay_dir,
+            manifest_path=ns.manifest,
             repo_root=REPO_ROOT,
         )
         print("=== Aggregated TSV summary ===")
