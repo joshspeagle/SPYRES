@@ -73,8 +73,12 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
     // balance at its ZAMS timestep before injecting the stiff 50 s core test.
     star.pack_xh();
     star.save_start_values().expect("save_start_values");
-    // Standalone solve: record `total_internal_energy_old` as the step
-    // driver does (`evolve.f90:427-453`).
+    // Standalone solve: latch `rho_start`, `r_start`
+    // (`star/private/evolve.f90:333`, `star/private/hydro_vars.f90:722,744`)
+    // and record `total_internal_energy_old` (`star/private/evolve.f90:427-453`),
+    // which `save_start_values` omits (`star/private/struct_burn_mix.f90:292-295`).
+    star.aux.rho_start.clone_from(&star.rho);
+    star.aux.r_start.clone_from(&star.r);
     spyres_star::record_start_of_step_energy_integrals(&mut star);
     solve_henyey_step(&mut star, false, true)
         .expect("equilibrate spun-up ZAMS");
@@ -83,6 +87,8 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
     // 1-ULP start-of-step normalization jitter across core cells.
     star.pack_xh();
     star.save_start_values().expect("save_start_values");
+    star.aux.rho_start.clone_from(&star.rho);
+    star.aux.r_start.clone_from(&star.r);
     // Standalone solve: record `total_internal_energy_old` as the step
     // driver does (`evolve.f90:427-453`).
     spyres_star::record_start_of_step_energy_integrals(&mut star);
