@@ -552,5 +552,34 @@ fn test_op_osc_helpers_and_eval_alt_op_smoke() {
     )
     .unwrap();
 
+    let kap_std = crate::op_mono::kap_get_op_mono_with_alt(
+        &data,
+        &crate::KapConfig::default(),
+        1.0,
+        -4.2,
+        5.0,
+        false,
+        &args,
+        false,
+    )
+    .unwrap();
+    let kap_alt = crate::op_mono::kap_get_op_mono_with_alt(
+        &data,
+        &crate::KapConfig::default(),
+        1.0,
+        -4.2,
+        5.0,
+        true,
+        &args,
+        false,
+    )
+    .unwrap();
+    assert!(
+        kap_std.kap.is_finite()
+            && kap_alt.kap.is_finite()
+            && kap_std.ierr == 0
+            && kap_alt.ierr == 0
+    );
+
     let _ = fs::remove_dir_all(&dir);
 }

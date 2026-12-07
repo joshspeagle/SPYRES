@@ -13,7 +13,9 @@ use spyres_utils::sha256::{compute_sha256_file, Sha256Hasher};
 use spyres_utils::{resolve_spyres_cache_dir, resolve_spyres_data_dir};
 
 use crate::loader::KapTables;
-use crate::loader_ascii::{build_full_kap_tables_bytes, parse_f64_str};
+use crate::loader_ascii::{
+    build_full_kap_tables_bytes, fixed_field, parse_kapcn_fixed_f,
+};
 use crate::loader_parse::parse_kap_tables;
 use crate::spline::get_output_string;
 use crate::types::KapError;
@@ -140,11 +142,15 @@ pub fn kap_source_relpaths(kap_dir: &Path) -> Result<Vec<String>, KapError> {
     })?;
     let mut cn_fnames = Vec::new();
     for line in fcn_text.lines().skip(1) {
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.len() < 11 {
+        if line.trim().is_empty() {
             continue;
         }
-        let z = parse_f64_str(toks[0], &fcn_path, "kapCN Z")?;
+        let z = parse_kapcn_fixed_f(
+            fixed_field(line, 0, 7, &fcn_path, "kapCN Z")?,
+            5,
+            &fcn_path,
+            "kapCN Z",
+        )?;
         let fname = kapcn_filename(z);
         if fname.is_empty() {
             return Err(KapError::TableIo(format!(

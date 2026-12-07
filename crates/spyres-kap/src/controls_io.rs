@@ -15,13 +15,19 @@
 use std::fs;
 use std::path::Path;
 
+use crate::eval::{
+    combine_rad_with_conduction_with_hooks, get_kap_results_with_hooks,
+    kap_get_compton_opacity, kap_get_elect_cond_opacity,
+    kap_get_radiative_opacity, kap_get_with_hooks,
+};
 use crate::other_opacity::{
     null_other_compton_opacity, null_other_elect_cond_opacity,
     null_other_radiative_opacity, OtherComptonFn, OtherElectCondFn,
     OtherRadiativeFn,
 };
 use crate::types::{
-    KapCoOption, KapConfig, KapError, KapLowTOption, KapOption,
+    KapCoOption, KapConfig, KapError, KapEvalOutput, KapHooks, KapLowTOption,
+    KapOption,
 };
 
 /// Maximum `kap` handles (`max_kap_handles` in `kap/public/kap_def.f90:397`).
@@ -219,6 +225,400 @@ impl KapHandle {
             log_t_compton_blend_hi: 0.0,
             log_r_compton_blend_lo: 0.0,
         }
+    }
+}
+
+impl KapHooks for KapHandle {
+    fn other_elect_cond_opacity(
+        &self,
+        _cfg: &KapConfig,
+        zbar: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Option<Result<(f64, f64, f64), KapError>> {
+        if !self.use_other_elect_cond_opacity {
+            return None;
+        }
+        let hook = self
+            .other_elect_cond_opacity
+            .unwrap_or(null_other_elect_cond_opacity);
+        let (kap, dlnkap_dln_rho, dlnkap_dln_t, ierr) =
+            hook(self.handle, zbar, log_rho, log_t);
+        Some(if ierr == 0 {
+            Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
+        } else {
+            Err(KapError::NumericalFailure(
+                "other_elect_cond_opacity returned non-zero ierr",
+            ))
+        })
+    }
+
+    fn other_compton_opacity(
+        &self,
+        _cfg: &KapConfig,
+        rho: f64,
+        t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Option<Result<(f64, f64, f64), KapError>> {
+        if !self.use_other_compton_opacity {
+            return None;
+        }
+        let hook = self
+            .other_compton_opacity
+            .unwrap_or(null_other_compton_opacity);
+        let (kap, dlnkap_dln_rho, dlnkap_dln_t, ierr) = hook(
+            self.handle,
+            rho,
+            t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+        );
+        Some(if ierr == 0 {
+            Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
+        } else {
+            Err(KapError::NumericalFailure(
+                "other_compton_opacity returned non-zero ierr",
+            ))
+        })
+    }
+
+    fn other_radiative_opacity(
+        &self,
+        _cfg: &KapConfig,
+        x: f64,
+        z: f64,
+        xc: f64,
+        xn: f64,
+        xo: f64,
+        xne: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Option<Result<(f64, f64, f64, f64, f64, f64), KapError>> {
+        if !self.use_other_radiative_opacity {
+            return None;
+        }
+        let hook = self
+            .other_radiative_opacity
+            .unwrap_or(null_other_radiative_opacity);
+        let (
+            frac_low_t,
+            frac_high_t,
+            frac_type2,
+            kap_rad,
+            dlnkap_dln_rho,
+            dlnkap_dln_t,
+            ierr,
+        ) = hook(self.handle, x, z, xc, xn, xo, xne, log_rho, log_t);
+        Some(if ierr == 0 {
+            Ok((
+                frac_low_t,
+                frac_high_t,
+                frac_type2,
+                kap_rad,
+                dlnkap_dln_rho,
+                dlnkap_dln_t,
+            ))
+        } else {
+            Err(KapError::NumericalFailure(
+                "other_radiative_opacity returned non-zero ierr",
+            ))
+        })
+    }
+}
+
+impl KapHandle {
+    /// Evaluate total opacity via this handle (`Get_kap_Results`,
+    /// `kap/private/kap_eval.f90:57-240`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if table or `other_*` hook evaluation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_kap_results(
+        &self,
+        zbar: f64,
+        x: f64,
+        z: f64,
+        xc: f64,
+        xn: f64,
+        xo: f64,
+        xne: f64,
+        log_rho: f64,
+        log_t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Result<KapEvalOutput, KapError> {
+        get_kap_results_with_hooks(
+            &self.cfg,
+            zbar,
+            x,
+            z,
+            xc,
+            xn,
+            xo,
+            xne,
+            log_rho,
+            log_t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+            Some(self),
+        )
+    }
+
+    /// Evaluate total opacity from a composition vector via this handle
+    /// (`kap_get`, `kap/public/kap_lib.f90:161-235`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if `chem_id.len() != xa.len()` or table/hook
+    /// evaluation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get(
+        &self,
+        chem_id: &[usize],
+        xa: &[f64],
+        log_rho: f64,
+        log_t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Result<KapEvalOutput, KapError> {
+        kap_get_with_hooks(
+            &self.cfg,
+            chem_id,
+            xa,
+            log_rho,
+            log_t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+            Some(self),
+        )
+    }
+
+    /// Combine radiative and electron-conduction opacity via this handle
+    /// (`combine_rad_with_conduction`, `kap/private/kap_eval.f90:691-766`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if conduction evaluation or hook fails.
+    pub fn combine_rad_with_conduction(
+        &self,
+        log_rho: f64,
+        log_t: f64,
+        zbar: f64,
+        kap_rad: f64,
+        dlnkap_rad_dln_rho: f64,
+        dlnkap_rad_dln_t: f64,
+    ) -> Result<(f64, f64, f64), KapError> {
+        combine_rad_with_conduction_with_hooks(
+            &self.cfg,
+            log_rho,
+            log_t,
+            zbar,
+            kap_rad,
+            dlnkap_rad_dln_rho,
+            dlnkap_rad_dln_t,
+            Some(self),
+        )
+    }
+
+    /// Evaluate blended radiative opacity without Compton/conduction
+    /// (`kap_get_radiative_opacity`, `kap/public/kap_lib.f90:306-342`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if radiative table evaluation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get_radiative_opacity(
+        &self,
+        x: f64,
+        z: f64,
+        xc: f64,
+        xn: f64,
+        xo: f64,
+        xne: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
+        kap_get_radiative_opacity(
+            &self.cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
+        )
+    }
+
+    /// Evaluate electron conduction opacity (`kap_get_elect_cond_opacity`,
+    /// `kap/public/kap_lib.f90:238-267`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if conduction evaluation fails.
+    pub fn kap_get_elect_cond_opacity(
+        &self,
+        zbar: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<(f64, f64, f64), KapError> {
+        kap_get_elect_cond_opacity(&self.cfg, zbar, log_rho, log_t)
+    }
+
+    /// Evaluate Compton scattering opacity (`kap_get_compton_opacity`,
+    /// `kap/public/kap_lib.f90:270-303`).
+    ///
+    /// # Errors
+    /// Built-in Compton scattering is infallible and returns `Ok(...)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get_compton_opacity(
+        &self,
+        rho: f64,
+        t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Result<(f64, f64, f64), KapError> {
+        kap_get_compton_opacity(
+            &self.cfg,
+            rho,
+            t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+        )
+    }
+}
+
+impl KapDefState {
+    fn checked_handle(&self, handle: usize) -> Result<&KapHandle, KapError> {
+        if !self.kap_is_initialized {
+            return Err(KapError::InvalidOption(
+                "kap_is_initialized is false".to_string(),
+            ));
+        }
+        handle_slot(self, handle)
+    }
+
+    /// Evaluate total opacity via handle (`kap_get`, `kap/public/kap_lib.f90:161-235`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if uninitialized, `handle` is invalid, or evaluation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get(
+        &self,
+        handle: usize,
+        chem_id: &[usize],
+        xa: &[f64],
+        log_rho: f64,
+        log_t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Result<KapEvalOutput, KapError> {
+        self.checked_handle(handle)?.kap_get(
+            chem_id,
+            xa,
+            log_rho,
+            log_t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+        )
+    }
+
+    /// Evaluate electron conduction opacity via handle
+    /// (`kap_get_elect_cond_opacity`, `kap/public/kap_lib.f90:238-267`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if uninitialized, `handle` is invalid, or evaluation fails.
+    pub fn kap_get_elect_cond_opacity(
+        &self,
+        handle: usize,
+        zbar: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<(f64, f64, f64), KapError> {
+        self.checked_handle(handle)?
+            .kap_get_elect_cond_opacity(zbar, log_rho, log_t)
+    }
+
+    /// Evaluate Compton scattering opacity via handle
+    /// (`kap_get_compton_opacity`, `kap/public/kap_lib.f90:270-303`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if uninitialized or `handle` is invalid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get_compton_opacity(
+        &self,
+        handle: usize,
+        rho: f64,
+        t: f64,
+        lnfree_e: f64,
+        d_lnfree_e_dln_rho: f64,
+        d_lnfree_e_dln_t: f64,
+        eta: f64,
+        d_eta_dln_rho: f64,
+        d_eta_dln_t: f64,
+    ) -> Result<(f64, f64, f64), KapError> {
+        self.checked_handle(handle)?.kap_get_compton_opacity(
+            rho,
+            t,
+            lnfree_e,
+            d_lnfree_e_dln_rho,
+            d_lnfree_e_dln_t,
+            eta,
+            d_eta_dln_rho,
+            d_eta_dln_t,
+        )
+    }
+
+    /// Evaluate radiative opacity via handle
+    /// (`kap_get_radiative_opacity`, `kap/public/kap_lib.f90:306-342`).
+    ///
+    /// # Errors
+    /// Returns [`KapError`] if uninitialized, `handle` is invalid, or evaluation fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn kap_get_radiative_opacity(
+        &self,
+        handle: usize,
+        x: f64,
+        z: f64,
+        xc: f64,
+        xn: f64,
+        xo: f64,
+        xne: f64,
+        log_rho: f64,
+        log_t: f64,
+    ) -> Result<(f64, f64, f64, f64, f64, f64), KapError> {
+        self.checked_handle(handle)?
+            .kap_get_radiative_opacity(x, z, xc, xn, xo, xne, log_rho, log_t)
     }
 }
 
@@ -639,6 +1039,79 @@ pub fn kap_set_control_namelist(
     set_kap_controls(state, handle, name, val)
 }
 
+/// Port of `set_default_controls` (`kap/private/kap_ctrls_io.f90:222-224`,
+/// `kap/defaults/kap.defaults`).
+#[must_use]
+pub fn set_default_controls() -> KapNamelist {
+    KapNamelist::default()
+}
+
+/// Validate `kap_Type2_full_{off,on}_{X,dZ}` ordering and bounds
+/// (`kap/private/kap_ctrls_io.f90:242-261`).
+///
+/// # Errors
+/// Returns [`KapError::InvalidOption`] matching upstream's bounds checks.
+pub fn validate_kap_type2_bounds(
+    kap_type2_full_off_x: f64,
+    kap_type2_full_on_x: f64,
+    kap_type2_full_off_dz: f64,
+    kap_type2_full_on_dz: f64,
+) -> Result<(), KapError> {
+    validate_kap_type2_bounds_inner(
+        kap_type2_full_off_x,
+        kap_type2_full_on_x,
+        kap_type2_full_off_dz,
+        kap_type2_full_on_dz,
+        false,
+    )
+}
+
+fn validate_kap_type2_bounds_inner(
+    kap_type2_full_off_x: f64,
+    kap_type2_full_on_x: f64,
+    kap_type2_full_off_dz: f64,
+    kap_type2_full_on_dz: f64,
+    emit_stdout: bool,
+) -> Result<(), KapError> {
+    if kap_type2_full_off_x > 0.71 {
+        if emit_stdout {
+            println!(" kap_Type2_full_off_X must be smaller than 0.71");
+        }
+        return Err(KapError::InvalidOption(format!(
+            "'&kap::kap_type2_full_off_x' ({kap_type2_full_off_x}) must be <= 0.71"
+        )));
+    }
+    if kap_type2_full_on_x > 0.71 {
+        if emit_stdout {
+            println!(" kap_Type2_full_on_X must be smaller than 0.71");
+        }
+        return Err(KapError::InvalidOption(format!(
+            "'&kap::kap_type2_full_on_x' ({kap_type2_full_on_x}) must be <= 0.71"
+        )));
+    }
+    if kap_type2_full_off_x < kap_type2_full_on_x {
+        if emit_stdout {
+            println!(
+                " kap_Type2_full_off_X has to be bigger than kap_Type2_full_on_X"
+            );
+        }
+        return Err(KapError::InvalidOption(format!(
+            "'&kap::kap_type2_full_off_x' ({kap_type2_full_off_x}) must be >= '&kap::kap_type2_full_on_x' ({kap_type2_full_on_x})"
+        )));
+    }
+    if kap_type2_full_off_dz > kap_type2_full_on_dz {
+        if emit_stdout {
+            println!(
+                " kap_Type2_full_off_dZ has to be smaller than kap_Type2_full_on_dZ"
+            );
+        }
+        return Err(KapError::InvalidOption(format!(
+            "'&kap::kap_type2_full_off_dz' ({kap_type2_full_off_dz}) must be <= '&kap::kap_type2_full_on_dz' ({kap_type2_full_on_dz})"
+        )));
+    }
+    Ok(())
+}
+
 /// Port of `read_namelist` (`kap/private/kap_ctrls_io.f90:136-147`).
 pub fn read_namelist(
     state: &mut KapDefState,
@@ -646,7 +1119,7 @@ pub fn read_namelist(
     inlist: &str,
 ) -> Result<(), KapError> {
     let _ = handle_slot(state, handle)?;
-    let mut nml = KapNamelist::default();
+    let mut nml = set_default_controls();
     read_controls_file(state, handle, &mut nml, inlist, 1)
 }
 
@@ -655,34 +1128,13 @@ fn store_controls(
     handle: usize,
     nml: &KapNamelist,
 ) -> Result<(), KapError> {
-    if nml.kap_type2_full_off_x > 0.71 {
-        println!(" kap_Type2_full_off_X must be smaller than 0.71");
-        return Err(KapError::InvalidOption(
-            "kap_Type2_full_off_X must be smaller than 0.71".to_string(),
-        ));
-    }
-    if nml.kap_type2_full_on_x > 0.71 {
-        println!(" kap_Type2_full_on_X must be smaller than 0.71");
-        return Err(KapError::InvalidOption(
-            "kap_Type2_full_on_X must be smaller than 0.71".to_string(),
-        ));
-    }
-    if nml.kap_type2_full_off_x < nml.kap_type2_full_on_x {
-        println!(
-            " kap_Type2_full_off_X has to be bigger than kap_Type2_full_on_X"
-        );
-        return Err(KapError::InvalidOption(
-            "kap_Type2_full_off_X < kap_Type2_full_on_X".to_string(),
-        ));
-    }
-    if nml.kap_type2_full_off_dz > nml.kap_type2_full_on_dz {
-        println!(
-            " kap_Type2_full_off_dZ has to be smaller than kap_Type2_full_on_dZ"
-        );
-        return Err(KapError::InvalidOption(
-            "kap_Type2_full_off_dZ > kap_Type2_full_on_dZ".to_string(),
-        ));
-    }
+    validate_kap_type2_bounds_inner(
+        nml.kap_type2_full_off_x,
+        nml.kap_type2_full_on_x,
+        nml.kap_type2_full_off_dz,
+        nml.kap_type2_full_on_dz,
+        true,
+    )?;
 
     let kap_opt = if let Some(idx) = state
         .kap_option_str

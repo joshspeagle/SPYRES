@@ -134,24 +134,51 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
     assert!(slice_vals[1].is_nan());
     assert_eq!(slice_vals[2], f32::INFINITY);
 
-    // `check_grid_uniform` accepts IEEE `NaN`/`Inf` axes matching `bicub_db.f:3086-3093`,
-    // while `locate_log` rejects non-finite axes/bounds at evaluation (`#43`, `#1242`).
+    // `check_grid_uniform` accepts IEEE `NaN`/`Inf` axes matching `bicub_db.f:3086-3093`;
+    // `locate_log` (`kap_eval_support.f90:51-52`, `#1266`) accepts `log_min_in = -Inf` /
+    // `log_max_in = +Inf` and endpoint `NaN` when `maxsd`/`minsd` clamps to finite bounds,
+    // while guarding `int(NaN)` index derivation (`#169`, `#1242`) and `is_bad(log0/log1)` (`:125`).
     let nan_axis = [-8.0_f64, f64::NAN, -6.0, -5.0];
     let (c_axis_nan, _, _) =
         fit_bicubic_not_a_knot(&nan_axis, &[-3.0, -2.0, -1.0, 0.0], &[1.0; 16])
             .expect("fit_bicubic accepts NaN axis matching splinck_db");
     assert!(c_axis_nan[0][1].is_nan());
-    assert!(matches!(
+    assert_eq!(
         crate::spline::locate_log(
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            true,
+            &[-8.0, -7.0, -6.0, -5.0],
+            -6.5,
+            true,
+        )
+        .expect("locate_log -Inf/+Inf ili=true (#1266)"),
+        (1, -6.5, -7.0, -6.0)
+    );
+    assert_eq!(
+        crate::spline::locate_log_r(
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            false,
+            &[-8.0, -7.0, -6.0, -5.0],
+            -6.5,
+            true,
+        )
+        .expect("locate_log_r -Inf/+Inf ili=false (#1266)"),
+        (1, -6.5, -7.0, -6.0)
+    );
+    assert_eq!(
+        crate::spline::locate_log_t(
             -8.0,
             -5.0,
             true,
             &[f64::NAN, -7.0, -6.0, -5.0],
             -6.5,
-            true
-        ),
-        Err(KapError::OutOfBounds(_))
-    ));
+            true,
+        )
+        .expect("locate_log_t nan first endpoint clamped via maxsd"),
+        (1, -6.5, -7.0, -6.0)
+    );
     assert!(matches!(
         crate::spline::locate_log(
             f64::NAN,
@@ -174,16 +201,21 @@ fn test_kap_ascii_and_aesopus_f32_non_finite_rules() {
         ),
         Err(KapError::OutOfBounds(_))
     ));
-    assert!(matches!(
+    assert_eq!(
         crate::spline::locate_log(
             -8.0,
             -5.0,
             true,
             &[-8.0, -7.0, -6.0, f64::NAN],
             -6.5,
-            true
-        ),
-        Err(KapError::OutOfBounds(_))
+            true,
+        )
+        .expect("locate_log nan last endpoint clamped via minsd"),
+        (1, -6.5, -7.0, -6.0)
+    );
+    assert!(matches!(
+        crate::spline::locate_log(-8.0, -5.0, true, &nan_axis, -6.5, true,),
+        Err(KapError::NumericalFailure(_))
     ));
     assert!(matches!(
         crate::spline::locate_log(

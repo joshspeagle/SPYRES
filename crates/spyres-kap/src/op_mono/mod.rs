@@ -27,8 +27,8 @@ pub mod op_osc;
 pub mod radacc;
 
 pub use hu::{
-    get_op_mono_args, kap_get_op_mono, op_mono_get_kap, HuKap, OpMonoArgs,
-    OpMonoGetKap,
+    get_op_mono_args, kap_get_op_mono, kap_get_op_mono_with_alt,
+    op_mono_get_kap, HuKap, OpMonoArgs, OpMonoGetKap,
 };
 pub use master_grid::{
     call_load_op_master, load_master_grid, loaded_master_grid, MasterGrid, NEL,

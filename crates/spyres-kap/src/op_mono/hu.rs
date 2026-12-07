@@ -255,29 +255,33 @@ pub struct HuKap {
     pub ierr: i32,
 }
 
-/// `kap_get_op_mono` with `use_op_mono_alt_get_kap = .false.`
-/// (`kap/public/kap_lib.f90:345-412`): [`op_mono_get_kap`], then
-/// `kap_rad = exp10(g1)` combined with electron conduction.
-///
-/// `Rho = exp10(logRho)` and `T = exp10(logT)` (`:389-390`) are computed
-/// upstream and never used; they are not computed here. The
-/// `kap_is_initialized` test (`:382-385`) is not mirrored (see
-/// [`get_op_mono_args`]).
+/// Dispatch `kap_get_op_mono` (`kap/public/kap_lib.f90:345-412`), selecting
+/// [`super::op_osc::op_mono_alt_get_kap`] when `use_op_mono_alt_get_kap` is
+/// true or [`op_mono_get_kap`] otherwise, then combining `kap_rad = exp10(g1)`
+/// with electron conduction (`#286`).
 ///
 /// # Errors
-/// As [`op_mono_get_kap`]; and [`OpMonoError::Ierr`] with `-1` when the
-/// electron conduction fails (`kap/private/kap_eval.f90:731-735`).
+/// As [`op_mono_get_kap`] / [`super::op_osc::op_mono_alt_get_kap`], and
+/// [`OpMonoError::Ierr`] with `-1` when electron conduction fails
+/// (`kap/private/kap_eval.f90:731-735`).
 #[allow(clippy::too_many_arguments)]
-pub fn kap_get_op_mono(
+pub fn kap_get_op_mono_with_alt(
     data: &Op4Stars,
     cfg: &crate::KapConfig,
     zbar: f64,
     log_rho: f64,
     log_t: f64,
+    use_op_mono_alt_get_kap: bool,
     args: &OpMonoArgs,
     screening: bool,
 ) -> Result<HuKap, OpMonoError> {
-    let r = op_mono_get_kap(data, args, log_t, log_rho, screening)?;
+    let r = if use_op_mono_alt_get_kap {
+        super::op_osc::op_mono_alt_get_kap(
+            data, true, args, log_t, log_rho, screening,
+        )?
+    } else {
+        op_mono_get_kap(data, args, log_t, log_rho, screening)?
+    };
     let kap_rad = exp10(r.g1);
     let (kap, dlnkap_dlnrho, dlnkap_dlnt, ierr) = super::combine_with_ierr(
         cfg, log_rho, log_t, zbar, kap_rad, r.gy1, r.gx1,
@@ -288,6 +292,32 @@ pub fn kap_get_op_mono(
         dlnkap_dlnt,
         ierr,
     })
+}
+
+/// `kap_get_op_mono` with `use_op_mono_alt_get_kap = .false.`
+/// (`kap/public/kap_lib.f90:345-412`): [`op_mono_get_kap`], then
+/// `kap_rad = exp10(g1)` combined with electron conduction.
+///
+/// `Rho = exp10(logRho)` and `T = exp10(logT)` (`:389-390`) are computed
+/// upstream and never used; they are not computed here. The
+/// `kap_is_initialized` test (`:382-385`) is not mirrored (see
+/// [`get_op_mono_args`]).
+///
+/// # Errors
+/// As [`kap_get_op_mono_with_alt`].
+#[allow(clippy::too_many_arguments)]
+pub fn kap_get_op_mono(
+    data: &Op4Stars,
+    cfg: &crate::KapConfig,
+    zbar: f64,
+    log_rho: f64,
+    log_t: f64,
+    args: &OpMonoArgs,
+    screening: bool,
+) -> Result<HuKap, OpMonoError> {
+    kap_get_op_mono_with_alt(
+        data, cfg, zbar, log_rho, log_t, false, args, screening,
+    )
 }
 
 /// `op_mono_get_kap` (`kap/public/kap_lib.f90:533-562`) → `eval_op_ev`

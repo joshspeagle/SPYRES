@@ -323,25 +323,109 @@ fn read_aesopus_section_bytes(
     Ok(bytes)
 }
 
-fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
+pub(crate) fn fixed_field<'a>(
+    line: &'a str,
+    start: usize,
+    width: usize,
+    path: &Path,
+    label: &str,
+) -> Result<&'a str, KapError> {
+    let bytes = line.as_bytes();
+    if start >= bytes.len() {
+        return Ok("");
+    }
+    let end = (start + width).min(bytes.len());
+    std::str::from_utf8(&bytes[start..end]).map_err(|e| {
+        KapError::TableIo(format!(
+            "invalid UTF-8 reading {label} in {}: {e}",
+            path.display()
+        ))
+    })
+}
+
+/// Parse a Fortran fixed-width `Fw.d` floating-point field (`kapcn.f90:100,199-202`, `#1234`).
+///
+/// Mirrors Fortran formatted float reads (`BLANK='NULL'`, explicit `.` suppresses `10^-d` scaling).
+pub(crate) fn parse_kapcn_fixed_f(
+    field: &str,
+    decimals: usize,
+    path: &Path,
+    label: &str,
+) -> Result<f64, KapError> {
+    let trimmed = field.trim();
+    if trimmed.is_empty() {
+        return Ok(0.0);
+    }
+    let exp_pos = trimmed.find(['e', 'E', 'd', 'D']);
+    let (mant, exp_part) = match exp_pos {
+        Some(pos) => (&trimmed[..pos], &trimmed[pos..]),
+        None => (trimmed, ""),
+    };
+    if mant.contains('.') || decimals == 0 {
+        return parse_f64_str(trimmed, path, label);
+    }
+    let (sign, digits) = if let Some(rest) = mant.strip_prefix(['+', '-']) {
+        (&mant[..1], rest)
+    } else {
+        ("", mant)
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return parse_f64_str(trimmed, path, label);
+    }
+    let mut normalized = String::with_capacity(trimmed.len() + 2);
+    normalized.push_str(sign);
+    if digits.len() <= decimals {
+        normalized.push_str("0.");
+        for _ in 0..(decimals - digits.len()) {
+            normalized.push('0');
+        }
+        normalized.push_str(digits);
+    } else {
+        let split = digits.len() - decimals;
+        normalized.push_str(&digits[..split]);
+        normalized.push('.');
+        normalized.push_str(&digits[split..]);
+    }
+    normalized.push_str(exp_part);
+    parse_f64_str(&normalized, path, label)
+}
+
+pub(crate) fn build_kapcn_section_bytes(
+    kap_dir: &Path,
+) -> Result<Vec<u8>, KapError> {
     let fcn_path = kap_dir.join("kR_Z_fCN.data");
     let fcn_text = fs::read_to_string(&fcn_path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", fcn_path.display()))
     })?;
     let mut rows: Vec<(f64, [f64; 7], [f64; 3])> = Vec::new();
     for line in fcn_text.lines().skip(1) {
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.len() < 11 {
+        if line.trim().is_empty() {
             continue;
         }
-        let z = parse_f64_str(toks[0], &fcn_path, "kapCN Z")?;
+        // `kap/private/kapcn.f90:100`: `read(io,'(f7.5,11f9.1)') kapCN_Z(i), kapCN_fC(:,i), kapCN_fN(:,i)`
+        let z = parse_kapcn_fixed_f(
+            fixed_field(line, 0, 7, &fcn_path, "kapCN Z")?,
+            5,
+            &fcn_path,
+            "kapCN Z",
+        )?;
         let mut fcs = [0.0; 7];
-        for i in 0..7 {
-            fcs[i] = parse_f64_str(toks[1 + i], &fcn_path, "kapCN fC")?;
+        for (i, slot) in fcs.iter_mut().enumerate() {
+            *slot = parse_kapcn_fixed_f(
+                fixed_field(line, 7 + i * 9, 9, &fcn_path, "kapCN fC")?,
+                1,
+                &fcn_path,
+                "kapCN fC",
+            )?;
         }
         let mut fns = [0.0; 3];
-        for i in 0..3 {
-            fns[i] = parse_f64_str(toks[8 + i], &fcn_path, "kapCN fN")?;
+        for (i, slot) in fns.iter_mut().enumerate() {
+            *slot = parse_kapcn_fixed_f(
+                fixed_field(line, 7 + (7 + i) * 9, 9, &fcn_path, "kapCN fN")?,
+                1,
+                &fcn_path,
+                "kapCN fN",
+            )?;
         }
         rows.push((z, fcs, fns));
     }
@@ -371,9 +455,20 @@ fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
             let trimmed = lines[idx].trim_start();
             if trimmed.starts_with("log T") {
                 if log_rs.is_empty() {
-                    for tok in trimmed.split_whitespace().skip(2) {
-                        log_rs.push(parse_f64_str(
-                            tok,
+                    // `kap/private/kapcn.f90:199`: `read(io,'(5x,17f7.3)') logR`
+                    let n_cols = lines[idx].len().saturating_sub(5).div_ceil(7);
+                    let n_lr = n_cols.min(17);
+                    for c in 0..n_lr {
+                        let raw = fixed_field(
+                            lines[idx],
+                            5 + c * 7,
+                            7,
+                            &cn_path,
+                            "kapCN logR",
+                        )?;
+                        log_rs.push(parse_kapcn_fixed_f(
+                            raw,
+                            3,
                             &cn_path,
                             "kapCN logR",
                         )?);
@@ -389,15 +484,24 @@ fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                 let mut grid = Vec::with_capacity(num_lr * 18);
                 let mut lts = Vec::with_capacity(18);
                 for j in 0..18 {
-                    let mut toks = lines[idx + 1 + j].split_whitespace();
-                    lts.push(parse_f64_tok_raw(
-                        &mut toks,
+                    // `kap/private/kapcn.f90:201`: `read(io,'(f5.3,17f7.3)') logT(j), table(:,j)`
+                    let row_line = lines[idx + 1 + j];
+                    lts.push(parse_kapcn_fixed_f(
+                        fixed_field(row_line, 0, 5, &cn_path, "kapCN logT")?,
+                        3,
                         &cn_path,
                         "kapCN logT",
                     )?);
-                    for _ in 0..num_lr {
-                        let v = parse_f64_tok_raw(
-                            &mut toks,
+                    for c in 0..num_lr {
+                        let v = parse_kapcn_fixed_f(
+                            fixed_field(
+                                row_line,
+                                5 + c * 7,
+                                7,
+                                &cn_path,
+                                "kapCN log_kap",
+                            )?,
+                            3,
                             &cn_path,
                             "kapCN log_kap",
                         )?;
