@@ -7,8 +7,8 @@
 //! (`trapezoidal_integration`), geometric flux dilution (`dilute_flux`),
 //! piecewise-linear filter resampling (`linear_interpolate`,
 //! `interpolate_array`), and grid cell/radius helpers (`find_interval`,
-//! `find_bracket_index`, `find_nearest_point`, `compute_interp_radius`) for
-//! both `f64` and forward-mode `DualOrder1<N>` scalars.
+//! `find_bracket_index`, `find_nearest_point`, `compute_interp_radius_lookup`)
+//! for both `f64` and forward-mode `DualOrder1<N>` scalars.
 
 use std::path::{Path, PathBuf};
 
@@ -583,52 +583,12 @@ pub fn find_nearest_point(
 }
 
 /// Computes the normalized Euclidean distance from `(teff, log_g, metallicity)`
-/// to the nearest grid point in `(t_grid, g_grid, m_grid)`
-/// (`bolometric.f90:compute_interp_radius`).
-#[must_use]
-pub fn compute_interp_radius(
-    teff: f64,
-    log_g: f64,
-    metallicity: f64,
-    t_grid: &[f64],
-    g_grid: &[f64],
-    m_grid: &[f64],
-) -> f64 {
-    if t_grid.is_empty() || g_grid.is_empty() || m_grid.is_empty() {
-        return f64::MAX;
-    }
-    let axis_dist_sq = |grid: &[f64], val: f64| -> f64 {
-        if is_dummy_axis(grid) {
-            return 0.0;
-        }
-        let (min_v, max_v) = nan_skipping_min_max(grid);
-        let range = mesa_max(max_v - min_v, 1.0e-12);
-        let norm_val = (val - min_v) / range;
-        let nearest = grid[nearest_1d_idx(grid, val)];
-        let grid_val = (nearest - min_v) / range;
-        let d = norm_val - grid_val;
-        d * d
-    };
-    let d = (axis_dist_sq(t_grid, teff)
-        + axis_dist_sq(g_grid, log_g)
-        + axis_dist_sq(m_grid, metallicity))
-    .sqrt();
-    if d < f64::MAX {
-        d
-    } else {
-        f64::MAX
-    }
-}
-
-/// Computes the normalized Euclidean distance from `(teff, log_g, metallicity)`
 /// to the nearest populated row in `(lu_teff, lu_logg, lu_meta)`
 /// (`colors/private/bolometric.f90:111-189`).
 ///
-/// Unlike [`compute_interp_radius`], which assumes a dense Cartesian product
-/// of three independent 1D grids, this evaluates the joint row-wise minimum
-/// across `lookup_table.csv` rows so incomplete grids (such as `Kurucz2003all`
-/// missing high-$T_{\mathrm{eff}}$ low-$\log g$ corners) never report a zero
-/// radius to unpopulated grid combinations.
+/// Evaluates the joint row-wise minimum across `lookup_table.csv` rows so
+/// incomplete grids (such as `Kurucz2003all` missing high-$T_{\mathrm{eff}}$
+/// low-$\log g$ corners) match upstream `compute_interp_radius`.
 ///
 /// Returns `Ok(f64::MAX)` when all three lookup arrays are empty (`n == 0`).
 ///

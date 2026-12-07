@@ -19,7 +19,7 @@
 //!   `simpson_integration_fn`) and trapezoidal (`trapezoidal_integration`)
 //!   quadrature, geometric dilution (`dilute_flux`), piecewise-linear filter
 //!   resampling (`interpolate_array`), and grid search (`find_interval`,
-//!   `compute_interp_radius`).
+//!   `compute_interp_radius_lookup`).
 //! - [`sed_cube`]: Preloaded 4D `Kurucz2003all` atmosphere SED lookup cube
 //!   $(T_{\mathrm{eff}}, \log g, [\mathrm{M/H}], \lambda)$ and lazy singleton
 //!   [`builtin_sed_cube`].
@@ -92,12 +92,12 @@ pub use types::{
     PARALLEL_ZONE_THRESHOLD, Z_OVER_X_REF_GS98,
 };
 pub use utils::{
-    basename, compute_interp_radius, compute_interp_radius_lookup, dilute_flux,
-    find_bracket_index, find_containing_cell, find_interval,
-    find_nearest_point, interp_linear_internal, interpolate_array,
-    is_dummy_axis, linear_interpolate, mesa_max, mesa_min, remove_dat,
-    resolve_path, simpson_integration, simpson_integration_fn,
-    trapezoidal_integration, MESA_X86_RUNTIME_NAN,
+    basename, compute_interp_radius_lookup, dilute_flux, find_bracket_index,
+    find_containing_cell, find_interval, find_nearest_point,
+    interp_linear_internal, interpolate_array, is_dummy_axis,
+    linear_interpolate, mesa_max, mesa_min, remove_dat, resolve_path,
+    simpson_integration, simpson_integration_fn, trapezoidal_integration,
+    MESA_X86_RUNTIME_NAN,
 };
 
 #[cfg(test)]

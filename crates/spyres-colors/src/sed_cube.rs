@@ -620,8 +620,10 @@ pub fn builtin_sed_cube_arc() -> Arc<SedCube> {
 }
 
 /// Extracts the Cartesian `(teff, logg, meta)` coordinates whose SED slot has
-/// at least one non-zero flux entry (or falls back to the full Cartesian grid
-/// if every slot is zero), matching sparse atmosphere lookup tables.
+/// at least one non-zero flux entry, matching sparse atmosphere lookup tables
+/// (`bolometric.f90:111-189`). When all slots are zero, returns empty lookup
+/// vectors (`n = 0`), yielding `f64::MAX` (`huge`) from
+/// [`crate::compute_interp_radius_lookup`].
 pub(crate) fn populated_lookup_points(
     teff_grid: &[f64],
     logg_grid: &[f64],
@@ -641,17 +643,6 @@ pub(crate) fn populated_lookup_points(
                 let slot = slot_map[(it * ng + ig) * nm + im];
                 let start = slot * nlam;
                 if sed_table[start..start + nlam].iter().any(|&f| f != 0.0) {
-                    lu_t.push(t);
-                    lu_g.push(g);
-                    lu_m.push(m);
-                }
-            }
-        }
-    }
-    if lu_t.is_empty() {
-        for &t in teff_grid {
-            for &g in logg_grid {
-                for &m in meta_grid {
                     lu_t.push(t);
                     lu_g.push(g);
                     lu_m.push(m);

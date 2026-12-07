@@ -14,7 +14,7 @@ notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_
 [files.routine_map]
 "calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
 "calculate_bolometric_phot" = "crates/spyres-colors/src/photometry.rs::calculate_bolometric_phot+calculate_bolometric_phot_mut"
-"compute_interp_radius" = "crates/spyres-colors/src/utils.rs::compute_interp_radius+compute_interp_radius_lookup"
+"compute_interp_radius" = "crates/spyres-colors/src/utils.rs::compute_interp_radius_lookup"
 "flux_to_magnitude" = "crates/spyres-colors/src/photometry.rs::flux_to_magnitude"
 
 [[files]]

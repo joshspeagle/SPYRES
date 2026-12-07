@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spyres_colors::{
     builtin_sed_cube, calculate_bolometric_phot, calculate_synthetic,
-    compute_ab_zero_point, compute_interp_radius, compute_interp_radius_lookup,
-    compute_st_zero_point, compute_vega_zero_point, ColorsContext, ColorsError,
-    ColorsLoadConfig, MagSystem, SedCube, SedInterpMethod, COLOR_COLUMN_NAMES,
-    D_10PC_CM, NUM_COLORS_OUT, Z_OVER_X_REF_GS98,
+    compute_ab_zero_point, compute_interp_radius_lookup, compute_st_zero_point,
+    compute_vega_zero_point, ColorsContext, ColorsError, ColorsLoadConfig,
+    MagSystem, SedCube, SedInterpMethod, COLOR_COLUMN_NAMES, D_10PC_CM,
+    NUM_COLORS_OUT, Z_OVER_X_REF_GS98,
 };
 use spyres_const::{BOLTZ_SIGMA, RSUN};
 use spyres_math::{
@@ -594,19 +594,6 @@ fn test_lookup_interp_radius_on_incomplete_kurucz2003all_grid() {
 
     in_strict(|| {
         for &(teff, logg) in &[(20000.0, 2.0), (15000.0, 1.5)] {
-            // Cartesian `compute_interp_radius` reports `0.0` at unpopulated
-            // corner combinations; `ColorsContext` must report the true lookup
-            // radius matching `bolometric.f90:111-189`.
-            let cart_rad = compute_interp_radius(
-                teff,
-                logg,
-                0.0,
-                &ctx.cube.teff_grid,
-                &ctx.cube.logg_grid,
-                &ctx.cube.meta_grid,
-            );
-            assert_eq!(cart_rad.to_bits(), 0.0_f64.to_bits());
-
             let out = ctx
                 .eval_and_maybe_write_csv(
                     teff,
@@ -721,6 +708,41 @@ fn test_lookup_interp_radius_on_incomplete_kurucz2003all_grid() {
     )
     .expect_err("mismatched lookup arrays must error");
     assert!(matches!(err, ColorsError::InvalidArrayLength { .. }));
+}
+
+/// Verifies an all-zero indexed [`SedCube`] yields empty lookup coordinates
+/// (`n = 0`) and returns `f64::MAX` (`huge`) for `Interp_rad` without any
+/// Cartesian grid fallback (`colors/private/bolometric.f90:111-189`).
+#[test]
+fn test_all_zero_sed_cube_yields_empty_lookup_and_max_interp_rad() {
+    let cube = SedCube::from_indexed(
+        vec![4000.0, 5000.0],
+        vec![3.0, 4.0],
+        vec![-0.5, 0.0],
+        vec![1000.0, 50000.0],
+        vec![0; 8],
+        vec![0.0, 0.0],
+    )
+    .expect("all-zero indexed cube should construct cleanly");
+
+    assert_eq!(cube.lu_teff, [] as [f64; 0]);
+    assert_eq!(cube.lu_logg, [] as [f64; 0]);
+    assert_eq!(cube.lu_meta, [] as [f64; 0]);
+
+    let out = cube
+        .eval_colors(
+            4500.0,
+            3.5,
+            -0.25,
+            RSUN,
+            D_10PC_CM,
+            MagSystem::Vega,
+            SedInterpMethod::Linear,
+        )
+        .expect(
+            "eval_colors with empty lookup grid should return huge sentinel",
+        );
+    assert_eq!(out[2].to_bits(), f64::MAX.to_bits());
 }
 
 /// Verifies on-disk incomplete atmosphere `build_grid_to_lu_map` nearest-row
