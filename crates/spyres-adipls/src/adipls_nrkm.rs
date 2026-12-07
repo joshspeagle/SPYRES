@@ -150,8 +150,10 @@ pub struct NrkmDims {
     pub id: usize,
 }
 
+/// Offsets of the arrays in the `nrkm` workspace (`nrkm.d.f:92-103`),
+/// passed to [`nrkme`].
 #[derive(Clone, Copy)]
-struct Lay {
+pub struct Lay {
     iimax: usize,
     ik: usize,
     ik2: usize,
@@ -169,7 +171,10 @@ struct Lay {
 }
 
 impl Lay {
-    fn new(ii: usize, kk: usize, nr: usize, ki: usize) -> Self {
+    /// Workspace layout for `ii` equations, `kk` parameters, `nr` regions and
+    /// `ki` integral conditions (`nrkm.d.f:92-103`).
+    #[must_use]
+    pub fn new(ii: usize, kk: usize, nr: usize, ki: usize) -> Self {
         let ik = ii + kk;
         let ik1 = ik + 1;
         let ip = ii * ik1;
@@ -205,6 +210,12 @@ impl Lay {
             ld,
             lp,
         }
+    }
+    /// Length of the workspace `w` that [`nrkme`] needs (`lp` of
+    /// `nrkm.d.f:103`).
+    #[must_use]
+    pub fn workspace_len(&self) -> usize {
+        self.lp
     }
     fn q(&self, i: usize, j: usize) -> usize {
         (j - 1) * self.iimax + i - 1
@@ -281,8 +292,15 @@ pub fn nrkm(
 }
 
 /// Core of [`nrkm`] (`nrkme`, `adipls/adipack.c/adipls/nrkm.d.f:122-892`).
+///
+/// `lay` is the workspace layout from [`Lay::new`], `w` the workspace of
+/// `lay.lp` values and `lp` its length plus one, as `nrkm` passes them.
+///
+/// # Errors
+///
+/// See [`nrkm`].
 #[allow(clippy::too_many_arguments)]
-fn nrkme(
+pub fn nrkme(
     x: &[f64],
     y: &mut [f64],
     zk: &mut [f64],

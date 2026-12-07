@@ -10,7 +10,7 @@ MESA_DIR ?= $(HOME)/mesa-26.04.1
 BUILD ?= build
 include $(MESA_DIR)/utils/makefile_header
 
-ADIPLS_FFLAGS = -std=legacy -w
+ADIPLS_FFLAGS = -std=legacy -w -I$(MESA_DIR)/adipls/adipack.c/adipls
 LIBS = $(MESA_LIB_DIR)/libadipls.a $(LD_FLAGS)
 
 .PHONY: all runs clean

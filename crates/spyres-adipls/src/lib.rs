@@ -70,7 +70,9 @@ pub use adipls_nrkint::{
     bcnrk, bcnrm, nrkint, rhsnrm, NrkintArgs, NrkintCommon, NrkintOutput,
     NrkintState, RhsnrmMesh,
 };
-pub use adipls_nrkm::{nrkm, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs, NrkmState};
+pub use adipls_nrkm::{
+    nrkm, nrkme, Lay, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs, NrkmState,
+};
 pub use adipls_rdfrqr::{
     rdfrqr, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
 };
