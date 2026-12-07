@@ -897,6 +897,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-const",
  "spyres-eos",
+ "spyres-mtx",
  "spyres-replay",
  "spyres-star",
  "spyres-turb",

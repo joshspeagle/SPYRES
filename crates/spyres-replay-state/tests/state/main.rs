@@ -25,7 +25,11 @@
 //! `get_face_weights`, `adjust_gradT_fraction`, `adjust_gradT_excess` (one
 //! run) and `do_std_eps_grav`, `eval1_eps_grav_and_partials`,
 //! `eval_eps_grav_composition`, `eval1_work`, `eval1_A_times_v_face_ad`,
-//! `calc_Ptot_ad_tw` (a second run) from `star/carbon_kh`.
+//! `calc_Ptot_ad_tw` (a second run) from `star/carbon_kh`. A further run in
+//! the `carbon_kh` (`nvar = 8`) and `hse_riemann` (`nvar = 5`, MESA's
+//! unrolled `my_getf2_n5` and `my_getrs1_n5`) samples holds the dense block
+//! routines of `star_bcyclic.f90`: `dense_factor`, `dense_solve` and
+//! `dense_solve1`.
 //! `tests/data/1p3m_ms_high_z_pdv_state_sample.replay` and
 //! `wd_diffusion_pdv_state_sample.replay` hold `calc_Ptot_ad_tw` as the
 //! energy equation's `eval_simple_PdV_work` calls it
@@ -217,6 +221,16 @@ fn carbon_kh_sample_eos_eps_grav_and_work_routines_replay_identically() {
             "CALC_PTOT_AD_TW",
         ],
     );
+}
+
+#[test]
+fn dense_block_factor_and_solves_replay_identically() {
+    for sample in [CARBON_SAMPLE, HSE_SAMPLE] {
+        assert_all_identical(
+            &run_on(sample, &Controls::default()),
+            &["DENSE_FACTOR", "DENSE_SOLVE", "DENSE_SOLVE1"],
+        );
+    }
 }
 
 /// With OpenMP threads, the EOS family can write the run's `CONFIG EOS`

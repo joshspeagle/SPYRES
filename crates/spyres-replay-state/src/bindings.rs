@@ -202,6 +202,72 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
     Ok(())
 }
 
+/// A binding of one of `star_bcyclic`'s dense block routines, which read
+/// only their arguments.
+const fn dense(call: Call) -> Binding {
+    Binding {
+        cells: Cells::Single,
+        record_inputs: &[],
+        call,
+    }
+}
+
+/// `nvar` of a dense block call, refusing the `use_DGESVX_in_bcyclic`
+/// branch: its per-block Rust functions (`factor_with_dgesvx`,
+/// `solve_with_dgesvx`, `solve1_with_dgesvx` in spyres-mtx `bcyclic.rs`)
+/// are private.
+fn dense_nvar(r: &Record) -> Result<usize, String> {
+    if logical(r, "use_DGESVX_in_bcyclic")? {
+        return Err("use_DGESVX_in_bcyclic: per-block DGESVX functions are \
+                    private in spyres-mtx"
+            .into());
+    }
+    usize::try_from(int(r, "arg_nvar")?).map_err(|e| e.to_string())
+}
+
+/// The leading `(n, n)` block of MESA's column-major matrix argument
+/// `name`, row-major as spyres-mtx `dense.rs` stores it.
+fn block_in(r: &Record, name: &str, n: usize) -> Result<Vec<f64>, String> {
+    let mesa = vec_arg(r, name)?;
+    if mesa.len() != n * n {
+        return Err(format!("{name}: {} entries for nvar {n}", mesa.len()));
+    }
+    let mut a = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            a[i * n + j] = mesa[i + j * n];
+        }
+    }
+    Ok(a)
+}
+
+/// A row-major `(n, n)` block as MESA's column-major argument.
+fn block_out(a: &[f64], n: usize) -> Value {
+    let mut mesa = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            mesa[i + j * n] = a[i * n + j];
+        }
+    }
+    Value::Vec(mesa)
+}
+
+/// MESA's 1-based `ipivot` argument as 0-based row indices.
+fn pivots_in(r: &Record, n: usize) -> Result<Vec<usize>, String> {
+    match r.value("arg_ipivot") {
+        Some(Value::IntVec(v)) if v.len() == n => v
+            .iter()
+            .map(|&p| usize::try_from(p - 1).map_err(|_| format!("ipivot {p}")))
+            .collect(),
+        other => Err(format!("arg_ipivot: expected {n} integers, {other:?}")),
+    }
+}
+
+/// 0-based pivot rows as MESA's 1-based `ipivot`.
+fn pivots_out(ipiv: &[usize]) -> Value {
+    Value::IntVec(ipiv.iter().map(|&p| mesa_int(p + 1)).collect())
+}
+
 /// Side of MESA's square `(n, n)` block slice of a record entry.
 fn block_side(v: &[f64]) -> Result<usize, String> {
     let n = v.len().isqrt();
@@ -642,6 +708,47 @@ pub fn get(fam: &str) -> Option<Binding> {
         "DO_EOS_FOR_CELL" => model(do_eos_for_cell),
         // routine_map: store_eos_for_cell -> micro.rs::store_eos_for_cell
         "STORE_EOS_FOR_CELL" => model(store_eos),
+        // routine_map: dense_factor -> spyres-mtx dense.rs dgetrf, the
+        // per-block factor of bcyclic_factor (normalize_odd_matrix and the
+        // row-1 factor), star_bcyclic.f90:592-683.
+        "DENSE_FACTOR" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let mut a = block_in(r, "arg_mtxf", n)?;
+            let mut ipiv = vec![0usize; n];
+            spyres_mtx::dense::dgetrf(n, &mut a, &mut ipiv)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![
+                ("mtxf", block_out(&a, n)),
+                ("ipivot", pivots_out(&ipiv)),
+            ])
+        })),
+        // routine_map: dense_solve -> spyres-mtx dense.rs dgetrs_multi, the
+        // per-block L and U solves of normalize_odd_matrix
+        // (star_bcyclic.f90:822-896; its columns are dense_solve1 calls).
+        "DENSE_SOLVE" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let lu = block_in(r, "arg_mtxf", n)?;
+            let ipiv = pivots_in(r, n)?;
+            let mut x = block_in(r, "arg_x_mtx", n)?;
+            spyres_mtx::dense::dgetrs_multi(n, n, &lu, &ipiv, &mut x)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![("x_mtx", block_out(&x, n))])
+        })),
+        // routine_map: dense_solve1 -> spyres-mtx dense.rs dgetrs, the
+        // per-block right-hand-side solves of bcyclic_solve
+        // (star_bcyclic.f90:899-970).
+        "DENSE_SOLVE1" => Some(dense(|_, _, r| {
+            let n = dense_nvar(r)?;
+            let lu = block_in(r, "arg_mtxf", n)?;
+            let ipiv = pivots_in(r, n)?;
+            // The root solve passes the whole solution vector
+            // (star_bcyclic.f90:768); only its first block is solved.
+            let mut x = vec_arg(r, "arg_x_vec")?.to_vec();
+            let head = x.get_mut(..n).ok_or("arg_x_vec shorter than nvar")?;
+            spyres_mtx::dense::dgetrs(n, &lu, &ipiv, head)
+                .map_err(|e| e.to_string())?;
+            Ok(vec![("x_vec", Value::Vec(x))])
+        })),
         // No per-cell counterpart: do1_neu_kap's neutrino half is the sweep
         // micro.rs::do_neu (do_neu_inner), run on a one-cell model.
         "DO_NEU_FOR_CELL" => Some(Binding {
