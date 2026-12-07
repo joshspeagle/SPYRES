@@ -470,6 +470,16 @@ def _calls(
             )
         )
         return found
+    # ``call name`` without an argument list (a contained routine that
+    # works on the host's variables).
+    bare = re.match(
+        r"^(?:if\s*\(.*\)\s*)?call\s+(" + _ID + r")\s*$", stmt, re.I
+    )
+    if bare:
+        name = bare.group(1)
+        end = bare.end(1)
+        found.append((index.find(name, here), name.lower(), [], 0, end))
+        return found
     for fm in re.finditer(r"(?<![\w%])(" + _ID + r")\s*\(", stmt):
         name = fm.group(1).lower()
         cands = index.by_name.get(name, [])
@@ -635,26 +645,74 @@ def analyse(
 # ---------------------------------------------------------------------------
 
 
+def cell_offset(expr: str, cell: str = "k") -> int | None:
+    """Offset ``n`` when ``expr`` is ``cell + n`` (parentheses allowed).
+
+    Substituting callee dummies leaves nested parentheses such as
+    ``(((k+1)))-1``; any expression of ``cell``, integer literals, ``+``,
+    ``-`` and parentheses that is linear in ``cell`` with unit coefficient
+    counts.
+    """
+    toks = re.findall(rf"{cell}\b|\d+|[-+()]|\S", expr.replace(" ", ""))
+    pos = 0
+
+    def atom() -> tuple[int, int]:
+        nonlocal pos
+        if pos >= len(toks):
+            raise ValueError
+        tok = toks[pos]
+        pos += 1
+        if tok == "(":
+            val = linear()
+            if pos >= len(toks) or toks[pos] != ")":
+                raise ValueError
+            pos += 1
+            return val
+        if tok in "+-":
+            c, n = atom()
+            return (c, n) if tok == "+" else (-c, -n)
+        if tok == cell:
+            return 1, 0
+        if tok.isdigit():
+            return 0, int(tok)
+        raise ValueError
+
+    def linear() -> tuple[int, int]:
+        nonlocal pos
+        c, n = atom()
+        while pos < len(toks) and toks[pos] in "+-":
+            sign = 1 if toks[pos] == "+" else -1
+            pos += 1
+            c2, n2 = atom()
+            c, n = c + sign * c2, n + sign * n2
+        return c, n
+
+    try:
+        coef, off = linear()
+    except ValueError:
+        return None
+    if pos != len(toks) or coef != 1:
+        return None
+    return off
+
+
 def classify_sub(sub: str, rank: int, cell: str = "k") -> str:
-    """Classifies a subscript: ``cell``, ``cell±n``, ``whole``, ``other``."""
+    """Classifies a subscript: ``scalar``, ``cell±n``, ``whole``, ``other``.
+
+    Only the last subscript (the cell index in ``star_info``) decides:
+    ``s% xa(j, k-1)`` is ``cell-1`` (the whole column ``(:, k-1)`` is
+    captured), ``s% r(k)`` is ``cell``.
+    """
     if rank == 0:
         return "scalar"
     if not sub:
         return "whole"
     parts = split_top(sub)
     last = parts[-1].replace(" ", "")
-    lead_all = all(
-        p in (":",)
-        or re.fullmatch(r"1:\w+(%\w+)?", p.replace("s%", "s%"))
-        or re.fullmatch(r"1:s%\w+", p)
-        for p in parts[:-1]
-    )
-    if last == cell:
-        return "cell" if lead_all else "cell-elem"
-    m = re.fullmatch(rf"{cell}([+-]\d+)", last)
-    if m:
-        return f"cell{m.group(1)}"
-    if last == ":" or re.fullmatch(r"1:\w+", last):
+    off = cell_offset(last, cell)
+    if off is not None:
+        return "cell" if off == 0 else f"cell{off:+d}"
+    if last == ":" or re.fullmatch(r"1:\w+(%\w+)?", last):
         return "whole"
     return "other"
 

@@ -7,12 +7,21 @@
 # [map]: MESA name -> Rust path. A path may be a field (`xh_mass`), an
 # element of a per-cell array (`aux.nonnucneu_channels[0]`) or an auto-diff
 # value or lane of a per-cell `StarAdOrder1` (`ln_peos_ad.d1[1]`).
+# [extra]: per routine, fields captured beyond MESA's own read set because
+# the SPYRES counterpart reads the quantity in another representation
+# (found with the replay's --read-probe).
 # [none]: MESA fields with no `StarModel` counterpart, with the reason. A
 # written field listed here is reported as not compared; a read field
 # listed here cannot be hydrated, so a Rust read of the quantity it stands
 # for meets poison.
 
 [map]
+L = "lum"
+L_start = "lum_start"
+total_internal_energy_old = "aux.total_internal_energy_start"
+# Live paths (hydro/vars.rs reads aux.*); aux.mixing.* holds a copy.
+crystal_core_boundary_mass = "aux.crystal_core_boundary_mass"
+phase_sep_mixing_mass = "aux.phase_sep_mixing_mass"
 X = "xh_mass"
 Y = "yhe_mass"
 Z = "z_mass"
@@ -57,3 +66,9 @@ solver_test_partials_val = "solver partials test hook, not ported"
 solver_test_partials_dval_dx = "solver partials test hook, not ported"
 timing_num_get_eos_calls = "timing counter, not ported"
 timing_num_solve_eos_calls = "timing counter, not ported"
+
+[extra]
+# turb_support.f90:167 reads s% rho_start(k) and (k-1) through
+# get_rho_start_face (star_utils.f90:3811-3822, wrap_d_00_start at
+# auto_diff_support.f90:299-306); hydro/vars.rs takes exp(lnd_start).
+do1_mlt_2 = ["lnd_start@k", "lnd_start@k-1"]

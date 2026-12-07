@@ -2,7 +2,8 @@
 //! Bit-exact setters and getters between record values and `StarModel`
 //! storage, used by the generated field map.
 
-use spyres_replay::record::Value;
+use spyres_replay::record::{MesaAd, Value, STAR_AD_LANES};
+use spyres_star::state::star_ad::{StarAdOrder1, MESA_LANE, NUM_STAR_AD_VARS};
 
 /// The real held by `v`.
 ///
@@ -134,4 +135,103 @@ pub type AdVisitor<'a> = &'a mut dyn FnMut(&'static str, usize, f64, &[f64]);
 /// An integer of any width as `i64` (`i64::MIN` when it does not fit).
 pub fn to_i64<T: TryInto<i64>>(x: T) -> i64 {
     x.try_into().unwrap_or(i64::MIN)
+}
+
+/// A MESA 33-lane auto-diff value in [`StarAdOrder1`]'s 24 slots
+/// ([`MESA_LANE`]); MESA's `jrot`, `xtra1` and `xtra2` lanes are dropped
+/// (see [`lost_lane`]).
+#[must_use]
+pub fn ad_from_mesa(x: &MesaAd) -> StarAdOrder1 {
+    let mut d1 = [0.0_f64; NUM_STAR_AD_VARS];
+    for (slot, lane) in MESA_LANE.iter().enumerate() {
+        d1[slot] = x.d1[lane - 1];
+    }
+    StarAdOrder1::new(x.val, d1)
+}
+
+/// First 1-based MESA lane without a [`StarAdOrder1`] slot that holds a
+/// nonzero derivative (a signed zero counts as zero).
+#[must_use]
+pub fn lost_lane(x: &MesaAd) -> Option<usize> {
+    (1..=STAR_AD_LANES).find(|l| !MESA_LANE.contains(l) && x.d1[l - 1] != 0.0)
+}
+
+/// A [`StarAdOrder1`] in MESA's 33-lane layout (lanes without a slot 0).
+#[must_use]
+pub fn ad_to_mesa(x: &StarAdOrder1) -> MesaAd {
+    let mut d1 = [0.0_f64; STAR_AD_LANES];
+    for (slot, lane) in MESA_LANE.iter().enumerate() {
+        d1[lane - 1] = x.d1[slot];
+    }
+    MesaAd::new(x.val, d1)
+}
+
+/// The auto-diff value held by `v`, in [`StarAdOrder1`] slots.
+///
+/// # Errors
+/// Returns a message for a non-auto-diff value.
+pub fn ad(v: &Value) -> Result<StarAdOrder1, String> {
+    match v {
+        Value::Ad(x) => Ok(ad_from_mesa(x)),
+        other => Err(format!("expected an auto-diff value, found {other:?}")),
+    }
+}
+
+/// Sets `vec[k]` of per-cell auto-diff storage.
+///
+/// # Errors
+/// Returns a message for a non-auto-diff value or `k` out of range.
+pub fn set_ad(
+    vec: &mut [StarAdOrder1],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let x = ad(v)?;
+    let n = vec.len();
+    *vec.get_mut(k)
+        .ok_or_else(|| format!("cell {k} outside length {n}"))? = x;
+    Ok(())
+}
+
+/// `vec[k]` in MESA's lane layout, or [`Value::Missing`].
+#[must_use]
+pub fn get_ad(vec: &[StarAdOrder1], k: usize) -> Value {
+    vec.get(k)
+        .map_or(Value::Missing, |x| Value::Ad(Box::new(ad_to_mesa(x))))
+}
+
+/// Bit patterns of a MESA auto-diff value as compared by replay: the value,
+/// the 24 lanes [`StarAdOrder1`] holds (in slot order), then each lane
+/// without a slot as `0` when it is a zero of either sign, else its bits.
+#[must_use]
+pub fn ad_bits(x: &MesaAd) -> Vec<u64> {
+    let mut used = [false; STAR_AD_LANES];
+    let mut out = vec![x.val.to_bits()];
+    for lane in MESA_LANE {
+        out.push(x.d1[lane - 1].to_bits());
+        used[lane - 1] = true;
+    }
+    for (l, y) in x.d1.iter().enumerate() {
+        if !used[l] {
+            out.push(if *y == 0.0 { 0 } else { y.to_bits() });
+        }
+    }
+    out
+}
+
+/// Sets `vec[k]` from the value part of an auto-diff record value (SPYRES
+/// stores only the value of this MESA auto-diff field).
+///
+/// # Errors
+/// Returns a message for a non-auto-diff value or `k` out of range.
+pub fn set_ad_val(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
+    set_cell(vec, k, &Value::Real(ad(v)?.val))
+}
+
+/// `vec[k]` as an auto-diff value with zero lanes, or [`Value::Missing`].
+#[must_use]
+pub fn get_ad_val(vec: &[f64], k: usize) -> Value {
+    vec.get(k).map_or(Value::Missing, |x| {
+        Value::Ad(Box::new(MesaAd::new(*x, [0.0; STAR_AD_LANES])))
+    })
 }

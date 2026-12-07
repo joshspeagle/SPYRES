@@ -32,7 +32,7 @@ path = "crates/spyres-replay-state/tests/state/main.rs"
 language = "rust"
 module = "tooling"
 kind = "oracle"
-provenance = "crates/spyres-replay-state/tests/data/1p3m_ms_high_z_state_sample.replay (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1; #1301)"
+provenance = "crates/spyres-replay-state/tests/data/1p3m_ms_high_z_state_sample.replay (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1; #1313)"
 
 [[tests]]
 path = "crates/spyres-replay/tests/replay/replay_roundtrip.rs"
