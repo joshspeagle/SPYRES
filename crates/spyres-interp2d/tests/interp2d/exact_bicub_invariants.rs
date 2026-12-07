@@ -501,3 +501,69 @@ fn mkbicub_with_derivative_boundary_data_reproduces_polynomial() {
         }
     }
 }
+
+/// The range check returns `ier = 1` before `herm2xy` reads the hint
+/// (`bicub_db.f:2124` before `:2140`), so an out-of-range query at a
+/// non-uniform axis is not an error; a `NaN` query passes the range test and
+/// reaches the hint (`bicub_db.f:3456-3457`), so it is (#1410).
+#[test]
+fn out_of_range_returns_ier_and_nan_query_hits_the_unset_hint() {
+    let x = [0.0_f64, 0.5, 2.0, 3.0];
+    let f1 = vec![0.0_f64; 4 * 4 * 4];
+    let ict = [1, 0, 0, 0, 0, 0];
+    let mut fval = [0.0_f64; 6];
+    // 0.5 is an interior knot but the y query is out of range: ier = 1.
+    assert_eq!(
+        evbicub_db(0.5, 9.0, &x, 4, &x, 4, 2, 2, &f1, 4, &ict, &mut fval),
+        Ok(1)
+    );
+    assert_eq!(
+        interp_evbicub_db(9.0, 0.5, &x, 4, &x, 4, 2, 2, &f1, 4, &ict, &mut fval),
+        Ok(1)
+    );
+    assert!(evbicub_db(
+        f64::NAN,
+        1.0,
+        &x,
+        4,
+        &x,
+        4,
+        2,
+        1,
+        &f1,
+        4,
+        &ict,
+        &mut fval,
+    )
+    .is_err());
+}
+
+/// Inhomogeneous `d2f/dy2` boundary conditions are imposed on the fitted
+/// `f_yy` at both y edges (the correction of `bicub_db.f:2852-2905` is added
+/// to `f(3:4, :, :)` for every point).
+#[test]
+fn inhomogeneous_second_derivative_bc_is_met_at_every_x() {
+    let x = [0.0_f64, 0.3, 0.85, 1.4, 2.1, 3.0];
+    let y = [-1.0_f64, -0.2, 0.4, 1.3, 2.5];
+    let (nx, ny) = (x.len(), y.len());
+    let mut f1 = vec![0.0_f64; 4 * nx * ny];
+    for iy in 0..ny {
+        for ix in 0..nx {
+            f1[4 * (ix + nx * iy)] = (x[ix] * y[iy]).sin() + 0.1 * x[ix];
+        }
+    }
+    let bymin: Vec<f64> = (0..nx).map(|i| 0.4 + 0.1 * i as f64).collect();
+    let bymax: Vec<f64> = (0..nx).map(|i| -0.3 - 0.2 * i as f64).collect();
+    let bx = vec![0.0_f64; ny];
+    let (_, _, ierr) = spyres_interp2d::exact::bicub_db::do_mkbicub_db(
+        &x, nx as i32, &y, ny as i32, &mut f1, nx as i32, 0, &bx, 0, &bx, 2,
+        &bymin, 2, &bymax,
+    );
+    assert_eq!(ierr, 0);
+    for ix in 0..nx {
+        let lo = f1[4 * (ix + nx * 0) + 2];
+        let hi = f1[4 * (ix + nx * (ny - 1)) + 2];
+        assert!((lo - bymin[ix]).abs() < 1.0e-12, "ix={ix} lo={lo}");
+        assert!((hi - bymax[ix]).abs() < 1.0e-12, "ix={ix} hi={hi}");
+    }
+}

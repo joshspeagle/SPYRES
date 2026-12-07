@@ -228,11 +228,16 @@ pub fn zonfind_impl<T: Real>(x: &[T], nx: i32, zxget: T, i: i32) -> i32 {
 /// Whether the cell found by `herm2xy` can depend on its incoming cell
 /// hint, which `evbicub`, `herm2ev` and `interp_evbicub` leave unset
 /// (`bicub_db.f:1334,2008`, `bicub_sg.f:901`, `interp_2d_lib_db.f90:165`,
-/// `interp_2d_lib_sg.f90:702`). On a uniform axis (`ilin == 1`) the hint is
-/// never read. Otherwise a hint that is out of range or whose cell does not
-/// contain `xget` is overwritten by the search, so the result depends on it
-/// only when `xget` equals an interior knot, where two cells are valid.
+/// `interp_2d_lib_sg.f90:702`; deferred bug #1410). Callers test it only after
+/// the range check has passed (`ier == 0`, `bicub_db.f:2124`). On a uniform
+/// axis (`ilin == 1`) the hint is never read. Otherwise a hint that is out of
+/// range or whose cell does not contain `xget` is overwritten by the search,
+/// so the result depends on it only when `xget` equals an interior knot,
+/// where two cells are valid, or is `NaN`, which passes the range test and
+/// makes every comparison false so that `zonfind` returns the incoming hint
+/// (`bicub_db.f:3456-3457`).
 #[must_use]
+#[allow(clippy::eq_op)]
 pub fn hint_matters<T: Real>(x: &[T], nx: i32, xget: T, ilin: i32) -> bool {
-    ilin != 1 && (1..nx - 1).any(|k| x[k as usize] == xget)
+    ilin != 1 && (xget != xget || (1..nx - 1).any(|k| x[k as usize] == xget))
 }
