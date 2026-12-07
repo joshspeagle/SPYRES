@@ -963,7 +963,7 @@ pub fn estrad<S: Decsol + Decsols>(
         }
         9 => {
             massed(z1, f1, f2, cont);
-            // Upstream solves z1 here (estrad.dek:152), not cont.
+            // Upstream solves z1 here (estrad.dek:152, #1401), not cont.
             solver.decsols(1, n, sp.nzmax, sp.ia, sp.ja, sa, z1)
         }
         4 => {
@@ -1014,6 +1014,7 @@ pub fn estrad<S: Decsol + Decsols>(
             12 | 14 => {
                 estrad_second_order(d, fjac, fac1, e1, cont, ip1, solver, true)
             }
+            // ijob 8 is rejected here (estrad.dek:272, #1402).
             _ => invalid("estrad", ijob),
         };
         *err = 0.0;

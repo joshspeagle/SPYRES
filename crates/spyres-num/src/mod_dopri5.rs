@@ -77,9 +77,9 @@ fn contd5_interp(i: i32, x: f64, rwork: &[f64], iwork: &[i32]) -> (f64, i32) {
 ///
 /// Returns [`NumError::InvalidParameter`] when upstream would read what it
 /// never set (`#169`): `iwork(2)` of 2 or 3 passes the input check but
-/// leaves the coefficients unset (`mod_dopri5.f:242-249`), and the
+/// leaves the coefficients unset (`mod_dopri5.f:242-249`, #1403), and the
 /// dense-output store is not covered by the storage check, which uses
-/// `ieys` instead of `ieco` (`mod_dopri5.f:164`).
+/// `ieys` instead of `ieco` (`mod_dopri5.f:168`, #1404).
 ///
 /// # Panics
 ///
@@ -175,13 +175,13 @@ pub fn do_dopri5(
     if meth != 1 {
         return Err(NumError::InvalidParameter(
             "dopri5: iwork(2) of 2 or 3 leaves the coefficients unset \
-             upstream (mod_dopri5.f:242-249, #169)",
+             upstream (mod_dopri5.f:242-249, #1403, #169)",
         ));
     }
     if ieco - 1 + 3 + 5 * nrd > lwork {
         return Err(NumError::InvalidParameter(
             "dopri5: work too short for the dense-output store, which \
-             upstream's storage check misses (mod_dopri5.f:164, #169)",
+             upstream's storage check misses (mod_dopri5.f:168, #1404, #169)",
         ));
     }
     let params = DopcorParams {
