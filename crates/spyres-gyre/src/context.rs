@@ -13,12 +13,13 @@ use crate::crmath::exp_c;
 use crate::fcomplex::Cplx;
 use crate::forum::sort_indices;
 use crate::freq::{freq_scale_, freq_scale_evol_model_, freq_scale_model_};
-use crate::grid::{fmax, fmin, Grid, Point};
+use crate::grid::{Grid, Point};
 use crate::interp::{CubicInterp, Interp};
 use crate::model::{idx, EvolModel, ListReader};
 use crate::par::{ModePar, OscPar, RotPar};
 use crate::rot::RotModel;
 use crate::GyreError;
+use spyres_math::{f_max_mesa, f_min_mesa};
 
 /// `state_rt` (`state_m.fypp:30-32`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -257,7 +258,11 @@ impl<'a> Context<'a> {
     ) -> Result<Cplx, GyreError> {
         let omega_min = ci.get_x_min();
         let omega_max = ci.get_x_max();
-        let omega = fmin(fmax(omega, omega_min), omega_max);
+        // MIN(MAX(st%omega_r, omega_min), omega_max) (context_m.fypp:424-426):
+        // `maxsd omega_min,omega_r` then `minsd omega_max` (context_m.o
+        // eps_t_c_ 0x932/0x938, eps_rho_c_ 0xc7e/0xc84, eps_t_r_ 0xae1/0xae7,
+        // eps_rho_r_ 0xe1d/0xe23)
+        let omega = f_min_mesa(f_max_mesa(omega, omega_min), omega_max);
         ci.eval_f(omega)
     }
 
@@ -396,12 +401,14 @@ impl<'a> Context<'a> {
             "UPPER_DELTA" => {
                 let dp = self.ml.delta_p(self.pt_i.x, self.pt_o.x)?;
                 let dg = self.ml.delta_g(self.pt_i.x, self.pt_o.x, lambda)?;
-                Ok(1.0 / (twopi * fmax(dp, dg)))
+                // maxsd dg,dp (freq_context_m.o freq_scale_context_ 0x6e5)
+                Ok(1.0 / (twopi * f_max_mesa(dp, dg)))
             }
             "LOWER_DELTA" => {
                 let dp = self.ml.delta_p(self.pt_i.x, self.pt_o.x)?;
                 let dg = self.ml.delta_g(self.pt_i.x, self.pt_o.x, lambda)?;
-                Ok(1.0 / (twopi * fmin(dp, dg)))
+                // minsd dg,dp (freq_context_m.o freq_scale_context_ 0x82d)
+                Ok(1.0 / (twopi * f_min_mesa(dp, dg)))
             }
             "ROSSBY_I" => Ok(-(f64::from(self.l * (self.l + 1))
                 / (2.0 * f64::from(self.m) * self.omega_rot(self.pt_i)?))),

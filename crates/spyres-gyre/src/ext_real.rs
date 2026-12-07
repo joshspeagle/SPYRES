@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use crate::fcomplex::Cplx;
 use crate::math_m::pow_rr;
 use crate::powi::powi_var;
+use spyres_math::f_max_mesa;
 
 /// `RADIX(1._RD)` as a real.
 pub const RADIX_RD: f64 = 2.0;
@@ -123,7 +124,10 @@ impl ExtR {
             self.f * powi_var(RADIX_RD, self.e)
         } else {
             (self.f
-                * powi_var(RADIX_RD, (self.e - MINEXPONENT).max(-DIGITS - 1)))
+                * powi_var(
+                    RADIX_RD,
+                    (self.e.wrapping_sub(MINEXPONENT)).max(-DIGITS - 1),
+                ))
                 * powi_var(RADIX_RD, MINEXPONENT)
         }
     }
@@ -162,12 +166,15 @@ impl ExtR {
         } else {
             let (f, e) = if self.e > that.e {
                 (
-                    self.f + Self::raw(that.f, that.e - self.e).to_real(),
+                    self.f
+                        + Self::raw(that.f, that.e.wrapping_sub(self.e))
+                            .to_real(),
                     self.e,
                 )
             } else {
                 (
-                    Self::raw(self.f, self.e - that.e).to_real() + that.f,
+                    Self::raw(self.f, self.e.wrapping_sub(that.e)).to_real()
+                        + that.f,
                     that.e,
                 )
             };
@@ -188,12 +195,15 @@ impl ExtR {
         } else {
             let (f, e) = if self.e > that.e {
                 (
-                    self.f - Self::raw(that.f, that.e - self.e).to_real(),
+                    self.f
+                        - Self::raw(that.f, that.e.wrapping_sub(self.e))
+                            .to_real(),
                     self.e,
                 )
             } else {
                 (
-                    Self::raw(self.f, self.e - that.e).to_real() - that.f,
+                    Self::raw(self.f, self.e.wrapping_sub(that.e)).to_real()
+                        - that.f,
                     that.e,
                 )
             };
@@ -207,7 +217,7 @@ impl ExtR {
         if self.f == 0.0 || that.f == 0.0 {
             Self::from_real(0.0)
         } else {
-            Self::from_real(self.f * that.f).scale(self.e + that.e)
+            Self::from_real(self.f * that.f).scale(self.e.wrapping_add(that.e))
         }
     }
 
@@ -217,7 +227,7 @@ impl ExtR {
         if self.f == 0.0 && that.f != 0.0 {
             Self::from_real(0.0)
         } else {
-            Self::from_real(self.f / that.f).scale(self.e - that.e)
+            Self::from_real(self.f / that.f).scale(self.e.wrapping_sub(that.e))
         }
     }
 
@@ -282,12 +292,14 @@ impl ExtR {
         if self.e % 2 == 0 {
             s.scale(self.e / 2)
         } else {
-            s.scale((self.e - 1) / 2)
+            s.scale(self.e.wrapping_sub(1) / 2)
                 .times(Self::from_real(2.0_f64.sqrt()))
         }
     }
 
-    /// `max(a, b)` (`max_`).
+    /// `max(a, b)` (`max_`). Equal exponents take `MAX(a%f, b%f)`, the single
+    /// `maxsd %xmm4,%xmm3` at `ext_real_m.o` `max_+0x7b` (`a%f` is the
+    /// destination, `b%f` the source).
     #[must_use]
     pub fn max(a: Self, b: Self) -> Self {
         let a_s = 1.0_f64.copysign(a.f);
@@ -297,7 +309,7 @@ impl ExtR {
                 Ordering::Greater => a,
                 Ordering::Less => b,
                 Ordering::Equal => Self {
-                    f: fmax(a.f, b.f),
+                    f: f_max_mesa(a.f, b.f),
                     e: a.e,
                 },
             }
@@ -306,7 +318,7 @@ impl ExtR {
                 Ordering::Greater => b,
                 Ordering::Less => a,
                 Ordering::Equal => Self {
-                    f: fmax(a.f, b.f),
+                    f: f_max_mesa(a.f, b.f),
                     e: a.e,
                 },
             }
@@ -478,20 +490,22 @@ pub fn split(x: f64) -> (f64, i32) {
     (fraction(x), exponent(x))
 }
 
-/// Fortran `FLOOR(g)` to default integer.
+/// Fortran `FLOOR(g)` to default integer as compiled in `exp_`
+/// (`ext_real_m.o` `__ext_real_m_MOD_exp_+0x41..0x5a`): `cvttsd2si` (which
+/// gives `INT_MIN` for NaN and out-of-range input), then the subtraction of
+/// one, with wrap-around, unless `g >= (double) e` (`comisd`/`jae`; false for
+/// NaN, so `FLOOR(NaN) = INT_MAX`).
 #[allow(clippy::cast_possible_truncation)]
 fn floor_i32(g: f64) -> i32 {
-    g.floor() as i32
-}
-
-/// gfortran `MAX(a, b)` for reals (`MAX_EXPR`, `maxsd`: the second operand
-/// unless the first is greater).
-#[inline]
-fn fmax(a: f64, b: f64) -> f64 {
-    if a > b {
-        a
+    let e = if g > -2_147_483_649.0 && g < 2_147_483_648.0 {
+        g as i32
     } else {
-        b
+        i32::MIN
+    };
+    if g >= f64::from(e) {
+        e
+    } else {
+        e.wrapping_sub(1)
     }
 }
 

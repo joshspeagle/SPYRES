@@ -1013,12 +1013,12 @@ upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/linalg.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
 routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "sing_decompose_c_", "sing_decompose_r_"]
-notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Smoke tests only; no MESA reference vectors."
+notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Exact MESA rows exist only for the 2 x 2 eigendecomposition and the GL2 Magnus build with zero-valued entries (signed_zero_oracle); the rest has smoke tests only."
 [files.routine_map]
 "commutator_${S}$_" = "crates/spyres-gyre/src/linalg.rs::commutator"
 "diagonal_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal"
 "diagonal_matrix_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal_matrix"
-"eigen_decompose_2_${S}$_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_2_r+eigen_decompose_2_c"
+"eigen_decompose_2_${S}$_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_2_r+eigen_decompose_2_c+real_div_neg+cplx_div_neg"
 "eigen_decompose_c_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_c+sort_eigenpairs"
 "eigen_decompose_r_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_r+sort_eigenpairs"
 "eigen_decompose_r_::reconstruct_eigenvector_" = "crates/spyres-gyre/src/magnus.rs::reconstruct_eigenvectors"

@@ -14,7 +14,7 @@
 use crate::atmos::{
     atmos_chi_c, eval_atmos_coeffs_isothrm, eval_atmos_coeffs_unno,
 };
-use crate::context::Context;
+use crate::context::{Context, StateC};
 use crate::crmath::sqrt_c;
 use crate::diff::{diff_scheme, Diff, DiffScheme, Eqns};
 use crate::ext_complex::ExtC;
@@ -609,7 +609,28 @@ impl NadEqns {
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
-        let xa = self.xa(cx, i, omega)?;
+        self.a_st(
+            cx,
+            i,
+            &StateC {
+                omega,
+                omega_r: omega.re,
+            },
+        )
+    }
+
+    /// [`Self::a`] with the full state (`st%omega`, `st%omega_r`).
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
+    pub fn a_st(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: &StateC,
+    ) -> Result<[Cplx; 36], GyreError> {
+        let xa = self.xa_st(cx, i, st)?;
         let x = self.pt[i].x;
         Ok(xa.map(|z| z.div_real(x)))
     }
@@ -619,13 +640,36 @@ impl NadEqns {
     /// # Errors
     ///
     /// Context and model errors.
-    #[allow(clippy::too_many_lines)]
     pub fn xa(
         &self,
         cx: &Context<'_>,
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        self.xa_st(
+            cx,
+            i,
+            &StateC {
+                omega,
+                omega_r: omega.re,
+            },
+        )
+    }
+
+    /// [`Self::xa`] with the full state: `eps_rho(st, pt)` and
+    /// `eps_T(st, pt)` read `st%omega_r` (`nad_eqns_m.fypp:342-343`).
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
+    #[allow(clippy::too_many_lines)]
+    pub fn xa_st(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: &StateC,
+    ) -> Result<[Cplx; 36], GyreError> {
+        let omega = st.omega;
         let co = self.coeff[i];
         let pt = self.pt[i];
         let x = pt.x;
@@ -687,8 +731,8 @@ impl NadEqns {
             lambda * c(c_rad) * c(3.0 + dc_rad) / c1ao2
         };
 
-        let eps_rho = cx.eps_rho_c(pt)?;
-        let eps_t = cx.eps_t_c(pt)?;
+        let eps_rho = cx.eps_rho_c_st(st, pt)?;
+        let eps_t = cx.eps_t_c_st(st, pt)?;
         let c_eps_ad = c(c_eps) * (c(nabla_ad) * eps_t + eps_rho / c(gamma_1));
         let c_eps_s = c(c_eps) * (eps_t - c(ups_t) * eps_rho);
         let c_kap_ad =
@@ -1168,7 +1212,10 @@ impl NadBound {
                     / (Cplx::real_mul(2.0, l_e) + c(1.0));
                 b[bx(1, 1)] = -(chi - a_11);
                 b[bx(1, 2)] = a_12;
-                b[bx(1, 3)] = c(-alpha_grv) * g_1;
+                // -alpha_grv*G_1 = -(alpha_grv*G_1): the widened product, then
+                // xorpd .LC42 on both parts (nad_bound_m.o build_decomp_o_
+                // +0xb4a..0xb5f, the real part first)
+                b[bx(1, 3)] = -(c(alpha_grv) * g_1);
                 b[bx(1, 4)] = c(alpha_grv) * g_2;
                 b[bx(1, 5)] = c(0.0);
                 b[bx(1, 6)] = c(0.0);
@@ -1433,7 +1480,12 @@ impl NadDiff {
             let _lambda1 = sqrt_c(a[ix(2, 1)] * a[ix(1, 2)]);
             let _lambda2 = sqrt_c(a[ix(4, 3)] * a[ix(3, 4)]);
             let lambda3 = sqrt_c(a[ix(6, 5)] * a[ix(5, 6)]);
-            let arg = (-lambda3).mul_real(*dx);
+            // -SUM(lambda, MASK)*dx = -(SUM*dx): SUM accumulates from
+            // (+0,+0) (addpd at nad_diff_m.o build+0x59e, 0xaee), the real
+            // dx widens to a full complex product (+0xb18..0xb43) and the
+            // sign flip is last (xorpd with the sign mask at +0xb53).
+            let sum = Cplx::new(0.0, 0.0) + lambda3;
+            let arg = -sum.mul_real(*dx);
             scl = scl.times(ExtC::from_cplx(arg).exp());
         } else if df.is_colloc() {
             let omega_c = cx.omega_c_c(*omega_rot, omega);
