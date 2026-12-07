@@ -21,7 +21,9 @@ pub mod fortran_write;
 pub mod hu;
 pub mod master_grid;
 pub mod mombarg;
+pub mod mombarg_grad;
 pub mod op4stars;
+pub mod op_osc;
 pub mod radacc;
 
 pub use hu::{
@@ -33,10 +35,22 @@ pub use master_grid::{
     NP, NPTOT, RECORD_LEN,
 };
 pub use mombarg::{mombarg_state, MombargBranch, MombargKap, MombargKapResult};
+pub use mombarg_grad::{
+    compute_gamma_grid, compute_grad, compute_grad_fast, mombarg_grad_state,
+    ComputedGrad, GammaGrid, MombargGradResult, MombargGradState, NGP,
+};
 pub use op4stars::{
     load_op_mono_data, load_op_mono_data_with_cache, loaded_op4stars, Op4Stars,
 };
+pub use op_osc::{eval_alt_op, op_mono_alt_get_kap};
 pub use radacc::{op_mono_get_radacc, OpMonoRadacc};
+
+/// `get_op_mono_params` (`kap/public/kap_lib.f90:444-451`): returns
+/// `(op_nptot, op_ipe, op_nrad)` = `(10000, 17, 17)`.
+#[must_use]
+pub const fn get_op_mono_params() -> (i32, i32, i32) {
+    (NPTOT as i32, op4stars::IPE as i32, op4stars::NRAD as i32)
+}
 
 /// Failure of an OP mono routine, classified by what upstream does there.
 #[derive(Debug, Clone, PartialEq, Eq)]

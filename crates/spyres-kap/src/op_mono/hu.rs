@@ -89,7 +89,7 @@ pub(super) const AMASS: [f32; IPE] = [
 ];
 
 /// `JS(140:320)` (`kap/private/op_def.f90:29-40`).
-const JS: [i32; 181] = [
+pub(super) const JS: [i32; 181] = [
     14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 15, 18, 19, 22, 23, 26, 27, 30,
     31, 34, 34, 34, 34, 36, 36, 36, 36, 36, 36, 38, 38, 38, 38, 38, 39, 40, 40,
     40, 40, 40, 41, 42, 42, 42, 42, 42, 43, 44, 44, 44, 44, 44, 45, 46, 46, 46,
@@ -103,7 +103,7 @@ const JS: [i32; 181] = [
 ];
 
 /// `JE(140:320)` (`kap/private/op_def.f90:42-53`).
-const JE: [i32; 181] = [
+pub(super) const JE: [i32; 181] = [
     52, 56, 56, 58, 58, 60, 60, 60, 60, 62, 62, 64, 64, 66, 66, 68, 68, 70, 70,
     72, 72, 74, 74, 74, 74, 76, 76, 78, 78, 80, 80, 80, 80, 81, 82, 82, 82, 82,
     82, 83, 84, 84, 84, 84, 84, 86, 86, 86, 86, 86, 86, 88, 88, 88, 88, 89, 90,
@@ -122,11 +122,11 @@ pub(super) const I3: i32 = 2;
 
 /// Lower bound of the second index of `efa` and `flrh`, `7:118`
 /// (`op_common.f:66`).
-const JH_LO: i32 = 7;
+pub(super) const JH_LO: i32 = 7;
 /// Upper bound of that index.
-const JH_HI: i32 = 118;
+pub(super) const JH_HI: i32 = 118;
 /// Its extent.
-const NJH: usize = 112;
+pub(super) const NJH: usize = 112;
 
 /// The mixture arguments of `op_mono_get_kap`, from [`get_op_mono_args`].
 #[derive(Debug, Clone, PartialEq)]
@@ -317,7 +317,7 @@ pub(super) fn emit(line: &str) {
 
 /// An unset or out-of-bounds read in `findne`'s local arrays
 /// (`kap/private/op_common.f:95-146`; deferred `#922`).
-fn unset_findne(msg: &str) -> OpMonoError {
+pub(super) fn unset_findne(msg: &str) -> OpMonoError {
     OpMonoError::Unset(format!("{msg} (#169, #922)"))
 }
 
@@ -442,17 +442,17 @@ fn eval_op_ev(
 }
 
 /// What `abund` returns (`kap/private/op_ev.f90:39-81`).
-struct Abund {
-    flmu: f32,
+pub(super) struct Abund {
+    pub(super) flmu: f32,
     /// `fmu1(1:nrad)`, computed for Fortran parity (`abund`, `op_ev.f90:71-76`);
     /// used only by radiative accelerations.
     _fmu1: [f32; NRAD],
     /// `nkz(k)`: 1-based OP element index of mixture element `k`.
-    nkz: [usize; IPE],
+    pub(super) nkz: [usize; IPE],
 }
 
 /// `abund` (`kap/private/op_ev.f90:39-81`).
-fn abund(
+pub(super) fn abund(
     nel: usize,
     izz: &[i32; IPE],
     fa: &[f32; IPE],
@@ -524,7 +524,11 @@ pub(super) fn xindex(flt: f32) -> Option<([i32; 4], f32, [i32; 4])> {
 }
 
 /// `JS(i)` or `JE(i)` for `i` in `140..=320`.
-fn js_je(table: &[i32; 181], i: i32, what: &str) -> Result<i32, OpMonoError> {
+pub(super) fn js_je(
+    table: &[i32; 181],
+    i: i32,
+    what: &str,
+) -> Result<i32, OpMonoError> {
     usize::try_from(i - 140)
         .ok()
         .and_then(|k| table.get(k).copied())
@@ -565,7 +569,7 @@ pub(super) fn fintp(u: &[f32; 4], r: f32) -> f32 {
 /// `solve` (`kap/private/op_load.f:475-514`): the `z` with `P(z) = v`, and
 /// `uz = PP` at the last iterate before the final step; `None` is
 /// `ierr = 10`.
-fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
+pub(super) fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
     let mut z = (2.0_f32 * v - u[2] - u[1]) / (u[2] - u[1]);
     for _ in 0..10 {
         let uz = fintp(u, z);
@@ -589,7 +593,7 @@ pub(super) struct Findne {
     pub(super) jhmax: i32,
 }
 
-fn jh_slot(jh: i32) -> Option<usize> {
+pub(super) fn jh_slot(jh: i32) -> Option<usize> {
     if (JH_LO..=JH_HI).contains(&jh) {
         usize::try_from(jh - JH_LO).ok()
     } else {
@@ -917,7 +921,7 @@ pub(super) fn ff(d: &Op4Stars, off: usize, k: usize, fac: f64) -> f32 {
 /// `ft = real(exp10(ITE3*dble(ih)/40d0))` and
 /// `fne = real(exp10(ITE3*dble(jh)/4d0))` (`op_common.f:245, 247, 294, 296`).
 #[allow(clippy::cast_possible_truncation)]
-fn ft_fne(ih: i32, jh: i32) -> (f32, f32) {
+pub(super) fn ft_fne(ih: i32, jh: i32) -> (f32, f32) {
     let ft = exp10(2.0_f64 * f64::from(ih) / 40.0_f64) as f32;
     let fne = exp10(2.0_f64 * f64::from(jh) / 4.0_f64) as f32;
     (ft, fne)
@@ -987,7 +991,7 @@ pub(super) fn scatt(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss
 )]
-fn brckr(
+pub(super) fn brckr(
     t: f32,
     fne: f32,
     rion: &[f32; 28],
@@ -1234,7 +1238,7 @@ const TWOPI: f32 = 6.283_185;
     clippy::cast_precision_loss,
     clippy::similar_names
 )]
-fn screen2(
+pub(super) fn screen2(
     d: &Op4Stars,
     ft: f32,
     fne: f32,
