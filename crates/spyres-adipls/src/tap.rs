@@ -321,6 +321,8 @@ pub struct SolverContext<'a> {
     pub kdgbcs: &'a mut i32,
     /// Gravitational constant `cgrav` (`common/ccgrav/`).
     pub cgrav: f64,
+    /// Saved local of `order` (`irsor1`).
+    pub order_state: &'a mut crate::solve::OrderState,
     /// Cached `xlmult` state.
     pub xlmult_cache: &'a mut XlmultCache,
     /// `signw_pg` state (`nsig == 4`).

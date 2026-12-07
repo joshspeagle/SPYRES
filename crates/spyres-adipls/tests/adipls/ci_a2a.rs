@@ -741,6 +741,8 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         101,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         ADIPLS_DEFAULT_EPSUFL.sqrt(),
         STANDARD_CGRAV,
     )
@@ -812,6 +814,7 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut cnrkbc = Cnrkbc::default();
     let mut kdgbcs = 0_i32;
     let mut xcache = XlmultCache::default();
+    let mut order_state = spyres_adipls::OrderState::default();
     let mut pg_state = SignwPgState::default();
     let mut csummm = Csummm::zeroed();
     let mut slog = Vec::new();
@@ -863,6 +866,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
             cgrav: STANDARD_CGRAV,
+            order_state: &mut order_state,
             xlmult_cache: &mut xcache,
             signw_pg_state: &mut pg_state,
             csummm: &mut csummm,

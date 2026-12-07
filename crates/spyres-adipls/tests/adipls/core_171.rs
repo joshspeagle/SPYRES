@@ -295,10 +295,12 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
         1,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         1.0e-12_f64,
         STANDARD_CGRAV,
     )
-    .expect("order nn=1 full model must not underflow nsr - ns");
+    .expect_err("order nn=1 scan reads past y (order.d.f:40-48)");
     assert_eq!(iord_single, 7);
 
     order(
@@ -315,10 +317,12 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
         0,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         1.0e-12_f64,
         STANDARD_CGRAV,
     )
-    .expect("order nn=0 guard");
+    .expect_err("order nn=0 reads y(.,0)");
 }
 
 #[test]

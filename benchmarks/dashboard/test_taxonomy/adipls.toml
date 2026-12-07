@@ -184,4 +184,5 @@ precision = "exact"
 routines = [
   "adipls/adipack.c/adipls/setbcs.n.d.f::setbcs",
   "adipls/adipack.c/adipls/signew.n.d.f::signew",
+  "adipls/adipack.c/adipls/order.d.f::order",
 ]

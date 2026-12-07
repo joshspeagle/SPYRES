@@ -12,8 +12,9 @@
     clippy::too_many_lines
 )]
 use spyres_adipls::{
-    parse_adipls_pruned_in, setbcs, signew_full, AmdlAa, BcsDat, Cincnt,
-    Cnrkbc, Csexpc, FrqRecord, FrqStream, RhsDat, SignewCommon, SignewState,
+    order, parse_adipls_pruned_in, setbcs, signew_full, AmdlAa, BcsDat, Cincnt,
+    Cnrkbc, Csexpc, FrqRecord, FrqStream, OrderState, RhsDat, SignewCommon,
+    SignewState,
 };
 
 const ORACLE_HEX: &str = include_str!(concat!(
@@ -65,7 +66,12 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
     const IY: usize = 8;
     let recs: Vec<(String, Vec<f64>)> = records()
         .into_iter()
-        .filter(|(t, _)| !matches!(t.as_str(), "SREC" | "SCALL" | "SOUT"))
+        .filter(|(t, _)| {
+            !matches!(
+                t.as_str(),
+                "SREC" | "SCALL" | "SOUT" | "OX" | "OY" | "OP" | "OR"
+            )
+        })
         .collect();
     assert_eq!(recs.len(), 25 * 8);
     let mut k = 0;
@@ -228,5 +234,47 @@ fn signew_summary_file_modes_match_mesa_libadipls_bit_for_bit() {
         let sig = if out.icry == 1 { out.sig.unwrap() } else { 0.0 };
         let got = [sig, f64::from(out.icry), el, iordtr as f64];
         same(&format!("signew call {}", k + 1), &got, o);
+    }
+}
+
+#[test]
+fn order_matches_mesa_libadipls_bit_for_bit() {
+    let recs = records();
+    let of = |tag: &str| -> Vec<&Vec<f64>> {
+        recs.iter()
+            .filter(|(t, _)| t == tag)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let (xs, ys, ps, rs) = (of("OX"), of("OY"), of("OP"), of("OR"));
+    assert_eq!(xs.len(), 20);
+    let mut st = OrderState::default();
+    let aa = AmdlAa::new_unset(41);
+    for k in 0..xs.len() {
+        let p = ps[k];
+        let mut data = [0.0_f64; 8];
+        data[6] = 0.0;
+        let mut iord = 7_i32;
+        order(
+            xs[k],
+            ys[k],
+            &data,
+            &aa,
+            p[0],
+            p[1],
+            p[2] as i32,
+            p[3] as i32,
+            8,
+            &mut iord,
+            p[4] as usize,
+            p[5] as usize,
+            p[6] as i32,
+            p[7] as i32,
+            &mut st,
+            p[8],
+            6.674_28e-8,
+        )
+        .unwrap();
+        same(&format!("order call {}", k + 1), &[f64::from(iord)], rs[k]);
     }
 }

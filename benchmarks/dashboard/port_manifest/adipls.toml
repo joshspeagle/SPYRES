@@ -562,7 +562,8 @@ upstream_lines = 166
 upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf6866f2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` determinant branch returns `UnsupportedControl`."
+routine_map_partial = ["mchsol"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet`. Partial until a libadipls.a oracle covers it."
 [files.routine_map]
 "mchsol" = "crates/spyres-adipls/src/solve.rs::mchsol"
 
@@ -610,7 +611,6 @@ upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["order"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`)."
 [files.routine_map]
 "order" = "crates/spyres-adipls/src/solve.rs::order"

@@ -44,6 +44,8 @@ c
       common/cwindw/ eltrw1, eltrw2, sgtrw1, sgtrw2
       common/cmdtst/ iordtr,icaswn, sigwn1, sigwn2, frqwn1, frqwn2,
      *  iorwn1, iorwn2, frlwn1, frlwn2
+      dimension xo(41), yo(8,42), aao(10,41), po(10)
+      common/rotdat/ em, irotsl
       character*256 out_path
 c case table: el nibc ibotbc istnrk ig ii icncbc istsb1 data7 anres
 c             icow aamode isig
@@ -340,5 +342,99 @@ c call table: itrsig nsig iselct inomde el sgtrw2
         call orec(iout,'SOUT',sgo,4)
       end do
       close(30,status='delete')
+c order: sequential calls so the saved irsor1 carries over
+      irotsl=0
+      em=0.d0
+      iy2=8
+      do io=1,20
+        nno=41
+        iaso=1
+        if(io.eq.5.or.io.eq.6.or.io.eq.12) iaso=2
+        els_=0.d0
+        icwo=0
+        irso=0
+        mdo=5
+        ipo=0
+        if(io.eq.2) irso=5
+        if(io.eq.3) then
+          irso=5
+          els_=1.d0
+        end if
+        if(io.eq.4) then
+          irso=12
+          els_=1.d0
+        end if
+        if(io.eq.5) irso=-12
+        if(io.eq.6) irso=11
+        if(io.eq.7) then
+          irso=5
+          els_=1.d0
+          mdo=2
+        end if
+        if(io.eq.8) then
+          irso=0
+          mdo=2
+          els_=1.d0
+        end if
+        if(io.eq.9) then
+          irso=5
+          icwo=1
+          els_=1.d0
+        end if
+        if(io.eq.10) then
+          irso=-13
+          els_=2.d0
+        end if
+        if(io.eq.11) then
+          irso=3
+          els_=1.d0
+          ipo=-1
+        end if
+        if(io.eq.12) then
+          irso=-15
+          els_=0.d0
+        end if
+        if(io.ge.13) then
+          irso=mod(io,3)*6-5
+          els_=dble(mod(io,2))
+          mdo=5
+        end if
+        do n=1,nno
+          xo(n)=dble(n-1)/dble(nno-1)
+          do jj=1,8
+            yo(jj,n)=0.d0
+          end do
+        end do
+        do n=1,nno
+          fr=0.d0
+          yo(1,n)=sin((3.d0+0.7d0*io)*xo(n)+0.3d0)
+          yo(2,n)=cos((3.d0+0.7d0*io)*xo(n)+0.1d0)*xo(n)**2
+          yo(3,n)=0.2d0*sin(5.d0*xo(n))
+          yo(4,n)=0.d0
+        end do
+        yo(1,nno+1)=yo(1,nno)
+        po(1)=els_
+        po(2)=1.3d0
+        po(3)=icwo
+        po(4)=irso
+        po(5)=nno
+        po(6)=iaso
+        po(7)=mdo
+        po(8)=ipo
+        po(9)=eprufl
+        do ja=1,8
+          data(ja)=0.d0
+        end do
+        data(7)=0.d0
+        call orec(iout,'OX',xo,nno)
+        call orec(iout,'OY',yo,8*42)
+        call orec(iout,'OP',po,9)
+        iordo=7
+        eprufl_s=eprufl
+        call order(xo,yo,data,aao,els_,po(2),icwo,irso,iy2,10,iordo,
+     *    nno,iaso,mdo,ipo)
+        po(1)=iordo
+        call orec(iout,'OR',po,1)
+      end do
       close(iout)
       end

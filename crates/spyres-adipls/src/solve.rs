@@ -762,16 +762,39 @@ pub fn takata(
     })
 }
 
+/// Local `save`d storage of `order` (`order.d.f:11`): `irsor1` keeps its
+/// value between calls, and label 25 reads it when `mdintg == 2` skips the
+/// assignment (`order.d.f:23-28`, `:114`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrderState {
+    /// `irsor1` of the previous call (zero before the first).
+    pub irsor1: i32,
+}
+
+fn order_past_end(what: &str) -> AdiplsError {
+    AdiplsError::Solver {
+        routine: "order",
+        message: format!(
+            "{what} reads past the end of the solution array (order.d.f:40-48);              upstream behaviour is undefined, deferred issue pending"
+        ),
+    }
+}
+
 /// Compute mode radial order `iord` using Scuflaire, Lee, or Takata
 /// classification, matching `order` (`adipls/adipack.c/adipls/order.d.f:1-293`).
 ///
+/// `y` is column-major `(iy, nn+1)`. `iprint == -1` skips the whole
+/// classification (`order.d.f:10`); the diagnostic prints are omitted.
+///
 /// # Errors
-/// Propagates [`AdiplsError`] from [`takata`].
+/// Propagates [`AdiplsError`] from [`takata`], and returns an error where the
+/// upstream scan reads beyond `y`.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::similar_names,
-    clippy::float_cmp
+    clippy::float_cmp,
+    clippy::cast_possible_wrap
 )]
 pub fn order(
     x: &[f64],
@@ -787,112 +810,106 @@ pub fn order(
     nn: usize,
     iasn: usize,
     mdintg: i32,
+    iprint: i32,
+    st: &mut OrderState,
     eprufl: f64,
     cgrav: f64,
 ) -> Result<(), AdiplsError> {
-    if mdintg == 2 {
-        if (1..=10).contains(&irsord)
-            && el == 1.0_f64
-            && icow <= 1
-            && (0..=irsord).contains(iord)
+    // order.d.f:10-11: iprint == -1 goes to label 30, which only prints.
+    if iprint == -1 {
+        return Ok(());
+    }
+    if mdintg != 2 {
+        if irsord == 20 && (el - 1.0_f64).abs() <= 1.0e-10_f64 {
+            *iord = takata(x, y, nn, iasn, data, aa, iy, sig, cgrav)?;
+            return Ok(());
+        }
+        st.irsor1 = if ((el - 1.0_f64).abs() > 1.0e-10_f64
+            && (!(-11..=11).contains(&irsord)))
+            || icow != 0
         {
-            *iord += 1;
-        }
-        return Ok(());
-    }
-
-    if irsord == 20 && (el - 1.0_f64).abs() <= 1.0e-10_f64 {
-        *iord = takata(x, y, nn, iasn, data, aa, iy, sig, cgrav)?;
-        return Ok(());
-    }
-
-    let irsor1 = if ((el - 1.0_f64).abs() > 1.0e-10_f64
-        && (!(-11..=11).contains(&irsord)))
-        || icow != 0
-    {
-        0
-    } else {
-        irsord
-    };
-
-    if nn == 0 || iasn == 0 {
-        return Ok(());
-    }
-    let nn0 = nn - 1;
-    let phxmin = eprufl * y[nn0 * iy].abs().max(y[nn0 * iy + 2].abs());
-
-    let mut ns = if x[0] == 0.0_f64 { 2_usize } else { 1_usize };
-    let nsr = if data[6] < 0.0_f64 { nn } else { nn - 1 };
-
-    if nsr < ns || (nsr - ns) % iasn != 0 {
-        return Ok(());
-    }
-
-    while ns <= nsr && y[(ns - 1) * iy].abs() <= phxmin {
-        ns += iasn;
-    }
-    if ns > nsr {
-        *iord = 0;
-        return Ok(());
-    }
-
-    let (ncase, mut iphx) = if irsor1 < -10 {
-        (2_usize, 2_i32)
-    } else if irsor1 > 10 {
-        (1_usize, 2_i32)
-    } else {
-        (1_usize, 1_i32)
-    };
-
-    let mut iordst = [0_i32; 2];
-    for slot in iordst.iter_mut().take(ncase) {
-        let ns_start = ns;
-        let base_s = (ns_start - 1) * iy;
-        let mut phx2 = if iphx == 1 {
-            y[base_s]
+            0
         } else {
-            y[base_s] - y[base_s + 2]
+            irsord
         };
-        // Upstream `order.d.f:159-164, 193-198` assigns `y(2, n)` in both
-        // `iphy == 1` and `iphy != 1` branches.
-        let mut phy2 = y[base_s + 1];
+        let irsor1 = st.irsor1;
+        // order.d.f:35-36; the `max` operand order follows the reference
+        // object's `maxsd` (|y(1,nn)| is the destination).
+        let last = nn.checked_sub(1).ok_or_else(|| order_past_end("phxmin"))?;
+        let a1 = y
+            .get(last * iy)
+            .ok_or_else(|| order_past_end("phxmin"))?
+            .abs();
+        let a3 = y
+            .get(last * iy + 2)
+            .ok_or_else(|| order_past_end("phxmin"))?
+            .abs();
+        let phxmin = eprufl * if a1 > a3 { a1 } else { a3 };
 
-        let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
-        let mut iordg = 0_i32;
+        let mut ns = if x[0] == 0.0_f64 { 2_usize } else { 1_usize };
+        let nsr = if data[6] < 0.0_f64 { nn } else { nn - 1 };
+        if (nsr as i64 - ns as i64) % (iasn as i64) != 0 {
+            return Ok(());
+        }
+        while y
+            .get((ns - 1) * iy)
+            .ok_or_else(|| order_past_end("scan"))?
+            .abs()
+            <= phxmin
+        {
+            ns += iasn;
+        }
 
-        let mut n = ns_start + iasn;
-        while n <= nsr {
-            let phx1 = phx2;
-            let phy1 = phy2;
-            let base = (n - 1) * iy;
-            phx2 = if iphx == 1 {
-                y[base]
-            } else {
-                y[base] - y[base + 2]
-            };
-            phy2 = y[base + 1];
-
-            if phx2.abs() >= phxmin && phx1 * phx2 <= 0.0_f64 {
-                let phy2m = (phx1 * phy2 - phx2 * phy1) / (phx1 - phx2);
-                let dfyy = phy2m * (phx2 - phx1);
-                if dfyy < 0.0_f64 {
-                    iordp += 1;
-                } else if dfyy > 0.0_f64 {
-                    iordg += 1;
+        let (ncase, mut iphx) = if irsor1 < -10 {
+            (2_usize, 2_i32)
+        } else if irsor1 > 10 {
+            (1_usize, 2_i32)
+        } else {
+            (1_usize, 1_i32)
+        };
+        let col = |n: usize| -> Result<&[f64], AdiplsError> {
+            y.get((n - 1) * iy..(n - 1) * iy + 3)
+                .ok_or_else(|| order_past_end("mesh point"))
+        };
+        let mut iordst = [0_i32; 2];
+        for slot in iordst.iter_mut().take(ncase) {
+            let c = col(ns)?;
+            let mut phx2 = if iphx == 1 { c[0] } else { c[0] - c[2] };
+            let mut phy2 = c[1];
+            let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
+            let mut iordg = 0_i32;
+            // order.d.f:99: `ns` itself advances, so a second case starts
+            // one step further on.
+            ns += iasn;
+            let mut n = ns;
+            while n <= nsr {
+                let phx1 = phx2;
+                let phy1 = phy2;
+                let c = col(n)?;
+                phx2 = if iphx == 1 { c[0] } else { c[0] - c[2] };
+                phy2 = c[1];
+                if phx2.abs() >= phxmin && phx1 * phx2 <= 0.0_f64 {
+                    let phy2m = (phx1 * phy2 - phx2 * phy1) / (phx1 - phx2);
+                    let dfyy = phy2m * (phx2 - phx1);
+                    if dfyy < 0.0_f64 {
+                        iordp += 1;
+                    } else if dfyy > 0.0_f64 {
+                        iordg += 1;
+                    }
                 }
+                n += iasn;
             }
-            n += iasn;
+            *slot = if iphx == 2 && iordp >= iordg {
+                iordp - iordg + 1
+            } else {
+                iordp - iordg
+            };
+            iphx = 1;
         }
-
-        *slot = if iphx == 2 && iordp >= iordg {
-            iordp - iordg + 1
-        } else {
-            iordp - iordg
-        };
-        iphx = 1;
+        *iord = iordst[0];
     }
-
-    *iord = iordst[0];
+    // Label 25 (order.d.f:132-136) uses the saved `irsor1`.
+    let irsor1 = st.irsor1;
     if (1..=10).contains(&irsor1)
         && el == 1.0_f64
         && icow <= 1
@@ -900,7 +917,6 @@ pub fn order(
     {
         *iord += 1;
     }
-
     Ok(())
 }
 
@@ -1437,6 +1453,8 @@ pub fn sigsol(
             nnwor,
             iasn,
             mdintg,
+            0,
+            ctx.order_state,
             ctx.cprcns.eprufl,
             ctx.cgrav,
         )?;
