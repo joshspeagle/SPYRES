@@ -28,8 +28,6 @@ precision = "exact"
 routines = [
   "interp_2d/private/bicub_db.f::do_mkbicub_db",
   "interp_2d/private/bicub_db.f::evbicub_db",
-  "interp_2d/private/bipm_db.f90::do_evbipm_db",
-  "interp_2d/private/bipm_db.f90::do_mkbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
@@ -53,8 +51,6 @@ routines = [
   "interp_2d/private/bicub_db.f::fvbicub_db",
   "interp_2d/private/bicub_db.f::herm2xy_db",
   "interp_2d/private/bicub_db.f::zonfind_db",
-  "interp_2d/private/bipm_db.f90::do_evbipm_db",
-  "interp_2d/private/bipm_db.f90::do_mkbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbicub_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_evbipm_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_mkbicub_db",
@@ -67,8 +63,6 @@ recipe = "benchmarks/fortran_mesa/recipes/interp2d_zonfind_oracles.toml"
 precision = "print"
 tolerance = "1e-14"
 routines = [
-  "interp_2d/private/akima760_db.f::do_RGBI3P_db",
-  "interp_2d/private/akima760_db.f::do_RGSF3P_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_rgbi3p_db",
   "interp_2d/public/interp_2d_lib_db.f90::interp_rgsf3p_db",
 ]
@@ -85,3 +79,26 @@ language = "python"
 module = "interp_2d"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 interp_2d/test/test_output pinned values"
+
+[[tests]]
+path = "crates/spyres-interp2d/tests/interp2d/exact_module_hex.rs"
+language = "rust"
+module = "interp_2d"
+kind = "oracle"
+provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 interp_2d IEEE-754 hex outputs)"
+
+[[tests.oracles]]
+reference = "mesa_module_hex:interp_2d/exact_tested_values.tsv"
+precision = "exact"
+routines = [
+  "interp_2d/private/bipm_db.f90::do_evbipm_db",
+  "interp_2d/private/bipm_db.f90::do_mkbipm_db",
+  "interp_2d/private/bipm_sg.f90::do_evbipm_sg",
+  "interp_2d/private/bipm_sg.f90::do_mkbipm_sg",
+]
+
+[[tests]]
+path = "crates/spyres-interp2d/tests/interp2d/exact_invariants.rs"
+language = "rust"
+module = "interp_2d"
+kind = "invariant"

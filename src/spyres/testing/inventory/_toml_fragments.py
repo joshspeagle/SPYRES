@@ -240,6 +240,7 @@ CRATE_TO_MODULE: dict[str, str] = {
     "spyres-py": "tooling",
     "spyres-rates": "rates",
     "spyres-replay": "tooling",
+    "spyres-replay-state": "tooling",
     "spyres-schema": "tooling",
     "spyres-star": "star",
     "spyres-stella": "stella",
