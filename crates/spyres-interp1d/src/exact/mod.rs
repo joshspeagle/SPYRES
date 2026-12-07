@@ -10,6 +10,7 @@
 //! validated that upstream does not validate. Index arguments are 1-based in
 //! the comments and 0-based in the slices.
 
+pub mod ad;
 pub mod lib_api;
 pub mod misc;
 pub mod mp;

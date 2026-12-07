@@ -67,3 +67,9 @@ path = "crates/spyres-interp1d/tests/interp1d/exact_consistency.rs"
 language = "rust"
 module = "interp_1d"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-interp1d/tests/interp1d/exact_autodiff.rs"
+language = "rust"
+module = "interp_1d"
+kind = "invariant"

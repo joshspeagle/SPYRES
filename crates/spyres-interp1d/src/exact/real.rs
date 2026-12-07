@@ -17,6 +17,18 @@ pub trait Real:
     /// `true` for default `real` (the `_sg` files), where a few lines differ
     /// from the `dp` files.
     const IS_SINGLE: bool;
+    /// `true` for `type(auto_diff_real_2var_order1)` (the `_autodiff` files),
+    /// where a few lines differ from the `dp` files.
+    const IS_AD: bool = false;
+    /// A real assigned to a variable of this kind (`f(3,nx) = 0d0`). Equal to
+    /// [`Real::c`] except for the autodiff kind, where the stored value is
+    /// a full `auto_diff` variable and later arithmetic on it is
+    /// dual-with-dual rather than dual-with-real.
+    #[must_use]
+    #[inline]
+    fn zero() -> Self {
+        Self::int(0)
+    }
     /// A literal. Dyadic literals (`0.5`, `1.5`, `2`) are exact in both
     /// kinds; the one non-dyadic literal, `tiny = 1e-20`, is unused.
     fn c(x: f64) -> Self;

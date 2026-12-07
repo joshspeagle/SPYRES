@@ -32,7 +32,7 @@ pub fn interpolate_vector<T: Real>(
     work1: &mut [T],
     str: &str,
 ) -> i32 {
-    let mut f1 = vec![T::int(0); 4 * n_old];
+    let mut f1 = vec![T::zero(); 4 * n_old];
     for k in 1..=n_old {
         f1[fx(1, k)] = v_old[k - 1];
     }
@@ -55,7 +55,7 @@ pub fn interpolate_vector_pm<T: Real>(
     work1: &mut [T],
     str: &str,
 ) -> i32 {
-    let mut f1 = vec![T::int(0); 4 * n_old];
+    let mut f1 = vec![T::zero(); 4 * n_old];
     for k in 1..=n_old {
         f1[fx(1, k)] = v_old[k - 1];
     }
@@ -81,11 +81,11 @@ pub fn interp_4_to_1<T: Real>(
     pfp2: T,
     str: &str,
 ) -> (T, i32) {
-    let mut work1 = [T::int(0); 4 * PM_WORK_SIZE as usize];
-    let x_old = [T::c(0.0), pdqm1, pdqm1 + pdq00, pdqm1 + pdq00 + pdqp1];
+    let mut work1 = [T::zero(); 4 * PM_WORK_SIZE as usize];
+    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00, pdqm1 + pdq00 + pdqp1];
     let v_old = [pfm1, pf00, pfp1, pfp2];
     let x_new = [ndq00];
-    let mut v_new = [T::int(0); 1];
+    let mut v_new = [T::zero(); 1];
     let ierr = interpolate_vector_pm(
         4, &x_old, 1, &x_new, &v_old, &mut v_new, &mut work1, str,
     );
@@ -104,11 +104,11 @@ pub fn interp_3_to_1<T: Real>(
     pfp1: T,
     str: &str,
 ) -> (T, i32) {
-    let mut work1 = [T::int(0); 3 * PM_WORK_SIZE as usize];
-    let x_old = [T::c(0.0), pdqm1, pdqm1 + pdq00];
+    let mut work1 = [T::zero(); 3 * PM_WORK_SIZE as usize];
+    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00];
     let v_old = [pfm1, pf00, pfp1];
     let x_new = [ndqm1];
-    let mut v_new = [T::int(0); 1];
+    let mut v_new = [T::zero(); 1];
     let ierr = interpolate_vector_pm(
         3, &x_old, 1, &x_new, &v_old, &mut v_new, &mut work1, str,
     );
@@ -129,11 +129,11 @@ pub fn interp_3_to_2<T: Real>(
     pfp1: T,
     str: &str,
 ) -> (T, T, i32) {
-    let mut work1 = [T::int(0); 3 * PM_WORK_SIZE as usize];
-    let x_old = [T::c(0.0), pdqm1, pdqm1 + pdq00];
+    let mut work1 = [T::zero(); 3 * PM_WORK_SIZE as usize];
+    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00];
     let v_old = [pfm1, pf00, pfp1];
     let x_new = [ndqm1, ndqm1 + ndq00];
-    let mut v_new = [T::int(0); 2];
+    let mut v_new = [T::zero(); 2];
     let ierr = interpolate_vector_pm(
         3, &x_old, 2, &x_new, &v_old, &mut v_new, &mut work1, str,
     );
@@ -161,7 +161,7 @@ pub fn interp_value<T: Real>(
     xval: T,
 ) -> (T, i32) {
     let x = [xval];
-    let mut vals = [T::int(0)];
+    let mut vals = [T::zero()];
     let ierr = do_interp_values(init_x, nx, f1, 1, &x, &mut vals);
     (vals[0], ierr)
 }
@@ -189,7 +189,7 @@ pub fn interp_value_and_slope<T: Real>(
     xval: T,
 ) -> (T, T, i32) {
     let x = [xval];
-    let (mut vals, mut slopes) = ([T::int(0)], [T::int(0)]);
+    let (mut vals, mut slopes) = ([T::zero()], [T::zero()]);
     let ierr = do_interp_values_and_slopes(
         init_x,
         nx,
@@ -225,7 +225,7 @@ pub fn interp2_value_and_slope<T: Real>(
     xval: T,
 ) -> ([T; 4], i32) {
     let x = [xval];
-    let mut o = [[T::int(0)]; 4];
+    let mut o = [[T::zero()]; 4];
     let [a, b, c, d] = &mut o;
     let ierr =
         do_interp2_values_and_slopes(init_x, nx, f1, 1, &x, [a, b, c, d]);
@@ -255,7 +255,7 @@ pub fn interp3_value_and_slope<T: Real>(
     xval: T,
 ) -> ([T; 6], i32) {
     let x = [xval];
-    let mut o = [[T::int(0)]; 6];
+    let mut o = [[T::zero()]; 6];
     let [a, b, c, d, e, f] = &mut o;
     let ierr =
         do_interp3_values_and_slopes(init_x, nx, f1, 1, &x, [a, b, c, d, e, f]);
@@ -285,7 +285,7 @@ pub fn interp6_value_and_slope<T: Real>(
     xval: T,
 ) -> ([T; 12], i32) {
     let x = [xval];
-    let mut o = [[T::int(0)]; 12];
+    let mut o = [[T::zero()]; 12];
     let [a, b, c, d, e, f, g, h, i, j, k, l] = &mut o;
     let ierr = do_interp6_values_and_slopes(
         init_x,

@@ -33,17 +33,18 @@ fn pm_general<T: Real>(
     let h = |i: usize| i - 1;
     let s = |i: usize| nx + i - 1;
     let p = |i: usize| 2 * nx + i - 1;
-    if kind == Kind::Cub {
+    if kind == Kind::Cub && !T::IS_AD {
+        // The autodiff file has no such block.
         // logical, parameter :: dbg = .true.  (interp_1d_pm.f90:60-62)
         for v in &mut work1[..3 * nx] {
-            *v = T::int(0);
+            *v = T::zero();
         }
     }
     if kind == Kind::Quad && T::IS_SINGLE {
         // interp_1d_pm_sg.f90:260-269: the zero test is inside the h loop.
         for i in 1..nx {
             work1[h(i)] = x[i] - x[i - 1];
-            if work1[h(i)] == T::int(0) {
+            if work1[h(i)] == T::zero() {
                 report_same_x(i, i + 1, str);
                 return -1;
             }
@@ -53,7 +54,7 @@ fn pm_general<T: Real>(
             work1[h(i)] = x[i] - x[i - 1];
         }
         for i in 1..nx {
-            if work1[h(i)] == T::int(0) {
+            if work1[h(i)] == T::zero() {
                 report_same_x(i, i + 1, str);
                 return -1;
             }
@@ -82,10 +83,10 @@ fn pm_general<T: Real>(
         // interp_1d_pm_sg.f90:289
         work1[p(1)].sign1() != work1[s(1)].sign1()
     } else {
-        work1[p(1)] * work1[s(1)] <= T::int(0)
+        work1[p(1)] * work1[s(1)] <= T::zero()
     };
     if flat_1 {
-        f1[fx(2, 1)] = T::int(0);
+        f1[fx(2, 1)] = T::zero();
     } else if work1[p(1)].abs() > T::int(2) * work1[s(1)].abs() {
         f1[fx(2, 1)] = T::int(2) * work1[s(1)];
     } else {
@@ -100,10 +101,10 @@ fn pm_general<T: Real>(
         // interp_1d_pm_sg.f90:300
         work1[p(nx)].sign1() != work1[s(nx - 1)].sign1()
     } else {
-        work1[p(nx)] * work1[s(nx - 1)] <= T::int(0)
+        work1[p(nx)] * work1[s(nx - 1)] <= T::zero()
     };
     if flat_n {
-        f1[fx(2, nx)] = T::int(0);
+        f1[fx(2, nx)] = T::zero();
     } else if work1[p(nx)].abs() > T::int(2) * work1[s(nx - 1)].abs() {
         f1[fx(2, nx)] = T::int(2) * work1[s(nx - 1)];
     } else {
@@ -121,8 +122,8 @@ fn pm_general<T: Real>(
             - T::int(2) * work1[s(i)])
             / (work1[h(i)] * work1[h(i)]);
     }
-    f1[fx(3, nx)] = T::int(0);
-    f1[fx(4, nx)] = T::int(0);
+    f1[fx(3, nx)] = T::zero();
+    f1[fx(4, nx)] = T::zero();
     0
 }
 
@@ -189,19 +190,19 @@ pub fn mk_pmlinear<T: Real>(
         return -1;
     }
     let h = x[1] - x[0];
-    if h == T::int(0) {
+    if h == T::zero() {
         report_same_x(1, 2, str);
         return -1;
     }
     let s = (f1[fx(1, 2)] - f1[fx(1, 1)]) / h;
     f1[fx(2, 1)] = s;
-    f1[fx(2, 2)] = T::int(0);
+    f1[fx(2, 2)] = T::zero();
     if slope_only {
         return 0;
     }
     for k in 1..=2 {
-        f1[fx(3, k)] = T::int(0);
-        f1[fx(4, k)] = T::int(0);
+        f1[fx(3, k)] = T::zero();
+        f1[fx(4, k)] = T::zero();
     }
     0
 }
@@ -224,10 +225,10 @@ pub fn mk_pmcub_uniform<T: Real>(
         return 0;
     }
     if n == 2 {
-        let x = [T::int(0), dx];
+        let x = [T::zero(), dx];
         return mk_pmlinear(&x, f1, slope_only, nwork, work1, str);
     }
-    if dx == T::int(0) {
+    if dx == T::zero() {
         return -1;
     }
     if nwork < PM_WORK_SIZE {
@@ -250,16 +251,16 @@ pub fn mk_pmcub_uniform<T: Real>(
             );
     }
     work1[p(1)] = T::c(1.5) * work1[s(1)] - T::c(0.5) * work1[s(2)];
-    if work1[p(1)] * work1[s(1)] <= T::int(0) {
-        f1[fx(2, 1)] = T::int(0);
+    if work1[p(1)] * work1[s(1)] <= T::zero() {
+        f1[fx(2, 1)] = T::zero();
     } else if work1[p(1)].abs() > T::int(2) * work1[s(1)].abs() {
         f1[fx(2, 1)] = T::int(2) * work1[s(1)];
     } else {
         f1[fx(2, 1)] = work1[p(1)];
     }
     work1[p(n)] = T::c(1.5) * work1[s(n - 1)] - T::c(0.5) * work1[s(n - 2)];
-    if work1[p(n)] * work1[s(n - 1)] <= T::int(0) {
-        f1[fx(2, n)] = T::int(0);
+    if work1[p(n)] * work1[s(n - 1)] <= T::zero() {
+        f1[fx(2, n)] = T::zero();
     } else if work1[p(n)].abs() > T::int(2) * work1[s(n - 1)].abs() {
         f1[fx(2, n)] = T::int(2) * work1[s(n - 1)];
     } else {

@@ -192,6 +192,14 @@ pub fn do_interp_values<T: Real>(
         }
         return 0;
     }
+    let ascending = init_x[0] < init_x[nx - 1];
+    if T::IS_AD && !ascending {
+        // do_interp_values_autodiff (interp_1d_misc.f90:179-246) sets
+        // `increasing` only to .true. and never initializes it, so a
+        // decreasing table reads an unset variable. Undefined upstream:
+        // explicit error.
+        return -1;
+    }
     let mut w = Walk::new(init_x, nx);
     for k_new in 0..nv {
         let (k_old, delta) = w.step(x[k_new]);
@@ -220,7 +228,7 @@ pub fn do_interp_values_and_slopes<T: Real>(
         }
         for k in 0..nv {
             vals[k] = f1[fx(1, 1)];
-            slopes[k] = T::int(0);
+            slopes[k] = T::zero();
         }
         return 0;
     }
@@ -289,7 +297,7 @@ fn do_interpn_values_and_slopes<T: Real, const N: usize, const M: usize>(
         for j in 0..N {
             for k in 0..nv {
                 out[2 * j][k] = f1[j][fx(1, 1)];
-                out[2 * j + 1][k] = T::int(0);
+                out[2 * j + 1][k] = T::zero();
             }
         }
         return 0;
@@ -324,9 +332,9 @@ pub fn do_integrate_values<T: Real>(
     }
     let mut k_old = 1_usize;
     let mut xkp1_old = init_x[k_old];
-    let mut sum = T::int(0);
+    let mut sum = T::zero();
     let mut xk_prev = x[0];
-    vals[0] = T::int(0);
+    vals[0] = T::zero();
     // add_to_integral(k, x2) with sum and xk_prev host-associated.
     let add = |k: usize, x2: T, sum: &mut T, xk_prev: &mut T| {
         let x0 = init_x[k - 1];
@@ -370,7 +378,7 @@ pub fn do_integrate_values<T: Real>(
         }
         add(k_old, xk_new, &mut sum, &mut xk_prev);
         vals[k_new - 1] = sum;
-        sum = T::int(0);
+        sum = T::zero();
     }
     0
 }
