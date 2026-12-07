@@ -1348,13 +1348,16 @@ pub fn adirhs(
 /// Dispatch initial-value ODE integration according to `mdintg`, matching
 /// `geninh` (`adipls/adipack.c/adipls/geninh.d.f:1-60`).
 ///
-/// Only `mdintg == 5` (4th-order Cash-Moore via [`lininh4`]) is reached in
-/// MESA 26.4.1; other `mdintg` values fail loudly with
-/// [`AdiplsError::UnsupportedControl`].
+/// `mdintg = 1` calls `lininh`, `2` calls `eiginh` (returning its `icl`),
+/// `4` calls `eigin4`, which is an empty subroutine (`geninh.d.f:52-60`), and
+/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:36-38`).
+/// `common/modfac/ r21, ntld` is never assigned in ADIPLS, so `lininh` reads
+/// the static zero values.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] for `mdintg != 5` or propagates
-/// [`AdiplsError`] from [`lininh4`] / [`adirhs`].
+/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3` or outside `1..=5`
+/// (upstream's computed `go to` has no branch there) or a negative `isn`
+/// with `lininh`/`eiginh`; otherwise errors of [`lininh4`] / [`adirhs`].
 #[allow(clippy::too_many_arguments)]
 pub fn geninh(
     x: &[f64],
@@ -1374,30 +1377,101 @@ pub fn geninh(
     cincnt: &Cincnt,
     csexpc: &Csexpc,
 ) -> Result<i32, AdiplsError> {
-    if mdintg != 5 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "mdintg",
-            message: format!(
-                "geninh only supports mdintg=5 in Package A2a (got mdintg={mdintg})"
-            ),
-        });
+    let bad = |m: &str| AdiplsError::UnsupportedControl {
+        control: "mdintg",
+        message: format!("geninh: {m} (mdintg={mdintg})"),
+    };
+    match mdintg {
+        1 | 2 => {
+            let isn_u =
+                usize::try_from(isn).map_err(|_| bad("negative isn"))?;
+            let mut err: Option<AdiplsError> = None;
+            // Adapter from the flat `fd(ifd, .)` of upstream's callers to `adirhs`.
+            let mut call = |xv: f64,
+                            fd: &mut [f64],
+                            finh: &mut [f64],
+                            ifd: usize,
+                            nd: usize,
+                            nrow: usize| {
+                if err.is_some() {
+                    return;
+                }
+                let mut fd4 = [[0.0_f64; 4]; 4];
+                let mut fin8 = [0.0_f64; 8];
+                match adirhs(
+                    xv, &mut fd4, &mut fin8, nd, aa, rhs, rot, cincnt, csexpc,
+                ) {
+                    Ok(()) => {
+                        for j in 0..nrow {
+                            for i in 0..nrow {
+                                fd[j * ifd + i] = fd4[i][j];
+                            }
+                        }
+                        for (d, s) in finh.iter_mut().zip(fin8.iter()) {
+                            *d = *s;
+                        }
+                    }
+                    Err(e) => err = Some(e),
+                }
+            };
+            let xs = &x[x_start..];
+            let ys = &mut y[y_start * iy..];
+            let iclcn = if mdintg == 1 {
+                let mut r21 = 0.0_f64;
+                crate::gensr_ode::lininh(
+                    xs,
+                    ys,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
+                    ii,
+                    iy,
+                    ig,
+                    isn_u,
+                    nd1,
+                    nn,
+                    &mut r21,
+                    0,
+                );
+                0
+            } else {
+                crate::gensr_ode::eiginh(
+                    xs,
+                    ys,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, 2),
+                    ii,
+                    iy,
+                    ig,
+                    isn_u,
+                    nd1,
+                    nn,
+                )
+            };
+            match err {
+                Some(e) => Err(e),
+                None => Ok(iclcn),
+            }
+        }
+        3 => Err(bad("upstream stops (geninh.d.f:36-38)")),
+        4 => Ok(0),
+        5 => {
+            lininh4(
+                x,
+                y,
+                iy,
+                ii,
+                ig,
+                isn,
+                nd1,
+                nn,
+                x_start,
+                y_start,
+                |xv, fd, finh, nd| {
+                    adirhs(xv, fd, finh, nd, aa, rhs, rot, cincnt, csexpc)
+                },
+            )?;
+            Ok(0)
+        }
+        _ => Err(bad("no branch for this value (geninh.d.f:28)")),
     }
-    lininh4(
-        x,
-        y,
-        iy,
-        ii,
-        ig,
-        isn,
-        nd1,
-        nn,
-        x_start,
-        y_start,
-        |xv, fd, finh, nd| {
-            adirhs(xv, fd, finh, nd, aa, rhs, rot, cincnt, csexpc)
-        },
-    )?;
-    Ok(0)
 }
 
 /// Overflow-safe Euclidean norm of `a[..n]` using underflow threshold `eprufl`,

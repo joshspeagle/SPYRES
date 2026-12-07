@@ -591,7 +591,16 @@ pub fn stevft(
 }
 
 /// Shift the fitting point index `nfit` on convergence retry, matching
-/// `rsnfit` (`adipls/adipack.c/adipls/rsnfit.n.d.f:1-68`) including `f32` `0.05` arithmetic.
+/// `rsnfit` (`adipls/adipack.c/adipls/rsnfit.n.d.f:1-68`) including the
+/// default-real `0.05` arithmetic and `nint`.
+///
+/// Upstream has no clamp beyond `max0(10, .)` (odd retry, `rsnfit.n.d.f:21`),
+/// `min0(., nn - 10)` (even retry, `rsnfit.n.d.f:23`) and
+/// `min(nn - 10, max(10, .))` (`nftrcs != 0`, `rsnfit.n.d.f:35`).
+///
+/// # Errors
+/// [`AdiplsError::Solver`] when the final `nfit` is outside `1..=nn`, where
+/// upstream reads `x(nfit)` outside the mesh (`rsnfit.n.d.f:41`).
 pub fn rsnfit(
     x: &[f64],
     nibc: usize,
@@ -600,36 +609,22 @@ pub fn rsnfit(
     xfit1: &mut f64,
     nftcnt: &mut i32,
     nftrcs: i32,
-) {
+) -> Result<(), AdiplsError> {
     *nftcnt += 1;
-    if nn == 0 || x.len() < nn {
-        return;
-    }
-    let safe_lo = nibc.min(nn).max(1);
-    let lo = 10_usize.min(nn).max(safe_lo);
-    let hi_10 = nn.saturating_sub(10).max(safe_lo).min(nn);
-    let hi_clamp = hi_10.max(lo);
-    let nn_i32 = i32::try_from(nn).unwrap_or(i32::MAX);
-
+    let nn_i = i64::try_from(nn).unwrap_or(i64::MAX);
+    let mut nf = i64::try_from(*nfit).unwrap_or(i64::MAX);
     if nftrcs == 0 {
-        let lo_i32 = i32::try_from(lo).unwrap_or(1);
-        let hi_i32 = i32::try_from(hi_10).unwrap_or(nn_i32);
-        #[allow(clippy::cast_precision_loss)]
-        let nfit_f = (*nfit) as f32;
-        #[allow(clippy::cast_precision_loss)]
-        let step_f = (0.05_f32 * (*nftcnt as f32)) * (nn_i32 as f32);
-        let new_nfit = if *nftcnt % 2 == 1 {
-            #[allow(clippy::cast_possible_truncation)]
-            let cand = (nfit_f - step_f).round() as i32;
-            cand.max(lo_i32)
-        } else {
-            #[allow(clippy::cast_possible_truncation)]
-            let cand = (nfit_f + step_f).round() as i32;
-            cand.min(hi_i32)
-        };
-        *nfit = usize::try_from(new_nfit)
-            .unwrap_or(safe_lo)
-            .clamp(safe_lo, nn);
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        {
+            let step = (0.05_f32 * (*nftcnt as f32)) * (nn as f32);
+            if *nftcnt % 2 == 1 {
+                nf = ((nf as f32) - step).round() as i64;
+                nf = nf.max(10);
+            } else {
+                nf = ((nf as f32) + step).round() as i64;
+                nf = nf.min(nn_i - 10);
+            }
+        }
     } else {
         let dx = 0.05_f64 * (*xfit1).min(1.0_f64 - *xfit1);
         if *nftcnt % 2 == 1 {
@@ -637,24 +632,28 @@ pub fn rsnfit(
         } else {
             *xfit1 += f64::from(*nftcnt) * dx;
         }
-        let mut nf = 1_usize;
         for (n0, &xn) in x.iter().take(nn).enumerate() {
-            nf = n0 + 1;
+            nf = i64::try_from(n0 + 1).unwrap_or(i64::MAX);
             if xn > *xfit1 {
                 break;
             }
         }
-        *nfit = nf.clamp(lo, hi_clamp);
+        nf = (nn_i - 10).min(nf.max(10));
     }
-
-    if ((*nfit).cast_signed() - nibc.cast_signed()).rem_euclid(2) != 0 {
-        if *nfit < nn {
-            *nfit += 1;
-        } else if *nfit > safe_lo {
-            *nfit -= 1;
-        }
+    if (nf - i64::try_from(nibc).unwrap_or(0)) % 2 != 0 {
+        nf += 1;
     }
+    if nf < 1 || nf > nn_i || x.len() < nn {
+        return Err(AdiplsError::Solver {
+            routine: "rsnfit",
+            message: format!(
+                "nfit = {nf} is outside the mesh of {nn} points (rsnfit.n.d.f:41)"
+            ),
+        });
+    }
+    *nfit = usize::try_from(nf).unwrap_or(1);
     *xfit1 = x[*nfit - 1];
+    Ok(())
 }
 
 /// Takata (2006) dipolar ($l = 1$) radial order classifier matching `takata`
@@ -665,6 +664,13 @@ pub fn rsnfit(
 ///
 /// # Errors
 /// Propagates [`AdiplsError`] from `aa.get(...)`.
+///
+/// Upstream keeps `yy` as `save`d static storage (`takata.d.f:41-42`) and
+/// reads `yy(., k + iasn)` at mesh points it never set (`iasn = 2`, odd
+/// `k + iasn`, and `k + iasn = nn + 1`). Here those reads give zero, which is
+/// what upstream holds in a first call or whenever `iasn` and `nn` do not
+/// change between calls; stale values from an earlier, larger model are not
+/// reproduced (to be recorded as a deferred issue).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn takata(
     x: &[f64],
@@ -1189,7 +1195,7 @@ pub fn sigitc(
             break;
         }
         if nftcnt <= nftmx1 {
-            rsnfit(x, nibc, nn, nfit, xfit1, &mut nftcnt, nftrcs);
+            rsnfit(x, nibc, nn, nfit, xfit1, &mut nftcnt, nftrcs)?;
             *sig = sigst;
             *istatus = 3;
             continue;
@@ -1432,7 +1438,7 @@ pub fn sigsol(
 
         if ctx.cincnt.itsord == 1 && *iord != ctx.iordtr {
             if nftcnt <= nftmx1 {
-                rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs);
+                rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs)?;
                 *sig = sigst;
                 istatus = 8;
                 continue;

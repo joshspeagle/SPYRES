@@ -711,30 +711,6 @@ tagged!(NumPar, "num");
 tagged!(GridPar, "grid");
 tagged!(ScanPar, "scan");
 
-/// `split_list(list, ',')` for the single-element and multi-element
-/// cases (`common/string_m.fypp:65-133`): elements left-adjusted, trailing
-/// blanks ignored by the comparisons that use them.
-fn split_list(list: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = list.to_string();
-    loop {
-        if rest.trim_end().is_empty() {
-            break;
-        }
-        match rest.find(',') {
-            None => {
-                out.push(rest.trim_start().trim_end().to_string());
-                break;
-            }
-            Some(j) => {
-                out.push(rest[..j].trim_start().trim_end().to_string());
-                rest = rest[j + 1..].to_string();
-            }
-        }
-    }
-    out
-}
-
 /// `select_par(par, tag, par_sel(:))` (`util_m.fypp:185-213`): the groups
 /// with an empty `tag_list` or whose list contains `tag`.
 ///
@@ -750,7 +726,9 @@ pub fn select_par_v<T: Tagged>(
         .filter(|p| {
             p.tag_list().is_empty()
                 || (!tag.is_empty()
-                    && split_list(p.tag_list()).iter().any(|e| e == tag))
+                    && crate::strings::split_list(p.tag_list(), ',', false)
+                        .iter()
+                        .any(|e| e == tag))
         })
         .cloned()
         .collect();
