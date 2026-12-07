@@ -82,7 +82,7 @@ pub fn intgpt(x: f64) -> i32 {
 pub fn length(t: &str) -> usize {
     let bytes = t.as_bytes();
     let l = bytes.len();
-    // length.f:8-12
+    // adipls/adipack.c/gensr/length.f:8-12
     for i in 1..=l {
         let k = l - i + 1;
         if bytes[k - 1] != b' ' {
