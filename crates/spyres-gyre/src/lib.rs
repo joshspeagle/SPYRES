@@ -61,6 +61,7 @@
 )]
 
 pub mod ad;
+pub mod cheb_fit_m;
 pub mod constants;
 pub mod context;
 pub mod crmath;
@@ -76,6 +77,7 @@ pub mod magnus;
 pub mod math_m;
 pub mod matmul;
 pub mod mesa;
+pub mod minim_m;
 pub mod mode;
 pub mod model;
 pub mod nad;
@@ -84,8 +86,10 @@ pub mod par;
 pub mod powi;
 pub mod prox;
 pub mod rad;
+pub mod root_m;
 pub mod scalar;
 pub mod search;
+pub mod special_m;
 pub mod sysmtx;
 
 #[cfg(test)]

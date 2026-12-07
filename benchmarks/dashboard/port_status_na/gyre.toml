@@ -34,6 +34,69 @@ category = "fortran_mem"
 reason = "Fortran allocatable array resize template using LBOUND/UBOUND slicing and MOVE_ALLOC; superseded by Rust Vec::resize / reallocation."
 
 [[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "arg_parser_t_"
+parent = ""
+first = 84
+last = 112
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "define_option"
+parent = ""
+first = 116
+last = 168
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "print_summary"
+parent = ""
+first = 172
+last = 230
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "parse_cmdline_"
+parent = ""
+first = 234
+last = 281
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "parse_args_"
+parent = ""
+first = 285
+last = 586
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "parse_long_opt_"
+parent = "parse_args_"
+first = 378
+last = 496
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/arg_parser_m.fypp"
+routine = "parse_short_opt_"
+parent = "parse_args_"
+first = 500
+last = 584
+category = "standalone_program"
+reason = "Command-line option parser (ForUM arg_parser_t) used only by GYRE's standalone executables and their tests; gyre_lib reads parameters from the namelist file MESA hands it and never parses a command line."
+
+[[na]]
 upstream_path = "gyre/gyre/src/forum/src/lib/cinter_m.fypp"
 routine = "c_f_len_arr_"
 parent = ""
@@ -76,11 +139,821 @@ category = "fortran_mem"
 reason = "ISO_C_BINDING conversion from Fortran character(*) via C_F_POINTER into caller-allocated C_PTR buffer with C_NULL_CHAR; unnecessary in pure Rust."
 
 [[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "get_"
+parent = ""
+first = 78
+last = 92
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "get_unit_"
+parent = ""
+first = 96
+last = 152
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "get_set_"
+parent = ""
+first = 156
+last = 173
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "get_unit_set_"
+parent = ""
+first = 177
+last = 232
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "put_"
+parent = ""
+first = 236
+last = 247
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "put_unit_"
+parent = ""
+first = 251
+last = 269
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "put_line_"
+parent = ""
+first = 273
+last = 287
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "put_line_unit_"
+parent = ""
+first = 291
+last = 310
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "extract"
+parent = ""
+first = 314
+last = 344
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "insert"
+parent = ""
+first = 348
+last = 367
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "remove"
+parent = ""
+first = 371
+last = 405
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "replace_auto_"
+parent = ""
+first = 409
+last = 424
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "replace_fixed_"
+parent = ""
+first = 428
+last = 454
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "replace_target_"
+parent = ""
+first = 458
+last = 524
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/string_m.fypp"
+routine = "split"
+parent = ""
+first = 528
+last = 573
+category = "unused_library_helper"
+reason = "ForUM string helpers (formatted get/put, extract, insert, remove, replace, split) called only from GYRE's standalone executables; no routine reachable from gyre_mesa_m uses them."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "n_arg"
+parent = ""
+first = 60
+last = 72
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_arg_${suffix}$_"
+parent = ""
+first = 78
+last = 113
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_arg_name_${suffix}$_"
+parent = ""
+first = 117
+last = 201
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_arg_${suffix}$_"
+parent = ""
+first = 211
+last = 244
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_arg_name_${suffix}$_"
+parent = ""
+first = 248
+last = 332
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_env_${suffix}$_"
+parent = ""
+first = 340
+last = 377
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/lib/system_m.fypp"
+routine = "get_env_${suffix}$_"
+parent = ""
+first = 387
+last = 420
+category = "standalone_program"
+reason = "ForUM command-line argument and environment queries (n_arg, get_arg, get_env) called only from GYRE's standalone executables; gyre_mesa_m takes its inputs from MESA."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_arg_parser.fypp"
+routine = "test_arg_parser"
+parent = ""
+first = 20
+last = 67
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_arg_parser.fypp"
+routine = "proc_arg"
+parent = "test_arg_parser"
+first = 49
+last = 56
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_arg_parser.fypp"
+routine = "proc_opt"
+parent = "test_arg_parser"
+first = 58
+last = 65
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order.fypp"
+routine = "test_order"
+parent = ""
+first = 1
+last = 15
+category = "standalone_program"
+reason = "ForUM test program driver for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "test"
+parent = ""
+first = 23
+last = 27
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "test_locate_"
+parent = ""
+first = 31
+last = 177
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "locate_arrange_l_"
+parent = "test_locate_"
+first = 65
+last = 102
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "locate_arrange_r_"
+parent = "test_locate_"
+first = 106
+last = 143
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "locate_act_"
+parent = "test_locate_"
+first = 147
+last = 157
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_order_m.fypp"
+routine = "locate_assert_"
+parent = "test_locate_"
+first = 161
+last = 175
+category = "standalone_program"
+reason = "ForUM test module for order_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_parser.fypp"
+routine = "test_parser"
+parent = ""
+first = 20
+last = 69
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_parser.fypp"
+routine = "proc_arg"
+parent = "test_parser"
+first = 51
+last = 58
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/forum/src/test/test_parser.fypp"
+routine = "proc_opt"
+parent = "test_parser"
+first = 60
+last = 67
+category = "standalone_program"
+reason = "ForUM test program for the command-line parser; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre.fypp"
+routine = "gyre"
+parent = ""
+first = 20
+last = 390
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre.fypp"
+routine = "process_mode_ad"
+parent = "gyre"
+first = 323
+last = 361
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre.fypp"
+routine = "process_mode_nad"
+parent = "gyre"
+first = 365
+last = 388
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre_map.fypp"
+routine = "gyre_map"
+parent = ""
+first = 20
+last = 408
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre_map.fypp"
+routine = "read_scan_par"
+parent = "gyre_map"
+first = 291
+last = 385
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre_map.fypp"
+routine = "read_out_par"
+parent = "gyre_map"
+first = 389
+last = 406
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre_tides.fypp"
+routine = "gyre_tides"
+parent = ""
+first = 20
+last = 198
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/gyre/gyre_tides.fypp"
+routine = "process_resp"
+parent = "gyre_tides"
+first = 183
+last = 196
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_poly.fypp"
+routine = "build_poly"
+parent = ""
+first = 20
+last = 195
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_poly.fypp"
+routine = "arg_proc"
+parent = "build_poly"
+first = 134
+last = 146
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_poly.fypp"
+routine = "opt_proc"
+parent = "build_poly"
+first = 150
+last = 184
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_poly.fypp"
+routine = "print_summary"
+parent = "build_poly"
+first = 188
+last = 193
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_tar_fit.fypp"
+routine = "build_tar_fit"
+parent = ""
+first = 20
+last = 140
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_tar_fit.fypp"
+routine = "arg_proc"
+parent = "build_tar_fit"
+first = 87
+last = 99
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_tar_fit.fypp"
+routine = "opt_proc"
+parent = "build_tar_fit"
+first = 103
+last = 129
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/build_tar_fit.fypp"
+routine = "print_summary"
+parent = "build_tar_fit"
+first = 133
+last = 138
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_lambda.fypp"
+routine = "eval_lambda"
+parent = ""
+first = 20
+last = 224
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_lambda.fypp"
+routine = "arg_proc"
+parent = "eval_lambda"
+first = 163
+last = 175
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_lambda.fypp"
+routine = "opt_proc"
+parent = "eval_lambda"
+first = 179
+last = 213
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_lambda.fypp"
+routine = "print_summary"
+parent = "eval_lambda"
+first = 217
+last = 222
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_love.fypp"
+routine = "eval_love"
+parent = ""
+first = 20
+last = 197
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_love.fypp"
+routine = "arg_proc"
+parent = "eval_love"
+first = 144
+last = 156
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_love.fypp"
+routine = "opt_proc"
+parent = "eval_love"
+first = 160
+last = 186
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_love.fypp"
+routine = "print_summary"
+parent = "eval_love"
+first = 190
+last = 195
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_tidal_coeff.fypp"
+routine = "eval_tidal_coeff"
+parent = ""
+first = 20
+last = 212
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_tidal_coeff.fypp"
+routine = "arg_proc"
+parent = "eval_tidal_coeff"
+first = 153
+last = 165
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_tidal_coeff.fypp"
+routine = "opt_proc"
+parent = "eval_tidal_coeff"
+first = 169
+last = 201
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/eval_tidal_coeff.fypp"
+routine = "print_summary"
+parent = "eval_tidal_coeff"
+first = 205
+last = 210
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/map_tar_fit.fypp"
+routine = "map_tar_fit"
+parent = ""
+first = 20
+last = 102
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_fgong.fypp"
+routine = "poly_to_fgong"
+parent = ""
+first = 20
+last = 233
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_fgong.fypp"
+routine = "arg_proc"
+parent = "poly_to_fgong"
+first = 182
+last = 196
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_fgong.fypp"
+routine = "opt_proc"
+parent = "poly_to_fgong"
+first = 200
+last = 222
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_fgong.fypp"
+routine = "print_summary"
+parent = "poly_to_fgong"
+first = 226
+last = 231
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_txt.fypp"
+routine = "poly_to_txt"
+parent = ""
+first = 20
+last = 171
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_txt.fypp"
+routine = "arg_proc"
+parent = "poly_to_txt"
+first = 120
+last = 134
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_txt.fypp"
+routine = "opt_proc"
+parent = "poly_to_txt"
+first = 138
+last = 160
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/poly_to_txt.fypp"
+routine = "print_summary"
+parent = "poly_to_txt"
+first = 164
+last = 169
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/test_gyre_mesa.fypp"
+routine = "test_gyre_mesa"
+parent = ""
+first = 20
+last = 102
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
+upstream_path = "gyre/gyre/src/frontend/tools/test_gyre_mesa.fypp"
+routine = "user_sub"
+parent = "test_gyre_mesa"
+first = 83
+last = 100
+category = "standalone_program"
+reason = "Main program of a GYRE executable or tool (frontend); MESA links gyre_lib through gyre_mesa_m and never runs GYRE's own executables."
+
+[[na]]
 upstream_path = "gyre/gyre/src/lib/gyre_mesa_m.fypp"
 routine = "final"
 parent = ""
 category = "fortran_mem"
 reason = "Deallocates global `ml_m` pointer and parameter allocatable arrays (`md_p`, `os_p`, `rt_p`, `nm_p`, `gr_p`, `sc_p`); superseded by Rust ownership and `Drop` on `GyreMesa`."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "init_math"
+parent = ""
+first = 98
+last = 109
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "pow_${S_X}$_${S_Y}$_"
+parent = ""
+first = 137
+last = 145
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "cospi_${S_X}$_"
+parent = ""
+first = 151
+last = 158
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "sinpi_${S_X}$_"
+parent = ""
+first = 162
+last = 169
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "tanpi_${S_X}$_"
+parent = ""
+first = 173
+last = 180
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "acospi_${S_X}$_"
+parent = ""
+first = 184
+last = 191
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "asinpi_${S_X}$_"
+parent = ""
+first = 195
+last = 202
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/intrinsic/math_m.fypp"
+routine = "atanpi_${S_X}$_"
+parent = ""
+first = 206
+last = 213
+category = "alternate_backend"
+reason = "Compiler-intrinsic variant of math_m; MESA builds GYRE with CRMATH=yes (gyre/gyre/Makefile:33,81-84), so only math/crmath/math_m.fypp is compiled."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "test_gyre_func"
+parent = ""
+first = 20
+last = 300
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "test_factorial"
+parent = "test_gyre_func"
+first = 52
+last = 72
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "test_double_factorial"
+parent = "test_gyre_func"
+first = 76
+last = 96
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "test_legendre_P"
+parent = "test_gyre_func"
+first = 100
+last = 155
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "test_spherical_Y"
+parent = "test_gyre_func"
+first = 159
+last = 219
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "check_result_r"
+parent = "test_gyre_func"
+first = 223
+last = 241
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "check_result_c"
+parent = "test_gyre_func"
+first = 245
+last = 268
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
+
+[[na]]
+upstream_path = "gyre/gyre/src/math/unit/test_gyre_func.fpp"
+routine = "ulp_diff"
+parent = "test_gyre_func"
+first = 272
+last = 298
+category = "standalone_program"
+reason = "GYRE unit-test program for special_m; not part of any MESA run."
 
 [[na]]
 upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
@@ -90,11 +963,308 @@ category = "fortran_mem"
 reason = "Contained Fortran allocatable array zero-initialization helper (allocate(x(n)); x = 0._RD) inside read_gsm_data; replaced by vec![0.0; n]."
 
 [[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "detail_t_"
+parent = ""
+first = 82
+last = 93
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write"
+parent = ""
+first = 97
+last = 191
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_const_"
+parent = ""
+first = 195
+last = 222
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_wave_"
+parent = ""
+first = 226
+last = 352
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_mode_"
+parent = ""
+first = 356
+last = 389
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_resp_"
+parent = ""
+first = 393
+last = 445
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_context_"
+parent = ""
+first = 449
+last = 485
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_model_"
+parent = ""
+first = 489
+last = 553
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_evol_model_"
+parent = ""
+first = 557
+last = 602
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_parfaitd_model_"
+parent = ""
+first = 606
+last = 649
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/detail_m.fypp"
+routine = "write_${T}$_model_"
+parent = ""
+first = 655
+last = 682
+category = "file_output"
+reason = "Writes detail files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
 upstream_path = "gyre/gyre/src/output/hdf_writer_m.fypp"
 routine = "final"
 parent = ""
 category = "fortran_mem"
 reason = "Explicit Fortran HDF5 resource destructor (call this%hi%final()); replaced by Rust RAII Drop."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/hdf_writer_m.fypp"
+routine = "hdf_writer_t_"
+parent = ""
+first = 65
+last = 83
+category = "file_output"
+reason = "HDF5-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/hdf_writer_m.fypp"
+routine = "count"
+parent = ""
+first = 103
+last = 116
+category = "file_output"
+reason = "HDF5-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/hdf_writer_m.fypp"
+routine = "write_${S}$_${R}$"
+parent = ""
+first = 123
+last = 143
+category = "file_output"
+reason = "HDF5-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/out_util_m.fypp"
+routine = "filter_wave"
+parent = ""
+first = 45
+last = 77
+category = "file_output"
+reason = "Wave-filtering helper (filter_wave) used only by the summary and detail writers; unreachable from gyre_mesa_m."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "summary_t_"
+parent = ""
+first = 107
+last = 173
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "write"
+parent = ""
+first = 177
+last = 256
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache"
+parent = ""
+first = 260
+last = 314
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_wave_"
+parent = ""
+first = 318
+last = 401
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_mode_"
+parent = ""
+first = 405
+last = 437
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_resp_"
+parent = ""
+first = 441
+last = 483
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_context_"
+parent = ""
+first = 487
+last = 518
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_model_"
+parent = ""
+first = 522
+last = 568
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_evol_model_"
+parent = ""
+first = 572
+last = 605
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "cache_parfaitd_model_"
+parent = ""
+first = 609
+last = 641
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/summary_m.fypp"
+routine = "append_${S}$_"
+parent = ""
+first = 647
+last = 685
+category = "file_output"
+reason = "Writes summary files (HDF5 or text) from the gyre executable and gyre_m's public API; gyre_mesa_m hands modes to MESA's callback and writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "txt_writer_t_"
+parent = ""
+first = 87
+last = 111
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "final"
+parent = ""
+first = 115
+last = 152
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "count"
+parent = ""
+first = 156
+last = 169
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "write_${S}$_0"
+parent = ""
+first = 175
+last = 211
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "write_${S}$_1"
+parent = ""
+first = 215
+last = 257
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "write_c_0"
+parent = ""
+first = 263
+last = 301
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/output/txt_writer_m.fypp"
+routine = "write_c_1"
+parent = ""
+first = 305
+last = 349
+category = "file_output"
+reason = "Text-format writer behind summary and detail files; unreachable from gyre_mesa_m, which writes no GYRE output files."
 
 [[na]]
 upstream_path = "gyre/public/gyre_mesa_m_stub.f90"
