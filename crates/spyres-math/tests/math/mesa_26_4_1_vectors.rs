@@ -16,9 +16,10 @@ use spyres_math::vector_eval::{
 };
 use spyres_math::{
     atan, atan2, cos, double_to_str, exp, expm1, fma, intrinsic_pow, log,
-    log10, log1p, math_init, numerics_mode, pow, powi, powi_f90, pre_z, sin,
-    sin_cos, str_to_double, str_to_vector, tanh, with_numerics_mode,
-    NumericsMode, MATH_BACKEND, MAX_PRECOMP_INTS,
+    log10, log1p, math_init, numerics_mode, pow, powi, powi_f90, powi_strict,
+    pre_z, sin, sin_cos, str_to_double, str_to_vector, tanh, try_powi,
+    try_powi_strict, with_numerics_mode, NumericsMode, MATH_BACKEND,
+    MAX_PRECOMP_INTS,
 };
 
 fn repo_root() -> PathBuf {
@@ -545,17 +546,10 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
         assert_eq!(pow(0.0, -1.0), 0.0);
         assert_eq!(powi(0.0, 0), 0.0);
         assert_eq!(powi(0.0, -3), 0.0);
-        // Unbounded `do i = 1, ABS(iy)` near 1.0 (`math_lib_crmath.f90:209`).
-        let near_one = 1.0 + f64::EPSILON;
-        let mut expected_5000 = 1.0_f64;
-        for _ in 0..5000 {
-            expected_5000 *= near_one;
-        }
-        assert_eq!(powi(near_one, 5000).to_bits(), expected_5000.to_bits());
-        assert_eq!(powi(-1.0, i32::MIN), 1.0);
-        assert_eq!(powi(-1.0, i32::MAX), -1.0);
-        assert_eq!(powi(-0.5, 5000).to_bits(), 0.0_f64.to_bits());
-        assert_eq!(powi(-0.5, 5001).to_bits(), (-0.0_f64).to_bits());
+        // Upstream `ABS(-huge(0)-1)` overflows signed 32-bit int (#169).
+        assert!(try_powi_strict(-1.0, i32::MIN).is_err());
+        assert!(try_powi(-1.0, i32::MIN).is_err());
+        assert!(try_powi(2.0, i32::MIN).is_err());
         // Fortran `**` integer convention (`0.0 ** 0 == 1.0`).
         assert_eq!(powi_f90(0.0, 0), 1.0);
         assert_eq!(powi_f90(-0.0, 1).to_bits(), (-0.0_f64).to_bits());
@@ -573,6 +567,7 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
 
     with_numerics_mode(NumericsMode::Fast, || {
         assert_eq!(numerics_mode(), NumericsMode::Fast);
+        assert!(try_powi(-1.0, i32::MIN).is_err());
         assert_eq!(fma(a, b, -1.0), -(eps * eps));
         assert_eq!((tanh(750.0) - 1.0).abs(), 0.0);
         assert!((log1p(1.0e-16) - 1.0e-16).abs() < 1.0e-30);
@@ -594,6 +589,67 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
     let formatted = double_to_str(0.1);
     assert_eq!(formatted.len(), 26);
     assert_eq!(formatted, "    1.0000000000000001D-01");
+}
+
+#[test]
+fn test_mesa_26_4_1_powi_extended_oracles_match_bit_for_bit() {
+    let oracle_path = repo_root().join(
+        "benchmarks/fortran_mesa/math_powi_oracles/mesa_26_4_1_powi_oracles.tsv",
+    );
+    let raw = fs::read_to_string(&oracle_path)
+        .expect("read mesa_26_4_1_powi_oracles.tsv");
+    assert!(raw.contains("# mesa_version: r26.4.1"));
+    assert!(raw.contains("# math_backend: CRMATH"));
+
+    let mut total_rows = 0_usize;
+    let mut consumed = 0_usize;
+    let mut saw_header = false;
+    with_numerics_mode(NumericsMode::Strict, || {
+        math_init();
+        for (idx, line) in raw.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if !saw_header {
+                assert_eq!(trimmed, "case_id\tx_hex\tiy\tout_hex");
+                saw_header = true;
+                continue;
+            }
+            total_rows += 1;
+            let cols: Vec<&str> = trimmed.split('\t').collect();
+            assert_eq!(cols.len(), 4, "line {}: {trimmed:?}", idx + 1);
+            let case_id = cols[0];
+            let x_bits = u64::from_str_radix(cols[1], 16).expect("parse x_hex");
+            let iy: i32 = cols[2].parse().expect("parse iy");
+            let exp_bits =
+                u64::from_str_radix(cols[3], 16).expect("parse out_hex");
+            let x = f64::from_bits(x_bits);
+
+            let out_powi = powi(x, iy);
+            let out_strict = powi_strict(x, iy);
+            let out_try = try_powi(x, iy).expect("valid iy");
+            let out_try_strict = try_powi_strict(x, iy).expect("valid iy");
+
+            for (label, got) in [
+                ("powi", out_powi),
+                ("powi_strict", out_strict),
+                ("try_powi", out_try),
+                ("try_powi_strict", out_try_strict),
+            ] {
+                assert!(
+                    bits_match_with_nan_rule(got.to_bits(), exp_bits),
+                    "{case_id} ({label}): x={x_bits:016X} iy={iy} \
+                     expected={exp_bits:016X} got={:016X}",
+                    got.to_bits()
+                );
+            }
+            consumed += 1;
+        }
+    });
+    assert!(saw_header, "missing TSV header");
+    assert_eq!(consumed, 272, "expected all 272 extended powi oracle rows");
+    assert_eq!(consumed, total_rows);
 }
 
 #[test]

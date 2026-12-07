@@ -60,8 +60,8 @@ pub use scalar_ops::{
     intrinsic_log10, intrinsic_pow, libm_exp, libm_hypot, libm_log, libm_log10,
     libm_pow, log, log10, log1p, log2, log_strict, math_init, pow, pow2, pow3,
     pow4, pow5, pow6, pow7, pow8, pow_strict, powi, powi_f90, powi_strict,
-    powm1, safe_log, safe_log10, safe_sqrt, MATH_BACKEND, SAFE_LOG_BAD_RETURN,
-    SAFE_LOG_FLOOR,
+    powm1, safe_log, safe_log10, safe_sqrt, try_powi, try_powi_strict,
+    MATH_BACKEND, SAFE_LOG_BAD_RETURN, SAFE_LOG_FLOOR,
 };
 pub use trig::{
     acos, acosh, acospi, asin, asinh, asinpi, atan, atan2, atanh, atanpi, cos,

@@ -118,15 +118,17 @@ impl AvlIntegerDict {
     /// `utils/private/utils_dict.f90:313-346`).
     ///
     /// # Errors
-    /// Returns `Err` if hash slot insertion overflows or hash computation fails.
+    /// Returns `Err` if the dictionary is empty (`ierr = -1` when
+    /// `.not. associated(dict)`), hash slot insertion overflows, or hash
+    /// computation fails.
     pub fn create_hash(&mut self) -> Result<usize, String> {
         if !self.hash.is_empty() {
             return Ok(0);
         }
         let count = self.len();
-        if count == 0 {
+        if self.root.is_none() || count == 0 {
             self.hash.clear();
-            return Ok(0);
+            return Err("cannot create hash for empty integer_dict".to_owned());
         }
         let hash_size = 4 * count;
         let mut table = vec![None; hash_size];
@@ -458,6 +460,9 @@ mod tests {
 
     #[test]
     fn smoke_avl_dict_insert_balance_hash_and_map() {
+        let mut empty = AvlIntegerDict::new();
+        assert!(empty.create_hash().is_err());
+
         let mut dict = AvlIntegerDict::new();
         for (i, key) in ["h1", "he3", "he4", "c12", "n14", "o16", "fe56"]
             .into_iter()
@@ -477,13 +482,9 @@ mod tests {
         });
         assert_eq!(ierr, 0);
         // Descending order because larger keys go left.
-        let mut keys: Vec<&str> =
-            visited.iter().map(|(k, _)| k.as_str()).collect();
-        keys.sort_unstable();
-        keys.reverse();
         assert_eq!(
             visited.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
-            keys
+            ["o16", "n14", "he4", "he3", "h1", "fe56", "c12"]
         );
 
         let _collisions = dict.create_hash().expect("hash table builds");

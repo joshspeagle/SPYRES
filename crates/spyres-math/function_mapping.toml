@@ -411,3 +411,15 @@ name = "powi_strict"
 upstream_context = "Mode-independent CRMATH pow_i_ helper (math/public/math_lib_crmath.f90:193-217) for catalog initialization (#161, #210, #161)"
 crlibm_symbol = "IEEE-754 sequential multiplication (composite)"
 spyres_math = "spyres_math::powi_strict"
+
+[[ruling_extensions]]
+name = "try_powi"
+upstream_context = "Checked mode-dispatching CRMATH pow_i_ rejecting i32::MIN (ABS(iy) signed overflow UB at math/public/math_lib_crmath.f90:209, #169)"
+crlibm_symbol = "IEEE-754 sequential multiplication with checked exponent"
+spyres_math = "spyres_math::try_powi"
+
+[[ruling_extensions]]
+name = "try_powi_strict"
+upstream_context = "Checked mode-independent CRMATH pow_i_ rejecting i32::MIN (ABS(iy) signed overflow UB at math/public/math_lib_crmath.f90:209, #169)"
+crlibm_symbol = "IEEE-754 sequential multiplication with checked exponent"
+spyres_math = "spyres_math::try_powi_strict"

@@ -118,7 +118,7 @@ where
 /// (`integer_idict_map` in `utils/public/utils_lib.f90:797-809`).
 pub fn integer_idict_map<F>(idict: &AvlIntegerIdict, fcn: &mut F)
 where
-    F: FnMut(i64, i64, i64) -> i32,
+    F: FnMut(i32, i32, i32) -> i32,
 {
     let _ = do_integer_idict_map(idict, fcn);
 }

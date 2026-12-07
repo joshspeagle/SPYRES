@@ -71,8 +71,12 @@ impl IntegerDict {
     /// populated (`do_integer_dict_create_hash` in
     /// `utils/private/utils_dict.f90:313-346`, `integer_dict_create_hash` in
     /// `utils/public/utils_lib.f90:693-698`).
-    pub fn create_hash(&mut self) {
-        let _ = self.inner.create_hash();
+    ///
+    /// # Errors
+    /// Returns `Err` if the dictionary is empty (`ierr = -1` when
+    /// `.not. associated(dict)`) or hash construction fails.
+    pub fn create_hash(&mut self) -> Result<usize, String> {
+        self.inner.create_hash()
     }
 
     /// Look up the integer value associated with `key` via the `APHash` table
@@ -135,16 +139,16 @@ impl IntegerIdict {
     /// `utils/private/utils_idict.f90:275-312`).
     pub fn define_and_report_duplicates(
         &mut self,
-        k1: i64,
-        k2: i64,
-        value: i64,
+        k1: i32,
+        k2: i32,
+        value: i32,
     ) -> bool {
         self.inner.define(k1, k2, value)
     }
 
     /// Define `(k1, k2) -> value`, overwriting any existing value
     /// (`integer_idict_define` in `utils/public/utils_lib.f90:761-769`).
-    pub fn define(&mut self, k1: i64, k2: i64, value: i64) {
+    pub fn define(&mut self, k1: i32, k2: i32, value: i32) {
         let _ = self.define_and_report_duplicates(k1, k2, value);
     }
 
@@ -152,14 +156,18 @@ impl IntegerIdict {
     /// populated (`do_integer_idict_create_hash` in
     /// `utils/private/utils_idict.f90:313-346`, `integer_idict_create_hash` in
     /// `utils/public/utils_lib.f90:772-777`).
-    pub fn create_hash(&mut self) {
-        let _ = self.inner.create_hash();
+    ///
+    /// # Errors
+    /// Returns `Err` if the dictionary is empty (`ierr = -1` when
+    /// `.not. associated(idict)`) or hash construction fails.
+    pub fn create_hash(&mut self) -> Result<usize, String> {
+        self.inner.create_hash()
     }
 
     /// Look up the integer value associated with `(k1, k2)`
     /// (`find_key1_key2_entry` in `utils/private/utils_idict.f90:99-141`).
     #[must_use]
-    pub fn lookup(&self, k1: i64, k2: i64) -> Option<i64> {
+    pub fn lookup(&self, k1: i32, k2: i32) -> Option<i32> {
         self.inner.lookup(k1, k2)
     }
 
@@ -180,7 +188,7 @@ impl IntegerIdict {
     /// order (`do_get_idict_entries` in `utils/private/utils_idict.f90:55-80`,
     /// `get_idict_entries` in `utils/public/utils_lib.f90:812-817`, #1109).
     #[must_use]
-    pub fn entries(&self) -> Vec<(i64, i64, i64)> {
+    pub fn entries(&self) -> Vec<(i32, i32, i32)> {
         let mut out = Vec::with_capacity(self.len());
         let _ = do_integer_idict_map(&self.inner, &mut |k1, k2, v| {
             out.push((k1, k2, v));

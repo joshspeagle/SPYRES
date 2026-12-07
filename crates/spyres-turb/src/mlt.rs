@@ -52,17 +52,17 @@ impl FromStr for MltOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Match case-insensitively like Fortran MESA / `&controls` inlist
-        // normalization (`#1350`).
-        let trimmed = s.trim();
-        match trimmed.to_ascii_lowercase().as_str() {
-            "cox" => Ok(Self::Cox),
-            "tdc" => Ok(Self::Tdc),
-            "henyey" => Ok(Self::Henyey),
-            "ml1" => Ok(Self::Ml1),
-            "ml2" => Ok(Self::Ml2),
-            "mihalas" => Ok(Self::Mihalas),
-            _ => Err(TurbError::UnknownMltOption(trimmed.to_string())),
+        // Upstream compares case-sensitively with `==` / `select case(trim(...))`
+        // (`turb/private/mlt.f90:77,85-108`), which strips trailing `' '` only.
+        let trimmed = s.trim_end_matches(' ');
+        match trimmed {
+            "Cox" => Ok(Self::Cox),
+            "TDC" => Ok(Self::Tdc),
+            "Henyey" => Ok(Self::Henyey),
+            "ML1" => Ok(Self::Ml1),
+            "ML2" => Ok(Self::Ml2),
+            "Mihalas" => Ok(Self::Mihalas),
+            other => Err(TurbError::UnknownMltOption(other.to_string())),
         }
     }
 }

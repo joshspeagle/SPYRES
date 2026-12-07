@@ -8,12 +8,12 @@ use std::cmp::Ordering;
 /// `utils/public/utils_def.f90:50-56`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdictNode {
-    /// Primary integer key.
-    pub key1: i64,
-    /// Secondary integer key.
-    pub key2: i64,
-    /// Associated integer value.
-    pub value: i64,
+    /// Primary integer key (`utils/public/utils_def.f90:51`).
+    pub key1: i32,
+    /// Secondary integer key (`utils/public/utils_def.f90:51`).
+    pub key2: i32,
+    /// Associated integer value (`utils/public/utils_def.f90:51`).
+    pub value: i32,
     /// AVL subtree height (`1` at leaf).
     pub height: i32,
     /// Left child index (`(child.key1, child.key2) > (self.key1, self.key2)`).
@@ -23,7 +23,7 @@ pub struct IdictNode {
 }
 
 #[inline]
-fn cmp_pair(a1: i64, a2: i64, b1: i64, b2: i64) -> Ordering {
+fn cmp_pair(a1: i32, a2: i32, b1: i32, b2: i32) -> Ordering {
     a1.cmp(&b1).then_with(|| a2.cmp(&b2))
 }
 
@@ -52,7 +52,7 @@ impl AvlIntegerIdict {
 
     /// Define `(key1, key2) -> value`, returning `true` if already present
     /// (`do_integer_idict_define` in `utils/private/utils_idict.f90:275-312`).
-    pub fn define(&mut self, key1: i64, key2: i64, value: i64) -> bool {
+    pub fn define(&mut self, key1: i32, key2: i32, value: i32) -> bool {
         self.hash.clear();
         let node = IdictNode {
             key1,
@@ -83,15 +83,17 @@ impl AvlIntegerIdict {
     /// `utils/private/utils_idict.f90:315-346`).
     ///
     /// # Errors
-    /// Returns `Err` if hash slot insertion overflows or hash computation fails.
+    /// Returns `Err` if the dictionary is empty (`ierr = -1` when
+    /// `.not. associated(idict)`), hash slot insertion overflows, or hash
+    /// computation fails.
     pub fn create_hash(&mut self) -> Result<usize, String> {
         if !self.hash.is_empty() {
             return Ok(0);
         }
         let count = self.len();
-        if count == 0 {
+        if self.root.is_none() || count == 0 {
             self.hash.clear();
-            return Ok(0);
+            return Err("cannot create hash for empty integer_idict".to_owned());
         }
         let hash_size = 4 * count;
         let mut table = vec![None; hash_size];
@@ -103,7 +105,7 @@ impl AvlIntegerIdict {
 
     /// Look up `(key1, key2)` returning its value if present.
     #[must_use]
-    pub fn lookup(&self, key1: i64, key2: i64) -> Option<i64> {
+    pub fn lookup(&self, key1: i32, key2: i32) -> Option<i32> {
         find_key1_key2_entry(self, key1, key2).map(|idx| self.nodes[idx].value)
     }
 
@@ -125,9 +127,9 @@ impl AvlIntegerIdict {
 /// (`do_integer_idict_map` in `utils/private/utils_idict.f90:28-52`).
 pub fn do_integer_idict_map<F>(idict: &AvlIntegerIdict, fcn: &mut F) -> i32
 where
-    F: FnMut(i64, i64, i64) -> i32,
+    F: FnMut(i32, i32, i32) -> i32,
 {
-    fn walk<F: FnMut(i64, i64, i64) -> i32>(
+    fn walk<F: FnMut(i32, i32, i32) -> i32>(
         nodes: &[IdictNode],
         start: Option<usize>,
         fcn: &mut F,
@@ -163,8 +165,8 @@ where
 #[must_use]
 pub fn find_key1_key2_entry(
     idict: &AvlIntegerIdict,
-    key1: i64,
-    key2: i64,
+    key1: i32,
+    key2: i32,
 ) -> Option<usize> {
     let root = idict.root?;
     if !idict.hash.is_empty() {
@@ -397,12 +399,6 @@ fn aphash_step(hash: i32, c: i32) -> i32 {
     hash ^ new
 }
 
-#[inline]
-const fn low32_to_i32(val: i64) -> i32 {
-    let b = val.to_le_bytes();
-    i32::from_le_bytes([b[0], b[1], b[2], b[3]])
-}
-
 /// 1-based `APHash` slot index in `1..=hash_size` matching `idict_hashkey`
 /// (`utils/private/utils_idict.f90:490-523`).
 ///
@@ -410,16 +406,16 @@ const fn low32_to_i32(val: i64) -> i32 {
 /// Returns `Err` if `hash_size == 0` or if 32-bit signed negation produces a
 /// non-positive slot index (`<= 0`).
 pub fn idict_hashkey(
-    key1: i64,
-    key2: i64,
+    key1: i32,
+    key2: i32,
     hash_size: usize,
 ) -> Result<usize, String> {
     if hash_size == 0 {
         return Err("idict_hashkey requires hash_size > 0".to_owned());
     }
     let mut hash: i32 = i32::from_ne_bytes(0xAAAA_AAAA_u32.to_ne_bytes());
-    hash = aphash_step(hash, low32_to_i32(key1));
-    let raw = aphash_step(hash, low32_to_i32(key2));
+    hash = aphash_step(hash, key1);
+    let raw = aphash_step(hash, key2);
     let pos = match raw.cmp(&0) {
         Ordering::Less => raw.wrapping_neg(),
         Ordering::Equal => 1,
@@ -439,6 +435,9 @@ mod tests {
 
     #[test]
     fn smoke_avl_idict_insert_balance_hash_and_map() {
+        let mut empty = AvlIntegerIdict::new();
+        assert!(empty.create_hash().is_err());
+
         let mut idict = AvlIntegerIdict::new();
         for (idx, (k1, k2)) in
             [(1, 1), (1, 4), (2, 1), (2, 2), (6, 12), (7, 14), (8, 16)]
@@ -448,7 +447,7 @@ mod tests {
             assert!(!idict.define(
                 k1,
                 k2,
-                i64::try_from(idx + 1).expect("fits i64")
+                i32::try_from(idx + 1).expect("fits i32")
             ));
         }
         assert!(idict.define(2, 2, 42));
@@ -463,9 +462,18 @@ mod tests {
         });
         assert_eq!(ierr, 0);
         // Descending order because larger pairs go left.
-        assert!(visited
-            .windows(2)
-            .all(|w| (w[0].0, w[0].1) > (w[1].0, w[1].1)));
+        assert_eq!(
+            visited,
+            vec![
+                (8, 16, 7),
+                (7, 14, 6),
+                (6, 12, 5),
+                (2, 2, 42),
+                (2, 1, 3),
+                (1, 4, 2),
+                (1, 1, 1),
+            ]
+        );
 
         let _collisions = idict.create_hash().expect("hash table builds");
         assert_eq!(idict.lookup(2, 2), Some(42));
