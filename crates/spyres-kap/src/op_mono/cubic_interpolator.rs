@@ -61,8 +61,8 @@ impl Interpolator {
     /// `points_added + 1` gets `logT**m * logRho**n`, column `4m + n + 1`.
     ///
     /// # Errors
-    /// [`OpMonoError::Unset`] for a 17th point, where upstream writes past the
-    /// end of `matrix` and `vector`.
+    /// [`OpMonoError::Unset`] for a 17th point (`#169`, `#1351`), where
+    /// upstream writes past the end of `matrix` and `vector`.
     pub fn add_point(
         &mut self,
         log_t: f64,
@@ -73,7 +73,8 @@ impl Interpolator {
         if row >= NUM_POINTS {
             return Err(OpMonoError::Unset(String::from(
                 "cubic_interpolator add_point: a 17th point writes past the \
-                 end of matrix(16,16) (kap/private/cubic_interpolator.f90:66)",
+                 end of matrix(16,16) (kap/private/cubic_interpolator.f90:66, \
+                 #169, #1351)",
             )));
         }
         let mut column = 0;

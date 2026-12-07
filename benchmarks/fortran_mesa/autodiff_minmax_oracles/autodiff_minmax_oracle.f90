@@ -16,6 +16,10 @@ module autodiff_minmax_oracle_mod
    integer, parameter :: N_PAIRS = 13
    integer :: iout = 20
 
+   ! Integer operands of the *_int routines, one per pair: 0 where the dual
+   ! value is a signed zero (ties), 2 where it is 2, 1 otherwise.
+   integer, dimension(N_PAIRS), parameter :: int_vals = [1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 2, 1]
+
    character(len=12), dimension(N_PAIRS), parameter :: pair_names = [ &
       'nan_2       ', '2_nan       ', 'nan_nan     ', 'nan1_nan2   ', &
       'n0_p0       ', 'p0_n0       ', 'inf_nan     ', 'nan_inf     ', &
@@ -87,8 +91,9 @@ contains
    subroutine run_1var_o1()
       type(auto_diff_real_1var_order1) :: x, y, r
       real(dp) :: a, b, d(1)
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          x% val = a; y% val = b
          x% d1val1 = 1.7_dp; y% d1val1 = -2.3_dp
@@ -98,14 +103,19 @@ contains
          r = min(x, y); d = [r% d1val1]; call emit_record('1var_o1', 'min_self', pair_names(i), a, b, r% val, d, 1)
          r = min(x, b); d = [r% d1val1]; call emit_record('1var_o1', 'min_self_real', pair_names(i), a, b, r% val, d, 1)
          r = min(a, y); d = [r% d1val1]; call emit_record('1var_o1', 'min_real_self', pair_names(i), a, b, r% val, d, 1)
+         r = max(x, k); d = [r% d1val1]; call emit_record('1var_o1', 'max_self_int', pair_names(i), a, real(k, dp), r% val, d, 1)
+         r = max(k, y); d = [r% d1val1]; call emit_record('1var_o1', 'max_int_self', pair_names(i), real(k, dp), b, r% val, d, 1)
+         r = min(x, k); d = [r% d1val1]; call emit_record('1var_o1', 'min_self_int', pair_names(i), a, real(k, dp), r% val, d, 1)
+         r = min(k, y); d = [r% d1val1]; call emit_record('1var_o1', 'min_int_self', pair_names(i), real(k, dp), b, r% val, d, 1)
       end do
    end subroutine run_1var_o1
 
    subroutine run_2var_o1()
       type(auto_diff_real_2var_order1) :: x, y, r
       real(dp) :: a, b, x1(2), y1(2), d(2)
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          call fill_order1_seeds(x1, y1, 2)
          x% val = a; x% d1val1 = x1(1); x% d1val2 = x1(2)
@@ -116,14 +126,19 @@ contains
          r = min(x, y); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'min_self', pair_names(i), a, b, r% val, d, 2)
          r = min(x, b); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'min_self_real', pair_names(i), a, b, r% val, d, 2)
          r = min(a, y); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'min_real_self', pair_names(i), a, b, r% val, d, 2)
+         r = max(x, k); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'max_self_int', pair_names(i), a, real(k, dp), r% val, d, 2)
+         r = max(k, y); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'max_int_self', pair_names(i), real(k, dp), b, r% val, d, 2)
+         r = min(x, k); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'min_self_int', pair_names(i), a, real(k, dp), r% val, d, 2)
+         r = min(k, y); d = [r% d1val1, r% d1val2]; call emit_record('2var_o1', 'min_int_self', pair_names(i), real(k, dp), b, r% val, d, 2)
       end do
    end subroutine run_2var_o1
 
    subroutine run_4var_o1()
       type(auto_diff_real_4var_order1) :: x, y, r
       real(dp) :: a, b, x1(4), y1(4), d(4)
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          call fill_order1_seeds(x1, y1, 4)
          x% val = a; x% d1val1 = x1(1); x% d1val2 = x1(2); x% d1val3 = x1(3); x% d1val4 = x1(4)
@@ -134,14 +149,19 @@ contains
          r = min(x, y); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'min_self', pair_names(i), a, b, r% val, d, 4)
          r = min(x, b); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'min_self_real', pair_names(i), a, b, r% val, d, 4)
          r = min(a, y); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'min_real_self', pair_names(i), a, b, r% val, d, 4)
+         r = max(x, k); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'max_self_int', pair_names(i), a, real(k, dp), r% val, d, 4)
+         r = max(k, y); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'max_int_self', pair_names(i), real(k, dp), b, r% val, d, 4)
+         r = min(x, k); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'min_self_int', pair_names(i), a, real(k, dp), r% val, d, 4)
+         r = min(k, y); d = [r% d1val1, r% d1val2, r% d1val3, r% d1val4]; call emit_record('4var_o1', 'min_int_self', pair_names(i), real(k, dp), b, r% val, d, 4)
       end do
    end subroutine run_4var_o1
 
    subroutine run_15var_o1()
       type(auto_diff_real_15var_order1) :: x, y, r
       real(dp) :: a, b, d(15)
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          x% val = a; y% val = b
          call fill_order1_seeds(x% d1Array, y% d1Array, 15)
@@ -151,14 +171,19 @@ contains
          r = min(x, y); d = r% d1Array; call emit_record('15var_o1', 'min_self', pair_names(i), a, b, r% val, d, 15)
          r = min(x, b); d = r% d1Array; call emit_record('15var_o1', 'min_self_real', pair_names(i), a, b, r% val, d, 15)
          r = min(a, y); d = r% d1Array; call emit_record('15var_o1', 'min_real_self', pair_names(i), a, b, r% val, d, 15)
+         r = max(x, k); d = r% d1Array; call emit_record('15var_o1', 'max_self_int', pair_names(i), a, real(k, dp), r% val, d, 15)
+         r = max(k, y); d = r% d1Array; call emit_record('15var_o1', 'max_int_self', pair_names(i), real(k, dp), b, r% val, d, 15)
+         r = min(x, k); d = r% d1Array; call emit_record('15var_o1', 'min_self_int', pair_names(i), a, real(k, dp), r% val, d, 15)
+         r = min(k, y); d = r% d1Array; call emit_record('15var_o1', 'min_int_self', pair_names(i), real(k, dp), b, r% val, d, 15)
       end do
    end subroutine run_15var_o1
 
    subroutine run_star_o1()
       type(auto_diff_real_star_order1) :: x, y, r
       real(dp) :: a, b, d(33)
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          x% val = a; y% val = b
          call fill_order1_seeds(x% d1Array, y% d1Array, 33)
@@ -168,6 +193,10 @@ contains
          r = min(x, y); d = r% d1Array; call emit_record('star_o1', 'min_self', pair_names(i), a, b, r% val, d, 33)
          r = min(x, b); d = r% d1Array; call emit_record('star_o1', 'min_self_real', pair_names(i), a, b, r% val, d, 33)
          r = min(a, y); d = r% d1Array; call emit_record('star_o1', 'min_real_self', pair_names(i), a, b, r% val, d, 33)
+         r = max(x, k); d = r% d1Array; call emit_record('star_o1', 'max_self_int', pair_names(i), a, real(k, dp), r% val, d, 33)
+         r = max(k, y); d = r% d1Array; call emit_record('star_o1', 'max_int_self', pair_names(i), real(k, dp), b, r% val, d, 33)
+         r = min(x, k); d = r% d1Array; call emit_record('star_o1', 'min_self_int', pair_names(i), a, real(k, dp), r% val, d, 33)
+         r = min(k, y); d = r% d1Array; call emit_record('star_o1', 'min_int_self', pair_names(i), real(k, dp), b, r% val, d, 33)
       end do
    end subroutine run_star_o1
 
@@ -183,8 +212,9 @@ contains
    subroutine run_2var_o2()
       type(auto_diff_real_2var_order2) :: x, y, r
       real(dp) :: a, b
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          x% val = a; x% d1val1 = 1.7_dp; x% d1val2 = -0.5_dp; x% d2val1 = 0.25_dp; x% d1val1_d1val2 = -0.75_dp; x% d2val2 = 1.1_dp
          y% val = b; y% d1val1 = -2.3_dp; y% d1val2 = 0.8_dp; y% d2val1 = -0.4_dp; y% d1val1_d1val2 = 0.65_dp; y% d2val2 = -1.25_dp
@@ -194,6 +224,10 @@ contains
          r = min(x, y); call emit_o2('min_self', pair_names(i), a, b, r)
          r = min(x, b); call emit_o2('min_self_real', pair_names(i), a, b, r)
          r = min(a, y); call emit_o2('min_real_self', pair_names(i), a, b, r)
+         r = max(x, k); call emit_o2('max_self_int', pair_names(i), a, real(k, dp), r)
+         r = max(k, y); call emit_o2('max_int_self', pair_names(i), real(k, dp), b, r)
+         r = min(x, k); call emit_o2('min_self_int', pair_names(i), a, real(k, dp), r)
+         r = min(k, y); call emit_o2('min_int_self', pair_names(i), real(k, dp), b, r)
       end do
    end subroutine run_2var_o2
 
@@ -210,8 +244,9 @@ contains
    subroutine run_2var_o3()
       type(auto_diff_real_2var_order3) :: x, y, r
       real(dp) :: a, b
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i)); b = hex_to_real(b_bits(i))
          x% val = a; x% d1val1 = 1.7_dp; x% d1val2 = -0.5_dp; x% d2val1 = 0.25_dp; x% d1val1_d1val2 = -0.75_dp; x% d2val2 = 1.1_dp
          x% d3val1 = 0.15_dp; x% d2val1_d1val2 = -0.35_dp; x% d1val1_d2val2 = 0.55_dp; x% d3val2 = -0.95_dp
@@ -223,6 +258,10 @@ contains
          r = min(x, y); call emit_o3('min_self', pair_names(i), a, b, r)
          r = min(x, b); call emit_o3('min_self_real', pair_names(i), a, b, r)
          r = min(a, y); call emit_o3('min_real_self', pair_names(i), a, b, r)
+         r = max(x, k); call emit_o3('max_self_int', pair_names(i), a, real(k, dp), r)
+         r = max(k, y); call emit_o3('max_int_self', pair_names(i), real(k, dp), b, r)
+         r = min(x, k); call emit_o3('min_self_int', pair_names(i), a, real(k, dp), r)
+         r = min(k, y); call emit_o3('min_int_self', pair_names(i), real(k, dp), b, r)
       end do
    end subroutine run_2var_o3
 

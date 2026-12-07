@@ -33,7 +33,7 @@ upstream_sha256 = "3df92eb0784d9760d3ebda7ae1d42f017e604b84c67ddc36320e1e7e7e8c7
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
 routine_map_partial = ["ad_bvp_t_", "wave_t_y_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5. Chunk 8: scale_rows_ is checked bit for bit by 324 real and 648 complex rows (NaN, +-Inf, +-0 first and later in rows, E_l and E_r at equal and different positions) through factor() with one block (benchmarks/fortran_mesa/gyre_minmax_oracle/, minmax_oracle.rs)."
 [files.routine_map]
 "ad_bvp_t_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/ad.rs::ad_wave_hom"
@@ -404,7 +404,7 @@ upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
 routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported. Chunk 8: FRACTION and EXPONENT of Inf or NaN follow the object (positive quiet NaN and HUGE(0), ext_real_m.o ext_rt_r_ +0x9fd..+0xa59); the scale_rows_ oracle rows cover ext_rt/ext_ct construction from Inf and NaN."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"
@@ -704,8 +704,8 @@ upstream_lines = 701
 upstream_sha256 = "2a1f566b00111712c264b365ba8c36aeee570151bfc45682016d6b00bc04da13"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid_refine.rs"]
-routine_map_partial = ["add_points_", "refine_grid_context_", "refine_grid_spec_", "split_center_", "split_mech_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Single-grid_spec refinement loop (refine_grid -> split_mech, split_center, dx_max/dx_min). grid_refine.rs::split_therm and ::split_struct only fast-exit on w==0 and return Unported for nonzero weights, so split_therm_ and split_struct_ are unmapped."
+routine_map_partial = ["add_points_", "refine_grid_context_", "refine_grid_spec_"]
+notes = "Mass port (#1301), chunk 7: split_mech_ and split_center_ reviewed line by line against grid_refine_m.fypp and grid_refine_m.o (CRMATH log_r_dp for dlnx; abs of the MERGE is the maxsd of |chi_r_p| and |chi_r_m| with the same NaN result as the Rust select; no FMA). add_points_, refine_grid_spec_ and refine_grid_context_ stay partial: they take a single grid_spec (upstream refine_grid_spec_ takes an array, though refine_grid_context_ is its only caller in GYRE) and split_therm_/split_struct_ (listed N/A) return Unported for nonzero w_thm/w_str."
 [files.routine_map]
 "add_points_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
 "refine_grid_context_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
@@ -849,7 +849,7 @@ upstream_sha256 = "f3bfb4b6e2f0f7b7779bf449198bc854ebfe0dce76c36ab54699a2c62d7d2
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
 routine_map_partial = ["get_modes"]
-notes = "Mass port (#1301), chunk 2: init, get_par, set_par (upstream guards the osc_par copy with PRESENT(model_par), gyre_mesa_m.fypp:152 and 186, reproduced), read_model (from file contents) and set_model; get_modes supports nad_search AD only (MINMOD and CONTOUR are unported). Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
+notes = "Mass port (#1301), chunk 2: init, get_par, set_par (upstream guards the osc_par copy with PRESENT(model_par), gyre_mesa_m.fypp:152 and 186, reproduced), read_model (from file contents) and set_model; get_modes supports nad_search AD only (MINMOD and CONTOUR are unported). Chunk 7: reviewed against gyre_mesa_m.fypp:244-482; omega_min and omega_max now use the object's MINVAL/MAXVAL semantics (gyre_mesa_m.o get_modes +0x1b99 to +0x1c94: NaN skipped, all-NaN gives NaN, empty gives +-HUGE, Inf kept). Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
 [files.routine_map]
 "get_modes" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes+GyreMesa::get_modes_tapped+run_ad_bracket"
 "get_modes::process_mode_ad" = "crates/spyres-gyre/src/mesa.rs::run_ad_bracket+mode_ints"
@@ -1062,8 +1062,8 @@ upstream_lines = 356
 upstream_sha256 = "5cb393928fd8b605a519a7ef7aa96df04d67660feabe0a6ad98da00b3a08a8ed"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["classify_", "classify_::count_windings_", "mode_t_"]
-notes = "Mode normalization and radial/dipole/general phase-winding classification. classify_::find_turn_parfait_ is ported as a free function that takes only the grid (the parfait_model_t argument is not read); it errors where upstream leaves j_i and x_i unset."
+routine_map_partial = ["classify_"]
+notes = "Mass port (#1301), chunk 7: mode_t_ and count_windings_ reviewed line by line against mode_m.fypp and mode_m.o (CRMATH abs_c_dp only; no __divdc3 or __muldc3, so complex/real division is component-wise; no FMA). classify_ stays partial: its parfait_model_t arm (find_turn_parfait_, a free function that takes only the grid and errors where upstream leaves j_i and x_i unset, #1395) is not reachable because the crate has no such model."
 [files.routine_map]
 "classify_" = "crates/spyres-gyre/src/mode.rs::Mode::classify"
 "classify_::count_windings_" = "crates/spyres-gyre/src/mode.rs::count_windings"
@@ -1914,8 +1914,8 @@ upstream_lines = 336
 upstream_sha256 = "f2af5339a914630096d53c64123603b6487e601cd899db176c990083d4043561"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["build_scan", "build_scan_grid_", "check_scan"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Frequency scan construction (LINEAR/INVERSE) and critical-layer/prograde-retrograde check; build_scan_file_ ('FILE') returns Unported."
+routine_map_partial = ["build_scan"]
+notes = "Mass port (#1301), chunk 7: build_scan_grid_ and check_scan reviewed line by line against scan_m.fypp (LINEAR/INVERSE arithmetic order, n_freq 1 case, SIGN as copysign per scan_m.o check_scan; INFO logging is not ported). build_scan stays partial only for the grid_type FILE arm (build_scan_file_ is listed N/A), which returns Unported."
 [files.routine_map]
 "build_scan" = "crates/spyres-gyre/src/search.rs::build_scan"
 "build_scan_grid_" = "crates/spyres-gyre/src/search.rs::build_scan_grid"

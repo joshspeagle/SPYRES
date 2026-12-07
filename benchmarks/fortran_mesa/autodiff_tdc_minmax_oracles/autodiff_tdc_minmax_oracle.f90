@@ -18,6 +18,10 @@ module autodiff_tdc_minmax_oracle_mod
    integer, parameter :: N_DERIV = 1 + 2 * N_VARS
    integer :: iout = 20
 
+   ! Integer operands of the *_int routines, one per pair: 0 where the dual
+   ! value is a signed zero (ties), 2 for the pair 2_1, 1 otherwise.
+   integer, dimension(N_PAIRS), parameter :: int_vals = [1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1]
+
    character(len=12), dimension(N_PAIRS), parameter :: pair_names = [ &
       'nan_2       ', '2_nan       ', 'nan_nan     ', 'nan1_nan2   ', &
       'n0_p0       ', 'p0_n0       ', 'inf_nan     ', 'nan_inf     ', &
@@ -107,8 +111,9 @@ contains
    subroutine run_tdc()
       type(auto_diff_real_tdc) :: x, y, r
       real(dp) :: a, b
-      integer :: i
+      integer :: i, k
       do i = 1, N_PAIRS
+         k = int_vals(i)
          a = hex_to_real(a_bits(i))
          b = hex_to_real(b_bits(i))
          call fill_tdc_seeds(x, y, a, b)
@@ -118,6 +123,10 @@ contains
          r = min(x, y); call emit_record('min_self', pair_names(i), a, b, r)
          r = min(x, b); call emit_record('min_self_real', pair_names(i), a, b, r)
          r = min(a, y); call emit_record('min_real_self', pair_names(i), a, b, r)
+         r = max(x, k); call emit_record('max_self_int', pair_names(i), a, real(k, dp), r)
+         r = max(k, y); call emit_record('max_int_self', pair_names(i), real(k, dp), b, r)
+         r = min(x, k); call emit_record('min_self_int', pair_names(i), a, real(k, dp), r)
+         r = min(k, y); call emit_record('min_int_self', pair_names(i), real(k, dp), b, r)
       end do
    end subroutine run_tdc
 

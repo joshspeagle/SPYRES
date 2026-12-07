@@ -7,20 +7,50 @@
 //! $\Delta \ln T_{\mathrm{eff}} = 10^{-4}$ when `skip_partials == false`) and
 //! `build_T_tau_varying`.
 
-use crate::t_tau_relations::{eval_t_tau, get_t_tau_base};
+use crate::dopri5_atm::{dopri5_atm, map_dopri5_atm_error, SoloutAction};
+use crate::t_tau_relations::eval_t_tau;
 use crate::types::{
     AtmEosCallbackResult, AtmError, AtmEvalOutput, AtmKapCallbackResult,
-    AtmStructure, ATM_CHIRHO, ATM_CHIT, ATM_CP, ATM_CV, ATM_DELTA_R,
-    ATM_DLNKAP_DLND, ATM_DLNKAP_DLNT, ATM_GAMMA1, ATM_GRADA, ATM_GRADR,
-    ATM_GRADT, ATM_KAP, ATM_LND, ATM_LNFREE_E, ATM_LNP, ATM_LNPGAS, ATM_LNT,
-    ATM_TAU, ATM_XM, NUM_RESULTS_FOR_BUILD_ATM,
+    AtmStructure, ATM_KAP, ATM_LND, NUM_RESULTS_FOR_BUILD_ATM,
 };
-use crate::utils::{eval_paczynski_gradr, radiation_pressure};
+use crate::utils::{
+    eval_paczynski_gradr, pack_atm_structure_sgl, radiation_pressure,
+};
 use spyres_const::{CGAS, LN10};
-use spyres_eos::{
-    I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_GAMMA1, I_GRAD_AD, I_LN_FREE_E, I_LN_PGAS,
-};
-use spyres_num::{dopri5, NumError};
+
+struct VaryingEvalCtx<'a, E, K> {
+    teff: f64,
+    g: f64,
+    t_tau_id: i32,
+    eos_proc: &'a mut E,
+    kap_proc: &'a mut K,
+}
+
+impl<E, K> VaryingEvalCtx<'_, E, K>
+where
+    E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
+    K: FnMut(
+        f64,
+        f64,
+        &AtmEosCallbackResult,
+    ) -> Result<AtmKapCallbackResult, AtmError>,
+{
+    /// Hydrostatic equilibrium RHS (`eval_fcn`,
+    /// `atm/private/atm_t_tau_varying.f90:383-450`).
+    fn eval_fcn(
+        &mut self,
+        x: f64,
+        _h: f64,
+        y: [f64; 1],
+    ) -> Result<[f64; 1], AtmError> {
+        let tau = spyres_math::exp(x);
+        let ln_p = y[0];
+        let ln_t = eval_t_tau(self.t_tau_id, tau, self.teff)?;
+        let eos_res = (self.eos_proc)(ln_p, ln_t)?;
+        let kap_res = (self.kap_proc)(eos_res.ln_rho, ln_t, &eos_res)?;
+        Ok([tau * self.g / (kap_res.kap * spyres_math::exp(ln_p))])
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn eval_varying_data_try<E, K>(
@@ -55,41 +85,36 @@ where
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
 
-    let res = dopri5(
+    let mut ctx = VaryingEvalCtx {
+        teff,
+        g,
+        t_tau_id,
+        eos_proc,
+        kap_proc,
+    };
+
+    let res = dopri5_atm(
+        &mut ctx,
         lntau_outer,
         lntau_surf,
-        &[ln_p_outer],
+        [ln_p_outer],
         DLNTAU_SURF,
         DLNTAU_MAX,
         errtol,
         errtol,
         max_steps,
-        |x, y| {
-            let tau = spyres_math::exp(x);
-            let ln_p = y[0];
-            let ln_t =
-                eval_t_tau(t_tau_id, tau, teff).map_err(|e| match e {
-                    AtmError::UnknownId { .. } => {
-                        NumError::InvalidParameter("unknown T_tau_id in dopri5")
-                    }
-                    _ => {
-                        NumError::NonFiniteValue("eval_t_tau failed in dopri5")
-                    }
-                })?;
-            let eos_res = eos_proc(ln_p, ln_t).map_err(|_| {
-                NumError::NonFiniteValue("eos_proc failed in dopri5")
-            })?;
-            let kap_res =
-                kap_proc(eos_res.ln_rho, ln_t, &eos_res).map_err(|_| {
-                    NumError::NonFiniteValue("kap_proc failed in dopri5")
-                })?;
-            Ok(vec![tau * g / (kap_res.kap * spyres_math::exp(ln_p))])
-        },
+        VaryingEvalCtx::eval_fcn,
+        None::<
+            fn(
+                &mut VaryingEvalCtx<'_, E, K>,
+                usize,
+                f64,
+                f64,
+                [f64; 1],
+            ) -> SoloutAction,
+        >,
     )
-    .map_err(|e| AtmError::ConvergenceFailed {
-        context: "eval_varying_data_try",
-        detail: e.to_string(),
-    })?;
+    .map_err(|e| map_dopri5_atm_error(e, "eval_varying_data_try"))?;
 
     let ln_p = res.y[0];
     let ln_t = eval_t_tau(t_tau_id, tau_surf, teff)?;
@@ -282,6 +307,101 @@ where
 
 /// Builds the outward-to-inward 19-column atmosphere structure profile under
 /// depth-varying opacity (`build_T_tau_varying` in `atm_t_tau_varying.f90`).
+struct VaryingBuildCtx<'a, E, K> {
+    l: f64,
+    r: f64,
+    teff: f64,
+    m: f64,
+    cgrav: f64,
+    t_tau_id: i32,
+    g: f64,
+    eos_proc: &'a mut E,
+    kap_proc: &'a mut K,
+    points: Vec<[f64; NUM_RESULTS_FOR_BUILD_ATM]>,
+}
+
+impl<E, K> VaryingBuildCtx<'_, E, K>
+where
+    E: FnMut(f64, f64) -> Result<AtmEosCallbackResult, AtmError>,
+    K: FnMut(
+        f64,
+        f64,
+        &AtmEosCallbackResult,
+    ) -> Result<AtmKapCallbackResult, AtmError>,
+{
+    /// Evaluates one varying-opacity structure zone (`build_data`,
+    /// `atm/private/atm_t_tau_varying.f90:736-820`).
+    fn build_data(
+        &mut self,
+        lntau: f64,
+        delta_r: f64,
+        ln_p: f64,
+    ) -> Result<[f64; NUM_RESULTS_FOR_BUILD_ATM], AtmError> {
+        let tau = spyres_math::exp(lntau);
+        let ln_t = eval_t_tau(self.t_tau_id, tau, self.teff)?;
+        let eos_res = (self.eos_proc)(ln_p, ln_t)?;
+        let kap_res = (self.kap_proc)(eos_res.ln_rho, ln_t, &eos_res)?;
+        let gradr = eval_paczynski_gradr(
+            spyres_math::exp(ln_t),
+            spyres_math::exp(ln_p),
+            spyres_math::exp(eos_res.ln_rho),
+            tau,
+            kap_res.kap,
+            self.l,
+            self.m,
+            self.r,
+            self.cgrav,
+        );
+        Ok(pack_atm_structure_sgl(
+            delta_r,
+            ln_p,
+            ln_t,
+            kap_res.kap,
+            kap_res.dlnkap_dln_t,
+            kap_res.dlnkap_dln_rho,
+            tau,
+            gradr,
+            &eos_res,
+        ))
+    }
+
+    /// Coupled depth/pressure ODE RHS (`build_fcn`,
+    /// `atm/private/atm_t_tau_varying.f90:632-674`).
+    fn build_fcn(
+        &mut self,
+        x: f64,
+        _h: f64,
+        y: [f64; 2],
+    ) -> Result<[f64; 2], AtmError> {
+        let sgl = self.build_data(x, y[0], y[1])?;
+        let tau = spyres_math::exp(x);
+        let p = spyres_math::exp(y[1]);
+        let rho = spyres_math::exp(sgl[ATM_LND]);
+        let kap = sgl[ATM_KAP];
+        Ok([-tau / (kap * rho), tau * self.g / (kap * p)])
+    }
+
+    /// Online step observer collecting outward structure points (`build_solout`,
+    /// `atm/private/atm_t_tau_varying.f90:677-733`).
+    fn build_solout(
+        &mut self,
+        _nr: usize,
+        _xold: f64,
+        x: f64,
+        y: [f64; 2],
+    ) -> SoloutAction {
+        match self.build_data(x, y[0], y[1]) {
+            Ok(sgl) => {
+                self.points.push(sgl);
+                SoloutAction::Continue
+            }
+            Err(_) => SoloutAction::Stop,
+        }
+    }
+}
+
+/// Builds an outward-in varying-opacity atmosphere structure (`build_T_tau_varying`
+/// in `atm/private/atm_t_tau_varying.f90:496-822`).
 ///
 /// # Errors
 /// Returns [`AtmError`] if $L, R, M \le 0$, `dlogtau <= 0`, or `dopri5` fails.
@@ -321,97 +441,43 @@ where
             detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
+    let g = cgrav * m / (r * r);
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
-    let _ = get_t_tau_base(t_tau_id)?;
-    let g = cgrav * m / (r * r);
     let lntau_outer = spyres_math::log(tau_outer);
     let lntau_surf = spyres_math::log(tau_surf);
-    let dlntau_max = dlogtau * LN10;
-    let dlntau = -0.5 * dlntau_max;
+    let dlntau_max = -dlogtau * LN10;
+    let dlntau = 0.5 * dlntau_max;
 
-    let mut build_single =
-        |lntau: f64,
-         delta_r: f64,
-         ln_p: f64|
-         -> Result<[f64; NUM_RESULTS_FOR_BUILD_ATM], AtmError> {
-            let tau = spyres_math::exp(lntau);
-            let ln_t = eval_t_tau(t_tau_id, tau, teff)?;
-            let eos_res = eos_proc(ln_p, ln_t)?;
-            let kap_res = kap_proc(eos_res.ln_rho, ln_t, &eos_res)?;
-            let gradr = eval_paczynski_gradr(
-                spyres_math::exp(ln_t),
-                spyres_math::exp(ln_p),
-                spyres_math::exp(eos_res.ln_rho),
-                tau,
-                kap_res.kap,
-                l,
-                m,
-                r,
-                cgrav,
-            );
-            let mut sgl = [0.0_f64; NUM_RESULTS_FOR_BUILD_ATM];
-            sgl[ATM_XM] = 0.0;
-            sgl[ATM_DELTA_R] = delta_r;
-            sgl[ATM_LNP] = ln_p;
-            sgl[ATM_LND] = eos_res.ln_rho;
-            sgl[ATM_LNT] = ln_t;
-            sgl[ATM_GRADT] = gradr;
-            sgl[ATM_KAP] = kap_res.kap;
-            sgl[ATM_GAMMA1] = eos_res.res[I_GAMMA1];
-            sgl[ATM_GRADA] = eos_res.res[I_GRAD_AD];
-            sgl[ATM_CHIT] = eos_res.res[I_CHI_T];
-            sgl[ATM_CHIRHO] = eos_res.res[I_CHI_RHO];
-            sgl[ATM_CP] = eos_res.res[I_CP];
-            sgl[ATM_CV] = eos_res.res[I_CV];
-            sgl[ATM_TAU] = tau;
-            sgl[ATM_LNFREE_E] = eos_res.res[I_LN_FREE_E];
-            sgl[ATM_DLNKAP_DLNT] = kap_res.dlnkap_dln_t;
-            sgl[ATM_DLNKAP_DLND] = kap_res.dlnkap_dln_rho;
-            sgl[ATM_LNPGAS] = eos_res.res[I_LN_PGAS];
-            sgl[ATM_GRADR] = gradr;
-            Ok(sgl)
-        };
+    let mut ctx = VaryingBuildCtx {
+        l,
+        r,
+        teff,
+        m,
+        cgrav,
+        t_tau_id,
+        g,
+        eos_proc: &mut eos_proc,
+        kap_proc: &mut kap_proc,
+        points: Vec::with_capacity(100),
+    };
 
-    let dopri = dopri5(
+    dopri5_atm(
+        &mut ctx,
         lntau_surf,
         lntau_outer,
-        &[0.0, ln_p_surf],
+        [0.0, ln_p_surf],
         dlntau,
         dlntau_max,
         errtol,
         errtol,
         0,
-        |x, y| {
-            let sgl = build_single(x, y[0], y[1]).map_err(|e| match e {
-                AtmError::UnknownId { .. } => NumError::InvalidParameter(
-                    "unknown T_tau_id in build_t_tau_varying",
-                ),
-                _ => NumError::NonFiniteValue(
-                    "callback failed in build_t_tau_varying",
-                ),
-            })?;
-            let tau = spyres_math::exp(x);
-            let p = spyres_math::exp(y[1]);
-            let rho = spyres_math::exp(sgl[ATM_LND]);
-            let kap = sgl[ATM_KAP];
-            Ok(vec![-tau / (kap * rho), tau * g / (kap * p)])
-        },
+        VaryingBuildCtx::build_fcn,
+        Some(VaryingBuildCtx::build_solout),
     )
-    .map_err(|e| AtmError::ConvergenceFailed {
-        context: "build_t_tau_varying",
-        detail: e.to_string(),
-    })?;
+    .map_err(|e| map_dopri5_atm_error(e, "build_t_tau_varying"))?;
 
-    let mut points = Vec::with_capacity(dopri.history.len() + 1);
-    points.push(build_single(lntau_surf, 0.0, ln_p_surf)?);
-    for (x_old, h, rc) in &dopri.history {
-        let x_new = x_old + h;
-        let dr_new = rc[0][0] + rc[1][0];
-        let lnp_new = rc[0][1] + rc[1][1];
-        points.push(build_single(x_new, dr_new, lnp_new)?);
-    }
-    points.reverse();
-    Ok(AtmStructure { points })
+    ctx.points.reverse();
+    Ok(AtmStructure { points: ctx.points })
 }

@@ -420,7 +420,11 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
     let mut imax = 0_usize;
     for (i, &ci) in c.iter().enumerate() {
         let ca = ci.abs();
-        if ca >= cmax {
+        // mchcff.d.f:119: `if(ca.lt.cmax) go to 30`, so a NaN `ca` falls
+        // through and replaces `imax` and `cmax`.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        let replace = !(ca < cmax);
+        if replace {
             imax = i;
             cmax = ca;
         }
@@ -794,15 +798,14 @@ pub fn takata(
 ) -> Result<i32, AdiplsError> {
     #[allow(clippy::approx_constant)]
     const PI_TAKATA: f64 = 3.141_593_f64;
-    if nn == 0 || iasn == 0 {
-        return Ok(0);
-    }
     let g = cgrav;
     let r3 = powi_f90(data[1], 3);
     let r2 = data[1] * data[1];
 
-    let mut yy1 = vec![0.0_f64; nn];
-    let mut yy2 = vec![0.0_f64; nn];
+    // `yy` is static storage of 20000 points (takata.d.f:29); entries this
+    // call never sets read as zero (#1398), including yy(.,k+iasn) past nn.
+    let mut yy1 = vec![0.0_f64; nn + iasn + 2];
+    let mut yy2 = vec![0.0_f64; nn + iasn + 2];
 
     for n in 1..=nn {
         if n == 1 || (n - 2) % iasn == 0 {
@@ -833,7 +836,7 @@ pub fn takata(
         }
     }
 
-    if x[0] == 0.0_f64 && nn >= 2 {
+    if x[0] == 0.0_f64 {
         yy1[0] = yy1[1];
         yy2[0] = yy2[1];
     }
@@ -844,9 +847,6 @@ pub fn takata(
         if k == 1 || (k - 2) % iasn == 0 {
             let k0 = k - 1;
             let k1 = k0 + iasn;
-            if k1 >= nn {
-                continue;
-            }
             let phx1 = yy1[k0];
             let phy1 = yy2[k0];
             let phx2 = yy1[k1];

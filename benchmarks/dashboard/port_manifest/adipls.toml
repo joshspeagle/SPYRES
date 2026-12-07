@@ -549,7 +549,6 @@ upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["mchcf1", "mchcff"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`mchcff.d.f:1-149`)."
 [files.routine_map]
 "mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
@@ -762,7 +761,6 @@ upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["setups_adi"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
@@ -884,7 +882,6 @@ upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["stevft"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`stevft.n.d.f:1-152`)."
 [files.routine_map]
 "stevft" = "crates/spyres-adipls/src/solve.rs::stevft"

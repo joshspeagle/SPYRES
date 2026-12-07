@@ -299,4 +299,11 @@ impl AutoDiffReal2VarOrder2 {
     pub fn dim_scalar(self, c: f64) -> Self {
         crate::order2_gen::dim_self_real(self, c)
     }
+
+    /// `dim_real_self`.
+    #[must_use]
+    #[inline]
+    pub fn dim_real_self(z: f64, x: Self) -> Self {
+        crate::order2_gen::dim_real_self(z, x)
+    }
 }

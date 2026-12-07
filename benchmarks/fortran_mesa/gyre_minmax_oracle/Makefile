@@ -14,13 +14,13 @@ VECTORS = ../../../crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_minmax_rows.ts
 
 $(OUT_DIR)/gen_gyre_minmax_oracle : gen_gyre_minmax_oracle.f90
 	$(FC) $(FCbasic) $(FCopenmp) -O2 -ffp-contract=off \
-	   -I$(GYRE_BUILD) -I$(MESA_DIR)/include -J$(OUT_DIR) \
+	   -I$(GYRE_BUILD) -I$(MESA_DIR)/include -I$(MESA_DIR)/forum/forum/build -J$(OUT_DIR) \
 	   -o $@ $< \
 	   $(GYRE_BUILD)/libgyre_mesa.a $(GYRE_BUILD)/libgyre.a \
 	   -L$(MESA_LIB_DIR) $(LOAD_MESA_NUMERICS) $(LD_FLAGS)
 
 generate : $(OUT_DIR)/gen_gyre_minmax_oracle
-	$(OUT_DIR)/gen_gyre_minmax_oracle $(OUT_DIR)/rows.tsv
+	$(OUT_DIR)/gen_gyre_minmax_oracle $(OUT_DIR)/rows.tsv $(OUT_DIR)/scratch.h5
 	cp $(OUT_DIR)/rows.tsv $(VECTORS)
 
 .PHONY: generate

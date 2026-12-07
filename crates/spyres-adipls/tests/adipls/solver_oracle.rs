@@ -12,9 +12,9 @@
     clippy::too_many_lines
 )]
 use spyres_adipls::{
-    order, parse_adipls_pruned_in, setbcs, signew_full, AmdlAa, BcsDat, Cincnt,
-    Cnrkbc, Csexpc, FrqRecord, FrqStream, OrderState, RhsDat, SignewCommon,
-    SignewState,
+    mchcf1, mchcff, order, parse_adipls_pruned_in, setbcs, signew_full, stevft,
+    AmdlAa, BcsDat, Cincnt, Cnrkbc, Csexpc, FrqRecord, FrqStream, OrderState,
+    RhsDat, SignewCommon, SignewState,
 };
 
 const ORACLE_HEX: &str = include_str!(concat!(
@@ -69,7 +69,20 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
         .filter(|(t, _)| {
             !matches!(
                 t.as_str(),
-                "SREC" | "SCALL" | "SOUT" | "OX" | "OY" | "OP" | "OR"
+                "SREC"
+                    | "SCALL"
+                    | "SOUT"
+                    | "OX"
+                    | "OY"
+                    | "OP"
+                    | "OR"
+                    | "MIN"
+                    | "MCI"
+                    | "MOUT"
+                    | "TX"
+                    | "TIN"
+                    | "TAA"
+                    | "TOUT"
             )
         })
         .collect();
@@ -276,5 +289,104 @@ fn order_matches_mesa_libadipls_bit_for_bit() {
         )
         .unwrap();
         same(&format!("order call {}", k + 1), &[f64::from(iord)], rs[k]);
+    }
+}
+
+#[test]
+fn mchcff_matches_mesa_libadipls_bit_for_bit() {
+    let recs = records();
+    let of = |tag: &str| -> Vec<&Vec<f64>> {
+        recs.iter()
+            .filter(|(t, _)| t == tag)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let (ins, cis, outs) = (of("MIN"), of("MCI"), of("MOUT"));
+    assert_eq!(ins.len(), 36);
+    for k in 0..ins.len() {
+        let mut ds = [0.0_f64; 16];
+        ds.copy_from_slice(ins[k]);
+        let mut c = [0.37_f64; 4];
+        let mut is = cis[k][0] as i32;
+        let mut js = cis[k][1] as i32;
+        let mut err = -7.0_f64;
+        mchcff(&ds, &mut c, &mut is, &mut js, cis[k][2] as i32, &mut err)
+            .unwrap();
+        let got = [c[0], c[1], c[2], c[3], f64::from(is), f64::from(js), err];
+        same(&format!("mchcff case {}", k + 1), &got, outs[k]);
+        if cis[k][2] as i32 == 0 {
+            // `mchcf1` called directly gives the same coefficients.
+            let mut c1 = [0.37_f64; 4];
+            let e1 =
+                mchcf1(&ds, &mut c1, cis[k][0] as usize, cis[k][1] as usize);
+            same(
+                &format!("mchcf1 case {}", k + 1),
+                &[c1[0], c1[1], c1[2], c1[3], e1],
+                &[outs[k][0], outs[k][1], outs[k][2], outs[k][3], outs[k][6]],
+            );
+        }
+    }
+}
+
+#[test]
+fn stevft_matches_mesa_libadipls_bit_for_bit() {
+    let recs = records();
+    let of = |tag: &str| -> Vec<&Vec<f64>> {
+        recs.iter()
+            .filter(|(t, _)| t == tag)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    let (txs, tins, taas, touts) = (of("TX"), of("TIN"), of("TAA"), of("TOUT"));
+    assert_eq!(txs.len(), 24);
+    let input =
+        parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+    for k in 0..txs.len() {
+        let p = tins[k];
+        let nn = p[0] as usize;
+        let mut aa = AmdlAa::new_unset(nn);
+        for row in [1_usize, 2, 4] {
+            let v: Vec<f64> =
+                (0..nn).map(|n| taas[k][n * 10 + row - 1]).collect();
+            aa.set_row(row, v).unwrap();
+        }
+        let mut cincnt = Cincnt::from_input(&input);
+        cincnt.xmnevn = p[6];
+        cincnt.xfit = p[7];
+        cincnt.irsevn = p[8] as i32;
+        let rhs = RhsDat {
+            el: 0.0,
+            ell: p[9],
+            alb: 0.0,
+            els: 0.0,
+            el1: 0.0,
+            sig: p[10],
+            anres: 0.0,
+            perfac: 0.0,
+            data: [0.0; 8],
+        };
+        let mut nfit = p[2] as usize;
+        let mut nev1 = 3_i64;
+        let mut xfit1 = 0.0_f64;
+        stevft(
+            txs[k],
+            nn,
+            p[1] as usize,
+            &mut nfit,
+            p[3] as usize,
+            p[4] != 0.0,
+            p[5] != 0.0,
+            &mut nev1,
+            &mut xfit1,
+            &aa,
+            &rhs,
+            &cincnt,
+        )
+        .unwrap();
+        same(
+            &format!("stevft case {}", k + 1),
+            &[nev1 as f64, nfit as f64, xfit1],
+            touts[k],
+        );
     }
 }

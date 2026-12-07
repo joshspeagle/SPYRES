@@ -42,6 +42,12 @@ pub fn get1_kap_fixed_metal_results(
     if num_zs == 0 {
         return Err(KapError::MissingTable("empty z_tables in fixed set"));
     }
+    // `kap/private/kap_eval_fixed.f90:71-76`
+    if num_zs > 1 && z_tables[0].z >= z_tables[1].z {
+        return Err(KapError::MissingTable(
+            "z_tables must have increasing Z values",
+        ));
+    }
 
     if num_zs == 1 || z >= z_tables[num_zs - 1].z {
         return get_kap_for_x(cfg, &z_tables[num_zs - 1], x, log_rho, log_t);
@@ -61,10 +67,16 @@ pub fn get1_kap_fixed_metal_results(
     // is false for all `iz`, so Fortran exits with `iz = num_Zs` and reads
     // `z_tables(num_Zs + 1)%Z` out of bounds (`#169`, `#1252`).
     let iz = iz.ok_or(KapError::OutOfBounds(
-        "non-finite or unbracketed Z in Get1_kap_fixed_metal_Results (#43, #1252)",
+        "non-finite or unbracketed Z in Get1_kap_fixed_metal_Results (#169, #1252)",
     ))?;
     let z0 = z_tables[iz].z;
     let z1 = z_tables[iz + 1].z;
+    // `kap/private/kap_eval_fixed.f90:117-120`
+    if z1 <= z0 {
+        return Err(KapError::NumericalFailure(
+            "non-increasing Z bracket in Get1_kap_fixed_metal_Results",
+        ));
+    }
 
     if z <= z0 {
         return get_kap_for_x(cfg, &z_tables[iz], x, log_rho, log_t);
@@ -157,15 +169,25 @@ fn get_kap_for_x(
     }
     let x_tables = &zt.x_tables;
     let num_xs = x_tables.len();
-    if num_xs == 1 || x >= x_tables[num_xs - 1].x {
+    if num_xs == 0 {
+        return Err(KapError::MissingTable("empty x_tables in fixed set"));
+    }
+    // `kap/private/kap_eval_fixed.f90:366-371`
+    if num_xs > 1 && x_tables[0].x >= x_tables[1].x {
+        return Err(KapError::MissingTable(
+            "x_tables must have increasing X values for Get_Kap_for_X",
+        ));
+    }
+    // `kap/private/kap_eval_fixed.f90:381-391`
+    if num_xs == 1 || x <= x_tables[0].x {
+        return get_kap_for_log_rho_log_t(&x_tables[0], log_rho, log_t);
+    }
+    if x >= x_tables[num_xs - 1].x {
         return get_kap_for_log_rho_log_t(
             &x_tables[num_xs - 1],
             log_rho,
             log_t,
         );
-    }
-    if x <= x_tables[0].x {
-        return get_kap_for_log_rho_log_t(&x_tables[0], log_rho, log_t);
     }
 
     let mut ix = num_xs - 1;
@@ -185,6 +207,12 @@ fn get_kap_for_x(
 
     let x0 = x_tables[ix].x;
     let x1 = x_tables[ix + 1].x;
+    // `kap/private/kap_eval_fixed.f90:408-411`
+    if x1 <= x0 {
+        return Err(KapError::NumericalFailure(
+            "non-increasing X bracket in Get_Kap_for_X",
+        ));
+    }
     if x0 >= x {
         return get_kap_for_log_rho_log_t(&x_tables[ix], log_rho, log_t);
     }
@@ -302,4 +330,36 @@ fn get_kap_for_log_rho_log_t(
     let dlog_k_dlog_rho = df_dx;
     let dlog_k_dlog_t = df_dy - 3.0 * df_dx;
     Ok((log_k, dlog_k_dlog_rho, dlog_k_dlog_t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    fn dummy_x(x: f64) -> KapXTable {
+        KapXTable {
+            x,
+            z: 0.02,
+            log_r_min: -8.0,
+            log_r_max: 1.0,
+            log_t_min: 3.75,
+            log_t_max: 8.7,
+            log_rs: vec![-8.0, 1.0],
+            log_ts: vec![3.75, 8.7],
+            raw_i16: None,
+            spline: OnceLock::new(),
+        }
+    }
+
+    #[test]
+    fn non_increasing_x_tables_match_kap_eval_fixed_366() {
+        let zt = KapZTable {
+            z: 0.02,
+            x_tables: vec![dummy_x(0.7), dummy_x(0.5)],
+        };
+        let err = get_kap_for_x(&KapConfig::default(), &zt, 0.6, -4.0, 5.0)
+            .expect_err("descending x_tables must fail");
+        assert!(matches!(err, KapError::MissingTable(_)));
+    }
 }

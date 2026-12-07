@@ -479,3 +479,211 @@ fn test_burners_honor_caller_reaction_qs_and_neu_qs() {
     );
     assert_ne!(cp_std.ending_temp.to_bits(), cp_pert.ending_temp.to_bits());
 }
+
+#[test]
+fn test_burn_1_zone_ignores_stptry_in_and_dxdt_source_term_per_1230() {
+    let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let eos_cfg = EosConfig::default();
+    let species = g.num_isos;
+    let x0 = vec![1.0 / (species as f64); species];
+    let times = [0.0, 1.0];
+    let log10_ts = [8.5, 8.5];
+    let log10_rhos = [3.0, 3.0];
+    let etas = [0.0, 0.0];
+    let rf = vec![1.0_f64; g.num_reactions];
+    let src = vec![1.0e12_f64; species];
+
+    let base = crate::burn::burn_1_zone(
+        &g,
+        ht,
+        &eos_cfg,
+        &crate::burn::Burn1ZoneInput {
+            t_start: 0.0,
+            t_end: 1.0,
+            starting_x: &x0,
+            times: &times,
+            log10_ts: &log10_ts,
+            log10_rhos: &log10_rhos,
+            etas: &etas,
+            dxdt_source_term: None,
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &[],
+            reaction_neu_qs: &[],
+            screening_mode: ScreeningMode::Extended,
+            stptry_in: 0.0,
+            max_steps: 1000,
+            eps: 1.0e-8,
+            odescal: 1.0e-10,
+        },
+    )
+    .expect("baseline burn_1_zone");
+
+    let overridden = crate::burn::burn_1_zone(
+        &g,
+        ht,
+        &eos_cfg,
+        &crate::burn::Burn1ZoneInput {
+            t_start: 0.0,
+            t_end: 1.0,
+            starting_x: &x0,
+            times: &times,
+            log10_ts: &log10_ts,
+            log10_rhos: &log10_rhos,
+            etas: &etas,
+            dxdt_source_term: Some(&src),
+            rate_factors: &rf,
+            weak_rate_factor: 1.0,
+            reaction_qs: &[],
+            reaction_neu_qs: &[],
+            screening_mode: ScreeningMode::Extended,
+            stptry_in: 1.0e-2,
+            max_steps: 1000,
+            eps: 1.0e-8,
+            odescal: 1.0e-10,
+        },
+    )
+    .expect("overridden burn_1_zone");
+
+    for (a, b) in base.ending_x.iter().zip(&overridden.ending_x) {
+        assert_eq!(a.to_bits(), b.to_bits());
+    }
+    assert_eq!(base.avg_eps_nuc.to_bits(), overridden.avg_eps_nuc.to_bits());
+    assert_eq!(base.nstep, overridden.nstep);
+    assert_eq!(base.nfcn, overridden.nfcn);
+}
+
+#[test]
+fn test_netint_with_hook_and_nan_clamp_order() {
+    let mut y = [f64::NAN, -0.0];
+    let mut x_buf = [0.0_f64; 2];
+    crate::burn::unpack_clamped_molar_y(
+        0.0,
+        &mut [0.5, 0.5],
+        &[4.0, 12.0],
+        &mut x_buf,
+    )
+    .expect("finite");
+    assert_eq!(x_buf[0], 2.0);
+    let err_nan = crate::burn::unpack_clamped_molar_y(
+        0.0,
+        &mut y,
+        &[4.0, 12.0],
+        &mut x_buf,
+    )
+    .unwrap_err();
+    assert!(err_nan.to_string().contains("bad y[0]"));
+
+    let mut ode_y = [1.0_f64, 0.5_f64];
+    let mut dens_dfdy = [0.0_f64; 4];
+    let mut dmat = [0.0_f64; 4];
+    let mut work = ();
+    let mut seen = Vec::new();
+    let (nok, _nbad, nstp) = crate::burn_stepper::netint_with_hook(
+        0.0,
+        0.05,
+        1.0e-12,
+        100,
+        0.5,
+        &mut ode_y,
+        1.0e-8,
+        2,
+        2,
+        1.0e-10,
+        &mut dens_dfdy,
+        &mut dmat,
+        &mut work,
+        &mut |_x, yv, dydx, _w| {
+            dydx[0] = -yv[0];
+            dydx[1] = -2.0 * yv[1];
+            Ok(())
+        },
+        &mut |_x, _yv, dfdy, _w| {
+            dfdy.copy_from_slice(&[-1.0, 0.0, 0.0, -2.0]);
+            Ok(())
+        },
+        &mut |step, x, yv| {
+            seen.push((step, x, yv[0], yv[1]));
+            Ok(())
+        },
+    )
+    .expect("netint_with_hook linear decay");
+    assert!(nok >= 1 && nstp >= 1);
+    assert!(seen.len() >= 2 && seen.first().unwrap().0 == 1);
+    assert_eq!(seen.last().unwrap().0, nstp);
+    assert!((ode_y[0] - spyres_math::exp(-0.5)).abs() < 1.0e-7);
+    assert!((ode_y[1] - 0.5 * spyres_math::exp(-1.0)).abs() < 1.0e-7);
+}
+
+#[test]
+fn test_burn_1_zone_const_p_ros2_rose2_rodas3_converge_distinctly() {
+    use spyres_num::RosenbrockVariant;
+
+    let g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let eos_cfg = EosConfig::default();
+    let nuclides = NuclideCatalog::builtin_ref();
+    let mut x0 = vec![0.0_f64; g.num_isos];
+    for (name, val) in [("he4", 0.7_f64), ("c12", 0.2_f64), ("o16", 0.1_f64)] {
+        let slot = g.net_iso[nuclides.get_nuclide_index(name).unwrap()];
+        x0[slot - 1] = val;
+    }
+    let rf = vec![1.0_f64; g.num_reactions];
+
+    let run = |solver| {
+        crate::burn_const_p::burn_1_zone_const_p(
+            &g,
+            ht,
+            &eos_cfg,
+            &crate::burn_const_p::BurnConstPInput {
+                solver,
+                starting_temp: 1.5e9,
+                starting_x: &x0,
+                clip: false,
+                t_end: 1.0e-2,
+                pressure: 1.0e23,
+                rate_factors: &rf,
+                weak_rate_factor: 1.0,
+                reaction_qs: &[],
+                reaction_neu_qs: &[],
+                screening_mode: ScreeningMode::Extended,
+                h0: 1.0e-6,
+                max_step_size: 1.0,
+                max_steps: 5000,
+                rtol: 1.0e-6,
+                atol: 1.0e-8,
+                x_min: -1.0e-10,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{solver:?} failed: {e}"))
+    };
+
+    let ros2 = run(RosenbrockVariant::Ros2);
+    let rose2 = run(RosenbrockVariant::Rose2);
+    let rodas3 = run(RosenbrockVariant::Rodas3);
+    let rodas4 = run(RosenbrockVariant::Rodas4);
+
+    for (name, out) in [
+        ("Ros2", &ros2),
+        ("Rose2", &rose2),
+        ("Rodas3", &rodas3),
+        ("Rodas4", &rodas4),
+    ] {
+        let sum_x: f64 = out.ending_x.iter().sum();
+        assert!((sum_x - 1.0).abs() < 1.0e-7, "{name} mass sum={sum_x}");
+        assert!(out.ending_temp.is_finite() && out.ending_temp > 1.0e9);
+    }
+    assert_ne!(
+        (ros2.nfcn, ros2.nstep, ros2.ending_temp.to_bits()),
+        (rodas4.nfcn, rodas4.nstep, rodas4.ending_temp.to_bits())
+    );
+    assert_ne!(
+        (rose2.nfcn, rose2.nstep, rose2.ending_temp.to_bits()),
+        (rodas4.nfcn, rodas4.nstep, rodas4.ending_temp.to_bits())
+    );
+    assert_ne!(
+        (rodas3.nfcn, rodas3.nstep, rodas3.ending_temp.to_bits()),
+        (rodas4.nfcn, rodas4.nstep, rodas4.ending_temp.to_bits())
+    );
+}

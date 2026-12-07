@@ -40,6 +40,7 @@ pub mod glibc;
 mod glibc_exp_pow_data;
 mod glibc_log_data;
 mod glibc_trig_data;
+pub mod intrinsic;
 pub mod io;
 pub mod mode;
 pub mod pre_z;
@@ -63,7 +64,8 @@ pub use scalar_ops::{
     libm_log1p, libm_pow, libm_sin, libm_sincos, libm_tan, log, log10, log1p,
     log2, log_strict, math_init, pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8,
     pow_strict, powi, powi_f90, powi_strict, powm1, safe_log, safe_log10,
-    safe_sqrt, MATH_BACKEND, SAFE_LOG_BAD_RETURN, SAFE_LOG_FLOOR,
+    safe_sqrt, try_powi, try_powi_strict, MATH_BACKEND, SAFE_LOG_BAD_RETURN,
+    SAFE_LOG_FLOOR,
 };
 pub use sse_ops::{f_add_mesa, f_max_mesa, f_min_mesa};
 pub use trig::{

@@ -268,50 +268,94 @@ pub fn pow(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend
-/// (`math/public/math_lib_crmath.f90:193-217`; `powi_strict(0.0, 0) == 0.0`)
-/// without reading or mutating the process-wide `NumericsMode`.
-#[must_use]
+/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend,
+/// rejecting `iy == i32::MIN` where Fortran `ABS(iy)` invokes signed integer
+/// overflow UB (`math/public/math_lib_crmath.f90:193-217`, `#169`).
+///
+/// # Errors
+/// Returns `Err` when `iy == i32::MIN` (`math/public/math_lib_crmath.f90:209`).
 #[inline]
 #[allow(clippy::float_cmp)]
-pub fn powi_strict(x: f64, iy: i32) -> f64 {
+pub fn try_powi_strict(x: f64, iy: i32) -> Result<f64, String> {
+    if iy == i32::MIN {
+        return Err(format!(
+            "pow_i_ exponent {iy} (i32::MIN) overflows Fortran ABS(iy) \
+             (math/public/math_lib_crmath.f90:209, #169)"
+        ));
+    }
     if x == 0.0_f64 {
-        return 0.0_f64;
+        return Ok(0.0_f64);
     }
     let n = iy.unsigned_abs();
     let mut pow_x = 1.0_f64;
-    if n <= 2200 {
-        for _ in 0..n {
-            pow_x *= x;
-        }
-    } else if x == 1.0_f64 {
+    if x == 1.0_f64 {
         pow_x = 1.0_f64;
     } else if x == -1.0_f64 {
         pow_x = if (n & 1) == 0 { 1.0_f64 } else { -1.0_f64 };
     } else {
-        let steps = 2200 + (n & 1);
-        for _ in 0..steps {
-            pow_x *= x;
+        for step in 0..n {
+            let next = pow_x * x;
+            if next.to_bits() == pow_x.to_bits() {
+                pow_x = next;
+                break;
+            }
+            if (next == 0.0_f64 || !next.is_finite()) && x < 0.0_f64 {
+                let remaining = n - step - 1;
+                pow_x = if (remaining & 1) == 1 { -next } else { next };
+                break;
+            }
+            pow_x = next;
         }
     }
     if iy < 0 {
-        1.0_f64 / pow_x
+        Ok(1.0_f64 / pow_x)
     } else {
-        pow_x
+        Ok(pow_x)
+    }
+}
+
+/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend
+/// (`math/public/math_lib_crmath.f90:193-217`; `powi_strict(0.0, 0) == 0.0`)
+/// without reading or mutating the process-wide `NumericsMode`.
+///
+/// # Panics
+/// Panics if [`try_powi_strict`] returns an error (`iy == i32::MIN`, `#169`).
+#[must_use]
+#[inline]
+pub fn powi_strict(x: f64, iy: i32) -> f64 {
+    try_powi_strict(x, iy).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Checked integer exponentiation $x^{n}$ matching MESA's `pow_i_`
+/// (`math/public/math_lib_crmath.f90:193-217`; `#169` on `i32::MIN`) in
+/// `NumericsMode::Strict`.
+///
+/// # Errors
+/// Returns `Err` when `iy == i32::MIN` (`math/public/math_lib_crmath.f90:209`).
+#[inline]
+pub fn try_powi(x: f64, iy: i32) -> Result<f64, String> {
+    if is_strict() {
+        try_powi_strict(x, iy)
+    } else if iy == i32::MIN {
+        Err(format!(
+            "pow_i_ exponent {iy} (i32::MIN) overflows Fortran ABS(iy) \
+             (math/public/math_lib_crmath.f90:209, #169)"
+        ))
+    } else {
+        Ok(fast_ops::powi(x, iy))
     }
 }
 
 /// Raise `x` to an integer power $x^{n}$ matching MESA's `pow_i_`
 /// (`math/public/math_lib_crmath.f90:193-217`; note `powi(0.0, 0) == 0.0`) in
 /// `NumericsMode::Strict`.
+///
+/// # Panics
+/// Panics if [`try_powi`] returns an error (`iy == i32::MIN`, `#169`).
 #[must_use]
 #[inline]
 pub fn powi(x: f64, iy: i32) -> f64 {
-    if is_strict() {
-        powi_strict(x, iy)
-    } else {
-        fast_ops::powi(x, iy)
-    }
+    try_powi(x, iy).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Raise `x` to a Fortran `**` integer power (`x ** m`, GCC `__powidf2` binary
