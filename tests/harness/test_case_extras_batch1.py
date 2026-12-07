@@ -1179,7 +1179,8 @@ def test_star_directive_custom_termination_code_and_validation(
     req_all9 = tmp_path / "req_term_all_nine_non_blank"
     req_all9.mkdir()
     all9_lines = "\n".join(
-        f"  required_termination_code_string({i}) = 'max_age'" for i in range(1, 10)
+        f"  required_termination_code_string({i}) = 'max_age'"
+        for i in range(1, 10)
     )
     (req_all9 / "inlist").write_text(
         "&star_job\n"
