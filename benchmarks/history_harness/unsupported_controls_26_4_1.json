@@ -64,11 +64,11 @@
     {
       "section": "binary_controls",
       "upstream_keys": 176,
-      "supported_keys": 124,
+      "supported_keys": 133,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 2,
-      "unimplemented_upstream_keys": 50
+      "unimplemented_upstream_keys": 41
     },
     {
       "section": "astero_search_controls",

@@ -21,7 +21,7 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | `&kap` | 51 | 39 | 0 | 0 | 10 | 2 |
 | `&controls` | 1448 | 1283 | 13 | 0 | 17 | 135 |
 | `&binary_job` | 37 | 22 | 0 | 1 | 1 | 13 |
-| `&binary_controls` | 176 | 124 | 0 | 0 | 2 | 50 |
+| `&binary_controls` | 176 | 133 | 0 | 0 | 2 | 41 |
 | `&astero_search_controls` | 153 | 153 | 0 | 0 | 0 | 0 |
 
 ## Top Unsupported Physics & Solver Controls (`#147`)
