@@ -373,3 +373,29 @@ fn cache_filename_bypasses_missing_data_path_and_surfaces_loader_errors() {
         "{msg_corrupt}"
     );
 }
+
+/// A failed OP call leaves `kap_op` at the `-finit-real=snan` value: with
+/// `ierr /= 0` the fraction is zeroed and `is_bad(kap_op)` gives a retry
+/// (`kap_support.f90:447-461`, #906, #1491); with `ierr == 0` and a fraction
+/// of 1 `get_kap` copies the unset local out unchanged (`:453-456`).
+#[test]
+fn unset_kap_op_retries_or_is_copied_with_exact_bits() {
+    let unset = f64::from_bits(0x7FF4_0000_0000_0000);
+    let beta = |v: f64| Ad2::constant(v);
+    let fail = op_mono_tail(3, 6.0, -5.0, beta(0.5), 1, unset, unset, unset);
+    assert!(matches!(fail, Err(StarError::MicrophysicsError(_))));
+    let fail = op_mono_tail(3, 6.0, -5.0, beta(1.0), 7, unset, unset, unset);
+    assert!(matches!(fail, Err(StarError::MicrophysicsError(_))));
+    match op_mono_tail(3, 6.0, -5.0, beta(1.0), 0, unset, unset, unset) {
+        Ok(OpMonoKap::OpMono {
+            kap,
+            dlnkap_dlnd,
+            dlnkap_dlnt,
+        }) => {
+            for v in [kap, dlnkap_dlnd, dlnkap_dlnt] {
+                assert_eq!(v.to_bits(), 0x7FF4_0000_0000_0000);
+            }
+        }
+        other => panic!("expected the copied OP mono triple, got {other:?}"),
+    }
+}

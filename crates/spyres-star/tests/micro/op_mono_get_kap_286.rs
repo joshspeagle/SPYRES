@@ -212,10 +212,10 @@ fn get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit() {
                         rc.ierr == 0 && v.map(f64::to_bits) == rc.out
                     }
                     ("ierr", None) => rc.ierr == 1,
-                    // Where SPYRES stops on an unset kap_op (#906), MESA's
-                    // -finit-real=snan makes it a NaN and get_kap returns
-                    // ierr = 1. Those rows are counted as "both fail", never
-                    // as identical (identical is reserved for matching values).
+                    // A mombarg call that fails with ierr /= 0 leaves kap_op
+                    // at 7FF4000000000000 (-finit-real=snan), so get_kap
+                    // returns ierr = 1: SPYRES returns the same retry (#906,
+                    // #1491), compared with MESA's ierr in the "ierr" arm.
                     (kind, None) if kind.contains("#906") => rc.ierr == 1,
                     _ => true,
                 };
