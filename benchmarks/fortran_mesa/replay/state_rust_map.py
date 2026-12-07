@@ -103,6 +103,8 @@ def kind_of(rtype: str) -> str | None:
         return "int"
     if t == "Vec<f64>":
         return "vec"
+    if t == "Vec<bool>":
+        return "vecbool"
     if re.fullmatch(r"Vec<\[f64;\w+(::\w+)*\]>", t):
         return "vecarr"
     if t in ("Vec<StarAdOrder1>",):
@@ -115,19 +117,25 @@ def kind_of(rtype: str) -> str | None:
 # Setters and getters of ``access.rs`` the generated rows may call.
 ACCESS_HELPERS = (
     "get_ad",
+    "get_ad_split",
     "get_ad_val",
     "get_arr",
     "get_cell",
+    "get_cell_bool",
     "get_stride",
+    "get_stride_t",
     "real",
     "set_ad",
+    "set_ad_split",
     "set_ad_val",
     "set_arr",
     "set_bool",
     "set_cell",
+    "set_cell_bool",
     "set_f64",
     "set_int",
     "set_stride",
+    "set_stride_t",
 )
 
 
@@ -151,7 +159,7 @@ def compatible(entry: dict[str, Any], kind: str) -> bool:
     if ty == "v":
         return kind in ("vec", "vecarr")
     if ty == "l":
-        return kind == "bool"
+        return kind == ("vecbool" if entry.get("kind") == "cell" else "bool")
     if ty == "i":
         return kind == "int"
     if ty == "a":
@@ -166,7 +174,10 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
     if kind == "vec" and ty == "r" and cell:
         return f"set_cell(&mut {p}[..], k, v)", f"get_cell(&{p}[..], k)"
     if kind == "vec" and ty == "v":
-        return f"set_stride(&mut {p}[..], k, v)", f"get_stride(&{p}[..], k, n)"
+        return (
+            f"set_stride(&mut {p}, m.nz, k, v)",
+            f"get_stride(&{p}[..], k, n)",
+        )
     if kind == "vecarr" and ty == "v":
         return f"set_arr(&mut {p}[..], k, v)", f"get_arr(&{p}[..], k)"
     if kind == "vecad" and ty == "a":
@@ -174,6 +185,11 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
     if kind == "vec" and ty == "a":
         # SPYRES keeps the value only; lanes read back as zero.
         return f"set_ad_val(&mut {p}[..], k, v)", f"get_ad_val(&{p}[..], k)"
+    if kind == "vecbool" and ty == "l" and cell:
+        return (
+            f"set_cell_bool(&mut {p}[..], k, v)",
+            f"get_cell_bool(&{p}[..], k)",
+        )
     if kind == "f64":
         return f"set_f64(&mut {p}, v)", f"Value::Real({p})"
     if kind == "optf64":
@@ -194,8 +210,39 @@ def override_accessor(
 ) -> tuple[str, str, str]:
     """Accessor for an override target.
 
-    Targets take the form ``path``, ``path[i]`` or ``path.d1[i]``.
+    Targets take the form ``path``, ``path[i]``, ``path.d1[i]``,
+    ``val+d_dlnd+d_dlnT`` (an auto-diff field SPYRES keeps as a value and
+    its two cell-``k`` partials in three ``Vec<f64>``) or ``path^T`` (a
+    square per-cell block SPYRES keeps row-major, transposed from MESA's
+    column-major ``(n, n, nz)`` slice).
     """
+    m = re.fullmatch(r"([\w.]+)\^T", target)
+    if m:
+        p = f"m.{m.group(1)}"
+        if entry["type"] != "v" or kinds.get(m.group(1)) != "vec":
+            raise SystemExit(
+                f"override {entry['name']}: {target} needs a real block "
+                "and a Vec<f64>"
+            )
+        return (
+            f"set_stride_t(&mut {p}, m.nz, k, v)",
+            f"get_stride_t(&{p}[..], k, n)",
+            "transposed",
+        )
+    m = re.fullmatch(r"([\w.]+)\+([\w.]+)\+([\w.]+)", target)
+    if m:
+        paths = m.groups()
+        if entry["type"] != "a" or any(kinds.get(q) != "vec" for q in paths):
+            raise SystemExit(
+                f"override {entry['name']}: {target} needs an auto-diff "
+                "field and three Vec<f64>"
+            )
+        a, b, c = (f"m.{q}" for q in paths)
+        return (
+            f"set_ad_split([&mut {a}[..], &mut {b}[..], &mut {c}[..]], k, v)",
+            f"get_ad_split([&{a}[..], &{b}[..], &{c}[..]], k)",
+            "split",
+        )
     m = re.fullmatch(r"([\w.]+)\.(val|d1\[(\d+)\])", target)
     if m:  # auto-diff lane of a Vec<StarAdOrder1>, read only
         base, lane = m.group(1), m.group(2)

@@ -22,6 +22,18 @@ total_internal_energy_old = "aux.total_internal_energy_start"
 # Live paths (hydro/vars.rs reads aux.*); aux.mixing.* holds a copy.
 crystal_core_boundary_mass = "aux.crystal_core_boundary_mass"
 phase_sep_mixing_mass = "aux.phase_sep_mixing_mass"
+# MESA keeps lnR(k) = log(r(k)) and lnR_start beside r and r_start
+# (star_data_step_work.inc:40-41,824,830); SPYRES stores only the logs.
+lnR = "ln_r"
+lnR_start = "ln_r_start"
+# Solver-iteration radiative latch (turb_info.f90:56-61, 220).
+fixed_gradr_for_rest_of_solver_iters = "aux.fixed_gradr_sticky"
+# extra_heat is auto-diff in MESA (star_data_step_work.inc:286); SPYRES
+# keeps the value and its lnd/lnT partials (hydro_state.rs:161-165).
+extra_heat = "aux.extra_heat+aux.d_extra_heat_dlnd+aux.d_extra_heat_dlnt"
+# Energy-equation diagnostics assemble_henyey_system stores per cell.
+ergs_error = "aux.ergs_error"
+FdotV_drag_energy = "aux.fdotv_drag_energy"
 X = "xh_mass"
 Y = "yhe_mass"
 Z = "z_mass"
@@ -49,6 +61,10 @@ nonnucneu_brem = "aux.nonnucneu_channels[1]"
 nonnucneu_phot = "aux.nonnucneu_channels[2]"
 nonnucneu_pair = "aux.nonnucneu_channels[3]"
 nonnucneu_reco = "aux.nonnucneu_channels[4]"
+# SPYRES keeps d(dxdt_j)/dx_m of cell k at [k][j][m] (row-major,
+# hydro/eqns.rs try_do1_chem_eqns); MESA's d_dxdt_nuc_dx(j, m, k) is
+# column-major.
+d_dxdt_nuc_dx = "d_dxdt_nuc_dx^T"
 
 [none]
 Cv_for_partials = "not stored per cell (SPYRES keeps d lnE/d lnT in ln_e_ad, a different quantity)"
@@ -66,9 +82,59 @@ solver_test_partials_val = "solver partials test hook, not ported"
 solver_test_partials_dval_dx = "solver partials test hook, not ported"
 timing_num_get_eos_calls = "timing counter, not ported"
 timing_num_solve_eos_calls = "timing counter, not ported"
+dxdt_mix = "not stored; SPYRES forms the mixing rate from sig and xa inside do1_chem_eqns (hydro/eqns.rs)"
+d_dxdt_mix_dx00 = "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"
+d_dxdt_mix_dxm1 = "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"
+d_dxdt_mix_dxp1 = "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"
+d_dxdt_nuc_dRho = "SPYRES stores d_dxdt_nuc_dlnd (times rho, micro/net.rs); the chem binding converts"
+d_dxdt_nuc_dT = "SPYRES stores d_dxdt_nuc_dlnt (times T, micro/net.rs); the chem binding converts"
+T_start = "not stored; SPYRES keeps lnT_start"
 
 [extra]
 # turb_support.f90:167 reads s% rho_start(k) and (k-1) through
 # get_rho_start_face (star_utils.f90:3811-3822, wrap_d_00_start at
 # auto_diff_support.f90:299-306); hydro/vars.rs takes exp(lnd_start).
 do1_mlt_2 = ["lnd_start@k", "lnd_start@k-1"]
+# get_dke_dt_dpe_dt reads s% r and s% r_start at k and k+1 through
+# cell_specific_PE_qp and cell_start_specific_PE_qp; cell_energy.rs
+# takes exp(ln_r) and exp(ln_r_start).
+get_dke_dt_dpe_dt = [
+    "lnR@k", "lnR@k+1", "lnR_start@k", "lnR_start@k+1",
+]
+# The equation routines call the routines above (get_dke_dt_dpe_dt,
+# eval_eps_grav_and_partials, do1_mlt_2's face densities) on cells
+# k-1..k+1, so they get the same log-form reads.
+do1_energy_eqn = [
+    "lnR@k-1", "lnR@k", "lnR@k+1",
+    "lnR_start@k-1", "lnR_start@k", "lnR_start@k+1",
+    "lnd_start@k-1", "lnd_start@k", "lnd_start@k+1",
+]
+do1_momentum_eqn = [
+    "lnR@k-1", "lnR@k", "lnR@k+1",
+    "lnR_start@k-1", "lnR_start@k", "lnR_start@k+1",
+    "lnd_start@k-1", "lnd_start@k", "lnd_start@k+1",
+]
+
+# do1_chem_eqns reads the precomputed dxdt_mix (set_dxdt_mix,
+# mix_info.f90) and T_start; hydro/eqns.rs try_do1_chem_eqns forms the
+# mixing terms from sig and xa and takes exp(lnT_start).
+# do1_chem_eqns reads nvar_hydro but not the flags that set the layout
+# (alloc.f90:2301-2366); the binding builds the layout from them.
+do1_chem_eqns = [
+    "xa@k-1", "xa@k", "xa@k+1", "sig@k", "sig@k+1", "lnT_start@k",
+    "v_flag", "u_flag", "w_div_wc_flag", "RSP2_flag", "RTI_flag",
+]
+# do1_dlnT_dm_eqn reads rho_start(k) and r(k) (do1_alt_dlnT_dm_eqn);
+# temperature.rs takes exp(lnd_start) and exp(lnR).
+do1_dlnT_dm_eqn = ["lnd_start@k", "lnR@k"]
+# do1_radius_eqn reads r_start(k); momentum.rs takes exp(lnR_start).
+do1_radius_eqn = ["lnR_start@k"]
+
+[surface_cell]
+# Fields a routine indexes by the literal cell 1 only on its k == 1 path,
+# recorded at cell k instead of as whole columns: do1_dlnT_dm_eqn calls
+# set_RSP_Lsurf_BC only for k == 1 (hydro_temperature.f90:256-259).
+do1_dlnT_dm_eqn = [
+    "dblk", "equ", "L", "L_start", "lblk", "r", "r_start", "T", "ublk",
+    "x_scale",
+]
