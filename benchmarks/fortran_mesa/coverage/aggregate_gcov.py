@@ -404,6 +404,14 @@ def _find_include_enclosing_spans(
     return spans
 
 
+def _is_compiler_helper_name(raw_name: str) -> bool:
+    """Return True for gfortran compiler-generated copy/final helpers."""
+    disp = raw_name.split("_MOD_", 1)[1] if "_MOD_" in raw_name else raw_name
+    return raw_name.startswith(("__copy_", "__final_")) or disp.startswith(
+        ("__copy_", "__final_")
+    )
+
+
 def _map_forum_file(
     rel: str,
     fe: dict[str, Any],
@@ -416,12 +424,12 @@ def _map_forum_file(
     disp_to_raws: dict[str, set[str]] = collections.defaultdict(set)
     for fn in funcs:
         raw_fn = str(fn.get("name", "")).strip()
-        if raw_fn:
+        if raw_fn and not _is_compiler_helper_name(raw_fn):
             disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
             disp_to_raws[disp].add(raw_fn)
     for ln_entry in fe.get("lines", []):
         raw_fn = str(ln_entry.get("function_name", "")).strip()
-        if raw_fn:
+        if raw_fn and not _is_compiler_helper_name(raw_fn):
             disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
             disp_to_raws[disp].add(raw_fn)
 
@@ -436,7 +444,7 @@ def _map_forum_file(
     span_fallbacks: list[tuple[int, int, str]] = []
     for fn in funcs:
         raw_fn = str(fn.get("name", "")).strip()
-        if not raw_fn:
+        if not raw_fn or _is_compiler_helper_name(raw_fn):
             continue
         disp_name, func_id = _func_ids(raw_fn)
         r_key = f"{rel}:{func_id}"
@@ -466,6 +474,8 @@ def _map_forum_file(
                 if s <= ln_no <= e
             ]
             raw_fn = min(hits)[2] if hits else "<module>"
+        if _is_compiler_helper_name(raw_fn):
+            continue
         disp_name, func_id = _func_ids(raw_fn)
         r_key = f"{rel}:{func_id}"
         forum_meta.setdefault(
@@ -941,6 +951,12 @@ def aggregate_parsed_cases(
     cases_by_status: dict[str, list[str]] = collections.defaultdict(list)
     seen_expected: set[str] = set()
     unexpected_cases: list[str] = []
+    caches_dirs: set[str] = set()
+    cold_cache_cases: list[str] = []
+    warm_cache_cases_count = 0
+    cold_overlay_data_caches: dict[str, list[str]] = collections.defaultdict(
+        list
+    )
 
     case_files = sorted(
         p for p in parsed_dir.glob("*.json") if not p.name.startswith("_")
@@ -951,6 +967,8 @@ def aggregate_parsed_cases(
         if data.get("schema_version") != SCHEMA_VERSION or not (
             _provenance_matches(data.get("provenance"), expected_prov)
         ):
+            if case_id in expected_ids:
+                seen_expected.add(case_id)
             cases_by_status["stale"].append(case_id)
             continue
 
@@ -963,6 +981,22 @@ def aggregate_parsed_cases(
         cases_by_status[status].append(case_id)
         if status != "ok":
             continue
+
+        cdir = str(data.get("caches_dir", "")).strip()
+        if cdir:
+            caches_dirs.add(cdir)
+        started_empty = data.get("caches_dir_started_empty")
+        if started_empty is True:
+            cold_cache_cases.append(case_id)
+        elif started_empty is False:
+            warm_cache_cases_count += 1
+        ov_caches = data.get("overlay_data_caches_started_empty")
+        if isinstance(ov_caches, dict):
+            for sub_name, sub_empty in ov_caches.items():
+                if sub_empty is True:
+                    cold_overlay_data_caches[str(sub_name)].append(case_id)
+
+        compiled_files.update(str(f) for f in data.get("compiled_files", ()))
 
         for r_key, rec in data.get("routines", {}).items():
             if r_key not in mapper.routines_by_key:
@@ -999,22 +1033,37 @@ def aggregate_parsed_cases(
     for st_key in cases_by_status:
         cases_by_status[st_key].sort()
     unexpected_cases.sort()
+    cold_cache_cases.sort()
+    sorted_caches_dirs = sorted(caches_dirs)
+    cold_ov_map = {
+        k: sorted(v) for k, v in sorted(cold_overlay_data_caches.items())
+    }
 
     ok_cases = cases_by_status.get("ok", [])
     non_ok_counts = {
         k: len(v) for k, v in cases_by_status.items() if k != "ok" and v
     }
+    caches_dir_consistent = bool(ok_cases) and len(sorted_caches_dirs) == 1
+    cold_cache_covered = (
+        bool(cold_cache_cases)
+        and bool(cold_ov_map.get("eosPC_support_data"))
+        and bool(cold_ov_map.get("kap_data"))
+    )
     complete = (
         len(ok_cases) == len(expected_ids)
         and not non_ok_counts
         and not unexpected_cases
+        and caches_dir_consistent
+        and cold_cache_covered
     )
 
     if not complete and not allow_incomplete:
         raise RuntimeError(
             "Incomplete or tainted coverage sweep; refusing to emit TSV "
             f"(ok={len(ok_cases)}/{len(expected_ids)}, "
-            f"non_ok={non_ok_counts}, unexpected={len(unexpected_cases)}). "
+            f"non_ok={non_ok_counts}, unexpected={len(unexpected_cases)}, "
+            f"caches_dir_consistent={caches_dir_consistent}, "
+            f"cold_cache_covered={cold_cache_covered}). "
             "Pass --allow-incomplete for partial reports."
         )
 
@@ -1157,6 +1206,12 @@ def aggregate_parsed_cases(
         "cases_parsed": len(ok_cases),
         "cases_by_status": dict(sorted(cases_by_status.items())),
         "unexpected_cases": unexpected_cases,
+        "caches_dirs": sorted_caches_dirs,
+        "caches_dir_consistent": caches_dir_consistent,
+        "cold_cache_cases": cold_cache_cases,
+        "warm_cache_cases_count": warm_cache_cases_count,
+        "cold_overlay_data_cache_cases": cold_ov_map,
+        "cold_cache_covered": cold_cache_covered,
         "rows_written": len(rows_out) - 1,
         "rows_by_coverage_status": dict(sorted(status_counts.items())),
         "routines_executed": routines_exec,

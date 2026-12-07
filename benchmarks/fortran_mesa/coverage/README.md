@@ -10,7 +10,12 @@ runtime isolation, and aggregates executed lines onto
 
 - `build_gcov_overlay.sh`
   - Copies only `utils/`, `star_data/`, and the 26 compiled package trees while
-    symlinking read-only `data/`, `*_test_suite/`, tarballs, and preprocessors.
+    symlinking read-only `*_test_suite/`, tarballs, preprocessors, and static
+    data directories; creates real directories for `$GCOV_OVERLAY/data/` and
+    every `data/*/cache/` subdir (including `eosPC_support_data` and `kap_data`
+    whose caches ignore `$MESA_CACHES_DIR`) so runtime table generation and
+    binary `.bin` caches stay isolated in the overlay with an empty initial
+    `cache/`.
   - Refuses to overwrite an existing overlay, rejects equal or nested
     `$GCOV_OVERLAY` / `$MESA_DIR` paths, and installs a guard against running
     top-level `./install` on symlinked `data/`.
@@ -24,14 +29,17 @@ runtime isolation, and aggregates executed lines onto
     `-fsyntax-only` dependency step), and `forum/forum/build/Make.inc`.
   - Records SHA-256 digests of core `$MESA_DIR` artifacts and walks the entire
     pristine `$MESA_DIR` tree before and after building, failing if any entry
-    is added, removed, or modified. Also verifies every non-symlinked overlay
+    is added, removed, or modified. Also inspects every non-symlinked overlay
     source file against `benchmarks/dashboard/routine_inventory.json` SHA-256
-    and writes provenance into `$GCOV_OVERLAY/gcov_build_summary.json`.
+    and writes provenance (`isolated_data_caches` included) into
+    `$GCOV_OVERLAY/gcov_build_summary.json`.
 
 - `run_gcov_cases.py`
   - Requires `--caches-dir` (or `$MESA_CACHES_DIR`) outside `$MESA_DIR` and
-    `$GCOV_OVERLAY`, walks `$MESA_DIR` before and after runs so no MESA run can
-    write caches into the pristine tree, and records `caches_dir_started_empty`.
+    `$GCOV_OVERLAY`, checks isolated `overlay/data/*/cache/` dirs, walks
+    `$MESA_DIR` before and after runs so no MESA run can write caches into the
+    pristine tree, and records per-case `caches_dir_started_empty` and
+    `overlay_data_caches_started_empty` immediately before each case.
   - Reads `benchmarks/history_harness/case_manifest.toml` and baseline wall
     timings from `benchmarks/history_harness/case_timings.toml` (supports
     `--order fastest`, `--skip-existing`, `--exclude-cases`, dynamic
@@ -40,7 +48,7 @@ runtime isolation, and aggregates executed lines onto
     as `star/starspots`). `--skip-existing` skips only `ok` JSONs whose
     schema and provenance match the active overlay, and implicitly overwrites
     stale work directories for non-`ok` or stale cases.
-  - Verifies stage step counts, stage termination codes, and exception evidence
+  - Checks stage step counts, stage termination codes, and exception evidence
     against `benchmarks/history_harness/mesa_terminations.toml`
     (`status = "ref_mismatch"` on mismatch). Fails loudly on unset declared
     `data_bundles` env vars and requires prior `rn_exit_code` for `--parse-only`.
@@ -52,24 +60,31 @@ runtime isolation, and aggregates executed lines onto
     passes through caller OP mono env vars (`MESA_OP_MONO_DATA_PATH`,
     `MESA_OP_MONO_DATA_CACHE_FILENAME`, `MESA_OP_MONO_MASTER_GRID`), and sets
     `GCOV_PREFIX=$GCOV_WORK/<suite>__<case>/gcda`, `GCOV_PREFIX_STRIP=0`.
-  - Maps executed `(file, line_number)` pairs (including single-site `.dek`/`.inc`
-    crediting onto host routines, multi-site `qsort_inline.inc:<fragment>` rows,
-    `forum/forum/` `functions`, `.fypp` `--line-numbering`, `include/`, and
-    `ofiles_blstio.f` splits) onto the innermost span in
-    `benchmarks/dashboard/routine_inventory.json` and writes provenance-stamped
+  - Scans both runtime `.gcda` files and unpaired per-case `.gcno` objects in
+    work dirs, maps executed `(file, line_number)` pairs (including
+    single-site `.dek`/`.inc` crediting onto host routines, multi-site
+    `qsort_inline.inc:<fragment>` rows, `forum/forum/` `functions` excluding
+    compiler `__copy_`/`__final_` helpers, `.fypp` `--line-numbering`,
+    `include/`, and `ofiles_blstio.f` splits) onto the innermost span in
+    `benchmarks/dashboard/routine_inventory.json`, and writes `compiled_files`
+    plus unhit per-case routine spans into provenance-stamped
     (`schema_version = 2`) per-case JSONs under `$GCOV_PARSED/`.
 
 - `aggregate_gcov.py`
   - Requires `_overlay_gcno_catalog.json` (`schema_version = 2`), validates
-    per-case JSON provenance against the active catalog (ignoring stale or
-    unrelated JSONs cleanly), and refuses to emit a TSV when any manifest case is
-    missing, non-`ok`, or stale unless `--allow-incomplete` is passed.
+    per-case JSON provenance against the active catalog (classifying stale
+    runs solely under `stale` and ignoring non-`ok`/unexpected runs), merges
+    per-case `compiled_files` and unhit per-case routine spans, and refuses to
+    emit a TSV when any manifest case is missing, non-`ok`, or stale, or when
+    `caches_dir_consistent` or `cold_cache_covered` fails, unless
+    `--allow-incomplete` is passed.
   - Writes a 10-column TSV:
     `file\troutine\troutine_key\tmodule\tcoverage_status\tlines\tlines_executed\tpct_executed\tcases_count\tcases`
     (with `coverage_status` in `executed`, `not_executed`, `not_executed_incomplete`,
     `no_executable_lines`, `no_gcno`; `pct_executed = "-"` when `lines == 0`)
-    alongside a `<out>.summary.json` sidecar reporting `cases_by_status` and
-    provenance.
+    alongside a `<out>.summary.json` sidecar reporting `cases_by_status`,
+    `caches_dir_consistent`, `cold_cache_cases`, `cold_overlay_data_cache_cases`,
+    `cold_cache_covered`, and provenance.
 
 ## Usage
 
