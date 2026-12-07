@@ -9,6 +9,7 @@
 
 use std::path::Path;
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::SECYER;
 
 use crate::controls::StarError;
@@ -27,22 +28,14 @@ pub fn doing_restart(restart_filename: &Path) -> bool {
 /// `star/private/init.f90:808-815`).
 ///
 /// Upstream delegates to `model_builder(id, model_dir, do_create_RSP2_model,
-/// .false., 'restart_photo', ierr)`. Inside `model_builder`
-/// (`star/private/init.f90:1026-1031`), upstream itself comments out
-/// `build_rsp2_model` and aborts with `mesa_error('need to add
-/// build_rsp2_model')` when not restarting from `restart_photo`.
+/// .false., 'restart_photo', ierr)`. Because `restart` is unconditionally
+/// `.false.`, `model_builder` (`star/private/init.f90:1026-1031`) ignores any
+/// `restart_photo` file and always aborts with `mesa_error('need to add
+/// build_rsp2_model')`.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] matching upstream `init.f90:1028`, or
-/// notes if `restart_photo` is present for PR-b photo-restart wiring.
-pub fn create_rsp2_model(case_dir: &Path) -> Result<(), StarError> {
-    let restart_path = case_dir.join("restart_photo");
-    if doing_restart(&restart_path) {
-        return Err(StarError::InvalidInput(String::from(
-            "create_RSP2_model restart_photo exists; photo restart requires \
-             PR-b model_builder wiring (star/private/init.f90:808-815)",
-        )));
-    }
+/// Always returns [`StarError::InvalidInput`] matching `init.f90:1028`.
+pub fn create_rsp2_model(_case_dir: &Path) -> Result<(), StarError> {
     Err(StarError::InvalidInput(String::from(
         "need to add build_rsp2_model (star/private/init.f90:808-815, 1026-1031)",
     )))
@@ -76,7 +69,6 @@ pub fn get_revised_mass(
         model.job.clone(),
     )?;
     *model = loaded;
-    finish_load_model(model, extras)?;
 
     if (model.controls.initial_z - init_z).abs() > 1.0e-3 * init_z {
         return Err(StarError::InvalidInput(format!(
@@ -86,9 +78,13 @@ pub fn get_revised_mass(
         )));
     }
 
+    finish_load_model(model, extras)?;
+
     do_relax_mass(model, init_mass, LG_MAX_ABS_MDOT, extras)?;
     model.controls.initial_mass = init_mass;
-    model.dt_next = model.dt_next.min(1.0e2 * SECYER);
+    // Matches `init_model.o` `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`
+    // (`min(s% dt_next, 1d2*secyer)` at `star/private/init_model.f90:60`).
+    model.dt_next = f_min_mesa(1.0e2 * SECYER, model.dt_next);
     Ok(())
 }
 
@@ -115,10 +111,46 @@ mod tests {
 
         std::fs::write(&photo, b"dummy").expect("write temp restart file");
         assert!(doing_restart(&photo));
+        // `create_RSP2_model` passes `restart = .false.` unconditionally, so
+        // an existing `restart_photo` still reaches `need to add build_rsp2_model`.
         let restart_err = create_rsp2_model(&dir).unwrap_err();
-        assert!(restart_err.to_string().contains("restart_photo"));
+        assert!(restart_err
+            .to_string()
+            .contains("need to add build_rsp2_model"));
 
         let _ = std::fs::remove_file(&photo);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn get_revised_mass_caps_dt_next_with_mesa_min_semantics() {
+        let mut model = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                initial_z: 0.02,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS should load");
+        model.dt_next = 1.0e12;
+
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_revised_mass_cap_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mod_path = dir.join("test_dt_cap.mod");
+        let mod_text = crate::io::model_io::write_mod_string(&model)
+            .expect("serialize .mod file");
+        std::fs::write(&mod_path, mod_text).expect("write .mod file");
+
+        let mut extras = DefaultStarExtras;
+        get_revised_mass(&mut model, &dir, "test_dt_cap.mod", &mut extras)
+            .expect("matching initial_z and mass succeeds");
+        assert_eq!(model.dt_next, 1.0e2 * SECYER);
+        assert!(f_min_mesa(1.0e2 * SECYER, f64::NAN).is_nan());
+
+        let _ = std::fs::remove_file(&mod_path);
         let _ = std::fs::remove_dir(&dir);
     }
 

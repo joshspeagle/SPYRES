@@ -233,8 +233,9 @@ pub fn read_masses(filename: &Path) -> Result<Vec<f64>, StarError> {
 /// `star/job/run_star_support.f90:1755-1800`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on mismatched species or short arrays,
-/// or propagates errors from `do_relax_composition` / `do_relax_mass_scale`.
+/// Returns [`StarError::InvalidInput`] on mismatched species, short arrays,
+/// or non-comparable (`NaN`) entropy values, or propagates errors from
+/// `do_relax_composition` / `do_relax_mass_scale`.
 pub fn create_merger_model_from_models(
     model: &mut StarModel,
     model_aux: &StarModel,
@@ -246,7 +247,8 @@ pub fn create_merger_model_from_models(
     let species = model.species;
     if species == 0 || model_aux.species != species {
         return Err(StarError::InvalidInput(format!(
-            "create_merger_model: species mismatch {} vs {} (#169)",
+            "create_merger_model: species mismatch {} vs {} \
+             (star/job/run_star_support.f90:1765-1774; #169, #1430)",
             species, model_aux.species
         )));
     }
@@ -260,16 +262,12 @@ pub fn create_merger_model_from_models(
         || model_aux.xa.len() < nz2 * species
     {
         return Err(StarError::InvalidInput(String::from(
-            "create_merger_model: short entropy/dm/xa arrays (#169)",
+            "create_merger_model: short entropy/dm/xa arrays \
+             (star/job/run_star_support.f90:1761-1776; #169, #1430)",
         )));
     }
 
     let total_mass = model.mstar + model_aux.mstar;
-    if total_mass <= 0.0 || !total_mass.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "create_merger_model: non-positive total_mass={total_mass} (#169)"
-        )));
-    }
     let n_pts = nz1 + nz2;
     let mut xq = vec![0.0; n_pts];
     let mut xa = vec![0.0; n_pts * species];
@@ -283,20 +281,42 @@ pub fn create_merger_model_from_models(
             xa[out_idx * species..(out_idx + 1) * species]
                 .copy_from_slice(&model.xa[i * species..(i + 1) * species]);
             i += 1;
-        } else {
+        } else if i >= nz1
+            || (j < nz2 && model_aux.entropy[j] > model.entropy[i])
+        {
             partial_mass += model_aux.dm[j];
             xa[out_idx * species..(out_idx + 1) * species]
                 .copy_from_slice(&model_aux.xa[j * species..(j + 1) * species]);
             j += 1;
+        } else {
+            return Err(StarError::InvalidInput(String::from(
+                "create_merger_model: non-comparable (NaN) entropy stalls \
+                 upstream merge loop (star/job/run_star_support.f90:1761-1776; \
+                 #169, #1430)",
+            )));
         }
         xq[out_idx] = partial_mass / total_mass;
     }
 
-    // Turn off rotation flags before relaxing (`set_rotation_flag(.false.)`).
-    model.controls.rotation_flag = false;
-    model.controls.w_div_wc_flag = false;
-    model.controls.d_omega_flag = false;
-    model.controls.am_nu_rot_flag = false;
+    // Turn off rotation before relaxing (`star_set_rotation_flag(id, .false.)`,
+    // `star/private/set_flags.f90:759-773`).
+    if model.controls.rotation_flag {
+        model.controls.rotation_flag = false;
+        let nz = model.nz;
+        for val in model.omega.iter_mut().take(nz) {
+            *val = 0.0;
+        }
+        for val in model.j_rot.iter_mut().take(nz) {
+            *val = 0.0;
+        }
+        for val in model.aux.rotmix.d_omega.iter_mut().take(nz) {
+            *val = 0.0;
+        }
+        for val in model.aux.am_nu_rot.iter_mut().take(nz) {
+            *val = 0.0;
+        }
+        model.controls.w_div_wc_flag = false;
+    }
 
     let profile = CompositionProfile {
         num_pts: n_pts,
@@ -374,17 +394,32 @@ pub fn create_merger_model(
 //      (star/job/run_star_support.f90:3333-3564)
 // ===========================================================================
 
+fn within_surface_bounds(
+    threshold: f64,
+    center: f64,
+    surface: Option<&f64>,
+    scale: f64,
+    array_name: &str,
+    site: &str,
+) -> Result<bool, StarError> {
+    if threshold > center / scale {
+        let &surf = surface.ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "apply_remove_surface_actions: empty {array_name} array reads \
+                 {array_name}(1) out of bounds ({site}; #169, #1431)"
+            ))
+        })?;
+        return Ok(threshold < surf / scale);
+    }
+    Ok(false)
+}
+
 fn apply_remove_surface_actions(
     model: &mut StarModel,
     cfg: &RemoveSurfaceJobControls,
     search_dir: Option<&Path>,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if model.nz == 0 || model.r.is_empty() || model.m.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "apply_remove_surface_actions: empty r or m arrays",
-        )));
-    }
     if cfg.at_he_core_boundary > 0.0 {
         do_remove_surface_at_he_core_boundary(
             model,
@@ -417,7 +452,14 @@ fn apply_remove_surface_actions(
             extras,
         )?;
     }
-    if cfg.by_radius_cm > model.r_center && cfg.by_radius_cm < model.r[0] {
+    if within_surface_bounds(
+        cfg.by_radius_cm,
+        model.r_center,
+        model.r.first(),
+        1.0,
+        "r",
+        "star/job/run_star_support.f90:3376,3496",
+    )? {
         do_remove_surface_by_radius_cm(
             model,
             cfg.by_radius_cm,
@@ -433,7 +475,14 @@ fn apply_remove_surface_actions(
             extras,
         )?;
     }
-    if cfg.by_mass_gm > model.m_center && cfg.by_mass_gm < model.m[0] {
+    if within_surface_bounds(
+        cfg.by_mass_gm,
+        model.m_center,
+        model.m.first(),
+        1.0,
+        "m",
+        "star/job/run_star_support.f90:3395,3513",
+    )? {
         do_remove_surface_by_mass_gm(
             model,
             cfg.by_mass_gm,
@@ -441,9 +490,14 @@ fn apply_remove_surface_actions(
             extras,
         )?;
     }
-    if cfg.by_radius_rsun > model.r_center / R_SUN
-        && cfg.by_radius_rsun < model.r[0] / R_SUN
-    {
+    if within_surface_bounds(
+        cfg.by_radius_rsun,
+        model.r_center,
+        model.r.first(),
+        R_SUN,
+        "r",
+        "star/job/run_star_support.f90:3404,3522",
+    )? {
         do_remove_surface_by_radius_cm(
             model,
             cfg.by_radius_rsun * R_SUN,
@@ -451,9 +505,14 @@ fn apply_remove_surface_actions(
             extras,
         )?;
     }
-    if cfg.by_mass_msun > model.m_center / M_SUN
-        && cfg.by_mass_msun < model.m[0] / M_SUN
-    {
+    if within_surface_bounds(
+        cfg.by_mass_msun,
+        model.m_center,
+        model.m.first(),
+        M_SUN,
+        "m",
+        "star/job/run_star_support.f90:3414,3531",
+    )? {
         do_remove_surface_by_mass_gm(
             model,
             cfg.by_mass_msun * M_SUN,
@@ -705,5 +764,90 @@ mod tests {
             &mut extras
         )
         .is_err());
+    }
+
+    #[test]
+    fn merger_rejects_nan_entropy_clears_rotation_and_surface_bounds_check() {
+        let mut model = load_zams_model(
+            StarControls {
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS should load");
+        let mut aux = model.clone();
+        aux.entropy[0] = f64::NAN;
+        let mut extras = DefaultStarExtras;
+        let err = create_merger_model_from_models(
+            &mut model,
+            &aux,
+            5,
+            1.0e-3,
+            1.0,
+            &mut extras,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("non-comparable (NaN) entropy"));
+
+        // Removing the invented `total_mass` guard passes zero `mstar` into
+        // the entropy merge without throwing `"non-positive total_mass"`.
+        let mut zero_a = model.clone();
+        zero_a.mstar = 0.0;
+        zero_a.controls.rotation_flag = true;
+        zero_a.controls.w_div_wc_flag = true;
+        zero_a.controls.d_omega_flag = true;
+        zero_a.controls.am_nu_rot_flag = true;
+        zero_a.omega = vec![1.0e-4; zero_a.nz];
+        zero_a.j_rot = vec![1.0e15; zero_a.nz];
+        zero_a.aux.rotmix.d_omega = vec![1.0e8; zero_a.nz];
+        zero_a.aux.am_nu_rot = vec![1.0e8; zero_a.nz];
+        let mut zero_b = model.clone();
+        zero_b.mstar = 0.0;
+        let zero_err = create_merger_model_from_models(
+            &mut zero_a,
+            &zero_b,
+            0,
+            1.0e-3,
+            1.0,
+            &mut extras,
+        )
+        .unwrap_err();
+        assert!(
+            !zero_err.to_string().contains("non-positive total_mass"),
+            "unexpected invented total_mass guard: {zero_err}"
+        );
+        assert!(!zero_a.controls.rotation_flag);
+        assert!(!zero_a.controls.w_div_wc_flag);
+        assert!(zero_a.controls.d_omega_flag);
+        assert!(zero_a.controls.am_nu_rot_flag);
+        assert!(zero_a.omega.iter().all(|&x| x == 0.0));
+        assert!(zero_a.j_rot.iter().all(|&x| x == 0.0));
+        assert!(zero_a.aux.rotmix.d_omega.iter().all(|&x| x == 0.0));
+        assert!(zero_a.aux.am_nu_rot.iter().all(|&x| x == 0.0));
+
+        // Empty `r`/`m` allows default no-op surface removal, while active
+        // `by_radius_cm` fails loudly instead of reading `r(1)` OOB.
+        model.nz = 0;
+        model.r.clear();
+        model.m.clear();
+        do_remove_surface(
+            &mut model,
+            &RemoveSurfaceJobControls::default(),
+            None,
+            &mut extras,
+        )
+        .expect("default remove_surface is noop even with empty arrays");
+        let oob_err = do_remove_surface(
+            &mut model,
+            &RemoveSurfaceJobControls {
+                by_radius_cm: 1.0,
+                ..RemoveSurfaceJobControls::default()
+            },
+            None,
+            &mut extras,
+        )
+        .unwrap_err();
+        assert!(oob_err.to_string().contains("#169"));
     }
 }

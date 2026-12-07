@@ -9,7 +9,7 @@ upstream_sha256 = "f3c68364e228b6241dda500711694b3430b48346d1dc337d8f75e7e3d3465
 status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/job_rotation.rs", "crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/init/relax_comp.rs", "crates/spyres-star/src/init/run_star_support_extra.rs", "crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs", "crates/spyres-star/src/micro/extend_net.rs", "crates/spyres-star/src/micro/net.rs"]
 routine_map_partial = ["adjust_tau_factor", "after_evolve_loop", "after_step_loop", "before_evolve_loop", "before_step_loop", "do_before_evolve_loop", "do_evolve_one_step", "do_load1_star", "do_remove_center", "do_rotation", "do_rotation_near_zams", "do_saves", "do_star_job_controls_after", "do_star_job_controls_after::do_relax_initial_angular_momentum", "do_star_job_controls_after::do_relax_initial_composition", "do_star_job_controls_after::do_relax_initial_entropy", "do_star_job_controls_before", "extend_net", "extend_net::change_net", "relax_tau_factor", "run1_star", "set_rate_factors", "start_run1_star", "terminate_normal_evolve_loop", "terminate_normal_evolve_loop::termination_code_string_okay"]
-notes = "All 35 runtime routines mapped; relax_Tsurf_factor, stop_is_requested, read_masses, read_items, read_items::do_read_items, create_merger_model, do_remove_initial_surface, do_remove_surface, resolve_inlist_fname, and multiply_tolerances ported in run_star_support_extra.rs (PR-a2 unwired). No pgstar, no full `do_star_job_controls_after` parity"
+notes = "All 35 runtime routines mapped; 10 unwired helpers ported in run_star_support_extra.rs (PR-a2; create_merger_model uses NaN entropy loop guard #169/#1430 and set_rotation_flag(.false.) array zeroing; surface removal guards empty r/m per arm #169/#1431). Remaining 25p stay partial: no pgstar, no full do_star_job_controls_after parity (do_relax_initial_composition has extra parser validation in relax_comp.rs; do_relax_initial_entropy omits eosDT/eosPT/eosDE per #436)"
 [files.routine_map]
 "adjust_tau_factor" = "crates/spyres-star/src/controls/job_rotation.rs::adjust_tau_factor"
 "after_evolve_loop" = "crates/spyres-star/src/inlist/runner/stage_stepper.rs::run_inlist_stage_with_logs_inner"
@@ -231,8 +231,8 @@ upstream_lines = 1232
 upstream_sha256 = "02eefaece9c8c88115a7d2eb5c5cf3c8312b22eaaf2a8ce932478b095313a3f6"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/init_extra.rs", "crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/init/zams.rs", "crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/state/model.rs"]
-routine_map_partial = ["alloc_star_data", "create_RSP_model", "create_initial_model", "create_pre_ms_model", "load_restart_photo", "load_saved_model", "load_zams_model", "model_builder", "model_builder::done_relax_after_create_pre_ms_model", "model_builder::setup_for_relax_after_create_pre_ms_model", "set_starting_star_data"]
-notes = "Case-name branching and sub-grid ZAMS rescaling removed (#148); create_RSP2_model and doing_restart ported in init_extra.rs (PR-a1 unwired); remaining `do_star_init`, `do_load1_star`, and envelope initialization parity tracked under #154"
+routine_map_partial = ["alloc_star_data", "create_RSP_model", "create_initial_model", "create_pre_ms_model", "load_restart_photo", "load_saved_model", "load_zams_model", "model_builder", "set_starting_star_data"]
+notes = "Case-name branching and sub-grid ZAMS rescaling removed (#148); create_RSP2_model (restart=.false. parity) and doing_restart ported in init_extra.rs (PR-a1 unwired); setup_for_relax_after_create_pre_ms_model and done_relax_after_create_pre_ms_model extracted verbatim in load_model.rs and cleared (9p remain in state/io/rsp/zams/job_init/load_saved_model tracked under #154)"
 [files.routine_map]
 "alloc_star_data" = "crates/spyres-star/src/state/model.rs::StarModel::new"
 "create_RSP2_model" = "crates/spyres-star/src/init/init_extra.rs::create_rsp2_model"
@@ -244,8 +244,8 @@ notes = "Case-name branching and sub-grid ZAMS rescaling removed (#148); create_
 "load_saved_model" = "crates/spyres-star/src/init/load_model.rs::load_saved_mod"
 "load_zams_model" = "crates/spyres-star/src/init/zams.rs::load_zams_model"
 "model_builder" = "crates/spyres-star/src/init/job_init.rs::init_or_update_model_impl"
-"model_builder::done_relax_after_create_pre_ms_model" = "crates/spyres-star/src/init/load_model.rs::relax_after_create_pre_ms_model"
-"model_builder::setup_for_relax_after_create_pre_ms_model" = "crates/spyres-star/src/init/load_model.rs::relax_after_create_pre_ms_model"
+"model_builder::done_relax_after_create_pre_ms_model" = "crates/spyres-star/src/init/load_model.rs::done_relax_after_create_pre_ms_model"
+"model_builder::setup_for_relax_after_create_pre_ms_model" = "crates/spyres-star/src/init/load_model.rs::setup_for_relax_after_create_pre_ms_model"
 "set_starting_star_data" = "crates/spyres-star/src/state/model.rs::StarModel::new"
 
 [[files]]
@@ -256,7 +256,7 @@ upstream_sha256 = "dfb40f3a8a1df21ce569215343c79e70bcb00438bd94736e26de7de8bd5bd
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/init_extra.rs", "crates/spyres-star/src/init/zams.rs"]
 routine_map_partial = ["get1_mass", "get1_zams_model", "get1_zams_model::read_zams_header", "get_zams_model"]
-notes = "`get_zams_model` log-mass interpolation present; `get_revised_mass` ported in init_extra.rs (PR-a1 unwired); bypassed for many runs by #154"
+notes = "`get_zams_model` log-mass interpolation in zams.rs (4p remain partial in init/zams.rs, bypassed for many runs by #154); `get_revised_mass` ported in init_extra.rs (PR-a1 unwired) with initial_z check before finish_load_model and f_min_mesa dt_next cap"
 [files.routine_map]
 "get1_mass" = "crates/spyres-star/src/init/zams.rs::load_zams_model_from_catalog"
 "get1_zams_model" = "crates/spyres-star/src/init/zams.rs::ZamsCatalog::parse_ascii+load_zams_model_from_catalog"
