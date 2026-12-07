@@ -21,7 +21,9 @@ $(BUILD)/adipls_gensr_oracle: adipls_gensr_oracle.f
 	$(FC) $(ADIPLS_FFLAGS) -o $@ adipls_gensr_oracle.f $(LIBS)
 
 runs: $(BUILD)/adipls_gensr_oracle
-	OMP_NUM_THREADS=1 $(BUILD)/adipls_gensr_oracle mesa_26_4_1_adipls_gensr.hex
+	# delta3 opens del3test in the working directory: run in $(BUILD) with it
+	# linked to /dev/null
+	cd $(BUILD) && ln -sf /dev/null del3test && OMP_NUM_THREADS=1 ./adipls_gensr_oracle $(CURDIR)/mesa_26_4_1_adipls_gensr.hex
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"

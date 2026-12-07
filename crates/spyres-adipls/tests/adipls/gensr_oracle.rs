@@ -27,6 +27,7 @@ use spyres_adipls::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
 };
+use spyres_adipls::{delta2, delta3};
 use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
@@ -794,6 +795,68 @@ fn rescale_mesh_without_print_stride_returns_explicit_error() {
     }
 }
 
+/// `delta1`, `delta2` and `delta3` on a 40-point model whose inputs sit on
+/// values where glibc `pow(v, 2.0)` differs from `v*v` (`xi` at n = 5, `eta`
+/// at n = 8, `x` at n = 11, `xi - el*eta` at n = 14, `xi + (el+1)*eta` at
+/// n = 17), with `sig` such that `pow(freq, 4.0)` differs from the product.
+/// `delta2` is run with constant `omgrtp` (`dom(nn) = 0`); the other branch
+/// is an error path (#1320).
+fn delta_squares_match_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 40;
+    let x = fv(rec, "DL_X");
+    let y = fv(rec, "DL_Y");
+    let aa = fv(rec, "DL_AA");
+    let om = fv(rec, "DL_OM");
+    let omc = fv(rec, "DL_OMC");
+    let u = fv(rec, "DL_U");
+    let xis = fv(rec, "DL_XIS");
+    let sig = fv(rec, "DL_SIG")[0];
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    cs[19] = 2.2;
+    let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 2.0);
+    same("delta1 el=2", &d1, &rec["DL_D1"][0]);
+    same("delta1as el=2", &d1as, &rec["DL_D1A"][0]);
+    let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 0.0);
+    same("delta1 el=0", &d1, &rec["DL_D10"][0]);
+    same("delta1as el=0", &d1as, &rec["DL_D10A"][0]);
+    let (d2, d2as) =
+        delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, NN, 2.0).unwrap();
+    same("delta2", &d2, &rec["DL_D2"][0]);
+    same("delta2as", &d2as, &rec["DL_D2A"][0]);
+    let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, NN, 2.0);
+    same("delta3", &d3, &rec["DL_D3"][0][..NN]);
+    same("delta3as", &[d3as], &rec["DL_D3A"][0]);
+
+    // Four-point models: with few points one ulp in a single integrand
+    // value reaches the output bits (24 models, `el = 2`).
+    for k in 0..rec["DM_X"].len() {
+        let x = one_row(rec, "DM_X", k);
+        let y = one_row(rec, "DM_Y", k);
+        let aa = one_row(rec, "DM_AA", k);
+        let om = one_row(rec, "DM_OM", k);
+        let omc = one_row(rec, "DM_OMC", k);
+        let u = one_row(rec, "DM_U", k);
+        let xis = one_row(rec, "DM_XIS", k);
+        let sig = one_row(rec, "DM_SIG", k)[0];
+        let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 2.0);
+        same(&format!("delta1 m{k}"), &d1, &rec["DM_D1"][k]);
+        let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 0.0);
+        same(&format!("delta1 el=0 m{k}"), &d1, &rec["DM_D10"][k]);
+        let (d2, _) =
+            delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, 4, 2.0).unwrap();
+        same(&format!("delta2 m{k}"), &d2, &rec["DM_D2"][k]);
+        let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, 4, 2.0);
+        same(&format!("delta3 m{k}"), &d3, &rec["DM_D3"][k][..4]);
+        same(&format!("delta3as m{k}"), &[d3as], &rec["DM_D3A"][k]);
+    }
+}
+
+fn one_row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
+    rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -811,6 +874,7 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     adirhs_matches_mesa_libadipls(&rec);
     srdist_logs_match_mesa_libadipls(&rec);
     srdist_routines_match_mesa_libadipls(&rec);
+    delta_squares_match_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();
