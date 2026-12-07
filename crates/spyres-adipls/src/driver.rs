@@ -23,7 +23,7 @@ use crate::parser::AdiplsInput;
 use crate::postproc::{DefaultSigoutHandler, HandlerSaved, SetssmOutput};
 use crate::rhs::{
     res_adimod, setups_adi, sp_radial_eps, AdiplsSetupState, BcsDat, Cincnt,
-    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
+    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, SetbcsSaved, XlmultCache,
 };
 use crate::solve::{signew, sigscn, sigsol, OrderState, SigsolState};
 use crate::tap::{
@@ -99,6 +99,8 @@ struct CallSaved {
     csexpc: Csexpc,
     /// `common/cnrkbc/` (`setbcs.n.d.f:80-81`).
     cnrkbc: Cnrkbc,
+    /// Saved locals of `setbcs` (`setbcs.n.d.f:95`).
+    setbcs: SetbcsSaved,
 }
 
 /// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
@@ -621,6 +623,7 @@ impl AdiplsSolver {
             xlmult: xlmult_cache,
             csexpc,
             cnrkbc,
+            setbcs: setbcs_saved,
         } = saved;
         let mut kdgbcs = 0_i32;
         let mut status_log = Vec::new();
@@ -847,6 +850,7 @@ impl AdiplsSolver {
                             cnrkbc,
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
+                            setbcs_saved,
                             cgrav,
                             order_state,
                             sigsol_state,

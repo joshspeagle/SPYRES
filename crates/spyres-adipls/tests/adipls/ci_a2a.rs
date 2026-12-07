@@ -10,9 +10,9 @@ use spyres_adipls::{
     vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
     AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
     Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
-    NoopTapObserver, RhsDat, RotDat, SignwPgState, SigoutArgs, SigoutHandler,
-    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
-    ADIPLS_DEFAULT_EPSUFL, IVARMD,
+    NoopTapObserver, RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs,
+    SigoutHandler, SolverContext, TapRecorder, VintkCache, XlmultCache,
+    ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_adipls::{
     cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
@@ -575,6 +575,7 @@ fn test_479_unset_amdl_row6_errors_and_res_adimod_adirhs_setbcs() {
         &mut csexpc_mut,
         &mut cnrkbc,
         &mut kdgbcs,
+        &mut SetbcsSaved::default(),
     )
     .expect("setbcs radial");
     assert_eq!(nd, x.len() - 1);
@@ -886,6 +887,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             cnrkbc: &mut cnrkbc,
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
+            setbcs_saved: &mut SetbcsSaved::default(),
             cgrav: STANDARD_CGRAV,
             order_state: &mut order_state,
             sigsol_state: &mut sigsol_state,
@@ -1617,6 +1619,7 @@ fn test_setbcs_one_point_singular_surface_reads_x0_and_is_an_error() {
         &mut csexpc,
         &mut cnrkbc,
         &mut kdgbcs,
+        &mut SetbcsSaved::default(),
     )
     .expect_err("nn = 1 with a singular surface reads before x and aa");
     assert!(format!("{err:?}").contains("#1483"), "{err:?}");

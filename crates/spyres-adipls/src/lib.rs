@@ -132,7 +132,8 @@ pub use postproc::{
 pub use rhs::{
     adirhs, danorm, geninh, res_adimod, sclasl, setbcs, setups_adi, xlmult,
     AdiplsSetupState, BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, ResAdimodOutput,
-    RhsDat, RotDat, XlmultCache, ADIPLS_AMSUN, ADIPLS_NNMAX, ADIPLS_NOBS_STMAX,
+    RhsDat, RotDat, SetbcsSaved, XlmultCache, ADIPLS_AMSUN, ADIPLS_NNMAX,
+    ADIPLS_NOBS_STMAX,
 };
 pub use solve::{
     mchcf1, mchcff, mchsol, order, rsnfit, setlog, shtint, sigint, sigitc,

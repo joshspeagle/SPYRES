@@ -324,8 +324,26 @@ pub fn sigint(
     let mut nd = 0_usize;
     let mut ny = 0_usize;
     setbcs(
-        x, y, iy, nn, nibc, icncbc, istsb1, ii, ig, &mut nd, &mut ny, istnrk,
-        aa, ctx.rhs, ctx.bcs, ctx.cincnt, ctx.csexpc, ctx.cnrkbc, ctx.kdgbcs,
+        x,
+        y,
+        iy,
+        nn,
+        nibc,
+        icncbc,
+        istsb1,
+        ii,
+        ig,
+        &mut nd,
+        &mut ny,
+        istnrk,
+        aa,
+        ctx.rhs,
+        ctx.bcs,
+        ctx.cincnt,
+        ctx.csexpc,
+        ctx.cnrkbc,
+        ctx.kdgbcs,
+        ctx.setbcs_saved,
     )?;
     ctx.rhs.anres = 0.0_f64;
 
