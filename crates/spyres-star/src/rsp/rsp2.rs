@@ -28,7 +28,7 @@ use spyres_const::{
 };
 
 /// Geometric constant $x_{\alpha_p} = \frac{2}{3}$ for isotropic turbulent
-/// pressure (`hydro_rsp2.f90`).
+/// pressure (`star/private/hydro_rsp2.f90`).
 pub const X_ALFAP: f64 = TWO_THIRDS;
 
 /// Kuhfuss (1986) buoyant source prefactor $x_{\alpha_s} = \frac{1}{2}\sqrt{2/3}$.
@@ -95,7 +95,7 @@ pub struct Rsp2ZoneResult {
     /// ($\mathrm{dyn\,cm^{-2}}$).
     pub p_turb: f64,
     /// Eddy viscosity energy $\mathrm{X}_{\mathrm{cell},k}$ ($\mathrm{erg}$,
-    /// `compute_Chi_cell` in `hydro_rsp2.f90:717-757`).
+    /// `compute_Chi_cell` in `star/private/hydro_rsp2.f90:717-757`).
     pub chi_turb: f64,
     /// Viscous shear heating $E_{q,\mathrm{cell},k} = 4\pi \mathrm{X}_k
     /// \Delta(u/r)_k / \Delta m_k$ ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
@@ -121,7 +121,7 @@ pub struct Rsp2FaceResult {
     /// Face superadiabatic gradient $Y_{\mathrm{face},k}$ (dimensionless).
     pub y_face: f64,
     /// Face convective transport factor $\Pi_{\mathrm{face},k}$
-    /// ($\mathrm{erg\,g^{-1}\,K^{-1}}$, `compute_PII_face` in `hydro_rsp2.f90:546-608`).
+    /// ($\mathrm{erg\,g^{-1}\,K^{-1}}$, `compute_PII_face` in `star/private/hydro_rsp2.f90:546-608`).
     pub pi_face: f64,
     /// Radiative luminosity $L_{r,k}$ ($\mathrm{erg\,s^{-1}}$).
     pub l_r: f64,
@@ -155,7 +155,7 @@ pub fn rsp2_flux_limiter(x: f64) -> (f64, f64) {
 
 /// Face eddy-viscous acceleration
 /// $U_{q,\mathrm{face},k} = 4\pi (\mathrm{X}_{k-1} - \mathrm{X}_k) / (r_k \overline{\Delta m}_k)$
-/// (`compute_Uq_face` in `hydro_rsp2.f90:785-817`, $\mathrm{cm\,s^{-2}}$).
+/// (`compute_Uq_face` in `star/private/hydro_rsp2.f90:785-817`, $\mathrm{cm\,s^{-2}}$).
 #[must_use]
 #[inline]
 pub fn compute_rsp2_uq_face(
@@ -164,7 +164,7 @@ pub fn compute_rsp2_uq_face(
     r_face: f64,
     dm_bar: f64,
 ) -> f64 {
-    let denom = r_face.max(1.0e-30) * dm_bar.max(1.0e-99);
+    let denom = r_face * dm_bar;
     PI4 * (chi_outer - chi_inner) / denom
 }
 
@@ -193,8 +193,7 @@ pub(crate) fn rsp2_rate_coeffs(
     } else {
         0.0
     };
-    let pom2 = spyres_math::pow3(t)
-        / (rho_s * rho_s * cp.max(1.0e-30) * kappa.max(1.0e-30));
+    let pom2 = spyres_math::pow3(t) / (rho_s * rho_s * cp * kappa);
     let c_dr = pom * pom2 / (hp_s * hp_s);
     (c_s, c_d, c_dr)
 }
@@ -223,29 +222,29 @@ pub fn eval_rsp2_zone(
     dlnd_dt: f64,
     cfg: &Rsp2Config,
 ) -> Rsp2ZoneResult {
-    let w_pos = w.max(0.0);
+    let w_pos = w;
     let w2 = w_pos * w_pos;
-    let rho_s = rho.max(1.0e-99);
-    let hp_s = hp_cell.max(1.0);
-    let dm_s = dm.max(1.0e-99);
+    let rho_s = rho;
+    let hp_s = hp_cell;
+    let dm_s = dm;
 
     let p_turb = X_ALFAP * cfg.alfap * rho_s * w2;
 
     let f_eddy =
         if cfg.min_w2_for_turbulence > 0.0 && w2 < cfg.min_w2_for_turbulence {
-            (w2 / cfg.min_w2_for_turbulence).clamp(0.0, 1.0)
+            w2 / cfg.min_w2_for_turbulence
         } else {
             1.0
         };
-    let u_over_r_out = if r_outer > 0.0 {
+    let u_over_r_out = if r_outer == 0.0 {
+        0.0
+    } else {
         u_outer / r_outer
-    } else {
-        0.0
     };
-    let u_over_r_in = if r_inner > 0.0 {
-        u_inner / r_inner
-    } else {
+    let u_over_r_in = if r_inner == 0.0 {
         0.0
+    } else {
+        u_inner / r_inner
     };
     let du_over_r = u_over_r_out - u_over_r_in;
     let r6_cell =
@@ -304,29 +303,27 @@ pub fn eval_rsp2_face(
     cfg: &Rsp2Config,
 ) -> Rsp2FaceResult {
     let _ = (chi_face, du_over_r_face);
-    let r2 = (r_face * r_face).max(1.0e-30);
+    let r2 = r_face * r_face;
     let area = PI4 * r2;
-    let rho_s = rho_face.max(1.0e-99);
-    let gm = (cgrav_face * m_grav_face).max(1.0e-30);
-    let hp_face = (r2 * p_face / (rho_s * gm)).max(1.0);
+    let rho_s = rho_face;
+    let gm = cgrav_face * m_grav_face;
+    let hp_face = r2 * p_face / (rho_s * gm);
 
-    let dm_s = dm_bar.max(1.0e-99);
+    let dm_s = dm_bar;
     let dlnp_dm = (lnp_outer - lnp_inner) / dm_s;
     let dt4_dm = (t4_outer - t4_inner) / dm_s;
-    let t4_face = spyres_math::pow4(t_face).max(1.0e-30);
-    let grad_face = if dlnp_dm.abs() > 1.0e-99 {
-        0.25 * (dt4_dm / t4_face) / dlnp_dm
-    } else {
+    let t4_face = spyres_math::pow4(t_face);
+    let grad_face = if dlnp_dm == 0.0 {
         0.0
+    } else {
+        0.25 * (dt4_dm / t4_face) / dlnp_dm
     };
     let y_face = grad_face - grad_ad_face;
 
     let pi_face = X_ALFAS * cfg.alfa * cp_face * y_face;
-    let l_r = -(area * area)
-        * (CLIGHT * CRAD / (3.0 * kappa_face.max(1.0e-30)))
-        * dt4_dm;
+    let l_r = -(area * area) * (CLIGHT * CRAD / (3.0 * kappa_face)) * dt4_dm;
 
-    let w_face = 0.5 * (w_inner.max(0.0) + w_outer.max(0.0));
+    let w_face = 0.5 * (w_inner + w_outer);
     let l_c = area
         * (X_ALFAC / X_ALFAS)
         * cfg.alfac
@@ -371,11 +368,19 @@ pub fn solve_stationary_rsp2_w(
     if grad_t <= grad_ad || cfg.alfa <= 0.0 || cfg.alfad <= 0.0 {
         return 0.0;
     }
-    let rho_s = rho.max(1.0e-99);
-    let hp_s = hp_cell.max(1.0);
+    let rho_s = rho;
+    let hp_s = hp_cell;
     let (c_s, c_d, c_dr) = rsp2_rate_coeffs(
         t, rho_s, p, cp, grad_ad, delta, kappa, hp_s, grad_t, cfg,
     );
-    let disc = (c_dr * c_dr + 4.0 * c_d * c_s).max(0.0);
-    ((-c_dr + disc.sqrt()) / (2.0 * c_d.max(1.0e-99))).max(0.0)
+    let disc = c_dr * c_dr + 4.0 * c_d * c_s;
+    if disc < 0.0 {
+        return 0.0;
+    }
+    let soln = (-c_dr + disc.sqrt()) / (2.0 * c_d);
+    if soln <= 0.0 {
+        0.0
+    } else {
+        soln
+    }
 }

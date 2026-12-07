@@ -2,6 +2,7 @@
 //! Two-zone anchor-temperature remeshing and quasi-hydrostatic `lnT` revision
 //! for `RSP2` (`remesh_for_RSP2` in `star/private/hydro_rsp2_support.f90:36-442`).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{FOUR_THIRDS_PI, LN10, PI4, SQRT_2_DIV_3};
 use spyres_eos::{eos_dt_get_t, WHICH_OTHER_LOG_PTOT};
 use spyres_interp1d::interpolate_vector_pm;
@@ -14,7 +15,7 @@ use crate::rsp::rsp2_eqns::eval_rsp2_hp_face_zone;
 use crate::state::model::StarModel;
 
 /// Seeds `RSP2` turbulent energy $e_t = w^2$ from face `mlt_vc` when enabling
-/// `RSP2_flag` on a model without existing turbulent energy (`set_flags.f90:361-370`).
+/// `RSP2_flag` on a model without existing turbulent energy (`star/private/set_flags.f90:361-370`).
 ///
 /// # Errors
 /// Returns [`StarError`] if microphysics or convection evaluation fails.
@@ -37,8 +38,8 @@ pub fn seed_rsp2_w_from_mlt_vc_if_needed(
         return Ok(());
     }
     for k in 0..nz {
-        let vc0 = model.mlt_vc[k].max(0.0);
-        let vc1 = model.mlt_vc.get(k + 1).copied().unwrap_or(0.0).max(0.0);
+        let vc0 = model.mlt_vc[k];
+        let vc1 = model.mlt_vc.get(k + 1).copied().unwrap_or(0.0);
         let wk = 0.5 * (vc0 + vc1) / SQRT_2_DIV_3;
         model.aux.rsp.et_rsp[k] = wk * wk;
         model.aux.rsp.w_start[k] = wk;
@@ -49,7 +50,7 @@ pub fn seed_rsp2_w_from_mlt_vc_if_needed(
 /// Remeshes `model` onto the `RSP2` two-region anchor-temperature Lagrangian
 /// mass grid (`RSP2_nz`, `RSP2_nz_outer`, `RSP2_T_anchor`, `RSP2_dq_1_factor`)
 /// using Steffen (1990) piecewise-monotonic cubic interpolation and revises
-/// $\ln T_k$ for quasi-hydrostatic equilibrium (`hydro_rsp2_support.f90:36-442`).
+/// $\ln T_k$ for quasi-hydrostatic equilibrium (`star/private/hydro_rsp2_support.f90:36-442`).
 ///
 /// # Errors
 /// Returns [`StarError`] if `RSP2_nz > model.nz`, `T_anchor` lies above the
@@ -112,17 +113,17 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
             spyres_math::exp(model.ln_t[0])
         )));
     }
-    let mut xm_anchor = xm_old[nz_old - 1];
+    let mut xm_anchor = -1.0_f64;
     for k in 1..nz_old {
         if model.ln_t[k] >= lnt_anchor {
             let (xmm1, xm00) = (xm_old[k - 1], xm_old[k]);
             let (lntm1, lnt00) = (model.ln_t[k - 1], model.ln_t[k]);
-            let denom = (lnt00 - lntm1).max(1.0e-30);
+            let denom = lnt00 - lntm1;
             xm_anchor = xmm1 + (xm00 - xmm1) * (lnt_anchor - lntm1) / denom;
             break;
         }
     }
-    if !xm_anchor.is_finite() || xm_anchor <= 0.0 || xm_anchor >= model.xmstar {
+    if !xm_anchor.is_finite() || xm_anchor <= 0.0 {
         return Err(StarError::ConvergenceFailure(format!(
             "remesh_for_rsp2: invalid xm_anchor = {xm_anchor}"
         )));
@@ -161,11 +162,7 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
         StarError::ConvergenceFailure(format!("remesh_for_rsp2 interp_pm: {e}"))
     };
     let mut lnr_old = model.ln_r.clone();
-    // MESA 26.4.1 object __hydro_rsp2_support_MOD_remesh_for_rsp2+0x1041: `maxsd` operand order (#1301).
-    lnr_old.push(spyres_math::log(spyres_math::f_max_mesa(
-        1.0,
-        model.r_center,
-    )));
+    lnr_old.push(spyres_math::log(f_max_mesa(1.0, model.r_center)));
     let lnr_new =
         interpolate_vector_pm(&xm_old, &lnr_old, &xm).map_err(pm_err)?;
 
@@ -185,17 +182,7 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
     let lnt_new = interpolate_vector_pm(&xm_mid_old, &model.ln_t, &xm_mid)
         .map_err(pm_err)?;
     let w_old: Vec<f64> = (0..nz_old)
-        .map(|k| {
-            model
-                .aux
-                .rsp
-                .et_rsp
-                .get(k)
-                .copied()
-                .unwrap_or(0.0)
-                .max(0.0)
-                .sqrt()
-        })
+        .map(|k| model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0).sqrt())
         .collect();
     let w_new =
         interpolate_vector_pm(&xm_mid_old, &w_old, &xm_mid).map_err(pm_err)?;
@@ -214,10 +201,8 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
     for k in 0..nz {
         let row = &mut xa_new[k * species..(k + 1) * species];
         let sum_xa: f64 = row.iter().sum();
-        if sum_xa > 0.0 {
-            for x in row {
-                *x /= sum_xa;
-            }
+        for x in row {
+            *x /= sum_xa;
         }
     }
 
@@ -234,7 +219,7 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
         next.v[k] = v_new[k];
         next.ln_t[k] = lnt_new[k];
         next.t[k] = spyres_math::exp(lnt_new[k]);
-        let wk = w_new[k].max(0.0);
+        let wk = w_new[k];
         next.aux.rsp.et_rsp[k] = wk * wk;
         next.aux.rsp.w_start[k] = wk;
     }
@@ -252,20 +237,26 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
     next.set_m_grav_and_grav()?;
 
     for k in 0..nz {
-        let r3_00 = spyres_math::pow3(next.r[k]);
-        let r3_p1 = if k + 1 < nz {
-            spyres_math::pow3(next.r[k + 1])
+        let r_p1 = if k + 1 < nz {
+            next.r[k + 1]
         } else {
-            spyres_math::pow3(next.r_center)
+            next.r_center
         };
-        if r3_00 <= r3_p1 {
+        if next.r[k] <= r_p1 {
             return Err(StarError::ConvergenceFailure(format!(
                 "remesh_for_rsp2: non-monotonic radius at zone {k}"
             )));
         }
+        let r3_00 = spyres_math::pow3(next.r[k]);
+        let r3_p1 = spyres_math::pow3(r_p1);
         let vol = FOUR_THIRDS_PI * (r3_00 - r3_p1);
         next.rho[k] = next.dm[k] / vol;
         next.lnd[k] = spyres_math::log(next.rho[k]);
+        if !next.lnd[k].is_finite() {
+            return Err(StarError::ConvergenceFailure(format!(
+                "remesh_for_rsp2: non-finite lnd at zone {k}"
+            )));
+        }
     }
 
     // 6. Revise `ln_t` for quasi-hydrostatic equilibrium (`327-418`) using pre-remesh `P_surf`.

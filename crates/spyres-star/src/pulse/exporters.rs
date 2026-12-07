@@ -4,7 +4,7 @@
 
 use super::cafein::{get_cafein_data, write_cafein_data};
 use super::gr1d::export_gr1d;
-use super::gsm::export_gsm;
+use super::gsm::{format_gsm_text, try_export_gsm_data};
 use super::saio::export_saio;
 use crate::controls::StarError;
 use crate::pulse::gyre_data::GyreDataError;
@@ -95,12 +95,14 @@ pub fn export_pulse_by_format(
         "osc" => export_osc(model, add_center_point, false, add_atm)
             .map_err(pulse_write_err),
         "gsm" => {
-            if add_atm {
-                return Err(StarError::InvalidInput(String::from(
-                    "add_atmosphere_to_pulse_data requires build_atm for GSM",
-                )));
-            }
-            Ok(export_gsm(model, add_center_point))
+            let gsm = try_export_gsm_data(
+                model,
+                add_center_point,
+                false,
+                add_atm,
+                120,
+            )?;
+            Ok(format_gsm_text(&gsm))
         }
         "saio" => export_saio(model, true, add_atm),
         "cafein" => {

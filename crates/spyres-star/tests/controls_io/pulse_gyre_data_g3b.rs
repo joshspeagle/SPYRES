@@ -187,6 +187,8 @@ fn get_gyre_data_matches_mesa_on_every_astero_gyre_call() {
                 .real("threshold_grad_mu_for_double_point"),
             max_number_of_double_points: c.int("max_number_of_double_points"),
             calculate_brunt_n2: c.flag("calculate_Brunt_N2"),
+            eps_grav: c.recs.get("eps_grav").map(|_| c.reals("eps_grav")),
+            atm: None,
         };
         let (global, point) = get_gyre_data(
             &input,

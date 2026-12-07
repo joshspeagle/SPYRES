@@ -35,7 +35,7 @@ pub struct RspLinaMode {
 
 /// Builds a complete static `RSP` envelope model via `STAH`, optional
 /// `RELAX_ENV`, `cleanup_for_LINA`, optional `do_LINA`, velocity kick, and
-/// `finish_build_rsp_model` (`rsp.f90:70-217`, `rsp_build.f90:46-298`).
+/// `finish_build_rsp_model` (`star/private/rsp.f90:70-217`, `star/private/rsp_build.f90:46-298`).
 ///
 /// The `RELAX_ENV` random draws start from a freshly initialized generator,
 /// as for the first build on a star; see [`do_rsp_build_model_with_rng`].

@@ -2,6 +2,7 @@
 //! High-level element diffusion driver and post-step diffusion energy
 //! accounting ported from MESA `26.4.1` `star/private/element_diffusion.f90`.
 
+use spyres_autodiff::f_min_mesa;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, AMU, PI4, QE};
 use spyres_eos::I_PHASE;
@@ -9,8 +10,8 @@ use spyres_eos::I_PHASE;
 use crate::controls::diffusion::MAX_NUM_DIFFUSION_CLASSES;
 use crate::controls::error_layout::StarError;
 use crate::diffusion::diffusion::{
-    do_solve_diffusion, set_diffusion_classes, DiffusionScheme,
-    SolveDiffusionInput, SolveDiffusionOutput,
+    do_solve_diffusion_with_stats, set_diffusion_classes, DiffusionScheme,
+    OpMonoRadInputs, SolveDiffusionInput, SolveDiffusionOutput,
 };
 use crate::state::model::StarModel;
 
@@ -19,7 +20,7 @@ use crate::state::model::StarModel;
 #[inline]
 fn maxloc_species(xa_zone: &[f64]) -> usize {
     let mut best_idx = 0_usize;
-    let mut best_val = xa_zone.first().copied().unwrap_or(0.0);
+    let mut best_val = xa_zone[0];
     for (j, &val) in xa_zone.iter().enumerate().skip(1) {
         if val > best_val {
             best_val = val;
@@ -27,6 +28,88 @@ fn maxloc_species(xa_zone: &[f64]) -> usize {
         }
     }
     best_idx
+}
+
+/// Evaluates `free_e`, `gamma`, and hydrostatic face log-pressure/temperature
+/// derivatives at cell `k` (`set1_extras` in
+/// `star/private/element_diffusion.f90:551-566`).
+#[inline]
+fn set1_extras(
+    k: usize,
+    model: &StarModel,
+    free_e: &mut f64,
+    gamma: &mut f64,
+    dlnp_dm: &mut f64,
+    dlnt_dm: &mut f64,
+) {
+    *free_e = spyres_math::exp(model.lnfree_e[k]);
+    *gamma = model.gam[k];
+    if k == 0 {
+        *dlnp_dm = 0.0;
+        *dlnt_dm = 0.0;
+        return;
+    }
+    let r_k = model.r[k];
+    let grav = -model.cgrav[k] * model.m[k] / (r_k * r_k);
+    let area = PI4 * (r_k * r_k);
+    let p_face = 0.5 * (model.peos[k] + model.peos[k - 1]);
+    *dlnp_dm = grav / (area * p_face);
+    *dlnt_dm = model.gradt[k] * *dlnp_dm;
+}
+
+/// Populates per-zone diffusion extras `(free_e, gamma, dlnp_dm, dlnt_dm)`
+/// (`set_extras` in `star/private/element_diffusion.f90:537-548`).
+fn set_extras(model: &StarModel) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let nz = model.nz;
+    let mut free_e = vec![0.0_f64; nz];
+    let mut gamma = vec![0.0_f64; nz];
+    let mut dlnp_dm = vec![0.0_f64; nz];
+    let mut dlnt_dm = vec![0.0_f64; nz];
+    for k in 0..nz {
+        set1_extras(
+            k,
+            model,
+            &mut free_e[k],
+            &mut gamma[k],
+            &mut dlnp_dm[k],
+            &mut dlnt_dm[k],
+        );
+    }
+    (free_e, gamma, dlnp_dm, dlnt_dm)
+}
+
+/// Evaluates cell-centered log gradients `(dlnP_dm_mid, dlnT_dm_mid, dlnRho_dm_mid)`
+/// (`star/private/element_diffusion.f90:262-278`).
+fn compute_mid_log_gradients(
+    model: &StarModel,
+    dlnp_dm: &[f64],
+    dlnt_dm: &[f64],
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let nz = model.nz;
+    let mut dln_p_dm_mid = vec![0.0_f64; nz];
+    let mut dln_t_dm_mid = vec![0.0_f64; nz];
+    let mut dln_rho_dm_mid = vec![0.0_f64; nz];
+    for k in 0..(nz - 1) {
+        let s1 = dlnp_dm[k];
+        let s2 = dlnp_dm[k + 1];
+        dln_p_dm_mid[k] = if s1 * s2 <= 0.0 {
+            0.0
+        } else {
+            2.0 * s1 * s2 / (s1 + s2)
+        };
+        let grad_t_mid = 0.5 * (model.gradt[k] + model.gradt[k + 1]);
+        dln_t_dm_mid[k] = grad_t_mid * dln_p_dm_mid[k];
+        let grad_rho_mid =
+            (1.0 - model.chi_t[k] * grad_t_mid) / model.chi_rho[k];
+        dln_rho_dm_mid[k] = grad_rho_mid * dln_p_dm_mid[k];
+    }
+    let last = nz - 1;
+    dln_p_dm_mid[last] = dlnp_dm[last];
+    dln_t_dm_mid[last] = dlnt_dm[last];
+    let grad_rho_last =
+        (1.0 - model.chi_t[last] * model.gradt[last]) / model.chi_rho[last];
+    dln_rho_dm_mid[last] = grad_rho_last * dln_p_dm_mid[last];
+    (dln_p_dm_mid, dln_t_dm_mid, dln_rho_dm_mid)
 }
 
 /// Executes one element diffusion step on `model` over timestep `dt_in` (s),
@@ -97,13 +180,6 @@ pub fn do_element_diffusion_step(
                 .into(),
         ));
     }
-    if dctrl.do_diffusion_heating && dctrl.do_wd_sedimentation_heating {
-        return Err(StarError::InvalidInput(
-            "do_diffusion_heating is incompatible with do_WD_sedimentation_heating; \
-             at least one of these options must be set to .false."
-                .into(),
-        ));
-    }
 
     if nz == 0 || species == 0 {
         return Err(StarError::InvalidInput(
@@ -138,22 +214,7 @@ pub fn do_element_diffusion_step(
     };
 
     // set_extras (element_diffusion.f90:537-566)
-    let mut free_e = vec![0.0_f64; nz];
-    let mut gamma = vec![0.0_f64; nz];
-    let mut dlnp_dm = vec![0.0_f64; nz];
-    let mut dlnt_dm = vec![0.0_f64; nz];
-    for k in 0..nz {
-        free_e[k] = spyres_math::exp(model.lnfree_e[k]);
-        gamma[k] = model.gam[k];
-        if k > 0 {
-            let r_k = model.r[k];
-            let grav = -model.cgrav[k] * model.m[k] / (r_k * r_k);
-            let area = PI4 * (r_k * r_k);
-            let p_face = 0.5 * (model.peos[k] + model.peos[k - 1]);
-            dlnp_dm[k] = grav / (area * p_face);
-            dlnt_dm[k] = model.gradt[k] * dlnp_dm[k];
-        }
-    }
+    let (free_e, gamma, dlnp_dm, dlnt_dm) = set_extras(model);
 
     // Active region bounds nzlo..=nzhi (element_diffusion.f90:144-219)
     let min_d_mix = dctrl.d_mix_ignore_diffusion;
@@ -314,19 +375,12 @@ pub fn do_element_diffusion_step(
     );
 
     model.aux.diffusion_call_number += 1;
-    // Upstream `element_diffusion.f90:242, 293, 361` writes `diffusion.data`
-    // and terminates via `mesa_error('debug: dump_diffusion_info')` when
-    // `diffusion_call_number == diffusion_dump_call_number`.
-    if (model.aux.diffusion_call_number as isize)
-        == dctrl.diffusion_dump_call_number
-    {
-        return Err(StarError::InvalidInput(format!(
-            "debug: dump_diffusion_info triggered at diffusion_call_number = {} \
-             (diffusion_dump_call_number = {}; \
-             `star/private/element_diffusion.f90:242,293,361`)",
-            model.aux.diffusion_call_number, dctrl.diffusion_dump_call_number
-        )));
-    }
+    // Upstream `element_diffusion.f90:242, 293, 361` dumps diagnostics at
+    // `diffusion_call_number == diffusion_dump_call_number` and terminates
+    // via `mesa_error('debug: dump_diffusion_info')` after restoring `xa` if
+    // the solve failed.
+    let dumping = (model.aux.diffusion_call_number as isize)
+        == dctrl.diffusion_dump_call_number;
 
     if dctrl.diffusion_use_full_net {
         // Upstream `element_diffusion.f90:244-246` sets this flag on `s`
@@ -353,7 +407,9 @@ pub fn do_element_diffusion_step(
 
     let xa_save = model.xa.clone();
 
-    // Face log-gradients (element_diffusion.f90:280-291).
+    // Cell-mid and face log-gradients (`element_diffusion.f90:262-291`).
+    let (_dln_p_dm_mid, _dln_t_dm_mid, _dln_rho_dm_mid) =
+        compute_mid_log_gradients(model, &dlnp_dm, &dlnt_dm);
     let mut dln_p_dm_face = vec![0.0_f64; nz];
     let mut dln_t_dm_face = vec![0.0_f64; nz];
     let mut dln_rho_dm_face = vec![0.0_f64; nz];
@@ -402,9 +458,11 @@ pub fn do_element_diffusion_step(
 
     // `s% op_mono_factors(net_iso(class_chem_id(i)))` per class, read by
     // `set1_g_rad_hu` (`star/private/diffusion_procs.f90:1632-1639`) when
-    // `'hu'` radiative accelerations can be computed.
+    // `'hu'` radiative accelerations can be computed. For `'mombarg'`, wire
+    // `chem_id` directly for `calc_g_rad_mombarg`.
+    let want_radaccel = dctrl.diffusion_max_t_for_radaccel > 0.0;
     let class_op_mono_fac: Option<Vec<Option<f64>>> =
-        if op_mono.is_hu() && dctrl.diffusion_max_t_for_radaccel > 0.0 {
+        if want_radaccel && op_mono.is_hu() {
             let f = crate::micro::other_hooks::op_mono_factors(model)?;
             Some(
                 class_chem_id
@@ -500,18 +558,23 @@ pub fn do_element_diffusion_step(
         isolve_solver_name: &dctrl.diffusion_isolve_solver,
         nzlo_in: nzlo,
         nzhi_in: nzhi,
-        op_mono_rad: class_op_mono_fac.as_deref().map(|class_fac| {
-            crate::diffusion::diffusion::OpMonoRadInputs {
+        op_mono_rad: if want_radaccel
+            && (op_mono.is_hu() || op_mono.is_mombarg())
+        {
+            Some(OpMonoRadInputs {
                 l_face: &model.lum,
-                class_fac,
+                class_fac: class_op_mono_fac.as_deref().unwrap_or(&[]),
+                chem_id: &model.chem_id,
                 min_z_for_radaccel: dctrl.diffusion_min_z_for_radaccel,
                 max_z_for_radaccel: dctrl.diffusion_max_z_for_radaccel,
                 screening: dctrl.diffusion_screening_for_radaccel,
-            }
-        }),
+            })
+        } else {
+            None
+        },
     };
 
-    let solve_res = {
+    let (solve_res, partial_stats) = {
         let mut solve_out = SolveDiffusionOutput {
             typical_charge: &mut typical_charge,
             xa: &mut model.xa,
@@ -527,19 +590,39 @@ pub fn do_element_diffusion_step(
             e_field_face: &mut e_field,
             g_field_face: &mut g_field,
         };
-        do_solve_diffusion(&solve_inp, &mut solve_out)
+        do_solve_diffusion_with_stats(&solve_inp, &mut solve_out)
     };
 
-    let stats = match solve_res {
-        Ok(st) => st,
-        Err(err) => {
-            model.xa = xa_save;
-            return Err(err);
+    let Some(stats) = partial_stats else {
+        model.xa = xa_save;
+        model.aux.step_hist.num_diffusion_solver_steps = 0;
+        model.aux.step_hist.num_diffusion_solver_iters = 0;
+        if dumping {
+            return Err(StarError::InvalidInput(format!(
+                "debug: dump_diffusion_info triggered at diffusion_call_number = {} \
+                 (diffusion_dump_call_number = {}; \
+                 `star/private/element_diffusion.f90:242,293,361`)",
+                model.aux.diffusion_call_number,
+                dctrl.diffusion_dump_call_number
+            )));
         }
+        return Err(solve_res
+            .expect_err("partial_stats is Some whenever solve_res is Ok"));
     };
 
     model.aux.step_hist.num_diffusion_solver_steps = stats.steps_used;
     model.aux.step_hist.num_diffusion_solver_iters = stats.total_num_iters;
+    if solve_res.is_err() {
+        model.xa = xa_save.clone();
+    }
+    if dumping {
+        return Err(StarError::InvalidInput(format!(
+            "debug: dump_diffusion_info triggered at diffusion_call_number = {} \
+             (diffusion_dump_call_number = {}; \
+             `star/private/element_diffusion.f90:242,293,361`)",
+            model.aux.diffusion_call_number, dctrl.diffusion_dump_call_number
+        )));
+    }
 
     let nzlo_eff = stats.nzlo;
     let nzhi_eff = stats.nzhi;
@@ -581,6 +664,14 @@ pub fn do_element_diffusion_step(
         }
     }
 
+    if dctrl.do_diffusion_heating && dctrl.do_wd_sedimentation_heating {
+        return Err(StarError::InvalidInput(
+            "do_diffusion_heating is incompatible with do_WD_sedimentation_heating; \
+             at least one of these options must be set to .false."
+                .into(),
+        ));
+    }
+
     if dctrl.do_wd_sedimentation_heating {
         let eps_fac = model.controls.mix_wind.eps_wd_sedimentation_factor;
         let min_xa = dctrl.min_xa_for_wd_sedimentation_heating;
@@ -599,7 +690,7 @@ pub fn do_element_diffusion_step(
                     eps_k += eps_fac
                         * (amass - zcharge * QE * e_k / (AMU * g_k))
                         * sgn
-                        * v_max.min(edv_ik.abs())
+                        * f_min_mesa(v_max, edv_ik.abs())
                         * x_ik
                         * g_k
                         / amass;
@@ -656,6 +747,7 @@ pub fn do_element_diffusion_step(
         model.aux.g_field_element_diffusion[k] = 0.0;
     }
 
+    solve_res?;
     Ok(())
 }
 

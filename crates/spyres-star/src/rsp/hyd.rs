@@ -6,6 +6,8 @@
 use spyres_atm::atm_teff;
 use spyres_const::{CRAD, PI};
 
+use spyres_autodiff::f_max_mesa;
+
 use crate::controls::StarError;
 use crate::rsp::def::{RspDerivedConsts, F_EDD_ISOTROPIC};
 use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
@@ -15,7 +17,7 @@ use crate::rsp::hyd_work::RspHydWork;
 use crate::state::model::StarModel;
 
 /// Initializes `HYD` start-of-step quantities and residuals on a freshly built
-/// or loaded `RSP` model (`init_HYD` in `rsp_step.f90:580-595`).
+/// or loaded `RSP` model (`init_HYD` in `star/private/rsp_step.f90:580-595`).
 pub fn init_hyd(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -33,7 +35,7 @@ pub fn init_hyd(
 }
 
 /// Advances the coupled 5-equation nonlinear `RSP` envelope by one implicit
-/// `HYD` step with step-halving retries (`HYD` in `rsp_step.f90:202-504`).
+/// `HYD` step with step-halving retries (`HYD` in `star/private/rsp_step.f90:202-504`).
 ///
 /// Returns `(solver_iterations, retries_taken)`.
 pub fn hyd(
@@ -47,7 +49,7 @@ pub fn hyd(
     let prec2 = model.controls.rsp.tol_max_corr;
     let dxh = 0.3_f64;
     let max_retries = model.controls.rsp.max_retries_per_step;
-    let max_iters = model.controls.rsp.max_iters_per_try.max(2);
+    let max_iters = model.controls.rsp.max_iters_per_try;
     let r_center_start = model.r_center;
 
     save_start_vars(model, wk);
@@ -69,7 +71,9 @@ pub fn hyd(
         let dt_max = 1.0e-2 * (model.r[nz - 1] - model.r_center)
             / (model.v_center - model.v[nz - 1]);
         if model.dt > dt_max {
-            model.dt = dt_max;
+            return Err(StarError::ConvergenceFailure(String::from(
+                "HYD compressing innermost cell",
+            )));
         }
     }
     let f_min = model.controls.rsp.force_timestep_min;
@@ -169,7 +173,7 @@ pub fn hyd(
     )))
 }
 
-/// Evaluates surface pressure $P_{\mathrm{surf}}$ (`get_Psurf` in `rsp_step.f90:507-534`).
+/// Evaluates surface pressure $P_{\mathrm{surf}}$ (`get_Psurf` in `star/private/rsp_step.f90:507-534`).
 pub fn get_psurf(
     model: &StarModel,
     chem: &RspChemCache,
@@ -197,8 +201,8 @@ pub fn get_psurf(
 }
 
 /// Evaluates thermal, turbulent, kinetic, gravitational, and radiated energies
-/// (`calculate_energies` in `rsp_step.f90:537-577`,
-/// `star_utils.f90:2176-2277`).
+/// (`calculate_energies` in `star/private/rsp_step.f90:537-577`,
+/// `star/private/star_utils.f90:2176-2277`).
 pub fn calculate_energies(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -261,7 +265,7 @@ pub fn calculate_energies(
 }
 
 /// Evaluates photospheric radius and updates `model.teff` via `get_phot_info` +
-/// `atm_Teff` (`rsp_set_Teff` in `rsp_step.f90:621-630`, `star_utils.f90:1129-1208`).
+/// `atm_Teff` (`rsp_set_Teff` in `star/private/rsp_step.f90:621-630`, `star/private/star_utils.f90:1129-1208`).
 pub fn rsp_set_teff(model: &mut StarModel) {
     let (l_phot, r_phot) = get_phot_l_and_r(model);
     model.teff = atm_teff(l_phot, r_phot);
@@ -272,7 +276,7 @@ fn get_phot_l_and_r(model: &StarModel) -> (f64, f64) {
     if nz == 0 {
         return (1.0, 1.0);
     }
-    let l_surf = model.lum[0].max(1.0);
+    let l_surf = f_max_mesa(1.0, model.lum[0]);
     if model.controls.tau_factor >= 1.0 {
         return (l_surf, model.r[0]);
     }
@@ -291,7 +295,7 @@ fn get_phot_l_and_r(model: &StarModel) -> (f64, f64) {
         }
         tau00 = taup1;
     }
-    (model.l_center.max(1.0), model.r_center)
+    (f_max_mesa(1.0, model.l_center), model.r_center)
 }
 
 fn set_f_edd(model: &mut StarModel) {
@@ -335,7 +339,7 @@ fn set_1st_iter_r_using_v_start(model: &mut StarModel) {
                     - model.aux.rsp.r_start_rsp[k0 + 1])
                 / 0.8
         };
-        ehjt = 1.0 / (1.0 / ehjt).max(eh1).max(1.0);
+        ehjt = 1.0 / f_max_mesa(eh1, f_max_mesa(1.0 / ehjt, 1.0));
     }
     for k0 in 0..nzn {
         model.r[k0] = model.aux.rsp.r_start_rsp[k0]
@@ -618,7 +622,11 @@ fn apply_corrections(
         };
         let xxe = (dx[ie] / model.aux.rsp.erad_rsp[k0]).abs() / dxh;
         let xxt = (dx[it] / model.t[k0]).abs() / dxh;
-        ezh = 1.0 / (1.0 / ezh).max(xxr).max(xxt).max(xxc).max(xxe);
+        ezh = 1.0
+            / f_max_mesa(
+                f_max_mesa(1.0 / ezh, xxe),
+                f_max_mesa(f_max_mesa(xxt, xxc), xxr),
+            );
     }
 
     let mut dxxt = 0.0_f64;
@@ -656,17 +664,17 @@ fn apply_corrections(
             let dxkc = dxxc;
             let dxke = dxxe;
             let dxkl = dxxl;
-            dxxt = dxxt.max((dx[it] / model.t[k0]).abs());
-            dxxe = dxxe.max((dx[ie] / model.aux.rsp.erad_rsp[k0]).abs());
-            dxxl = dxxl.max((dx[il] / model.aux.rsp.fr_rsp[k0]).abs());
+            dxxt = f_max_mesa((dx[it] / model.t[k0]).abs(), dxxt);
+            dxxe =
+                f_max_mesa((dx[ie] / model.aux.rsp.erad_rsp[k0]).abs(), dxxe);
+            dxxl = f_max_mesa((dx[il] / model.aux.rsp.fr_rsp[k0]).abs(), dxxl);
             if wk.w[k0] > 1.0e-2 * dc.efl0 {
-                dxxc = dxxc.max((dx[iw] / wk.w[k0]).abs());
+                dxxc = f_max_mesa((dx[iw] / wk.w[k0]).abs(), dxxc);
             }
             let k1 = (k0 + 1) as i64;
             if dxxc > dxkc {
                 kw_max = k1;
-                // MESA 26.4.1 object __rsp_step_MOD_hyd+0x19d5: operand order per `maxsd`/`minsd` (#1301).
-                xxc = dx[iw] / spyres_math::f_max_mesa(wk.w[k0], 1.0e-99);
+                xxc = dx[iw] / f_max_mesa(wk.w[k0], 1.0e-99);
             }
             if dxxt > dxkt {
                 kt_max = k1;
@@ -681,9 +689,9 @@ fn apply_corrections(
                 xxl = dx[il] / model.aux.rsp.fr_rsp[k0];
             }
         } else {
-            dxxt = dxxt.max((dx[it] / model.t[k0]).abs());
+            dxxt = f_max_mesa((dx[it] / model.t[k0]).abs(), dxxt);
             if wk.w[k0] > 1.0e-2 * dc.efl0 {
-                dxxc = dxxc.max((dx[iw] / wk.w[k0]).abs());
+                dxxc = f_max_mesa((dx[iw] / wk.w[k0]).abs(), dxxc);
             }
         }
     }

@@ -914,3 +914,149 @@ fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_
     assert_eq!(rep_rec.retries, 1);
     assert_eq!(m_rec.aux.step_hist.result_reason, ResultReason::Normal);
 }
+
+#[test]
+fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
+    use crate::evolve::timestep::{eval_h211_factor, maxval_mesa, minval_mesa};
+    use crate::evolve::timestep_checks::{
+        check_delta_mstar, check_dl_div_l, check_dlg_t_max_at_high_t_change,
+        check_dlg_t_max_change, CheckFailure, LimitCtx,
+    };
+    use crate::evolve::timestep_limits::timestep_controller_with_extras;
+    use crate::inlist::runner::DefaultStarExtras;
+    use crate::TimestepAction;
+    use spyres_const::{L_SUN, M_SUN};
+
+    assert_eq!(maxval_mesa(&[]), -f64::MAX);
+    assert_eq!(minval_mesa(&[]), f64::MAX);
+    assert_eq!(maxval_mesa(&[f64::NAN, f64::NAN]), -f64::MAX);
+    assert_eq!(minval_mesa(&[f64::NAN, f64::NAN]), f64::MAX);
+    assert_eq!(maxval_mesa(&[f64::NAN, 2.0, 5.0]), 5.0);
+    assert_eq!(minval_mesa(&[f64::NAN, 5.0, 2.0]), 2.0);
+    // gfortran `maxsd acc, elem` / `minsd acc, elem` skips intermediate NaNs cleanly.
+    assert_eq!(maxval_mesa(&[2.0, f64::NAN, 5.0]), 5.0);
+    assert_eq!(minval_mesa(&[5.0, f64::NAN, 2.0]), 2.0);
+
+    // `f_max_mesa(NaN, 1e-10)` yields `1e-10`, clamping `raw_factor = 1e10` to `max_tf = 1.5`.
+    assert_eq!(
+        eval_h211_factor(f64::NAN, 0.0, 1.0, 1.0, 1.5, 0.5),
+        (1.5, true, false)
+    );
+    // And with `max_timestep_factor <= 0.0`, `min_timestep_factor` is checked cleanly.
+    assert_eq!(
+        eval_h211_factor(100.0, 0.0, 1.0, 1.0, -1.0, 0.5),
+        (0.5, false, true)
+    );
+
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let ih1 = cat.get_nuclide_index("h1").expect("h1");
+    let mut model = StarModel::new(
+        3,
+        vec![ih1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.dm = vec![M_SUN / 3.0; 3];
+    model.dq = vec![1.0 / 3.0; 3];
+    model.lum = vec![0.1 * L_SUN; 3];
+    model.lum_start = vec![0.1 * L_SUN; 3];
+    // Append oversize tail beyond `nz = 3` that must be ignored by `maxval_mesa(&..[..nz])`.
+    model.ln_t = vec![10.0, 11.0, 12.0, 100.0, 200.0];
+    model.ln_t_start = vec![10.0, 11.0, 12.0, 150.0, 250.0];
+    model.controls.ts_stop.dl_div_l_limit_min_l = 1.0;
+    model.controls.ts_stop.dl_div_l_limit = 0.5;
+    model.controls.ts_stop.dl_div_l_hard_limit = -1.0;
+    model.controls.ts_stop.delta_lgt_max_limit_lgt_min = 0.0;
+    model
+        .controls
+        .ts_stop
+        .delta_lgt_max_limit_only_after_near_zams = false;
+    model.controls.ts_stop.delta_lgt_max_limit = 0.1;
+    model.controls.ts_stop.delta_lgt_max_hard_limit = -1.0;
+    model.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min = 0.0;
+    model.controls.ts_stop.delta_lgt_max_at_high_t_limit = 0.1;
+    model.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit = -1.0;
+
+    let ctx = LimitCtx::new(&model, false).expect("LimitCtx");
+    let mut dl_slot = 9.0;
+    check_dl_div_l(&ctx, &mut dl_slot).expect("check_dl_div_l");
+    // Upstream `check_dL_div_L` starts `max_dL_div_L = -1` and writes `-1 / lim`
+    // unconditionally (`timestep.f90:697, 727`) when no cell reaches `min_L`.
+    assert_eq!(dl_slot, -2.0);
+
+    let mut max_t_slot = 4.0;
+    check_dlg_t_max_change(&ctx, &mut max_t_slot).expect("dlg_t_max");
+    assert_eq!(max_t_slot, 0.0);
+
+    let mut hi_t_slot = 4.0;
+    check_dlg_t_max_at_high_t_change(&ctx, &mut hi_t_slot)
+        .expect("dlg_t_max_hi");
+    assert_eq!(hi_t_slot, 0.0);
+
+    // `check_delta_mstar` evaluates `log10(mstar / mstar_old)` unconditionally (`timestep.f90:1922`).
+    model.mstar = M_SUN;
+    model.mstar_old = 0.0;
+    let ctx_bad_m = LimitCtx::new(&model, false).expect("LimitCtx bad_m");
+    let mut m_slot = 0.0;
+    assert!(matches!(
+        check_delta_mstar(&ctx_bad_m, &mut m_slot),
+        Err(CheckFailure::Fatal(_))
+    ));
+
+    // `timestep_controller` honors `stop_for_bad_nums` when `dt_next` is non-finite.
+    let mut m_dt = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    crate::hydro::vars::set_hydro_vars(&mut m_dt, false, false)
+        .expect("hydro_vars");
+    m_dt.save_start_values().expect("save_start_values");
+    m_dt.save_old_values();
+    m_dt.doing_first_model_of_run = true;
+    m_dt.dt = f64::NAN;
+    let mut extras = DefaultStarExtras;
+    let (act_bad, _, _) =
+        timestep_controller_with_extras(&mut m_dt, &mut extras)
+            .expect("stop_for_bad_nums = false");
+    assert_eq!(
+        act_bad,
+        TimestepAction::Terminate(String::from("timestep_controller"))
+    );
+
+    m_dt.controls.stop_for_bad_nums = true;
+    m_dt.dt = f64::NAN;
+    m_dt.dt_next = 1.0;
+    let err_bad = timestep_controller_with_extras(&mut m_dt, &mut extras)
+        .expect_err("stop_for_bad_nums = true must fail");
+    assert!(matches!(err_bad, StarError::InvalidInput(_)));
+
+    // `restore_from_old` (`set_current_to_old`, `evolve_support.f90:211-216`)
+    // stops on non-finite `omega = j_rot / i_rot` when `stop_for_bad_nums = true`.
+    let mut m_rot = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams rot");
+    m_rot.controls.rotation_flag = true;
+    m_rot.controls.stop_for_bad_nums = true;
+    crate::hydro::vars::set_hydro_vars(&mut m_rot, false, false)
+        .expect("hydro_vars rot");
+    m_rot.save_start_values().expect("save_start_values rot");
+    m_rot.save_old_values();
+    let nz_rot = m_rot.nz;
+    m_rot.ln_r_old = vec![f64::NEG_INFINITY; nz_rot];
+    m_rot.aux.j_rot_old = vec![1.0; nz_rot];
+    m_rot.aux.omega_old = vec![0.0; nz_rot];
+    let err_omega = crate::evolve::evolve::restore_from_old(&mut m_rot)
+        .expect_err("stop_for_bad_nums = true must reject non-finite omega");
+    assert!(matches!(err_omega, StarError::InvalidInput(_)));
+}

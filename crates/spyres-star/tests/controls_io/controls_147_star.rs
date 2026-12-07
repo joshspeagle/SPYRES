@@ -554,11 +554,18 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
         export_pulse_by_format(&no_atm_model, "FGONG", true).expect("no atm");
     assert!(with_atm.len() > without_atm.len());
 
-    // Enabling `add_atmosphere_to_pulse_data` on unported GYRE/OSC atm must fail loudly.
-    assert!(matches!(
-        export_pulse_by_format(&model, "GYRE", true),
-        Err(StarError::InvalidInput(_))
-    ));
+    // Enabling `add_atmosphere_to_pulse_data` on GYRE/OSC now attaches T_tau atmosphere points.
+    let gyre_atm = export_pulse_by_format(&model, "GYRE", true)
+        .expect("gyre via ctrl add_atmosphere");
+    let gyre_no_atm = export_pulse_by_format(&no_atm_model, "GYRE", true)
+        .expect("gyre no atm");
+    assert!(gyre_atm.lines().count() > gyre_no_atm.lines().count());
+
+    let osc_atm = export_pulse_by_format(&model, "OSC", true)
+        .expect("osc via ctrl add_atmosphere");
+    let osc_no_atm =
+        export_pulse_by_format(&no_atm_model, "OSC", true).expect("osc no atm");
+    assert!(osc_atm.lines().count() > osc_no_atm.lines().count());
 
     let photo = write_photo_bytes(&model);
     let reloaded = load_photo_bytes(&photo).expect("load photo");

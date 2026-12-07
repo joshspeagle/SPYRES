@@ -177,10 +177,13 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
         .alpha_rti_xh
         .clone_from(&model.aux.alpha_rti_xh_old);
     model.aux.alpha_rti.clear();
-    model
-        .aux
-        .alpha_rti
-        .extend(model.aux.alpha_rti_xh.iter().map(|&x| x.max(0.0)));
+    model.aux.alpha_rti.extend(
+        model
+            .aux
+            .alpha_rti_xh
+            .iter()
+            .map(|&x| spyres_autodiff::f_max_mesa(x, 0.0)),
+    );
     model.mlt_vc.clone_from(&model.aux.mlt_vc_old);
     model.conv_vel.clone_from(&model.aux.mlt_vc_old);
     model.aux.okay_to_set_mlt_vc = false;
@@ -227,11 +230,17 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.rotation_flag {
         crate::hydro::rotation::use_xh_to_update_i_rot(model);
         for k in 0..model.nz {
-            // Upstream stops on a bad omega only with `stop_for_bad_nums`
-            // (`evolve_support.f90:211-216`), which defaults to `.false.`
-            // (`star/defaults/controls.defaults`) and is not a supported
-            // control here, so the value is kept as computed.
-            model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
+            // `star/private/evolve_support.f90:211-216`: stop on a bad or
+            // huge (`|omega| > 1e50`) omega when `stop_for_bad_nums` is on.
+            let omega_k = model.j_rot[k] / model.aux.i_rot[k];
+            if model.controls.stop_for_bad_nums
+                && (!omega_k.is_finite() || omega_k.abs() > 1.0e50)
+            {
+                return Err(StarError::InvalidInput(format!(
+                    "set_current_to_old: bad omega[{k}] = {omega_k}"
+                )));
+            }
+            model.omega[k] = omega_k;
         }
         // `star/private/evolve_support.f90:219`.
         model.aux.step_hist.total_angular_momentum =
@@ -1526,7 +1535,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             if model.controls.ts_stop.max_timestep_hi_t_limit > 0.0
                 && model.controls.max_years_for_timestep
                     != model.controls.ts_stop.hi_t_max_years_for_timestep
-                && model.t.iter().copied().fold(0.0_f64, f64::max)
+                && super::timestep::maxval_mesa(&model.t[..model.nz])
                     >= model.controls.ts_stop.max_timestep_hi_t_limit
             {
                 model.controls.max_years_for_timestep =
@@ -2181,7 +2190,7 @@ fn build_exhausted_step_failure(
             max_residual: 0.0,
             correction_norm: 0.0,
             max_correction: 0.0,
-            dt: dt_try.min(next_dt),
+            dt: spyres_autodiff::f_min_mesa(dt_try, next_dt),
             iterations: 0,
             retries,
             retry_reason: why,
@@ -2309,7 +2318,7 @@ fn apply_max_timestep_hi_t_limit(model: &mut StarModel) {
     if model.controls.ts_stop.max_timestep_hi_t_limit > 0.0
         && model.controls.max_years_for_timestep
             != model.controls.ts_stop.hi_t_max_years_for_timestep
-        && model.t.iter().copied().fold(0.0_f64, f64::max)
+        && super::timestep::maxval_mesa(&model.t[..model.nz])
             >= model.controls.ts_stop.max_timestep_hi_t_limit
     {
         model.controls.max_years_for_timestep =
@@ -2740,8 +2749,8 @@ fn ensure_no_unported_evolve_controls(
 /// `m(k) = M_center + q(k)*xmstar` and `dm(k) = dq(k)*xmstar` and leaves
 /// `m_grav` alone, so this does not call [`StarModel::set_m_and_dm`], which
 /// also sets `m_grav`. Its bad-`dm` check stops only with
-/// `stop_for_bad_nums`, which defaults to `.false.`
-/// (`star/defaults/controls.defaults`) and is not a supported control here.
+/// `stop_for_bad_nums`, whereas this helper is kept infallible (`()`) to match
+/// callers that invoke it unconditionally.
 /// `set_qs` does not renormalize `dq`
 /// (`do_normalize_dqs_as_part_of_set_qs = .false.`, `star_utils.f90:725`).
 /// On a retry or redo, `set_current_to_old` has already recomputed these
@@ -3133,14 +3142,19 @@ fn update_rsp2_cycle_stats(model: &mut StarModel, dt_try: f64) {
         model.aux.rsp.rmax = r_surf;
         model.aux.rsp.rmin = r_surf;
     } else {
-        model.aux.rsp.rmax = model.aux.rsp.rmax.max(r_surf);
-        model.aux.rsp.rmin = model.aux.rsp.rmin.min(r_surf);
+        model.aux.rsp.rmax =
+            spyres_autodiff::f_max_mesa(model.aux.rsp.rmax, r_surf);
+        model.aux.rsp.rmin =
+            spyres_autodiff::f_min_mesa(model.aux.rsp.rmin, r_surf);
     }
     if model.controls.v_flag {
         let v_beg = model.v_start[0];
         let v_end = model.v[0];
         if v_end <= 0.0 && v_beg >= 0.0 && (v_beg - v_end).abs() > 0.0 {
-            let frac = (v_beg / (v_beg - v_end)).clamp(0.0, 1.0);
+            let frac = spyres_autodiff::f_max_mesa(
+                spyres_autodiff::f_min_mesa(v_beg / (v_beg - v_end), 1.0),
+                0.0,
+            );
             let t_cross = model.aux.rsp.time_old_sec + frac * dt_try;
             if model.aux.rsp.tt1 > 0.0 {
                 let p_new = t_cross - model.aux.rsp.tt1;

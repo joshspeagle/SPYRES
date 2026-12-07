@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Slice-scoped microphysics helpers (`eval_uniform_xa_eos_kap_range`,
 //! `eval_eos_kap_range_by_mode`) and zero-drift range snapshots used by
-//! verbatim MESA `26.4.1` predictive mixing (`predictive_mix.f90`) and
-//! convective premixing (`conv_premix.f90`).
+//! verbatim MESA `26.4.1` predictive mixing (`star/private/predictive_mix.f90`)
+//! and convective premixing (`star/private/conv_premix.f90`).
 
 use rayon::prelude::*;
 use spyres_chem::{get_composition_info, NuclideCatalog};
@@ -167,9 +167,20 @@ pub(crate) fn eval_eos_kap_range_by_mode(
                             "composition error at zone {k}: {e}"
                         ))
                     })?;
-                let xh = c.xh.clamp(0.0, 1.0);
-                let xhe = c.xhe.clamp(0.0, 1.0);
-                let z = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
+                // `MAX(..., 0)` then `MIN(..., 1)` (`star/private/star_utils.f90:2038-2040`;
+                // `star_utils.o:b5bb..b638`: `maxsd 0.0, dst` then `minsd 1.0, dst`).
+                let xh = spyres_autodiff::f_min_mesa(
+                    spyres_autodiff::f_max_mesa(c.xh, 0.0),
+                    1.0,
+                );
+                let xhe = spyres_autodiff::f_min_mesa(
+                    spyres_autodiff::f_max_mesa(c.xhe, 0.0),
+                    1.0,
+                );
+                let z = spyres_autodiff::f_min_mesa(
+                    spyres_autodiff::f_max_mesa(1.0 - (xh + xhe), 0.0),
+                    1.0,
+                );
                 Ok((
                     c.abar,
                     c.zbar,
@@ -199,7 +210,7 @@ pub(crate) fn eval_eos_kap_range_by_mode(
     }
 
     // Partition range into Pass 1 (`fix_Pgas == true`) and Pass 2
-    // (`fix_Pgas == false`), matching `conv_premix.f90:1311-1325`.
+    // (`fix_Pgas == false`), matching `star/private/conv_premix.f90:1311-1325`.
     let mut pt_cells = Vec::new();
     let mut dt_cells = Vec::new();
     for k in k_lo..=k_hi {

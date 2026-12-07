@@ -114,7 +114,7 @@ pub fn do_phase_separation_step(
     model: &mut StarModel,
     dt: f64,
 ) -> Result<(), StarError> {
-    let opt = model.controls.phase_separation_option.trim();
+    let opt = model.controls.phase_separation_option.trim_end_matches(' ');
     let components = match opt {
         "CO" => PhaseComponents::Co,
         "ONe" => PhaseComponents::ONe,
@@ -348,17 +348,16 @@ fn mix_outward(
     kbot: usize,
     min_mix_zones: usize,
 ) -> Result<(), StarError> {
-    let nz = model.nz;
     let species = model.species;
     let use_brunt = model.controls.diffusion.phase_separation_mixing_use_brunt;
     let mut avg_xa = vec![0.0_f64; species];
-    let mut last_ktop = kbot.saturating_sub(min_mix_zones);
 
     if kbot < min_mix_zones {
         return Err(StarError::InvalidInput(
             "phase_separation mix_outward kbot < min_mix_zones (#271)".into(),
         ));
     }
+    let mut last_ktop = kbot - min_mix_zones;
 
     for k in (0..=(kbot - min_mix_zones)).rev() {
         let ktop = k;
@@ -395,7 +394,7 @@ fn mix_outward(
             ));
         }
 
-        update_model_range(model, ktop - 1, (ktop + 1).min(nz - 1), use_brunt)?;
+        update_model_range(model, ktop - 1, ktop + 1, use_brunt)?;
 
         if use_brunt {
             let b_term = model.aux.mixing.unsmoothed_brunt_b[ktop];
@@ -409,7 +408,7 @@ fn mix_outward(
         }
     }
 
-    update_model_range(model, last_ktop, (kbot + 1).min(nz - 1), true)
+    update_model_range(model, last_ktop, kbot + 1, true)
 }
 
 /// Refreshes constant-`Pgas` EOS (`fix_Pgas = .true.`), `set_micro_vars` face
@@ -426,14 +425,19 @@ fn update_model_range(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
-    let kc_hi = kc_b.min(nz - 1);
-    if kc_t > kc_hi {
+    if nz == 0 || kc_b >= nz {
+        return Err(StarError::InvalidInput(format!(
+            "update_model_range out-of-bounds range ({kc_t}..={kc_b}) for \
+             nz={nz} (tracked under #271 / #169)"
+        )));
+    }
+    if kc_t > kc_b {
         return Ok(());
     }
 
-    // 1. Constant-(Pgas, T) EOS solve over kc_t..=kc_hi via shared `micro.rs`
+    // 1. Constant-(Pgas, T) EOS solve over kc_t..=kc_b via shared `micro.rs`
     //    helper (`phase_separation.f90:355-361`, `micro.f90:321-545`).
-    do_eos_fix_pgas_range(model, kc_t, kc_hi)?;
+    do_eos_fix_pgas_range(model, kc_t, kc_b)?;
 
     // 2. Micro-variable face refresh (`set_micro_vars` with `skip_eos = .true.`,
     //    `skip_net = .true.`, `skip_neu = .true.`, `skip_kap = .false.` in
@@ -444,7 +448,7 @@ fn update_model_range(
     if model.aux.p_face_ad.len() != nz {
         model.aux.p_face_ad.resize(nz, StarAdOrder1::ZERO);
     }
-    for k in kc_t..=kc_hi {
+    for k in kc_t..=kc_b {
         if model.aux.csound_start[k] < 0.0 {
             model.aux.csound_start[k] = model.csound[k];
         }
@@ -461,7 +465,7 @@ fn update_model_range(
     // `set_micro_vars` runs the OP mono setup before the opacities
     // (`star/private/micro.f90:104-149`).
     crate::micro::op_mono::prepare_op_mono(model)?;
-    eval_kap_for_range(model, kc_t, kc_hi)?;
+    eval_kap_for_range(model, kc_t, kc_b)?;
 
     // 3. Brassard Brunt-B (`brunt.f90:74-105, 231-315`) storing
     //    `unsmoothed_brunt_b` and applying `threshold_smoothing` across `0..nz`.
@@ -479,7 +483,7 @@ fn update_model_range(
             model.brunt_b.resize(nz, 0.0);
         }
         let ht = builtin_helm_table()?;
-        for k in kc_t..=kc_hi {
+        for k in kc_t..=kc_b {
             if k == 0 {
                 model.aux.mixing.unsmoothed_brunt_b[0] = 0.0;
                 model.brunt_b[0] = 0.0;
@@ -584,7 +588,7 @@ fn update_model_range(
     //    `set_mlt_vars(s, kf_t+1, kf_b-1, ierr)`, i.e. faces `kc_t+1..kc_b`,
     //    which applies `gradr_factor` and the `mlt_use_rotation_correction`
     //    gate inside `do1_mlt_2` (`turb_info.f90:121-134`).
-    crate::hydro::vars::set_mlt_vars_range(model, kc_t + 1, kc_hi)
+    crate::hydro::vars::set_mlt_vars_range(model, kc_t + 1, kc_b)
 }
 
 /// Compatibility entry point executing real MESA `26.4.1` two-component phase

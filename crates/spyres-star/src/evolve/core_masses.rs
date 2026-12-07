@@ -97,9 +97,11 @@ pub fn get_ejecta_mass(model: &StarModel) -> f64 {
             model.v[k]
         };
         let vesc = if model.r[k] > 0.0 {
-            (2.0 * model.cgrav[k] * model.m[k] / model.r[k])
-                .max(0.0)
-                .sqrt()
+            spyres_autodiff::f_max_mesa(
+                2.0 * model.cgrav[k] * model.m[k] / model.r[k],
+                0.0,
+            )
+            .sqrt()
         } else {
             0.0
         };
@@ -108,13 +110,15 @@ pub fn get_ejecta_mass(model: &StarModel) -> f64 {
             if k == 0 {
                 return 0.0;
             }
-            let dm = find0(
+            let dm = spyres_autodiff::f_max_mesa(
+                find0(
+                    0.0,
+                    v_div_vesc_prev - 1.0,
+                    model.dm[k - 1],
+                    v_div_vesc - 1.0,
+                ),
                 0.0,
-                v_div_vesc_prev - 1.0,
-                model.dm[k - 1],
-                v_div_vesc - 1.0,
-            )
-            .max(0.0);
+            );
             return if k == 1 {
                 dm
             } else {
@@ -166,8 +170,10 @@ pub fn get_shock_mass_msun(model: &StarModel) -> f64 {
         } else {
             v[k] / model.csound[k]
         };
-        let v_div_cs_max = v_div_cs_00.max(v_div_cs_m1);
-        let v_div_cs_min = v_div_cs_00.min(v_div_cs_m1);
+        let v_div_cs_max =
+            spyres_autodiff::f_max_mesa(v_div_cs_00, v_div_cs_m1);
+        let v_div_cs_min =
+            spyres_autodiff::f_min_mesa(v_div_cs_00, v_div_cs_m1);
         if v_div_cs_max >= 1.0
             && v_div_cs_min < 1.0
             && v[k + 1] > model.csound[k + 1]
@@ -226,9 +232,11 @@ pub fn eval_min_gamma1(model: &StarModel) -> f64 {
             break;
         }
         let vesc = if model.r[k] > 0.0 {
-            (2.0 * model.cgrav[k] * model.m[k] / model.r[k])
-                .max(0.0)
-                .sqrt()
+            spyres_autodiff::f_max_mesa(
+                2.0 * model.cgrav[k] * model.m[k] / model.r[k],
+                0.0,
+            )
+            .sqrt()
         } else {
             0.0
         };
@@ -291,10 +299,7 @@ pub fn eval_core_infall_and_rebound_cms(
             if model.controls.output.report_max_infall_inside_fe_core {
                 // Reproduces `report.f90:412` (`s% v(k_fe:nz)` even when `u_flag`).
                 let min_v = if model.controls.v_flag && model.v.len() >= nz {
-                    model.v[k_fe..nz]
-                        .iter()
-                        .copied()
-                        .fold(f64::INFINITY, f64::min)
+                    super::timestep::minval_mesa(&model.v[k_fe..nz])
                 } else {
                     0.0
                 };
@@ -332,10 +337,8 @@ pub fn eval_core_infall_and_rebound_cms(
             let k_lo = k_he.min(nz - 1);
             let k_hi = k_fe.min(nz - 1);
             if k_lo <= k_hi {
-                non_fe_rebound = vel[k_lo..=k_hi]
-                    .iter()
-                    .copied()
-                    .fold(f64::NEG_INFINITY, f64::max);
+                non_fe_rebound =
+                    super::timestep::maxval_mesa(&vel[k_lo..=k_hi]);
             } else {
                 non_fe_rebound = -f64::MAX;
             }

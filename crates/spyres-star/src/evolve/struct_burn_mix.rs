@@ -185,12 +185,7 @@ pub fn op_split_burn_zones(
     let max_steps = model.controls.burn_steps_hard_limit.max(1);
 
     // `star/private/struct_burn_mix.f90:875`: `minval(s% v_start(1:s% nz))`
-    let min_v_start = model
-        .v_start
-        .iter()
-        .take(nz)
-        .copied()
-        .fold(f64::INFINITY, f64::min);
+    let min_v_start = super::timestep::minval_mesa(&model.v_start[..nz]);
     let skip_burn =
         min_v_start < -model.controls.op_split_burn_eps_nuc_infall_limit;
 
@@ -452,7 +447,7 @@ pub fn solve_composition_diffusion(model: &mut StarModel, dt: f64) {
     let mut d = vec![1.0; nz];
     let mut du = vec![0.0; nz];
     for k in 0..nz {
-        let dm_k = model.dm[k].max(1.0e-99);
+        let dm_k = spyres_autodiff::f_max_mesa(model.dm[k], 1.0e-99);
         let a_m1 = if k > 0 { dt * model.sig[k] / dm_k } else { 0.0 };
         let a_p1 = if k + 1 < nz {
             dt * model.sig[k + 1] / dm_k
@@ -474,7 +469,10 @@ pub fn solve_composition_diffusion(model: &mut StarModel, dt: f64) {
         }
         factor.solve_into(&dl, &rhs, &mut sol, &mut d_prime);
         for (k, &val) in sol.iter().enumerate() {
-            model.xa[k * species + j] = val.clamp(0.0, 1.0);
+            model.xa[k * species + j] = spyres_autodiff::f_max_mesa(
+                spyres_autodiff::f_min_mesa(val, 1.0),
+                0.0,
+            );
         }
     }
 

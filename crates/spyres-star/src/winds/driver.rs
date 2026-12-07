@@ -3,6 +3,7 @@
 //! `do_set_mdot`, `eval_super_eddington_wind`, `eval_rlo_wind`) matching
 //! `star/private/winds.f90:54-476, 637-703`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     CLIGHT, CRAD, LN10, L_SUN, M_SUN, PI, R_SUN, SECYER, STANDARD_CGRAV,
 };
@@ -47,14 +48,14 @@ pub fn set_mdot(
             model.teff
         )));
     }
-    let l_surf = model.lum[0].max(1.0);
-    let m_surf = model.m_grav[0].max(1.0);
-    let r_surf = model.r[0].max(1.0);
+    let l_surf = f_max_mesa(model.lum[0], 1.0);
+    let m_surf = f_max_mesa(model.m_grav[0], 1.0);
+    let r_surf = f_max_mesa(model.r[0], 1.0);
     let t_surf = model.teff;
     let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
     let x_surf = model.xh_mass.first().copied().unwrap_or(0.70);
     let y_surf = model.yhe_mass.first().copied().unwrap_or(0.28);
-    let z_surf = (1.0 - x_surf - y_surf).max(0.0);
+    let z_surf = f_max_mesa(1.0 - x_surf - y_surf, 0.0);
 
     let w_msun_yr = eval_scheme_rate(
         scheme,
@@ -193,11 +194,8 @@ pub fn eval_rlo_wind(
         *xfer_ratio = 0.5 * (1.0 - spyres_math::cospi(f));
         return 0.0;
     }
-    // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0x383: operand order per `maxsd`/`minsd` (#1301).
-    let expo = spyres_math::f_min_mesa(
-        (r_rsun - roche_lobe_radius) / scale_height,
-        6.0 * LN10,
-    );
+    let expo =
+        f_min_mesa((r_rsun - roche_lobe_radius) / scale_height, 6.0 * LN10);
     let mdot = mw.rlo_wind_base_mdot * spyres_math::exp(expo);
     mw.rlo_scaling_factor * mdot
 }
@@ -252,6 +250,10 @@ fn eval_wind_for_scheme(
         )));
     }
     if use_other {
+        // Explicit fail-loudly contract (#147/#148): upstream MESA initializes
+        // `s% other_wind => null_other_wind` (`star/private/init.f90:599`,
+        // `star/other/other_wind.f90:35-48`), returning `w = 0`, whereas
+        // SPYRES rejects missing `other_wind` hooks loudly.
         return extras.other_wind(model, l1, m1, r1, t1)?.ok_or_else(|| {
             StarError::InvalidInput(String::from(
                 "use_other_wind / scheme='other' requires an other_wind hook",
@@ -456,8 +458,7 @@ fn do_set_mdot_with_phot(
         0.5 * (hot_w + cool_w)
     } else {
         let divisor = hot_on - cool_on;
-        // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0x6eb: `minsd` operand order (#1301).
-        let beta = spyres_math::f_min_mesa(1.0, (hot_on - t1) / divisor);
+        let beta = f_min_mesa(1.0, (hot_on - t1) / divisor);
         let alfa = 1.0 - beta;
         alfa * hot_w + beta * cool_w
     };
@@ -487,9 +488,7 @@ fn do_set_mdot_with_phot(
     }
 
     // 6. Super-Eddington wind boost (`winds.f90:216-236`).
-    if wind_mdot >= 0.0
-        && model.controls.super_eddington_scaling_factor <= 0.0
-        && prev_ledd > 0.0
+    if wind_mdot >= 0.0 && model.controls.super_eddington_scaling_factor <= 0.0
     {
         let l_div_ledd = l1 / prev_ledd;
         let full_off = mw.wind_boost_full_off_l_div_ledd;
@@ -599,12 +598,13 @@ fn apply_rotation_enhancement(
 
     let mut wind_mdot = -model.mstar_dot;
     let kh_timescale = 0.75 * cgrav * m1 * m1 / (r1 * l1);
-    let wind_mdot_lim = (mw.rotational_mdot_kh_fac * m1 / kh_timescale)
-        .min(wind_mdot * mw.rotational_mdot_boost_fac);
+    let wind_mdot_lim = f_min_mesa(
+        mw.rotational_mdot_kh_fac * m1 / kh_timescale,
+        wind_mdot * mw.rotational_mdot_boost_fac,
+    );
 
     let mut enhancement = spyres_math::pow(
-        // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0xbc7: operand order per `maxsd`/`minsd` (#1301).
-        spyres_math::f_max_mesa(1.0 - v_div_v_crit_avg_surf, 1.0e-22),
+        f_max_mesa(1.0 - v_div_v_crit_avg_surf, 1.0e-22),
         -mw.mdot_omega_power,
     );
     if mw.max_rotational_mdot_boost > 0.0
@@ -622,8 +622,10 @@ fn apply_rotation_enhancement(
 
     let wind_mdot_prev = -model.aux.step_hist.mstar_dot_old;
     if wind_mdot > 0.0 && wind_mdot_prev > 0.0 {
-        wind_mdot =
-            wind_mdot.min(mw.max_mdot_jump_for_rotation * wind_mdot_prev);
+        wind_mdot = f_min_mesa(
+            wind_mdot,
+            mw.max_mdot_jump_for_rotation * wind_mdot_prev,
+        );
     }
 
     if wind_mdot >= 0.0 && mw.max_wind > 0.0 {

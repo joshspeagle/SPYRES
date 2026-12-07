@@ -6,8 +6,8 @@
 
 use spyres_const::{FOUR_THIRDS_PI, PI, PI4};
 use spyres_eos::{I_GAMMA1, NUM_EOS_BASIC_RESULTS};
-use spyres_interp1d::interp_4_to_1;
 
+use crate::pulse::gyre_data::{GyreDataError, GyreDataInput};
 use crate::state::model::StarModel;
 
 /// Canonical 16 light-element species exported across `FGONG` and `OSC`.
@@ -141,7 +141,8 @@ pub struct PulsePoint {
     pub c_1: f64,
 }
 
-/// Parabolically extrapolates $v(r) = v_c + a r^2$ to $r = 0$ (`eval_center` in `pulse_utils.f90`).
+/// Parabolically extrapolates $v(r) = v_c + a r^2$ to $r = 0$
+/// (`eval_center`, `star/private/pulse_utils.f90:354-404`).
 #[must_use]
 pub fn eval_center_parabolic(
     r_in: f64,
@@ -150,44 +151,473 @@ pub fn eval_center_parabolic(
     v_out: f64,
 ) -> f64 {
     let (r2_in, r2_out) = (r_in * r_in, r_out * r_out);
-    let d = r2_out - r2_in;
-    if d.abs() > 1.0e-30 {
-        (v_in * r2_out - v_out * r2_in) / d
-    } else {
-        v_in
-    }
+    (v_in * r2_out - v_out * r2_in) / (r2_out - r2_in)
 }
 
-/// Evaluates $\mathrm{d}^2 v / \mathrm{d}r^2|_{r=0}$ from the parabolic fit (`eval_center_d2`).
+/// Evaluates $\mathrm{d}^2 v / \mathrm{d}r^2|_{r=0}$ from the parabolic fit
+/// (`eval_center_d2`, `star/private/pulse_utils.f90:485-523`).
 #[must_use]
 pub fn eval_center_d2(r_in: f64, r_out: f64, v_in: f64, v_out: f64) -> f64 {
-    let d = r_out * r_out - r_in * r_in;
-    if d.abs() > 1.0e-30 {
-        2.0 * (v_out - v_in) / d
+    2.0 * (v_out - v_in) / (r_out * r_out - r_in * r_in)
+}
+
+/// Evaluates the mass-conserving central density $\rho_c$
+/// (`eval_center_rho`, `star/private/pulse_utils.f90:463-482`).
+#[must_use]
+pub fn eval_center_rho(model: &StarModel, k_b: usize) -> f64 {
+    let r1 = model.rmid[k_b];
+    let rho1 = model.rho[k_b];
+    let m1 = model.m[k_b] - 0.5 * model.dm[k_b];
+    3.0 * (5.0 * m1 / (PI * r1 * r1 * r1) - 4.0 * rho1) / 8.0
+}
+
+/// 1-based `set_segment_indices(s, k_a, k_b, include_last_face)`
+/// (`star/private/pulse_utils.f90:42-133`), including
+/// `max_number_of_double_points > 0` capping via `spyres_num::qsort_index`.
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `add_double_points_to_pulse_data`
+/// is enabled on a model with fewer than 2 zones.
+pub(crate) fn set_segment_indices_strict(
+    s: &GyreDataInput<'_>,
+    include_last_face: bool,
+) -> Result<(Vec<usize>, Vec<usize>), GyreDataError> {
+    let nz = s.r.len();
+    let mut mask = vec![false; nz + 1];
+    if s.add_double_points_to_pulse_data {
+        if nz < 2 {
+            return Err(GyreDataError::Upstream(
+                "set_segment_indices: nz < 2 with add_double_points_to_pulse_data",
+            ));
+        }
+        let mut grad_mu = vec![0.0_f64; nz + 1];
+        grad_mu[1] = 0.0;
+        for k in 2..nz {
+            grad_mu[k] = spyres_math::log(s.mu[k - 1] / s.mu[k - 2])
+                / spyres_math::log(s.peos[k - 1] / s.peos[k - 2]);
+        }
+        // After `do k = 2, s%nz-1`, k = s%nz (`star/private/pulse_utils.f90:72-76`).
+        grad_mu[nz] = if include_last_face {
+            spyres_math::log(s.mu[nz - 1] / s.mu[nz - 2])
+                / spyres_math::log(s.peos[nz - 1] / s.peos[nz - 2])
+        } else {
+            0.0
+        };
+        for k in 1..=nz {
+            mask[k] = grad_mu[k].abs() > s.threshold_grad_mu_for_double_point;
+        }
+        if s.max_number_of_double_points > 0 {
+            let n_mk = usize::try_from(s.max_number_of_double_points)
+                .unwrap_or(0)
+                .min(nz);
+            let keys: Vec<f64> =
+                grad_mu[1..=nz].iter().map(|&g| -g.abs()).collect();
+            let order = spyres_num::qsort_index(&keys);
+            for &idx0 in &order[n_mk..] {
+                mask[idx0 + 1] = false;
+            }
+        }
+    }
+    let mut k_a = vec![1usize];
+    let mut k_b = Vec::new();
+    for k in 1..=nz {
+        if mask[k] {
+            k_b.push(k - 1);
+            k_a.push(k);
+        }
+    }
+    k_b.push(nz);
+    Ok((k_a, k_b))
+}
+
+/// `interp_val_to_pt(v, k, sz, dq, str)` (`star/private/star_utils.f90:779-811`)
+/// on 1-based slices `v`, `dq` of length `sz`.
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `interp_4_to_1` fails.
+pub(crate) fn interp_val_to_pt_strict(
+    v: &[f64],
+    k: usize,
+    sz: usize,
+    dq: &[f64],
+) -> Result<f64, GyreDataError> {
+    if k == 1 {
+        return Ok(v[0]);
+    }
+    if k > 2 && k < sz {
+        return spyres_interp1d::interp_4_to_1(
+            0.5 * (dq[k - 3] + dq[k - 2]),
+            0.5 * (dq[k - 2] + dq[k - 1]),
+            0.5 * (dq[k - 1] + dq[k]),
+            0.5 * dq[k - 3] + dq[k - 2],
+            v[k - 3],
+            v[k - 2],
+            v[k - 1],
+            v[k],
+        )
+        .map_err(|_| GyreDataError::Upstream("interp_val_to_pt"));
+    }
+    Ok((v[k - 1] * dq[k - 2] + v[k - 2] * dq[k - 1]) / (dq[k - 2] + dq[k - 1]))
+}
+
+/// 1-based `eval_face(dq, v, k, k_a, k_b, v_lo, v_hi)`
+/// (`star/private/pulse_utils.f90:136-189`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `k_b < k_a`, `k` is out of
+/// `k_a..=k_b + 1`, or cubic interpolation fails.
+pub(crate) fn eval_face_opt(
+    dq: &[f64],
+    v: &[f64],
+    k: usize,
+    k_a: usize,
+    k_b: usize,
+    v_lo: Option<f64>,
+    v_hi: Option<f64>,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_face: invalid segment indices",
+        ));
+    }
+    if k < k_a || k > k_b + 1 {
+        return Err(GyreDataError::Upstream(
+            "eval_face: out-of-bounds interpolation",
+        ));
+    }
+    let mut v_face = if k_b == k_a {
+        v[k_a - 1]
+    } else if k == k_a {
+        v[k_a - 1]
+            - dq[k_a - 1] * (v[k_a] - v[k_a - 1]) / (dq[k_a] + dq[k_a - 1])
+    } else if k == k_a + 1 {
+        v[k_a - 1]
+            + dq[k_a - 1] * (v[k_a] - v[k_a - 1]) / (dq[k_a] + dq[k_a - 1])
+    } else if k == k_b {
+        v[k_b - 1]
+            - dq[k_b - 1] * (v[k_b - 1] - v[k_b - 2])
+                / (dq[k_b - 1] + dq[k_b - 2])
+    } else if k == k_b + 1 {
+        v[k_b - 1]
+            + dq[k_b - 1] * (v[k_b - 1] - v[k_b - 2])
+                / (dq[k_b - 1] + dq[k_b - 2])
     } else {
-        0.0
+        interp_val_to_pt_strict(
+            &v[k_a - 1..k_b],
+            k - k_a + 1,
+            k_b - k_a + 1,
+            &dq[k_a - 1..k_b],
+        )?
+    };
+    if let Some(lo) = v_lo {
+        v_face = if v_face > lo { v_face } else { lo };
+    }
+    if let Some(hi) = v_hi {
+        v_face = if v_face < hi { v_face } else { hi };
+    }
+    Ok(v_face)
+}
+
+/// 1-based `eval_face(dq, v, k, k_a, k_b)` with no limits
+/// (`star/private/pulse_utils.f90:136-189`).
+pub(crate) fn eval_face_strict(
+    dq: &[f64],
+    v: &[f64],
+    k: usize,
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    eval_face_opt(dq, v, k, k_a, k_b, None, None)
+}
+
+/// 1-based `eval_face_X(s, i, k, k_a, k_b)`
+/// (`star/private/pulse_utils.f90:192-245`), where `xa` is stored row-major as
+/// `xa[(zone_1based - 1) * species + (i_1based - 1)]` and `i_1based == 0`
+/// represents an absent species (`0.0`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] on invalid segment bounds or
+/// out-of-bounds `k`.
+pub(crate) fn eval_face_x(
+    xa: &[f64],
+    species: usize,
+    i_1based: usize,
+    dq: &[f64],
+    k: usize,
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_face_X: invalid segment indices",
+        ));
+    }
+    if k < k_a || k > k_b + 1 {
+        return Err(GyreDataError::Upstream(
+            "eval_face_X: out-of-bounds interpolation",
+        ));
+    }
+    if i_1based == 0 {
+        return Ok(0.0);
+    }
+    let j = i_1based - 1;
+    let x_at = |zone: usize| xa[(zone - 1) * species + j];
+    let x_face = if k_b == k_a {
+        x_at(k_a)
+    } else if k == k_a {
+        x_at(k_a)
+            - dq[k_a - 1] * (x_at(k_a + 1) - x_at(k_a))
+                / (dq[k_a] + dq[k_a - 1])
+    } else if k == k_a + 1 {
+        x_at(k_a)
+            + dq[k_a - 1] * (x_at(k_a + 1) - x_at(k_a))
+                / (dq[k_a] + dq[k_a - 1])
+    } else if k == k_b {
+        x_at(k_b)
+            - dq[k_b - 1] * (x_at(k_b) - x_at(k_b - 1))
+                / (dq[k_b - 1] + dq[k_b - 2])
+    } else if k == k_b + 1 {
+        x_at(k_b)
+            + dq[k_b - 1] * (x_at(k_b) - x_at(k_b - 1))
+                / (dq[k_b - 1] + dq[k_b - 2])
+    } else {
+        let col: Vec<f64> = (k_a..=k_b).map(x_at).collect();
+        interp_val_to_pt_strict(
+            &col,
+            k - k_a + 1,
+            k_b - k_a + 1,
+            &dq[k_a - 1..k_b],
+        )?
+    };
+    Ok(limit(x_face, 0.0, 1.0))
+}
+
+/// 1-based `eval_face_A_ast(s, k, k_a, k_b)`
+/// (`star/private/pulse_utils.f90:248-298`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] on invalid segment bounds,
+/// out-of-bounds `k`, or when `calculate_Brunt_N2` is false.
+pub(crate) fn eval_face_a_ast_strict(
+    s: &GyreDataInput<'_>,
+    k: usize,
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_face_A_ast: invalid segment indices",
+        ));
+    }
+    if k < k_a || k > k_b + 1 {
+        return Err(GyreDataError::Upstream(
+            "eval_face_A_ast: out-of-bounds interpolation",
+        ));
+    }
+    if !s.calculate_brunt_n2 {
+        return Err(GyreDataError::Upstream(
+            "eval_face_A_ast: must have calculate_Brunt_N2 = .true.",
+        ));
+    }
+    let a_at = |f: usize| s.brunt_n2[f - 1] * s.r[f - 1] / s.grav[f - 1];
+    Ok(if k_b == k_a {
+        a_at(k)
+    } else if k == k_a {
+        let a1 = a_at(k_a + 1);
+        let a2 = a_at(k_a + 2);
+        a1 - s.dq[k_a - 1] * (a2 - a1) / s.dq[k_a]
+    } else if k == k_b + 1 {
+        let a1 = s.brunt_n2[k_b - 2] * s.r[k_b - 2] / s.grav[k_b - 1];
+        let a2 = s.brunt_n2[k_b - 1] * s.r[k_b - 1] / s.grav[k_b - 1];
+        a2 + s.dq[k_b - 1] * (a2 - a1) / s.dq[k_b - 2]
+    } else {
+        a_at(k)
+    })
+}
+
+/// 1-based `eval_face_rho(s, k, k_a, k_b)`
+/// (`star/private/pulse_utils.f90:301-351`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] on invalid segment bounds or
+/// out-of-bounds `k`.
+pub(crate) fn eval_face_rho_strict(
+    s: &GyreDataInput<'_>,
+    k: usize,
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_face_rho: invalid segment indices",
+        ));
+    }
+    if k < k_a || k > k_b + 1 {
+        return Err(GyreDataError::Upstream(
+            "eval_face_rho: out-of-bounds interpolation",
+        ));
+    }
+    if k_b == k_a {
+        return Ok(s.rho[k - 1]);
+    }
+    let (r, dm, dlnr) = if k == k_a {
+        let r = s.r[k_a - 1];
+        (r, 0.5 * s.dm[k_a - 1], 1.0 - s.rmid[k_a - 1] / r)
+    } else if k == k_b + 1 {
+        let r = s.r[k_b];
+        (r, 0.5 * s.dm[k_b - 1], s.rmid[k_b - 1] / r - 1.0)
+    } else {
+        let r = s.r[k - 1];
+        (
+            r,
+            0.5 * (s.dm[k - 1] + s.dm[k - 2]),
+            (s.rmid[k - 2] - s.rmid[k - 1]) / r,
+        )
+    };
+    Ok(dm / (PI4 * r * r * r * dlnr))
+}
+
+/// `MAX(v, lo)` and `MIN(v, hi)` of optional bounds (`star/private/pulse_utils.f90:178-184`).
+pub(crate) fn limit(v: f64, lo: f64, hi: f64) -> f64 {
+    let v = if v > lo { v } else { lo };
+    if v < hi {
+        v
+    } else {
+        hi
     }
 }
 
-/// Evaluates the mass-conserving central density $\rho_c$ (`eval_center_rho` in `pulse_utils.f90`).
-#[must_use]
-pub fn eval_center_rho(model: &StarModel, k_b: usize) -> f64 {
-    let r1 = model
-        .rmid
-        .get(k_b)
-        .copied()
-        .unwrap_or_else(|| 0.5 * model.r[k_b]);
-    let rho1 = model.rho[k_b];
-    let m1 = model.m[k_b] - 0.5 * model.dm[k_b];
-    if r1 > 0.0 {
-        3.0 * (5.0 * m1 / (PI * r1 * r1 * r1) - 4.0 * rho1) / 8.0
-    } else {
-        rho1
+/// 1-based `eval_center(r, v, k_a, k_b, v_lo, v_hi)`
+/// (`star/private/pulse_utils.f90:354-404`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `k_b < k_a`.
+pub(crate) fn eval_center_opt(
+    r: &[f64],
+    v: &[f64],
+    k_a: usize,
+    k_b: usize,
+    v_lo: Option<f64>,
+    v_hi: Option<f64>,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_center: invalid segment indices",
+        ));
     }
+    let mut v_center = if k_a == k_b {
+        v[k_a - 1]
+    } else {
+        let r_1 = r[k_b - 1];
+        let r_2 = r[k_b - 2];
+        let v_1 = v[k_b - 1];
+        let v_2 = v[k_b - 2];
+        (v_1 * r_2 * r_2 - v_2 * r_1 * r_1) / (r_2 * r_2 - r_1 * r_1)
+    };
+    if let Some(lo) = v_lo {
+        v_center = if v_center > lo { v_center } else { lo };
+    }
+    if let Some(hi) = v_hi {
+        v_center = if v_center < hi { v_center } else { hi };
+    }
+    Ok(v_center)
+}
+
+/// 1-based `eval_center(r, v, k_a, k_b)` with no limits
+/// (`star/private/pulse_utils.f90:354-404`).
+pub(crate) fn eval_center_strict(
+    r: &[f64],
+    v: &[f64],
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    eval_center_opt(r, v, k_a, k_b, None, None)
+}
+
+/// 1-based `eval_center_X(s, i, k_a, k_b)`
+/// (`star/private/pulse_utils.f90:407-460`), where `i_1based == 0` returns
+/// `0.0`.
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `i_1based >= 1` and `k_b < k_a`.
+pub(crate) fn eval_center_x(
+    xa: &[f64],
+    species: usize,
+    i_1based: usize,
+    rmid: &[f64],
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    if i_1based == 0 {
+        return Ok(0.0);
+    }
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_center: invalid segment indices",
+        ));
+    }
+    let j = i_1based - 1;
+    let x_at = |zone: usize| xa[(zone - 1) * species + j];
+    let x_center = if k_a == k_b {
+        x_at(k_a)
+    } else {
+        let r_1 = rmid[k_b - 1];
+        let r_2 = rmid[k_b - 2];
+        let x_1 = x_at(k_b);
+        let x_2 = x_at(k_b - 1);
+        (x_1 * r_2 * r_2 - x_2 * r_1 * r_1) / (r_2 * r_2 - r_1 * r_1)
+    };
+    Ok(limit(x_center, 0.0, 1.0))
+}
+
+/// 1-based `eval_center_rho(s, k_b)`
+/// (`star/private/pulse_utils.f90:463-482`).
+pub(crate) fn eval_center_rho_strict(s: &GyreDataInput<'_>, k_b: usize) -> f64 {
+    let r_1 = s.rmid[k_b - 1];
+    let rho_1 = s.rho[k_b - 1];
+    let m_1 = s.m[k_b - 1] - 0.5 * s.dm[k_b - 1];
+    3.0 * (5.0 * m_1 / (PI * r_1 * r_1 * r_1) - 4.0 * rho_1) / 8.0
+}
+
+/// 1-based `eval_center_d2(r, v, k_a, k_b)`
+/// (`star/private/pulse_utils.f90:485-523`).
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `k_b < k_a`.
+pub(crate) fn eval_center_d2_strict(
+    r: &[f64],
+    v: &[f64],
+    k_a: usize,
+    k_b: usize,
+) -> Result<f64, GyreDataError> {
+    if k_b < k_a {
+        return Err(GyreDataError::Upstream(
+            "eval_center_d2: invalid segment indices",
+        ));
+    }
+    Ok(if k_a == k_b {
+        0.0
+    } else {
+        let r_1 = r[k_b - 1];
+        let r_2 = r[k_b - 2];
+        let v_1 = v[k_b - 1];
+        let v_2 = v[k_b - 2];
+        2.0 * (v_2 - v_1) / (r_2 * r_2 - r_1 * r_1)
+    })
 }
 
 /// Partitions `0..nz` into continuous composition segments `(k_a, k_b)` split at
-/// faces where $|\nabla_\mu(k)| > \text{grad\_mu\_threshold}$ (`set_segment_indices`).
+/// faces where $|\nabla_\mu(k)| > \text{grad\_mu\_threshold}$ (`set_segment_indices`,
+/// `star/private/pulse_utils.f90:42-133`).
 #[must_use]
 pub fn set_segment_indices(
     model: &StarModel,
@@ -204,9 +634,9 @@ pub fn set_segment_indices(
         return vec![(0, nz - 1)];
     }
     let k_end = if include_last_face { nz } else { nz - 1 };
-    let mut cands: Vec<(usize, f64)> = Vec::new();
+    let mut grad_mu = vec![0.0_f64; nz];
     for k in 1..k_end {
-        let gmu = if (model.peos[k] - model.peos[k - 1]).abs() > 0.0
+        grad_mu[k] = if (model.peos[k] - model.peos[k - 1]).abs() > 0.0
             && model.peos[k] > 0.0
             && model.peos[k - 1] > 0.0
             && model.mu[k] > 0.0
@@ -217,28 +647,33 @@ pub fn set_segment_indices(
         } else {
             0.0
         };
-        if gmu.abs() > grad_mu_threshold {
-            cands.push((k, gmu.abs()));
+    }
+    let mut mask = vec![false; nz];
+    for k in 1..k_end {
+        mask[k] = grad_mu[k].abs() > grad_mu_threshold;
+    }
+    if max_double_points > 0 {
+        let n_mk = max_double_points.min(nz);
+        let keys: Vec<f64> = grad_mu.iter().map(|&g| -g.abs()).collect();
+        let order = spyres_num::qsort_index(&keys);
+        for &idx in &order[n_mk..] {
+            mask[idx] = false;
         }
     }
-    if max_double_points > 0 && cands.len() > max_double_points {
-        cands.sort_by(|a, b| b.1.total_cmp(&a.1));
-        cands.truncate(max_double_points);
-        cands.sort_by_key(|c| c.0);
-    }
-    let mut segs = Vec::with_capacity(cands.len() + 1);
+    let mut segs = Vec::new();
     let mut k_a = 0;
-    for (k_s, _) in cands {
-        if k_s > k_a {
-            segs.push((k_a, k_s - 1));
-            k_a = k_s;
+    for (k, &is_dp) in mask.iter().enumerate() {
+        if is_dp && k > k_a {
+            segs.push((k_a, k - 1));
+            k_a = k;
         }
     }
     segs.push((k_a, nz - 1));
     segs
 }
 
-/// Evaluates cell-centered slice `v` at face `k` using cells `k_a..=k_b` (`eval_face`).
+/// Evaluates cell-centered slice `v` at face `k` (0-based) using cells `k_a..=k_b`
+/// (`eval_face`, `star/private/pulse_utils.f90:136-189`).
 #[must_use]
 pub fn eval_face(
     dq: &[f64],
@@ -249,57 +684,13 @@ pub fn eval_face(
     v_lo: Option<f64>,
     v_hi: Option<f64>,
 ) -> f64 {
-    let val = if k_a >= k_b {
-        v[k_a]
-    } else if k <= k_a {
-        let (d0, d1) = (dq[k_a], dq[k_a + 1]);
-        if (d0 + d1).abs() > 0.0 {
-            v[k_a] - d0 * (v[k_a + 1] - v[k_a]) / (d1 + d0)
-        } else {
-            v[k_a]
-        }
-    } else if k == k_a + 1 {
-        let (d0, d1) = (dq[k_a], dq[k_a + 1]);
-        if (d0 + d1).abs() > 0.0 {
-            v[k_a] + d0 * (v[k_a + 1] - v[k_a]) / (d1 + d0)
-        } else {
-            v[k_a]
-        }
-    } else if k == k_b {
-        let (dm, db) = (dq[k_b - 1], dq[k_b]);
-        if (db + dm).abs() > 0.0 {
-            v[k_b] - db * (v[k_b] - v[k_b - 1]) / (db + dm)
-        } else {
-            v[k_b]
-        }
-    } else if k > k_b {
-        let (dm, db) = (dq[k_b - 1], dq[k_b]);
-        if (db + dm).abs() > 0.0 {
-            v[k_b] + db * (v[k_b] - v[k_b - 1]) / (db + dm)
-        } else {
-            v[k_b]
-        }
-    } else {
-        interp_4_to_1(
-            0.5 * (dq[k - 2] + dq[k - 1]),
-            0.5 * (dq[k - 1] + dq[k]),
-            0.5 * (dq[k] + dq[k + 1]),
-            0.5 * dq[k - 2] + dq[k - 1],
-            v[k - 2],
-            v[k - 1],
-            v[k],
-            v[k + 1],
-        )
-        .unwrap_or_else(|_| {
-            let (d0, d1) = (dq[k - 1].max(1.0e-30), dq[k].max(1.0e-30));
-            (v[k] * d0 + v[k - 1] * d1) / (d0 + d1)
-        })
-    };
-    let val = v_lo.map_or(val, |lo| val.max(lo));
-    v_hi.map_or(val, |hi| val.min(hi))
+    let k_eff = k.clamp(k_a, k_b + 1);
+    eval_face_opt(dq, v, k_eff + 1, k_a + 1, k_b + 1, v_lo, v_hi)
+        .unwrap_or(v[k_a])
 }
 
-/// Evaluates $A^* = r N^2 / g$ at face `k` within segment `(k_a, k_b)` (`eval_face_A_ast`).
+/// Evaluates $A^* = r N^2 / g$ at 0-based face `k` within segment `(k_a, k_b)`
+/// (`eval_face_A_ast`, `star/private/pulse_utils.f90:248-298`).
 #[must_use]
 pub fn eval_face_a_ast(
     model: &StarModel,
@@ -307,25 +698,23 @@ pub fn eval_face_a_ast(
     k_a: usize,
     k_b: usize,
 ) -> f64 {
-    let a_at = |idx: usize| {
-        model.brunt_n2[idx] * model.r[idx] / model.grav[idx].max(1.0e-30)
-    };
-    if k_a >= k_b || (k > k_a && k <= k_b) {
+    let a_at =
+        |idx: usize| model.brunt_n2[idx] * model.r[idx] / model.grav[idx];
+    if k_a >= k_b {
         a_at(k.min(model.nz - 1))
     } else if k <= k_a {
         if k_a + 2 < model.nz {
             let (a1, a2) = (a_at(k_a + 1), a_at(k_a + 2));
-            a1 - (model.dq[k_a] / model.dq[k_a + 1].max(1.0e-30)) * (a2 - a1)
+            a1 - model.dq[k_a] * (a2 - a1) / model.dq[k_a + 1]
         } else {
             a_at(k_a)
         }
-    } else if k_b >= 1 {
-        let g_b = model.grav[k_b].max(1.0e-30);
-        let a1 = model.brunt_n2[k_b - 1] * model.r[k_b - 1] / g_b;
-        let a2 = model.brunt_n2[k_b] * model.r[k_b] / g_b;
-        a2 + (model.dq[k_b] / model.dq[k_b - 1].max(1.0e-30)) * (a2 - a1)
+    } else if k == k_b + 1 && k_b >= 1 {
+        let a1 = model.brunt_n2[k_b - 1] * model.r[k_b - 1] / model.grav[k_b];
+        let a2 = model.brunt_n2[k_b] * model.r[k_b] / model.grav[k_b];
+        a2 + model.dq[k_b] * (a2 - a1) / model.dq[k_b - 1]
     } else {
-        a_at(k_b)
+        a_at(k.min(model.nz - 1))
     }
 }
 

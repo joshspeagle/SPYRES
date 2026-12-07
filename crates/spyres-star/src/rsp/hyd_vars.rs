@@ -14,7 +14,7 @@ pub use crate::rsp::hyd_work::{zero_boundaries, RspHydWork};
 use crate::state::model::StarModel;
 
 /// Evaluates all zone and face microphysics, pressures, eddy viscosity, and
-/// turbulent source/sink partials (`eval_vars` in `rsp_step.f90:698-741`).
+/// turbulent source/sink partials (`eval_vars` in `star/private/rsp_step.f90:698-741`).
 pub fn eval_vars(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -51,7 +51,7 @@ pub fn eval_vars(
 }
 
 /// Evaluates shell specific volume $V_k$ with 106-bit `vol_shell_qp` precision
-/// (`do1_specific_volume` in `rsp_step.f90:757-782`).
+/// (`do1_specific_volume` in `star/private/rsp_step.f90:757-782`).
 pub fn do1_specific_volume(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -68,7 +68,7 @@ pub fn do1_specific_volume(
         wk.dvol_dr_in[i] = -3.0 * t1 * spyres_math::pow2(model.r[k0 + 1]);
         vol_shell_qp(t1, model.r[k0], model.r[k0 + 1])
     };
-    if !(vol > 0.0 && vol.is_finite()) {
+    if vol <= 0.0 {
         return Err(StarError::ConvergenceFailure(format!(
             "RSP HYD non-positive Vol={vol} at zone i={i} (k0={k0})"
         )));
@@ -79,7 +79,7 @@ pub fn do1_specific_volume(
 }
 
 /// Evaluates `eosDT` and Rosseland opacity plus radial chain partials
-/// (`do1_eos_and_kap` in `rsp_step.f90:1086-1123`).
+/// (`do1_eos_and_kap` in `star/private/rsp_step.f90:1086-1123`).
 pub fn do1_eos_and_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -125,7 +125,7 @@ pub fn do1_eos_and_kap(
 }
 
 /// Evaluates radiation pressure $P_{\mathrm{rad}}$ and its volume/energy
-/// derivatives at zone `i` (`calc_Prad` in `rsp_step.f90:1126-1148`).
+/// derivatives at zone `i` (`calc_Prad` in `star/private/rsp_step.f90:1126-1148`).
 pub fn calc_prad(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     let k0 = wk.nzn - i;
     let v = model.aux.rsp.vol_rsp[k0];
@@ -139,7 +139,7 @@ pub fn calc_prad(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
 }
 
 /// Evaluates face pressure scale height $H_p$ and analytical partials at face `i`
-/// (`calc_Hp_face` in `rsp_step.f90:1151-1211`).
+/// (`calc_Hp_face` in `star/private/rsp_step.f90:1151-1211`).
 pub fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     let k0 = wk.nzn - i;
     let r_k = model.r[k0];
@@ -409,6 +409,9 @@ fn check_omega(
     wk: &mut RspHydWork,
     i: usize,
 ) {
+    // `#169`: upstream `check_omega` (`star/private/rsp_step.f90:1538`) only checks
+    // `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`k0 = nzn - 1`) would read
+    // `Hp_face(NZN+1)` and `PII_face(NZN+1)` out of bounds.
     let ibot = dc.ibotom.max(1);
     if i > ibot && i < wk.nzn && dc.alfa != 0.0 {
         let k0 = wk.nzn - i;

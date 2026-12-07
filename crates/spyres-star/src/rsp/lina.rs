@@ -354,7 +354,7 @@ pub fn do_lina(
     }
     // Upstream leaves IMI = 0 when no eigenvalue qualifies and then reads
     // WRx(IMI+J-1) out of bounds; that has no defined behaviour to
-    // reproduce (#169).
+    // reproduce (#169, #1427).
     let mut imi = imi_opt.ok_or_else(|| {
         StarError::ConvergenceFailure(String::from(
             "LINA failed to locate positive acoustic eigenmode",
@@ -400,10 +400,10 @@ pub fn do_lina(
             / 86_400.0;
 
         let vtts = get_cpx(4 * nzn - 3, col);
-        // `rsp_lina.f90:985-986` evaluates `sqrt(re**2 + im**2)` explicitly,
+        // `star/private/rsp_lina.f90:985-986` evaluates `sqrt(re**2 + im**2)` explicitly,
         // whereas `abs(complex)` calls glibc `cabs` (`Cpx::abs`).
         let vrrs = (vtts.re * vtts.re + vtts.im * vtts.im).sqrt();
-        // `rsp_lina.f90:990`: `SCALE(J) = R(NZN) / VTTS(J)`.
+        // `star/private/rsp_lina.f90:990`: `SCALE(J) = R(NZN) / VTTS(J)`.
         let scale = Cpx::real_div(grid.r[nzn], vtts);
 
         let mut ek = 0.0_f64;
@@ -422,9 +422,12 @@ pub fn do_lina(
             vru[i] = get_cpx(4 * i - 2, col);
             vrt[i] = get_cpx(4 * i - 1, col);
             vrc[i] = get_cpx(4 * i, col);
-            normc = normc.max(vrc[i].abs());
+            let vrc_abs = vrc[i].abs();
+            if normc < vrc_abs {
+                normc = vrc_abs;
+            }
 
-            // `rsp_lina.f90:1010`: `DVRR(I,J) = VRR(I,J) / R(I) * SCALE(J)`.
+            // `star/private/rsp_lina.f90:1010`: `DVRR(I,J) = VRR(I,J) / R(I) * SCALE(J)`.
             let dvrr = vrr[i].div_real(grid.r[i]).mul(scale);
             let phr = dvrr.arg();
             ek += 0.5
