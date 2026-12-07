@@ -22,32 +22,14 @@
     clippy::type_complexity
 )]
 
-pub mod akima;
-pub mod akima_pd;
-pub mod bicub;
-pub mod bicub_eval;
-pub mod bipm;
+pub mod api;
 pub mod exact;
-pub mod renka790;
-pub(crate) mod renka790_support;
-pub mod spline1d;
 
 use std::error::Error;
 use std::fmt;
 
-pub use akima::{interp_rgbi3p_db, interp_rgsf3p_db, rgpd3p_db};
-pub use bicub::{
-    herm2xy_db, herm2xy_prevalidated_db, interp_evbicub_db,
-    interp_evbicub_mask_db, interp_evbicub_prevalidated_db, interp_mkbicub_db,
-    zonfind_db,
-};
-pub use bipm::{interp_evbipm_db, interp_mkbipm_db};
-pub use renka790::{
-    interp_cs2grd_db, interp_cs2val_db, interp_cshep2_db, qs2grd, qs2val,
-    qshep2, Cshep2Interpolant, Qshep2Interpolant,
-};
-pub use spline1d::{
-    mkspline_db as interp_mkspline_db, mkspline_db, splinck_db,
+pub use api::{
+    interp_evbicub_db, interp_evbipm_db, interp_mkbicub_db, interp_mkbipm_db,
 };
 
 /// Boundary condition selector for 1D and 2D cubic splines (`mkspline_db` and
@@ -116,76 +98,35 @@ pub struct BicubicEval {
     pub d2f_dxdy: f64,
 }
 
-/// Error returned by 2D interpolation setup and evaluation routines.
+/// Error returned by the 2D entry points.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Interp2dError {
-    /// Fewer grid points were provided than required by the interpolant.
-    InsufficientPoints {
-        /// Axis name (`"x"`, `"y"`, or `"query"`).
-        axis: &'static str,
-        /// Minimum required points.
-        min_points: usize,
-        /// Provided number of points.
-        actual: usize,
+    /// A routine returned `ier != 0` (for `herm2xy_db`, `1` when the query
+    /// lies outside the table beyond the `4e-7` relative tolerance,
+    /// `bicub_db.f:2092-2124`).
+    Upstream {
+        /// The `ier` upstream returned.
+        ierr: i32,
     },
-    /// Array dimensions do not match `(nx, ny)`.
-    DimensionMismatch {
-        /// Expected number of elements.
-        expected: usize,
-        /// Actual number of elements.
-        actual: usize,
-    },
-    /// Input contains `NaN` or $\pm\infty$.
-    NonFiniteInput,
-    /// Grid axis is not strictly ascending.
-    NonAscendingGrid {
-        /// Axis name (`"x"` or `"y"`).
-        axis: &'static str,
-    },
-    /// Invalid boundary condition flag.
+    /// Upstream's behaviour is undefined here (see
+    /// [`exact::UndefinedUpstream`]); the message cites the lines.
+    UndefinedUpstream(&'static str),
+    /// A boundary-condition code outside `-1..=7` passed to
+    /// [`BicubicBc::from_code`].
     InvalidBoundaryCondition(i32),
-    /// Target evaluation point $(x, y)$ lies outside the grid domain beyond
-    /// the clamping tolerance.
-    OutOfRange {
-        /// Axis name (`"x"` or `"y"`).
-        axis: &'static str,
-        /// Requested coordinate value.
-        value: f64,
-    },
-    /// Collinear or duplicate scattered nodes in ACM TOMS 790 (`cshep2`).
-    DuplicateNodes,
 }
 
 impl fmt::Display for Interp2dError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InsufficientPoints {
-                axis,
-                min_points,
-                actual,
-            } => write!(
-                f,
-                "{axis} axis requires at least {min_points} points, \
-                 got {actual}"
-            ),
-            Self::DimensionMismatch { expected, actual } => write!(
-                f,
-                "grid array length mismatch: expected {expected}, got {actual}"
-            ),
-            Self::NonFiniteInput => {
-                write!(f, "2D interpolation input contains NaN or infinity")
+            Self::Upstream { ierr } => {
+                write!(f, "interp_2d routine returned ier = {ierr}")
             }
-            Self::NonAscendingGrid { axis } => {
-                write!(f, "{axis} grid is not strictly ascending")
+            Self::UndefinedUpstream(msg) => {
+                write!(f, "undefined upstream behaviour: {msg}")
             }
             Self::InvalidBoundaryCondition(code) => {
                 write!(f, "invalid boundary condition code {code}")
-            }
-            Self::OutOfRange { axis, value } => {
-                write!(f, "query coordinate {axis} = {value} is out of range")
-            }
-            Self::DuplicateNodes => {
-                write!(f, "scattered 2D nodes are duplicate or collinear")
             }
         }
     }

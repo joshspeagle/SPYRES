@@ -8,8 +8,6 @@ upstream_lines = 1217
 upstream_sha256 = "180ee58d08a1d8d6af6836682214c22e6b7e0956cfff291c110917de1b00bbe1"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp2d/src/akima.rs",
-  "crates/spyres-interp2d/src/akima_pd.rs",
   "crates/spyres-interp2d/src/exact/akima.rs",
 ]
 notes = "Mass port (#1301): exact/akima.rs transcribes the Akima 760 routines in upstream order (f64); the 1.0E-12 EPSLN factor is the default-real literal widened to the file kind, as upstream. Checked by invariants only (a linear surface is reproduced); MESA test_output does not reach these routines."
@@ -44,10 +42,7 @@ upstream_lines = 3487
 upstream_sha256 = "a0bf0b9e66ad9bad79a143861ae736b15e26805810d884247e6fb7455e1b1f73"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp2d/src/bicub.rs",
-  "crates/spyres-interp2d/src/bicub_eval.rs",
   "crates/spyres-interp2d/src/lib.rs",
-  "crates/spyres-interp2d/src/spline1d.rs",
   "crates/spyres-interp2d/src/exact/bicub_db.rs",
 ]
 notes = "Mass port (#1301): exact/bicub_db.rs transcribes the file statement by statement (generated from the Fortran source and checked line by line against it; each statement carries its upstream line). Locals without declarations are default REAL as upstream: the fvbicub_db basis scalars (#680), dx and dy of bcspevfn_db, zxtol and zytol of bcspevxy_db and the basis scalars of herm2fcn_db are f32. bcspeval_db keeps its SAVEd cell hints in module statics. evbicub_db and herm2ev_db read unset locals i and j (deferred bug #1410); when the query passes the range check and ilinx or iliny is not 1, the result depends on them only at an interior knot or a NaN query, which is an explicit error. Terminal output of bcspline_db is omitted. do_mkbicub_db, mkspline_db, cspline_db, splinck_db, V_SPLINE_db, herm2xy_db, fvbicub_db and evbicub_db are matched bit for bit by the bicub_flag = .true. rows of interp_2d test_output; bcspeval_db, bcspevfn_db, bcspline_db, herm2fcn_db, herm2fcn_mesa_db and zonfind_db are checked by invariants only."
@@ -103,7 +98,6 @@ upstream_lines = 120
 upstream_sha256 = "3e19197248e26f05b2cf7390d3096656017cba3f44b049948f399118d872fca7"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp2d/src/bipm.rs",
   "crates/spyres-interp2d/src/exact/bipm.rs",
 ]
 notes = "Mass port (#1301): exact/bipm.rs transcribes the bipm routines (f64) on top of the exact interp_1d interp_pm and interp_values; the bicub_flag = .false. rows of interp_2d test_output are matched bit for bit."
@@ -132,8 +126,6 @@ upstream_lines = 1854
 upstream_sha256 = "5166eb9b4b109e204531b35849d3ef95f3a321fed71fb4d4ce13677052ab0f54"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp2d/src/renka790.rs",
-  "crates/spyres-interp2d/src/renka790_support.rs",
   "crates/spyres-interp2d/src/exact/renka.rs",
 ]
 notes = "Mass port (#1301): exact/renka.rs transcribes the Renka 790 routines in upstream order (f64), including the goto structure of CSHEP2 and GETNP2; default-real literals (1.1) are widened to the file kind as upstream, and DTOL is 1.D-5 in the _db file but .01 in the _sg file. Checked by invariants only (a quadratic surface is reproduced); MESA test_output does not reach these routines."
@@ -176,12 +168,6 @@ upstream_lines = 226
 upstream_sha256 = "86a7c0a2a979ebf89ea556be8142928aeb7c5f15731b7ec805e0a26acfd822e8"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp2d/src/akima.rs",
-  "crates/spyres-interp2d/src/bicub.rs",
-  "crates/spyres-interp2d/src/bicub_eval.rs",
-  "crates/spyres-interp2d/src/bipm.rs",
-  "crates/spyres-interp2d/src/renka790.rs",
-  "crates/spyres-interp2d/src/spline1d.rs",
   "crates/spyres-interp2d/src/exact/lib_api.rs",
 ]
 notes = "Mass port (#1301): exact/lib_api.rs forwards its arguments unchanged to the exact private routines, as upstream does. interp_evbicub_* returns an explicit error (#1410) for a query that passes the range check and sits at an interior knot or is NaN on a non-uniform axis (the unset cell indices that herm2xy reads)."

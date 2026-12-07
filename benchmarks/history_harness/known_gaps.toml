@@ -435,3 +435,73 @@ issue = "#286"
 role = "campaign"
 expect_fail_when_run = false
 reason = "Needs the on-demand op_mono_op4stars bundle (about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH set. It checks setup_struct_info's 'hu' radiative accelerations (calc_g_rad_hu, set1_g_rad_hu) and update_rad_accel_face bit for bit against MESA 26.4.1 diffusion_procs output committed in benchmarks/fortran_mesa/op_mono_hu_radacc/."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/atm_161_parity.rs"
+test_name = "test_get_table_values_clamping_and_z_slices_parity"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/atm_161_parity.rs"
+test_name = "test_table_and_e2_edge_inputs_match_mesa_26_4_1"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"
+test_name = "test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
+test_name = "mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-kap"
+file = "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
+test_name = "test_kap_parity_1250_all_212_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
+test_name = "test_eval_table_fast_mode_partials_match_centered_finite_differences"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs"
+test_name = "test_fe56_he4_methods_fast_arm_matches_finite_differences"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."

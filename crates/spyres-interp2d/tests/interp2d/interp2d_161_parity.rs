@@ -3,14 +3,15 @@
 
 //! Standalone MESA `26.4.1` `interp_2d` bicubic spline parity tests (#161).
 //!
-//! Verifies that [`interp_mkbicub_db`] and [`mkspline_db`] match upstream
+//! Verifies that [`interp_mkbicub_db`] and `mkspline_db` match upstream
 //! `interp_2d/private/bicub_db.f:1228-1231,3047-3050,3373-3375` at 0 ULP
 //! across MESA photosphere metallicity boundary slices (`logZ = -1.0`,
 //! `+0.5`) and non-uniform boundary-condition test cases (`NotAKnot`,
 //! `Periodic`, inhomogeneous `FirstDeriv`/`SecondDeriv`, `ZeroSecondDeriv`,
 //! and `DividedDiff1..=3`).
 
-use spyres_interp2d::{interp_mkbicub_db, mkspline_db, BicubicBc};
+use spyres_interp2d::exact::bicub_db::mkspline_db;
+use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
 
 const PHOTO_LOGG_BITS: [u64; 13] = [
     0xBFE0_0000_0000_0000,
@@ -4390,9 +4391,22 @@ fn test_mkspline_db_reproduces_exact_cubic_second_derivatives_across_all_knots()
         (BicubicBc::NotAKnot, 0.0, BicubicBc::NotAKnot, 0.0),
         (BicubicBc::FirstDeriv, 1.3, BicubicBc::SecondDeriv, 2.6),
     ] {
-        let (d2f, axis_uniform) = mkspline_db(&x, &f, bc_min, wk1, bc_max, wkn)
-            .expect("mkspline_db exact cubic");
-        assert!(!axis_uniform);
+        let mut fspl = vec![0.0; 2 * x.len()];
+        for (k, &v) in f.iter().enumerate() {
+            fspl[2 * k] = v;
+        }
+        let (ilinx, ierr) = mkspline_db(
+            &x,
+            x.len() as i32,
+            &mut fspl,
+            bc_min as i32,
+            wk1,
+            bc_max as i32,
+            wkn,
+        );
+        assert_eq!(ierr, 0);
+        assert_ne!(ilinx, 1);
+        let d2f: Vec<f64> = (0..x.len()).map(|k| fspl[2 * k + 1]).collect();
         for (idx, (&actual, &expected)) in
             d2f.iter().zip(expected_d2f.iter()).enumerate()
         {

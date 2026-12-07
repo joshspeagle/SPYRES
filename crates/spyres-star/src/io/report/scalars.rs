@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{CLIGHT, CRAD, FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN};
 use spyres_interp2d::{
-    interp_evbicub_prevalidated_db, interp_mkbicub_db, BicubicBc,
+    interp_evbicub_db, interp_mkbicub_db, BicubicBc,
 };
 pub use spyres_math::safe_log10;
 
@@ -1317,7 +1317,7 @@ fn eval_gd_coeff(omega: f64, inclination: f64, coeffs: &[[f64; 4]]) -> f64 {
     let splines = gravity_darkening_splines();
     let safe_omega = omega.clamp(0.0, 1.0);
     let safe_incl = inclination.clamp(0.0, 0.5 * PI);
-    interp_evbicub_prevalidated_db(
+    interp_evbicub_db(
         safe_omega,
         safe_incl,
         &GD_OMEGA_GRID,

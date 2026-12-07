@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 use rayon::prelude::*;
 use spyres_autodiff::DualOrder1;
 use spyres_interp2d::{
-    interp_evbicub_prevalidated_db, interp_mkbicub_db, BicubicBc, BicubicEval,
+    interp_evbicub_db, interp_mkbicub_db, BicubicBc, BicubicEval,
 };
 use spyres_math::str_to_vector;
 
@@ -232,7 +232,7 @@ impl Fe56He4Table {
         log10_ne: f64,
         log10_t: f64,
     ) -> Result<BicubicEval, IonError> {
-        interp_evbicub_prevalidated_db(
+        interp_evbicub_db(
             log10_ne,
             log10_t,
             &self.log_ne,
@@ -256,7 +256,7 @@ impl Fe56He4Table {
         log10_ne: f64,
         log10_t: f64,
     ) -> [f64; 3] {
-        let ev = interp_evbicub_prevalidated_db(
+        let ev = interp_evbicub_db(
             log10_ne,
             log10_t,
             &self.log_ne,

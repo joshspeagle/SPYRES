@@ -23,6 +23,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use spyres_interp2d::exact::hint_matters;
 use spyres_ionization::fe56_he4::Fe56He4Table;
 use spyres_ionization::ion_table::quad_3pt;
 use spyres_ionization::ion_table_load::{locate_axis, IonTableGrid};
@@ -691,7 +692,44 @@ fn write_synthetic_fe56_d_files(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
     (p_ne, p_t, p_z)
 }
 
-fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
+/// Whether `Fe56He4Table::eval(log10_ne, log10_t)` depends on the unset
+/// `herm2xy_db` hint (#1410): the query equals an interior knot of a
+/// non-uniform axis of the loaded table (`bicub_db.f:2140,2160`). Out-of-range
+/// queries fail the range check first (`bicub_db.f:2124`).
+fn fe56_lookup_hits_unset_hint(
+    tbl: &Fe56He4Table,
+    log10_ne: f64,
+    log10_t: f64,
+) -> bool {
+    let nx = i32::try_from(tbl.log_ne.len()).expect("nx fits");
+    let ny = i32::try_from(tbl.log_t.len()).expect("ny fits");
+    hint_matters(&tbl.log_ne, nx, log10_ne, i32::from(tbl.ilinx))
+        || hint_matters(&tbl.log_t, ny, log10_t, i32::from(tbl.iliny))
+}
+
+/// Number of FE56 oracle rows whose query hits an interior knot.
+fn fe56_knot_row_count(rows: &[OracleRow<'_>]) -> usize {
+    let tbl = Fe56He4Table::builtin();
+    let fe_in = slot_map(rows, "FE56_IN");
+    let fe_out = slot_map(rows, "FE56_OUT");
+    fe_in
+        .iter()
+        .filter(|&(_, inp)| {
+            fe56_lookup_hits_unset_hint(
+                tbl,
+                row_f64(inp["log10_ne"]),
+                row_f64(inp["log10_t"]),
+            )
+        })
+        .map(|(&cid, inp)| inp.len() + fe_out[cid].len())
+        .sum()
+}
+
+fn verify_fe56_he4(
+    rows: &[OracleRow<'_>],
+    consumed: &mut [bool],
+    knot_rows: bool,
+) {
     let tbl = Fe56He4Table::builtin();
     let load = slot_map(rows, "FE56_LOAD");
     let ld = &load["builtin"];
@@ -870,6 +908,9 @@ fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
         assert_eq!(inp["log10_t"].ierr, 0);
         let lne = row_f64(inp["log10_ne"]);
         let lt = row_f64(inp["log10_t"]);
+        if fe56_lookup_hits_unset_hint(tbl, lne, lt) != knot_rows {
+            continue;
+        }
         let out = &fe_out[cid];
         assert_eq!(out["z_mod"].ierr, out["z_lib"].ierr);
         assert_eq!(out["z_mod"].int_val, 0);
@@ -1035,6 +1076,20 @@ fn verify_synthetic_loader(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
 
 #[test]
 fn mesa_26_4_1_ionization_0_ulp_all_oracles() {
+    check_ionization_oracle_rows(false);
+}
+
+#[test]
+#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
+fn mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows() {
+    check_ionization_oracle_rows(true);
+}
+
+/// Runs the oracle groups whose FE56 queries do not (`knot_rows == false`)
+/// or do hit an interior knot. The non-knot run consumes every row except the
+/// knot rows; the knot run consumes exactly the knot rows; together they
+/// cover every row.
+fn check_ionization_oracle_rows(knot_rows: bool) {
     let _require_zero_skips = require_zero_skips_enabled();
     with_numerics_mode(NumericsMode::Strict, || {
         let rows = parse_oracle_rows();
@@ -1064,7 +1119,7 @@ fn mesa_26_4_1_ionization_0_ulp_all_oracles() {
         verify_eval_results_and_errors(&rows, &grid, &mut consumed);
         verify_filenames(&rows, &mut consumed);
         verify_typical_charge_chi(&rows, &mut consumed);
-        verify_fe56_he4(&rows, &mut consumed);
+        verify_fe56_he4(&rows, &mut consumed, knot_rows);
         verify_synthetic_loader(&rows, &mut consumed);
 
         let unconsumed: Vec<String> = rows
@@ -1073,9 +1128,20 @@ fn mesa_26_4_1_ionization_0_ulp_all_oracles() {
             .filter(|&(_, &ok)| !ok)
             .map(|(r, _)| format!("{} {} {}", r.kind, r.case_id, r.slot))
             .collect();
-        assert!(
-            unconsumed.is_empty(),
-            "unconsumed ionization oracle rows ({}):\n{}",
+        let knot_count = fe56_knot_row_count(&rows);
+        let fe_total = rows
+            .iter()
+            .filter(|r| matches!(r.kind, "FE56_IN" | "FE56_OUT"))
+            .count();
+        let expected_unconsumed = if knot_rows {
+            fe_total - knot_count
+        } else {
+            knot_count
+        };
+        assert_eq!(
+            unconsumed.len(),
+            expected_unconsumed,
+            "the knot and non-knot partitions must cover every ionization oracle row; unconsumed ({}):\n{}",
             unconsumed.len(),
             unconsumed.join("\n")
         );

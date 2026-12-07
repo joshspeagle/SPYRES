@@ -7,7 +7,7 @@ use crate::loader::{kap_tables, AesopusData, AesopusZSet, KapCnData};
 use crate::types::KapError;
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_interp1d::interpolate_vector_pm;
-use spyres_interp2d::{interp_evbicub_prevalidated_db, Interp2dError};
+use spyres_interp2d::{interp_evbicub_db, Interp2dError};
 use spyres_math::{exp10, safe_log10};
 use spyres_num::binary_search;
 
@@ -256,14 +256,15 @@ fn eval_evbicub_kap(
     coeffs: &[[f64; 4]],
     err_ctx: &'static str,
 ) -> Result<[f64; 3], KapError> {
-    match interp_evbicub_prevalidated_db(xget, yget, x, y, ilinx, iliny, coeffs) {
+    match interp_evbicub_db(xget, yget, x, y, ilinx, iliny, coeffs) {
         Ok(ev) => Ok([ev.f, ev.df_dx, ev.df_dy]),
-        // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
-        // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)` ->
-        // `x(-2147483648)` / `y(-2147483648)` OOB SIGSEGV (`#169`, #1242).
-        Err(Interp2dError::NonFiniteInput) => Err(KapError::NumericalFailure(
-            "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in AESOPUS (#43, #1242)",
-        )),
+        // `interp_2d/private/bicub_db.f:2132,2152` (`herm2xy_db`): `NaN`
+        // bypasses `<` / `>` checks and hits implicit `int(NaN)` ->
+        // `x(-2147483648)` / `y(-2147483648)` OOB SIGSEGV (`#169`, #1242);
+        // `interp_evbicub_db` returns that as `UndefinedUpstream`.
+        Err(Interp2dError::UndefinedUpstream(msg)) => {
+            Err(KapError::NumericalFailure(msg))
+        }
         Err(_) => Err(KapError::NumericalFailure(err_ctx)),
     }
 }
@@ -395,7 +396,7 @@ fn kapcn_interp_fixed_z(
                 let tbl_idx = 21 * i + 7 * j + (ifc + n - 1);
                 let (kap1, ilinx, iliny) =
                     zset.spline_data(tbl_idx, &kcn.log_rs, &kcn.log_ts)?;
-                let res = match interp_evbicub_prevalidated_db(
+                let res = match interp_evbicub_db(
                     log_r,
                     log_t,
                     &kcn.log_rs,
@@ -405,19 +406,17 @@ fn kapcn_interp_fixed_z(
                     kap1,
                 ) {
                     Ok(ev) => [ev.f, ev.df_dx, ev.df_dy],
-                    // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
+                    // `interp_2d/private/bicub_db.f:2132,2152` (`herm2xy_db`):
                     // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)`
                     // (`x(-2147483648)` OOB SIGSEGV; measured via `--probe kapcn_logr_nan`
                     // on `libkap.a`, `#169`, #1242).
-                    Err(Interp2dError::NonFiniteInput) => {
-                        return Err(KapError::NumericalFailure(
-                            "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in kapCN (#43, #1242)",
-                        ));
+                    Err(Interp2dError::UndefinedUpstream(msg)) => {
+                        return Err(KapError::NumericalFailure(msg));
                     }
                     // `kap/private/kapcn.f90:361-362,406-412` +
                     // `interp_2d/public/interp_2d_lib_db.f90:168-169`:
                     // `kapCN_interp_RT` ignores `ierr /= 0` and copies uninitialized `res`.
-                    Err(Interp2dError::OutOfRange { .. }) => {
+                    Err(Interp2dError::Upstream { .. }) => {
                         return Err(KapError::OutOfBounds(
                             "kapCN_interp_RT out of range would read uninitialized res (#43, #1265)",
                         ));

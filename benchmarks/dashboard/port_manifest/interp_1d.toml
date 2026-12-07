@@ -8,9 +8,6 @@ upstream_lines = 712
 upstream_sha256 = "752d1c35e83158fba96415c2b4377cd0016d30a38678d43bbb3228c0d4a67740"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp1d/src/eval.rs",
-  "crates/spyres-interp1d/src/mp.rs",
-  "crates/spyres-interp1d/src/remesh.rs",
   "crates/spyres-interp1d/src/exact/misc.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
 ]
@@ -63,7 +60,6 @@ upstream_lines = 388
 upstream_sha256 = "f95b4438390f5050e0f25839de0b176d24ed2be95cce4004c3787aea0594c715"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp1d/src/mp.rs",
   "crates/spyres-interp1d/src/exact/mp.rs",
 ]
 notes = "Mass port (#1301): exact/mp.rs transcribes m3 and m3_on_uniform_grid (f64 and f32); the guarded mp.rs version is what live callers still use. m3 average, quartic and super_bee equal the guarded builder bit for bit on valid grids, and quartic matches the test_output rows."
@@ -107,7 +103,6 @@ upstream_lines = 458
 upstream_sha256 = "9e93c7177155d712717485326a6ceb4189a06d339d705ea0008c6dcf97e613da"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp1d/src/pm.rs",
   "crates/spyres-interp1d/src/exact/pm.rs",
 ]
 notes = "Mass port (#1301): exact/pm.rs transcribes mk_pmcub, mk_pmcub4, mk_pmquad, mk_pmlinear and mk_pmcub_uniform (f64 and f32), including the dbg zeroing of the work array in mk_pmcub and the f64/f32 differences; the guarded pm.rs is what live callers still use. mk_pmcub_uniform divides f(3,n) by dx*dx*dx here (:452) but by dx*dx in the _sg file (:447)."
@@ -169,10 +164,6 @@ upstream_lines = 894
 upstream_sha256 = "dbf373701198dff432271fa90d0dd6c8a1f98ef561269cc84e5442aaeebabe0d"
 status = "partial"
 spyres_files = [
-  "crates/spyres-interp1d/src/eval.rs",
-  "crates/spyres-interp1d/src/mp.rs",
-  "crates/spyres-interp1d/src/pm.rs",
-  "crates/spyres-interp1d/src/remesh.rs",
   "crates/spyres-interp1d/src/exact/lib_api.rs",
   "crates/spyres-interp1d/src/exact/ad.rs",
 ]
