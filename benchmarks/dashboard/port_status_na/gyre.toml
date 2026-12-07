@@ -1349,3 +1349,21 @@ routine = "xi_r"
 parent = ""
 category = "stub"
 reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tar/tar_eigen_m.fypp"
+routine = "save_ieee_state_"
+parent = ""
+first = 960
+last = 980
+category = "fortran_global"
+reason = "Sets or restores the Fortran IEEE halting modes (overflow, divide-by-zero, invalid) around LAPACK calls; Rust floating-point operations never trap, so there is no state to save."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tar/tar_eigen_m.fypp"
+routine = "restore_ieee_state_"
+parent = ""
+first = 984
+last = 1000
+category = "fortran_global"
+reason = "Sets or restores the Fortran IEEE halting modes (overflow, divide-by-zero, invalid) around LAPACK calls; Rust floating-point operations never trap, so there is no state to save."

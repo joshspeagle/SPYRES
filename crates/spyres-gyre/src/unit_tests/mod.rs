@@ -2,5 +2,6 @@
 //! Crate-internal unit tests (`#[cfg(test)]`).
 
 mod math_smoke;
+mod tar_tide_smoke;
 mod namelist;
 mod par;

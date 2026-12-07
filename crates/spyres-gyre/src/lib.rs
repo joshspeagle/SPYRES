@@ -72,6 +72,7 @@ pub mod forum;
 pub mod grid;
 pub mod grid_refine;
 pub mod integ;
+pub mod intrinsics;
 pub mod lapack;
 pub mod magnus;
 pub mod math_m;
@@ -82,6 +83,7 @@ pub mod mode;
 pub mod model;
 pub mod nad;
 pub mod namelist;
+pub mod orbit_par_m;
 pub mod par;
 pub mod powi;
 pub mod prox;
@@ -91,6 +93,11 @@ pub mod scalar;
 pub mod search;
 pub mod special_m;
 pub mod sysmtx;
+pub mod tar_eigen_m;
+pub mod tar_fit_m;
+pub mod tidal_coeff_m;
+pub mod tidal_context_m;
+pub mod tidal_resp_m;
 
 #[cfg(test)]
 mod unit_tests;

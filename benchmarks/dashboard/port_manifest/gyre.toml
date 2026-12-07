@@ -1805,40 +1805,94 @@ upstream_path = "gyre/gyre/src/tar/tar_eigen_m.fypp"
 module = "gyre"
 upstream_lines = 1004
 upstream_sha256 = "1c270859ff713571e9b1734a850c7f240d6cd5661e33e12e9fdaeaad1e8b8ffb"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/tar_eigen_m.rs"]
+routine_map_partial = ["lambda", "lambda_A_bisect_", "lambda_A_lapack_", "lambda_matrix_"]
+notes = "First-pass transcription (#1301); no replay oracle yet. LA_STEVR (LAPACK DSTEVR) is not in the crate, so lambda_A_lapack_ returns Unported where upstream calls it, and lambda, lambda_matrix_ and lambda_A_bisect_ (which takes its estimate from it) are partial. real(RQ) is spyres_math::Quad with a correctly rounded square root (qsqrt) written for it. The IEEE halting-mode save and restore routines are declared N/A."
+[files.routine_map]
+"J_lm_${S}$_" = "crates/spyres-gyre/src/tar_eigen_m.rs::j_lm"
+"Xi_" = "crates/spyres-gyre/src/tar_eigen_m.rs::xi"
+"assemble_A_${S}$_" = "crates/spyres-gyre/src/tar_eigen_m.rs::assemble_a"
+"lambda" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda"
+"lambda_A_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a"
+"lambda_A_bisect_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a_bisect"
+"lambda_A_bisect_::bisect_P_" = "crates/spyres-gyre/src/tar_eigen_m.rs::bisect_p"
+"lambda_A_bisect_::bisect_lambda_" = "crates/spyres-gyre/src/tar_eigen_m.rs::bisect_lambda"
+"lambda_A_lapack_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_a_lapack"
+"lambda_asymp_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp"
+"lambda_asymp_::lambda_asymp_grav_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_grav"
+"lambda_asymp_::lambda_asymp_kelv_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_kelv"
+"lambda_asymp_::lambda_asymp_ross_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_asymp_ross"
+"lambda_matrix_" = "crates/spyres-gyre/src/tar_eigen_m.rs::lambda_matrix"
 
 [[files]]
 upstream_path = "gyre/gyre/src/tar/tar_fit_m.fypp"
 module = "gyre"
 upstream_lines = 426
 upstream_sha256 = "eb553e44a757f758d583f7d123cb4dd5c5f2c34bcf6cf02c7c817085ad479355"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/tar_fit_m.rs"]
+routine_map_partial = ["lambda_c_", "lambda_r_", "read_", "tar_fit_t_tol_", "tar_fit_t_tol_::f_grav_", "tar_fit_t_tol_::f_ross_", "write_"]
+notes = "First-pass transcription (#1301); no replay oracle yet. lambda_c_ needs complex atan (catan), which is not ported. read_ and write_ go through the H5Read and H5Write traits (no HDF5 backend). Fitting calls tar_eigen_m::lambda, which is partial (LA_STEVR), and gfortran's tan and atan intrinsics route through crate::intrinsics (CRMATH, not glibc; open question to the project lead)."
+[files.routine_map]
+"lambda_c_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::lambda_c"
+"lambda_norm_grav_" = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_grav"
+"lambda_norm_ross_" = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_ross"
+"lambda_r_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::lambda_r"
+"read_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::read"
+"tar_fit_t_tol_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::from_tol"
+"tar_fit_t_tol_::f_grav_" = "crates/spyres-gyre/src/tar_fit_m.rs::f_grav_"
+"tar_fit_t_tol_::f_ross_" = "crates/spyres-gyre/src/tar_fit_m.rs::f_ross_"
+"write_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::write"
 
 [[files]]
 upstream_path = "gyre/gyre/src/tide/tidal_coeff_m.fypp"
 module = "gyre"
 upstream_lines = 714
 upstream_sha256 = "9ddd54532ad7432d5541e2ba37f18869115fef2d6f3531e36047b6bb48b9f850"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/tidal_coeff_m.rs"]
+routine_map_partial = ["hansen_X", "hansen_X::hansen_X_f_", "hansen_X_RQ", "orbit_quad", "orbit_quad_RQ", "tidal_Gbar_1", "tidal_Gbar_2", "tidal_Gbar_3", "tidal_Gbar_4", "tidal_Gbar_E", "tidal_Phi_T", "tidal_cbar", "tidal_dPhi_T"]
+notes = "First-pass transcription (#1301); no replay oracle yet. hansen_X_RQ and orbit_quad_RQ need libquadmath cosq, sinq, atan2q and acosq, which are not ported (Unported). The routines that evaluate cos or sin (hansen_X, orbit_quad) and everything built on them are partial because gfortran's sin and cos intrinsics route through crate::intrinsics (CRMATH, not glibc; open question to the project lead). orbit_par_t is the minimal OrbitPar of orbit_par_m.rs (defaults only)."
+[files.routine_map]
+"hansen_X" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x"
+"hansen_X::hansen_X_f_" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x"
+"hansen_X_RQ" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x_rq"
+"hansen_X_RQ::hansen_X_f_" = "crates/spyres-gyre/src/tidal_coeff_m.rs::hansen_x_rq"
+"orbit_quad" = "crates/spyres-gyre/src/tidal_coeff_m.rs::orbit_quad"
+"orbit_quad_RQ" = "crates/spyres-gyre/src/tidal_coeff_m.rs::orbit_quad_rq"
+"tidal_Gbar_1" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_gbar_1"
+"tidal_Gbar_2" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_gbar_2"
+"tidal_Gbar_3" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_gbar_3"
+"tidal_Gbar_4" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_gbar_4"
+"tidal_Gbar_E" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_gbar_e"
+"tidal_Omega_orb" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_omega_orb"
+"tidal_Phi_T" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_phi_t"
+"tidal_R_a" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_r_a"
+"tidal_cbar" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_cbar"
+"tidal_dPhi_T" = "crates/spyres-gyre/src/tidal_coeff_m.rs::tidal_dphi_t"
 
 [[files]]
 upstream_path = "gyre/gyre/src/tide/tidal_context_m.fypp"
 module = "gyre"
 upstream_lines = 102
 upstream_sha256 = "96bdbcff207af302edaf922e4cdb6fd125d3ec22b373f6353d1736e3d89908e2"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/tidal_context_m.rs"]
+notes = "First-pass transcription (#1301); no replay oracle yet. context_t is the crate's Context (null rotation model only)."
+[files.routine_map]
+"context_t_" = "crates/spyres-gyre/src/tidal_context_m.rs::context_t_"
 
 [[files]]
 upstream_path = "gyre/gyre/src/tide/tidal_resp_m.fypp"
 module = "gyre"
 upstream_lines = 419
 upstream_sha256 = "bfbca9c23721834921230f341e0d525f18b4df3b2eac5337f11f00a927b27326"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/tidal_resp_m.rs"]
+notes = "Only classify_tide_ is ported (#1301). eval_resp and setup_tides_ need tide_par_t, resp_t, sad_bvp_t, tnad_bvp_t, inhomogeneous wave_t and multi-spec grid refinement, none of which exist in the crate; they are unmapped."
+[files.routine_map]
+"classify_tide_" = "crates/spyres-gyre/src/tidal_resp_m.rs::classify_tide_"
 
 [[files]]
 upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
