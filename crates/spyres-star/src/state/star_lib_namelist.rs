@@ -836,7 +836,7 @@ fn make_bundle_from_model(model: &StarModel) -> InlistBundle {
         allow_unsupported_controls: model
             .controls_namelist
             .as_ref()
-            .is_none_or(|n| n.allow_unsupported_controls),
+            .is_some_and(|n| n.allow_unsupported_controls),
     }
 }
 
@@ -856,7 +856,7 @@ pub fn set_control(
         .controls_namelist
         .get_or_insert_with(|| ControlsNamelist {
             section: SectionControls::default(),
-            allow_unsupported_controls: true,
+            allow_unsupported_controls: false,
         });
     for (k, v) in &sec.scalars {
         nml.section.scalars.insert(k.clone(), v.clone());
@@ -900,4 +900,29 @@ pub fn set_star_job(
     bundle.populate_typed_structs_with_options(allow_unsup)?;
     model.job = bundle.job;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+    use spyres_chem::NuclideCatalog;
+
+    #[test]
+    fn set_control_without_namelist_defaults_unsupported_to_false() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let mut model = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        assert!(model.controls_namelist.is_none());
+        assert!(!make_bundle_from_model(&model).allow_unsupported_controls);
+        let err = set_control(&mut model, "not_a_real_control", "1.0")
+            .expect_err("expected unsupported-control error without namelist");
+        assert_ne!(format!("{err}"), "");
+    }
 }

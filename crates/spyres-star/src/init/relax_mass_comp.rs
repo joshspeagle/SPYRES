@@ -704,7 +704,7 @@ pub(crate) fn do_relax_composition(
 /// `R_center` and rebuilds every `lnR` outward from it so each cell keeps its
 /// density, writing `xh(i_lnR, k)` (`store_lnR_in_xh` at `relax.f90:2633`) as
 /// the first guess for the next model.
-fn do1_relax_r_center(
+pub(crate) fn do1_relax_r_center(
     model: &mut StarModel,
     new_r_center: f64,
 ) -> Result<(), StarError> {
@@ -726,7 +726,7 @@ fn do1_relax_r_center(
 /// `do1_relax_L_center` (`star/private/relax.f90:2871-2889`): sets
 /// `L_center` and shifts both `L` and `xh(i_lum, k)` (`relax.f90:2886`) by
 /// the change.
-fn do1_relax_l_center(
+pub(crate) fn do1_relax_l_center(
     model: &mut StarModel,
     new_l_center: f64,
 ) -> Result<(), StarError> {

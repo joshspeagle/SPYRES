@@ -28,7 +28,7 @@ use crate::state::star_lib_relax::{
     do_relax_mass_change, do_relax_max_surf_dq, do_relax_opacity_factor,
     do_relax_opacity_max, do_relax_r_center, do_relax_to_limit,
     do_relax_to_xaccrete, do_relax_tsurf_factor, do_relax_v_center,
-    TsurfFactorState,
+    OpacityFactorState, TsurfFactorState,
 };
 use crate::state::star_lib_remove_shells::{
     do_limit_center_logp, do_remove_center_at_cell_k,
@@ -441,8 +441,11 @@ pub fn star_uniform_xa_from_file(
 
 /// Zeroes `alpha_RTI` across all cells when `u_flag` is set
 /// (`star_zero_alpha_RTI` in `star/public/star_lib.f90:1071-1076`).
-pub fn star_zero_alpha_rti(model: &mut StarModel) {
-    set_zero_alpha_rti(model);
+///
+/// # Errors
+/// Propagates [`set_zero_alpha_rti`] errors.
+pub fn star_zero_alpha_rti(model: &mut StarModel) -> Result<(), StarError> {
+    set_zero_alpha_rti(model)
 }
 
 /// Replaces `chem1` by `chem2` across all zones `0..model.nz`
@@ -681,18 +684,26 @@ pub fn star_relax_to_xaccrete(
     do_relax_to_xaccrete(model, num_steps_to_use, extras)
 }
 
-/// Relaxes `opacity_factor` linearly toward `new_opacity_factor`
+/// Relaxes `opacity_factor` linearly toward `new_opacity_factor`, updating
+/// `opacity_state.force_opacity_factor` after evolution
 /// (`star_relax_opacity_factor` in `star/public/star_lib.f90:1511-1519`).
 ///
 /// # Errors
 /// Propagates [`do_relax_opacity_factor`] errors.
 pub fn star_relax_opacity_factor(
     model: &mut StarModel,
+    opacity_state: &mut OpacityFactorState,
     new_opacity_factor: f64,
     dopacity_factor: f64,
     extras: &mut dyn StarExtras,
-) -> Result<f64, StarError> {
-    do_relax_opacity_factor(model, new_opacity_factor, dopacity_factor, extras)
+) -> Result<(), StarError> {
+    do_relax_opacity_factor(
+        model,
+        opacity_state,
+        new_opacity_factor,
+        dopacity_factor,
+        extras,
+    )
 }
 
 /// Relaxes `tsurf_factor` logarithmically toward `new_tsurf_factor`
@@ -1421,7 +1432,7 @@ mod tests {
         assert!(!is_included_in_net(&m, fe56).expect("fe56 absent"));
         assert!(is_included_in_net(&m, 0).is_err());
 
-        star_zero_alpha_rti(&mut m);
+        star_zero_alpha_rti(&mut m).expect("star_zero_alpha_rti");
         star_replace_element(&mut m, he4, h1).expect("replace");
         assert!((m.xa[0] - 0.95).abs() < 1.0e-12);
         star_set_abundance(&mut m, he4, 0.25).expect("set abundance");
@@ -1455,6 +1466,9 @@ mod tests {
         let mut m = test_model(6);
         let mut extras = DefaultStarExtras;
         let mut tsurf = TsurfFactorState::default();
+        let mut opacity_state = OpacityFactorState {
+            force_opacity_factor: 7.5,
+        };
         let rc = m.r_center;
         let vc = m.v_center;
         let lc = m.l_center;
@@ -1483,9 +1497,15 @@ mod tests {
         star_relax_max_surf_dq(&mut m, 1.0e-12, 0.5, &mut extras)
             .expect("max_surf_dq noop");
         assert!(star_relax_to_xaccrete(&mut m, 0, &mut extras).is_err());
-        let f_op = star_relax_opacity_factor(&mut m, 1.0, 0.1, &mut extras)
-            .expect("op");
-        assert!((f_op - 1.0).abs() < 1.0e-12);
+        star_relax_opacity_factor(
+            &mut m,
+            &mut opacity_state,
+            1.0,
+            0.1,
+            &mut extras,
+        )
+        .expect("op");
+        assert_eq!(opacity_state.force_opacity_factor, 7.5);
         star_relax_tsurf_factor(&mut m, &mut tsurf, 1.0, 0.1, &mut extras)
             .expect("tsurf noop");
         star_relax_mass_change(&mut m, 2, 0.0, 0.0, 1.0, &mut extras)

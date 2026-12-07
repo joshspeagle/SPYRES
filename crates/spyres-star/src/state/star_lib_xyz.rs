@@ -162,9 +162,8 @@ pub fn do_replace(
 /// (`do_set_abundance` in `star/private/adjust_xyz.f90:1426-1466`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `chem_id` is absent from the net,
-/// `klo..=khi` exceeds `model.nz`, or `species <= 1` when `1 - old_frac <=
-/// 1e-10` (division by `species - 1 = 0` at `adjust_xyz.f90:1457`; `#169`, `#1324`).
+/// Returns [`StarError::InvalidInput`] if `chem_id` is absent from the net or
+/// `klo..=khi` exceeds `model.nz`.
 pub fn do_set_abundance(
     model: &mut StarModel,
     chem_id: usize,
@@ -204,12 +203,9 @@ pub fn do_set_abundance(
                     model.xa[base + i] *= rescale;
                 }
             } else {
-                if species <= 1 {
-                    return Err(StarError::InvalidInput(String::from(
-                        "do_set_abundance: species <= 1 when old_frac >= 1 - \
-                         1e-10 (star/private/adjust_xyz.f90:1457; #169, #1324)",
-                    )));
-                }
+                // Upstream computes `(1-new_frac)/(species-1)`
+                // (`star/private/adjust_xyz.f90:1457`) and skips `i == j`
+                // (`1459`), leaving `rescale` unused when `species == 1`.
                 let rescale = (1.0 - new_frac) / ((species - 1) as f64);
                 for i in 0..species {
                     if i == j {
@@ -229,8 +225,8 @@ pub fn do_set_abundance(
 /// (`do_uniform_mix_section` in `star/private/adjust_xyz.f90:1381-1405`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `model.nz == 0`, clamped bounds are
-/// empty, or `dqsum` / `xsum` is zero (`#169`).
+/// Returns [`StarError::InvalidInput`] if a non-empty section cannot index
+/// `model.dq` or `model.xa` (`#169`).
 pub fn do_uniform_mix_section(
     model: &mut StarModel,
     klo_in: usize,
@@ -238,28 +234,22 @@ pub fn do_uniform_mix_section(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
-    if nz == 0
-        || species == 0
-        || model.dq.len() < nz
-        || model.xa.len() < nz * species
-    {
-        return Err(StarError::InvalidInput(String::from(
-            "do_uniform_mix_section: empty or short model arrays (#169)",
-        )));
+    if nz == 0 || klo_in > khi_in {
+        model.aux.need_to_setvars = true;
+        return Ok(());
     }
     let nzlo = klo_in;
     let nzhi = khi_in.min(nz - 1);
     if nzlo > nzhi {
-        return Err(StarError::InvalidInput(format!(
-            "do_uniform_mix_section: empty section {nzlo}..={nzhi} (#169)"
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
+    if model.dq.len() < nz || model.xa.len() < nz * species {
+        return Err(StarError::InvalidInput(String::from(
+            "do_uniform_mix_section: short model arrays (#169)",
         )));
     }
     let dqsum: f64 = model.dq[nzlo..=nzhi].iter().sum();
-    if dqsum == 0.0 || !dqsum.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "do_uniform_mix_section: non-positive dqsum={dqsum} (#169)"
-        )));
-    }
     let mut newxa = vec![0.0_f64; species];
     for j in 0..species {
         let mut dot = 0.0_f64;
@@ -269,11 +259,6 @@ pub fn do_uniform_mix_section(
         newxa[j] = dot / dqsum;
     }
     let xsum: f64 = newxa.iter().sum();
-    if xsum == 0.0 || !xsum.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "do_uniform_mix_section: non-positive xsum={xsum} (#169)"
-        )));
-    }
     for x in &mut newxa {
         *x /= xsum;
     }
@@ -312,4 +297,85 @@ pub fn do_uniform_mix_envelope_down_to_t(
         }
     }
     do_uniform_mix_section(model, 0, kmix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+    use spyres_chem::NuclideCatalog;
+
+    #[test]
+    fn do_set_abundance_single_species_succeeds() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let mut m = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.xa.fill(0.5);
+        do_set_abundance(&mut m, h1, 1.0, 0, 1)
+            .expect("single-species set_abundance matches upstream loop");
+        assert_eq!(m.xa, vec![1.0, 1.0]);
+    }
+
+    #[test]
+    fn do_uniform_mix_section_empty_ranges_and_zero_totals_match_upstream() {
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+
+        let mut empty = StarModel::new(
+            0,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        empty.aux.need_to_setvars = false;
+        do_uniform_mix_section(&mut empty, 0, 0)
+            .expect("nz == 0 matches upstream early return");
+        assert!(empty.aux.need_to_setvars);
+
+        let mut inverted = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        inverted.xa.fill(0.25);
+        inverted.aux.need_to_setvars = false;
+        do_uniform_mix_section(&mut inverted, 1, 0)
+            .expect("klo > khi matches upstream no-op");
+        assert!(inverted.aux.need_to_setvars);
+        assert_eq!(inverted.xa, vec![0.25; 4]);
+
+        let mut zero_dq = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        zero_dq.dq.fill(0.0);
+        zero_dq.xa.fill(0.5);
+        do_uniform_mix_section(&mut zero_dq, 0, 1).expect(
+            "zero dqsum propagates IEEE NaN rather than inventing error",
+        );
+        assert!(zero_dq.xa.iter().all(|v| v.is_nan()));
+
+        let mut zero_x = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        zero_x.dq.fill(0.5);
+        zero_x.xa.fill(0.0);
+        do_uniform_mix_section(&mut zero_x, 0, 1).expect(
+            "zero xsum propagates IEEE NaN rather than inventing error",
+        );
+        assert!(zero_x.xa.iter().all(|v| v.is_nan()));
+    }
 }

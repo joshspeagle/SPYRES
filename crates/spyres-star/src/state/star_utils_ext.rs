@@ -71,9 +71,9 @@ where
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when `cnt > 0` hits an upstream
-/// out-of-bounds read (`xa(:, k+1)` at `k == nz` when `khi >= nz - 1` and
-/// `klo.max(1) <= nz - 1`, or `nz < 2` at boundary endpoints `star_utils.f90:299-303`;
-/// `#169`, `#1323`), or if zone range or array lengths are invalid.
+/// out-of-bounds read (`xa(:, k+1)` at `k == nz` when interior loop covers
+/// `nz - 1`, or `nz < 2` at boundary endpoints `star/private/star_utils.f90:299-303`;
+/// `#169`, `#1323`), or if `model.xa` is shorter than `nz * species`.
 pub fn smooth_abundances(
     model: &mut StarModel,
     cnt: usize,
@@ -82,14 +82,36 @@ pub fn smooth_abundances(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
-    if cnt == 0 || klo > khi {
+    if cnt == 0 {
         model.aux.need_to_setvars = true;
         return Ok(());
     }
-    if nz == 0 || khi >= nz {
+    // Upstream `star/private/star_utils.f90:298-305` runs the interior loop
+    // over `max(nzlo, 2)..=min(nzhi, nz)` plus boundary updates at `nzhi == nz`
+    // (`:302`) and `nzlo == 1` (`:303`) independently of `klo > khi`.
+    let run_left_bdy = klo == 0;
+    let run_right_bdy = nz > 0 && khi + 1 == nz;
+    let (k_start, k_end, run_interior) = if nz > 0 {
+        let ks = klo.max(1);
+        let ke = khi.min(nz - 1);
+        (ks, ke, ks <= ke)
+    } else {
+        (1, 0, false)
+    };
+    if !run_left_bdy && !run_right_bdy && !run_interior {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
+    if nz < 2 && (run_left_bdy || run_right_bdy) {
         return Err(StarError::InvalidInput(format!(
-            "smooth_abundances: invalid range {klo}..={khi} for nz={nz} \
-             (star/private/star_utils.f90:290-305; #169)"
+            "smooth_abundances: boundary stencil reads OOB for nz={nz} \
+             (star/private/star_utils.f90:302-303; #169, #1323)"
+        )));
+    }
+    if run_interior && k_end + 1 == nz {
+        return Err(StarError::InvalidInput(format!(
+            "smooth_abundances: interior loop reaches k=nz-1 ({k_end}) and reads \
+             xa(:, nz) out of bounds (star/private/star_utils.f90:299-300; #169, #1323)"
         )));
     }
     if model.xa.len() < nz * species {
@@ -97,38 +119,26 @@ pub fn smooth_abundances(
             "smooth_abundances: model.xa shorter than nz * species (#169)",
         )));
     }
-    if nz < 2 && (klo == 0 || khi + 1 == nz) {
-        return Err(StarError::InvalidInput(format!(
-            "smooth_abundances: boundary stencil reads OOB for nz={nz} \
-             (star/private/star_utils.f90:302-303; #169, #1323)"
-        )));
-    }
-    if khi + 1 == nz && klo.max(1) < nz {
-        return Err(StarError::InvalidInput(format!(
-            "smooth_abundances: interior loop reaches k=nz-1 ({khi}) and reads \
-             xa(:, nz) out of bounds (star/private/star_utils.f90:299-300; #169, #1323)"
-        )));
-    }
 
-    let k_start = klo.max(1);
-    let k_end = khi.min(nz - 1);
     for _ in 0..cnt {
-        for k in k_start..=k_end {
-            for j in 0..species {
-                let km1 = model.xa[(k - 1) * species + j];
-                let k00 = model.xa[k * species + j];
-                let kp1 = model.xa[(k + 1) * species + j];
-                model.xa[k * species + j] = (km1 + k00 + kp1) / 3.0;
+        if run_interior {
+            for k in k_start..=k_end {
+                for j in 0..species {
+                    let km1 = model.xa[(k - 1) * species + j];
+                    let k00 = model.xa[k * species + j];
+                    let kp1 = model.xa[(k + 1) * species + j];
+                    model.xa[k * species + j] = (km1 + k00 + kp1) / 3.0;
+                }
             }
         }
-        if khi + 1 == nz {
+        if run_right_bdy {
             for j in 0..species {
                 let km1 = model.xa[(nz - 2) * species + j];
                 let knz = model.xa[(nz - 1) * species + j];
                 model.xa[(nz - 1) * species + j] = (km1 + knz + knz) / 3.0;
             }
         }
-        if klo == 0 {
+        if run_left_bdy {
             for j in 0..species {
                 let k1 = model.xa[species + j];
                 let k0 = model.xa[j];
@@ -299,31 +309,66 @@ pub fn get_tau_at_r(model: &StarModel, r: f64) -> Result<f64, StarError> {
     Ok(tau_surface)
 }
 
-fn zero_prefix(buf: &mut [f64], len: usize) {
-    let end = len.min(buf.len());
-    buf[..end].fill(0.0);
+fn check_zero_len(
+    name: &str,
+    actual: usize,
+    required: usize,
+) -> Result<(), StarError> {
+    if actual < required {
+        return Err(StarError::InvalidInput(format!(
+            "reset_epsnuc_vectors: {name} len {actual} < required {required} \
+             (star/private/star_utils.f90:1544-1560; #169)"
+        )));
+    }
+    Ok(())
 }
 
 /// Zeroes nuclear energy generation, burning rate vectors, and their partials
 /// across all `model.nz` zones
 /// (`reset_epsnuc_vectors` in `star/private/star_utils.f90:1544-1560`).
-pub fn reset_epsnuc_vectors(model: &mut StarModel) {
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if any nuclear rate or derivative vector
+/// is shorter than required for `model.nz` and `model.species` (`#169`).
+pub fn reset_epsnuc_vectors(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     let sp = model.species;
-    zero_prefix(&mut model.eps_nuc, nz);
-    zero_prefix(&mut model.d_epsnuc_dlnd, nz);
-    zero_prefix(&mut model.d_epsnuc_dlnt, nz);
-    let n_zx = nz.saturating_mul(sp);
-    zero_prefix(&mut model.d_epsnuc_dx, n_zx);
-    let cat_len = nz.min(model.aux.eps_nuc_categories.len());
-    model.aux.eps_nuc_categories[..cat_len]
-        .fill([0.0; spyres_chem::NUM_CATEGORIES]);
-    zero_prefix(&mut model.dxdt_nuc, n_zx);
-    zero_prefix(&mut model.d_dxdt_nuc_dlnd, n_zx);
-    zero_prefix(&mut model.d_dxdt_nuc_dlnt, n_zx);
-    let n_zxx = n_zx.saturating_mul(sp);
-    zero_prefix(&mut model.d_dxdt_nuc_dx, n_zxx);
-    zero_prefix(&mut model.eps_nuc_neu_total, nz);
+    let n_zx = nz.checked_mul(sp).ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "reset_epsnuc_vectors: nz * species overflow",
+        ))
+    })?;
+    let n_zxx = n_zx.checked_mul(sp).ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "reset_epsnuc_vectors: nz * species^2 overflow",
+        ))
+    })?;
+    check_zero_len("eps_nuc", model.eps_nuc.len(), nz)?;
+    check_zero_len("d_epsnuc_dlnd", model.d_epsnuc_dlnd.len(), nz)?;
+    check_zero_len("d_epsnuc_dlnt", model.d_epsnuc_dlnt.len(), nz)?;
+    check_zero_len("d_epsnuc_dx", model.d_epsnuc_dx.len(), n_zx)?;
+    check_zero_len(
+        "eps_nuc_categories",
+        model.aux.eps_nuc_categories.len(),
+        nz,
+    )?;
+    check_zero_len("dxdt_nuc", model.dxdt_nuc.len(), n_zx)?;
+    check_zero_len("d_dxdt_nuc_dlnd", model.d_dxdt_nuc_dlnd.len(), n_zx)?;
+    check_zero_len("d_dxdt_nuc_dlnt", model.d_dxdt_nuc_dlnt.len(), n_zx)?;
+    check_zero_len("d_dxdt_nuc_dx", model.d_dxdt_nuc_dx.len(), n_zxx)?;
+    check_zero_len("eps_nuc_neu_total", model.eps_nuc_neu_total.len(), nz)?;
+
+    model.eps_nuc[..nz].fill(0.0);
+    model.d_epsnuc_dlnd[..nz].fill(0.0);
+    model.d_epsnuc_dlnt[..nz].fill(0.0);
+    model.d_epsnuc_dx[..n_zx].fill(0.0);
+    model.aux.eps_nuc_categories[..nz].fill([0.0; spyres_chem::NUM_CATEGORIES]);
+    model.dxdt_nuc[..n_zx].fill(0.0);
+    model.d_dxdt_nuc_dlnd[..n_zx].fill(0.0);
+    model.d_dxdt_nuc_dlnt[..n_zx].fill(0.0);
+    model.d_dxdt_nuc_dx[..n_zxx].fill(0.0);
+    model.eps_nuc_neu_total[..nz].fill(0.0);
+    Ok(())
 }
 
 /// Inserts abundance partials (`dxam1`, `dxa00`, `dxap1`) for 0-based cell `k`
@@ -333,7 +378,8 @@ pub fn reset_epsnuc_vectors(model: &mut StarModel) {
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if dimensions mismatch, `k >= model.nz`,
 /// `i_eqn >= sys.nvar`, or `k + 1 >= model.nz` with non-negligible `dxap1`
-/// (`>= 1e-250`, where upstream `ep1` indexes `x_scale(:, nz+1)` OOB; `#169`, `#1323`).
+/// (`>= 1e-250`) for a column `< sys.nvar` (where upstream `ep1` indexes
+/// `x_scale(:, nz+1)` OOB; `#169`, `#1323`).
 #[allow(clippy::too_many_arguments)]
 pub fn save_eqn_dxa_partials(
     model: &StarModel,
@@ -353,7 +399,6 @@ pub fn save_eqn_dxa_partials(
         || dxam1.len() < species
         || dxa00.len() < species
         || dxap1.len() < species
-        || nvar_hydro + species > sys.nvar
         || sys.x_scale.len() < nz * sys.nvar
     {
         return Err(StarError::InvalidInput(format!(
@@ -365,6 +410,11 @@ pub fn save_eqn_dxa_partials(
     }
     for j in 0..species {
         let j_var = nvar_hydro + j;
+        // Upstream `em1`/`e00`/`ep1` return silently when `j > nvar`
+        // (`star/private/star_utils.f90:3045, 3097, 3146`).
+        if j_var >= sys.nvar {
+            continue;
+        }
         if k > 0 {
             sys.add_partial(k, i_eqn, k - 1, j_var, dxam1[j]);
         }
@@ -429,8 +479,7 @@ pub fn tau_eff(model: &StarModel, k: usize) -> Result<f64, StarError> {
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] if `model.nz == 0` when
-/// `number_iterations > 0`, mesh/composition arrays are short, or a window
-/// accumulates zero mass (`#169`).
+/// `number_iterations > 0` or mesh/composition arrays are short (`#169`).
 pub fn do_boxcar_mixing(
     model: &mut StarModel,
     min_mass: f64,
@@ -474,12 +523,6 @@ pub fn do_boxcar_mixing(
             }
             if model.m[k_outer] > max_m {
                 continue;
-            }
-            if dm_sum == 0.0 || !dm_sum.is_finite() {
-                return Err(StarError::InvalidInput(format!(
-                    "do_boxcar_mixing: non-positive window mass dm_sum={dm_sum} \
-                     (#169)"
-                )));
             }
             let actual_mass = dm_sum;
             for j in 0..species {
@@ -1027,24 +1070,43 @@ pub fn safe_div(
 /// Zeroes `alpha_RTI` and `xh(i_alpha_RTI, :)` when `u_flag` is active,
 /// flagging `need_to_setvars = true`
 /// (`set_zero_alpha_RTI` in `star/private/star_utils.f90:4135-4147`).
-pub fn set_zero_alpha_rti(model: &mut StarModel) {
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `model.controls.u_flag` is true and
+/// `i_alpha_rti` is unset or `xh`/`alpha_rti`/`alpha_rti_xh` are shorter than
+/// required for `model.nz` (`#169`).
+pub fn set_zero_alpha_rti(model: &mut StarModel) -> Result<(), StarError> {
     if !model.controls.u_flag {
-        return;
+        return Ok(());
     }
     let nz = model.nz;
     let nvar = model.layout.nvar_hydro;
-    if let Some(ia) = model.layout.i_alpha_rti {
-        for k in 0..nz {
-            if let Some(slot) = model.xh.get_mut(k * nvar + ia) {
-                *slot = 0.0;
-            }
-        }
+    let ia = model.layout.i_alpha_rti.ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "set_zero_alpha_RTI: i_alpha_rti is None while u_flag is true \
+             (star/private/star_utils.f90:4144; #169)",
+        ))
+    })?;
+    if ia >= nvar || model.xh.len() < nz * nvar {
+        return Err(StarError::InvalidInput(format!(
+            "set_zero_alpha_RTI: model.xh len {} < nz*nvar ({nz}*{nvar}) or \
+             ia={ia} >= nvar (star/private/star_utils.f90:4144; #169)",
+            model.xh.len()
+        )));
     }
-    let a_len = nz.min(model.aux.alpha_rti.len());
-    model.aux.alpha_rti[..a_len].fill(0.0);
-    let xh_len = nz.min(model.aux.alpha_rti_xh.len());
-    model.aux.alpha_rti_xh[..xh_len].fill(0.0);
+    if model.aux.alpha_rti.len() < nz || model.aux.alpha_rti_xh.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "set_zero_alpha_RTI: alpha_rti/alpha_rti_xh shorter than nz={nz} \
+             (star/private/star_utils.f90:4145; #169)",
+        )));
+    }
+    for k in 0..nz {
+        model.xh[k * nvar + ia] = 0.0;
+    }
+    model.aux.alpha_rti[..nz].fill(0.0);
+    model.aux.alpha_rti_xh[..nz].fill(0.0);
     model.aux.need_to_setvars = true;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1206,9 +1268,103 @@ mod tests {
         )
         .expect("save partials");
 
-        reset_epsnuc_vectors(&mut m);
+        reset_epsnuc_vectors(&mut m).expect("reset_epsnuc_vectors");
         assert_eq!(m.eps_nuc[0], 0.0);
-        set_zero_alpha_rti(&mut m);
+        set_zero_alpha_rti(&mut m).expect("set_zero_alpha_rti");
         assert_eq!(m.aux.alpha_rti[0], 0.0);
+    }
+
+    #[test]
+    fn smooth_abundances_runs_right_boundary_even_when_klo_gt_khi() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let mut m = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.dq = vec![0.5, 0.5];
+        m.xa = vec![0.2, 0.8];
+        smooth_abundances(&mut m, 1, 2, 1)
+            .expect("right-boundary branch executes when khi + 1 == nz");
+        assert_eq!(m.xa[0], 0.2);
+        assert!((m.xa[1] - 0.8).abs() > 1.0e-12);
+    }
+
+    #[test]
+    fn reset_epsnuc_and_zero_alpha_rti_reject_short_arrays() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let ctrl = StarControls {
+            u_flag: true,
+            ..StarControls::default()
+        };
+        let mut m1 = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            ctrl.clone(),
+        );
+        m1.eps_nuc.pop();
+        assert!(reset_epsnuc_vectors(&mut m1).is_err());
+
+        let mut m_unset = StarModel::new(
+            2,
+            vec![h1],
+            StarJobControls::default(),
+            ctrl.clone(),
+        );
+        assert!(m_unset.layout.i_alpha_rti.is_none());
+        assert!(set_zero_alpha_rti(&mut m_unset).is_err());
+
+        let ctrl_rti = StarControls {
+            rti_flag: true,
+            ..ctrl
+        };
+        let mut m2 =
+            StarModel::new(2, vec![h1], StarJobControls::default(), ctrl_rti);
+        assert!(m2.layout.i_alpha_rti.is_some());
+        m2.aux.alpha_rti.pop();
+        assert!(set_zero_alpha_rti(&mut m2).is_err());
+    }
+
+    #[test]
+    fn save_eqn_dxa_partials_skips_oob_var_and_boxcar_allows_zero_dm() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let mut m = StarModel::new(
+            3,
+            vec![h1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        let nvar_hydro = m.layout.nvar_hydro;
+        let mut sys =
+            HenyeySystem::new(3, nvar_hydro, vec![1.0; 3 * nvar_hydro]);
+        save_eqn_dxa_partials(
+            &m,
+            &mut sys,
+            1,
+            0,
+            1,
+            &[1.0],
+            &[2.0],
+            &[3.0],
+            "test",
+        )
+        .expect("j_var >= sys.nvar skips species writes per upstream");
+        assert!(sys.dblk.iter().all(|&v| v == 0.0));
+
+        m.dm = vec![0.0; 3];
+        m.m = vec![0.0; 3];
+        m.m_center = 0.0;
+        m.xa = vec![0.5; 3];
+        do_boxcar_mixing(&mut m, 0.0, 1.0, 1.0, 1)
+            .expect("zero dm_sum divides directly per upstream");
+        assert!(m.xa.iter().all(|v| v.is_nan()));
     }
 }
