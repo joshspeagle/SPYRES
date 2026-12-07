@@ -10,7 +10,7 @@ use spyres_atm::{
     eval_t_tau_uniform, AtmEosCallbackResult, AtmError, AtmEvalOutput,
     AtmKapCallbackResult, ATM_T_TAU_EDDINGTON,
 };
-use spyres_autodiff::AutoDiffRealStarOrder1;
+use spyres_autodiff::{f_max_mesa, AutoDiffRealStarOrder1};
 use spyres_const::LN10;
 use spyres_eos::{EosInverseOutput, I_ETA, I_LN_FREE_E};
 use spyres_ionization::IONIZATION_POTENTIALS;
@@ -359,13 +359,14 @@ pub fn do1_dj_rot_dt_eqn(
     sys: &mut HenyeySystem,
     ctx: &DjRotDtContext<'_>,
 ) {
+    // `hydro_eqns.o`: `maxsd %xmm1, %xmm0` with `dst = 1e2*sqrt(cgrav*m*r_start)/dt`.
     let scale = 1.0e6
-        * (100.0 * (model.cgrav[k] * model.m[k] * model.aux.r_start[k]).sqrt()
-            / model.dt)
-            .max(
-                ctx.total_abs_angular_momentum
-                    / (model.dm[k] * model.dt * (model.nz as f64)),
-            );
+        * f_max_mesa(
+            100.0 * (model.cgrav[k] * model.m[k] * model.aux.r_start[k]).sqrt()
+                / model.dt,
+            ctx.total_abs_angular_momentum
+                / (model.dm[k] * model.dt * (model.nz as f64)),
+        );
 
     let jrot00 = wrap_jrot_00(model, k);
     let f00 = ctx.j_flux[k];

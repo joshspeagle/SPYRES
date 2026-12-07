@@ -18,7 +18,7 @@ use spyres_const::{
 };
 use spyres_eos::I_GAMMA1;
 use spyres_star::controls::{
-    AtmIrradiatedOpacity, AtmOption, StarControls, StarJobControls,
+    AtmIrradiatedOpacity, AtmOption, StarControls, StarError, StarJobControls,
 };
 use spyres_star::hydro::brunt_surf::{do_brunt_b, do_brunt_n2, eval_surf_bc};
 use spyres_star::hydro::eqns::{compute_x_scale, HenyeySystem};
@@ -28,7 +28,9 @@ use spyres_star::hydro::momentum::{
 use spyres_star::hydro::riemann_ad::{
     calc_ptot_cell_ad, do1_riemann_momentum_eqn, do_uface_and_pface,
 };
-use spyres_star::hydro::temperature::{do1_temperature_eqn, set_rsp_lsurf_bc};
+use spyres_star::hydro::temperature::{
+    do1_temperature_eqn, set_rsp_lsurf_bc, try_do1_temperature_eqn,
+};
 use spyres_star::hydro::vars::set_hydro_vars;
 use spyres_star::init::zams::load_zams_model;
 use spyres_star::rsp::rsp2::X_ALFAP;
@@ -1084,4 +1086,76 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
         1.0e-14,
         0.0,
     );
+}
+
+#[test]
+fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS model");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+
+    // 1. `do_brunt_N2` is unconditionally fatal (`mesa_error`, not retriable)
+    //    even with `stop_for_bad_nums = false` (`star/private/brunt.f90:161-168`).
+    let mut m_n2 = model.clone();
+    m_n2.controls.stop_for_bad_nums = false;
+    m_n2.controls.calculate_brunt_b = true;
+    m_n2.controls.calculate_brunt_n2 = true;
+    m_n2.controls.mix_wind.min_magnitude_brunt_b = -1.0;
+    m_n2.gradt[1] = 1.0;
+    m_n2.brunt_b[1] = f64::NAN;
+    m_n2.aux.mixing.gradt_sub_grada[1] = 0.1;
+    let err_n2 =
+        do_brunt_n2(&mut m_n2).expect_err("NaN brunt_B must fail do_brunt_n2");
+    assert!(!err_n2.is_retriable());
+    assert!(matches!(err_n2, StarError::InvalidInput(_)));
+
+    // 2. `do_brunt_B` writes `brunt_B(k)` before returning `Err` on bad num
+    //    (`star/private/brunt.f90:306, 314-331`).
+    let mut m_b = model.clone();
+    m_b.controls.stop_for_bad_nums = false;
+    m_b.controls.calculate_brunt_b = true;
+    m_b.chi_t[1] = 0.0;
+    m_b.chi_t[2] = 0.0;
+    m_b.brunt_b[2] = 42.0;
+    let _ = do_brunt_b(&mut m_b).expect_err("zero chiT_face gives Inf/NaN B");
+    assert!(!m_b.brunt_b[2].is_finite());
+
+    // 3. `eval_surf_bc` under `irradiated_grey` with `solver_iter > 0` uses
+    //    `opacity_start_surf` instead of rejecting `opacity[0] <= 0.0`
+    //    (`star/private/atm_support.f90:769-773`).
+    let mut m_irr = model.clone();
+    m_irr.controls.atm_option = AtmOption::IrradiatedGrey;
+    m_irr.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+    m_irr.controls.atm_irradiated_t_eq = 1000.0;
+    m_irr.controls.atm_irradiated_kap_v = 4.0e-3;
+    m_irr.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
+    m_irr.controls.atm_irradiated_p_surf = 1.0e6;
+    m_irr.aux.solver_iter = 1;
+    m_irr.aux.opacity_start_surf = 0.5;
+    m_irr.opacity[0] = 0.0;
+    eval_surf_bc(&mut m_irr).expect(
+        "solver_iter > 0 reads opacity_start_surf even if opacity[0] == 0",
+    );
+    assert!(m_irr.surf_pt.ln_t.is_finite());
+
+    // 4. `try_do1_temperature_eqn` under `use_dPrad_dm_form` writes
+    //    `sys.equ[k * nvar + i_equ_l]` before fatal abort (`star/private/hydro_temperature.f90:131-138`).
+    let mut m_t = model;
+    m_t.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    m_t.controls.stop_for_bad_nums = true;
+    m_t.save_start_values().expect("save_start_values");
+    m_t.lum[1] = f64::NAN;
+    let nvar = m_t.layout.nvar_hydro;
+    let mut sys = HenyeySystem::new(m_t.nz, nvar, vec![1.0; m_t.nz * nvar]);
+    let err_t = try_do1_temperature_eqn(&m_t, 1, &mut sys)
+        .expect_err("NaN residual aborts fatally");
+    assert!(!err_t.is_retriable());
+    assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
 }

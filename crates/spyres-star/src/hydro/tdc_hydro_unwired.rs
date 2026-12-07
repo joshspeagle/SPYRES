@@ -3,7 +3,7 @@
 //! and two-zone TDC pulsation remeshing (`star/private/tdc_hydro_support.f90:37-499`)
 //! corresponding to MESA `26.4.1`.
 
-use spyres_autodiff::AutoDiffRealStarOrder1;
+use spyres_autodiff::{f_max_mesa, AutoDiffRealStarOrder1};
 use spyres_const::{FOUR_THIRDS_PI, LN10, PI4};
 use spyres_eos::{eos_dt_get_t, I_ETA, I_LN_FREE_E, WHICH_OTHER_LOG_PTOT};
 use spyres_interp1d::interpolate_vector_pm;
@@ -847,7 +847,8 @@ pub fn remesh_for_tdc_pulsations(
     let i_lum = next.layout.i_lum;
     let i_lnt = next.layout.i_lnt;
     let i_v = next.layout.i_v;
-    let ln_r_center = spyres_math::log(next.r_center.max(1.0));
+    // `tdc_hydro_support.o`: `maxsd 0x48(%rbx), %xmm0` with `dst = 1.0`.
+    let ln_r_center = spyres_math::log(f_max_mesa(1.0, next.r_center));
     let l_center = next.l_center;
     let v_center = next.v_center;
 

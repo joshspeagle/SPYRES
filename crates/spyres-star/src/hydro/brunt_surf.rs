@@ -122,6 +122,9 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
             b_k -= chi_rho_f * delta_ln_mbar / delta_lnp / chi_t_f;
         }
 
+        // `star/private/brunt.f90:306, 311, 314-331`: store `brunt_B(k)`
+        // before testing `is_bad_num(brunt_B(k))`.
+        model.brunt_b[k] = b_k;
         if spyres_utils::is_bad(b_k) {
             if model.controls.stop_for_bad_nums {
                 return Err(crate::solver::support::fatal_bad_num_error(
@@ -133,7 +136,6 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
                 "bad num for brunt_B at face {k}: {b_k}"
             )));
         }
-        model.brunt_b[k] = b_k;
     }
 
     // `brunt.f90:75-81`: save unsmoothed values only after `do_brunt_B_MHM_form`
@@ -215,11 +217,15 @@ pub fn do_brunt_n2(model: &mut StarModel) -> Result<(), StarError> {
         }
         let f = spyres_math::pow2(model.grav[k]) * face_fac[k];
         if !f.is_finite() || !model.brunt_b[k].is_finite() {
-            return Err(StarError::MicrophysicsError(format!(
-                "do_brunt_N2: bad f = {f:e} or brunt_B = {:e} at face {} (star/private/brunt.f90:150-157)",
-                model.brunt_b[k],
-                k + 1
-            )));
+            // `star/private/brunt.f90:161-168`: unconditional `mesa_error`.
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "do_brunt_N2",
+                format_args!(
+                    "bad f = {f:e} or brunt_B = {:e} at face {} (star/private/brunt.f90:161-168)",
+                    model.brunt_b[k],
+                    k + 1
+                ),
+            ));
         }
         model.brunt_n2[k] = f * (model.brunt_b[k] - gradt_sub_grada);
         model.aux.brunt_n2_composition_term[k] = f * model.brunt_b[k];
@@ -667,10 +673,10 @@ pub(crate) fn atm_eos_proc(
 ) -> Result<AtmEosCallbackResult, AtmError> {
     let t = spyres_math::exp(ln_t);
     let p = spyres_math::exp(ln_p);
-    // `Prad = radiation_pressure(T)` (`star/private/atm_support.f90:1208`,
-    // `eos/public/eos_lib.f90:91`: `crad*T*T*T*T/3d0`).
+    // `Prad = radiation_pressure(T)` (`star/private/atm_support.f90:1208-1209`,
+    // `atm_support.o`: `maxsd .LC34(%rip), %xmm1` with `src = 1e-99`).
     let prad = CRAD * t * t * t * t / 3.0;
-    let pgas = (p - prad).max(1.0e-99);
+    let pgas = spyres_autodiff::f_max_mesa(p - prad, 1.0e-99);
     // `star/private/atm_support.f90:1211-1219`: unclamped ideal density
     // guess passed directly to `log10(rho)` (`#857`).
     let rho_guess = crate::rsp::eos_inv::eval1_gamma_pt_get_rho(chem, p, t);
@@ -872,19 +878,13 @@ fn eval_irradiated_surf(model: &mut StarModel) -> Result<SurfPt, StarError> {
     let r_surf = model.r[0];
     let m_surf = model.m[0];
     let cgrav = model.cgrav[0];
-    let k0 = model.opacity[0];
-    if !k0.is_finite() || k0 <= 0.0 {
-        return Err(StarError::MicrophysicsError(format!(
-            "eval_irradiated_surf requires finite surface opacity > 0, got {k0}"
-        )));
-    }
 
     // `if (s% solver_iter > 0) kap_for_atm = s% opacity_start(1)`
     // (`star/private/atm_support.f90:769-773`).
     let kap_for_atm = if model.aux.solver_iter > 0 {
         opacity_start_1(model)?
     } else {
-        k0
+        model.opacity[0]
     };
 
     let irr_out = match c.atm_irradiated_opacity {

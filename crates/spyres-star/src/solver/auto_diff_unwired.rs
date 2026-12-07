@@ -295,7 +295,8 @@ fn wrap_eos_pair(
 
 #[inline]
 fn w_cell(model: &StarModel, k: usize) -> f64 {
-    model.aux.rsp.et_rsp[k].max(0.0).sqrt()
+    let et = model.aux.rsp.et_rsp[k];
+    (if et < 0.0 { 0.0 } else { et }).sqrt()
 }
 
 /// Wraps $T_{k-1}$ wrt $\ln T_{k-1}$
@@ -985,8 +986,9 @@ pub fn wrap_lnr_p1(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
     if k + 1 < model.nz {
         wrap_single(model.ln_r[k + 1], I33_LNR_P1, 1.0)
     } else {
+        // `auto_diff_support.o`: `maxsd .LC0(%rip), %xmm0` (`dst = r_center`).
         AutoDiffRealStarOrder1::constant(spyres_math::log(
-            model.r_center.max(1.0),
+            spyres_autodiff::f_max_mesa(model.r_center, 1.0),
         ))
     }
 }
@@ -1490,6 +1492,9 @@ mod tests {
         assert_eq!(wrap_lnr_m1(&model, k).d1[I33_LNR_M1], 1.0);
         assert_eq!(wrap_lnr_00(&model, k).d1[I33_LNR_00], 1.0);
         assert_eq!(wrap_lnr_p1(&model, 2).d1[I33_LNR_P1], 0.0);
+        model.r_center = f64::NAN;
+        assert_eq!(wrap_lnr_p1(&model, 2).val, 0.0);
+        model.r_center = 1.0e8;
         assert_eq!(wrap_dxh_lnr(&model, k).val, model.aux.dxh_lnr[k]);
 
         model.controls.u_flag = false;

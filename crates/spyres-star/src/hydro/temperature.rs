@@ -248,6 +248,9 @@ fn try_do1_alt_dlnt_dm_eqn(
     }
 
     let resid = (d_p_rad_expected - d_p_rad_actual) / scale;
+    // Write `s% equ(i_equL, k) = resid%val` before the `stop_for_bad_nums`
+    // abort check (`star/private/hydro_temperature.f90:131-138`).
+    sys.equ[k * sys.nvar + model.layout.i_equ_l] = resid.val;
     if is_bad(resid.val) && model.controls.stop_for_bad_nums {
         return Err(crate::solver::support::fatal_bad_num_error(
             "do1_alt_dlnT_dm_eqn",
