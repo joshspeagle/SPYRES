@@ -326,6 +326,12 @@ pub(crate) fn failed_sample_result(
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
 ///
+/// This does not start an ADIPLS run: the `save`d ADIPLS state of `case_dir`
+/// is whatever earlier tracks left, as for the later tracks of one upstream
+/// process. A caller that wants a fresh process calls
+/// `AsteroAdipls::begin_run(case_dir)` first, as
+/// `run_star_astero_with_case_hooks` does.
+///
 /// # Errors
 /// Returns [`StarError`] when a named search parameter has no hook, the hook
 /// fails, or the track fails.
@@ -550,6 +556,12 @@ pub fn run_star_astero_with_case_hooks(
     inlist_opts: InlistLoadOptions,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
+    // One astero run is one upstream process: the `save`d state of ADIPLS
+    // starts fresh (`astero_run_support.f90:117-124`) and is shared by every
+    // track of this search.
+    if ctrl.oscillation_code.trim().eq_ignore_ascii_case("adipls") {
+        crate::pulse::adipls_support::AsteroAdipls::begin_run(case_dir);
+    }
     let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
         entry_inlist,

@@ -6,7 +6,7 @@ path = "crates/spyres-adipls/tests/adipls/captures_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 Package A0 ADIPLS captures archive (SPYRES_ADIPLS_CAPTURES; 0-ULP when present, #171)"
+provenance = "MESA 26.4.1 Package A0 ADIPLS captures archive (SPYRES_ADIPLS_CAPTURES, bundle mesa_adipls_captures; derives the ADIPLS controls of 2,165 calls and checks them against MESA at 0 ULP, and decodes the 27,361 modes MESA wrote through spcout_adi; no mode is computed there, the computed-mode check is the modes_parity replay; fails when missing under SPYRES_REQUIRE_ZERO_SKIPS; the FGONG rebuild of the stored models is tracked in #171)"
 
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/ci_a1.rs"
@@ -31,6 +31,53 @@ path = "crates/spyres-adipls/tests/adipls/core_171.rs"
 language = "rust"
 module = "adipls"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/state_carry_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS values carried between adipls calls (icow, ibotbc, ivarf, itsord, iturpr), two- to four-call sequences from libadipls.a in one process (benchmarks/fortran_mesa/adipls_oracles/data/state_carry/, #1504); row N (nfmode) is MESA data checked against the explicit unported sigout error (#171), not replayed, so it carries no oracle credit"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_V.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
 
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/fitting_point_oracle.rs"
@@ -71,6 +118,14 @@ routines = [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
 ]
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
 language = "rust"
@@ -97,7 +152,7 @@ path = "crates/spyres-adipls/tests/adipls/modes_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv (MESA 26.4.1 Package A2b, #171)"
+provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv with the stored models in data/tap_inputs/ (MESA 26.4.1 Package A2b, #171, #1508); the 2,165-call replay reads the mesa_adipls_captures bundle and fails when it is missing under SPYRES_REQUIRE_ZERO_SKIPS"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"
@@ -144,7 +199,7 @@ path = "crates/spyres-adipls/tests/adipls/taps_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 Package A0 ADIPLS boundary tap vectors (SPYRES_ADIPLS_CAPTURES; #171)"
+provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv, MESA 26.4.1 Package A0 ADIPLS boundary tap vectors, with the stored models in data/tap_inputs/ (#171, #1508)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"

@@ -273,6 +273,55 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-eos/tests/eos/parity_1505_oracles.rs"
+language = "rust"
+module = "eos"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv (MESA 26.4.1 libeos.a #1505 hex oracles)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/eos_parity_1505_oracles.toml"
+precision = "exact"
+routines = [
+  "eos/other/other_eos.f90::null_other_eos_component",
+  "eos/other/other_eos.f90::null_other_eos_frac",
+  "eos/other/other_eos.f90::null_other_eos_results",
+  "eos/private/eos_blend.f90::is_contained",
+  "eos/private/eos_blend.f90::min_distance_from_point_to_line_segment",
+  "eos/private/eos_blend.f90::min_distance_to_polygon",
+  "eos/private/eos_blend.f90::quadrant",
+  "eos/private/eos_blend.f90::winding_number",
+  "eos/private/eosdt_support.f90::Do_Blend",
+  "eos/private/eosdt_support.f90::Do_EoS_Interpolations",
+  "eos/private/helm_polynomials.f90::dddpsi0",
+  "eos/private/helm_polynomials.f90::dddpsi1",
+  "eos/private/helm_polynomials.f90::dddpsi2",
+  "eos/private/helm_polynomials.f90::ddpsi0",
+  "eos/private/helm_polynomials.f90::ddpsi1",
+  "eos/private/helm_polynomials.f90::ddpsi2",
+  "eos/private/helm_polynomials.f90::dpsi0",
+  "eos/private/helm_polynomials.f90::dpsi1",
+  "eos/private/helm_polynomials.f90::dpsi2",
+  "eos/private/helm_polynomials.f90::h3",
+  "eos/private/helm_polynomials.f90::h5",
+  "eos/private/helm_polynomials.f90::psi0",
+  "eos/private/helm_polynomials.f90::psi1",
+  "eos/private/helm_polynomials.f90::psi2",
+  "eos/private/helm_polynomials.f90::xdddpsi0",
+  "eos/private/helm_polynomials.f90::xdddpsi1",
+  "eos/private/helm_polynomials.f90::xddpsi0",
+  "eos/private/helm_polynomials.f90::xddpsi1",
+  "eos/private/helm_polynomials.f90::xdpsi0",
+  "eos/private/helm_polynomials.f90::xdpsi1",
+  "eos/private/helm_polynomials.f90::xpsi0",
+  "eos/private/helm_polynomials.f90::xpsi1",
+  "eos/private/skye_coulomb_liquid.f90::classical_ocp_liquid_free_energy",
+  "eos/private/skye_coulomb_liquid.f90::liquid_mixing_rule_correction",
+  "eos/private/skye_coulomb_liquid.f90::quantum_ocp_liquid_free_energy_correction",
+]
+
+[[tests]]
 path = "crates/spyres-eos/tests/eos/pc_core.rs"
 language = "rust"
 module = "eos"
