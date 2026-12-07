@@ -169,9 +169,7 @@ pub fn format_rsp_map_header(col_names: &[String]) -> String {
 /// (`add_to_map` in `star/private/rsp.f90:538-556`).
 ///
 /// # Errors
-/// [`StarError::InvalidInput`] when a `kap_frac_*` column reads fractions
-/// `get_kap` left unset (`#907`, [`crate::micro::op_mono::check_kap_frac_column`]) or
-/// [`StepReportContext::compute_checked`] rejects an unmeasured `RSP`
+/// [`StarError::InvalidInput`] when [`StepReportContext::compute_checked`] rejects an unmeasured `RSP`
 /// `burn_zone_mass` read (`#991`).
 pub fn format_rsp_map_rows(
     model: &StarModel,
@@ -215,9 +213,6 @@ pub fn format_rsp_map_rows(
             for (col, &slot) in cols.iter().zip(&nuclide_slots) {
                 let v = match col {
                     RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name)) => {
-                        crate::micro::op_mono::check_kap_frac_column(
-                            name, model, kk,
-                        )?;
                         match eval_profile_scalar(
                             name, model, &ctx, &prefixes, kk,
                         ) {

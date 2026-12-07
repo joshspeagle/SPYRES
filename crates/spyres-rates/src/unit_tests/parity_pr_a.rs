@@ -15,7 +15,7 @@ use crate::coulomb::{
 };
 use crate::loader::{EcaptureTables, RatesCatalog, SuzukiTable, WeakTable};
 use crate::ratelib::eval_analytic_rate;
-use crate::raw_rates::eval_reaction_raw;
+use crate::raw_rates::{eval_reaclib_handle, eval_reaction_raw};
 use crate::screen::{screen5_init_az_info, screen_extended, screen_pair};
 use crate::screen_chugunov::screen_chugunov;
 use crate::tfactors::{
@@ -788,6 +788,7 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     let tf = TFactors::from_log_t(9.0, temp);
     let empty_overrides: HashMap<String, Arc<RateTable1D>> = HashMap::new();
     let mut table_op_count = 0usize;
+    let mut absent_from_reaclib = 0usize;
 
     for (idx, rxn) in cat.reactions.iter().enumerate() {
         assert_eq!(rxn.id, idx + 1);
@@ -815,7 +816,9 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
                 .eval_rate_table(rxn.id, temp)
                 .expect("op_code 1 rate_table present");
             assert_eq!(rt.to_bits(), val.to_bits());
-            let err = eval_reaction_raw_with_table_policy(
+            // Absent from REACLIB: `do_jina_reaclib` leaves the local
+            // `lambda` unset and `-finit-real=snan` makes it 7FF4... (#1491).
+            let unset = eval_reaction_raw_with_table_policy(
                 cat,
                 rxn,
                 temp,
@@ -824,12 +827,30 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
                 &empty_overrides,
                 None,
             )
-            .expect_err("omitted default rate table falls through to REACLIB");
-            let msg = err.to_string();
-            assert!(msg.contains("#169") && msg.contains("#896"));
+            .expect("omitted default rate table falls through to REACLIB");
+            // Exact bits on whichever path the reaction reaches: REACLIB's
+            // own value where it has the reaction, 7FF4... where it has not.
+            match eval_reaclib_handle(&rxn.name, tf.t9, false) {
+                Ok((f, _, _, _)) => {
+                    assert_eq!(unset.to_bits(), f.to_bits(), "{}", rxn.name);
+                }
+                Err(_) => {
+                    absent_from_reaclib += 1;
+                    assert_eq!(
+                        unset.to_bits(),
+                        0x7FF4_0000_0000_0000,
+                        "{}",
+                        rxn.name
+                    );
+                }
+            }
         }
     }
     assert_eq!(table_op_count, 11);
+    assert!(
+        absent_from_reaclib > 0,
+        "no default-table reaction is absent from REACLIB"
+    );
 
     let rxn_by_name = |name: &str| {
         let ir = cat

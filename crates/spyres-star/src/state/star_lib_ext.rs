@@ -299,9 +299,6 @@ pub fn get_data_for_profile_columns(
                 let mut col = Vec::with_capacity(nz);
                 let mut col_is_int = false;
                 for k in 0..nz {
-                    crate::micro::op_mono::check_kap_frac_column(
-                        name, model, k,
-                    )?;
                     match eval_profile_scalar(name, model, &ctx, &prefixes, k) {
                         MesaCellValue::Int(v) => {
                             if k == 0 {

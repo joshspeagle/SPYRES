@@ -113,6 +113,9 @@ pub(crate) fn set_mlt_vars_range(
     let solver_iter = model.aux.solver_iter;
     for k in k_lo..=k_hi {
         let make_sticky = do1_mlt_2(model, k, None, None)?;
+        if make_sticky && solver_iter > 3 {
+            check_fixed_gradr_defined(model, "turb_info.f90:57")?;
+        }
         if make_sticky && solver_iter > 3 && !model.aux.fixed_gradr_sticky[k] {
             model.aux.fixed_gradr_sticky[k] =
                 model.aux.mixing.mlt_mixing_type[k] == MixingType::NoMixing;
@@ -231,6 +234,32 @@ pub(crate) fn eval_gradr_factor_ad(
     } else {
         StarAdOrder1::constant(base_gradr_fac)
     }
+}
+
+/// `s% fixed_gradr_for_rest_of_solver_iters(k)` is a logical array that
+/// `star/private/alloc.f90:1036` allocates without a value
+/// (`do1D_logical`, `:2269-2270`, fills it only under `zero_when_allocate`).
+/// The only store that defines it before `turb_info.f90:57,220` read it is
+/// `hydro_vars.f90:568-570`, which runs only when
+/// `make_gradr_sticky_in_solver_iters` is set. With sticky mode reached
+/// through `min_logT_for_make_gradr_sticky_in_solver_iters` alone, upstream
+/// reads an element nothing has set. A logical is not initialised by
+/// `-finit-real=snan`, so there is no defined value to reproduce: an
+/// explicit error at the consuming read (`#1516`, `#1491`).
+fn check_fixed_gradr_defined(
+    model: &StarModel,
+    site: &str,
+) -> Result<(), StarError> {
+    if model.controls.mix_wind.make_gradr_sticky_in_solver_iters {
+        return Ok(());
+    }
+    Err(StarError::InvalidInput(format!(
+        "star/private/{site} reads fixed_gradr_for_rest_of_solver_iters, \
+         which hydro_vars.f90:568-570 clears only when \
+         make_gradr_sticky_in_solver_iters is true; sticky mode here comes \
+         from min_logT_for_make_gradr_sticky_in_solver_iters alone, so \
+         upstream reads an unset logical (#1516, #1491)"
+    )))
 }
 
 /// Evaluates MLT/TDC/semiconvective/thermohaline quantities at a single face `k`
@@ -510,14 +539,10 @@ pub fn do1_mlt_2(
             >= mw.min_logt_for_make_gradr_sticky_in_solver_iters;
     }
     // `star/private/turb_info.f90:220`: no solver-iteration test here.
-    if make_gradr_sticky
-        && model
-            .aux
-            .fixed_gradr_sticky
-            .get(k)
-            .copied()
-            .unwrap_or(false)
-    {
+    if make_gradr_sticky {
+        check_fixed_gradr_defined(model, "turb_info.f90:220")?;
+    }
+    if make_gradr_sticky && model.aux.fixed_gradr_sticky[k] {
         set_no_mixing_face(
             model,
             k,

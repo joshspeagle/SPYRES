@@ -464,8 +464,7 @@ pub fn do_get_num_standard_profile_columns(
 ///
 /// # Errors
 /// Returns [`StarError`] if `model.nz == 0`, [`StepReportContext::compute_checked`]
-/// rejects the model state, or a `kap_frac_*` column encounters an uninitialized
-/// cell (`#907`).
+/// rejects the model state.
 pub fn do_get_data_for_profile_columns(
     model: &StarModel,
     specs: &[ProfileColumnSpec],
@@ -747,7 +746,6 @@ pub(crate) fn eval_profile_spec_cell(
 ) -> Result<(), StarError> {
     match sp {
         ProfileColumnSpec::Scalar(name) => {
-            crate::micro::op_mono::check_kap_frac_column(name, model, k)?;
             emit(eval_profile_scalar_with_extras(
                 name, model, ctx, prefixes, k, extras,
             ));
@@ -821,8 +819,7 @@ pub(crate) fn eval_profile_spec_cell(
 ///
 /// # Errors
 /// Returns [`StarError`] if `model.nz == 0`, [`StepReportContext::compute_checked`]
-/// rejects the model state, or a `kap_frac_*` column encounters an uninitialized
-/// cell (`#907`).
+/// rejects the model state.
 #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
 pub fn do_get_data_for_profile_columns_with_extras(
     model: &StarModel,

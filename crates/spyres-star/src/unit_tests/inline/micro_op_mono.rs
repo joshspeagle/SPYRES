@@ -156,32 +156,13 @@ fn mombarg_outside_3p5_to_8_is_an_explicit_error() {
     );
 }
 
-/// `kap_fracs` that `get_kap` left unset at beta = 1 make any
-/// `kap_frac_*` output column an explicit error (#907); other columns and
-/// cells with set fractions are unaffected.
+/// `kap_fracs` that `get_kap` leaves unset at beta = 1 are the unset local,
+/// `7FF4000000000000` (#907, #1491).
 #[test]
-fn unset_kap_fracs_error_only_where_an_output_column_reads_them() {
-    let mut model = StarModel::new(
-        3,
-        vec![1],
-        crate::StarJobControls::default(),
-        crate::StarControls::default(),
-    );
-    model.aux.kap_frac[0] = [0.0, 1.0, 0.0, 0.0];
-    model.aux.kap_frac[1] = kap_fracs_unset();
-    for name in KAP_FRAC_COLUMNS {
-        check_kap_frac_column(name, &model, 0).unwrap();
-        let err = check_kap_frac_column(name, &model, 1)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("#907"), "{err}");
-        assert!(err.contains(name), "{err}");
-    }
-    check_kap_frac_column("opacity", &model, 1).unwrap();
-    check_kap_frac_column("logT", &model, 1).unwrap();
-    // A NaN that is not the marker is not taken for it.
-    assert!(!is_kap_frac_unset(f64::NAN));
-    assert!(kap_fracs_unset().iter().all(|&x| is_kap_frac_unset(x)));
+fn unset_kap_fracs_are_the_snan_local() {
+    assert!(kap_fracs_unset()
+        .iter()
+        .all(|x| x.to_bits() == 0x7FF4_0000_0000_0000));
 }
 
 #[test]

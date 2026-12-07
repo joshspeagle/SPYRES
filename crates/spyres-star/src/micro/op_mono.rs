@@ -22,16 +22,15 @@
 //!
 //! - `kap_op` when $\log T \le 3.5$ or $\ge 8$ with a positive fraction
 //!   (`star/private/kap_support.f90:414`, read at `:451-466`): `#904`;
-//! - `kap_op` after `call_compute_kappa_mombarg` returns an `ierr` without
-//!   setting it (`kap_lib.f90:818-826, 843`, read at `star/private/kap_support.f90:458`):
-//!   `#906`;
+//! - (`kap_op` after `call_compute_kappa_mombarg` returns an `ierr` without
+//!   setting it, `#906`, is no longer an error: the unset local is
+//!   `7FF4000000000000` and `get_kap` retries, `#1491`);
 //! - cell `k > 3000` in the per-cell cache (`kap_lib.f90:36-39, 807-830`):
 //!   `#905`; no `ii_min`/`jj_min` branch (`op_eval_mombarg.f90:713-731,
 //!   1009-1026`): `#903` (both raised in `spyres_kap`);
 //! - `kap_fracs` when the fraction is 1 (`star/private/kap_support.f90:451-456`,
-//!   `micro.f90:569, 605-608`): stored as [`KAP_FRAC_UNSET_BITS`], and any
-//!   output column that reads them errors ([`check_kap_frac_column`],
-//!   `#907`).
+//!   `micro.f90:569, 605-608`): the unset local, `7FF4000000000000`, is
+//!   copied to `s% kap_frac_*` (`#907`, `#1491`).
 //!
 //! Ported for `op_mono_method = 'hu'` (package P3): the OP4STARS load of
 //! `prepare_kap` (`star/private/micro.f90:104-109`,
@@ -71,6 +70,7 @@ use spyres_kap::op_mono::{
 };
 use spyres_kap::KapConfig;
 use spyres_utils::is_bad;
+use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 
 use crate::controls::op_mono::{
     OpMonoControls, OpMonoMethod, ENV_OP_MONO_DATA_CACHE_FILENAME,
@@ -392,9 +392,10 @@ pub enum OpMonoKap {
 ///   (not ported), and wherever upstream reads values it never set
 ///   (`#169`): `kap_op` when $\log T \le 3.5$ or $\ge 8$ with
 ///   $\beta > 0$ (`:414`, `#904`), and `kap_op` after
-///   `call_compute_kappa_mombarg` returns an `ierr` without setting it
-///   (`:458`, `#906`); also cell `k > 3000` (`#905`) and an unset
-///   `ii_min`/`jj_min` (`#903`).
+///   cell `k > 3000` (`#905`) and an unset `ii_min`/`jj_min` (`#903`).
+///   When `logT` is outside `3.5 < logT < 8` the `kap_op` read is
+///   preceded by `if (ierr /= 0)` on the integer `ierr`, which
+///   `get_kap` never sets on that path (`:447`, `#904`).
 /// - [`StarError::MicrophysicsError`] where upstream returns `ierr = 1`
 ///   for a bad or non-positive `kap_op` (`:458-466`), which leads to a retry.
 pub fn get_kap_op_mono(
@@ -439,17 +440,36 @@ pub fn get_kap_op_mono(
                      Mombarg master grid was loaded (#169, #910)"
                 ))
             })?;
-            let res = mombarg_state()
-                .call_compute_kappa_mombarg(
-                    &grid,
-                    kap_cfg,
-                    k,
-                    &fk,
-                    log_t,
-                    cell.log_rho,
-                    cell.zbar,
-                )
-                .map_err(|e| mombarg_error(k, &e))?;
+            let res = match mombarg_state().call_compute_kappa_mombarg(
+                &grid,
+                kap_cfg,
+                k,
+                &fk,
+                log_t,
+                cell.log_rho,
+                cell.zbar,
+            ) {
+                Ok(r) => r,
+                // `:440, 447-461`: the call failed with `ierr /= 0` and did
+                // not set `kap_op` or its partials, locals that
+                // `-finit-real=snan` leaves `7FF4000000000000` (#906,
+                // #1491). `ierr /= 0` zeroes `beta`, then `is_bad(kap_op)`
+                // gives `ierr = 1`: a retry.
+                Err(OpMonoError::Ierr(ierr, _)) => {
+                    let unset = f64::from_bits(UNSET_LOCAL_REAL_64);
+                    return op_mono_tail(
+                        k,
+                        log_t,
+                        cell.log_rho,
+                        beta,
+                        ierr,
+                        unset,
+                        unset,
+                        unset,
+                    );
+                }
+                Err(e) => return Err(mombarg_error(k, &e)),
+            };
             op_mono_tail(
                 k,
                 log_t,
@@ -485,8 +505,7 @@ pub fn get_kap_op_mono(
 ///   `#169` for the `'hu'` path (`#286`, deferred `#918`).
 ///   `star/radiative_levitation` reaches it 51 times in MESA's run.
 ///   The `'mombarg'` failures (`#906`) go through the same upstream block
-///   (`:447-461`); `#286` covers `'hu'` only, so they still return
-///   the explicit error.
+///   (`:447-461`) and now return the same retry (`#1491`).
 fn get_kap_op_mono_hu(
     c: &OpMonoControls,
     kap_cfg: &KapConfig,
@@ -650,82 +669,21 @@ pub fn blend_op_mono(
     (spyres_math::exp(lnkap.val), lnkap.d1val1, lnkap.d1val2)
 }
 
-/// A Mombarg failure as `get_kap` meets it.
+/// A Mombarg failure other than `ierr /= 0` as `get_kap` meets it; the
+/// kap-level message names its issue (#903, #905) or #286.
 fn mombarg_error(k: usize, e: &OpMonoError) -> StarError {
-    match e {
-        // #169, #906: `kap_op` is unset when `is_bad(kap_op)` reads
-        // it (star/private/kap_support.f90:458).
-        OpMonoError::Ierr(ierr, msg) => StarError::InvalidInput(format!(
-            "get_kap at cell {k}: call_compute_kappa_mombarg returned ierr = \
-             {ierr} without setting kap ({msg}); get_kap then reads kap_op \
-             unset (star/private/kap_support.f90:446-466, #169, \
-             #906)"
-        )),
-        // The kap-level message names its issue (#903, #905) or #286.
-        other => {
-            StarError::InvalidInput(format!("get_kap at cell {k}: {other}"))
-        }
-    }
+    StarError::InvalidInput(format!("get_kap at cell {k}: {e}"))
 }
 
-/// Bit pattern SPYRES stores in a cell's `kap_fracs` when `get_kap` leaves
-/// them unset because the OP mono fraction is 1
-/// (`star/private/kap_support.f90:451-456`; the local `kap_fracs` of
-/// `do_kap_for_cell`, `micro.f90:569`, is then copied to `s% kap_frac_*` at
-/// `:605-608`). A quiet NaN whose payload names `#907`, so no computed value
-/// can be mistaken for it; reading it for output is an explicit error
-/// ([`check_kap_frac_column`]).
-pub const KAP_FRAC_UNSET_BITS: u64 = 0x7FF8_0000_0000_0907;
-
-/// The `kap_fracs` of a cell that `get_kap` left unset (`#907`).
+/// The `kap_fracs` of a cell for which `get_kap` returns before setting
+/// them, because the OP mono fraction is 1
+/// (`star/private/kap_support.f90:451-456`). They are the local
+/// `kap_fracs` of `do_kap_for_cell` (`micro.f90:569`), which
+/// `-finit-real=snan` leaves `7FF4000000000000`, and `:605-608` copies
+/// them to `s% kap_frac_*` (`#907`, `#1491`).
 #[must_use]
 pub const fn kap_fracs_unset() -> [f64; 4] {
-    [f64::from_bits(KAP_FRAC_UNSET_BITS); 4]
-}
-
-/// Whether `x` is the unset marker [`KAP_FRAC_UNSET_BITS`].
-#[must_use]
-pub const fn is_kap_frac_unset(x: f64) -> bool {
-    x.to_bits() == KAP_FRAC_UNSET_BITS
-}
-
-/// The output columns that read `kap_fracs`
-/// (`star/private/profile_getval.f90:846-853`).
-const KAP_FRAC_COLUMNS: [&str; 4] = [
-    "kap_frac_lowT",
-    "kap_frac_highT",
-    "kap_frac_Type2",
-    "kap_frac_Compton",
-];
-
-/// Check that output column `name` at 0-based cell `k` does not read
-/// `kap_fracs` that `get_kap` left unset.
-///
-/// # Errors
-/// [`StarError::InvalidInput`] when `name` is a `kap_frac_*` column and the
-/// cell's fractions are unset: upstream writes whatever the unset local
-/// held (`#169`, `#907`).
-pub fn check_kap_frac_column(
-    name: &str,
-    model: &StarModel,
-    k: usize,
-) -> Result<(), StarError> {
-    let Some(i) = KAP_FRAC_COLUMNS.iter().position(|&c| c == name) else {
-        return Ok(());
-    };
-    match model.aux.kap_frac.get(k) {
-        Some(f) if is_kap_frac_unset(f[i]) => {
-            // #169, #907.
-            Err(StarError::InvalidInput(format!(
-                "output column {name} at cell {} reads kap_fracs, which \
-                 get_kap leaves unset where the OP mono fraction is 1 \
-                 (star/private/kap_support.f90:451-456, micro.f90:569, \
-                 605-608; #169, #907)",
-                k + 1
-            )))
-        }
-        _ => Ok(()),
-    }
+    [f64::from_bits(UNSET_LOCAL_REAL_64); 4]
 }
 
 /// `(name, W)` of each species of `chem_id`, from the nuclide catalog.

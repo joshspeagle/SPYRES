@@ -1013,3 +1013,24 @@ fn test_m4_b3_vars_tdc_eq_scale_and_scale_height_nan_parity() {
     super::set_scale_height(&mut m_hp);
     assert_eq!(m_hp.scale_height[0], 1.0e11);
 }
+
+/// Sticky mode reached without `make_gradr_sticky_in_solver_iters` reads a
+/// logical array nothing has set (`turb_info.f90:57,220`,
+/// `hydro_vars.f90:568-570`); that is an explicit error, and the option
+/// being set is not (#169, #1491).
+#[test]
+fn fixed_gradr_read_without_the_clearing_option_is_an_explicit_error() {
+    let mut m = StarModel::new(
+        3,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = false;
+    let err = check_fixed_gradr_defined(&m, "turb_info.f90:220")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("turb_info.f90:220") && err.contains("#1491"));
+    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    check_fixed_gradr_defined(&m, "turb_info.f90:220").unwrap();
+}
