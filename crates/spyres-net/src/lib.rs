@@ -68,6 +68,7 @@ pub mod screen_combo;
 pub mod types;
 #[cfg(test)]
 mod unit_tests;
+pub mod unwired_api;
 pub mod weak_eval;
 pub mod work_state;
 

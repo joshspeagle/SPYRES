@@ -215,10 +215,11 @@ module = "ionization"
 upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
 status = "partial"
-spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
+spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs", "crates/spyres-ionization/src/unwired_api.rs"]
 routine_map_partial = ["ionization_init"]
-notes = "2/5 full Strict-mode 0-ULP oracle parity (eval_ionization, eval_charge_of_Fe56_in_He4; Fast mode default for eval_charge_of_Fe56_in_He4 and #43 Err on OOB #1285 / NaN #1242); 1/5 partial (ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'); 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). Tracked by #1154, #1155, #1277."
+notes = "2/5 full Strict-mode 0-ULP oracle parity (eval_ionization, eval_charge_of_Fe56_in_He4; Fast mode default for eval_charge_of_Fe56_in_He4 and #43 Err on OOB #1285 / NaN #1242); 1/5 partial (ionization_init replaced by OnceLock/explicit loading defaulting built-in tables to suffix '' rather than '_CO_1'); 1/5 N/A stub (create_ion_table_files stop stub in port_status_na/ionization.toml); 1/5 unmapped plotter wrapper (create_table_plot_files -> ion_table_plot::do_create_table_plot_files). Tracked by #1154, #1155, #1277. PR-a added create_table_plot_files forwarding wrapper in unwired_api.rs (0 unmapped)."
 [files.routine_map]
+"create_table_plot_files" = "crates/spyres-ionization/src/unwired_api.rs::create_table_plot_files"
 "eval_charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::eval_charge_of_fe56_in_he4"
 "eval_ionization" = "crates/spyres-ionization/src/ion_table.rs::eval_ionization+IonTableGrid::eval"
 "ionization_init" = "crates/spyres-ionization/src/ion_table_load.rs::IonTableGrid::builtin_checked+IonTableGrid::load_or_verify_cache_in"

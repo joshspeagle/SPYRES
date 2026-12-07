@@ -47,6 +47,7 @@ pub mod ion_table;
 pub mod ion_table_load;
 pub mod potentials_data;
 pub mod typical_charge;
+pub mod unwired_api;
 
 use std::error::Error;
 use std::fmt::{self, Debug, Display};

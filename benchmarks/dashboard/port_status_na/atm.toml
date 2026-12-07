@@ -2,6 +2,411 @@
 # Port-status N/A fragment for 'atm' (merged by merge_registries).
 
 [[na]]
+upstream_path = "atm/preprocessor/src/ckread.f90"
+routine = "ckread"
+parent = ""
+first = 20
+last = 164
+category = "dead_code"
+reason = "Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/ckread.f90"
+routine = "interp"
+parent = "ckread"
+first = 129
+last = 145
+category = "dead_code"
+reason = "Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/ckread.f90"
+routine = "locate"
+parent = "ckread"
+first = 147
+last = 162
+category = "dead_code"
+reason = "Standalone offline Castelli & Kurucz (2003) atmosphere table converter CLI; never called at runtime by libatm or star."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "build_BT_Settl_tables"
+parent = ""
+first = 37
+last = 378
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "write_plots"
+parent = "build_BT_Settl_tables"
+first = 110
+last = 145
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "write_output"
+parent = "build_BT_Settl_tables"
+first = 147
+last = 186
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "read_BT_Settl"
+parent = "build_BT_Settl_tables"
+first = 188
+last = 231
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "read_file"
+parent = "build_BT_Settl_tables"
+first = 233
+last = 361
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "read_vals"
+parent = "build_BT_Settl_tables"
+first = 363
+last = 376
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_BT_Settl.f90"
+routine = "create_BT_Settl"
+parent = ""
+first = 382
+last = 440
+category = "dead_code"
+reason = "Standalone offline BT-Settl model atmosphere grid builder executable; never linked into runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "create_table_atm"
+parent = ""
+first = 27
+last = 298
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "mesa_init"
+parent = "create_table_atm"
+first = 141
+last = 164
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "mesa_shutdown"
+parent = "create_table_atm"
+first = 168
+last = 174
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "set_table_composition"
+parent = "create_table_atm"
+first = 178
+last = 224
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "eos_proc"
+parent = "create_table_atm"
+first = 228
+last = 265
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_table_atm.f90"
+routine = "kap_proc"
+parent = "create_table_atm"
+first = 269
+last = 296
+category = "dead_code"
+reason = "Standalone offline atmosphere boundary-condition table generator executable; never called by runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "build_tau_tables"
+parent = ""
+first = 54
+last = 635
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "fill_and_smooth_CK_corner"
+parent = "build_tau_tables"
+first = 171
+last = 232
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "smooth"
+parent = "build_tau_tables"
+first = 236
+last = 267
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "write_plots"
+parent = "build_tau_tables"
+first = 271
+last = 305
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "write_output"
+parent = "build_tau_tables"
+first = 309
+last = 336
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "read_COND"
+parent = "build_tau_tables"
+first = 340
+last = 345
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "read_phx"
+parent = "build_tau_tables"
+first = 349
+last = 383
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "read_file"
+parent = "build_tau_tables"
+first = 387
+last = 411
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "read_vals"
+parent = "build_tau_tables"
+first = 415
+last = 423
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "read_CK"
+parent = "build_tau_tables"
+first = 427
+last = 468
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "locate"
+parent = "build_tau_tables"
+first = 472
+last = 485
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "eval1_Ttau"
+parent = "build_tau_tables"
+first = 489
+last = 522
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "set_table_composition"
+parent = "build_tau_tables"
+first = 526
+last = 561
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "eos_proc"
+parent = "build_tau_tables"
+first = 565
+last = 602
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "kap_proc"
+parent = "build_tau_tables"
+first = 606
+last = 633
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "mesa_init"
+parent = ""
+first = 639
+last = 657
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "mesa_shutdown"
+parent = ""
+first = 659
+last = 665
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_tau100.f90"
+routine = "create_tau100"
+parent = ""
+first = 669
+last = 712
+category = "dead_code"
+reason = "Standalone offline tau=100 atmosphere BC table builder combining PHOENIX/COND/CK grids; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_wd_tau25.f90"
+routine = "build_wd_tau_25_tables"
+parent = ""
+first = 35
+last = 162
+category = "dead_code"
+reason = "Standalone offline white-dwarf tau=25 atmosphere table builder executable; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/create_wd_tau25.f90"
+routine = "create_wd_tau_25"
+parent = ""
+first = 166
+last = 170
+category = "dead_code"
+reason = "Standalone offline white-dwarf tau=25 atmosphere table builder executable; not part of runtime libatm."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/nextgen.f90"
+routine = "make_nextgen"
+parent = ""
+first = 30
+last = 183
+category = "dead_code"
+reason = "Standalone offline NextGen atmosphere grid extractor executable; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/nextgen.f90"
+routine = "write_logg_header"
+parent = "make_nextgen"
+first = 138
+last = 143
+category = "dead_code"
+reason = "Standalone offline NextGen atmosphere grid extractor executable; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/nextgen.f90"
+routine = "read_nextgen"
+parent = "make_nextgen"
+first = 145
+last = 171
+category = "dead_code"
+reason = "Standalone offline NextGen atmosphere grid extractor executable; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/nextgen.f90"
+routine = "read_vals"
+parent = "make_nextgen"
+first = 173
+last = 181
+category = "dead_code"
+reason = "Standalone offline NextGen atmosphere grid extractor executable; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/nextgen.f90"
+routine = "nextgen"
+parent = ""
+first = 187
+last = 191
+category = "dead_code"
+reason = "Standalone offline NextGen atmosphere grid extractor executable; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/plot.f90"
+routine = "make_plot_files"
+parent = ""
+first = 29
+last = 145
+category = "fortran_io"
+reason = "Standalone offline utility dumping atmosphere BC tables to plot text files."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/plot.f90"
+routine = "plot"
+parent = ""
+first = 149
+last = 153
+category = "fortran_io"
+reason = "Standalone offline utility dumping atmosphere BC tables to plot text files."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/table_merge.f90"
+routine = "table_merge"
+parent = ""
+first = 20
+last = 228
+category = "dead_code"
+reason = "Standalone offline table-merging utility blending Eddington, CK, and PHOENIX Pgas grids; never called at runtime."
+
+[[na]]
+upstream_path = "atm/preprocessor/src/table_merge.f90"
+routine = "transparency"
+parent = "table_merge"
+first = 213
+last = 226
+category = "dead_code"
+reason = "Standalone offline table-merging utility blending Eddington, CK, and PHOENIX Pgas grids; never called at runtime."
+
+[[na]]
 upstream_path = "atm/private/atm_t_tau_varying.f90"
 routine = "eval_solout"
 parent = "eval_data_try"
