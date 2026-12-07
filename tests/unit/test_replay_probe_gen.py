@@ -266,3 +266,27 @@ def test_star_utils_dependency_added_for_new_writer_hosts() -> None:
         assert "circular" in str(err)
     else:
         raise AssertionError("a writer in a star_utils dependency passed")
+
+
+def test_config_emission_is_keyed_by_star_id() -> None:
+    manifest = rp.load_manifest(REPLAY / "probes.toml", {"KAP", "KAP_EC"})
+    for fam in ("KAP", "KAP_EC"):
+        probe = manifest.by_family(fam)
+        sub = rp.render_subroutine(probe, manifest, include_use_common=True)
+        sub_lines = sub.splitlines()
+        assert (
+            "      logical, save :: config_written(16) = .false." in sub_lines
+        )
+        u_idx = sub_lines.index("      if (u /= 0) then")
+        assert (
+            sub_lines[u_idx + 1]
+            == "         if (.not. config_written(s% id)) then"
+        )
+        assert (
+            sub_lines[u_idx + 2] == "            config_written(s% id) = .true."
+        )
+        assert not any(
+            len(ln) > 132
+            for ln in sub_lines
+            if "call fm_kv_" in ln or "config_written" in ln
+        )

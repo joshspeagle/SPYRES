@@ -8,64 +8,109 @@
 #![allow(
     clippy::many_single_char_names,
     clippy::cast_possible_truncation,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::too_many_lines
 )]
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::Cell;
+use std::collections::HashMap;
 
 use spyres_adipls::gensr_derive::derive_faithful;
 use spyres_adipls::gm1ker;
+use spyres_adipls::rotker;
+use spyres_adipls::setups_adi;
 use spyres_adipls::{
     adirhs, delta1, parse_adipls_pruned_in, rhskdbh, rhskdbsph, Cincnt, Csexpc,
     RotDat,
 };
 use spyres_adipls::{
-    aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
-    DerivkCache, LirState, VintkCache, XlmultCache,
+    anldet, intgpt, length, leqdet, leqsd, notwin, notwni, rsnfit, signw_pg,
+    store, strcompr, trnmod, zero, SignwPgState,
+};
+use spyres_adipls::{
+    aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, lir1, vinta,
+    vintk, DerivkCache, LirState, VintkCache, XlmultCache,
 };
 use spyres_adipls::{bckdbh, bckdbsph, sph, uhx};
 use spyres_adipls::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
 };
-use spyres_adipls::{delta2, delta3};
+use spyres_adipls::{delta2, delta3, Delta2State};
+use spyres_adipls::{
+    egenv2, lirt, nrtssl, set_rotation, setssm, Csummm, LirtState, SetssmState,
+};
 use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
 };
-use spyres_adipls::{nrk, nrkm, NrkDims, NrkmBcOut, NrkmDims, NrkmState};
+use spyres_adipls::{
+    nrk, nrke, nrkm, nrkme, nrkme_workspace_len, NrkDims, NrkmBcOut, NrkmDims,
+    NrkmState,
+};
+use spyres_adipls::{rdfrqr, FrqRecord, FrqStream, RdfrqrState};
+use spyres_adipls::{readml, AmdlRecord, AmdlStream, ReadmlArgs, ReadmlState};
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"
 ));
 
+/// One oracle row; reading its values through `Deref` marks it consumed.
+struct Row {
+    bits: Vec<u64>,
+    read: Cell<bool>,
+}
+
+impl std::ops::Deref for Row {
+    type Target = [u64];
+    fn deref(&self) -> &[u64] {
+        self.read.set(true);
+        &self.bits
+    }
+}
+
 /// Oracle records `REC <name> <n> <hex>...` in file order (a name may
-/// repeat), with the names read so far, so a test can assert that every
-/// record the driver emitted was consumed.
+/// repeat). Every row carries a read flag, so the test can assert that
+/// every row the driver emitted was read (RULES section 3).
 struct Rec {
-    map: HashMap<String, Vec<Vec<u64>>>,
-    used: RefCell<HashSet<String>>,
+    map: HashMap<String, Vec<Row>>,
 }
 
 impl std::ops::Index<&str> for Rec {
-    type Output = Vec<Vec<u64>>;
+    type Output = Vec<Row>;
     fn index(&self, name: &str) -> &Self::Output {
-        self.used.borrow_mut().insert(name.to_string());
         &self.map[name]
     }
 }
 
 impl std::ops::Index<&String> for Rec {
-    type Output = Vec<Vec<u64>>;
+    type Output = Vec<Row>;
     fn index(&self, name: &String) -> &Self::Output {
         &self[name.as_str()]
     }
 }
 
+impl Rec {
+    /// `name[row]` of every row never read.
+    fn unread(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (name, rows) in &self.map {
+            for (k, r) in rows.iter().enumerate() {
+                if !r.read.get() {
+                    out.push(format!("{name}[{k}]"));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+}
+
 fn records() -> Rec {
-    let mut map: HashMap<String, Vec<Vec<u64>>> = HashMap::new();
+    let mut map: HashMap<String, Vec<Row>> = HashMap::new();
     for line in ORACLE_HEX.lines().filter(|l| l.starts_with("REC ")) {
         let mut it = line.split_whitespace().skip(1);
         let name = it.next().expect("name").to_string();
@@ -74,16 +119,16 @@ fn records() -> Rec {
             .map(|w| u64::from_str_radix(w, 16).expect("hex bits"))
             .collect();
         assert_eq!(vals.len(), n, "{name}");
-        map.entry(name).or_default().push(vals);
+        map.entry(name).or_default().push(Row {
+            bits: vals,
+            read: Cell::new(false),
+        });
     }
-    Rec {
-        map,
-        used: RefCell::new(HashSet::new()),
-    }
+    Rec { map }
 }
 
 fn bits(rec: &Rec, name: &str) -> Vec<u64> {
-    rec[name][0].clone()
+    rec[name][0].to_vec()
 }
 
 fn fv(rec: &Rec, name: &str) -> Vec<f64> {
@@ -142,11 +187,74 @@ fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
     let yi = fv(rec, "LI_Y");
     let mut st = LirState::default();
     for ic in 0..6 {
-        let z = 0.05_f64 + 0.27_f64 * f64::from(u8::try_from(ic).unwrap());
+        let z = row(rec, "LI_X", ic)[0];
         let mut yo = [0.0_f64; 2];
         let inter = lir(z, &zi, &mut yo, &yi, 2, 2, 8, 1, &mut st);
         same(&format!("lir {ic}"), &yo, &rec["LI_O"][ic]);
         assert_eq!(i64::from(inter), int_of(rec, "LI_I", ic), "lir inter {ic}");
+    }
+
+    // lir1, zero and -0 mesh values, a mesh of three points; the saved `n`
+    // carries on from the rows above
+    let yi = fv(rec, "LR_Y");
+    assert_eq!(rec["LR_C"].len(), 8);
+    for k in 0..8 {
+        let c = row(rec, "LR_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let args = (c[0], c[2] as usize, c[1] as i32);
+        let inter = if k <= 3 || k == 7 {
+            lir1(args.0, &zi, &mut yo, &yi, 2, 2, args.1, args.2, &mut st)
+        } else {
+            lir(args.0, &zi, &mut yo, &yi, 2, 2, args.1, args.2, &mut st)
+        };
+        same(&format!("lir/lir1 {k}"), &yo, &rec["LR_O"][k]);
+        same(
+            &format!("lir/lir1 inter {k}"),
+            &[f64::from(inter)],
+            &rec["LR_C"][k][3..4],
+        );
+    }
+
+    // error exit with zi(nt) = zi(1): the reassigned n is saved
+    let zq = fv(rec, "LV_Z");
+    let zz = fv(rec, "LV_ZZ");
+    assert_eq!(rec["LV_C"].len(), 5);
+    for k in 0..5 {
+        let c = row(rec, "LV_C", k);
+        let mesh = if c[4].to_bits() == 1.0_f64.to_bits() {
+            &zq
+        } else {
+            &zz
+        };
+        let mut yo = [-5.0_f64, -6.0];
+        let inter =
+            lir(c[0], mesh, &mut yo, &yi, 2, 2, 10, c[1] as i32, &mut st);
+        same(&format!("lir err-exit {k}"), &yo, &rec["LV_O"][k]);
+        same(
+            &format!("lir err-exit inter {k}"),
+            &[f64::from(inter)],
+            &rec["LV_C"][k][3..4],
+        );
+    }
+
+    // -0 mesh values: the linear path (lir.d.f label 21) stores +0 over a
+    // -0 sum; the cubic path (label 18) starts its sum at +0 and gives +0
+    let yz = fv(rec, "LZ_Y");
+    assert_eq!(rec["LZ_C"].len(), 2);
+    for k in 0..2 {
+        let c = row(rec, "LZ_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = if k == 0 {
+            lir1(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        } else {
+            lir(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        };
+        same(&format!("lir -0 mesh {k}"), &yo, &rec["LZ_O"][k]);
+        same(
+            &format!("lir -0 mesh inter {k}"),
+            &[f64::from(inter)],
+            &rec["LZ_C"][k][3..4],
+        );
     }
 }
 
@@ -517,7 +625,11 @@ fn rotation_matches_mesa_libadipls(rec: &Rec) {
 /// `adirhs` with `anres != 0`: the inhomogeneous terms carry `t**anres`, a
 /// glibc `pow` call (`adirhs.c.d.f:150`), at points where it differs from
 /// crlibm.
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation
+)]
 fn adirhs_matches_mesa_libadipls(rec: &Rec) {
     const NN: usize = 12;
     let aa_flat = fv(rec, "RA_AA");
@@ -689,11 +801,12 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
         );
     }
 
-    for k in 0..3 {
+    assert_eq!(rec["SX_TM_X"].len(), 4);
+    for k in 0..4 {
         let x = one("SX_TM_X", k);
         let xn = one("SX_TM_XN", k);
         let mut xsi = one("SX_TM_IN", k);
-        test_mono(&x, &xn, &mut xsi, 12).unwrap();
+        test_mono(&x, &xn, &mut xsi, 12);
         same(&format!("test_mono {k}"), &xsi, &rec["SX_TM_OUT"][k]);
     }
 
@@ -824,10 +937,95 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
     let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 0.0);
     same("delta1 el=0", &d1, &rec["DL_D10"][0]);
     same("delta1as el=0", &d1as, &rec["DL_D10A"][0]);
-    let (d2, d2as) =
-        delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, NN, 2.0).unwrap();
+    // `f3int` is static upstream (#1320): the first call of the process
+    // reads zeros, later calls read what the previous call left.
+    let mut f3state = Delta2State::default();
+    let (first, first_as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same("delta2 first call, dom(nn) /= 0", &first, &rec["DL_D2F"][0]);
+    same("delta2as first call", &first_as, &rec["DL_D2FA"][0]);
+    let (d2, d2as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &omc,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
     same("delta2", &d2, &rec["DL_D2"][0]);
     same("delta2as", &d2as, &rec["DL_D2A"][0]);
+    let (after, after_as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same(
+        "delta2 after a constant-rotation call",
+        &after,
+        &rec["DL_D2N"][0],
+    );
+    same("delta2as after", &after_as, &rec["DL_D2NA"][0]);
+    let (short, _) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &omc,
+        2,
+        5,
+        20,
+        2.0,
+        &mut f3state,
+    );
+    same("delta2 20 points", &short, &rec["DL_D2H"][0]);
+    let (mixed, _) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same(
+        "delta2 reads a shorter earlier call",
+        &mixed,
+        &rec["DL_D2M"][0],
+    );
     let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, NN, 2.0);
     same("delta3", &d3, &rec["DL_D3"][0][..NN]);
     same("delta3as", &[d3as], &rec["DL_D3A"][0]);
@@ -847,8 +1045,20 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
         same(&format!("delta1 m{k}"), &d1, &rec["DM_D1"][k]);
         let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 0.0);
         same(&format!("delta1 el=0 m{k}"), &d1, &rec["DM_D10"][k]);
-        let (d2, _) =
-            delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, 4, 2.0).unwrap();
+        let (d2, _) = delta2(
+            &cs,
+            0.7,
+            &x,
+            &y,
+            &xis,
+            &aa,
+            &omc,
+            2,
+            5,
+            4,
+            2.0,
+            &mut f3state,
+        );
         same(&format!("delta2 m{k}"), &d2, &rec["DM_D2"][k]);
         let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, 4, 2.0);
         same(&format!("delta3 m{k}"), &d3, &rec["DM_D3"][k][..4]);
@@ -873,6 +1083,922 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
             delta3(&csn, &x, &y, &u, &aa, &om, sg[0], 2, 5, 4, 2.0);
         same(&format!("delta3 nan {k}"), &d3, &rec["DN_D3"][k][..4]);
         same(&format!("delta3as nan {k}"), &[d3as], &rec["DN_D3A"][k]);
+    }
+}
+
+/// `rotker` on a 24-point model for `irotkr = 1, 11, 21`, with `el = 2`
+/// and `el = 0` (`rotker.c.d.f:44-60,100-190`): beta, `cs(36)`, the kernel
+/// record written to `idsrkr` and `split(1..3)`.
+fn rotker_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 24;
+    assert_eq!(rec["RK_X"].len(), 6);
+    // Only the constant-rotation half of delta2 runs here, so the static
+    // f3int the earlier rows left behind is not read.
+    let mut f3state = Delta2State::default();
+    for k in 0..rec["RK_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let q = g("RK_IN");
+        let mut cs = [0.0_f64; 50];
+        cs.copy_from_slice(&g("RK_CS"));
+        let out = rotker(
+            &cs,
+            &g("RK_X"),
+            &g("RK_Y"),
+            &g("RK_AA"),
+            &g("RK_OM"),
+            q[0],
+            q[1],
+            2,
+            5,
+            NN,
+            q[2] as i32,
+            q[3],
+            &mut f3state,
+        )
+        .unwrap();
+        // split(4) (the fifth entry) is not written by rotker: it is the
+        // driver's value, carried through from the row itself.
+        let split4 = f64::from_bits(rec["RK_OUT"][k][4]);
+        same(
+            &format!("rotker {k} beta and split"),
+            &[out.beta, out.split[0], out.split[1], out.split[2], split4],
+            &rec["RK_OUT"][k],
+        );
+        if out.record_written {
+            same(&format!("rotker {k} kernel"), &out.kernel, &rec["RK_W"][k]);
+            same(&format!("rotker {k} cs"), &out.cs, &rec["RK_CSR"][k]);
+            same(&format!("rotker {k} nn"), &[NN as f64], &rec["RK_NRD"][k]);
+            same(&format!("rotker {k} x"), &g("RK_X"), &rec["RK_XR"][k]);
+        } else {
+            // No record is written at el < 1e-6 (rotker.c.d.f), so the
+            // driver's zeros are what its read-back rows hold.
+            same(&format!("rotker {k} nn"), &[0.0], &rec["RK_NRD"][k]);
+            same(
+                &format!("rotker {k} cs unwritten"),
+                &[0.0; 50],
+                &rec["RK_CSR"][k],
+            );
+            same(
+                &format!("rotker {k} x unwritten"),
+                &[0.0; NN],
+                &rec["RK_XR"][k],
+            );
+            same(
+                &format!("rotker {k} kernel unwritten"),
+                &[0.0; NN],
+                &rec["RK_W"][k],
+            );
+        }
+    }
+}
+
+/// `egenv2`, `lirt`, `set_rotation`, `setssm` and `nrtssl`
+/// (`dirsy` of the driver).
+fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
+    for k in 0..rec["ER_A"].len() {
+        let a: [f64; 4] = row(rec, "ER_A", k).try_into().unwrap();
+        let mut x = [999.0_f64; 4];
+        let mut al = [999.0_f64; 2];
+        let i = egenv2(&a, &mut x, &mut al);
+        same(&format!("egenv2 {k} x"), &x, &rec["ER_X"][k]);
+        same(&format!("egenv2 {k} al"), &al, &rec["ER_L"][k]);
+        same(&format!("egenv2 {k} i"), &[f64::from(i)], &rec["ER_I"][k]);
+    }
+
+    let mut st = LirtState::default();
+    let ncall = rec["LT_C"].len();
+    assert_eq!(ncall, 60);
+    for k in 0..ncall {
+        let zi = row(rec, "LT_Z", k / 12);
+        let yi = row(rec, "LT_Y", k / 12);
+        let c = row(rec, "LT_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            &zi,
+            &mut yo,
+            &yi,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt {k} y"), &yo, &rec["LT_O"][k]);
+        same(
+            &format!("lirt {k} inter"),
+            &[f64::from(inter)],
+            &rec["LT_C"][k][3..],
+        );
+    }
+
+    // error exit with zi(nt) = zi(1): the reassigned n is saved
+    let zi = row(rec, "LU_Z", 0);
+    let zz = row(rec, "LU_ZZ", 0);
+    let yi = row(rec, "LU_Y", 0);
+    assert_eq!(rec["LU_C"].len(), 5);
+    for k in 0..5 {
+        let c = row(rec, "LU_C", k);
+        let mesh = if c[4].to_bits() == 1.0_f64.to_bits() {
+            &zi
+        } else {
+            &zz
+        };
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            mesh,
+            &mut yo,
+            &yi,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt err-exit {k} y"), &yo, &rec["LU_O"][k]);
+        same(
+            &format!("lirt err-exit {k} inter"),
+            &[f64::from(inter)],
+            &rec["LU_C"][k][3..4],
+        );
+    }
+
+    // -0 mesh values: lirt's cubic (label 18), linear (label 21) and
+    // on-mesh (label 7, lirt.d.f:79) paths
+    assert_eq!(rec["LW_C"].len(), 3);
+    for k in 0..3 {
+        let c = row(rec, "LW_C", k);
+        let mesh = row(rec, "LW_Z", k);
+        let yv = row(rec, "LW_Y", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            &mesh,
+            &mut yo,
+            &yv,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt -0 mesh {k} y"), &yo, &rec["LW_O"][k]);
+        same(
+            &format!("lirt -0 mesh {k} inter"),
+            &[f64::from(inter)],
+            &rec["LW_C"][k][3..4],
+        );
+    }
+
+    let xr = row(rec, "SR_XR", 0);
+    let om = row(rec, "SR_OM", 0);
+    let xs = row(rec, "SR_X", 0);
+    let mut omgrtp = vec![0.0_f64; 12];
+    set_rotation(&xs, 12, &xr, &om, 8, &mut omgrtp);
+    same("set_rotation", &omgrtp, &rec["SR_O"][0]);
+
+    let mut state = SetssmState::default();
+    for k in 0..rec["SS_C"].len() {
+        let words: [u64; 50] = rec["SS_C"][k].to_vec().try_into().unwrap();
+        let out = setssm(&Csummm::from_bits(words), &mut state).unwrap();
+        same(&format!("setssm {k} ss"), &out.ssummm.ss, &rec["SS_S"][k]);
+        let want_i = row(rec, "SS_I", k);
+        assert_eq!(
+            [
+                f64::from(out.ssummm.iss[0]),
+                f64::from(out.ssummm.iss[1]),
+                f64::from(out.irmod),
+            ]
+            .map(f64::to_bits),
+            [want_i[0], want_i[1], want_i[2]].map(f64::to_bits),
+            "setssm {k} iss and irmod"
+        );
+        let m = out.model_record.map_or([-9.0; 6], |r| {
+            [
+                r.header_minus_one,
+                r.xmod,
+                r.data_1_to_4[0],
+                r.data_1_to_4[1],
+                r.data_1_to_4[2],
+                r.data_1_to_4[3],
+            ]
+        });
+        let m = if out.irmod == 1 { m } else { [-9.0; 6] };
+        same(&format!("setssm {k} ssmod"), &m, &rec["SS_M"][k]);
+    }
+
+    let xn = row(rec, "NT_X", 0);
+    let yn = row(rec, "NT_Y", 0);
+    let out = nrtssl(
+        &xn,
+        &yn,
+        &[0.0],
+        &[0.0],
+        &[0.0],
+        |x, y, _zk, _ap, _aq, f, _fd, _h, _hd, _ii, _n, _ic| {
+            f[0] = y[1] * x + 0.3_f64 * x;
+            f[1] = -0.7_f64 * y[0] + x * x;
+        },
+        2,
+        0,
+        10,
+        2,
+    );
+    same("nrtssl err", &out.err, &rec["NT_W"][0]);
+}
+
+/// Compares one `rdfrqr` result. On `ierr /= 0` upstream leaves `el`, `nord`,
+/// `sig`, `frq` and `ekin` as the caller had them, so only `ierr` is compared.
+fn rdf_same(k: usize, got: &[f64; 6], rec: &Rec) {
+    let want = &rec["RF_O"][k][2..];
+    if f64::from_bits(want[5]) == 0.0 {
+        same(&format!("rdfrqr {k}"), got, want);
+    } else {
+        same(&format!("rdfrqr {k} ierr"), &got[5..], &want[5..]);
+    }
+}
+
+/// `rdfrqr` on unformatted and formatted frequency files written by the
+/// driver (`rdfsw`): `icase = 1, 4, 5` (50-word records, the first an
+/// x-record that is skipped), `icase = 2` (7-word records) and `icase = 3`
+/// (two lists, the second with a negative header value).
+fn rdfrqr_matches_mesa_libadipls(rec: &Rec) {
+    let mut st = RdfrqrState::default();
+    let mut ncall = 0_usize;
+    for ic in 0..3 {
+        let mut stream = FrqStream {
+            records: ["RF_R1", "RF_R2", "RF_R3"]
+                .iter()
+                .map(|n| FrqRecord::Doubles(row(rec, n, ic)))
+                .collect(),
+            pos: 0,
+        };
+        let icase = [1, 4, 5][ic];
+        for _ in 0..3 {
+            let mut cs = [77.0_f64; 50];
+            let out = rdfrqr(icase, 60, &mut cs, &mut st, &mut stream).unwrap();
+            let got = [
+                out.el,
+                out.nord as f64,
+                out.sig,
+                out.frq,
+                out.ekin,
+                f64::from(out.ierr),
+            ];
+            rdf_same(ncall, &got, rec);
+            same(&format!("rdfrqr {ncall} cs"), &cs, &rec["RF_CS"][ncall]);
+            ncall += 1;
+        }
+    }
+    let mut stream = FrqStream {
+        records: vec![
+            FrqRecord::Doubles(row(rec, "RF_C7A", 0)),
+            FrqRecord::Doubles(row(rec, "RF_C7B", 0)),
+        ],
+        pos: 0,
+    };
+    for _ in 0..3 {
+        let mut cs = [77.0_f64; 50];
+        let out = rdfrqr(2, 60, &mut cs, &mut st, &mut stream).unwrap();
+        let got = [
+            out.el,
+            out.nord as f64,
+            out.sig,
+            out.frq,
+            out.ekin,
+            f64::from(out.ierr),
+        ];
+        rdf_same(ncall, &got, rec);
+        same(&format!("rdfrqr {ncall} cs"), &cs, &rec["RF_CS"][ncall]);
+        ncall += 1;
+    }
+    let mut trow = 0_usize;
+    for (ic, (nlines, nk)) in
+        [(3_usize, 3_usize), (4, 2)].into_iter().enumerate()
+    {
+        let records = (0..nlines)
+            .map(|j| {
+                let t = row(rec, "RF_T", trow + j);
+                FrqRecord::Text(text_of(&t).trim_end().to_string())
+            })
+            .collect();
+        trow += nlines;
+        let mut stream = FrqStream { records, pos: 0 };
+        for _ in 0..nk {
+            let mut cs = [77.0_f64; 50];
+            let out = rdfrqr(3, 61 + ic as i64, &mut cs, &mut st, &mut stream)
+                .unwrap();
+            let got = [
+                out.el,
+                out.nord as f64,
+                out.sig,
+                out.frq,
+                out.ekin,
+                f64::from(out.ierr),
+            ];
+            rdf_same(ncall, &got, rec);
+            ncall += 1;
+        }
+    }
+    assert_eq!(ncall, rec["RF_O"].len());
+}
+
+/// `readml` on two AMDL files written by the driver (`rdmsw`): next model
+/// and model search (`ifind = 1, 2, 0`), every `in`-th point, the shift for
+/// Richardson extrapolation, a fractional and a missing model number, and a
+/// model that carries `g/(g tilde)`. Only the first `nn` points are
+/// compared: with a shift upstream also copies point `nn + 1`, which is
+/// beyond the reduced mesh.
+fn readml_matches_mesa_libadipls(rec: &Rec) {
+    let model = |k: usize| -> AmdlRecord {
+        let tag = format!("RM_{k}");
+        let h = row(rec, &format!("{tag}H"), 0);
+        let d: [f64; 8] = row(rec, &format!("{tag}D"), 0).try_into().unwrap();
+        AmdlRecord {
+            nmod: h[0] as i32,
+            nn: h[1] as usize,
+            data: d,
+            aa1: row(rec, &format!("{tag}A"), 0),
+        }
+    };
+    let mut file_a = AmdlStream {
+        records: vec![model(1), model(2)],
+        pos: 0,
+    };
+    let mut file_b = AmdlStream {
+        records: vec![model(3)],
+        pos: 0,
+    };
+    let mut st = ReadmlState::default();
+    assert_eq!(rec["RM_C"].len(), 9);
+    let mut kr = 0_usize;
+    for k in 0..9 {
+        let c = row(rec, "RM_C", k);
+        let mut xmod = c[1];
+        let mut iturpr = c[5] as i32;
+        let mut data = [-1.0_f64; 8];
+        let mut x = vec![55.0_f64; 12];
+        let mut aa = vec![55.0_f64; 120];
+        let mut nn = 0_usize;
+        let stream = if c[2] as i64 == 70 {
+            &mut file_a
+        } else {
+            &mut file_b
+        };
+        let out = readml(
+            ReadmlArgs {
+                ifind: c[0] as i32,
+                ids: c[2] as i64,
+                in_: c[3] as i64,
+                ia: 10,
+                iriche: c[4] as i32,
+            },
+            &mut xmod,
+            &mut st,
+            stream,
+            &mut iturpr,
+            &mut data,
+            &mut x,
+            &mut aa,
+            &mut nn,
+        )
+        .unwrap();
+        let want = row(rec, "RM_O", k);
+        assert_eq!(i64::from(out.icry), want[0] as i64, "readml {k} icry");
+        assert_eq!(i64::from(out.nwmod), want[1] as i64, "readml {k} nwmod");
+        if out.icry == -1 {
+            continue;
+        }
+        same(
+            &format!("readml {k} xmod, iturpr, ivar, nn"),
+            &[xmod, f64::from(iturpr), st.ivar as f64, nn as f64],
+            &[
+                rec["RM_O"][k][2],
+                rec["RM_O"][k][3],
+                rec["RM_O"][k][4],
+                rec["RM_O"][k][5],
+            ],
+        );
+        same(&format!("readml {k} data"), &data, &rec["RM_DT"][kr]);
+        // Every cell of the driver's 12-point x and 10 x 12 aa arrays is
+        // compared, the preset 55.0 past `nn` included. The one exception is
+        // the stale cell of the parity shift (`in = 1`, `nn = nnr - 1`):
+        // upstream copies `common/worksp/` there (#1493, guarded by the
+        // #1464 error in the driver), so that cell is skipped, and only it.
+        let wx = rec["RM_X"][kr].to_vec();
+        let wa = rec["RM_AA"][kr].to_vec();
+        let stale = c[3] as i64 == 1 && nn != st.nn_read;
+        for n in 0..12 {
+            if stale && n == nn {
+                continue;
+            }
+            same(&format!("readml {k} x[{n}]"), &x[n..=n], &wx[n..=n]);
+            same(
+                &format!("readml {k} aa col {n}"),
+                &aa[10 * n..10 * n + 10],
+                &wa[10 * n..10 * n + 10],
+            );
+        }
+        assert_eq!(x.len(), wx.len());
+        assert_eq!(aa.len(), wa.len());
+        kr += 1;
+    }
+    assert_eq!(kr, rec["RM_X"].len());
+    assert_eq!(kr, rec["RM_AA"].len());
+    assert_eq!(kr, rec["RM_DT"].len());
+}
+
+/// `nrkint`, `rhsnrm`, `bcnrk` and `bcnrm` on a 40-point model after
+/// `setbcs` as `sigint` calls it (`nrisw`, `bcnsw` of the driver): one
+/// region, two regions and the inner boundary, a reused mesh
+/// (`initnr = 0`), `rhsnrm` at three reduced-mesh points, and the boundary
+/// routines called directly with the `cbc` `setbcs` left. `setbcs` is
+/// not re-run here: its outputs are read from the record.
+fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
+    use spyres_adipls::{
+        bcnrk, bcnrm, nrkint, rhsnrm, BcsDat, Cnrkbc, Cprcns, NrkintArgs,
+        NrkintCommon, NrkintState, RhsnrmMesh, RotDat,
+    };
+    const NN: usize = 40;
+    let x = row(rec, "NI_X", 0);
+    let aa_flat = row(rec, "NI_AA", 0);
+    let mut aa = AmdlAa::new_unset(NN);
+    for r in 1..=10 {
+        let vals: Vec<f64> = (0..NN).map(|n| aa_flat[n * 10 + r - 1]).collect();
+        aa.set_row(r, vals).unwrap();
+    }
+    let input =
+        parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+    let mut cincnt = Cincnt::from_input(&input);
+    cincnt.icow = 0;
+    cincnt.iturpr = 0;
+    cincnt.iplneq = 0;
+    cincnt.iriche = 0;
+    cincnt.irsevn = 0;
+    cincnt.fcnorm = 0.8;
+    let cprcns = Cprcns::default();
+    let rot = RotDat::default();
+    let (mut rhs_row, mut kappa_row, mut mrow_m, mut reuse_row) =
+        (0_usize, 0_usize, 0_usize, 0_usize);
+    assert_eq!(rec["NI_C"].len(), 10);
+    let mut nrkm_carry = spyres_adipls::NrkmState::default();
+    for k in 0..10 {
+        let c = row(rec, "NI_C", k);
+        let (nibc, nev1, nfit, iasn) =
+            (c[1] as i64, c[2] as i64, c[3] as i64, c[4] as i64);
+        let ii = c[5] as usize;
+        let (el, an7) = (c[6], c[7]);
+        let cb = row(rec, "NI_CB", k);
+        let mut cnrkbc = Cnrkbc::default();
+        for i in 0..4 {
+            for j in 0..4 {
+                cnrkbc.cbc[i][j] = cb[4 * i + j];
+                cnrkbc.cavc[i][j] = cb[16 + 4 * i + j];
+                cnrkbc.cavs[i][j] = cb[32 + 4 * i + j];
+            }
+        }
+        cnrkbc.isngbt = cb[48] as i32;
+        cnrkbc.isngsf = cb[49] as i32;
+        cnrkbc.ibotb1 = cb[50] as i32;
+        let cs = row(rec, "NI_CS", k);
+        let csexpc = Csexpc {
+            y11: cs[0],
+            y13: cs[1],
+            y21: cs[2],
+            y23: cs[3],
+            y31: cs[4],
+            y33: cs[5],
+            y41: cs[6],
+            y43: cs[7],
+            yt11: cs[8],
+            yt13: cs[9],
+            yt21: cs[10],
+            yt23: cs[11],
+            yt31: cs[12],
+            yt33: cs[13],
+            yt41: cs[14],
+            yt43: cs[15],
+            yt241: cs[16],
+            yt243: cs[17],
+            ytt41: cs[18],
+            ytt43: cs[19],
+        };
+        let bcs = BcsDat {
+            fctsbc: 0.3,
+            fcttbc: 0.4,
+            istsbc: 1,
+            ibotbc: cb[52] as i32,
+        };
+        let ell = el * (el + 1.0);
+        let mut rhsdat = RhsDat {
+            el,
+            ell,
+            alb: 0.6,
+            els: ell.sqrt(),
+            el1: el - 1.0,
+            sig: 2.5,
+            anres: 0.0,
+            perfac: 0.0,
+            data: [1.0e33, 7.0e10, 1.0, 0.0, 0.35, 0.9, an7, 0.0],
+        };
+        let cm = NrkintCommon {
+            cnrkbc: &cnrkbc,
+            bcs: &bcs,
+            cprcns: &cprcns,
+            cincnt: &cincnt,
+            aa: &aa,
+            rot: &rot,
+            csexpc: &csexpc,
+        };
+        let ncnorm_in =
+            (nibc as f64 + 0.8 * ((NN as i64 - nibc) as f64)) as i64;
+        // `common/nrmchk/` keeps the workspace size across calls: the first
+        // call records it and a later call that needs more fails
+        // (nrkm.d.f:368,547,612). `sigint.n.d.f:77` resets it before every
+        // `initnr = 1` call when `nnwwin = 0`, as the driver does for cases
+        // 1 to 9; case 10 skips the reset and overflows the size case 9 left.
+        let mut st = NrkintState {
+            nrkm: std::mem::take(&mut nrkm_carry),
+            ..Default::default()
+        };
+        if k != 9 {
+            st.nrkm.nrkwsp = 0;
+        }
+        let mut y = vec![0.0_f64; 8 * (NN + 1)];
+        let run = |initnr: i32,
+                   y: &mut Vec<f64>,
+                   st: &mut NrkintState,
+                   rhsdat: &mut RhsDat| {
+            nrkint(
+                &x,
+                y,
+                NrkintArgs {
+                    iy: 8,
+                    nw1: 1,
+                    nibc,
+                    nn: NN as i64,
+                    nev1,
+                    iasn,
+                    ii,
+                    initnr,
+                    nfit,
+                },
+                ncnorm_in,
+                rhsdat,
+                &cm,
+                st,
+            )
+        };
+        let tag = format!("nrkint case {}", k + 1);
+        let out = match run(1, &mut y, &mut st, &mut rhsdat) {
+            Ok(v) => v,
+            Err(e) => panic!("{tag}: {e:?}"),
+        };
+        same(
+            &format!("{tag} det, ddsol, icry, ncnorm"),
+            &[out.det, out.ddsol, f64::from(out.icry), out.ncnorm as f64],
+            &rec["NI_O"][k][..4],
+        );
+        let scal = [
+            f64::from(st.ibcnrk),
+            st.nnq1 as f64,
+            f64::from(st.imcase),
+            st.nibcc as f64,
+            st.nev1c as f64,
+            st.nfitc as f64,
+            st.nns as f64,
+            st.nev11 as f64,
+            st.nev12 as f64,
+            st.nfit11 as f64,
+            st.nfit12 as f64,
+            st.nns1 as f64,
+            st.iasnc as f64,
+        ];
+        let want: Vec<u64> = [4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+            .iter()
+            .map(|&i| rec["NI_O"][k][i])
+            .collect();
+        same(&format!("{tag} mesh scalars"), &scal, &want);
+        // `nnq2` is only set when `ibcnrk = 0` (nrkint.c.d.f:177-183 sets it
+        // in that branch alone); otherwise upstream leaves the common value
+        // from an earlier call, so the row is not compared.
+        if st.ibcnrk == 0 {
+            same(
+                &format!("{tag} nnq2"),
+                &[st.nnq2 as f64],
+                &rec["NI_O"][k][6..7],
+            );
+        }
+        same(&format!("{tag} y"), &y[..8 * NN], &rec["NI_Y"][k]);
+        if out.icry == 0 {
+            let mut y2 = vec![0.0_f64; 8 * (NN + 1)];
+            let out2 = run(0, &mut y2, &mut st, &mut rhsdat).unwrap();
+            same(
+                &format!("{tag} reused mesh det, ddsol, icry, ncnorm"),
+                &[
+                    out2.det,
+                    out2.ddsol,
+                    f64::from(out2.icry),
+                    out2.ncnorm as f64,
+                ],
+                &rec["NI_O2"][reuse_row],
+            );
+            same(
+                &format!("{tag} reused mesh y"),
+                &y2[..8 * NN],
+                &rec["NI_Y2"][reuse_row],
+            );
+            reuse_row += 1;
+        }
+        if k == 0 {
+            // #1495: `nfit >= nn` sets `ibcnrk = 1`, so the reduced mesh ends
+            // at `nev1` and ignores `nfit`, but `ncnor1 = (ncnorm - nfit)/iasn
+            // + nfit12` (nrkint.c.d.f:97-103, :177-183) still uses it. With
+            // `nev1 = nibc + 5`, `ncnorm = 32` and `nfit = 40`, `ncnor1 = -1`,
+            // so `y1(i, ncnor1)` at :342-344 reads before the array. No oracle
+            // row: the read is undefined.
+            let mut ye = vec![0.0_f64; 8 * (NN + 1)];
+            let mut ste = NrkintState::default();
+            let mut rhs_e = rhsdat;
+            let err = nrkint(
+                &x,
+                &mut ye,
+                NrkintArgs {
+                    iy: 8,
+                    nw1: 1,
+                    nibc,
+                    nn: NN as i64,
+                    nev1: nibc + 5,
+                    iasn,
+                    ii,
+                    initnr: 1,
+                    nfit: 40,
+                },
+                ncnorm_in,
+                &mut rhs_e,
+                &cm,
+                &mut ste,
+            )
+            .expect_err("ncnor1 outside the reduced mesh must be an error");
+            assert!(err.to_string().contains("#1495"), "{err}");
+        }
+        // rhsnrm at the three reduced-mesh points
+        let mesh = RhsnrmMesh {
+            nibcc: st.nibcc,
+            nev1c: st.nev1c,
+            nfitc: st.nfitc,
+            nev11: st.nev11,
+            nev12: st.nev12,
+            nfit11: st.nfit11,
+            nfit12: st.nfit12,
+            iasnc: st.iasnc,
+        };
+        for _ in 0..3 {
+            let ri = row(rec, "NR_I", rhs_row);
+            let (n1, n) = (ri[0] as usize, ri[1] as usize);
+            let mut f = vec![55.0_f64; 4];
+            let mut fd = vec![55.0_f64; 16];
+            rhsdat.el1 = f64::NAN;
+            rhsnrm(
+                &mesh,
+                x[n - 1],
+                &[0.3, -0.7, 1.1, 0.4],
+                &mut f,
+                &mut fd,
+                4,
+                n1,
+                ii,
+                &mut rhsdat,
+                &aa,
+                &rot,
+                &cincnt,
+                &csexpc,
+            )
+            .unwrap();
+            same(
+                &format!("rhsnrm {k} point {n1} el1"),
+                &[rhsdat.el1],
+                &rec["NR_I"][rhs_row][2..3],
+            );
+            same(
+                &format!("rhsnrm {k} point {n1} f"),
+                &f,
+                &rec["NR_F"][rhs_row],
+            );
+            same(
+                &format!("rhsnrm {k} point {n1} fd"),
+                &fd,
+                &rec["NR_FD"][rhs_row],
+            );
+            rhs_row += 1;
+        }
+        // bcnrk and bcnrm directly
+        let y1 = [0.3_f64, -0.7, 1.1, 0.4];
+        let y2 = [0.45_f64, 1.3, -0.2, 0.8];
+        let nnq2 = rec["NI_O"][k][6];
+        let nnq2 = f64::from_bits(nnq2) as usize;
+        for ib in 1..=2_i32 {
+            for iq in 1..=2_usize {
+                let mut g = vec![55.0_f64; 4];
+                let mut gd = vec![55.0_f64; 32];
+                let o = bcnrk(
+                    &cnrkbc.cbc,
+                    ib,
+                    st.nnq1,
+                    ii,
+                    &y1,
+                    &y2,
+                    &mut g,
+                    &mut gd,
+                    4,
+                    iq,
+                );
+                let kk = row(rec, "NB_K", kappa_row);
+                assert_eq!((kk[0] as i32, kk[1] as usize), (ib, iq));
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} dims"),
+                    &[o.km as f64, o.ii as f64, o.kk as f64, o.nn as f64],
+                    &rec["NB_K"][kappa_row][2..6],
+                );
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} g"),
+                    &g,
+                    &rec["NB_KG"][kappa_row],
+                );
+                same(
+                    &format!("bcnrk {k} ib {ib} iq {iq} gd"),
+                    &gd,
+                    &rec["NB_KD"][kappa_row],
+                );
+                kappa_row += 1;
+            }
+        }
+        for iq in 1..=3_usize {
+            let mut g = vec![55.0_f64; 4];
+            let mut gd = vec![55.0_f64; 32];
+            let o = bcnrm(
+                &cnrkbc.cbc,
+                st.nnq1,
+                nnq2,
+                ii,
+                &y1,
+                &y2,
+                &mut g,
+                &mut gd,
+                4,
+                iq,
+            );
+            same(
+                &format!("bcnrm {k} iq {iq} dims"),
+                &[o.km as f64, o.ii as f64, o.kk as f64, o.nn as f64],
+                &rec["NB_M"][mrow_m][2..6],
+            );
+            same(&format!("bcnrm {k} iq {iq} g"), &g, &rec["NB_MG"][mrow_m]);
+            same(&format!("bcnrm {k} iq {iq} gd"), &gd, &rec["NB_MD"][mrow_m]);
+            mrow_m += 1;
+        }
+        nrkm_carry = std::mem::take(&mut st.nrkm);
+    }
+    assert_eq!((rhs_row, kappa_row, mrow_m), (30, 40, 30));
+}
+
+fn row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
+    one_row(rec, name, k)
+}
+
+fn text_of(codes: &[f64]) -> String {
+    codes.iter().map(|c| char::from(*c as u8)).collect()
+}
+
+/// Direct calls of small routines (`dirsw`, `dirsx` of the driver): `zero`,
+/// `store`, `notwin`, `notwni`, `length`, `strcompr`, `intgpt`, `leqsd`,
+/// `leqdet`, `anldet`, `trnmod`, `rsnfit` and `signw_pg`. The special values
+/// are a NaN with a payload, a negative NaN, `+Inf` and `-0`.
+fn direct_routines_match_mesa_libadipls(rec: &Rec) {
+    let mut a = row(rec, "DR_ZI", 0);
+    zero(&mut a, 5);
+    same("zero", &a, &rec["DR_ZO"][0]);
+
+    let a = row(rec, "DR_ZI", 0);
+    let mut b: Vec<f64> = (1..=8).map(|i| 100.0 + f64::from(i)).collect();
+    store(&a, &mut b, 6);
+    same("store", &b, &rec["DR_SO"][0]);
+
+    assert!(rec["DR_NW"].len() > 100);
+    for k in 0..rec["DR_NW"].len() {
+        let r = row(rec, "DR_NW", k);
+        let got = f64::from(u8::from(notwin(r[0], r[1], r[2])));
+        same(&format!("notwin {k}"), &[got], &rec["DR_NW"][k][3..]);
+    }
+    assert_eq!(rec["DR_NI"].len(), 216);
+    for k in 0..rec["DR_NI"].len() {
+        let r = row(rec, "DR_NI", k);
+        let got =
+            f64::from(u8::from(notwni(r[0] as i32, r[1] as i32, r[2] as i32)));
+        same(&format!("notwni {k}"), &[got], &rec["DR_NI"][k][3..]);
+    }
+
+    for k in 0..rec["DR_LN"].len() {
+        let r = row(rec, "DR_LN", k);
+        let text = text_of(&r[1..]);
+        same(
+            &format!("length {k}"),
+            &[length(&text) as f64],
+            &rec["DR_LN"][k][..1],
+        );
+        let comp = strcompr(&text).expect("at most 80 non-blank characters");
+        let mut codes: Vec<f64> = comp.bytes().map(f64::from).collect();
+        codes.resize(100, 32.0);
+        same(&format!("strcompr {k}"), &codes, &rec["DR_SC"][k]);
+    }
+
+    let gi = row(rec, "DR_GI", 0);
+    let go: Vec<f64> = gi.iter().map(|x| f64::from(intgpt(*x))).collect();
+    same("intgpt", &go, &rec["DR_GO"][0]);
+
+    for k in 0..rec["DR_LI"].len() {
+        let mut a = row(rec, "DR_LI", k);
+        let mut b = row(rec, "DR_LB", k);
+        let det = if k == 0 {
+            leqsd(&mut a, &mut b, 3, 2, 3, 3)
+        } else {
+            leqdet(&mut a, &mut b, 3, 2, 3, 3)
+        };
+        same(&format!("leq det {k}"), &[det], &rec["DR_LD"][k]);
+        same(&format!("leq a {k}"), &a, &rec["DR_LO"][k]);
+        same(&format!("leq b {k}"), &b, &rec["DR_LX"][k]);
+    }
+
+    for k in 0..rec["DR_AI"].len() {
+        let mut ds: [f64; 16] = row(rec, "DR_AI", k).try_into().unwrap();
+        let sg = row(rec, "DR_AS", k);
+        let mut y = row(rec, "DR_AY", k);
+        let aa = row(rec, "DR_AA", k);
+        let mut c: [f64; 4] = row(rec, "DR_AK", k).try_into().unwrap();
+        anldet(&mut ds, &mut c, &mut y, 8, &aa, 10, 5, 3, sg[0], sg[1]);
+        same(&format!("anldet ds {k}"), &ds, &rec["DR_AO"][k]);
+        same(&format!("anldet c {k}"), &c, &rec["DR_AC"][k]);
+        same(&format!("anldet y {k}"), &y, &rec["DR_AU"][k]);
+    }
+
+    assert_eq!(rec["DR_TR"].len(), 4 * 3 * 2 * 2 * 2);
+    for k in 0..rec["DR_TR"].len() {
+        let r = row(rec, "DR_TR", k);
+        let nn: i32 = 11;
+        let x = row(rec, "DR_TX", k);
+        assert_eq!(x.len(), 11);
+        assert_eq!(x[0].to_bits(), r[0].to_bits());
+        let t = trnmod(&x, nn, r[1], r[2] as i32, r[3], r[4] as i32, nn);
+        let got = [
+            f64::from(t.ntrnct),
+            t.xtrnc1,
+            f64::from(t.ntrns1),
+            f64::from(t.nw1),
+            f64::from(t.nibc),
+            f64::from(t.nn),
+            f64::from(u8::from(t.fulmod)),
+        ];
+        same(&format!("trnmod {k}"), &got, &rec["DR_TR"][k][5..]);
+    }
+
+    let xs = row(rec, "DR_RX", 0);
+    for k in 0..rec["DR_RS"].len() {
+        let r = row(rec, "DR_RS", k);
+        let mut nfit = r[0] as usize;
+        let mut xfit1 = r[7];
+        let mut nftcnt = r[8] as i32;
+        rsnfit(
+            &xs[..r[9] as usize],
+            r[1] as usize,
+            r[9] as usize,
+            &mut nfit,
+            &mut xfit1,
+            &mut nftcnt,
+            r[2] as i32,
+        )
+        .expect("nfit inside the mesh");
+        same(
+            &format!("rsnfit {k}"),
+            &[nfit as f64, xfit1, f64::from(nftcnt)],
+            &rec["DR_RS"][k][4..7],
+        );
+    }
+
+    let mut st = SignwPgState::default();
+    for k in 0..rec["DR_PG"].len() {
+        let r = row(rec, "DR_PG", k);
+        let mut icry = 7;
+        let sn =
+            signw_pg(r[0], r[1], r[2] as i32, r[3] as i32, &mut icry, &mut st);
+        same(&format!("signw_pg {k}"), &[sn], &rec["DR_PG"][k][4..5]);
+        same(
+            &format!("signw_pg icry {k}"),
+            &[f64::from(icry)],
+            &rec["DR_PG"][k][5..6],
+        );
     }
 }
 
@@ -1101,6 +2227,42 @@ fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
                 (0..3).flat_map(|j| [ea[4 * j], ea[4 * j + 1]]).collect();
             same(&format!("nrk {k} ea"), &ea_ii, &rec["NK_EA"][nk]);
             same(&format!("nrk {k} y"), &y, &rec["NK_Y"][nk]);
+            // The same problem through `nrke` with a caller-sized workspace.
+            y.fill(0.0);
+            let mut ea_e = vec![0.0_f64; 12];
+            let mut v_e = vec![1_usize, 2];
+            let mut w = vec![0.0_f64; 2000];
+            let mut det_e = 0.0_f64;
+            nrke(
+                &x,
+                &mut y,
+                &mut zk,
+                &[],
+                &[],
+                &mut rhs,
+                &mut bc,
+                NrkDims {
+                    ii: 2,
+                    kk: 0,
+                    ka: 1,
+                    kb: 1,
+                    ki: 0,
+                    nn,
+                    id: 4,
+                },
+                1.0,
+                &mut ea_e,
+                &mut det_e,
+                &mut v_e,
+                &mut w,
+            )
+            .unwrap();
+            same(&format!("nrke {k} det"), &[det_e], &rec["NE_DET"][nk]);
+            let ea_e2: Vec<f64> = (0..3)
+                .flat_map(|j| [ea_e[4 * j], ea_e[4 * j + 1]])
+                .collect();
+            same(&format!("nrke {k} ea"), &ea_e2, &rec["NE_EA"][nk]);
+            same(&format!("nrke {k} y"), &y, &rec["NE_Y"][nk]);
             nk += 1;
         }
         let mut y = vec![0.0_f64; 4 * nn];
@@ -1185,6 +2347,58 @@ fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
         .unwrap();
         same(&format!("nrkm {k} det"), &[det], &rec["NM_DET"][k]);
         same(&format!("nrkm {k} y"), &y, &rec["NM_Y"][k]);
+        // `nrkm` only lays out the workspace and calls `nrkme`
+        // (`nrkm.d.f:92-121`): the core on the same rows.
+        y.fill(0.0);
+        ea.fill(0.0);
+        det = 0.0;
+        v = [1_i64, 2, 0, 0, 0, 0, 0, 0];
+        let dims = NrkmDims {
+            ii: 2,
+            kk: 0,
+            nr: 1,
+            ki: 0,
+            nn,
+            id: 4,
+        };
+        let mut w = vec![0.0_f64; nrkme_workspace_len(&dims)];
+        nrkme(
+            &x,
+            &mut y,
+            &mut zk,
+            &[],
+            &[],
+            &mut rhs,
+            &mut bc,
+            dims,
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            &mut NrkmState::default(),
+            &mut w,
+        )
+        .unwrap();
+        same(&format!("nrkme {k} det"), &[det], &rec["NM_DET"][k]);
+        same(&format!("nrkme {k} y"), &y, &rec["NM_Y"][k]);
+        let mut short = vec![0.0_f64; w.len() - 1];
+        assert!(nrkme(
+            &x,
+            &mut y,
+            &mut zk,
+            &[],
+            &[],
+            &mut rhs,
+            &mut bc,
+            dims,
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            &mut NrkmState::default(),
+            &mut short,
+        )
+        .is_err());
     }
     assert_eq!(nk, rec["NK_DET"].len());
 }
@@ -1208,13 +2422,27 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     srdist_routines_match_mesa_libadipls(&rec);
     delta_squares_match_mesa_libadipls(&rec);
     gm1ker_matches_mesa_libadipls(&rec);
+    direct_routines_match_mesa_libadipls(&rec);
+    rotker_matches_mesa_libadipls(&rec);
+    small_solver_routines_match_mesa_libadipls(&rec);
+    rdfrqr_matches_mesa_libadipls(&rec);
+    readml_matches_mesa_libadipls(&rec);
+    nrkint_family_matches_mesa_libadipls(&rec);
+    let su = setups_adi();
+    same(
+        "setups_adi",
+        &[
+            su.nnmax as f64,
+            su.nobs_stmx as f64,
+            su.nnww as f64,
+            f64::from(su.istdpr_in),
+        ],
+        &rec["SU_S"][0],
+    );
     uhx_matches_mesa_libadipls(&rec);
     boundary_conditions_match_mesa_libadipls(&rec);
     sph_matches_mesa_libadipls(&rec);
     nrk_dets_match_mesa_libadipls(&rec);
-    let used = rec.used.borrow();
-    let mut unread: Vec<&String> =
-        rec.map.keys().filter(|k| !used.contains(*k)).collect();
-    unread.sort();
-    assert!(unread.is_empty(), "oracle records never read: {unread:?}");
+    let unread = rec.unread();
+    assert!(unread.is_empty(), "oracle rows never read: {unread:?}");
 }

@@ -91,6 +91,7 @@ class ProbeConfigFortran:
     lookup: str = ""
     status_var: str = "ierr_rq"
     handle_var: str = "rq"
+    emit_overrides: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -288,6 +289,10 @@ def _parse_probe_entry(
                 lookup=str(raw_fc.get("lookup", "")),
                 status_var=str(raw_fc.get("status_var", "ierr_rq")),
                 handle_var=str(raw_fc.get("handle_var", "rq")),
+                emit_overrides={
+                    str(k): str(v)
+                    for k, v in raw_fc.get("emit_overrides", {}).items()
+                },
             )
         sites = tuple(
             ProbeSite(
@@ -751,19 +756,20 @@ def _fortran_decl_for(
     return _wrap_fortran_list(prefixes[ty], formatted, "         ")
 
 
-def render_config_writer(probe: ProbeSpec) -> str:
+def render_config_writer(probe: ProbeSpec, indent: str = "         ") -> str:
     """Generates ``call fm_kv_<kind>(...)`` statements for a config block."""
     if not probe.config_fields or probe.fortran is None:
         return ""
     cfg_ftn = probe.fortran.config
     handle = cfg_ftn.handle_var if cfg_ftn is not None else "rq"
+    overrides = cfg_ftn.emit_overrides if cfg_ftn is not None else {}
     lines: list[str] = []
     for cf in probe.config_fields:
         for idx in range(1, cf.count + 1):
             label = cf.name if cf.count == 1 else f"{cf.name}({idx})"
+            expr = overrides.get(label, f"{handle}% {label}")
             lines.append(
-                f"         call fm_kv_{cf.kind}"
-                f"(buf, n, '{label}', {handle}% {label})"
+                f"{indent}call fm_kv_{cf.kind}(buf, n, '{label}', {expr})"
             )
     return "\n".join(lines)
 
@@ -839,7 +845,7 @@ def render_subroutine(
             lines.append("      integer :: j")
         if ftn.config.handle_decl:
             lines.append(f"      {ftn.config.handle_decl}")
-        lines.append("      logical, save :: config_written = .false.")
+        lines.append("      logical, save :: config_written(16) = .false.")
     else:
         lines.append("      integer :: n, u")
         if has_chem:
@@ -852,15 +858,17 @@ def render_subroutine(
         prefix = f"CONFIG {probe.family}"
         lines.extend(
             [
-                "      if (u /= 0 .and. .not. config_written) then",
-                "         config_written = .true.",
-                f"         buf = '{prefix}'",
-                f"         n = {len(prefix)}",
-                f"         {ftn.config.lookup}",
-                f"         if ({ftn.config.status_var} == 0) then",
-                render_config_writer(probe),
+                "      if (u /= 0) then",
+                "         if (.not. config_written(s% id)) then",
+                "            config_written(s% id) = .true.",
+                f"            buf = '{prefix}'",
+                f"            n = {len(prefix)}",
+                f"            {ftn.config.lookup}",
+                f"            if ({ftn.config.status_var} == 0) then",
+                render_config_writer(probe, indent="               "),
+                "            end if",
+                "            write(u, '(A)') buf(1:n)",
                 "         end if",
-                "         write(u, '(A)') buf(1:n)",
                 "      end if",
             ]
         )

@@ -259,36 +259,84 @@ def _sub_issues(repo: str, parent: int) -> list[dict[str, Any]]:
     return _gh_api_paged(f"repos/{repo}/issues/{parent}/sub_issues")
 
 
-def _verify_snapshot_covers_known_gaps(
-    snapshot_path: pathlib.Path, issues_by_num: dict[int, dict[str, Any]]
-) -> None:
-    """Fail loudly if any issue cited in ``known_gaps.toml`` is absent."""
+def _known_gaps_issue_numbers(
+    snapshot_path: pathlib.Path,
+) -> set[int]:
+    """Issues cited by the gap ledgers next to a repository snapshot.
+
+    The ledgers are ``history_harness/known_gaps.toml`` (``issue`` and
+    ``cluster_issue`` of ``[[gaps]]``, ``issue`` of ``[[test_gaps]]``) and
+    ``module_hex/known_module_gaps.toml`` (``issue`` of ``[[gaps]]``), the
+    two files whose gates read issue states from the snapshot.
+
+    Returns:
+        The ``#N`` numbers the ledgers cite (empty when the snapshot is not
+        under ``benchmarks/dashboard/`` or no ledger is present).
+    """
     if (
         snapshot_path.parent.name != "dashboard"
         or snapshot_path.parent.parent.name != "benchmarks"
     ):
-        return
-    toml_path = (
-        snapshot_path.parent.parent / "history_harness" / "known_gaps.toml"
+        return set()
+    bench = snapshot_path.parent.parent
+    ledgers = (
+        (
+            bench / "history_harness" / "known_gaps.toml",
+            ("gaps", "test_gaps"),
+            ("issue", "cluster_issue"),
+        ),
+        (
+            bench / "module_hex" / "known_module_gaps.toml",
+            ("gaps",),
+            ("issue",),
+        ),
     )
-    if not toml_path.is_file():
-        return
-    raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     referenced: set[int] = set()
-    for section in ("gaps", "test_gaps"):
-        for item in raw.get(section, []):
-            if not isinstance(item, dict):
-                continue
-            for field in ("issue", "cluster_issue"):
-                match = re.search(r"#([1-9][0-9]*)\b", str(item.get(field, "")))
-                if match is not None:
-                    referenced.add(int(match.group(1)))
+    for toml_path, sections, fields in ledgers:
+        if not toml_path.is_file():
+            continue
+        raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+        for section in sections:
+            for item in raw.get(section, []):
+                if not isinstance(item, dict):
+                    continue
+                for field in fields:
+                    match = re.search(
+                        r"#([1-9][0-9]*)\b", str(item.get(field, ""))
+                    )
+                    if match is not None:
+                        referenced.add(int(match.group(1)))
+    return referenced
+
+
+def _known_gaps_issues(
+    snapshot_path: pathlib.Path, issues_by_num: dict[int, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """State of every issue cited by the gap ledgers.
+
+    The gate resolves issue states from the snapshot alone, and the other
+    snapshot lists hold only issues of ``#140``, the deferred registers and
+    the parity issues, so a citation of any other issue (a bug filed under
+    its own tracker) needs its own record.
+
+    Raises:
+        RuntimeError: If a cited issue does not exist on GitHub.
+    """
+    referenced = _known_gaps_issue_numbers(snapshot_path)
     missing = sorted(num for num in referenced if num not in issues_by_num)
     if missing:
         raise RuntimeError(
             "GitHub snapshot missing issue(s) referenced by "
-            f"{toml_path.name}: {missing}"
+            f"the gap ledgers: {missing}"
         )
+    return [
+        {
+            "number": num,
+            "title": str(issues_by_num[num].get("title", "")),
+            "state": str(issues_by_num[num]["state"]).lower(),
+        }
+        for num in sorted(referenced)
+    ]
 
 
 def _parse_parity_issues(
@@ -308,7 +356,7 @@ def _parse_parity_issues(
                 {
                     "number": num,
                     "title": title,
-                    "state": str(item.get("state", "open")).lower(),
+                    "state": str(item["state"]).lower(),
                     "labels": sorted(labels),
                 }
             )
@@ -319,6 +367,12 @@ def sync_github_snapshot(
     snapshot_path: pathlib.Path, repo: str = "joshspeagle/SPYRES"
 ) -> dict[str, Any]:
     """Query GitHub API for `#140`, `#726` parity states, `#727`, and open PRs.
+
+    The payload also records ``known_gaps_issues``: the number, title and
+    state of every issue the gap ledgers cite (``known_gaps.toml`` and
+    ``known_module_gaps.toml``), so a gap may cite an issue that no tracker
+    lists. A cited issue missing from GitHub raises. A branch that cites a
+    new issue runs this sync and commits the refreshed snapshot.
 
     The deferred register is the union of the tables in the bodies of every
     child tracker of `#727` (`#169`, `#728`, and later continuations).
@@ -343,7 +397,7 @@ def sync_github_snapshot(
         else:
             issues_by_num[num] = item
 
-    _verify_snapshot_covers_known_gaps(snapshot_path, issues_by_num)
+    known_gaps_issues = _known_gaps_issues(snapshot_path, issues_by_num)
 
     payload = {
         "repo": repo,
@@ -358,6 +412,7 @@ def sync_github_snapshot(
             issues_by_num,
         ),
         "parity_726": _parse_parity_issues(issues_by_num),
+        "known_gaps_issues": known_gaps_issues,
     }
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
     snapshot_path.write_text(
