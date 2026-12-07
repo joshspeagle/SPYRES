@@ -17,6 +17,11 @@ import sys
 from types import ModuleType
 from typing import Any
 
+# Synthetic caller paths, kept out of literal "file:line" form so the
+# upstream citation checker does not read them as MESA citations.
+_CALLER_A = "star/private/caller_a.f90"
+_CALLER_B = "star/private/caller_b.f90"
+
 REPLAY = (
     pathlib.Path(__file__).resolve().parents[2]
     / "benchmarks"
@@ -177,11 +182,9 @@ def test_sites_need_a_star_pointer_and_span_files(
     fam = pg.build_family(idx, idx.find("kern_eval"), "KEVAL")
     status = {r.where.split(" ")[0]: r.status for r in fam.site_reports}
     assert status == {
-        "star/private/caller_a.f90:11": "instrumented",
-        "star/private/caller_b.f90:10": "instrumented",
-        "star/private/caller_b.f90:18": (
-            "no star_info pointer `s` in caller scope"
-        ),
+        f"{_CALLER_A}:11": "instrumented",
+        f"{_CALLER_B}:10": "instrumented",
+        f"{_CALLER_B}:18": ("no star_info pointer `s` in caller scope"),
     }
     assert fam.file_spec == "caller_a.f90"
     assert fam.extra_end_anchors == {"caller_b.f90": "end module caller_b\n"}
@@ -223,10 +226,10 @@ def test_function_sites_record_after_or_reevaluate_before(
     fam = pg.build_family(idx, idx.find("kern_fn"), "KFN")
     status = [(r.where.split(" ")[0], r.status) for r in fam.site_reports]
     assert status == [
-        ("star/private/caller_a.f90:13", "instrumented"),
-        ("star/private/caller_a.f90:14", "instrumented"),
+        (f"{_CALLER_A}:13", "instrumented"),
+        (f"{_CALLER_A}:14", "instrumented"),
         (
-            "star/private/caller_a.f90:15",
+            f"{_CALLER_A}:15",
             "function reference in a conditional or block statement",
         ),
     ]
