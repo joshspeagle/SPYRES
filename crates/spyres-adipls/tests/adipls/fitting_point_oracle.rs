@@ -104,9 +104,20 @@ fn controls(base: &AdiplsControlState) -> AdiplsControlState {
     c
 }
 
+/// One mode as the driver writes it: the `MODE`, `OBS` and `CSUM` records.
+struct OracleMode {
+    el: i32,
+    order: i32,
+    em: i32,
+    freq: u64,
+    inertia: u64,
+    obs: [u64; 10],
+    csum: [u64; 50],
+}
+
 struct Oracle {
     ierr: i32,
-    modes: Vec<(u64, [u64; 50])>,
+    modes: Vec<OracleMode>,
     cfit: [u64; 5],
 }
 
@@ -117,20 +128,39 @@ fn oracle(row: &str) -> Oracle {
         modes: Vec::new(),
         cfit: [0; 5],
     };
-    let mut freq = 0_u64;
+    let mut pending: Option<OracleMode> = None;
     let mut seen_cfit = false;
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
         match f[0] {
             "CALL" => o.ierr = f[2].parse().unwrap(),
-            "MODE" => freq = hex(f[6]),
-            "OBS" => {}
-            "CSUM" => {
-                let mut w = [0_u64; 50];
-                for (slot, s) in w.iter_mut().zip(&f[3..]) {
+            "MODE" => {
+                assert!(pending.is_none(), "MODE without CSUM");
+                assert_eq!(f.len(), 8);
+                pending = Some(OracleMode {
+                    el: f[3].parse().unwrap(),
+                    order: f[4].parse().unwrap(),
+                    em: f[5].parse().unwrap(),
+                    freq: hex(f[6]),
+                    inertia: hex(f[7]),
+                    obs: [0; 10],
+                    csum: [0; 50],
+                });
+            }
+            "OBS" => {
+                assert_eq!(f.len(), 13);
+                let m = pending.as_mut().expect("OBS after MODE");
+                for (slot, s) in m.obs.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
                 }
-                o.modes.push((freq, w));
+            }
+            "CSUM" => {
+                assert_eq!(f.len(), 53);
+                let mut m = pending.take().expect("CSUM after MODE");
+                for (slot, s) in m.csum.iter_mut().zip(&f[3..]) {
+                    *slot = hex(s);
+                }
+                o.modes.push(m);
             }
             "CFIT" => {
                 for (slot, s) in o.cfit.iter_mut().zip(&f[2..]) {
@@ -141,6 +171,7 @@ fn oracle(row: &str) -> Oracle {
             other => panic!("unexpected record {other} in oracle_{row}.tsv"),
         }
     }
+    assert!(pending.is_none(), "MODE without CSUM");
     assert!(seen_cfit && o.ierr != i32::MIN, "CALL and CFIT rows");
     o
 }
@@ -178,7 +209,21 @@ fn check(row: &str, nfit_expected: usize) {
         // (`shtint.c.d.f:217-221`) is an explicit error here; no mode is
         // returned on either side.
         let err = result.expect_err("row ends in sigscn with icry = -1");
-        assert!(format!("{err}").contains("icry=-1"), "row {row}: {err}");
+        // The stop is the `detnrm = 0` one: the scan found no sign change
+        // and `sigscn` ends with `icry = -1` (`sigscn.c.d.f:177`).
+        assert!(
+            format!("{err}").contains("sigscn")
+                && format!("{err}").contains("icry=-1"),
+            "row {row}: {err}"
+        );
+        // The stop is the one `sigint` reports: its exit tap carries
+        // `icry = -1` from `shtint` (`solve.rs` `detnrm == 0`), not a
+        // `signew` failure (which returns its own error before a `DET`).
+        let det_icry = rec.events.iter().find_map(|e| match e {
+            AdiplsTapEvent::Det { icry, .. } => Some(*icry),
+            _ => None,
+        });
+        assert_eq!(det_icry, Some(-1), "row {row}: DET icry");
         assert!(o.modes.is_empty(), "row {row}: modes");
         return;
     }
@@ -190,13 +235,20 @@ fn check(row: &str, nfit_expected: usize) {
         }
     }
     assert_eq!(res.modes.records.len(), o.modes.len(), "row {row}: modes");
+    assert_eq!(res.obs_st.len(), o.modes.len(), "row {row}: obs_st");
     for (k, (got, want)) in res.modes.records.iter().zip(&o.modes).enumerate() {
-        assert_eq!(
-            got.cyclic_freq_uhz.to_bits(),
-            want.0,
-            "row {row} mode {k}: frequency"
-        );
-        assert_eq!(got.csummm.as_bits(), &want.1, "row {row} mode {k}: csummm");
+        let t = format!("row {row} mode {k}");
+        assert_eq!(got.el, want.el, "{t}: el");
+        assert_eq!(got.order, want.order, "{t}: order");
+        assert_eq!(got.em, want.em, "{t}: em");
+        assert_eq!(got.cyclic_freq_uhz.to_bits(), want.freq, "{t}: frequency");
+        assert_eq!(got.inertia.to_bits(), want.inertia, "{t}: inertia");
+        let obs: Vec<u64> = got.obs_st.0.iter().map(|v| v.to_bits()).collect();
+        assert_eq!(obs, want.obs, "{t}: obs_st of the mode record");
+        let obs: Vec<u64> =
+            res.obs_st[k].0.iter().map(|v| v.to_bits()).collect();
+        assert_eq!(obs, want.obs, "{t}: obs_st of the call result");
+        assert_eq!(got.csummm.as_bits(), &want.csum, "{t}: csummm");
     }
 }
 
