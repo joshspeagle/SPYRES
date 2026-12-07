@@ -33,6 +33,12 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/kiner_oracle.rs"
 language = "rust"
 module = "adipls"
@@ -139,4 +145,27 @@ recipe = "benchmarks/fortran_mesa/adipls_oracles/run_oracles.py"
 precision = "exact"
 routines = [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/gensr_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS gensr IEEE-754 hex oracles (benchmarks/fortran_mesa/adipls_gensr_oracles/, libadipls.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"
+recipe = "benchmarks/fortran_mesa/adipls_gensr_oracles/Makefile"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/gensr/derive.d.f::derive",
+  "adipls/adipack.c/gensr/leq.d.f::leq",
+  "adipls/adipack.c/gensr/aramax.d.f::aramax",
+  "adipls/adipack.c/gensr/vinta.d.f::vinta",
+  "adipls/adipack.c/adipls/danorm.d.f::danorm",
+  "adipls/adipack.c/gensr/lir.d.f::lir",
+  "adipls/adipack.c/gensr/derivk.new.d.f::derivk",
+  "adipls/adipack.c/gensr/vintk.new.d.f::vintk",
+  "adipls/adipack.c/gensr/lininh4.d.f::lininh4",
 ]
