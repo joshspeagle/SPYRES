@@ -210,8 +210,8 @@ pub fn mk_pmlinear<T: Real>(
 /// `mk_pmcub_uniform(dx, n, f1, slope_only, nwork, work1, str, ierr)`
 /// (`interp_1d_pm.f90:363-455`). Returns `ierr`.
 ///
-/// Upstream divides `f(3,n)` by `dx*dx*dx` here (`:453`) but by `dx*dx` in
-/// `interp_1d_pm_sg.f90:446`; both are reproduced for their kinds.
+/// Upstream divides `f(3,n)` by `dx*dx*dx` here (`:452`) but by `dx*dx` in
+/// `interp_1d_pm_sg.f90:447`; both are reproduced for their kinds.
 pub fn mk_pmcub_uniform<T: Real>(
     dx: T,
     n: usize,
@@ -284,9 +284,11 @@ pub fn mk_pmcub_uniform<T: Real>(
     let num3 = T::int(3) * f1[fx(1, n - 1)] - T::int(3) * f1[fx(1, n)]
         + (f1[fx(2, n - 1)] + T::int(2) * f1[fx(2, n)]) * dx;
     f1[fx(3, n)] = if T::IS_SINGLE {
-        num3 / (dx * dx) // interp_1d_pm_sg.f90:446
+        // Upstream bug reproduced: #1363 (interp_1d/private/interp_1d_pm_sg.f90:447 has dx*dx; the dp file has dx*dx*dx).
+        num3 / (dx * dx)
     } else {
-        num3 / (dx * dx * dx) // interp_1d_pm.f90:453
+        // Upstream bug reproduced: #1363 (interp_1d/private/interp_1d_pm.f90:452).
+        num3 / (dx * dx * dx)
     };
     f1[fx(4, n)] = (-T::int(2) * f1[fx(1, n - 1)] + T::int(2) * f1[fx(1, n)]
         - (f1[fx(2, n - 1)] + f1[fx(2, n)]) * dx)

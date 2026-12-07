@@ -110,7 +110,7 @@ spyres_files = [
   "crates/spyres-interp1d/src/pm.rs",
   "crates/spyres-interp1d/src/exact/pm.rs",
 ]
-notes = "Mass port (#1301): exact/pm.rs transcribes mk_pmcub, mk_pmcub4, mk_pmquad, mk_pmlinear and mk_pmcub_uniform (f64 and f32), including the dbg zeroing of the work array in mk_pmcub and the f64/f32 differences; the guarded pm.rs is what live callers still use. mk_pmcub_uniform divides f(3,n) by dx*dx*dx here (:453) but by dx*dx in the _sg file (:446)."
+notes = "Mass port (#1301): exact/pm.rs transcribes mk_pmcub, mk_pmcub4, mk_pmquad, mk_pmlinear and mk_pmcub_uniform (f64 and f32), including the dbg zeroing of the work array in mk_pmcub and the f64/f32 differences; the guarded pm.rs is what live callers still use. mk_pmcub_uniform divides f(3,n) by dx*dx*dx here (:452) but by dx*dx in the _sg file (:447)."
 [files.routine_map]
 "mk_pmcub" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub"
 "mk_pmcub4" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub4"
@@ -145,7 +145,7 @@ status = "partial"
 spyres_files = [
   "crates/spyres-interp1d/src/exact/pm.rs",
 ]
-notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); mk_pmquad_sg differs from the f64 routine in its h loop and its end-slope sign tests (:260-269, :289, :300), and mk_pmcub_uniform_sg divides f(3,n) by dx*dx (:446)."
+notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); mk_pmquad_sg differs from the f64 routine in its h loop and its end-slope sign tests (:260-269, :289, :300), and mk_pmcub_uniform_sg divides f(3,n) by dx*dx (:447)."
 [files.routine_map]
 "mk_pmcub4_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub4"
 "mk_pmcub_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub"

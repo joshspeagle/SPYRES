@@ -197,7 +197,7 @@ pub fn do_interp_values<T: Real>(
         // do_interp_values_autodiff (interp_1d_misc.f90:179-246) sets
         // `increasing` only to .true. and never initializes it, so a
         // decreasing table reads an unset variable. Undefined upstream:
-        // explicit error.
+        // explicit error (#1365: interp_1d/private/interp_1d_misc.f90:179-246).
         return -1;
     }
     let mut w = Walk::new(init_x, nx);
@@ -223,7 +223,7 @@ pub fn do_interp_values_and_slopes<T: Real>(
             // interp_1d_misc_sg.f90:178-241 has no `nx == 1` case: it reads
             // `init_x(2)` past the end of a one-element table. Undefined
             // upstream, so an explicit error instead (see the deferred
-            // issue for the missing case).
+            // issue for the missing case, #1364).
             return -1;
         }
         for k in 0..nv {
