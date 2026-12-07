@@ -206,6 +206,13 @@ pub fn do_in_out_neu(
     w.eps_neu_total += rvs[0] * qneu;
 
     for (idx_k, dk) in idr.into_iter().zip([d1, d2, d3]) {
+        if idx_k > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "do_in_out_neu: idr index {idx_k} exceeds num_isos {} for reaction '{}' (net/private/net_derivs_support.f90:182-186; #169; #1239)",
+                g.num_isos,
+                g.reactions[i].name
+            )));
+        }
         if idx_k > 0 {
             w.d_eps_nuc_dy[idx_k - 1] += dk * q_net;
         }
@@ -241,6 +248,11 @@ fn do_signed_iso(
             "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:{sites}; #169)"
         ))
     };
+    if i1 == 0 || i1 > ni {
+        return Err(NetError::IntegrationError(format!(
+            "do_signed_iso: iso slot {i1} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:271,360; #169; #1239)"
+        )));
+    }
     let r1 = i1 - 1;
     if symbolic {
         if idr[0] == 0 {
@@ -249,6 +261,11 @@ fn do_signed_iso(
         for idx_k in idr {
             if idx_k == 0 {
                 return Ok(());
+            }
+            if idx_k > ni {
+                return Err(NetError::IntegrationError(format!(
+                    "do_signed_iso: idr slot {idx_k} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:290,379; #169; #1239)"
+                )));
             }
             w.d_dydt_dy[r1 * ni + (idx_k - 1)] = 1.0;
         }
@@ -267,6 +284,11 @@ fn do_signed_iso(
     for (idx_k, dk) in idr.into_iter().zip(dr) {
         if idx_k == 0 {
             return Ok(());
+        }
+        if idx_k > ni {
+            return Err(NetError::IntegrationError(format!(
+                "do_signed_iso: idr slot {idx_k} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:325,412; #169; #1239)"
+            )));
         }
         w.d_dydt_dy[r1 * ni + (idx_k - 1)] += signed_c * dk;
     }
@@ -295,8 +317,15 @@ pub fn update_special_rates(
         return Ok(());
     }
     if rxn.name == "r_he4_he4_he4_to_c12" && use_3a_fl87 {
-        let he4 = g.net_iso[IHE4];
-        let c12 = g.net_iso[IC12];
+        let he4 = g.net_iso.get(IHE4).copied().unwrap_or(0);
+        let c12 = g.net_iso.get(IC12).copied().unwrap_or(0);
+        // Guard missing isotopes in special reaction (`net/private/net_derivs.f90:1756-1760`; `#169`).
+        if he4 == 0 || c12 == 0 || he4 > w.y.len() || c12 > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "update_special_rates: missing he4 ({he4}) or c12 ({c12}) for '{}' (net/private/net_derivs.f90:1756-1760; #169)",
+                rxn.name
+            )));
+        }
         let ue = abar / zbar;
         let y_he4 = w.y[he4 - 1];
         let x_he4 = 4.0 * y_he4;
@@ -337,9 +366,22 @@ pub fn update_special_rates(
             just_dydt,
         )?;
     } else if rxn.name == "rn14ag_lite" {
-        let he4 = g.net_iso[IHE4];
-        let n14 = g.net_iso[IN14];
-        let ne20 = g.net_iso[INE20];
+        let he4 = g.net_iso.get(IHE4).copied().unwrap_or(0);
+        let n14 = g.net_iso.get(IN14).copied().unwrap_or(0);
+        let ne20 = g.net_iso.get(INE20).copied().unwrap_or(0);
+        // Guard missing isotopes in special reaction (`net/private/net_derivs.f90:1792-1796`; `#169`).
+        if he4 == 0
+            || n14 == 0
+            || ne20 == 0
+            || he4 > w.y.len()
+            || n14 > w.y.len()
+            || ne20 > g.num_isos
+        {
+            return Err(NetError::IntegrationError(format!(
+                "update_special_rates: missing he4 ({he4}), n14 ({n14}), or ne20 ({ne20}) for '{}' (net/private/net_derivs.f90:1792-1796; #169)",
+                rxn.name
+            )));
+        }
         let r = w.y[n14 - 1] * w.y[he4 - 1];
         let dr1 = w.y[n14 - 1];
         let dr2 = w.y[he4 - 1];

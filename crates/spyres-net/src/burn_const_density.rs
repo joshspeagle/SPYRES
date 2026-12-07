@@ -5,6 +5,7 @@
 //! Bader-Deuflhard semi-implicit midpoint integrator (`netint`) from
 //! `net/private/net_burn_const_density.f90`.
 
+use spyres_autodiff::f_max_mesa;
 use spyres_chem::{get_composition_info, NuclideCatalog, NUM_CATEGORIES};
 use spyres_const::{LN10, QCONV};
 use spyres_eos::{eos_dt_get_with_logs, EosConfig, HelmTable, I_CV, I_ETA};
@@ -130,8 +131,8 @@ pub fn burn_1_zone_const_density_with_qs(
     let rho = exp10(lg_rho);
     let start = input.t_start;
     let stopp = input.t_end;
-    // Upstream overwrites `stptry_in` (`net_burn_const_density.f90:257-258`).
-    let stptry = (start * 1.0e-10).max(1.0e-16);
+    // Upstream overwrites `stptry_in` (`net/private/net_burn_const_density.f90:257-258`).
+    let stptry = f_max_mesa(start * 1.0e-10, 1.0e-16);
     let stpmin = stptry * 1.0e-12;
 
     let mut step_buf = OneZoneStepBuf::new(species);
@@ -163,18 +164,14 @@ pub fn burn_1_zone_const_density_with_qs(
                 .map_err(|e| NetError::IntegrationError(e.to_string()))?;
 
         // `get_eos_info_for_burn_at_const_density(..., Rho, lgRho, T, lgT, ...)`
-        // (`net_burn_const_density.f90:398-401`): `lgRho` is the input and
-        // `lgT = y(nvar)/ln10`, so `eosDT_get` gets them as given.
+        // (`net/private/net_burn_const_density.f90:398-401,488`): upstream does
+        // not guard `Cv <= 0` ahead of time; `is_bad(dfdy(nvar, nvar))` catches
+        // singular `1 / Cv`.
         let eos = eos_dt_get_with_logs(
             ht, rho, lg_rho, temp, lg_t, &g.chem_id, &buf.x_buf, eos_cfg,
         )
         .map_err(|e| NetError::IntegrationError(e.to_string()))?;
         let cv = eos.res[I_CV];
-        if cv <= 0.0 || is_bad(cv) {
-            return Err(NetError::IntegrationError(format!(
-                "Cv <= 0 in burn_1_zone_const_density: Cv={cv}"
-            )));
-        }
         let d_cv_dlnt = eos.d_dln_t[I_CV];
         let eta = eos.res[I_ETA];
         let d_eta_dlnt = eos.d_dln_t[I_ETA];
