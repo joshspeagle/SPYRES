@@ -169,8 +169,9 @@ fn set_leak_frac(
                         * thermal_energy[k]
                         * mass_flux_bar))
                     .abs();
-            // MESA 26.4.1 object __eps_mdot_MOD_calculate_eps_mdot+0x15cf: `minsd` operand order (#1301).
-            leak_frac[k] = spyres_math::f_min_mesa(1.0, leak_frac[k]);
+            // MESA 26.4.1 object __eps_mdot_MOD_calculate_eps_mdot+0x15cf: `minsd (%rsp),%xmm0`
+            // with leak_frac in %xmm0 (destination) and 1.0 spilled at (%rsp) (#1301).
+            leak_frac[k] = spyres_math::f_min_mesa(leak_frac[k], 1.0);
         }
     }
     leak_frac
