@@ -730,13 +730,16 @@ def test_adapter_runs_finish_step_surface_cut_request_through_engine(
     `remove_surface_at_cell_k`; from any other hook it is an error.
 
     `k <= 1` (here 1, 0 and -3) is upstream's no-op
-    (`star/private/remove_shells.f90:738`). `k = 2` on a case
-    without `remove_surface_by_relax_to_star_cut` reaches the unported
-    mesh-pruning removal and fails loudly (`#153`), which an adapter that
-    ignored the key would not do.
+    (`star/private/remove_shells.f90:738`). `k = 2` on a case without
+    `remove_surface_by_relax_to_star_cut` calls `do_remove_surface`
+    (`star/private/remove_shells.f90:739,996-1151`), pruning `skip = 1`
+    outer shell via `do_prune_mesh_surface` and lowering `nz` and
+    `star_mass` relative to the `k = 1` no-op (`#153`), which an adapter
+    that ignored the key would not do.
     """
     case_dir = runner_paths.resolve_case_dir("star", "accreted_material_j")
     prefix = "tests.harness.test_case_extras_batch1:"
+    no_cut: dict[str, dict[str, Any]] = {}
     for name in (
         "_cut_k1_factory",
         "_cut_k0_factory",
@@ -751,15 +754,23 @@ def test_adapter_runs_finish_step_surface_cut_request_through_engine(
             extras_factory=prefix + name,
         )
         assert rep["total_steps"] == 1
-    with pytest.raises(Exception, match="star_remove_surface_at_cell_k"):
-        harness_runner.run_trace_inprocess(
-            "star",
-            case_dir,
-            tmp_path / "k2",
-            max_steps=1,
-            allow_unsupported_controls=True,
-            extras_factory=prefix + "_cut_k2_factory",
-        )
+        no_cut[name] = rep["stages"][0]
+    k1_stage = no_cut["_cut_k1_factory"]
+    for name in ("_cut_k0_factory", "_cut_negative_k_factory"):
+        assert no_cut[name]["num_zones"] == k1_stage["num_zones"]
+        assert no_cut[name]["star_mass"] == k1_stage["star_mass"]
+    rep_k2 = harness_runner.run_trace_inprocess(
+        "star",
+        case_dir,
+        tmp_path / "k2",
+        max_steps=1,
+        allow_unsupported_controls=True,
+        extras_factory=prefix + "_cut_k2_factory",
+    )
+    assert rep_k2["total_steps"] == 1
+    k2_stage = rep_k2["stages"][0]
+    assert int(k2_stage["num_zones"]) == int(k1_stage["num_zones"]) - 1
+    assert float(k2_stage["star_mass"]) < float(k1_stage["star_mass"])
     with pytest.raises(Exception, match="only executed from extras_finish"):
         harness_runner.run_trace_inprocess(
             "star",
