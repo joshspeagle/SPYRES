@@ -58,7 +58,7 @@ path = "crates/spyres-adipls/tests/adipls/modes_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv (MESA 26.4.1 Package A2b, #171)"
+provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv with the stored models in data/tap_inputs/ (MESA 26.4.1 Package A2b, #171, #1508); the 2,165-call replay reads the mesa_adipls_captures bundle and fails when it is missing under SPYRES_REQUIRE_ZERO_SKIPS"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"

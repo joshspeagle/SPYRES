@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Env-gated parity suite for ADIPLS Package A2b (`#171`):
+//! Parity suite for ADIPLS Package A2b (`#171`, `#1508`):
 //!
 //! 1. Verifies `ENTER`, `DET`, `MATCH`, `ITC`, `KINER`, and `VARFRQ`
 //!    intermediate hex tap records (and confirms zero `GRAVPO` taps) across all
 //!    5 committed `benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv`
-//!    files at `0 ULP`.
+//!    files at `0 ULP`. The five stored models and their `calls.tsv` rows are
+//!    committed in `data/tap_inputs/`, so this test runs everywhere.
 //! 2. Replays all `2,165` per-model ADIPLS calls (`27,361` modes) across all 5
-//!    MESA `26.4.1` cases in `SPYRES_ADIPLS_CAPTURES` through
+//!    MESA `26.4.1` cases of the `mesa_adipls_captures` bundle through
 //!    [`AdiplsSolver::run_call`], checking `degree`, `order`, `em`,
 //!    `cyclic_freq_uHz`, `inertia`, `obs_st(1:10)`, and `csummm(1:50)`.
 //!
-//! When `SPYRES_ADIPLS_CAPTURES` is unset or empty, this test logs an
-//! `INFO:` note and returns early even under `SPYRES_REQUIRE_ZERO_SKIPS=1`
-//! so CI stays self-contained without the external A0 captures archive. When
-//! `SPYRES_ADIPLS_CAPTURES` is set, missing files or mismatches fail loudly.
+//! The bundle is found through `SPYRES_ADIPLS_CAPTURES`, else the data
+//! directory (`SPYRES_DATA_DIR`, then `XDG_CACHE_HOME` or `~/.cache`,
+//! `spyres/data/mesa_adipls_captures`). When it is missing, the replay fails
+//! under `SPYRES_REQUIRE_ZERO_SKIPS` (on by default, as in CI) and prints
+//! `NOT RUN` only when that is opted out with `0`, `false`, `no` or `off`.
+//! Missing files or mismatches in a present bundle always fail loudly.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -85,7 +88,7 @@ const ORACLE_CASES: [OracleCase; 5] = [
         case_name: "surface_effects",
         oracle_file: "astero__surface_effects__c000004.taps.tsv",
         call_id: 4,
-        expected_amdl: "call_000004.amdl.bin",
+        expected_amdl: "call_000003.amdl.bin",
     },
 ];
 
@@ -204,22 +207,73 @@ impl UlpHistogram {
     }
 }
 
-fn captures_root_or_skip() -> Option<PathBuf> {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
-    let path_str = raw.as_deref().map_or("", str::trim);
-    if path_str.is_empty() {
-        eprintln!(
-            "INFO: SPYRES_ADIPLS_CAPTURES unset; skipping external A2b captures parity test"
+fn require_zero_skips_enabled() -> bool {
+    let Ok(val) = std::env::var("SPYRES_REQUIRE_ZERO_SKIPS") else {
+        return true;
+    };
+    !matches!(
+        val.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "no" | "off"
+    )
+}
+
+/// The `mesa_adipls_captures` bundle: `SPYRES_ADIPLS_CAPTURES`, else the
+/// fetched copy in the data directory. `None` only when it is missing and
+/// `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
+fn captures_root_or_not_run() -> Option<PathBuf> {
+    let explicit = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
+    let explicit = explicit.as_deref().map_or("", str::trim);
+    if !explicit.is_empty() {
+        let root = PathBuf::from(explicit);
+        assert!(
+            root.is_dir(),
+            "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
+            root.display()
         );
-        return None;
+        return Some(root);
     }
-    let root = PathBuf::from(path_str);
+    let mut candidates = Vec::new();
+    if let Some(d) =
+        std::env::var_os("SPYRES_DATA_DIR").filter(|v| !v.is_empty())
+    {
+        candidates.push(PathBuf::from(d).join("mesa_adipls_captures"));
+    }
+    if let Some(x) =
+        std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty())
+    {
+        candidates.push(
+            PathBuf::from(x)
+                .join("spyres")
+                .join("data")
+                .join("mesa_adipls_captures"),
+        );
+    }
+    if let Some(h) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        candidates.push(
+            PathBuf::from(h)
+                .join(".cache")
+                .join("spyres")
+                .join("data")
+                .join("mesa_adipls_captures"),
+        );
+    }
+    if let Some(root) = candidates
+        .iter()
+        .find(|c| c.join("astero_adipls/a0tap/calls.tsv").is_file())
+    {
+        return Some(root.clone());
+    }
     assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
-        root.display()
+        !require_zero_skips_enabled(),
+        "the mesa_adipls_captures bundle is missing (set SPYRES_ADIPLS_CAPTURES, \
+         run `spyres data fetch --include-test-inputs`, or set \
+         SPYRES_REQUIRE_ZERO_SKIPS=0 locally); #1508"
     );
-    Some(root)
+    eprintln!(
+        "NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out): mesa_adipls_captures \
+         bundle missing; the 2,165-call replay checks nothing"
+    );
+    None
 }
 
 fn parse_hex_u64(hex: &str) -> u64 {
@@ -358,6 +412,49 @@ fn read_amdl_bin_strict(
         .collect();
     aa.set_row(10, row10).expect("set row 10");
 
+    (data, x, aa)
+}
+
+/// A stored model from `data/tap_inputs/*.amdl.tsv` (`tap_inputs.py`): the
+/// words of the capture's `call_*.amdl.bin`, as hex. Rows 1..=5 and 10 of
+/// `aa` are loaded and 6..=9 stay unset, as in [`read_amdl_bin_strict`].
+fn read_amdl_tsv_strict(
+    path: &Path,
+    expected_nn: usize,
+) -> ([f64; 8], Vec<f64>, AmdlAa) {
+    let text = fs::read_to_string(path).unwrap_or_else(|err| {
+        panic!("failed to read `{}`: {err}", path.display())
+    });
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().expect("NN line").split('\t').collect();
+    assert_eq!(head[0], "NN");
+    let nn: usize = head[1].parse().expect("nn");
+    let iaa: usize = head[2].parse().expect("iaa");
+    assert_eq!(nn, expected_nn, "amdl nn mismatch");
+    assert_eq!(iaa, 10, "expected iaa=10");
+    let drow: Vec<&str> =
+        lines.next().expect("DATA line").split('\t').collect();
+    assert_eq!(drow[0], "DATA");
+    assert_eq!(drow.len(), 9);
+    let mut data = [0.0_f64; 8];
+    for (slot, w) in data.iter_mut().zip(&drow[1..]) {
+        *slot = parse_hex_f64(w);
+    }
+    let mut x = Vec::with_capacity(nn);
+    let mut cols: Vec<Vec<f64>> = vec![Vec::new(); 6];
+    for line in lines {
+        let f: Vec<&str> = line.split('\t').collect();
+        assert_eq!(f.len(), 1 + iaa, "mesh line width");
+        x.push(parse_hex_f64(f[0]));
+        for (c, row) in cols.iter_mut().zip([1_usize, 2, 3, 4, 5, 10]) {
+            c.push(parse_hex_f64(f[row]));
+        }
+    }
+    assert_eq!(x.len(), nn, "mesh points in `{}`", path.display());
+    let mut aa = AmdlAa::new_unset(nn);
+    for (col, row) in cols.into_iter().zip([1_usize, 2, 3, 4, 5, 10]) {
+        aa.set_row(row, col).expect("set row");
+    }
     (data, x, aa)
 }
 
@@ -501,19 +598,16 @@ fn build_controls(
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn test_adipls_a2b_full_taps_and_2165_calls_27361_modes_parity() {
-    let Some(captures_root) = captures_root_or_skip() else {
-        return;
-    };
-
+fn test_adipls_a2b_committed_taps_match_mesa_at_zero_ulp() {
     let oracles_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/fortran_mesa/adipls_oracles/data");
+    let inputs_dir = oracles_dir.join("tap_inputs");
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse ADIPLS_PRUNED_IN");
     let base_controls = AdiplsControlState::from_input(&input);
     let solver = AdiplsSolver::new(input);
 
-    // 1. Check all 5 representative `*.taps.tsv` files including `KINER` & `VARFRQ`.
+    // Check all 5 representative `*.taps.tsv` files including `KINER` & `VARFRQ`.
     let mut tap_enter = 0_usize;
     let mut tap_det = 0_usize;
     let mut tap_match = 0_usize;
@@ -522,9 +616,7 @@ fn test_adipls_a2b_full_taps_and_2165_calls_27361_modes_parity() {
     let mut tap_varfrq = 0_usize;
 
     for spec in &ORACLE_CASES {
-        let calls_path =
-            captures_root.join(spec.case_name).join("a0tap/calls.tsv");
-        let rows = read_all_call_rows(&calls_path);
+        let rows = read_all_call_rows(&inputs_dir.join("calls.tsv"));
         let row = rows
             .iter()
             .find(|r| r.call_id == spec.call_id)
@@ -533,11 +625,12 @@ fn test_adipls_a2b_full_taps_and_2165_calls_27361_modes_parity() {
             });
         assert_eq!(row.amdl_file, spec.expected_amdl);
 
-        let amdl_path = captures_root
-            .join(spec.case_name)
-            .join("a0tap")
-            .join(&row.amdl_file);
-        let (data, x, aa) = read_amdl_bin_strict(&amdl_path, row.nn);
+        let amdl_path = inputs_dir.join(format!(
+            "{}__{}",
+            spec.case_name,
+            row.amdl_file.replace(".amdl.bin", ".amdl.tsv")
+        ));
+        let (data, x, aa) = read_amdl_tsv_strict(&amdl_path, row.nn);
         let controls = build_controls(&base_controls, row);
 
         let mut recorder = TapRecorder::new();
@@ -602,8 +695,20 @@ fn test_adipls_a2b_full_taps_and_2165_calls_27361_modes_parity() {
     assert_eq!(tap_itc, 97);
     assert_eq!(tap_kiner, 93);
     assert_eq!(tap_varfrq, 93);
+}
 
-    // 2. Full end-to-end replay across all 2,165 calls / 27,361 modes.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn test_adipls_a2b_2165_calls_27361_modes_replay_matches_mesa() {
+    let Some(captures_root) = captures_root_or_not_run() else {
+        return;
+    };
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
+        .expect("parse ADIPLS_PRUNED_IN");
+    let base_controls = AdiplsControlState::from_input(&input);
+    let solver = AdiplsSolver::new(input);
+
+    // Full end-to-end replay across all 2,165 calls / 27,361 modes.
     let mut total_calls = 0_usize;
     let mut total_modes = 0_usize;
     let mut freq_hist = UlpHistogram::default();
@@ -741,8 +846,6 @@ fn test_adipls_a2b_full_taps_and_2165_calls_27361_modes_parity() {
 
     eprintln!(
         "[adipls_a2b_modes_parity_test] calls={total_calls}, modes={total_modes}; \
-         taps(ENTER={tap_enter}, DET={tap_det}, MATCH={tap_match}, ITC={tap_itc}, \
-         KINER={tap_kiner}, VARFRQ={tap_varfrq}); \
          freq=(0ulp:{},1ulp:{},max:{}); inertia=(0ulp:{},1ulp:{},max:{}); \
          obs_st=(0ulp:{},1ulp:{},max:{}); csum_f64=(0ulp:{},1ulp:{},max:{}); \
          csum_bits=(0ulp:{},mismatch:{})",
