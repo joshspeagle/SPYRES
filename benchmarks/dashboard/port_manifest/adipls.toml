@@ -361,7 +361,7 @@ upstream_sha256 = "db4b917b8781f031be8893457686a6d1e860ba8365f78bc78a9074aa3d68e
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
 routine_map_partial = ["adipls", "setlog"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/5 routines mapped. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, `solve.rs::setlog` records in-memory `AdiStatusLogEntry` omitting `idslog` file I/O and `iordtr`/`eps`/`epssol`/Richardson fields, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `trnmod` (`xtrnct > 0 || ntrnsf >= 1`) returns `UnsupportedControl`; `testri` (`iriche == 1`), `dmpfls`, and `dump_csumma` are unported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/5 routines mapped. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, `solve.rs::setlog` records in-memory `AdiStatusLogEntry` omitting `idslog` file I/O and `iordtr`/`eps`/`epssol`/Richardson fields, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `xtrnct > 0 || ntrnsf >= 1` runs `trnmod` (`adipls.c.d.f:1622-1627`), and `itrsig` of magnitude 2 to 7 reads the trial frequency through `signew_full` from a stream given to `AdiplsSolver::with_trial_stream`; `testri` (`iriche == 1`), `dmpfls`, and `dump_csumma` are unported."
 [files.routine_map]
 "adipls" = "crates/spyres-adipls/src/driver.rs::run_call_with_hooks+run_call+run_call_with_observer+setup"
 "setlog" = "crates/spyres-adipls/src/solve.rs::setlog"
@@ -562,7 +562,7 @@ upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf686
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["mchsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet`. Partial until a libadipls.a oracle covers it."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet` (`mchsol.n.d.f:94`). Partial until a libadipls.a oracle covers it."
 [files.routine_map]
 "mchsol" = "crates/spyres-adipls/src/solve.rs::mchsol"
 
@@ -573,7 +573,7 @@ upstream_lines = 855
 upstream_sha256 = "3cecae4a8883e20aa848d6093290444abc7d3851eb1f3545a2f99622b7821151"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/adipls_nrkint.rs"]
-notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` without an oracle; exactness is checked by replay in the second pass. Not yet called: `sigint` still rejects `mdintg = 3`."
+notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` without an oracle; exactness is checked by replay in the second pass. Called by `sigint` for `mdintg = 3` (`solve.rs::sigint`, `sigint.n.d.f:42-49`) and, through `rhsnrm`, by `sigout` for `itssol = 1`."
 [files.routine_map]
 "nrkint" = "crates/spyres-adipls/src/adipls_nrkint.rs::nrkint"
 "bcnrk" = "crates/spyres-adipls/src/adipls_nrkint.rs::bcnrk"
@@ -833,7 +833,7 @@ upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02e
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["sigout"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1`, `irotkr > 0` (`rotker`), `igm1kr == 1` (`gm1ker`), and disk `nfmode` return `UnsupportedControl`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker` (their `idsrkr`/`idsgkr` records are kept in `SigoutState`); only disk `nfmode` returns `UnsupportedControl`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
 [files.routine_map]
 "sigout" = "crates/spyres-adipls/src/postproc.rs::sigout"
 

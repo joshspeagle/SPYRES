@@ -93,7 +93,7 @@ pub use controls::{
     CadrParam, CoutptKernelControls, ResolvedPulseExportFlags,
     SetAdiplsControlsArgs,
 };
-pub use driver::{AdiplsCallResult, AdiplsSolver};
+pub use driver::{reset_nfit_after_truncation, AdiplsCallResult, AdiplsSolver};
 pub use error::AdiplsError;
 pub use gensr::{
     aramax, deriv2, derive, derivk, leq, leqdet, leqsd, lininh4, lir, lir1,

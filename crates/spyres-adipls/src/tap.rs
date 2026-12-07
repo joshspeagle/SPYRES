@@ -273,6 +273,10 @@ pub struct SigoutArgs<'a> {
     pub rhs: &'a RhsDat,
     /// Rotational state `rot`.
     pub rot: &'a RotDat,
+    /// Mesh bookkeeping of the last `nrkint` call (`common/cnrkrh/`).
+    pub nrkint: &'a crate::adipls_nrkint::NrkintState,
+    /// Singular-surface coefficients `csexpc`.
+    pub csexpc: &'a crate::rhs::Csexpc,
     /// Boundary-condition parameters `bcs`.
     pub bcs: &'a BcsDat,
     /// Integration controls `cincnt`.

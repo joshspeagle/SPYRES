@@ -4,9 +4,15 @@
 //! (`res_adipar`, `adipls/adipack.c/adipls/res_adipar.c.d.f:1-91`)
 //! (`#171`, Packages A2a and A2b).
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
 use spyres_const::PI;
 use spyres_math::powi_f90;
 
+use crate::adipls_misc::trnmod;
+use crate::adipls_rdfrqr::FrqStream;
+use crate::adipls_signew::{signew_full, SignewCommon, SignewState};
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
 use crate::model::{AmdlAa, IVARMD};
@@ -50,24 +56,95 @@ pub struct AdiplsCallResult {
     pub modes: AdiModeStore,
 }
 
+/// Trial-frequency datasets and the `save`d state of `signew` and `rdfrqr`
+/// (`signew.n.d.f:68`, `rdfrqr.d.f`), which survive between `adipls` calls.
+#[derive(Debug, Clone, Default)]
+struct TrialData {
+    /// Summary files by Fortran unit (`ids` of `signew`).
+    streams: BTreeMap<i64, FrqStream>,
+    /// Values `signew` keeps between calls.
+    signew: SignewState,
+    /// Order of the trial mode last selected (`iordtr` of `common/cmdtst/`,
+    /// `signew.n.d.f:235,260`), which outlives an `adipls` call.
+    iordtr: i64,
+}
+
+/// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
+/// `frfit=nfit/float(nn)` in single precision, then
+/// `nfit=nw1-1+frfit*(nn+1-nw1)` evaluated in double and truncated once
+/// toward zero. `nfit` is `-1` when no mesh point lies below `xfit`.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+pub fn reset_nfit_after_truncation(
+    nfit: isize,
+    nn: usize,
+    nw1: usize,
+) -> isize {
+    let frfit = f64::from((nfit as f32) / (nn as f32));
+    (f64::from(i32::try_from(nw1 - 1).unwrap_or(0))
+        + frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
+        as isize
+}
+
 /// Pure-Rust reentrant ADIPLS solver driver initialized from parsed
 /// `adipls.c.pruned.in` configuration.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AdiplsSolver {
     input: AdiplsInput,
     setup: AdiplsSetupState,
+    trial: Mutex<TrialData>,
+}
+
+impl Clone for AdiplsSolver {
+    fn clone(&self) -> Self {
+        Self {
+            input: self.input.clone(),
+            setup: self.setup,
+            trial: Mutex::new(
+                self.trial
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
+            ),
+        }
+    }
 }
 
 impl AdiplsSolver {
+    /// Record the `sigma**2` an `itrsig = 1` or scan `signew` step returns:
+    /// upstream has one saved `sign` for all callers (`signew.n.d.f:97`), and
+    /// a later trial-dataset call at `inomde == ninit` returns it
+    /// (`:243-265`). Calls on one solver must be serialised.
+    fn note_sign(&self, v: f64) {
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .signew
+            .sign = v;
+    }
+
     /// Construct a new [`AdiplsSolver`] from a parsed [`AdiplsInput`],
     /// matching `setups_adi` and the initial parameter-reading call to
     /// `adipls(1, ...)` (`adipls.c.d.f:493-1233`).
     #[must_use]
-    pub const fn new(input: AdiplsInput) -> Self {
+    pub fn new(input: AdiplsInput) -> Self {
         Self {
             input,
             setup: setups_adi(),
+            trial: Mutex::new(TrialData::default()),
         }
+    }
+
+    /// Provide the trial-frequency summary file that upstream reads from
+    /// Fortran unit `ids` when `|itrsig| >= 2` (`itrds`, `signew.n.d.f`).
+    #[must_use]
+    pub fn with_trial_stream(self, ids: i64, stream: FrqStream) -> Self {
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .streams
+            .insert(ids, stream);
+        self
     }
 
     /// Return the workspace setup constants initialized by `setups_adi`.
@@ -158,7 +235,12 @@ impl AdiplsSolver {
     /// # Errors
     /// Propagates any [`AdiplsError`] from model setup, `#479` unset row reads,
     /// unsupported controls (`#147`), or solver execution.
-    #[allow(clippy::too_many_lines, clippy::similar_names, clippy::float_cmp)]
+    #[allow(
+        clippy::too_many_lines,
+        clippy::similar_names,
+        clippy::float_cmp,
+        clippy::cast_precision_loss
+    )]
     pub fn run_call_with_hooks(
         &self,
         controls: &AdiplsControlState,
@@ -205,6 +287,13 @@ impl AdiplsSolver {
         let sig1 = controls.cadr_param.sig1;
         let sig2 = controls.cadr_param.sig2;
         let dfsig = controls.cadr_param.dfsig;
+        let eltrw1 = controls.cadr_param.eltrw1;
+        let eltrw2 = controls.cadr_param.eltrw2;
+        let mut iordtr = self
+            .trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iordtr;
         let sgtrw1 = controls.cadr_param.sgtrw1;
         let sgtrw2 = controls.cadr_param.sgtrw2;
 
@@ -275,36 +364,54 @@ impl AdiplsSolver {
         rhs.perfac = (PI / 30.0_f64)
             * (powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav)).sqrt();
 
-        if self.input.mod_ctrl.xtrnct > 0.0_f64
+        // Model truncation (`adipls.c.d.f:1622-1651`).
+        let nn0_i32 = i32::try_from(nn0).map_err(|_| {
+            AdiplsError::ConversionOverflow {
+                field: "nn0",
+                value: f64::from(u32::try_from(nn0).unwrap_or(u32::MAX)),
+            }
+        })?;
+        let (nw1, nibc, fulmod, xtrnc1, nn) = if self.input.mod_ctrl.xtrnct
+            > 0.0_f64
             || self.input.mod_ctrl.ntrnsf >= 1
         {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "xtrnct/ntrnsf",
-                message: String::from(
-                    "model truncation (trnmod) is unported in Package A2a",
-                ),
-            });
-        }
-
-        let nw1 = 1_usize;
-        let (nibc, fulmod, xtrnc1) = if x[0] == 0.0_f64 {
-            (2_usize, true, 0.0_f64)
+            let t = trnmod(
+                &x,
+                nn0_i32,
+                self.input.mod_ctrl.xtrnct,
+                self.input.mod_ctrl.ntrnsf,
+                rhs.data[6],
+                cincnt.iriche,
+                nn0_i32,
+            );
+            let idx = |field: &'static str, v: i32| {
+                usize::try_from(v).map_err(|_| {
+                    AdiplsError::ConversionOverflow {
+                        field,
+                        value: f64::from(v),
+                    }
+                })
+            };
+            (
+                idx("nw1", t.nw1)?,
+                idx("nibc", t.nibc)?,
+                t.fulmod,
+                t.xtrnc1,
+                idx("nn", t.nn)?,
+            )
+        } else if x[0] == 0.0_f64 {
+            (1_usize, 2_usize, true, 0.0_f64, nn0)
         } else {
-            (1_usize, false, x[0])
+            (1_usize, 1_usize, false, x[0], nn0)
         };
-        let nn = nn0;
-        if nn == 0 || (nn == 1 && fulmod) {
+        if nn == 0 {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
-            // (`adipls.c.d.f:1658-1659`). A single-point model with
-            // `x(1) = 0` first reads `x(0)` at `adipls.c.d.f:1745` when the
-            // degree is radial with `xfit = -1` (`nfit = 0.5*nn = 0`,
-            // `:1736`), otherwise `x(2)` in `setbcs` (`setbcs.n.d.f:246`)
-            // (#1483). A one-point model with `x(1) /= 0` is rejected only
-            // on the radial `xfit = -1` path, by the `nfit = 0` check below.
+            // (`adipls.c.d.f:1658-1659`), before any degree is chosen
+            // (#1483).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls with nn={nn} mesh points reads outside the model \
-                     (adipls.c.d.f:1658-1659, setbcs.n.d.f:246, #1483)"
+                    "adipls with nn={nn} reads outside the model \
+                     (adipls.c.d.f:1658-1659, #1483)"
                 ),
             });
         }
@@ -333,16 +440,7 @@ impl AdiplsSolver {
         };
 
         if nfit_isize <= isize::try_from(nibc).unwrap_or(1) && mdintg != 3 {
-            #[allow(clippy::cast_precision_loss)]
-            let frfit = f64::from((nfit_isize as f32) / (nn as f32));
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss
-            )]
-            let new_nf = (isize::try_from(nw1).unwrap_or(1) - 1)
-                + (frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
-                    as isize;
-            nfit_isize = new_nf;
+            nfit_isize = reset_nfit_after_truncation(nfit_isize, nn, nw1);
         }
         if nfit_isize < 1 || usize::try_from(nfit_isize).is_err() {
             // `xfit1=x(nfit)` (adipls.c.d.f:1696) reads `x(nfit)` with
@@ -448,6 +546,23 @@ impl AdiplsSolver {
             }
 
             if !(radial && cincnt.iplneq == 1) {
+                if nibc > nn {
+                    // `setbcs` reads `aa(., nibc)` and `x(nibc)`
+                    // (`setbcs.n.d.f:175-177,191,203,231-232`), and `x(2)`
+                    // for a one-point model with `x(1) = 0` (`:246`): past
+                    // the mesh when `nibc > nn` (a truncation point past the
+                    // surface from `trnmod`, or `nn = 1`, `nibc = 2`). Only
+                    // reached when a mode is attempted; the radial
+                    // `iplneq = 1` case skips this block and reads nothing
+                    // (#1483). The one-point singular-surface model is
+                    // rejected in `setbcs`.
+                    return Err(AdiplsError::InvalidModel {
+                        message: format!(
+                            "adipls with nn={nn}, nibc={nibc} reads outside the model \
+                             (setbcs.n.d.f:175-177,246, #1483)"
+                        ),
+                    });
+                }
                 let mut nem = 0_i32;
                 if rot.irotsl == 1 && nsem != 0 {
                     rot.em = if nsem == -1 { -el } else { ems1 };
@@ -471,17 +586,93 @@ impl AdiplsSolver {
                             && (itrsig >= 2 || (itrsig == 1 && jstsig >= 2))
                         {
                             let sigp = sig;
-                            sig = signew(
-                                itrsig, nsig, sigp, dfsig, sgtrw1, sgtrw2,
-                                &mut icry,
-                            )?;
-                            if icry == -2 {
-                                return Err(AdiplsError::Solver {
-                                    routine: "adipls",
-                                    message: String::from(
-                                        "signew exceeded mode limit (icry=-2)",
-                                    ),
-                                });
+                            if itrsga >= 2 {
+                                // `adipls.c.d.f:1835-1842`: `iselct = 1`,
+                                // `inomde = inomd1 + jstsig - 1`, `ids = itrds`.
+                                let mut guard = self
+                                    .trial
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner);
+                                let trial = &mut *guard;
+                                let ids = i64::from(self.input.osc.itrds);
+                                let Some(stream) = trial.streams.get_mut(&ids)
+                                else {
+                                    return Err(AdiplsError::UnsupportedControl {
+                                        control: "itrsig",
+                                        message: format!(
+                                            "itrsig={itrsig} reads trial frequencies from unit {ids}, which was not provided (AdiplsSolver::with_trial_stream)"
+                                        ),
+                                    });
+                                };
+                                let cm = SignewCommon {
+                                    epsprc: cprcns.epsprc,
+                                    epsofl: cprcns.epsofl,
+                                    cgrav,
+                                    data1: rhs.data[0],
+                                    data2: rhs.data[1],
+                                    eltrw: (eltrw1, eltrw2),
+                                    sgtrw: (sgtrw1, sgtrw2),
+                                };
+                                let out = signew_full(
+                                    itrsig,
+                                    nsig,
+                                    1,
+                                    i64::from(cincnt.inomd1 + jstsig - 1),
+                                    sigp,
+                                    dfsig,
+                                    ids,
+                                    &mut el,
+                                    &cm,
+                                    &mut trial.signew,
+                                    stream,
+                                    &mut iordtr,
+                                )?;
+                                trial.iordtr = iordtr;
+                                icry = out.icry;
+                                if icry == -2 {
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew exceeded mode limit (icry=-2)",
+                                        ),
+                                    });
+                                }
+                                if icry == -3 {
+                                    // The `if` chain at `adipls.c.d.f:1838-1842`
+                                    // has no arm for `icry = -3` (end of the
+                                    // trial dataset), so upstream continues with
+                                    // the unset function value (#1488).
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew reached the end of the trial dataset (icry=-3); upstream continues with an unset sigma**2 (adipls.c.d.f:1838-1842, #1488)",
+                                        ),
+                                    });
+                                }
+                                if let Some(v) = out.sig {
+                                    sig = v;
+                                } else {
+                                    // icry = -1: `go to 75`.
+                                    if jstsig < istsig && itrsga >= 1 {
+                                        jstsig += 1;
+                                        continue;
+                                    }
+                                    break;
+                                }
+                            } else {
+                                sig = signew(
+                                    nsig, sigp, dfsig, sgtrw1, sgtrw2,
+                                    &mut icry,
+                                )?;
+                                self.note_sign(sig);
+                                if icry == -2 {
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew exceeded mode limit (icry=-2)",
+                                        ),
+                                    });
+                                }
                             }
                         }
 
@@ -517,7 +708,12 @@ impl AdiplsSolver {
                             xlmult_cache: &mut xlmult_cache,
                             signw_pg_state: &mut signw_pg_state,
                             csummm: &mut csummm,
-                            iordtr: 0,
+                            iordtr: i32::try_from(iordtr).map_err(|_| {
+                                AdiplsError::ConversionOverflow {
+                                    field: "iordtr",
+                                    value: iordtr as f64,
+                                }
+                            })?,
                             status_log: &mut status_log,
                         };
 
@@ -582,6 +778,8 @@ impl AdiplsSolver {
                                 aa: &aa,
                                 rhs: ctx.rhs,
                                 rot: ctx.rot,
+                                nrkint: &*ctx.nrkint_state,
+                                csexpc: &*ctx.csexpc,
                                 bcs: ctx.bcs,
                                 cincnt: ctx.cincnt,
                                 cprcns: ctx.cprcns,
@@ -643,15 +841,17 @@ impl AdiplsSolver {
                         if iscan > 1 {
                             if dfsig1 != 0.0_f64 {
                                 sigs1 = signew(
-                                    1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
+                                    nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
+                                self.note_sign(sigs1);
                             }
                             if dfsig2 != 0.0_f64 {
                                 sigs2 = signew(
-                                    1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
+                                    nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
+                                self.note_sign(sigs2);
                             }
                         }
                         continue;
@@ -666,13 +866,15 @@ impl AdiplsSolver {
                 if iscan > 1 {
                     if dfsig1 != 0.0_f64 {
                         sigs1 = signew(
-                            1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
+                            nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
+                        self.note_sign(sigs1);
                     }
                     if dfsig2 != 0.0_f64 {
                         sigs2 = signew(
-                            1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
+                            nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
+                        self.note_sign(sigs2);
                     }
                 }
                 continue;
