@@ -14,8 +14,8 @@
     clippy::too_many_lines
 )]
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::Cell;
+use std::collections::HashMap;
 
 use spyres_adipls::gensr_derive::derive_faithful;
 use spyres_adipls::gm1ker;
@@ -30,15 +30,15 @@ use spyres_adipls::{
     store, strcompr, trnmod, zero, SignwPgState,
 };
 use spyres_adipls::{
-    aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
-    DerivkCache, LirState, VintkCache, XlmultCache,
+    aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, lir1, vinta,
+    vintk, DerivkCache, LirState, VintkCache, XlmultCache,
 };
 use spyres_adipls::{bckdbh, bckdbsph, sph, uhx};
 use spyres_adipls::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
 };
-use spyres_adipls::{delta2, delta3};
+use spyres_adipls::{delta2, delta3, Delta2State};
 use spyres_adipls::{
     egenv2, lirt, nrtssl, set_rotation, setssm, Csummm, LirtState, SetssmState,
 };
@@ -47,7 +47,8 @@ use spyres_adipls::{
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
 };
 use spyres_adipls::{
-    nrk, nrke, nrkm, nrkme, Lay, NrkDims, NrkmBcOut, NrkmDims, NrkmState,
+    nrk, nrke, nrkm, nrkme, nrkme_workspace_len, NrkDims, NrkmBcOut, NrkmDims,
+    NrkmState,
 };
 use spyres_adipls::{rdfrqr, FrqRecord, FrqStream, RdfrqrState};
 use spyres_adipls::{readml, AmdlRecord, AmdlStream, ReadmlArgs, ReadmlState};
@@ -57,31 +58,59 @@ const ORACLE_HEX: &str = include_str!(concat!(
     "/../../benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"
 ));
 
+/// One oracle row; reading its values through `Deref` marks it consumed.
+struct Row {
+    bits: Vec<u64>,
+    read: Cell<bool>,
+}
+
+impl std::ops::Deref for Row {
+    type Target = [u64];
+    fn deref(&self) -> &[u64] {
+        self.read.set(true);
+        &self.bits
+    }
+}
+
 /// Oracle records `REC <name> <n> <hex>...` in file order (a name may
-/// repeat), with the names read so far, so a test can assert that every
-/// record the driver emitted was consumed.
+/// repeat). Every row carries a read flag, so the test can assert that
+/// every row the driver emitted was read (RULES section 3).
 struct Rec {
-    map: HashMap<String, Vec<Vec<u64>>>,
-    used: RefCell<HashSet<String>>,
+    map: HashMap<String, Vec<Row>>,
 }
 
 impl std::ops::Index<&str> for Rec {
-    type Output = Vec<Vec<u64>>;
+    type Output = Vec<Row>;
     fn index(&self, name: &str) -> &Self::Output {
-        self.used.borrow_mut().insert(name.to_string());
         &self.map[name]
     }
 }
 
 impl std::ops::Index<&String> for Rec {
-    type Output = Vec<Vec<u64>>;
+    type Output = Vec<Row>;
     fn index(&self, name: &String) -> &Self::Output {
         &self[name.as_str()]
     }
 }
 
+impl Rec {
+    /// `name[row]` of every row never read.
+    fn unread(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (name, rows) in &self.map {
+            for (k, r) in rows.iter().enumerate() {
+                if !r.read.get() {
+                    out.push(format!("{name}[{k}]"));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+}
+
 fn records() -> Rec {
-    let mut map: HashMap<String, Vec<Vec<u64>>> = HashMap::new();
+    let mut map: HashMap<String, Vec<Row>> = HashMap::new();
     for line in ORACLE_HEX.lines().filter(|l| l.starts_with("REC ")) {
         let mut it = line.split_whitespace().skip(1);
         let name = it.next().expect("name").to_string();
@@ -90,16 +119,16 @@ fn records() -> Rec {
             .map(|w| u64::from_str_radix(w, 16).expect("hex bits"))
             .collect();
         assert_eq!(vals.len(), n, "{name}");
-        map.entry(name).or_default().push(vals);
+        map.entry(name).or_default().push(Row {
+            bits: vals,
+            read: Cell::new(false),
+        });
     }
-    Rec {
-        map,
-        used: RefCell::new(HashSet::new()),
-    }
+    Rec { map }
 }
 
 fn bits(rec: &Rec, name: &str) -> Vec<u64> {
-    rec[name][0].clone()
+    rec[name][0].to_vec()
 }
 
 fn fv(rec: &Rec, name: &str) -> Vec<f64> {
@@ -158,11 +187,54 @@ fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
     let yi = fv(rec, "LI_Y");
     let mut st = LirState::default();
     for ic in 0..6 {
-        let z = 0.05_f64 + 0.27_f64 * f64::from(u8::try_from(ic).unwrap());
+        let z = row(rec, "LI_X", ic)[0];
         let mut yo = [0.0_f64; 2];
         let inter = lir(z, &zi, &mut yo, &yi, 2, 2, 8, 1, &mut st);
         same(&format!("lir {ic}"), &yo, &rec["LI_O"][ic]);
         assert_eq!(i64::from(inter), int_of(rec, "LI_I", ic), "lir inter {ic}");
+    }
+
+    // lir1, zero and -0 mesh values, a mesh of three points; the saved `n`
+    // carries on from the rows above
+    let yi = fv(rec, "LR_Y");
+    assert_eq!(rec["LR_C"].len(), 8);
+    for k in 0..8 {
+        let c = row(rec, "LR_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let args = (c[0], c[2] as usize, c[1] as i32);
+        let inter = if k <= 3 || k == 7 {
+            lir1(args.0, &zi, &mut yo, &yi, 2, 2, args.1, args.2, &mut st)
+        } else {
+            lir(args.0, &zi, &mut yo, &yi, 2, 2, args.1, args.2, &mut st)
+        };
+        same(&format!("lir/lir1 {k}"), &yo, &rec["LR_O"][k]);
+        same(
+            &format!("lir/lir1 inter {k}"),
+            &[f64::from(inter)],
+            &rec["LR_C"][k][3..4],
+        );
+    }
+
+    // error exit with zi(nt) = zi(1): the reassigned n is saved
+    let zq = fv(rec, "LV_Z");
+    let zz = fv(rec, "LV_ZZ");
+    assert_eq!(rec["LV_C"].len(), 5);
+    for k in 0..5 {
+        let c = row(rec, "LV_C", k);
+        let mesh = if c[4].to_bits() == 1.0_f64.to_bits() {
+            &zq
+        } else {
+            &zz
+        };
+        let mut yo = [-5.0_f64, -6.0];
+        let inter =
+            lir(c[0], mesh, &mut yo, &yi, 2, 2, 10, c[1] as i32, &mut st);
+        same(&format!("lir err-exit {k}"), &yo, &rec["LV_O"][k]);
+        same(
+            &format!("lir err-exit inter {k}"),
+            &[f64::from(inter)],
+            &rec["LV_C"][k][3..4],
+        );
     }
 }
 
@@ -709,11 +781,12 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
         );
     }
 
-    for k in 0..3 {
+    assert_eq!(rec["SX_TM_X"].len(), 4);
+    for k in 0..4 {
         let x = one("SX_TM_X", k);
         let xn = one("SX_TM_XN", k);
         let mut xsi = one("SX_TM_IN", k);
-        test_mono(&x, &xn, &mut xsi, 12).unwrap();
+        test_mono(&x, &xn, &mut xsi, 12);
         same(&format!("test_mono {k}"), &xsi, &rec["SX_TM_OUT"][k]);
     }
 
@@ -844,10 +917,95 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
     let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 0.0);
     same("delta1 el=0", &d1, &rec["DL_D10"][0]);
     same("delta1as el=0", &d1as, &rec["DL_D10A"][0]);
-    let (d2, d2as) =
-        delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, NN, 2.0).unwrap();
+    // `f3int` is static upstream (#1320): the first call of the process
+    // reads zeros, later calls read what the previous call left.
+    let mut f3state = Delta2State::default();
+    let (first, first_as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same("delta2 first call, dom(nn) /= 0", &first, &rec["DL_D2F"][0]);
+    same("delta2as first call", &first_as, &rec["DL_D2FA"][0]);
+    let (d2, d2as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &omc,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
     same("delta2", &d2, &rec["DL_D2"][0]);
     same("delta2as", &d2as, &rec["DL_D2A"][0]);
+    let (after, after_as) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same(
+        "delta2 after a constant-rotation call",
+        &after,
+        &rec["DL_D2N"][0],
+    );
+    same("delta2as after", &after_as, &rec["DL_D2NA"][0]);
+    let (short, _) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &omc,
+        2,
+        5,
+        20,
+        2.0,
+        &mut f3state,
+    );
+    same("delta2 20 points", &short, &rec["DL_D2H"][0]);
+    let (mixed, _) = delta2(
+        &cs,
+        0.7,
+        &x,
+        &y,
+        &xis,
+        &aa,
+        &om,
+        2,
+        5,
+        NN,
+        2.0,
+        &mut f3state,
+    );
+    same(
+        "delta2 reads a shorter earlier call",
+        &mixed,
+        &rec["DL_D2M"][0],
+    );
     let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, NN, 2.0);
     same("delta3", &d3, &rec["DL_D3"][0][..NN]);
     same("delta3as", &[d3as], &rec["DL_D3A"][0]);
@@ -867,8 +1025,20 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
         same(&format!("delta1 m{k}"), &d1, &rec["DM_D1"][k]);
         let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 0.0);
         same(&format!("delta1 el=0 m{k}"), &d1, &rec["DM_D10"][k]);
-        let (d2, _) =
-            delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, 4, 2.0).unwrap();
+        let (d2, _) = delta2(
+            &cs,
+            0.7,
+            &x,
+            &y,
+            &xis,
+            &aa,
+            &omc,
+            2,
+            5,
+            4,
+            2.0,
+            &mut f3state,
+        );
         same(&format!("delta2 m{k}"), &d2, &rec["DM_D2"][k]);
         let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, 4, 2.0);
         same(&format!("delta3 m{k}"), &d3, &rec["DM_D3"][k][..4]);
@@ -902,6 +1072,9 @@ fn delta_squares_match_mesa_libadipls(rec: &Rec) {
 fn rotker_matches_mesa_libadipls(rec: &Rec) {
     const NN: usize = 24;
     assert_eq!(rec["RK_X"].len(), 6);
+    // Only the constant-rotation half of delta2 runs here, so the static
+    // f3int the earlier rows left behind is not read.
+    let mut f3state = Delta2State::default();
     for k in 0..rec["RK_X"].len() {
         let g = |name: &str| -> Vec<f64> {
             rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
@@ -922,25 +1095,41 @@ fn rotker_matches_mesa_libadipls(rec: &Rec) {
             NN,
             q[2] as i32,
             q[3],
+            &mut f3state,
         )
         .unwrap();
-        let want = g("RK_OUT");
+        // split(4) (the fifth entry) is not written by rotker: it is the
+        // driver's value, carried through from the row itself.
+        let split4 = f64::from_bits(rec["RK_OUT"][k][4]);
         same(
             &format!("rotker {k} beta and split"),
-            &[out.beta, out.split[0], out.split[1], out.split[2], 0.0],
+            &[out.beta, out.split[0], out.split[1], out.split[2], split4],
             &rec["RK_OUT"][k],
         );
-        let _ = want;
         if out.record_written {
             same(&format!("rotker {k} kernel"), &out.kernel, &rec["RK_W"][k]);
             same(&format!("rotker {k} cs"), &out.cs, &rec["RK_CSR"][k]);
             same(&format!("rotker {k} nn"), &[NN as f64], &rec["RK_NRD"][k]);
             same(&format!("rotker {k} x"), &g("RK_X"), &rec["RK_XR"][k]);
         } else {
+            // No record is written at el < 1e-6 (rotker.c.d.f), so the
+            // driver's zeros are what its read-back rows hold.
             same(&format!("rotker {k} nn"), &[0.0], &rec["RK_NRD"][k]);
-            let _ = &rec["RK_CSR"][k];
-            let _ = &rec["RK_XR"][k];
-            let _ = &rec["RK_W"][k];
+            same(
+                &format!("rotker {k} cs unwritten"),
+                &[0.0; 50],
+                &rec["RK_CSR"][k],
+            );
+            same(
+                &format!("rotker {k} x unwritten"),
+                &[0.0; NN],
+                &rec["RK_XR"][k],
+            );
+            same(
+                &format!("rotker {k} kernel unwritten"),
+                &[0.0; NN],
+                &rec["RK_W"][k],
+            );
         }
     }
 }
@@ -985,6 +1174,38 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
         );
     }
 
+    // error exit with zi(nt) = zi(1): the reassigned n is saved
+    let zi = row(rec, "LU_Z", 0);
+    let zz = row(rec, "LU_ZZ", 0);
+    let yi = row(rec, "LU_Y", 0);
+    assert_eq!(rec["LU_C"].len(), 5);
+    for k in 0..5 {
+        let c = row(rec, "LU_C", k);
+        let mesh = if c[4].to_bits() == 1.0_f64.to_bits() {
+            &zi
+        } else {
+            &zz
+        };
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            mesh,
+            &mut yo,
+            &yi,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt err-exit {k} y"), &yo, &rec["LU_O"][k]);
+        same(
+            &format!("lirt err-exit {k} inter"),
+            &[f64::from(inter)],
+            &rec["LU_C"][k][3..4],
+        );
+    }
+
     let xr = row(rec, "SR_XR", 0);
     let om = row(rec, "SR_OM", 0);
     let xs = row(rec, "SR_X", 0);
@@ -994,7 +1215,7 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
 
     let mut state = SetssmState::default();
     for k in 0..rec["SS_C"].len() {
-        let words: [u64; 50] = rec["SS_C"][k].clone().try_into().unwrap();
+        let words: [u64; 50] = rec["SS_C"][k].to_vec().try_into().unwrap();
         let out = setssm(&Csummm::from_bits(words), &mut state).unwrap();
         same(&format!("setssm {k} ss"), &out.ssummm.ss, &rec["SS_S"][k]);
         let want_i = row(rec, "SS_I", k);
@@ -1019,13 +1240,7 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
             ]
         });
         let m = if out.irmod == 1 { m } else { [-9.0; 6] };
-        let mut want = [0.0_f64; 6];
-        want.copy_from_slice(&row(rec, "SS_M", k));
-        if out.irmod == 1 {
-            same(&format!("setssm {k} ssmod"), &m, &rec["SS_M"][k]);
-        } else {
-            same(&format!("setssm {k} ssmod kept"), &m, &rec["SS_M"][k]);
-        }
+        same(&format!("setssm {k} ssmod"), &m, &rec["SS_M"][k]);
     }
 
     let xn = row(rec, "NT_X", 0);
@@ -1045,15 +1260,7 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
         10,
         2,
     );
-    let want = &rec["NT_W"][0];
-    assert_eq!(out.err.len(), want.len());
-    for (i, (g, w)) in out.err.iter().zip(want).enumerate() {
-        // At n = 1 only the first `ii` entries of the block are set.
-        if (2..8).contains(&i) {
-            continue;
-        }
-        assert_eq!(g.to_bits(), *w, "nrtssl err[{i}]");
-    }
+    same("nrtssl err", &out.err, &rec["NT_W"][0]);
 }
 
 /// Compares one `rdfrqr` result. On `ierr /= 0` upstream leaves `el`, `nord`,
@@ -1101,20 +1308,8 @@ fn rdfrqr_matches_mesa_libadipls(rec: &Rec) {
     }
     let mut stream = FrqStream {
         records: vec![
-            FrqRecord::Doubles(
-                (0..7).map(|j| 0.7 * f64::from(j + 1) + 0.05).collect(),
-            ),
-            FrqRecord::Doubles(
-                (0..7)
-                    .map(|j| {
-                        if j == 1 {
-                            4.0
-                        } else {
-                            0.7 * f64::from(j + 1) + 0.05
-                        }
-                    })
-                    .collect(),
-            ),
+            FrqRecord::Doubles(row(rec, "RF_C7A", 0)),
+            FrqRecord::Doubles(row(rec, "RF_C7B", 0)),
         ],
         pos: 0,
     };
@@ -1241,18 +1436,32 @@ fn readml_matches_mesa_libadipls(rec: &Rec) {
             ],
         );
         same(&format!("readml {k} data"), &data, &rec["RM_DT"][kr]);
-        let wx = &rec["RM_X"][kr];
-        same(&format!("readml {k} x"), &x[..nn], &wx[..nn]);
-        let wa = &rec["RM_AA"][kr];
-        kr += 1;
-        for n in 0..nn {
+        // Every cell of the driver's 12-point x and 10 x 12 aa arrays is
+        // compared, the preset 55.0 past `nn` included. The one exception is
+        // the stale cell of the parity shift (`in = 1`, `nn = nnr - 1`):
+        // upstream copies `common/worksp/` there (#1493, guarded by the
+        // #1464 error in the driver), so that cell is skipped, and only it.
+        let wx = rec["RM_X"][kr].to_vec();
+        let wa = rec["RM_AA"][kr].to_vec();
+        let stale = c[3] as i64 == 1 && nn != st.nn_read;
+        for n in 0..12 {
+            if stale && n == nn {
+                continue;
+            }
+            same(&format!("readml {k} x[{n}]"), &x[n..=n], &wx[n..=n]);
             same(
                 &format!("readml {k} aa col {n}"),
                 &aa[10 * n..10 * n + 10],
                 &wa[10 * n..10 * n + 10],
             );
         }
+        assert_eq!(x.len(), wx.len());
+        assert_eq!(aa.len(), wa.len());
+        kr += 1;
     }
+    assert_eq!(kr, rec["RM_X"].len());
+    assert_eq!(kr, rec["RM_AA"].len());
+    assert_eq!(kr, rec["RM_DT"].len());
 }
 
 /// `nrkint`, `rhsnrm`, `bcnrk` and `bcnrm` on a 40-point model after
@@ -1642,7 +1851,7 @@ fn direct_routines_match_mesa_libadipls(rec: &Rec) {
         let sg = row(rec, "DR_AS", k);
         let mut y = row(rec, "DR_AY", k);
         let aa = row(rec, "DR_AA", k);
-        let mut c = [1.0, 0.25 * (k as f64 + 1.0), -0.5, 0.125];
+        let mut c: [f64; 4] = row(rec, "DR_AK", k).try_into().unwrap();
         anldet(&mut ds, &mut c, &mut y, 8, &aa, 10, 5, 3, sg[0], sg[1]);
         same(&format!("anldet ds {k}"), &ds, &rec["DR_AO"][k]);
         same(&format!("anldet c {k}"), &c, &rec["DR_AC"][k]);
@@ -1652,9 +1861,10 @@ fn direct_routines_match_mesa_libadipls(rec: &Rec) {
     assert_eq!(rec["DR_TR"].len(), 4 * 3 * 2 * 2 * 2);
     for k in 0..rec["DR_TR"].len() {
         let r = row(rec, "DR_TR", k);
-        let nn = 11;
-        let mut x: Vec<f64> = (0..nn).map(|n| 0.1 * f64::from(n)).collect();
-        x[0] = r[0];
+        let nn: i32 = 11;
+        let x = row(rec, "DR_TX", k);
+        assert_eq!(x.len(), 11);
+        assert_eq!(x[0].to_bits(), r[0].to_bits());
         let t = trnmod(&x, nn, r[1], r[2] as i32, r[3], r[4] as i32, nn);
         let got = [
             f64::from(t.ntrnct),
@@ -1668,7 +1878,7 @@ fn direct_routines_match_mesa_libadipls(rec: &Rec) {
         same(&format!("trnmod {k}"), &got, &rec["DR_TR"][k][5..]);
     }
 
-    let xs: Vec<f64> = (1..=120).map(|n| 0.01 * f64::from(n)).collect();
+    let xs = row(rec, "DR_RX", 0);
     for k in 0..rec["DR_RS"].len() {
         let r = row(rec, "DR_RS", k);
         let mut nfit = r[0] as usize;
@@ -2052,12 +2262,11 @@ fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
         same(&format!("nrkm {k} det"), &[det], &rec["NM_DET"][k]);
         same(&format!("nrkm {k} y"), &y, &rec["NM_Y"][k]);
         // `nrkm` only lays out the workspace and calls `nrkme`
-        // (`nrkm.d.f:92-121`): call the core directly on the same rows.
+        // (`nrkm.d.f:92-121`): the core on the same rows.
         y.fill(0.0);
         ea.fill(0.0);
         det = 0.0;
         v = [1_i64, 2, 0, 0, 0, 0, 0, 0];
-        let mut st2 = NrkmState::default();
         let dims = NrkmDims {
             ii: 2,
             kk: 0,
@@ -2066,9 +2275,7 @@ fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
             nn,
             id: 4,
         };
-        let lay = Lay::new(2, 0, 1, 0);
-        let mut w = vec![0.0_f64; lay.workspace_len()];
-        let lp1 = lay.workspace_len() + 1;
+        let mut w = vec![0.0_f64; nrkme_workspace_len(&dims)];
         nrkme(
             &x,
             &mut y,
@@ -2082,14 +2289,30 @@ fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
             &mut ea,
             &mut det,
             &mut v,
-            &mut st2,
+            &mut NrkmState::default(),
             &mut w,
-            lay,
-            lp1,
         )
         .unwrap();
         same(&format!("nrkme {k} det"), &[det], &rec["NM_DET"][k]);
         same(&format!("nrkme {k} y"), &y, &rec["NM_Y"][k]);
+        let mut short = vec![0.0_f64; w.len() - 1];
+        assert!(nrkme(
+            &x,
+            &mut y,
+            &mut zk,
+            &[],
+            &[],
+            &mut rhs,
+            &mut bc,
+            dims,
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            &mut NrkmState::default(),
+            &mut short,
+        )
+        .is_err());
     }
     assert_eq!(nk, rec["NK_DET"].len());
 }
@@ -2134,9 +2357,6 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     boundary_conditions_match_mesa_libadipls(&rec);
     sph_matches_mesa_libadipls(&rec);
     nrk_dets_match_mesa_libadipls(&rec);
-    let used = rec.used.borrow();
-    let mut unread: Vec<&String> =
-        rec.map.keys().filter(|k| !used.contains(*k)).collect();
-    unread.sort();
-    assert!(unread.is_empty(), "oracle records never read: {unread:?}");
+    let unread = rec.unread();
+    assert!(unread.is_empty(), "oracle rows never read: {unread:?}");
 }

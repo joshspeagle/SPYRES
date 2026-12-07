@@ -11,6 +11,7 @@ BUILD ?= build
 include $(MESA_DIR)/utils/makefile_header
 
 ADIPLS_FFLAGS = -std=legacy -w -I$(MESA_DIR)/adipls/adipack.c/adipls
+SDK_VER := $(or $(MESASDK_VERSION),unknown)
 LIBS = $(MESA_LIB_DIR)/libadipls.a $(LD_FLAGS)
 
 .PHONY: all runs clean
@@ -23,7 +24,7 @@ $(BUILD)/adipls_gensr_oracle: adipls_gensr_oracle.f
 runs: $(BUILD)/adipls_gensr_oracle
 	# delta3 opens del3test in the working directory: run in $(BUILD) with it
 	# linked to /dev/null
-	cd $(BUILD) && ln -sf /dev/null del3test && OMP_NUM_THREADS=1 ./adipls_gensr_oracle $(CURDIR)/mesa_26_4_1_adipls_gensr.hex
+	cd $(BUILD) && ln -sf /dev/null del3test && OMP_NUM_THREADS=1 MESASDK_VERSION_STR="$(SDK_VER)" ./adipls_gensr_oracle $(CURDIR)/mesa_26_4_1_adipls_gensr.hex
 
 clean:
 	python3 -c "import pathlib, shutil; p = pathlib.Path('$(BUILD)'); shutil.rmtree(p) if p.exists() else None"

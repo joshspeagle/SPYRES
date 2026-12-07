@@ -150,10 +150,8 @@ pub struct NrkmDims {
     pub id: usize,
 }
 
-/// Offsets of the arrays in the `nrkm` workspace (`nrkm.d.f:92-103`),
-/// passed to [`nrkme`].
 #[derive(Clone, Copy)]
-pub struct Lay {
+struct Lay {
     iimax: usize,
     ik: usize,
     ik2: usize,
@@ -171,10 +169,7 @@ pub struct Lay {
 }
 
 impl Lay {
-    /// Workspace layout for `ii` equations, `kk` parameters, `nr` regions and
-    /// `ki` integral conditions (`nrkm.d.f:92-103`).
-    #[must_use]
-    pub fn new(ii: usize, kk: usize, nr: usize, ki: usize) -> Self {
+    fn new(ii: usize, kk: usize, nr: usize, ki: usize) -> Self {
         let ik = ii + kk;
         let ik1 = ik + 1;
         let ip = ii * ik1;
@@ -210,12 +205,6 @@ impl Lay {
             ld,
             lp,
         }
-    }
-    /// Length of the workspace `w` that [`nrkme`] needs (`lp` of
-    /// `nrkm.d.f:103`).
-    #[must_use]
-    pub fn workspace_len(&self) -> usize {
-        self.lp
     }
     fn q(&self, i: usize, j: usize) -> usize {
         (j - 1) * self.iimax + i - 1
@@ -282,25 +271,65 @@ pub fn nrkm(
     v: &mut [i64],
     state: &mut NrkmState,
 ) -> Result<(), AdiplsError> {
-    let lay = Lay::new(dims.ii, dims.kk, dims.nr, dims.ki);
-    let mut w = vec![0.0_f64; lay.lp];
-    let lp1 = lay.lp + 1;
+    let mut w = vec![0.0_f64; nrkme_workspace_len(&dims)];
     nrkme(
-        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, state, &mut w, lay,
-        lp1,
+        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, state, &mut w,
     )
 }
 
-/// Core of [`nrkm`] (`nrkme`, `adipls/adipack.c/adipls/nrkm.d.f:122-892`).
-///
-/// `lay` is the workspace layout from [`Lay::new`], `w` the workspace of
-/// `lay.lp` values and `lp` its length plus one, as `nrkm` passes them.
+/// Length of the workspace `w` that [`nrkme`] needs for `dims` (`lp - 1` of
+/// `adipls/adipack.c/adipls/nrkm.d.f:103`).
+#[must_use]
+pub fn nrkme_workspace_len(dims: &NrkmDims) -> usize {
+    Lay::new(dims.ii, dims.kk, dims.nr, dims.ki).lp
+}
+
+/// Core of [`nrkm`] (`nrkme`, `adipls/adipack.c/adipls/nrkm.d.f:122-892`),
+/// which `nrkm` calls after laying out its workspace `w` from `dims`
+/// (`nrkm.d.f:92-121`).
 ///
 /// # Errors
 ///
-/// See [`nrkm`].
+/// As [`nrkm`], and [`AdiplsError::Solver`] when `w` is shorter than
+/// [`nrkme_workspace_len`].
 #[allow(clippy::too_many_arguments)]
 pub fn nrkme(
+    x: &[f64],
+    y: &mut [f64],
+    zk: &mut [f64],
+    ap: &[f64],
+    aq: &[f64],
+    rhs: &mut NrkmRhs<'_>,
+    bc: &mut NrkmBc<'_>,
+    dims: NrkmDims,
+    ucy: f64,
+    ea: &mut [f64],
+    det: &mut f64,
+    v: &mut [i64],
+    st: &mut NrkmState,
+    w: &mut [f64],
+) -> Result<(), AdiplsError> {
+    let lay = Lay::new(dims.ii, dims.kk, dims.nr, dims.ki);
+    if w.len() < lay.lp {
+        return Err(AdiplsError::Solver {
+            routine: "nrkme",
+            message: format!(
+                "workspace of {} values is shorter than the {} the layout needs (nrkm.d.f:103)",
+                w.len(),
+                lay.lp
+            ),
+        });
+    }
+    let lp = lay.lp + 1;
+    nrkme_core(
+        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, st, w, lay, lp,
+    )
+}
+
+/// Body of [`nrkme`]; `lay`, `w` and `lp` are the layout, the workspace and
+/// its length plus one, as `nrkm` passes them.
+#[allow(clippy::too_many_arguments)]
+fn nrkme_core(
     x: &[f64],
     y: &mut [f64],
     zk: &mut [f64],

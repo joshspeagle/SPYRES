@@ -54,9 +54,12 @@ c
       end
 c
       program adipls_gensr_oracle
+      use, intrinsic :: iso_fortran_env, only: compiler_version
       implicit double precision(a-h,o-z)
+      character*64 sdkv
       dimension a(36),b(12),x(12),f(40),yv(40),xs(12),yi(24),zi(12)
       dimension yo(2),y(24),dy(24),d(12),e(12),yl(4,8),ylf(32),xl(8)
+      dimension zq(12),zz3(12),scq(6)
       character*256 out_path
       dimension xg(10),yg(2,10),aag(10,10),ypg(1,10),yrg(2,10)
       dimension xt(10),yt(2,10),yrt(2,10),aat(10,10),dat(8)
@@ -77,6 +80,10 @@ c
       open(iout, file=trim(out_path), status='replace')
       write(iout,'(a)') '# MESA r26.4.1 ADIPLS gensr oracle output'//
      *  ' (linked libadipls.a, #1301)'
+      call get_environment_variable('MESASDK_VERSION_STR',sdkv)
+      write(iout,'(a)') '# mesa_version: r26.4.1'
+      write(iout,'(a)') '# compiler: '//trim(compiler_version())
+      write(iout,'(a)') '# mesasdk_version: '//trim(sdkv)
 c derive, deriv2
       do n=1,12
         x(n)=0.05d0*(n-1)+0.003d0*sin(1.7d0*n)
@@ -145,10 +152,82 @@ c lir
       call orec(iout,'LI_Y',yi,24)
       do ic=1,6
         z=0.05d0+0.27d0*(ic-1)
+        call orec(iout,'LI_X',z,1)
         call lir(z,zi,yo,yi,2,2,8,1,inter)
         call orec(iout,'LI_O',yo,2)
         yo(1)=inter
         call orec(iout,'LI_I',yo,1)
+      end do
+c lir1 (linear only, same saved n), mesh values equal to zero and to -0
+c (lir.d.f:83 stores +0 over either), and a mesh of three points
+      zr=0.d0
+      yi(5)=0.d0
+      yi(6)=-zr
+      yi(7)=-zr
+      call orec(iout,'LR_Y',yi,24)
+      do ic=1,8
+        nt=8
+        l=2
+        if(ic.eq.1) l=1
+        z=0.05d0+0.27d0*(ic-1)
+        if(ic.eq.3.or.ic.eq.5) z=zi(3)
+        if(ic.eq.4.or.ic.eq.6) z=zi(4)
+        if(ic.eq.7) nt=3
+        if(ic.eq.7) z=0.31d0
+        if(ic.eq.8) nt=3
+        if(ic.eq.8) z=0.55d0
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(ic.le.4.or.ic.eq.8) then
+          call lir1(z,zi,yo,yi,2,2,nt,l,inter)
+        else
+          call lir(z,zi,yo,yi,2,2,nt,l,inter)
+        end if
+        scq(1)=z
+        scq(2)=l
+        scq(3)=nt
+        scq(4)=inter
+        scq(5)=ic
+        call orec(iout,'LR_C',scq,5)
+        call orec(iout,'LR_O',yo,2)
+      end do
+c lir error exit: zi(nt) = zi(1) returns inter = -1 after n has been
+c reassigned (lir.d.f:63-65), and the saved n starts the next search
+      do n=1,10
+        zq(n)=0.2d0*(n-1)+0.03d0*sin(1.d0*n)
+        zz3(n)=0.3d0
+      end do
+      call orec(iout,'LV_Z',zq,10)
+      call orec(iout,'LV_ZZ',zz3,10)
+      do ic=1,5
+        l=1
+        im=1
+        z=zq(9)-0.01d0
+        if(ic.eq.2) then
+          im=2
+          l=2
+          z=0.31d0
+        else if(ic.eq.3.or.ic.eq.5) then
+          l=2
+          z=zq(3)+0.01d0
+        else if(ic.eq.4) then
+          im=2
+          z=0.31d0
+        end if
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(im.eq.1) then
+          call lir(z,zq,yo,yi,2,2,10,l,inter)
+        else
+          call lir(z,zz3,yo,yi,2,2,10,l,inter)
+        end if
+        scq(1)=z
+        scq(2)=l
+        scq(3)=10
+        scq(4)=inter
+        scq(5)=im
+        call orec(iout,'LV_C',scq,5)
+        call orec(iout,'LV_O',yo,2)
       end do
 c derivk, vintk
       do n=1,10
@@ -3911,8 +3990,9 @@ c cont_ccore: adda4 = 0, no convective core, convective core
         sc(2)=nxc
         call orec(iout,'SX_CC_OUT',sc,2)
       end do
-c test_mono: monotonic, one dip, dip that never recovers
-      do icase=1,3
+c test_mono: monotonic, one dip, dip that never recovers, dip at n = 3
+c (reads xsi1(2), never written: static zero, srdist.c.d.f:1994, #1371)
+      do icase=1,4
         nh=12
         call srmod(nh,x,aa,0)
         do n=1,nh
@@ -3928,6 +4008,7 @@ c test_mono: monotonic, one dip, dip that never recovers
             xsi(n)=xsi(5)-0.03d0
           end do
         end if
+        if(icase.eq.4) xsi(3)=xsi(2)-0.02d0
         call orec(iout,'SX_TM_X',x,12)
         call orec(iout,'SX_TM_XN',xn,12)
         call orec(iout,'SX_TM_IN',xsi,12)
@@ -4614,9 +4695,25 @@ c  from x*x (and 4./3. single fold); inputs placed on such values
       call delta1(x,y,d1,d1as,aa,om,sig,2,5,nn,0.d0)
       call orec(iout,'DL_D10',d1,nn)
       call orec(iout,'DL_D10A',d1as,nn)
+c  delta2 with dom(nn) /= 0 reads f3int(n) (delta2.d.f:155), a static
+c  array: zeros on the first call of the process, then whatever the last
+c  call left in it (#1320). First call of the run, rotation not constant:
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2F',d2,nn)
+      call orec(iout,'DL_D2FA',d2as,nn)
       call delta2(x,y,d2,d2as,xis,aa,omc,sig,2,5,nn,el)
       call orec(iout,'DL_D2',d2,nn)
       call orec(iout,'DL_D2A',d2as,nn)
+c  after the constant-rotation call: f3int = f3aint + f3bint of that call
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2N',d2,nn)
+      call orec(iout,'DL_D2NA',d2as,nn)
+c  a constant-rotation call on the first 20 points, then a 40-point call
+c  that reads f3int(1:20) from it and f3int(21:40) from the call above
+      call delta2(x,y,d2,d2as,xis,aa,omc,sig,2,5,20,el)
+      call orec(iout,'DL_D2H',d2,20)
+      call delta2(x,y,d2,d2as,xis,aa,om,sig,2,5,nn,el)
+      call orec(iout,'DL_D2M',d2,nn)
       call delta3(x,y,d3,d3as,u,aa,om,sig,2,5,nn,el)
       call orec(iout,'DL_D3',d3,nn)
       sc(1)=d3as(nn)
@@ -7107,6 +7204,9 @@ c  nrk.d.f:60-98, and iw is the print unit
       dimension w(2000)
       external rhs,bc
       common/cstdio/ istdin, istdou, istdpr, istder
+      do i=1,2000
+        w(i)=0.d0
+      end do
       ik=ii+kk
       ik1=ik+1
       ikka1=ik-ka+1
@@ -7429,6 +7529,7 @@ c  anldet
         sc(1)=alb
         sc(2)=els
         call orec(iout,'DR_AS',sc,2)
+        call orec(iout,'DR_AK',c,4)
         call anldet(ds,c,x,y,8,aa,10,5,3)
         call orec(iout,'DR_AO',ds,16)
         call orec(iout,'DR_AC',c,4)
@@ -7459,6 +7560,7 @@ c  trnmod
             if(ixt.eq.2) xtr=0.3d0
             if(ixt.eq.3) xtr=0.95d0
             nn0=nn
+            call orec(iout,'DR_TX',x,nn0)
             call trnmod(x,nn0,xtr,ins,ntrnct,xtrnc1,ntrns1,
      *        nw1,nibc,nn,fulmod)
             sc(1)=x(1)
@@ -7481,6 +7583,10 @@ c  trnmod
        end do
       end do
 c  rsnfit
+      do n=1,110
+        xs(n)=0.01d0*n
+      end do
+      call orec(iout,'DR_RX',xs,110)
       do nnx=30,110,20
       do n=1,nnx
         xs(n)=0.01d0*n
@@ -7575,8 +7681,7 @@ c  1, 11 and 21, radial and nonradial; the record on idsrkr is read back
           aa(4,n)=0.3d0*x(n)+0.05d0
           aa(5,n)=0.9d0+0.2d0*x(n)**2
           om(n)=1.d-3*(1.d0+0.2d0*x(n)**2+0.05d0*x(n)**3)
-c  irotkr = 21 needs constant rotation (delta2.d.f:136: f3int is unset
-c  otherwise, #1320)
+c  irotkr = 21 with constant rotation: the dom(nn) = 0 half of delta2
           if(irotkr.eq.21) om(n)=1.7d-3
           omgrtp(n)=om(n)
           y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
@@ -7648,7 +7753,7 @@ c  egenv2, lirt, set_rotation, setssm and nrtssl (#1301)
       implicit double precision(a-h,o-z)
       dimension a(2,2),xe(2,2),al(2),sc(40),am(4,12)
       dimension zi(14),yi(28),yo(2),zl(12),cs(50),ssmod(6),ss(5)
-      dimension xs(12),xr(8),om(8),omgrt(12)
+      dimension xs(12),xr(8),om(8),omgrt(12),zz(14)
       common/comgrp/ isprtp, irotcp, omgrt
       integer*4 icsm(100),iss(2)
       equivalence (cs(1),icsm(1))
@@ -7725,6 +7830,53 @@ c  points, a descending mesh and a mesh of one point
           call orec(iout,'LT_C',sc,4)
           call orec(iout,'LT_O',yo,2)
         end do
+      end do
+c  lirt error exit: zi(nt) = zi(1) returns inter = -1 after n has been
+c  reassigned at lirt.d.f:64-65, and the saved n then starts the next
+c  search (lirt.d.f:39, 174-175). Mesh 1 is ascending and mesh 2 has
+c  equal end points.
+      nt=10
+      do n=1,nt
+        zi(n)=0.2d0*(n-1)+0.03d0*sin(1.d0*n)
+      end do
+      do i=1,2*nt
+        yi(i)=cos(0.31d0*i)+0.25d0
+      end do
+      call orec(iout,'LU_Z',zi,nt)
+      call orec(iout,'LU_Y',yi,2*nt)
+      do n=1,nt
+        zz(n)=0.3d0
+      end do
+      call orec(iout,'LU_ZZ',zz,nt)
+      do ic=1,5
+        l=1
+        im=1
+        z=zi(9)-0.01d0
+        if(ic.eq.2) then
+          im=2
+          l=2
+          z=0.31d0
+        else if(ic.eq.3.or.ic.eq.5) then
+          l=2
+          z=zi(3)+0.01d0
+        else if(ic.eq.4) then
+          im=2
+          z=0.31d0
+        end if
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(im.eq.1) then
+          call lirt(z,zi,yo,yi,2,2,nt,l,inter)
+        else
+          call lirt(z,zz,yo,yi,2,2,nt,l,inter)
+        end if
+        sc(1)=z
+        sc(2)=l
+        sc(3)=nt
+        sc(4)=inter
+        sc(5)=im
+        call orec(iout,'LU_C',sc,5)
+        call orec(iout,'LU_O',yo,2)
       end do
 c  set_rotation: rotation rate read from a file named on unit istdin
       do n=1,8
@@ -7919,8 +8071,10 @@ c  icase = 2: 7-word records
       end do
       ids=60
       open(ids,file='rdf_tmp.bin',form='unformatted',status='replace')
+      call orec(iout,'RF_C7A',c7,7)
       write(ids) c7
       c7(2)=4.d0
+      call orec(iout,'RF_C7B',c7,7)
       write(ids) c7
       close(ids)
       open(ids,file='rdf_tmp.bin',form='unformatted',status='old')

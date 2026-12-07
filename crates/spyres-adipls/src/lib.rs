@@ -71,7 +71,8 @@ pub use adipls_nrkint::{
     NrkintState, RhsnrmMesh,
 };
 pub use adipls_nrkm::{
-    nrkm, nrkme, Lay, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs, NrkmState,
+    nrkm, nrkme, nrkme_workspace_len, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs,
+    NrkmState,
 };
 pub use adipls_rdfrqr::{
     rdfrqr, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
@@ -81,7 +82,7 @@ pub use adipls_readml::{
 };
 pub use adipls_rotation::{
     bckdbh, bckdbsph, delta1, delta2, delta3, oms2_single, rhskdbh, rhskdbsph,
-    rotker, sph, uhx, RotkerOutput,
+    rotker, sph, uhx, Delta2State, RotkerOutput,
 };
 pub use adipls_signew::{signew_full, SignewCommon, SignewOutput, SignewState};
 pub use adipls_srdist::{
@@ -95,7 +96,7 @@ pub use controls::{
     CadrParam, CoutptKernelControls, ResolvedPulseExportFlags,
     SetAdiplsControlsArgs,
 };
-pub use driver::{AdiplsCallResult, AdiplsSolver};
+pub use driver::{reset_nfit_after_truncation, AdiplsCallResult, AdiplsSolver};
 pub use error::AdiplsError;
 pub use gensr::{
     aramax, deriv2, derive, derivk, leq, leqdet, leqsd, lininh4, lir, lir1,

@@ -559,14 +559,33 @@ pub fn delta1(
     (del1, vec![as_val; nn])
 }
 
+/// Persistent `f3int` of [`delta2`] (`dimension f3int(nnmax)` in
+/// `adipls/adipack.c/adipls/delta2.d.f:21`).
+///
+/// `f3int` is 160000 bytes, so gfortran keeps it in static zeroed `.bss`
+/// (`f3int.0` in `delta2.d.o`) and ADIPLS is built without
+/// `-finit-real=snan`. The first call therefore reads zeros, and every later
+/// call reads what the previous call left in it (`#1320`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Delta2State {
+    f3int: Vec<f64>,
+}
+
+impl Default for Delta2State {
+    fn default() -> Self {
+        Self {
+            f3int: vec![0.0_f64; crate::rhs::ADIPLS_NNMAX],
+        }
+    }
+}
+
 /// Second-order distortion term `delta2` (`delta2`,
 /// `adipls/adipack.c/adipls/delta2.d.f:1-180`). `xis` has leading dimension
 /// 2, `beta` is `common/crot_split/`. Returns `(del2, del2as)`.
 ///
-/// # Errors
-///
-/// [`AdiplsError::Solver`] when `dom(nn) /= 0`, where upstream reads the
-/// unset `f3int` (`#1320`).
+/// When `dom(nn) /= 0` upstream reads `f3int(n)` at `delta2.d.f:155` without
+/// having set it on that call; `state` carries the static array that
+/// upstream reads (`#1320`).
 pub fn delta2(
     cs: &[f64; 50],
     beta: f64,
@@ -579,10 +598,12 @@ pub fn delta2(
     ia: usize,
     nn: usize,
     el: f64,
-) -> Result<(Vec<f64>, Vec<f64>), AdiplsError> {
+    state: &mut Delta2State,
+) -> (Vec<f64>, Vec<f64>) {
     let pi = pi_atan();
     let ell = el * (el + 1.0_f64);
     let freq = cs[19].sqrt();
+    let oms2 = f64::from(oms2_single(cs));
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut dom = vec![0.0_f64; nn];
     derive(x, omgrtp, &mut dom, nn, 1, 1, 1, 1);
@@ -696,7 +717,6 @@ pub fn delta2(
     let mut cint = vec![0.0_f64; nn];
     let mut f1int = vec![0.0_f64; nn];
     let mut f2int = vec![0.0_f64; nn];
-    let mut f3int = vec![0.0_f64; nn];
     let mut f3aint = vec![0.0_f64; nn];
     let mut f3bint = vec![0.0_f64; nn];
     vinta(x, &ci, &mut cint, nn, 1, 1);
@@ -712,24 +732,29 @@ pub fn delta2(
             f3aint[n] = f3aint[n] / cint[n] / 2.0_f64 * freq;
             f3bint[n] = f3bint[n] / cint[n] / 2.0_f64 * freq;
             f4int = f4;
-            f3int[n] = f3aint[n] + f3bint[n];
+            state.f3int[n] = f3aint[n] + f3bint[n];
         }
     } else {
-        // delta2.d.f:136-157 reads `f3int`, which no `vinta` call sets
-        // (only f3a and f3b are integrated): undefined upstream (`#1320`).
-        return Err(AdiplsError::Solver {
-            routine: "delta2",
-            message: "f3int is read before it is set when dom(nn) /= 0 \
-                      (delta2.d.f:136-157, #1320)"
-                .to_string(),
-        });
+        // delta2.d.f:152-157: `f3int(n)` is read from the previous call
+        // (or zero on the first one), see `Delta2State`.
+        for n in 0..nn {
+            f1int[n] =
+                f1int[n] / (2.0_f64 * cint[n]) * oms2 / omgrtp[n] / omgrtp[n];
+            f2int[n] = f2int[n] * beta / (2.0_f64 * cint[n]) * oms2
+                / omgrtp[n]
+                / omgrtp[n];
+            state.f3int[n] = state.f3int[n] / (2.0_f64 * cint[n]) * oms2
+                / omgrtp[n]
+                / omgrtp[n];
+            f4int = f4;
+        }
     }
     let mut del2 = vec![0.0_f64; nn];
     for n in 0..nn {
-        del2[n] = f1int[n] + f2int[n] + f3int[n] + f64::from(f4int);
+        del2[n] = f1int[n] + f2int[n] + state.f3int[n] + f64::from(f4int);
     }
     let as_val = 4.0_f64 / (2.0_f64 * el - 1.0_f64) / (2.0_f64 * el + 3.0_f64);
-    Ok((del2, vec![as_val; nn]))
+    (del2, vec![as_val; nn])
 }
 
 /// Second-order distortion term `delta3` (`delta3`,
@@ -904,6 +929,7 @@ pub fn rotker(
     nn: usize,
     irotkr: i32,
     beta_in: f64,
+    delta2_state: &mut Delta2State,
 ) -> Result<RotkerOutput, AdiplsError> {
     let mut cs = *cs_in;
     let pi = pi_atan();
@@ -983,8 +1009,20 @@ pub fn rotker(
         uhx(&cs, x, &mut u, aa, omgrtp, ia, nn)?;
         sph(x, y, &mut xis, aa, omgrtp, el, sig, iy, ia, nn)?;
         if el > SP_1E_6 {
-            let (del2, _del2as) =
-                delta2(&cs, beta, x, y, &xis, aa, omgrtp, iy, ia, nn, el)?;
+            let (del2, _del2as) = delta2(
+                &cs,
+                beta,
+                x,
+                y,
+                &xis,
+                aa,
+                omgrtp,
+                iy,
+                ia,
+                nn,
+                el,
+                delta2_state,
+            );
             del2_nn = del2[nn - 1];
             let (del3, _del3as) =
                 delta3(&cs, x, y, &u, aa, omgrtp, sig, iy, ia, nn, el);

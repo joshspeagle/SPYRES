@@ -19,7 +19,7 @@ use spyres_const::PI4;
 use crate::adipls_kernels::{gm1ker, Gm1kerOutput};
 use crate::adipls_misc::nrtssl;
 use crate::adipls_nrkint::{rhsnrm, RhsnrmMesh};
-use crate::adipls_rotation::rotker;
+use crate::adipls_rotation::{rotker, Delta2State};
 use crate::error::AdiplsError;
 use crate::gensr::{
     aramax, derive, derivk, lir, notwin, notwni, vinta_checked, vintk,
@@ -964,6 +964,8 @@ pub struct SigoutState {
     pub varfrq_cache: VarfrqCache,
     /// Rotational splitting buffer (`common/crot_split/`).
     pub crot_split: CrotSplit,
+    /// Static `f3int` of `delta2` (`#1320`).
+    pub delta2_state: Delta2State,
     /// Records written to `idsrkr` by `rotker`.
     pub rotker_records: Vec<RotkerRecord>,
     /// Records written to `idsgkr` by `gm1ker`.
@@ -1012,6 +1014,7 @@ impl SigoutState {
             },
             varfrq_cache: VarfrqCache::default(),
             crot_split: CrotSplit::default(),
+            delta2_state: Delta2State::default(),
             rotker_records: Vec::new(),
             gm1ker_records: Vec::new(),
             obs_state: ObsStState::default(),
@@ -1445,6 +1448,7 @@ pub fn sigout(
                 nnw,
                 state.out.irotkr,
                 state.crot_split.beta,
+                &mut state.delta2_state,
             )?;
             state.crot_split.beta = out.beta;
             state.crot_split.split[..3].copy_from_slice(&out.split);

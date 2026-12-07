@@ -64,6 +64,26 @@ struct TrialData {
     streams: BTreeMap<i64, FrqStream>,
     /// Values `signew` keeps between calls.
     signew: SignewState,
+    /// Order of the trial mode last selected (`iordtr` of `common/cmdtst/`,
+    /// `signew.n.d.f:235,260`), which outlives an `adipls` call.
+    iordtr: i64,
+}
+
+/// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
+/// `frfit=nfit/float(nn)` in single precision, then
+/// `nfit=nw1-1+frfit*(nn+1-nw1)` evaluated in double and truncated once
+/// toward zero. `nfit` is `-1` when no mesh point lies below `xfit`.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+pub fn reset_nfit_after_truncation(
+    nfit: isize,
+    nn: usize,
+    nw1: usize,
+) -> isize {
+    let frfit = f64::from((nfit as f32) / (nn as f32));
+    (f64::from(i32::try_from(nw1 - 1).unwrap_or(0))
+        + frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
+        as isize
 }
 
 /// Pure-Rust reentrant ADIPLS solver driver initialized from parsed
@@ -91,6 +111,18 @@ impl Clone for AdiplsSolver {
 }
 
 impl AdiplsSolver {
+    /// Record the `sigma**2` an `itrsig = 1` or scan `signew` step returns:
+    /// upstream has one saved `sign` for all callers (`signew.n.d.f:97`), and
+    /// a later trial-dataset call at `inomde == ninit` returns it
+    /// (`:243-265`). Calls on one solver must be serialised.
+    fn note_sign(&self, v: f64) {
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .signew
+            .sign = v;
+    }
+
     /// Construct a new [`AdiplsSolver`] from a parsed [`AdiplsInput`],
     /// matching `setups_adi` and the initial parameter-reading call to
     /// `adipls(1, ...)` (`adipls.c.d.f:493-1233`).
@@ -203,7 +235,12 @@ impl AdiplsSolver {
     /// # Errors
     /// Propagates any [`AdiplsError`] from model setup, `#479` unset row reads,
     /// unsupported controls (`#147`), or solver execution.
-    #[allow(clippy::too_many_lines, clippy::similar_names, clippy::float_cmp)]
+    #[allow(
+        clippy::too_many_lines,
+        clippy::similar_names,
+        clippy::float_cmp,
+        clippy::cast_precision_loss
+    )]
     pub fn run_call_with_hooks(
         &self,
         controls: &AdiplsControlState,
@@ -252,7 +289,11 @@ impl AdiplsSolver {
         let dfsig = controls.cadr_param.dfsig;
         let eltrw1 = controls.cadr_param.eltrw1;
         let eltrw2 = controls.cadr_param.eltrw2;
-        let mut iordtr = 0_i64;
+        let mut iordtr = self
+            .trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iordtr;
         let sgtrw1 = controls.cadr_param.sgtrw1;
         let sgtrw2 = controls.cadr_param.sgtrw2;
 
@@ -343,34 +384,34 @@ impl AdiplsSolver {
                 cincnt.iriche,
                 nn0_i32,
             );
+            let idx = |field: &'static str, v: i32| {
+                usize::try_from(v).map_err(|_| {
+                    AdiplsError::ConversionOverflow {
+                        field,
+                        value: f64::from(v),
+                    }
+                })
+            };
             (
-                usize::try_from(t.nw1).unwrap_or(1),
-                usize::try_from(t.nibc).unwrap_or(1),
+                idx("nw1", t.nw1)?,
+                idx("nibc", t.nibc)?,
                 t.fulmod,
                 t.xtrnc1,
-                usize::try_from(t.nn).unwrap_or(0),
+                idx("nn", t.nn)?,
             )
         } else if x[0] == 0.0_f64 {
             (1_usize, 2_usize, true, 0.0_f64, nn0)
         } else {
             (1_usize, 1_usize, false, x[0], nn0)
         };
-        if nn == 0 || nibc > nn {
+        if nn == 0 {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
-            // (`adipls.c.d.f:1658-1659`). `setbcs` reads `aa(., nibc)` and
-            // `x(nibc)` (`setbcs.n.d.f:175-177,191,203`), which lies past the
-            // mesh when `nibc > nn`: a one-point model with `x(1) = 0`
-            // (`nibc = 2`, and `x(2)` at `:246`) or a truncation point past
-            // the surface from `trnmod` (`nibc = nw1 = nn + 1`) (#1483).
-            // `nn < nw1` itself reads nothing (`nnw = nn - nw1 + 1`,
-            // `:1664`), so only `nibc > nn` is rejected. A one-point model with
-            // `x(1) = 0` first reads `x(0)` at `adipls.c.d.f:1745` when the
-            // degree is radial with `xfit = -1` (`nfit = 0.5*nn = 0`, `:1736`);
-            // that path is also caught by the `nfit = 0` check below.
+            // (`adipls.c.d.f:1658-1659`), before any degree is chosen
+            // (#1483).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls with nn={nn}, nibc={nibc} reads outside the model \
-                     (adipls.c.d.f:1658-1659, setbcs.n.d.f:175-177,246, #1483)"
+                    "adipls with nn={nn} reads outside the model \
+                     (adipls.c.d.f:1658-1659, #1483)"
                 ),
             });
         }
@@ -399,16 +440,7 @@ impl AdiplsSolver {
         };
 
         if nfit_isize <= isize::try_from(nibc).unwrap_or(1) && mdintg != 3 {
-            #[allow(clippy::cast_precision_loss)]
-            let frfit = f64::from((nfit_isize as f32) / (nn as f32));
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss
-            )]
-            let new_nf = (isize::try_from(nw1).unwrap_or(1) - 1)
-                + (frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
-                    as isize;
-            nfit_isize = new_nf;
+            nfit_isize = reset_nfit_after_truncation(nfit_isize, nn, nw1);
         }
         if nfit_isize < 1 || usize::try_from(nfit_isize).is_err() {
             // `xfit1=x(nfit)` (adipls.c.d.f:1696) reads `x(nfit)` with
@@ -514,6 +546,23 @@ impl AdiplsSolver {
             }
 
             if !(radial && cincnt.iplneq == 1) {
+                if nibc > nn {
+                    // `setbcs` reads `aa(., nibc)` and `x(nibc)`
+                    // (`setbcs.n.d.f:175-177,191,203,231-232`), and `x(2)`
+                    // for a one-point model with `x(1) = 0` (`:246`): past
+                    // the mesh when `nibc > nn` (a truncation point past the
+                    // surface from `trnmod`, or `nn = 1`, `nibc = 2`). Only
+                    // reached when a mode is attempted; the radial
+                    // `iplneq = 1` case skips this block and reads nothing
+                    // (#1483). The one-point singular-surface model is
+                    // rejected in `setbcs`.
+                    return Err(AdiplsError::InvalidModel {
+                        message: format!(
+                            "adipls with nn={nn}, nibc={nibc} reads outside the model \
+                             (setbcs.n.d.f:175-177,246, #1483)"
+                        ),
+                    });
+                }
                 let mut nem = 0_i32;
                 if rot.irotsl == 1 && nsem != 0 {
                     rot.em = if nsem == -1 { -el } else { ems1 };
@@ -578,6 +627,7 @@ impl AdiplsSolver {
                                     stream,
                                     &mut iordtr,
                                 )?;
+                                trial.iordtr = iordtr;
                                 icry = out.icry;
                                 if icry == -2 {
                                     return Err(AdiplsError::Solver {
@@ -614,6 +664,7 @@ impl AdiplsSolver {
                                     nsig, sigp, dfsig, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
+                                self.note_sign(sig);
                                 if icry == -2 {
                                     return Err(AdiplsError::Solver {
                                         routine: "adipls",
@@ -657,7 +708,12 @@ impl AdiplsSolver {
                             xlmult_cache: &mut xlmult_cache,
                             signw_pg_state: &mut signw_pg_state,
                             csummm: &mut csummm,
-                            iordtr: i32::try_from(iordtr).unwrap_or(0),
+                            iordtr: i32::try_from(iordtr).map_err(|_| {
+                                AdiplsError::ConversionOverflow {
+                                    field: "iordtr",
+                                    value: iordtr as f64,
+                                }
+                            })?,
                             status_log: &mut status_log,
                         };
 
@@ -788,12 +844,14 @@ impl AdiplsSolver {
                                     nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
+                                self.note_sign(sigs1);
                             }
                             if dfsig2 != 0.0_f64 {
                                 sigs2 = signew(
                                     nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
+                                self.note_sign(sigs2);
                             }
                         }
                         continue;
@@ -810,11 +868,13 @@ impl AdiplsSolver {
                         sigs1 = signew(
                             nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
+                        self.note_sign(sigs1);
                     }
                     if dfsig2 != 0.0_f64 {
                         sigs2 = signew(
                             nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
+                        self.note_sign(sigs2);
                     }
                 }
                 continue;

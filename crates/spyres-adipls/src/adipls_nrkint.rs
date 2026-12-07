@@ -194,15 +194,31 @@ pub fn rhsnrm(
     };
     // `rhsnrm` is called from `sigout` (`itssol = 1`, `sigout.c.d.f:111`)
     // without a preceding `nrkint`, when the mesh of `common/cnrkrh/` is still
-    // zero and `n = 0` indexes `aa(., 0)` (#1487).
-    if n < 1 {
+    // zero and `n = 0` (#1487). `aa(., 0)` of `common/rhsdat/` is the storage
+    // before `aa(., 1)`: `anres, perfac, data(1:8)`, all defined, so upstream
+    // runs on with those values. `xin(0)` lies before `common/xarra/` but
+    // feeds only the diagnostic print at `nrkint.c.d.f:680`, which is not
+    // reproduced. Any other `n < 1` is a mesh never set by `nrkint`.
+    let alias_aa;
+    let (aa, n) = if n == 0 {
+        let mut one = AmdlAa::new_unset(1);
+        let mut vals = vec![rhsdat.anres, rhsdat.perfac];
+        vals.extend_from_slice(&rhsdat.data);
+        for (i, v) in vals.iter().enumerate() {
+            one.set_row(i + 1, vec![*v])?;
+        }
+        alias_aa = one;
+        (&alias_aa, 1)
+    } else if n < 1 {
         return Err(AdiplsError::Solver {
             routine: "rhsnrm",
             message: format!(
-                "model index n = {n} < 1: the mesh of common/cnrkrh/ was never set by nrkint (nrkint.c.d.f:656-662, #1487)"
+                "model index n = {n} < 0: the mesh of common/cnrkrh/ holds values never set by nrkint (nrkint.c.d.f:656-662, #1487)"
             ),
         });
-    }
+    } else {
+        (aa, n)
+    };
     // nrkint.c.d.f:666-676
     if n1i <= mesh.nev11 {
         rhsdat.el1 = if cincnt.iplneq == 1 {
