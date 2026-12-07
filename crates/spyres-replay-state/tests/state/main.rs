@@ -508,6 +508,9 @@ fn na_entry_of_an_integer_or_logical_output_starts_as_the_marker() {
 fn record_of_an_undeclared_tag_is_a_format_error() {
     let s = format!("{SAMPLE}\nBOGUS 1 2 3\n");
     assert!(replay(Cursor::new(s.as_str()), &Controls::default()).is_err());
+    // A declaration lasts one run, as the schemas do.
+    let s = "RUN\nSCHEMA EOS a:i\nEOS 1\nRUN\nEOS 1\n";
+    assert!(replay(Cursor::new(s), &Controls::default()).is_err());
 }
 
 /// Exit status of the replay binary on a capture holding `text`.
@@ -576,6 +579,19 @@ fn u_flag_zero_dv_dt_index_keeps_the_momentum_slot() {
         Value::Int(i64::try_from(slot).expect("slot") + 1)
     );
     assert!((fm.set)(&mut m, 0, &Value::Int(-1)).is_err());
+}
+
+#[test]
+fn exit_only_index_whose_getter_ignores_the_marker_is_not_compared() {
+    // Under u_flag the `i_dv_dt` getter returns MESA's 0 whatever the
+    // slot holds, so an exit-only `i_dv_dt = 0` cannot show whether Rust
+    // wrote it: it is not compared, and the call is not identical.
+    let s = add_column(HSE_SAMPLE, "SOUT_DO1_DENSITY_EQN", "i_dv_dt:i", "0");
+    let f = &run_on(&s, &Controls::default()).families["DO1_DENSITY_EQN"];
+    assert!(f.calls > 0);
+    assert!(!f.fields.contains_key("i_dv_dt"), "{:?}", f.fields);
+    assert_eq!(f.not_compared.get("i_dv_dt"), Some(&f.calls), "{f:?}");
+    assert_eq!(f.identical, 0, "{f:?}");
 }
 
 #[test]

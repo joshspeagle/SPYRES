@@ -688,6 +688,19 @@ fn int_marker(v: &Value, down: bool) -> Option<Value> {
     }
 }
 
+/// Whether field `fm` of cell `cell` (`len` elements) reads back as
+/// `want`, kind and bits.
+fn reads_back(
+    fm: &FieldMap,
+    model: &StarModel,
+    cell: usize,
+    len: usize,
+    want: &Value,
+) -> bool {
+    let got = (fm.get)(model, cell, len);
+    kind(&got) == kind(want) && bits(&got) == bits(want)
+}
+
 /// Replays one entry/exit pair.
 #[allow(
     clippy::too_many_arguments,
@@ -823,11 +836,15 @@ fn replay_call(
     // Exit outputs the entry record lacks (or holds as `NA`) start as a
     // marker, so a Rust routine that never writes them differs from MESA:
     // the unwritten marker for reals, and a value other than MESA's exit
-    // value for integers and logicals. An output no marker can be set for
-    // is `unconfirmed`: equal to MESA's value, it is not compared. Malformed
+    // value for integers and logicals. An output no marker can be set for,
+    // or whose marker does not read back before or after the call (a
+    // getter that derives its value from state the call sets, such as
+    // `i_dv_dt` under `u_flag`), is `unconfirmed`: equal to MESA's value,
+    // it is not compared. Malformed
     // names and shapes are reported by the comparison below.
     let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     let mut unconfirmed: BTreeSet<&str> = BTreeSet::new();
+    let mut markers: Vec<(&str, &FieldMap, usize, usize, Value)> = Vec::new();
     for name in fields_of(sout_schema) {
         if name.starts_with("arg_") || hydrated.contains(name) {
             continue;
@@ -843,6 +860,10 @@ fn replay_call(
             continue;
         };
         for (i, x) in cells {
+            let n = match &x {
+                Value::Vec(xs) => xs.len(),
+                _ => 1,
+            };
             let filler = match &x {
                 Value::Real(_) => Value::Real(mark),
                 Value::Vec(xs) => Value::Vec(vec![mark; xs.len()]),
@@ -855,10 +876,12 @@ fn replay_call(
                     // type cannot hold that (an unsigned slot at its top).
                     let set = [false, true].into_iter().find_map(|down| {
                         let y = int_marker(&x, down)?;
-                        (fm.set)(&mut m, i, &y).ok().map(|()| bits(&y))
+                        (fm.set)(&mut m, i, &y).ok()?;
+                        reads_back(fm, &m, i, n, &y).then_some(y)
                     });
-                    if let Some(b) = set {
-                        int_marked.entry(name).or_default().extend(b);
+                    if let Some(y) = set {
+                        int_marked.entry(name).or_default().extend(bits(&y));
+                        markers.push((name, fm, i, n, y));
                     } else {
                         unconfirmed.insert(name);
                     }
@@ -872,8 +895,14 @@ fn replay_call(
                 }
             };
             // Element and lane targets share storage with other outputs;
-            // the first write wins, which is all the marker needs.
-            let _ = (fm.set)(&mut m, i, &filler);
+            // any of their writes leaves the same marker.
+            if (fm.set)(&mut m, i, &filler).is_err()
+                || !reads_back(fm, &m, i, n, &filler)
+            {
+                unconfirmed.insert(name);
+            } else {
+                markers.push((name, fm, i, n, filler));
+            }
         }
     }
     let probe = (rep.probed_calls < ctl.read_probe_calls).then(|| m.clone());
@@ -881,6 +910,19 @@ fn replay_call(
     let before = check_extra.then(|| storage_hashes(&m));
     let result = (binding.call)(&mut m, k, sin);
     rep.calls += 1;
+    // The getters read the state the call left (layout flags included):
+    // a marker that no longer reads back there could not show an unwritten
+    // output.
+    if !markers.is_empty() {
+        let mut after = m.clone();
+        for (name, fm, i, n, y) in &markers {
+            if (fm.set)(&mut after, *i, y).is_err()
+                || !reads_back(fm, &after, *i, *n, y)
+            {
+                unconfirmed.insert(name);
+            }
+        }
+    }
     let at = (sout.int("model")?, sout.int("solver_iter")?, sout.int("k")?);
     let mesa_ierr = match sout.value("arg_ierr") {
         Some(Value::Int(i)) => *i,
@@ -1206,6 +1248,7 @@ pub fn replay<R: BufRead>(
             "RUN" => {
                 run += 1;
                 schemas.clear();
+                declared.clear();
                 statics.clear();
                 eos = None;
                 for ((fam, _), _) in pending.drain() {
