@@ -16,13 +16,22 @@ set of nested shells around a burning core, and its evolution is a sequence of
 timesteps. Shells are drawn as rings, timesteps as beads, and temperature uses
 one colour scale from hot blue to cool red.
 
+Beads are placed as on a Hertzsprung-Russell diagram, with luminosity
+increasing upward and surface temperature decreasing to the right. Hot, bright
+stars sit at the upper left, cool giants at the upper right, and faint white
+dwarfs at the lower left.
+
 ## The mark
 
-The mark represents a star and its life. The star is cut open to show an
-envelope, burning shells, and a hot core. Around its upper shoulder arcs the
-giant branch as discrete beads sampled from MESA `26.4.1` case
-`star/1M_pre_ms_to_wd`, with each bead coloured by `log_Teff` and sized by
-radius. Below the star, a cooling white-dwarf sequence tails down-left.
+The mark represents a star and its life on a Hertzsprung-Russell diagram. The
+star is cut open to show an envelope, burning shells, and a hot core, and it
+stands for a main-sequence star at the turnoff. The giant branch leaves it from
+below its right shoulder and climbs to the upper right, so each bead is brighter
+and cooler than the one before. The beads are sampled from MESA `26.4.1` case
+`star/1M_pre_ms_to_wd`, coloured by `log_Teff`, and sized by radius. At the
+lower left, white-dwarf beads from the same run step down and to the right as
+the remnant cools and fades, so they start blue and hot and end fainter and
+cooler.
 
 Three optical cuts simplify the shells and bead count as the icon shrinks:
 
@@ -50,15 +59,30 @@ Rules for the mark:
 `spyres` is set in Fraunces ExtraBold (`800`), lower case, saved as SVG outlines
 so every lockup renders identically before web fonts load. Each letter takes a
 flat colour stepping from cool ink to warm amber as the word reads left to
-right. The bowl of `p` is the shell star; `y` is drawn by timesteps of the same
-MESA `26.4.1` `star/1M_pre_ms_to_wd` run (main sequence on the left arm, giant
-branch climbing the right arm, white dwarf descending the tail).
+right. The bowl of `p` is the shell star.
 
-Optical kerning pulls `p -> y` (`-30` font units) and `y -> r` (`-26` font
-units at UPM `2000`) so the diagonal bead arms stay balanced between `p`'s bowl
-and `r`'s stem without touching adjacent shapes. Two lockups pair the mark with
-the wordmark: `lockup-{light,dark}.svg` (`mid` cut for navigation bars) and
-`lockup-large-{light,dark}.svg` (`full` cut for headers at 48 px and above).
+The `y` is a Hertzsprung-Russell diagram drawn in beads, mirrored from the
+usual letter so its long stroke runs from the upper left to the lower right.
+That long stroke is the zero-age main sequence, with one bead for each of
+eleven stored MESA `26.4.1` reference runs. It starts at the top left with a
+`20 Msun` star, hot, bright and blue, and ends at the tip of the tail with a
+`0.085 Msun` star, cool, faint and red. Each bead takes the first history row of
+its run where nuclear burning supplies the surface luminosity to within one
+percent. The `0.085 Msun` run stops just short of that, at its own zero-age
+limit, so it contributes its last row. `scripts/docs/brand.py` records the case,
+the model number, and a hash prefix of the history file for every bead. The
+junction is the `1 Msun` bead, the turnoff of `star/1M_pre_ms_to_wd`, and the
+short arm is that run's giant branch rising from the junction to the upper
+right. Bead colours follow `log_Teff` through `teff` and bead sizes follow
+radius, on the same scale for both strokes.
+
+Optical kerning pulls `p -> y` in by `20` font units (UPM `2000`) and leaves
+`y -> r` unkerned. The top main-sequence bead stays clear of the bowl of `p`,
+and the larger giant beads come close to the serif of `r` without touching it.
+Two
+lockups pair the mark with the wordmark: `lockup-{light,dark}.svg` (`mid` cut
+for navigation bars) and `lockup-large-{light,dark}.svg` (`full` cut for headers
+at 48 px and above).
 
 ## Colour
 

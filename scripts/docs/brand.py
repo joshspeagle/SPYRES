@@ -337,18 +337,11 @@ MESA_TRACK_PROVENANCE: dict[str, Any] = {
 }
 
 #: Sampled (log_Teff, log_L) points from MESA 26.4.1 star/1M_pre_ms_to_wd.
-#: MS: linspace(0, 30, 7); GB: core_he_burn+agb sorted by log_L;
-#: WD: LOGS_to_wd sorted by -log_L filtered log_Teff > 4.0, linspace(0, 27, 8).
+#: GB: LOGS_to_end_core_he_burn + LOGS_to_end_agb rows sorted by log_L.
+#: WD: the cooling track of LOGS_to_wd, from the row of maximum log_Teff
+#: (model 12470) to the last row (model 12558), N rows picked by
+#: np.round(np.linspace(first, last, N)).
 TRACK_SAMPLES: dict[str, tuple[tuple[float, float], ...]] = {
-    "ms_7": (
-        (3.641691, 0.053986),
-        (3.641692, 0.053991),
-        (3.641666, 0.053335),
-        (3.659038, -0.337772),
-        (3.756684, -0.063262),
-        (3.762341, 0.120851),
-        (3.760891, 0.191696),
-    ),
     "gb_3": (
         (3.663948, 1.592778),
         (3.535433, 3.022706),
@@ -378,24 +371,172 @@ TRACK_SAMPLES: dict[str, tuple[tuple[float, float], ...]] = {
         (3.487830, 3.392676),
         (3.487291, 3.396501),
     ),
-    "wd_8": (
-        (4.120721, 2.984391),
-        (4.412409, 2.962984),
-        (4.668213, 2.876937),
-        (4.830954, 2.668923),
-        (4.896213, 2.437540),
-        (4.917573, 1.961793),
-        (4.803755, 0.922432),
+    "wd_3": (
+        (4.920780, 2.109931),
+        (4.855458, 1.289342),
+        (4.411796, -1.011109),
+    ),
+    "wd_5": (
+        (4.920780, 2.109931),
+        (4.906726, 1.779847),
+        (4.855458, 1.289342),
+        (4.596871, -0.172656),
         (4.411796, -1.011109),
     ),
 }
 
+
+@dataclass(frozen=True)
+class ZamsSample:
+    """One near-ZAMS point from a stored MESA 26.4.1 reference history."""
+
+    case: str
+    logs: str
+    model_number: int
+    history_sha256_prefix: str
+    mass: float
+    log_teff: float
+    log_l: float
+    log_r: float
+
+
+#: Zero-age main sequence across masses, drawn as the long stroke of `y`.
+#: Each point is the first history row with ``|L_nuc/L - 1| <= 0.01``
+#: (``10**(log_Lnuc - log_L)``), except ``make_zams_low_mass``, which takes its
+#: last row: that run stops at its own ``Lnuc_div_L_zams_limit = 0.9``.
+#: Every run has ``Zbase = 0.02`` apart from ``make_zams_low_mass``
+#: (``0.014``), the only stored run below ``0.5 Msun``. The two binary rows
+#: precede any mass transfer. Ordered by increasing mass.
+ZAMS_SAMPLES: tuple[ZamsSample, ...] = (
+    ZamsSample(
+        "star/make_zams_low_mass",
+        "LOGS",
+        196,
+        "c3f03c05feb87d3f",
+        0.085,
+        3.423361,
+        -3.386235,
+        -1.017186,
+    ),
+    ZamsSample(
+        "binary/jdot_gr_check",
+        "LOGS1",
+        1,
+        "5aa364744d8c6722",
+        0.5,
+        3.585852,
+        -1.404177,
+        -0.351140,
+    ),
+    ZamsSample(
+        "binary/evolve_both_stars",
+        "LOGS2",
+        10,
+        "6936531594dc3e74",
+        0.8,
+        3.682675,
+        -0.602699,
+        -0.144047,
+    ),
+    ZamsSample(
+        "star/1M_pre_ms_to_wd",
+        "LOGS_to_end_core_h_burn",
+        170,
+        "7dcd6b5138515506",
+        1.0,
+        3.748897,
+        -0.152916,
+        -0.051600,
+    ),
+    ZamsSample(
+        "star/1.5M_with_diffusion",
+        "LOGS",
+        1,
+        "fbd1f902a90d008e",
+        1.5,
+        3.848868,
+        0.687490,
+        0.168662,
+    ),
+    ZamsSample(
+        "star/high_rot_darkening",
+        "LOGS",
+        6,
+        "42146592dc1dda5e",
+        3.0,
+        4.044929,
+        1.884192,
+        0.374891,
+    ),
+    ZamsSample(
+        "star/gyre_in_mesa_spb",
+        "LOGS",
+        20,
+        "065361c8c08daa8a",
+        5.0,
+        4.231648,
+        2.730123,
+        0.424418,
+    ),
+    ZamsSample(
+        "star/hot_cool_wind",
+        "LOGS",
+        10,
+        "1a4599200945b962",
+        7.0,
+        4.318100,
+        3.241541,
+        0.507224,
+    ),
+    ZamsSample(
+        "star/gyre_in_mesa_bcep",
+        "LOGS",
+        10,
+        "59f1e31df943432c",
+        12.0,
+        4.443219,
+        3.999430,
+        0.635930,
+    ),
+    ZamsSample(
+        "star/16M_conv_premix",
+        "LOGS",
+        210,
+        "0035c1d665a6de81",
+        16.0,
+        4.496631,
+        4.359379,
+        0.709080,
+    ),
+    ZamsSample(
+        "binary/wind_fed_bhhmxb",
+        "LOGS1",
+        30,
+        "76a8879ce78e7fd1",
+        19.957,
+        4.539329,
+        4.634521,
+        0.761256,
+    ),
+)
+
+#: The `y` junction is the turnoff: the ZAMS mass of the giant-branch run.
+TURNOFF_MASS = 1.0
+
 #: Polished optical kerning in font units (UPM = 2000) around `y` bead arms.
 WORDMARK_TRACKING_EM = 0.004
 WORDMARK_KERN_UNITS: dict[tuple[str, str], float] = {
-    ("p", "y"): -30.0,
-    ("y", "r"): -26.0,
+    ("p", "y"): -20.0,
+    ("y", "r"): 0.0,
 }
+
+#: `y` bead geometry: the junction and the inset of both arm tips as
+#: fractions of the glyph width, how far the tail bends toward the horizontal,
+#: and how far the last bead's centre sits above the glyph's descender.
+Y_JUNCTION_X = 0.54
+Y_ARM_INSET = 0.04
+Y_TAIL_FLARE = 0.25
+Y_TAIL_LIFT = 6.0
 
 WORDMARK_COLORS: tuple[tuple[str, str], ...] = (
     ("#2A2440", "#E3D6EA"),  # s
@@ -481,6 +622,81 @@ def _shell_circles(
     ]
 
 
+def _bezier_even(
+    p0: tuple[float, float],
+    k: tuple[float, float],
+    p2: tuple[float, float],
+    n: int,
+) -> list[tuple[float, float]]:
+    """Return ``n`` points evenly spaced by arc length on a quadratic Bezier."""
+    ts = np.linspace(0.0, 1.0, 401)
+    pts = np.array(
+        [
+            (1 - ts) ** 2 * a + 2 * ts * (1 - ts) * b + ts**2 * c
+            for a, b, c in zip(p0, k, p2, strict=True)
+        ]
+    ).T
+    seg = np.hypot(*np.diff(pts, axis=0).T)
+    s = np.concatenate(([0.0], np.cumsum(seg)))
+    targets = np.linspace(0.0, float(s[-1]), n)
+    return [
+        (
+            float(np.interp(t, s, pts[:, 0])),
+            float(np.interp(t, s, pts[:, 1])),
+        )
+        for t in targets
+    ]
+
+
+#: Ends of the giant-branch path in the mark, each given as (angle in degrees,
+#: distance in units of ``bead_radius_px``) from the star centre. The path
+#: starts below the star's right shoulder and ends at the upper right, bending
+#: like a subgiant branch turning into the red giant branch.
+MARK_GB_START = (-50.0, 1.0)
+MARK_GB_END = (32.0, 1.24)
+#: First (hottest, brightest) white-dwarf bead in the mark, given like the
+#: giant-branch ends, and the slope of the cooling track, which steps down and
+#: to the right.
+MARK_WD_START = (220.0, 1.0)
+MARK_WD_SLOPE = 0.8
+
+
+def _polar(cut: MarkCut, spec: tuple[float, float]) -> tuple[float, float]:
+    ang = math.radians(spec[0])
+    dist = spec[1] * cut.bead_radius_px
+    return cut.cx + dist * math.cos(ang), cut.cy - dist * math.sin(ang)
+
+
+def mark_beads(cut: MarkCut) -> list[tuple[float, float, float, float]]:
+    """Return ``(cx, cy, radius, log_Teff)`` beads around the mark's star.
+
+    The mark reads as a Hertzsprung-Russell diagram, with luminosity up and
+    temperature falling to the right. The star is the main-sequence turnoff.
+    Giant-branch beads climb from below its right shoulder to the upper right
+    in order of rising ``log_L``; white-dwarf beads sit at the lower left and
+    step down and to the right as the remnant cools and fades.
+    """
+    beads: list[tuple[float, float, float, float]] = []
+    gb_pts = TRACK_SAMPLES[f"gb_{cut.gb_beads}"]
+    p0 = _polar(cut, MARK_GB_START)
+    p2 = _polar(cut, MARK_GB_END)
+    path = _bezier_even(p0, (p2[0], p0[1]), p2, cut.gb_beads)
+    for (bx, by), (lt, _), r_val in zip(
+        path, gb_pts, _log_radii(gb_pts), strict=True
+    ):
+        rad = float(np.clip(2.6 + 1.3 * r_val, 2.0, 6.0)) * cut.bead_scale
+        beads.append((bx, by, rad, lt))
+
+    if cut.wd_beads > 0:
+        wd_scale = 1.0 if cut.name == "full" else 1.4
+        wx, wy = _polar(cut, MARK_WD_START)
+        for k, (lt, _) in enumerate(TRACK_SAMPLES[f"wd_{cut.wd_beads}"]):
+            bx = wx + k * cut.wd_step
+            by = wy + k * cut.wd_step * MARK_WD_SLOPE
+            beads.append((bx, by, (3.0 - 0.4 * k) * wd_scale, lt))
+    return beads
+
+
 def mark_body(
     cut: MarkCut,
     *,
@@ -502,35 +718,11 @@ def mark_body(
     cols = _shell_colors(dk, cut.shells)
     elems.extend(_shell_circles(cut.cx, cut.cy, cut.radius, cut.shell_ks, cols))
 
-    gb_pts = TRACK_SAMPLES[f"gb_{cut.gb_beads}"]
-    gb_r = _log_radii(gb_pts)
-    angles = np.linspace(math.radians(-30.0), math.radians(60.0), cut.gb_beads)
-    arc = [
-        (
-            cut.cx + cut.bead_radius_px * math.cos(float(a)),
-            cut.cy - cut.bead_radius_px * math.sin(float(a)),
-        )
-        for a in reversed(angles)
-    ]
-    for (bx, by), (lt, _), r_val in zip(arc, gb_pts, gb_r, strict=True):
-        rad = float(np.clip(2.6 + 1.3 * r_val, 2.0, 6.0)) * cut.bead_scale
+    for bx, by, rad, lt in mark_beads(cut):
         elems.append(
             f'<circle cx="{_fmt(bx)}" cy="{_fmt(by)}" '
             f'r="{_fmt(rad)}" fill="{teff_color(lt, dark=dk)}"/>'
         )
-
-    if cut.wd_beads > 0:
-        wd_scale = 1.0 if cut.name == "full" else 1.4
-        wd_fill = teff_color(4.4, dark=dk)
-        for k in range(cut.wd_beads):
-            bx = 70.0 - k * cut.wd_step
-            by = 78.0 + k * 3.2
-            rad = (3.0 - 0.4 * k) * wd_scale
-            elems.append(
-                f'<circle cx="{_fmt(bx)}" cy="{_fmt(by)}" '
-                f'r="{_fmt(rad)}" fill="{wd_fill}"/>'
-            )
-
     return elems
 
 
@@ -647,41 +839,55 @@ def _y_bead_points(
     x0: float,
     w: float,
     top: float,
-    base: float,
     desc: float,
 ) -> list[tuple[float, float, float, float]]:
-    """Return ``(cx, cy, radius, log_Teff)`` beads forming ``y``."""
-    jx = x0 + w * 0.46
+    """Return ``(cx, cy, radius, log_Teff)`` beads forming ``y``.
+
+    The ``y`` is a Hertzsprung-Russell diagram: luminosity up, temperature
+    falling to the right. The long stroke is the zero-age main sequence
+    (``ZAMS_SAMPLES``), hottest and most massive at the top left, coolest and
+    least massive at the end of the tail. The junction is the turnoff of the
+    ``1 Msun`` run, and the short arm is that run's giant branch climbing to
+    the upper right.
+    """
+    top_l = (x0 + w * Y_ARM_INSET, top + 4.0)
+    top_r = (x0 + w * (1.0 - Y_ARM_INSET), top + 4.0)
+    end_y = desc - Y_TAIL_LIFT
     beads: list[tuple[float, float, float, float]] = []
 
-    ms_pts = TRACK_SAMPLES["ms_7"]
-    ms_r = _log_radii(ms_pts)
-    ms_coords = np.linspace(0.0, 1.0, len(ms_pts))
-    for t, (lt, _), rv in zip(ms_coords, ms_pts, ms_r, strict=True):
-        bx = x0 + w * 0.04 + (jx - (x0 + w * 0.04)) * float(t)
-        by = (top + 4.0) + (base - (top + 4.0)) * float(t)
-        rad = float(np.clip(5.0 + 2.0 * rv, 2.6, 10.5))
+    def bead(bx: float, by: float, lt: float, log_r: float) -> None:
+        rad = float(np.clip(5.0 + 2.0 * log_r, 2.6, 10.5))
         beads.append((bx, by, rad, lt))
 
+    # Main sequence: one bead per ZAMS sample, brightest first, evenly spaced
+    # down the long stroke. The turnoff bead sets the junction.
+    ms = sorted(ZAMS_SAMPLES, key=lambda s: -s.log_l)
+    i_turn = next(i for i, s in enumerate(ms) if s.mass == TURNOFF_MASS)
+    jy = top_l[1] + (end_y - top_l[1]) * i_turn / (len(ms) - 1)
+    jx = x0 + w * Y_JUNCTION_X
+    slope = (jx - top_l[0]) / (jy - top_l[1])
+    for t, s in zip(np.linspace(0.0, 1.0, len(ms)), ms, strict=True):
+        by = top_l[1] + (end_y - top_l[1]) * float(t)
+        bx = top_l[0] + slope * (by - top_l[1])
+        if by > jy:
+            # Below the junction the tail bends toward the horizontal, as
+            # the Fraunces descender does.
+            tail = (by - jy) / (end_y - jy)
+            bx += slope * (by - jy) * Y_TAIL_FLARE * tail
+        bead(bx, by, s.log_teff, s.log_r)
+
+    # Giant branch of the turnoff run, climbing the short arm.
     gb_pts = TRACK_SAMPLES["gb_8"]
     gb_r = _log_radii(gb_pts)
     gb_coords = np.linspace(0.0, 1.0, len(gb_pts))
     for t, (lt, _), rv in zip(gb_coords[1:], gb_pts[1:], gb_r[1:], strict=True):
-        bx = jx + (x0 + w * 0.96 - jx) * float(t)
-        by = base + ((top + 4.0) - base) * float(t)
-        rad = float(np.clip(5.0 + 2.0 * rv, 2.6, 10.5))
-        beads.append((bx, by, rad, lt))
-
-    wd_pts = TRACK_SAMPLES["wd_8"]
-    wd_r = _log_radii(wd_pts)
-    wd_coords = np.linspace(0.13, 1.0, len(wd_pts))
-    for t, (lt, _), rv in zip(wd_coords, wd_pts, wd_r, strict=True):
         tf = float(t)
-        bx = jx - (tf**1.3) * w * 0.36
-        by = base + tf * (desc - base)
-        rad = float(np.clip(5.0 + 2.0 * rv, 2.6, 10.5))
-        beads.append((bx, by, rad, lt))
-
+        bead(
+            jx + (top_r[0] - jx) * tf,
+            jy + (top_r[1] - jy) * tf,
+            lt,
+            rv,
+        )
     return beads
 
 
@@ -751,7 +957,7 @@ def build_wordmark_elements(
             min_y = min(min_y, p_ring_cy - p_ring_rs)
         elif ch == "y":
             y_beads = _y_bead_points(
-                (x + x0) * sc, (x1 - x0) * sc, -100.0, -2.0, -y0 * sc
+                (x + x0) * sc, (x1 - x0) * sc, -100.0, -y0 * sc
             )
             for bx, by, rad, lt in y_beads:
                 elems.append(
