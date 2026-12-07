@@ -141,6 +141,45 @@ pub trait AsteroCaseHooks {
         let _ = (ctrl, results_dir, next_sample_number);
         self.extras_after_evolve(model, best_chi2)
     }
+
+    /// Whether `other_after_get_chi2` is enabled for this run
+    /// (`use_other_after_get_chi2`, `astero/private/extras_support.f90:436`).
+    fn use_other_after_get_chi2(&self) -> bool {
+        false
+    }
+
+    /// Optional `other_after_get_chi2` hook called immediately after
+    /// `get_chi2` returns (`astero/private/extras_support.f90:436-443`).
+    ///
+    /// Returning `Err(_)` mirrors `ierr /= 0` and terminates the track.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when the user hook fails (`ierr /= 0`).
+    fn other_after_get_chi2(
+        &mut self,
+        _model: &StarModel,
+        _chi2: f64,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    /// Optional per-step `extras_check_model` hook called alongside
+    /// `do_astero_extras_check_model` (`astero/private/extras_support.f90:898-908`).
+    fn extras_check_model(
+        &mut self,
+        _model: &mut StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+
+    /// Optional per-step `extras_finish_step` hook invoked inside
+    /// `astero_extras_finish_step` (`astero/private/extras_support.f90:932`).
+    fn extras_finish_step(
+        &mut self,
+        _model: &mut StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
 }
 
 /// Value of the search parameter named `name` in `params`, by the slot the
@@ -159,12 +198,18 @@ fn param_value(params: &AsteroParamSet, name: &str) -> Option<f64> {
     })
 }
 
-fn apply_params_to_bundle(
+pub(crate) fn apply_params_to_bundle(
     bundle: &mut InlistBundle,
     ctrl: &AsteroSearchControls,
     params: &AsteroParamSet,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(), StarError> {
+    // `astero_extras_controls` returns immediately after hook registration when
+    // `astero_just_call_my_extras_check_model` is true
+    // (`astero/private/extras_support.f90:969`).
+    if bundle.job.astero_just_call_my_extras_check_model {
+        return Ok(());
+    }
     // `astero_extras_controls` calls the case's `set_param` for every named
     // parameter in index order (`astero/private/extras_support.f90:974-988`).
     for raw in &ctrl.param_names {
@@ -231,7 +276,7 @@ pub(crate) fn failed_sample_result(
         params,
         model_number: model.model_number,
         age_yr: model.star_age,
-        teff: model.teff.max(1.0),
+        teff: model.teff,
         logg: hr.log_g,
         log_l: hr.log_l,
         log_r: hr.log_r,

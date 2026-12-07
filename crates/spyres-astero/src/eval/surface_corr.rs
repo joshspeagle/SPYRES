@@ -10,11 +10,16 @@
 //!
 //! Corresponds to `astero/private/astero_support.f90:702-1341`.
 
-use spyres_autodiff::DualOrder1;
+use spyres_autodiff::{f_min_mesa, DualOrder1};
 use spyres_math::{pow, pow3, powm1};
 use spyres_star::controls::StarError;
 
+use crate::eval::ratios_chi2::{
+    eval_frequency_ratios_with_trimming, eval_r02_obs_with_indices,
+    FrequencyRatiosR010, FrequencyRatiosR02Obs,
+};
 use crate::eval::scaling::{DELTA_NU_SUN, NU_MAX_SUN};
+use crate::inlist::controls::AsteroSearchControls;
 
 /// Linearly interpolates radial ($l=0$) mode inertia $\mathcal{I}_0(\nu)$ at
 /// arbitrary frequency `freq` ($\mu\mathrm{Hz}$), clamping to endpoint values
@@ -86,6 +91,231 @@ pub fn get_kjeldsen_radial_freq_corr(
                 * pow(l0_freq[i] / nu_max, b);
         }
     }
+}
+
+/// Applies Kjeldsen non-radial frequency corrections for `l > 0`
+/// (`get_kjeldsen_nonradial_freq_corr`,
+/// `astero/private/astero_support.f90:751-777`).
+#[allow(clippy::too_many_arguments)]
+pub fn get_kjeldsen_nonradial_freq_corr(
+    a_div_r: f64,
+    b: f64,
+    nu_max: f64,
+    correction_factor: f64,
+    check_obs: bool,
+    l_obs: &[f64],
+    l_freq: &[f64],
+    l_freq_corr: &mut [f64],
+    l_inertia: &[f64],
+    l0_freqs: &[f64],
+    l0_inertia: &[f64],
+) {
+    let n = l_freq.len().min(l_freq_corr.len()).min(l_inertia.len());
+    for i in 0..n {
+        if check_obs && l_obs.get(i).is_some_and(|&v| v < 0.0) {
+            continue;
+        }
+        l_freq_corr[i] = l_freq[i];
+        if !l0_freqs.is_empty()
+            && !l0_inertia.is_empty()
+            && b > 0.0
+            && correction_factor > 0.0
+            && l_freq_corr[i] > 0.0
+        {
+            let q_nl = l_inertia[i]
+                / interpolate_l0_inertia(l_freq[i], l0_freqs, l0_inertia);
+            l_freq_corr[i] += correction_factor
+                * (a_div_r / q_nl)
+                * pow(l_freq[i] / nu_max, b);
+        }
+    }
+}
+
+/// Output of [`init_obs_data`] (`astero/private/astero_support.f90:590-699`).
+#[derive(Debug, Clone)]
+pub struct InitObsDataOutput {
+    /// Trimmed $r_{01}/r_{10}$ separation ratios when requested.
+    pub ratios_r010: Option<FrequencyRatiosR010>,
+    /// Observed $r_{02}$ ratios and fixed $l=2$ pairings when requested.
+    pub ratios_r02: Option<FrequencyRatiosR02Obs>,
+    /// Mean positive $l=0$ target frequency ($\mu\mathrm{Hz}$), or `0.0`.
+    pub avg_nu_obs: f64,
+    /// Mean radial order of positive $l=0$ targets, or `0.0`.
+    pub avg_radial_n: f64,
+    /// Effective $\Delta\nu$ ($\mu\mathrm{Hz}$) after optional WLS inference.
+    pub delta_nu: f64,
+    /// Effective $\sigma_{\Delta\nu}$ ($\mu\mathrm{Hz}$) after optional WLS inference.
+    pub delta_nu_sigma: f64,
+    /// Estimated or provided $l=0$ radial orders.
+    pub l0_n_obs: Vec<f64>,
+}
+
+/// Initializes observed frequency ratios, radial orders `l0_n_obs`, optional
+/// weighted linear-regression $\Delta\nu$ / $\sigma_{\Delta\nu}$, and Kjeldsen
+/// radial reference moments matching `init_obs_data`
+/// (`astero/private/astero_support.f90:590-699`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if ratio computation fails, array
+/// inputs are shorter than `nl(0)` (`#169`), `l0_n_obs(1) <= 0` with
+/// `delta_nu <= 0`, or `norders < nl(0)` leaves `l0_n_obs` trailing slots
+/// unset (`astero/private/astero_support.f90:648-684`, `#169`).
+pub fn init_obs_data(
+    ctrl: &AsteroSearchControls,
+) -> Result<InitObsDataOutput, StarError> {
+    let mut ratios_r010 = None;
+    let mut ratios_r02 = None;
+    let mut delta_nu = ctrl.delta_nu;
+    let mut delta_nu_sigma = ctrl.delta_nu_sigma;
+    let mut l0_n_obs = ctrl.l0_n_obs.clone();
+
+    let nl0 = ctrl.nl[0];
+    if nl0 == 0 {
+        return Ok(InitObsDataOutput {
+            ratios_r010,
+            ratios_r02,
+            avg_nu_obs: 0.0,
+            avg_radial_n: 0.0,
+            delta_nu,
+            delta_nu_sigma,
+            l0_n_obs,
+        });
+    }
+    if ctrl.freq_target[0].len() < nl0 {
+        return Err(StarError::InvalidInput(format!(
+            "init_obs_data: freq_target(0) len {} < nl(0)={nl0} \
+             (#169; astero/private/astero_support.f90:630-684)",
+            ctrl.freq_target[0].len()
+        )));
+    }
+
+    if ctrl.weights.chi2_seismo_r_010_fraction > 0.0
+        || ctrl.weights.chi2_seismo_r_02_fraction > 0.0
+    {
+        let r010 = eval_frequency_ratios_with_trimming(
+            &ctrl.freq_target[0],
+            &ctrl.freq_sigma[0],
+            &ctrl.freq_target[1],
+            &ctrl.freq_sigma[1],
+            delta_nu,
+            true,
+            0,
+            0,
+            0,
+        )?;
+        if ctrl.weights.chi2_seismo_r_02_fraction > 0.0 {
+            ratios_r02 = Some(eval_r02_obs_with_indices(
+                &ctrl.freq_target[0],
+                &ctrl.freq_sigma[0],
+                &ctrl.freq_target[1],
+                &ctrl.freq_sigma[1],
+                &ctrl.freq_target[2],
+                &ctrl.freq_sigma[2],
+                r010.n,
+                r010.l0_first,
+                r010.l1_first,
+            ));
+        }
+        ratios_r010 = Some(r010);
+    }
+
+    if delta_nu <= 0.0
+        && nl0 > 1
+        && l0_n_obs.first().copied().unwrap_or(-1.0) > 0.0
+    {
+        if l0_n_obs.len() < nl0 || ctrl.freq_sigma[0].len() < nl0 {
+            return Err(StarError::InvalidInput(format!(
+                "init_obs_data: expected l0_n_obs and freq_sigma(0) len >= \
+                 nl(0)={nl0} (#169; astero/private/astero_support.f90:630-633)"
+            )));
+        }
+        let (mut sum_xy, mut sum_x, mut sum_y, mut sum_x2, mut sum_isig2) =
+            (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+        for i in 0..nl0 {
+            let isig2 = 1.0 / spyres_math::pow2(ctrl.freq_sigma[0][i]);
+            let x = l0_n_obs[i];
+            let y = ctrl.freq_target[0][i];
+            sum_xy += x * y * isig2;
+            sum_x += x * isig2;
+            sum_y += y * isig2;
+            sum_x2 += x * x * isig2;
+            sum_isig2 += isig2;
+        }
+        let d = sum_isig2 * sum_x2 - sum_x * sum_x;
+        delta_nu = (sum_isig2 * sum_xy - sum_x * sum_y) / d;
+        if delta_nu_sigma <= 0.0 {
+            delta_nu_sigma = (sum_isig2 / d).sqrt();
+        }
+    }
+
+    if !ctrl
+        .correction_scheme
+        .trim()
+        .eq_ignore_ascii_case("kjeldsen")
+    {
+        return Ok(InitObsDataOutput {
+            ratios_r010,
+            ratios_r02,
+            avg_nu_obs: 0.0,
+            avg_radial_n: 0.0,
+            delta_nu,
+            delta_nu_sigma,
+            l0_n_obs,
+        });
+    }
+
+    if l0_n_obs.first().copied().unwrap_or(-1.0) <= 0.0 {
+        if delta_nu <= 0.0 {
+            return Err(StarError::InvalidInput(String::from(
+                "init_obs_data: must supply value for delta_nu \
+                 (astero/private/astero_support.f90:649-652)",
+            )));
+        }
+        let est = estimate_l0_n_obs_with_numax(
+            &ctrl.freq_target[0][..nl0],
+            delta_nu,
+            ctrl.nu_max,
+            ctrl.solar_delta_nu,
+            ctrl.solar_nu_max,
+        );
+        if est.len() < nl0 {
+            return Err(StarError::InvalidInput(format!(
+                "init_obs_data: estimated {} radial orders for nl(0)={nl0} \
+                 (#169; astero/private/astero_support.f90:660-663)",
+                est.len()
+            )));
+        }
+        l0_n_obs = est;
+    }
+
+    if l0_n_obs.len() < nl0 {
+        return Err(StarError::InvalidInput(format!(
+            "init_obs_data: l0_n_obs len {} < nl(0)={nl0} \
+             (#169; astero/private/astero_support.f90:680-684)",
+            l0_n_obs.len()
+        )));
+    }
+    let (mut cnt, mut sum_1, mut sum_2) = (0usize, 0.0_f64, 0.0_f64);
+    for i in 0..nl0 {
+        if ctrl.freq_target[0][i] < 0.0 {
+            continue;
+        }
+        cnt += 1;
+        sum_1 += ctrl.freq_target[0][i];
+        sum_2 += l0_n_obs[i];
+    }
+    let avg_nu_obs = sum_1 / (cnt as f64);
+    let avg_radial_n = sum_2 / (cnt as f64);
+
+    Ok(InitObsDataOutput {
+        ratios_r010,
+        ratios_r02,
+        avg_nu_obs,
+        avg_radial_n,
+        delta_nu,
+        delta_nu_sigma,
+        l0_n_obs,
+    })
 }
 
 /// Public wrapper matching `astero_get_kjeldsen_radial_freq_corr`
@@ -290,7 +520,8 @@ pub(crate) fn eval_kjeldsen_params_with_solar(
     if r_scale <= 0.0 {
         return Ok((Some(dnu_mod), -1.0, r_scale));
     }
-    let a_val = (avg_obs - r_scale * avg_mod).min(0.0) * (n0 as f64) / sum_nu_b;
+    let a_val =
+        f_min_mesa(avg_obs - r_scale * avg_mod, 0.0) * (n0 as f64) / sum_nu_b;
     let a_div_r = a_val / r_scale;
     Ok((Some(dnu_mod), a_div_r, r_scale))
 }
@@ -304,6 +535,39 @@ pub(crate) fn eval_kjeldsen_corr_with_solar(
     l0_inertias: &[f64],
     l0_orders: &[f64],
     delta_nu_obs: f64,
+    all_model_freqs: &[f64],
+    all_inertias: &[f64],
+    nu_max: f64,
+    b_power: f64,
+    correction_factor: f64,
+    delta_nu_sun: f64,
+    nu_max_sun: f64,
+) -> Result<(Vec<f64>, Option<f64>, f64, f64), StarError> {
+    eval_kjeldsen_corr_with_solar_and_all_obs(
+        l0_obs_freqs,
+        l0_model_freqs,
+        l0_inertias,
+        l0_orders,
+        delta_nu_obs,
+        l0_obs_freqs,
+        all_model_freqs,
+        all_inertias,
+        nu_max,
+        b_power,
+        correction_factor,
+        delta_nu_sun,
+        nu_max_sun,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_kjeldsen_corr_with_solar_and_all_obs(
+    l0_obs_freqs: &[f64],
+    l0_model_freqs: &[f64],
+    l0_inertias: &[f64],
+    l0_orders: &[f64],
+    delta_nu_obs: f64,
+    all_obs_freqs: &[f64],
     all_model_freqs: &[f64],
     all_inertias: &[f64],
     nu_max: f64,
@@ -331,11 +595,11 @@ pub(crate) fn eval_kjeldsen_corr_with_solar(
             // `get_kjeldsen_radial_freq_corr` / `get_kjeldsen_nonradial_freq_corr`
             // (`astero_support.f90:739-747, 764-775`) test only
             // `b > 0 .and. correction_factor > 0 .and. freq > 0` (plus
-            // `l0_obs(i) < 0` when `check_obs`, and `nl(0) > 0` for non-radial).
+            // `l_obs(i) < 0` when `check_obs`, and `nl(0) > 0` for non-radial).
             if correction_factor <= 0.0
                 || b_power <= 0.0
                 || f_mod <= 0.0
-                || (idx < l0_obs_freqs.len() && l0_obs_freqs[idx] < 0.0)
+                || all_obs_freqs.get(idx).is_some_and(|&v| v < 0.0)
             {
                 return f_mod;
             }
@@ -349,7 +613,7 @@ pub(crate) fn eval_kjeldsen_corr_with_solar(
             } else if idx < all_inertias.len() && !l0_model_freqs.is_empty() {
                 let e0 =
                     interpolate_l0_inertia(f_mod, l0_model_freqs, l0_inertias);
-                (all_inertias[idx] / e0.max(1.0e-30)).max(1.0e-30)
+                all_inertias[idx] / e0
             } else {
                 1.0
             };
@@ -427,7 +691,8 @@ pub fn eval_kjeldsen_corr(
     .expect("eval_kjeldsen_corr: valid radial order inputs")
 }
 
-/// Evaluates the Ball & Gizon (2014) 1-term cubic surface correction (`astero_support.f90:865-927`).
+/// Evaluates the Ball & Gizon (2014) 1-term cubic surface correction
+/// (`get_cubic_all_freq_corr`, `astero/private/astero_support.f90:865-926`).
 #[must_use]
 pub fn eval_cubic_corr(
     obs_freqs: &[f64],
@@ -444,19 +709,16 @@ pub fn eval_cubic_corr(
     let (mut xtx, mut xty) = (0.0_f64, 0.0_f64);
     for i in 0..n {
         let f_m = model_freqs[i];
-        let sig = obs_sigmas[i].max(1.0e-30);
-        let ine = model_inertias[i].max(1.0e-30);
-        let x_i = (f_m * f_m * f_m) / (ine * sig);
-        let y_i = (obs_freqs[i] - f_m) / sig;
+        let x_i = pow3(f_m) / model_inertias[i] / obs_sigmas[i];
+        let y_i = (obs_freqs[i] - f_m) / obs_sigmas[i];
         xtx += x_i * x_i;
         xty += x_i * y_i;
     }
-    let a3 = if xtx > 0.0 { xty / xtx } else { 0.0 };
+    let a3 = xty / xtx;
     let corr = (0..n)
         .map(|i| {
             let f_m = model_freqs[i];
-            f_m + correction_factor * a3 * (f_m * f_m * f_m)
-                / model_inertias[i].max(1.0e-30)
+            f_m + correction_factor * a3 * pow3(f_m) / model_inertias[i]
         })
         .collect();
     (corr, a3)
@@ -540,7 +802,7 @@ where
         .map(|i| {
             let e0 =
                 interpolate_l0_inertia(model_freqs[i], l0_freqs, l0_inertias);
-            model_inertias[i] / e0.max(1.0e-30)
+            model_inertias[i] / e0
         })
         .collect();
 
@@ -551,7 +813,7 @@ where
             (0.0, 0.0, 0.0, 0.0, 0.0);
         for i in 0..n {
             let f_ad = eval_term(a_ad, b_ad, model_freqs[i], nu_max);
-            let sig = obs_sigmas[i].max(1.0e-30);
+            let sig = obs_sigmas[i];
             let (x1, x2) = (-f_ad.d1[0] / sig, -f_ad.d1[1] / sig);
             let y =
                 ((obs_freqs[i] - model_freqs[i]) * q_arr[i] - f_ad.val) / sig;
@@ -562,12 +824,13 @@ where
             r2 += x2 * y;
         }
         let det = s11 * s22 - s12 * s12;
-        if !det.is_finite() || det.abs() <= 1.0e-60 {
-            break;
-        }
-        let da = (s22 * r1 - s12 * r2) / det;
-        let db = (s11 * r2 - s12 * r1) / det;
-        if !da.is_finite() || !db.is_finite() {
+        let xtxi_11 = s22 / det;
+        let xtxi_22 = s11 / det;
+        let xtxi_12 = -s12 / det;
+        let xtxi_21 = -s12 / det;
+        let da = xtxi_11 * r1 + xtxi_12 * r2;
+        let db = xtxi_21 * r1 + xtxi_22 * r2;
+        if da.is_nan() || db.is_nan() {
             break;
         }
         a -= da;
@@ -593,8 +856,12 @@ where
     (corr, a, b)
 }
 
+/// Dual-number power-law surface correction term
+/// `power_law = a * (freq / freq_ref)**b`
+/// (`astero/private/astero_support.f90:1010-1021`).
+#[must_use]
 #[inline]
-fn power_law_term(
+pub fn power_law_dual(
     a_ad: DualOrder1<2>,
     b_ad: DualOrder1<2>,
     freq: f64,
@@ -604,8 +871,26 @@ fn power_law_term(
     a_ad * ratio.pow(b_ad)
 }
 
+/// Evaluates `power_law(freq, freq_ref, a, b)` returning `(val, d/da, d/db)`
+/// (`astero/private/astero_support.f90:1010-1021`).
+#[must_use]
 #[inline]
-fn sonoi_term(
+pub fn power_law(freq: f64, freq_ref: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let out = power_law_dual(
+        DualOrder1::<2>::independent(a, 0),
+        DualOrder1::<2>::independent(b, 1),
+        freq,
+        freq_ref,
+    );
+    (out.val, out.d1[0], out.d1[1])
+}
+
+/// Dual-number Sonoi surface correction term
+/// `sonoi = a * freq_ref * (1 - 1 / (1 + (freq / freq_ref)**b))`
+/// (`astero/private/astero_support.f90:1140-1151`).
+#[must_use]
+#[inline]
+pub fn sonoi_dual(
     a_ad: DualOrder1<2>,
     b_ad: DualOrder1<2>,
     freq: f64,
@@ -614,6 +899,20 @@ fn sonoi_term(
     let ratio = DualOrder1::<2>::constant(freq / numax);
     let one = DualOrder1::<2>::constant(1.0);
     a_ad * numax * (one - one / (one + ratio.pow(b_ad)))
+}
+
+/// Evaluates `sonoi(freq, freq_ref, a, b)` returning `(val, d/da, d/db)`
+/// (`astero/private/astero_support.f90:1140-1151`).
+#[must_use]
+#[inline]
+pub fn sonoi(freq: f64, freq_ref: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let out = sonoi_dual(
+        DualOrder1::<2>::independent(a, 0),
+        DualOrder1::<2>::independent(b, 1),
+        freq,
+        freq_ref,
+    );
+    (out.val, out.d1[0], out.d1[1])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -637,7 +936,7 @@ where
     let mut corr = Vec::with_capacity(n);
     for i in 0..n {
         let e0 = interpolate_l0_inertia(model_freqs[i], l0_freqs, l0_inertias);
-        let q = (model_inertias[i] / e0.max(1.0e-30)).max(1.0e-30);
+        let q = model_inertias[i] / e0;
         let df = eval_term(a_c, b_c, model_freqs[i], nu_max).val / q;
         corr.push(model_freqs[i] + correction_factor * df);
     }
@@ -669,11 +968,13 @@ pub fn eval_power_law_corr(
         -5.25,
         5.37,
         false,
-        power_law_term,
+        power_law_dual,
     )
 }
 
-/// Evaluates the radial-only ($l=0$) Ball & Gizon (2017) power-law surface correction (`astero_support.f90:1010-1089`).
+/// Evaluates the radial-only ($l=0$) Ball & Gizon (2017) power-law surface
+/// correction (`get_power_law_freq_corr`, `astero_support.f90:1010-1137`;
+/// `#169`, `#1414` on upstream uninitialized `Q(1:3,:)`).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn eval_power_law_corr_radial_only(
@@ -705,7 +1006,7 @@ pub fn eval_power_law_corr_radial_only(
         correction_factor,
         a,
         b,
-        power_law_term,
+        power_law_dual,
     );
     (corr, a, b)
 }
@@ -735,13 +1036,14 @@ pub fn eval_sonoi_corr(
         -3.59e-3,
         11.26,
         true,
-        sonoi_term,
+        sonoi_dual,
     )
 }
 
 /// Evaluates the radial-only ($l=0$) Sonoi et al. (2015) modified Lorentzian
 /// surface correction (`get_sonoi_freq_corr`,
-/// `astero/private/astero_support.f90:1140-1247, 1310-1319`).
+/// `astero/private/astero_support.f90:1140-1268, 1310-1319`; `#169`, `#1414` on
+/// upstream uninitialized `Q(1:3,:)`).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn eval_sonoi_corr_radial_only(
@@ -773,7 +1075,7 @@ pub fn eval_sonoi_corr_radial_only(
         correction_factor,
         a,
         b,
-        sonoi_term,
+        sonoi_dual,
     );
     (corr, a, b)
 }

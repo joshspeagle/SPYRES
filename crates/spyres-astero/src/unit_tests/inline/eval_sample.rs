@@ -519,3 +519,67 @@ fn photosphere_cache_required_and_used_by_delta_nu_and_chi2() {
     ctrl.delta_nu_sigma = -1.0;
     assert!(eval_spectro_and_delta_nu_chi2(&model, &ctrl, &values).is_ok());
 }
+
+#[test]
+fn sample_rejects_bad_seismo_fraction_and_matches_have_all_l0_prev_anchor() {
+    let tmp = TempDirGuard::new("bad_frac_l0");
+    let model = hydrated_solar_zams();
+    let mut bad_ctrl = AsteroSearchControls::default();
+    bad_ctrl.weights.chi2_seismo_fraction = -0.1;
+    let err_lo = eval_model_astero_sample(
+        &model,
+        &bad_ctrl,
+        &[0.0; MAX_CONSTRAINTS],
+        bad_ctrl.first_params(),
+        1,
+        &tmp.path,
+    )
+    .expect_err("chi2_seismo_fraction < 0 must error");
+    assert!(matches!(err_lo, StarError::InvalidInput(_)));
+
+    bad_ctrl.weights.chi2_seismo_fraction = 1.25;
+    let err_hi = eval_model_astero_sample(
+        &model,
+        &bad_ctrl,
+        &[0.0; MAX_CONSTRAINTS],
+        bad_ctrl.first_params(),
+        1,
+        &tmp.path,
+    )
+    .expect_err("chi2_seismo_fraction > 1 must error");
+    assert!(matches!(err_hi, StarError::InvalidInput(_)));
+
+    // `have_all_l0_freqs` (`extras_support.f90:606-616`) anchors `prev = model_freq(0, 1)`.
+    let mut l0_ctrl = AsteroSearchControls {
+        correction_scheme: String::from("none"),
+        nl: [3, 0, 0, 0],
+        ..AsteroSearchControls::default()
+    };
+    l0_ctrl.freq_target[0] = vec![1900.0, 2035.0, 2170.0];
+    l0_ctrl.freq_sigma[0] = vec![1.0; 3];
+    let ok_tail_dup = super::eval_l0_surface_stage(
+        &l0_ctrl,
+        &[1900.0, 2035.0, 2035.0],
+        &[1.0e-7; 3],
+        135.0,
+        2500.0,
+        2500.0,
+        3078.0,
+        135.0,
+    )
+    .expect("tail repeat passes prev = freq[0]");
+    assert!(!ok_tail_dup.mode_match_failed);
+
+    let fail_prev_dup = super::eval_l0_surface_stage(
+        &l0_ctrl,
+        &[1900.0, 2035.0, 1900.0],
+        &[1.0e-7; 3],
+        135.0,
+        2500.0,
+        2500.0,
+        3078.0,
+        135.0,
+    )
+    .expect("repeat of freq[0] fails");
+    assert!(fail_prev_dup.mode_match_failed);
+}

@@ -63,8 +63,9 @@ pub use eval::surface_corr::{
     eval_cubic_corr, eval_kjeldsen_corr, eval_power_law_corr,
     eval_power_law_corr_radial_only, eval_sonoi_corr,
     eval_sonoi_corr_radial_only, eval_surf_coefs,
-    get_kjeldsen_radial_freq_corr, interpolate_l0_inertia,
-    try_eval_kjeldsen_corr,
+    get_kjeldsen_nonradial_freq_corr, get_kjeldsen_radial_freq_corr,
+    init_obs_data, interpolate_l0_inertia, power_law, power_law_dual, sonoi,
+    sonoi_dual, try_eval_kjeldsen_corr, InitObsDataOutput,
 };
 pub use inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam, SpectroConstraint,
@@ -80,7 +81,7 @@ pub use inlist::parser::{
     parse_astero_search_controls_with_options,
 };
 pub use pulse::adipls_support::{
-    adipls_get_one_el_info, spcout_adi, AsteroAdipls,
+    adipls_get_one_el_info, spcout_adi, AdiplsModeInfoFn, AsteroAdipls,
 };
 pub use pulse::gyre_support::{
     astero_gyre_get_modes, store_new_oscillation_results, AsteroGyre,

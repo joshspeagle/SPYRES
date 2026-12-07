@@ -9,28 +9,22 @@ upstream_sha256 = "0b2eab361494f3bd7901d410364f8a49d794d72b2e4807c2fbd767f289b7c
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/adipls_support_unwired.rs", "crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs"]
 routine_map_partial = [
-  "adipls_mode_info",
-  "do_adipls_get_one_el_info",
-  "fgong_amdl",
   "run_adipls",
-  "run_adipls::setup_adipls",
-  "run_adipls::setup_redist",
-  "store_amdl",
   "store_model_for_adipls",
 ]
-notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 8 full (1 wired + 7 unwired), 8 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 2 partial (srdist runtime do_redistribute_mesh unported), 0 N/A, 0 unmapped."
 [files.routine_map]
-"adipls_mode_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AdiplsModeSaveSigoutHandler::on_sigout"
+"adipls_mode_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AdiplsModeSaveSigoutHandler::on_sigout+adipls_mode_info"
 "check_arg_data" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::check_arg_data"
 "check_arg_data::is_bad" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::is_bad"
-"do_adipls_get_one_el_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info"
+"do_adipls_get_one_el_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::do_adipls_get_one_el_info_full+AsteroAdipls::do_adipls_get_one_el_info"
 "dump" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::dump"
 "fgong_amdl" = "crates/spyres-adipls/src/model.rs::fgong_amdl"
 "read_and_store" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::read_and_store"
 "read_fgong_file" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::read_fgong_file"
-"run_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute+AsteroAdipls::run_adipls_one_el"
-"run_adipls::setup_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute"
-"run_adipls::setup_redist" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::init_with_redistribute"
+"run_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::run_adipls+AsteroAdipls::run_adipls_one_el_with_caller_flags"
+"run_adipls::setup_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::setup_adipls"
+"run_adipls::setup_redist" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::setup_redist"
 "set_adipls_controls" = "crates/spyres-adipls/src/controls.rs::set_adipls_controls"
 "show_adipls_results" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::show_adipls_results"
 "store_amdl" = "crates/spyres-adipls/src/model.rs::store_amdl"
@@ -101,49 +95,9 @@ upstream_path = "astero/private/astero_support.f90"
 module = "astero"
 upstream_lines = 1530
 upstream_sha256 = "d039d6eaaeb5aa9a00e276d8486dccc6bae6ccaaf0817ea90324c046ec3031dc"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/eval/check_controls.rs", "crates/spyres-astero/src/eval/mode_scan.rs", "crates/spyres-astero/src/eval/ratios_chi2.rs", "crates/spyres-astero/src/eval/scaling.rs", "crates/spyres-astero/src/eval/surface_corr.rs"]
-routine_map_partial = [
-  "get_chi2",
-  "get_combined_all_freq_corr",
-  "get_combined_freq_corr",
-  "get_combined_freq_corr_alt_down",
-  "get_combined_freq_corr_alt_up",
-  "get_cubic_all_freq_corr",
-  "get_cubic_freq_corr",
-  "get_cubic_freq_corr_alt_down",
-  "get_cubic_freq_corr_alt_up",
-  "get_freq_corr",
-  "get_frequency_ratios",
-  "get_kjeldsen_freq_corr",
-  "get_kjeldsen_freq_corr_alt_down",
-  "get_kjeldsen_freq_corr_alt_up",
-  "get_kjeldsen_nonradial_freq_corr",
-  "get_kjeldsen_radial_freq_corr",
-  "get_no_freq_corr",
-  "get_no_freq_corr_alt_down",
-  "get_no_freq_corr_alt_up",
-  "get_one_el_info",
-  "get_one_el_info::find_closest",
-  "get_one_el_info::find_next_down",
-  "get_one_el_info::find_next_up",
-  "get_one_el_info::set_to_closest",
-  "get_power_law_all_freq_corr",
-  "get_power_law_freq_corr",
-  "get_power_law_freq_corr_alt_down",
-  "get_power_law_freq_corr_alt_up",
-  "get_r02_frequency_ratios",
-  "get_sonoi_all_freq_corr",
-  "get_sonoi_freq_corr",
-  "get_sonoi_freq_corr_alt_down",
-  "get_sonoi_freq_corr_alt_up",
-  "init_obs_data",
-  "interpolate_l0_inertia",
-  "interpolate_ratio_r02",
-  "power_law",
-  "sonoi",
-]
-notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 3 full (2 wired + 1 unwired), 38 partial, 2 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b3: 41 full, 0 partial, 2 N/A, 0 unmapped."
 [files.routine_map]
 "check_search_controls" = "crates/spyres-astero/src/eval/check_controls.rs::check_search_controls"
 "get_chi2" = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_astero_chi2"
@@ -157,10 +111,10 @@ notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 3 full (2 wired 
 "get_cubic_freq_corr_alt_up" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
 "get_freq_corr" = "crates/spyres-astero/src/eval/mode_scan.rs::apply_surface_corr"
 "get_frequency_ratios" = "crates/spyres-astero/src/eval/ratios_chi2.rs::eval_frequency_ratios_r01_r10"
-"get_kjeldsen_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_kjeldsen_corr"
+"get_kjeldsen_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_kjeldsen_corr_with_solar_and_all_obs+eval_kjeldsen_corr"
 "get_kjeldsen_freq_corr_alt_down" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
 "get_kjeldsen_freq_corr_alt_up" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
-"get_kjeldsen_nonradial_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_kjeldsen_corr"
+"get_kjeldsen_nonradial_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::get_kjeldsen_nonradial_freq_corr"
 "get_kjeldsen_radial_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_kjeldsen_corr"
 "get_max_sequence" = "crates/spyres-astero/src/eval/ratios_chi2.rs::get_max_sequence"
 "get_no_freq_corr" = "crates/spyres-astero/src/eval/mode_scan.rs::apply_surface_corr"
@@ -180,40 +134,21 @@ notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 3 full (2 wired 
 "get_sonoi_freq_corr" = "crates/spyres-astero/src/eval/surface_corr.rs::eval_sonoi_corr"
 "get_sonoi_freq_corr_alt_down" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
 "get_sonoi_freq_corr_alt_up" = "crates/spyres-astero/src/eval/mode_scan.rs::eval_alt_surface_corr"
-"init_obs_data" = "crates/spyres-astero/src/eval/surface_corr.rs::estimate_l0_n_obs_with_numax+estimate_l0_n_obs"
+"init_obs_data" = "crates/spyres-astero/src/eval/surface_corr.rs::init_obs_data"
 "interpolate_l0_inertia" = "crates/spyres-astero/src/eval/surface_corr.rs::interpolate_l0_inertia"
 "interpolate_ratio_r010" = "crates/spyres-astero/src/eval/ratios_chi2.rs::interpolate_ratio_r010"
 "interpolate_ratio_r02" = "crates/spyres-astero/src/eval/ratios_chi2.rs::interpolate_ratio_r02"
-"power_law" = "crates/spyres-astero/src/eval/surface_corr.rs::power_law_term"
-"sonoi" = "crates/spyres-astero/src/eval/surface_corr.rs::sonoi_term"
+"power_law" = "crates/spyres-astero/src/eval/surface_corr.rs::power_law+power_law_dual"
+"sonoi" = "crates/spyres-astero/src/eval/surface_corr.rs::sonoi+sonoi_dual"
 
 [[files]]
 upstream_path = "astero/private/extras_support.f90"
 module = "astero"
 upstream_lines = 1238
 upstream_sha256 = "bde32f69e4304fb2e7b3bd0b4d44d11d3195bc57566cbdc7384e3c6598fd6e5c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/eval/sample.rs", "crates/spyres-astero/src/search/best_report.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/search/extras_support_unwired.rs", "crates/spyres-astero/src/search/track_extras.rs"]
-routine_map_partial = [
-  "astero_data_for_extra_history_columns",
-  "astero_extras_after_evolve",
-  "astero_extras_check_model",
-  "astero_extras_controls",
-  "astero_extras_finish_step",
-  "astero_how_many_extra_history_columns",
-  "do_astero_extras_check_model",
-  "do_astero_extras_check_model::check_limits",
-  "do_astero_extras_check_model::check_too_many_bad",
-  "do_astero_extras_check_model::final_checks",
-  "do_astero_extras_check_model::get_radial",
-  "do_astero_extras_check_model::have_all_l0_freqs",
-  "get_all_el_info",
-  "get_chi2_spectro",
-  "save_best_info",
-  "store_best_info",
-  "write_best",
-]
-notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 4 full (unwired), 17 partial, 7 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b3: 21 full, 0 partial, 7 N/A, 0 unmapped."
 [files.routine_map]
 "astero_data_for_extra_history_columns" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extra_history_columns"
 "astero_data_for_extra_profile_columns" = "crates/spyres-astero/src/search/extras_support_unwired.rs::astero_data_for_extra_profile_columns"
@@ -224,7 +159,7 @@ notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 4 full (unwired)
 "astero_extras_startup" = "crates/spyres-astero/src/search/extras_support_unwired.rs::astero_extras_startup"
 "astero_how_many_extra_history_columns" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::extra_history_columns"
 "astero_how_many_extra_profile_columns" = "crates/spyres-astero/src/search/extras_support_unwired.rs::astero_how_many_extra_profile_columns"
-"do_astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core"
+"do_astero_extras_check_model" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::run_check_model_core_tracked"
 "do_astero_extras_check_model::check_limits" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::check_limits"
 "do_astero_extras_check_model::check_too_many_bad" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::check_too_many_bad"
 "do_astero_extras_check_model::final_checks" = "crates/spyres-astero/src/search/track_extras.rs::AsteroTrackExtras::final_age_stop+AsteroTrackExtras::save_best_and_final_checks"

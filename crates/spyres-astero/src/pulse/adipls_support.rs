@@ -34,6 +34,20 @@ use crate::pulse::gyre_support::{
 };
 use crate::pulse::tap::pulse_tap_write;
 
+/// Callback signature matching `astero_other_procs% other_adipls_mode_info`
+/// (`astero/private/adipls_support.f90:176-179`).
+pub type AdiplsModeInfoFn = fn(
+    i32,
+    i32,
+    i32,
+    f64,
+    f64,
+    &[f64],
+    &[f64],
+    usize,
+    usize,
+) -> Result<(), StarError>;
+
 /// Stateful ADIPLS asteroseismic solver driver matching MESA's
 /// `adipls_support` lifecycle (`init`, `store_model_for_adipls`,
 /// `do_adipls_get_one_el_info`, `get_one_el_info`).
@@ -41,6 +55,8 @@ use crate::pulse::tap::pulse_tap_write;
 #[allow(clippy::struct_excessive_bools)]
 pub struct AsteroAdipls {
     solver: AdiplsSolver,
+    controls: AdiplsControlState,
+    case_dir: PathBuf,
     redistrb_input: Option<RedistrbInput>,
     astero_def_flags: AsteroDefPulseFlags,
     default_add_atmosphere: bool,
@@ -60,6 +76,8 @@ pub struct AsteroAdipls {
     save_mode_filename: String,
     el_to_save: i32,
     order_to_save: i32,
+    use_other_adipls_mode_info: bool,
+    other_adipls_mode_info: Option<AdiplsModeInfoFn>,
     trace_time_in_oscillation_code: bool,
     last_oscillation_elapsed_sec: Option<f64>,
     total_time_in_oscillation_code: f64,
@@ -104,23 +122,14 @@ impl AsteroAdipls {
             )));
         }
 
-        let adipls_path = case_dir.join("adipls.c.pruned.in");
-        let input =
-            parse_adipls_pruned_file(&adipls_path).map_err(map_adipls_err)?;
+        let (solver, controls) = Self::setup_adipls(case_dir)?;
+        let redistrb_input =
+            Self::setup_redist(case_dir, do_redistribute_mesh)?;
 
-        let redistrb_input = if do_redistribute_mesh {
-            let redistrb_path = case_dir.join("redistrb.c.pruned.in");
-            Some(
-                parse_redistrb_pruned_file(&redistrb_path)
-                    .map_err(map_adipls_err)?,
-            )
-        } else {
-            None
-        };
-
-        let solver = AdiplsSolver::new(input);
         Ok(Self {
             solver,
+            controls,
+            case_dir: case_dir.to_path_buf(),
             redistrb_input,
             astero_def_flags: AsteroDefPulseFlags {
                 add_center_point: ctrl.add_center_point,
@@ -143,10 +152,93 @@ impl AsteroAdipls {
             save_mode_filename: ctrl.save_mode_filename.clone(),
             el_to_save: ctrl.el_to_save,
             order_to_save: ctrl.order_to_save,
+            use_other_adipls_mode_info: false,
+            other_adipls_mode_info: None,
             trace_time_in_oscillation_code: ctrl.trace_time_in_oscillation_code,
             last_oscillation_elapsed_sec: None,
             total_time_in_oscillation_code: 0.0,
         })
+    }
+
+    fn setup_adipls(
+        case_dir: &Path,
+    ) -> Result<(AdiplsSolver, AdiplsControlState), StarError> {
+        let adipls_path = case_dir.join("adipls.c.pruned.in");
+        let input =
+            parse_adipls_pruned_file(&adipls_path).map_err(map_adipls_err)?;
+        let controls = AdiplsControlState::from_input(&input);
+        Ok((AdiplsSolver::new(input), controls))
+    }
+
+    fn setup_redist(
+        case_dir: &Path,
+        do_redistribute_mesh: bool,
+    ) -> Result<Option<RedistrbInput>, StarError> {
+        if do_redistribute_mesh {
+            let redistrb_path = case_dir.join("redistrb.c.pruned.in");
+            Ok(Some(
+                parse_redistrb_pruned_file(&redistrb_path)
+                    .map_err(map_adipls_err)?,
+            ))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Configures optional `use_other_adipls_mode_info` callback
+    /// (`astero/private/adipls_support.f90:176-179`).
+    pub fn set_other_adipls_mode_info(
+        &mut self,
+        enabled: bool,
+        hook: Option<AdiplsModeInfoFn>,
+    ) {
+        self.use_other_adipls_mode_info = enabled;
+        self.other_adipls_mode_info = hook;
+    }
+
+    /// Borrow the active [`AdiplsControlState`] (`common/cadr_param/`,
+    /// `common/cadi_param/`, `common/coutpt/`).
+    #[must_use]
+    pub const fn controls(&self) -> &AdiplsControlState {
+        &self.controls
+    }
+
+    /// Updates [`AdiplsControlState`] matching `set_adipls_controls`
+    /// (`astero/private/adipls_support.f90:539-587`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_adipls_controls(
+        &mut self,
+        el: i32,
+        nsel: i32,
+        els1: f64,
+        dels: f64,
+        itrsig: i32,
+        iscan: i32,
+        sig1: f64,
+        sig2: f64,
+        dfsig: f64,
+        nsig: i32,
+        irotkr: i32,
+        nprtkr: i32,
+        igm1kr: i32,
+        npgmkr: i32,
+    ) {
+        self.controls.apply_controls(&SetAdiplsControlsArgs {
+            el,
+            nsel,
+            els1,
+            dels,
+            itrsig,
+            iscan,
+            sig1,
+            sig2,
+            dfsig,
+            nsig,
+            irotkr,
+            nprtkr,
+            igm1kr,
+            npgmkr,
+        });
     }
 
     /// Redirects per-model FGONG and eigenfunction output roots (e.g. when
@@ -259,6 +351,8 @@ impl AsteroAdipls {
                 "ADIPLS runtime mesh redistribution (srdist / do_redistribute_mesh = .true.) is not ported",
             )));
         }
+        // `astero/private/adipls_support.f90:237-238`: deallocate old `x`, `aa`.
+        self.stored_model = None;
 
         let pulse_in =
             PulseDataInput::from_model(model).map_err(|e| map_pulse_err(&e))?;
@@ -312,14 +406,10 @@ impl AsteroAdipls {
         let fg_amdl = fgong_amdl(input.cst.cgrav, &fgong_model)
             .map_err(map_adipls_err)?;
 
-        let st = store_amdl(
-            fg_amdl.nn,
-            input.int_ctrl.iriche,
-            input.int_ctrl.iturpr,
-            fg_amdl.data,
-            &fg_amdl.aa,
-        )
-        .map_err(map_adipls_err)?;
+        // `astero/private/adipls_support.f90:234-235, 287`: local `iriche = 0`
+        // and `iturpr = 0`, independent of `adipls.c.pruned.in`.
+        let st = store_amdl(fg_amdl.nn, 0, 0, fg_amdl.data, &fg_amdl.aa)
+            .map_err(map_adipls_err)?;
 
         Ok(self.stored_model.insert(st))
     }
@@ -430,6 +520,9 @@ impl AsteroAdipls {
     /// `(save_mode_info, order_to_save_in, save_mode_filename_in)` controls
     /// (`astero/private/adipls_support.f90:49-164`).
     ///
+    /// Note upstream unconditionally overwrites `el_to_save`, `order_to_save`,
+    /// and `save_mode_filename` (`adipls_support.f90:97-99`).
+    ///
     /// # Errors
     /// Same as [`Self::do_adipls_get_one_el_info`].
     #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
@@ -453,13 +546,61 @@ impl AsteroAdipls {
         nsel: i32,
         dels: f64,
     ) -> Result<Vec<OscResult>, StarError> {
-        if save_mode_info {
-            self.el_to_save = l;
-            self.order_to_save = order_to_save_in;
-            self.save_mode_filename = String::from(save_mode_filename_in);
-        }
+        let _ = save_mode_info;
+        self.do_adipls_get_one_el_info_full(
+            model,
+            l,
+            nu1,
+            nu2,
+            iscan,
+            r_cm,
+            g_cgs,
+            m_g,
+            delta_nu_model,
+            self.astero_def_flags.add_center_point,
+            self.astero_def_flags.keep_surface_point,
+            add_atmosphere,
+            do_redistribute_mesh,
+            store_for_adipls,
+            order_to_save_in,
+            save_mode_filename_in,
+            nsel,
+            dels,
+        )
+    }
+
+    /// Full 19-argument `do_adipls_get_one_el_info` mirror including caller
+    /// `add_center_point` and `keep_surface_point` (forwarded to
+    /// [`Self::run_adipls`] and shadowed by `astero_def` inside
+    /// `store_model_for_adipls` per `#480`;
+    /// `astero/private/adipls_support.f90:49-164`).
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    pub fn do_adipls_get_one_el_info_full(
+        &mut self,
+        model: &StarModel,
+        l: i32,
+        nu1: f64,
+        nu2: f64,
+        iscan: i32,
+        r_cm: f64,
+        g_cgs: f64,
+        m_g: f64,
+        delta_nu_model: f64,
+        caller_add_center_point: bool,
+        caller_keep_surface_point: bool,
+        add_atmosphere: bool,
+        do_redistribute_mesh: bool,
+        store_for_adipls: bool,
+        order_to_save_in: i32,
+        save_mode_filename_in: &str,
+        nsel: i32,
+        dels: f64,
+    ) -> Result<Vec<OscResult>, StarError> {
+        self.el_to_save = l;
+        self.order_to_save = order_to_save_in;
+        self.save_mode_filename = String::from(save_mode_filename_in);
         let sig_fac = sig_fac_adipls_support(r_cm, g_cgs, m_g);
-        self.run_adipls_one_el(
+        self.run_adipls_one_el_with_caller_flags(
             model,
             l,
             nu1,
@@ -467,6 +608,8 @@ impl AsteroAdipls {
             iscan,
             sig_fac,
             delta_nu_model,
+            caller_add_center_point,
+            caller_keep_surface_point,
             add_atmosphere,
             do_redistribute_mesh,
             store_for_adipls,
@@ -485,6 +628,44 @@ impl AsteroAdipls {
         iscan: i32,
         sig_fac: f64,
         delta_nu_model: f64,
+        add_atmosphere: bool,
+        do_redistribute_mesh: bool,
+        store_for_adipls: bool,
+        nsel: i32,
+        dels: f64,
+    ) -> Result<Vec<OscResult>, StarError> {
+        let cap_acp = self.astero_def_flags.add_center_point;
+        let cap_ksp = self.astero_def_flags.keep_surface_point;
+        self.run_adipls_one_el_with_caller_flags(
+            model,
+            l,
+            nu1,
+            nu2,
+            iscan,
+            sig_fac,
+            delta_nu_model,
+            cap_acp,
+            cap_ksp,
+            add_atmosphere,
+            do_redistribute_mesh,
+            store_for_adipls,
+            nsel,
+            dels,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    fn run_adipls_one_el_with_caller_flags(
+        &mut self,
+        model: &StarModel,
+        l: i32,
+        nu1: f64,
+        nu2: f64,
+        iscan: i32,
+        sig_fac: f64,
+        delta_nu_model: f64,
+        caller_add_center_point: bool,
+        caller_keep_surface_point: bool,
         add_atmosphere: bool,
         do_redistribute_mesh: bool,
         store_for_adipls: bool,
@@ -516,42 +697,90 @@ impl AsteroAdipls {
                 "ADIPLS invalid delta_nu_model={delta_nu_model}"
             )));
         }
+        let sig1 = sig_from_nu_uhz(sig_fac, nu1);
+        let sig2 = sig_from_nu_uhz(sig_fac, nu2);
+        let dfsig = dfsig_from_delta_nu(sig_fac, delta_nu_model);
+
+        self.set_adipls_controls(
+            l,
+            nsel,
+            f64::from(l),
+            dels,
+            1,
+            iscan,
+            sig1,
+            sig2,
+            dfsig,
+            2,
+            self.adipls_irotkr,
+            self.adipls_nprtkr,
+            self.adipls_igm1kr,
+            self.adipls_npgmkr,
+        );
+
+        self.run_adipls(
+            model,
+            false,
+            store_for_adipls,
+            caller_add_center_point,
+            caller_keep_surface_point,
+            add_atmosphere,
+            do_redistribute_mesh,
+        )
+    }
+
+    /// Executes `run_adipls` using the currently configured [`AdiplsControlState`]
+    /// (`astero/private/adipls_support.f90:330-536`).
+    ///
+    /// When `first_time == true`, runs `setup_redist` and `setup_adipls`
+    /// (`:358-363`) and returns an empty vector.
+    ///
+    /// # Errors
+    /// Propagates setup, FGONG/AMDL export, mesh-redistribution, and solver errors.
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    pub fn run_adipls(
+        &mut self,
+        model: &StarModel,
+        first_time: bool,
+        store_model: bool,
+        caller_add_center_point: bool,
+        caller_keep_surface_point: bool,
+        add_atmosphere: bool,
+        do_redistribute_mesh: bool,
+    ) -> Result<Vec<OscResult>, StarError> {
+        if first_time {
+            self.stored_model = None;
+            let case_dir = self.case_dir.clone();
+            self.redistrb_input =
+                Self::setup_redist(&case_dir, do_redistribute_mesh)?;
+            let (solver, controls) = Self::setup_adipls(&case_dir)?;
+            self.solver = solver;
+            self.controls = controls;
+            return Ok(Vec::new());
+        }
         if do_redistribute_mesh {
             return Err(StarError::InvalidInput(String::from(
                 "ADIPLS runtime mesh redistribution (srdist / do_redistribute_mesh = .true.) is not ported",
             )));
         }
 
-        if store_for_adipls {
-            self.store_model(model, add_atmosphere, do_redistribute_mesh)?;
+        if store_model {
+            self.store_model_with_caller_flags(
+                model,
+                caller_add_center_point,
+                caller_keep_surface_point,
+                add_atmosphere,
+                do_redistribute_mesh,
+            )?;
         }
-        let sig1 = sig_from_nu_uhz(sig_fac, nu1);
-        let sig2 = sig_from_nu_uhz(sig_fac, nu2);
-        let dfsig = dfsig_from_delta_nu(sig_fac, delta_nu_model);
-
-        let mut controls = AdiplsControlState::from_input(self.solver.input());
-        controls.apply_controls(&SetAdiplsControlsArgs {
-            el: l,
-            nsel,
-            els1: f64::from(l),
-            dels,
-            itrsig: 1,
-            iscan,
-            sig1,
-            sig2,
-            dfsig,
-            nsig: 2,
-            irotkr: self.adipls_irotkr,
-            nprtkr: self.adipls_nprtkr,
-            igm1kr: self.adipls_igm1kr,
-            npgmkr: self.adipls_npgmkr,
-        });
 
         let stored = self.stored_model.as_ref().ok_or_else(|| {
             StarError::InvalidInput(String::from(
                 "ADIPLS store_for_adipls = false called before store_model",
             ))
         })?;
+        let controls = self.controls;
+        let l = controls.cadr_param.el as i32;
         let save_active = model.model_number.cast_signed()
             == self.save_mode_model_number
             && l == self.el_to_save;
@@ -571,6 +800,11 @@ impl AsteroAdipls {
             (iscan_eff > 1 && itrsig != 1 && nfmode_lo > 0)
                 || (inp.int_ctrl.itmax == 0 && nfmod1 == 1),
         );
+        let other_hook = if self.use_other_adipls_mode_info {
+            self.other_adipls_mode_info
+        } else {
+            None
+        };
         let mut handler = AdiplsModeSaveSigoutHandler {
             inner: DefaultSigoutHandler::new(
                 inp,
@@ -585,6 +819,7 @@ impl AsteroAdipls {
             target_el: self.el_to_save,
             target_order: self.order_to_save,
             save_path,
+            other_hook,
             save_err: None,
         };
         let t0 = Instant::now();
@@ -631,7 +866,7 @@ impl AsteroAdipls {
                 growth_rate: m.growth_rate,
             })
             .collect();
-        pulse_tap_write("adipls", model.model_number, store_for_adipls, &modes);
+        pulse_tap_write("adipls", model.model_number, store_model, &modes);
         modes.sort_by(|a, b| a.cyclic_freq.total_cmp(&b.cyclic_freq));
         Ok(modes)
     }
@@ -658,6 +893,7 @@ struct AdiplsModeSaveSigoutHandler {
     target_el: i32,
     target_order: i32,
     save_path: PathBuf,
+    other_hook: Option<AdiplsModeInfoFn>,
     save_err: Option<StarError>,
 }
 
@@ -668,7 +904,7 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
     ) -> Result<(), AdiplsError> {
         let before = self.inner.state.mode_store.records.len();
         self.inner.on_sigout(args)?;
-        if !self.save_active || self.save_err.is_some() {
+        if self.save_err.is_some() {
             return Ok(());
         }
         let after = self.inner.state.mode_store.records.len();
@@ -676,6 +912,25 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
             return Ok(());
         }
         let rec = &self.inner.state.mode_store.records[after - 1];
+        if let Some(hook) = self.other_hook {
+            if let Err(err) = hook(
+                rec.el,
+                rec.order,
+                rec.em,
+                rec.cyclic_freq_uhz,
+                rec.inertia,
+                args.x,
+                args.y,
+                args.nn,
+                args.iy,
+            ) {
+                self.save_err = Some(err);
+                return Ok(());
+            }
+        }
+        if !self.save_active {
+            return Ok(());
+        }
         let mut save_err = None;
         adipls_mode_info(
             rec.el,
@@ -724,6 +979,7 @@ pub fn adipls_get_one_el_info(
     order_to_save_in: i32,
     save_mode_filename_in: &str,
 ) -> Result<Vec<OscResult>, StarError> {
+    let store_flag = store_for_adipls;
     driver.do_adipls_get_one_el_info_with_save(
         model,
         l,
@@ -736,7 +992,7 @@ pub fn adipls_get_one_el_info(
         delta_nu_model,
         add_atmosphere,
         do_redistribute_mesh,
-        store_for_adipls,
+        store_flag,
         save_mode_info,
         order_to_save_in,
         save_mode_filename_in,

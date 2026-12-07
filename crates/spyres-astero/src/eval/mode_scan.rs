@@ -11,8 +11,9 @@ use spyres_star::state::model::StarModel;
 
 use crate::eval::sample::eval_model_delta_nu_and_nu_max;
 use crate::eval::surface_corr::{
-    eval_combined_corr, eval_cubic_corr, eval_kjeldsen_corr_with_solar,
-    eval_power_law_corr, eval_sonoi_corr, eval_surf_coefs,
+    eval_combined_corr, eval_cubic_corr,
+    eval_kjeldsen_corr_with_solar_and_all_obs, eval_power_law_corr,
+    eval_sonoi_corr, eval_surf_coefs,
 };
 use crate::inlist::controls::AsteroSearchControls;
 use crate::pulse::adipls_support::AsteroAdipls;
@@ -81,8 +82,8 @@ pub(crate) fn scan_and_save_mode_at_number(
     case_dir: &Path,
     output_root: &Path,
 ) -> Result<(), StarError> {
-    if ctrl.save_mode_model_number <= 0
-        || model.model_number.cast_signed() != ctrl.save_mode_model_number
+    if model.model_number.cast_signed() != ctrl.save_mode_model_number
+        || ctrl.nl.iter().all(|&n| n == 0)
     {
         return Ok(());
     }
@@ -191,9 +192,7 @@ impl DegreeScanner {
                     ctrl.nu_upper_factor,
                     dnu_obs,
                 );
-                let raw_iscan =
-                    (ctrl.iscan_factor[l] * (ctrl.nl[l] as f64)) as i32;
-                let iscan = raw_iscan.max(1);
+                let iscan = (ctrl.iscan_factor[l] * (ctrl.nl[l] as f64)) as i32;
                 let store_now = driver.stored_model().is_none();
                 let raw_modes = driver.get_one_el_info(
                     model,
@@ -363,21 +362,21 @@ pub(crate) fn match_osc_results_with_alt(
             }
         }
         out.freqs.push(modes[best_j].cyclic_freq);
-        out.inertias.push(modes[best_j].inertia.max(1.0e-30));
+        out.inertias.push(modes[best_j].inertia);
         out.orders
             .push(isize::try_from(modes[best_j].order).unwrap_or(0));
         if l > 0 {
             if best_j > 0 {
                 let md = &modes[best_j - 1];
                 out.freqs_alt_down[idx] = md.cyclic_freq;
-                out.inertias_alt_down[idx] = md.inertia.max(1.0e-30);
+                out.inertias_alt_down[idx] = md.inertia;
                 out.orders_alt_down[idx] =
                     isize::try_from(md.order).unwrap_or(0);
             }
             if best_j + 1 < modes.len() {
                 let mu = &modes[best_j + 1];
                 out.freqs_alt_up[idx] = mu.cyclic_freq;
-                out.inertias_alt_up[idx] = mu.inertia.max(1.0e-30);
+                out.inertias_alt_up[idx] = mu.inertia;
                 out.orders_alt_up[idx] = isize::try_from(mu.order).unwrap_or(0);
             }
         }
@@ -443,20 +442,22 @@ pub(crate) fn apply_surface_corr(
             surf_coef2: 0.0,
         }),
         "kjeldsen" => {
-            let (c, dnu_mod, adr, cr) = eval_kjeldsen_corr_with_solar(
-                &ctrl.freq_target[0],
-                mod_l0,
-                in_l0,
-                &ctrl.l0_n_obs,
-                dnu_obs,
-                all_mod,
-                all_in,
-                numax_obs,
-                ctrl.correction_b,
-                ctrl.correction_factor,
-                ctrl.solar_delta_nu,
-                ctrl.solar_nu_max,
-            )?;
+            let (c, dnu_mod, adr, cr) =
+                eval_kjeldsen_corr_with_solar_and_all_obs(
+                    &ctrl.freq_target[0],
+                    mod_l0,
+                    in_l0,
+                    &ctrl.l0_n_obs,
+                    dnu_obs,
+                    all_obs,
+                    all_mod,
+                    all_in,
+                    numax_obs,
+                    ctrl.correction_b,
+                    ctrl.correction_factor,
+                    ctrl.solar_delta_nu,
+                    ctrl.solar_nu_max,
+                )?;
             if let Some(dnu_m) = dnu_mod {
                 *delta_nu_uhz = dnu_m;
             }
