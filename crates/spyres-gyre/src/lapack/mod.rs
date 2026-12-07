@@ -72,5 +72,6 @@ lapack_mod!(svd);
 lapack_mod!(zaux);
 lapack_mod!(zblas);
 lapack_mod!(zlu);
+lapack_mod!(zgesvx);
 lapack_mod!(zsvd);
 lapack_mod!(zeig);

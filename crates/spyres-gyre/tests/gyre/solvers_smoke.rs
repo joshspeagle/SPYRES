@@ -36,6 +36,24 @@ fn linear_solve_real_diagonal_system_is_exact() {
 }
 
 #[test]
+fn linear_solve_complex_diagonal_system_is_exact() {
+    // Equilibration scales by powers of nothing here: a diagonal system with
+    // unit-modulus pivots solves exactly through ZGESVX.
+    let a = [
+        Cplx::new(2.0, 0.0),
+        Cplx::new(0.0, 0.0),
+        Cplx::new(0.0, 0.0),
+        Cplx::new(0.0, 4.0),
+    ];
+    let b = [Cplx::new(2.0, 0.0), Cplx::new(-8.0, 0.0)];
+    let x = linear_solve_vec(2, &a, &b).unwrap();
+    assert_eq!(x[0].re.to_bits(), 1.0_f64.to_bits());
+    assert_eq!(x[0].im, 0.0);
+    assert_eq!(x[1].re, 0.0);
+    assert_eq!(x[1].im, 2.0);
+}
+
+#[test]
 fn diff_scheme_names_parse_and_reject_unknown() {
     assert!(matches!(diff_scheme("TRAPZ").unwrap(), DiffScheme::Trapz));
     assert!(matches!(

@@ -241,23 +241,34 @@ impl<'a> Wave<'a> {
         Ok(self.domega_rot()?.mul_real(self.cx.freq_scale(units)?).re)
     }
 
-    /// `omega_int()` (`wave_m.fypp:368-430`). The surface term needs
-    /// `x**(2*l_e+1)`, a real base to a complex power (glibc `cpow`), which
-    /// is not ported; a non-vacuum surface returns [`GyreError::Unported`].
+    /// `omega_int()` (`wave_m.fypp:368-430`). `x**(2*l_e+1)` is a real base
+    /// to a complex power, compiled to a glibc `cpow` call
+    /// ([`spyres_math::libm_cpow`]).
     ///
     /// # Errors
     ///
-    /// Model errors; [`GyreError::Unported`] for the `cpow` surface term.
+    /// Model errors from [`Self::zeta`] and the coefficients.
     pub fn omega_int(&self) -> Result<Cplx, GyreError> {
         let w = self.zeta()?;
         let s = if self.is_vacuum {
             Cplx::from_real(0.0)
         } else {
-            return Err(GyreError::Unported {
-                what:
-                    "real**complex (glibc cpow) in the omega_int surface term",
-                at: "mode/wave_m.fypp:412",
-            });
+            let ml = self.cx.ml;
+            let y_1 = self.y_i(1, self.n);
+            let y_2 = self.y_i(2, self.n);
+            let y_3 = self.y_i(3, self.n);
+            let y_4 = self.y_i(4, self.n);
+            let pt = self.gr.pt_o();
+            let u = ml.coeff(idx::U, pt)?;
+            let c_1 = ml.coeff(idx::C_1, pt)?;
+            let omega_rot = self.cx.omega_rot(pt)?;
+            let l_e = self.cx.l_e_c(omega_rot)?;
+            let one = Cplx::from_real(1.0);
+            let e = Cplx::real_mul(2.0, l_e) + one;
+            let (pr, pi) = spyres_math::libm_cpow((pt.x, 0.0), (e.re, e.im));
+            let num = Cplx::real_mul(u, y_2 + y_3) * y_1.conj()
+                + y_3 * (y_4 + (l_e + one) * y_3).conj();
+            num.div_real(sq(c_1)) * Cplx::new(pr, pi)
         };
         Ok(sqrt_c((w + s).div_real(self.e())))
     }
@@ -685,13 +696,12 @@ impl<'a> Wave<'a> {
 
     /// `dzeta_dx(j)` (`wave_m.fypp:1283-1378`). A vacuum point needs
     /// `U_D`, which `evol_model_t` does not provide (upstream aborts); a
-    /// point with `l_i /= 0` and `x /= 0` needs `x**(2*l_i)` (glibc `cpow`,
-    /// not ported).
+    /// point with `l_i /= 0` and `x /= 0` carries the factor `x**(2*l_i)`
+    /// (glibc `cpow`, [`spyres_math::libm_cpow`]).
     ///
     /// # Errors
     ///
-    /// Model errors; [`GyreError::Abort`] at a vacuum point;
-    /// [`GyreError::Unported`] for the `cpow` factor.
+    /// Model errors; [`GyreError::Abort`] at a vacuum point.
     pub fn dzeta_dx(&self, j: usize) -> Result<Cplx, GyreError> {
         let ml = self.cx.ml;
         let pt = self.gr.pt[j - 1];
@@ -719,10 +729,10 @@ impl<'a> Wave<'a> {
             / sq(c_1);
         if !self.l_i.feq(Cplx::from_real(0.0)) {
             if pt.x != 0.0 {
-                Err(GyreError::Unported {
-                    what: "real**complex (glibc cpow) in dzeta_dx",
-                    at: "mode/wave_m.fypp:1358",
-                })
+                let e = Cplx::real_mul(2.0, self.l_i);
+                let (pr, pi) =
+                    spyres_math::libm_cpow((pt.x, 0.0), (e.re, e.im));
+                Ok(Cplx::real_mul(body, Cplx::new(pr, pi)))
             } else {
                 Ok(Cplx::from_real(0.0))
             }
