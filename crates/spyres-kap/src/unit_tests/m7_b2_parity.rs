@@ -250,7 +250,7 @@ fn hu_findne_simd_nan_reduction_matches_libkap_0ulp_922() {
             } else {
                 rs[i] * (jnn as f32)
             };
-            epatom[idx3(0, itt, jnn)] = val;
+            epatom[idx3(1, itt, jnn)] = val;
         }
     }
     let d = Op4Stars {
@@ -295,7 +295,7 @@ fn hu_findne_simd_nan_reduction_matches_libkap_0ulp_922() {
     let mut fa = [0.0_f32; IPE];
     fa[0] = 1.0;
     let mut nkz = [0_usize; IPE];
-    nkz[0] = 0;
+    nkz[0] = 1;
     // Out-of-range flrho triggers findne range check including computed flrmin/flrmax.
     let err = findne(&d, &ilab, &fa, 1, &nkz, 24, 27, -2000.0, 5.0, 0.0, 0.0)
         .err()
