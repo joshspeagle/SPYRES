@@ -10,9 +10,9 @@ With `MESASDK_ROOT` initialized (`source "$MESASDK_ROOT/bin/mesasdk_init.sh"`) a
 make -C benchmarks/fortran_mesa/kap_parity_1250_oracles MESA_DIR=/path/to/mesa MESASDK_ROOT=/path/to/mesasdk clean compile generate clean
 ```
 
-Fatal `mesa_error` / OOB / `int(NaN)` probes (`DECISIONS #43`) can be run individually via `--probe <tag>` (`co_dxc_pinf`, `kapcn_logr_nan`, `eval_logrho_nan`).
+Fatal `mesa_error` / OOB / `int(NaN)` probes (`#169`) can be run individually via `--probe <tag>` (`co_dxc_pinf`, `kapcn_logr_nan`, `eval_logrho_nan`).
 
-## Coverage (`#1250`, `#700`-`#704`, `#1163`, `#1164`, `#1215`, `DECISIONS #108`)
+## Coverage (`#1250`, `#700`-`#704`, `#1163`, `#1164`, `#1215`, `#1148`)
 
 1. `kap_def::get_output_string`: exact outputs and error codes across `[0, 1]`, `-0.0`, `<0`, `>1`, `±Inf`, and `NaN` (`ierr=0`, 3 blank bytes `'   '`).
 2. `kap_eval_support::{locate_logR, locate_logT}`: `< 1e-7` top snap, OOB, `NaN`/`±Inf`, and `maxsd`/`minsd` operand order (`log_min_in`, `log_max_in`, `logs(1)`, `logs(n)`).

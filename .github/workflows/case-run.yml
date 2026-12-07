@@ -265,7 +265,7 @@ jobs:
               if [ "$STATUS" -eq 0 ]; then
                 # Unsupported controls are ignored so the case reaches its
                 # first solver call; the case may not do what its inlist
-                # asks (DECISIONS #26), so read a difference with that in mind.
+                # asks (#147), so read a difference with that in mind.
                 # The window id carries stage and occurrence (_s<S>_k<K>_...).
                 WINDOW_ARGS=$(python scripts/ci/case_run_inputs.py window-args \
                   --window "$WINDOW") || { echo "bad window id" > "$LOG"; STATUS=1; }

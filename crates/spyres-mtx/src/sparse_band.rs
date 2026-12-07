@@ -14,7 +14,7 @@
 //! - [`find_loc_in_sparse`] matches `mtx/public/mtx_formats.dek:237-345` across
 //!   both 0-based and 1-based sparse layouts, returning explicit errors where
 //!   `find_loc_in_column_0_based` reads out of bounds (deferred bug `#674`,
-//!   `DECISIONS #43`).
+//!   `#169`).
 
 use crate::{MtxError, SparseFormat};
 
@@ -269,7 +269,7 @@ pub fn row_sparse_to_band(
 /// (`mtx/public/mtx_formats.dek:261-280`): checks the `hint > 0` fast path,
 /// then searches `colptr(j) - 1 ..= colptr(j + 1)`, returning an explicit error
 /// wherever that search reads outside `colptr(0:n)` or `rowind(0:nz-1)`
-/// (deferred upstream bug `#674`, `DECISIONS #43`) and preserving upstream's
+/// (deferred upstream bug `#674`, `#169`) and preserving upstream's
 /// neighbouring-column matches where the reads stay in bounds.
 fn find_loc_in_column_0_based(
     n: usize,
@@ -281,7 +281,7 @@ fn find_loc_in_column_0_based(
     hint: Option<usize>,
 ) -> Result<Option<usize>, MtxError> {
     if col_idx >= n {
-        // Deferred upstream bug #674 (DECISIONS #43): `j = n` reads
+        // Deferred upstream bug #674 (#169): `j = n` reads
         // `colptr(n + 1)` outside `colptr(0:n)` (`mtx_formats.dek:263,273`).
         return Err(MtxError::InvalidParameter(
             "find_loc_in_column_0_based reads colptr out of bounds upstream \
@@ -306,7 +306,7 @@ fn find_loc_in_column_0_based(
         }
     }
     if start == 0 {
-        // Deferred upstream bug #674 (DECISIONS #43): `colptr(j) = 0` makes
+        // Deferred upstream bug #674 (#169): `colptr(j) = 0` makes
         // `do k = colptr(j) - 1, colptr(j + 1)` read `rowind(-1)` outside
         // `rowind(0:nz-1)` (`mtx_formats.dek:273`).
         return Err(MtxError::InvalidParameter(
@@ -348,7 +348,7 @@ fn rowind_oob_error() -> MtxError {
 /// `colptr(j) - 1 ..= colptr(j + 1)` search range
 /// (`mtx/public/mtx_formats.dek:261-280`) and returns an explicit error
 /// wherever that search leaves `colptr(0:n)` or `rowind(0:nz-1)` (deferred
-/// upstream bug `#674`, `DECISIONS #43`).
+/// upstream bug `#674`, `#169`).
 ///
 /// # Errors
 ///

@@ -1,5 +1,5 @@
 # Independent review record for the #610b GYRE and ADIPLS routine maps
-# (`DECISIONS #79`; format in README.md). `files` lists every manifest entry
+# (`#610`; format in README.md). `files` lists every manifest entry
 # raised on this review: the 103 files of round 4 (`bb064255`), converted by
 # scripts/dashboard/apply_routine_map_proposal.py after the round-4 check
 # recorded in 610b.md.

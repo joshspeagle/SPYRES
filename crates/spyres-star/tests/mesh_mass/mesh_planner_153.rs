@@ -162,7 +162,7 @@ fn test_species_energy_and_total_angular_momentum_are_conserved_f4_26() {
     // Use `mesh_ok_to_merge = false` with low `P`/`T` weights and a localized
     // interior `he4` gradient (`k >= 1200`) at high `he4` weight so outer zones
     // `0..800` are genuinely untouched (`CellType::Unchanged`) while deep core
-    // zones split (`F4-26`, `mesh_adjust.f90:1927-2112`).
+    // zones split (`#158`, `mesh_adjust.f90:1927-2112`).
     ctrl.mix_wind.mesh_ok_to_merge = false;
     ctrl.mix_wind.max_surface_cell_dq = 1.0;
     ctrl.mix_wind.p_function_weight = 1.0;
@@ -247,7 +247,7 @@ fn test_species_energy_and_total_angular_momentum_are_conserved_f4_26() {
         "relative IE change {rel_ie:.3e} exceeded upstream cap"
     );
 
-    // 3. Global angular momentum conservation (`F4-26`). Upstream
+    // 3. Global angular momentum conservation (`#158`). Upstream
     //    `adjust_omega` recomputes `j_rot = j_tot/dq_sum`, `i_rot` and
     //    `omega = j_rot/i_rot` for every new cell, unchanged cells included
     //    (`star/private/mesh_adjust.f90:1943-1952, 2097-2103`), so untouched
@@ -897,7 +897,7 @@ fn test_make_brown_dwarf_pre_evol_controls_and_remesh_invariants() {
     }
 }
 
-/// Diagnostic-only remesh check (`DECISIONS #26`) for `hb_2M` and
+/// Diagnostic-only remesh check (`#147`) for `hb_2M` and
 /// `1.3M_ms_high_Z`. Both inlists load with `allow_unsupported_controls: true`
 /// (`hb_2M` ignores 8 controls; `1.3M_ms_high_Z` ignores 2 controls), so these
 /// runs are diagnostic checks of the remesher and never count as passing MESA

@@ -24,12 +24,12 @@ pub enum AdiplsError {
         message: String,
     },
     /// Invalid FGONG or AMDL model geometry, dimensions, or unsupported
-    /// upstream out-of-bounds state (`DECISIONS #43`).
+    /// upstream out-of-bounds state (`#169`).
     InvalidModel {
         /// Description of the invalid model state.
         message: String,
     },
-    /// Attempted to read an explicitly unset `aa` row (`#479`, `DECISIONS #43`).
+    /// Attempted to read an explicitly unset `aa` row (`#479`, `#169`).
     ///
     /// Upstream `store_amdl` leaves rows `6..=9` (1-based) carrying
     /// uninitialized memory because `fgong_amdl` only populates rows `1..=6`
@@ -100,7 +100,7 @@ impl fmt::Display for AdiplsError {
             }
             Self::UnsetAmdlRow { row } => write!(
                 f,
-                "attempted to read unset AMDL aa row {row} (#479, DECISIONS #43)"
+                "attempted to read unset AMDL aa row {row} (#479, #169)"
             ),
             Self::InvalidAmdlIndex { row, zone, nn } => write!(
                 f,

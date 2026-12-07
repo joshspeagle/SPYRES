@@ -88,7 +88,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     }
 
     /// `max_self` (`auto_diff/private/auto_diff_real_tdc_module.f90:1482-1494`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max(self, other: Self) -> Self {
@@ -99,7 +99,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 
     /// `max_self_real`
     /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1496-1506`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
@@ -108,7 +108,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 
     /// `max_real_self(z, x)`
     /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1508-1518`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_real_self(z: f64, x: Self) -> Self {
@@ -116,7 +116,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     }
 
     /// `min_self` (`auto_diff/private/auto_diff_real_tdc_module.f90:1548-1560`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     ///
     /// Matches `libauto_diff.a`'s swapped `minsd dst=y%val, src=x%val`
     /// lowering (`f_min_mesa(other.val, self.val)`).
@@ -130,7 +130,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 
     /// `min_self_real`
     /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1562-1572`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     ///
     /// Matches `libauto_diff.a`'s swapped `minsd dst=y, src=x%val`
     /// lowering (`f_min_mesa(c, self.val)`).
@@ -142,7 +142,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 
     /// `min_real_self(z, x)`
     /// (`auto_diff/private/auto_diff_real_tdc_module.f90:1574-1584`,
-    /// `DECISIONS #108`, `#1176`).
+    /// `#1148`, `#1176`).
     ///
     /// Matches `libauto_diff.a`'s swapped `minsd dst=z, src=x%val`
     /// lowering (`f_min_mesa(z, x.val)`).

@@ -8,7 +8,7 @@ use crate::env_flags::{is_runtime_cache_disabled, require_zero_skips_enabled};
 /// On-disk envelope schema version for runtime derived caches (`FMCENV01`).
 pub const RUNTIME_CACHE_SCHEMA_VERSION: u32 = 1;
 
-/// Resolve the canonical immutable `SPYRES` physics data directory (`DECISIONS #3` & `#13`).
+/// Resolve the canonical immutable `SPYRES` physics data directory (`#1279` & `#132`).
 ///
 /// Precedence:
 /// 1. `SPYRES_DATA_DIR` when set and non-empty.

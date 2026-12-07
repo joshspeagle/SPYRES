@@ -24,6 +24,7 @@ macro_rules! make_empty_buf {
             layout: VarLayout::new(0, false, false),
             eos_config: EosConfig::default(),
             kap_config: KapConfig::default(),
+            dt_limit_ratio: 0.0,
             dt_limit_ratio_old: 0.0,
             mixing: crate::mix::mixing_state::MixingPrimarySnapshot::default(),
             st_start: StStartInfo::default(),

@@ -1,4 +1,4 @@
-# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs and src/glibc/exp_pow.rs (#198, DECISIONS #82)
+# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs and src/glibc/exp_pow.rs (#198)
 # source: https://sourceware.org/git/glibc.git tag glibc-2.39 (commit ef321e23c20eebc6d6fb4044425c00e6df27b05f),
 #   fetched per file from https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=<path>;hb=refs/tags/glibc-2.39
 # license: LGPL-2.1-or-later (Copyright (C) Free Software Foundation, Inc.); the transcription keeps that licence

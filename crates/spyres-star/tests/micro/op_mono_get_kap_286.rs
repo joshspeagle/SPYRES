@@ -29,7 +29,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_kap::op_mono::mombarg::mixture_fk;
 use spyres_kap::op_mono::{call_load_op_master, mombarg_state};
 use spyres_kap::KapConfig;
-use spyres_star::controls::op_mono::{OpMonoControls, OpMonoMethod};
+use spyres_star::controls::op_mono::OpMonoControls;
 use spyres_star::controls::StarError;
 use spyres_star::micro::op_mono::{
     blend_op_mono, frac_op_mono, get_kap_op_mono, species_names_and_weights,
@@ -58,25 +58,25 @@ struct RefCall {
     out: [u64; 3],
 }
 
-/// The bucket of an explicit error (DECISIONS #43), by the deferred issue
+/// The bucket of an explicit error (#169), by the deferred issue
 /// its message names and, for #906, the routine that returned `ierr`.
 fn explicit_error_kind(msg: &str) -> &'static str {
     if msg.contains("#906") {
         if msg.contains("interpolation compute_kappa_fast") {
-            "explicit error (DECISIONS #43, #906; compute_kappa_fast found no stencil)"
+            "explicit error (#169, #906; compute_kappa_fast found no stencil)"
         } else if msg.contains("interpolation compute_kappa ") {
-            "explicit error (DECISIONS #43, #906; compute_kappa found no stencil)"
+            "explicit error (#169, #906; compute_kappa found no stencil)"
         } else {
-            "explicit error (DECISIONS #43, #906; other ierr)"
+            "explicit error (#169, #906; other ierr)"
         }
     } else if msg.contains("#903") {
-        "explicit error (DECISIONS #43, #903)"
+        "explicit error (#169, #903)"
     } else if msg.contains("#904") {
-        "explicit error (DECISIONS #43, #904)"
+        "explicit error (#169, #904)"
     } else if msg.contains("#905") {
-        "explicit error (DECISIONS #43, #905)"
+        "explicit error (#169, #905)"
     } else {
-        "explicit error (DECISIONS #43, #286, no deferred issue)"
+        "explicit error (#169, #286, no deferred issue)"
     }
 }
 
@@ -115,7 +115,7 @@ fn get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit() {
         .collect();
     let species = species_names_and_weights(&chem_id).unwrap();
     let controls = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         high_logt_op_mono_full_off: 6.3,
         high_logt_op_mono_full_on: 5.8,
         low_logt_op_mono_full_off: -99.0,

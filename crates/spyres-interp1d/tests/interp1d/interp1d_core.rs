@@ -446,7 +446,7 @@ fn test_interp_values_autodiff_forward_pointer_and_edge_paths() {
 }
 
 /// Verifies `interp_values_autodiff` returns an explicit error on
-/// non-ascending endpoints (`#668`, `DECISIONS #43`).
+/// non-ascending endpoints (`#668`, `#169`).
 #[test]
 fn test_interp_values_autodiff_non_ascending_endpoints_errors() {
     let dec_x: Vec<AutoDiffReal2VarOrder1> = [3.0, 2.0, 1.0]

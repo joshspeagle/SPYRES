@@ -1,5 +1,5 @@
 /* libm interposition for the ADIPLS libm measurement (#171, package A0,
- * DECISIONS #60).
+ * #171).
  *
  * Linked into the oracle driver with -Wl,--wrap=pow,--wrap=exp,... so every
  * call that the ADIPLS objects make to these functions passes through here.

@@ -86,7 +86,7 @@ pub(crate) trait RelaxHooks {
 /// The values `save_stuff` stores and `restore_stuff` puts back
 /// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual` and
 /// `recent_log_header` only affect terminal output, which `SPYRES` does not
-/// write (`DECISIONS #26`), so they are not kept.
+/// write (`#147`), so they are not kept.
 #[derive(Clone)]
 struct SavedStuff {
     do_history_file: bool,
@@ -353,27 +353,6 @@ pub(crate) fn turn_off_winds(model: &mut StarModel) {
     c.use_other_wind = false;
 }
 
-/// Per-step refresh the single-star run loop applies after every accepted
-/// step (`inlist_runner::run_bundle_steps`), so a relax step leaves the model
-/// in the same state a run step does. Upstream's relax loop has no such
-/// refresh (`star/private/relax.f90` `do_internal_evolve`, :3905-4166): see
-/// [Parity] #761.
-fn refresh_after_accepted_step(model: &mut StarModel) -> Result<(), StarError> {
-    model.mstar_start = model.mstar;
-    model.sync_mesh_and_pack()?;
-    // This refresh has no upstream counterpart (#761), so it leaves the
-    // rotation information as the step left it: a `set_rotation_info` here
-    // would move `i_rot` and `omega` with a tidal deformation hook.
-    crate::hydro::vars::set_hydro_vars_keep_rotation_info(model)?;
-    crate::evolve::struct_burn_mix::refresh_mixing_state(model, model.dt, &[])?;
-    model.save_start_values()?;
-    crate::evolve::support::snapshot_step_start_extras(model);
-    // No direct `do_report` counterpart in `star/private/relax.f90` (upstream
-    // relax steps go through `do_step_part2` `evolve.f90:721`, ref `#761`).
-    crate::io::report::do_report_entropy(model)?;
-    Ok(())
-}
-
 /// `do_internal_evolve` (`star/private/relax.f90:3905-4166`): evolves `model`
 /// under the relax control overrides until a hook terminates the loop, then
 /// restores the saved controls and clock when `restore_at_end` is set.
@@ -403,7 +382,7 @@ pub(crate) fn do_internal_evolve(
         model.controls.output.priority_profile_interval = 0;
     }
     // `pgstar_flag` (`star/private/relax.f90:4038-4050`): `SPYRES` runs
-    // headless (`DECISIONS #25`).
+    // headless (`#147`).
 
     // Upstream returns `ierr` here without `restore_stuff`
     // (`star/private/relax.f90:4052-4056`).
@@ -448,11 +427,9 @@ pub(crate) fn do_internal_evolve(
                 break;
             }
         }
-        if let Err(e) = refresh_after_accepted_step(model) {
-            step_error = Some(e);
-            break;
-        }
 
+        // No between-step hydro/start-value refresh (`star/private/relax.f90:4067-4128`, #761);
+        // next step's `do_struct_burn_mix` sets variables and `save_start_values`.
         match hooks.finish_model(model) {
             Ok(RelaxHookResult::KeepGoing) => {
                 crate::io::phase_tap::relax_sub_current("step_done", model);

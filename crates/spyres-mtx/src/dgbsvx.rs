@@ -39,7 +39,7 @@ pub struct PreconditionedSolve {
 /// `matrix_size` for every `kl >= 2` (and writes `AB` past it from
 /// `kl >= 3`). Upstream bug, Deferred bug #695: for `kl >= 2` this returns
 /// [`MtxError::InvalidParameter`] instead of the out-of-bounds access
-/// (DECISIONS #43). For `kl <= 1` the loops match upstream exactly.
+/// (#169). For `kl <= 1` the loops match upstream exactly.
 ///
 /// # Errors
 ///
@@ -61,7 +61,7 @@ pub fn dgbsvx_banded_from_bands(
     }
     if kl >= 2 {
         // DGBSVX_wrapper.f90:84-89 reads pre_conditioner(i+j) out of bounds
-        // (Deferred bug #695, DECISIONS #43).
+        // (Deferred bug #695, #169).
         return Err(MtxError::InvalidParameter(
             "dgbsvx_banded_from_bands: upstream DGBSVX_wrapper.f90:86-87 reads \
              past matrix_size for kl >= 2 (Deferred bug #695)",

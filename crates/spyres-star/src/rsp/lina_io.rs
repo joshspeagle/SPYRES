@@ -23,7 +23,7 @@ impl Cpx {
 
     /// Complex modulus via `spyres_math::libm_hypot`, matching glibc `cabs`
     /// (`__hypot_finite`) called by upstream `abs(complex)`
-    /// (`rsp_lina.f90:1029,1039,1071,1138-1141`, `#823`, `DECISIONS #82`).
+    /// (`rsp_lina.f90:1029,1039,1071,1138-1141`, `#823`, `#198`).
     pub fn abs(self) -> f64 {
         spyres_math::libm_hypot(self.re, self.im)
     }

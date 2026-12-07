@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The `omega` storage that upstream's remesh recycles (`DECISIONS #83`, deferred
+//! The `omega` storage that upstream's remesh recycles (`#796`, deferred
 //! issue #796).
 //!
 //! `remesh` sets `s% nz = nz_new` and then swaps the star's arrays with

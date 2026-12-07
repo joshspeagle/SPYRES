@@ -278,21 +278,24 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
     ));
 
     model.controls.ts_stop.delta_hr_hard_limit = 0.05;
-    model.aux.step_hist.l_surf_old = 1.0;
+    model.aux.step_hist.l_phot_old = 1.0;
     model.aux.step_hist.teff_old = model.teff;
+    // `timestep.f90:1997-1998`: `check_delta_HR` returns cleanly without failing
+    // when `L_phot <= 0` (whereas `before_near_zams` requires `photosphere`).
     let ctx_no_phot_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
-    assert!(matches!(
-        check_delta_hr(&ctx_no_phot_hr, &mut slot),
-        Err(CheckFailure::Fatal(StarError::InvalidInput(_)))
-    ));
+    assert!(check_delta_hr(&ctx_no_phot_hr, &mut slot).is_ok());
 
-    // Populate cached `L_phot = 10 Lsun`, then shift live `eval_photosphere_info`
-    // to `1e-3 Lsun` via `lum[0]` without updating the cache (`timestep.f90:1324,1997`).
+    // Populate `L_phot = 10 Lsun`, then shift live `eval_photosphere_info`
+    // to `1e-3 Lsun` via `lum[0]` without updating `l_phot` (`timestep.f90:1324,1997`).
     model.controls.tau_factor = 1.0;
     model.lum[0] = 10.0 * L_SUN;
     crate::io::report::set_phot_info(&mut model);
     let cached = crate::io::report::cached_photosphere_info(&model)
         .expect("cached photosphere");
+    assert_eq!(
+        model.aux.step_hist.l_phot.to_bits(),
+        cached.l_lsun.to_bits()
+    );
 
     model.lum[0] = 1.0e-3 * L_SUN;
     let live = crate::io::report::eval_photosphere_info(&model);
@@ -301,12 +304,18 @@ fn test_before_near_zams_and_check_delta_hr_require_and_read_cached_photosphere(
     // `before_near_zams` reads cached `L_phot = 10` -> skips hard limit.
     let ctx_cached = LimitCtx::new(&model, false).expect("LimitCtx::new");
     assert!(check_dlg_t_cntr_change(&ctx_cached, &mut slot).is_ok());
-    // With `l_surf_old = cached.l_lsun` & `teff_old = model.teff`, `delta_HR = 0`
-    // from cached `L_phot` (whereas live `1e-3` would trigger `Retry`).
-    model.aux.step_hist.l_surf_old = cached.l_lsun;
+    // With `l_phot_old = l_phot` & `teff_old = model.teff`, `delta_HR = 0`
+    // from cached `L_phot` (whereas mismatched `l_phot_old = 1e-3` triggers `Retry`).
+    model.aux.step_hist.l_phot_old = cached.l_lsun;
     model.aux.step_hist.teff_old = model.teff;
     let ctx_cached_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
     assert!(check_delta_hr(&ctx_cached_hr, &mut slot).is_ok());
+    model.aux.step_hist.l_phot_old = 1.0e-3;
+    let ctx_shifted_hr = LimitCtx::new(&model, false).expect("LimitCtx::new");
+    assert!(matches!(
+        check_delta_hr(&ctx_shifted_hr, &mut slot),
+        Err(CheckFailure::Retry(_))
+    ));
 }
 
 #[test]
@@ -339,4 +348,569 @@ fn test_limit_ctx_and_timestep_controller_reject_short_power_arrays() {
         dt_err,
         StarError::InvalidInput(ref msg) if msg.contains("eps_nuc_categories")
     ));
+}
+
+#[test]
+fn test_616_l_phot_old_first_model_and_generation_lifecycle() {
+    use crate::evolve::evolve::restore_from_old;
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    // When `doing_first_model_of_run = true`, `do_struct_burn_mix` initializes
+    // `l_phot_old` from `xh[i_lum] / L_SUN` (`struct_burn_mix.f90:121-127`).
+    model.doing_first_model_of_run = true;
+    model.lum[0] = 7.5 * L_SUN;
+    model.pack_xh();
+    let expected_first = model.xh[model.layout.i_lum] / L_SUN;
+    model.aux.need_to_setvars = false;
+    let _ = do_struct_burn_mix(&mut model, 1.0e8, false, true, &[]);
+    assert_eq!(
+        model.aux.step_hist.l_phot_old.to_bits(),
+        expected_first.to_bits()
+    );
+
+    // After `set_phot_info`, `save_old_values` shifts `l_phot -> l_phot_old`,
+    // and `restore_from_old` restores `l_phot = l_phot_old`.
+    crate::io::report::set_phot_info(&mut model);
+    let phot_l = model.aux.step_hist.l_phot;
+    assert!(phot_l > 0.0);
+    model.save_old_values();
+    assert_eq!(model.aux.step_hist.l_phot_old.to_bits(), phot_l.to_bits());
+    model.aux.step_hist.l_phot = 123.0;
+    restore_from_old(&mut model).expect("restore_from_old");
+    assert_eq!(model.aux.step_hist.l_phot.to_bits(), phot_l.to_bits());
+
+    // `check_lg_xne_cntr` (`timestep.o:0x5695-0x56b4`): when `xh1 = NaN`,
+    // `f_max_mesa(xh1, 1e-10) = 1e-10` then `f_max_mesa(1e-10, f_max_mesa(xhe4, xc12))`
+    // avoids NaN suppression on `xh1`.
+    let ih1 = model.iso_names.iter().position(|n| n == "h1").expect("h1");
+    let ihe4 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "he4")
+        .expect("he4");
+    let ic12 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "c12")
+        .expect("c12");
+    let ine20 = model
+        .iso_names
+        .iter()
+        .position(|n| n == "ne20")
+        .expect("ne20");
+    let nz = model.nz;
+    let sp = model.species;
+    model.xa[(nz - 1) * sp + ih1] = f64::NAN;
+    model.xa[(nz - 1) * sp + ihe4] = 0.01;
+    model.xa[(nz - 1) * sp + ic12] = 0.01;
+    model.xa[(nz - 1) * sp + ine20] = 0.05;
+    model.xa_old[(nz - 1) * sp + ine20] = 0.25;
+    model.controls.ts_stop.delta_lg_xne_cntr_limit = 0.05;
+    model.controls.ts_stop.delta_lg_xne_cntr_max = 0.0;
+    model.controls.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    let ctx_ne = LimitCtx::new(&model, false).expect("LimitCtx::new");
+    let mut ne_slot = 0.0;
+    assert!(check_lg_xne_cntr(&ctx_ne, &mut ne_slot).is_ok());
+    assert!(ne_slot > 1.0);
+}
+
+#[test]
+fn test_timestep_controller_non_keep_going_exits_increment_dt_why_retry_count()
+{
+    use crate::evolve::timestep::tlim;
+    use crate::evolve::timestep_limits::timestep_controller_with_extras;
+    use crate::inlist::runner::{
+        DefaultStarExtras, ExtrasDirective, StarExtras,
+    };
+    use crate::state::aux_hooks::ResultReason;
+    use crate::TimestepAction;
+
+    struct CustomTsExtras {
+        directive: ExtrasDirective,
+    }
+    impl StarExtras for CustomTsExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (self.directive.clone(), 0.0)
+        }
+    }
+
+    let make_model = || {
+        let mut m = crate::load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        crate::hydro::vars::set_hydro_vars(&mut m, false, false)
+            .expect("set_hydro_vars");
+        m.save_start_values().expect("save_start_values");
+        m.save_old_values();
+        m.doing_first_model_of_run = false;
+        m.dt = 1.0e5;
+        m.dt_next = 1.0e5;
+        m
+    };
+
+    // 1. `check_varcontrol_limit`: `varcontrol_target < min_allowed_varcontrol_target` -> Terminate.
+    let mut m_vc = make_model();
+    m_vc.controls.varcontrol_target = 1.0e-12;
+    m_vc.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    let mut def_extras = DefaultStarExtras;
+    let (act_vc, _, redo_vc) =
+        timestep_controller_with_extras(&mut m_vc, &mut def_extras)
+            .expect("varcontrol terminate");
+    assert!(matches!(act_vc, TimestepAction::Terminate(_)));
+    assert!(!redo_vc);
+    assert_eq!(m_vc.aux.step_hist.dt_why_retry_count[tlim::STRUC - 1], 1);
+    assert_eq!(
+        m_vc.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 2. `other_timestep_limit` returning `Retry`.
+    let mut m_retry = make_model();
+    m_retry.controls.ts_stop.use_other_timestep_limit = true;
+    let mut retry_extras = CustomTsExtras {
+        directive: ExtrasDirective::Retry,
+    };
+    let (act_retry, _, redo_retry) =
+        timestep_controller_with_extras(&mut m_retry, &mut retry_extras)
+            .expect("other_timestep_limit retry");
+    assert!(matches!(act_retry, TimestepAction::Retry(_)));
+    assert!(!redo_retry);
+    assert_eq!(
+        m_retry.aux.step_hist.dt_why_retry_count
+            [tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_retry.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 3. `other_timestep_limit` returning `Redo`.
+    let mut m_redo = make_model();
+    m_redo.controls.ts_stop.use_other_timestep_limit = true;
+    let mut redo_extras = CustomTsExtras {
+        directive: ExtrasDirective::Redo,
+    };
+    let (act_redo, _, redo_flag) =
+        timestep_controller_with_extras(&mut m_redo, &mut redo_extras)
+            .expect("other_timestep_limit redo");
+    assert_eq!(act_redo, TimestepAction::KeepGoing);
+    assert!(redo_flag);
+    assert_eq!(
+        m_redo.aux.step_hist.dt_why_retry_count[tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_redo.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 4. `other_timestep_limit` returning `Terminate`.
+    let mut m_term = make_model();
+    m_term.controls.ts_stop.use_other_timestep_limit = true;
+    let mut term_extras = CustomTsExtras {
+        directive: ExtrasDirective::Terminate(String::from("custom_ts_stop")),
+    };
+    let (act_term, _, redo_term) =
+        timestep_controller_with_extras(&mut m_term, &mut term_extras)
+            .expect("other_timestep_limit terminate");
+    assert_eq!(
+        act_term,
+        TimestepAction::Terminate(String::from("custom_ts_stop"))
+    );
+    assert!(!redo_term);
+    assert_eq!(
+        m_term.aux.step_hist.dt_why_retry_count[tlim::OTHER_TIMESTEP_LIMIT - 1],
+        1
+    );
+    assert_eq!(
+        m_term.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+}
+
+#[test]
+fn test_dt_why_skips_zero_rejects_above_num_tlim_and_unpacked_xh_errors() {
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+    use crate::evolve::timestep::tlim;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    // Index `0` matches upstream `if (i_limit > 0)` (`timestep.f90:366, 378`)
+    // by returning `Ok(())` without changing counts; indices above `NUM_TLIM`
+    // return `Err(StarError::InvalidInput)` (`#169`).
+    assert!(model.aux.step_hist.record_dt_why(0).is_ok());
+    assert!(model.aux.step_hist.dt_why_count.iter().all(|&c| c == 0));
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why(tlim::NUM_TLIM + 1),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(model.aux.step_hist.record_dt_why_retry(0).is_ok());
+    assert!(model
+        .aux
+        .step_hist
+        .dt_why_retry_count
+        .iter()
+        .all(|&c| c == 0));
+    assert!(matches!(
+        model.aux.step_hist.record_dt_why_retry(tlim::NUM_TLIM + 1),
+        Err(StarError::InvalidInput(_))
+    ));
+
+    // Unpacked `xh` when `doing_first_model_of_run = true` must error instead
+    // of falling back to `l_phot_old = 0.0`.
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+    model.doing_first_model_of_run = true;
+    model.aux.need_to_setvars = false;
+    model.xh.clear();
+    let err = do_struct_burn_mix(&mut model, 1.0e8, false, true, &[])
+        .expect_err("unpacked xh must fail loudly");
+    assert!(matches!(err, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_rsp2_terminate_dt_and_max_age_skip_cycle_period_cap() {
+    use crate::evolve::evolve::pick_next_timestep_after_terminate;
+    use crate::inlist::runner::DefaultStarExtras;
+
+    let mut model = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+
+    // Item 1 (`#1289`): `pick_next_timestep_after_terminate` must not cap
+    // `dt_next` by `rsp.period / rsp2.target_steps_per_cycle`.
+    crate::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_hydro_vars");
+    crate::io::report::set_phot_info(&mut model);
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+    model.doing_first_model_of_run = false;
+    model.dt = 1.0e8;
+    model.aux.step_hist.total_energy_end = -1.0e48;
+    model.controls.rsp2_flag = true;
+    model.controls.rsp2.target_steps_per_cycle = 100;
+    model.aux.rsp.period = 1000.0;
+    model.controls.ts_stop.force_timestep = 500.0;
+    let mut extras = DefaultStarExtras;
+    pick_next_timestep_after_terminate(&mut model, &mut extras)
+        .expect("pick_next_timestep_after_terminate");
+    assert_eq!(model.dt_next.to_bits(), 500.0_f64.to_bits());
+}
+
+#[test]
+fn test_do_struct_burn_mix_distinguishes_hydro_failed_to_converge_vs_nonzero_ierr(
+) {
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+    use crate::evolve::timestep::tlim;
+    use crate::inlist::runner::ExtrasDirective;
+    use crate::state::aux_hooks::{
+        OtherBeforeStructBurnMix, OtherBeforeStructBurnMixHandle,
+        OtherSolverMonitor, OtherSolverMonitorHandle, ResultReason,
+    };
+
+    struct AbortMonitor;
+    impl OtherSolverMonitor for AbortMonitor {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _iter: usize,
+            _passed_tol_tests: bool,
+            _correction_norm: f64,
+            _max_correction: f64,
+            _residual_norm: f64,
+            _max_residual: f64,
+        ) -> Result<(), StarError> {
+            Err(StarError::MicrophysicsError(String::from(
+                "monitor requested abort",
+            )))
+        }
+    }
+
+    struct FailBeforeHook;
+    impl OtherBeforeStructBurnMix for FailBeforeHook {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _dt: f64,
+        ) -> Result<ExtrasDirective, StarError> {
+            Err(StarError::MicrophysicsError(String::from(
+                "pre-solve hook error",
+            )))
+        }
+    }
+
+    let load_prepared = |dt: f64| {
+        let mut m = crate::init::zams::load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        m.dt = dt;
+        m.dt_next = dt;
+        m.doing_first_model_of_run = false;
+        let _state = crate::evolve::evolve::star_evolve_step_part1(
+            &mut m,
+            true,
+            true,
+            false,
+            &mut crate::inlist::runner::DefaultStarExtras,
+        )
+        .expect("star_evolve_step_part1");
+        m
+    };
+
+    // 1. Solver `other_solver_monitor` abort maps to `NonzeroIerr` (`:587`)
+    //    and increments `dt_why_retry_count[SOLVER - 1]`.
+    let mut m_mon = load_prepared(1.0e8);
+    m_mon.controls.use_other_solver_monitor = true;
+    m_mon.aux.other_solver_monitor =
+        Some(OtherSolverMonitorHandle::new(AbortMonitor));
+    let err_mon = do_struct_burn_mix(&mut m_mon, 1.0e8, false, true, &[])
+        .expect_err("monitor abort must fail");
+    assert!(
+        err_mon.is_retriable(),
+        "expected retriable monitor abort, got {err_mon:?}"
+    );
+    assert_eq!(m_mon.aux.step_hist.result_reason, ResultReason::NonzeroIerr);
+    assert_eq!(m_mon.aux.step_hist.dt_why_retry_count[tlim::SOLVER - 1], 1);
+
+    // 2. Newton non-convergence maps to `HydroFailedToConverge` (`:601`) and
+    //    increments `dt_why_retry_count[SOLVER - 1]`.
+    let mut m_conv = load_prepared(1.0e14);
+    m_conv.solver_first_try_of_step = false;
+    m_conv.solver_skip_global_corr_coeff_limit = false;
+    m_conv.controls.use_gold_tolerances = false;
+    m_conv.controls.tol_residual_norm1 = -1.0;
+    m_conv.controls.tol_max_residual1 = -1.0;
+    m_conv.controls.corr_norm_jump_limit = 1.0e-12;
+    let err_conv = do_struct_burn_mix(&mut m_conv, 1.0e14, false, true, &[])
+        .expect_err("large dt with impossible residual tol must fail");
+    assert!(
+        err_conv.is_retriable(),
+        "expected retriable convergence fail, got {err_conv:?}"
+    );
+    assert_eq!(
+        m_conv.aux.step_hist.result_reason,
+        ResultReason::HydroFailedToConverge
+    );
+    assert_eq!(m_conv.aux.step_hist.dt_why_retry_count[tlim::SOLVER - 1], 1);
+
+    // 3. Pre-solver retriable failure in `other_before_struct_burn_mix` maps to
+    //    `NonzeroIerr` without counting as a solver retry.
+    let mut m_pre = load_prepared(1.0e8);
+    m_pre.controls.use_other_before_struct_burn_mix = true;
+    m_pre.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FailBeforeHook));
+    let err_pre = do_struct_burn_mix(&mut m_pre, 1.0e8, false, true, &[])
+        .expect_err("pre hook error must fail");
+    assert!(
+        err_pre.is_retriable(),
+        "expected retriable pre-hook err, got {err_pre:?}"
+    );
+    assert_eq!(m_pre.aux.step_hist.result_reason, ResultReason::NonzeroIerr);
+    assert_eq!(m_pre.aux.step_hist.dt_why_retry_count[tlim::SOLVER - 1], 0);
+}
+
+#[test]
+fn test_evolve_step_preserves_result_reason_across_remesh_abandon_and_resets_on_new_try(
+) {
+    use crate::evolve::evolve::star_evolve_step_outcome_with_extras;
+    use crate::inlist::runner::{ExtrasDirective, StarExtras};
+    use crate::state::aux_hooks::{
+        OtherSolverMonitor, OtherSolverMonitorHandle, ResultReason,
+    };
+
+    struct DirectiveOnceOrAlways {
+        directive: ExtrasDirective,
+        max_calls: usize,
+        calls: usize,
+    }
+    impl StarExtras for DirectiveOnceOrAlways {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            self.calls += 1;
+            if self.calls <= self.max_calls {
+                (self.directive.clone(), 0.0)
+            } else {
+                (ExtrasDirective::KeepGoing, 0.0)
+            }
+        }
+    }
+
+    struct AbortMonitor;
+    impl OtherSolverMonitor for AbortMonitor {
+        fn call(
+            &self,
+            _model: &mut StarModel,
+            _iter: usize,
+            _passed_tol_tests: bool,
+            _correction_norm: f64,
+            _max_correction: f64,
+            _residual_norm: f64,
+            _max_residual: f64,
+        ) -> Result<(), StarError> {
+            Err(StarError::MicrophysicsError(String::from("abort monitor")))
+        }
+    }
+
+    let make_model = || {
+        let mut m = crate::init::zams::load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                zbase: 0.02,
+                okay_to_remesh: true,
+                mesh_delta_coeff: 0.5,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS");
+        m.dt = 1.0e11;
+        m.dt_next = 1.0e11;
+        m.doing_first_model_of_run = false;
+        m
+    };
+
+    // 1. `max_number_retries` preserves `TimestepLimits` across remesh `abandon_step`.
+    let mut m_retry = make_model();
+    m_retry.controls.max_number_retries = 1;
+    m_retry.controls.ts_stop.use_other_timestep_limit = true;
+    let mut extras_retry = DirectiveOnceOrAlways {
+        directive: ExtrasDirective::Retry,
+        max_calls: 10,
+        calls: 0,
+    };
+    let err_retry = star_evolve_step_outcome_with_extras(
+        &mut m_retry,
+        true,
+        false,
+        true,
+        &mut extras_retry,
+    )
+    .expect_err("max_number_retries must terminate");
+    assert!(matches!(
+        err_retry,
+        StarError::Terminated { ref reason, .. } if reason == "max_number_retries"
+    ));
+    assert_eq!(
+        m_retry.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 2. `redo_limit` preserves `TimestepLimits` across remesh `abandon_step`.
+    let mut m_redo = make_model();
+    m_redo.controls.ts_stop.redo_limit = 1;
+    m_redo.controls.ts_stop.use_other_timestep_limit = true;
+    let mut extras_redo = DirectiveOnceOrAlways {
+        directive: ExtrasDirective::Redo,
+        max_calls: 10,
+        calls: 0,
+    };
+    let err_redo = star_evolve_step_outcome_with_extras(
+        &mut m_redo,
+        true,
+        false,
+        true,
+        &mut extras_redo,
+    )
+    .expect_err("redo_limit must terminate");
+    assert!(matches!(
+        err_redo,
+        StarError::Terminated { ref reason, .. } if reason == "redo_limit"
+    ));
+    assert_eq!(
+        m_redo.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+
+    // 3. Solver `NonzeroIerr` is preserved when `max_number_retries = 0` aborts after remesh.
+    let mut m_mon = make_model();
+    m_mon.controls.max_number_retries = 0;
+    m_mon.controls.use_other_solver_monitor = true;
+    m_mon.aux.other_solver_monitor =
+        Some(OtherSolverMonitorHandle::new(AbortMonitor));
+    let mut extras_def = crate::inlist::runner::DefaultStarExtras;
+    let err_mon = star_evolve_step_outcome_with_extras(
+        &mut m_mon,
+        true,
+        false,
+        true,
+        &mut extras_def,
+    )
+    .expect_err("solver abort must hit max_number_retries");
+    assert!(matches!(
+        err_mon,
+        StarError::Terminated { ref reason, .. } if reason == "max_number_retries"
+    ));
+    assert_eq!(m_mon.aux.step_hist.result_reason, ResultReason::NonzeroIerr);
+
+    // 4. `prepare_for_new_try` resets `result_reason` back to `Normal` on a retry that succeeds.
+    let mut m_rec = make_model();
+    m_rec.controls.max_number_retries = 5;
+    m_rec.controls.ts_stop.use_other_timestep_limit = true;
+    let mut extras_once = DirectiveOnceOrAlways {
+        directive: ExtrasDirective::Retry,
+        max_calls: 1,
+        calls: 0,
+    };
+    let (rep_rec, term_rec) = star_evolve_step_outcome_with_extras(
+        &mut m_rec,
+        true,
+        false,
+        true,
+        &mut extras_once,
+    )
+    .expect("retry succeeds on second try");
+    assert!(term_rec.is_none());
+    assert_eq!(rep_rec.retries, 1);
+    assert_eq!(m_rec.aux.step_hist.result_reason, ResultReason::Normal);
 }

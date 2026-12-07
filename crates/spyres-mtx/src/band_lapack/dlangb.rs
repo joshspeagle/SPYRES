@@ -17,7 +17,7 @@ use crate::lapack::{ix, lsame, LapackError};
 ///   which needs `DLASSQ`; never reached by `DGBCON` or `DGBSVX`).
 /// - [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`.
 ///   Upstream returns `VALUE` unset there (`dlangb.f:160-217`), an unset
-///   read that DECISIONS #43 turns into an explicit error; Deferred bug #689.
+///   read that #169 turns into an explicit error; Deferred bug #689.
 pub fn dlangb(
     norm: u8,
     n: usize,
@@ -88,7 +88,7 @@ pub fn dlangb(
         });
     } else {
         // Upstream returns VALUE unset here (dlangb.f:160-219): Deferred
-        // bug #689. Explicit error instead (DECISIONS #43).
+        // bug #689. Explicit error instead (#169).
         return Err(LapackError::IllegalArgument {
             routine: "DLANGB",
             info: -1,

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Per-routine oracle provenance checks (`DECISIONS #80`).
+"""Per-routine oracle provenance checks (`#563`).
 
 A routine counts as oracle-tested only through an ``[[tests.oracles]]``
 entry of a ``kind = "oracle"`` test whose expected values trace to a
-committed MESA ``26.4.1`` artifact (`DECISIONS #80`). Each entry names:
+committed MESA ``26.4.1`` artifact (`#563`). Each entry names:
 
 * ``reference``: a repository file under one of ``REPO_REF_PREFIXES`` (or a
   crate's ``tests/data/``), or ``<bundle>:<member>`` for a member of a
@@ -855,7 +855,7 @@ def render_report_markdown(results: list[ClaimResult]) -> str:
         "# Oracle provenance report",
         "",
         "<!-- GENERATED VIA scripts/dashboard/build_routine_table.py "
-        "(DECISIONS #80). Do not edit by hand. -->",
+        "(#563). Do not edit by hand. -->",
         "",
         "Each `[[tests.oracles]]` entry of `benchmarks/dashboard/"
         "test_taxonomy/` is checked by "

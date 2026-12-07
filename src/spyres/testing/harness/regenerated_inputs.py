@@ -7,7 +7,7 @@ over the stage input and runs only the final stage from it. When MESA
 ``26.4.1`` itself cannot complete that stage from the shipped model, the
 case's reference is the final stage of a full-chain MESA ``26.4.1`` run, and
 the test starts that stage from the model the chain wrote instead
-(``DECISIONS #93``). The case manifest declares each replacement in a
+(``#866``). The case manifest declares each replacement in a
 ``[[cases.regenerated_inputs]]`` table: the case file it replaces, the
 committed regenerated model, its SHA-256, and the issue recording why.
 

@@ -105,7 +105,7 @@ where
     for i in 1..=imax {
         // `jump = (2**i)*dx` (`num/private/mod_root.f90:199`): upstream's
         // default-integer `2**i` overflows for `i >= 31`, which has no
-        // defined value to reproduce (#669, `DECISIONS #43`).
+        // defined value to reproduce (#669, `#169`).
         if i >= 31 {
             return Err(EosError::ConvergenceFailure {
                 context: "look_for_brackets",

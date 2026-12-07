@@ -153,7 +153,7 @@ def _build_shared_sections(
         step_matched_txt = ", ".join(f"`{c}`" for c in step_matched_names)
     else:
         step_matched_txt = "none"
-    diag_tail = "" if for_docs else " (`DECISIONS #26`)"
+    diag_tail = "" if for_docs else " (`#147`)"
     lines.append(
         f"**Every SPYRES run in this report is a diagnostic run.** "
         f"`{n_diag}` of the `{len(strict_cases)}` `strict` records carry "
@@ -597,7 +597,7 @@ def _build_shared_sections(
         "## 5. What `fast` Math Buys Over `strict` (`#165`) & Trajectory Drift"
     )
     lines.append("")
-    mode_basis = "For `#165`" if for_docs else "Per `DECISIONS #23` and `#165`"
+    mode_basis = "For `#165`" if for_docs else "Per `#165`"
     lines.append(
         f"{mode_basis}, `NumericsMode::Fast` (platform `std` "
         f"`f64` intrinsics and hardware `mul_add`) is compared **exclusively** "
@@ -785,24 +785,22 @@ def _build_shared_sections(
         kernel_notes = {
             "eos_helm": (
                 "GPU `@jax.jit` poly eval on pre-fetched cells "
-                "(public API does `N1-25` host lookup)"
+                "(public API does `#168` host lookup)"
             ),
             "eos_skye": (
                 "GPU `@jax.jit` 3rd-order AD on pre-fetched cells "
-                "(public API does `N1-25` host lookup)"
+                "(public API does `#168` host lookup)"
             ),
             "eos_4d": (
                 "GPU `@jax.jit` bicubic eval on pre-fetched cells "
-                "(public API does `N1-25` host lookup)"
+                "(public API does `#168` host lookup)"
             ),
             "kap_fixed": (
                 "`pure_callback` into `_rust.kap_get_results_zones_rust` "
-                "(`N1-25`)"
+                "(`#168`)"
             ),
             "rates_screen": "Pure `@jax.jit` analytical screening kernel",
-            "net_eval_host_cb": (
-                "`pure_callback` into `_rust.net_eval` (`N1-24`)"
-            ),
+            "net_eval_host_cb": ("`pure_callback` into `_rust.net_eval`"),
             "turb_mlt": "Pure `@jax.jit` local cubic/quartic MLT solver",
             "turb_tdc": "Pure `@jax.jit` unrolled Newton/dual TDC vs Rust IFT",
             "colors_sed": "Pure `@jax.jit` 3D SED + filter integration",
@@ -831,7 +829,7 @@ def _build_shared_sections(
             f"host-device overheads. The analytical grid table below "
             f"explicitly assumes a hypothetical **`{dev_sp:.1f}x` device "
             f"speedup** for pure-GPU stateless microphysics over `2`-thread "
-            f"Safe Rust (assuming `N1-24`/`N1-25` host callbacks were "
+            f"Safe Rust (assuming `#168` host callbacks were "
             f"removed), together with PCIe transfers (`{pcie_bw:.0f} GB/s`), "
             f"XLA dispatch latency (`{xla_us:.0f} us` per Newton iteration), "
             f"and heterogeneous adaptive-timestep lockstep efficiency "

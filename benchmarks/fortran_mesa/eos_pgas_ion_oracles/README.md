@@ -1,4 +1,4 @@
-# MESA 26.4.1 `eos` Exact Kernel Oracles (`#161`, `DECISIONS #80`)
+# MESA 26.4.1 `eos` Exact Kernel Oracles (`#161`, `#563`)
 
 This directory holds the standalone Fortran generator (`gen_eos_pgas_ion_oracles.f90`), its build recipe (`Makefile`) and the committed IEEE-754 reference table (`mesa_26_4_1_eos_pgas_ion_oracles.tsv`). The table was written by compiled MESA release `26.4.1` (`r26.4.1`, commit `c8c202662922a22b3efefa824473ad615c623afd`) with MESA SDK `x86_64-linux-26.6.1` (`gfortran 15.2.0`, `CRMATH`).
 

@@ -172,7 +172,7 @@ def _xtra_terminate(slot: str, code_str: str) -> dict[str, str]:
         code_str: Value of `termination_code_str(slot)`.
 
     Returns:
-        The `DECISIONS #77` dict directive.
+        The `#579` dict directive.
     """
     return {
         "action": "terminate",
@@ -197,7 +197,7 @@ class WdAicStarExtras:
         """Evaluate $A=24$ and $A=20$ capture thresholds (`:104-176`).
 
         Each terminate path sets `termination_code_str(t_xtraN)` and
-        `s% termination_code = t_xtraN` (`DECISIONS #77`).
+        `s% termination_code = t_xtraN` (`#579`).
         """
         if int(state["x_integer_ctrl"][0]) <= 0:
             return "keep_going"
@@ -402,7 +402,7 @@ def make_co_wd_envelope_cut_cell(
         ValueError: When no cell has `X(k) > he_core_boundary_h1_fraction`:
             upstream then compares `m(k)` with `bottom_mass` (`:204`), which
             is declared at `:183` and set only inside the loop at
-            `:196-202`, so it has no defined value (`DECISIONS #43`;
+            `:196-202`, so it has no defined value (`#169`;
             deferred issue `#810`).
     """
     kbot = 1
@@ -417,7 +417,7 @@ def make_co_wd_envelope_cut_cell(
             "make_co_wd: no cell has X > he_core_boundary_h1_fraction, so "
             "upstream's bottom_mass is unset "
             "(star/test_suite/make_co_wd/src/run_star_extras.f90:183, "
-            "196-204; DECISIONS #43; deferred issue #810)"
+            "196-204; #169; deferred issue #810)"
         )
     for k in range(kbot, 0, -1):
         if float(m[k - 1]) > bottom_mass + h_env_limit * constants.MSUN:

@@ -24,7 +24,7 @@ use crate::state::model::StarModel;
 /// `accrete_given_mass_fractions` is set with `num_accretion_species` greater
 /// than [`MAX_NUM_ACCRETION_SPECIES`] (upstream indexes
 /// `accretion_species_id(j)` past its 250 entries; deferred bug `#566`,
-/// `DECISIONS #43`).
+/// `#169`).
 pub fn get_xa_for_accretion(model: &StarModel) -> Result<Vec<f64>, StarError> {
     let species = model.species;
     if species == 0 {
@@ -86,17 +86,17 @@ pub const MAX_NUM_ACCRETION_SPECIES: usize = 250;
 /// Errors where `get_xa_for_accretion`'s `do j=1,s% num_accretion_species`
 /// loop (`star/private/adjust_xyz.f90:921-927`) would index
 /// `accretion_species_id(j)` past `max_num_accretion_species` (deferred bug
-/// `#566`, `DECISIONS #43`). Entries `j <= 250` that the inlist left unset are
+/// `#566`, `#169`). Entries `j <= 250` that the inlist left unset are
 /// blank/zero upstream and are skipped by the `len_trim == 0` cycle.
 fn check_num_accretion_species(model: &StarModel) -> Result<(), StarError> {
     let n = model.controls.mix_wind.num_accretion_species;
     if n > MAX_NUM_ACCRETION_SPECIES {
-        // Deferred upstream bug #566 (DECISIONS #43).
+        // Deferred upstream bug #566 (#169).
         return Err(StarError::InvalidInput(format!(
             "get_xa_for_accretion: num_accretion_species ({n}) exceeds \
              max_num_accretion_species ({MAX_NUM_ACCRETION_SPECIES}); upstream \
              reads accretion_species_id(j) out of bounds \
-             (star/private/adjust_xyz.f90:921-927; DECISIONS #43, deferred #566)"
+             (star/private/adjust_xyz.f90:921-927; #169, deferred #566)"
         )));
     }
     Ok(())
@@ -314,10 +314,10 @@ fn get_xa(
             // Upstream unconditionally writes `xa(net_iso(ih1)) = h1` here
             // (`star/private/adjust_xyz.f90:1132-1136`), which writes `xa(0)`
             // out of bounds whenever `h2` is in the net and `h1` is absent;
-            // there is no defined behaviour to reproduce (DECISIONS #43,
+            // there is no defined behaviour to reproduce (#169,
             // deferred #564).
             return Err(StarError::InvalidInput(String::from(
-                "get_xa: h2 in net without h1 hits upstream out-of-bounds xa(0) write (star/private/adjust_xyz.f90:1134-1136; DECISIONS #43, #564)",
+                "get_xa: h2 in net without h1 hits upstream out-of-bounds xa(0) write (star/private/adjust_xyz.f90:1134-1136; #169, #564)",
             )));
         }
     } else if let Some(i1) = idx_h1 {

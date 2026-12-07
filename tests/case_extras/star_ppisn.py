@@ -549,7 +549,7 @@ class PpisnStarExtras:
     # Upstream calls `star_lib` routines partway through and reads the state
     # they change, so the routine is split where it does: each part returns
     # its calls as `ops`, and `continue_with` names the next part, which gets
-    # a fresh snapshot (DECISIONS #101). Fortran locals that span parts are
+    # a fresh snapshot (#941). Fortran locals that span parts are
     # kept in `self._step`. Terminal `write(*,*)` lines and the `pg%`
     # interval writes (`pgstar` only) are not reproduced.
 
@@ -955,7 +955,7 @@ class PpisnStarExtras:
                     raise ValueError(
                         "ppisn extras_start_step: no cell has m/core_mass < "
                         "q_for_dyn_ts, and upstream then reads m(nz+1) and "
-                        "r(nz+1) past the arrays (:1196-1201, DECISIONS #43)"
+                        "r(nz+1) past the arrays (:1196-1201, #169)"
                     )
                 r_k = float(r[k - 1])
                 tdyn = 1.0 / math.sqrt(

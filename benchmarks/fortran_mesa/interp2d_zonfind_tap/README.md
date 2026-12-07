@@ -6,7 +6,7 @@ In MESA `26.4.1`, `interp_evbicub_db` (`interp_2d/public/interp_2d_lib_db.f90:16
 - When it lies in `[1, nm)` outside that cell, `zonfind_db` (`bicub_db.f:3419-3454`) executes a linear scan (`scan_up` picks the **LEFT** cell on an exact knot; `scan_down` picks the **RIGHT** cell) or binary search fallback.
 - When it lies outside `[1, nm)`, `zonfind_db` (`:3462-3484`) runs uncached binary search (which picks the **RIGHT** cell on an exact knot).
 
-This directory records the overlay tap recipe and the measured MESA `26.4.1` runtime behavior across module tests and `star/test_suite` evolution runs (deferred upstream bug `#1270`, `DECISIONS #111`).
+This directory records the overlay tap recipe and the measured MESA `26.4.1` runtime behavior across module tests and `star/test_suite` evolution runs (deferred upstream bug `#1270`, `#1255`).
 
 ## Results
 

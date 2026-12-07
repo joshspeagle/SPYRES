@@ -405,7 +405,7 @@ impl KapTables {
             .ok_or(KapError::MissingTable(
                 "missing Type 2 CO x_table for Compton blend bounds",
             ))?;
-        // `kap/private/load_kap.f90:65-67` (`load_kap.o:0x6344`, `DECISIONS #108`):
+        // `kap/private/load_kap.f90:65-67` (`load_kap.o:0x6344`, `#1148`):
         // compiler emits `minsd (%t1), %xmm0(=co_logT_max - 0.01)`.
         let log_t_compton_blend_hi =
             f_min_mesa(co_x0.log_t_max - 0.01, t1_x0.log_t_max - 0.01);

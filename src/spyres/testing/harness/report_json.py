@@ -128,7 +128,7 @@ def summarize_records(
         "undeclared_failures": undeclared_failures,
         "stale_known_gaps": stale_known_gaps,
         # Present only when a run reported stage step counts, so a summary
-        # rebuilt from stored baseline rows is unchanged (DECISIONS #69).
+        # rebuilt from stored baseline rows is unchanged (#554).
         **(
             {
                 "passes_with_step_count_differences": [

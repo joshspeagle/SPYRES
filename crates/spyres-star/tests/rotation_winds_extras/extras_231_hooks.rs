@@ -116,6 +116,7 @@ fn test_other_timestep_limit_retry_and_ratio_scaling() {
     .expect("step 1");
     assert_eq!(extras.calls.load(Ordering::SeqCst), 0);
     assert_eq!(rep1.retries, 0);
+    let step1_ratio = model.dt_limit_ratio;
 
     // Step 2 invokes `other_timestep_limit`: forces 1 retry on try 0, then
     // returns `dt_limit_ratio = 4.0` to clamp `dt_next` below `dt`.
@@ -136,10 +137,11 @@ fn test_other_timestep_limit_retry_and_ratio_scaling() {
         "forced Retry directive must increment step retries"
     );
     assert!(
-        (model.dt_limit_ratio_old - 4.0).abs() < 1.0e-12,
-        "expected dt_limit_ratio_old = 4.0 from other_timestep_limit, got {}",
-        model.dt_limit_ratio_old
+        (model.dt_limit_ratio - 4.0).abs() < 1.0e-12,
+        "expected dt_limit_ratio = 4.0 from other_timestep_limit, got {}",
+        model.dt_limit_ratio
     );
+    assert_eq!(model.dt_limit_ratio_old.to_bits(), step1_ratio.to_bits());
     assert!(
         rep2.dt_next < rep2.dt,
         "dt_limit_ratio = 4.0 must shrink dt_next ({}) below dt ({})",

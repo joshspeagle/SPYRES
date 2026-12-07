@@ -11,7 +11,7 @@
 //!
 //! Mirrors upstream MESA `mtx/private/bcyclic.f90` and
 //! `star/private/star_bcyclic.f90` (`cycle_onestep`, `cycle_rhs`, `cycle_solve`)
-//! in upstream's exact floating-point operation order (`#165`, `N1-8`):
+//! in upstream's exact floating-point operation order (`#165`):
 //!
 //! At reduction level $s \ge 0$ with stride $p = 2^s$:
 //! 1. **Odd-Row Normalization**: For every eliminated row $j = (2m + 1)p < N_z$

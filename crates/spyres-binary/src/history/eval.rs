@@ -53,7 +53,7 @@ pub fn evaluate_binary_history_row(
         - sys.mass_transfer_delta;
     // `binary_history.f90` writes the stored `b% edot`, `b% edot_tidal`, and
     // `b% edot_enhance`, reporting the exact terms the orbital update applied
-    // (`#175`, `#186`, `DECISIONS #36`).
+    // (`#175`, `#186`, `#160`).
     let (edot_tot, edot_tidal, edot_enhance) = (
         sys.last_edot.edot_total,
         sys.last_edot.edot_tidal,

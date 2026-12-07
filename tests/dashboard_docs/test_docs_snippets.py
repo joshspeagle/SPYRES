@@ -253,7 +253,6 @@ def test_public_docs_prose_and_path_hygiene() -> None:
     root_prose_files: tuple[pathlib.Path, ...] = (
         REPO_ROOT / "README.md",
         REPO_ROOT / "CHANGELOG.md",
-        REPO_ROOT / "notes" / "DECISIONS.md",
     )
     doc_files = sorted(DOCS_DIR.rglob("*.md"))
     gfm_alert_re = re.compile(
@@ -418,7 +417,6 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
     ]
     scan_paths: list[pathlib.Path] = [
         REPO_ROOT / "CLAUDE.md",
-        REPO_ROOT / "notes" / "DECISIONS.md",
         REPO_ROOT / "notes" / "SCOPE.md",
         REPO_ROOT / "notes" / "audit" / "defaults_diff_26_4_1.md",
         *sorted((REPO_ROOT / ".claude" / "rules").glob("*.md")),
@@ -570,7 +568,6 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
         r"(\d+)(?:[-\u2013](\d+))?"
     )
     scan_paths = [
-        REPO_ROOT / "notes" / "DECISIONS.md",
         *sorted((REPO_ROOT / "crates").rglob("*.rs")),
     ]
     checked = 0

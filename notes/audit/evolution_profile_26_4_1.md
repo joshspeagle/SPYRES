@@ -2,7 +2,7 @@
 
 This report is rendered deterministically by `scripts/audit/render_evolution_profile_report.py` from raw JSON and CSV captures in `benchmarks/evolution_profile/26.4.1/`. Section 3 compares with compiled Fortran MESA `r26.4.1` (`commit c8c2026`, Zenodo `19722306`) under a matched timing protocol; Sections 2, 4, 5, and 6 compare SPYRES with itself.
 
-**Every SPYRES run in this report is a diagnostic run.** `4` of the `4` `strict` records carry `allow_unsupported_controls = true` (`1.3M_ms_high_Z`: `diagnostic (2 controls ignored)`, `semiconvection`: `diagnostic (2 controls ignored)`, `low_z`: `diagnostic (3 controls ignored)`, `make_metals`: `diagnostic (2 controls ignored)`), so the runs continued past upstream controls SPYRES does not implement and did not execute every control requested by the inlists (`DECISIONS #26`). All four cases are declared known gaps in `benchmarks/history_harness/known_gaps.toml` and none counts as passing under `#143`. Although `1.3M_ms_high_Z` and `semiconvection` match MESA's step counts identically at `e0e987fc`, track differences in Section 1 remain non-zero; these timings profile SPYRES at `e0e987fc` rather than a passing `#143` acceptance run.
+**Every SPYRES run in this report is a diagnostic run.** `4` of the `4` `strict` records carry `allow_unsupported_controls = true` (`1.3M_ms_high_Z`: `diagnostic (2 controls ignored)`, `semiconvection`: `diagnostic (2 controls ignored)`, `low_z`: `diagnostic (3 controls ignored)`, `make_metals`: `diagnostic (2 controls ignored)`), so the runs continued past upstream controls SPYRES does not implement and did not execute every control requested by the inlists (`#147`). All four cases are declared known gaps in `benchmarks/history_harness/known_gaps.toml` and none counts as passing under `#143`. Although `1.3M_ms_high_Z` and `semiconvection` match MESA's step counts identically at `e0e987fc`, track differences in Section 1 remain non-zero; these timings profile SPYRES at `e0e987fc` rather than a passing `#143` acceptance run.
 
 ## 1. Measurement Provenance & Selected Cases
 
@@ -107,7 +107,7 @@ In the table below, the cache counters (`Hits / Step`, `Hit Rate`) and heap foot
 
 ## 5. What `fast` Math Buys Over `strict` (`#165`) & Trajectory Drift
 
-Per `DECISIONS #23` and `#165`, `NumericsMode::Fast` (platform `std` `f64` intrinsics and hardware `mul_add`) is compared **exclusively** against `NumericsMode::Strict` (`crlibm 1.0beta4` without FMA contraction) over `3` matched repeats per mode and is never compared against MESA:
+Per `#165`, `NumericsMode::Fast` (platform `std` `f64` intrinsics and hardware `mul_add`) is compared **exclusively** against `NumericsMode::Strict` (`crlibm 1.0beta4` without FMA contraction) over `3` matched repeats per mode and is never compared against MESA:
 
 | Case | Run Mode | Steps (`s` / `f`) | Newton Iters (`s` / `f`) | Wall Median `[min, max]` (`s` ; `f`, `s`) | `us / zone-step` (`s` / `f`) | `ms / Newton-iter` (`s` / `f`) | Speedup (`us/zs` ; `ms/iter`) | `d_age / age` | Max Track `|d log L|` | Max Track `|d log Teff|` | Max Track `|d log rho_c|` |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -146,18 +146,18 @@ Single-kernel timings from `benchmarks/raw/26.4.1/` anchor what an accelerator (
 
 | Kernel (`benchmarks/raw/26.4.1/`) | Ref Zones | Safe Rust `4t` (`us / zone`) | JAX `vmap` (`us / zone`) | JAX / Rust `4t` Speedup | Execution Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `eos_helm` | `4096` | `0.1348` | `0.0828` | `1.63x` | GPU `@jax.jit` poly eval on pre-fetched cells (public API does `N1-25` host lookup) |
-| `eos_skye` | `4096` | `2.3256` | `1.0260` | `2.27x` | GPU `@jax.jit` 3rd-order AD on pre-fetched cells (public API does `N1-25` host lookup) |
-| `eos_4d` | `4096` | `0.2050` | `0.0815` | `2.52x` | GPU `@jax.jit` bicubic eval on pre-fetched cells (public API does `N1-25` host lookup) |
-| `kap_fixed` | `4096` | `0.1894` | `0.2717` | `0.70x` | `pure_callback` into `_rust.kap_get_results_zones_rust` (`N1-25`) |
+| `eos_helm` | `4096` | `0.1348` | `0.0828` | `1.63x` | GPU `@jax.jit` poly eval on pre-fetched cells (public API does `#168` host lookup) |
+| `eos_skye` | `4096` | `2.3256` | `1.0260` | `2.27x` | GPU `@jax.jit` 3rd-order AD on pre-fetched cells (public API does `#168` host lookup) |
+| `eos_4d` | `4096` | `0.2050` | `0.0815` | `2.52x` | GPU `@jax.jit` bicubic eval on pre-fetched cells (public API does `#168` host lookup) |
+| `kap_fixed` | `4096` | `0.1894` | `0.2717` | `0.70x` | `pure_callback` into `_rust.kap_get_results_zones_rust` (`#168`) |
 | `rates_screen` | `4096` | `0.1494` | `0.0780` | `1.92x` | Pure `@jax.jit` analytical screening kernel |
-| `net_eval_host_cb` | `4096` | `1.3212` | `1.2720` | `1.04x` | `pure_callback` into `_rust.net_eval` (`N1-24`) |
+| `net_eval_host_cb` | `4096` | `1.3212` | `1.2720` | `1.04x` | `pure_callback` into `_rust.net_eval` |
 | `turb_mlt` | `4096` | `0.0735` | `0.0167` | `4.40x` | Pure `@jax.jit` local cubic/quartic MLT solver |
 | `turb_tdc` | `4096` | `0.6266` | `0.0956` | `6.55x` | Pure `@jax.jit` unrolled Newton/dual TDC vs Rust IFT |
 | `colors_sed` | `1024` | `1.5820` | `0.6733` | `2.35x` | Pure `@jax.jit` 3D SED + filter integration |
 | `mtx_tridiag` | `4096` | `0.0790` | `0.6825` | `0.12x` | `O(N log N)` GPU `vmap` PCR vs 4-system amortized `O(N)` CPU block-Thomas |
 
-Combining the modelled `70.0%` stateless microphysics share (Section 2) with Amdahl's law fixes an upper bound of `3.34x` for any hybrid CPU-Henyey + GPU-microphysics step, even before finite device speedup and host-device overheads. The analytical grid table below explicitly assumes a hypothetical **`6.0x` device speedup** for pure-GPU stateless microphysics over `2`-thread Safe Rust (assuming `N1-24`/`N1-25` host callbacks were removed), together with PCIe transfers (`24 GB/s`), XLA dispatch latency (`80 us` per Newton iteration), and heterogeneous adaptive-timestep lockstep efficiency (`0.72`). By contrast, standalone stateless grid evaluations (`SED` photometry, screening, analytical EOS, MLT surrogates) avoid the Henyey solver loop entirely:
+Combining the modelled `70.0%` stateless microphysics share (Section 2) with Amdahl's law fixes an upper bound of `3.34x` for any hybrid CPU-Henyey + GPU-microphysics step, even before finite device speedup and host-device overheads. The analytical grid table below explicitly assumes a hypothetical **`6.0x` device speedup** for pure-GPU stateless microphysics over `2`-thread Safe Rust (assuming `#168` host callbacks were removed), together with PCIe transfers (`24 GB/s`), XLA dispatch latency (`80 us` per Newton iteration), and heterogeneous adaptive-timestep lockstep efficiency (`0.72`). By contrast, standalone stateless grid evaluations (`SED` photometry, screening, analytical EOS, MLT surrogates) avoid the Henyey solver loop entirely:
 
 | Grid Stars `N` | Total Zones | `8t` Rust Pool Step (`s`) | Hybrid GPU-Micro Step (`s`) | Hybrid / `8t` Rust Speedup | Stateless-Only `8t` Rust (`s`) | Stateless-Only GPU (`s`) | Stateless GPU Speedup |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

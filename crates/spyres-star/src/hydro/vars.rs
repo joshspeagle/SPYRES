@@ -327,7 +327,9 @@ pub(crate) fn do1_mlt_2(
     let m_grav_k = model.m_grav[k];
     let gm_k = cgrav_k * m_grav_k;
     // Upstream `get_scale_height_face` (`star_utils.f90:4001`) and
-    // `Get_results` (`turb_support.f90:261`) use spherical `G*m_grav/r^2`.
+    // `Get_results` (`turb_support.f90:159, 259-262`) use spherical
+    // `G*m_grav/r^2` with `wrap_r_00` whenever
+    // `include_mlt_in_velocity_time_centering` is `.false.` (#888).
     let grav_f = gm_k / (r_k * r_k);
     let hp_std = p_f / (grav_f * rho_f);
     let scale_height_ad = if model.controls.mix_wind.alt_scale_height_flag {
@@ -1048,7 +1050,7 @@ fn store_tdc_eq(model: &mut StarModel, k: usize, eq_out: StarAdOrder1) {
 /// `h1` (#557). Only the `Traxler_Garaud_Stellmach_11` and
 /// `Brown_Garaud_Stellmach_13` options read `XH1`
 /// (`turb/private/thermohaline.f90:69`); for them that path is an explicit
-/// error (DECISIONS #43). `Kippenhahn` does not read it, and gets `NaN`.
+/// error (#169). `Kippenhahn` does not read it, and gets `NaN`.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when the network has no `h1` and
@@ -1067,7 +1069,7 @@ pub(crate) fn thermohaline_xh1(
         (None, _) => Err(StarError::InvalidInput(String::from(
             "thermohaline XH1: the network has no h1, where upstream reads \
              xa(0,k) outside the array (star/private/turb_support.f90:174; \
-             #557, DECISIONS #43)",
+             #557, #169)",
         ))),
     }
 }
@@ -1287,7 +1289,7 @@ pub(crate) fn eval_superad_reduction(
         }
         if gamma_term.val > 0.0 {
             gamma_factor =
-                gamma_term / beta_ad.sqrt() * diff_grads_factor + 1.0;
+                gamma_term / beta_ad.powf(0.5) * diff_grads_factor + 1.0;
             if reduction_limit > 1.0 {
                 let lambda_limit = 2.0 / (reduction_limit - 1.0);
                 let exp_limit = ((gamma_factor - 1.0) * (-lambda_limit)).exp();
@@ -1456,7 +1458,9 @@ pub(crate) struct SetHydroVarsSkips {
     /// `skip_neu`, `skip_net`): keep the basic and microphysics variables of
     /// the last evaluation.
     pub(crate) micro: bool,
-    /// `skip_neu`: skip `do_neu` even when `micro` runs (`hydro_vars.f90:520`).
+    /// `skip_neu`: forwarded to `set_micro_vars`, where `do1_neu_kap` is
+    /// skipped only when both `skip_kap` and `skip_neu` are `true`
+    /// (`star/private/micro.f90:104-105, 221-236`).
     pub(crate) neu: bool,
     /// `skip_mlt`: keep the MLT/TDC results of the last evaluation, including
     /// `alpha_mlt`, `gradr_factor` and `mlt_vc`.
@@ -1483,10 +1487,6 @@ pub(crate) struct SetHydroVarsSkips {
     pub(crate) other_cgrav: bool,
     /// `skip_m_grav_and_grav`: skip `set_m_grav_and_grav` (`hydro_vars.f90:530`).
     pub(crate) m_grav_and_grav: bool,
-    /// Skip `update_vars`'s `other_momentum` and `set_irradiation_heat`
-    /// (`hydro_vars.f90:249-265`), which direct `set_hydro_vars` callers
-    /// such as `remesh_for_RSP2` do not invoke.
-    pub(crate) irradiation_heat: bool,
     /// `skip_grads`: skip `do_brunt_B` and `set_grads` (`hydro_vars.f90:545`).
     pub(crate) grads: bool,
     /// `skip_rotation`: skip `set_rotation_info` unless `w_div_wc_flag`
@@ -1527,7 +1527,6 @@ impl SetHydroVarsSkips {
             keep_rotation_info: false,
             other_cgrav: true,
             m_grav_and_grav: false,
-            irradiation_heat: true,
             grads: true,
             rotation: true,
             brunt: true,
@@ -1564,7 +1563,8 @@ pub fn set_hydro_vars_keep_rotation_info(
             keep_rotation_info: true,
             ..SetHydroVarsSkips::default()
         },
-    )
+    )?;
+    run_update_vars_post_hooks(model)
 }
 
 /// Refills the start values that `set_basic_vars` sets after
@@ -1744,11 +1744,28 @@ pub(crate) fn check_other_cgrav_step_call_points(
     Ok(())
 }
 
-/// `set_vars` (`star/private/hydro_vars.f90:60-85`): resets the start values
-/// to the current state and evaluates all variables.
+/// Post-`set_hydro_vars` steps executed by `update_vars`
+/// (`star/private/hydro_vars.f90:249-266`): `other_momentum` and
+/// `set_irradiation_heat`.
+fn run_update_vars_post_hooks(model: &mut StarModel) -> Result<(), StarError> {
+    if model.nz == 0 {
+        return Ok(());
+    }
+    if model.controls.use_other_momentum {
+        match model.aux.other_momentum.clone() {
+            Some(hook) => hook.apply(model)?,
+            None => default_other_momentum(model),
+        }
+    }
+    set_irradiation_heat(model);
+    Ok(())
+}
+
+/// `set_vars` (`star/private/hydro_vars.f90:60-85`, `update_vars` `:223-268`):
+/// resets the start values to the current state and evaluates all variables.
 ///
 /// # Errors
-/// Returns the [`StarError`] of [`set_hydro_vars`].
+/// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
 pub(crate) fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
     // `update_vars` -> `unpack_xh` (`star/private/hydro_vars.f90:225-226`).
     if model.nz > 0
@@ -1764,7 +1781,8 @@ pub(crate) fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
             reset_starting_vectors: true,
             ..SetHydroVarsSkips::default()
         },
-    )
+    )?;
+    run_update_vars_post_hooks(model)
 }
 
 /// [`set_hydro_vars`] with upstream's `skip_micro_vars` and `skip_mlt`
@@ -1824,34 +1842,22 @@ pub(crate) fn set_hydro_vars_with_skips(
             skips.neu,
         )?;
         crate::micro::micro::latch_csound_start(model);
+        crate::micro::micro::set_micro_face_values(model);
     }
     if nz == 0 {
         return Ok(());
     }
     // `if (.not. skip_other_cgrav) call set_cgrav(s, ierr)` after the micro
-    // variables and before `set_m_grav_and_grav`
-    // (`star/private/hydro_vars.f90:525,533`).
+    // variables and before `get_tau` and `set_m_grav_and_grav`
+    // (`star/private/hydro_vars.f90:525-534`).
     if !(skips.solver || skips.other_cgrav) {
         set_cgrav(model)?;
     }
+    // `call get_tau(s, ierr)` runs unconditionally outside `set_micro_vars`
+    // even when `skip_micro_vars` is true (`star/private/hydro_vars.f90:527`).
+    crate::micro::micro::do_get_tau(model)?;
     if !(skips.solver || skips.m_grav_and_grav) {
         model.set_m_grav_and_grav()?;
-    }
-    // Upstream calls `s% other_momentum` in `update_vars` when
-    // `use_other_momentum` is set (`star/private/hydro_vars.f90:249-256`)
-    // before setting `irradiation_heat` (`:258-265`), with `default_other_momentum`
-    // (`star/private/init.f90:610`, `star/other/other_momentum.f90:30-42`)
-    // installed by default when no custom hook is registered; the solver
-    // leaves both, and `set_final_vars` restores start-of-step values at its
-    // call site.
-    if !(skips.solver || skips.irradiation_heat) {
-        if model.controls.use_other_momentum {
-            match model.aux.other_momentum.clone() {
-                Some(hook) => hook.apply(model)?,
-                None => default_other_momentum(model),
-            }
-        }
-        set_irradiation_heat(model);
     }
     if model.aux.mixing.mlt_mixing_type.len() != nz {
         model.aux.mixing.resize(nz);
@@ -1875,30 +1881,35 @@ pub(crate) fn set_hydro_vars_with_skips(
         crate::mix::mixing_state::set_grads(model);
     }
 
-    // `other_adjust_mlt_gradT_fraction` (`star/private/hydro_vars.f90:555-560`).
+    // `other_adjust_mlt_gradT_fraction` and `set_abs_du_div_cs`
+    // (`star/private/hydro_vars.f90:555-563`).
     if !(skips.solver || skips.mixing_info)
         && model.aux.mixing.okay_to_set_mixing_info
-        && !model.controls.rsp2_flag
     {
-        if let Some(hook) = model.aux.other_adjust_mlt_gradt_fraction.clone() {
-            hook.apply(model)?;
-            if model.aux.mixing.adjust_mlt_gradt_fraction.len() < nz {
-                return Err(StarError::InvalidInput(format!(
-                    "other_adjust_mlt_gradT_fraction left len={} < nz={nz}",
-                    model.aux.mixing.adjust_mlt_gradt_fraction.len()
-                )));
-            }
-            if let Some((k, &f)) = model.aux.mixing.adjust_mlt_gradt_fraction
-                [..nz]
-                .iter()
-                .enumerate()
-                .find(|(_, v)| !v.is_finite())
+        if !model.controls.rsp2_flag {
+            if let Some(hook) =
+                model.aux.other_adjust_mlt_gradt_fraction.clone()
             {
-                return Err(StarError::InvalidInput(format!(
-                    "other_adjust_mlt_gradT_fraction produced non-finite value at face {k}: {f}"
-                )));
+                hook.apply(model)?;
+                if model.aux.mixing.adjust_mlt_gradt_fraction.len() < nz {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_adjust_mlt_gradT_fraction left len={} < nz={nz}",
+                        model.aux.mixing.adjust_mlt_gradt_fraction.len()
+                    )));
+                }
+                if let Some((k, &f)) =
+                    model.aux.mixing.adjust_mlt_gradt_fraction[..nz]
+                        .iter()
+                        .enumerate()
+                        .find(|(_, v)| !v.is_finite())
+                {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_adjust_mlt_gradT_fraction produced non-finite value at face {k}: {f}"
+                    )));
+                }
             }
         }
+        crate::io::history::set_abs_du_div_cs(model);
     }
 
     if !skips.mlt && !model.controls.rsp_flag {
@@ -1946,96 +1957,30 @@ pub(crate) fn set_hydro_vars_with_skips(
         check_for_redo_mlt(model)?;
     }
 
-    // `set_hydro_vars` does not evaluate the surface boundary condition:
-    // `get_surf_PT` runs in `PT_eqns_surf` on every evaluation of the
-    // equations (`star/private/hydro_eqns.f90:838`), here
-    // `assemble_henyey_system`, and in `set_Teff` for `RSP`
-    // (`star/private/rsp.f90:65, 317`).
-    if model.controls.rsp2_flag {
-        // `if (.not. skip_mixing_info) call set_abs_du_div_cs(s)` runs for
-        // `RSP2` too (`star/private/hydro_vars.f90:555-563`).
-        if !(skips.solver || skips.mixing_info)
-            && model.aux.mixing.okay_to_set_mixing_info
-        {
-            crate::io::history::set_abs_du_div_cs(model);
-        }
-        // `set_vars` does not evaluate `eps_grav`; the energy equation does
-        // (`star/private/hydro_vars.f90`, `star/private/hydro_energy.f90:389-418`).
-        crate::hydro::eqns::check_start_of_step_arrays(model)?;
-        crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
-        let update_mixing = !skips.mixing_info;
-        let update_gradt = !skips.mlt;
-        if update_mixing || update_gradt {
-            let alpha = model.controls.mixing_length_alpha;
-            for k in 0..nz {
-                if k == 0
-                    || crate::rsp::rsp2_eqns::is_nonturbulent_cell(model, k)
-                {
-                    if update_mixing {
-                        model.conv_vel[k] = 0.0;
-                        model.d_mix[k] = 0.0;
-                        model.mixing_type[k] = MixingType::NoMixing;
-                    }
-                    if update_gradt {
-                        model.aux.mixing.mlt_mixing_type[k] =
-                            MixingType::NoMixing;
-                        model.gradt[k] = model.gradr[k];
-                    }
-                } else {
-                    let (alfa, beta) =
-                        crate::rsp::rsp2_eqns::rsp2_face_weights(model, k);
-                    let w_00 = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
-                    let w_m1 = model.aux.rsp.et_rsp[k - 1].max(0.0).sqrt();
-                    let vc = spyres_const::SQRT_2_DIV_3
-                        * (alfa * w_00 + beta * w_m1);
-                    let d_mix = vc * alpha * model.aux.rsp.hp_face[k] / 3.0;
-                    let mt = if d_mix > 0.0 {
-                        MixingType::ConvectiveMixing
-                    } else {
-                        MixingType::NoMixing
-                    };
-                    if update_mixing {
-                        model.conv_vel[k] = vc;
-                        model.d_mix[k] = d_mix;
-                        model.mixing_type[k] = mt;
-                    }
-                    if update_gradt {
-                        model.aux.mixing.mlt_mixing_type[k] = mt;
-                        let grada_f =
-                            alfa * model.grada[k] + beta * model.grada[k - 1];
-                        model.gradt[k] = model.aux.rsp.y_face_rsp[k] + grada_f;
-                        model.aux.mixing.gradt_sub_grada[k] =
-                            model.gradt[k] - grada_f;
-                    }
-                }
-            }
-        }
-        if !(skips.solver || skips.brunt) {
-            do_brunt_n2(model)?;
-        }
-        if model.controls.u_flag {
-            crate::hydro::riemann_ad::do_uface_and_pface(model)?;
-        }
-        return Ok(());
-    }
-
+    // `if (.not. skip_brunt) call do_brunt_N2` (`star/private/hydro_vars.f90:621-625`),
+    // `if (.not. skip_mixing_info) call set_mixing_info` (`:627-631`), then
+    // `if (s% RSP2_flag) call set_RSP2_vars` (`:640-647`), and finally `u_flag`.
     if !(skips.solver || skips.brunt) {
         do_brunt_n2(model)?;
     }
     if !(skips.solver || skips.mixing_info)
         && model.aux.mixing.okay_to_set_mixing_info
     {
-        // `if (.not. skip_mixing_info) call set_abs_du_div_cs(s)`
-        // (`star/private/hydro_vars.f90:555-563`); it reads only the
-        // start velocities and the sound speeds, which the MLT and mixing
-        // calls between there and here leave alone.
-        crate::io::history::set_abs_du_div_cs(model);
         let skip_set_cz_bdy_mass =
             skips.set_cz_bdy_mass || !model.aux.mixing.have_new_generation;
         crate::mix::mix_info::set_mixing_info_with_skip(
             model,
             skip_set_cz_bdy_mass,
         )?;
+    }
+    // `set_hydro_vars` does not evaluate the surface boundary condition:
+    // `get_surf_PT` runs in `PT_eqns_surf` on every evaluation of the
+    // equations (`star/private/hydro_eqns.f90:838`), here
+    // `assemble_henyey_system`, and in `set_Teff` for `RSP`
+    // (`star/private/rsp.f90:65, 317`).
+    if model.controls.rsp2_flag {
+        crate::hydro::eqns::check_start_of_step_arrays(model)?;
+        crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
     }
     // `set_vars` does not evaluate `eps_grav`; the energy equation does
     // (`star/private/hydro_vars.f90`, `star/private/hydro_energy.f90:389-418`).

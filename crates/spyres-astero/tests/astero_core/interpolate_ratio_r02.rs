@@ -46,7 +46,7 @@ fn returns_zero_when_every_sigma_is_zero() {
 #[test]
 fn r02_model_index_past_the_model_modes_is_an_explicit_error() {
     // Ratio 1 with l0_first = 2 reads l0 index 3 of a 3-mode model:
-    // upstream has no defined value there (DECISIONS #43, #644).
+    // upstream has no defined value there (#169, #644).
     let obs = FrequencyRatiosR02Obs {
         ratios_r02: vec![0.1],
         sigmas_r02: vec![0.01],

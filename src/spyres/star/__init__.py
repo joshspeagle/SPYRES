@@ -8,7 +8,7 @@ Note:
     The JAX `star` helper kernels (`jax_kernels`, `jax_winds_mix`, `jax_evolve`,
     `jax_diffusion_rot`, `jax_hydro_pulse`, `jax_rsp`;
     `JAX_ENGINE_STATUS == "frozen-unverified-until-#143"`) are **frozen and
-    unverified** under `#166` (`DECISIONS #17`) until the canonical Rust engine
+    unverified** under `#166` (`#145`) until the canonical Rust engine
     passes the `#143` upstream MESA `26.4.1` history harness. No JAX stellar
     evolution step exists (`StarModel` wraps the Rust solver).
 """

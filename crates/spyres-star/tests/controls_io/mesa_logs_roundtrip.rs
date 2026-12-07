@@ -200,7 +200,7 @@ fn test_f4_28_log_lh_separates_hydrogen_helium_and_metal_burning_powers() {
     let hr = extract_history_row(&model).expect("extract_history_row");
     assert!(
         (hr.log_lh - safe_log10(target_lh_lsun)).abs() < 1.0e-12,
-        "F4-28 regression: log_lh={} != log10(L_H)={}",
+        "#163 regression: log_lh={} != log10(L_H)={}",
         hr.log_lh,
         safe_log10(target_lh_lsun)
     );

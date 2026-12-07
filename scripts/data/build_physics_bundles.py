@@ -13,7 +13,7 @@ an extracted MESA `26.4.1` tree (`$MESA_DIR`, Zenodo record `19722306`):
 6. `eos_cms_raw_v1.tar.zst` (`FMCMSR01` `CMS` H/He 4D EOS slices)
 
 Every `.tar.zst` bundle writes a deterministic `<bundle>.sha256.tsv` manifest of
-unpacked member hashes alongside the archive (`N1-10`, `#141`).
+unpacked member hashes alongside the archive (`#164`, `#141`).
 """
 
 from __future__ import annotations
@@ -452,7 +452,7 @@ def convert_aesopus_hdf5_to_section(
 ) -> None:
     """Convert native float32 `AESOPUS_AGSS09.h5` into a binary section.
 
-    Asserts that upstream `kap` datasets are natively `float32` (`N1-13`) and
+    Asserts that upstream `kap` datasets are natively `float32` and
     finite so zero implicit quantization occurs between MESA's HDF5 table and
     SPYRES's `FMKAP001` archive.
     """

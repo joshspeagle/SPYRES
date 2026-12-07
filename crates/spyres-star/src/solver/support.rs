@@ -335,7 +335,7 @@ pub fn set_vars_for_solver(
     // `check1_chem`'s failures end the zone (upstream `return`), and the
     // bad-number checks do not (see `zone_err`). The first failure, by zone
     // and then by check, is the one reported; upstream's message depends on
-    // thread order (`:1021-1023`, DECISIONS #96).
+    // thread order (`:1021-1023`, #157).
     let mut first_err: Option<StarError> = None;
     // A bad-number check sets the zone's `ierr` and continues (`zone_err`).
     // `check1_chem` declares `ierr` `intent(out)` and starts with `ierr = 0`
@@ -502,7 +502,7 @@ pub fn set_vars_for_solver(
         }
 
         // Optional `alpha_RTI` (`solver_support.f90:1258-1274`).
-        // `DECISIONS #108`: `solver_support.o` compiles `max(0d0, x(i_alpha_RTI))`
+        // `#1148`: `solver_support.o` compiles `max(0d0, x(i_alpha_RTI))`
         // (`solver_support.f90:1259`) to `pxor xmm0; maxsd mem(x), xmm0`, keeping
         // `NaN` (flagged as bad num below) and `-0.0`.
         if let Some(ia) = i_alpha_rti {
@@ -626,7 +626,7 @@ pub fn set_vars_for_solver(
                     }
                 }
             }
-            // `DECISIONS #108`: match upstream `s% xa(j,k) = max(0d0, min(1d0, s% xa(j,k)))`
+            // `#1148`: match upstream `s% xa(j,k) = max(0d0, min(1d0, s% xa(j,k)))`
             // (`solver_support.f90:1423`; SSE2 `minsd`/`maxsd` under
             // `gfortran 15.2 -O2` maps `NaN -> 1.0`, recorded for `#728`).
             let mut sum_xa = 0.0_f64;

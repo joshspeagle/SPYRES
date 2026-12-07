@@ -125,8 +125,6 @@ pub(crate) fn keep_star_state(
     stored.output.need_to_set_history_names_etc =
         current.output.need_to_set_history_names_etc;
     // `SPYRES` fields with no upstream star variable behind them.
-    stored.min_t_for_neu = current.min_t_for_neu;
-    stored.use_brunt_gradmux_form = current.use_brunt_gradmux_form;
     stored.use_other_overshooting_scheme =
         current.use_other_overshooting_scheme;
     stored.ts_stop.check_mass_sum_for_infall =

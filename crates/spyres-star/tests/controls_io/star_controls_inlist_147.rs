@@ -254,7 +254,7 @@ fn test_147_xa_bounds_and_slice_rejection() {
 /// (trailing blanks accepted; leading blanks and wrong case rejected) and
 /// `num_accretion_species > 250` loading (upstream reads it as a scalar,
 /// `ctrls_io.f90:1408`; the error is deferred to `get_xa_for_accretion`,
-/// `DECISIONS #43`, `#566`).
+/// `#169`, `#566`).
 #[test]
 fn test_147_trim_end_and_num_accretion_species_bound() {
     let tmp = TempCaseGuard::new("trim_acc");

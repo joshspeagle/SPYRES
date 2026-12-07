@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and run the MESA 26.4.1 eosPT_eval::get_Pgas and
-# ion_offset::compute_ion_offset oracle generator (#161, DECISIONS #80).
+# ion_offset::compute_ion_offset oracle generator (#161, #563).
 #
 # Prerequisites:
 #   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)

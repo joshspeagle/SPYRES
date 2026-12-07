@@ -12,7 +12,7 @@ fn category_slot(category: u8, rxn_name: &str) -> Result<usize, NetError> {
     let cat = usize::from(category);
     if cat == 0 || cat > NUM_CATEGORIES {
         return Err(NetError::IntegrationError(format!(
-            "derivs_paired: invalid category {cat} for reaction '{rxn_name}' (net/private/net_derivs.f90:293,459,708,853,995; DECISIONS #43; #1239)"
+            "derivs_paired: invalid category {cat} for reaction '{rxn_name}' (net/private/net_derivs.f90:293,459,708,853,995; #169; #1239)"
         )));
     }
     Ok(cat - 1)

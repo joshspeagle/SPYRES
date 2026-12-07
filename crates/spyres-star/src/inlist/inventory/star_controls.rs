@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Single-star `&controls` key inventory arrays (`N1-28`, `#147`).
+//! Single-star `&controls` key inventory arrays (`#147`).
 
 /// `&controls` keys whose only upstream use is to gate or format text written
-/// to the terminal (`DECISIONS #26`). Accepted and recorded; `SPYRES` does
+/// to the terminal (`#147`). Accepted and recorded; `SPYRES` does
 /// not print MESA's terminal log.
 ///
 /// Upstream uses at MESA `26.4.1`:
@@ -1356,7 +1356,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "zams_filename",
 ];
 
-/// Parsed-but-unused `&controls` keys (`N1-28`).
+/// Parsed-but-unused `&controls` keys (`#147`).
 pub const CONTROLS_UNUSED: &[&str] = &[
     "bad_max_correction_series_limit",
     "diffusion_dump_call_number",

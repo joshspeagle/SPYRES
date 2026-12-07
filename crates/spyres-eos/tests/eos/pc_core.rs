@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Upstream Fortran MESA `26.4.1` oracle tests for Wave 3a.3 (`PC` liquid and
-//! phase-transition regimes; `#161`, `T2-15`).
+//! phase-transition regimes; `#161`).
 //!
 //! Expected `26 x 3` (`res, d_dlnd, d_dlnT`) reference rows are loaded from
 //! `benchmarks/fortran_mesa/eos_oracles/mesa_26_4_1_eos_oracles.tsv`.

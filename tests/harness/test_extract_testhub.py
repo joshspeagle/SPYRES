@@ -121,7 +121,7 @@ def test_testhub_model_numbers_match_mesa_stage_steps() -> None:
 
     Known differences, each a property of what the files record:
     ``binary/double_bh`` (testhub reports star 1's model number, the stage
-    table the binary model number, DECISIONS #84), ``star/twin_studies``
+    table the binary model number, #693), ``star/twin_studies``
     (testhub keeps the multi-star run's trailing copy block, the stage table
     drops it) and ``star/custom_colors`` (no summary was printed, so testhub
     has no counters and the stage table uses the last history row).

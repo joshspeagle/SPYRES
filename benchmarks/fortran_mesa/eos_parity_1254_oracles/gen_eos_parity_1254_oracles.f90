@@ -13,7 +13,7 @@
 !   - `EOSLIB`: `Radiation_*`, `eos_gamma_*`, `eos_get_helm_results`,
 !     `eosDT_get_component`, `get_PT_args`, `get_ideal_alfa`
 !   - Uninitialised-read rows (NOT reference values, rejected by SPYRES under
-!     DECISIONS #43): `ALFA/{skye_lr_nan,skye_lt_nan}/skye_simple` (#1272,
+!     #169): `ALFA/{skye_lr_nan,skye_lt_nan}/skye_simple` (#1272,
 !     skye.f90:148-166) and `IDEAL_ALFA/*` (#1273, ideal.f90:34-48).
 !
 ! CLI modes:
@@ -838,7 +838,7 @@ contains
       call get_PT_args(arg_not_provided, arg_not_provided, 1.0d6, 6.0_dp, p, lp, t, lt, ierr_loc)
       call r1(unit_no, cnt, 'PT_ARGS', 'missing_p', 'ierr', ierr_loc, 0.0_dp)
 
-      ! 5. get_ideal_alfa sentinel check (DECISIONS #83 measure whether ierr is untouched!)
+      ! 5. get_ideal_alfa sentinel check (#796 measure whether ierr is untouched!)
       ierr_loc = 999
       call get_ideal_alfa(rq, 0.0_dp, 5.0_dp, 0.02_dp, 1.3_dp, 1.1_dp, alfa, dat, dar, ierr_loc)
       call r3(unit_no, cnt, 'IDEAL_ALFA', 'sentinel_999', 'alfa', ierr_loc, alfa, dat, dar)

@@ -2,7 +2,7 @@
 //! MESA `26.4.1` IEEE-754 hex parity tests for `#1250` (`#700`-`#704`,
 //! `#924`, `#1163`, `#1164`, `#1203`, `#1207`, `#1215`) against the committed
 //! `libkap.a` oracle table `mesa_26_4_1_kap_parity_1250_oracles.tsv` (`212` rows),
-//! plus runtime callback (`KapHooks`) and `DECISIONS #43` non-finite abort probes.
+//! plus runtime callback (`KapHooks`) and `#169` non-finite abort probes.
 
 #![forbid(unsafe_code)]
 #![allow(

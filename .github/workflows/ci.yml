@@ -12,7 +12,7 @@ on:
       tier:
         description: >-
           t0 (default) runs the per-push jobs; t1 adds the train canary and
-          macOS bit-identity (DECISIONS #81). Dispatch t1 only on a branch
+          macOS bit-identity (#682). Dispatch t1 only on a branch
           that is about to merge.
         type: choice
         options: [t0, t1]
@@ -35,7 +35,7 @@ env:
 
 jobs:
   # Decides which job groups this run needs (`scripts/ci/select_jobs.py`,
-  # `DECISIONS #48`). Everything runs on `main` and on any pull request that
+  # `#1279`). Everything runs on `main` and on any pull request that
   # touches more than documentation or test files.
   changes:
     name: Select Jobs From Changed Paths
@@ -417,7 +417,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # DECISIONS #81: macOS bit-identity runs on train PRs and on manual
+        # #682: macOS bit-identity runs on train PRs and on manual
         # runs dispatched with tier t1; the nightly campaign checks it
         # uncapped on main. Other pushes compare 1 and 4 threads on Linux
         # only.
@@ -475,7 +475,7 @@ jobs:
         run: |
           python scripts/check_strict_determinism.py --compare "${{ runner.temp }}"/strict-digests/strict_*.json
 
-  # DECISIONS #81 (T1): a train PR re-runs the passing cases projected to
+  # #682 (T1): a train PR re-runs the passing cases projected to
   # finish within 600 s, uncapped, with step counts enforced and the
   # baseline gate. The full campaign is the nightly run on main.
   train-canary-shard:
