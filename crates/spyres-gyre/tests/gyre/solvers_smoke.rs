@@ -13,6 +13,7 @@ use spyres_gyre::linalg::{
 };
 use spyres_gyre::nad::NadTrans;
 use spyres_gyre::par::{ModePar, OscPar};
+use spyres_gyre::rad::RadTrans;
 
 #[test]
 fn linalg_identity_diag_partition_roundtrip() {
@@ -58,6 +59,7 @@ fn transformation_sets_construct_for_ad_and_nad() {
         };
         assert!(AdTrans::new(&md_p, &os_p).is_ok(), "ad {vs}");
         assert!(NadTrans::new(&md_p, &os_p).is_ok(), "nad {vs}");
+        assert!(RadTrans::new(&os_p).is_ok(), "rad {vs}");
     }
     let os_p = OscPar {
         variables_set: "BOGUS".into(),

@@ -1745,3 +1745,851 @@ first = 135
 last = 158
 category = "dead_code"
 reason = "Frequency scale of the analytic PARFAITD model; no MESA run builds one."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "sad_bound_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "stencil_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "build_i"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "build_regular_i_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "build_o"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
+routine = "build_vacuum_o_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
+routine = "sad_bvp_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
+routine = "wave_t_inhom_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_bvp_m.fypp"
+routine = "wave_t_y_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_diff_m.fypp"
+routine = "sad_diff_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_diff_m.fypp"
+routine = "build"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
+routine = "sad_eqns_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
+routine = "stencil"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
+routine = "A"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_eqns_m.fypp"
+routine = "xA"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
+routine = "sad_match_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
+routine = "stencil_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_match_m.fypp"
+routine = "build"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "sad_trans_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "stencil"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "trans_eqns"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "trans_cond"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "trans_vars"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "G_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "H_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/sad/sad_trans_m.fypp"
+routine = "dH_"
+parent = ""
+category = "dead_code"
+reason = "Part of the static-adiabatic problem, built only by tidal_resp_m (tidal response), eval_love and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
+routine = "tnad_bvp_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
+routine = "wave_t_hom_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
+routine = "wave_t_inhom_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_bvp_m.fypp"
+routine = "wave_t_y_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_diff_m.fypp"
+routine = "tnad_diff_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_diff_m.fypp"
+routine = "build"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "tnad_eqns_t_"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "stencil"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "A"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "xA"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "y_trb"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/tnad/tnad_eqns_m.fypp"
+routine = "F_trb"
+parent = ""
+category = "dead_code"
+reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "contour_map_t_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "trace_paths_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "add_segments_"
+parent = "trace_paths_"
+first = 182
+last = 318
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "add_segment_"
+parent = "trace_paths_"
+first = 322
+last = 425
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "add_dbl_segment_"
+parent = "trace_paths_"
+first = 429
+last = 490
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "interp_point_"
+parent = "trace_paths_"
+first = 494
+last = 578
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "cell_code_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "edge_tag_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "add_path_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "delete_paths_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "check_isect_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
+routine = "dump"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "contour_path_t_point_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "contour_path_t_merge_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "add_point"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "get_point"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "check_tag"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
+routine = "write_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
+routine = "contour_search"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
+routine = "find_isects_"
+parent = ""
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
+routine = "process_isect_"
+parent = "find_isects_"
+first = 190
+last = 219
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
+routine = "omega_init_"
+parent = "find_isects_"
+first = 223
+last = 257
+category = "dead_code"
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
+routine = "minmod_search"
+parent = ""
+category = "dead_code"
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
+routine = "eval_discrim_x_"
+parent = "minmod_search"
+first = 143
+last = 178
+category = "dead_code"
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
+routine = "report_stat_"
+parent = "minmod_search"
+first = 182
+last = 212
+category = "dead_code"
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
+routine = "find_brackets_"
+parent = ""
+category = "dead_code"
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "band_sysmtx_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "set_B_i_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "set_B_o_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "set_E_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "set_row_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "get_row_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "factor_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "scale_rows_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "det_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "soln_vec_hom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "soln_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "resd_vec_hom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "resd_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
+routine = "dump_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/ad/ad_bvp_m.fypp"
+routine = "wave_t_inhom_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/rad/rad_bvp_m.fypp"
+routine = "wave_t_inhom_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/nad/nad_bvp_m.fypp"
+routine = "wave_t_inhom_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/bvp/bvp_m.fypp"
+routine = "soln_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/bvp/bvp_m.fypp"
+routine = "resd_vec_hom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/bvp/bvp_m.fypp"
+routine = "resd_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
+routine = "soln_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
+routine = "resd_vec_hom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
+routine = "resd_vec_inhom_${S}$_"
+parent = ""
+category = "dead_code"
+reason = "Inhomogeneous solve and residual path; called only by the tidal response (tide/tidal_resp_m); the MESA entry point gyre_mesa_m only builds homogeneous mode solutions."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
+routine = "dump_${S}$_"
+parent = ""
+category = "debug"
+reason = "Writes the system matrix to a file for debugging (dump_sysmtx options); no MESA run requests it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/nad/qad_eval_m.fypp"
+routine = "qad_eval_t_"
+parent = ""
+category = "dead_code"
+reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/nad/qad_eval_m.fypp"
+routine = "y_qad"
+parent = ""
+category = "dead_code"
+reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "resp_t_"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "eul_Phi"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "eul_Psi"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Phi_T"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "deul_Phi"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "deul_Psi"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "dPhi_T"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Omega_orb"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "R_a"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "cbar"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Gbar_1"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Gbar_2"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Gbar_3"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Gbar_4"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
+routine = "Gbar_E"
+parent = ""
+category = "dead_code"
+reason = "Tidal response quantities; used only by output/detail_m, output/summary_m, tide/tidal_resp_m and the gyre frontend, none of which gyre_mesa_m calls."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_weights_m.fypp"
+routine = "grid_t_weights_"
+parent = ""
+category = "dead_code"
+reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_weights_m.fypp"
+routine = "uni_weights"
+parent = ""
+category = "dead_code"
+reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_weights_m.fypp"
+routine = "geo_weights"
+parent = ""
+category = "dead_code"
+reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_weights_m.fypp"
+routine = "geom_func_"
+parent = "geo_weights"
+first = 182
+last = 214
+category = "dead_code"
+reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_weights_m.fypp"
+routine = "log_weights"
+parent = ""
+category = "dead_code"
+reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
+routine = "split_therm_"
+parent = ""
+category = "dead_code"
+reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no bundled gyre.in sets them). The Rust port returns Unported in that case."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
+routine = "split_struct_"
+parent = ""
+category = "dead_code"
+reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no bundled gyre.in sets them). The Rust port returns Unported in that case."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/grid_scaffold_m.fypp"
+routine = "grid_from_file_"
+parent = ""
+category = "fortran_io"
+reason = "Reads a grid from a file; selected only by scaffold_src = 'FILE' (default 'MODEL'), which no bundled MESA 26.4.1 gyre.in sets."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/scan_m.fypp"
+routine = "build_scan_file_"
+parent = ""
+category = "debug"
+reason = "Writes the scan frequencies to a file (dump_scan options); no MESA run requests it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/bracket_search_m.fypp"
+routine = "report_stat_"
+parent = "bracket_search"
+first = 203
+last = 232
+category = "debug"
+reason = "Prints search statistics to the GYRE log; no effect on results."
+
+[[na]]
+upstream_path = "gyre/gyre/src/search/prox_search_m.fypp"
+routine = "report_stat_"
+parent = "prox_search_2_"
+first = 318
+last = 348
+category = "debug"
+reason = "Prints search statistics to the GYRE log; no effect on results."
+
+[[na]]
+upstream_path = "gyre/gyre/src/grid/point_m.fypp"
+routine = "op_eq_"
+parent = ""
+category = "language_builtin"
+reason = "Equality operator on point_t (s and x); Rust derives PartialEq on Point."
+
+[[na]]
+upstream_path = "gyre/gyre/src/matrix/blas_lapack_m.fypp"
+routine = "xlamch"
+parent = ""
+category = "fortran_mem"
+reason = "Thin wrapper forwarding a character option to DLAMCH; the Rust LAPACK port uses the IEEE machine constants directly."

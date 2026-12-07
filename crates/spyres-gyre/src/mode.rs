@@ -559,7 +559,7 @@ pub fn rad_wave_hom<'a>(
     let mut y = bp.soln_vec_hom()?;
     let n = bp.n();
     for j in 0..n {
-        let yj = bp.tr.trans_vars_to([y[2 * j], y[2 * j + 1]], j, omega);
+        let yj = bp.tr.trans_vars_to([y[2 * j], y[2 * j + 1]], j, omega)?;
         y[2 * j] = yj[0];
         y[2 * j + 1] = yj[1];
     }

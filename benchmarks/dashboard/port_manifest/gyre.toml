@@ -1569,15 +1569,16 @@ upstream_lines = 569
 upstream_sha256 = "2e997cd83a4b85c16575cf4439d973bc9977b8cae1122d3bd0a5d2fa8e10a1bc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_i", "build_jcd_o_", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_r_i_", "rad_bound_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadBound supports REGULAR/ZERO_R inner and VACUUM/JCD outer boundaries (with vacuum fallback when ml.is_vacuum(pt_o)); non-vacuum DZIEM/UNNO/ISOTHERMAL (build_dziem_o_, build_decomp_o_) and time_factor='EXP' are unported."
+notes = "RadBound supports REGULAR/ZERO_R inner, VACUUM/DZIEM/ISOTHERMAL/UNNO/JCD outer boundaries and OSC/EXP time_factor. The outer builders are branches of RadBound::build_o. Only the VACUUM and JCD paths have MESA reference vectors."
 [files.routine_map]
-"build_i" = "crates/spyres-gyre/src/rad.rs::build_i"
-"build_jcd_o_" = "crates/spyres-gyre/src/rad.rs::build_o"
-"build_o" = "crates/spyres-gyre/src/rad.rs::build_o"
-"build_regular_i_" = "crates/spyres-gyre/src/rad.rs::build_i"
-"build_vacuum_o_" = "crates/spyres-gyre/src/rad.rs::build_o"
-"build_zero_r_i_" = "crates/spyres-gyre/src/rad.rs::build_i"
+"build_decomp_o_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_o"
+"build_dziem_o_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_o"
+"build_i" = "crates/spyres-gyre/src/rad.rs::RadBound::build_i"
+"build_jcd_o_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_o"
+"build_o" = "crates/spyres-gyre/src/rad.rs::RadBound::build_o"
+"build_regular_i_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_i"
+"build_vacuum_o_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_o"
+"build_zero_r_i_" = "crates/spyres-gyre/src/rad.rs::RadBound::build_i"
 "rad_bound_t_" = "crates/spyres-gyre/src/rad.rs::RadBound::new"
 "stencil_" = "crates/spyres-gyre/src/rad.rs::RadBound::new"
 
@@ -1615,8 +1616,7 @@ upstream_lines = 225
 upstream_sha256 = "a55a4be0812c77ba673da4bf1124f6177f66b83c4c5f7cf6143ed32b627f7a9c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["A", "rad_eqns_t_", "stencil", "xA"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2x2 radial adiabatic equations (RadEqns) with time_factor='OSC'; EXP returns Unported. Pass 2 demoted stencil to partial (delegates to partial EvolModel methods and returns Result)."
+notes = "RadEqns supports OSC and EXP time_factor and applies trans_eqns. Only OSC has MESA reference vectors."
 [files.routine_map]
 "A" = "crates/spyres-gyre/src/rad.rs::RadEqns::a"
 "rad_eqns_t_" = "crates/spyres-gyre/src/rad.rs::RadEqns::new"
@@ -1644,20 +1644,22 @@ upstream_lines = 614
 upstream_sha256 = "58da7b4588b1f8fe74f405842c7e440a70cfd8cc9328d8ccff1330436ab27e32"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["G_", "H_", "dH_", "rad_trans_t_", "stencil", "trans_cond", "trans_eqns", "trans_vars"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: partial stencil; G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch JCD_SET only (LAGP_SET unported); trans_eqns and trans_cond implement from=.TRUE. only; trans_vars implements from=.FALSE. only; DZIEM/MIX/LAGP variable sets remain unported."
+notes = "RadTrans implements all variables sets (GYRE, DZIEM, JCD, MIX, LAGP); G_, H_ and dH_ dispatch on the set. Only the GYRE and JCD sets have MESA reference vectors."
 [files.routine_map]
-"G_" = "crates/spyres-gyre/src/rad.rs::g"
-"G_jcd_" = "crates/spyres-gyre/src/rad.rs::g"
-"H_" = "crates/spyres-gyre/src/rad.rs::h"
-"H_jcd_" = "crates/spyres-gyre/src/rad.rs::h"
-"dH_" = "crates/spyres-gyre/src/rad.rs::dh"
-"dH_jcd_" = "crates/spyres-gyre/src/rad.rs::dh"
+"G_" = "crates/spyres-gyre/src/rad.rs::RadTrans::g"
+"G_jcd_" = "crates/spyres-gyre/src/rad.rs::RadTrans::g"
+"G_lagp_" = "crates/spyres-gyre/src/rad.rs::RadTrans::g"
+"H_" = "crates/spyres-gyre/src/rad.rs::RadTrans::h"
+"H_jcd_" = "crates/spyres-gyre/src/rad.rs::RadTrans::h"
+"H_lagp_" = "crates/spyres-gyre/src/rad.rs::RadTrans::h"
+"dH_" = "crates/spyres-gyre/src/rad.rs::RadTrans::dh"
+"dH_jcd_" = "crates/spyres-gyre/src/rad.rs::RadTrans::dh"
+"dH_lagp_" = "crates/spyres-gyre/src/rad.rs::RadTrans::dh"
 "rad_trans_t_" = "crates/spyres-gyre/src/rad.rs::RadTrans::new"
 "stencil" = "crates/spyres-gyre/src/rad.rs::RadTrans::stencil"
-"trans_cond" = "crates/spyres-gyre/src/rad.rs::trans_cond+trans_cond_2x2"
-"trans_eqns" = "crates/spyres-gyre/src/rad.rs::trans_eqns"
-"trans_vars" = "crates/spyres-gyre/src/rad.rs::trans_vars_to"
+"trans_cond" = "crates/spyres-gyre/src/rad.rs::RadTrans::trans_cond_dir"
+"trans_eqns" = "crates/spyres-gyre/src/rad.rs::RadTrans::trans_eqns"
+"trans_vars" = "crates/spyres-gyre/src/rad.rs::RadTrans::trans_vars"
 
 [[files]]
 upstream_path = "gyre/gyre/src/rot/null_rot_m.fypp"
