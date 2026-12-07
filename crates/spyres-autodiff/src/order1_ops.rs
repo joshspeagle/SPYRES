@@ -212,3 +212,5 @@ impl<const N: usize> Div<DualOrder1<N>> for f64 {
         }
     }
 }
+
+crate::overloads_gen::impl_overloads!([const N: usize] DualOrder1<N>);

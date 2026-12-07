@@ -23,6 +23,7 @@
 
 pub mod kernels;
 pub mod kernels3;
+mod overloads_gen;
 pub mod order1;
 mod order1_ops;
 pub mod order2;
@@ -36,7 +37,11 @@ mod support;
 pub use order1::DualOrder1;
 pub use order2::AutoDiffReal2VarOrder2;
 pub use order3::AutoDiffReal2VarOrder3;
-pub use support::{f_add_mesa, f_max_mesa, f_min_mesa, heaviside};
+pub use support::{
+    f_add_mesa, f_max_mesa, f_min_mesa, heaviside, int_int_pow, int_real_pow,
+    log_int, max_int_real, max_real_int, min_int_real, min_real_int,
+    ZeroToNegativePower,
+};
 
 /// Number of independent stellar structure variables in
 /// [`AutoDiffRealStarOrder1`].

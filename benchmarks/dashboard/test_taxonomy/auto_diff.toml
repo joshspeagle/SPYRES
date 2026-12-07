@@ -95,6 +95,12 @@ module = "auto_diff"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-autodiff/tests/autodiff/overloads.rs"
+language = "rust"
+module = "auto_diff"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-autodiff/tests/autodiff/minmax_oracle.rs"
 language = "rust"
 module = "auto_diff"
