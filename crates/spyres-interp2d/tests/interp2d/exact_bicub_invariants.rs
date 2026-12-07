@@ -518,7 +518,9 @@ fn out_of_range_returns_ier_and_nan_query_hits_the_unset_hint() {
         Ok(1)
     );
     assert_eq!(
-        interp_evbicub_db(9.0, 0.5, &x, 4, &x, 4, 2, 2, &f1, 4, &ict, &mut fval),
+        interp_evbicub_db(
+            9.0, 0.5, &x, 4, &x, 4, 2, 2, &f1, 4, &ict, &mut fval
+        ),
         Ok(1)
     );
     assert!(evbicub_db(
@@ -549,7 +551,8 @@ fn inhomogeneous_second_derivative_bc_is_met_at_every_x() {
     let mut f1 = vec![0.0_f64; 4 * nx * ny];
     for iy in 0..ny {
         for ix in 0..nx {
-            f1[4 * (ix + nx * iy)] = (x[ix] * y[iy]).sin() + 0.1 * x[ix];
+            f1[4 * (ix + nx * iy)] =
+                spyres_math::sin(x[ix] * y[iy]) + 0.1 * x[ix];
         }
     }
     let bymin: Vec<f64> = (0..nx).map(|i| 0.4 + 0.1 * i as f64).collect();
@@ -561,7 +564,7 @@ fn inhomogeneous_second_derivative_bc_is_met_at_every_x() {
     );
     assert_eq!(ierr, 0);
     for ix in 0..nx {
-        let lo = f1[4 * (ix + nx * 0) + 2];
+        let lo = f1[4 * ix + 2];
         let hi = f1[4 * (ix + nx * (ny - 1)) + 2];
         assert!((lo - bymin[ix]).abs() < 1.0e-12, "ix={ix} lo={lo}");
         assert!((hi - bymax[ix]).abs() < 1.0e-12, "ix={ix} hi={hi}");
