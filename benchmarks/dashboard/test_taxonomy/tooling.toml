@@ -119,6 +119,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_replay_probe_gen.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_dashboard.py"
 language = "python"
 module = "tooling"
