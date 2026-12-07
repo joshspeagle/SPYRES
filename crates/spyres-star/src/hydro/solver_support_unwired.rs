@@ -3,7 +3,7 @@
 //! - `ionization_potentials.f90:37-594`: `set_ionization_potentials`
 //! - `atm_support.f90:111-147, 891-998`: `get_atm_PT_legacy_grey_and_kap`, `get_legacy`
 //! - `hydro_eqns.f90:667-719`: `do1_dj_rot_dt_eqn`
-//! - `eos_support.f90:231-268`: `solve_eos_given_DS`
+//! - `star/private/eos_support.f90:231-268`: `solve_eos_given_DS`
 //! - `net.f90:790-811`: `save_rates`
 
 use spyres_atm::{
