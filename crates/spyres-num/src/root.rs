@@ -139,6 +139,88 @@ where
     )
 }
 
+/// `do_safe_root` (`num/private/mod_root.f90:258-275`):
+/// `eval_brent_safe_zero(x1_in, x3_in, 1d-14, epsx, epsy, f, y1_in, y3_in)`.
+/// `x_guess` and `imax` are unused upstream.
+///
+/// # Errors
+///
+/// Errors of [`eval_brent_safe_zero`] and `func`.
+#[allow(clippy::too_many_arguments)]
+pub fn do_safe_root<F>(
+    func: F,
+    _x_guess: f64,
+    x1_in: f64,
+    x3_in: f64,
+    y1_in: f64,
+    y3_in: f64,
+    _imax: usize,
+    epsx: f64,
+    epsy: f64,
+) -> Result<(f64, f64), NumError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), NumError>,
+{
+    let mut func = func;
+    eval_brent_safe_zero(
+        x1_in,
+        x3_in,
+        1.0e-14,
+        epsx,
+        epsy,
+        |x| Ok(func(x)?.0),
+        y1_in,
+        y3_in,
+    )
+}
+
+/// `safe_root` (`num/public/num_safe_root.dek:75-95`): `do_safe_root` with
+/// `x_guess = arg_not_provided`.
+///
+/// # Errors
+///
+/// Errors of [`do_safe_root`].
+#[allow(clippy::too_many_arguments)]
+pub fn safe_root<F>(
+    func: F,
+    x1: f64,
+    x3: f64,
+    y1: f64,
+    y3: f64,
+    imax: usize,
+    epsx: f64,
+    epsy: f64,
+) -> Result<(f64, f64), NumError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), NumError>,
+{
+    // arg_not_provided = -9d99 (const_def)
+    do_safe_root(func, -9.0e99, x1, x3, y1, y3, imax, epsx, epsy)
+}
+
+/// `safe_root_with_initial_guess` (`num/public/num_safe_root.dek:98-118`).
+///
+/// # Errors
+///
+/// Errors of [`do_safe_root`].
+#[allow(clippy::too_many_arguments)]
+pub fn safe_root_with_initial_guess<F>(
+    func: F,
+    x_guess: f64,
+    x1: f64,
+    x3: f64,
+    y1: f64,
+    y3: f64,
+    imax: usize,
+    epsx: f64,
+    epsy: f64,
+) -> Result<(f64, f64), NumError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), NumError>,
+{
+    do_safe_root(func, x_guess, x1, x3, y1, y3, imax, epsx, epsy)
+}
+
 /// `do_safe_root_with_guess` (`num/private/mod_root.f90:47-164`): up to
 /// `newt_imax` Newton steps from `x_guess`, then Brent on a bracket.
 ///
