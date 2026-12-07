@@ -363,8 +363,8 @@ fn signew_summary_file_modes_match_mesa_libadipls_bit_for_bit() {
         .filter(|(t, _)| t == "SOUT")
         .map(|(_, v)| v)
         .collect();
-    assert_eq!(calls.len(), 23);
-    assert_eq!(outs.len(), 23);
+    assert_eq!(calls.len(), 28);
+    assert_eq!(outs.len(), 28);
     let mut st = SignewState::default();
     let mut iordtr = -99_i64;
     for (k, (c, o)) in calls.iter().zip(outs.iter()).enumerate() {

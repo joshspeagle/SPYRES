@@ -763,18 +763,24 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
 
     // `signew` exact arithmetic and window bounds + `setlog`
     let mut cry = 0_i32;
+    let mut saved = None;
     assert!(
-        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 4.5_f64).abs()
+        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 4.5_f64)
+            .abs()
             < 1.0e-14_f64
     );
     assert_eq!(cry, 1);
+    assert_eq!(saved.map(f64::to_bits), Some(4.5_f64.to_bits()));
     assert!(
-        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
+        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 6.25_f64)
+            .abs()
             < 1.0e-14_f64
     );
     // Outside the window `signew` leaves its value unset (icry = -1,
     // signew.n.d.f:128-135): explicit error (#1465).
-    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry)
+    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry, &mut saved)
         .expect_err("signew outside the window has no defined value");
     assert!(matches!(
         err,
@@ -784,6 +790,12 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         }
     ));
     assert_eq!(cry, -1);
+    // `sign` is saved before the window test (signew.n.d.f:97-134).
+    assert_eq!(saved.map(f64::to_bits), Some(10.3_f64.to_bits()));
+    let mut kept = Some(1.0_f64);
+    signew(9, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut kept)
+        .expect_err("nsig out of range");
+    assert_eq!(kept, Some(1.0_f64), "out-of-range nsig leaves sign alone");
 
     let mut slog: Vec<AdiStatusLogEntry> = Vec::new();
     setlog(
@@ -923,6 +935,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             &mut ctx,
             &mut obs,
             &mut noop_out,
+            &mut None,
         )
         .expect_err("sigscn bad nsig must fail loudly (#147)");
         assert!(matches!(

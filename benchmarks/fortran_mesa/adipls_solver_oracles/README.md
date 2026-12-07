@@ -8,7 +8,7 @@ Reference outputs for `setbcs`, `signew`, `order`, `mchcff`/`mchcf1` (36 cases i
 - `Makefile`: Links pristine `$(MESA_DIR)/lib/libadipls.a`; writes nothing under `MESA_DIR`.
 - `mesa_26_4_1_adipls_solver.hex`: Inputs and outputs. The `common/csexpc/` values are zeroed before each case, because upstream leaves the ones a branch does not set holding values from earlier calls.
 
-`setbcs` has 67 cases, the last radial with `ibotbc = 3`. `signew` has 23 calls: summary-file modes (`itrsig` 2 to 5, `iselct` 1 and -1, mode-number, degree and window failures) and `itrsig = 1` stepping in sigma (`nsig` 1, 2, 3, an out-of-range `nsig`, negative `sigp`, a sigma outside the window, and `itrsig = 8`). `stevft` has 30 cases, including `nev1 = nfit` with no evanescent point, `nfit` reset for `irsevn >= 2`, `nev1` close to the surface (`nev1 >= nn - 30`) and `iasn = 3`.
+`setbcs` has 67 cases, the last radial with `ibotbc = 3`. `signew` has 28 calls: summary-file modes (`itrsig` 2 to 5, `iselct` 1 and -1, mode-number, degree and window failures) and `itrsig = 1` stepping in sigma (`nsig` 1, 2, 3, an out-of-range `nsig`, negative `sigp`, a sigma outside the window, and `itrsig = 8`), then calls 24 to 28, which test the `save`d `sign`: summary-file mode 3 (call 24), an `itrsig = 1` step to sigma 1.5 (call 25), mode 3 again (call 26, which returns 1.5 instead of the dataset's value because `n = ninit`), an `itrsig = 1` step to 104, outside the window (call 27, `icry = -1`, `sign` saved before the test), and mode 3 once more (call 28, `icry = -1` from the saved 104). `stevft` has 30 cases, including `nev1 = nfit` with no evanescent point, `nfit` reset for `irsevn >= 2`, `nev1` close to the surface (`nev1 >= nn - 30`) and `iasn = 3`.
 
 ## Recipe
 
