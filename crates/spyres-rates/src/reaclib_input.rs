@@ -82,14 +82,14 @@ pub enum ReaclibInputError {
         what: &'static str,
     },
     /// The file ends inside a record. Upstream's `read(..., err=100)` does not
-    /// branch on end of file, so it goes on with unset variables (deferred
-    /// issue pending).
+    /// branch on end of file, so it goes on with unset variables
+    /// (`reaclib_input.f90:125-130`; deferred issue #1446).
     TruncatedRecord {
         /// 1-based record number.
         record: usize,
     },
     /// A chapter outside `1..=11` indexes `Nin`/`Nout` out of bounds
-    /// (`reaclib_input.f90:290-291`; deferred issue pending).
+    /// (`reaclib_input.f90:312-313`, `:489-490`; deferred issue #1445).
     BadChapter {
         /// 1-based record number.
         record: usize,
@@ -97,13 +97,14 @@ pub enum ReaclibInputError {
         chapter: i32,
     },
     /// More than `max_weaklib_rates` weaklib reactions: upstream writes past
-    /// the end of `r% weaklib_ids` (`reaclib_input.f90:266`; deferred issue
-    /// pending).
+    /// the end of `r% weaklib_ids` (`reaclib_input.f90:278-279`; deferred issue
+    /// #1447).
     TooManyWeaklibRates,
     /// `problem in reaclib_input: failed to find` (`:339-343`).
     WeaklibIdNotFound(usize),
     /// A nuclide id outside the catalog, or one the set lookup did not find
-    /// where upstream uses it (`pspecies(1:2,count)` of a weaklib rate).
+    /// where upstream uses it (`pspecies(1:2,count)` of a weaklib rate,
+    /// `reaclib_input.f90:282-290`; deferred issue #1448).
     UnknownNuclide(i32),
     /// The handle builder failed.
     Handle(String),

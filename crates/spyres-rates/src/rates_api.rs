@@ -294,6 +294,7 @@ pub fn rates_two_to_two_coeffs_for_reverse_factor(
     let g_a = 2.0 * spin[0] + 1.0;
     let g_b = 2.0 * spin[1] + 1.0;
     let g_c = 2.0 * spin[2] + 1.0;
+    // Upstream uses `+ 0.5d0` for g_D (rates_lib.f90:402); deferred bug #1439.
     let g_d = 2.0 * spin[3] + 0.5;
     let a1 = ((g_a * g_b) / (g_c * g_d)) * ((w[0] * w[1]) / (w[2] * w[3]));
     let a = a1 * a1.sqrt();
@@ -408,7 +409,7 @@ pub struct NetworkInformation {
 ///
 /// Upstream indexes `bookmarks(2,current_chapter)` after the loop even for
 /// `nreactions = 0` (`current_chapter = 0`, `reaclib_support.f90:51`); that
-/// is outside the array and has no defined value.
+/// is outside the array and has no defined value (deferred issue #1440).
 ///
 /// # Errors
 /// [`RatesError::InvalidTableData`] for an empty list, or a chapter outside

@@ -35,7 +35,7 @@ pub enum WeaklibSetupError {
     Bicubic(Interp2dError),
     /// A table with fewer than two points on an axis: `find_location`
     /// reads `T9s(0)` or `lYeRhos(0)` (`weaklib_tables.f90:276-290`),
-    /// outside the array (deferred issue pending).
+    /// outside the array (deferred issue #1442).
     TooFewPoints,
 }
 
@@ -95,7 +95,7 @@ impl WeaklibRateTable {
 ///
 /// Upstream assigns `ierr` in every pass of the `do ii` loop, so an error of
 /// an earlier pass is lost when a later one succeeds (`:73-79`); the result
-/// here is the last pass's, as upstream.
+/// here is the last pass's, as upstream (deferred issue #1441).
 ///
 /// # Errors
 /// The error of the last pass (`create_pm_T9_interpolant` or

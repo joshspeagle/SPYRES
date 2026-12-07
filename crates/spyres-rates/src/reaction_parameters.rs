@@ -69,7 +69,8 @@ pub enum ReactionParametersError {
     },
     /// A field slice `line(i:j)` runs past the 256-character buffer; upstream
     /// then reads past the end of `line`. The line never reaches that column
-    /// in `reactions.list` (deferred issue pending).
+    /// in `reactions.list` (`rates_initialize.f90:1021-1050`; deferred issue
+    /// #1443).
     FieldOutOfBounds {
         /// First column (1-based).
         i: usize,
@@ -78,7 +79,8 @@ pub enum ReactionParametersError {
     },
     /// A list-directed integer read that upstream leaves unset: the field
     /// starts with `,` or `/` (null value), so `read_int` returns whatever
-    /// the function result held (deferred issue pending).
+    /// the function result held (`rates_initialize.f90:1044-1050`; deferred
+    /// issue #1443).
     UnsetIntegerRead {
         /// The text of the field.
         field: String,
