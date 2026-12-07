@@ -134,6 +134,7 @@ pub use rhs::{
 pub use solve::{
     mchcf1, mchcff, mchsol, order, rsnfit, setlog, shtint, sigint, sigitc,
     sigitr, signew, signw_pg, sigscn, sigsol, stevft, takata, OrderState,
+    SigsolState,
 };
 pub use tap::{
     AdiStatusLogEntry, AdiplsTapEvent, AdiplsTapObserver, NoopSigoutHandler,

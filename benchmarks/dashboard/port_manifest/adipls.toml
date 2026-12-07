@@ -788,7 +788,7 @@ upstream_sha256 = "c62244419805395caff144f1d51bc6092a911d68dec4df8b10933ae6c1691
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigint"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for `mdintg = 5` (`sigint.n.d.f:1-93`); `mdintg == 3` (`nrkint`) returns `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet."
 [files.routine_map]
 "sigint" = "crates/spyres-adipls/src/solve.rs::sigint"
 
@@ -860,7 +860,7 @@ upstream_sha256 = "a3710a9f204210e2d5dbe5e7ec6f583db0b3eee413b7e69671c12531e6278
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`); `iriche == 1` (`testri`) and nonradial Cowling `icow >= 1` return `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet."
 [files.routine_map]
 "sigsol" = "crates/spyres-adipls/src/solve.rs::sigsol"
 
