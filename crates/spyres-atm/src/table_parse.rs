@@ -12,6 +12,7 @@ use crate::types::{
     ATM_TABLE_WD_TAU_25, TABLE_ATM_VERSION,
 };
 use crate::utils::create_e2_interpolant;
+use spyres_autodiff::f_min_mesa;
 use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
 use spyres_math::str_to_double;
 use std::fs;
@@ -690,7 +691,9 @@ pub fn load_atm_table(
                 ),
             });
         }
-        let bound_t = summary.teff_bound[i].min(teff_tmp[idx_1based - 1]);
+        // Upstream `atm/private/table_atm.f90:636` (`table_atm.o:0x3864`: `minsd src, dst`
+        // keeps `teff_tmp` as `src` on NaN/-0.0 equality).
+        let bound_t = f_min_mesa(summary.teff_bound[i], teff_tmp[idx_1based - 1]);
         summary.teff_bound[i] = bound_t;
         info.teff_bound[i] = bound_t;
     }
