@@ -49,7 +49,8 @@ def trial(out: str) -> None:
 
     Four records of 50 float64 in gfortran's unformatted sequential layout
     (4-byte record markers). `rdfrqr` (itrsig = 2) reads degree `cs(18)`,
-    order `cs(19)` and sigma**2 `cs(20)`; `cs(2) > 1` marks a mode record
+    order `cs(19)` and sigma**2 `cs(21)`, falling back to `cs(20)` because
+    `cs(21) = 0` (`rdfrqr.d.f:156-157`); `cs(2) > 1` marks a mode record
     and `cs(25)` is the time scale it divides by. Order k carries
     sigma**2 = 556 + 5 k, so the first trial value is 561.
     """

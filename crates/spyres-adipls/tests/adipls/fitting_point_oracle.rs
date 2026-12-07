@@ -73,12 +73,22 @@ fn model() -> ([f64; 8], Vec<f64>, AmdlAa) {
     (data, x, aa)
 }
 
-/// Controls of the single call in `calls.list` (the 24 fields after the
-/// model, redistribution and id columns that `adipls_oracle_driver` reads).
-#[allow(clippy::cast_possible_truncation)]
+/// Controls of the single call in `calls.list`.
 fn controls(base: &AdiplsControlState) -> AdiplsControlState {
-    let text = read("calls.list");
-    let f: Vec<&str> = text.trim_end().split('\t').collect();
+    controls_at(base, "calls.list", 0)
+}
+
+/// Controls of line `idx` of a call list (the 24 fields after the model,
+/// redistribution and id columns that `adipls_oracle_driver` reads).
+#[allow(clippy::cast_possible_truncation)]
+fn controls_at(
+    base: &AdiplsControlState,
+    file: &str,
+    idx: usize,
+) -> AdiplsControlState {
+    let text = read(file);
+    let line = text.lines().nth(idx).expect("call list line");
+    let f: Vec<&str> = line.split('\t').collect();
     assert_eq!(f.len(), 28);
     let r = |i: usize| f64::from_bits(hex(f[4 + i]));
     let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer control") };
@@ -118,6 +128,10 @@ struct OracleMode {
 
 struct Oracle {
     ierr: i32,
+    /// `CALL` row: control mismatches the driver counts (it sets only some
+    /// controls, so rows A to E report 5) and the model size.
+    nmis: i32,
+    nn: usize,
     modes: Vec<OracleMode>,
     cfit: [u64; 5],
 }
@@ -131,6 +145,8 @@ fn oracle(row: &str) -> Oracle {
 fn empty_oracle() -> Oracle {
     Oracle {
         ierr: i32::MIN,
+        nmis: i32::MIN,
+        nn: 0,
         modes: Vec::new(),
         cfit: [0; 5],
     }
@@ -146,10 +162,19 @@ fn oracle_calls(file: &str) -> Vec<Oracle> {
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
         match f[0] {
-            "CALL" => o.ierr = f[2].parse().unwrap(),
+            "CALL" => {
+                assert_eq!(f.len(), 5, "CALL row");
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert!(o.ierr == i32::MIN, "two CALL rows for one call");
+                o.ierr = f[2].parse().unwrap();
+                o.nmis = f[3].parse().unwrap();
+                o.nn = f[4].parse().unwrap();
+            }
             "MODE" => {
                 assert!(pending.is_none(), "MODE without CSUM");
                 assert_eq!(f.len(), 8);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 pending = Some(OracleMode {
                     el: f[3].parse().unwrap(),
                     order: f[4].parse().unwrap(),
@@ -162,6 +187,8 @@ fn oracle_calls(file: &str) -> Vec<Oracle> {
             }
             "OBS" => {
                 assert_eq!(f.len(), 13);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 let m = pending.as_mut().expect("OBS after MODE");
                 for (slot, s) in m.obs.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -169,6 +196,8 @@ fn oracle_calls(file: &str) -> Vec<Oracle> {
             }
             "CSUM" => {
                 assert_eq!(f.len(), 53);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 let mut m = pending.take().expect("CSUM after MODE");
                 for (slot, s) in m.csum.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -176,19 +205,21 @@ fn oracle_calls(file: &str) -> Vec<Oracle> {
                 o.modes.push(m);
             }
             "CFIT" => {
+                assert_eq!(f.len(), 7, "CFIT row");
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
                 for (slot, s) in o.cfit.iter_mut().zip(&f[2..]) {
                     *slot = hex(s);
                 }
                 assert!(pending.is_none(), "MODE without CSUM");
-                assert!(o.ierr != i32::MIN, "CALL before CFIT");
+                assert!(o.ierr != i32::MIN, "CFIT without a CALL row");
                 calls.push(std::mem::replace(&mut o, empty_oracle()));
             }
             other => panic!("unexpected record {other} in {file}"),
         }
     }
     assert!(
-        pending.is_none() && o.modes.is_empty(),
-        "records after CFIT"
+        pending.is_none() && o.modes.is_empty() && o.ierr == i32::MIN,
+        "records after the last CFIT"
     );
     assert!(!calls.is_empty(), "CALL and CFIT rows");
     calls
@@ -201,6 +232,7 @@ fn check(row: &str, nfit_expected: usize) {
     let input = parse_adipls_pruned_in(&read(&format!("pruned_{row}.in")))
         .expect("parse pruned input");
     let base = AdiplsControlState::from_input(&input);
+    assert_eq!(o.nn, x.len(), "row {row}: CALL row nn");
     let ctl = controls(&base);
     let mut rec = TapRecorder::new();
     let result = AdiplsSolver::new(input)
@@ -298,8 +330,8 @@ fn fitting_point_without_truncation_is_not_rescaled() {
 
 /// The 4-record trial grand summary (`trial.gsm`, gfortran unformatted
 /// sequential: a 4-byte length before and after each record).
-fn trial_stream() -> FrqStream {
-    let raw = fs::read(dir().join("trial.gsm")).expect("read trial.gsm");
+fn trial_stream(path: &str) -> FrqStream {
+    let raw = fs::read(dir().join(path)).expect("read trial dataset");
     let mut stream = FrqStream::default();
     let mut at = 0_usize;
     let marker = |at: usize| -> usize {
@@ -334,28 +366,31 @@ fn trial_scan_trial_calls_return_the_modes_of_the_mesa_process() {
     let (data, x, aa) = model();
     let input = parse_adipls_pruned_in(&read("pruned_T.in")).unwrap();
     let ids = i64::from(input.osc.itrds);
+    let trial_path = input
+        .files
+        .iter()
+        .find(|f| f.unit == input.osc.itrds)
+        .expect("unit itrds in the file list")
+        .path
+        .clone();
     let base = AdiplsControlState::from_input(&input);
     let want = oracle_calls("oracle_T.tsv");
     assert_eq!(want.len(), 3);
-    let solver =
-        AdiplsSolver::new(input).with_trial_stream(ids, trial_stream());
-    for (k, (itrsig, iscan)) in
-        [(2, 1), (1, 61), (2, 1)].into_iter().enumerate()
-    {
-        let mut c = base;
-        set_adipls_controls(
-            &mut c, 0, 1, 0.0, 1.0, itrsig, iscan, 540.0, 700.0, 1.995e12, 2,
-            0, 0, 0, 0,
-        );
+    let solver = AdiplsSolver::new(input)
+        .with_trial_stream(ids, trial_stream(&trial_path));
+    for (k, expect) in want.iter().enumerate() {
+        let c = controls_at(&base, "calls_trial.list", k);
         let mut rec = TapRecorder::new();
         let res = solver
             .run_call_with_observer(&c, &x, &aa, data, &mut rec)
             .unwrap_or_else(|err| panic!("call {}: {err}", k + 1));
         let row = format!("T{}", k + 1);
-        assert_eq!(res.ierr_param, want[k].ierr, "{row}: ierr_param");
-        assert_modes(&res, &want[k], &row);
+        assert_eq!(res.ierr_param, expect.ierr, "{row}: ierr_param");
+        assert_eq!(expect.nmis, 0, "{row}: control mismatches");
+        assert_eq!(expect.nn, x.len(), "{row}: nn");
+        assert_modes(&res, expect, &row);
         for (i, w) in res.csummm.as_bits()[9..14].iter().enumerate() {
-            assert_eq!(*w, want[k].cfit[i], "{row}: csummm({})", 10 + i);
+            assert_eq!(*w, expect.cfit[i], "{row}: csummm({})", 10 + i);
         }
     }
 }
