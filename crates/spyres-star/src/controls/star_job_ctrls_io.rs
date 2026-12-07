@@ -358,7 +358,7 @@ pub struct StarJobUnwiredState {
     pub show_timestep_limit_counts_when_terminate: bool,
     /// MESA `&star_job` field `save_star_job_namelist` (`star_job_controls.inc:51`).
     pub save_star_job_namelist: bool,
-    /// MESA `&star_job` field `star_job_namelist_name` (`star_job_controls.inc:541`).
+    /// MESA `&star_job` field `star_job_namelist_name` (`star_data/private/star_job_controls.inc:52`).
     pub star_job_namelist_name: String,
     /// MESA `&star_job` field `echo_at_start` (`star_job_controls.inc:54`).
     pub echo_at_start: String,
