@@ -114,7 +114,9 @@ fn get_cell_energies(
     };
     let ie = model.energy[k0] * dm;
     let etrb = if model.controls.rsp2_flag {
-        model.aux.rsp.et_rsp.get(k0).copied().unwrap_or(0.0) * dm
+        // `Etrb = pow2(s% w(k))*dm` (`star/private/adjust_mesh_split_merge.f90:763`);
+        // `aux.rsp.et_rsp` stores `pow2(w)`.
+        model.aux.rsp.et_rsp[k0] * dm
     } else {
         0.0
     };
@@ -590,7 +592,10 @@ fn do_merge(
 
     model.energy[i0] = (ie_i + ie_ip) / dm;
     if model.controls.rsp2_flag {
-        let et = (etrb_i + etrb_ip) / dm;
+        // `s% w(i) = sqrt(cell_etrb/dm)` (`star/private/adjust_mesh_split_merge.f90:618`).
+        let cell_etrb = etrb_i + etrb_ip;
+        let wk = (cell_etrb / dm).sqrt();
+        let et = wk * wk;
         model.aux.rsp.et_rsp[i0] = et;
         model.aux.etrb[i0] = et;
     }
@@ -681,7 +686,8 @@ fn do_split(
     let nz_old = model.nz;
     if nz_old < 3 {
         return Err(StarError::InvalidInput(String::from(
-            "remesh_split_merge::do_split requires at least 3 zones",
+            "remesh_split_merge::do_split requires at least 3 zones \
+             (star/private/adjust_mesh_split_merge.f90:926-930; #169, #1416)",
         )));
     }
     model.aux.need_to_setvars = true;
@@ -740,6 +746,11 @@ fn do_split(
         (0.0, 0.0)
     };
     let energy = model.energy[i0];
+    let etrb = if model.controls.rsp2_flag {
+        model.aux.rsp.et_rsp[i0]
+    } else {
+        0.0
+    };
 
     let (ir0, ic0, il0) = if i1 > 1 && i1 < nz_old {
         (i0 - 1, i0, i0 + 1)
@@ -782,6 +793,18 @@ fn do_split(
             model.aux.alpha_rti[il0],
             model.aux.alpha_rti[ic0],
             model.aux.alpha_rti[ir0],
+            d_left,
+            d_cntr,
+            d_rght,
+        )
+    } else {
+        0.0
+    };
+    let grad_etrb = if model.controls.rsp2_flag {
+        get1_grad(
+            model.aux.rsp.et_rsp[il0],
+            model.aux.rsp.et_rsp[ic0],
+            model.aux.rsp.et_rsp[ir0],
             d_left,
             d_cntr,
             d_rght,
@@ -864,6 +887,9 @@ fn do_split(
             &mut model.aux.i_rot,
             &mut model.aux.fp_rot,
             &mut model.aux.ft_rot,
+            &mut model.aux.rsp.et_rsp,
+            &mut model.aux.etrb,
+            &mut model.aux.rsp.hp_face,
             // `star/private/adjust_mesh_split_merge.f90:1037` shifts `alpha_mlt`.
             &mut model.aux.mixing.alpha_mlt,
         ] {
@@ -914,6 +940,25 @@ fn do_split(
     }
     model.energy[i0] = energy_r;
     model.energy[ip0] = energy_l;
+
+    if model.controls.rsp2_flag {
+        let mut etrb_r = etrb + (grad_etrb * dr) / 4.0;
+        let mut etrb_l = (dm_parent * etrb - dm_r * etrb_r) / dm_l;
+        if etrb_r < 0.0 || etrb_l < 0.0 {
+            etrb_r = etrb;
+            etrb_l = etrb;
+        }
+        // `s% w(i) = sqrt(max(0d0, etrb_R))`, `s% w(ip) = sqrt(max(0d0, etrb_L))`
+        // (`star/private/adjust_mesh_split_merge.f90:1144-1145`;
+        // `adjust_mesh_split_merge.o:0x4a3d,0x4a41` emits
+        // `maxsd %xmm3(=0.0), %xmm0(=etrb_R)` and `%xmm1(=etrb_L)`).
+        let wr = spyres_autodiff::f_max_mesa(etrb_r, 0.0).sqrt();
+        let wl = spyres_autodiff::f_max_mesa(etrb_l, 0.0).sqrt();
+        model.aux.rsp.et_rsp[i0] = wr * wr;
+        model.aux.rsp.et_rsp[ip0] = wl * wl;
+        model.aux.etrb[i0] = model.aux.rsp.et_rsp[i0];
+        model.aux.etrb[ip0] = model.aux.rsp.et_rsp[ip0];
+    }
 
     if model.controls.u_flag {
         let mut v2_r = v2 + (grad_v2 * dr) / 4.0;
@@ -1089,8 +1134,15 @@ pub fn preview_split_merge_amr(
             "remesh_split_merge does not support RSP2_flag",
         )));
     }
-    if !model.controls.okay_to_remesh || model.nz < 3 {
+    if !model.controls.okay_to_remesh {
         return Ok((0, 0));
+    }
+    if model.nz < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "preview_split_merge_amr requires at least 2 zones, got nz={} \
+             (star/private/adjust_mesh_split_merge.f90:448; #169, #1416)",
+            model.nz
+        )));
     }
     let mw = &model.controls.mix_wind;
     let k_c = model.nz - 1;
@@ -1155,8 +1207,12 @@ pub(crate) fn remesh_split_merge_with(
             "split_merge_amr_flipped_hybrid_zoning = .true. reads uninitialized target_dr_core in MESA 26.4.1 (deferred upstream bug #242)",
         )));
     }
-    if model.nz < 3 {
-        return Ok((0, 0));
+    if model.nz < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "remesh_split_merge requires at least 2 zones, got nz={} \
+             (star/private/adjust_mesh_split_merge.f90:448, 530; #169, #1416)",
+            model.nz
+        )));
     }
 
     let old_j = total_angular_momentum(model);

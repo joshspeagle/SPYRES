@@ -1621,19 +1621,28 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
             )));
         }
 
-        let hp_center = hp_face_old.get(nz_old - 1).copied().unwrap_or(1.0);
-        do_interp_pt_val(
-            nz,
-            nz_old,
-            nzlo1,
-            nzhi1,
-            &mut model.aux.rsp.hp_face,
-            &hp_face_old,
-            hp_center,
-            &xq_old_plus1,
-            &xq_new_slice,
-            false,
-        )?;
+        if model.layout.i_hp.is_some() {
+            let hp_center = *hp_face_old.get(nz_old - 1).ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "do_Hp_face: hp_face len {} < nz_old {} \
+                     (star/private/mesh_adjust.f90:2626-2627; #169)",
+                    hp_face_old.len(),
+                    nz_old
+                ))
+            })?;
+            do_interp_pt_val(
+                nz,
+                nz_old,
+                nzlo1,
+                nzhi1,
+                &mut model.aux.rsp.hp_face,
+                &hp_face_old,
+                hp_center,
+                &xq_old_plus1,
+                &xq_new_slice,
+                false,
+            )?;
+        }
     }
 
     do_interp_pt_val(
@@ -1830,7 +1839,16 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let xq_outer = model.xq[k];
         let cell_dq = model.dq[k];
         let avg_lnt = if cell_type[k] == CellType::Revised {
-            lnt_old[k]
+            // Upstream `star/private/mesh_adjust.f90:1371` indexes `xh_old(:, k)`
+            // with the new cell index `k` instead of `k_old = comes_from(k)`.
+            *lnt_old.get(k).ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "do1_lnT: CellType::Revised zone {} exceeds lnt_old len {} \
+                     (star/private/mesh_adjust.f90:1371; #169, #1416)",
+                    k + 1,
+                    lnt_old.len()
+                ))
+            })?
         } else {
             get_old_value_integral(
                 k_old, nz_old, &xq_old, &dq_old, xq_outer, cell_dq, &lnt_old,
@@ -1920,9 +1938,9 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let rho_k = density_new[k];
         let log_rho = spyres_math::log10(rho_k);
         let xa_k = model.xa[k * species..(k + 1) * species].to_vec();
-        let new_lnt = if let Ok((lnt_sol, _rev_e)) = solve_cell_lnt_for_energy(
-            model, &xa_k, log_rho, target_e, avg_lnt, 1.0e-11,
-        ) {
+        let new_lnt = if let Some(lnt_sol) =
+            set_lnt_for_energy(model, &xa_k, log_rho, target_e, avg_lnt)?
+        {
             lnt_sol
         } else {
             energy_new[k] = energy_old[k_old];

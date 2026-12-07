@@ -54,8 +54,8 @@ upstream_lines = 1624
 upstream_sha256 = "aa005fd513ef41b49b39594d08d495ab9286857c4633773195afe810df546159"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/accretion_xa.rs", "crates/spyres-star/src/mesh/adjust_mass.rs", "crates/spyres-star/src/mesh/eps_mdot.rs"]
-routine_map_partial = ["adjust_J_lost", "compute_delta_m", "compute_prev_mesh_dm", "do_adjust_mass", "do_adjust_mass::angular_momentum_removed", "revise_q_and_dq", "save_for_eps_mdot", "set1_irot", "set1_omega", "set1_xa", "set_omega_adjust_mass", "set_xa", "update_radius"]
-notes = "All 15 runtime routines mapped (#159): compute_delta_m, revise_q_and_dq, set_xa, get_xa_for_accretion, set_omega_adjust_mass, adjust_j_lost, smooth_outer_xa, verbatim #263 crossing-step clamp; eval_total_angular_momentum and set_D_omega ported in mesh_helpers_extra.rs (PR-a2 unwired); use_other_j_for_adjust_J_lost deferred to PR-b"
+notes = "All 15 runtime routines mapped (#159): compute_delta_m, revise_q_and_dq, set_xa, get_xa_for_accretion, set_omega_adjust_mass, adjust_j_lost, smooth_outer_xa, verbatim #263 crossing-step clamp, update_radius r_start ordering, and set_D_omega wired live from adjust_mass.rs; angular_momentum_removed cleared partial; remaining 12 retain pre-existing f64 min/max/clamp, lazy-array/len guards, #488, or unported use_other_j_for_adjust_J_lost / other_accreting_state hooks"
+routine_map_partial = ["adjust_J_lost", "compute_delta_m", "compute_prev_mesh_dm", "do_adjust_mass", "revise_q_and_dq", "save_for_eps_mdot", "set1_irot", "set1_omega", "set1_xa", "set_omega_adjust_mass", "set_xa", "update_radius"]
 [files.routine_map]
 "adjust_J_lost" = "crates/spyres-star/src/mesh/adjust_mass.rs::adjust_j_lost"
 "compute_delta_m" = "crates/spyres-star/src/mesh/adjust_mass.rs::compute_delta_m"
@@ -80,8 +80,8 @@ upstream_lines = 700
 upstream_sha256 = "32f17e8edbb32fb4c697e60e5d3a94a62b3833a3b90879010423959fe8c5c504"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/adjust.rs", "crates/spyres-star/src/mesh/remap.rs"]
-routine_map_partial = ["remesh", "remesh::get_num_gvals", "remesh::set_types_of_new_cells"]
-notes = "updated for #153: remesh driver, set_types_of_new_cells, okay_to_merge, and mesh_max_allowed_ratio clamp (#250)"
+notes = "Verbatim remesh driver (#153, #624): set_types_of_new_cells cleared partial; removed legacy max_center_cell_dq >= 1.0 clamp and nz < 4 silent skip (#1392); remesh and remesh::get_num_gvals retain pre-existing f64 min/max in adjust.rs and #250"
+routine_map_partial = ["remesh", "remesh::get_num_gvals"]
 [files.routine_map]
 "remesh" = "crates/spyres-star/src/mesh/adjust.rs::do_adjust_mesh+do_adjust_mesh_for_step+do_adjust_mesh_with+try_plan_standard_mesh+try_plan_standard_mesh_with_cleaned_xa+suppressed_by_evolve_guards+plan_mesh+eval_effective_mesh_delta_coeff+eval_mesh_gval+effective_mix_wind_controls"
 "remesh::get_num_gvals" = "crates/spyres-star/src/mesh/adjust.rs::try_plan_standard_mesh_with_cleaned_xa"
@@ -94,8 +94,8 @@ upstream_lines = 1461
 upstream_sha256 = "6417841843978a7ec9244eab70047b9e8406b00664cf6feff4cf5bf45de1f8bf"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/split_merge.rs"]
-routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "get_cell_energies", "remesh_split_merge", "revise_star_radius", "split1_non_negative", "update_xh_eos_and_kap"]
-notes = "All 21 runtime routines mapped (#153): remesh_split_merge optical-depth/radius split-merge AMR (#242 loud guard on flipped_hybrid_zoning); total_KE, total_PE, and total_IE ported in mesh_helpers_extra.rs (PR-a2 unwired)"
+notes = "All 21 runtime routines mapped (#153, #624): get_cell_energies cleared partial; rsp2_flag etrb handling & f_max_mesa emulation (#169/#1416 nz < 2/3 loud guard); remaining 13 retain pre-existing f64 max/clamp, #242, #796, #1416, or solve_cell_lnt_for_energy/len departures"
+routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge", "revise_star_radius", "split1_non_negative", "update_xh_eos_and_kap"]
 [files.routine_map]
 "amr" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
 "amr::merge1" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
@@ -290,15 +290,15 @@ upstream_lines = 2889
 upstream_sha256 = "21de1bff546d7533fffc57c205448543f3a4ac239aab4ac06c14e8991ecf24e5"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/remap.rs"]
-routine_map_partial = ["adjust1_etrb", "adjust1_omega", "adjust1_u", "adjust1_v", "adjust_omega", "do1_lnT", "do_Hp_face", "do_L", "do_alpha_RTI", "do_etrb", "do_interp_cell_val", "do_interp_pt_val", "do_lnR_and_lnd", "do_lnR_and_lnd::set1_new_r", "do_mesh_adjust", "do_mesh_adjust::check_species_conservation", "do_prune_mesh_surface", "do_prune_mesh_surface::prune1", "do_prune_mesh_surface::prune1_ad", "do_u", "do_v", "do_xa", "get1_lpp", "get1_lpp::set_const", "get_old_integral", "get_old_value_integral", "get_xq_integral", "set_lnT_for_energy", "set_lnT_for_energy_with_tol"]
-notes = "All 30 runtime routines mapped (#153): do_mesh_adjust, do_lnR_and_lnd, do_xa, set_lnT_for_energy, do_v/do_u/do_etrb (#244), adjust_omega, do_prune_mesh_surface, and do_xh_pt_var ported in mesh_helpers_extra.rs (PR-a2 unwired)"
+notes = "All 30 runtime routines mapped (#153, #624): do_interp_pt_val, do_interp_cell_val, get1_lpp, and get1_lpp::set_const cleared partial; do_Hp_face gated on i_hp (#169), do1_lnT calls set_lnt_for_energy with #169/#1416 Revised OOB check; remaining 25 retain pre-existing f64 min/max/clamp, lazy len guards, #244, #796, #1416, or stop_for_bad_nums differences"
+routine_map_partial = ["adjust1_etrb", "adjust1_omega", "adjust1_u", "adjust1_v", "adjust_omega", "do1_lnT", "do_Hp_face", "do_L", "do_alpha_RTI", "do_etrb", "do_lnR_and_lnd", "do_lnR_and_lnd::set1_new_r", "do_mesh_adjust", "do_mesh_adjust::check_species_conservation", "do_prune_mesh_surface", "do_prune_mesh_surface::prune1", "do_prune_mesh_surface::prune1_ad", "do_u", "do_v", "do_xa", "get_old_integral", "get_old_value_integral", "get_xq_integral", "set_lnT_for_energy", "set_lnT_for_energy_with_tol"]
 [files.routine_map]
 "adjust1_etrb" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+unchanged_face_for_vel+adjust1_control_volume"
 "adjust1_omega" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+adjust1_control_volume"
 "adjust1_u" = "crates/spyres-star/src/mesh/remap.rs::unchanged_face_for_vel+adjust1_control_volume"
 "adjust1_v" = "crates/spyres-star/src/mesh/remap.rs::unchanged_face_for_vel+adjust1_control_volume"
 "adjust_omega" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+adjust1_control_volume+total_angular_momentum"
-"do1_lnT" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+solve_cell_lnt_for_energy+get_old_value_integral"
+"do1_lnT" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+set_lnt_for_energy+get_old_value_integral"
 "do_Hp_face" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
 "do_L" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
 "do_alpha_RTI" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
@@ -321,8 +321,8 @@ notes = "All 30 runtime routines mapped (#153): do_mesh_adjust, do_lnR_and_lnd, 
 "get_old_integral" = "crates/spyres-star/src/mesh/remap.rs::get_old_value_integral"
 "get_old_value_integral" = "crates/spyres-star/src/mesh/remap.rs::get_old_value_integral"
 "get_xq_integral" = "crates/spyres-star/src/mesh/remap.rs::get_xq_integral_col"
-"set_lnT_for_energy" = "crates/spyres-star/src/mesh/remap.rs::solve_cell_lnt_for_energy"
-"set_lnT_for_energy_with_tol" = "crates/spyres-star/src/mesh/remap.rs::solve_cell_lnt_for_energy"
+"set_lnT_for_energy" = "crates/spyres-star/src/mesh/remap.rs::set_lnt_for_energy+solve_cell_lnt_for_energy"
+"set_lnT_for_energy_with_tol" = "crates/spyres-star/src/mesh/remap.rs::set_lnt_for_energy+solve_cell_lnt_for_energy"
 
 [[files]]
 upstream_path = "star/private/mesh_functions.f90"
@@ -331,8 +331,8 @@ upstream_lines = 327
 upstream_sha256 = "1706bf4c9f83697c27636e236de2b5d03467657c6dc2d6866617e9d3549e3256"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/functions.rs"]
+notes = "All 6 routines audited against MESA 26.4.1 (#153): functions.rs unchanged in PR-b2; all 6 kept in routine_map_partial due to pre-existing f64 min/max calls and #241 conv_bdy guard"
 routine_map_partial = ["do_mass_function", "get_net_iso", "num_mesh_functions", "set_mesh_function_data", "set_mesh_function_data::do1_xa_function", "set_mesh_function_data::do_conv_bdy"]
-notes = "updated for #153: all 21 MESA 26.4.1 mesh function families (default he4 weight 30, log_tau, log_kap, conv_bdy #241 loud guard)"
 [files.routine_map]
 "do_mass_function" = "crates/spyres-star/src/mesh/functions.rs::do_mass_function"
 "get_net_iso" = "crates/spyres-star/src/mesh/functions.rs::get_net_iso_0based"

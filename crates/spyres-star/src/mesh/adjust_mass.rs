@@ -652,14 +652,30 @@ fn do_adjust_mass_core(
         if model.controls.mix_wind.do_adjust_j_lost {
             adjust_j_lost(model, old_mstar, starting_j_rot_surf, j_removed)?;
         }
-        // Upstream also remaps `D_omega` and `am_nu_rot` here under
+        // Upstream remaps `D_omega` and `am_nu_rot` here under
         // `D_omega_flag` / `am_nu_rot_flag`
-        // (`star/private/adjust_mass.f90:453-475`). Not ported: both arrays
-        // are reset and rebuilt before any use, `D_omega` by the next
-        // `set_rotation_mixing_info` (`star/private/rotation_mix_info.f90:94,
-        // 255-328`) and `am_nu_rot` by `update_rotation_mixing_info`
-        // (`star/private/mix_info.f90:1685-1712, 1810-1840`), so the
-        // remapped values are never read.
+        // (`star/private/adjust_mass.f90:453-476, 1574-1622`, `k_newval = 1`).
+        // `rotmix.d_omega` is allocated lazily in `rotation/mix_info.rs`
+        // (matching `mesh/remap.rs:1808`), whereas `am_nu_rot` is resized by
+        // `HydroAuxState::resize`.
+        if model.controls.d_omega_flag && model.aux.rotmix.d_omega.len() >= nz {
+            crate::init::mesh_helpers_extra::set_d_omega(
+                nz,
+                1,
+                &rxm_old,
+                &rxm_new,
+                &mut model.aux.rotmix.d_omega,
+            )?;
+        }
+        if model.controls.am_nu_rot_flag {
+            crate::init::mesh_helpers_extra::set_d_omega(
+                nz,
+                1,
+                &rxm_old,
+                &rxm_new,
+                &mut model.aux.am_nu_rot,
+            )?;
+        }
     }
 
     // Soften outer `xa` (`adjust_mass.f90:480-510`).
@@ -768,15 +784,15 @@ fn update_radius(model: &mut StarModel) {
         if model.aux.rmid_start.len() == nz {
             model.aux.rmid_start[j] = r_new;
         }
+        if model.aux.r_start.len() == nz {
+            model.aux.r_start[j] = r_new;
+        }
         // `store_r_in_xh` then `get_r_and_lnR_from_xh`
         // (`star/private/star_utils.f90:413-426, 456-468`).
         model.ln_r[j] = spyres_math::log(r_new);
         model.r[j] = spyres_math::exp(model.ln_r[j]);
         if model.ln_r_start.len() == nz {
             model.ln_r_start[j] = model.ln_r[j];
-        }
-        if model.aux.r_start.len() == nz {
-            model.aux.r_start[j] = model.r[j];
         }
     }
 }
@@ -1343,14 +1359,12 @@ fn adjust_j_lost(
         let dm_f = 0.5 * (dmm1 + dm00);
         denom += (model.q[k] - qlast) * model.j_rot[k] * dm_f;
     }
-    if denom.abs() > 1.0e-99 {
-        let frac = -delta_j / denom;
-        for k in 0..last_k {
-            let j_new = (frac * (model.q[k] - qlast) + 1.0) * model.j_rot[k];
-            model.j_rot[k] = j_new;
-            set1_irot(model, k, true);
-            model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
-        }
+    let frac = -delta_j / denom;
+    for k in 0..last_k {
+        let j_new = (frac * (model.q[k] - qlast) + 1.0) * model.j_rot[k];
+        model.j_rot[k] = j_new;
+        set1_irot(model, k, true);
+        model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
     }
     Ok(())
 }

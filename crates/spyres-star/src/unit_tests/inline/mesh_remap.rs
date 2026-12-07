@@ -374,3 +374,137 @@ fn test_retry_restores_leave_recycled_storage_and_next_remesh_reads_it() {
         omega_at_second_remesh.iter().copied().map(Some).collect();
     assert_eq!(spare_prefix(&model, omega_at_second_remesh.len()), want2);
 }
+
+#[test]
+fn test_do_interp_cell_val_interpolates_interior_and_copies_edges() {
+    let dq_old = [0.25, 0.25, 0.25, 0.25];
+    let xq_old_plus1 = [0.0, 0.25, 0.5, 0.75, 1.0];
+    let val_old = [1.0, 2.0, 3.0, 4.0];
+
+    let dq = [0.25, 0.125, 0.125, 0.25, 0.25];
+    let xq = [0.0, 0.25, 0.375, 0.5, 0.75];
+    let mut val_out = vec![0.0; 5];
+
+    do_interp_cell_val(
+        5,
+        4,
+        2,
+        3,
+        &mut val_out,
+        &val_old,
+        &xq,
+        &xq_old_plus1,
+        &dq,
+        &dq_old,
+    )
+    .expect("do_interp_cell_val");
+
+    assert_eq!(val_out[0].to_bits(), val_old[0].to_bits());
+    assert!(val_out[1] > val_old[0] && val_out[1] < val_old[2]);
+    assert!(val_out[2] > val_out[1] && val_out[2] < val_old[2]);
+    assert_eq!(val_out[3].to_bits(), val_old[2].to_bits());
+    assert_eq!(val_out[4].to_bits(), val_old[3].to_bits());
+}
+
+#[test]
+fn test_revised_cell_oob_and_adjust_mesh_small_grid_parity() {
+    // 1. Upstream `star/private/mesh_adjust.f90:1371` indexes `xh_old(:, k)` with new `k`;
+    //    when `nz > nz_old` and `k >= nz_old` is `CellType::Revised`, SPYRES
+    //    fails loudly (`#169`, `#1416`).
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            okay_to_remesh: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 1 Msun ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+
+    let nz_old = model.nz;
+    let dq0 = model.dq[0];
+    let mut dq_new = Vec::with_capacity(nz_old + 1);
+    dq_new.push(0.5 * dq0);
+    dq_new.push(0.5 * dq0);
+    dq_new.extend_from_slice(&model.dq[1..]);
+
+    let mut plan = build_plan_for_given_dq(&model, &dq_new).expect("plan");
+    plan.cell_type[nz_old] = CellType::Revised;
+    let err = execute_adjust_mesh_from_plan_with(&mut model, plan, false)
+        .expect_err("CellType::Revised at k >= nz_old must fail cleanly");
+    assert!(err.to_string().contains("#1416"), "{err}");
+
+    // 2. `effective_mix_wind_controls` preserves `max_center_cell_dq >= 1.0`
+    //    and `do_adjust_mesh` no longer silently skips `nz == 3`.
+    let mut small = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            okay_to_remesh: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 1 Msun ZAMS");
+    small.resize_zones(3);
+    small.dq = vec![0.4, 0.3, 0.3];
+    small.set_qs();
+    small.set_xqs();
+    small.set_m_and_dm();
+    small.r = vec![3.0e10, 2.0e10, 1.0e10];
+    small.ln_r = small.r.iter().map(|&r| spyres_math::log(r)).collect();
+    small.ln_t = vec![15.0, 16.0, 17.0];
+    small.t = small.ln_t.iter().map(|&t| spyres_math::exp(t)).collect();
+    small.ln_peos = vec![30.0, 35.0, 40.0];
+    small.peos = small.ln_peos.iter().map(|&p| spyres_math::exp(p)).collect();
+    small.lnd = vec![-2.0, 0.0, 2.0];
+    small.rho = small.lnd.iter().map(|&d| spyres_math::exp(d)).collect();
+    small.csound = vec![1.0e7, 2.0e7, 3.0e7];
+    small.lum = vec![1.0e33, 0.8e33, 0.2e33];
+    small.energy = vec![1.0e15, 2.0e15, 3.0e15];
+    small.eta = vec![-5.0, -5.0, -5.0];
+    small.dt = 1.0e5;
+    let sp = small.species;
+    let row0 = small.xa[..sp].to_vec();
+    for k in 1..3 {
+        small.xa[k * sp..(k + 1) * sp].copy_from_slice(&row0);
+    }
+
+    let mut cfg = MeshFunctionConfig::from_controls(&small.controls);
+    cfg.max_center_cell_dq = 1.5;
+    let plan_unclamped = try_plan_standard_mesh(&small, &cfg)
+        .expect("max_center_cell_dq = 1.5 plans on 3-zone grid")
+        .expect("plan_unclamped");
+
+    let mut cfg_small_center =
+        MeshFunctionConfig::from_controls(&small.controls);
+    cfg_small_center.max_center_cell_dq = 1.0e-2;
+    let plan_clamped = try_plan_standard_mesh(&small, &cfg_small_center)
+        .expect("max_center_cell_dq = 1e-2 plans on 3-zone grid")
+        .expect("plan_clamped");
+    let center_dq_unclamped =
+        *plan_unclamped.dq_new.last().expect("unclamped center dq");
+    let center_dq_clamped =
+        *plan_clamped.dq_new.last().expect("clamped center dq");
+    assert!(
+        center_dq_unclamped > 0.5 && center_dq_clamped < 0.25,
+        "unclamped 1.5 allows center dq={center_dq_unclamped} > 0.5 \
+         vs 1e-2 bound {center_dq_clamped}"
+    );
+
+    let std_cfg = MeshFunctionConfig::from_controls(&small.controls);
+    let plan3 = try_plan_standard_mesh(&small, &std_cfg)
+        .expect("nz == 3 should plan without silent skip")
+        .expect("plan on 3-zone grid");
+    assert!(plan3.dq_new.len() >= 3);
+
+    small.resize_zones(1);
+    small.dq = vec![1.0];
+    let err1 = crate::mesh::adjust::do_adjust_mesh(&mut small, &std_cfg)
+        .expect_err("nz == 1 must error loudly per #1392");
+    assert!(matches!(err1, StarError::InvalidInput(_)), "{err1}");
+}

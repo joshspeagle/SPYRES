@@ -560,3 +560,51 @@ fn test_before_do_mesh_start_of_step_info_sets_total_angular_momentum_old_from_p
     );
     assert_eq!(sh.power_he_burn_old.to_bits(), power_he_burn_pre.to_bits());
 }
+
+#[test]
+fn test_adjust_mass_interpolates_d_omega_am_nu_rot_and_updates_r_start() {
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 2.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            rotation_flag: true,
+            d_omega_flag: true,
+            am_nu_rot_flag: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 2 Msun ZAMS");
+    let nz = model.nz;
+    model.omega.fill(1.0e-5);
+    crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(&mut model);
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    model.aux.rotmix.d_omega = (0..nz)
+        .map(|k| 1.0e8 + 1.0e6 * f64::from(u32::try_from(k).expect("k")))
+        .collect();
+    model.aux.am_nu_rot = (0..nz)
+        .map(|k| 2.0e8 + 2.0e6 * f64::from(u32::try_from(k).expect("k")))
+        .collect();
+    let old_d_omega = model.aux.rotmix.d_omega.clone();
+    let old_am_nu = model.aux.am_nu_rot.clone();
+
+    crate::mesh::adjust_mass::do_adjust_mass(
+        &mut model,
+        -1.0e-3 * spyres_const::M_SUN,
+        None,
+        0.998,
+        0.995,
+    )
+    .expect("do_adjust_mass with d_omega and am_nu_rot");
+
+    assert_ne!(
+        model.aux.rotmix.d_omega[1].to_bits(),
+        old_d_omega[1].to_bits()
+    );
+    assert_ne!(model.aux.am_nu_rot[1].to_bits(), old_am_nu[1].to_bits());
+    assert!(model.aux.rotmix.d_omega.iter().all(|v| v.is_finite()));
+    assert!(model.aux.am_nu_rot.iter().all(|v| v.is_finite()));
+    assert_eq!(model.aux.r_start.len(), nz);
+    assert!(model.aux.r_start[0] > 0.0);
+}
