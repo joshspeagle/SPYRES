@@ -221,30 +221,30 @@ pub fn eval_electron_positron(
 }
 
 impl HelmTable {
-    /// Evaluates the `HELM` electron-positron free energy $F_{\mathrm{ele}}$,
-    /// degeneracy parameter $\eta_{\mathrm{ele}}$, and electron-positron number
-    /// density $n_e$ as `AutoDiffReal2VarOrder3` with `val1 = T`, `val2 = Rho`,
-    /// matching `eos/private/skye_ideal.f90::compute_ideal_ele`.
+    /// Evaluates `compute_ideal_ele` (`eos/private/skye_ideal.f90:85-706`)
+    /// verbatim using caller-supplied `din_in = ye * den_in`, `ytot1`, and `ye`,
+    /// returning `(F, adr_etaele, adr_xnefer)` as `AutoDiffReal2VarOrder3` with
+    /// `val1 = T`, `val2 = Rho`.
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
-    pub fn eval_electron_positron_order3(
+    pub fn compute_ideal_ele(
         &self,
-        temp: f64,
-        log_temp: f64,
-        den: f64,
-        abar: f64,
-        zbar: f64,
+        temp_in: f64,
+        _den_in: f64,
+        din_in: f64,
+        logtemp_in: f64,
+        _logden_in: f64,
+        _zbar: f64,
+        _ytot1: f64,
+        ye: f64,
     ) -> (
         AutoDiffReal2VarOrder3,
         AutoDiffReal2VarOrder3,
         AutoDiffReal2VarOrder3,
     ) {
-        // Match upstream skye.f90:327-328 (`ytot1 = 1/abar; ye = ytot1 * zbar`).
-        let ytot1 = 1.0 / abar;
-        let ye = ytot1 * zbar;
-        let din = ye * den;
-        let c = self.cell(log_temp, din);
-        let xt = spyres_autodiff::f_max_mesa((temp - c.t_lo) * c.dti, 0.0);
-        let xd = spyres_autodiff::f_max_mesa((din - c.d_lo) * c.ddi, 0.0);
+        let c = self.cell(logtemp_in, din_in);
+        let xt = spyres_autodiff::f_max_mesa((temp_in - c.t_lo) * c.dti, 0.0);
+        let xd = spyres_autodiff::f_max_mesa((din_in - c.d_lo) * c.ddi, 0.0);
 
         let qt = QuinticBasis1D::eval(xt, c.dth, c.dt2, c.dti, c.dt2i, c.dt3i);
         let qd = QuinticBasis1D::eval(xd, c.dd, c.dd2, c.ddi, c.dd2i, c.dd3i);
@@ -253,7 +253,7 @@ impl HelmTable {
 
         let ye2 = ye * ye;
         let ye3 = ye2 * ye;
-        // Match upstream skye_ideal.f90:647 `pow4(ye)` (`ye * ye * ye * ye`).
+        // Match upstream eos/private/skye_ideal.f90:647 `pow4(ye)` (`ye * ye * ye * ye`).
         let ye4 = ye3 * ye;
 
         let f_ele = AutoDiffReal2VarOrder3 {
@@ -298,5 +298,38 @@ impl HelmTable {
         };
 
         (f_ele, eta_ele, xne_fer)
+    }
+
+    /// Evaluates the `HELM` electron-positron free energy $F_{\mathrm{ele}}$,
+    /// degeneracy parameter $\eta_{\mathrm{ele}}$, and electron-positron number
+    /// density $n_e$ as `AutoDiffReal2VarOrder3` with `val1 = T`, `val2 = Rho`
+    /// (`eos/private/skye_ideal.f90:85-706`).
+    #[must_use]
+    pub fn eval_electron_positron_order3(
+        &self,
+        temp: f64,
+        log_temp: f64,
+        den: f64,
+        abar: f64,
+        zbar: f64,
+    ) -> (
+        AutoDiffReal2VarOrder3,
+        AutoDiffReal2VarOrder3,
+        AutoDiffReal2VarOrder3,
+    ) {
+        // Match upstream eos/private/skye.f90:327-329 (`ytot1 = 1/abar; ye = ytot1 * zbar`).
+        let ytot1 = 1.0 / abar;
+        let ye = ytot1 * zbar;
+        let din = ye * den;
+        self.compute_ideal_ele(
+            temp,
+            den,
+            din,
+            log_temp,
+            spyres_math::log10(den),
+            zbar,
+            ytot1,
+            ye,
+        )
     }
 }

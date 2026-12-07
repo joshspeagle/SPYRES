@@ -9,10 +9,13 @@ pub mod elect;
 pub mod eosfi;
 pub mod excor;
 pub mod excor_table;
+pub mod excor_table_writer;
 pub mod ferinv;
+pub mod fscrliq8_table;
 pub mod melange;
+pub mod support_unwired;
 
-pub use melange::{melange9, Melange9Output};
+pub use melange::{melange9, melange9_inout, Melange9Output};
 
 use rayon::prelude::*;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
@@ -21,9 +24,9 @@ use spyres_const::{AMU, AVO, FOUR_THIRDS_PI, KERG, ONE_THIRD, QE};
 
 use crate::types::{
     EosError, EosEvalOutput, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_DE_DRHO,
-    I_DS_DRHO, I_DS_DT, I_ETA, I_FRAC_PC, I_GAMMA1, I_GAMMA3, I_GRAD_AD,
-    I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
-    I_MU, I_PHASE,
+    I_DS_DRHO, I_DS_DT, I_ETA, I_FRAC_HELM, I_FRAC_IDEAL, I_FRAC_PC, I_GAMMA1,
+    I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E,
+    I_LN_PGAS, I_LN_S, I_MU, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
 
 /// Configuration controls for the `PC` equation of state (`eos.defaults`).
@@ -73,7 +76,7 @@ impl Default for PcConfig {
     }
 }
 
-/// Evaluate `Get_PC_alfa` (`eospc_eval.f90` lines 31-96), returning
+/// Evaluate `Get_PC_alfa` (`eos/private/eospc_eval.f90:31-96`), returning
 /// `(alfa, d_alfa_dlogT, d_alfa_dlogRho)` where `alfa = 0` is pure `PC` and
 /// `alfa = 1` is zero `PC` (pure fallback).
 #[must_use]
@@ -140,42 +143,23 @@ pub fn get_pc_alfa(
     }
 }
 
-/// Evaluate `Get_PC_Results` / `get_PC_for_eosdt` (`eospc_eval.f90` lines
-/// 99-363) directly from species mass fractions `xa`, atomic charges `azion`,
-/// and atomic weights `acmi` (`\mathrm{amu}`).
-pub fn eval_pc_eos_from_weights(
+/// Populates the 17 thermodynamic `PC` result channels (`I_LN_PGAS..=I_PHASE`),
+/// leaving channels `17..26` untouched (`eos/private/eospc_eval.f90:197-361`).
+#[allow(clippy::too_many_arguments)]
+pub fn do1_into(
     config: &PcConfig,
     rho_real: f64,
     t_real: f64,
     abar: f64,
     zbar: f64,
-    xa: &[f64],
+    ay: &mut [f64],
     azion: &[f64],
     acmi: &[f64],
-) -> Result<EosEvalOutput, EosError> {
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+) -> Result<(), EosError> {
     const UN_T6: f64 = 0.3157746;
-    if rho_real <= 0.0 || t_real <= 0.0 || abar <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_pc_eos_from_weights",
-            detail: format!(
-                "invalid state (rho={rho_real:e}, T={t_real:e}, abar={abar:e})"
-            ),
-        });
-    }
-    let species = xa.len().min(azion.len()).min(acmi.len());
-    let mut ay_buf = [0.0_f64; 32];
-    let mut ay_vec = Vec::new();
-    let ay: &mut [f64] = if species <= 32 {
-        &mut ay_buf[..species]
-    } else {
-        ay_vec.resize(species, 0.0);
-        &mut ay_vec
-    };
-    for j in 0..species {
-        if xa[j] >= config.mass_fraction_limit_for_pc {
-            ay[j] = xa[j] / acmi[j];
-        }
-    }
 
     let t = AutoDiffReal2VarOrder1::var1(t_real);
     let rho = AutoDiffReal2VarOrder1::var2(rho_real);
@@ -184,7 +168,15 @@ pub fn eval_pc_eos_from_weights(
     let start_crystal = config.pc_gamma_start_crystal;
     let full_crystal = config.pc_gamma_full_crystal;
 
-    let m = melange9(ay, azion, acmi, rho, temp, start_crystal, full_crystal)?;
+    let m = melange9_inout(
+        ay,
+        azion,
+        acmi,
+        rho,
+        temp,
+        start_crystal,
+        full_crystal,
+    )?;
 
     let phase = if m.gami_mean.val < start_crystal {
         AutoDiffReal2VarOrder1::zero()
@@ -230,7 +222,6 @@ pub fn eval_pc_eos_from_weights(
     let ln_e = (u_nkt * n * KERG * t).safe_log();
     let ln_s = (s_nk * n * KERG).safe_log();
 
-    let mut out = EosEvalOutput::zeros(0);
     let channels: [(usize, AutoDiffReal2VarOrder1); 17] = [
         (I_LN_PGAS, ln_pgas),
         (I_LN_E, ln_e),
@@ -252,17 +243,207 @@ pub fn eval_pc_eos_from_weights(
     ];
 
     for (idx, ad) in channels {
-        out.res[idx] = ad.val;
-        out.d_dln_t[idx] = ad.d1[0] * t.val;
-        out.d_dlnd[idx] = ad.d1[1] * rho.val;
+        res[idx] = ad.val;
+        d_dln_t[idx] = ad.d1[0] * t.val;
+        d_dlnd[idx] = ad.d1[1] * rho.val;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn get_pc_results_impl<const D: usize>(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; D]],
+) -> Result<(), EosError> {
+    let species = xa.len().min(azion.len()).min(acmi.len());
+    if d_dxa.len() != species {
+        return Err(EosError::InvalidState {
+            context: "get_pc_results",
+            detail: format!(
+                "d_dxa len ({}) != species ({species})",
+                d_dxa.len()
+            ),
+        });
+    }
+    for row in d_dxa.iter_mut() {
+        row.fill(0.0);
     }
 
-    for idx in [I_LATENT_DDLNT, I_LATENT_DDLNRHO] {
-        out.res[idx] = 0.0;
-        out.d_dln_t[idx] = 0.0;
-        out.d_dlnd[idx] = 0.0;
+    let mut ay_buf = [0.0_f64; 32];
+    let mut ay_vec = Vec::new();
+    let ay: &mut [f64] = if species <= 32 {
+        &mut ay_buf[..species]
+    } else {
+        ay_vec.resize(species, 0.0);
+        &mut ay_vec
+    };
+    for j in 0..species {
+        if xa[j] >= config.mass_fraction_limit_for_pc {
+            ay[j] = xa[j] / acmi[j];
+        }
     }
-    out.set_single_component_fraction(I_FRAC_PC);
+
+    do1_into(
+        config, rho_real, t_real, abar, zbar, ay, azion, acmi, res, d_dln_t,
+        d_dlnd,
+    )?;
+
+    if spyres_utils::is_bad(res[I_LN_S]) {
+        return Err(EosError::Fatal {
+            context: "get_pc_results",
+            detail: format!(
+                "Get_PC_Results produced non-finite lnS ({})",
+                res[I_LN_S]
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Evaluates `Get_PC_Results` verbatim into caller-owned arrays (`eos/private/eospc_eval.f90:143-363`).
+#[allow(clippy::too_many_arguments)]
+pub fn get_pc_results_into(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; NUM_EOS_BASIC_RESULTS]],
+) -> Result<(), EosError> {
+    get_pc_results_impl(
+        config, rho_real, t_real, abar, zbar, xa, azion, acmi, res, d_dln_t,
+        d_dlnd, d_dxa,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn get_pc_for_eosdt_impl<const D: usize>(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; D]],
+) -> Result<bool, EosError> {
+    get_pc_results_impl(
+        config, rho_real, t_real, abar, zbar, xa, azion, acmi, res, d_dln_t,
+        d_dlnd, d_dxa,
+    )?;
+    for idx in [I_LATENT_DDLNT, I_LATENT_DDLNRHO] {
+        res[idx] = 0.0;
+        d_dln_t[idx] = 0.0;
+        d_dlnd[idx] = 0.0;
+    }
+    res[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    d_dlnd[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    d_dln_t[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    res[I_FRAC_PC] = 1.0;
+    Ok(false)
+}
+
+/// Evaluates `get_PC_for_eosdt` verbatim into caller-owned arrays (`eos/private/eospc_eval.f90:99-140`),
+/// returning `skip = false`.
+#[allow(clippy::too_many_arguments)]
+pub fn get_pc_for_eosdt_into(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; NUM_EOS_BASIC_RESULTS]],
+) -> Result<bool, EosError> {
+    get_pc_for_eosdt_impl(
+        config, rho_real, t_real, abar, zbar, xa, azion, acmi, res, d_dln_t,
+        d_dlnd, d_dxa,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_pc_for_eosdt_into_2ch(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    out: &mut EosEvalOutput,
+) -> Result<bool, EosError> {
+    get_pc_for_eosdt_impl(
+        config,
+        rho_real,
+        t_real,
+        abar,
+        zbar,
+        xa,
+        azion,
+        acmi,
+        &mut out.res,
+        &mut out.d_dln_t,
+        &mut out.d_dlnd,
+        &mut out.d_dxa,
+    )
+}
+
+/// Evaluate `Get_PC_Results` / `get_PC_for_eosdt` (`eos/private/eospc_eval.f90:99-363`)
+/// directly from species mass fractions `xa`, atomic charges `azion`,
+/// and atomic weights `acmi` (`\mathrm{amu}`).
+pub fn eval_pc_eos_from_weights(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+) -> Result<EosEvalOutput, EosError> {
+    let species = xa.len().min(azion.len()).min(acmi.len());
+    let mut out = EosEvalOutput::zeros(0);
+    let mut dummy_dxa = vec![[0.0_f64; 2]; species];
+    let _skip = get_pc_for_eosdt_impl(
+        config,
+        rho_real,
+        t_real,
+        abar,
+        zbar,
+        xa,
+        azion,
+        acmi,
+        &mut out.res,
+        &mut out.d_dln_t,
+        &mut out.d_dlnd,
+        &mut dummy_dxa,
+    )?;
     Ok(out)
 }
 
@@ -350,4 +531,42 @@ pub fn eval_pc_eos_zones(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_do1_and_get_pc_for_eosdt_into_preserve_or_clear_slots() {
+        let cfg = PcConfig::default();
+        let xa = [0.5_f64, 0.5_f64];
+        let azion = [6.0_f64, 8.0_f64];
+        let acmi = [12.0_f64, 16.0_f64];
+        let mut ay = [xa[0] / acmi[0], xa[1] / acmi[1]];
+        let mut res = [99.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut dt = [88.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut dr = [77.0_f64; NUM_EOS_BASIC_RESULTS];
+
+        do1_into(
+            &cfg, 1.0e5, 1.0e7, 13.7142857, 6.8571428, &mut ay, &azion, &acmi,
+            &mut res, &mut dt, &mut dr,
+        )
+        .expect("do1_into succeeds");
+        assert!(res[I_LN_PGAS].is_finite());
+        assert_eq!(res[I_LATENT_DDLNT], 99.0);
+
+        let mut d_dxa = vec![[1.0_f64; NUM_EOS_BASIC_RESULTS]; 2];
+        let skip = get_pc_for_eosdt_into(
+            &cfg, 1.0e5, 1.0e7, 13.7142857, 6.8571428, &xa, &azion, &acmi,
+            &mut res, &mut dt, &mut dr, &mut d_dxa,
+        )
+        .expect("get_pc_for_eosdt_into succeeds");
+        assert!(!skip);
+        assert_eq!(res[I_LATENT_DDLNT], 0.0);
+        assert_eq!(res[I_LATENT_DDLNRHO], 0.0);
+        assert_eq!(res[I_FRAC_PC], 1.0);
+        assert_eq!(res[I_FRAC_HELM], 0.0);
+        assert!(d_dxa.iter().all(|r| r.iter().all(|&v| v == 0.0)));
+    }
 }

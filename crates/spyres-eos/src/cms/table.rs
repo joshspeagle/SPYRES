@@ -368,6 +368,62 @@ impl CmsXTable {
     }
 }
 
+fn load_eoscms_table_with<F>(
+    ix_1based: usize,
+    loader: F,
+) -> Result<CmsXTable, EosError>
+where
+    F: FnOnce(&str) -> Result<CmsXTable, EosError>,
+{
+    if !(1..=CMS_NUM_XS).contains(&ix_1based) {
+        return Err(EosError::InvalidState {
+            context: "load_eoscms_table",
+            detail: format!("invalid CMS ix_1based={ix_1based}"),
+        });
+    }
+    let stem = format!("mesa-CMS_{}x", CMS_XSTR[ix_1based - 1]);
+    let loaded = loader(&stem)?;
+    let expected_x = CMS_XVALS[ix_1based - 1];
+    if (loaded.x - expected_x).abs() > 0.01 {
+        return Err(EosError::Fatal {
+            context: "load_eoscms_table",
+            detail: format!(
+                "CMS table {stem} header X={} != expected {expected_x}",
+                loaded.x
+            ),
+        });
+    }
+    Ok(loaded)
+}
+
+/// Loads and validates a single `CMS` fixed-$X$ table from explicit roots
+/// (`load_eosCMS_table` in `eos/private/eoscms_eval.f90:556-701`).
+pub fn load_eoscms_table_in(
+    flex_dir: &Path,
+    data_dir: Option<&Path>,
+    cache_root: Option<&Path>,
+    ix_1based: usize,
+) -> Result<CmsXTable, EosError> {
+    load_eoscms_table_with(ix_1based, |stem| {
+        crate::tables_4d::slice_cache::load_or_build_cms_slice_in(
+            flex_dir, data_dir, cache_root, stem,
+        )
+    })
+}
+
+/// Loads and validates a single `CMS` fixed-$X$ table (`load_eosCMS_table`).
+///
+/// Mirrors `load_eosCMS_table` in `eos/private/eoscms_eval.f90` (lines 556..701),
+/// verifying `abs(X - CMS_Xvals(iX)) <= 0.01`.
+pub fn load_eoscms_table(
+    data_dir: Option<&Path>,
+    ix_1based: usize,
+) -> Result<CmsXTable, EosError> {
+    load_eoscms_table_with(ix_1based, |stem| {
+        load_or_build_cms_slice(data_dir, stem)
+    })
+}
+
 /// Collection of the 11 `CMS` tables (`ix_1based in 1..=11`, `~187 MB` total) with lock-free lazy caching.
 #[derive(Debug)]
 pub struct CmsTableSet {
@@ -415,10 +471,55 @@ impl CmsTableSet {
         if let Some(tbl) = slot.get() {
             return Ok(Arc::clone(tbl));
         }
-        let stem = format!("mesa-CMS_{}x", CMS_XSTR[ix_1based - 1]);
         let loaded =
-            Arc::new(load_or_build_cms_slice(self.data_dir.as_deref(), &stem)?);
+            Arc::new(load_eoscms_table(self.data_dir.as_deref(), ix_1based)?);
         let _ = slot.set(Arc::clone(&loaded));
         Ok(slot.get().map_or(loaded, Arc::clone))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_load_eoscms_table_rejects_mismatched_x_header() {
+        let dir = std::env::temp_dir().join(format!(
+            "spyres_cms_mismatch_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let raw_dir = dir.join("eos_4d_raw");
+        std::fs::create_dir_all(&raw_dir).expect("create temp raw dir");
+        // Write a tiny valid 4x4 FMCMSR01 slice with mismatched header X=0.50 for ix=1 (expected 0.0).
+        let stem = format!("mesa-CMS_{}x", CMS_XSTR[0]);
+        let path = raw_dir.join(format!("{stem}.raw"));
+        let num_lt = 4_usize;
+        let num_lr = 4_usize;
+        let ngrid = num_lt * num_lr;
+        let mut bytes = Vec::with_capacity(76 + ngrid * NUM_EOS_TABLE_VALS * 8);
+        bytes.extend_from_slice(CMS_RAW_BIN_MAGIC);
+        bytes.extend_from_slice(&1_i32.to_le_bytes());
+        bytes.extend_from_slice(&0.5_f64.to_le_bytes());
+        bytes.extend_from_slice(&(num_lt as u32).to_le_bytes());
+        bytes.extend_from_slice(&2.0_f64.to_le_bytes());
+        bytes.extend_from_slice(&2.15_f64.to_le_bytes());
+        bytes.extend_from_slice(&0.05_f64.to_le_bytes());
+        bytes.extend_from_slice(&(num_lr as u32).to_le_bytes());
+        bytes.extend_from_slice(&(-8.0_f64).to_le_bytes());
+        bytes.extend_from_slice(&(-7.85_f64).to_le_bytes());
+        bytes.extend_from_slice(&0.05_f64.to_le_bytes());
+        bytes.resize(76 + ngrid * NUM_EOS_TABLE_VALS * 8, 0_u8);
+        std::fs::write(&path, &bytes).expect("write bad slice");
+
+        let err = load_eoscms_table_in(&dir, None, None, 1)
+            .expect_err("mismatched X header must fail");
+        assert!(matches!(err, EosError::Fatal { .. }));
+        assert!(load_eoscms_table(None, 0).is_err());
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&raw_dir);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

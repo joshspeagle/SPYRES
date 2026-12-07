@@ -21,11 +21,13 @@ use spyres_const::{CRAD, KERG, MP};
 
 use crate::blend::{is_contained, min_distance_to_polygon};
 use crate::free_energy::{
-    compute_f_ideal_ion, compute_f_rad, compute_xne, pack_for_export,
+    compute_f_ideal_ion, compute_f_rad, compute_xne, pack_for_export_into,
 };
 use crate::helm::HelmTable;
 use crate::ion_offset::compute_ion_offset_from_za;
-use crate::types::{EosError, EosEvalOutput, I_FRAC_SKYE};
+use crate::types::{
+    EosError, EosEvalOutput, I_FRAC_SKYE, NUM_EOS_D_DXA_RESULTS,
+};
 
 /// Configuration controls for the `Skye` equation of state (`eos.defaults`).
 #[derive(
@@ -71,7 +73,7 @@ impl Default for SkyeConfig {
     }
 }
 
-/// Evaluate `Get_Skye_alfa` (`skye.f90` lines 36-117) using the 8-vertex
+/// Evaluate `Get_Skye_alfa` (`eos/private/skye.f90:36-117`) using the 8-vertex
 /// `(logRho, logT)` polygon and `quintic_blend` distance. Returns
 /// `(alfa, d_alfa_dlogT, d_alfa_dlogRho)` where `alfa = 0` inside the `Skye`
 /// polygon (pure `Skye`) and `alfa = 1` outside (no `Skye`).
@@ -125,13 +127,13 @@ pub fn get_skye_alfa(
     (blend.val, blend.d1[1], blend.d1[0])
 }
 
-/// Evaluate `Get_Skye_alfa_simple` (`skye.f90` lines 120-173) using
+/// Evaluate `Get_Skye_alfa_simple` (`eos/private/skye.f90:120-173`) using
 /// rectangular `logRho` and `logT` ramps. Returns
 /// `(alfa, d_alfa_dlogT, d_alfa_dlogRho)`.
 ///
 /// # Errors
 /// Returns [`EosError::InvalidState`] on non-finite or non-ordered inputs or
-/// thresholds where upstream `skye.f90:148-166` leaves
+/// thresholds where upstream `eos/private/skye.f90:148-166` leaves
 /// `blend_logT`/`blend_logRho` uninitialized (`#169`, `#1272`).
 pub fn get_skye_alfa_simple(
     config: &SkyeConfig,
@@ -152,7 +154,7 @@ pub fn get_skye_alfa_simple(
         return Err(EosError::InvalidState {
             context: "get_skye_alfa_simple",
             detail: format!(
-                "non-ordered logT={log_t} against [{}, {}] leaves blend_logT uninitialized in skye.f90:148-156 (#43, #1272)",
+                "non-ordered logT={log_t} against [{}, {}] leaves blend_logT uninitialized in eos/private/skye.f90:148-156 (#43, #1272)",
                 config.log_t_min_for_any_skye, config.log_t_min_for_all_skye
             ),
         });
@@ -170,7 +172,7 @@ pub fn get_skye_alfa_simple(
         return Err(EosError::InvalidState {
             context: "get_skye_alfa_simple",
             detail: format!(
-                "non-ordered logRho={log_rho} against [{}, {}] leaves blend_logRho uninitialized in skye.f90:158-166 (#43, #1272)",
+                "non-ordered logRho={log_rho} against [{}, {}] leaves blend_logRho uninitialized in eos/private/skye.f90:158-166 (#43, #1272)",
                 config.log_rho_min_for_any_skye, config.log_rho_min_for_all_skye
             ),
         });
@@ -194,7 +196,208 @@ pub fn try_get_skye_alfa_simple(
     get_skye_alfa_simple(config, log_rho, log_t)
 }
 
-/// Evaluate `skye_eos` / `get_Skye_for_eosdt` (`skye.f90` lines 176-399)
+fn with_skye_weights<R>(
+    mass_fraction_limit: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    f: impl FnOnce(&[f64], &[f64], &[f64]) -> R,
+) -> R {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let populate = |azion: &mut [f64],
+                    acmi: &mut [f64],
+                    a_sel: &mut [f64],
+                    select_xa: &mut [f64],
+                    ya: &mut [f64]| {
+        let mut n = 0_usize;
+        let mut norm = 0.0_f64;
+        for j in 0..species {
+            if xa[j] > mass_fraction_limit {
+                azion[n] = z[j] as f64;
+                acmi[n] = acmi_in[j];
+                a_sel[n] = a_in[j];
+                select_xa[n] = xa[j];
+                norm += xa[j];
+                n += 1;
+            }
+        }
+        for x in &mut select_xa[..n] {
+            *x /= norm;
+        }
+        let mut ya_norm = 0.0_f64;
+        for idx in 0..n {
+            let yj = select_xa[idx] / a_sel[idx];
+            ya[idx] = yj;
+            ya_norm += yj;
+        }
+        for y in &mut ya[..n] {
+            *y /= ya_norm;
+        }
+        n
+    };
+    if species <= 32 {
+        let mut azion = [0.0_f64; 32];
+        let mut acmi = [0.0_f64; 32];
+        let mut a_sel = [0.0_f64; 32];
+        let mut select_xa = [0.0_f64; 32];
+        let mut ya = [0.0_f64; 32];
+        let n = populate(
+            &mut azion,
+            &mut acmi,
+            &mut a_sel,
+            &mut select_xa,
+            &mut ya,
+        );
+        return f(&azion[..n], &acmi[..n], &ya[..n]);
+    }
+    let mut azion = vec![0.0_f64; species];
+    let mut acmi = vec![0.0_f64; species];
+    let mut a_sel = vec![0.0_f64; species];
+    let mut select_xa = vec![0.0_f64; species];
+    let mut ya = vec![0.0_f64; species];
+    let n =
+        populate(&mut azion, &mut acmi, &mut a_sel, &mut select_xa, &mut ya);
+    f(&azion[..n], &acmi[..n], &ya[..n])
+}
+
+/// Evaluate `skye_eos` (`eos/private/skye.f90:276-399`) verbatim into `out`,
+/// updating thermodynamic and phase channels `0..19` while preserving
+/// caller blend-fraction slots `19..26` and `d_dxa`.
+#[allow(clippy::too_many_arguments)]
+pub fn skye_eos_into(
+    config: &SkyeConfig,
+    ht: &HelmTable,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    out: &mut EosEvalOutput,
+) -> Result<(), EosError> {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let temp = AutoDiffReal2VarOrder3::var1(temp_in);
+    let logtemp = temp.log10();
+    let den = AutoDiffReal2VarOrder3::var2(den_in);
+    let logden = den.log10();
+
+    let ytot1 = 1.0 / abar;
+    let ye = ytot1 * zbar;
+    let din = ye * den.val;
+    let f_rad = compute_f_rad(temp, den);
+
+    let (mut f_ideal_ion, xnefer, coul) = with_skye_weights(
+        config.mass_fraction_limit_for_skye,
+        xa,
+        z,
+        acmi_in,
+        a_in,
+        |azion, acmi, ya| {
+            let f_id = compute_f_ideal_ion(temp, den, abar, acmi, ya);
+            let xne = compute_xne(den, ytot1, zbar);
+            let nonideal = nonideal_corrections(
+                ya,
+                azion,
+                acmi,
+                config.skye_min_gamma_for_solid,
+                config.skye_max_gamma_for_liquid,
+                config.skye_solid_mixing_rule,
+                den,
+                temp,
+                xne,
+                abar,
+            )?;
+            Ok::<_, EosError>((f_id, xne, nonideal))
+        },
+    )?;
+
+    if config.skye_use_ion_offsets {
+        let offset = compute_ion_offset_from_za(
+            &xa[..species],
+            &z[..species],
+            &a_in[..species],
+        );
+        f_ideal_ion = f_ideal_ion + offset;
+    }
+
+    let (f_ele, etaele, _xnefer_table) = ht.compute_ideal_ele(
+        temp.val,
+        den.val,
+        din,
+        logtemp.val,
+        logden.val,
+        zbar,
+        ytot1,
+        ye,
+    );
+
+    pack_for_export_into(
+        f_ideal_ion,
+        coul.df,
+        f_rad,
+        f_ele,
+        temp,
+        den,
+        xnefer,
+        etaele,
+        abar,
+        zbar,
+        coul.phase,
+        coul.latent_ddln_t,
+        coul.latent_ddln_rho,
+        out,
+    )
+}
+
+/// Evaluate `Get_Skye_EOS_Results` (`eos/private/skye.f90:208-253`) verbatim
+/// into `out`, calling [`skye_eos_into`] and zeroing `out.d_dxa` while keeping
+/// blend-fraction slots `19..26` untouched.
+#[allow(clippy::too_many_arguments)]
+pub fn get_skye_eos_results_into(
+    config: &SkyeConfig,
+    ht: &HelmTable,
+    t: f64,
+    rho: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    out: &mut EosEvalOutput,
+) -> Result<(), EosError> {
+    skye_eos_into(config, ht, t, rho, abar, zbar, xa, z, acmi_in, a_in, out)?;
+    out.d_dxa.fill([0.0; NUM_EOS_D_DXA_RESULTS]);
+    Ok(())
+}
+
+/// Evaluate `get_Skye_for_eosdt` (`eos/private/skye.f90:176-206`) verbatim
+/// into `out`, setting `I_FRAC_SKYE = 1.0` and returning `skip = false`.
+#[allow(clippy::too_many_arguments)]
+pub fn get_skye_for_eosdt_into(
+    config: &SkyeConfig,
+    ht: &HelmTable,
+    t: f64,
+    rho: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    out: &mut EosEvalOutput,
+) -> Result<bool, EosError> {
+    get_skye_eos_results_into(
+        config, ht, t, rho, abar, zbar, xa, z, acmi_in, a_in, out,
+    )?;
+    out.set_single_component_fraction(I_FRAC_SKYE);
+    Ok(false)
+}
+
+/// Evaluate `skye_eos` / `get_Skye_for_eosdt` (`eos/private/skye.f90:176-399`)
 /// directly from species mass fractions `xa`, integer charges `z`, atomic
 /// weights `acmi` (`\mathrm{amu}`), and baryon numbers `a`.
 #[allow(clippy::too_many_arguments)]
@@ -210,140 +413,10 @@ pub fn eval_skye_eos_from_weights(
     acmi_in: &[f64],
     a_in: &[f64],
 ) -> Result<EosEvalOutput, EosError> {
-    if temp_in <= 0.0 || den_in <= 0.0 || abar <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_skye_eos_from_weights",
-            detail: format!(
-                "invalid state (T={temp_in:e}, rho={den_in:e}, abar={abar:e})"
-            ),
-        });
-    }
-    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
-    let temp = AutoDiffReal2VarOrder3::var1(temp_in);
-    let logtemp = temp.log10();
-    let den = AutoDiffReal2VarOrder3::var2(den_in);
-
-    let ytot1 = 1.0 / abar;
-    let f_rad = compute_f_rad(temp, den);
-
-    let mut azion_buf = [0.0_f64; 32];
-    let mut acmi_buf = [0.0_f64; 32];
-    let mut a_buf = [0.0_f64; 32];
-    let mut ya_buf = [0.0_f64; 32];
-    let mut azion_vec = Vec::new();
-    let mut acmi_vec = Vec::new();
-    let mut a_vec = Vec::new();
-    let mut ya_vec = Vec::new();
-    let mut norm = 0.0_f64;
-
-    let (azion, acmi, ya): (&[f64], &[f64], &[f64]) = if species <= 32 {
-        let mut count = 0_usize;
-        for j in 0..species {
-            if xa[j] > config.mass_fraction_limit_for_skye {
-                azion_buf[count] = z[j] as f64;
-                acmi_buf[count] = acmi_in[j];
-                a_buf[count] = a_in[j];
-                ya_buf[count] = xa[j];
-                norm += xa[j];
-                count += 1;
-            }
-        }
-        if count == 0 || norm <= 0.0 {
-            return Err(EosError::InvalidState {
-                context: "eval_skye_eos_from_weights",
-                detail: "no species above mass_fraction_limit_for_skye"
-                    .to_string(),
-            });
-        }
-        let mut ya_norm = 0.0_f64;
-        for idx in 0..count {
-            let x = ya_buf[idx] / norm;
-            let yj = x / a_buf[idx];
-            ya_buf[idx] = yj;
-            ya_norm += yj;
-        }
-        for y in &mut ya_buf[..count] {
-            *y /= ya_norm;
-        }
-        (&azion_buf[..count], &acmi_buf[..count], &ya_buf[..count])
-    } else {
-        for j in 0..species {
-            if xa[j] > config.mass_fraction_limit_for_skye {
-                azion_vec.push(z[j] as f64);
-                acmi_vec.push(acmi_in[j]);
-                a_vec.push(a_in[j]);
-                ya_vec.push(xa[j]);
-                norm += xa[j];
-            }
-        }
-        if ya_vec.is_empty() || norm <= 0.0 {
-            return Err(EosError::InvalidState {
-                context: "eval_skye_eos_from_weights",
-                detail: "no species above mass_fraction_limit_for_skye"
-                    .to_string(),
-            });
-        }
-        let mut ya_norm = 0.0_f64;
-        for (y, &aj) in ya_vec.iter_mut().zip(a_vec.iter()) {
-            let yj = (*y / norm) / aj;
-            *y = yj;
-            ya_norm += yj;
-        }
-        for y in &mut ya_vec {
-            *y /= ya_norm;
-        }
-        (&azion_vec, &acmi_vec, &ya_vec)
-    };
-
-    let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, acmi, ya);
-    if config.skye_use_ion_offsets {
-        let offset = compute_ion_offset_from_za(
-            &xa[..species],
-            &z[..species],
-            &a_in[..species],
-        );
-        f_ideal_ion = f_ideal_ion + offset;
-    }
-
-    let (f_ele, etaele, _xnefer_table) = ht.eval_electron_positron_order3(
-        temp.val,
-        logtemp.val,
-        den.val,
-        abar,
-        zbar,
-    );
-    let xnefer = compute_xne(den, ytot1, zbar);
-
-    let coul = nonideal_corrections(
-        ya,
-        azion,
-        acmi,
-        config.skye_min_gamma_for_solid,
-        config.skye_max_gamma_for_liquid,
-        config.skye_solid_mixing_rule,
-        den,
-        temp,
-        xnefer,
-        abar,
+    let mut out = EosEvalOutput::zeros(0);
+    let _skip = get_skye_for_eosdt_into(
+        config, ht, temp_in, den_in, abar, zbar, xa, z, acmi_in, a_in, &mut out,
     )?;
-
-    let mut out = pack_for_export(
-        f_ideal_ion,
-        coul.df,
-        f_rad,
-        f_ele,
-        temp,
-        den,
-        xnefer,
-        etaele,
-        abar,
-        zbar,
-        coul.phase,
-        coul.latent_ddln_t,
-        coul.latent_ddln_rho,
-        0,
-    )?;
-    out.set_single_component_fraction(I_FRAC_SKYE);
     Ok(out)
 }
 
@@ -443,4 +516,69 @@ pub fn eval_skye_eos_zones(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{skye_eos_into, SkyeConfig};
+    use crate::helm::HelmTable;
+    use crate::types::EosEvalOutput;
+
+    #[test]
+    fn test_skye_stack_and_heap_species_paths_match_bit_identically() {
+        let ht = HelmTable::builtin().expect("builtin HELM");
+        let cfg = SkyeConfig {
+            skye_use_ion_offsets: false,
+            ..SkyeConfig::default()
+        };
+        let mut xa25 = vec![0.0_f64; 25];
+        xa25[0] = 0.5;
+        xa25[1] = 0.5;
+        let mut z25 = vec![6_usize; 25];
+        z25[1] = 8;
+        let mut w25 = vec![12.0_f64; 25];
+        w25[1] = 16.0;
+        let mut out25 = EosEvalOutput::zeros(0);
+        skye_eos_into(
+            &cfg,
+            ht,
+            1.0e7,
+            1.0e5,
+            13.714_285_7,
+            6.857_142_8,
+            &xa25,
+            &z25,
+            &w25,
+            &w25,
+            &mut out25,
+        )
+        .expect("25sp skye_eos_into");
+
+        let mut xa40 = vec![0.0_f64; 40];
+        xa40[0] = 0.5;
+        xa40[1] = 0.5;
+        let mut z40 = vec![6_usize; 40];
+        z40[1] = 8;
+        let mut w40 = vec![12.0_f64; 40];
+        w40[1] = 16.0;
+        let mut out40 = EosEvalOutput::zeros(0);
+        skye_eos_into(
+            &cfg,
+            ht,
+            1.0e7,
+            1.0e5,
+            13.714_285_7,
+            6.857_142_8,
+            &xa40,
+            &z40,
+            &w40,
+            &w40,
+            &mut out40,
+        )
+        .expect("40sp skye_eos_into");
+
+        for (a, b) in out25.res.iter().zip(out40.res.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
 }
