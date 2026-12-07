@@ -2,7 +2,7 @@
 # Clean 0-ULP modules (const: 23/23, math: 99/99, auto_diff: 387/387,
 # binary: 5/5, chem: 1102/1102, eos: 391/391, neu: 300000/300000,
 # rates: 3639/3639, ionization: 31/31, atm: 39/39, kap: 21/21, turb: 71/71,
-# colors: 234/234)
+# colors: 175/175)
 # are omitted here and fail if any regression occurs. Remaining packages must
 # declare open issues and ULP ceilings; improving a nonzero_ulp module to
 # 0 ULP fails as a stale gap.

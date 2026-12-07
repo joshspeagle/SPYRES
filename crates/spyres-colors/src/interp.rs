@@ -23,9 +23,28 @@
 use crate::sed_cube::SedCube;
 use crate::types::{ColorsError, RealScalar, SedInterpMethod};
 use crate::utils::{
-    find_containing_cell, find_interval, find_nearest_point, is_dummy_axis,
+    find_containing_cell, find_interval_ge2, find_nearest_point, is_dummy_axis,
     mesa_max, mesa_min, nan_skipping_min_max, MESA_X86_RUNTIME_NAN,
 };
+
+fn grid_cell_index(
+    idx: isize,
+    len: usize,
+    context: &'static str,
+) -> Result<usize, ColorsError> {
+    let u = usize::try_from(idx).map_err(|_| ColorsError::InvalidData {
+        context,
+        detail: format!("negative interval index {idx} for axis length {len}"),
+    })?;
+    if u + 1 >= len {
+        return Err(ColorsError::InvalidArrayLength {
+            context,
+            got: len,
+            expected: u + 2,
+        });
+    }
+    Ok(u)
+}
 
 /// Cubic Hermite value basis $h_{00}(t) = 2t^3 - 3t^2 + 1$ at the left knot
 /// ($h_{00}(0) = 1$, $h_{00}(1) = 0$, $h_{00}'(0) = h_{00}'(1) = 0$).
@@ -100,7 +119,10 @@ impl SedCube {
     /// * `r` - Stellar photospheric radius $R$ in $\mathrm{cm}$.
     /// * `d` - Observer distance $d$ in $\mathrm{cm}$.
     /// * `method` - Interpolation algorithm selector.
-    #[must_use]
+    ///
+    /// # Errors
+    /// Returns [`ColorsError`] if `method` is [`SedInterpMethod::Linear`] on an
+    /// axis with fewer than 2 points (`linear_interp.f90:211-219`).
     pub fn eval_sed(
         &self,
         teff: f64,
@@ -109,16 +131,20 @@ impl SedCube {
         r: f64,
         d: f64,
         method: SedInterpMethod,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, ColorsError> {
         match method {
-            SedInterpMethod::Hermite => {
-                self.eval_sed_hermite_generic(teff, log_g, metallicity, r, d)
-            }
+            SedInterpMethod::Hermite => Ok(self.eval_sed_hermite_generic(
+                teff,
+                log_g,
+                metallicity,
+                r,
+                d,
+            )),
             SedInterpMethod::Linear => {
                 self.eval_sed_trilinear(teff, log_g, metallicity, r, d)
             }
             SedInterpMethod::Knn => {
-                self.eval_sed_knn(teff, log_g, metallicity, r, d)
+                Ok(self.eval_sed_knn(teff, log_g, metallicity, r, d))
             }
         }
     }
@@ -277,7 +303,7 @@ impl SedCube {
         if grid.len() < 2 || is_dummy_axis(grid) {
             return (0, [T::one(), T::zero()], [T::zero(), T::zero()], 0.0);
         }
-        let (idx, t) = find_interval(grid, val);
+        let (idx, t) = find_interval_ge2(grid, val);
         let dx = grid[idx + 1] - grid[idx];
         (idx, [h00(t), h01(t)], [h10(t), h11(t)], dx)
     }
@@ -305,7 +331,11 @@ impl SedCube {
     /// Clamps all 8 cell corner fluxes to `1.0e-10`, evaluates the trilinear
     /// blend in $\ln F_\lambda$ space when positive, and falls back to the
     /// nearest grid node if any non-finite value occurs.
-    #[must_use]
+    ///
+    /// # Errors
+    /// Returns [`ColorsError::InvalidArrayLength`] if any coordinate axis has
+    /// fewer than 2 grid points, where upstream Fortran reads `f_values_4d(i+1)`
+    /// out of bounds (`colors/private/linear_interp.f90:211-219`, `#1288`).
     pub fn eval_sed_trilinear(
         &self,
         teff: f64,
@@ -313,8 +343,20 @@ impl SedCube {
         metallicity: f64,
         r: f64,
         d: f64,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, ColorsError> {
         const TINY: f64 = 1.0e-10;
+        let (nt, ng, nm) = (
+            self.teff_grid.len(),
+            self.logg_grid.len(),
+            self.meta_grid.len(),
+        );
+        if nt < 2 || ng < 2 || nm < 2 {
+            return Err(ColorsError::InvalidArrayLength {
+                context: "SedCube::eval_sed_trilinear (colors/private/linear_interp.f90:211-219; #1288)",
+                got: nt.min(ng).min(nm),
+                expected: 2,
+            });
+        }
         let nlam = self.wavelengths.len();
         let ((ix, tx_raw), (iy, ty_raw), (iz, tz_raw)) = find_containing_cell(
             teff,
@@ -323,16 +365,17 @@ impl SedCube {
             &self.teff_grid,
             &self.logg_grid,
             &self.meta_grid,
-        );
+        )?;
         // Hardware x86-64 SSE2 `minsd`/`maxsd` semantics (`linear_interp.o:0x3ec`,
         // `DECISIONS #108`): `max(0.0, min(1.0, t))` evaluates `NaN -> 1.0`.
         let tx = mesa_max(0.0, mesa_min(1.0, tx_raw));
         let ty = mesa_max(0.0, mesa_min(1.0, ty_raw));
         let tz = mesa_max(0.0, mesa_min(1.0, tz_raw));
 
-        let ix1 = (ix + 1).min(self.teff_grid.len().saturating_sub(1));
-        let iy1 = (iy + 1).min(self.logg_grid.len().saturating_sub(1));
-        let iz1 = (iz + 1).min(self.meta_grid.len().saturating_sub(1));
+        let ix = grid_cell_index(ix, nt, "SedCube::eval_sed_trilinear (teff)")?;
+        let iy = grid_cell_index(iy, ng, "SedCube::eval_sed_trilinear (logg)")?;
+        let iz = grid_cell_index(iz, nm, "SedCube::eval_sed_trilinear (meta)")?;
+        let (ix1, iy1, iz1) = (ix + 1, iy + 1, iz + 1);
         let rows = [
             self.sed_at(ix, iy, iz),
             self.sed_at(ix, iy, iz1),
@@ -364,7 +407,7 @@ impl SedCube {
             }
             interp[lam] = val * scale;
         }
-        interp
+        Ok(interp)
     }
 
     /// Evaluates the diluted observed SED using 4-nearest-neighbor
@@ -553,13 +596,16 @@ pub fn hermite_tensor_interp3d(
         });
     }
     let idx3 = |i: usize, j: usize, k: usize| (i * ny + j) * nz + k;
-    let ((ix, tx), (iy, ty), (iz, tz)) =
-        find_containing_cell(x_val, y_val, z_val, x_grid, y_grid, z_grid);
     if nx < 2 || ny < 2 || nz < 2 {
         let (ni, nj, nk) =
             find_nearest_point(x_val, y_val, z_val, x_grid, y_grid, z_grid);
         return Ok(f_values[idx3(ni, nj, nk)]);
     }
+    let ((ix, tx), (iy, ty), (iz, tz)) =
+        find_containing_cell(x_val, y_val, z_val, x_grid, y_grid, z_grid)?;
+    let ix = grid_cell_index(ix, nx, "hermite_tensor_interp3d (x)")?;
+    let iy = grid_cell_index(iy, ny, "hermite_tensor_interp3d (y)")?;
+    let iz = grid_cell_index(iz, nz, "hermite_tensor_interp3d (z)")?;
     let dx = x_grid[ix + 1] - x_grid[ix];
     let dy = y_grid[iy + 1] - y_grid[iy];
     let dz = z_grid[iz + 1] - z_grid[iz];
@@ -635,10 +681,10 @@ pub fn trilinear_interp(
     }
     let idx3 = |i: usize, j: usize, k: usize| (i * ny + j) * nz + k;
     let ((ix, tx_raw), (iy, ty_raw), (iz, tz_raw)) =
-        find_containing_cell(x_val, y_val, z_val, x_grid, y_grid, z_grid);
-    let ix = ix.min(nx - 2);
-    let iy = iy.min(ny - 2);
-    let iz = iz.min(nz - 2);
+        find_containing_cell(x_val, y_val, z_val, x_grid, y_grid, z_grid)?;
+    let ix = grid_cell_index(ix, nx, "trilinear_interp (x)")?;
+    let iy = grid_cell_index(iy, ny, "trilinear_interp (y)")?;
+    let iz = grid_cell_index(iz, nz, "trilinear_interp (z)")?;
     let tx = mesa_max(0.0, mesa_min(1.0, tx_raw));
     let ty = mesa_max(0.0, mesa_min(1.0, ty_raw));
     let tz = mesa_max(0.0, mesa_min(1.0, tz_raw));

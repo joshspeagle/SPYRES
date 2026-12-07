@@ -513,14 +513,16 @@ fn test_mesa_26_4_1_group3_sed_sample_and_bolometric_coverage() {
     );
 
     in_strict(|| {
-        let sed = cube.eval_sed(
-            5778.0,
-            4.44,
-            0.0,
-            RSUN,
-            D_10PC_CM,
-            SedInterpMethod::Hermite,
-        );
+        let sed = cube
+            .eval_sed(
+                5778.0,
+                4.44,
+                0.0,
+                RSUN,
+                D_10PC_CM,
+                SedInterpMethod::Hermite,
+            )
+            .expect("solar hermite sed");
         for &(target_w, expected_f) in &solar_samples {
             let pos = cube
                 .wavelengths
@@ -623,6 +625,21 @@ fn test_lookup_interp_radius_on_incomplete_kurucz2003all_grid() {
                 1.0e-15,
                 &format!("lookup Interp_rad at ({teff}, {logg}, 0.0)"),
             );
+            let cube_out = ctx
+                .cube
+                .eval_colors(
+                    teff,
+                    logg,
+                    0.0,
+                    RSUN,
+                    D_10PC_CM,
+                    MagSystem::Vega,
+                    SedInterpMethod::Hermite,
+                )
+                .expect(
+                    "cube eval_colors at unpopulated corner should succeed",
+                );
+            assert_eq!(cube_out[2].to_bits(), out.interp_rad.to_bits());
         }
 
         // At `(25000, 2.5, 0.0)`, `logg = 2.5` only goes up to `19000 K`, so
@@ -645,6 +662,19 @@ fn test_lookup_interp_radius_on_incomplete_kurucz2003all_grid() {
             1.0e-15,
             "lookup Interp_rad at (25000, 2.5, 0.0)",
         );
+        let cube_25k = ctx
+            .cube
+            .eval_colors(
+                25000.0,
+                2.5,
+                0.0,
+                RSUN,
+                D_10PC_CM,
+                MagSystem::Vega,
+                SedInterpMethod::Hermite,
+            )
+            .expect("cube eval_colors at (25000, 2.5, 0.0) should succeed");
+        assert_eq!(cube_25k[2].to_bits(), out_25k.interp_rad.to_bits());
     });
 
     // True upstream dummy axes (`0.0` or `+-999.0`, `bolometric.f90:128-138`)
@@ -959,24 +989,27 @@ fn test_hermite_sub2_axis_falls_back_to_nearest_point() {
 
     // `3 x 1 x 1` (`bbody`-like): `teff = 3800.0` is nearest `teff = 4000.0` (`200.0`).
     let cube_t = make_1x(3, 1, 1);
-    let sed_t =
-        cube_t.eval_sed(3800.0, 4.0, 0.0, 1.0, 1.0, SedInterpMethod::Hermite);
+    let sed_t = cube_t
+        .eval_sed(3800.0, 4.0, 0.0, 1.0, 1.0, SedInterpMethod::Hermite)
+        .expect("sub-2 hermite teff");
     for &v in &sed_t {
         assert_eq!(v.to_bits(), 200.0_f64.to_bits());
     }
 
     // `1 x 3 x 1`: `log_g = 3.6` is nearest `log_g = 4.0` (`120.0`).
     let cube_g = make_1x(1, 3, 1);
-    let sed_g =
-        cube_g.eval_sed(4000.0, 3.6, 0.0, 1.0, 1.0, SedInterpMethod::Hermite);
+    let sed_g = cube_g
+        .eval_sed(4000.0, 3.6, 0.0, 1.0, 1.0, SedInterpMethod::Hermite)
+        .expect("sub-2 hermite logg");
     for &v in &sed_g {
         assert_eq!(v.to_bits(), 120.0_f64.to_bits());
     }
 
     // `1 x 1 x 3`: `meta = -0.2` is nearest `meta = 0.0` (`101.0`).
     let cube_m = make_1x(1, 1, 3);
-    let sed_m =
-        cube_m.eval_sed(4000.0, 2.0, -0.2, 1.0, 1.0, SedInterpMethod::Hermite);
+    let sed_m = cube_m
+        .eval_sed(4000.0, 2.0, -0.2, 1.0, 1.0, SedInterpMethod::Hermite)
+        .expect("sub-2 hermite meta");
     for &v in &sed_m {
         assert_eq!(v.to_bits(), 101.0_f64.to_bits());
     }
@@ -1065,14 +1098,9 @@ fn test_knn_exact_operation_order_and_zero_distance_only() {
         (5000.0, 3.0, 0.0),
         (5000.0 + 2.0e-9, 3.0, 0.0),
     ] {
-        let got = cube.eval_sed(
-            teff,
-            log_g,
-            meta,
-            RSUN,
-            D_10PC_CM,
-            SedInterpMethod::Knn,
-        );
+        let got = cube
+            .eval_sed(teff, log_g, meta, RSUN, D_10PC_CM, SedInterpMethod::Knn)
+            .expect("knn eval_sed");
         let exp_sed = knn_ref(teff, log_g, meta, RSUN, D_10PC_CM);
         for (lam, (&g_val, &e_val)) in
             got.iter().zip(exp_sed.iter()).enumerate()
@@ -1114,8 +1142,9 @@ fn test_linear_log_fallback_bolometric_cleaning_zero_flux_and_binary_validation(
     .expect("construct linear test cube");
 
     in_strict(|| {
-        let sed =
-            cube.eval_sed(4500.0, 3.0, -0.5, 1.0, 1.0, SedInterpMethod::Linear);
+        let sed = cube
+            .eval_sed(4500.0, 3.0, -0.5, 1.0, 1.0, SedInterpMethod::Linear)
+            .expect("linear eval_sed");
         assert_eq!(sed[0].to_bits(), 1.0e-10_f64.to_bits());
         let expected_geo =
             libm_exp(0.5 * libm_log(1.0) + 0.5 * libm_log(100.0));
@@ -1229,14 +1258,17 @@ fn test_builtin_gaia_filters_zero_mesa_dir() {
     ];
 
     in_strict(|| {
-        let sed = ctx.cube.eval_sed(
-            5778.0,
-            4.44,
-            0.0,
-            RSUN,
-            D_10PC_CM,
-            SedInterpMethod::Hermite,
-        );
+        let sed = ctx
+            .cube
+            .eval_sed(
+                5778.0,
+                4.44,
+                0.0,
+                RSUN,
+                D_10PC_CM,
+                SedInterpMethod::Hermite,
+            )
+            .expect("gaia solar hermite sed");
         let hist = ctx
             .eval_and_maybe_write_csv(
                 5778.0,

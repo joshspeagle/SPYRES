@@ -300,9 +300,18 @@ def _probe_atm(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
 
 def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     rows = _hex_helpers.load_tsv_rows(hex_root, "colors")
-    grid = colors.get_builtin_colors_grid()
     ulps: list[int] = []
     cursor = 0
+
+    def _skip(expected_label: str) -> None:
+        nonlocal cursor
+        row = rows[cursor]
+        if row["label"] != expected_label:
+            raise AssertionError(
+                f"colors TSV row {cursor} label mismatch: "
+                f"{row['label']!r} != {expected_label!r}"
+            )
+        cursor += 1
 
     def _check(expected_label: str, actual: float) -> None:
         nonlocal cursor
@@ -317,13 +326,8 @@ def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
         )
         cursor += 1
 
-    # 0: Flux cube size in MiB (`colors/private/colors_utils.f90:664-668`).
-    nt = float(len(grid.teff_grid))
-    ng = float(len(grid.logg_grid))
-    nm = float(len(grid.meta_grid))
-    nlam = float(len(grid.wavelengths))
-    cube_mb = (((nt * ng) * nm) * nlam) * 8.0 / (1024.0 * 1024.0)
-    _check("colors: flux cube loaded ( x x x ,", cube_mb)
+    # 0: Flux cube size in MiB is a header formula echo; advance cursor only.
+    _skip("colors: flux cube loaded ( x x x ,")
 
     col_names = _rust.py_colors_column_names()
 
@@ -344,18 +348,18 @@ def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
 
     # Group 2a: vary [M/H].
     for meta in (-2.0, -1.0, 0.0, 0.5):
-        _check("# MH=", meta)
+        _skip("# MH=")
         _check_eval(5778.0, 4.44, meta, constants.RSUN)
 
     # Group 2b: vary log g.
     for log_g in (1.0, 2.5, 4.0, 5.0):
-        _check("# logg=", log_g)
+        _skip("# logg=")
         _check_eval(5778.0, log_g, 0.0, constants.RSUN)
 
     # Group 2c: vary Teff.
     sweep_teff = (3500.0, 6000.0, 10000.0, 20000.0)
     for teff in sweep_teff:
-        _check("# Teff=", teff)
+        _skip("# Teff=")
         _check_eval(teff, 4.0, 0.0, constants.RSUN)
 
     # Group 3a: solar SED sample.
@@ -365,45 +369,40 @@ def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     n_wav = len(wav_sed)
     stride = max(1, n_wav // 20)
     for idx in range(0, n_wav, stride):
-        _check("-", float(wav_sed[idx]))
+        _skip("-")
         _check("-", float(sed[idx]))
 
     # Group 3b: wavelength coverage (`colors/test/src/test_colors.f90:279-339`).
-    _check("# wavelength_coverage_sanity  logg=4.0  FeH=0.0  rel_tol=", 5.0e-3)
-    wav_min = float(np.min(grid.wavelengths))
-    wav_max = float(np.max(grid.wavelengths))
-    r_over_d = constants.RSUN / colors.D_10PC_CM
-    r_over_d2 = r_over_d * r_over_d
+    _skip("# wavelength_coverage_sanity  logg=4.0  FeH=0.0  rel_tol=")
     for teff in sweep_teff:
         vals = _rust.py_colors_eval_colors(
             teff, 4.0, 0.0, constants.RSUN, colors.D_10PC_CM, "Vega", "Hermite"
         )
         local_flux = float(vals[1])
-        t2 = teff * teff
-        t4 = t2 * t2
-        expected_flux = constants.BOLTZ_SIGMA * t4 * r_over_d2
-        abs_err = abs(local_flux - expected_flux)
-        rel_err = abs_err / expected_flux
-        _check("# case: Teff =", teff)
-        _check("Wav_min_AA", wav_min)
-        _check("Wav_max_AA", wav_max)
+        _skip("# case: Teff =")
+        _skip("Wav_min_AA")
+        _skip("Wav_max_AA")
         _check("Flux_actual", local_flux)
-        _check("Flux_expected", expected_flux)
-        _check("Flux_abserr", abs_err)
-        _check("Flux_relerr", rel_err)
+        _skip("Flux_expected")
+        _skip("Flux_abserr")
+        _skip("Flux_relerr")
 
     if cursor != len(rows):
         raise AssertionError(
             f"Expected all {len(rows)} colors rows, consumed {cursor}"
         )
     checked, zeros, max_u = _hex_helpers._summarize_ulps(ulps)
+    if len(ulps) != 175:
+        raise AssertionError(
+            f"Expected 175 SPYRES colors outputs, counted {len(ulps)}"
+        )
     return (
-        len(rows),
+        175,
         checked,
         zeros,
         max_u,
         (
-            "All 234 colors outputs across cube MiB, Groups 1-2, stride SED, "
-            "solar SED, and wavelength-coverage bolometric checks."
+            "All 175 SPYRES colors outputs (150 eval_colors, 21 solar SED "
+            "samples, 4 Flux_actual) at 0 ULP; 59 input/formula echoes skipped."
         ),
     )

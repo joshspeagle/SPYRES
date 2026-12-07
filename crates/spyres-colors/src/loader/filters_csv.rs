@@ -161,17 +161,6 @@ fn read_instrument_index_lines(
     Ok((dir.to_path_buf(), fnames))
 }
 
-fn validate_positive_zp(
-    context: &'static str,
-    zp: f64,
-) -> Result<f64, ColorsError> {
-    if zp > 0.0 && zp.is_finite() {
-        Ok(zp)
-    } else {
-        Err(ColorsError::NonPositiveFlux { context, flux: zp })
-    }
-}
-
 pub(super) fn load_instrument_filters(
     instrument: &str,
     vega_opt: Option<&VegaSpectrum>,
@@ -193,23 +182,14 @@ pub(super) fn load_instrument_filters(
             for fname in &fnames {
                 let fpath = dir.join(fname);
                 let (fw, ft) = load_filter_file(&fpath)?;
-                let vega_zp = validate_positive_zp(
-                    "load_instrument_filters (vega_zero_point)",
-                    compute_vega_zero_point(
-                        &vega.wavelengths,
-                        &vega.fluxes,
-                        &fw,
-                        &ft,
-                    )?,
+                let vega_zp = compute_vega_zero_point(
+                    &vega.wavelengths,
+                    &vega.fluxes,
+                    &fw,
+                    &ft,
                 )?;
-                let ab_zp = validate_positive_zp(
-                    "load_instrument_filters (ab_zero_point)",
-                    compute_ab_zero_point(&fw, &ft)?,
-                )?;
-                let st_zp = validate_positive_zp(
-                    "load_instrument_filters (st_zero_point)",
-                    compute_st_zero_point(&fw, &ft)?,
-                )?;
+                let ab_zp = compute_ab_zero_point(&fw, &ft)?;
+                let st_zp = compute_st_zero_point(&fw, &ft)?;
                 out.push(LoadedFilter {
                     raw_filename: fname.clone(),
                     name: remove_dat(fname).to_string(),
@@ -241,14 +221,11 @@ pub(super) fn builtin_johnson_loaded_filters(
         .iter()
         .map(|f| {
             let vega_zp = match vega_opt {
-                Some(v) => validate_positive_zp(
-                    "builtin_johnson_loaded_filters (vega_zero_point)",
-                    compute_vega_zero_point(
-                        &v.wavelengths,
-                        &v.fluxes,
-                        f.wavelengths,
-                        f.transmission,
-                    )?,
+                Some(v) => compute_vega_zero_point(
+                    &v.wavelengths,
+                    &v.fluxes,
+                    f.wavelengths,
+                    f.transmission,
                 )?,
                 None => f.vega_zero_point,
             };
@@ -302,25 +279,16 @@ pub(super) fn builtin_gaia_loaded_filters(
         .map(|&(name, raw_filename, body, precomputed_vega_zp)| {
             let (fw, ft) = parse_filter_text(body, raw_filename)?;
             let vega_zp = match vega_opt {
-                Some(v) => validate_positive_zp(
-                    "builtin_gaia_loaded_filters (vega_zero_point)",
-                    compute_vega_zero_point(
-                        &v.wavelengths,
-                        &v.fluxes,
-                        &fw,
-                        &ft,
-                    )?,
+                Some(v) => compute_vega_zero_point(
+                    &v.wavelengths,
+                    &v.fluxes,
+                    &fw,
+                    &ft,
                 )?,
                 None => precomputed_vega_zp,
             };
-            let ab_zp = validate_positive_zp(
-                "builtin_gaia_loaded_filters (ab_zero_point)",
-                compute_ab_zero_point(&fw, &ft)?,
-            )?;
-            let st_zp = validate_positive_zp(
-                "builtin_gaia_loaded_filters (st_zero_point)",
-                compute_st_zero_point(&fw, &ft)?,
-            )?;
+            let ab_zp = compute_ab_zero_point(&fw, &ft)?;
+            let st_zp = compute_st_zero_point(&fw, &ft)?;
             Ok(LoadedFilter {
                 raw_filename: raw_filename.to_string(),
                 name: name.to_string(),

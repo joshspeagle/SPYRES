@@ -152,13 +152,12 @@ contains
       integer :: h, lierr, nstr
       real, allocatable :: lu_tbl(:,:)
       character(len=100), allocatable :: lu_names(:), str_list(:)
+      character(len=256) :: saved_mesa_dir
       real(dp), allocatable :: lu_g(:), lu_m(:), lu_t(:), vw(:), vf(:), fw(:), ft(:), sw(:), sf(:), scf(:)
 
       d10pc = 10.0_dp * 3.0856775814913673e18_dp
 
       ! dilute_flux
-      call emit_f64('dilute_flux', 'solar_rsun_10pc', 1.0e6_dp, R_sun, d10pc, 0.0_dp, 'flux', &
-         1.0e6_dp * (R_sun / d10pc)**2)
       cal1 = 0.0_dp
       call dilute_flux([1.0e6_dp], R_sun, d10pc, cal1)
       call emit_f64('dilute_flux', 'subroutine_solar', 1.0e6_dp, R_sun, d10pc, 0.0_dp, 'flux', cal1(1))
@@ -227,6 +226,14 @@ contains
 
       call emit_str('resolve_path', 'dot_rel', 'str', resolve_path('./fixtures/mini_vega.txt'))
       call emit_str('resolve_path', 'parent_rel', 'str', resolve_path('../colors_oracles/fixtures/mini_vega.txt'))
+      saved_mesa_dir = mesa_dir
+      mesa_dir = '/opt/mesa'
+      call emit_str('resolve_path', 'nonexistent_abs', 'str', resolve_path('/nonexistent/colors/file'))
+      call emit_str('resolve_path', 'relative', 'str', resolve_path('data/colors_data/vega'))
+      mesa_dir = ''
+      call emit_str('resolve_path', 'empty_mesa_dir_rel', 'str', resolve_path('data/colors_data/vega'))
+      call emit_str('resolve_path', 'empty_mesa_dir_abs', 'str', resolve_path('/nonexistent/colors/file'))
+      mesa_dir = saved_mesa_dir
 
       ! find_interval
       x4 = [100.0_dp, 200.0_dp, 400.0_dp, 800.0_dp]
@@ -288,6 +295,15 @@ contains
       call find_interval([neg_zero, 1.0_dp], pos_zero, i, t)
       call emit_i64('find_interval', 'neg_zero_grid_pos0', neg_zero, 1.0_dp, pos_zero, 0.0_dp, 'idx', int(i, int64))
       call emit_f64('find_interval', 'neg_zero_grid_pos0', neg_zero, 1.0_dp, pos_zero, 0.0_dp, 't', t)
+      call find_interval([5.0_dp], 3.0_dp, i, t)
+      call emit_i64('find_interval', 'single_below', 5.0_dp, 3.0_dp, 0.0_dp, 0.0_dp, 'idx', int(i, int64))
+      call emit_f64('find_interval', 'single_below', 5.0_dp, 3.0_dp, 0.0_dp, 0.0_dp, 't', t)
+      call find_interval([5.0_dp], 5.0_dp, i, t)
+      call emit_i64('find_interval', 'single_eq', 5.0_dp, 5.0_dp, 0.0_dp, 0.0_dp, 'idx', int(i, int64))
+      call emit_f64('find_interval', 'single_eq', 5.0_dp, 5.0_dp, 0.0_dp, 0.0_dp, 't', t)
+      call find_interval([5.0_dp], 6.0_dp, i, t)
+      call emit_i64('find_interval', 'single_above', 5.0_dp, 6.0_dp, 0.0_dp, 0.0_dp, 'idx', int(i, int64))
+      call emit_f64('find_interval', 'single_above', 5.0_dp, 6.0_dp, 0.0_dp, 0.0_dp, 't', t)
 
       ! find_bracket_index
       call find_bracket_index(x4, 50.0_dp, idx)
@@ -535,6 +551,17 @@ contains
       call emit_f64('bolometric', 'file_mini_mid', 5500.0_dp, 4.25_dp, -0.25_dp, R_sun, 'flux_bol', bf)
       call emit_f64('bolometric', 'file_mini_mid', 5500.0_dp, 4.25_dp, -0.25_dp, R_sun, 'interp_rad', irad)
 
+      ! Incomplete lookup table (omitting (6000, 4.5, 0.0)) exercises compute_interp_radius over rq%lu_*
+      deallocate(rq%lu_teff, rq%lu_logg, rq%lu_meta)
+      allocate(rq%lu_teff(7), rq%lu_logg(7), rq%lu_meta(7))
+      rq%lu_teff = [5000.0_dp, 5000.0_dp, 6000.0_dp, 5000.0_dp, 6000.0_dp, 6000.0_dp, 5000.0_dp]
+      rq%lu_logg = [4.5_dp, 4.0_dp, 4.0_dp, 4.5_dp, 4.5_dp, 4.0_dp, 4.0_dp]
+      rq%lu_meta = [-0.5_dp, -0.5_dp, 0.0_dp, 0.0_dp, -0.5_dp, -0.5_dp, 0.0_dp]
+      call calculate_bolometric(rq, 6000.0_dp, 4.5_dp, 0.0_dp, R_sun, d10pc, bm, bf, wav, flx, './fixtures/mini_atm', irad)
+      call emit_f64('bolometric', 'mini_incomplete_corner', 6000.0_dp, 4.5_dp, 0.0_dp, R_sun, 'mag_bol', bm)
+      call emit_f64('bolometric', 'mini_incomplete_corner', 6000.0_dp, 4.5_dp, 0.0_dp, R_sun, 'flux_bol', bf)
+      call emit_f64('bolometric', 'mini_incomplete_corner', 6000.0_dp, 4.5_dp, 0.0_dp, R_sun, 'interp_rad', irad)
+
       ! Switch to synthetic cube for compute_interp_radius & sentinel checks inside calculate_bolometric
       allocate(rq%cube_teff_grid(2), rq%cube_logg_grid(2), rq%cube_meta_grid(2), rq%cube_wavelengths(3))
       allocate(rq%cube_flux(2, 2, 2, 3))
@@ -674,13 +701,14 @@ contains
    end subroutine run_synthetic_oracles
 
    subroutine run_history_and_mesa_oracles()
-      integer :: h, ierr, ncol, i
+      integer :: h, ierr, ncol, i, scratch_u, cmd_stat
       character(len=80), allocatable :: names(:)
       real(dp), allocatable :: vals(:)
       type(Colors_General_Info), pointer :: rq
       character(len=256) :: j_dir, g_dir, k_dir, v_file
       real(dp) :: d10pc, zp
       real(dp), allocatable :: vw(:), vf(:), fw(:), ft(:), wav(:), flx(:)
+      real, allocatable :: lu_tbl(:,:)
       character(len=16) :: j_names(7), g_names(4), sys_names(3)
       real(dp) :: bm, bf, irad, mag
 
@@ -716,6 +744,33 @@ contains
       do i = 1, ncol
          call emit_f64('history', 'mini_csv_err', 5500.0_dp, 4.25_dp, R_sun, -0.25_dp, trim(names(i)), vals(i))
       end do
+
+      ! Non-last filter CSV error (filter 1 B fails while filter 2 U succeeds -> ierr = 0, B = -1.0)
+      call execute_command_line('mkdir -p .oracle_csv_scratch/B_SED.csv', exitstat=cmd_stat)
+      if (cmd_stat /= 0) stop 12
+      rq%colors_results_directory = '.oracle_csv_scratch'
+      rq%sed_per_model = .false.
+      call data_for_colors_history_columns(5500.0_dp, 4.25_dp, R_sun, -0.25_dp, 4, h, ncol, names, vals, ierr)
+      call emit_i64('history', 'mini_non_last_csv_err', 5500.0_dp, 4.25_dp, R_sun, -0.25_dp, 'ierr', int(ierr, int64))
+      do i = 1, ncol
+         call emit_f64('history', 'mini_non_last_csv_err', 5500.0_dp, 4.25_dp, R_sun, -0.25_dp, trim(names(i)), vals(i))
+      end do
+      open(newunit=scratch_u, file='.oracle_csv_scratch/U_SED.csv', status='old', iostat=cmd_stat)
+      if (cmd_stat == 0) close(scratch_u, status='delete')
+      call execute_command_line('rmdir .oracle_csv_scratch/B_SED.csv', exitstat=cmd_stat)
+
+      ! Last filter CSV error (filter 1 B succeeds while filter 2 U fails -> ierr /= 0, U = -1.0)
+      call execute_command_line('mkdir -p .oracle_csv_scratch/U_SED.csv', exitstat=cmd_stat)
+      if (cmd_stat /= 0) stop 13
+      call data_for_colors_history_columns(5500.0_dp, 4.25_dp, R_sun, -0.25_dp, 5, h, ncol, names, vals, ierr)
+      call emit_i64('history', 'mini_last_csv_err', 5500.0_dp, 4.25_dp, R_sun, -0.25_dp, 'ierr_nonzero', merge(1_int64, 0_int64, ierr /= 0))
+      do i = 1, ncol
+         call emit_f64('history', 'mini_last_csv_err', 5500.0_dp, 4.25_dp, R_sun, -0.25_dp, trim(names(i)), vals(i))
+      end do
+      open(newunit=scratch_u, file='.oracle_csv_scratch/B_SED.csv', status='old', iostat=cmd_stat)
+      if (cmd_stat == 0) close(scratch_u, status='delete')
+      call execute_command_line('rmdir .oracle_csv_scratch/U_SED.csv .oracle_csv_scratch', exitstat=cmd_stat)
+
       call free_colors_handle(h)
       deallocate(names, vals)
 
@@ -752,8 +807,27 @@ contains
       if (ierr /= 0) stop 11
       call colors_ptr(h, rq, ierr)
       call load_flux_cube(rq, trim(k_dir))
+      call load_lookup_table(trim(k_dir) // '/lookup_table.csv', lu_tbl, &
+         rq%lu_file_names, rq%lu_logg, rq%lu_meta, rq%lu_teff)
+      rq%lookup_loaded = .true.
       call emit_i64('kurucz_cube', 'dims', 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'nt', int(size(rq%cube_teff_grid), int64))
       call emit_i64('kurucz_cube', 'dims', 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'nlam', int(size(rq%cube_wavelengths), int64))
+
+      call calculate_bolometric(rq, 5778.0_dp, 4.44_dp, 0.0_dp, R_sun, d10pc, bm, bf, wav, flx, trim(k_dir), irad)
+      call emit_f64('kurucz_bol', 'solar', 5778.0_dp, 4.44_dp, 0.0_dp, R_sun, 'mag_bol', bm)
+      call emit_f64('kurucz_bol', 'solar', 5778.0_dp, 4.44_dp, 0.0_dp, R_sun, 'flux_bol', bf)
+      call emit_f64('kurucz_bol', 'solar', 5778.0_dp, 4.44_dp, 0.0_dp, R_sun, 'interp_rad', irad)
+
+      call calculate_bolometric(rq, 20000.0_dp, 2.0_dp, 0.0_dp, R_sun, d10pc, bm, bf, wav, flx, trim(k_dir), irad)
+      call emit_f64('kurucz_incomplete', 'gap_20k_logg2', 20000.0_dp, 2.0_dp, 0.0_dp, R_sun, 'mag_bol', bm)
+      call emit_f64('kurucz_incomplete', 'gap_20k_logg2', 20000.0_dp, 2.0_dp, 0.0_dp, R_sun, 'flux_bol', bf)
+      call emit_f64('kurucz_incomplete', 'gap_20k_logg2', 20000.0_dp, 2.0_dp, 0.0_dp, R_sun, 'interp_rad', irad)
+      do i = 1, 7
+         call load_filter(trim(j_dir) // '/' // trim(j_names(i)) // '.dat', fw, ft)
+         zp = compute_vega_zero_point(vw, vf, fw, ft)
+         mag = calculate_synthetic(20000.0_dp, 2.0_dp, 0.0_dp, ierr, wav, flx, fw, ft, zp, trim(j_names(i)), .false., .false., '.', 1)
+         call emit_f64('kurucz_incomplete', 'gap_20k_logg2', 20000.0_dp, 2.0_dp, 0.0_dp, R_sun, trim(j_names(i)), mag)
+      end do
 
       call construct_sed_linear(rq, 5778.0_dp, 4.44_dp, 0.0_dp, R_sun, d10pc, trim(k_dir), wav, flx)
       call emit_f64('kurucz_linear', 'solar', 5778.0_dp, 4.44_dp, 0.0_dp, wav(1), 'f_first', flx(1))

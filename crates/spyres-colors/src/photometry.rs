@@ -20,7 +20,7 @@ use crate::filters_data::{
 use crate::sed_cube::SedCube;
 use crate::types::{ColorsError, MagSystem, RealScalar, SedInterpMethod};
 use crate::utils::{
-    compute_interp_radius, interpolate_array, simpson_integration_fn,
+    compute_interp_radius_lookup, interpolate_array, simpson_integration_fn,
 };
 
 /// Clamps negative flux entries at `i < n - 1` or non-positive wavelengths to
@@ -409,14 +409,14 @@ impl SedCube {
         d: T,
         mag_system: MagSystem,
     ) -> Result<[T; NUM_COLORS_OUT], ColorsError> {
-        let interp_rad = compute_interp_radius(
+        let interp_rad = compute_interp_radius_lookup(
             teff.val(),
             log_g.val(),
             metallicity.val(),
-            &self.teff_grid,
-            &self.logg_grid,
-            &self.meta_grid,
-        );
+            &self.lu_teff,
+            &self.lu_logg,
+            &self.lu_meta,
+        )?;
         if self.wavelengths.len() == 1199 {
             let mut sed_buf = [T::zero(); 1199];
             self.eval_sed_hermite_into(
@@ -461,15 +461,15 @@ impl SedCube {
                 mag_system,
             );
         }
-        let interp_rad = compute_interp_radius(
+        let interp_rad = compute_interp_radius_lookup(
             teff,
             log_g,
             metallicity,
-            &self.teff_grid,
-            &self.logg_grid,
-            &self.meta_grid,
-        );
-        let fluxes = self.eval_sed(teff, log_g, metallicity, r, d, method);
+            &self.lu_teff,
+            &self.lu_logg,
+            &self.lu_meta,
+        )?;
+        let fluxes = self.eval_sed(teff, log_g, metallicity, r, d, method)?;
         self.colors_from_sed_generic(&fluxes, interp_rad, mag_system)
     }
 

@@ -89,27 +89,24 @@ pub fn basename(path: &str) -> &str {
 /// Resolves a MESA `colors` path against `mesa_dir` unless it uses an explicit
 /// `./` or `../` prefix or already exists as an absolute path
 /// (`colors/private/colors_utils.f90:493-525`).
+///
+/// Always prefixes `mesa_dir` (treating `None` as `""`, matching upstream
+/// `trim(mesa_dir)//'/'//trim(p)` and `trim(mesa_dir)//trim(p)`).
 #[must_use]
 pub fn resolve_path(path: &str, mesa_dir: Option<&Path>) -> PathBuf {
     let p = path.trim_matches(' ');
     if p.starts_with("./") || p.starts_with("../") {
         return PathBuf::from(p);
     }
+    let root = mesa_dir.and_then(|d| d.to_str()).unwrap_or("");
     if p.starts_with('/') {
         let abs = Path::new(p);
         if abs.exists() || abs.is_dir() {
             return abs.to_path_buf();
         }
-        if let Some(root) = mesa_dir {
-            return PathBuf::from(format!("{}{p}", root.display()));
-        }
-        return abs.to_path_buf();
+        return PathBuf::from(format!("{root}{p}"));
     }
-    if let Some(root) = mesa_dir {
-        PathBuf::from(format!("{}/{p}", root.display()))
-    } else {
-        PathBuf::from(p)
-    }
+    PathBuf::from(format!("{root}/{p}"))
 }
 
 /// Applies the geometric dilution factor $(R / d)^2$ to convert surface flux
@@ -262,28 +259,21 @@ pub fn simpson_integration<T: RealScalar>(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if `x.len() != y.len()` or
-/// `x.len() < 2`.
+/// `x.len() < 2` or `x.len() != y.len()`.
+///
+/// Matches upstream `colors/private/knn_interp.f90:371-410`, which returns
+/// `0.0` for `size(x) < 2` or `size(x) /= size(y)` (in contrast to
+/// [`interpolate_array`], which calls `mesa_error`).
+#[allow(clippy::unnecessary_wraps)]
 pub fn linear_interpolate<T: RealScalar>(
     x: &[f64],
     y: &[T],
     x_val: f64,
 ) -> Result<T, ColorsError> {
     let n = x.len();
-    // MESA `knn_interp.f90:376-386` returns `0.0` (while `interpolate_array`
-    // calls `mesa_error`); keep `Result::Err` per DECISIONS #43 and #1288.
-    if y.len() != n {
-        return Err(ColorsError::InvalidArrayLength {
-            context: "linear_interpolate",
-            got: y.len(),
-            expected: n,
-        });
-    }
-    if n < 2 {
-        return Err(ColorsError::InvalidArrayLength {
-            context: "linear_interpolate",
-            got: n,
-            expected: 2,
-        });
+    // Match `colors/private/knn_interp.f90:376-386`: defined `0.0` return.
+    if n < 2 || y.len() != n {
+        return Ok(T::zero());
     }
     if x_val <= x[0] {
         return Ok(y[0]);
@@ -392,6 +382,20 @@ pub fn interpolate_array(
     y_in: &[f64],
     x_out: &[f64],
 ) -> Result<Vec<f64>, ColorsError> {
+    if x_in.len() != y_in.len() {
+        return Err(ColorsError::InvalidArrayLength {
+            context: "interpolate_array",
+            got: y_in.len(),
+            expected: x_in.len(),
+        });
+    }
+    if x_in.len() < 2 {
+        return Err(ColorsError::InvalidArrayLength {
+            context: "interpolate_array",
+            got: x_in.len(),
+            expected: 2,
+        });
+    }
     if x_out.is_empty() {
         return Err(ColorsError::InvalidArrayLength {
             context: "interpolate_array",
@@ -415,23 +419,17 @@ pub fn is_dummy_axis(x: &[f64]) -> bool {
         || x.iter().all(|&v| v == -999.0)
 }
 
-/// Locates the interval `i` (`0 <= i < x.len() - 1`) and fractional coordinate
-/// $t \in [0, 1]$ along sorted axis `x` (`colors_utils.f90:808-854`).
+/// Internal `find_interval` fast path when `x.len() >= 2` (`colors_utils.f90:808-854`).
 #[must_use]
-pub fn find_interval<T: RealScalar>(x: &[f64], val: T) -> (usize, T) {
+pub(crate) fn find_interval_ge2<T: RealScalar>(
+    x: &[f64],
+    val: T,
+) -> (usize, T) {
     if is_dummy_axis(x) {
         return (0, T::zero());
     }
     let n = x.len();
     let v = val.val();
-    if n < 2 {
-        // Guard `n == 1` non-dummy OOB `x(2)` read (`#1288`, `DECISIONS #43`).
-        return if n == 1 && v >= x[0] {
-            (0, T::one())
-        } else {
-            (0, T::zero())
-        };
-    }
     if v <= x[0] {
         return (0, T::zero());
     }
@@ -457,9 +455,52 @@ pub fn find_interval<T: RealScalar>(x: &[f64], val: T) -> (usize, T) {
     }
 }
 
+/// Locates the 0-based interval `i` (`fortran_i - 1`) and fractional coordinate
+/// $t \in [0, 1]$ along sorted axis `x` (`colors_utils.f90:808-854`).
+///
+/// For `x.len() == 1` on a non-dummy axis, upstream returns 1-based `i = 1, t = 0`
+/// (`0, 0.0`) when `val <= x[0]` and 1-based `i = n - 1 = 0, t = 1` (`-1, 1.0`)
+/// when `val > x[0]` (`colors_utils.f90:827-834`).
+///
+/// # Errors
+/// Returns [`ColorsError::InvalidData`] if `x.len() == 1` on a non-dummy axis
+/// with a `NaN` query, where upstream falls through to an out-of-bounds `x(2)`
+/// read (`colors_utils.f90:852`, `#1286`, `#1288`).
+pub fn find_interval<T: RealScalar>(
+    x: &[f64],
+    val: T,
+) -> Result<(isize, T), ColorsError> {
+    if is_dummy_axis(x) {
+        return Ok((0, T::zero()));
+    }
+    let n = x.len();
+    let v = val.val();
+    if n == 1 {
+        if v <= x[0] {
+            return Ok((0, T::zero()));
+        }
+        if v >= x[0] {
+            return Ok((-1, T::one()));
+        }
+        return Err(ColorsError::InvalidData {
+            context: "find_interval",
+            detail: String::from(
+                "single-point non-dummy axis with NaN query reads x(2) \
+                 out of bounds in colors/private/colors_utils.f90:852 \
+                 (#1286, #1288)",
+            ),
+        });
+    }
+    let (idx, t) = find_interval_ge2(x, val);
+    #[allow(clippy::cast_possible_wrap)]
+    Ok((idx as isize, t))
+}
+
 /// Locates the 3D grid cell `(i_x, i_y, i_z)` and fractional offsets
 /// `(t_x, t_y, t_z)` (`colors_utils.f90:793-803`).
-#[must_use]
+///
+/// # Errors
+/// Propagates [`ColorsError`] from [`find_interval`].
 pub fn find_containing_cell<T: RealScalar>(
     x_val: T,
     y_val: T,
@@ -467,12 +508,12 @@ pub fn find_containing_cell<T: RealScalar>(
     x_grid: &[f64],
     y_grid: &[f64],
     z_grid: &[f64],
-) -> ((usize, T), (usize, T), (usize, T)) {
-    (
-        find_interval(x_grid, x_val),
-        find_interval(y_grid, y_val),
-        find_interval(z_grid, z_val),
-    )
+) -> Result<((isize, T), (isize, T), (isize, T)), ColorsError> {
+    Ok((
+        find_interval(x_grid, x_val)?,
+        find_interval(y_grid, y_val)?,
+        find_interval(z_grid, z_val)?,
+    ))
 }
 
 /// Locates the 0-based bracketing index `idx` (`0 <= idx < grid.len() - 1`)

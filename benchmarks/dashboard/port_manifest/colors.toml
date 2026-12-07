@@ -10,7 +10,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/photometry.rs", "crates/spyres-colors/src/utils.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
-notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (bolometric, interp_radius) and all 234 module_hex values (64-bit IEEE-754 .to_bits() equality, DECISIONS #108, #1156, #1157, #1286)."
+notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including incomplete-grid mini_incomplete_corner, kurucz_bol::solar, kurucz_incomplete::gap_20k_logg2 via compute_interp_radius_lookup) and all 175 module_hex probe outputs (234 TSV rows in Rust, 64-bit IEEE-754 .to_bits() equality, DECISIONS #108, #1156, #1157, #1286)."
 [files.routine_map]
 "calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
 "calculate_bolometric_phot" = "crates/spyres-colors/src/photometry.rs::calculate_bolometric_phot+calculate_bolometric_phot_mut"
@@ -41,7 +41,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
-notes = "Both colors_history routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including negative-Teff ierr=1 with -1.0 filter mags and CSV error ierr!=0, #1156, #1157, #1286)."
+notes = "Both colors_history routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including negative-Teff ierr=1 with -1.0 filter mags, per-filter ierr reset writing -1.0 on non-last CSV failure, and failing only on last-filter CSV failure, #1156, #1157, #1286)."
 [files.routine_map]
 "data_for_colors_history_columns" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::data_for_colors_history_columns+ColorsContext::eval_and_maybe_write_csv"
 "how_many_colors_history_columns" = "crates/spyres-colors/src/loader/mod.rs::how_many_colors_history_columns+colors_history_column_names"
@@ -54,7 +54,7 @@ upstream_sha256 = "56caee0255ebfb68dfa03dd54ff600e0e994b9484657af963e9726f5b2d3f
 status = "partial"
 spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/file_stencil.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/paths.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
 routine_map_partial = ["load_filter", "load_flux_cube", "load_lookup_table", "load_lookup_table::get_column_index", "load_lookup_table::split_line", "load_sed", "load_vega_sed", "read_strings_from_file"]
-notes = "Math, grid, string, path, and SED file-stencil helpers (16 routines) match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (#1286); disk file loaders keep strict Result::Err validation on malformed/missing inputs and load_flux_cube lacks an external binary oracle; append_token N/A; Tracked by #1157."
+notes = "Math, grid, string, path, and SED file-stencil helpers match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including resolve_path mesa_dir prefixing at :519,523 and find_interval n==1 at :827-834, #1286); find_interval rejects single-point NaN queries (`x(2)` OOB at :852, #1288), load_sed_file and load_vega_file fail loudly on blank/comment/malformed data rows (:140-160,416-455 leave uninitialized tails in Fortran, #1288), load_flux_cube lacks an external binary oracle, and append_token is N/A; Tracked by #1157."
 [files.routine_map]
 "basename" = "crates/spyres-colors/src/utils.rs::basename"
 "build_grid_to_lu_map" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::build_grid_to_lu_map"
@@ -90,7 +90,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
-notes = "All 10 Hermite basis, 3D scalar, 4D cube vector, and file-stencil interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and all 234 module_hex values (DECISIONS #108, #1286, #1288)."
+notes = "All 10 Hermite basis, 3D scalar, 4D cube vector, and file-stencil interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and all 175 module_hex probe outputs (234 TSV rows in Rust, DECISIONS #108, #1286, #1288)."
 [files.routine_map]
 "compute_derivatives_at_point" = "crates/spyres-colors/src/interp.rs::hermite_fd_slope+hermite_tensor_interp3d"
 "compute_derivatives_at_point_4d" = "crates/spyres-colors/src/interp.rs::SedCube::diff_stencil+SedCube::eval_sed_hermite_into"
@@ -131,7 +131,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
-notes = "All 4 trilinear 3D scalar, 4D cube vector, and file-stencil routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (SSE2 minsd/maxsd NaN semantics, DECISIONS #108, #1286, #1288)."
+notes = "All 4 trilinear 3D scalar, 4D cube vector, and file-stencil routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (SSE2 minsd/maxsd NaN semantics, DECISIONS #108, #1286, #1288); eval_sed_trilinear returns Err(InvalidArrayLength) if any axis has fewer than 2 points where upstream reads f_values_4d(i+1) out of bounds (`linear_interp.f90:211-219`, #1288)."
 [files.routine_map]
 "construct_sed_from_files" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::construct_sed_linear"
 "construct_sed_linear" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
@@ -172,7 +172,7 @@ upstream_sha256 = "bb89eaa7d42fe047dd55eafb4fa7ffbbea23c88a92918ff359cb6d7ceb970
 status = "partial"
 spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
 routine_map_partial = ["alloc_colors_handle_using_inlist", "colors_setup_tables"]
-notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values; 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."
+notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values preserving raw zero-point storage (`colors_lib.f90:179-187`; mapped to f64::MAX at use); 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."
 [files.routine_map]
 "alloc_colors_handle_using_inlist" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context"
 "colors_setup_tables" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::load"

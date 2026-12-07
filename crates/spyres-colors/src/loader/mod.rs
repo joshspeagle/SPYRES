@@ -443,8 +443,13 @@ impl ColorsContext {
             let _ = fs::create_dir_all(&self.results_dir);
         }
 
-        let mut csv_err: Option<String> = None;
+        // Upstream `colors/private/synthetic.f90:55` resets `ierr = 0` at the
+        // start of each `calculate_synthetic` call, so earlier per-filter CSV
+        // failures leave `-1.0` without aborting and only the last filter's
+        // `ierr` reaches `star/private/history.f90:294`.
+        let mut last_csv_err: Option<String> = None;
         for (idx, filt) in self.filters.iter().enumerate() {
+            last_csv_err = None;
             let f_on_sed = &self.filters_on_sed_grid[idx];
             if write_csv && self.make_csv {
                 if let Err(err) = write_sed_csv(
@@ -457,9 +462,7 @@ impl ColorsContext {
                     model_number,
                 ) {
                     filter_mags.push(-1.0);
-                    if csv_err.is_none() {
-                        csv_err = Some(err.to_string());
-                    }
+                    last_csv_err = Some(err.to_string());
                     continue;
                 }
             }
@@ -489,7 +492,7 @@ impl ColorsContext {
             interp_rad,
             filter_mags,
         };
-        if let Some(reason) = csv_err {
+        if let Some(reason) = last_csv_err {
             return Err(ColorsError::HistoryEvalFailed {
                 output: Box::new(output),
                 is_io: true,

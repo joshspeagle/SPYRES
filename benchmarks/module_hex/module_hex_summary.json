@@ -5,8 +5,8 @@
   "total_exact_values_captured": 348321,
   "modules_with_executable_probes": 17,
   "modules_passing_0_ulp": 13,
-  "total_values_checked": 306191,
-  "total_values_0_ulp": 306191,
+  "total_values_checked": 306132,
+  "total_values_0_ulp": 306132,
   "modules": [
     {
       "module": "const",
@@ -122,12 +122,12 @@
       "module": "colors",
       "status": "pass_0_ulp",
       "upstream_exact_values": 234,
-      "expected_outputs": 234,
-      "checked_values": 234,
-      "zero_ulp_values": 234,
+      "expected_outputs": 175,
+      "checked_values": 175,
+      "zero_ulp_values": 175,
       "max_ulp": 0,
       "issue": null,
-      "notes": "All 234 colors outputs across cube MiB, Groups 1-2, stride SED, solar SED, and wavelength-coverage bolometric checks."
+      "notes": "All 175 SPYRES colors outputs (150 eval_colors, 21 solar SED samples, 4 Flux_actual) at 0 ULP; 59 input/formula echoes skipped."
     },
     {
       "module": "eos",

@@ -262,14 +262,9 @@ fn test_colors_custom_synthetic_atm_csv_export_and_extra_col_order() {
         vec![1.0e5, 2.0e5, 2.0e5, 1.0e5, 4.0e5, 8.0e5, 8.0e5, 4.0e5],
     )
     .expect("1D cube");
-    let sed_1d = cube_1d.eval_sed(
-        6000.0,
-        4.4,
-        0.0,
-        R_SUN,
-        D_10PC_CM,
-        SedInterpMethod::Hermite,
-    );
+    let sed_1d = cube_1d
+        .eval_sed(6000.0, 4.4, 0.0, R_SUN, D_10PC_CM, SedInterpMethod::Hermite)
+        .expect("1D hermite sed");
     assert_eq!(sed_1d.len(), 4);
     assert!(sed_1d.iter().all(|v| v.is_finite() && *v > 0.0));
 

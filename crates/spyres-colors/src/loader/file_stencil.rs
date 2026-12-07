@@ -321,7 +321,7 @@ impl SedFileGrid {
         d: f64,
     ) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
         let cube = self.ensure_stencil(teff, log_g, metallicity, false)?;
-        let flux = cube.eval_sed_trilinear(teff, log_g, metallicity, r, d);
+        let flux = cube.eval_sed_trilinear(teff, log_g, metallicity, r, d)?;
         Ok((cube.wavelengths.clone(), flux))
     }
 

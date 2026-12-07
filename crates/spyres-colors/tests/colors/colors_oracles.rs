@@ -5,7 +5,7 @@
 //! Runs 100% hermetically without `$MESA_DIR` by loading fixtures committed in
 //! `benchmarks/fortran_mesa/colors_oracles/fixtures/` alongside compiled-in
 //! `Kurucz2003all`, `Johnson`, and `Gaia` tables, asserting `consumed == total`
-//! across all `287` rows with `.to_bits()` equality (including `-0.0` vs `+0.0`
+//! across all `324` rows with `.to_bits()` equality (including `-0.0` vs `+0.0`
 //! and quiet-`NaN` sign/payload bits).
 
 #![forbid(unsafe_code)]
@@ -19,13 +19,13 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use spyres_colors::{
     basename, builtin_sed_cube, calculate_bolometric_phot,
     calculate_bolometric_phot_mut, calculate_synthetic,
     calculate_synthetic_flux, calculate_synthetic_with_csv,
-    colors_history_column_names, compute_ab_zero_point, compute_interp_radius,
+    colors_history_column_names, compute_ab_zero_point,
     compute_interp_radius_lookup, compute_st_zero_point,
     compute_vega_zero_point, dilute_flux, find_bracket_index,
     find_containing_cell, find_interval, find_nearest_point, flux_to_magnitude,
@@ -247,9 +247,16 @@ fn parse_hex_u64(raw: &str) -> u64 {
 }
 
 #[test]
-fn test_colors_oracles_287_exact_bit_parity() {
+fn test_colors_oracles_324_exact_bit_parity() {
     let mut table = OracleTable::load();
-    assert_eq!(table.rows.len(), 287, "expected 287 oracle rows");
+    assert_eq!(table.rows.len(), 324, "expected 324 oracle rows");
+
+    struct ScratchDir(PathBuf);
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     let oracles_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/fortran_mesa/colors_oracles");
@@ -263,12 +270,6 @@ fn test_colors_oracles_287_exact_bit_parity() {
 
     with_numerics_mode(NumericsMode::Strict, || {
         // --- 1. Utils: dilute_flux, trapezoidal, simpson, strings, find_* ---
-        table.assert_f64(
-            "dilute_flux",
-            "solar_rsun_10pc",
-            "flux",
-            1.0e6 * (RSUN / D_10PC_ORACLE) * (RSUN / D_10PC_ORACLE),
-        );
         for (label, f, r, d) in [
             ("subroutine_solar", 1.0e6, RSUN, D_10PC_ORACLE),
             ("r_zero", 1.0e6, 0.0, D_10PC_ORACLE),
@@ -380,11 +381,27 @@ fn test_colors_oracles_287_exact_bit_parity() {
         ] {
             table.assert_str("basename", label, "str", basename(input));
         }
-        for (label, input) in [
-            ("dot_rel", "./fixtures/mini_vega.txt"),
-            ("parent_rel", "../colors_oracles/fixtures/mini_vega.txt"),
+        for (label, input, mesa_dir) in [
+            ("dot_rel", "./fixtures/mini_vega.txt", None),
+            (
+                "parent_rel",
+                "../colors_oracles/fixtures/mini_vega.txt",
+                None,
+            ),
+            (
+                "nonexistent_abs",
+                "/nonexistent/colors/file",
+                Some(Path::new("/opt/mesa")),
+            ),
+            (
+                "relative",
+                "data/colors_data/vega",
+                Some(Path::new("/opt/mesa")),
+            ),
+            ("empty_mesa_dir_rel", "data/colors_data/vega", None),
+            ("empty_mesa_dir_abs", "/nonexistent/colors/file", None),
         ] {
-            let resolved = resolve_path(input, None);
+            let resolved = resolve_path(input, mesa_dir);
             table.assert_str(
                 "resolve_path",
                 label,
@@ -406,7 +423,7 @@ fn test_colors_oracles_287_exact_bit_parity() {
             ("pinf_query", pinf),
             ("ninf_query", ninf),
         ] {
-            let (idx, t) = find_interval(&xg, q);
+            let (idx, t) = find_interval(&xg, q).unwrap();
             table.assert_i64("find_interval", label, "idx", idx as i64 + 1);
             table.assert_f64("find_interval", label, "t", t);
         }
@@ -418,6 +435,7 @@ fn test_colors_oracles_287_exact_bit_parity() {
         let zero_tiny = [0.0, 1.0e-31];
         let near_neg999 = [-999.0 + 1.0e-13, -999.0 + 2.0e-13];
         let neg_zero_grid = [neg_zero, 1.0];
+        let single_g = [5.0];
         for (label, grid, q) in [
             ("dummy_zero", dummy_zero.as_slice(), 5.0),
             ("dummy_999", dummy_999.as_slice(), 5.0),
@@ -432,11 +450,18 @@ fn test_colors_oracles_287_exact_bit_parity() {
             ("dup_interior", gdup.as_slice(), 1.0),
             ("empty", [].as_slice(), 1.0),
             ("neg_zero_grid_pos0", neg_zero_grid.as_slice(), pos_zero),
+            ("single_below", single_g.as_slice(), 3.0),
+            ("single_eq", single_g.as_slice(), 5.0),
+            ("single_above", single_g.as_slice(), 6.0),
         ] {
-            let (idx, t) = find_interval(grid, q);
+            let (idx, t) = find_interval(grid, q).unwrap();
             table.assert_i64("find_interval", label, "idx", idx as i64 + 1);
             table.assert_f64("find_interval", label, "t", t);
         }
+        assert!(matches!(
+            find_interval(&single_g, qnan_pos),
+            Err(ColorsError::InvalidData { .. })
+        ));
 
         for (label, q) in [
             ("below", 50.0),
@@ -481,7 +506,8 @@ fn test_colors_oracles_287_exact_bit_parity() {
         );
 
         let ((cx, ctx_t), _, (cz, ctz_t)) =
-            find_containing_cell(5500.0, 4.25, -0.25, &t_g, &g_g, &m_g);
+            find_containing_cell(5500.0, 4.25, -0.25, &t_g, &g_g, &m_g)
+                .unwrap();
         table.assert_i64("containing_cell", "mini", "ix", cx as i64 + 1);
         table.assert_f64("containing_cell", "mini", "tx", ctx_t);
         table.assert_i64("containing_cell", "mini", "iz", cz as i64 + 1);
@@ -517,6 +543,16 @@ fn test_colors_oracles_287_exact_bit_parity() {
         let lin_scalar =
             linear_interpolate(&tin, &tyo, 1.5e-31).expect("linear scalar");
         assert_eq!(lin_scalar.to_bits(), y_arr[1].to_bits());
+        assert_eq!(
+            linear_interpolate(&[1.0], &[42.0], 1.0).unwrap().to_bits(),
+            0.0_f64.to_bits()
+        );
+        assert_eq!(
+            linear_interpolate(&[1.0, 2.0], &[42.0], 1.5)
+                .unwrap()
+                .to_bits(),
+            0.0_f64.to_bits()
+        );
         table.assert_f64(
             "interp_array",
             "zero_one_mid",
@@ -834,7 +870,9 @@ fn test_colors_oracles_287_exact_bit_parity() {
             (
                 "sed_cube_linear",
                 "edge_cube",
-                edge_cube.eval_sed_trilinear(5500.0, 4.25, 0.0, 1.0, 1.0),
+                edge_cube
+                    .eval_sed_trilinear(5500.0, 4.25, 0.0, 1.0, 1.0)
+                    .unwrap(),
             ),
             (
                 "sed_cube_knn",
@@ -891,15 +929,6 @@ fn test_colors_oracles_287_exact_bit_parity() {
         assert_eq!(bflux_im.to_bits(), bflux_m.to_bits());
         assert_eq!(flux_to_magnitude(bflux_m).to_bits(), bm_m.to_bits());
         assert_eq!(flux_to_magnitude(0.0_f64).to_bits(), 99.0_f64.to_bits());
-        let irad_cart = compute_interp_radius(
-            5500.0,
-            4.25,
-            -0.25,
-            fgrid2.u_teff(),
-            fgrid2.u_logg(),
-            fgrid2.u_meta(),
-        );
-        assert!(irad_cart.is_finite());
         let knn_lu = get_closest_stellar_models(
             5500.0,
             4.25,
@@ -922,6 +951,73 @@ fn test_colors_oracles_287_exact_bit_parity() {
         table.assert_f64("bolometric", "file_mini_mid", "mag_bol", bm_m);
         table.assert_f64("bolometric", "file_mini_mid", "flux_bol", bflux_m);
         table.assert_f64("bolometric", "file_mini_mid", "interp_rad", irad_m);
+
+        let (bw_inc, mut bf_inc) = fgrid2
+            .construct_sed_hermite(6000.0, 4.5, 0.0, RSUN, D_10PC_ORACLE)
+            .unwrap();
+        let (bm_inc, bflux_inc) =
+            calculate_bolometric_phot_mut(&bw_inc, &mut bf_inc).unwrap();
+        let lu_t7 = [5000.0, 5000.0, 6000.0, 5000.0, 6000.0, 6000.0, 5000.0];
+        let lu_g7 = [4.5, 4.0, 4.0, 4.5, 4.5, 4.0, 4.0];
+        let lu_m7 = [-0.5, -0.5, 0.0, 0.0, -0.5, -0.5, 0.0];
+        let irad_inc = compute_interp_radius_lookup(
+            6000.0, 4.5, 0.0, &lu_t7, &lu_g7, &lu_m7,
+        )
+        .unwrap();
+        table.assert_f64(
+            "bolometric",
+            "mini_incomplete_corner",
+            "mag_bol",
+            bm_inc,
+        );
+        table.assert_f64(
+            "bolometric",
+            "mini_incomplete_corner",
+            "flux_bol",
+            bflux_inc,
+        );
+        table.assert_f64(
+            "bolometric",
+            "mini_incomplete_corner",
+            "interp_rad",
+            irad_inc,
+        );
+        // Verify `SedCube::eval_colors` honors `with_lookup_table` on incomplete grids.
+        let mut inc_seds = Vec::with_capacity(8 * bw_inc.len());
+        for &tv in &[5000.0, 6000.0] {
+            for &gv in &[4.0, 4.5] {
+                for &mv in &[-0.5, 0.0] {
+                    let (_, flx) = fgrid2
+                        .construct_sed_hermite(tv, gv, mv, 1.0, 1.0)
+                        .unwrap();
+                    inc_seds.extend_from_slice(&flx);
+                }
+            }
+        }
+        let inc_cube = SedCube::from_dense(
+            vec![5000.0, 6000.0],
+            vec![4.0, 4.5],
+            vec![-0.5, 0.0],
+            bw_inc.clone(),
+            inc_seds,
+        )
+        .unwrap()
+        .with_lookup_table(lu_t7.to_vec(), lu_g7.to_vec(), lu_m7.to_vec())
+        .unwrap();
+        let inc_eval = inc_cube
+            .eval_colors(
+                6000.0,
+                4.5,
+                0.0,
+                RSUN,
+                D_10PC_ORACLE,
+                MagSystem::Vega,
+                SedInterpMethod::Hermite,
+            )
+            .unwrap();
+        assert_eq!(inc_eval[0].to_bits(), bm_inc.to_bits());
+        assert_eq!(inc_eval[1].to_bits(), bflux_inc.to_bits());
+        assert_eq!(inc_eval[2].to_bits(), irad_inc.to_bits());
 
         let bol_cube = SedCube::from_dense(
             vec![5000.0, 6000.0],
@@ -1364,6 +1460,105 @@ fn test_colors_oracles_287_exact_bit_parity() {
             );
         }
 
+        let scratch_non_last = ScratchDir(std::env::temp_dir().join(format!(
+            "spyres_colors_oracle_nonlast_{}",
+            std::process::id()
+        )));
+        fs::create_dir_all(scratch_non_last.0.join("B_SED.csv")).unwrap();
+        let non_last_dir = scratch_non_last.0.to_string_lossy().into_owned();
+        let non_last_cfg = ColorsLoadConfig {
+            make_csv: true,
+            sed_per_model: false,
+            colors_results_directory: &non_last_dir,
+            ..mini_cfg
+        };
+        let non_last_ctx =
+            ColorsContext::load(&non_last_cfg, Some(&oracles_dir)).unwrap();
+        let h_non_last = non_last_ctx
+            .data_for_colors_history_columns(5500.0, 4.25, -0.25, RSUN, 4, true)
+            .expect("non-last CSV filter failure must return Ok");
+        table.assert_i64("history", "mini_non_last_csv_err", "ierr", 0);
+        table.assert_f64(
+            "history",
+            "mini_non_last_csv_err",
+            "Mag_bol",
+            h_non_last.mag_bol,
+        );
+        table.assert_f64(
+            "history",
+            "mini_non_last_csv_err",
+            "Flux_bol",
+            h_non_last.flux_bol,
+        );
+        table.assert_f64(
+            "history",
+            "mini_non_last_csv_err",
+            "Interp_rad",
+            h_non_last.interp_rad,
+        );
+        for (idx, filt) in non_last_ctx.filters.iter().enumerate() {
+            table.assert_f64(
+                "history",
+                "mini_non_last_csv_err",
+                &filt.name,
+                h_non_last.filter_mags[idx],
+            );
+        }
+
+        let scratch_last =
+            ScratchDir(std::env::temp_dir().join(format!(
+                "spyres_colors_oracle_last_{}",
+                std::process::id()
+            )));
+        fs::create_dir_all(scratch_last.0.join("U_SED.csv")).unwrap();
+        let last_dir = scratch_last.0.to_string_lossy().into_owned();
+        let last_cfg = ColorsLoadConfig {
+            make_csv: true,
+            sed_per_model: false,
+            colors_results_directory: &last_dir,
+            ..mini_cfg
+        };
+        let last_ctx =
+            ColorsContext::load(&last_cfg, Some(&oracles_dir)).unwrap();
+        let err_last = last_ctx
+            .data_for_colors_history_columns(5500.0, 4.25, -0.25, RSUN, 5, true)
+            .expect_err("last CSV filter failure must fail with IO error");
+        let ColorsError::HistoryEvalFailed {
+            output: h_last,
+            is_io: true,
+            ..
+        } = err_last
+        else {
+            panic!("expected IO HistoryEvalFailed on last filter, got {err_last:?}");
+        };
+        table.assert_i64("history", "mini_last_csv_err", "ierr_nonzero", 1);
+        table.assert_f64(
+            "history",
+            "mini_last_csv_err",
+            "Mag_bol",
+            h_last.mag_bol,
+        );
+        table.assert_f64(
+            "history",
+            "mini_last_csv_err",
+            "Flux_bol",
+            h_last.flux_bol,
+        );
+        table.assert_f64(
+            "history",
+            "mini_last_csv_err",
+            "Interp_rad",
+            h_last.interp_rad,
+        );
+        for (idx, filt) in last_ctx.filters.iter().enumerate() {
+            table.assert_f64(
+                "history",
+                "mini_last_csv_err",
+                &filt.name,
+                h_last.filter_mags[idx],
+            );
+        }
+
         // --- 7. Hermetic built-in MESA Johnson/Gaia/Kurucz2003all checks ---
         let cube = builtin_sed_cube();
         table.assert_i64(
@@ -1379,38 +1574,44 @@ fn test_colors_oracles_287_exact_bit_parity() {
             cube.wavelengths.len() as i64,
         );
 
-        let kl = cube.eval_sed(
-            5778.0,
-            4.44,
-            0.0,
-            RSUN,
-            D_10PC_ORACLE,
-            SedInterpMethod::Linear,
-        );
+        let kl = cube
+            .eval_sed(
+                5778.0,
+                4.44,
+                0.0,
+                RSUN,
+                D_10PC_ORACLE,
+                SedInterpMethod::Linear,
+            )
+            .unwrap();
         table.assert_f64("kurucz_linear", "solar", "f_first", kl[0]);
         table.assert_f64("kurucz_linear", "solar", "f_400", kl[399]);
         table.assert_f64("kurucz_linear", "solar", "f_last", kl[1198]);
 
-        let kk = cube.eval_sed(
-            5778.0,
-            4.44,
-            0.0,
-            RSUN,
-            D_10PC_ORACLE,
-            SedInterpMethod::Knn,
-        );
+        let kk = cube
+            .eval_sed(
+                5778.0,
+                4.44,
+                0.0,
+                RSUN,
+                D_10PC_ORACLE,
+                SedInterpMethod::Knn,
+            )
+            .unwrap();
         table.assert_f64("kurucz_knn", "solar", "f_first", kk[0]);
         table.assert_f64("kurucz_knn", "solar", "f_400", kk[399]);
         table.assert_f64("kurucz_knn", "solar", "f_last", kk[1198]);
 
-        let kh = cube.eval_sed(
-            5778.0,
-            4.44,
-            0.0,
-            RSUN,
-            D_10PC_ORACLE,
-            SedInterpMethod::Hermite,
-        );
+        let kh = cube
+            .eval_sed(
+                5778.0,
+                4.44,
+                0.0,
+                RSUN,
+                D_10PC_ORACLE,
+                SedInterpMethod::Hermite,
+            )
+            .unwrap();
         let eval_c = cube
             .eval_colors(
                 5778.0,
@@ -1422,9 +1623,41 @@ fn test_colors_oracles_287_exact_bit_parity() {
                 SedInterpMethod::Hermite,
             )
             .unwrap();
-        assert!(eval_c.iter().all(|v| v.is_finite()));
+        table.assert_f64("kurucz_bol", "solar", "mag_bol", eval_c[0]);
+        table.assert_f64("kurucz_bol", "solar", "flux_bol", eval_c[1]);
+        table.assert_f64("kurucz_bol", "solar", "interp_rad", eval_c[2]);
 
-        for filt in &JOHNSON_FILTERS {
+        let eval_inc = cube
+            .eval_colors(
+                20000.0,
+                2.0,
+                0.0,
+                RSUN,
+                D_10PC_ORACLE,
+                MagSystem::Vega,
+                SedInterpMethod::Hermite,
+            )
+            .unwrap();
+        table.assert_f64(
+            "kurucz_incomplete",
+            "gap_20k_logg2",
+            "mag_bol",
+            eval_inc[0],
+        );
+        table.assert_f64(
+            "kurucz_incomplete",
+            "gap_20k_logg2",
+            "flux_bol",
+            eval_inc[1],
+        );
+        table.assert_f64(
+            "kurucz_incomplete",
+            "gap_20k_logg2",
+            "interp_rad",
+            eval_inc[2],
+        );
+
+        for (idx, filt) in JOHNSON_FILTERS.iter().enumerate() {
             let label = format!("johnson_{}", filt.name);
             let ab_zp =
                 compute_ab_zero_point(filt.wavelengths, filt.transmission)
@@ -1455,7 +1688,16 @@ fn test_colors_oracles_287_exact_bit_parity() {
                 )
                 .unwrap();
                 table.assert_f64("kurucz_johnson", sys, filt.name, mag);
+                if sys == "solar_Vega" {
+                    assert_eq!(eval_c[3 + idx].to_bits(), mag.to_bits());
+                }
             }
+            table.assert_f64(
+                "kurucz_incomplete",
+                "gap_20k_logg2",
+                filt.name,
+                eval_inc[3 + idx],
+            );
         }
 
         let gaia_cfg = ColorsLoadConfig {

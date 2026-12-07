@@ -65,6 +65,15 @@ pub struct SedCube {
     pub slot_map: Vec<usize>,
     /// Flattened SED flux table of shape `(n_slots, n_lambda)`.
     pub sed_table: Vec<f64>,
+    /// Populated lookup-table $T_{\mathrm{eff}}$ coordinates (`n_lu`) for
+    /// [`crate::compute_interp_radius_lookup`].
+    pub lu_teff: Vec<f64>,
+    /// Populated lookup-table $\log g$ coordinates (`n_lu`) for
+    /// [`crate::compute_interp_radius_lookup`].
+    pub lu_logg: Vec<f64>,
+    /// Populated lookup-table $[\mathrm{M/H}]$ coordinates (`n_lu`) for
+    /// [`crate::compute_interp_radius_lookup`].
+    pub lu_meta: Vec<f64>,
     /// Johnson `B, I, J, M, R, U, V` filter transmission curves resampled onto
     /// `wavelengths`, each of length `n_lambda`.
     pub filters_on_sed_grid: [Vec<f64>; NUM_JOHNSON_FILTERS],
@@ -386,6 +395,9 @@ impl SedCube {
             filter_norm_integrals,
             simpson_panels,
         ) = Self::precompute_johnson_filters(&wavelengths)?;
+        let (lu_teff, lu_logg, lu_meta) = populated_lookup_points(
+            &teff_grid, &logg_grid, &meta_grid, &slot_map, &sed_table, nlam,
+        );
         Ok(Self {
             teff_grid,
             logg_grid,
@@ -393,11 +405,46 @@ impl SedCube {
             wavelengths,
             slot_map,
             sed_table,
+            lu_teff,
+            lu_logg,
+            lu_meta,
             filters_on_sed_grid,
             filters_weighted_on_sed_grid,
             filter_norm_integrals,
             simpson_panels,
         })
+    }
+
+    /// Overrides the lookup-table coordinates `(lu_teff, lu_logg, lu_meta)`
+    /// stored on this [`SedCube`] (for sparse ASCII grids populated from
+    /// `lookup_table.csv`).
+    ///
+    /// # Errors
+    /// Returns [`ColorsError::InvalidArrayLength`] if the lookup vectors have
+    /// differing lengths (`#1286`, `#1288`).
+    pub fn with_lookup_table(
+        mut self,
+        lu_teff: Vec<f64>,
+        lu_logg: Vec<f64>,
+        lu_meta: Vec<f64>,
+    ) -> Result<Self, ColorsError> {
+        let n = lu_teff.len();
+        if lu_logg.len() != n || lu_meta.len() != n {
+            let got = if lu_logg.len() == n {
+                lu_meta.len()
+            } else {
+                lu_logg.len()
+            };
+            return Err(ColorsError::InvalidArrayLength {
+                context: "SedCube::with_lookup_table",
+                got,
+                expected: n,
+            });
+        }
+        self.lu_teff = lu_teff;
+        self.lu_logg = lu_logg;
+        self.lu_meta = lu_meta;
+        Ok(self)
     }
 
     /// Precomputes the 7 Johnson filter transmission curves on `wavelengths`,
@@ -570,6 +617,49 @@ pub fn builtin_sed_cube() -> &'static SedCube {
 #[must_use]
 pub fn builtin_sed_cube_arc() -> Arc<SedCube> {
     Arc::clone(builtin_sed_cube_cell())
+}
+
+/// Extracts the Cartesian `(teff, logg, meta)` coordinates whose SED slot has
+/// at least one non-zero flux entry (or falls back to the full Cartesian grid
+/// if every slot is zero), matching sparse atmosphere lookup tables.
+pub(crate) fn populated_lookup_points(
+    teff_grid: &[f64],
+    logg_grid: &[f64],
+    meta_grid: &[f64],
+    slot_map: &[usize],
+    sed_table: &[f64],
+    nlam: usize,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let ng = logg_grid.len();
+    let nm = meta_grid.len();
+    let mut lu_t = Vec::new();
+    let mut lu_g = Vec::new();
+    let mut lu_m = Vec::new();
+    for (it, &t) in teff_grid.iter().enumerate() {
+        for (ig, &g) in logg_grid.iter().enumerate() {
+            for (im, &m) in meta_grid.iter().enumerate() {
+                let slot = slot_map[(it * ng + ig) * nm + im];
+                let start = slot * nlam;
+                if sed_table[start..start + nlam].iter().any(|&f| f != 0.0) {
+                    lu_t.push(t);
+                    lu_g.push(g);
+                    lu_m.push(m);
+                }
+            }
+        }
+    }
+    if lu_t.is_empty() {
+        for &t in teff_grid {
+            for &g in logg_grid {
+                for &m in meta_grid {
+                    lu_t.push(t);
+                    lu_g.push(g);
+                    lu_m.push(m);
+                }
+            }
+        }
+    }
+    (lu_t, lu_g, lu_m)
 }
 
 fn resolve_mesa_flux_cube_path() -> Option<PathBuf> {
