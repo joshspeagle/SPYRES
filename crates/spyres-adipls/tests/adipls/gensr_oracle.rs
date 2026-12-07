@@ -236,6 +236,26 @@ fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
             &rec["LV_C"][k][3..4],
         );
     }
+
+    // -0 mesh values: the linear path (lir.d.f label 21) stores +0 over a
+    // -0 sum; the cubic path (label 18) starts its sum at +0 and gives +0
+    let yz = fv(rec, "LZ_Y");
+    assert_eq!(rec["LZ_C"].len(), 2);
+    for k in 0..2 {
+        let c = row(rec, "LZ_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = if k == 0 {
+            lir1(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        } else {
+            lir(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        };
+        same(&format!("lir -0 mesh {k}"), &yo, &rec["LZ_O"][k]);
+        same(
+            &format!("lir -0 mesh inter {k}"),
+            &[f64::from(inter)],
+            &rec["LZ_C"][k][3..4],
+        );
+    }
 }
 
 fn derivk_and_vintk_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
@@ -1206,6 +1226,33 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
         );
     }
 
+    // -0 mesh values: lirt's cubic (label 18), linear (label 21) and
+    // on-mesh (label 6) paths
+    assert_eq!(rec["LW_C"].len(), 3);
+    for k in 0..3 {
+        let c = row(rec, "LW_C", k);
+        let mesh = row(rec, "LW_Z", k);
+        let yv = row(rec, "LW_Y", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            &mesh,
+            &mut yo,
+            &yv,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt -0 mesh {k} y"), &yo, &rec["LW_O"][k]);
+        same(
+            &format!("lirt -0 mesh {k} inter"),
+            &[f64::from(inter)],
+            &rec["LW_C"][k][3..4],
+        );
+    }
+
     let xr = row(rec, "SR_XR", 0);
     let om = row(rec, "SR_OM", 0);
     let xs = row(rec, "SR_X", 0);
@@ -1496,9 +1543,9 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
     let rot = RotDat::default();
     let (mut rhs_row, mut kappa_row, mut mrow_m, mut reuse_row) =
         (0_usize, 0_usize, 0_usize, 0_usize);
-    assert_eq!(rec["NI_C"].len(), 9);
+    assert_eq!(rec["NI_C"].len(), 10);
     let mut nrkm_carry = spyres_adipls::NrkmState::default();
-    for k in 0..9 {
+    for k in 0..10 {
         let c = row(rec, "NI_C", k);
         let (nibc, nev1, nfit, iasn) =
             (c[1] as i64, c[2] as i64, c[3] as i64, c[4] as i64);
@@ -1569,11 +1616,17 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
         let ncnorm_in =
             (nibc as f64 + 0.8 * ((NN as i64 - nibc) as f64)) as i64;
         // `common/nrmchk/` keeps the workspace size across calls: the first
-        // call records it and a later call that needs more fails (nrkm.d.f).
+        // call records it and a later call that needs more fails
+        // (nrkm.d.f:368,547,612). `sigint.n.d.f:77` resets it before every
+        // `initnr = 1` call when `nnwwin = 0`, as the driver does for cases
+        // 1 to 9; case 10 skips the reset and overflows the size case 9 left.
         let mut st = NrkintState {
             nrkm: std::mem::take(&mut nrkm_carry),
             ..Default::default()
         };
+        if k != 9 {
+            st.nrkm.nrkwsp = 0;
+        }
         let mut y = vec![0.0_f64; 8 * (NN + 1)];
         let run = |initnr: i32,
                    y: &mut Vec<f64>,
@@ -1600,7 +1653,6 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
             )
         };
         let tag = format!("nrkint case {}", k + 1);
-        let o = row(rec, "NI_O", k);
         let out = match run(1, &mut y, &mut st, &mut rhsdat) {
             Ok(v) => v,
             Err(e) => panic!("{tag}: {e:?}"),
@@ -1630,6 +1682,9 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
             .map(|&i| rec["NI_O"][k][i])
             .collect();
         same(&format!("{tag} mesh scalars"), &scal, &want);
+        // `nnq2` is only set when `ibcnrk = 0` (nrkint.c.d.f:177-183 sets it
+        // in that branch alone); otherwise upstream leaves the common value
+        // from an earlier call, so the row is not compared.
         if st.ibcnrk == 0 {
             same(
                 &format!("{tag} nnq2"),
@@ -1638,7 +1693,6 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
             );
         }
         same(&format!("{tag} y"), &y[..8 * NN], &rec["NI_Y"][k]);
-        let _ = o;
         if out.icry == 0 {
             let mut y2 = vec![0.0_f64; 8 * (NN + 1)];
             let out2 = run(0, &mut y2, &mut st, &mut rhsdat).unwrap();
@@ -1658,6 +1712,38 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
                 &rec["NI_Y2"][reuse_row],
             );
             reuse_row += 1;
+        }
+        if k == 0 {
+            // #1495: `nfit >= nn` sets `ibcnrk = 1`, so the reduced mesh ends
+            // at `nev1` and ignores `nfit`, but `ncnor1 = (ncnorm - nfit)/iasn
+            // + nfit12` (nrkint.c.d.f:97-103, :177-183) still uses it. With
+            // `nev1 = nibc + 5`, `ncnorm = 32` and `nfit = 40`, `ncnor1 = -1`,
+            // so `y1(i, ncnor1)` at :342-344 reads before the array. No oracle
+            // row: the read is undefined.
+            let mut ye = vec![0.0_f64; 8 * (NN + 1)];
+            let mut ste = NrkintState::default();
+            let mut rhs_e = rhsdat;
+            let err = nrkint(
+                &x,
+                &mut ye,
+                NrkintArgs {
+                    iy: 8,
+                    nw1: 1,
+                    nibc,
+                    nn: NN as i64,
+                    nev1: nibc + 5,
+                    iasn,
+                    ii,
+                    initnr: 1,
+                    nfit: 40,
+                },
+                ncnorm_in,
+                &mut rhs_e,
+                &cm,
+                &mut ste,
+            )
+            .expect_err("ncnor1 outside the reduced mesh must be an error");
+            assert!(err.to_string().contains("#1495"), "{err}");
         }
         // rhsnrm at the three reduced-mesh points
         let mesh = RhsnrmMesh {
@@ -1776,7 +1862,7 @@ fn nrkint_family_matches_mesa_libadipls(rec: &Rec) {
         }
         nrkm_carry = std::mem::take(&mut st.nrkm);
     }
-    assert_eq!((rhs_row, kappa_row, mrow_m), (27, 36, 27));
+    assert_eq!((rhs_row, kappa_row, mrow_m), (30, 40, 30));
 }
 
 fn row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {

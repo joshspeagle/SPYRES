@@ -597,7 +597,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_nrkint.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
 evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
-notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` without an oracle; exactness is checked by replay in the second pass. Called by `sigint` for `mdintg = 3` (`solve.rs::sigint`, `sigint.n.d.f:42-49`) and, through `rhsnrm`, by `sigout` for `itssol = 1`."
+notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): NI_O, NI_Y, NI_O2, NI_Y2, NR_I, NR_F, NR_FD, NB_K, NB_KG, NB_KD, NB_M, NB_MG, NB_MD (the NI_CB and NI_CS rows are `setbcs` output used as inputs). A normalization point outside the reduced mesh (`ncnor1`, :342-344) is an explicit error (#1495). Called by `sigint` for `mdintg = 3` (`solve.rs::sigint`, `sigint.n.d.f:42-49`) and, through `rhsnrm`, by `sigout` for `itssol = 1`."
 [files.routine_map]
 "nrkint" = "crates/spyres-adipls/src/adipls_nrkint.rs::nrkint"
 "bcnrk" = "crates/spyres-adipls/src/adipls_nrkint.rs::bcnrk"

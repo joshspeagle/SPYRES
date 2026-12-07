@@ -2,6 +2,7 @@
 //! ADIPLS oracle tap events, observers, diagnostic log records, and mutable
 //! solver context structs (`"infrastructure, no upstream counterpart"`).
 
+use crate::adipls_rotation::Delta2State;
 use crate::model::AmdlAa;
 use crate::output::Csummm;
 use crate::rhs::{
@@ -300,6 +301,19 @@ pub trait SigoutHandler {
         &mut self,
         args: &mut SigoutArgs<'_>,
     ) -> Result<(), AdiplsError>;
+
+    /// Receive the static `f3int` of `delta2`, which upstream keeps for the
+    /// whole process (`delta2.d.f:21`, `#1320`). The solver calls this before
+    /// each `adipls` call with the array the previous call left behind. A
+    /// handler that never reaches `rotker` may ignore it.
+    fn install_delta2(&mut self, _state: Delta2State) {}
+
+    /// Hand back the `f3int` state after the call, for the next call. A
+    /// handler that ignored [`install_delta2`](Self::install_delta2) returns
+    /// `None` and the solver keeps what it had.
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        None
+    }
 }
 
 /// Default no-op `sigout` handler used by Package A2a scan/solve tests.
