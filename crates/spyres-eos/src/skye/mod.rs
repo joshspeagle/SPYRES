@@ -132,7 +132,7 @@ pub fn get_skye_alfa(
 /// # Errors
 /// Returns [`EosError::InvalidState`] on non-finite or non-ordered inputs or
 /// thresholds where upstream `skye.f90:148-166` leaves
-/// `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1272`).
+/// `blend_logT`/`blend_logRho` uninitialized (`#169`, `#1272`).
 pub fn get_skye_alfa_simple(
     config: &SkyeConfig,
     log_rho: f64,
@@ -180,7 +180,7 @@ pub fn get_skye_alfa_simple(
     Ok((blend.val, blend.d1[1], blend.d1[0]))
 }
 
-/// Forwarding alias for [`get_skye_alfa_simple`] (`DECISIONS #43`, `#1272`).
+/// Forwarding alias for [`get_skye_alfa_simple`] (`#169`, `#1272`).
 ///
 /// # Errors
 /// Returns [`EosError::InvalidState`] under the same conditions as

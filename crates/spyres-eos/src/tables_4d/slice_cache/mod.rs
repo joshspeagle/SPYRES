@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Verified runtime spline cache reader/writer (`FMCENV01` wrapping
 //! `FMDT4D01` / `FMCMS001`) and upstream MESA Fortran `.bin` cache reader for
-//! `OPAL/SCVH`, `FreeEOS`, and `CMS` tables (`N1-11`, `N1-12`).
+//! `OPAL/SCVH`, `FreeEOS`, and `CMS` tables .
 //!
 //! Runtime caches live strictly under [`spyres_utils::resolve_spyres_cache_dir`]
 //! (`~/.cache/spyres/derived/v1/` or `$SPYRES_CACHE_DIR/v1/`), never inside

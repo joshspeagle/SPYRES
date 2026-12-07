@@ -135,7 +135,7 @@ def _resolve_cache_path_unconditional(
 
     Appends ``v{RUNTIME_CACHE_SCHEMA_VERSION}`` unless the target directory
     already ends with that version segment, and raises ``ValueError`` if the
-    resolved cache path overlaps ``resolve_data_dir(data_dir)`` (`N1-11`).
+    resolved cache path overlaps ``resolve_data_dir(data_dir)``.
     """
     ver = f"v{_archive.RUNTIME_CACHE_SCHEMA_VERSION}"
     if explicit is not None:
@@ -165,7 +165,7 @@ def resolve_cache_dir(
 
     Returns ``None`` when ``SPYRES_DISABLE_RUNTIME_CACHE`` is enabled, and
     raises ``ValueError`` if ``SPYRES_CACHE_DIR`` (or ``explicit``) overlaps
-    ``resolve_data_dir()`` (`N1-11`).
+    ``resolve_data_dir``.
     """
     if is_runtime_cache_disabled():
         return None

@@ -130,7 +130,7 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 # - `#154` (relaxation & custom `t_xtra1` hooks):
 #   `RelaxCompositionJEntropyStarExtras` is adapter-served (`initial_mass`
 #   handoff in `extras_controls`, 5-file `.dat` export in `extras_finish_step`,
-#   and `t_xtra1` custom termination strings via `DECISIONS #77` at
+#   and `t_xtra1` custom termination strings via `#579` at
 #   `:141, 144, 340`; optional stages 1-2 skip under `MESA_SKIP_OPTIONAL=t`
 #   with `standard_create_input.mod`/`standard_relaxed.mod`).
 # - `#155` (per-cell drag/burn diagnostics; per-cell `other_alpha_mlt` and
@@ -148,7 +148,7 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 # - `#161` (opacity/surface-PT/other-physics hooks): `ConductiveFlameStarExtras`
 #   is adapter-served (`other_surface_PT` at `:211` through the
 #   `other_surface_pt` hook, custom `t_xtra1` `'flame reached halfway point'`
-#   at `:488-489` via `DECISIONS #77`; `other_photo_read`/`write` at
+#   at `:488-489` via `#579`; `other_photo_read`/`write` at
 #   `:214-215` run only on a restart, where `extras_startup` raises).
 #   `MsOpMonoStarExtras` is adapter-served: its `a06.140` check (`:50-65`)
 #   reads `op_mono_data_path`, which `extras_py.rs` exposes after a blank
@@ -170,7 +170,7 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 #   remains `#162`).
 # - `#231` (custom termination codes & photo hooks): `C13PocketStarExtras`,
 #   `PisnStarExtras`, and `WdAicStarExtras` are adapter-served via
-#   `DECISIONS #77` (custom `t_xtra1` strings at `c13_pocket:416-417, 442-443`
+#   `#579` (custom `t_xtra1` strings at `c13_pocket:416-417, 442-443`
 #   and `pisn:225-229`; `t_xtra1..4` at `wd_aic:146-171`). Their
 #   `other_photo_read` (`c13_pocket:100-101`, `pisn:59, 241-255`) runs only
 #   on a restart, where `extras_startup` raises; `pisn`'s
@@ -192,7 +192,7 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 #
 # Attaching an unserved handler stops a run that otherwise takes steps, so
 # `resolve_case_extras` leaves it detached and the case stays `unported` (it
-# runs with default no-op hooks and never counts as a pass, `DECISIONS #32`).
+# runs with default no-op hooks and never counts as a pass, `#148`).
 ADAPTER_SERVED_STAR_HANDLERS: frozenset[str] = frozenset(
     {
         "AccretedMaterialJStarExtras",
@@ -251,7 +251,7 @@ ADAPTER_SERVED_STAR_HANDLERS: frozenset[str] = frozenset(
 
 # Binary handlers whose snapshot keys are supplied by `build_binary_snapshot`
 # (`crates/spyres-py/src/extras_py.rs`). All 5 custom binary handlers in the
-# MESA 26.4.1 manifest are now adapter-served (`DECISIONS #32`).
+# MESA 26.4.1 manifest are now adapter-served (`#148`).
 ADAPTER_SERVED_BINARY_HANDLERS: frozenset[str] = frozenset(
     {
         "DoubleBhBinaryExtras",

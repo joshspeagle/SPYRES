@@ -31,7 +31,7 @@
 //! Reads past what upstream set (`umesh`/`semesh` past `ntot`, the
 //! radiative-acceleration tables outside their arrays) and an element of the
 //! radiative-acceleration list missing from the mixture (`abund`'s `k1 = -1`,
-//! `:65-73`) are [`OpMonoError::Unset`] (`DECISIONS #43`; deferred `#930`
+//! `:65-73`) are [`OpMonoError::Unset`] (`#169`; deferred `#930`
 //! for `abund`, `#931` for `rd`). The OP4STARS 1.3 data reached by the
 //! reference evaluations reach none of them.
 
@@ -227,9 +227,9 @@ pub fn op_mono_get_radacc(
 }
 
 /// An unset or out-of-bounds read recorded by a deferred issue
-/// (`DECISIONS #43`).
+/// (`#169`).
 fn unset_deferred(msg: &str, issue: &str) -> OpMonoError {
-    OpMonoError::Unset(format!("{msg} (DECISIONS #43, {issue})"))
+    OpMonoError::Unset(format!("{msg} (#169, {issue})"))
 }
 
 /// What `abund` of `op_radacc` returns (`op_radacc.f90:39-91`).

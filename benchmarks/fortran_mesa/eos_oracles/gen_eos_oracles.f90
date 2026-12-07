@@ -5,7 +5,7 @@
 ! Generates `benchmarks/fortran_mesa/eos_oracles/mesa_26_4_1_eos_oracles.tsv`
 ! directly from compiled upstream Fortran MESA release 26.4.1 (`libeos.a`,
 ! `libchem.a`, `libconst.a`, `libmath.a` / `CRMATH`, `libinterp_2d.a`,
-! `libnum.a`, `libauto_diff.a`) for Issue #161 (audit findings T2-15 & T1-11).
+! `libnum.a`, `libauto_diff.a`) for Issue #161 (audit findings #166).
 !
 ! Build & run (with MESA SDK 26.6.1 initialized and MESA_DIR set to 26.4.1):
 !   make -C benchmarks/fortran_mesa/eos_oracles generate
@@ -75,7 +75,7 @@ program gen_eos_oracles
       action='write', iostat=ierr)
    if (ierr /= 0) stop 'failed to open output TSV'
 
-   write (out_unit, '(a)') '# SPYRES upstream Fortran MESA 26.4.1 EOS module oracle table (#161, T2-15, T1-11)'
+   write (out_unit, '(a)') '# SPYRES upstream Fortran MESA 26.4.1 EOS module oracle table (#161, #166)'
    write (out_unit, '(a,a)') '# mesa_version_number=', trim(adjustl(ver_str))
    write (out_unit, '(a)') '# mesa_git_tag=26.4.1'
    write (out_unit, '(a)') '# mesa_git_commit=c8c202662922a22b3efefa824473ad615c623afd'

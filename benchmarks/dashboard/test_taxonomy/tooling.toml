@@ -250,6 +250,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/dashboard_docs/test_no_decision_citations.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_oracle_provenance.py"
 language = "python"
 module = "tooling"

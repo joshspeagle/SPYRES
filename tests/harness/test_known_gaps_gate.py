@@ -210,7 +210,7 @@ def test_synthetic_gate_rejects_closed_issue_and_unexpected_ignored_outcomes(
     )
     assert not res_stale_pass.ok
     assert any("stale_known_gap" in s for s in res_stale_pass.unexpected_passes)
-    # DECISIONS #81: an improvement alone is told apart from a regression.
+    # #682: an improvement alone is told apart from a regression.
     assert res_stale_pass.only_unexpected_passes
 
     # When expect_fail_when_run = false, FAILED must fail the gate.
@@ -294,7 +294,7 @@ def test_stale_gap_status_only_when_unexpected_passes_are_the_sole_finding(
     """An ignored test that now passes exits with --stale-gap-status (3).
 
     Any other finding, such as a declared failure that fails when it is
-    expected to pass, still exits 1 (DECISIONS #81).
+    expected to pass, still exits 1 (#682).
     """
     repo = _write_fake_repo(
         tmp_path / "improve",
@@ -709,7 +709,7 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
 ) -> None:
     """Verify CI gate flags against real strict and pre-strict payloads.
 
-    Under DECISIONS #103, committed strict baseline inventory rows pass
+    Under #143, committed strict baseline inventory rows pass
     ``--require-bit-identical-evidence``, whereas stripping that evidence
     produces ``unmeasured (pre-strict)`` rows that fail the gate with
     ``[unmeasured_pre_strict]`` even without the flag.

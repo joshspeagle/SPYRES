@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Single-star `&eos`, `&kap`, and `&colors` control key inventory arrays (`N1-28`).
+//! Single-star `&eos`, `&kap`, and `&colors` control key inventory arrays (`#147`).
 
 /// `&eos` keys whose only upstream use is to gate diagnostic `write(*,*)`
-/// output (`eos/private/eosdt_eval.f90:239-244,730,1514`, `DECISIONS #26`).
+/// output (`eos/private/eosdt_eval.f90:239-244,730,1514`, `#147`).
 pub const EOS_TERMINAL_OUTPUT: &[&str] = &[
     "dbg",
     "logrho_hi",
@@ -112,7 +112,7 @@ pub const EOS_SUPPORTED: &[&str] = &[
 
 /// `&kap` keys whose only upstream use is to gate diagnostic `write(*,*)`
 /// output (`kap/private/kap_eval.f90:73-78`, `kap/private/kap_aesopus.f90:111-318`,
-/// `DECISIONS #26`).
+/// `#147`).
 pub const KAP_TERMINAL_OUTPUT: &[&str] = &[
     "dbg",
     "logrho_hi",
@@ -169,7 +169,7 @@ pub const KAP_SUPPORTED: &[&str] = &[
     "zbase",
 ];
 
-/// `&colors` keys that only write to the terminal (`DECISIONS #26`).
+/// `&colors` keys that only write to the terminal (`#147`).
 pub const COLORS_TERMINAL_OUTPUT: &[&str] = &[];
 
 /// Parsed-but-unused `&colors` keys (none; all 10 non-include controls are wired).

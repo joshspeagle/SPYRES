@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-for-bit replay of MESA `26.4.1` `auto_diff` `max`/`min` oracle runs
 //! (`benchmarks/fortran_mesa/autodiff_minmax_oracles/`, driver linked against
-//! MESA's compiled `libauto_diff.a`; `DECISIONS #108`, `#1148`, `#1176`).
+//! MESA's compiled `libauto_diff.a`; `#1148`, `#1176`).
 
 #![allow(clippy::similar_names)]
 

@@ -145,7 +145,7 @@ impl AsteroCaseHooks for CaseSetParam {
                         && model.r[i] < 0.9 * RSUN
                 });
                 // Upstream leaves `val` unset here: no defined behaviour
-                // (DECISIONS #43, deferred #438).
+                // (#169, deferred #438).
                 let Some(i) = found else {
                     return Err(StarError::InvalidInput(String::from(
                         "set_constraint_value('Rcz'): val left unset",

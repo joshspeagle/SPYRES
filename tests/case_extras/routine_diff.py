@@ -4,7 +4,7 @@
 A MESA test case's `src/run_star_extras.f90` (and, for binaries,
 `src/run_binary_extras.f90`) starts from a template and adds case logic. This
 module finds the routines that carry such logic, so each attached handler can
-be checked to declare every one of them (`DECISIONS #32`).
+be checked to declare every one of them (`#148`).
 
 A routine is *custom* when its normalized body has at least one line that is
 neither boilerplate nor in the template's version of the same routine, or

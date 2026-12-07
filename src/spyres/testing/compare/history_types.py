@@ -332,7 +332,7 @@ MAP_HISTORY_NAME = "map_history.data"
 def join_history_tables(tables: list[HistoryTable]) -> HistoryTable:
     """Join the history tables one MESA run wrote to several files, in order.
 
-    Same rule as ``scripts/data/build_mesa_histories.py`` (DECISIONS #78).
+    Same rule as ``scripts/data/build_mesa_histories.py`` (#143).
     RSP runs with ``RSP_write_map`` switch ``star_history_name`` to the map
     history when the map period starts (MESA ``star/private/rsp.f90:534-535``).
     The files are concatenated in the given order, the columns must be

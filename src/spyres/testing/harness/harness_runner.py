@@ -444,7 +444,7 @@ def _run_traced_worker(
                             # The newest history is the stage now running;
                             # its steps are counted from its first row, so
                             # a stage loaded at a high model number is not
-                            # credited with earlier models (DECISIONS #90).
+                            # credited with earlier models (#640).
                             kill_status = runner_paths.STEP_OVERRUN_STATUS
                             stop_message = (
                                 f"step overrun: {taken} steps in the running "
@@ -640,7 +640,7 @@ def run_traced_case(
         step_cap: Optional step cap: the case is stopped with status
             ``"step_overrun"`` once the newest history it has written
             records more steps than this (last minus first model number,
-            plus one; ``DECISIONS #90``). Polled every
+            plus one; ``#640``). Polled every
             ``monitor_interval_sec`` and only in a worker process.
 
     Returns:
@@ -909,7 +909,7 @@ def run_case_with_diagnostic(
         deadline: Optional end of the whole harness run (``time.monotonic``
             seconds). The diagnostic rerun gets at most the time left before
             it; when none is left the strict outcome is returned as a
-            ``"timeout"`` (inconclusive, ``DECISIONS #90``).
+            ``"timeout"`` (inconclusive, ``#640``).
 
     Returns:
         The strict ``TraceRunOutcome`` when strict validation accepted the

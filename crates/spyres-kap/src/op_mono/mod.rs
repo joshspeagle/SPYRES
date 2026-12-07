@@ -45,7 +45,7 @@ pub enum OpMonoError {
     /// caller that goes on to read them reads unset values.
     Ierr(i32, String),
     /// Upstream reads an unset variable or out of bounds; there is no defined
-    /// behaviour to reproduce (`DECISIONS #43`).
+    /// behaviour to reproduce (`#169`).
     Unset(String),
     /// Upstream stops the run (`stop`, `mesa_error`).
     Stop(String),

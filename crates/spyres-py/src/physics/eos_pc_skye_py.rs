@@ -225,7 +225,7 @@ pub fn eos_get_skye_alfa(
 /// # Errors
 /// Returns [`PyValueError`] on non-finite or non-ordered inputs/thresholds
 /// where upstream `skye.f90:148-166` leaves blend weights uninitialized
-/// (`DECISIONS #43`, `#1272`).
+/// (`#169`, `#1272`).
 #[pyfunction]
 pub fn eos_get_skye_alfa_simple(
     log_rho: f64,

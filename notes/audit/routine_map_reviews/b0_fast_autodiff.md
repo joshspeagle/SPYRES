@@ -1,7 +1,7 @@
 # Independent review of the `#1145` `B0-fast-autodiff` routine map
 
 - **Proposal reviewed:** `#1145` (`B0-fast-autodiff`, branch `b0-fast-autodiff` over base `bc7bc8fa`). Updates `benchmarks/dashboard/port_manifest/auto_diff.toml` and `benchmarks/dashboard/test_taxonomy/auto_diff.toml` with zero edits to `crates/` or `src/`.
-- **Purpose:** satisfy `DECISIONS #79` for raising `auto_diff/private/auto_diff_real_tdc_module.f90` from `absent` to `partial` (`18/116` routines mapped to `crates/spyres-turb/src/tdc_dual.rs`), and independently verify all `auto_diff` `full`/`partial` classifications and `golden_suite.rs` oracle links under Refined Rule 6.
+- **Purpose:** satisfy `#610` for raising `auto_diff/private/auto_diff_real_tdc_module.f90` from `absent` to `partial` (`18/116` routines mapped to `crates/spyres-turb/src/tdc_dual.rs`), and independently verify all `auto_diff` `full`/`partial` classifications and `golden_suite.rs` oracle links under Refined Rule 6.
 - **Upstream:** `MESA 26.4.1` (`auto_diff/private/*`, `auto_diff/public/auto_diff.f90`).
 - **Sampling seed:** `20261205` (stratified deterministic sample across all `9` non-empty `auto_diff` strata: `31` of `498` `full` routines + `6` of `36` `partial` spot-checks + generator reproduction + `tdc_dual.rs` exhaustive `18/18` verification).
 - **Machine record:** `b0_fast_autodiff.toml` in this directory.

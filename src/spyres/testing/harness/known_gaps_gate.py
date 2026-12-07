@@ -234,7 +234,7 @@ def _evaluate_harness_reports(
 
     Separates bit-identical ``pass`` rows from ``tolerance pass`` /
     ``tolerance pass (#N)`` rows, keeps ``untested`` rows out of gap
-    declarations (``DECISIONS #90``), fails unverified ``inconclusive`` rows,
+    declarations (``#640``), fails unverified ``inconclusive`` rows,
     and rejects ``unmeasured (pre-strict)`` rows.
     """
     buckets = _HarnessReportBuckets()
@@ -600,7 +600,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=1,
         help=(
             "Exit status when the only finding is --ignored tests that now "
-            "pass (default 1; the nightly campaign uses 3, DECISIONS #81)."
+            "pass (default 1; the nightly campaign uses 3, #682)."
         ),
     )
     parser.add_argument("--json-out", default=None)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Records the host glibc's `hypot` (matching `cabs`) on a fixed set of inputs,
-// for `crates/spyres-math/tests/glibc_hypot_vectors.rs` (#823, DECISIONS #82).
+// for `crates/spyres-math/tests/glibc_hypot_vectors.rs` (#823, #198).
 //
 // The vectors are the expected values for `spyres_math::glibc::hypot`, a
 // transcription of glibc 2.39's `cabs@@GLIBC_2.2.5 -> __hypot_finite@GLIBC_2.15`

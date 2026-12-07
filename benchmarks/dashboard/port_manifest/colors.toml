@@ -118,7 +118,7 @@ upstream_sha256 = "ac81c3de05eb8758e7161984537392ea9e7a85c8d65d233c3cd15a40b9ac4
 status = "partial"
 spyres_files = ["crates/spyres-colors/src/interp.rs"]
 routine_map_partial = ["construct_sed_linear", "trilinear_interp_vector"]
-notes = "SedCube::eval_sed_trilinear ports cube vector interpolation with internal dilution, clamped dummy-axis index (DECISIONS #43), and f64::max NaN swallowing; scalar trilinear_interp and file stencil unmapped; Tracked by #1157."
+notes = "SedCube::eval_sed_trilinear ports cube vector interpolation with internal dilution, clamped dummy-axis index (#169), and f64::max NaN swallowing; scalar trilinear_interp and file stencil unmapped; Tracked by #1157."
 [files.routine_map]
 "construct_sed_linear" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
 "trilinear_interp_vector" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"

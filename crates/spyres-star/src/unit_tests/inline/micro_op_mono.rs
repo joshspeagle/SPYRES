@@ -141,7 +141,7 @@ fn mombarg_outside_3p5_to_8_is_an_explicit_error() {
     let err = get_kap_op_mono(&c, &KapConfig::default(), &cell)
         .unwrap_err()
         .to_string();
-    assert!(err.contains("DECISIONS #43, #904"), "{err}");
+    assert!(err.contains("#169, #904"), "{err}");
     // Cells 0 and 1 never use 'mombarg'.
     let surface = OpMonoCell { k: 1, ..cell };
     assert_eq!(

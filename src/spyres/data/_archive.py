@@ -68,7 +68,7 @@ def _verify_per_file_manifest(
     manifest_relpath: str,
     manifest_dir: pathlib.Path | None = None,
 ) -> bool:
-    """Verify every unpacked file listed in ``manifest_relpath`` (`N1-10`)."""
+    """Verify every unpacked file listed in ``manifest_relpath`` (`#164`)."""
     parsed_ok, entries = _collect_manifest_relpaths(
         manifest_relpath, manifest_dir
     )

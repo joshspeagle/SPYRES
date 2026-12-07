@@ -6,7 +6,7 @@
 //! evaluates the balance in `real(qp)` because the changes in cell mass are
 //! tiny compared with the cell masses deep in the star. This module follows
 //! upstream statement by statement with [`Quad`] and [`AccurateReal`]
-//! (`DECISIONS #46`), using the overlap routines in [`crate::mesh::mass_utils`].
+//! (`#1279`), using the overlap routines in [`crate::mesh::mass_utils`].
 
 use spyres_math::Quad;
 use spyres_num::AccurateReal;

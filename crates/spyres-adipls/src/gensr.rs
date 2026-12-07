@@ -879,7 +879,7 @@ pub fn vinta(
 /// Checked `vinta` quadrature returning `false` when `nn >= 3` hits an early
 /// diagnostic return (`x[nn - 1] == x[0]` or `r * hn <= 0 || r * hn1 <= 0` in
 /// `adipls/adipack.c/gensr/vinta.d.f:51-52, 66, 96`), leaving `y[nn - 1]`
-/// unwritten upstream (`#1191`, `DECISIONS #43`).
+/// unwritten upstream (`#1191`, `#169`).
 #[allow(clippy::many_single_char_names, clippy::similar_names)]
 pub(crate) fn vinta_checked(
     x: &[f64],

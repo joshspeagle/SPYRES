@@ -1,5 +1,5 @@
 # Independent review record for the #1146 B0-fast-micro routine map
-# (`DECISIONS #79`; format in README.md). `files` lists every manifest entry
+# (`#610`; format in README.md). `files` lists every manifest entry
 # raised from `absent` to `partial` without modifying `spyres_files`.
 schema_version = 1
 lane = "B0-fast-micro"

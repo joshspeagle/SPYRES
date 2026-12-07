@@ -42,7 +42,7 @@ impl Drop for TempCaseGuard {
 }
 
 /// Keys that only gate or format terminal text upstream are accepted and
-/// recorded, not rejected (`DECISIONS #26`).
+/// recorded, not rejected (`#147`).
 #[test]
 fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
     let tmp = TempCaseGuard::new("terminal_output");

@@ -44,7 +44,7 @@ fn eval_cell_xy(model: &StarModel) -> Result<(Vec<f64>, Vec<f64>), StarError> {
 ///
 /// In MESA `26.4.1`, `store_saio_data_env` (`pulse_saio.f90:246, 275-284`)
 /// divides by `kap` (`point_data(8, j)`) without initializing it first,
-/// so executing any envelope row reads undefined memory (`DECISIONS #43`, deferred `#524`).
+/// so executing any envelope row reads undefined memory (`#169`, deferred `#524`).
 ///
 /// # Errors
 /// Returns [`PulseWriteError::Upstream`] whenever `store_saio_data_env` would
@@ -66,7 +66,7 @@ pub fn get_saio_data_strict(
         return Err(PulseWriteError::Upstream(String::from(
             "get_saio_data: store_saio_data_env reads uninitialized kap \
              before computing kap_rho, kap_T, and Lrad \
-             (star/private/pulse_saio.f90:246, 275-284; DECISIONS #43; #169)",
+             (star/private/pulse_saio.f90:246, 275-284; #169)",
         )));
     }
     // `star/private/pulse_saio.f90:105` reads cached `s% photosphere_r`.
@@ -114,7 +114,7 @@ pub fn write_saio_data(
 /// `write_saio_data`, `star/private/pulse_saio.f90`).
 ///
 /// # Errors
-/// Propagates [`get_saio_data_strict`] errors (`DECISIONS #43`, deferred `#524`).
+/// Propagates [`get_saio_data_strict`] errors (`#169`, deferred `#524`).
 pub fn export_saio_strict(
     model: &StarModel,
     keep_surface_point: bool,
@@ -129,7 +129,7 @@ pub fn export_saio_strict(
 ///
 /// Retains fallback `kap` evaluation for out-of-allowlist Python and
 /// integration test callers while [`get_saio_data_strict`] enforces the
-/// `DECISIONS #43` error on upstream's uninitialized `kap` read
+/// `#169` error on upstream's uninitialized `kap` read
 /// (`pulse_saio.f90:246, 275-284`), and reads cached `s% photosphere_r`
 /// (`star/private/pulse_saio.f90:105`).
 ///

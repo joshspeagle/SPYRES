@@ -1,5 +1,5 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
-! Generate IEEE-754 hex + decimal surface atmosphere (`atm` + `F2-23` `atm_support`)
+! Generate IEEE-754 hex + decimal surface atmosphere (`atm` + `#161` `atm_support`)
 ! reference vectors with `skip_partials = .false.` against compiled MESA 26.4.1.
 
 module gen_atm_cb_mod
@@ -149,7 +149,7 @@ program gen_atm_oracles
    open(newunit=u, file=trim(out_path), status='replace', action='write', iostat=ierr)
    if (ierr /= 0) stop 'failed to open output file'
 
-   write(u, '(A)') '# SPYRES MESA 26.4.1 surface atmosphere (atm + F2-23 atm_support) oracle vectors (#161)'
+   write(u, '(A)') '# SPYRES MESA 26.4.1 surface atmosphere (atm + atm_support) oracle vectors (#161)'
    write(u, '(A)') '# deferred_bugs: #1274 (num_solout.dek intent(out) irtrn omitted in build_solout)'
    write(u, '(A)') '# mesa_version: ' // trim(mesa_ver)
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'

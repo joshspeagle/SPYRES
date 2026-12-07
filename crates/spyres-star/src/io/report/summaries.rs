@@ -259,8 +259,8 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
 /// Evaluates up to 3 burning-zone enclosed-mass contours `epsnuc_out[0..12]` in
 /// grams (`get_burn_zone_info` + `find_epsnuc_zone` in
 /// `star/private/report.f90:735-851`, `-20.0` sentinel when absent), returning
-/// an explicit error on unmeasured `RSP` paths (`DECISIONS #43`,
-/// `DECISIONS #104`, `#991`).
+/// an explicit error on unmeasured `RSP` paths (`#169`,
+/// `#822`, `#991`).
 ///
 /// Upstream skips `get_burn_zone_info` when `RSP_flag` is set
 /// (`star/private/report.f90:365`), so `history.f90:433-435` reads
@@ -287,7 +287,7 @@ pub fn eval_epsnuc_zones_checked(
                 && model.controls.rsp2.new_rsp_flag)
         {
             return Err(StarError::InvalidInput(String::from(
-                "RSP burn_zone_mass(4,3) is uninitialized upstream (`star_data_step_work.inc:607`, skipped by `report.f90:365`) and only measured as +0.0 for RSP runs starting active on nz > 0 without prior non-RSP history or `change_rsp_flag` (`DECISIONS #43`, `DECISIONS #104`, `#991`)",
+                "RSP burn_zone_mass(4,3) is uninitialized upstream (`star_data_step_work.inc:607`, skipped by `report.f90:365`) and only measured as +0.0 for RSP runs starting active on nz > 0 without prior non-RSP history or `change_rsp_flag` (`#169`, `#822`, `#991`)",
             )));
         }
         return Ok([0.0; 12]);
@@ -699,7 +699,7 @@ pub struct StepReportContext {
 
 impl StepReportContext {
     /// Computes all per-step report diagnostics from `model`, propagating
-    /// explicit `DECISIONS #43` errors from [`eval_epsnuc_zones_checked`] and
+    /// explicit `#169` errors from [`eval_epsnuc_zones_checked`] and
     /// array-length errors from [`compute_power_categories`].
     ///
     /// # Errors

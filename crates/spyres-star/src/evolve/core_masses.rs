@@ -476,7 +476,7 @@ pub fn eval_phase_of_evolution(
 ///
 /// # Errors
 /// Returns [`StarError`] when [`StepReportContext::compute_checked`] rejects
-/// an unmeasured `RSP` `burn_zone_mass` read (`DECISIONS #43`, `#991`) or when
+/// an unmeasured `RSP` `burn_zone_mass` read (`#169`, `#991`) or when
 /// model array lengths are invalid.
 pub fn set_phase_of_evolution_checked(
     model: &mut StarModel,

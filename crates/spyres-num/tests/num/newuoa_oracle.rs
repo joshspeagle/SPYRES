@@ -350,14 +350,14 @@ fn bigden_matches_mesa_outputs_bit_for_bit_on_unit_cases() {
 #[test]
 fn newuoa_with_maxfun_below_npt_errors_because_upstream_reads_unset_xopt() {
     // mod_newuoa.f:432-436 returns from the initialization loop and
-    // :689-692 then reads XOPT, which :250 has not set (DECISIONS #43).
+    // :689-692 then reads XOPT, which :250 has not set (#169).
     let mut x = vec![0.0_f64; 3];
     let mut calls = 0;
     let res = newuoa(3, 7, &mut x, 0.45, 1.0, 4, 1.0e6, |xs| {
         calls += 1;
         Ok(quad_f(xs))
     });
-    assert!(res.is_err(), "expected the DECISIONS #43 error");
+    assert!(res.is_err(), "expected the #169 error");
     assert_eq!(calls, 4);
 }
 
@@ -378,5 +378,5 @@ fn newuoa_with_workspace_shorter_than_partition_errors_before_any_call() {
             panic!("CALFUN must not be reached")
         },
     );
-    assert!(res.is_err(), "expected the DECISIONS #43 error");
+    assert!(res.is_err(), "expected the #169 error");
 }

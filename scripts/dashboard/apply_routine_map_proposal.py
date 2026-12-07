@@ -6,7 +6,7 @@ Each ``[[files]]`` entry of the proposal must name an ``absent`` entry of the
 manifest. That entry is raised to ``partial`` and takes the proposal's
 ``spyres_files``, ``routine_map`` (in proposal order) and
 ``routine_map_partial``. The proposal's ``notes`` replace the entry's notes,
-prefixed with the review record that evidences the raise (`DECISIONS #79`).
+prefixed with the review record that evidences the raise (`#610`).
 Only the changed ``[[files]]`` blocks are rewritten. Every other byte of the
 manifest is kept. The record's ``files`` list is set to the raised paths.
 
@@ -73,7 +73,7 @@ def _build_updated_entry(
     if not isinstance(raw_files, list):
         raise ValueError(f"{up}: spyres_files must be a list")
     note = str(item.get("notes", "")).strip()
-    prefix = f"Routine map reviewed in {record_rel} (DECISIONS #79)."
+    prefix = f"Routine map reviewed in {record_rel} (#610)."
     return port_manifest.PortManifestEntry(
         upstream_path=up,
         module=prev.module,

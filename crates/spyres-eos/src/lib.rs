@@ -135,7 +135,7 @@ pub use types::{
 /// Emulate x86-64 SSE2 `cvttsd2si %xmm, %r32` used by Fortran `int(...)`
 /// (`-march=x86-64 -O2`): truncates toward zero when in `[-2^31, 2^31 - 1]`
 /// and returns `i32::MIN as isize` (`0x8000_0000`) on `NaN`, `±Inf`, or
-/// overflow (`DECISIONS #108`, `#1242`, `#1254`).
+/// overflow (`#1148`, `#1242`, `#1254`).
 #[inline]
 #[must_use]
 pub(crate) fn fortran_cvttsd2si(pos: f64) -> isize {
@@ -147,7 +147,7 @@ pub(crate) fn fortran_cvttsd2si(pos: f64) -> isize {
 }
 
 /// Validate `int(Zion)` bounds (`1..=1000`) for MESA `pre_z` lookups
-/// (`math/public/math_def.f90:max_precomp_ints = 1000`, `DECISIONS #43`,
+/// (`math/public/math_def.f90:max_precomp_ints = 1000`, `#169`,
 /// `#1242`, `#1259`).
 #[inline]
 pub(crate) fn checked_pre_z_f64(

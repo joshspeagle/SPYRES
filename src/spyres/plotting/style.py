@@ -224,7 +224,7 @@ def format_provenance_title(
 
     A run that ignored unsupported controls is labelled ``diagnostic`` and a
     step-capped run ``smoke``; neither is described as a pass even when its
-    history lies inside the tolerances (``DECISIONS #26``). When no
+    history lies inside the tolerances (``#147``). When no
     comparison was made the header says so instead of reporting a tolerance
     outcome.
     """

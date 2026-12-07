@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Records the host glibc's `exp` and `pow` on a fixed set of inputs, for
-// `crates/spyres-math/tests/glibc_exp_pow_vectors.rs` (#198, DECISIONS #82).
+// `crates/spyres-math/tests/glibc_exp_pow_vectors.rs` (#198).
 //
 // The vectors are the expected values for `spyres_math::glibc::{exp, pow}`,
 // a transcription of glibc 2.39's `__exp_fma` and `__pow_fma` paths. They

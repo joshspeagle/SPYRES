@@ -2,7 +2,7 @@
 
 This directory records a reproducible 2x2 experiment comparing upstream MESA `26.4.1` and SPYRES (at commit `aaa29e9`, `strict` numerics mode) on `star/test_suite/hb_2M` with `use_Ledoux_criterion = .true.` (unmodified upstream `inlist_hb_2M`) and `use_Ledoux_criterion = .false.` (single-line change in a scratch copy of `inlist_hb_2M`).
 
-Both SPYRES rows are **`diagnostic (2 controls ignored)`** runs produced with `--allow-unsupported-controls` and do not count as passing (`DECISIONS #26`).
+Both SPYRES rows are **`diagnostic (2 controls ignored)`** runs produced with `--allow-unsupported-controls` and do not count as passing (`#147`).
 
 ## Files
 

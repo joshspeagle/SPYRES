@@ -3,7 +3,7 @@
 //! Matches upstream `mtx/public/mtx_formats.dek:34-429` and
 //! `mtx/private/mtx_support.f90:36-606`; `row_sparse_0_based_to_dense` returns
 //! an explicit error where upstream reads out of bounds
-//! (`mtx/private/mtx_support.f90:428-447`, deferred bug `#674`, `DECISIONS #43`).
+//! (`mtx/private/mtx_support.f90:428-447`, deferred bug `#674`, `#169`).
 //!
 //! # Storage Conventions
 //!
@@ -222,7 +222,7 @@ pub fn row_sparse_to_dense(
 /// empty, so the result is a zeroed `a` with `ierr = 0`. For `n >= 1` the
 /// first iteration reads `rowptr(n + 1)` out of bounds at `i = n` (and
 /// indexes 1-based `values` and `a` with 0-based `k` and `colind(k)`), which
-/// has no defined behaviour (deferred upstream bug `#674`, `DECISIONS #43`).
+/// has no defined behaviour (deferred upstream bug `#674`, `#169`).
 ///
 /// # Errors
 ///
@@ -244,7 +244,7 @@ pub fn row_sparse_0_based_to_dense(
     if n == 0 {
         return Ok(());
     }
-    // Deferred upstream bug #674 (DECISIONS #43): upstream
+    // Deferred upstream bug #674 (#169): upstream
     // `mtx/private/mtx_support.f90:428-447` reads `rowptr(n+1)` outside
     // `rowptr(0:n)` for every `n >= 1` and indexes `values(nz)` and
     // `a(ndim, n)` with 0-based `k` and `colind(k)`.

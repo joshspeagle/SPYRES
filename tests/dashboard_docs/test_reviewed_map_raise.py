@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for the reviewed routine-map raise exception (`DECISIONS #79`).
+"""Tests for the reviewed routine-map raise exception (`#610`).
 
 A pull request may raise a ``port_manifest.toml`` entry from ``absent`` to
 ``partial`` without changing its ``spyres_files`` when every mapped routine

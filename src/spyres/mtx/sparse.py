@@ -175,7 +175,7 @@ def row_sparse_0_based_to_dense(
     Upstream ``mtx/private/mtx_support.f90:428-447`` reads ``rowptr(n+1)``
     outside ``rowptr(0:n)`` on every call with ``n >= 1`` and indexes
     ``values(nz)`` and ``a(ndim, n)`` with 0-based ``k`` and ``colind(k)``
-    (deferred upstream bug ``#674``, ``DECISIONS #43``).
+    (deferred upstream bug ``#674``, ``#169``).
 
     Args:
         n: Matrix dimension $N \\ge 1$.
@@ -191,7 +191,7 @@ def row_sparse_0_based_to_dense(
             every call (`#674`).
     """
     _ = (n, rowptr, colind, values)
-    # Deferred upstream bug #674 (DECISIONS #43): upstream
+    # Deferred upstream bug #674 (#169): upstream
     # `mtx/private/mtx_support.f90:428-447` reads `rowptr(n+1)` outside
     # `rowptr(0:n)` on every call with `n >= 1` and indexes `values(nz)` and
     # `a(ndim, n)` with 0-based `k` and `colind(k)`.
@@ -311,11 +311,11 @@ def _find_loc_in_column_0_based(
 
     Searches ``colptr(j) - 1 ..= colptr(j + 1)``, raising ``ValueError``
     wherever that search leaves ``colptr(0:n)`` or ``rowind(0:nz-1)``
-    (deferred upstream bug ``#674``, ``DECISIONS #43``) and preserving
+    (deferred upstream bug ``#674``, ``#169``) and preserving
     neighbouring-column matches when all reads stay in bounds.
     """
     if col_idx < 0 or col_idx >= n:
-        # Deferred upstream bug #674 (DECISIONS #43): `j = n` reads
+        # Deferred upstream bug #674 (#169): `j = n` reads
         # `colptr(n + 1)` outside `colptr(0:n)` (`mtx_formats.dek:263,273`).
         raise ValueError(
             "find_loc_in_column_0_based reads colptr out of bounds upstream "
@@ -331,7 +331,7 @@ def _find_loc_in_column_0_based(
         if start <= next_0 < end and int(rowind[next_0]) == row_idx:
             return next_0
     if start == 0:
-        # Deferred upstream bug #674 (DECISIONS #43): `colptr(j) = 0` makes
+        # Deferred upstream bug #674 (#169): `colptr(j) = 0` makes
         # `do k = colptr(j) - 1, colptr(j + 1)` read `rowind(-1)` outside
         # `rowind(0:nz-1)` (`mtx/public/mtx_formats.dek:273`).
         raise ValueError(
@@ -348,7 +348,7 @@ def _find_loc_in_column_0_based(
         if int(rowind[k]) == row_idx:
             return k
     if end >= nz:
-        # Deferred upstream bug #674 (DECISIONS #43): reaching
+        # Deferred upstream bug #674 (#169): reaching
         # `k = colptr(j + 1) == nz` reads `rowind(nz)` outside
         # `rowind(0:nz-1)` (`mtx/public/mtx_formats.dek:273`).
         raise ValueError(
@@ -376,7 +376,7 @@ def find_loc_in_sparse(
     `colptr(j) - 1 ..= colptr(j + 1)` search range
     (`mtx/public/mtx_formats.dek:261-280`) and raises `ValueError` wherever
     that search leaves `colptr(0:n)` or `rowind(0:nz-1)` (`#674`,
-    `DECISIONS #43`).
+    `#169`).
 
     Args:
         sparse_format: Storage convention from [`SparseFormat`].

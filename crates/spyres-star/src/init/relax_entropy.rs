@@ -215,7 +215,7 @@ impl RelaxHooks for RelaxEntropy {
         // `adjust_entropy` (`relax.f90:887-915`) interpolates the target
         // onto the cells; its average relative error is only printed
         // (`relax.f90:866-868`), which `SPYRES` does not write
-        // (`DECISIONS #26`). A failed interpolation sets `terminate`, which
+        // (`#147`). A failed interpolation sets `terminate`, which
         // the two checks below overwrite when they apply.
         let mut result = RelaxHookResult::KeepGoing;
         if self.target.at_cell_centers(model).is_err() {

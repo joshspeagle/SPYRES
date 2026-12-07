@@ -26,7 +26,7 @@
 //! When `ilinx` or `iliny` is `true`, cell lookup uses $O(1)$ direct index
 //! calculation with adjacent-knot verification; otherwise, it uses the exact
 //! uncached `zonfind_db` binary search (`interp_2d/private/bicub_db.f:3397-3485`)
-//! rather than upstream's uninitialised stack reuse (`DECISIONS #111`, `#1270`).
+//! rather than upstream's uninitialised stack reuse (`#1255`, `#1270`).
 
 use crate::spline1d::splinck_db;
 use crate::{BicubicEval, Interp2dError};
@@ -43,7 +43,7 @@ use spyres_utils::is_bad;
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
-/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// non-finite (`#169`, `#1242` evaluation guard before `int(NaN)` index
 /// calculation), `x` or `y` fails grid validation (`nx < 2`, `ny < 2`, or
 /// non-ascending), or `(xget, yget)` lies outside the grid beyond relative
 /// tolerance $4 \times 10^{-7}$.
@@ -113,7 +113,7 @@ fn clamp_axis_query(
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
-/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// non-finite (`#169`, `#1242` evaluation guard before `int(NaN)` index
 /// calculation), or `(xget, yget)` lies outside `[x[0], x[nx - 1]]` or
 /// `[y[0], y[ny - 1]]` beyond relative tolerance $4 \times 10^{-7}$.
 #[inline]
@@ -130,7 +130,7 @@ pub fn herm2xy_prevalidated_db(
     }
     // Upstream `splinck_db` allows IEEE `NaN`/`Inf` axes (`bicub_db.f:3086-3093`),
     // but `herm2xy_db` uniform cell indexing (`int(...)`) is undefined on `NaN`
-    // (`bicub_db.f:2089`). Guard at evaluation (`DECISIONS #43`, `#1242`).
+    // (`bicub_db.f:2089`). Guard at evaluation (`#169`, `#1242`).
     if x.iter().any(|&v| is_bad(v)) || y.iter().any(|&v| is_bad(v)) {
         return Err(Interp2dError::NonFiniteInput);
     }
@@ -139,7 +139,7 @@ pub fn herm2xy_prevalidated_db(
 
     // Upstream `interp_evbicub_db` passes uninitialised `(i, j)` (`interp_2d_lib_db.f90:165`)
     // into `herm2xy_db` (`bicub_db.f:2140,2160`); SPYRES always runs an uncached search
-    // (`DECISIONS #111`, deferred upstream bug `#1270`).
+    // (`#1255`, deferred upstream bug `#1270`).
     let i = locate_axis_cell(x, zxget, ilinx);
     let j = locate_axis_cell(y, zyget, iliny);
 
@@ -214,7 +214,7 @@ fn locate_axis_cell(axis: &[f64], val: f64, uniform: bool) -> usize {
         }
         idx
     } else {
-        // Uncached `zonfind_db` binary search (`DECISIONS #111`, `#1270`).
+        // Uncached `zonfind_db` binary search (`#1255`, `#1270`).
         zonfind_db(axis, val)
     }
 }

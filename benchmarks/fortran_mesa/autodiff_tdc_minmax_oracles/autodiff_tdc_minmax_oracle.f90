@@ -1,6 +1,6 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 !
-! auto_diff_real_tdc max/min oracle driver (Issue #1181, DECISIONS #108, #1176).
+! auto_diff_real_tdc max/min oracle driver (Issue #1181, #1148, #1176).
 !
 ! Links MESA 26.4.1's built libauto_diff.a and evaluates max_self, max_self_real,
 ! max_real_self, min_self, min_self_real, and min_real_self for

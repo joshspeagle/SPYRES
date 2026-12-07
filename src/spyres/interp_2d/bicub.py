@@ -107,7 +107,7 @@ def interp_mkbicub_db(
             queries); the NumPy/JAX fallback (using NumPy-only
             ``interp_mkspline_db`` and ``splinck_db``) still rejects
             non-finite ``x``, ``y``, ``y``/``z`` slices, and boundary data
-            (``DECISIONS #43`` until ``v0.4.0``).
+            (``#169`` until ``v0.4.0``).
     """
     resolved = _dispatch.resolve_backend(
         backend, x, y, z, bcxmin, bcxmax, bcymin, bcymax

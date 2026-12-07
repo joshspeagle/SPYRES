@@ -47,7 +47,7 @@ const ORACLE_TSV: &str = include_str!(concat!(
 ));
 
 /// Upstream `Get_Skye_alfa_simple` leaves `blend_logRho`/`blend_logT`
-/// uninitialized on these `NaN` inputs (`skye.f90:148-166`, `DECISIONS #43`,
+/// uninitialized on these `NaN` inputs (`skye.f90:148-166`, `#169`,
 /// `#1272`), so SPYRES rejects them with `Err(EosError::InvalidState)`
 /// instead of comparing against Fortran stack garbage.
 const UNINITIALIZED_SKYE_SIMPLE_CASES: [&str; 2] =

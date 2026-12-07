@@ -354,7 +354,7 @@ impl IonTableGrid {
 
     /// Guard against non-finite grid axes before evaluation derives
     /// `(log Q, log T)` cell indices (`Locate_logQ`/`Locate_logT`
-    /// `int(...)` in `ion_tables_eval.f90:387,420`; `DECISIONS #43`, `#1242`).
+    /// `int(...)` in `ion_tables_eval.f90:387,420`; `#169`, `#1242`).
     ///
     /// # Errors
     /// Returns [`IonError::InvalidInput`] if grid origin bounds or steps are

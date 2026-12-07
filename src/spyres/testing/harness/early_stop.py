@@ -2,10 +2,10 @@
 """Stop a harness case early when its partial history has left tolerance.
 
 The history harness judges a finished run by comparing its history with the
-stored MESA reference along the independent coordinate (``DECISIONS #27``,
+stored MESA reference along the independent coordinate (``#143``,
 ``compare_histories``). A case whose partial history already violates an
 along-track tolerance cannot pass, so a fast loop may stop it instead of
-waiting for upstream's termination condition (``DECISIONS #69``).
+waiting for upstream's termination condition (``#554``).
 
 The along-track check of the final comparison evaluates, on a grid that
 contains every interior row of the run, the distance between the run and the
@@ -262,7 +262,7 @@ class StopRequest:
 
     Attributes:
         status: Run status to report: ``"timeout"`` for a step bound (an
-            inconclusive budget cut-off, ``DECISIONS #59``) or
+            inconclusive budget cut-off, ``#447``) or
             ``"diverged"`` for an early divergence stop.
         message: Report line for the case table.
     """
