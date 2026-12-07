@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="assets/brand/lockup-large-light.svg#only-light" alt="SPYRES" width="420">
+  <img src="assets/brand/lockup-large-dark.svg#only-dark" alt="SPYRES" width="420">
+</p>
+
 # SPYRES: Stellar Physics in pYthon and Rust for Evolution Simulations
 
 **SPYRES** ports [MESA](https://docs.mesastar.org) release `26.4.1` (Zenodo record `19722306`) to Safe Rust (`crates/`) with a Python front end (`src/spyres/`). Every physics crate enforces `#![forbid(unsafe_code)]` except the vendored `crlibm` FFI wrapper `spyres-crlibm-sys`. You run single stars, interacting binaries, and microphysics kernels from Python on CPU without Fortran compilation.
