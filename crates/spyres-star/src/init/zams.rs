@@ -683,14 +683,38 @@ pub fn load_zams_model(
     load_zams_model_with_case_dir(controls, job, None)
 }
 
+fn load_cached_zams_catalog(
+    path: &Path,
+) -> Result<Arc<ZamsCatalog>, StarError> {
+    let key =
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let cache = MESA_DIR_ZAMS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(cat) = cache.lock().ok().and_then(|g| g.get(&key).cloned()) {
+        return Ok(cat);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        StarError::IoError(format!(
+            "failed to open ZAMS model file '{}': {e}",
+            path.display()
+        ))
+    })?;
+    let parsed = Arc::new(ZamsCatalog::parse_ascii(&text)?);
+    if let Ok(mut g) = cache.lock() {
+        g.insert(key, Arc::clone(&parsed));
+    }
+    Ok(parsed)
+}
+
 /// Loads a ZAMS [`StarModel`], resolving non-blank `&star_job::mesa_dir`
-/// (`<mesa_dir>/data/star_data/zams_models/<zams_filename>`,
-/// `star/private/init_model.f90:166`) relative to `case_dir` before falling
-/// back to the embedded `zams_z2m2_y28` subset (`#1209`).
+/// (`star/private/init_model.f90:162-173`): tries `case_dir/<zams_filename>`
+/// first, then `<mesa_dir>/data/star_data/zams_models/<zams_filename>`, and
+/// returns [`StarError::IoError`] if neither opens (`#1209`). Uses the
+/// embedded `zams_z2m2_y28` catalog when `&star_job::mesa_dir` is blank.
 ///
 /// # Errors
-/// Returns [`StarError`] if a custom `<mesa_dir>` ZAMS catalog fails to open
-/// or parse, if `controls.initial_mass` is invalid, or if initialization fails.
+/// Returns [`StarError`] if `<zams_filename>` cannot be opened or parsed when
+/// `mesa_dir` is set, if `controls.initial_mass` is invalid, or if
+/// initialization fails.
 pub fn load_zams_model_with_case_dir(
     controls: StarControls,
     job: StarJobControls,
@@ -699,43 +723,35 @@ pub fn load_zams_model_with_case_dir(
     if let Some(data_dir) = resolve_star_mesa_data_dir(&job.mesa_dir, case_dir)
     {
         let zams_name = controls.zams_filename.trim();
-        let effective_name = if zams_name.is_empty() {
-            "zams_z2m2_y28.data"
-        } else {
-            zams_name
+        let local_path = match case_dir {
+            Some(dir) if !Path::new(zams_name).is_absolute() => {
+                dir.join(zams_name)
+            }
+            _ => PathBuf::from(zams_name),
         };
-        let zams_dir = data_dir.join("star_data").join("zams_models");
-        let zams_path = zams_dir.join(effective_name);
-        if zams_path.is_file() {
-            let key = std::fs::canonicalize(&zams_path)
-                .unwrap_or_else(|_| zams_path.clone());
-            let cache =
-                MESA_DIR_ZAMS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-            let cached = cache.lock().ok().and_then(|g| g.get(&key).cloned());
-            let catalog = if let Some(cat) = cached {
-                cat
-            } else {
-                let text =
-                    std::fs::read_to_string(&zams_path).map_err(|e| {
-                        StarError::IoError(format!(
-                            "failed to open ZAMS model file '{}': {e}",
-                            zams_path.display()
-                        ))
-                    })?;
-                let parsed = Arc::new(ZamsCatalog::parse_ascii(&text)?);
-                if let Ok(mut g) = cache.lock() {
-                    g.insert(key, Arc::clone(&parsed));
-                }
-                parsed
-            };
-            return load_zams_model_from_catalog(&catalog, controls, job);
-        }
-        if zams_dir.is_dir() || effective_name != "zams_z2m2_y28.data" {
+        let mesa_zams_path = data_dir
+            .join("star_data")
+            .join("zams_models")
+            .join(zams_name);
+        if zams_name.is_empty() {
             return Err(StarError::IoError(format!(
-                "failed to open ZAMS model file '{}'",
-                zams_path.display()
+                "failed to open ZAMS model file '' or '{}'",
+                mesa_zams_path.display()
             )));
         }
+        let chosen = if local_path.is_file() {
+            &local_path
+        } else if mesa_zams_path.is_file() {
+            &mesa_zams_path
+        } else {
+            return Err(StarError::IoError(format!(
+                "failed to open '{}' or '{}'",
+                local_path.display(),
+                mesa_zams_path.display()
+            )));
+        };
+        let catalog = load_cached_zams_catalog(chosen)?;
+        return load_zams_model_from_catalog(&catalog, controls, job);
     }
     load_zams_model_from_catalog(ZamsCatalog::builtin(), controls, job)
 }

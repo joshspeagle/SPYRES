@@ -41,6 +41,10 @@ pub fn photo_restart_filename(
     }
 }
 
+/// Number of `required_termination_code_string` slots in MESA
+/// (`star_data/public/star_data_def.inc:369`).
+const NUM_TERMINATION_CODE_STRINGS: usize = 9;
+
 /// Checks whether `termination_code` satisfies
 /// `&star_job::required_termination_code_string(1:9)`, matching
 /// `termination_code_string_okay` (`star/job/run_star_support.f90:828-843`).
@@ -48,7 +52,9 @@ pub fn photo_restart_filename(
 /// `None` represents unset `s% termination_code == 0` (passes unconditionally
 /// at `:831`); `Some(code)` represents `s% termination_code /= 0`, including
 /// `Some("")` when a runtime `termination_code_str(t_xtraN)` override was set
-/// to a blank string (`#1205`).
+/// to a blank string (`#1205`). Compares all `9` slots with Fortran `==`
+/// semantics (trailing blanks ignored, leading blanks preserved), so a blank
+/// `termination_code_str` matches any blank slot among the `9` entries.
 #[must_use]
 pub fn termination_code_string_okay_opt(
     required: &[String],
@@ -57,41 +63,42 @@ pub fn termination_code_string_okay_opt(
     let Some(raw_term) = termination_code else {
         return true;
     };
-    let term = raw_term.trim();
-    let mut any_non_empty = false;
-    for raw in required {
-        let req = raw.trim();
-        if req.is_empty() {
-            continue;
-        }
-        any_non_empty = true;
-        if !term.is_empty()
-            && (term == req
-                || term
+    let term = raw_term.trim_end();
+    let any_non_empty = (0..NUM_TERMINATION_CODE_STRINGS)
+        .any(|j| required.get(j).is_some_and(|s| !s.trim_end().is_empty()));
+    if !any_non_empty {
+        return true;
+    }
+    for j in 0..NUM_TERMINATION_CODE_STRINGS {
+        let req = required.get(j).map_or("", String::as_str).trim_end();
+        if req == term
+            || (!req.is_empty()
+                && term
                     .strip_prefix(req)
                     .is_some_and(|rest| rest.starts_with('(')))
         {
             return true;
         }
     }
-    !any_non_empty
+    false
 }
 
 /// Checks whether `termination_code` satisfies
 /// `&star_job::required_termination_code_string(1:9)`, matching
 /// `termination_code_string_okay` (`star/job/run_star_support.f90:828-843`).
 ///
-/// Returns `true` when `termination_code` is empty (`s% termination_code == 0`
-/// sentinel on `&str` inputs at `:831`), when all entries of `required` are
-/// empty (`:833-834`), or when any non-empty trimmed entry matches
-/// `termination_code` (including species-parameterized limits such as
-/// `xa_central_lower_limit(h1)` matching `xa_central_lower_limit`).
+/// Returns `true` when `termination_code` is blank (`s% termination_code == 0`
+/// sentinel on `&str` inputs at `:831`), when all `9` entries of `required`
+/// are blank (`:833-834`), or when any of the `9` entries matches
+/// `termination_code` with trailing blanks ignored and leading blanks preserved
+/// (including species-parameterized limits such as `xa_central_lower_limit(h1)`
+/// matching `xa_central_lower_limit`).
 #[must_use]
 pub fn termination_code_string_okay(
     required: &[String],
     termination_code: &str,
 ) -> bool {
-    let term = termination_code.trim();
+    let term = termination_code.trim_end();
     termination_code_string_okay_opt(
         required,
         (!term.is_empty()).then_some(term),

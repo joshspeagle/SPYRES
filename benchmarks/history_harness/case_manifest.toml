@@ -892,7 +892,7 @@ case = "example_astero"
 reference_status = "mesa_26_4_1"
 reference_path = "runs/astero/example_astero/LOGS/history.data"
 track_reference_dir = "runs/astero/example_astero/tracks"
-required_termination = "good chi^2|xtra1"
+required_termination = "good chi^2"
 
 [[cases]]
 suite = "astero"

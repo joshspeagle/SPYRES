@@ -296,22 +296,13 @@ fn init_or_update_model_impl_inner(
         &bundle.job.mesa_dir,
         Some(&bundle.case_dir),
     ) {
-        if !mesa_dir.is_dir() {
-            return Err(StarError::IoError(format!(
-                "&star_job::mesa_dir '{}' does not exist or is not a directory \
-                 (const/public/const_def.f90:186-198)",
-                mesa_dir.display()
-            )));
-        }
         let ver_path = mesa_dir.join("data").join("version_number");
-        if ver_path.exists() {
-            let _ = std::fs::read_to_string(&ver_path).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to open '{}': {e}",
-                    ver_path.display()
-                ))
-            })?;
-        }
+        let _ = std::fs::read_to_string(&ver_path).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open '{}': {e}",
+                ver_path.display()
+            ))
+        })?;
     }
     match crate::rsp::driver::init_rsp_model_from_bundle(
         bundle,

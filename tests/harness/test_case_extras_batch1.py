@@ -1134,7 +1134,7 @@ def test_star_directive_custom_termination_code_and_validation(
         assert rep_blank["passed"] is True
         assert rep_blank["termination_code"] == ""
 
-    req_case = tmp_path / "req_term_blank_is_set"
+    req_case = tmp_path / "req_term_blank_matches_default_slots"
     req_case.mkdir()
     (req_case / "inlist").write_text(
         "&star_job\n"
@@ -1160,8 +1160,53 @@ def test_star_directive_custom_termination_code_and_validation(
             }
         ),
     )
-    assert rep_set_blank["passed"] is False
+    assert rep_set_blank["passed"] is True
     assert rep_set_blank["termination_code"] == ""
+
+    rep_leading_space = _rust.trace_star_case(
+        str(req_case),
+        str(tmp_path / "out_leading_space"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "  max_age",
+            }
+        ),
+    )
+    assert rep_leading_space["passed"] is False
+
+    req_all9 = tmp_path / "req_term_all_nine_non_blank"
+    req_all9.mkdir()
+    all9_lines = "\n".join(
+        f"  required_termination_code_string({i}) = 'max_age'" for i in range(1, 10)
+    )
+    (req_all9 / "inlist").write_text(
+        "&star_job\n"
+        f"{all9_lines}\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02\n"
+        "/\n"
+        "&controls\n"
+        "  initial_mass = 1.0\n"
+        "  max_model_number = 5\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    rep_all9_blank = _rust.trace_star_case(
+        str(req_all9),
+        str(tmp_path / "out_all9_blank"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "",
+            }
+        ),
+    )
+    assert rep_all9_blank["passed"] is False
+    assert rep_all9_blank["termination_code"] == ""
 
     dt_case_dir = tmp_path / "dt_limit_term_slot"
     dt_case_dir.mkdir()

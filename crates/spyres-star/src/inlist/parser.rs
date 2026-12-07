@@ -461,7 +461,7 @@ impl InlistBundle {
         let mut pending_gui_includes: Vec<(String, PathBuf, SectionControls)> =
             Vec::new();
 
-        Self::load_file_recursive(
+        let _ = Self::load_file_recursive(
             case_dir,
             &entry_path,
             None,
@@ -496,7 +496,7 @@ impl InlistBundle {
             // Deferred headless sections start from fresh slots: only the
             // block that named them is replayed.
             let mut fresh: HashMap<String, ExtraSlots> = HashMap::new();
-            Self::resolve_section_includes(
+            let _ = Self::resolve_section_includes(
                 case_dir,
                 &parent_file,
                 &sec_name,
@@ -712,7 +712,7 @@ impl InlistBundle {
             &mut Vec<(String, PathBuf, SectionControls)>,
         >,
         ignore_open_errors: bool,
-    ) -> Result<(), StarError> {
+    ) -> Result<bool, StarError> {
         let extra_prefix = section_include_prefix(section_name);
         let state = slots.entry(section_name.to_ascii_lowercase()).or_default();
         for idx in 1..=MAX_EXTRA_INLISTS {
@@ -761,7 +761,7 @@ impl InlistBundle {
                     Self::resolve_inlist_path(case_dir, trimmed)
                 else {
                     if ignore_open_errors {
-                        return Ok(());
+                        return Ok(false);
                     }
                     return Err(StarError::IoError(format!(
                         "missing extra_{extra_prefix}_inlist({idx}) = '{trimmed}' \
@@ -779,15 +779,16 @@ impl InlistBundle {
                     pending_gui_includes.as_deref_mut(),
                     ignore_open_errors,
                 ) {
-                    Ok(()) => {}
+                    Ok(true) => {}
+                    Ok(false) => return Ok(false),
                     Err(StarError::IoError(_)) if ignore_open_errors => {
-                        return Ok(());
+                        return Ok(false);
                     }
                     Err(err) => return Err(err),
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Reads the `&controls` group of `filename` (and the extra controls
@@ -817,7 +818,7 @@ impl InlistBundle {
         // are reset after each read (`ctrls_io.f90:698-701`), so only the
         // extra inlists this file names are read.
         let mut slots: HashMap<String, ExtraSlots> = HashMap::new();
-        Self::load_file_recursive(
+        let _ = Self::load_file_recursive(
             case_dir,
             &path,
             Some("controls"),
@@ -842,7 +843,7 @@ impl InlistBundle {
             &mut Vec<(String, PathBuf, SectionControls)>,
         >,
         ignore_open_errors: bool,
-    ) -> Result<(), StarError> {
+    ) -> Result<bool, StarError> {
         if level >= MAX_INCLUDE_LEVEL {
             let msg = format!(
                 "too many levels of nested extra inlist files at '{}'",
@@ -888,7 +889,7 @@ impl InlistBundle {
                     continue;
                 }
             }
-            Self::resolve_section_includes(
+            if !Self::resolve_section_includes(
                 case_dir,
                 file_path,
                 &bname,
@@ -898,8 +899,10 @@ impl InlistBundle {
                 level,
                 pending_gui_includes.as_deref_mut(),
                 ignore_open_errors,
-            )?;
+            )? {
+                return Ok(false);
+            }
         }
-        Ok(())
+        Ok(true)
     }
 }

@@ -209,3 +209,51 @@ fn test_read_controls_without_namelist_state_is_an_error() {
     model.controls_namelist = None;
     assert!(star_read_controls(&mut model, &dir, "inlist_b").is_err());
 }
+
+#[test]
+fn test_read_controls_nested_missing_extra_stops_remaining_slots_at_all_levels()
+{
+    let dir = case_dir("nested_missing_extra");
+    std::fs::write(
+        dir.join("inlist_parent"),
+        "&controls\n\
+           xa_central_lower_limit(1) = 0.25d0\n\
+           read_extra_controls_inlist(1) = .true.\n\
+           extra_controls_inlist_name(1) = 'inlist_mid'\n\
+           read_extra_controls_inlist(2) = .true.\n\
+           extra_controls_inlist_name(2) = 'inlist_sibling'\n\
+         /\n",
+    )
+    .expect("write parent");
+    std::fs::write(
+        dir.join("inlist_mid"),
+        "&controls\n\
+           x_ctrl(10) = 11d0\n\
+           read_extra_controls_inlist(1) = .true.\n\
+           extra_controls_inlist_name(1) = 'no_such_nested'\n\
+           read_extra_controls_inlist(2) = .true.\n\
+           extra_controls_inlist_name(2) = 'inlist_mid_after'\n\
+         /\n",
+    )
+    .expect("write mid");
+    std::fs::write(
+        dir.join("inlist_mid_after"),
+        "&controls\n  x_ctrl(11) = 22d0\n/\n",
+    )
+    .expect("write mid_after");
+    std::fs::write(
+        dir.join("inlist_sibling"),
+        "&controls\n  x_ctrl(12) = 33d0\n/\n",
+    )
+    .expect("write sibling");
+    let mut model = model_from(&dir, "inlist_a");
+    star_read_controls(&mut model, &dir, "inlist_parent")
+        .expect("missing nested extra returns Ok via ignore_open_errors");
+    // Controls already read before the failed open are retained; remaining
+    // extra slots at both child (`inlist_mid`) and parent (`inlist_parent`)
+    // levels are skipped (`star/private/ctrls_io.f90:705-706`, `#1201`).
+    assert_eq!(model.controls.xa_central_lower_limit[0], 0.25);
+    assert_eq!(model.controls.x_ctrl[9], 11.0);
+    assert_eq!(model.controls.x_ctrl[10], 0.0);
+    assert_eq!(model.controls.x_ctrl[11], 0.0);
+}

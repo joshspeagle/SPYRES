@@ -91,14 +91,14 @@ fn test_termination_code_string_okay_matches_upstream_run_star_support() {
     assert!(termination_code_string_okay(&empty, ""));
 
     let mut req = vec![String::new(); 9];
-    req[0] = String::from("  max_age  ");
+    req[0] = String::from("max_age  ");
     assert!(
         termination_code_string_okay(&req, ""),
         "empty termination_code matches upstream s% termination_code == 0"
     );
     assert!(
-        !termination_code_string_okay_opt(&req, Some("")),
-        "explicit blank runtime termination_code_str (s% termination_code != 0) must not match non-empty required codes (#1205)"
+        termination_code_string_okay_opt(&req, Some("")),
+        "blank termination_code_str matches blank slots 2..=9 in Fortran == (#1205)"
     );
     assert!(
         termination_code_string_okay_opt(&empty, Some("")),
@@ -106,7 +106,17 @@ fn test_termination_code_string_okay_matches_upstream_run_star_support() {
     );
     assert!(termination_code_string_okay_opt(&req, None));
     assert!(termination_code_string_okay(&req, "max_age"));
+    assert!(termination_code_string_okay(&req, "max_age   "));
+    assert!(!termination_code_string_okay(&req, "  max_age"));
+    req[1] = String::from("  indented  ");
+    assert!(termination_code_string_okay(&req, "  indented"));
+    assert!(!termination_code_string_okay(&req, "indented"));
     assert!(!termination_code_string_okay(&req, "max_model_number"));
+    let all_non_blank = vec![String::from("max_age"); 9];
+    assert!(
+        !termination_code_string_okay_opt(&all_non_blank, Some("")),
+        "blank termination_code_str fails only when all 9 required slots are non-blank"
+    );
 
     req[3] = String::from("xa_central_lower_limit");
     assert!(termination_code_string_okay(&req, "xa_central_lower_limit"));
