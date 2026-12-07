@@ -11,14 +11,13 @@
 //! - [`xlmult`] (`adipls/adipack.c/adipls/xlmult.d.f`) and [`sclasl`]
 //!   (`adipls/adipack.c/adipls/sclasl.c.d.f`)
 
-use spyres_math::{intrinsic_exp, intrinsic_log, intrinsic_pow};
-
 use crate::error::AdiplsError;
 use crate::gensr::lininh4;
 use crate::model::{AmdlAa, IAA_ARG};
 use crate::parser::{
     AdiplsInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
 };
+use spyres_math::{libm_exp, libm_log, libm_pow};
 
 /// Maximum number of mesh points configured by [`setups_adi`] (`nnmax` in
 /// `adipls.c.d.incl:4`).
@@ -751,7 +750,7 @@ pub fn setbcs(
                 }
 
                 if icncbc == 2 && el != 1.0_f64 {
-                    let xl1 = intrinsic_pow(x1, el - 1.0_f64);
+                    let xl1 = libm_pow(x1, el - 1.0_f64);
                     let mut k = 1_usize;
                     while k <= kex {
                         for i1 in (k - 1..).take(ii) {
@@ -838,11 +837,11 @@ pub fn setbcs(
         let as_val = an - ang;
         let dt = 1.0_f64 - x[nd0];
 
-        let u01 = aa.get(5, nd0)? / intrinsic_pow(dt, an);
+        let u01 = aa.get(5, nd0)? / libm_pow(dt, an);
         let u02 = u01 / (1.0_f64 - (3.0_f64 - an) * dt);
         let corr = (8.0_f64 / ((an + 1.0_f64) * (an + 2.0_f64)))
             * u02
-            * intrinsic_pow(dt, an + 1.0_f64)
+            * libm_pow(dt, an + 1.0_f64)
             / (1.0_f64 - (3.0_f64 - an) * dt);
         let u0 = 2.0_f64 * u02 / (1.0_f64 + (1.0_f64 + corr).sqrt());
 
@@ -868,7 +867,7 @@ pub fn setbcs(
                 csexpc.yt21 = u0 / (sig * (an + 1.0_f64));
                 c21 = 1.0_f64 / sig
                     + csexpc.y21 * dt
-                    + csexpc.yt21 * intrinsic_pow(dt, an + 1.0_f64);
+                    + csexpc.yt21 * libm_pow(dt, an + 1.0_f64);
             }
             csexpc.y23 = 0.0_f64;
             csexpc.yt23 = 0.0_f64;
@@ -878,9 +877,9 @@ pub fn setbcs(
             c41 = 0.0_f64;
             c43 = 0.0_f64;
         } else if an > f64::from(1.0e-10_f32) {
-            let dt_an = intrinsic_pow(dt, an);
-            let dt_an1 = intrinsic_pow(dt, an + 1.0_f64);
-            let dt_2an1 = intrinsic_pow(dt, 2.0_f64 * an + 1.0_f64);
+            let dt_an = libm_pow(dt, an);
+            let dt_an1 = libm_pow(dt, an + 1.0_f64);
+            let dt_2an1 = libm_pow(dt, 2.0_f64 * an + 1.0_f64);
 
             csexpc.y11 = -1.0_f64
                 - ((els - 3.0_f64) * (1.0_f64 + as_val)
@@ -925,7 +924,7 @@ pub fn setbcs(
                     - (as_val + (1.0_f64 - alb) * ang) * csexpc.y31
                     + alb * (an * (an - 2.0_f64) - 2.0_f64 - 3.0_f64 * ang))
                 / (1.0_f64 + an);
-            let denom_sq = intrinsic_pow(2.0_f64 * an + 1.0_f64, 2.0_f64);
+            let denom_sq = libm_pow(2.0_f64 * an + 1.0_f64, 2.0_f64);
             csexpc.ytt41 = u0
                 * u0
                 * alb
@@ -1297,7 +1296,7 @@ pub fn adirhs(
         finh[7] = 0.0_f64;
     } else {
         let t = 1.0_f64 - x;
-        let tn = intrinsic_pow(t, anres);
+        let tn = libm_pow(t, anres);
         finh[2] = xi * csexpc.yt41 * tn;
         finh[3] = (fd[3][3] + anres / t) * csexpc.yt41 * tn;
         finh[6] = xi * csexpc.yt43 * tn;
@@ -1484,7 +1483,7 @@ pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
 
 /// Evaluate `y * x**el` with overflow/sign guards and single-call caching,
 /// matching `xlmult` (`adipls/adipack.c/adipls/xlmult.d.f:1-124`) and routing `pow`/`log`/`exp`
-/// through `spyres_math::intrinsic_*` (`#171`).
+/// through `spyres_math::libm_*` (`#171`).
 ///
 /// Returns `(value, ierr)`.
 pub fn xlmult(
@@ -1537,7 +1536,7 @@ pub fn xlmult(
 
     if icxm == 0 {
         if !samex {
-            cache.axl = intrinsic_pow(ax, el);
+            cache.axl = libm_pow(ax, el);
         }
         let xlm = f64::from(isx) * y * cache.axl;
         return (xlm, ierr);
@@ -1550,13 +1549,13 @@ pub fn xlmult(
         y
     };
     if !samex {
-        cache.axl = el * intrinsic_log(ax);
+        cache.axl = el * libm_log(ax);
     }
-    let xml = intrinsic_log(ay) + cache.axl;
+    let xml = libm_log(ay) + cache.axl;
     if xml.abs() > ALIMLN {
         return (0.0_f64, 1);
     }
-    let xlm = f64::from(isx) * intrinsic_exp(xml);
+    let xlm = f64::from(isx) * libm_exp(xml);
     (xlm, ierr)
 }
 
@@ -1580,7 +1579,7 @@ pub fn sclasl(
     let xev1 = x[nev1 - 1];
     if iplneq == 1 {
         for n in nw1..=nev1 {
-            let yy = intrinsic_exp(el * (x[n - 1] - xev1));
+            let yy = libm_exp(el * (x[n - 1] - xev1));
             let base = (n - 1) * iy;
             for i in 0..ii {
                 y[base + i] *= yy;

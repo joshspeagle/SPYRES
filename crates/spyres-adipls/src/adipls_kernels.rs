@@ -22,12 +22,11 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::intrinsic_pow;
-
 use crate::error::AdiplsError;
 use crate::gensr::{derivk, vinta, vintk, zero, DerivkCache, VintkCache};
 use crate::postproc::Varcon;
 use crate::rhs::{xlmult, XlmultCache};
+use spyres_math::libm_pow;
 
 /// Single-precision `1.e-6` promoted to double (`gm1ker.n.d.f:47`).
 const SP_1E_6: f64 = 1.0e-6_f32 as f64;
@@ -92,7 +91,7 @@ pub fn gm1ker(
     if el > SP_1E_6 {
         elli = 1.0_f64 / ell;
     }
-    let xlim = intrinsic_pow(epsufl, 1.0_f64 / (1.0_f64 + el));
+    let xlim = libm_pow(epsufl, 1.0_f64 / (1.0_f64 + el));
     wrk[w(1, 1)] = 0.0;
     wrk[w(2, 1)] = 0.0;
     for n in 2..=nn {

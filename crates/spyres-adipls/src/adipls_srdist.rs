@@ -20,10 +20,9 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::intrinsic_log;
-
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
+use spyres_math::libm_log;
 
 /// Single-precision `0.3` promoted to double (`srdist.c.d.f:1448`).
 const SP_0P3: f64 = 0.3_f32 as f64;
@@ -96,7 +95,7 @@ pub fn rseta4(
     let iw = 5_usize;
     let mut w = vec![0.0_f64; iw * nn];
     for n in 1..=nn {
-        w[(n - 1) * iw] = intrinsic_log(aa[at(1, n)] * aa[at(5, n)]);
+        w[(n - 1) * iw] = libm_log(aa[at(1, n)] * aa[at(5, n)]);
     }
     let w1 = w.clone();
     derive(x, &w1, &mut w[1..], nn, iw, iw, 1, 1);
@@ -303,11 +302,11 @@ pub fn resdsc(
                     dlrhp = dlrh;
                 }
                 dlrh = 2.0_f64
-                    * intrinsic_log(
+                    * libm_log(
                         aa[at(1, n)] * aa[at(5, n)]
                             / (aa[at(1, n - 1)] * aa[at(5, n - 1)]),
                     )
-                    / intrinsic_log(x[n - 1] / x[n - 2])
+                    / libm_log(x[n - 1] / x[n - 2])
                     - dlrhp;
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
@@ -324,11 +323,11 @@ pub fn resdsc(
                     dlrhp = dlrh;
                 }
                 dlrh = 2.0_f64
-                    * intrinsic_log(
+                    * libm_log(
                         aa[at(1, n)] * aa[at(5, n)]
                             / (aa[at(1, n + 1)] * aa[at(5, n + 1)]),
                     )
-                    / intrinsic_log(x[n - 1] / x[n])
+                    / libm_log(x[n - 1] / x[n])
                     - dlrhp;
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n] - x[n - 1] < SP_1E_M5 * x[n - 1] {
@@ -339,9 +338,9 @@ pub fn resdsc(
             }
         } else {
             // srdist.c.d.f:1697-1712
-            dlrh = intrinsic_log(
+            dlrh = libm_log(
                 aa[at(1, n1)] * aa[at(5, n1)] / (aa[at(1, n2)] * aa[at(5, n2)]),
-            ) / intrinsic_log(x[n1 - 1] / x[n2 - 1]);
+            ) / libm_log(x[n1 - 1] / x[n2 - 1]);
             for n in n1..=n2 {
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
@@ -349,9 +348,9 @@ pub fn resdsc(
                 }
                 aa[at(4, n)] = aa4new;
             }
-            dlrh = intrinsic_log(
+            dlrh = libm_log(
                 aa[at(1, n4)] * aa[at(5, n4)] / (aa[at(1, n3)] * aa[at(5, n3)]),
-            ) / intrinsic_log(x[n4 - 1] / x[n3 - 1]);
+            ) / libm_log(x[n4 - 1] / x[n3 - 1]);
             let mut n = n4;
             while n >= n3 {
                 let mut aa4new = -aa[at(2, n)] - dlrh;

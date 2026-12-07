@@ -15,7 +15,6 @@
 use std::borrow::Cow;
 
 use spyres_const::PI4;
-use spyres_math::intrinsic_pow;
 
 use crate::error::AdiplsError;
 use crate::gensr::{
@@ -32,6 +31,7 @@ use crate::tap::{
     AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver, SigoutArgs,
     SigoutHandler,
 };
+use spyres_math::libm_pow;
 
 /// Variational integration controls matching `common/varcon/`
 /// (`adipls/adipack.c/adipls/adipls.c.d.f:62`,
@@ -286,7 +286,7 @@ fn compute_kiner_integrand(
 /// Compute variational squared dimensionless frequency `sigv`, matching
 /// `varfrq` (`adipls/adipack.c/adipls/varfrq.n.d.f:1-427`).
 ///
-/// Routes non-integer powers through [`spyres_math::intrinsic_pow`] per
+/// Routes non-integer powers through [`spyres_math::libm_pow`] per
 /// `#171` and preserves all single-precision literal thresholds in
 /// `adipls_sp_literals_reached.tsv`.
 ///
@@ -503,7 +503,7 @@ pub fn varfrq_with_observer(
         }
     } else {
         // Nonradial variational integral (`varfrq.n.d.f:101-255`).
-        let xlim = intrinsic_pow(cprcns.epsufl, 1.0_f64 / (1.0_f64 + el));
+        let xlim = libm_pow(cprcns.epsufl, 1.0_f64 / (1.0_f64 + el));
 
         for n in 1..nn {
             let xx = x[n];
@@ -535,7 +535,7 @@ pub fn varfrq_with_observer(
                 };
                 let d2 = d1 - ((a2[n] + a4[n]) * y1n) / xx;
                 let qxu = ((a1[n] * a5[n]) * xx) * xx;
-                wrk[2][n] = (d2 * intrinsic_pow(xx, el)) * qxu;
+                wrk[2][n] = (d2 * libm_pow(xx, el)) * qxu;
                 wrk[3][n] = d1;
                 wrk[4][n] = d2;
                 wrk[5][n] = qxu;
@@ -595,7 +595,7 @@ pub fn varfrq_with_observer(
                 }
                 wrk[5][n] = qxu * (z1 * z1 + (z2 * z2) * elli);
                 if n > 0 {
-                    xl1 = intrinsic_pow(xx, -1.0_f64 - el);
+                    xl1 = libm_pow(xx, -1.0_f64 - el);
                 }
                 wrk[6][n] = ((wrk[1][n] * wrk[4][n]) * xl1) * qxu;
                 if n > 0 {
