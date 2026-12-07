@@ -149,6 +149,8 @@ pub struct HelmTable {
     pub dd2i_sav: Vec<f64>,
     /// Reciprocal cubed density step widths `dd3i_sav[0..imax-1]`.
     pub dd3i_sav: Vec<f64>,
+    /// Apply `HELM` Coulomb corrections (`Helm_Table% with_coulomb_corrections`, default `true`).
+    pub with_coulomb_corrections: bool,
     /// Full dense vertex grid (`jmax * imax`).
     dense: Vec<HelmVertex>,
 }
@@ -182,9 +184,40 @@ impl HelmTable {
         &self.dense
     }
 
-    /// Constructs the coordinate grids matching `alloc_helm_table` (`helm_alloc.f90` lines 171-323).
+    /// Constructs temperature and density deltas (`dt_sav..dd3i_sav`) from
+    /// `self.t` and `self.d` (`setup_td_deltas` in
+    /// `eos/private/helm_alloc.f90:111-142`).
+    pub fn setup_td_deltas(&mut self) {
+        for j in 0..(self.jmax - 1) {
+            let dth = self.t[j + 1] - self.t[j];
+            let dt2 = dth * dth;
+            let dti = 1.0 / dth;
+            let dt2i = 1.0 / dt2;
+            let dt3i = dt2i * dti;
+            self.dt_sav[j] = dth;
+            self.dt2_sav[j] = dt2;
+            self.dti_sav[j] = dti;
+            self.dt2i_sav[j] = dt2i;
+            self.dt3i_sav[j] = dt3i;
+        }
+        for i in 0..(self.imax - 1) {
+            let dd = self.d[i + 1] - self.d[i];
+            let dd2 = dd * dd;
+            let ddi = 1.0 / dd;
+            let dd2i = 1.0 / dd2;
+            let dd3i = dd2i * ddi;
+            self.dd_sav[i] = dd;
+            self.dd2_sav[i] = dd2;
+            self.ddi_sav[i] = ddi;
+            self.dd2i_sav[i] = dd2i;
+            self.dd3i_sav[i] = dd3i;
+        }
+    }
+
+    /// Constructs the coordinate grids matching `alloc_helm_table` and
+    /// `setup_td_deltas` (`eos/private/helm_alloc.f90:29-142, 171-323`).
     #[must_use]
-    fn with_dense_vertices(dense: Vec<HelmVertex>) -> Self {
+    pub fn with_dense_vertices(dense: Vec<HelmVertex>) -> Self {
         let imax = HELM_IMAX;
         let jmax = HELM_JMAX;
         let logtlo = HELM_LOGTLO;
@@ -209,37 +242,7 @@ impl HelmTable {
             *di = helm_exp10(logdlo + (i as f64) * logdstp);
         }
 
-        let mut dt_sav = vec![0.0; jmax - 1];
-        let mut dt2_sav = vec![0.0; jmax - 1];
-        let mut dti_sav = vec![0.0; jmax - 1];
-        let mut dt2i_sav = vec![0.0; jmax - 1];
-        let mut dt3i_sav = vec![0.0; jmax - 1];
-        for j in 0..(jmax - 1) {
-            let dth = t[j + 1] - t[j];
-            let dt2 = dth * dth;
-            dt_sav[j] = dth;
-            dt2_sav[j] = dt2;
-            dti_sav[j] = 1.0 / dth;
-            dt2i_sav[j] = 1.0 / dt2;
-            dt3i_sav[j] = dti_sav[j] * dt2i_sav[j];
-        }
-
-        let mut dd_sav = vec![0.0; imax - 1];
-        let mut dd2_sav = vec![0.0; imax - 1];
-        let mut ddi_sav = vec![0.0; imax - 1];
-        let mut dd2i_sav = vec![0.0; imax - 1];
-        let mut dd3i_sav = vec![0.0; imax - 1];
-        for i in 0..(imax - 1) {
-            let dd = d[i + 1] - d[i];
-            let dd2 = dd * dd;
-            dd_sav[i] = dd;
-            dd2_sav[i] = dd2;
-            ddi_sav[i] = 1.0 / dd;
-            dd2i_sav[i] = 1.0 / dd2;
-            dd3i_sav[i] = ddi_sav[i] * dd2i_sav[i];
-        }
-
-        Self {
+        let mut table = Self {
             imax,
             jmax,
             logtlo,
@@ -256,18 +259,21 @@ impl HelmTable {
             logdstpi,
             d,
             t,
-            dt_sav,
-            dt2_sav,
-            dti_sav,
-            dt2i_sav,
-            dt3i_sav,
-            dd_sav,
-            dd2_sav,
-            ddi_sav,
-            dd2i_sav,
-            dd3i_sav,
+            dt_sav: vec![0.0; jmax - 1],
+            dt2_sav: vec![0.0; jmax - 1],
+            dti_sav: vec![0.0; jmax - 1],
+            dt2i_sav: vec![0.0; jmax - 1],
+            dt3i_sav: vec![0.0; jmax - 1],
+            dd_sav: vec![0.0; imax - 1],
+            dd2_sav: vec![0.0; imax - 1],
+            ddi_sav: vec![0.0; imax - 1],
+            dd2i_sav: vec![0.0; imax - 1],
+            dd3i_sav: vec![0.0; imax - 1],
+            with_coulomb_corrections: true,
             dense,
-        }
+        };
+        table.setup_td_deltas();
+        table
     }
 
     fn load_builtin() -> Result<Self, EosError> {
@@ -279,7 +285,7 @@ impl HelmTable {
             })
     }
 
-    /// Parses the full `helm_table.dat` stream (`helm_alloc.f90` lines 250-325).
+    /// Parses the full `helm_table.dat` stream (`eos/private/helm_alloc.f90:250-325`).
     pub fn from_ascii_reader<R: BufRead>(reader: R) -> Result<Self, String> {
         Ok(Self::with_dense_vertices(parse_helm_ascii_reader(reader)?))
     }

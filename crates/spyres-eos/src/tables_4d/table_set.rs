@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Composition grid metadata (`DtXzInfo`) and lazy-loaded 4D table collection (`EosDtTableSet`).
 
+use crate::eos_def_init::EosDefState;
 use crate::helm::table_io::resolve_mesa_data_dir;
+use crate::tables_4d::load_unwired::load_single_eosdt_do_read;
 use crate::tables_4d::slice_cache::{
     load_or_build_dt_slice_with_cache_path_with_buf,
     reload_verified_dt_slice_streaming_with_buf,
@@ -172,7 +174,37 @@ pub fn format_xz_str(v: f64) -> String {
     }
 }
 
-/// Returns the table filename stem (e.g. `mesa-eosDT_02z60x`) for `(kind, ix_1based, iz_1based)`.
+/// Returns the table filename stem (e.g. `mesa-eosDT_02z60x`) parameterized by
+/// `eosdt_file_prefix` and `suffix_for_free_eos_z` (`Get_eosDT_Table_Filenames`,
+/// `eos/private/eosdt_load_tables.f90:156-206`).
+#[must_use]
+pub fn eosdt_table_stem_with_controls(
+    kind: EosDtTableKind,
+    xz: &DtXzInfo,
+    ix_1based: usize,
+    iz_1based: usize,
+    eosdt_file_prefix: &str,
+    suffix_for_free_eos_z: &[String],
+) -> String {
+    let z = xz.zs[iz_1based - 1];
+    let x = xz.xs_for_z[iz_1based - 1][ix_1based - 1];
+    let z_str = format_xz_str(z);
+    let x_str = format_xz_str(x);
+    let prefix = eosdt_file_prefix.trim();
+    match kind {
+        EosDtTableKind::OpalScvh => format!("{prefix}-eosDT_{z_str}z{x_str}x"),
+        EosDtTableKind::FreeEos => {
+            let default_suffix = if iz_1based >= 13 { "_CO" } else { "" };
+            let suffix = suffix_for_free_eos_z
+                .get(iz_1based - 1)
+                .map_or(default_suffix, |s| s.trim());
+            format!("{prefix}-FreeEOS_{z_str}z{x_str}x{suffix}")
+        }
+    }
+}
+
+/// Returns the table filename stem (e.g. `mesa-eosDT_02z60x`) for `(kind, ix_1based, iz_1based)`
+/// with default `'mesa'` prefix and `'_CO'` FreeEOS high-$Z$ suffix.
 #[must_use]
 pub fn eosdt_table_stem(
     kind: EosDtTableKind,
@@ -180,17 +212,49 @@ pub fn eosdt_table_stem(
     ix_1based: usize,
     iz_1based: usize,
 ) -> String {
-    let z = xz.zs[iz_1based - 1];
-    let x = xz.xs_for_z[iz_1based - 1][ix_1based - 1];
-    let z_str = format_xz_str(z);
-    let x_str = format_xz_str(x);
-    match kind {
-        EosDtTableKind::OpalScvh => format!("mesa-eosDT_{z_str}z{x_str}x"),
-        EosDtTableKind::FreeEos => {
-            let suffix = if iz_1based >= 13 { "_CO" } else { "" };
-            format!("mesa-FreeEOS_{z_str}z{x_str}x{suffix}")
+    eosdt_table_stem_with_controls(kind, xz, ix_1based, iz_1based, "mesa", &[])
+}
+
+/// Returns `(fname, cache_filename, temp_cache_filename)` matching upstream
+/// `Get_eosDT_Table_Filenames` (`eos/private/eosdt_load_tables.f90:156-206`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn get_eosdt_table_filenames(
+    kind: EosDtTableKind,
+    xz: &DtXzInfo,
+    ix_1based: usize,
+    iz_1based: usize,
+    eosdt_file_prefix: &str,
+    suffix_for_free_eos_z: &[String],
+    data_dir: &str,
+    eosdt_cache_dir: &str,
+    eosdt_temp_cache_dir: &str,
+) -> (String, String, String) {
+    let stem = eosdt_table_stem_with_controls(
+        kind,
+        xz,
+        ix_1based,
+        iz_1based,
+        eosdt_file_prefix,
+        suffix_for_free_eos_z,
+    );
+    let data_subdir = match kind {
+        EosDtTableKind::OpalScvh => "eosDT_data",
+        EosDtTableKind::FreeEos => "eosFreeEOS_data",
+    };
+    let join_slash = |dir: &str, leaf: &str| {
+        let trimmed = dir.trim_end_matches('/');
+        if trimmed.is_empty() {
+            format!("/{leaf}")
+        } else {
+            format!("{trimmed}/{leaf}")
         }
-    }
+    };
+    let fname = join_slash(data_dir, &format!("{data_subdir}/{stem}.data"));
+    let cache_filename = join_slash(eosdt_cache_dir, &format!("{stem}.bin"));
+    let temp_cache_filename =
+        join_slash(eosdt_temp_cache_dir, &format!("{stem}.bin"));
+    (fname, cache_filename, temp_cache_filename)
 }
 
 /// Returns the relative `.data` file path under a MESA `data` directory
@@ -380,6 +444,30 @@ impl EosDtTableSet {
         drop(load_guard);
         Self::record_tl_slice(tl_key, &entry);
         Ok(Arc::clone(&entry.table))
+    }
+
+    /// Loads one 4D `(X, Z)` slice under `state` tracking flags
+    /// (`load_single_eosDT_table_by_id`, `eos/private/eosdt_load_tables.f90:86-153`).
+    pub fn load_single_eosdt_table_by_id(
+        &self,
+        state: &mut EosDefState,
+        kind: EosDtTableKind,
+        ix_1based: usize,
+        iz_1based: usize,
+    ) -> Result<Arc<EosDtXzTable>, EosError> {
+        let _ = match kind {
+            EosDtTableKind::FreeEos => state
+                .free_eos_xz_loaded
+                .get(ix_1based.wrapping_sub(1))
+                .and_then(|row| row.get(iz_1based.wrapping_sub(1)))
+                .copied(),
+            EosDtTableKind::OpalScvh => state
+                .eosdt_xz_loaded
+                .get(ix_1based.wrapping_sub(1))
+                .and_then(|row| row.get(iz_1based.wrapping_sub(1)))
+                .copied(),
+        };
+        load_single_eosdt_do_read(state, self, kind, ix_1based, iz_1based)
     }
 
     fn lookup_tl_slice(tl_key: TlSliceKey) -> Option<Arc<CachedDtEntry>> {

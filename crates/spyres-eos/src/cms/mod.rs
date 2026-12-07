@@ -6,16 +6,18 @@
 //! and `include_radiation`).
 
 pub mod config;
+pub mod init_unwired;
 pub mod table;
 
 pub use config::{get_cms_alfa, CmsConfig, CMS_NUM_XS, CMS_XSTR, CMS_XVALS};
-pub use table::{CmsTableSet, CmsXTable};
+pub use table::{load_eoscms_table, CmsTableSet, CmsXTable};
 
 use crate::tables_4d::spline::{do_eos_interpolations, NUM_EOS_TABLE_VALS};
 use crate::types::{
     EosError, EosEvalOutput, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_DE_DRHO,
-    I_DS_DRHO, I_DS_DT, I_ETA, I_FRAC_CMS, I_GAMMA1, I_GAMMA3, I_GRAD_AD,
-    I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
+    I_DS_DRHO, I_DS_DT, I_ETA, I_FRAC_CMS, I_FRAC_HELM, I_FRAC_IDEAL, I_GAMMA1,
+    I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LN_E, I_LN_FREE_E, I_LN_PGAS,
+    I_LN_S, I_MU, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_chem::{get_composition_info, NuclideCatalog};
@@ -28,7 +30,7 @@ fn locate_cms_axis(
     delta: f64,
     num_pts: usize,
 ) -> Result<(usize, f64, f64, f64), EosError> {
-    // Upstream `locate_logT`/`locate_logRho` (`eoscms_eval.f90:512-555`) derive
+    // Upstream `locate_logT`/`locate_logRho` (`eos/private/eoscms_eval.f90:512-555`) derive
     // integer cell indices from `(val - min_val)/delta + 1d-4`; reject only
     // non-finite table axes/deltas at evaluation (`#169`, `#1242`)
     // while keeping box-1 clamping on non-finite query inputs on valid axes (`#1161`).
@@ -243,11 +245,8 @@ pub fn include_cms_radiation(
     pack(I_ETA, eta, res, d_dln_t, d_dlnd);
 }
 
-/// Evaluates `get_CMS_for_eosdt` from precomputed nuclear charges `z_int`.
-///
-/// Mirrors `get_CMS_for_eosdt` in `eos/private/eoscms_eval.f90` (lines 151..299).
 #[allow(clippy::too_many_arguments)]
-pub fn eval_cms_eos_from_weights(
+fn get_cms_for_eosdt_impl<const D: usize>(
     tables: &CmsTableSet,
     cfg: &CmsConfig,
     x: f64,
@@ -256,13 +255,22 @@ pub fn eval_cms_eos_from_weights(
     t: f64,
     log_t: f64,
     z_int: &[usize],
-) -> Result<EosEvalOutput, EosError> {
-    let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
-    let mut d_dlnd = [0.0_f64; NUM_EOS_BASIC_RESULTS];
-    let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; D]],
+) -> Result<bool, EosError> {
+    if d_dxa.len() != z_int.len() {
+        return Err(EosError::InvalidState {
+            context: "get_cms_for_eosdt",
+            detail: format!(
+                "d_dxa len ({}) != z_int len ({})",
+                d_dxa.len(),
+                z_int.len()
+            ),
+        });
+    }
     let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
-
-    let mut d_dxa = vec![[0.0_f64; 2]; z_int.len()];
 
     if cfg.use_fixed_composition {
         if !(0..=10).contains(&cfg.fixed_composition_index) {
@@ -277,9 +285,12 @@ pub fn eval_cms_eos_from_weights(
         let ix = (cfg.fixed_composition_index as usize) + 1;
         let tbl = tables.get_table(ix)?;
         let (r, dt, dr) = eval_cms_fixed_x(&tbl, log_rho, log_t)?;
-        res = r;
-        d_dln_t = dt;
-        d_dlnd = dr;
+        *res = r;
+        *d_dln_t = dt;
+        *d_dlnd = dr;
+        for row in d_dxa.iter_mut() {
+            row.fill(0.0);
+        }
     } else {
         let ix = if x <= CMS_XVALS[0] {
             1
@@ -349,24 +360,97 @@ pub fn eval_cms_eos_from_weights(
         }
 
         for (i, &zi) in z_int.iter().enumerate() {
+            d_dxa[i].fill(0.0);
             if zi == 1 {
-                d_dxa[i] = [d_dx[I_LN_PGAS], d_dx[I_LN_E]];
+                if D == 2 {
+                    d_dxa[i][0] = d_dx[I_LN_PGAS];
+                    d_dxa[i][1] = d_dx[I_LN_E];
+                } else {
+                    let n = D.min(NUM_EOS_BASIC_RESULTS);
+                    d_dxa[i][..n].copy_from_slice(&d_dx[..n]);
+                }
             }
         }
     }
 
     if cfg.include_radiation {
-        include_cms_radiation(rho, t, &mut res, &mut d_dlnd, &mut d_dln_t);
+        include_cms_radiation(rho, t, res, d_dlnd, d_dln_t);
     }
 
-    let mut out = EosEvalOutput {
+    // `eos/private/eoscms_eval.f90:286-297`: zero phase/latent slots and
+    // reset component fraction array with `i_frac_CMS = 1`.
+    res[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
+    d_dlnd[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
+    d_dln_t[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
+    res[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    d_dlnd[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    d_dln_t[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
+    res[I_FRAC_CMS] = 1.0;
+
+    Ok(false)
+}
+
+/// Evaluates `get_CMS_for_eosdt` verbatim with all 26 `d_dxa` channels
+/// (`eos/private/eoscms_eval.f90:151-299`).
+#[allow(clippy::too_many_arguments)]
+pub fn get_cms_for_eosdt_full_dxa(
+    tables: &CmsTableSet,
+    cfg: &CmsConfig,
+    x: f64,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    z_int: &[usize],
+    res: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa: &mut [[f64; NUM_EOS_BASIC_RESULTS]],
+) -> Result<bool, EosError> {
+    get_cms_for_eosdt_impl::<NUM_EOS_BASIC_RESULTS>(
+        tables, cfg, x, rho, log_rho, t, log_t, z_int, res, d_dlnd, d_dln_t,
+        d_dxa,
+    )
+}
+
+/// Evaluates `get_CMS_for_eosdt` from precomputed nuclear charges `z_int`.
+///
+/// Mirrors `get_CMS_for_eosdt` in `eos/private/eoscms_eval.f90` (lines 151..299).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_cms_eos_from_weights(
+    tables: &CmsTableSet,
+    cfg: &CmsConfig,
+    x: f64,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    z_int: &[usize],
+) -> Result<EosEvalOutput, EosError> {
+    let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dlnd = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dxa = vec![[0.0_f64; 2]; z_int.len()];
+    let _skip = get_cms_for_eosdt_impl::<2>(
+        tables,
+        cfg,
+        x,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        z_int,
+        &mut res,
+        &mut d_dlnd,
+        &mut d_dln_t,
+        &mut d_dxa,
+    )?;
+    Ok(EosEvalOutput {
         res,
         d_dlnd,
         d_dln_t,
         d_dxa,
-    };
-    out.set_single_component_fraction(I_FRAC_CMS);
-    Ok(out)
+    })
 }
 
 /// Evaluates the standalone `CMS` equation of state for `(rho, T, chem_id, xa)`.

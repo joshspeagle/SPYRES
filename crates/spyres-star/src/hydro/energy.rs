@@ -216,28 +216,21 @@ pub(crate) fn setup_rti_diffusion(model: &StarModel, k: usize) -> StarAdOrder1 {
 
 /// Evaluates all nuclear, neutrino, extra, diffusion, premix, phase-separation,
 /// turbulent work, RTI diffusion, drag, and irradiation heating terms for cell
-/// `k` (`setup_sources_and_others` in `star/private/hydro_energy.f90:230-330`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] when the TDC eddy-viscous heating term
-/// is active (`star/private/hydro_energy.f90:268-277`): it needs
-/// `compute_tdc_Eq_div_w_face`, which is not ported.
+/// `k` (`setup_sources_and_others` in `star/private/hydro_energy.f90:217-310`).
 pub fn setup_sources_and_others(
     model: &StarModel,
     k: usize,
 ) -> Result<(StarAdOrder1, StarAdOrder1, bool), StarError> {
-    let t_start_k = spyres_math::exp(
-        model.ln_t_start.get(k).copied().unwrap_or(model.ln_t[k]),
-    );
     let doing_op_split_burn = model.controls.op_split_burn
-        && t_start_k >= model.controls.op_split_burn_min_t;
+        && spyres_math::exp(model.ln_t_start[k])
+            >= model.controls.op_split_burn_min_t;
 
     let eps_nuc_ad = if model.controls.eps_nuc_factor == 0.0
         || model.controls.nonlocal_nico_decay_heat
     {
         StarAdOrder1::ZERO
     } else if doing_op_split_burn {
-        let avg_eps = model.aux.burn_avg_epsnuc.get(k).copied().unwrap_or(0.0);
+        let avg_eps = model.aux.burn_avg_epsnuc[k];
         StarAdOrder1::constant(avg_eps)
     } else {
         StarAdOrder1::from_dlnd_dlnt_00(
@@ -247,11 +240,7 @@ pub fn setup_sources_and_others(
         )
     };
 
-    let non_nuc_neu_start_k = model
-        .non_nuc_neu_start
-        .get(k)
-        .copied()
-        .unwrap_or(model.non_nuc_neu[k]);
+    let non_nuc_neu_start_k = model.non_nuc_neu_start[k];
     let non_nuc_neu_ad = StarAdOrder1::from_dlnd_dlnt_00(
         0.5 * (non_nuc_neu_start_k + model.non_nuc_neu[k]),
         0.5 * model.d_non_nuc_neu_dlnd[k],
@@ -259,9 +248,9 @@ pub fn setup_sources_and_others(
     );
 
     let extra_heat_ad = StarAdOrder1::from_dlnd_dlnt_00(
-        model.aux.extra_heat.get(k).copied().unwrap_or(0.0),
-        model.aux.d_extra_heat_dlnd.get(k).copied().unwrap_or(0.0),
-        model.aux.d_extra_heat_dlnt.get(k).copied().unwrap_or(0.0),
+        model.aux.extra_heat[k],
+        model.aux.d_extra_heat_dlnd[k],
+        model.aux.d_extra_heat_dlnt[k],
     );
 
     // `others_ad`: `eps_WD_sedimentation` or `eps_diffusion`, `eps_pre_mix`
@@ -287,12 +276,7 @@ pub fn setup_sources_and_others(
     // `star/private/hydro_energy.f90:264-277`: `RSP2` reads `s% Eq_ad(k)`;
     // the TDC branch builds `Eq_ad` from `compute_tdc_Eq_div_w_face`.
     let eq_ad = if model.controls.rsp2_flag {
-        model
-            .aux
-            .eq_ad
-            .get(k)
-            .copied()
-            .unwrap_or(StarAdOrder1::ZERO)
+        model.aux.eq_ad[k]
     } else if model.controls.tdc_alpha_m > 0.0
         && model.controls.mlt_option == MltOption::Tdc
         && model.controls.tdc_include_eturb_in_energy_equation
@@ -342,9 +326,7 @@ pub fn setup_d_turbulent_energy_dt(
             crate::state::star_ad::I_W_00,
         )
         .pow2();
-        let etrb_s = spyres_math::pow2(
-            model.aux.rsp.w_start.get(k).copied().unwrap_or(0.0),
-        );
+        let etrb_s = spyres_math::pow2(model.aux.rsp.w_start[k]);
         return (etrb_ad - etrb_s) / dt;
     }
     if model.controls.mlt_option == MltOption::Tdc
@@ -737,6 +719,19 @@ pub fn do1_energy_eqn_with_ergs_error(
         }
     };
 
+    if k + 1 == model.nz && (simple_pdv || !u_flag_only) {
+        let work_center = FOUR_PI
+            * spyres_math::pow2(model.r_center)
+            * model.peos_start[model.nz - 1]
+            * model.v_center;
+        if spyres_utils::is_bad(work_center) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in setup_dwork_dm/eval1_work: bad work_inward_at_center \
+                 ({work_center}) at center (star/private/hydro_energy.f90:178-183,645-650)"
+            )));
+        }
+    }
+
     let ergs_error_k = -model.dm[k] * model.dt * esum.val;
     let scal = set_energy_eqn_scal(model, k)?;
     let resid = esum * scal;
@@ -753,7 +748,7 @@ pub fn do1_energy_eqn_with_ergs_error(
         let active_nuc_dxa = !(model.controls.nonlocal_nico_decay_heat
             || doing_op_split_burn)
             && model.controls.dxdt_nuc_factor > 0.0;
-        let dw = |v: &Vec<f64>, j: usize| v.get(j).copied().unwrap_or(0.0);
+        let dw = |v: &[f64], j: usize| if v.is_empty() { 0.0 } else { v[j] };
         let mut stack_dxa00 = [0.0_f64; 128];
         let mut heap_dxa00 = Vec::new();
         let dxa00: &mut [f64] = if sp <= 128 {
@@ -773,12 +768,7 @@ pub fn do1_energy_eqn_with_ergs_error(
             // `-scal*(s%energy(k)/dt)*s% dlnE_dxa_for_partials(j,k)`
             // (`hydro_energy.f90:491-495`).
             for (j, dxa) in dxa00.iter_mut().enumerate() {
-                let dlne_dx = model
-                    .aux
-                    .dln_e_dxa_for_partials
-                    .get(base + j)
-                    .copied()
-                    .unwrap_or(0.0);
+                let dlne_dx = model.aux.dln_e_dxa_for_partials[base + j];
                 let dequ = -(scal * (model.energy[k] / dt) * dlne_dx);
                 check_dequ(model, k, dequ, "dlnE_dxa_for_partials")?;
                 *dxa += dequ;
@@ -789,12 +779,7 @@ pub fn do1_energy_eqn_with_ergs_error(
         {
             // `star/private/hydro_energy.f90:497-503`.
             for (j, dxa) in dxa00.iter_mut().enumerate() {
-                let deg_dx = model
-                    .aux
-                    .d_eps_grav_dx
-                    .get(base + j)
-                    .copied()
-                    .unwrap_or(0.0);
+                let deg_dx = model.aux.d_eps_grav_dx[base + j];
                 let dequ = scal * deg_dx;
                 check_dequ(model, k, dequ, "d_eps_grav_dx")?;
                 *dxa += dequ;

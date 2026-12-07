@@ -87,14 +87,9 @@ fn compare_to_target(
 ) -> LimitCheckOutcome {
     let ts = &model.controls.ts_stop;
     let denom = ts.when_to_stop_atol
-        + ts.when_to_stop_rtol * value.abs().max(target_value.abs());
-    let err = if denom > 0.0 {
-        (value - target_value).abs() / denom
-    } else if value == target_value {
-        0.0
-    } else {
-        f64::INFINITY
-    };
+        + ts.when_to_stop_rtol
+            * spyres_autodiff::f_max_mesa(value.abs(), target_value.abs());
+    let err = (value - target_value).abs() / denom;
     if err > 1.0 {
         LimitCheckOutcome::Redo {
             dt_new: 0.5 * model.dt,
@@ -193,10 +188,8 @@ fn eval_check_limits_core(
             let mut max_vc = 0.0_f64;
             let mut max_v = 0.0_f64;
             for k in 0..nz {
-                let cs = model.csound[k];
-                if cs > 0.0 {
-                    max_vc = max_vc.max((model.u[k] / cs).abs());
-                }
+                let vc = (model.u[k] / model.csound[k]).abs();
+                max_vc = spyres_autodiff::f_max_mesa(vc, max_vc);
                 if model.u[k].abs() > max_v.abs() {
                     max_v = model.u[k];
                 }
@@ -207,9 +200,8 @@ fn eval_check_limits_core(
             let mut max_v = 0.0_f64;
             for k in 0..nz {
                 let cs = csound_face_at(model, k);
-                if cs > 0.0 {
-                    max_vc = max_vc.max((model.v[k] / cs).abs());
-                }
+                let vc = (model.v[k] / cs).abs();
+                max_vc = spyres_autodiff::f_max_mesa(vc, max_vc);
                 if model.v[k].abs() > max_v.abs() {
                     max_v = model.v[k];
                 }
@@ -232,7 +224,6 @@ fn eval_check_limits_core(
             v_surf
                 / (2.0 * model.cgrav[0] * model.m[0]
                     / (ctx.phot.r_rsun * R_SUN))
-                    .max(1.0e-99)
                     .sqrt()
         };
         (v_kh, v_esc)
@@ -255,24 +246,10 @@ fn eval_check_limits_core(
     let log_center_temperature = center_value(model, &model.ln_t)? / LN10;
     let log_center_density = center_value(model, &model.lnd)? / LN10;
     let center_entropy = ctx.center_entropy(model)?;
-    let max_lns = model
-        .ln_s
-        .iter()
-        .take(nz)
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let max_entropy = if max_lns.is_finite() {
-        spyres_math::exp(max_lns) * AMU / KERG
-    } else {
-        0.0
-    };
-    let log_max_temperature = model
-        .ln_t
-        .iter()
-        .take(nz)
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max)
-        / LN10;
+    let max_lns = super::timestep::maxval_mesa(&model.ln_s[..nz]);
+    let max_entropy = spyres_math::exp(max_lns) * AMU / KERG;
+    let log_max_temperature =
+        super::timestep::maxval_mesa(&model.ln_t[..nz]) / LN10;
 
     let center_h1 = match species_col_index(model, catalog, "h1") {
         Some(j) => center_avg_x_slot(model, Some(j))?,

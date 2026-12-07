@@ -93,3 +93,87 @@ fn test_do_relax_uniform_omega_zeroes_d_omega_and_am_nu_rot() {
     assert_eq!(model.aux.am_nu_rot.len(), nz_end);
     assert!(model.aux.am_nu_rot.iter().all(|&v| v == 0.0));
 }
+
+#[test]
+fn test_relax_omega_nan_mesa_order_and_relax_comp_trailing_blanks() {
+    // `relax.o:0x2fd5,0x2fd9`: `minsd 1.0, NaN` returns `1.0`, then
+    // `maxsd 0.0, 1.0` returns `1.0`.
+    assert_eq!(
+        super::f_max_mesa(super::f_min_mesa(f64::NAN, 1.0), 0.0).to_bits(),
+        1.0_f64.to_bits()
+    );
+    // `relax.o:0x2ff7`: `f_max_mesa(|NaN|, 1e-10) == 1e-10`.
+    assert_eq!(
+        super::f_max_mesa(f64::NAN.abs(), 1.0e-10).to_bits(),
+        1.0e-10_f64.to_bits()
+    );
+    // `relax.o:0x662b`: `f_min_mesa(NaN, 1.0) == 1.0` when `timescale` is NaN.
+    let lam_nan =
+        crate::init::relax_comp::RelaxCompositionInterpolants::eval_lambda(
+            1.0,
+            f64::NAN,
+            2,
+            1,
+            5,
+        );
+    assert!(lam_nan.is_err());
+    // Trailing blanks allowed; leading blanks rejected (`run_star_support.f90:2932-2935`).
+    assert_eq!(
+        crate::init::relax_comp::EntropyProfileSource::from_mesa_str("eosDT  ")
+            .unwrap(),
+        crate::init::relax_comp::EntropyProfileSource::EosDt
+    );
+    assert!(
+        crate::init::relax_comp::EntropyProfileSource::from_mesa_str(" eosDT")
+            .is_err()
+    );
+}
+
+#[test]
+fn test_relax_omega_guards_empty_and_short_omega_slices() {
+    let mut model = load_zams_model(
+        crate::controls::StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..crate::controls::StarControls::default()
+        },
+        crate::controls::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    model.controls.rotation_flag = true;
+    model.omega.pop();
+    let mut extras = DefaultStarExtras;
+    let short_err = do_relax_uniform_omega(
+        &mut model,
+        RelaxOmegaKind::NewOmega,
+        1.0,
+        1,
+        1.0,
+        &mut extras,
+    )
+    .unwrap_err();
+    assert!(short_err.to_string().contains("#1433"));
+
+    // Empty `nz == 0` exits cleanly in `do_relax_uniform_omega` (`okay = .true.`),
+    // while `RelaxOmega::check_model` errors instead of indexing `omega[0]`.
+    model.nz = 0;
+    model.omega.clear();
+    do_relax_uniform_omega(
+        &mut model,
+        RelaxOmegaKind::NewOmega,
+        1.0,
+        1,
+        1.0,
+        &mut extras,
+    )
+    .expect("nz == 0 skips do_relax_uniform_omega cleanly");
+    let mut hooks = RelaxOmega {
+        kind: RelaxOmegaKind::NewOmega,
+        target_value: 1.0,
+        starting_omega: 0.0,
+        starting_model_number: 0,
+        num_steps_to_use: 1,
+    };
+    let check_err = hooks.check_model(&mut model).unwrap_err();
+    assert!(check_err.to_string().contains("#1433"));
+}

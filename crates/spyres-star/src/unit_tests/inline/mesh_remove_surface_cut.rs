@@ -53,6 +53,14 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     model.time_sec = 11.0;
     model.dt_next = 1.0e3;
     model.num_retries = 9;
+    model.aux.step_hist.have_initial_energy_integrals = true;
+    model.aux.step_hist.total_energy_initial = -3.620_760_429_654_997e49;
+    model.tau_base = 0.55;
+    model.aux.mesh_call_number = 12;
+    model.aux.step_hist.timestep_hold = 42;
+    model.aux.step_hist.model_number_for_last_retry = Some(5);
+    model.aux.num_hydro_merges = 3;
+    model.aux.num_hydro_splits = 4;
     model.controls_namelist =
         Some(crate::controls::read_controls::ControlsNamelist {
             section: crate::inlist::parser::SectionControls::default(),
@@ -116,6 +124,25 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     assert!(model.controls_namelist.is_some());
     // `num_retries` keeps the run's count (`init.f90:500, 739`).
     assert_eq!(model.num_retries, 9);
+    // Initial energy integrals (#867) and alloc/set_starting_star_data
+    // counters (#856) survive `load_zams_model`.
+    assert!(model.aux.step_hist.have_initial_energy_integrals);
+    assert_eq!(
+        model.aux.step_hist.total_energy_initial.to_bits(),
+        (-3.620_760_429_654_997e49_f64).to_bits()
+    );
+    assert_eq!(model.tau_base.to_bits(), 0.55_f64.to_bits());
+    // `12` carried across `load_zams_model`, then incremented across relax steps.
+    assert!(
+        model.aux.mesh_call_number > 12,
+        "expected carried mesh_call_number (12) + relax increments, got {}",
+        model.aux.mesh_call_number
+    );
+    // Cleared at relax exit (`star/private/relax.f90:4159-4160`) after entry.
+    assert_eq!(model.aux.step_hist.timestep_hold, 0);
+    assert_eq!(model.aux.step_hist.model_number_for_last_retry, None);
+    assert_eq!(model.aux.num_hydro_merges, 3);
+    assert_eq!(model.aux.num_hydro_splits, 4);
 }
 
 /// Records `(gradT_excess_alpha, gradT_excess_alpha_old)` at the first
@@ -348,13 +375,37 @@ fn cut_with_do_jrot_relaxes_angular_momentum_and_keeps_rotation() {
 #[test]
 fn remove_surface_dispatch_follows_upstream_guards() {
     let mut model = graded_zams_model();
+    prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
+        .expect("prepare");
     let nz = model.nz;
+    let m_k5 = model.m[4];
     let mut ex = DefaultStarExtras;
     // `k <= 1` returns without a job control (`remove_shells.f90:738`).
     remove_surface_at_cell_k(&mut model, 1, None, &mut ex).unwrap();
     remove_surface_at_cell_k(&mut model, 0, None, &mut ex).unwrap();
-    // The mesh-pruning removal is not ported.
-    assert!(remove_surface_at_cell_k(&mut model, 5, None, &mut ex).is_err());
+    // `skip >= nz_old` is a no-op (`star/private/remove_shells.f90:1041`).
+    remove_surface_at_cell_k(&mut model, nz + 1, None, &mut ex).unwrap();
+    assert_eq!(model.nz, nz);
+    // `k_remove == nz` indexes `L(nz + 1)` out of bounds upstream (#169, #1392).
+    assert!(remove_surface_at_cell_k(&mut model, nz, None, &mut ex).is_err());
+
+    // Mesh-pruning branch (`!remove_surface_by_relax_to_star_cut`):
+    // trims outer 4 shells (`nz - 4`), sets `mstar = m(5)`, and updates
+    // `tau_factor` from `tau_eff` when `use_momentum_outer_bc` is enabled.
+    let mut pruned = model.clone();
+    pruned.controls.use_momentum_outer_bc = true;
+    let expected_tau_eff = eval_tau_eff(&pruned, 4);
+    let expected_tau_factor =
+        pruned.controls.tau_factor * expected_tau_eff / pruned.tau[0];
+    remove_surface_at_cell_k(&mut pruned, 5, None, &mut ex).unwrap();
+    assert_eq!(pruned.nz, nz - 4);
+    assert_eq!(pruned.mstar.to_bits(), m_k5.to_bits());
+    assert_eq!(
+        pruned.controls.tau_factor.to_bits(),
+        expected_tau_factor.to_bits()
+    );
+    assert!(pruned.aux.need_to_setvars);
+
     model.job.remove_surface_by_relax_to_star_cut = true;
     model.r_center = 1.0e8;
     let e = remove_surface_at_cell_k(&mut model, 5, None, &mut ex)

@@ -7,6 +7,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{CLIGHT, CRAD, PI, SECYER};
 
 use crate::controls::{StarControls, StarError, StarJobControls};
@@ -48,7 +49,7 @@ fn effective_max_timestep(controls: &StarControls) -> f64 {
         controls.ts_stop.max_timestep > 0.0,
     ) {
         (true, true) => {
-            controls.rsp.max_timestep.min(controls.ts_stop.max_timestep)
+            f_min_mesa(controls.rsp.max_timestep, controls.ts_stop.max_timestep)
         }
         (true, false) => controls.rsp.max_timestep,
         (false, true) => controls.ts_stop.max_timestep,
@@ -109,13 +110,13 @@ fn apply_rsp_job_overrides(model: &mut StarModel, job: &StarJobControls) {
         };
         if let Some(cap) = cap {
             if model.dt_next > 0.0 {
-                model.dt_next = model.dt_next.min(cap);
+                model.dt_next = f_min_mesa(model.dt_next, cap);
             }
             if model.dt > 0.0 {
-                model.dt = model.dt.min(cap);
+                model.dt = f_min_mesa(model.dt, cap);
             }
             if model.aux.rsp.rsp_dt > 0.0 {
-                model.aux.rsp.rsp_dt = model.aux.rsp.rsp_dt.min(cap);
+                model.aux.rsp.rsp_dt = f_min_mesa(model.aux.rsp.rsp_dt, cap);
             }
         }
     }
@@ -265,16 +266,16 @@ fn set_rsp_xyz_from_surface(model: &mut StarModel) -> Result<(), StarError> {
             }
         }
     }
-    let x = x.clamp(0.0, 1.0);
-    let y = y.clamp(0.0, 1.0);
+    let x = f_min_mesa(f_max_mesa(x, 0.0), 1.0);
+    let y = f_min_mesa(f_max_mesa(y, 0.0), 1.0);
     model.controls.rsp_x = x;
-    model.controls.rsp_z = (1.0 - (x + y)).clamp(0.0, 1.0);
+    model.controls.rsp_z = f_min_mesa(f_max_mesa(1.0 - (x + y), 0.0), 1.0);
     Ok(())
 }
 
 /// Completes `rsp_setup_part1`, `begin_calculation`, and `rsp_setup_part2`
 /// for a freshly built, loaded `.mod`, or restarted `.photo` `RSP` model
-/// (`rsp.f90:220-334, 817-857`).
+/// (`star/private/rsp.f90:220-334, 817-857`).
 pub fn rsp_setup_model(
     model: &mut StarModel,
     build_flag: bool,
@@ -409,19 +410,19 @@ pub fn rsp_setup_model(
     if model.controls.max_years_for_timestep > 0.0 {
         let cap_yr = model.controls.max_years_for_timestep * SECYER;
         if model.dt_next > 0.0 {
-            model.dt_next = model.dt_next.min(cap_yr);
+            model.dt_next = f_min_mesa(model.dt_next, cap_yr);
         }
         if model.dt > 0.0 {
-            model.dt = model.dt.min(cap_yr);
+            model.dt = f_min_mesa(model.dt, cap_yr);
         }
     }
     let max_dt_ctrl = effective_max_timestep(&model.controls);
     if max_dt_ctrl > 0.0 {
         if model.dt_next > 0.0 {
-            model.dt_next = model.dt_next.min(max_dt_ctrl);
+            model.dt_next = f_min_mesa(model.dt_next, max_dt_ctrl);
         }
         if model.dt > 0.0 {
-            model.dt = model.dt.min(max_dt_ctrl);
+            model.dt = f_min_mesa(model.dt, max_dt_ctrl);
         }
     }
     if model.controls.rsp.use_other_rsp_build_model
@@ -457,7 +458,7 @@ pub fn rsp_setup_model(
         if model.controls.max_years_for_timestep > 0.0 {
             let cap_yr = model.controls.max_years_for_timestep * SECYER;
             if model.dt_next > 0.0 {
-                model.dt_next = model.dt_next.min(cap_yr);
+                model.dt_next = f_min_mesa(model.dt_next, cap_yr);
             }
         }
         let (etot, _) = rsp_total_energy_integrals(model);
@@ -480,7 +481,7 @@ pub fn rsp_setup_model(
     Ok(())
 }
 
-/// Evaluates `(total_energy, total_radiation)` on `model` (`rsp.f90:943-960`).
+/// Evaluates `(total_energy, total_radiation)` on `model` (`star/private/rsp.f90:943-960`).
 #[must_use]
 pub fn rsp_total_energy_integrals(model: &mut StarModel) -> (f64, f64) {
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, model.nz);
@@ -490,7 +491,7 @@ pub fn rsp_total_energy_integrals(model: &mut StarModel) -> (f64, f64) {
 }
 
 /// Executes one complete `RSP` nonlinear timestep with no custom hooks
-/// (`rsp_one_step` in `rsp.f90:405-496`).
+/// (`rsp_one_step` in `star/private/rsp.f90:405-496`).
 ///
 /// # Errors
 /// Returns [`StarError`] if linear analysis, hydro iteration, or a required
@@ -504,7 +505,7 @@ pub fn rsp_one_step(
 }
 
 /// Executes one complete `RSP` nonlinear timestep with [`StarExtras`] hooks
-/// (`rsp_one_step` in `rsp.f90:405-496`).
+/// (`rsp_one_step` in `star/private/rsp.f90:405-496`).
 ///
 /// # Errors
 /// Returns [`StarError`] if linear analysis, hydro iteration, or a required
@@ -588,7 +589,7 @@ pub fn rsp_one_step_with_extras(
         set_random_velocities(model);
     }
 
-    // `s% do_history_file = s% RSP_have_set_velocities` (`rsp.f90:483`).
+    // `s% do_history_file = s% RSP_have_set_velocities` (`star/private/rsp.f90:483`).
     model.controls.output.do_history_file = model.aux.rsp.have_set_velocities;
     if model.controls.rsp.max_dt > 0.0 && model.dt > model.controls.rsp.max_dt {
         model.dt = model.controls.rsp.max_dt;
@@ -610,15 +611,17 @@ fn do1_step(
     model.aux.rsp.id_step += 1;
 
     let max_dt_fac = effective_max_timestep_factor(&model.controls);
-    let mut target_dt = (model.aux.rsp.period
-        / (model.controls.rsp_target_steps_per_cycle.max(1) as f64))
-        .min(model.dt * max_dt_fac);
+    let mut target_dt = f_min_mesa(
+        model.aux.rsp.period
+            / (model.controls.rsp_target_steps_per_cycle.max(1) as f64),
+        model.dt * max_dt_fac,
+    );
     if model.controls.rsp.max_dt > 0.0 {
-        target_dt = target_dt.min(model.controls.rsp.max_dt);
+        target_dt = f_min_mesa(target_dt, model.controls.rsp.max_dt);
     }
     let max_dt_ctrl = effective_max_timestep(&model.controls);
     if max_dt_ctrl > 0.0 {
-        target_dt = target_dt.min(max_dt_ctrl);
+        target_dt = f_min_mesa(target_dt, max_dt_ctrl);
     }
     model.dt = target_dt;
 

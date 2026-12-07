@@ -797,22 +797,12 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         let kap = model.opacity[k];
         let rmid = model.rmid[k];
         let mut dm = model.dm[k];
-        let dtau = dm * kap / (FOUR_PI * rmid * rmid).max(1.0e-99);
+        let dtau = dm * kap / (FOUR_PI * rmid * rmid);
         if tau + dtau <= tau_min {
             tau += dtau;
             continue;
         }
-        if tau < tau_max && dtau > 0.0 {
-            if tau < tau_min {
-                // `dm = dm*(tau + dtau - s% surf_avg_tau_min)/dtau`, left to
-                // right (`star/private/hydro_rotation.f90:644, 694`).
-                dm = dm * (tau + dtau - tau_min) / dtau;
-            } else if tau + dtau > tau_max {
-                // `dm = dm*(s% surf_avg_tau - tau)/dtau`
-                // (`star/private/hydro_rotation.f90:646, 696`).
-                dm = dm * (tau_max - tau) / dtau;
-            }
-        }
+        dm = partial_tau_dm(dm, tau, dtau, tau_min, tau_max);
         dmsum += dm;
         lrad_div_ledd_sum += dm * get_lrad_div_ledd(model, k);
         tau += dtau;
@@ -820,13 +810,9 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
             break;
         }
     }
-    let lrad_div_ledd = if dmsum > 0.0 {
-        lrad_div_ledd_sum / dmsum
-    } else {
-        0.0
-    };
-    // MESA 26.4.1 object __hydro_rotation_MOD_set_surf_avg_rotation_info+0x2a2: operand order per `maxsd`/`minsd` (#1301).
-    let gamma_factor = 1.0 - spyres_math::f_min_mesa(lrad_div_ledd, 0.9999);
+    let lrad_div_ledd = lrad_div_ledd_sum / dmsum;
+    // Matches `hydro_rotation.o:2072` (`minsd 0x0(%rip)[=0.9999d0], %xmm5[=lrad_div_ledd]`).
+    let gamma_factor = 1.0 - spyres_autodiff::f_min_mesa(lrad_div_ledd, 0.9999);
 
     tau = model.controls.tau_factor * model.tau_base;
     dmsum = 0.0;
@@ -849,22 +835,12 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         let (re_kp1, _) = equatorial_and_polar_r_cm(model, k + 1);
         let rmid = 0.5 * (re_k + re_kp1);
         let mut dm = model.dm[k];
-        let dtau = dm * kap / (FOUR_PI * rmid * rmid).max(1.0e-99);
+        let dtau = dm * kap / (FOUR_PI * rmid * rmid);
         if tau + dtau <= tau_min {
             tau += dtau;
             continue;
         }
-        if tau < tau_max && dtau > 0.0 {
-            if tau < tau_min {
-                // `dm = dm*(tau + dtau - s% surf_avg_tau_min)/dtau`, left to
-                // right (`star/private/hydro_rotation.f90:644, 694`).
-                dm = dm * (tau + dtau - tau_min) / dtau;
-            } else if tau + dtau > tau_max {
-                // `dm = dm*(s% surf_avg_tau - tau)/dtau`
-                // (`star/private/hydro_rotation.f90:646, 696`).
-                dm = dm * (tau_max - tau) / dtau;
-            }
-        }
+        dm = partial_tau_dm(dm, tau, dtau, tau_min, tau_max);
         dmsum += dm;
         let cgrav = 0.5 * (model.cgrav[k] + model.cgrav[k + 1]);
         let mmid = 0.5 * (model.m_grav[k] + model.m_grav[k + 1]);
@@ -876,25 +852,16 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         kap_sum += dm * kap;
         j_rot_sum += dm * j_rot;
 
-        let omega_crit = (gamma_factor * cgrav * mmid
-            / spyres_math::pow3(rmid).max(1.0e-99))
-        .max(0.0)
-        .sqrt();
-        let w_ratio = if omega_crit > 0.0 {
-            (omega / omega_crit).abs()
-        } else {
-            0.0
-        };
-        w_div_wc_sum += dm * w_ratio;
+        let omega_crit =
+            (gamma_factor * cgrav * mmid / spyres_math::pow3(rmid)).sqrt();
+        w_div_wc_sum += dm * (omega / omega_crit).abs();
         let v_rot = omega * rmid;
         let v_crit = omega_crit * rmid;
         omega_sum += dm * omega;
         omega_crit_sum += dm * omega_crit;
         v_rot_sum += dm * v_rot;
         v_crit_sum += dm * v_crit;
-        if v_crit > 0.0 {
-            v_div_vc_sum += dm * (v_rot / v_crit).abs();
-        }
+        v_div_vc_sum += dm * (v_rot / v_crit).abs();
         log_t_sum += dm * model.ln_t[k] / LN10;
         log_rho_sum += dm * model.lnd[k] / LN10;
         kap_sum += dm * kap;
@@ -902,12 +869,6 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         if tau >= tau_max {
             break;
         }
-    }
-    if dmsum <= 0.0 {
-        return SurfAvgRotationInfo {
-            lrad_div_ledd,
-            ..SurfAvgRotationInfo::default()
-        };
     }
     SurfAvgRotationInfo {
         omega: omega_sum / dmsum,
@@ -921,6 +882,29 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         opacity: kap_sum / dmsum,
         log_t: log_t_sum / dmsum,
         log_rho: log_rho_sum / dmsum,
+    }
+}
+
+/// Partial-cell mass weight for the surface optical-depth averaging window
+/// (`star/private/hydro_rotation.f90:645-652, 693-699`).
+#[inline]
+fn partial_tau_dm(
+    dm: f64,
+    tau: f64,
+    dtau: f64,
+    tau_min: f64,
+    tau_max: f64,
+) -> f64 {
+    if tau < tau_max {
+        if tau < tau_min {
+            dm * (tau + dtau - tau_min) / dtau
+        } else if tau + dtau > tau_max {
+            dm * (tau_max - tau) / dtau
+        } else {
+            dm
+        }
+    } else {
+        dm
     }
 }
 
@@ -1311,12 +1295,15 @@ fn gravity_darkening_splines() -> &'static GravityDarkeningSplines {
 }
 
 fn eval_gd_coeff(omega: f64, inclination: f64, coeffs: &[[f64; 4]]) -> f64 {
-    if !omega.is_finite() || !inclination.is_finite() {
-        return 1.0;
-    }
     let splines = gravity_darkening_splines();
-    let safe_omega = omega.clamp(0.0, 1.0);
-    let safe_incl = inclination.clamp(0.0, 0.5 * PI);
+    let safe_omega = spyres_autodiff::f_min_mesa(
+        spyres_autodiff::f_max_mesa(omega, 0.0),
+        1.0,
+    );
+    let safe_incl = spyres_autodiff::f_min_mesa(
+        spyres_autodiff::f_max_mesa(inclination, 0.0),
+        0.5 * PI,
+    );
     interp_evbicub_prevalidated_db(
         safe_omega,
         safe_incl,

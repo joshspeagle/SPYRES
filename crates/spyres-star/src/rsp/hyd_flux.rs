@@ -77,7 +77,7 @@ pub(crate) struct RspXpOut {
 }
 
 /// Evaluates turbulent luminosity $L_t$ at face `i` (`0..=nzn`)
-/// (`calc_Lt` in `rsp_step.f90:2137-2215`).
+/// (`calc_Lt` in `star/private/rsp_step.f90:2137-2215`).
 pub(crate) fn calc_lt(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -139,7 +139,7 @@ pub(crate) fn calc_lt(
 }
 
 /// Evaluates convective luminosity $L_c$ at face `i` (`0..=nzn`)
-/// (`calc_Lc` in `rsp_step.f90:2218-2318`).
+/// (`calc_Lc` in `star/private/rsp_step.f90:2218-2318`).
 pub fn calc_lc(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -207,7 +207,7 @@ pub fn calc_lc(
 }
 
 /// Evaluates Stellingwerf (1975) temperature-form radiative flux $F_r$
-/// (`T_form_of_calc_Fr` in `rsp_step.f90:3690-3792`).
+/// (`T_form_of_calc_Fr` in `star/private/rsp_step.f90:3690-3792`).
 #[must_use]
 pub(crate) fn t_form_of_calc_fr(
     model: &StarModel,
@@ -271,7 +271,7 @@ pub(crate) fn t_form_of_calc_fr(
 }
 
 /// Evaluates time-weighted combined pressure `XP` at Smolec index `i` (`1..=nzn + 1`)
-/// (`rsp_calc_XP` in `rsp_step.f90:2498-2582`).
+/// (`rsp_calc_XP` in `star/private/rsp_step.f90:2498-2582`).
 #[must_use]
 pub(crate) fn rsp_calc_xp(
     model: &StarModel,

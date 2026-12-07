@@ -9,6 +9,11 @@ use spyres_autodiff::f_max_mesa;
 use spyres_const::LN10;
 use spyres_math::str_to_double;
 
+use crate::tables_4d::load_unwired::{
+    check_for_error_in_eosdt_data, load1_eosdt_table_failed,
+    request_user_to_reinstall, try_read_eos_cache, write_eos_cache,
+    EosCacheRead,
+};
 use crate::tables_4d::spline::{
     build_4d_slice_vertices, build_cms_slice_vertices, validate_4d_grid_header,
     validate_dense_vertices, EosDtXzTable, NUM_EOS_TABLE_VALS,
@@ -298,29 +303,38 @@ impl EosDtXzTable {
         )
     }
 
-    /// Parses an ASCII `.data` table and builds all 16 bicubic splines (`Load1_eosDT_Table`).
-    pub fn from_ascii_reader<R: BufRead>(reader: R) -> Result<Self, EosError> {
-        let mut lines = reader
-            .lines()
-            .map(|l| {
-                l.map_err(|e| EosError::InvalidState {
-                    context: "EosDtXzTable::from_ascii_reader",
-                    detail: e.to_string(),
-                })
-            })
-            .filter(|res| match res {
-                Ok(s) => !s.trim().is_empty(),
-                Err(_) => true,
-            });
-
+    #[allow(clippy::type_complexity)]
+    fn parse_ascii_header<I>(
+        lines: &mut I,
+        context: &'static str,
+    ) -> Result<
+        (
+            i32,
+            f64,
+            f64,
+            usize,
+            f64,
+            f64,
+            f64,
+            usize,
+            f64,
+            f64,
+            f64,
+            usize,
+        ),
+        EosError,
+    >
+    where
+        I: Iterator<Item = Result<String, EosError>>,
+    {
         let _header_names =
             lines.next().ok_or_else(|| EosError::InvalidState {
-                context: "EosDtXzTable::from_ascii_reader",
+                context,
                 detail: "missing header names line".to_string(),
             })??;
         let header_vals_line =
             lines.next().ok_or_else(|| EosError::InvalidState {
-                context: "EosDtXzTable::from_ascii_reader",
+                context,
                 detail: "missing header values line".to_string(),
             })??;
 
@@ -328,14 +342,14 @@ impl EosDtXzTable {
             .split_whitespace()
             .map(|t| {
                 str_to_double(t).map_err(|e| EosError::InvalidState {
-                    context: "EosDtXzTable::from_ascii_reader",
+                    context,
                     detail: format!("invalid header float '{t}': {e}"),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
         if hdr.len() < 11 {
             return Err(EosError::InvalidState {
-                context: "EosDtXzTable::from_ascii_reader",
+                context,
                 detail: format!("expected 11 header values, got {}", hdr.len()),
             });
         }
@@ -353,26 +367,31 @@ impl EosDtXzTable {
         let del_log_q = hdr[10];
 
         let ngrid = validate_4d_grid_header(
-            "EosDtXzTable::from_ascii_reader",
-            "ascii",
-            x,
-            z,
-            num_log_qs,
-            log_q_min,
-            log_q_max,
-            del_log_q,
-            num_log_ts,
-            log_t_min,
-            log_t_max,
-            del_log_t,
+            context, "ascii", x, z, num_log_qs, log_q_min, log_q_max,
+            del_log_q, num_log_ts, log_t_min, log_t_max, del_log_t,
         )?;
-        let mut raw_vars = vec![0.0_f64; NUM_EOS_TABLE_VALS * ngrid];
+        Ok((
+            version, x, z, num_log_ts, log_t_min, log_t_max, del_log_t,
+            num_log_qs, log_q_min, log_q_max, del_log_q, ngrid,
+        ))
+    }
 
+    fn parse_ascii_body<I>(
+        lines: &mut I,
+        num_log_qs: usize,
+        num_log_ts: usize,
+        ngrid: usize,
+        context: &'static str,
+    ) -> Result<Vec<f64>, EosError>
+    where
+        I: Iterator<Item = Result<String, EosError>>,
+    {
+        let mut raw_vars = vec![0.0_f64; NUM_EOS_TABLE_VALS * ngrid];
         for iq in 0..num_log_qs {
             for label in ["logQ label", "logQ value", "column names"] {
                 let _ =
                     lines.next().ok_or_else(|| EosError::InvalidState {
-                        context: "EosDtXzTable::from_ascii_reader",
+                        context,
                         detail: format!("missing {label} at iq={iq}"),
                     })??;
             }
@@ -380,26 +399,26 @@ impl EosDtXzTable {
             for jt in 0..num_log_ts {
                 let row_line =
                     lines.next().ok_or_else(|| EosError::InvalidState {
-                        context: "EosDtXzTable::from_ascii_reader",
+                        context,
                         detail: format!("missing data row at iq={iq}, jt={jt}"),
                     })??;
                 let mut toks = row_line.split_whitespace();
                 let _log_t_tok =
                     toks.next().ok_or_else(|| EosError::InvalidState {
-                        context: "EosDtXzTable::from_ascii_reader",
+                        context,
                         detail: "empty data row".to_string(),
                     })?;
                 let mut file_vals = [0.0_f64; NUM_EOS_TABLE_VALS];
                 for fv in &mut file_vals {
                     let s =
                         toks.next().ok_or_else(|| EosError::InvalidState {
-                            context: "EosDtXzTable::from_ascii_reader",
+                            context,
                             detail: "fewer than 16 EOS columns in row"
                                 .to_string(),
                         })?;
                     *fv = str_to_double(s).map_err(|e| {
                         EosError::InvalidState {
-                            context: "EosDtXzTable::from_ascii_reader",
+                            context,
                             detail: format!("bad float '{s}': {e}"),
                         }
                     })?;
@@ -409,12 +428,176 @@ impl EosDtXzTable {
                 Self::store_mapped_cell(&mut raw_vars, ngrid, cell, &file_vals);
             }
         }
+        Ok(raw_vars)
+    }
+
+    /// Parses an ASCII `.data` table and builds all 16 bicubic splines (`Load1_eosDT_Table`).
+    pub fn from_ascii_reader<R: BufRead>(reader: R) -> Result<Self, EosError> {
+        const CTX: &str = "EosDtXzTable::from_ascii_reader";
+        let mut lines = reader
+            .lines()
+            .map(|l| {
+                l.map_err(|e| EosError::InvalidState {
+                    context: CTX,
+                    detail: e.to_string(),
+                })
+            })
+            .filter(|res| match res {
+                Ok(s) => !s.trim().is_empty(),
+                Err(_) => true,
+            });
+
+        let (
+            version,
+            x,
+            z,
+            num_log_ts,
+            log_t_min,
+            log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            log_q_max,
+            del_log_q,
+            ngrid,
+        ) = Self::parse_ascii_header(&mut lines, CTX)?;
+
+        let raw_vars = Self::parse_ascii_body(
+            &mut lines, num_log_qs, num_log_ts, ngrid, CTX,
+        )?;
 
         let label = format!("eosDT(X={x}, Z={z})");
         Self::build_from_raw_vars(
             &label, version, x, z, num_log_ts, log_t_min, log_t_max, del_log_t,
             num_log_qs, log_q_min, log_q_max, del_log_q, &raw_vars,
         )
+    }
+
+    /// Loads an ASCII `.data` table following upstream `Load1_eosDT_Table`
+    /// (`eos/private/eosdt_load_tables.f90:209-435`), checking `expected_xz`
+    /// (`1e-10` tolerance -> `request_user_to_reinstall`), attempting
+    /// `read_eos_cache` when `use_cache` is true, fitting splines via
+    /// `make_xeos_interpolation_data` + `check_xeos_interpolation_data`, and
+    /// optionally writing the Fortran `.bin` cache file.
+    pub fn load1_eosdt_table(
+        expected_xz: Option<(f64, f64)>,
+        data_path: &Path,
+        cache_path: Option<&Path>,
+        temp_cache_path: Option<&Path>,
+        use_cache: bool,
+    ) -> Result<Self, EosError> {
+        const TINY: f64 = 1.0e-10;
+        const CTX: &str = "Load1_eosDT_Table";
+
+        let Ok(file) = std::fs::File::open(data_path) else {
+            check_for_error_in_eosdt_data(
+                -1,
+                &data_path.display().to_string(),
+            )?;
+            unreachable!("check_for_error_in_eosdt_data(-1) always errors");
+        };
+        let reader = BufReader::new(file);
+        let mut lines = reader
+            .lines()
+            .map(|l| {
+                l.map_err(|e| EosError::TableIo {
+                    context: CTX,
+                    detail: e.to_string(),
+                })
+            })
+            .filter(|res| match res {
+                Ok(s) => !s.trim().is_empty(),
+                Err(_) => true,
+            });
+
+        let (
+            version,
+            x_in,
+            z_in,
+            num_log_ts,
+            log_t_min,
+            log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            log_q_max,
+            del_log_q,
+            ngrid,
+        ) = Self::parse_ascii_header(&mut lines, CTX)?;
+
+        let (expected_x, expected_z) = expected_xz.unwrap_or((x_in, z_in));
+        if (expected_x - x_in).abs() > TINY || (expected_z - z_in).abs() > TINY
+        {
+            return Err(request_user_to_reinstall());
+        }
+
+        let header_tbl = Self {
+            version,
+            x: x_in,
+            z: z_in,
+            num_log_ts,
+            log_t_min,
+            log_t_max,
+            del_log_t,
+            num_log_qs,
+            log_q_min,
+            log_q_max,
+            del_log_q,
+            dense: None,
+        };
+
+        if use_cache {
+            if let Some(cache_file) = cache_path {
+                match try_read_eos_cache(
+                    expected_x,
+                    expected_z,
+                    &header_tbl,
+                    cache_file,
+                )? {
+                    EosCacheRead::Hit(vertices) => {
+                        return Ok(Self {
+                            dense: Some(vertices),
+                            ..header_tbl
+                        });
+                    }
+                    EosCacheRead::Fallback(_) => {}
+                }
+            }
+        }
+
+        let raw_vars = Self::parse_ascii_body(
+            &mut lines, num_log_qs, num_log_ts, ngrid, CTX,
+        )
+        .map_err(|e| {
+            load1_eosdt_table_failed(-1, &e.to_string()).unwrap_err()
+        })?;
+
+        let label = format!("eosDT(X={x_in}, Z={z_in})");
+        let built = Self::build_from_raw_vars(
+            &label, version, x_in, z_in, num_log_ts, log_t_min, log_t_max,
+            del_log_t, num_log_qs, log_q_min, log_q_max, del_log_q, &raw_vars,
+        )
+        .map_err(|e| {
+            load1_eosdt_table_failed(3, &e.to_string()).unwrap_err()
+        })?;
+
+        if use_cache {
+            if let (Some(cache_file), Some(ref verts)) =
+                (cache_path, &built.dense)
+            {
+                let target = temp_cache_path.unwrap_or(cache_file);
+                write_eos_cache(x_in, z_in, &built, verts, target)?;
+                if temp_cache_path.is_some() {
+                    crate::helm::table_io::move_cache_file(target, cache_file)
+                        .map_err(|detail| EosError::TableIo {
+                            context: CTX,
+                            detail,
+                        })?;
+                }
+            }
+        }
+
+        Ok(built)
     }
 
     /// Loads an `(X, Z)` `.data` file from disk and builds its bicubic spline table.
@@ -426,5 +609,108 @@ impl EosDtXzTable {
             })?;
         let reader = BufReader::new(file);
         Self::from_ascii_reader(reader)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EosDtXzTable;
+    use crate::types::EosError;
+    use std::fmt::Write as _;
+
+    fn build_minimal_ascii_table(x: f64, z: f64) -> String {
+        let mut s = String::from(
+            "version X Z num_logTs logT_min logT_max del_logT num_logQs logQ_min logQ_max del_logQ\n",
+        );
+        let _ = writeln!(s, "51 {x:.2} {z:.2} 4 3.0 3.3 0.1 4 -5.0 -4.7 0.1");
+        for (iq, log_q) in [-5.0_f64, -4.9, -4.8, -4.7].iter().enumerate() {
+            let _ = writeln!(s, "logQ");
+            let _ = writeln!(s, "{log_q:.1}");
+            let _ = writeln!(
+                s,
+                "logT logPgas logE logS chiRho chiT Cp Cv dE_dRho dS_dT dS_dRho mu logfree_e gamma1 gamma3 grad_ad eta"
+            );
+            for (jt, log_t) in [3.0_f64, 3.1, 3.2, 3.3].iter().enumerate() {
+                let v = 1.0 + 0.1 * (iq as f64) + 0.2 * (jt as f64);
+                let _ = writeln!(
+                    s,
+                    "{log_t:.1} {v:.3} {v:.3} {v:.3} 1.0 1.0 1.0e8 1.0e8 0.0 1.0 0.0 0.6 -1.0 1.666 1.666 0.4 -5.0"
+                );
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn test_load1_eosdt_table_validation_and_cache_roundtrip() {
+        let tmp_dir = std::env::temp_dir()
+            .join(format!("spyres_load1_test_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let missing = tmp_dir.join("missing.data");
+        let err_missing = EosDtXzTable::load1_eosdt_table(
+            Some((0.7, 0.02)),
+            &missing,
+            None,
+            None,
+            false,
+        )
+        .expect_err(
+            "missing .data file must fail via check_for_error_in_eosDT_data",
+        );
+        assert!(matches!(err_missing, EosError::TableIo { .. }));
+        assert!(err_missing.to_string().contains("missing or bad eos data"));
+
+        let data_path = tmp_dir.join("test_eosdt.data");
+        std::fs::write(&data_path, build_minimal_ascii_table(0.7, 0.02))
+            .unwrap();
+
+        let err_xz = EosDtXzTable::load1_eosdt_table(
+            Some((0.5, 0.02)),
+            &data_path,
+            None,
+            None,
+            false,
+        )
+        .expect_err("mismatched X must fail via request_user_to_reinstall");
+        assert!(err_xz.to_string().contains("install a new version"));
+
+        let cache_path = tmp_dir.join("test_eosdt.bin");
+        let temp_cache_path = tmp_dir.join("test_eosdt.tmp.bin");
+        let built = EosDtXzTable::load1_eosdt_table(
+            Some((0.7, 0.02)),
+            &data_path,
+            Some(&cache_path),
+            Some(&temp_cache_path),
+            true,
+        )
+        .expect("load1_eosdt_table must succeed");
+        assert!(cache_path.is_file());
+        assert!(!temp_cache_path.exists());
+
+        let reloaded = EosDtXzTable::load1_eosdt_table(
+            Some((0.7, 0.02)),
+            &data_path,
+            Some(&cache_path),
+            None,
+            true,
+        )
+        .expect("cached load1_eosdt_table must succeed");
+        assert_eq!(built.dense, reloaded.dense);
+
+        // Corrupt binary cache must return Err instead of silently rebuilding.
+        std::fs::write(&cache_path, b"corrupt_eosdt_cache").unwrap();
+        let err_corrupt = EosDtXzTable::load1_eosdt_table(
+            Some((0.7, 0.02)),
+            &data_path,
+            Some(&cache_path),
+            None,
+            true,
+        )
+        .expect_err("corrupt eosDT cache must error");
+        assert!(matches!(err_corrupt, EosError::TableIo { .. }));
+
+        let _ = std::fs::remove_file(&data_path);
+        let _ = std::fs::remove_file(&cache_path);
+        let _ = std::fs::remove_dir(&tmp_dir);
     }
 }

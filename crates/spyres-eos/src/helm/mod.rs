@@ -27,11 +27,17 @@ pub use components::{
     eval_ideal_ions, eval_radiation, HelmThermoVar, HELM_SIFAC,
 };
 pub use convert::{
-    do_convert_helm_results, eval_helm_eos, eval_helm_eos_zones,
+    do_convert_helm_results, do_convert_helm_results_into,
+    eos_convert_helm_results, eval_helm_eos, eval_helm_eos_zones,
+    get_helm_for_eosdt_full_dxa, get_helm_for_eosdt_into,
+    get_helmeos_results_into,
 };
 pub use coulomb::eval_helm_coulomb;
 pub use elec_pos::eval_electron_positron;
-pub use eval::{eos_get_helm_results, get_helm_results, helmeos2, HelmConfig};
+pub use eval::{
+    eos_get_helm_results, get_helm_results, get_helm_results_into, helmeos2,
+    helmeos2_eval, helmeos2aux, HelmConfig,
+};
 pub use polynomials::{
     dddpsi0, dddpsi1, dddpsi2, ddpsi0, ddpsi1, ddpsi2, dpsi0, dpsi1, dpsi2, h3,
     h5, psi0, psi1, psi2, xdddpsi0, xdddpsi1, xddpsi0, xddpsi1, xdpsi0, xdpsi1,
@@ -42,6 +48,7 @@ pub use table::{
     HELM_LOGDLO, HELM_LOGDSTP, HELM_LOGDSTPI, HELM_LOGTHI, HELM_LOGTLO,
     HELM_LOGTSTP, HELM_LOGTSTPI,
 };
+pub use table_io::{read_helm_table, write_mesa_helm_cache_bin};
 
 // 1-based result indices from `eos/public/helm_def.dek` (`409` slots).
 /// Total number of slots in a raw `helmeos2` output array.

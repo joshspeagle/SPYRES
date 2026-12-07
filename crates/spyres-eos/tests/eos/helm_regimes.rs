@@ -153,7 +153,8 @@ fn check_helm_zones_and_helmeos2_strict(table: &HelmTable, cfg: &HelmConfig) {
             &[100.0, 100.0, 1.0e4],
             &[4.0, 1.0, 12.0],
             &[2.0, 1.0, 6.0],
-        );
+        )
+        .expect("strict HELM zones");
         for (i, cid) in [
             "helm_pure_he_2e8_100",
             "helm_pure_h_2e8_100",
@@ -250,8 +251,11 @@ fn test_helm_basis_hermite_endpoint_conditions_and_zones() {
         &[100.0, 100.0, 1.0e4],
         &[4.0, 1.0, 12.0],
         &[2.0, 1.0, 6.0],
-    );
+    )
+    .expect("valid HELM zones");
     assert_eq!(batch.len(), 3);
+    assert!(eval_helm_eos(100.0, 100.0, 4.0, 2.0).is_err());
+    assert!(eval_helm_eos_zones(&[100.0], &[100.0], &[4.0], &[2.0]).is_err());
     assert!(
         (batch[0].res[I_LN_PGAS] - pure_he_oracle[I_LN_PGAS][0]).abs()
             < 1.0e-14

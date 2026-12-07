@@ -541,7 +541,8 @@ fn test_item4_helm_convert_sentinel_and_frac_helm() {
             "val",
         ),
     );
-    let zones = eval_helm_eos_zones(&[1.0e8], &[1.0e6], &[4.0], &[2.0]);
+    let zones = eval_helm_eos_zones(&[1.0e8], &[1.0e6], &[4.0], &[2.0])
+        .expect("helm zones");
     assert_eq!(zones[0].res[I_FRAC_HELM], 1.0);
 }
 

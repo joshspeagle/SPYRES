@@ -24,7 +24,8 @@ use std::sync::Arc;
 
 use spyres_const::{MixingType, M_SUN, SECYER, STANDARD_CGRAV, TWO_THIRDS};
 use spyres_math::{cospi, exp, pow, pow3};
-use spyres_num::{find0, two_piece_linear_coeffs};
+use spyres_num::find0;
+use spyres_num::num_lib_port::two_piece_linear_coeffs;
 use spyres_star::hydro::rotation::{
     set_rotation_info, use_xh_to_update_i_rot_and_j_rot,
 };
@@ -230,7 +231,7 @@ fn test_overshoot_bdy_geometry_hp_limit_cache_and_vc_branches() {
 
     // Exact 3-cell `two_piece_linear_coeffs` check on `eval_conv_bdy_hp`.
     let dq = m.dq[3];
-    let (a0, a1, a2) = two_piece_linear_coeffs(
+    let ((a0, a1, a2), _) = two_piece_linear_coeffs(
         dq + m.aux.mixing.cz_bdy_dq[3],
         0.5 * dq,
         1.5 * dq,

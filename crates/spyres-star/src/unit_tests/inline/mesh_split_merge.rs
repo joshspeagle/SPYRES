@@ -25,3 +25,99 @@ fn test_get_cell_energies_u_flag_uses_pow2_grouping() {
     assert_ne!(expected_ke.to_bits(), legacy_ke.to_bits());
     assert_eq!(ke.to_bits(), expected_ke.to_bits());
 }
+
+#[test]
+fn test_split_merge_small_mesh_and_rsp2_cell_energies() {
+    let mut model =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    model.controls.okay_to_remesh = true;
+    model.resize_zones(1);
+    let err = remesh_split_merge(&mut model)
+        .expect_err("nz < 2 must return explicit #169/#1416 error");
+    assert!(err.to_string().contains("#1416"), "{err}");
+
+    let err_prev = preview_split_merge_amr(&model)
+        .expect_err("preview nz < 2 must return explicit #169/#1416 error");
+    assert!(err_prev.to_string().contains("#1416"), "{err_prev}");
+
+    model.resize_zones(2);
+    let err_split = do_split(&mut model, 1, 1.0, &mut vec![false; 2])
+        .expect_err("do_split nz < 3 must return explicit #169/#1416 error");
+    assert!(err_split.to_string().contains("#1416"), "{err_split}");
+
+    let mut rsp_m =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    rsp_m.controls.rsp2_flag = true;
+    rsp_m.controls.u_flag = false;
+    rsp_m.controls.v_flag = false;
+    rsp_m.cgrav[0] = 0.0;
+    rsp_m.dm[0] = 2.0e28;
+    rsp_m.energy[0] = 1.0e14;
+    let w0 = 1.2345e5_f64;
+    rsp_m.aux.rsp.et_rsp[0] = spyres_math::pow2(w0);
+    let (_, _, _, _, etrb) =
+        get_cell_energies(&rsp_m, 0).expect("rsp2 get_cell_energies");
+    let expected_etrb = spyres_math::pow2(w0) * rsp_m.dm[0];
+    assert_eq!(etrb.to_bits(), expected_etrb.to_bits());
+}
+
+#[test]
+fn test_split_merge_nan_operand_order_and_negative_zero_ke_parity() {
+    // 1. `split1_non_negative` matches `maxsd 0.0, minsd 1.0, val +/- expr`:
+    //    when `grad` is NaN, `x_l`/`x_r` hit `(1.0, 1.0)` (not `0.0`).
+    let (nl, nr) = split1_non_negative(0.4, f64::NAN, 1.0, 3.0, 2.0, 1.0);
+    let expected: f64 = (0.4 * 3.0) / 3.0;
+    assert_eq!(nl.to_bits(), expected.to_bits());
+    assert_eq!(nr.to_bits(), expected.to_bits());
+
+    // 2. `biggest_smallest` `log_zoning` uses `f_max_mesa(r_center, 1.0)`
+    //    (`adjust_mesh_split_merge.o:0x8306`): `r_center = NaN` collapses to 1.0.
+    let mut m =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m.controls.mix_wind.split_merge_amr_log_zoning = true;
+    m.controls.mix_wind.split_merge_amr_hybrid_zoning = false;
+    m.r_center = f64::NAN;
+    let has_undergone = vec![false; m.nz];
+    let (_, _, i_big, i_small) = biggest_smallest(&m, 1.0, &has_undergone)
+        .expect("log_zoning NaN r_center");
+    assert_ne!(i_big, 0);
+    assert_ne!(i_small, 0);
+
+    // 3. `biggest_smallest` `hybrid_zoning` uses `f_max_mesa(1.0, r_core_cm)`
+    //    (`adjust_mesh_split_merge.o:0x6c43`): `r_core_cm = r_center = NaN`
+    //    propagates `NaN` into `target_dlnr_envelope`, leaving `too_big = 0.0`.
+    m.r_center = f64::NAN;
+    m.controls.mix_wind.split_merge_amr_hybrid_zoning = true;
+    m.controls.mix_wind.split_merge_amr_log_zoning = false;
+    m.controls.mix_wind.split_merge_amr_nz_r_core = 100;
+    m.controls.mix_wind.split_merge_amr_r_core_cm = 0.0;
+    m.controls.mix_wind.split_merge_amr_nz_r_core_fraction = 0.0;
+    let (too_big, too_small, _, _) = biggest_smallest(&m, 1.0, &has_undergone)
+        .expect("hybrid NaN r_core_cm");
+    assert_eq!(too_big.to_bits(), 0.0_f64.to_bits());
+    assert!(too_small >= 0.0);
+
+    // 4. `do_merge` negative velocity sign (`u < 0`) preserved through
+    //    `(ke / (0.5 * dm)).sqrt()` without `.max(0.0)`.
+    let mut m_merge =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_merge.controls.u_flag = true;
+    m_merge.controls.v_flag = false;
+    m_merge.controls.rsp2_flag = false;
+    m_merge.u[0] = -1.2e4;
+    m_merge.u[1] = 0.8e4;
+    let expected_u0 = -{
+        let (_, ke0, _, _, _) = get_cell_energies(&m_merge, 0).expect("ke0");
+        let (_, ke1, _, _, _) = get_cell_energies(&m_merge, 1).expect("ke1");
+        let dm = m_merge.dm[0] + m_merge.dm[1];
+        ((ke0 + ke1) / (0.5 * dm)).sqrt()
+    };
+    let nz0 = m_merge.nz;
+    let mut has_undergone = vec![false; nz0];
+    do_merge(&mut m_merge, 1, &mut has_undergone).expect("do_merge neg u");
+    assert_eq!(m_merge.u[0].to_bits(), expected_u0.to_bits());
+}

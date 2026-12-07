@@ -32,6 +32,7 @@ use spyres_star::hydro::rotation::{
     DEFAULT_W_DIV_WCRIT_MAX2, LOG_TERM_POWER,
 };
 use spyres_star::inlist::runner::{DefaultStarExtras, StarExtras};
+use spyres_star::io::report::eval_surf_avg_rotation_info;
 use spyres_star::mix::mix_info::set_mixing_info;
 use spyres_star::rotation::omega_mix::{
     do_solve_omega_mix_with_extras, solve_omega_mix, OmegaMixOutcome,
@@ -40,10 +41,14 @@ use spyres_star::rotation::rotation::{
     augment_d_mix_with_rotation, conserve_shell_j_rot_and_distortion,
     sync_post_henyey_rotation,
 };
+use spyres_star::rotation::unwired::{
+    compute_j_fluxes_and_extra_jdot, I_JROT_00, I_JROT_P1,
+};
 use spyres_star::state::aux_hooks::{
     BinaryOtherTorqueHandle, BinaryOtherTorqueHook, TidalDeformationHandle,
     TidalDeformationHook, TidalShellDeformation,
 };
+use spyres_star::state::star_ad::{I_LND_00, I_LNR_00, I_LNR_P1};
 use spyres_star::{load_zams_model, set_hydro_vars, StarModel};
 
 struct ConstTidalHook {
@@ -584,4 +589,121 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
         do_solve_omega_mix_with_extras(&mut m, 1.0e10, &mut fail_extras)
             .expect("implicit hook error yields Retry");
     assert!(matches!(retry_out, OmegaMixOutcome::Retry(_)));
+}
+
+#[test]
+fn test_eval_surf_avg_rotation_info_upstream_unguarded_division() {
+    // `#555` Departure 1: `set_surf_avg_rotation_info` (`hydro_rotation.f90:588-739`)
+    // divides by `dmsum` and takes `sqrt(gamma_factor * G * M / rmid^3)` without
+    // clamping negative arguments or zero optical depth sums.
+    let mut m_thin = load_1m_zams_rotating(2.0e-5);
+    m_thin.controls.output.surf_avg_tau_min = 1.0e20;
+    m_thin.controls.output.surf_avg_tau = 1.0e21;
+    let info_thin = eval_surf_avg_rotation_info(&m_thin);
+    assert!(info_thin.lrad_div_ledd.is_nan());
+    assert!(info_thin.omega_crit.is_nan());
+
+    let mut m_super = load_1m_zams_rotating(2.0e-5);
+    m_super.cgrav[0] = -1.0;
+    m_super.cgrav[1] = -1.0;
+    m_super.controls.tau_factor = 0.0;
+    m_super.controls.output.surf_avg_tau_min = 0.0;
+    m_super.controls.output.surf_avg_tau = 1.0e-8;
+    let info_neg = eval_surf_avg_rotation_info(&m_super);
+    assert!(info_neg.omega_crit.is_nan());
+}
+
+#[test]
+fn test_compute_j_fluxes_and_extra_jdot_ad_partials_and_torque_errors() {
+    struct ExplicitTorqueHook;
+    impl BinaryOtherTorqueHook for ExplicitTorqueHook {
+        fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+            model.aux.extra_jdot.fill(1.25e8);
+            Ok(())
+        }
+    }
+    struct FailingExplicitExtras;
+    impl StarExtras for FailingExplicitExtras {
+        fn apply_other_torque(
+            &mut self,
+            _m: &mut StarModel,
+        ) -> Result<(), StarError> {
+            Err(StarError::InvalidInput(String::from("bad torque hook")))
+        }
+    }
+
+    let mut m = StarModel::new(
+        3,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m.controls.mix_wind.am_d_mix_factor = 1.0;
+    m.r = vec![3.0e10, 2.0e10, 1.0e10];
+    m.rho = vec![1.0e-3, 1.0e-2, 1.0e-1];
+    m.dm = vec![1.0e30, 1.0e30, 1.0e30];
+    m.aux.i_rot = vec![6.0e20, 3.0e20, 1.0e20];
+    m.aux.d_i_rot_dlnr = vec![1.2e21, 6.0e20, 2.0e20];
+    m.j_rot = vec![6.0e15, 4.0e15, 3.0e15];
+    m.aux.am_nu_omega = vec![1.0e12, 2.0e12, 1.0e12];
+    m.aux.binary_other_torque =
+        Some(BinaryOtherTorqueHandle::new(ExplicitTorqueHook));
+
+    let mut ok_extras = DefaultStarExtras;
+    let jf = compute_j_fluxes_and_extra_jdot(&mut m, &mut ok_extras)
+        .expect("compute_j_fluxes_and_extra_jdot");
+    assert_eq!(m.aux.extra_jdot, vec![1.25e8; 3]);
+    assert_eq!(jf[2].val, 0.0);
+
+    // Central-difference verification for all 5 AD partials on face `k = 0`.
+    let eps = 1.0e-7_f64;
+    let eval_face0 = |mut clone: StarModel| {
+        let mut ex = DefaultStarExtras;
+        compute_j_fluxes_and_extra_jdot(&mut clone, &mut ex).unwrap()[0].val
+    };
+
+    let mut mp = m.clone();
+    let mut mm = m.clone();
+    mp.j_rot[0] += eps * m.j_rot[0];
+    mm.j_rot[0] -= eps * m.j_rot[0];
+    let fd_j00 = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps * m.j_rot[0]);
+    assert!((jf[0].d1[I_JROT_00] - fd_j00).abs() <= 1.0e-8 * fd_j00.abs());
+
+    let mut mp = m.clone();
+    let mut mm = m.clone();
+    mp.j_rot[1] += eps * m.j_rot[1];
+    mm.j_rot[1] -= eps * m.j_rot[1];
+    let fd_jp1 = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps * m.j_rot[1]);
+    assert!((jf[0].d1[I_JROT_P1] - fd_jp1).abs() <= 1.0e-8 * fd_jp1.abs());
+
+    let mut mp = m.clone();
+    let mut mm = m.clone();
+    mp.rho[0] *= spyres_math::exp(eps);
+    mm.rho[0] *= spyres_math::exp(-eps);
+    let fd_lnd = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps);
+    assert!((jf[0].d1[I_LND_00] - fd_lnd).abs() <= 1.0e-7 * fd_lnd.abs());
+
+    let mut mp = m.clone();
+    let mut mm = m.clone();
+    mp.r[0] *= spyres_math::exp(eps);
+    mp.aux.i_rot[0] += m.aux.d_i_rot_dlnr[0] * eps;
+    mm.r[0] *= spyres_math::exp(-eps);
+    mm.aux.i_rot[0] -= m.aux.d_i_rot_dlnr[0] * eps;
+    let fd_lnr00 = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps);
+    assert!((jf[0].d1[I_LNR_00] - fd_lnr00).abs() <= 1.0e-6 * fd_lnr00.abs());
+
+    let mut mp = m.clone();
+    let mut mm = m.clone();
+    mp.r[1] *= spyres_math::exp(eps);
+    mp.aux.i_rot[1] += m.aux.d_i_rot_dlnr[1] * eps;
+    mm.r[1] *= spyres_math::exp(-eps);
+    mm.aux.i_rot[1] -= m.aux.d_i_rot_dlnr[1] * eps;
+    let fd_lnrp1 = (eval_face0(mp) - eval_face0(mm)) / (2.0 * eps);
+    assert!((jf[0].d1[I_LNR_P1] - fd_lnrp1).abs() <= 1.0e-6 * fd_lnrp1.abs());
+
+    m.controls.use_other_torque = true;
+    let mut bad_extras = FailingExplicitExtras;
+    let err = compute_j_fluxes_and_extra_jdot(&mut m, &mut bad_extras)
+        .expect_err("failing other_torque must error");
+    assert!(matches!(err, StarError::InvalidInput(_)));
 }

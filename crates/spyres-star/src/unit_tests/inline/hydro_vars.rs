@@ -867,3 +867,149 @@ fn solver_rsp_locked_and_set_final_vars_preserve_adjust_mlt_gradt_fraction() {
         sentinel.to_bits()
     );
 }
+
+#[test]
+fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
+    let mut m = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            calculate_brunt_b: true,
+            use_ledoux_criterion: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 1 Msun ZAMS");
+    let nz = m.nz;
+    let k = nz / 2;
+
+    // 1. `unpack_xh` syncs scalar state from `xh`.
+    let base = k * m.layout.nvar_hydro;
+    let delta_lnd = 1.0e-5;
+    m.xh[base + m.layout.i_lnd] += delta_lnd;
+    let want_lnd = m.xh[base + m.layout.i_lnd];
+    super::unpack_xh(&mut m).expect("unpack_xh");
+    assert_eq!(m.lnd[k].to_bits(), want_lnd.to_bits());
+    assert_eq!(m.rho[k].to_bits(), spyres_math::exp(want_lnd).to_bits());
+
+    // 2. `set_vars_if_needed` no-ops when `!need_to_setvars`, runs when set.
+    m.aux.need_to_setvars = false;
+    let sentinel_r_start = m.aux.r_start[k];
+    m.xh[base + m.layout.i_lnr] += 1.0e-5;
+    super::set_vars_if_needed(&mut m).expect("set_vars_if_needed skip");
+    assert_eq!(m.aux.r_start[k].to_bits(), sentinel_r_start.to_bits());
+
+    m.aux.need_to_setvars = true;
+    super::set_vars_if_needed(&mut m).expect("set_vars_if_needed active");
+    assert_eq!(
+        m.aux.r_start[k].to_bits(),
+        spyres_math::exp(m.ln_r[k]).to_bits()
+    );
+
+    // 3. `compute_smoothed_brunt_b` and `try_set_grads` unknown `chem_id` error.
+    m.aux.mixing.unsmoothed_brunt_b[k] = 0.04;
+    crate::mix::mixing_state::compute_smoothed_brunt_b(&mut m);
+    assert!(m.aux.smoothed_brunt_b[k].is_finite());
+
+    m.aux.need_to_setvars = false;
+    super::set_final_vars(&mut m).expect("set_final_vars skip");
+    super::update_vars(&mut m).expect("update_vars");
+    super::set_some_vars(
+        &mut m, true, true, true, true, true, true, true, true,
+    )
+    .expect("set_some_vars all skips");
+
+    let mut bad_chem = m.clone();
+    bad_chem.chem_id[0] = 999_999;
+    let err_chem = crate::mix::mixing_state::try_set_grads(&mut bad_chem)
+        .expect_err("unknown chem_id in try_set_grads must fail");
+    assert!(matches!(err_chem, StarError::MicrophysicsError(_)));
+
+    // 4. `set_teff` succeeds and `get_surf_pt` flags bad `tau_surf`.
+    crate::hydro::brunt_surf::set_teff(&mut m).expect("set_teff");
+    assert!(m.surf_pt.ln_t.is_finite() && m.surf_pt.ln_p.is_finite());
+
+    let teff = m.teff;
+    m.tau_base = f64::NAN;
+    m.controls.stop_for_bad_nums = true;
+    let err_tau = crate::hydro::brunt_surf::get_surf_pt(&mut m, teff)
+        .expect_err("NaN tau_surf with stop_for_bad_nums must abort");
+    assert!(matches!(err_tau, StarError::InvalidInput(_)));
+
+    // 5. `#1349`: `do1_mlt_2` and `face_dv_and_energy` read stored `r` and
+    //    `rho_start` rather than recomputing `exp(ln_r)` / `exp(lnd_start)`.
+    let mut m_r = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    super::set_hydro_vars(&mut m_r, false, false).expect("set_hydro_vars");
+    let kf = m_r.nz / 2;
+    let _ = super::do1_mlt_2(&mut m_r, kf, None, None).expect("mlt base");
+    let scale_h_base = m_r.scale_height[kf];
+    assert!(scale_h_base > 0.0);
+    m_r.r[kf] *= 1.01;
+    let _ = super::do1_mlt_2(&mut m_r, kf, None, None).expect("mlt stored r");
+    assert_ne!(m_r.scale_height[kf].to_bits(), scale_h_base.to_bits());
+
+    let rho_0 = m_r.rho[kf];
+    let rho_f = crate::state::star_ad::StarAdOrder1::from_dlnd_dlnt_00(
+        rho_0, rho_0, 0.0,
+    );
+    m_r.aux.rho_start[kf] = 0.9 * rho_0;
+    let (dv_a, _) = super::face_dv_and_energy(&m_r, kf, 1.0, 0.0, rho_f);
+    assert!((dv_a.val - (1.0 / rho_0 - 1.0 / (0.9 * rho_0))).abs() < 1.0e-12);
+}
+
+#[test]
+fn test_m4_b3_vars_tdc_eq_scale_and_scale_height_nan_parity() {
+    // 1. `wrap_peos_m1(model, 0)` returns zero instead of underflowing
+    //    (`star/private/auto_diff_support.f90:550-560`).
+    let mut m = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    super::set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    assert_eq!(crate::hydro::momentum::wrap_peos_m1(&m, 0).val, 0.0);
+
+    // 2. `Get_results` calls `compute_tdc_Eq_div_w_face` and writes `eq_ad`/
+    //    `eq_rsp` before bailing out on `bad_params`
+    //    (`star/private/turb_support.f90:236-243,292-295`).
+    let mut m_eq = m.clone();
+    m_eq.controls.v_flag = true;
+    m_eq.controls.mlt_option = MltOption::Tdc;
+    m_eq.controls.tdc_alpha_m = 0.5;
+    m_eq.dt = 1.0e4;
+    m_eq.aux.have_mlt_vc = true;
+    let nz = m_eq.nz;
+    m_eq.v = vec![1.0e3; nz];
+    m_eq.v_start = vec![1.0e3; nz];
+    m_eq.aux.mlt_vc_old = vec![1.0e4; nz];
+    m_eq.mlt_vc = vec![1.0e4; nz];
+    m_eq.mlt_vc_ad = vec![StarAdOrder1::constant(1.0e4); nz];
+    m_eq.opacity[1] = 0.0; // triggers `bad_params`
+    m_eq.aux.rsp.eq_rsp = vec![123.0; nz];
+    let _ = super::do1_mlt_2(&mut m_eq, 1, None, None).expect("do1_mlt_2");
+    assert_ne!(m_eq.aux.rsp.eq_rsp[1], 123.0);
+
+    // 3. `set_scale_height` (`star_utils.o:c9b4`) preserves finite `hp` when
+    //    `alt_hp` is `NaN` (`minsd %xmm4, %xmm0`, `dst = alt_hp`, `src = hp`).
+    let mut m_hp = m;
+    m_hp.cgrav[0] = -1.0; // enters `cgrav <= 0` arm -> alt_hp = r[0]
+    m_hp.r[0] = f64::NAN;
+    m_hp.peos[0] = 1.0e15;
+    m_hp.rho[0] = 1.0;
+    m_hp.grav[0] = 1.0e4;
+    super::set_scale_height(&mut m_hp);
+    assert_eq!(m_hp.scale_height[0], 1.0e11);
+}

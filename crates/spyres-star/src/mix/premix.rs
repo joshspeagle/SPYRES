@@ -2,7 +2,7 @@
 //! Thin public entry points delegating convective premixing (`conv_premix.rs`)
 //! and predictive mixing (`predictive_mix.rs`) to verbatim MESA `26.4.1`
 //! implementations, plus white-dwarf crystallization phase separation
-//! (`phase_separation.f90`).
+//! (`star/private/phase_separation.f90`).
 
 use crate::controls::StarError;
 use crate::state::model::StarModel;

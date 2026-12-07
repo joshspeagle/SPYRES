@@ -4,6 +4,7 @@
 //! ([`crate::rotation::mix_info`]) into `D_mix` and the angular-momentum
 //! viscosities.
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::MixingType;
 
 use crate::controls::StarError;
@@ -35,9 +36,11 @@ pub(crate) fn eval_d_mix_non_rotation_vec(model: &StarModel) -> Vec<f64> {
             Some(MixingType::NoMixing | MixingType::RotationMixing) | None => {
                 0.0
             }
-            Some(_) => (model.d_mix.get(k).copied().unwrap_or(0.0)
-                - d_rot.get(k).copied().unwrap_or(0.0))
-            .max(0.0),
+            Some(_) => f_max_mesa(
+                model.d_mix.get(k).copied().unwrap_or(0.0)
+                    - d_rot.get(k).copied().unwrap_or(0.0),
+                0.0,
+            ),
         })
         .collect()
 }
@@ -178,7 +181,7 @@ pub fn update_rotation_mixing_info(
         };
         if set_min_am_nu_non_rot {
             model.aux.am_nu_non_rot[k] =
-                mw.min_am_nu_non_rot.max(model.aux.am_nu_non_rot[k]);
+                f_max_mesa(model.aux.am_nu_non_rot[k], mw.min_am_nu_non_rot);
         }
         if model.controls.am_nu_rot_flag {
             // Already set by `set_am_nu_rot` above.

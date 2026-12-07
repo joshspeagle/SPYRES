@@ -2,6 +2,7 @@
 //! Upstream MESA `26.4.1` mesh spacing function evaluation
 //! (`star/private/mesh_functions.f90:1-327`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, LN10, M_SUN, R_SUN, SECYER};
 
@@ -73,7 +74,7 @@ impl MeshFunctionData {
 /// in `star/private/mesh_functions.f90:37-51`).
 #[must_use]
 pub fn get_net_iso_0based(model: &StarModel, species: &str) -> Option<usize> {
-    let trimmed = species.trim();
+    let trimmed = species.trim_end_matches(' ');
     if trimmed.is_empty() {
         return None;
     }
@@ -362,7 +363,10 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
         push_builtin("convective_bdy", false, false);
     }
     for k in 0..NUM_XA_FUNCTION {
-        let sp = mw.xa_function_species.get(k).map_or("", |s| s.trim());
+        let sp = mw
+            .xa_function_species
+            .get(k)
+            .map_or("", |s| s.trim_end_matches(' '));
         let wt = mw.xa_function_weight.get(k).copied().unwrap_or(0.0);
         if do_mass_function(model, sp, wt) {
             push_builtin(sp, true, false);
@@ -376,7 +380,6 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
         )));
     }
 
-    let r_surf = model.r.first().copied().unwrap_or(1.0);
     for idx in i_other..nfcns {
         let i_1based = idx + 1;
         let col = &mut vals[idx * nz..(idx + 1) * nz];
@@ -389,7 +392,7 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
                         model.ln_e[k]
                     };
                     col[k] = mw.e_function_weight
-                        * mw.e_function_param.max(lne / LN10);
+                        * f_max_mesa(lne / LN10, mw.e_function_param);
                 }
             }
             "P_function" => {
@@ -418,16 +421,26 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
                 }
             }
             "R_function2" => {
-                for k in 0..nz {
-                    col[k] = mw.r_function2_weight
-                        * mw.r_function2_param1.min(
-                            mw.r_function2_param2.max(model.r[k] / r_surf),
-                        );
+                if nz > 0 {
+                    let r_surf = model.r[0];
+                    for k in 0..nz {
+                        col[k] = mw.r_function2_weight
+                            * f_min_mesa(
+                                f_max_mesa(
+                                    model.r[k] / r_surf,
+                                    mw.r_function2_param2,
+                                ),
+                                mw.r_function2_param1,
+                            );
+                    }
                 }
             }
             "R_function3" => {
-                for k in 0..nz {
-                    col[k] = (mw.r_function3_weight * model.r[k]) / r_surf;
+                if nz > 0 {
+                    let r_surf = model.r[0];
+                    for k in 0..nz {
+                        col[k] = (mw.r_function3_weight * model.r[k]) / r_surf;
+                    }
                 }
             }
             "M_function" => {
@@ -468,13 +481,10 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
             "omega_function" => {
                 for k in 0..nz {
                     col[k] = mw.omega_function_weight
-                        * spyres_math::log10(
-                            // MESA 26.4.1 object __mesh_functions_MOD_set_mesh_function_data+0x2370: operand order per `maxsd`/`minsd` (#1301).
-                            spyres_math::f_max_mesa(
-                                model.omega[k].abs(),
-                                1.0e-99,
-                            ),
-                        );
+                        * spyres_math::log10(f_max_mesa(
+                            model.omega[k].abs(),
+                            1.0e-99,
+                        ));
                 }
             }
             "convective_bdy" => {
@@ -485,7 +495,7 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
                     let sp = mw
                         .xa_function_species
                         .get(slot)
-                        .map_or("", |s| s.trim());
+                        .map_or("", |s| s.trim_end_matches(' '));
                     if sp.is_empty() || sp != other_name {
                         continue;
                     }

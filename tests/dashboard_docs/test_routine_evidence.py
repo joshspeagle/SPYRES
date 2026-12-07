@@ -537,6 +537,41 @@ def test_na_file_is_read_with_its_schema(tmp_path: pathlib.Path) -> None:
     )
     (got,) = routine_na.load_na(path)
     assert (got.key(), got.first, got.last) == ("p::r", 3, 9)
+
+    path.write_text(
+        '[[na]]\nupstream_path = "b.f"\nroutine = ""\nparent = ""\n'
+        'first = 10\nlast = 20\ncategory = "offline_builder"\n'
+        'reason = "unnamed blockdata"\n',
+        encoding="utf-8",
+    )
+    (unnamed,) = routine_na.load_na(path)
+    assert (unnamed.routine, unnamed.key(), unnamed.first, unnamed.last) == (
+        "",
+        "",
+        10,
+        20,
+    )
+    routines = [["r1", "subroutine", "", 1, 9], ["", "blockdata", "", 10, 20]]
+    assert routine_na.na_row_ids([unnamed], "b.f", routines) == {
+        id(routines[1])
+    }
+
+    path.write_text(
+        '[[na]]\nupstream_path = "b.f"\nroutine = ""\n'
+        'category = "offline_builder"\nreason = "missing span"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"first.*last"):
+        routine_na.load_na(path)
+
+    path.write_text(
+        '[[na]]\nupstream_path = "a.f90"\ncategory = "stub"\n'
+        'reason = "missing routine"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="routine"):
+        routine_na.load_na(path)
+
     path.write_text('[[na]]\nroutine = "r"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="upstream_path"):
         routine_na.load_na(path)

@@ -18,7 +18,7 @@ pub use crate::hydro::energy::do1_energy_eqn;
 use crate::hydro::eps_grav::eval_eps_grav;
 pub use crate::hydro::momentum::{
     do1_momentum_eqn, do1_radius_eqn, eval_surf_momentum_bc_pressure_ad,
-    has_surf_momentum_bc, try_do1_momentum_eqn,
+    has_surf_momentum_bc, try_do1_momentum_eqn, try_do_surf_momentum_eqn,
 };
 pub use crate::hydro::temperature::{
     do1_temperature_eqn, try_do1_temperature_eqn,
@@ -285,9 +285,7 @@ pub fn compute_x_scale_into(
                 .xh_start
                 .get(k * layout.nvar_hydro + iwc)
                 .copied()
-                .unwrap_or_else(|| {
-                    model.aux.w_div_wc.get(k).copied().unwrap_or(0.0)
-                })
+                .unwrap_or_else(|| model.aux.w_div_wc[k])
                 .abs();
             x_scale[base + iwc] = f_max_mesa(w_s, 1.0);
         }
@@ -523,22 +521,25 @@ fn set_momentum_bc(
     model: &mut StarModel,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
+    let p_surf = eval_surf_momentum_bc_pressure_ad(model);
     if model.controls.u_flag {
-        let p_surf = eval_surf_momentum_bc_pressure_ad(model);
         crate::hydro::riemann_ad::try_do1_riemann_momentum_eqn(
             model,
             0,
             Some(p_surf),
             sys,
-        )
-    } else {
-        try_do1_momentum_eqn(model, 0, sys)?;
-        if model.aux.dvdt_drag.len() < model.nz {
-            model.aux.dvdt_drag.resize(model.nz, 0.0);
+        )?;
+        // `do_surf_Riemann_dudt_eqn` calls `do1_dudt_eqn` -> `setup_diffusion_source`,
+        // which writes `s% dudt_RTI(1) = diffusion_source_ad%val/dm` unconditionally
+        // (`star/private/hydro_eqns.f90:1076-1077`,
+        // `star/private/hydro_riemann.f90:57, 125, 283`).
+        if model.aux.dudt_rti.len() < model.nz {
+            model.aux.dudt_rti.resize(model.nz, 0.0);
         }
-        model.aux.dvdt_drag[0] =
-            crate::hydro::momentum::dvdt_drag_value(model, 0);
+        model.aux.dudt_rti[0] = crate::hydro::riemann_eqns::rti_dudt(model, 0);
         Ok(())
+    } else {
+        try_do_surf_momentum_eqn(model, p_surf, sys)
     }
 }
 
@@ -923,13 +924,14 @@ pub(crate) fn check_start_of_step_arrays(
     let rti = layout.i_alpha_rti.is_some();
     let aux = &model.aux;
     let nvh = layout.nvar_hydro.max(1);
-    let checks: [(&str, usize, bool); 23] = [
+    let checks: [(&str, usize, bool); 28] = [
         ("lnd_start", model.lnd_start.len(), true),
         ("ln_t_start", model.ln_t_start.len(), true),
         ("ln_r_start", model.ln_r_start.len(), true),
         ("lum_start", model.lum_start.len(), true),
         ("peos_start", model.peos_start.len(), true),
         ("energy_start", model.energy_start.len(), true),
+        ("non_nuc_neu_start", model.non_nuc_neu_start.len(), true),
         ("mlt_vc_old", model.aux.mlt_vc_old.len(), true),
         (
             "v_start",
@@ -949,9 +951,29 @@ pub(crate) fn check_start_of_step_arrays(
         ("ptrb_start", rsp.ptrb_start.len(), c.rsp2_flag),
         ("csound_start_rsp", rsp.csound_start_rsp.len(), c.rsp2_flag),
         ("lt_start", rsp.lt_start.len(), c.rsp2_flag),
-        // `do1_dalpha_RTI_dt_eqn` (`hydro_alpha_rti_eqns.f90:66-154`).
-        ("rho_start", aux.rho_start.len(), rti),
-        ("r_start", aux.r_start.len(), rti),
+        ("eq_ad", aux.eq_ad.len(), c.rsp2_flag),
+        ("uq_ad", aux.uq_ad.len(), c.rsp2_flag && c.v_flag),
+        ("w_div_wc", aux.w_div_wc.len(), layout.i_w_div_wc.is_some()),
+        (
+            "mass_correction",
+            aux.mass_correction.len(),
+            c.use_mass_corrections,
+        ),
+        // `do1_dalpha_RTI_dt_eqn` (`star/private/hydro_alpha_rti_eqns.f90:66-154`) and
+        // stored start-of-step density/radius (`#1349`).
+        (
+            "rho_start",
+            aux.rho_start.len(),
+            rti || (c.using_velocity_time_centering
+                && c.include_p_in_velocity_time_centering
+                && c.mlt_pturb_factor > 0.0),
+        ),
+        (
+            "r_start",
+            aux.r_start.len(),
+            rti || c.using_velocity_time_centering
+                || layout.i_dlnr_dt.is_some(),
+        ),
         ("csound_start", aux.csound_start.len(), rti),
         ("alpha_rti_start", aux.alpha_rti_start.len(), rti),
         ("dxh_alpha_rti", aux.dxh_alpha_rti.len(), rti),
@@ -1016,6 +1038,8 @@ pub fn assemble_henyey_system(
     model.aux.ergs_error.resize(nz, 0.0);
     model.aux.dvdt_drag.resize(nz, 0.0);
     model.aux.fdotv_drag_energy.resize(nz, 0.0);
+    model.aux.dedt_rti.resize(nz, 0.0);
+    model.aux.dudt_rti.resize(nz, 0.0);
     // `if (s% drag_coefficient > 0) s% dvdt_drag(1) = 0`: the surface face's
     // momentum row is the boundary condition (`hydro_eqns.f90:750-755`).
     if model.controls.drag_coefficient > 0.0 && nz > 0 {
@@ -1034,8 +1058,6 @@ pub fn assemble_henyey_system(
                 )?;
             } else {
                 try_do1_momentum_eqn(model, k, sys)?;
-                model.aux.dvdt_drag[k] =
-                    crate::hydro::momentum::dvdt_drag_value(model, k);
             }
         }
         if !model.controls.rsp2_flag {
@@ -1052,16 +1074,16 @@ pub fn assemble_henyey_system(
             crate::hydro::energy::fdotv_drag_energy_value(model, k);
         tot_e_equ_err += ergs_k;
         // `s% dedt_RTI(k) = diffusion_eps_ad%val` in `setup_RTI_diffusion`
-        // and `s% dudt_RTI(k) = diffusion_source_ad%val/dm` in
-        // `do1_dudt_eqn` (`star/private/hydro_energy.f90:351`,
-        // `hydro_riemann.f90:283`), profile diagnostics of the evaluation.
-        if model.controls.rti_flag {
-            model.aux.dedt_rti[k] =
-                crate::hydro::energy::setup_rti_diffusion(model, k).val;
-            if model.controls.u_flag {
-                model.aux.dudt_rti[k] =
-                    crate::hydro::riemann_eqns::rti_dudt(model, k);
-            }
+        // (`star/private/hydro_energy.f90:351`) and
+        // `s% dudt_RTI(k) = diffusion_source_ad%val/dm` in `do1_dudt_eqn`
+        // (`star/private/hydro_eqns.f90:176-178`,
+        // `star/private/hydro_riemann.f90:283`) execute unconditionally wrt
+        // `RTI_flag`, zeroing the arrays when RTI diffusion is inactive.
+        model.aux.dedt_rti[k] =
+            crate::hydro::energy::setup_rti_diffusion(model, k).val;
+        if k > 0 && model.controls.u_flag {
+            model.aux.dudt_rti[k] =
+                crate::hydro::riemann_eqns::rti_dudt(model, k);
         }
         if model.layout.i_dlnr_dt.is_some() {
             do1_radius_eqn(model, k, sys)?;

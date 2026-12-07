@@ -273,9 +273,9 @@ fn test_tdc_uq_face_value_and_momentum_term() {
         uq.val
     );
 
-    let with_uq = crate::hydro::momentum::expected_non_hse_term(&model, k);
+    let with_uq = crate::hydro::momentum::expected_non_hse_term(&mut model, k);
     model.controls.tdc_alpha_m = 0.0;
-    let without = crate::hydro::momentum::expected_non_hse_term(&model, k);
+    let without = crate::hydro::momentum::expected_non_hse_term(&mut model, k);
     assert_eq!(with_uq.val, (without + uq).val);
 
     // Forced-nonturbulent outer cells give zero.
@@ -322,11 +322,12 @@ fn test_set_viscosity_vars_tdc_errors_on_short_r_start_when_time_centred() {
     let mut model = tdc_viscosity_test_model();
     model.controls.using_velocity_time_centering = true;
     model.ln_r_start.clone_from(&model.ln_r);
+    model.aux.r_start.clone_from(&model.r);
     crate::hydro::tdc_hydro::set_viscosity_vars_tdc(&mut model)
         .expect("tdc vars");
-    model.ln_r_start.truncate(model.nz - 1);
+    model.aux.r_start.truncate(model.nz - 1);
     let err = crate::hydro::tdc_hydro::set_viscosity_vars_tdc(&mut model)
-        .expect_err("short ln_r_start");
+        .expect_err("short r_start");
     assert!(err.to_string().contains("r_start"), "{err}");
 }
 
@@ -452,7 +453,9 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     model.aux.mlt_vc_old[k] = 2.0e5;
     for j in 0..model.nz {
         model.ln_r_start[j] = model.ln_r[j] - 1.0e-4;
+        model.aux.r_start[j] = spyres_math::exp(model.ln_r_start[j]);
         model.lnd_start[j] = model.lnd[j] + 2.0e-3;
+        model.aux.rho_start[j] = spyres_math::exp(model.lnd_start[j]);
     }
     let eval = |model: &StarModel| {
         crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(model, k, true, true).0

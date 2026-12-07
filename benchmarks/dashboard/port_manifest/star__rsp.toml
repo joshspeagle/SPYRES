@@ -6,16 +6,22 @@ upstream_path = "star/other/other_rsp_build_model.f90"
 module = "star"
 upstream_lines = 51
 upstream_sha256 = "67d0371455b49342c5a56e01a1fc407a1cac9038231f5641fd0c477f3da5a5de"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
+notes = "Unwired PR-a port of null_other_rsp_build_model returning ierr = -1 error."
+[files.routine_map]
+"null_other_rsp_build_model" = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_build_model"
 
 [[files]]
 upstream_path = "star/other/other_rsp_linear_analysis.f90"
 module = "star"
 upstream_lines = 44
 upstream_sha256 = "9ab57224d084dd842329369d072e6793e1ecb3a29810a9189ea515623ea167ec"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/rsp/unwired.rs"]
+notes = "Unwired PR-a port of null_other_rsp_linear_analysis returning ierr = -1 error."
+[files.routine_map]
+"null_other_rsp_linear_analysis" = "crates/spyres-star/src/rsp/unwired.rs::null_other_rsp_linear_analysis"
 
 [[files]]
 upstream_path = "star/private/hydro_rsp2.f90"
@@ -25,7 +31,7 @@ upstream_sha256 = "8deb696db0ba4f7e960d70752dc4c9bfe259afb3db6d3a6add8067b6f4f24
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/rsp/rsp2.rs", "crates/spyres-star/src/rsp/rsp2_ad.rs", "crates/spyres-star/src/rsp/rsp2_eqns.rs"]
 routine_map_partial = ["Hp_cell_for_Chi", "Hp_face_for_rsp2_eqn", "Hp_face_for_rsp2_val", "RSP2_adjust_vars_before_call_solver", "compute_C", "compute_Chi_cell", "compute_D", "compute_Dr", "compute_Eq_cell", "compute_L_face", "compute_L_terms", "compute_Lc", "compute_Lc_terms", "compute_Lr", "compute_Lt", "compute_PII_face", "compute_Source", "compute_Uq_face", "compute_Y_face", "compute_d_v_div_r", "compute_d_v_div_r_opt_time_center", "do1_rsp2_Hp_eqn", "do1_rsp2_L_eqn", "do1_turbulent_energy_eqn", "do1_turbulent_energy_eqn::setup_Ptrb_dV_ad", "do1_turbulent_energy_eqn::setup_d_turbulent_energy", "do1_turbulent_energy_eqn::setup_dt_C_ad", "do1_turbulent_energy_eqn::setup_dt_Eq_ad", "do1_turbulent_energy_eqn::setup_dt_dLt_dm_ad", "flux_limiter_function", "get_RSP2_alfa_beta_face_weights", "set_RSP2_vars", "set_etrb_start_vars", "wrap_Hp_cell"]
-notes = "seeded from coverage-map.md (partial): quick. 12/34 names"
+notes = "Audited against star/private/hydro_rsp2.f90 (MESA 26.4.1): removed invented denominator/positivity clamps in rsp2, rsp2_ad, and rsp2_eqns; aligned eval_rsp2_hp_face_* dlnp!=0 removal, compute_d_v_div_r r_p1==0->1, wrap_opt_time_center_v_p1 center zeroing, L_eqn maxval_mesa_f64 scaling, Hp_eqn StarAdOrder1::max/f_max_mesa denominator, non-turbulent w_00/csound(k), set_energy_eqn_scal usage, and RSP2_adjust_vars_before_call_solver ibotom truncation; keeps 34 routines partial due to et_rsp=w^2 storage, mesh/mesh.rs::save_start_values ownership (set_etrb_start_vars), NaN propagation vs Result error returns, and omitted logging."
 [files.routine_map]
 "Hp_cell_for_Chi" = "crates/spyres-star/src/rsp/rsp2_ad.rs::wrap_hp_cell"
 "Hp_face_for_rsp2_eqn" = "crates/spyres-star/src/rsp/rsp2_ad.rs::eval_rsp2_hp_face_ad"
@@ -70,7 +76,7 @@ upstream_sha256 = "a393df84a2fba4a74b722bb42853a9fe580b6464345c3b2f057c28d43cf72
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/rsp2_remesh.rs"]
 routine_map_partial = ["remesh_for_RSP2", "remesh_for_RSP2::check_new_lnR", "remesh_for_RSP2::find_xm_anchor", "remesh_for_RSP2::get_PT_surf", "remesh_for_RSP2::interpolate1_cell_val", "remesh_for_RSP2::interpolate1_face_val", "remesh_for_RSP2::interpolate1_xa", "remesh_for_RSP2::rescale_xa", "remesh_for_RSP2::revise_lnT_for_QHSE", "remesh_for_RSP2::set_Hp_face", "remesh_for_RSP2::set_new_lnd", "remesh_for_RSP2::set_xm_new", "remesh_for_RSP2::set_xm_old", "remesh_for_RSP2::setvars"]
-notes = "seeded from coverage-map.md (partial): quick. 1/14 names"
+notes = "Audited against star/private/hydro_rsp2_support.f90 (MESA 26.4.1): removed invented lnt00-lntm1 clamp and xm_anchor>=xmstar check in find_xm_anchor, aligned r_center f_max_mesa(1.0, r_center) operand order, removed rescale_xa sum_xa>0 guard and w clamping, added check_new_lnR r<=r_next and set_new_lnd is_finite checks; keeps 14 routines partial because remesh_for_rsp2 wraps sub-steps monolithically, uses HELM eos_dt_get_t vs solve_eos_given_DP, writes log(P) vs upstream log10(P)/ln10, omits surface do_kap+get_PT_surf inside QHSE loop, and runs trailing set_hydro_vars."
 [files.routine_map]
 "remesh_for_RSP2" = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
 "remesh_for_RSP2::check_new_lnR" = "crates/spyres-star/src/rsp/rsp2_remesh.rs::remesh_for_rsp2"
@@ -94,27 +100,27 @@ upstream_lines = 185
 upstream_sha256 = "dae4945cfd8ea3cd3f8c196305ea87ea1d9d7fefa10bf2f4c34cfc13ab6b376d"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/exporters.rs", "crates/spyres-star/src/pulse/pulse.rs"]
-routine_map_partial = ["export_pulse_data", "get_pulse_data", "write_pulse_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["export_pulse_data", "get_pulse_data"]
+notes = "M5 PR-b1/PR-b9: full write_pulse_data dispatch (gsm->get_gyre_data, gr1d->write_saio_data #169/#723) and trailing-space-only format trim matching Fortran StrLowCase; export_pulse_data and get_pulse_data omit unported use_other_*_pulse_data hooks (#1622)."
 [files.routine_map]
-"export_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
-"get_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
-"write_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
+"export_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::export_pulse_data"
+"get_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::get_pulse_data"
+"write_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::write_pulse_data"
 
 [[files]]
 upstream_path = "star/private/pulse_cafein.f90"
 module = "star"
 upstream_lines = 722
 upstream_sha256 = "52b329e8c177ba885aa04d89668bc135bbd8a3aafbd49cf37cda69b4d58940e2"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/cafein.rs"]
-routine_map_partial = ["get_cafein_data", "get_cafein_data::log_deriv", "get_cafein_data::store_point_data_ctr", "get_cafein_data::store_point_data_env", "write_cafein_data"]
-notes = "seeded from coverage-map.md (partial): quick. 0/6 names; exporter present by format name"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/cafein.rs"]
+notes = "M5 PR-b1: wired T_tau build_atm and store_point_data_atm_cafein; extracted store_point_data_env and store_point_data_ctr cleanly."
 [files.routine_map]
 "get_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
 "get_cafein_data::log_deriv" = "crates/spyres-star/src/pulse/cafein.rs::log_deriv"
-"get_cafein_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
-"get_cafein_data::store_point_data_env" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
+"get_cafein_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_cafein"
+"get_cafein_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_ctr"
+"get_cafein_data::store_point_data_env" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_env"
 "write_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::write_cafein_data"
 
 [[files]]
@@ -122,10 +128,9 @@ upstream_path = "star/private/pulse_fgong.f90"
 module = "star"
 upstream_lines = 710
 upstream_sha256 = "79294505f8ff8759341a9f9a9cb0fa3decd9a843fd9f57bbe85b779f9c8992c1"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_fgong_data", "get_fgong_data::store_point_data_atm", "get_fgong_data::store_point_data_ctr", "get_fgong_data::store_point_data_env", "write_fgong_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/write.rs"]
+notes = "M5 PR-b1: shared build_atm_structure_parts and canonical pulse::utils routines (including capped double points via qsort_index)."
 [files.routine_map]
 "get_fgong_data" = "crates/spyres-star/src/pulse/fgong.rs::get_fgong_data"
 "get_fgong_data::store_point_data_atm" = "crates/spyres-star/src/pulse/fgong.rs::store_point_data_atm"
@@ -140,24 +145,23 @@ upstream_lines = 182
 upstream_sha256 = "c577dccaa6d7fc471380b7a385633d158651b88dfc3d9e39e2026b8f0257d2b3"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/gr1d.rs"]
-routine_map_partial = ["get_gr1d_data", "get_gr1d_data::store_point_data_env", "write_gr1d_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["get_gr1d_data::store_point_data_env"]
+notes = "M5 PR-b1/PR-b9: write_gr1d_data_strict enforces #169 format-100 error for nn > 0 (#525) and gr1d.rs cites full star/private/ paths; store_point_data_env substitutes 0.0 for unallocated v/ye slices and export_gr1d retains legacy compatibility (#522)."
 [files.routine_map]
 "get_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict"
-"get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict+export_gr1d"
-"write_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::export_gr1d_strict+export_gr1d"
+"get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::store_point_data_env"
+"write_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::write_gr1d_data_strict"
 
 [[files]]
 upstream_path = "star/private/pulse_gsm.f90"
 module = "star"
 upstream_lines = 130
 upstream_sha256 = "14e8e42085abd7c9d24963e59f7d13603986e178bde389fe61ac92c57b0f012c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gsm.rs"]
-routine_map_partial = ["write_gsm_data"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (1 mapped routines)."
+notes = "M5 PR-b1: implemented Safe Rust HDF5 v0 writer write_gsm_data / encode_gsm_hdf5 for schemas 110 and 120; try_export_gsm_data delegates directly to get_gyre_data."
 [files.routine_map]
-"write_gsm_data" = "crates/spyres-star/src/pulse/gsm.rs::try_export_gsm_data+export_gsm_data+export_gsm"
+"write_gsm_data" = "crates/spyres-star/src/pulse/gsm.rs::write_gsm_data+encode_gsm_hdf5"
 
 [[files]]
 upstream_path = "star/private/pulse_gyre.f90"
@@ -165,11 +169,12 @@ module = "star"
 upstream_lines = 476
 upstream_sha256 = "c0d93ce9bbed98a4ccc94a5d379d64f6ef640f5a61fbc9d1c42bb5dd00db73da"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_gyre_data", "get_gyre_data::store_point_data_ctr", "get_gyre_data::store_point_data_env", "write_gyre_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
+routine_map_partial = ["get_gyre_data"]
+notes = "M5 PR-b1/PR-b9: wired T_tau build_atm + store_point_data_atm_gyre, schema 120 eps_grav column, max_number_of_double_points > 0, and star/private/atm_support.f90 eos_proc parity in shared build_atm_structure_parts; get_gyre_data reads pre-populated eps_grav without running eval_eps_grav_and_partials in place (#1622)."
 [files.routine_map]
 "get_gyre_data" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data+star_get_pulse_data_gyre"
+"get_gyre_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_gyre"
 "get_gyre_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
 "get_gyre_data::store_point_data_env" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
 "write_gyre_data" = "crates/spyres-star/src/pulse/write.rs::write_gyre_data"
@@ -179,12 +184,12 @@ upstream_path = "star/private/pulse_osc.f90"
 module = "star"
 upstream_lines = 608
 upstream_sha256 = "3cd219c8468f58567795084a5a079a6915a37d7cdceb098433bb48ebfb34e184"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_osc_data", "get_osc_data::store_point_data_ctr", "get_osc_data::store_point_data_env", "write_osc_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/write.rs"]
+notes = "M5 PR-b1: wired T_tau build_atm + store_point_data_atm_osc and shared pulse::utils helpers."
 [files.routine_map]
 "get_osc_data" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
+"get_osc_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_osc"
 "get_osc_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
 "get_osc_data::store_point_data_env" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
 "write_osc_data" = "crates/spyres-star/src/pulse/write.rs::write_osc_data"
@@ -196,12 +201,12 @@ upstream_lines = 347
 upstream_sha256 = "7efa580aa7a6e64a56dde03be2c733c844404b755908a91548e4880474412b09"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/saio.rs"]
-routine_map_partial = ["get_saio_data", "get_saio_data::store_saio_data_atm", "get_saio_data::store_saio_data_env", "write_saio_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["get_saio_data::store_saio_data_env"]
+notes = "M5 PR-b1/PR-b9: store_saio_data_atm and build_atm wired into get_saio_data_strict (#524 preserved), and store_saio_data_env clamps X/Y via f_min_mesa/f_max_mesa; legacy store_saio_data_env compatibility fallback retains substitute kap (#522, #1622)."
 [files.routine_map]
-"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::export_saio+get_saio_data_strict"
-"get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::export_saio"
-"get_saio_data::store_saio_data_env" = "crates/spyres-star/src/pulse/saio.rs::export_saio"
+"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::get_saio_data_strict+export_saio"
+"get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_atm"
+"get_saio_data::store_saio_data_env" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_env"
 "write_saio_data" = "crates/spyres-star/src/pulse/saio.rs::write_saio_data"
 
 [[files]]
@@ -209,20 +214,19 @@ upstream_path = "star/private/pulse_utils.f90"
 module = "star"
 upstream_lines = 525
 upstream_sha256 = "1c17884c6f025cc5759fc21db3ad606d2a38d0eada63ea222cdd6f31596ca20f"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/utils.rs"]
-routine_map_partial = ["eval_center", "eval_center_X", "eval_center_d2", "eval_center_rho", "eval_face", "eval_face_A_ast", "eval_face_X", "eval_face_rho", "set_segment_indices"]
-notes = "seeded from coverage-map.md (ported): quick. 6/9 names"
+notes = "M5 PR-b1: moved all 9 canonical verbatim pulse_utils.f90 routines into pulse/utils.rs (including max_number_of_double_points > 0 via qsort_index, eval_face_X, eval_center_X) with legacy 0-based helpers preserved (#522)."
 [files.routine_map]
-"eval_center" = "crates/spyres-star/src/pulse/utils.rs::eval_center_parabolic"
-"eval_center_X" = "crates/spyres-star/src/pulse/utils.rs::zone_iso_fractions"
-"eval_center_d2" = "crates/spyres-star/src/pulse/utils.rs::eval_center_d2"
-"eval_center_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_center_rho"
-"eval_face" = "crates/spyres-star/src/pulse/utils.rs::eval_face"
-"eval_face_A_ast" = "crates/spyres-star/src/pulse/utils.rs::eval_face_a_ast"
-"eval_face_X" = "crates/spyres-star/src/pulse/utils.rs::zone_iso_fractions"
-"eval_face_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_face"
-"set_segment_indices" = "crates/spyres-star/src/pulse/utils.rs::set_segment_indices"
+"eval_center" = "crates/spyres-star/src/pulse/utils.rs::eval_center_strict"
+"eval_center_X" = "crates/spyres-star/src/pulse/utils.rs::eval_center_x"
+"eval_center_d2" = "crates/spyres-star/src/pulse/utils.rs::eval_center_d2_strict"
+"eval_center_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_center_rho_strict+eval_center_rho"
+"eval_face" = "crates/spyres-star/src/pulse/utils.rs::eval_face_opt+eval_face_strict"
+"eval_face_A_ast" = "crates/spyres-star/src/pulse/utils.rs::eval_face_a_ast_strict"
+"eval_face_X" = "crates/spyres-star/src/pulse/utils.rs::eval_face_x"
+"eval_face_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_face_rho_strict"
+"set_segment_indices" = "crates/spyres-star/src/pulse/utils.rs::set_segment_indices_strict"
 
 [[files]]
 upstream_path = "star/private/rsp.f90"
@@ -232,7 +236,7 @@ upstream_sha256 = "481a1207fc939f2cf293cb3e71aacaeebdb906a69fec793ef6790545622e5
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stats.rs"]
 routine_map_partial = ["begin_calculation", "build_rsp_model", "calculate_work_integrals", "check_cycle_completed", "do1_rsp_build", "do1_step", "do1_step::dt_for_radiative_diffusion", "finish_build_rsp_model", "gather_pulse_statistics", "get_GRPDV", "get_LINA_info", "read_map_specs", "rsp_one_step", "rsp_one_step::add_to_map", "rsp_setup_part1", "rsp_setup_part2", "rsp_total_energy_integrals", "set_random_velocities"]
-notes = "seeded from coverage-map.md (ported): quick. 14/19 names"
+notes = "M5 PR-b5: aligned do1_step, rsp_setup_model, apply_rsp_job_overrides, and set_rsp_xyz_from_surface with MESA f_min_mesa/f_max_mesa operand order, removed dm_ext.max(1e-99) guard in calculate_work_integrals, and upgraded citations. All 18 routines remain partial (rust-side fallbacks/omitted diagnostics, set_random_velocities just_set_velocities, and RSP step coupling)."
 [files.routine_map]
 "begin_calculation" = "crates/spyres-star/src/rsp/driver.rs::rsp_setup_model"
 "build_rsp_model" = "crates/spyres-star/src/rsp/build.rs::do_rsp_build_model"
@@ -261,7 +265,7 @@ upstream_sha256 = "4337e53418e6dea0d053beb8f5a89ccbbceda393579567fb3f70268ee6044
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stah.rs"]
 routine_map_partial = ["CFLUX", "STAH", "STAH::change_NZN", "STAH::eval_T_residual", "STAH::failed", "STAH::get_T", "STAH::get_T_estimate", "STAH::get_T_residual", "STAH::get_V", "STAH::next_H", "STAH::next_dmN", "STAH::prepare_for_new_H", "STAH::setup_next_zone", "STAH::setup_outer_zone", "STAH::store_N", "ZNVAR", "do_rsp_build"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: removed invented .max(0.0) clamps in CFLUX w_0 and STAH R_1, aligned Et floor branch (<= efl02) and :772 D expression, and upgraded citations. All 17 routines remain partial (#198 libm paths, omitted RSP_testing prints, do_rsp_build control defaults)."
 [files.routine_map]
 "CFLUX" = "crates/spyres-star/src/rsp/stah.rs::StahStepVars::cflux"
 "STAH" = "crates/spyres-star/src/rsp/stah.rs::stah"
@@ -287,10 +291,12 @@ module = "star"
 upstream_lines = 863
 upstream_sha256 = "9e7806a1fe241f32ac8f61de5309643a6091419b329629a3103d4d4ab2ebb151"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs"]
+spyres_files = ["crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 routine_map_partial = ["cleanup_for_LINA", "copy_from_xh_to_rsp", "copy_results", "finish_after_build_model", "finish_rsp_photo_in", "init_allocate", "init_def", "rsp_WORK", "rsp_WORKC", "rsp_WORKQ", "rsp_WORKT", "rsp_photo_in", "rsp_photo_out", "set_build_vars", "set_star_vars"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: removed invented .max(0.0).sqrt() clamps on et_rsp/grid.et, sum_dm > 0.0 guard in set_star_vars, and vol > 0.0 guard in finish_after_build_model; converted state_io float casts to f_max_mesa and upgraded citations. 15 partial routines remain (finish_after_build_model calls pack_xh, array/state_io bounds checks); unwired check_R, check_for_T_or_P_inversions (#169/#1306), rsp_phase_time0, turn_on_time_weighting, turn_off_time_weighting remain unflagged."
 [files.routine_map]
+"check_R" = "crates/spyres-star/src/rsp/unwired.rs::check_r"
+"check_for_T_or_P_inversions" = "crates/spyres-star/src/rsp/unwired.rs::check_for_t_or_p_inversions"
 "cleanup_for_LINA" = "crates/spyres-star/src/rsp/grid.rs::cleanup_for_lina"
 "copy_from_xh_to_rsp" = "crates/spyres-star/src/rsp/grid.rs::copy_from_xh_to_rsp"
 "copy_results" = "crates/spyres-star/src/rsp/grid.rs::copy_results"
@@ -302,6 +308,7 @@ notes = "seeded from coverage-map.md (ported): quick"
 "rsp_WORKC" = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
 "rsp_WORKQ" = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
 "rsp_WORKT" = "crates/spyres-star/src/rsp/stats.rs::calculate_work_integrals"
+"rsp_phase_time0" = "crates/spyres-star/src/rsp/unwired.rs::rsp_phase_time0"
 "rsp_photo_in" = "crates/spyres-star/src/rsp/state_io.rs::unpack_scalars"
 "rsp_photo_out" = "crates/spyres-star/src/rsp/state_io.rs::pack_scalars"
 "set_build_vars" = "crates/spyres-star/src/rsp/grid.rs::finish_build_rsp_model"
@@ -316,8 +323,8 @@ upstream_lines = 1047
 upstream_sha256 = "0d266eb104bd27b3e681a70b27f08cd417ada6317dc5fb2879e8778462bf7ef7"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/eos_inv.rs", "crates/spyres-star/src/rsp/eos_kap.rs"]
-routine_map_partial = ["eval1_gamma_PT_getRho", "eval1_kap", "eval1_mesa_Rho_given_PT", "eval1_mesa_T_given_DP", "eval1_mesa_eosDE_and_kap", "eval1_mesa_eosDEgas_and_kap", "eval1_mesa_eos_and_kap", "eval_mesa_eos_and_kap", "get_surf_P_T_kap", "init_for_rsp_eos_and_kap", "restart_rsp_eos_and_kap", "set_Rho_for_new_Pgas", "set_T_for_new_Pgas", "set_T_for_new_egas", "set_T_for_new_energy", "update_eos_and_kap"]
-notes = "seeded from coverage-map.md (ported): quick. 15/16 names"
+routine_map_partial = ["eval1_gamma_PT_getRho", "eval1_kap", "eval1_mesa_eosDE_and_kap", "eval1_mesa_eosDEgas_and_kap", "eval1_mesa_eos_and_kap", "eval_mesa_eos_and_kap", "get_surf_P_T_kap", "init_for_rsp_eos_and_kap", "restart_rsp_eos_and_kap", "set_T_for_new_egas", "update_eos_and_kap"]
+notes = "M5 PR-b5: aligned f_max_mesa/f_min_mesa operand orders (init_for_rsp_eos_and_kap, adjust_xyz, eval1_mesa_eos_and_kap csnd, log_t_guess, get_surf_P_T_kap), added missing vol_rsp update in set_Rho_for_new_Pgas, and upgraded citations; removed 5 line-by-line matched eos_inv routines (eval1_mesa_Rho_given_PT, eval1_mesa_T_given_DP, set_Rho_for_new_Pgas, set_T_for_new_Pgas, set_T_for_new_energy) from routine_map_partial. Remaining 11 stay partial (eos_inv guards/fallback/unported other_kap_get, simplified eval1_gamma_PT_getRho)."
 [files.routine_map]
 "eval1_gamma_PT_getRho" = "crates/spyres-star/src/rsp/eos_inv.rs::eval1_gamma_pt_get_rho"
 "eval1_kap" = "crates/spyres-star/src/rsp/eos_kap.rs::eval1_kap_with_eos"
@@ -344,7 +351,7 @@ upstream_sha256 = "49984363407751f526128b28aeaff48dcdeacbdd9fcb4883a93c7c976402b
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/lina.rs", "crates/spyres-star/src/rsp/lina_io.rs", "crates/spyres-star/src/rsp/turb_partials.rs"]
 routine_map_partial = ["do_LINA", "mesa_eos_kap"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: replaced normc.max with upstream normc < abs(DVRC) comparison, removed invented grid.et == 0.0 guard in turb_partials, filed #1427 (#169) for do_LINA IMI=0/444 OOB reads, and upgraded citations. do_LINA (#169/#1427, #198) and mesa_eos_kap (wraps eval_mesa_eos_and_kap) remain partial; SORT remains full."
 [files.routine_map]
 "SORT" = "crates/spyres-star/src/rsp/lina.rs::sort_lina"
 "do_LINA" = "crates/spyres-star/src/rsp/lina.rs::do_lina"
@@ -358,7 +365,7 @@ upstream_sha256 = "26c1d51add3b47f3f464578f8e5195e796b580d4d4b9cf9bffb72cafbf1fd
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/relax_env.rs"]
 routine_map_partial = ["EOP", "RELAX_ENV"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: aligned all 6 RELAX_ENV f_max_mesa calls with rsp_relax_env.o operand order, removed invented T/V <= 0.0 guards in EOP and grid.et == 0.0 guard in turb_partials. Both remain partial (EOP uses simplified eval1_gamma_pt_get_rho; RELAX_ENV omits aalfa/RSP_eddi/stop branches)."
 [files.routine_map]
 "EOP" = "crates/spyres-star/src/rsp/grid.rs::eop"
 "RELAX_ENV" = "crates/spyres-star/src/rsp/relax_env.rs::relax_env"
@@ -369,9 +376,9 @@ module = "star"
 upstream_lines = 3834
 upstream_sha256 = "f0fc12b02bbe0c7eb3673648fcf582c89cb69a7c6afc6d548956b3ba05e4e6ba"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/rsp/eqns.rs", "crates/spyres-star/src/rsp/eqns_cell.rs", "crates/spyres-star/src/rsp/hyd.rs", "crates/spyres-star/src/rsp/hyd_flux.rs", "crates/spyres-star/src/rsp/hyd_turb.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/rsp/hyd_work.rs"]
+spyres_files = ["crates/spyres-star/src/rsp/eqns.rs", "crates/spyres-star/src/rsp/eqns_cell.rs", "crates/spyres-star/src/rsp/hyd.rs", "crates/spyres-star/src/rsp/hyd_flux.rs", "crates/spyres-star/src/rsp/hyd_turb.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/rsp/hyd_work.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 routine_map_partial = ["Fr_eqn", "HYD", "HYD::doing_retry", "HYD::set_min_k_for_turbulent_flux", "T_form_of_Fr_eqn", "T_form_of_calc_Fr", "acceleration_eqn", "apply_corrections", "calc_Chi", "calc_Eq", "calc_Lt", "calc_cell_equations", "calc_cell_equations::get_Lt", "calc_cell_equations::inner_boundary_eqn", "calc_equations", "calc_face_equations", "calc_source_sink", "calculate_energies", "check_omega", "do1_eos_and_kap", "do1_specific_volume", "eval_eqns", "eval_vars", "get_Psurf", "init_HYD", "restore_start_vars", "rsp_calc_XP", "rsp_set_Teff", "set_1st_iter_R_using_v_start", "solve_for_corrections", "total_energy_eqn"]
-notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k lines vs 3.8k calc_Hp_face and calc_Lc parity verified against libstar.a hex oracle (#1177)."
+notes = "Audited against star/private/rsp_step.f90 (MESA 26.4.1): removed invented hyd.rs max_iters.max(2) floor and silent dt=dt_max clamp (errors on HYD compressing innermost cell), aligned get_phot_l_and_r, set_1st_iter_R_using_v_start, and apply_corrections f_max_mesa operand orders against star_utils.o and rsp_step.o, aligned do1_specific_volume vol<=0.0 and et_rsp.sqrt(), and kept unwired calc_Fr/d_Prad_dm_Fr_eqn in rsp/unwired.rs plus calc_Hp_face/calc_Lc hex oracle checks (#1177); keeps 31 routines partial for #169 ibotom.max(1) OOB guards (check_omega, calc_Chi, calc_Eq, calc_source_sink), rsp2_flag branch in calculate_energies, and omitted trace/logging/other_* hooks."
 [files.routine_map]
 "Fr_eqn" = "crates/spyres-star/src/rsp/eqns.rs::fr_eqn"
 "HYD" = "crates/spyres-star/src/rsp/hyd.rs::hyd"
@@ -384,6 +391,7 @@ notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k li
 "apply_corrections" = "crates/spyres-star/src/rsp/hyd.rs::apply_corrections"
 "calc_Chi" = "crates/spyres-star/src/rsp/hyd_turb.rs::calc_chi"
 "calc_Eq" = "crates/spyres-star/src/rsp/hyd_turb.rs::calc_eq"
+"calc_Fr" = "crates/spyres-star/src/rsp/unwired.rs::calc_fr"
 "calc_Hp_face" = "crates/spyres-star/src/rsp/hyd_vars.rs::calc_hp_face"
 "calc_Lc" = "crates/spyres-star/src/rsp/hyd_flux.rs::calc_lc"
 "calc_Lt" = "crates/spyres-star/src/rsp/hyd_flux.rs::calc_lt"
@@ -400,6 +408,7 @@ notes = "seeded from coverage-map.md (ported): quick. 36/53 names; Rust ~3.2k li
 "calc_source_sink" = "crates/spyres-star/src/rsp/hyd_turb.rs::calc_source_sink"
 "calculate_energies" = "crates/spyres-star/src/rsp/hyd.rs::calculate_energies"
 "check_omega" = "crates/spyres-star/src/rsp/hyd_vars.rs::check_omega"
+"d_Prad_dm_Fr_eqn" = "crates/spyres-star/src/rsp/unwired.rs::d_prad_dm_fr_eqn"
 "do1_eos_and_kap" = "crates/spyres-star/src/rsp/hyd_vars.rs::do1_eos_and_kap"
 "do1_specific_volume" = "crates/spyres-star/src/rsp/hyd_vars.rs::do1_specific_volume"
 "erad_eqn" = "crates/spyres-star/src/rsp/eqns_cell.rs::t_form_of_erad_eqn"

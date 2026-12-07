@@ -625,11 +625,7 @@ impl CachedMicroOutputs {
         // `burn_avg_epsnuc` and burnt-zone categories remain intact.
         let split_min_t = model.controls.op_split_burn_min_t;
         for k in 0..nz {
-            let t_start_k = model
-                .ln_t_start
-                .get(k)
-                .copied()
-                .map_or(model.t[k], spyres_math::exp);
+            let t_start_k = spyres_math::exp(model.ln_t_start[k]);
             if t_start_k >= split_min_t {
                 continue;
             }

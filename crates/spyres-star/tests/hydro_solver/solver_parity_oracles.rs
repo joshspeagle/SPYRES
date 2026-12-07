@@ -38,7 +38,10 @@ use spyres_star::init::zams::load_zams_model;
 use spyres_star::inlist::parser::InlistBundle;
 use spyres_star::inlist::runner::{install_star_aux_hooks, StarExtras};
 use spyres_star::solver::henyey::solve_henyey_step;
-use spyres_star::solver::support::{set_solver_vars, set_vars_for_solver};
+use spyres_star::solver::support::{
+    apply_bdomain, force_another_iteration, set_solver_vars,
+    set_vars_for_solver,
+};
 use spyres_star::state::aux_hooks::{
     OtherAfterSolverSetmatrix, OtherAfterSolverSetmatrixHandle,
     OtherSolverMonitor, OtherSolverMonitorHandle, StarModelHook,
@@ -1335,4 +1338,108 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
         m_adjeq.retry_message,
         "adjust_correction failed in eval_equations -- give up in solver"
     );
+}
+
+#[test]
+fn test_m4_b2_solver_nan_and_bdomain_operand_order_parity() {
+    // 1. `set_vars_for_solver`: explicit comparisons for `w_div_wc` clamp keep
+    //    `NaN` intact so `!w_k.is_finite()` triggers bad-number rejection.
+    let ctrl = StarControls {
+        w_div_wc_flag: true,
+        stop_for_bad_nums: false,
+        ..StarControls::default()
+    };
+    let mut m_wc = StarModel::new(2, vec![1], StarJobControls::default(), ctrl);
+    m_wc.aux.resize(2, 1);
+    m_wc.cgrav = vec![STANDARD_CGRAV; 2];
+    m_wc.m = vec![1.0e32, 0.5e32];
+    m_wc.m_grav = m_wc.m.clone();
+    m_wc.dm = vec![0.5e32, 0.5e32];
+    m_wc.r_center = 1.0e8;
+    let nvar_hydro = m_wc.layout.nvar_hydro;
+    let iwc = m_wc
+        .layout
+        .i_w_div_wc
+        .expect("w_div_wc_flag sets i_w_div_wc");
+    let mut xh_start = vec![0.0; 2 * nvar_hydro];
+    for k in 0..2 {
+        xh_start[k * nvar_hydro + m_wc.layout.i_lnd] = -2.0;
+        xh_start[k * nvar_hydro + m_wc.layout.i_lnr] = 24.0;
+        xh_start[k * nvar_hydro + m_wc.layout.i_lnt] = 15.0;
+        xh_start[k * nvar_hydro + m_wc.layout.i_lum] = 1.0e33;
+    }
+    let mut solver_dx = vec![0.0; 2 * nvar_hydro];
+    solver_dx[iwc] = f64::NAN;
+    let err_wc =
+        set_vars_for_solver(&mut m_wc, false, &xh_start, &mut solver_dx)
+            .expect_err("NaN w_div_wc must propagate as bad num");
+    assert!(matches!(err_wc, StarError::ConvergenceFailure(_)));
+    assert!(m_wc.aux.w_div_wc[0].is_nan());
+    assert_eq!(m_wc.retry_message, "bad num for w_div_w_crit_roche");
+
+    // 2. `apply_bdomain`: SSE2 `minsd`/`maxsd` operand order preserves
+    //    `*correction_factor` when negative-surface-lum bound is `NaN`, and
+    //    `clip_so_non_negative` propagates IEEE division rather than skipping `0`.
+    let m_bd = StarModel::new(
+        1,
+        vec![1],
+        StarJobControls::default(),
+        StarControls {
+            rti_flag: true,
+            scale_max_correction_for_negative_surf_lum: true,
+            max_frac_for_negative_surf_lum: f64::NAN,
+            ..StarControls::default()
+        },
+    );
+    let nh_bd = m_bd.layout.nvar_hydro;
+    let mut xh_bd = vec![0.0; nh_bd];
+    xh_bd[m_bd.layout.i_lum] = 1.0e33;
+    let mut dx_bd = vec![0.0; nh_bd];
+    let ia_bd = m_bd.layout.i_alpha_rti.expect("rti slot");
+    dx_bd[ia_bd] = -0.5;
+    let mut soln_bd = vec![0.0; nh_bd];
+    soln_bd[m_bd.layout.i_lum] = -2.0e33;
+    soln_bd[ia_bd] = f64::NAN;
+    let x_scale_bd = vec![1.0; nh_bd];
+    let mut cf_nan_bound = 0.75_f64;
+    apply_bdomain(
+        &m_bd,
+        nh_bd,
+        &xh_bd,
+        &dx_bd,
+        &x_scale_bd,
+        &mut soln_bd,
+        &mut cf_nan_bound,
+    );
+    assert_eq!(cf_nan_bound, 0.75);
+
+    let mut cf_zero = 0.0_f64;
+    soln_bd[ia_bd] = f64::NAN;
+    apply_bdomain(
+        &m_bd,
+        nh_bd,
+        &xh_bd,
+        &dx_bd,
+        &x_scale_bd,
+        &mut soln_bd,
+        &mut cf_zero,
+    );
+    assert!(soln_bd[ia_bd].is_infinite());
+
+    // 3. `force_another_iteration` preserves `lns_0` as `maxsd` `src` operand.
+    let mut m_fi = StarModel::new(
+        1,
+        vec![1],
+        StarJobControls::default(),
+        StarControls {
+            max_num_surf_revisions: 5,
+            max_abs_rel_change_surf_lns: 0.1,
+            ..StarControls::default()
+        },
+    );
+    m_fi.k_below_just_added = 2;
+    m_fi.surf_lns = 1.0;
+    m_fi.ln_s = vec![2.0];
+    assert!(force_another_iteration(&mut m_fi, 1, 1));
+    assert_eq!(m_fi.surf_lns, 2.0);
 }

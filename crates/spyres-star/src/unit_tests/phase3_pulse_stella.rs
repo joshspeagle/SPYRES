@@ -70,11 +70,19 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
     let row0: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
     assert_eq!(row0.len(), 19);
     // write_gyre_data accepts schemas 101 and 120 only (pulse_gyre.f90:440-446);
-    // get_gyre_data's schema 120 is not ported.
-    for schema in [110, 120] {
-        model.controls.gyre_data_schema = schema;
-        assert!(export_gyre(&model, true, false, false).is_err());
-    }
+    // get_gyre_data now supports schema 120 as well.
+    model.controls.gyre_data_schema = 110;
+    assert!(export_gyre(&model, true, false, false).is_err());
+    model.controls.gyre_data_schema = 120;
+    let g120 = export_gyre(&model, true, false, false).expect("gyre 120");
+    let mut g120_lines = g120.lines();
+    let hdr120: Vec<&str> =
+        g120_lines.next().unwrap().split_whitespace().collect();
+    assert_eq!(hdr120[0].parse::<usize>().unwrap(), nn);
+    assert_eq!(hdr120[4].parse::<i32>().unwrap(), 120);
+    let row120: Vec<&str> =
+        g120_lines.next().unwrap().split_whitespace().collect();
+    assert_eq!(row120.len(), 20);
     model.controls.gyre_data_schema = 101;
     for ver in [300, 1300] {
         model.controls.fgong_ivers = ver;

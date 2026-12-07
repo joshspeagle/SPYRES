@@ -32,8 +32,9 @@ const N_SUB_MAX: usize = 1024;
 /// `star/private/conv_premix.f90:1024`).
 const EPS_THRESHOLD: f64 = 1.0;
 
-/// 0-based indices into `eps_nuc_categories` matching `chem_def.f90:414-419`:
-/// `ipp = 1`, `icno = 2`, `i3alf = 3`, `i_burn_c = 4`.
+/// 0-based indices into `eps_nuc_categories` matching
+/// `chem/public/chem_def.f90:414-419`: `ipp = 1`, `icno = 2`, `i3alf = 3`,
+/// `i_burn_c = 4`.
 const CAT_PP: usize = 0;
 const CAT_CNO: usize = 1;
 const CAT_3ALF: usize = 2;
@@ -138,7 +139,7 @@ pub fn do_conv_premix(model: &mut StarModel) -> Result<usize, StarError> {
         }
 
         // Select the eligible boundary with the shortest mixing timescale
-        // (`conv_premix.f90:148-159`).
+        // (`star/private/conv_premix.f90:148-159`).
         let mut best_i = 0_usize;
         let mut best_t_bdy = true;
         let mut best_dt = f64::INFINITY;
@@ -147,7 +148,8 @@ pub fn do_conv_premix(model: &mut StarModel) -> Result<usize, StarError> {
             let dr = model.r[z.kc_t + 1] - model.r[z.kc_b];
             let dt_t = if z.sel_t { dr / z.vc_t } else { f64::MAX };
             let dt_b = if z.sel_b { dr / z.vc_b } else { f64::MAX };
-            let dt_min = dt_t.min(dt_b);
+            // `MIN(dt_t, dt_b)` (`conv_premix.o:4680-4695`: `minsd dt_b, dt_t`).
+            let dt_min = spyres_autodiff::f_min_mesa(dt_t, dt_b);
             if dt_min < best_dt {
                 best_dt = dt_min;
                 best_i = i;
@@ -248,7 +250,7 @@ fn advance_bdy_by_one_cell(
     let nz = model.nz;
     let sp = model.species;
 
-    // Clock increment for adding the adjacent cell (`conv_premix.f90:312-372`).
+    // Clock increment for adding the adjacent cell (`star/private/conv_premix.f90:312-372`).
     let (dr, vp) = if t_bdy {
         let kc_t = zi[*i_bdy].kc_t;
         (model.r[kc_t] - model.r[kc_t + 1], zi[*i_bdy].vp_t)
@@ -316,7 +318,7 @@ fn advance_bdy_by_one_cell(
         fix_pgas[kc_t..=kc_b].fill(mode_for_mix);
 
         // Zero `gradL_composition_term` on interior faces plus the advancing
-        // face (`conv_premix.f90:422-426`).
+        // face (`star/private/conv_premix.f90:422-426`).
         if t_bdy {
             model.aux.mixing.gradl_composition_term[kf_t..kf_b].fill(0.0);
         } else {
@@ -325,7 +327,7 @@ fn advance_bdy_by_one_cell(
         }
 
         // Divide `kc_new` into `n_sub` virtual subcells with uniform initial
-        // abundances (`conv_premix.f90:431-438`).
+        // abundances (`star/private/conv_premix.f90:431-438`).
         let n_sub_cur = n_sub;
         let mut xa_sub = vec![0.0_f64; sp * n_sub_cur];
         for l in 0..sp {
@@ -350,13 +352,17 @@ fn advance_bdy_by_one_cell(
                 for s_idx in 0..kc_sub {
                     s_sub += m_sub * xa_sub[l * n_sub_cur + s_idx];
                 }
-                avg_xa[l] = ((s_zone + s_sub) / denom).clamp(0.0, 1.0);
+                // `MAX(MIN(avg_xa, 1._dp), 0._dp)` (`star/private/conv_premix.f90:460`;
+                // `conv_premix.o:52f5..5306`: `minsd 1.0, dst` then `maxsd 0.0, dst`).
+                let raw = (s_zone + s_sub) / denom;
+                avg_xa[l] = spyres_autodiff::f_max_mesa(
+                    spyres_autodiff::f_min_mesa(raw, 1.0),
+                    0.0,
+                );
             }
             let sum_x: f64 = avg_xa.iter().sum();
-            if sum_x > 0.0 {
-                for v in &mut avg_xa {
-                    *v /= sum_x;
-                }
+            for v in &mut avg_xa {
+                *v /= sum_x;
             }
 
             for k in kc_t..=kc_b {
@@ -371,7 +377,7 @@ fn advance_bdy_by_one_cell(
 
             update_model(model, fix_pgas, kc_t, kc_b)?;
 
-            // Count interior faces that became non-convective (`conv_premix.f90:474`).
+            // Count interior faces that became non-convective (`star/private/conv_premix.f90:474`).
             let n_nc = ((kf_t + 1)..kf_b)
                 .filter(|&kf| {
                     model.aux.mixing.mlt_mixing_type[kf]
@@ -417,7 +423,7 @@ fn advance_bdy_by_one_cell(
     }
 
     // Write final averaged composition into `kc_new` and update the extended
-    // zone (`conv_premix.f90:541-557`).
+    // zone (`star/private/conv_premix.f90:541-557`).
     model.xa[kc_new * sp..(kc_new + 1) * sp].copy_from_slice(&avg_xa);
     fix_pgas[kc_new] = mode_for_mix;
 
@@ -431,12 +437,15 @@ fn advance_bdy_by_one_cell(
 
     update_model(model, fix_pgas, kc_t, kc_b)?;
 
-    // Check fuel abundance increase avoidance (`conv_premix.f90:562-594`).
-    // Upstream divides by `s%dt` with no guard (`conv_premix.f90:566`); the
+    // Check fuel abundance increase avoidance (`star/private/conv_premix.f90:562-594`).
+    // Upstream divides by `s%dt` with no guard (`star/private/conv_premix.f90:566`); the
     // IEEE quotient is reproduced as is.
     if let Some(iso) = zi[*i_bdy].avoid_inc_iso {
         let davg = (avg_xa[iso] - zi[*i_bdy].avg_xa[iso]) / model.dt;
-        if davg > (-zi[*i_bdy].davg_xa_dt[iso]).max(0.0) {
+        // `MAX(-davg_xa_dt, 0._dp)` (`star/private/conv_premix.f90:574`;
+        // `conv_premix.o:5c19`: `maxsd %xmm1(=0.0), %xmm0(=-davg_xa_dt)`).
+        if davg > spyres_autodiff::f_max_mesa(-zi[*i_bdy].davg_xa_dt[iso], 0.0)
+        {
             restore_model(model, fix_pgas, &sd);
             if t_bdy {
                 zi[*i_bdy].sel_t = false;
@@ -448,7 +457,7 @@ fn advance_bdy_by_one_cell(
     }
 
     // Check whether the face just inside the advancing boundary is convective
-    // (`conv_premix.f90:600-632`).
+    // (`star/private/conv_premix.f90:600-632`).
     if t_bdy {
         if model.aux.mixing.mlt_mixing_type[kf_t + 1]
             != MixingType::ConvectiveMixing
@@ -551,7 +560,7 @@ fn update_zone_info(
 
     set_penetration_velocities(model, &mut zi[*i_bdy])?;
 
-    // Truncate or delete an adjacent zone we encroached into (`conv_premix.f90:804-868`).
+    // Truncate or delete an adjacent zone we encroached into (`star/private/conv_premix.f90:804-868`).
     if t_bdy && *i_bdy + 1 < zi.len() {
         if zi[*i_bdy].kc_t == zi[*i_bdy + 1].kc_b {
             if zi[*i_bdy + 1].kc_b - zi[*i_bdy + 1].kc_t > 1 {
@@ -574,7 +583,7 @@ fn update_zone_info(
     }
 
     // If the zone split (or its trailing boundary retreated), rebuild sub-zones
-    // (`conv_premix.f90:873-933`).
+    // (`star/private/conv_premix.f90:873-933`).
     if has_split {
         let old = zi[*i_bdy].clone();
         let mut zi_new = create_zone_info(model, old.kc_t, old.kc_b)?;
@@ -613,8 +622,8 @@ fn update_zone_info(
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when the top boundary cell is the
-/// innermost cell, where upstream reads `mlt_mixing_length(nz+1)` past the end
-/// of the array (`conv_premix.f90:996`).
+/// innermost cell, where reading `mlt_mixing_length(kc_t + 1)` would index
+/// past the end of the array (`star/private/conv_premix.f90:996`).
 fn set_penetration_velocities(
     model: &StarModel,
     zi: &mut ZoneInfo,
@@ -622,14 +631,14 @@ fn set_penetration_velocities(
     let nz = model.nz;
     let mixing_length = &model.aux.mixing.mlt_mixing_length;
 
-    // Bottom boundary (`conv_premix.f90:966-981`).
+    // Bottom boundary (`star/private/conv_premix.f90:966-981`).
     if zi.kc_b < nz - 1 {
         let mu_i = model.mu[zi.kc_b];
         let mu_e = model.mu[zi.kc_b + 1];
         let kf = zi.kc_b;
         let z_s = if mu_e - mu_i > f64::EPSILON {
-            // MESA 26.4.1 object __conv_premix_MOD_set_penetration_velocities_+0x23e: `minsd` operand order (#1301).
-            spyres_math::f_min_mesa(
+            // `conv_premix.o:1023` (`minsd mixing_length, z_s`).
+            spyres_autodiff::f_min_mesa(
                 zi.vc_b * zi.vc_b
                     / (2.0 * model.grav[kf] * (1.0 - mu_i / mu_e)),
                 mixing_length[kf],
@@ -642,7 +651,7 @@ fn set_penetration_velocities(
         zi.vp_b = zi.vc_b;
     }
 
-    // Top boundary (`conv_premix.f90:991-1006`).
+    // Top boundary (`star/private/conv_premix.f90:991-1006`).
     if zi.kc_t > 0 {
         let mu_i = model.mu[zi.kc_t];
         let mu_e = model.mu[zi.kc_t - 1];
@@ -655,8 +664,8 @@ fn set_penetration_velocities(
             )));
         }
         let z_s = if mu_i - mu_e > f64::EPSILON {
-            // MESA 26.4.1 object __conv_premix_MOD_set_penetration_velocities_+0x1e3: `minsd` operand order (#1301).
-            spyres_math::f_min_mesa(
+            // `conv_premix.o:107e` (`minsd mixing_length, z_s`).
+            spyres_autodiff::f_min_mesa(
                 zi.vc_t * zi.vc_t
                     / (2.0 * model.grav[kf] * (1.0 - mu_e / mu_i)),
                 mixing_length[kf],
@@ -741,11 +750,6 @@ fn set_abund_data(
     zi.davg_xa_dt.resize(sp, 0.0);
 
     let m_zone: f64 = model.dm[zi.kc_t..=zi.kc_b].iter().sum();
-    if m_zone <= 0.0 {
-        zi.avg_xa.fill(0.0);
-        zi.davg_xa_dt.fill(0.0);
-        return Ok(());
-    }
     for l in 0..sp {
         let mut s_x = 0.0;
         let mut s_dx = 0.0;
@@ -755,14 +759,17 @@ fn set_abund_data(
             s_x += dm_k * model.xa[idx];
             s_dx += dm_k * model.dxdt_nuc[idx];
         }
-        zi.avg_xa[l] = (s_x / m_zone).clamp(0.0, 1.0);
+        // `MAX(MIN(avg_xa, 1._dp), 0._dp)` (`star/private/conv_premix.f90:1147`;
+        // `conv_premix.o:7c3b..7c43`: `minsd 1.0, dst` then `maxsd 0.0, dst`).
+        zi.avg_xa[l] = spyres_autodiff::f_max_mesa(
+            spyres_autodiff::f_min_mesa(s_x / m_zone, 1.0),
+            0.0,
+        );
         zi.davg_xa_dt[l] = s_dx / m_zone;
     }
     let sum_x: f64 = zi.avg_xa.iter().sum();
-    if sum_x > 0.0 {
-        for v in &mut zi.avg_xa {
-            *v /= sum_x;
-        }
+    for v in &mut zi.avg_xa {
+        *v /= sum_x;
     }
     Ok(())
 }
@@ -827,10 +834,10 @@ fn update_model(
     kc_b: usize,
 ) -> Result<(), StarError> {
     // Pass 1/2: FIXED_PT_MODE / FIXED_DT_MODE EOS + opacity in parallel
-    // (`conv_premix.f90:1311-1335`).
+    // (`star/private/conv_premix.f90:1311-1335`).
     eval_eos_kap_range_by_mode(model, kc_t, kc_b, fix_pgas)?;
 
-    // Update MLT on interior faces `(kc_t + 1)..=kc_b` (`conv_premix.f90:1342`).
+    // Update MLT on interior faces `(kc_t + 1)..=kc_b` (`star/private/conv_premix.f90:1342`).
     if kc_t < kc_b {
         set_mlt_vars_range(model, kc_t + 1, kc_b)?;
     }
@@ -891,12 +898,24 @@ fn dump_snapshot(
     set_grads(model);
 
     let catalog = NuclideCatalog::builtin_ref();
-    let iso_h1 = catalog
+    let idx_h1 = catalog
         .get_by_name("h1")
-        .and_then(|e| model.net_iso.get(e.chem_id).copied().flatten());
-    let iso_he4 = catalog
+        .and_then(|e| model.net_iso.get(e.chem_id).copied().flatten())
+        .ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "conv_premix dump_snapshot: h1 missing from network \
+                 (star/private/conv_premix.f90:1393, 1409; #169)",
+            ))
+        })?;
+    let idx_he4 = catalog
         .get_by_name("he4")
-        .and_then(|e| model.net_iso.get(e.chem_id).copied().flatten());
+        .and_then(|e| model.net_iso.get(e.chem_id).copied().flatten())
+        .ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "conv_premix dump_snapshot: he4 missing from network \
+                 (star/private/conv_premix.f90:1394, 1409; #169)",
+            ))
+        })?;
 
     let mut out = String::new();
     let _ = writeln!(out, "1 2");
@@ -910,8 +929,8 @@ fn dump_snapshot(
     );
     let sp = model.species;
     for k in 0..nz {
-        let xh = iso_h1.map_or(0.0, |i| model.xa[k * sp + i]);
-        let yhe = iso_he4.map_or(0.0, |i| model.xa[k * sp + i]);
+        let xh = model.xa[k * sp + idx_h1];
+        let yhe = model.xa[k * sp + idx_he4];
         let _ = writeln!(
             out,
             "{} {:24.16e} {:24.16e} {:24.16e} {:24.16e} {} {:24.16e} {:24.16e}",

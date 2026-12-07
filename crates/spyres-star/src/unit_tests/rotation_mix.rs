@@ -78,3 +78,175 @@ fn test_update_rotation_mixing_info_clears_face0_and_handles_flags() {
     update_rotation_mixing_info(&mut m).expect("finish load model zeros");
     assert!(m.aux.am_nu_rot[..nz].iter().all(|&v| v == 0.0));
 }
+
+#[test]
+fn test_magnetic_diffusion_calc_eta_and_all_five_sige_regimes() {
+    use crate::rotation::mix_info::{calc_eta, calc_sige, sige1, sige2, sige3};
+    use spyres_const::{CLIGHT, PI};
+
+    // With He composition `abar = 4`, `zbar = 2`, `rho = 4e6` gives
+    // `(rho * 1e-6 / abar) = 1.0`, so `gamma = 0.2275 * 4 * 1e8 / t = 9.1e7 / t`.
+    let (abar, zbar, rho, cp, kap_cond, opacity) =
+        (4.0_f64, 2.0_f64, 4.0e6_f64, 1.0e8_f64, 1.0e-3_f64, 0.2_f64);
+    let gamma_coef = 9.1e7_f64;
+
+    // 1. xlg < -1.5 (pure `sige1`) and `calc_eta` inverse identity.
+    let t_r1 = gamma_coef / spyres_math::exp10(-2.0);
+    let g_r1 = gamma_coef / t_r1;
+    let got_r1 = calc_sige(abar, zbar, rho, t_r1, cp, kap_cond, opacity);
+    let exp_r1 = sige1(zbar, t_r1, g_r1);
+    assert_eq!(got_r1.to_bits(), exp_r1.to_bits());
+    let expected_eta = (CLIGHT * CLIGHT / (4.0 * PI)) / got_r1;
+    assert_eq!(calc_eta(got_r1).to_bits(), expected_eta.to_bits());
+
+    // 2. -1.5 <= xlg <= 0.0: Hermite blend midpoint at `xlg = -0.75` (`ffff = 0.5`)
+    //    and right endpoint at `xlg = 0.0` (`ffff = 0.0` -> pure `sige2`).
+    let t_b1 = gamma_coef / spyres_math::exp10(-0.75);
+    let g_b1 = gamma_coef / t_b1;
+    let got_b1 = calc_sige(abar, zbar, rho, t_b1, cp, kap_cond, opacity);
+    let exp_b1 =
+        0.5 * sige2(t_b1, rho, kap_cond) + 0.5 * sige1(zbar, t_b1, g_b1);
+    assert!((got_b1 - exp_b1).abs() <= 1.0e-14 * exp_b1.abs());
+
+    let t_k0 = gamma_coef; // gamma = 1 -> xlg = 0.0
+    let got_k0 = calc_sige(abar, zbar, rho, t_k0, cp, kap_cond, opacity);
+    assert_eq!(got_k0.to_bits(), sige2(t_k0, rho, kap_cond).to_bits());
+
+    // 3. 0.0 < xlg < 0.5: pure `sige2`.
+    let t_r2 = gamma_coef / spyres_math::exp10(0.25);
+    assert_eq!(
+        calc_sige(abar, zbar, rho, t_r2, cp, kap_cond, opacity).to_bits(),
+        sige2(t_r2, rho, kap_cond).to_bits()
+    );
+
+    // 4. 0.5 <= xlg < 1.0: Hermite blend midpoint at `xlg = 0.75` (`ffff = 0.5`).
+    let t_b2 = gamma_coef / spyres_math::exp10(0.75);
+    let g_b2 = gamma_coef / t_b2;
+    let got_b2 = calc_sige(abar, zbar, rho, t_b2, cp, kap_cond, opacity);
+    let exp_b2 =
+        0.5 * sige3(zbar, t_b2, g_b2) + 0.5 * sige2(t_b2, rho, kap_cond);
+    assert!((got_b2 - exp_b2).abs() <= 1.0e-14 * exp_b2.abs());
+
+    // 5. xlg >= 1.0: pure `sige3`.
+    let t_r3 = gamma_coef / spyres_math::exp10(1.5);
+    let g_r3 = gamma_coef / t_r3;
+    assert_eq!(
+        calc_sige(abar, zbar, rho, t_r3, cp, kap_cond, opacity).to_bits(),
+        sige3(zbar, t_r3, g_r3).to_bits()
+    );
+}
+
+#[test]
+fn test_set_rotation_mixing_info_stop_for_bad_nums_on_bad_ve() {
+    use crate::controls::StarError;
+    use crate::rotation::mix_info::set_rotation_mixing_info;
+
+    // Inject tiny mass at an interior face so `denom` in `ve0` falls below
+    // `1e-50` (`rotation_mix_info.f90:669-675`): clamps to `1e99` by default,
+    // aborts fatally with `StarError::InvalidInput` under `stop_for_bad_nums`.
+    let mut base = rotating_zams_1m();
+    base.controls.mix_wind.d_es_factor = 1.0;
+    base.controls.mix_wind.d_gsf_factor = 0.0;
+    base.controls.mix_wind.d_st_factor = 0.0;
+    base.controls.mix_wind.am_nu_factor = 0.0;
+    let k = base.nz / 2;
+    base.gradt[k] = base.aux.mixing.grada_face[k] + 1.0e-10;
+    base.m[k] = 1.0e-20;
+
+    let mut m_clamp = base.clone();
+    m_clamp.controls.stop_for_bad_nums = false;
+    set_rotation_mixing_info(&mut m_clamp)
+        .expect("default !stop_for_bad_nums clamps tiny denom to 1e99");
+
+    let mut m_abort = base.clone();
+    m_abort.controls.stop_for_bad_nums = true;
+    let err_denom = set_rotation_mixing_info(&mut m_abort)
+        .expect_err("stop_for_bad_nums must abort on tiny/bad ve0 denom");
+    assert!(matches!(err_denom, StarError::InvalidInput(_)));
+    assert!(err_denom.to_string().contains("stop_for_bad_nums"));
+
+    // Non-finite `ve_mu` from NaN `smoothed_brunt_b` also aborts cleanly when
+    // `stop_for_bad_nums = true` (`rotation_mix_info.f90:688-694`).
+    let mut m_nan = rotating_zams_1m();
+    m_nan.controls.mix_wind.d_es_factor = 1.0;
+    m_nan.controls.mix_wind.d_st_factor = 0.0;
+    m_nan.controls.mix_wind.am_nu_factor = 0.0;
+    m_nan.aux.smoothed_brunt_b[k] = f64::NAN;
+    m_nan.controls.stop_for_bad_nums = true;
+    let err_vemu = set_rotation_mixing_info(&mut m_nan)
+        .expect_err("stop_for_bad_nums must abort on NaN ve_mu");
+    assert!(matches!(err_vemu, StarError::InvalidInput(_)));
+    assert!(err_vemu.to_string().contains("ve_mu"));
+}
+
+#[test]
+fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
+    use crate::rotation::mix_info::{mix_rotational_coefficient, MixVariant};
+
+    let mix_types = vec![MixingType::NoMixing; 4];
+    let mut v_domega = vec![0.0, 10.0, 20.0, 0.0];
+    mix_rotational_coefficient(
+        &mut v_domega,
+        &mix_types,
+        f64::NAN,
+        false,
+        2.0,
+        MixVariant::DOmega,
+    )
+    .expect("DOmega returns Ok(()) early when rate=NaN makes x non-finite");
+    assert_eq!(
+        v_domega,
+        vec![0.0, 10.0, 20.0, 0.0],
+        "DOmega uses minsd(inv_dt, mixing_rate)=NaN so early return leaves v unchanged (rotation_mix_info.o:0xf004)"
+    );
+
+    let mut v_amnu = vec![0.0, 10.0, 20.0, 0.0];
+    mix_rotational_coefficient(
+        &mut v_amnu,
+        &mix_types,
+        f64::NAN,
+        false,
+        2.0,
+        MixVariant::AmNuRot,
+    )
+    .expect("AmNuRot uses minsd(mixing_rate, inv_dt) so src=inv_dt mixes (mix_info.o:0x81cf)");
+    assert!(
+        v_amnu.iter().all(|v| v.is_finite())
+            && v_amnu[1] > 10.0
+            && v_amnu[2] < 20.0,
+        "expected finite mixing with rate=inv_dt, got {v_amnu:?}"
+    );
+
+    let mut m = rotating_zams_1m();
+    let nz = m.nz;
+    m.controls.d_omega_flag = false;
+    m.controls.am_nu_rot_flag = false;
+    m.controls.mix_wind.d_dsi_factor = 0.0;
+    m.controls.mix_wind.d_sh_factor = 0.0;
+    m.controls.mix_wind.d_ssi_factor = 0.0;
+    m.controls.mix_wind.d_es_factor = 0.0;
+    m.controls.mix_wind.d_gsf_factor = 0.0;
+    m.controls.mix_wind.d_st_factor = 0.0;
+    m.controls.mix_wind.d_visc_factor = 0.0;
+    m.controls.mix_wind.am_nu_factor = 1.0;
+    m.controls.mix_wind.am_nu_non_rotation_factor = 1.0;
+    m.controls.mix_wind.set_min_am_nu_non_rot = true;
+    m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.0;
+    m.controls.mix_wind.set_uniform_am_nu_non_rot = false;
+    m.controls.mix_wind.am_nu_omega_non_rot_factor = 1.0;
+    m.controls.mix_wind.am_nu_j_non_rot_factor = 1.0;
+    m.aux.mixing.have_mixing_info = true;
+
+    m.aux.mixing.d_mix_non_rotation = vec![f64::NAN; nz];
+    m.controls.mix_wind.min_am_nu_non_rot = 42.0;
+    update_rotation_mixing_info(&mut m).expect("src floor overwrites NaN dst");
+    assert_eq!(m.aux.am_nu_non_rot[1].to_bits(), 42.0_f64.to_bits());
+
+    m.aux.mixing.d_mix_non_rotation = vec![10.0; nz];
+    m.controls.mix_wind.min_am_nu_non_rot = f64::NAN;
+    update_rotation_mixing_info(&mut m).expect("src=NaN propagates at 0x6681");
+    assert!(
+        m.aux.am_nu_non_rot[1].is_nan(),
+        "mix_info.o:0x6681 has min_am_nu_non_rot as src"
+    );
+}

@@ -8,13 +8,13 @@ use spyres_const::{BOLTZ_SIGMA, L_SUN, M_SUN, PI, R_SUN, STANDARD_CGRAV};
 pub use crate::rsp::config::{Rsp2Controls, RspConfig};
 use crate::rsp::grid::MesaRanmar;
 
-/// Isotropic Eddington factor $f_{\mathrm{Edd}} = 1/3$ (`rsp_def.f90:33`).
+/// Isotropic Eddington factor $f_{\mathrm{Edd}} = 1/3$ (`star/private/rsp_def.f90:33`).
 pub const F_EDD_ISOTROPIC: f64 = 1.0 / 3.0;
 
-/// Free-streaming Eddington factor $f_{\mathrm{Edd}} = 1$ (`rsp_def.f90:33`).
+/// Free-streaming Eddington factor $f_{\mathrm{Edd}} = 1$ (`star/private/rsp_def.f90:33`).
 pub const F_EDD_FREE_STREAM: f64 = 1.0;
 
-/// Maximum static/nonlinear `RSP` zone capacity (`MAX_NZN = 1501` in `rsp_def.f90:31`).
+/// Maximum static/nonlinear `RSP` zone capacity (`MAX_NZN = 1501` in `star/private/rsp_def.f90:31`).
 pub const MAX_RSP_NZN: usize = 1501;
 
 /// Derived physical and numerical constants matching `init_def`,
@@ -106,7 +106,7 @@ pub struct RspDerivedConsts {
 
 impl RspDerivedConsts {
     /// Computes derived Smolec & Moskalik (2008) constants from [`RspConfig`]
-    /// and envelope zone count `nz` (`init_def` in `rsp_def.f90:141-186`).
+    /// and envelope zone count `nz` (`init_def` in `star/private/rsp_def.f90:141-186`).
     #[must_use]
     pub fn from_config(cfg: &RspConfig, nz: usize) -> Self {
         let p4 = 4.0 * PI;
@@ -163,7 +163,7 @@ impl RspDerivedConsts {
         out
     }
 
-    /// Restores user time-centering weights (`turn_on_time_weighting` in `rsp_def.f90:212-232`).
+    /// Restores user time-centering weights (`turn_on_time_weighting` in `star/private/rsp_def.f90:212-232`).
     pub fn turn_on_time_weighting(&mut self, cfg: &RspConfig) {
         (
             self.theta,
@@ -190,7 +190,7 @@ impl RspDerivedConsts {
         self.gam1 = 1.0 - self.gam;
     }
 
-    /// Forces backward-Euler fully implicit weights (`1.0` / `0.0`, `rsp_def.f90:189-209`).
+    /// Forces backward-Euler fully implicit weights (`1.0` / `0.0`, `star/private/rsp_def.f90:189-209`).
     pub fn turn_off_time_weighting(&mut self) {
         (
             self.theta,
@@ -218,7 +218,7 @@ impl RspDerivedConsts {
 }
 
 /// Dynamic zone arrays (`k = 0..nz-1`, surface-to-center) and cycle-level
-/// energy/work integrators for `RSP` and `RSP2` (`rsp_def.f90:85-116, 365-489`),
+/// energy/work integrators for `RSP` and `RSP2` (`star/private/rsp_def.f90:85-116, 365-489`),
 /// persisted across `.mod` (`32812`) and `.photo` checkpoints.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RspState {
@@ -254,7 +254,7 @@ pub struct RspState {
     pub coupl_rsp: Vec<f64>,
     /// Zone eddy-viscosity dissipation $E_q$ ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
     pub eq_rsp: Vec<f64>,
-    /// Face viscous momentum transfer rate $U_q$ ($\mathrm{cm\,s^{-2}}$, `rsp_step.f90:2811`).
+    /// Face viscous momentum transfer rate $U_q$ ($\mathrm{cm\,s^{-2}}$, `star/private/rsp_step.f90:2811`).
     #[serde(default)]
     pub uq_rsp: Vec<f64>,
     /// Zone thermal expansion $Q_k$, turbulent source $S_k$, and dissipations $(D_k, D_{r,k})$.
@@ -321,7 +321,7 @@ pub struct RspState {
     pub workt: Vec<f64>,
     /// Cumulative cycle artificial-viscosity work profile `WORKC` ($\mathrm{erg}$).
     pub workc: Vec<f64>,
-    /// Deterministic Marsaglia-Zaman `RANMAR` generator (`rsp_def.f90:78`).
+    /// Deterministic Marsaglia-Zaman `RANMAR` generator (`star/private/rsp_def.f90:78`).
     pub rng: MesaRanmar,
     /// Linear radial periods `[P_0, P_1, P_2]` ($\mathrm{s}$) and growth rates `[\eta_0, \eta_1, \eta_2]`.
     pub lina_periods: [f64; 3],
@@ -417,16 +417,16 @@ pub struct RspState {
     pub just_set_velocities: bool,
     /// Step-within-cycle counter (`IWORK`).
     pub iwork: usize,
-    /// Whether `RSP_write_map` has opened its `map.data` file (`rsp_def.f90:118`).
+    /// Whether `RSP_write_map` has opened its `map.data` file (`star/private/rsp_def.f90:118`).
     #[serde(default)]
     pub writing_map: bool,
-    /// Whether `RSP_write_map` has finished writing through `RSP_map_last_period` (`rsp_def.f90:118`).
+    /// Whether `RSP_write_map` has finished writing through `RSP_map_last_period` (`star/private/rsp_def.f90:118`).
     #[serde(default)]
     pub done_writing_map: bool,
-    /// Reference simulation time `FASE0` ($\mathrm{s}$) when map writing began (`rsp_def.f90:109`).
+    /// Reference simulation time `FASE0` ($\mathrm{s}$) when map writing began (`star/private/rsp_def.f90:109`).
     #[serde(default)]
     pub fase0: f64,
-    /// Ordered column names parsed from `RSP_map_columns_filename` (`rsp_def.f90:120`).
+    /// Ordered column names parsed from `RSP_map_columns_filename` (`star/private/rsp_def.f90:120`).
     #[serde(default)]
     pub map_col_names: Vec<String>,
 }

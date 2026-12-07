@@ -361,31 +361,23 @@ pub fn eval_xtable(
     })
 }
 
-/// Fits 4D `eosDT`/`FreeEOS` bicubic spline arrays and applies upstream MESA's
-/// `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`),
-/// replacing `is_bad` entries across all four spline slots (`f`, `f_xx`, `f_yy`,
-/// `f_xxyy`) with `0.0` (`#1195`).
-pub(crate) fn build_4d_slice_vertices(
-    context: &'static str,
-    table_label: &str,
-    axis1: &[f64],
-    axis2: &[f64],
-    raw_vars: &[f64],
-) -> Result<Vec<EosDtVertex>, EosError> {
-    build_4d_slice_vertices_impl(
-        context,
-        table_label,
-        axis1,
-        axis2,
-        raw_vars,
-        true,
-    )
+/// Replaces non-finite (`NaN`/`Inf`) fitted bicubic spline entries in `dense`
+/// with `0.0`, mirroring `Load1_eosDT_Table::Check_XEoS_Interpolation_Data`
+/// (`eos/private/eosdt_load_tables.f90:409-426`, `#1195`).
+pub fn check_xeos_interpolation_data(dense: &mut [EosDtVertex]) {
+    for vert in dense {
+        for val in &mut vert.coeffs {
+            if is_bad(*val) {
+                *val = 0.0;
+            }
+        }
+    }
 }
 
-/// Fits 4D `CMS` bicubic spline arrays matching `eos/private/eoscms_eval.f90:685-697`,
-/// which runs `interp_mkbicub_db` without `Check_XEoS_Interpolation_Data` zeroing
-/// (`#1195`, `#1211`, `#1195`).
-pub(crate) fn build_cms_slice_vertices(
+/// Fits 4D `eosDT`/`FreeEOS` bicubic spline arrays (`Make_XEoS_Interpolation_Data`,
+/// `eos/private/eosdt_load_tables.f90:438-556`) without applying
+/// `Check_XEoS_Interpolation_Data` zeroing.
+pub fn make_xeos_interpolation_data(
     context: &'static str,
     table_label: &str,
     axis1: &[f64],
@@ -400,6 +392,41 @@ pub(crate) fn build_cms_slice_vertices(
         raw_vars,
         false,
     )
+}
+
+/// Fits 4D `eosDT`/`FreeEOS` bicubic spline arrays (`Make_XEoS_Interpolation_Data`)
+/// and applies `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`),
+/// replacing `is_bad` entries across all four spline slots (`f`, `f_xx`, `f_yy`,
+/// `f_xxyy`) with `0.0` (`#1195`).
+pub(crate) fn build_4d_slice_vertices(
+    context: &'static str,
+    table_label: &str,
+    axis1: &[f64],
+    axis2: &[f64],
+    raw_vars: &[f64],
+) -> Result<Vec<EosDtVertex>, EosError> {
+    let mut dense = make_xeos_interpolation_data(
+        context,
+        table_label,
+        axis1,
+        axis2,
+        raw_vars,
+    )?;
+    check_xeos_interpolation_data(&mut dense);
+    Ok(dense)
+}
+
+/// Fits 4D `CMS` bicubic spline arrays matching `eos/private/eoscms_eval.f90:685-697`,
+/// which runs `interp_mkbicub_db` without `Check_XEoS_Interpolation_Data` zeroing
+/// (`#1195`, `#1211`, `#1195`).
+pub(crate) fn build_cms_slice_vertices(
+    context: &'static str,
+    table_label: &str,
+    axis1: &[f64],
+    axis2: &[f64],
+    raw_vars: &[f64],
+) -> Result<Vec<EosDtVertex>, EosError> {
+    make_xeos_interpolation_data(context, table_label, axis1, axis2, raw_vars)
 }
 
 fn build_4d_slice_vertices_impl(
@@ -480,10 +507,12 @@ fn build_4d_slice_vertices_impl(
     for (v, coeffs) in fitted.iter().enumerate() {
         for (cell, c4) in coeffs.iter().enumerate() {
             for (m, &val) in c4.iter().enumerate() {
-                dense[cell].coeffs[v * 4 + m] =
-                    if zero_is_bad && is_bad(val) { 0.0 } else { val };
+                dense[cell].coeffs[v * 4 + m] = val;
             }
         }
+    }
+    if zero_is_bad {
+        check_xeos_interpolation_data(&mut dense);
     }
     Ok(dense)
 }

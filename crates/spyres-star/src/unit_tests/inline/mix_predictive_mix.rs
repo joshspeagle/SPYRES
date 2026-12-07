@@ -104,3 +104,33 @@ fn test_eval_mixing_coeffs_recomputes_kap_and_default_mlt_on_reset() {
         );
     }
 }
+
+#[test]
+fn test_add_predictive_mixing_runs_check_loop_when_no_boundaries_or_disabled() {
+    let mut m_no_bdy = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m_no_bdy.d_mix = vec![0.0, 1.0, f64::NAN, 0.0];
+    assert!(
+        add_predictive_mixing(&mut m_no_bdy).is_err(),
+        "non-finite d_mix with empty conv_bdy_loc must trigger check_loop error"
+    );
+
+    let mut m_disabled = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m_disabled.aux.mixing.conv_bdy_loc = vec![2];
+    m_disabled.aux.mixing.conv_bdy_q = vec![0.5];
+    m_disabled.aux.mixing.top_conv_bdy = vec![true];
+    m_disabled.d_mix = vec![0.0, f64::INFINITY, 1.0, 0.0];
+    assert!(
+        add_predictive_mixing(&mut m_disabled).is_err(),
+        "non-finite d_mix with all predictive_mix flags false must trigger check_loop error"
+    );
+}

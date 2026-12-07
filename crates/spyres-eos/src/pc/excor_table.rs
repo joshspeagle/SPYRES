@@ -10,51 +10,55 @@
 use std::sync::OnceLock;
 
 use spyres_const::{LN10, ONE_SIXTH};
-use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
 use spyres_math::{
     atan, cosh, exp, exp10, log, numerics_mode, pow2, pow3, sinh, NumericsMode,
 };
+#[cfg(test)]
 use spyres_utils::is_bad;
 
+use crate::pc::support_unwired::{
+    check_interpolation_data, fit_pc_bicubic_slice,
+};
+
 /// Number of `EXCOR7` quantities stored in the bicubic spline table
-/// (`pc_support.f90:32-39`).
+/// (`eos/private/pc_support.f90:32-39`).
 pub const NVALS_EXCOR7: usize = 7;
 
-/// Variable index for `FXC` (`pc_support.f90:32`).
+/// Variable index for `FXC` (`eos/private/pc_support.f90:32`).
 pub const J_FXC: usize = 0;
-/// Variable index for `UXC` (`pc_support.f90:33`).
+/// Variable index for `UXC` (`eos/private/pc_support.f90:33`).
 pub const J_UXC: usize = 1;
-/// Variable index for `PXC` (`pc_support.f90:34`).
+/// Variable index for `PXC` (`eos/private/pc_support.f90:34`).
 pub const J_PXC: usize = 2;
-/// Variable index for `CVXC` (`pc_support.f90:35`).
+/// Variable index for `CVXC` (`eos/private/pc_support.f90:35`).
 pub const J_CVXC: usize = 3;
-/// Variable index for `SXC` (`pc_support.f90:36`).
+/// Variable index for `SXC` (`eos/private/pc_support.f90:36`).
 pub const J_SXC: usize = 4;
-/// Variable index for `PDTXC` (`pc_support.f90:37`).
+/// Variable index for `PDTXC` (`eos/private/pc_support.f90:37`).
 pub const J_PDTXC: usize = 5;
-/// Variable index for `PDRXC` (`pc_support.f90:38`).
+/// Variable index for `PDRXC` (`eos/private/pc_support.f90:38`).
 pub const J_PDRXC: usize = 6;
 
-/// Minimum $\log_{10} r_s$ (`create_EXCOR7_table.f90:43`).
+/// Minimum $\log_{10} r_s$ (`eos/private/create_EXCOR7_table.f90:43`).
 pub const EXCOR7_LOG_RS_MIN: f64 = -3.5;
-/// Maximum $\log_{10} r_s$ (`create_EXCOR7_table.f90:44`).
+/// Maximum $\log_{10} r_s$ (`eos/private/create_EXCOR7_table.f90:44`).
 pub const EXCOR7_LOG_RS_MAX: f64 = 0.0;
-/// Grid spacing $\Delta \log_{10} r_s$ (`create_EXCOR7_table.f90:45`).
+/// Grid spacing $\Delta \log_{10} r_s$ (`eos/private/create_EXCOR7_table.f90:45`).
 pub const EXCOR7_DLOG_RS: f64 = 1.0e-2;
-/// Number of $\log_{10} r_s$ grid points (`create_EXCOR7_table.f90:46`).
+/// Number of $\log_{10} r_s$ grid points (`eos/private/create_EXCOR7_table.f90:46`).
 pub const EXCOR7_N_LN_RS: usize = 351;
 
-/// Minimum $\log_{10} \Gamma_e$ (`create_EXCOR7_table.f90:48`).
+/// Minimum $\log_{10} \Gamma_e$ (`eos/private/create_EXCOR7_table.f90:48`).
 pub const EXCOR7_LOG_GAME_MIN: f64 = -2.0;
-/// Maximum $\log_{10} \Gamma_e$ (`create_EXCOR7_table.f90:49`).
+/// Maximum $\log_{10} \Gamma_e$ (`eos/private/create_EXCOR7_table.f90:49`).
 pub const EXCOR7_LOG_GAME_MAX: f64 = 4.0;
-/// Grid spacing $\Delta \log_{10} \Gamma_e$ (`create_EXCOR7_table.f90:50`).
+/// Grid spacing $\Delta \log_{10} \Gamma_e$ (`eos/private/create_EXCOR7_table.f90:50`).
 pub const EXCOR7_DLOG_GAME: f64 = 1.0e-2;
-/// Number of $\log_{10} \Gamma_e$ grid points (`create_EXCOR7_table.f90:51`).
+/// Number of $\log_{10} \Gamma_e$ grid points (`eos/private/create_EXCOR7_table.f90:51`).
 pub const EXCOR7_N_LN_GAME: usize = 601;
 
 /// Interpolated values and $(\ln r_s, \ln \Gamma_e)$ first derivatives from
-/// `get_EXCOR7` (`pc_support.f90:310-383`).
+/// `get_EXCOR7` (`eos/private/pc_support.f90:310-383`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Excor7Interp {
     /// Values `[FXC, UXC, PXC, CVXC, SXC, PDTXC, PDRXC]`.
@@ -81,7 +85,7 @@ impl Default for Excor7Vertex {
 }
 
 /// Pre-fitted `351 x 601` bicubic spline table for `EXCOR7`
-/// (`pc_support.f90:583-901`).
+/// (`eos/private/pc_support.f90:583-901`).
 #[derive(Debug, Clone)]
 pub struct Excor7Table {
     n_ln_rs: usize,
@@ -100,7 +104,7 @@ static EXCOR7_TABLE_FAST: OnceLock<Excor7Table> = OnceLock::new();
 
 /// Evaluates the scalar `EXCOR7(RS, GAME)` kernel from
 /// `eos/private/create_EXCOR7_table.f90:92-299` (note the `THETA > 0.005`
-/// threshold at line 136, distinct from `0.04` in `pc_eos.f90:1920`).
+/// threshold at line 136, distinct from `0.04` in `eos/private/pc_eos.f90:1920`).
 ///
 /// Returns `[FXC, UXC, PXC, CVXC, SXC, PDTXC, PDRXC]`.
 #[must_use]
@@ -358,7 +362,7 @@ pub fn excor7_table_point(rs: f64, game: f64) -> [f64; NVALS_EXCOR7] {
 }
 
 /// Locates the 0-based cell index and cell bounds `(v0, v_clamped, v1)`
-/// matching upstream `Locate_lnRS` / `Locate_lnGAME` (`pc_support.f90:386-437`).
+/// matching upstream `Locate_lnRS` / `Locate_lnGAME` (`eos/private/pc_support.f90:386-437`).
 #[inline]
 fn locate_axis(
     mut val: f64,
@@ -366,7 +370,7 @@ fn locate_axis(
     v_min: f64,
     dv: f64,
 ) -> (usize, f64, f64, f64) {
-    // Upstream `Locate_lnRS` / `Locate_lnGAME` (`pc_support.f90:386-437`,
+    // Upstream `Locate_lnRS` / `Locate_lnGAME` (`eos/private/pc_support.f90:386-437`,
     // `pc_support.o:0x11cb` `cvttsd2si`) clamps `i_raw <= 0` (including
     // `NaN`/`+-Inf` -> `INT_MIN`) to box `1` (`#1148`).
     let iq = crate::fortran_cvttsd2si((val - v_min) / dv + 1.0e-4) + 1;
@@ -394,7 +398,7 @@ fn locate_axis(
 
 impl Excor7Table {
     /// Builds the `351 x 601` `EXCOR7` bicubic spline table matching
-    /// `create_EXCOR7_table.f90` + `pc_support.f90:658-901`.
+    /// `eos/private/create_EXCOR7_table.f90` + `eos/private/pc_support.f90:658-901`.
     ///
     /// # Panics
     ///
@@ -412,7 +416,7 @@ impl Excor7Table {
         let ln_game_max = EXCOR7_LOG_GAME_MAX * LN10;
         let dln_game = EXCOR7_DLOG_GAME * LN10;
 
-        // Axis grids built by repeated addition as in `pc_support.f90:685-695`.
+        // Axis grids built by repeated addition as in `eos/private/pc_support.f90:685-695`.
         let mut ln_rs_grid = vec![0.0_f64; n_ln_rs];
         ln_rs_grid[0] = ln_rs_min;
         for i in 1..(n_ln_rs - 1) {
@@ -449,33 +453,22 @@ impl Excor7Table {
             }
         }
 
-        // Fit 7 bicubic splines sequentially with not-a-knot BCs (`pc_support.f90:853-899`).
+        // Fit 7 bicubic splines sequentially with not-a-knot BCs (`eos/private/pc_support.f90:853-899`).
         // Avoid nested rayon parallelism inside `OnceLock` called from zone loops.
         let mut vertices = vec![Excor7Vertex::default(); ngrid];
         for (v, z_slice) in raw_vars.iter().enumerate() {
-            let (coeffs, _, _) = interp_mkbicub_db(
+            let coeffs = fit_pc_bicubic_slice(
                 &ln_rs_grid,
                 &ln_game_grid,
                 z_slice,
-                BicubicBc::NotAKnot,
-                &[],
-                BicubicBc::NotAKnot,
-                &[],
-                BicubicBc::NotAKnot,
-                &[],
-                BicubicBc::NotAKnot,
-                &[],
+                "Excor7Table::build",
             )
             .expect("EXCOR7 351x601 bicubic spline construction must succeed");
 
-            // Mirror `Check_Interpolation_Data` (`pc_support.f90:800-813`).
+            // Mirror `Check_Interpolation_Data` (`eos/private/pc_support.f90:800-813`).
             for (cell, c4) in coeffs.iter().enumerate() {
                 let mut clean = *c4;
-                for val in &mut clean {
-                    if is_bad(*val) {
-                        *val = 0.0;
-                    }
-                }
+                check_interpolation_data(&mut clean);
                 vertices[cell].coeffs[v] = clean;
             }
         }
@@ -506,7 +499,7 @@ impl Excor7Table {
         }
     }
 
-    /// Evaluates `get_EXCOR7(RS, GAME)` (`pc_support.f90:310-383`,
+    /// Evaluates `get_EXCOR7(RS, GAME)` (`eos/private/pc_support.f90:310-383`,
     /// `pc_support.o:0x5023..0x5046`).
     ///
     /// Returns `None` (`skip = .true.`) when `(ln RS, ln GAME)` lies strictly
@@ -541,7 +534,7 @@ impl Excor7Table {
         let v_ip1_j = &self.vertices[(i_rs + 1) * ny + j_game];
         let v_ip1_jp1 = &self.vertices[(i_rs + 1) * ny + j_game + 1];
 
-        // Exact operation order of `Do_Interpolations` (`pc_support.f90:469-578`).
+        // Exact operation order of `Do_Interpolations` (`eos/private/pc_support.f90:469-578`).
         let hx = x1 - x0;
         let hxi = 1.0 / hx;
         let hx2 = hx * hx;
@@ -643,10 +636,221 @@ impl Excor7Table {
 }
 
 /// Evaluates `get_EXCOR7(RS, GAME)` against the process-wide cached bicubic
-/// spline table (`pc_support.f90:310-383`).
+/// spline table (`eos/private/pc_support.f90:310-383`).
 #[must_use]
 pub fn get_excor7(rs: f64, game: f64) -> Option<Excor7Interp> {
     Excor7Table::global().eval(rs, game)
+}
+
+/// Loads or constructs `EXCOR7` (`i_zion == 0`) or `FSCRliq8` (`i_zion > 0`)
+/// spline support data (`load_eosPC_support_Info`,
+/// `eos/private/pc_support.f90:583-822`).
+pub fn load_eos_pc_support_info(
+    i_zion: i32,
+    data_dir: Option<&std::path::Path>,
+    temp_cache_dir: Option<&std::path::Path>,
+    use_cache: bool,
+) -> Result<crate::pc::support_unwired::PcSupportTable, crate::types::EosError>
+{
+    use std::io::BufRead as _;
+
+    use crate::helm::table_io::resolve_mesa_data_dir;
+    use crate::pc::excor_table_writer::do_create_excor7_table;
+    use crate::pc::fscrliq8_table::do_create_fscrliq8_table;
+    use crate::pc::support_unwired::{
+        build_pc_axis_grid, check_interpolation_data, make_interpolation_data,
+        parse_line_doubles, read_pc_cache, write_pc_cache, PcSupportTable,
+        NVALS_FSCRLIQ8,
+    };
+    use crate::types::EosError;
+
+    const CTX: &str = "load_eosPC_support_Info";
+    if i_zion < 0 || (i_zion as usize) > spyres_chem::MAX_EL_Z {
+        return Err(EosError::InvalidState {
+            context: CTX,
+            detail: format!("invalid i_zion={i_zion}"),
+        });
+    }
+    let root = data_dir
+        .map(std::path::PathBuf::from)
+        .or_else(resolve_mesa_data_dir)
+        .ok_or_else(|| EosError::TableIo {
+            context: CTX,
+            detail: "MESA data directory unavailable".to_string(),
+        })?;
+    let stem = if i_zion == 0 {
+        String::from("EXCOR7")
+    } else {
+        format!("FSCRliq8_Zion_{i_zion:02}")
+    };
+    let support_dir = root.join("eosPC_support_data");
+    let fname = support_dir.join(format!("{stem}.data"));
+    let cache_fname = support_dir.join("cache").join(format!("{stem}.bin"));
+
+    if !fname.exists() {
+        std::fs::create_dir_all(&support_dir).map_err(|e| {
+            EosError::TableIo {
+                context: CTX,
+                detail: format!("{}: {e}", support_dir.display()),
+            }
+        })?;
+        if i_zion == 0 {
+            do_create_excor7_table(&fname)?;
+        } else {
+            do_create_fscrliq8_table(&fname, i_zion)?;
+        }
+    }
+
+    let file = std::fs::File::open(&fname).map_err(|e| EosError::TableIo {
+        context: CTX,
+        detail: format!("{}: {e}", fname.display()),
+    })?;
+    let mut reader = std::io::BufReader::with_capacity(256 * 1024, file);
+    let mut line_buf = String::with_capacity(512);
+    let mut read_phys_line =
+        |buf: &mut String, what: &str| -> Result<(), EosError> {
+            buf.clear();
+            let n = reader.read_line(buf).map_err(|e| EosError::TableIo {
+                context: CTX,
+                detail: format!("{what}: {e}"),
+            })?;
+            if n == 0 {
+                return Err(EosError::TableIo {
+                    context: CTX,
+                    detail: format!("unexpected EOF reading {what}"),
+                });
+            }
+            Ok(())
+        };
+
+    // Line 1: column labels; Line 2: grid parameters; Line 3: blank separator.
+    read_phys_line(&mut line_buf, "line 1")?;
+    read_phys_line(&mut line_buf, "parameters line")?;
+    let vec = parse_line_doubles(&line_buf, CTX)?;
+    let (nparams, nvals) = if i_zion == 0 {
+        (8_usize, NVALS_EXCOR7)
+    } else {
+        (9_usize, NVALS_FSCRLIQ8)
+    };
+    if vec.len() < nparams {
+        return Err(EosError::TableIo {
+            context: CTX,
+            detail: format!("failed while reading {}", fname.display()),
+        });
+    }
+    read_phys_line(&mut line_buf, "line 3")?;
+
+    let n_ln_rs = vec[0] as usize;
+    let ln_rs_min = vec[1] * LN10;
+    let ln_rs_max = vec[2] * LN10;
+    let dln_rs = vec[3] * LN10;
+    let n_ln_game = vec[4] as usize;
+    let ln_game_min = vec[5] * LN10;
+    let ln_game_max = vec[6] * LN10;
+    let dln_game = vec[7] * LN10;
+    if i_zion > 0 && (vec[8] as i32) != i_zion {
+        return Err(EosError::TableIo {
+            context: CTX,
+            detail: format!(
+                "bad value for Zion in file: {} != {i_zion}",
+                vec[8] as i32
+            ),
+        });
+    }
+
+    let mut fq = PcSupportTable {
+        zion: i_zion,
+        n_ln_rs,
+        n_ln_game,
+        nvals,
+        ln_rs_min,
+        ln_rs_max,
+        dln_rs,
+        ln_game_min,
+        ln_game_max,
+        dln_game,
+        tbl1: Vec::new(),
+    };
+    if use_cache {
+        match std::fs::File::open(&cache_fname) {
+            Ok(file) => {
+                drop(file);
+                read_pc_cache(&mut fq, &cache_fname)?;
+                return Ok(fq);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(EosError::TableIo {
+                    context: CTX,
+                    detail: format!("{}: {e}", cache_fname.display()),
+                });
+            }
+        }
+    }
+
+    let ln_rs_grid = build_pc_axis_grid(n_ln_rs, ln_rs_min, ln_rs_max, dln_rs);
+    let ln_game_grid =
+        build_pc_axis_grid(n_ln_game, ln_game_min, ln_game_max, dln_game);
+
+    let ngrid = n_ln_rs * n_ln_game;
+    let mut raw_vars = vec![vec![0.0_f64; ngrid]; nvals];
+    for i_q in 0..n_ln_rs {
+        read_phys_line(&mut line_buf, "skip line1")?;
+        read_phys_line(&mut line_buf, "read lnRS")?;
+        let _ln_rs = parse_line_doubles(&line_buf, CTX)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| EosError::TableIo {
+                context: CTX,
+                detail: "missing lnRS value".to_string(),
+            })?;
+        read_phys_line(&mut line_buf, "skip line2")?;
+        read_phys_line(&mut line_buf, "skip line3")?;
+
+        let off = i_q * n_ln_game;
+        for j in 0..n_ln_game {
+            read_phys_line(&mut line_buf, "data row")?;
+            let row = parse_line_doubles(&line_buf, CTX)?;
+            if row.len() < 1 + nvals {
+                return Err(EosError::TableIo {
+                    context: CTX,
+                    detail: format!(
+                        "short PC row ({}, {j}) in {}",
+                        i_q + 1,
+                        fname.display()
+                    ),
+                });
+            }
+            for v in 0..nvals {
+                raw_vars[v][off + j] = row[1 + v];
+            }
+        }
+        if i_q + 1 == n_ln_rs {
+            break;
+        }
+        read_phys_line(&mut line_buf, "skip line4")?;
+        read_phys_line(&mut line_buf, "skip line5")?;
+    }
+
+    fq.tbl1 =
+        make_interpolation_data(nvals, &ln_rs_grid, &ln_game_grid, &raw_vars)?;
+    check_interpolation_data(&mut fq.tbl1);
+
+    if use_cache {
+        if let Some(tdir) = temp_cache_dir {
+            let tmp_path = tdir.join(format!("{stem}.bin"));
+            write_pc_cache(&fq, &tmp_path)?;
+            crate::helm::table_io::move_cache_file(&tmp_path, &cache_fname)
+                .map_err(|detail| EosError::TableIo {
+                    context: CTX,
+                    detail,
+                })?;
+        } else {
+            write_pc_cache(&fq, &cache_fname)?;
+        }
+    }
+
+    Ok(fq)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{
     get_composition_info, get_composition_info_from_props, NuclideCatalog,
     SpeciesProps,
@@ -19,12 +20,11 @@ use spyres_const::{
     AVO, CRAD, FOUR_PI, FOUR_THIRDS_PI, KERG, LN10, ONE_THIRD, QE,
 };
 use spyres_eos::{
-    eos_dt_get_from_weights_with_tables, eos_dt_get_rho,
-    eos_dt_get_zones_with_logs, CmsTableSet, EosConfig, EosDtTableSet,
-    EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_ETA,
-    I_FRAC_IDEAL, I_FRAC_PC, I_FRAC_SKYE, I_GAMMA1, I_GAMMA3, I_GRAD_AD,
-    I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
-    I_MU, NUM_EOS_BASIC_RESULTS,
+    eos_dt_get_from_weights_with_tables, eos_dt_get_zones_with_logs,
+    CmsTableSet, EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO,
+    I_CHI_T, I_CP, I_CV, I_ETA, I_FRAC_IDEAL, I_FRAC_PC, I_FRAC_SKYE, I_GAMMA1,
+    I_GAMMA3, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E, I_LN_FREE_E,
+    I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_kap::get_kap_results;
 use spyres_net::NetGeneralInfo;
@@ -760,8 +760,15 @@ fn remap_xa_for_network(
                 "clean1 invalid abundance sum at zone {k}: {abs_sum}"
             )));
         }
+        // `net/private/net_eval.f90:822-850` (`do_clean1`, `net_eval.o:12e..148`):
+        // explicit threshold comparisons leave `NaN` untouched.
+        #[allow(clippy::manual_clamp)]
         for val in &mut *new_row {
-            *val = (*val).clamp(TINY_X, 1.0);
+            if *val < TINY_X {
+                *val = TINY_X;
+            } else if *val > 1.0 {
+                *val = 1.0;
+            }
         }
         let xsum: f64 = new_row.iter().sum();
         if is_bad(xsum) || (xsum - 1.0).abs() > XSUM_TOL {
@@ -937,12 +944,9 @@ pub fn change_model_network_with_adjust(
 /// to 1 within the tolerance are left untouched.
 pub(crate) fn clamp_and_renormalize_xa(xa: &mut [f64]) {
     for x in xa.iter_mut() {
-        // `max(0d0, min(1d0, x))`: `min`/`max` (not `clamp`) so a NaN is
-        // handled as the Fortran intrinsics do.
-        #[allow(clippy::manual_clamp)]
-        {
-            *x = (*x).min(1.0).max(0.0);
-        }
+        // `star/private/hydro_vars.f90:746-754`, `hydro_vars.o:527-52b`:
+        // `minsd 1.0, x` then `maxsd 0.0, result`.
+        *x = f_max_mesa(f_min_mesa(*x, 1.0), 0.0);
     }
     let mut sum_xa = 0.0;
     for &x in xa.iter() {
@@ -967,12 +971,36 @@ pub fn set_basic_vars(model: &mut StarModel) -> Result<(), StarError> {
     set_basic_vars_with(model, true)
 }
 
+/// Stores cell `k`'s composition moments, `mass_correction`
+/// (`star/private/micro.f90:321-324`), and `(xh, yhe, z)` mass fractions from
+/// `comp` (`star/private/star_utils.f90:2029-2043`).
+fn write_cell_comp_moments(
+    model: &mut StarModel,
+    k: usize,
+    comp: &spyres_chem::CompositionResult,
+) {
+    model.abar[k] = comp.abar;
+    model.zbar[k] = comp.zbar;
+    model.z2bar[k] = comp.z2bar;
+    model.z53bar[k] = comp.z53bar;
+    model.ye[k] = comp.ye;
+    // `star/private/micro.f90:321-324`.
+    model.aux.mass_correction[k] = comp.mass_correction;
+    // `star/private/star_utils.f90:2029-2043` (`get_XYZ`, `star_utils.o:b5bb..b638`).
+    let xh = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
+    let xhe = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
+    model.xh_mass[k] = xh;
+    model.yhe_mass[k] = xhe;
+    model.z_mass[k] = f_min_mesa(f_max_mesa(1.0 - (xh + xhe), 0.0), 1.0);
+}
+
 /// [`set_basic_vars`] with the clamp and renormalization of `xa` made
 /// optional. Upstream's `set_vars_for_solver` passes `skip_basic_vars =
 /// .true.` (`star/private/solver_support.f90:824`), so inside the solver
-/// `xa` keeps whatever sum it has (`hydro_vars.f90:746-754` runs only from
-/// `set_vars`), while the composition moments are still refreshed per cell
-/// by `do_eos_for_cell` (`star/private/micro.f90:321-324`).
+/// `xa` keeps whatever sum it has (`star/private/hydro_vars.f90:746-754`
+/// runs only from `set_vars`), while the composition moments and
+/// `mass_correction` are still refreshed per cell by `do_eos_for_cell`
+/// (`star/private/micro.f90:321-324`).
 pub(crate) fn set_basic_vars_with(
     model: &mut StarModel,
     fix_xa: bool,
@@ -982,12 +1010,29 @@ pub(crate) fn set_basic_vars_with(
 
     model.set_m_and_dm();
     model.set_m_grav_and_grav()?;
+    if model.aux.mass_correction.len() != nz {
+        model.aux.mass_correction.resize(nz, 1.0);
+    }
+    if model.aux.rho_start.len() != nz {
+        model.aux.rho_start.resize(nz, -1.0e99);
+    }
+    if model.aux.r_start.len() != nz {
+        model.aux.r_start.resize(nz, -1.0e99);
+    }
 
     for k in 0..nz {
         let lnd_k = model.lnd[k];
         let lnt_k = model.ln_t[k];
         model.rho[k] = spyres_math::exp(lnd_k);
         model.t[k] = spyres_math::exp(lnt_k);
+        // `star/private/hydro_vars.f90:722, 744`: latch start density and
+        // radius from current state whenever they still hold reset sentinels.
+        if model.aux.rho_start[k] < 0.0 {
+            model.aux.rho_start[k] = model.rho[k];
+        }
+        if model.aux.r_start[k] < 0.0 {
+            model.aux.r_start[k] = model.r[k];
+        }
 
         if fix_xa {
             clamp_and_renormalize_xa(
@@ -1025,17 +1070,10 @@ pub fn set_cell_composition(
                 "composition error at zone {k}: {e}"
             ))
         })?;
-    model.abar[k] = comp.abar;
-    model.zbar[k] = comp.zbar;
-    model.z2bar[k] = comp.z2bar;
-    model.z53bar[k] = comp.z53bar;
-    model.ye[k] = comp.ye;
-    // `star/private/star_utils.f90:2029-2043` (`get_XYZ`).
-    let xh = comp.xh.clamp(0.0, 1.0);
-    let xhe = comp.xhe.clamp(0.0, 1.0);
-    model.xh_mass[k] = xh;
-    model.yhe_mass[k] = xhe;
-    model.z_mass[k] = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
+    if model.aux.mass_correction.len() != model.nz {
+        model.aux.mass_correction.resize(model.nz, 1.0);
+    }
+    write_cell_comp_moments(model, k, &comp);
     Ok(())
 }
 
@@ -1051,6 +1089,9 @@ pub(crate) fn builtin_helm_table() -> Result<&'static HelmTable, StarError> {
 fn ensure_eos_aux_len(model: &mut StarModel) {
     let nz = model.nz;
     let n_sp = nz * model.species;
+    if model.aux.mass_correction.len() != nz {
+        model.aux.mass_correction.resize(nz, 1.0);
+    }
     if model.aux.eos_frac_pc.len() != nz {
         model.aux.eos_frac_pc.resize(nz, 0.0);
     }
@@ -1068,14 +1109,23 @@ fn ensure_eos_aux_len(model: &mut StarModel) {
     }
 }
 
+fn store_eos_fail(model: &StarModel, msg: String) -> StarError {
+    if model.controls.stop_for_bad_nums {
+        crate::solver::support::fatal_bad_num_error("store_eos_for_cell", msg)
+    } else {
+        StarError::MicrophysicsError(msg)
+    }
+}
+
 /// Validates and stores one zone's EOS output (`store_eos_for_cell` in
-/// `star/private/micro.f90:360-545`).
+/// `star/private/micro.f90:416-545`).
 ///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if any thermodynamic output or
 /// derivative is non-finite, out of physical range (`T, rho > 1e15`), or
 /// non-positive (`cs^2 < 0`, `gamma1`, `grada`, `csound`, `chiT`, `chiRho`,
-/// `Cv`, `Cp`).
+/// `Cv`, `Cp`), or fatal [`StarError::InvalidInput`] when
+/// `stop_for_bad_nums` triggers (`star/private/micro.f90:448, 541`).
 pub fn store_eos_for_cell(
     model: &mut StarModel,
     k: usize,
@@ -1087,18 +1137,24 @@ pub fn store_eos_for_cell(
     ensure_eos_aux_len(model);
     for i in 0..NUM_EOS_BASIC_RESULTS {
         if is_bad(out.res[i] + out.d_dlnd[i] + out.d_dln_t[i]) {
-            return Err(StarError::MicrophysicsError(format!(
-                "store_eos_for_cell: non-finite EOS result[{i}] at zone {k}"
-            )));
+            return Err(store_eos_fail(
+                model,
+                format!(
+                    "store_eos_for_cell: non-finite EOS result[{i}] at zone {k}"
+                ),
+            ));
         }
     }
 
     let t_k = model.t[k];
     let rho_k = model.rho[k];
     if t_k > 1.0e15 || rho_k > 1.0e15 {
-        return Err(StarError::MicrophysicsError(format!(
-            "store_eos_for_cell: T ({t_k}) or rho ({rho_k}) > 1e15 at zone {k}"
-        )));
+        return Err(store_eos_fail(
+            model,
+            format!(
+                "store_eos_for_cell: T ({t_k}) or rho ({rho_k}) > 1e15 at zone {k}"
+            ),
+        ));
     }
 
     let ln_pgas = out.res[I_LN_PGAS];
@@ -1126,9 +1182,10 @@ pub fn store_eos_for_cell(
 
     let cs2 = gamma1 * peos / rho_k;
     if cs2 < 0.0 {
-        return Err(StarError::MicrophysicsError(format!(
-            "eval_csound: negative cs^2 ({cs2}) at zone {k}"
-        )));
+        return Err(store_eos_fail(
+            model,
+            format!("eval_csound: negative cs^2 ({cs2}) at zone {k}"),
+        ));
     }
     let csound = cs2.sqrt();
     if gamma1 <= 0.0
@@ -1140,13 +1197,16 @@ pub fn store_eos_for_cell(
         || cv <= 0.0
         || cp <= 0.0
     {
-        return Err(StarError::MicrophysicsError(format!(
-            concat!(
-                "store_eos_for_cell: non-positive thermodynamic state at zone {} ",
-                "(gamma1={}, grada={}, csound={}, chiT={}, chiRho={}, Cv={}, Cp={})"
+        return Err(store_eos_fail(
+            model,
+            format!(
+                concat!(
+                    "store_eos_for_cell: non-positive thermodynamic state at zone {} ",
+                    "(gamma1={}, grada={}, csound={}, chiT={}, chiRho={}, Cv={}, Cp={})"
+                ),
+                k, gamma1, grada, csound, chi_t, chi_rho, cv, cp
             ),
-            k, gamma1, grada, csound, chi_t, chi_rho, cv, cp
-        )));
+        ));
     }
 
     // `star/private/micro.f90:480-481`.
@@ -1187,8 +1247,7 @@ pub fn store_eos_for_cell(
     let species = model.species;
     let sp_base = k * species;
     for j in 0..species {
-        let [d_lnpgas_dxa, d_lne_dxa] =
-            out.d_dxa.get(j).copied().unwrap_or([0.0, 0.0]);
+        let [d_lnpgas_dxa, d_lne_dxa] = out.d_dxa[j];
         model.aux.dln_e_dxa_for_partials[sp_base + j] = d_lne_dxa;
         model.aux.dln_peos_dxa_for_partials[sp_base + j] =
             pgas * d_lnpgas_dxa / peos;
@@ -1213,17 +1272,15 @@ pub fn store_eos_for_cell(
     Ok(())
 }
 
-/// Tolerances and iteration cap of the constant-`(Pgas, T)` density solve
-/// (`LOGRHO_TOL`, `LOGPGAS_TOL` in `star/private/micro.f90:311`;
-/// `MAX_ITER_FOR_SOLVE` in `star/private/eos_support.f90:38`).
+/// Tolerances of the constant-`(Pgas, T)` density solve
+/// (`LOGRHO_TOL`, `LOGPGAS_TOL` in `star/private/micro.f90:311`).
 const LOGRHO_TOL: f64 = 1.0e-8;
 const LOGPGAS_TOL: f64 = 1.0e-8;
-const MAX_ITER_FOR_SOLVE: usize = 100;
 
 /// One cell of `do_eos_for_cell` with `fix_Pgas = .true.`
 /// (`star/private/micro.f90:326-361`): solves for density at fixed
 /// `(Pgas, T)` through `solve_eos_given_PgasT`
-/// (`star/private/eos_support.f90:341-347`), sets `lnd = logRho*ln10` and
+/// (`star/private/eos_support.f90:315-358`), sets `lnd = logRho*ln10` and
 /// `rho = exp(lnd)`, then evaluates the EOS again at that state.
 ///
 /// Returns `(lnd, rho, eos)`.
@@ -1245,24 +1302,18 @@ pub(crate) fn solve_fix_pgas_cell(
 ) -> Result<(f64, f64, EosEvalOutput), StarError> {
     let log_t = ln_t / LN10;
     let log_pgas = ln_pgas / LN10;
-    let inv = eos_dt_get_rho(
+    let inv = crate::micro::eos_support::solve_eos_given_pgas_t_with_cfg(
         ht,
         chem_id,
         xa_k,
+        k,
         log_t,
-        I_LN_PGAS as isize,
-        log_pgas * LN10,
+        log_pgas,
         lnd_guess / LN10,
         LOGRHO_TOL,
-        LOGPGAS_TOL * LN10,
-        MAX_ITER_FOR_SOLVE,
+        LOGPGAS_TOL,
         cfg,
-    )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!(
-            "solve_eos_given_PgasT failed at zone {k}: {e}"
-        ))
-    })?;
+    )?;
     if inv.log10_result < -25.0 {
         return Err(StarError::MicrophysicsError(format!(
             "do_eos_for_cell failed at zone {k}: logRho ({}) < -25",
@@ -1319,28 +1370,22 @@ pub(crate) fn do_eos_fix_pgas_range(
     ensure_eos_aux_len(model);
 
     for k in k_lo..=k_end {
-        let xa_k = &model.xa[k * species..(k + 1) * species];
-        let comp = get_composition_info(catalog, &model.chem_id, xa_k, true)
-            .map_err(|e| {
-                StarError::MicrophysicsError(format!(
-                    "do_eos_fix_pgas_range composition error at zone {k}: {e}"
-                ))
-            })?;
-        model.abar[k] = comp.abar;
-        model.zbar[k] = comp.zbar;
-        model.z2bar[k] = comp.z2bar;
-        model.z53bar[k] = comp.z53bar;
-        model.ye[k] = comp.ye;
-        let xh = comp.xh.clamp(0.0, 1.0);
-        let xhe = comp.xhe.clamp(0.0, 1.0);
-        model.xh_mass[k] = xh;
-        model.yhe_mass[k] = xhe;
-        model.z_mass[k] = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
+        let comp = {
+            let xa_k = &model.xa[k * species..(k + 1) * species];
+            get_composition_info(catalog, &model.chem_id, xa_k, true).map_err(
+                |e| {
+                    StarError::MicrophysicsError(format!(
+                        "do_eos_fix_pgas_range composition error at zone {k}: {e}"
+                    ))
+                },
+            )?
+        };
+        write_cell_comp_moments(model, k, &comp);
 
         let (lnd_new, rho_new, eos) = solve_fix_pgas_cell(
             ht,
             &model.chem_id,
-            xa_k,
+            &model.xa[k * species..(k + 1) * species],
             k,
             model.ln_t[k],
             model.t[k],
@@ -1351,6 +1396,97 @@ pub(crate) fn do_eos_fix_pgas_range(
         model.lnd[k] = lnd_new;
         model.rho[k] = rho_new;
         store_eos_for_cell(model, k, &eos)?;
+    }
+    Ok(())
+}
+
+/// Evaluates single-cell EOS and stores all cell-centered thermodynamic fields
+/// including composition moments and `mass_correction` (`do_eos_for_cell` and
+/// `store_stuff` in `star/private/micro.f90:292-413`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if composition lookup, `get_eos`, or
+/// `store_eos_for_cell` fails, or fatal [`StarError::InvalidInput`] when
+/// `stop_for_bad_nums` triggers (`star/private/micro.f90:367, 407`).
+pub fn do_eos_for_cell(
+    model: &mut StarModel,
+    k: usize,
+) -> Result<(), StarError> {
+    ensure_eos_aux_len(model);
+    let species = model.species;
+    let xa_k = model.xa[k * species..(k + 1) * species].to_vec();
+    let catalog = NuclideCatalog::builtin_ref();
+    let comp = get_composition_info(catalog, &model.chem_id, &xa_k, true)
+        .map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "basic_composition_info failed in do_eos_for_cell at zone {k}: {e}"
+            ))
+        })?;
+    write_cell_comp_moments(model, k, &comp);
+    let log_t = model.ln_t[k] / LN10;
+    let log_rho = model.lnd[k] / LN10;
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
+    let out = match crate::micro::eos_support::get_eos(
+        model,
+        k,
+        &xa_k,
+        model.rho[k],
+        log_rho,
+        model.t[k],
+        log_t,
+    ) {
+        Ok(out) => out,
+        Err(err) => {
+            if stop_for_bad_nums && err.is_retriable() {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "do_eos_for_cell",
+                    err,
+                ));
+            }
+            return Err(err);
+        }
+    };
+    model.ln_pgas[k] = out.res[I_LN_PGAS];
+    model.pgas[k] = spyres_math::exp(model.ln_pgas[k]);
+    if let Err(err) = store_eos_for_cell(model, k, &out) {
+        if stop_for_bad_nums && err.is_retriable() {
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "do_eos_for_cell",
+                err,
+            ));
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Evaluates `do_eos_for_cell` over zones `k_lo..=k_hi` where `mask[k]` holds
+/// (`set_eos_with_mask` in `star/private/micro.f90:258-289`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `mask.len() <= k_hi.min(nz - 1)`
+/// or propagates any cell error from [`do_eos_for_cell`].
+pub fn set_eos_with_mask(
+    model: &mut StarModel,
+    k_lo: usize,
+    k_hi: usize,
+    mask: &[bool],
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    if nz == 0 || k_lo >= nz || k_lo > k_hi {
+        return Ok(());
+    }
+    let k_end = k_hi.min(nz - 1);
+    if mask.len() <= k_end {
+        return Err(StarError::InvalidInput(format!(
+            "set_eos_with_mask: mask len {} <= k_end {k_end}",
+            mask.len()
+        )));
+    }
+    for k in k_lo..=k_end {
+        if mask[k] {
+            do_eos_for_cell(model, k)?;
+        }
     }
     Ok(())
 }
@@ -1407,13 +1543,13 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
     let eos_ctx = EosZoneContext::new(&model.chem_id)?;
     let eos_cfg = &model.eos_config;
-    let cell_outputs: Vec<Result<EosEvalOutput, StarError>> = (0..nz)
+    let cell_outputs: Vec<Result<(EosEvalOutput, f64), StarError>> = (0..nz)
         .into_par_iter()
         .map(|k| {
             let log_rho = model.lnd[k] / LN10;
             let log_t = model.ln_t[k] / LN10;
             let xa_k = &model.xa[k * species..(k + 1) * species];
-            eos_ctx.eval_cell(
+            eos_ctx.eval_cell_with_mass_correction(
                 k,
                 xa_k,
                 model.rho[k],
@@ -1427,10 +1563,10 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
 
     ensure_eos_aux_len(model);
     for (k, cell_res) in cell_outputs.into_iter().enumerate() {
-        let out = match cell_res {
+        let (out, mass_corr) = match cell_res {
             Ok(out) => out,
             Err(err) => {
-                if stop_for_bad_nums {
+                if stop_for_bad_nums && err.is_retriable() {
                     return Err(crate::solver::support::fatal_bad_num_error(
                         "do_eos_for_cell",
                         err,
@@ -1439,8 +1575,10 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
                 return Err(err);
             }
         };
+        // `star/private/micro.f90:321-324`.
+        model.aux.mass_correction[k] = mass_corr;
         if let Err(err) = store_eos_for_cell(model, k, &out) {
-            if stop_for_bad_nums {
+            if stop_for_bad_nums && err.is_retriable() {
                 return Err(crate::solver::support::fatal_bad_num_error(
                     "do_eos_for_cell",
                     err,
@@ -1518,6 +1656,23 @@ impl EosZoneContext {
         log_t: f64,
         cfg: &EosConfig,
     ) -> Result<EosEvalOutput, StarError> {
+        self.eval_cell_with_mass_correction(k, xa, rho, log_rho, t, log_t, cfg)
+            .map(|(eos, _)| eos)
+    }
+
+    /// Evaluates single-zone `get_eos` and also returns `comp.mass_correction`
+    /// (`basic_composition_info` in `star/private/micro.f90:321-324`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn eval_cell_with_mass_correction(
+        &self,
+        k: usize,
+        xa: &[f64],
+        rho: f64,
+        log_rho: f64,
+        t: f64,
+        log_t: f64,
+        cfg: &EosConfig,
+    ) -> Result<(EosEvalOutput, f64), StarError> {
         // `star/private/eos_support.f90:70-76`: hard lower logRho cutoff.
         if log_rho < -25.0 {
             return Err(StarError::MicrophysicsError(format!(
@@ -1525,7 +1680,7 @@ impl EosZoneContext {
             )));
         }
         let comp = get_composition_info_from_props(&self.props, xa, true);
-        eos_dt_get_from_weights_with_tables(
+        let eos = eos_dt_get_from_weights_with_tables(
             self.ht,
             self.dt_tables,
             self.cms_tables,
@@ -1548,7 +1703,8 @@ impl EosZoneContext {
             StarError::MicrophysicsError(format!(
                 "get_eos failed at zone {k}: {e}"
             ))
-        })
+        })?;
+        Ok((eos, comp.mass_correction))
     }
 }
 
@@ -1678,8 +1834,7 @@ pub fn fix_d_eos_dxa_partials(model: &mut StarModel) -> Result<(), StarError> {
                             return Ok((k, dln_e_k, dln_p_k));
                         }
                     };
-                    let [d_lnpgas_dxa, d_lne_dxa] =
-                        out.d_dxa.get(j).copied().unwrap_or([0.0, 0.0]);
+                    let [d_lnpgas_dxa, d_lne_dxa] = out.d_dxa[j];
 
                     // `star/private/hydro_eqns.f90:480-485`.
                     let dlne = d_lne_dxa
@@ -1735,21 +1890,13 @@ pub fn do_neu(model: &mut StarModel) -> Result<(), StarError> {
 }
 
 fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
-    if model.controls.use_other_neu {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_neu = .true. requires an other_neu hook",
-        )));
-    }
     let nz = model.nz;
     if model.aux.nonnucneu_channels.len() != nz {
         model.aux.nonnucneu_channels.resize(nz, [0.0; 5]);
     }
-    // `do1_neu_kap` tests `s% T(k) >= Tmin_neu` with the fixed
-    // `Tmin_neu = 1d7` (`star/private/micro.f90:221`, `neu/public/neu_def.f90:24`);
-    // upstream has no `min_t_for_neu` control.
-    const T_MIN_NEU: f64 = 1.0e7;
-    let min_t = T_MIN_NEU;
     let factor = model.controls.non_nuc_neu_factor;
+    // `star/private/neu.f90:67-70`: `do_clear_neu_for_cell` runs before the
+    // `use_other_neu` check (`star/private/neu.f90:78`).
     if factor <= 0.0 {
         model.non_nuc_neu.fill(0.0);
         model.d_non_nuc_neu_dlnd.fill(0.0);
@@ -1757,6 +1904,17 @@ fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.nonnucneu_channels.fill([0.0; 5]);
         return Ok(());
     }
+    if model.controls.use_other_neu {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_neu = .true. requires an other_neu hook",
+        )));
+    }
+    // `do1_neu_kap` tests `s% T(k) >= Tmin_neu` with the fixed
+    // `Tmin_neu = 1d7` (`star/private/micro.f90:221`, `neu/public/neu_def.f90:24`);
+    // upstream has no `min_t_for_neu` control.
+    const T_MIN_NEU: f64 = 1.0e7;
+    let min_t = T_MIN_NEU;
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
 
     let flags = NeuFlags::all();
     let results: Result<Vec<(f64, f64, f64, [f64; 5])>, StarError> = (0..nz)
@@ -1792,18 +1950,35 @@ fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
                     "neu_get failed at zone {k}: {e}"
                 ))
             })?;
-            let val = total.val * factor;
+            // `star/private/neu.f90:106-115`: `loss(:)` is scaled by
+            // `non_nuc_neu_factor` when `!= 1` before multiplying by `rho`/`T`,
+            // while `sources(:, ineu)` channels remain unscaled.
+            let (val, d_rho_scaled, d_t_scaled) = if factor == 1.0 {
+                (total.val, total.d_rho, total.d_t)
+            } else {
+                (
+                    total.val * factor,
+                    total.d_rho * factor,
+                    total.d_t * factor,
+                )
+            };
             if is_bad(val) {
+                if stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "do_neu_for_cell",
+                        format_args!(
+                            "bad s% non_nuc_neu({k}) = {val}"
+                        ),
+                    ));
+                }
                 return Err(StarError::MicrophysicsError(format!(
                     "do_neu_for_cell: non-finite non_nuc_neu ({val}) at zone {k}"
                 )));
             }
-            // `star/private/neu.f90:106-115`: `loss(:)` is scaled by
-            // `non_nuc_neu_factor` while `sources(:, ineu)` channels remain unscaled.
             Ok((
                 val,
-                total.d_rho * rho_k * factor,
-                total.d_t * t_k * factor,
+                d_rho_scaled * rho_k,
+                d_t_scaled * t_k,
                 [plas.val, brem.val, phot.val, pair.val, reco.val],
             ))
         })
@@ -2097,15 +2272,13 @@ pub(crate) fn eval_kap_for_range(
                         "get_kap starting composition error at zone {k}: {e}"
                     ))
                 })?;
-            let xh_s = comp.xh.clamp(0.0, 1.0);
-            let xhe_s = comp.xhe.clamp(0.0, 1.0);
-            let z_s = (1.0 - (xh_s + xhe_s)).clamp(0.0, 1.0);
+            let xh_s = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
+            let xhe_s = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
+            let z_s = f_min_mesa(f_max_mesa(1.0 - (xh_s + xhe_s), 0.0), 1.0);
             (xs, comp.zbar, xh_s, xhe_s, z_s)
         } else {
-            // `star/private/kap_support.f90:250` + `star_utils.f90:2029-2043`
-            // (`get_XYZ` directly from `s% xa(:, k)` so partial EOS
-            // updates in `predictive_mix` see trial `xa_mx` without
-            // requiring `xh_mass`/`yhe_mass`/`z_mass` to be overwritten).
+            // `star/private/kap_support.f90:250` + `star/private/star_utils.f90:2029-2043`
+            // (`get_XYZ` directly from `s% xa(:, k)`, `star_utils.o:b5bb..b638`).
             let xa_slice = &model.xa[k * species..(k + 1) * species];
             let mut xh_s = 0.0;
             let mut xhe_s = 0.0;
@@ -2116,9 +2289,9 @@ pub(crate) fn eval_kap_for_range(
                     xhe_s += xj;
                 }
             }
-            let xh_c = xh_s.clamp(0.0, 1.0);
-            let xhe_c = xhe_s.clamp(0.0, 1.0);
-            let z_c = (1.0 - (xh_c + xhe_c)).clamp(0.0, 1.0);
+            let xh_c = f_min_mesa(f_max_mesa(xh_s, 0.0), 1.0);
+            let xhe_c = f_min_mesa(f_max_mesa(xhe_s, 0.0), 1.0);
+            let z_c = f_min_mesa(f_max_mesa(1.0 - (xh_c + xhe_c), 0.0), 1.0);
             (xa_slice, model.zbar[k], xh_c, xhe_c, z_c)
         };
 

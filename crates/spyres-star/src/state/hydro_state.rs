@@ -627,8 +627,8 @@ impl HydroAuxState {
             dxh_v: vec![0.0; nz],
             dxh_u: vec![0.0; nz],
             dxh_alpha_rti: vec![0.0; nz],
-            rho_start: vec![0.0; nz],
-            r_start: vec![0.0; nz],
+            rho_start: vec![-1.0e99; nz],
+            r_start: vec![-1.0e99; nz],
             rmid_start: vec![-1.0e99; nz],
             dudt_rti: vec![0.0; nz],
             abs_du_plus_cs: vec![1.0e99; nz],
@@ -776,8 +776,6 @@ impl HydroAuxState {
             &mut self.dxh_v,
             &mut self.dxh_u,
             &mut self.dxh_alpha_rti,
-            &mut self.rho_start,
-            &mut self.r_start,
             &mut self.dudt_rti,
             &mut self.abs_du_plus_cs,
             &mut self.abs_du_div_cs,
@@ -832,6 +830,8 @@ impl HydroAuxState {
             v.resize(nz, 0.0);
         }
         self.p_face_start.resize(nz, -1.0);
+        self.rho_start.resize(nz, -1.0e99);
+        self.r_start.resize(nz, -1.0e99);
         self.rmid_start.resize(nz, -1.0e99);
         self.pvsc_start.resize(nz, PVSC_START_UNSET);
         for v in [

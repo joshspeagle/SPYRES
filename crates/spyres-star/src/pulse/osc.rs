@@ -7,10 +7,16 @@
 
 use spyres_const::{FOUR_THIRDS, PI, RSUN};
 
-use crate::pulse::fgong::{eval_center_d2, PulseDataInput};
-use crate::pulse::gyre_data::{
-    eval_center, eval_center_rho, eval_face, eval_face_a_ast, eval_face_rho,
-    set_segment_indices, GyreDataError,
+use crate::pulse::atm_unwired::store_point_data_atm_osc;
+use crate::pulse::fgong::{build_atm_structure, PulseDataInput};
+use crate::pulse::gyre_data::GyreDataError;
+use crate::pulse::utils::{
+    eval_center_d2_strict as eval_center_d2,
+    eval_center_rho_strict as eval_center_rho,
+    eval_center_strict as eval_center,
+    eval_face_a_ast_strict as eval_face_a_ast,
+    eval_face_rho_strict as eval_face_rho, eval_face_strict as eval_face,
+    set_segment_indices_strict as set_segment_indices,
 };
 use crate::pulse::write::{OSC_IABUND, OSC_ICONST, OSC_IVAR};
 
@@ -23,8 +29,9 @@ fn at(v: &[f64], k: usize) -> f64 {
 ///
 /// # Errors
 ///
-/// [`GyreDataError::Unported`] for an attached atmosphere (`build_atm`);
-/// [`GyreDataError::Upstream`] where upstream stops.
+/// [`GyreDataError::Unported`] for non-`T_tau` atmosphere options or
+/// `use_other_kap = .true.` in `build_atm`; [`GyreDataError::Upstream`] where
+/// upstream stops.
 #[allow(clippy::too_many_lines)]
 pub fn get_osc_data(
     s: &PulseDataInput<'_>,
@@ -36,13 +43,18 @@ pub fn get_osc_data(
     let nz = b.r.len();
     let (k_a, k_b) = set_segment_indices(b, add_center_point)?;
     let n_sg = k_a.len();
-    if add_atmosphere {
-        return Err(GyreDataError::Unported {
-            what: "add_atmosphere (build_atm)",
-            at: "star/private/pulse_osc.f90:126-136",
-        });
+    let atm_opt = if add_atmosphere {
+        Some(build_atm_structure(s)?)
+    } else {
+        None
+    };
+    let n_atm = atm_opt.as_ref().map_or(0, |a| a.points.len());
+    if add_atmosphere && n_atm < 2 {
+        return Err(GyreDataError::Upstream(
+            "get_osc_data: build_atm returned fewer than 2 points",
+        ));
     }
-    let nn_atm = 0usize;
+    let nn_atm = n_atm.saturating_sub(1);
     let n_env = nz;
     let nn_env = if keep_surface_point {
         n_env + n_sg - 1
@@ -153,6 +165,14 @@ pub fn get_osc_data(
     };
 
     let mut j = 0usize;
+    if let Some(ref atm) = atm_opt {
+        for atm_pt in &atm.points[..nn_atm] {
+            let row =
+                store_point_data_atm_osc(s, atm_pt, m_outer, k_a[0], k_b[0])?;
+            pd[j] = row.to_vec();
+            j += 1;
+        }
+    }
     let mut sg = 0usize;
     for k in 1..=n_env {
         if k == 1 && !keep_surface_point {

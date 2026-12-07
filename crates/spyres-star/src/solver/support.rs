@@ -86,9 +86,6 @@ fn clip_so_non_negative(
     soln: &mut [f64],
     correction_factor: f64,
 ) {
-    if correction_factor == 0.0 {
-        return;
-    }
     for k in 0..nz {
         let s_idx = k * nvar + ivar;
         let h_idx = k * nvar_hydro + ivar;
@@ -99,10 +96,7 @@ fn clip_so_non_negative(
             continue;
         }
         let dval_clipped = min_val - old_val;
-        let denom = x_scale[s_idx] * correction_factor;
-        if denom != 0.0 {
-            soln[s_idx] = dval_clipped / denom;
-        }
+        soln[s_idx] = dval_clipped / (x_scale[s_idx] * correction_factor);
     }
 }
 
@@ -165,8 +159,10 @@ pub fn apply_bdomain(
         let old_lum_surf = xh_start[ilum] + solver_dx[ilum];
         let new_lum_surf = old_lum_surf + dlum_surf;
         if new_lum_surf < 0.0 && old_lum_surf > 0.0 {
-            *correction_factor = (*correction_factor).min(
+            // `solver_support.o:5274`: `minsd (%r12), %xmm0` (`src = correction_factor`).
+            *correction_factor = f_min_mesa(
                 -c.max_frac_for_negative_surf_lum * old_lum_surf / dlum_surf,
+                *correction_factor,
             );
         }
     }
@@ -174,7 +170,7 @@ pub fn apply_bdomain(
     let mut min_alpha = 1.0_f64;
     if !c.do_solver_damping_for_neg_xa || !(c.do_mix || c.do_burn) {
         if min_alpha < 1.0 {
-            min_alpha = min_alpha.max(c.corr_coeff_limit);
+            min_alpha = f_max_mesa(min_alpha, c.corr_coeff_limit);
             *correction_factor *= min_alpha;
         }
         return;
@@ -213,7 +209,8 @@ pub fn apply_bdomain(
         }
     }
 
-    min_alpha = min_alpha.max(c.corr_coeff_limit);
+    // `solver_support.o:5303`: `maxsd 0x49388(%rbx), %xmm6` (`dst = min_alpha`).
+    min_alpha = f_max_mesa(min_alpha, c.corr_coeff_limit);
     *correction_factor *= min_alpha;
 }
 
@@ -232,9 +229,10 @@ pub fn force_another_iteration(
         && model.num_surf_revisions < model.controls.max_num_surf_revisions
     {
         let lns_0 = model.ln_s.first().copied().unwrap_or(0.0);
+        // `solver_support.o:4da8`: `maxsd %xmm2, %xmm0` (`dst = surf_lnS`, `src = lnS(1)`).
         if (lns_0 - model.surf_lns).abs()
             > model.controls.max_abs_rel_change_surf_lns
-                * lns_0.max(model.surf_lns)
+                * f_max_mesa(model.surf_lns, lns_0)
         {
             model.surf_lns = lns_0;
             model.num_surf_revisions += 1;
@@ -379,8 +377,9 @@ pub fn set_vars_for_solver(
         // `min_logT_for_hydro_mtx_max_allowed < ln10 * min(lnT(k), lnT_start(k))`
         // (multiplying `lnT` by `ln10` instead of dividing by `ln10`). Reproduced
         // verbatim for `26.4.1` parity (`CLAUDE.md`, `#252`).
+        // `solver_support.o:922, f8f`: `minsd lnT_start, lnT` (`dst = lnT`, `src = lnT_start`).
         let high_t_mtx_gate = model.controls.min_logt_for_hydro_mtx_max_allowed
-            < LN10 * lnt_k.min(lnt_start_k);
+            < LN10 * f_min_mesa(lnt_k, lnt_start_k);
         if (lnt_k - lnt_start_k).abs()
             > LN10 * model.controls.hydro_mtx_max_allowed_abs_dlogt
             && high_t_mtx_gate
@@ -523,10 +522,18 @@ pub fn set_vars_for_solver(
             }
         }
 
-        // Optional `w_div_wc` (`solver_support.f90:1276-1293`): the clip to
-        // `[-0.99, 0.99]` applies to `w_div_w_crit_roche`, not to `x`.
+        // Optional `w_div_wc` (`star/private/solver_support.f90:1276-1293`): explicit
+        // comparisons clip finite out-of-range values to `[-0.99, 0.99]` while
+        // leaving `NaN` untouched so `!w_k.is_finite()` reports a bad number.
+        #[allow(clippy::manual_clamp)]
         if let Some(iwc) = i_w_div_wc {
-            let w_k = model.xh[h_base + iwc].clamp(-0.99, 0.99);
+            let mut w_k = model.xh[h_base + iwc];
+            if w_k > 0.99 {
+                w_k = 0.99;
+            }
+            if w_k < -0.99 {
+                w_k = -0.99;
+            }
             model.aux.w_div_wc[k] = w_k;
             if !w_k.is_finite() {
                 model.retry_message =
@@ -823,19 +830,20 @@ pub fn rti_check_after_converge(
         }
         let new_ie = model.energy[k] * model.dm[k];
         if model.controls.u_flag {
-            // `:653-663`.
+            // `:653-663` (`struct_burn_mix.o:3e1f`: `pxor %xmm1,%xmm1; maxsd %xmm1,%xmm0`).
             let old_ke = 0.5 * model.dm[k] * model.u[k] * model.u[k];
-            let new_ke = (old_ke + old_ie - new_ie).max(0.0);
+            let new_ke = f_max_mesa(old_ke + old_ie - new_ie, 0.0);
             let new_u = (new_ke / (0.5 * model.dm[k])).sqrt();
             model.u[k] = if model.u[k] > 0.0 { new_u } else { -new_u };
             if let Some(iu) = model.layout.i_u {
                 model.xh[k * nvar_hydro + iu] = model.u[k];
             }
         } else if model.controls.v_flag {
-            // `:664-672`.
+            // `:664-672` (`struct_burn_mix.o:3fc8`: `pxor %xmm1,%xmm1; maxsd %xmm1,%xmm0`).
             let old_ke = 0.5 * model.dm_bar[k] * model.v[k] * model.v[k];
-            let new_ke = (old_ke + old_ie - new_ie).max(0.0);
-            let new_v = (new_ke.max(0.0) / (0.5 * model.dm_bar[k])).sqrt();
+            let new_ke = f_max_mesa(old_ke + old_ie - new_ie, 0.0);
+            let new_v =
+                (f_max_mesa(new_ke, 0.0) / (0.5 * model.dm_bar[k])).sqrt();
             model.v[k] = if model.v[k] > 0.0 { new_v } else { -new_v };
             if let Some(iv) = model.layout.i_v {
                 model.xh[k * nvar_hydro + iv] = model.v[k];

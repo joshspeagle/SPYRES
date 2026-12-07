@@ -1,9 +1,2 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Routine-map allow-list fragment for 'star__solver'.
-
-[[allow]]
-check = "fn_item"
-upstream_path = "star/private/ionization_potentials.f90"
-routine = "set_ionization_potentials"
-target = "crates/spyres-ionization/src/potentials_data.rs::IONIZATION_POTENTIALS"
-detail = "IONIZATION_POTENTIALS"
