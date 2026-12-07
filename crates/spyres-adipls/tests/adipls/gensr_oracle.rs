@@ -24,6 +24,7 @@ use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
+use spyres_adipls::{bckdbh, bckdbsph, sph, uhx};
 use spyres_adipls::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
@@ -913,6 +914,78 @@ fn gm1ker_matches_mesa_libadipls(rec: &Rec) {
     }
 }
 
+/// `uhx` on four 24-point models: `rhskdbh` and `bckdbh` run inside three
+/// `nrk` solves of the linear boundary-value problem (`uhx.d.f:44-78`). The
+/// surface `x(nn)` is a value where `pow(x, 4.0)` differs from the product
+/// and `aa(5,n)` is scaled so that the `x**6.` term of `B` shows in the
+/// result.
+fn uhx_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 24;
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    for k in 0..rec["UH_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let mut u = vec![0.0_f64; 2 * NN];
+        uhx(&cs, &g("UH_X"), &mut u, &g("UH_AA"), &g("UH_OM"), 5, NN).unwrap();
+        same(&format!("uhx {k}"), &u, &rec["UH_U"][k]);
+    }
+}
+
+/// `sph` on six 24-point models: `rhskdbsph` and `bckdbsph` run inside three
+/// `nrk` solves with one parameter and three boundary conditions
+/// (`sph.d.f:99-124`). The surface scale puts a mesh point where
+/// `pow(x, 2.0)` differs from `x*x` (`sl`, `sph.d.f:59`).
+fn sph_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 24;
+    for k in 0..rec["SPH_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let mut xis = vec![0.0_f64; 2 * NN];
+        sph(
+            &g("SPH_X"),
+            &g("SPH_Y"),
+            &mut xis,
+            &g("SPH_AA"),
+            &g("SPH_OM"),
+            2.0,
+            1.7,
+            2,
+            5,
+            NN,
+        )
+        .unwrap();
+        same(&format!("sph {k}"), &xis, &rec["SPH_XIS"][k]);
+    }
+}
+
+/// `bckdbh` and `bckdbsph` called directly, at surface points where
+/// `pow(x2, 4.0)` differs from the product (`uhx.d.f:166`).
+fn boundary_conditions_match_mesa_libadipls(rec: &Rec) {
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    for k in 0..rec["BC_AQ"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let (aq, q) = (g("BC_AQ"), g("BC_IN"));
+        let (x1, x2) = (q[0], q[1]);
+        let (y1, y2, zk) = ([q[2], q[3]], [q[4], q[5]], [q[6]]);
+        let (mut gv, mut gd) = ([0.0_f64; 3], [0.0_f64; 4]);
+        bckdbh(&cs, x1, x2, &y1, &y2, &aq, &mut gv, &mut gd, 2, 3);
+        let got: Vec<f64> = gv[..2].iter().chain(&gd).copied().collect();
+        same(&format!("bckdbh {k}"), &got, &rec["BC_H"][k]);
+        let (mut gv, mut gd) = ([0.0_f64; 3], [0.0_f64; 9]);
+        bckdbsph(x1, x2, &y1, &y2, &zk, &aq, &mut gv, &mut gd, 3, 3);
+        same(&format!("bckdbsph {k} gd"), &gd, &rec["BC_S"][k]);
+        same(&format!("bckdbsph {k} g"), &gv, &rec["BC_SG"][k]);
+    }
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -932,6 +1005,9 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     srdist_routines_match_mesa_libadipls(&rec);
     delta_squares_match_mesa_libadipls(&rec);
     gm1ker_matches_mesa_libadipls(&rec);
+    uhx_matches_mesa_libadipls(&rec);
+    boundary_conditions_match_mesa_libadipls(&rec);
+    sph_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();

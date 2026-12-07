@@ -46,3 +46,9 @@ Not covered: `delta2` with `dom(nn) /= 0`, an error path (#1320).
 ## gm1ker rows
 
 `gmksw` runs `gm1ker` on seven 14-point models and reads back the unformatted record `cs, nn, (x, wrk(1,n))` that it writes to `idsgkr` (a scratch file the driver deletes), plus the persistent `k` of `common/varcon/`. In cases 1 and 2 `x(2)` is the crlibm value of `epsufl**(1/(1+el))` for `el = 6.98`, one ulp below the glibc value, so the `xx >= xlim` test separates the two libms; case 7 puts `el` at `1.d-6`, between the single and double thresholds. The rows cover `ivarf = 1, 2`, `k` reset from 7 and kept at 3, `el = 0`, `el = 1` and the zero branches (`y(1,n)` below `eprufl`, `aa(2,n) = 0`). `elarg` and `npgmkr` are not used by the routine's computation, and the printed output (`npgmkr > 1`) is not covered.
+
+## uhx and sph rows
+
+`uhxsw` calls `uhx` and `sphsw` calls `sph` directly. Each runs `nrk` three times on a linear boundary-value problem with `rhskdbh`/`bckdbh` or `rhskdbsph`/`bckdbsph` as callbacks; the printed `ea` errors reach about `1.e-16` on the second and third passes, so the solves converge. `uhx` has four 24-point models (the surface `x(nn)` is a value where `pow(x, 4.0)` differs from the product, since `bckdbh` evaluates `x2**4.` at the surface, and `aa(5,n)` is scaled so the `x**6.` term of `B` shows); `sph` has six, each with a mesh point where `pow(x, 2.0)` differs from `x*x` (`sl`). `bcsw` also calls `bckdbh` and `bckdbsph` directly at three surface points where `pow(x2, 4.0)` differs from the product. Replacing any `pow` in `rhskdbh`, `bckdbh`, `uhx`, `rhskdbsph` and `sph`'s `sl` by a product fails a row.
+
+Not observable: the `x**3.` in `sph` (`q`, `sph.d.f:58`) is stored in `aq(1,n)` and never used by `rhskdbsph` or `bckdbsph`, so no output depends on it. The driver's stdout carries the routines' own `write(6,*)` diagnostics.
