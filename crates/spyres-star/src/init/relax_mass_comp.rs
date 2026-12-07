@@ -818,8 +818,11 @@ impl RelaxHooks for RelaxCore {
             }
         } else {
             let next = spyres_math::exp10(
-                spyres_math::log10(current_core_mass.max(1.0e-8))
-                    + self.dlg_core_mass_per_step,
+                // MESA 26.4.1 object __relax_MOD_relax_core_check_model+0x3b8: operand order per `maxsd`/`minsd` (#1301).
+                spyres_math::log10(spyres_math::f_max_mesa(
+                    current_core_mass,
+                    1.0e-8,
+                )) + self.dlg_core_mass_per_step,
             );
             if next > new_core_mass {
                 end_now = true;

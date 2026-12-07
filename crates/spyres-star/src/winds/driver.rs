@@ -193,7 +193,11 @@ pub fn eval_rlo_wind(
         *xfer_ratio = 0.5 * (1.0 - spyres_math::cospi(f));
         return 0.0;
     }
-    let expo = (6.0 * LN10).min((r_rsun - roche_lobe_radius) / scale_height);
+    // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0x383: operand order per `maxsd`/`minsd` (#1301).
+    let expo = spyres_math::f_min_mesa(
+        (r_rsun - roche_lobe_radius) / scale_height,
+        6.0 * LN10,
+    );
     let mdot = mw.rlo_wind_base_mdot * spyres_math::exp(expo);
     mw.rlo_scaling_factor * mdot
 }
@@ -598,7 +602,8 @@ fn apply_rotation_enhancement(
         .min(wind_mdot * mw.rotational_mdot_boost_fac);
 
     let mut enhancement = spyres_math::pow(
-        (1.0 - v_div_v_crit_avg_surf).max(1.0e-22),
+        // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0xbc7: operand order per `maxsd`/`minsd` (#1301).
+        spyres_math::f_max_mesa(1.0 - v_div_v_crit_avg_surf, 1.0e-22),
         -mw.mdot_omega_power,
     );
     if mw.max_rotational_mdot_boost > 0.0

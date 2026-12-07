@@ -10,3 +10,4 @@ mod math_core;
 mod mesa_26_4_1_vectors;
 mod quad;
 mod routing_governance;
+mod sse_minmax_vectors;

@@ -44,6 +44,7 @@ pub mod mode;
 pub mod pre_z;
 pub mod quad;
 pub mod scalar_ops;
+mod sse_ops;
 pub mod trig;
 pub mod vector_eval;
 
@@ -62,6 +63,7 @@ pub use scalar_ops::{
     powm1, safe_log, safe_log10, safe_sqrt, MATH_BACKEND, SAFE_LOG_BAD_RETURN,
     SAFE_LOG_FLOOR,
 };
+pub use sse_ops::{f_add_mesa, f_max_mesa, f_min_mesa};
 pub use trig::{
     acos, acosh, acospi, asin, asinh, asinpi, atan, atan2, atanh, atanpi, cos,
     cosh, cospi, sin, sin_cos, sinh, sinpi, tan, tanh, tanpi,

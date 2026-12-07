@@ -190,7 +190,8 @@ fn ps_errfunc(
     cs.lg.push(0.0);
 
     // First point off center (`create_initial_model.f90:302-319`).
-    let r1 = 1.0e-2 * ctx.r_try * 0.1_f64.min(ctx.eps);
+    // MESA 26.4.1 object __create_initial_model_MOD_pserrfunc.isra.0+0x168: operand order per `maxsd`/`minsd` (#1301).
+    let r1 = 1.0e-2 * ctx.r_try * spyres_math::f_min_mesa(ctx.eps, 0.1);
     let m1 = FOUR_THIRDS_PI * rhoc * r1 * r1 * r1;
     let mut p = pc - TWO_THIRDS * PI * g * rhoc * rhoc * r1 * r1;
     let intdm_t1 = m1 * tc;
@@ -532,7 +533,11 @@ pub fn build_initial_model_with_configs(
     model.star_age = 0.0;
     let mut dt_next = 1.0e-5 * SECYER;
     if model.controls.max_years_for_timestep > 0.0 {
-        dt_next = dt_next.min(SECYER * model.controls.max_years_for_timestep);
+        // MESA 26.4.1 object __init_MOD_model_builder+0x395: operand order per `maxsd`/`minsd` (#1301).
+        dt_next = spyres_math::f_min_mesa(
+            SECYER * model.controls.max_years_for_timestep,
+            dt_next,
+        );
     }
     (model.dt, model.dt_next, model.dt_old) = (dt_next, dt_next, 0.0);
 

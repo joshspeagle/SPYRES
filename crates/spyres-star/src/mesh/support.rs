@@ -130,7 +130,8 @@ fn do_mesh_dlogx_dlogp_coef(
         .copied()
         .unwrap_or(0.0);
     let x_min_for_extra =
-        spyres_math::exp10((-50.0_f64).max(logx_min_for_extra));
+        // MESA 26.4.1 object __adjust_mesh_support_MOD_get_gval_info+0x4c2: operand order per `maxsd`/`minsd` (#1301).
+        spyres_math::exp10(spyres_math::f_max_mesa(logx_min_for_extra, -50.0));
     let nz = model.nz;
     let species = model.species;
 

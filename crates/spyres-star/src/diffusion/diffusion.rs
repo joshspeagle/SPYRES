@@ -1853,7 +1853,9 @@ pub fn get_timescale(
             if dxdt >= 0.0 {
                 continue;
             }
-            let dt1 = (x[k * m + i] + eps) / 1.0e-50_f64.max(-dxdt);
+            // MESA 26.4.1 object do_step_loop.8+0x1668: operand order per `maxsd`/`minsd` (#1301).
+            let dt1 =
+                (x[k * m + i] + eps) / spyres_math::f_max_mesa(-dxdt, 1.0e-50);
             if dt1 < dt {
                 dt = dt1;
             }
@@ -1938,7 +1940,8 @@ pub fn get1_dx_dt(
             }
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    // MESA 26.4.1 object do_step_loop.8+0x1590: operand order per `maxsd`/`minsd` (#1301).
+                    / spyres_math::f_max_mesa(SMALL_X, x_face[k * m + j]);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];
@@ -2092,7 +2095,8 @@ pub fn get1_eqn_matrix_entries(
 
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    // MESA 26.4.1 object do_step_loop.8+0x1590: operand order per `maxsd`/`minsd` (#1301).
+                    / spyres_math::f_max_mesa(SMALL_X, x_face[k * m + j]);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];

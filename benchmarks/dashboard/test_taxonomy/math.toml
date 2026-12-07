@@ -67,6 +67,12 @@ kind = "oracle"
 provenance = "Upstream MESA 26.4.1 math/test/test_output.INTRINSIC & auto_diff/test/test_output"
 
 [[tests]]
+path = "crates/spyres-math/tests/math/sse_minmax_vectors.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
 path = "tests/unit/test_numerics_mode.py"
 language = "python"
 module = "math"
