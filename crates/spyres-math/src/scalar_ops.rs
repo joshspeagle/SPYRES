@@ -268,50 +268,94 @@ pub fn pow(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend
-/// (`math/public/math_lib_crmath.f90:193-217`; `powi_strict(0.0, 0) == 0.0`)
-/// without reading or mutating the process-wide `NumericsMode`.
-#[must_use]
+/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend,
+/// rejecting `iy == i32::MIN` where Fortran `ABS(iy)` invokes signed integer
+/// overflow UB (`math/public/math_lib_crmath.f90:193-217`, `#169`).
+///
+/// # Errors
+/// Returns `Err` when `iy == i32::MIN` (`math/public/math_lib_crmath.f90:209`).
 #[inline]
 #[allow(clippy::float_cmp)]
-pub fn powi_strict(x: f64, iy: i32) -> f64 {
+pub fn try_powi_strict(x: f64, iy: i32) -> Result<f64, String> {
+    if iy == i32::MIN {
+        return Err(format!(
+            "pow_i_ exponent {iy} (i32::MIN) overflows Fortran ABS(iy) \
+             (math/public/math_lib_crmath.f90:209, #169)"
+        ));
+    }
     if x == 0.0_f64 {
-        return 0.0_f64;
+        return Ok(0.0_f64);
     }
     let n = iy.unsigned_abs();
     let mut pow_x = 1.0_f64;
-    if n <= 2200 {
-        for _ in 0..n {
-            pow_x *= x;
-        }
-    } else if x == 1.0_f64 {
+    if x == 1.0_f64 {
         pow_x = 1.0_f64;
     } else if x == -1.0_f64 {
         pow_x = if (n & 1) == 0 { 1.0_f64 } else { -1.0_f64 };
     } else {
-        let steps = 2200 + (n & 1);
-        for _ in 0..steps {
-            pow_x *= x;
+        for step in 0..n {
+            let next = pow_x * x;
+            if next.to_bits() == pow_x.to_bits() {
+                pow_x = next;
+                break;
+            }
+            if (next == 0.0_f64 || !next.is_finite()) && x < 0.0_f64 {
+                let remaining = n - step - 1;
+                pow_x = if (remaining & 1) == 1 { -next } else { next };
+                break;
+            }
+            pow_x = next;
         }
     }
     if iy < 0 {
-        1.0_f64 / pow_x
+        Ok(1.0_f64 / pow_x)
     } else {
-        pow_x
+        Ok(pow_x)
+    }
+}
+
+/// Evaluate `pow_i_` unconditionally on the `Strict` (`CRMATH`) backend
+/// (`math/public/math_lib_crmath.f90:193-217`; `powi_strict(0.0, 0) == 0.0`)
+/// without reading or mutating the process-wide `NumericsMode`.
+///
+/// # Panics
+/// Panics if [`try_powi_strict`] returns an error (`iy == i32::MIN`, `#169`).
+#[must_use]
+#[inline]
+pub fn powi_strict(x: f64, iy: i32) -> f64 {
+    try_powi_strict(x, iy).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Checked integer exponentiation $x^{n}$ matching MESA's `pow_i_`
+/// (`math/public/math_lib_crmath.f90:193-217`; `#169` on `i32::MIN`) in
+/// `NumericsMode::Strict`.
+///
+/// # Errors
+/// Returns `Err` when `iy == i32::MIN` (`math/public/math_lib_crmath.f90:209`).
+#[inline]
+pub fn try_powi(x: f64, iy: i32) -> Result<f64, String> {
+    if is_strict() {
+        try_powi_strict(x, iy)
+    } else if iy == i32::MIN {
+        Err(format!(
+            "pow_i_ exponent {iy} (i32::MIN) overflows Fortran ABS(iy) \
+             (math/public/math_lib_crmath.f90:209, #169)"
+        ))
+    } else {
+        Ok(fast_ops::powi(x, iy))
     }
 }
 
 /// Raise `x` to an integer power $x^{n}$ matching MESA's `pow_i_`
 /// (`math/public/math_lib_crmath.f90:193-217`; note `powi(0.0, 0) == 0.0`) in
 /// `NumericsMode::Strict`.
+///
+/// # Panics
+/// Panics if [`try_powi`] returns an error (`iy == i32::MIN`, `#169`).
 #[must_use]
 #[inline]
 pub fn powi(x: f64, iy: i32) -> f64 {
-    if is_strict() {
-        powi_strict(x, iy)
-    } else {
-        fast_ops::powi(x, iy)
-    }
+    try_powi(x, iy).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Raise `x` to a Fortran `**` integer power (`x ** m`, GCC `__powidf2` binary
@@ -499,6 +543,143 @@ pub fn libm_hypot(x: f64, y: f64) -> f64 {
         glibc::hypot(x, y)
     } else {
         fast_ops::hypot(x, y)
+    }
+}
+
+/// Compute $\sin(x)$ as the MESA `26.4.1` reference build's glibc 2.39 `sin`
+/// does (`glibc::sin`) in `NumericsMode::Strict`, for the upstream call sites
+/// that bypass `math_lib` into Fortran's `sin` intrinsic (`#1301`). Removed in
+/// `v0.2.0`, when the libm pin is lifted.
+#[must_use]
+#[inline]
+pub fn libm_sin(x: f64) -> f64 {
+    if is_strict() {
+        glibc::sin(x)
+    } else {
+        fast_ops::sin(x)
+    }
+}
+
+/// Compute $\cos(x)$ as the reference build's glibc 2.39 `cos` does
+/// (`glibc::cos`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_cos(x: f64) -> f64 {
+    if is_strict() {
+        glibc::cos(x)
+    } else {
+        fast_ops::cos(x)
+    }
+}
+
+/// Compute $\tan(x)$ as the reference build's glibc 2.39 `tan` does
+/// (`glibc::tan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_tan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::tan(x)
+    } else {
+        fast_ops::tan(x)
+    }
+}
+
+/// Compute $\arctan(x)$ as the reference build's glibc 2.39 `atan` does
+/// (`glibc::atan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan(x)
+    } else {
+        fast_ops::atan(x)
+    }
+}
+
+/// Compute $\operatorname{atan2}(y, x)$ as the reference build's glibc 2.39
+/// `atan2` does (`glibc::atan2`) in `NumericsMode::Strict` (`#1301`; see
+/// [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan2(y: f64, x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan2(y, x)
+    } else {
+        fast_ops::atan2(y, x)
+    }
+}
+
+/// Compute `sincos(x)`, the pair $(\sin x, \cos x)$, as the reference build's
+/// glibc 2.39 `sincos` does (`glibc::sincos`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). `sincos` is its own routine: its `do_sin` and
+/// `do_cos` are inlined, so its results are not always those of `sin` and
+/// `cos`.
+#[must_use]
+#[inline]
+pub fn libm_sincos(x: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::sincos(x)
+    } else {
+        fast_ops::sin_cos(x)
+    }
+}
+
+/// Compute $\ln(1 + x)$ as the reference build's glibc 2.39 `log1p` does
+/// (`glibc::log1p`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_log1p(x: f64) -> f64 {
+    if is_strict() {
+        glibc::log1p(x)
+    } else {
+        fast_ops::ln_1p(x)
+    }
+}
+
+/// Compute the complex logarithm `clog(re + i im)` as the reference build's
+/// glibc 2.39 `clog` does (`glibc::clog`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). Returns `(real, imaginary)`.
+#[must_use]
+#[inline]
+pub fn libm_clog(re: f64, im: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::clog(re, im)
+    } else {
+        (
+            fast_ops::ln(fast_ops::hypot(re, im)),
+            fast_ops::atan2(im, re),
+        )
+    }
+}
+
+/// Compute the complex exponential `cexp(re + i im)` as the reference build's
+/// glibc 2.39 `cexp` does (`glibc::cexp`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). Returns `(real, imaginary)`.
+#[must_use]
+#[inline]
+pub fn libm_cexp(re: f64, im: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::cexp(re, im)
+    } else {
+        let e = fast_ops::exp(re);
+        let (s, c) = fast_ops::sin_cos(im);
+        (e * c, e * s)
+    }
+}
+
+/// Compute the complex power `cpow(x, c)` as the reference build's glibc 2.39
+/// `cpow` does (`glibc::cpow`, `cexp (c * clog (x))`) in
+/// `NumericsMode::Strict` (`#1301`; see [`libm_sin`]), for the Fortran
+/// `complex ** complex` upstream compiles to a `cpow` call (GYRE `wave_m`).
+/// `x` and `c` are `(real, imaginary)` pairs, and so is the result.
+#[must_use]
+#[inline]
+pub fn libm_cpow(x: (f64, f64), c: (f64, f64)) -> (f64, f64) {
+    if is_strict() {
+        glibc::cpow(x, c)
+    } else {
+        let (lr, li) = libm_clog(x.0, x.1);
+        libm_cexp(c.0 * lr - c.1 * li, c.0 * li + c.1 * lr)
     }
 }
 

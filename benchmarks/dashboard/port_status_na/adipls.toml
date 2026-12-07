@@ -224,3 +224,849 @@ routine = "skpcom"
 parent = ""
 category = "fortran_io"
 reason = "Reads through '#' header comment lines and backspaces Fortran logical unit ids (skpcom.f:1-28)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/asymp-scale.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 159
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/compamod.n.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 414
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/compamod.n.d.f"
+routine = "acoust"
+parent = ""
+first = 415
+last = 463
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/compamod.n.d.f"
+routine = "massfr"
+parent = ""
+first = 464
+last = 521
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/diff-fgong.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 455
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/diff-sum.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 127
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 438
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
+routine = "frqdf1"
+parent = ""
+first = 439
+last = 586
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
+routine = "scekin"
+parent = ""
+first = 587
+last = 691
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
+routine = "stfgms"
+parent = ""
+first = 692
+last = 770
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
+routine = "rnekin"
+parent = ""
+first = 771
+last = 826
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fgong-amdl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 130
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/filt-gsm.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 102
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/fit-dnl.f"
+routine = "main"
+parent = ""
+first = 1
+last = 88
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/form-agsm.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 148
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/form-amdl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 114
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/freqdif.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 866
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/freqdif.d.f"
+routine = "frqdif"
+parent = ""
+first = 867
+last = 1145
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/freqdif.d.f"
+routine = "scekin"
+parent = ""
+first = 1146
+last = 1249
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/freqdif.d.f"
+routine = "rnekin"
+parent = ""
+first = 1253
+last = 1308
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/lsqfreq.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 387
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/mer-amde.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 286
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/mer-sum.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 308
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/prt-amdl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 38
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.c.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 191
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 728
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
+routine = "resexp"
+parent = ""
+first = 729
+last = 821
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
+routine = "stcvzb"
+parent = ""
+first = 822
+last = 941
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
+routine = "tstaml"
+parent = ""
+first = 942
+last = 962
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
+routine = "rseta4"
+parent = ""
+first = 963
+last = 1005
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/res-amde.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 74
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/scan-agsm.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 189
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/scan-amde.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 90
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/scan-amdl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 103
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/scan-ssm.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 54
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sel-amdl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 47
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/selamde.d.f"
+routine = "selsum"
+parent = ""
+first = 1
+last = 453
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/selsum.d.f"
+routine = "selsum"
+parent = ""
+first = 1
+last = 426
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/set-asscal.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 109
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/set-dnl.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 208
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/set-obs.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 231
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/setexec.d.f"
+routine = "main"
+parent = ""
+first = 1
+last = 719
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/setexec.d.f"
+routine = "wrtssm"
+parent = ""
+first = 720
+last = 823
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sortsum.d.f"
+routine = "ordsum"
+parent = ""
+first = 1
+last = 435
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/inrnge.f"
+routine = "inrnge"
+parent = ""
+first = 1
+last = 103
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/intmdl.d.f"
+routine = "intmdl"
+parent = ""
+first = 1
+last = 36
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/rdamdl.n.d.f"
+routine = "rdamdl"
+parent = ""
+first = 1
+last = 68
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/rdfreq.d.f"
+routine = "rdfreq"
+parent = ""
+first = 1
+last = 256
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/rdfreq.d.f"
+routine = "rdobsf"
+parent = ""
+first = 257
+last = 326
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/rdfrqe.d.f"
+routine = "rdfrqe"
+parent = ""
+first = 1
+last = 236
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/rdfrqm.d.f"
+routine = "rdfrqm"
+parent = ""
+first = 1
+last = 223
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/setssm.d.f"
+routine = "setssm"
+parent = ""
+first = 1
+last = 59
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
+routine = "phidsc"
+parent = ""
+first = 1623
+last = 1639
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
+routine = "wrfreq"
+parent = ""
+first = 1
+last = 88
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
+routine = "wrobsf"
+parent = ""
+first = 89
+last = 134
+category = "standalone_program"
+reason = "ADIPLS adiajobs standalone utility; not compiled into libadipls.a, the only ADIPLS code MESA links (adipls/make/makefile_adipls LIB_SRCS; astero/private/adipls_support.f90 calls adipls and srdist)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/cmparr.d.f"
+routine = "cmparr"
+parent = ""
+first = 2
+last = 22
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/decicd.d.f"
+routine = "decicd"
+parent = ""
+first = 1
+last = 39
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/main.c.d.f"
+routine = "runadi"
+parent = ""
+first = 1
+last = 41
+category = "standalone_program"
+reason = "Standalone ADIPLS main program; MESA calls the adipls entry point directly (astero/private/adipls_support.f90:398)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
+routine = "rdobsf"
+parent = ""
+first = 227
+last = 296
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/readsm.d.f"
+routine = "readsm"
+parent = ""
+first = 1
+last = 120
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/adipls/setsum.d.f"
+routine = "setsum"
+parent = ""
+first = 1
+last = 53
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "sdot"
+parent = ""
+first = 1
+last = 23
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "ssum"
+parent = ""
+first = 24
+last = 34
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "sscal"
+parent = ""
+first = 35
+last = 43
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "ismin"
+parent = ""
+first = 44
+last = 57
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "scopy"
+parent = ""
+first = 58
+last = 69
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "ismax"
+parent = ""
+first = 70
+last = 84
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "isamax"
+parent = ""
+first = 85
+last = 100
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "saxpy"
+parent = ""
+first = 101
+last = 111
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "cvmgp"
+parent = ""
+first = 112
+last = 119
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "cvmgz"
+parent = ""
+first = 120
+last = 127
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "cvmgn"
+parent = ""
+first = 128
+last = 135
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "cvmgt"
+parent = ""
+first = 136
+last = 145
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
+routine = "cvmgm"
+parent = ""
+first = 146
+last = 153
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/getcas.f"
+routine = "getcas"
+parent = ""
+first = 1
+last = 38
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/izero.f"
+routine = "izero"
+parent = ""
+first = 1
+last = 13
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/lsqpol.d.f"
+routine = "lsqpol"
+parent = ""
+first = 1
+last = 103
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/lstsqr.f"
+routine = "lstsqr"
+parent = ""
+first = 1
+last = 53
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "ofiles"
+parent = ""
+first = 1
+last = 85
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "stfile"
+parent = ""
+first = 86
+last = 122
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "addfil"
+parent = ""
+first = 123
+last = 162
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "opnfil"
+parent = ""
+first = 163
+last = 202
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "nscfil"
+parent = ""
+first = 203
+last = 230
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "newfil"
+parent = ""
+first = 231
+last = 263
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "openf"
+parent = ""
+first = 264
+last = 387
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "openfc"
+parent = ""
+first = 388
+last = 431
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "openfs"
+parent = ""
+first = 432
+last = 452
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "dmpfil"
+parent = ""
+first = 453
+last = 475
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "blopen"
+parent = ""
+first = 476
+last = 487
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/ofiles.f"
+routine = "close_file"
+parent = ""
+first = 488
+last = 503
+category = "superseded"
+reason = "MESA builds ofiles_blstio.f from ofiles.c.f and blstio.f instead (adipls/make/makefile_adipls:94); this unmodified copy is not compiled."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/sort.d.f"
+routine = "sort"
+parent = ""
+first = 1
+last = 107
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/spline.d.f"
+routine = "spline"
+parent = ""
+first = 1
+last = 31
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/spline.d.f"
+routine = "splint"
+parent = ""
+first = 32
+last = 53
+category = "dead_code"
+reason = "Compiled into libadipls.a but no call reaches it from adipls, srdist, setups_adi, store or sclasl (closure of objdump call relocations over the MESA 26.4.1 libadipls.a)."
+
+[[na]]
+upstream_path = "adipls/adipack.c/gensr/squint.d.f"
+routine = "squint"
+parent = ""
+first = 1
+last = 62
+category = "dead_code"
+reason = "Source file is not among the objects of libadipls.a (adipls/make/makefile_adipls LIB_SRCS), so no MESA run reaches it."

@@ -94,7 +94,8 @@ pub(crate) fn set_combo_screen_rates(
     let i_pp2 = rtab("r34_pp2");
     let i_pp3 = rtab("r34_pp3");
     if i_pp2 != 0 && i_pp3 != 0 {
-        if (rate_screened[i_pp2 - 1] - rate_screened[i_pp3 - 1]).abs() > 0.0 {
+        // Use IEEE `/=` so NaN rates also trigger the mismatch error (`net/private/net_screen.f90:330`).
+        if rate_screened[i_pp2 - 1] != rate_screened[i_pp3 - 1] {
             return Err(NetError::IntegrationError(
                 "r34_pp2 and r34_pp3 screened rates differ before branching"
                     .to_string(),
@@ -109,7 +110,19 @@ pub(crate) fn set_combo_screen_rates(
                 "rbe7ec_li7_aux".to_string(),
             ));
         };
-        let yh1 = y[g.net_iso[IH1] - 1];
+        // Explicit bounds guard for `y(g% net_iso(ih1))` (`net/private/net_screen.f90:344`; deferred `#169`).
+        let ih1 = *g.net_iso.get(IH1).ok_or_else(|| {
+            NetError::InvalidReactionOrIso(format!(
+                "set_combo_screen_rates: unknown nuclide id {IH1}"
+            ))
+        })?;
+        if ih1 == 0 || ih1 > y.len() {
+            return Err(NetError::InvalidReactionOrIso(format!(
+                "set_combo_screen_rates: invalid ih1 slot {ih1} (num_isos={})",
+                y.len()
+            )));
+        }
+        let yh1 = y[ih1 - 1];
         let rate_iii = if rtab("r_be7_pg_b8") != 0 {
             yh1 * rate_screened[rtab("r_be7_pg_b8") - 1]
         } else if rtab("rbe7pg_b8_aux") != 0 {

@@ -2,14 +2,15 @@
 //! Constant-pressure one-zone nuclear burner (`burn_1_zone_const_p`)
 //! coupling species mass fractions $X_i$ and $\ln T$ at prescribed total
 //! pressure $P = P_{\mathrm{gas}} + P_{\mathrm{rad}}$ via `eosPT_get` and
-//! Hairer & Wanner's 6-stage 4th-order L-stable `rodas4` Rosenbrock integrator
+//! Hairer & Wanner's Rosenbrock integrators
 //! (`net/private/net_burn_const_p.f90` and `num/private/mod_rosenbrock.f`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{get_composition_info, NuclideCatalog};
-use spyres_const::{CRAD, LN10};
+use spyres_const::LN10;
 use spyres_eos::{
-    eos_pt_get_with_linear, EosConfig, HelmTable, I_CHI_RHO, I_CHI_T, I_CP,
-    I_ETA, I_LN_S,
+    eos_pt_get_with_linear, radiation_pressure, EosConfig, HelmTable,
+    I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_LN_S,
 };
 use spyres_math::exp10;
 use spyres_mtx::{dgetrf, dgetrs};
@@ -129,7 +130,8 @@ pub fn burn_1_zone_const_p(
         }
         let mut sum_v = 0.0_f64;
         for val in v.iter_mut().take(num_isos) {
-            *val = val.clamp(1.0e-30, 1.0);
+            // `net_burn_const_p.o:7a7-7ab`: `minsd 1d0, val; maxsd 1d-30, val`.
+            *val = f_max_mesa(f_min_mesa(*val, 1.0), 1.0e-30);
             sum_v += *val;
         }
         for val in v.iter_mut().take(num_isos) {
@@ -138,7 +140,8 @@ pub fn burn_1_zone_const_p(
         x_buf.copy_from_slice(&v[0..num_isos]);
         if input.clip {
             for val in &mut x_buf {
-                *val = val.clamp(0.0, 1.0);
+                // `net_burn_const_p.o:948-94c`: `minpd 1d0, val; maxpd 0d0, val`.
+                *val = f_max_mesa(f_min_mesa(*val, 1.0), 0.0);
             }
         }
 
@@ -147,7 +150,7 @@ pub fn burn_1_zone_const_p(
 
         let log_t = v[num_isos] / LN10;
         let temp = exp10(log_t);
-        let prad = CRAD * spyres_math::pow4(temp) / 3.0;
+        let prad = radiation_pressure(temp);
         let pgas = input.pressure - prad;
         if pgas <= 0.0 || is_bad(pgas) {
             return Err(NetError::IntegrationError(format!(
@@ -225,26 +228,17 @@ pub fn burn_1_zone_const_p(
             if let Some(dfdv) = dfdv_opt {
                 let dlnrho_dlnt_const_p =
                     -pt.eos.res[I_CHI_T] / pt.eos.res[I_CHI_RHO];
-                let d_epsnuc_dlnt_const_p = spyres_math::fma(
-                    res.d_eps_nuc_drho * rho * dlnrho_dlnt_const_p,
-                    1.0,
-                    res.d_eps_nuc_dt * temp,
-                );
-                let d_cp_dlnt = spyres_math::fma(
-                    pt.eos.d_dlnd[I_CP],
-                    dlnrho_dlnt_const_p,
-                    pt.eos.d_dln_t[I_CP],
-                );
+                let d_epsnuc_dlnt_const_p = (res.d_eps_nuc_dt * temp)
+                    + (res.d_eps_nuc_drho * rho * dlnrho_dlnt_const_p);
+                let d_cp_dlnt = pt.eos.d_dln_t[I_CP]
+                    + (pt.eos.d_dlnd[I_CP] * dlnrho_dlnt_const_p);
 
                 for i in 0..num_isos {
                     dfdv[i * nvar..(i * nvar + num_isos)].copy_from_slice(
                         &res.d_dxdt_dx[i * num_isos..(i + 1) * num_isos],
                     );
-                    dfdv[i * nvar + num_isos] = spyres_math::fma(
-                        res.d_dxdt_drho[i] * rho * dlnrho_dlnt_const_p,
-                        1.0,
-                        res.d_dxdt_dt[i] * temp,
-                    );
+                    dfdv[i * nvar + num_isos] = (res.d_dxdt_dt[i] * temp)
+                        + (res.d_dxdt_drho[i] * rho * dlnrho_dlnt_const_p);
                 }
                 for j in 0..num_isos {
                     dfdv[num_isos * nvar + j] =
@@ -274,13 +268,13 @@ pub fn burn_1_zone_const_p(
     } else {
         input.max_step_size.abs()
     };
-    let hmaxn = hmax.min((xend - x).abs());
+    let hmaxn = f_min_mesa(hmax.abs(), (xend - x).abs());
     let mut h = if input.h0.abs() <= 10.0 * uround {
         1.0e-6
     } else {
         input.h0.abs()
     };
-    h = h.min(hmaxn).copysign(posneg);
+    h = f_min_mesa(h.abs(), hmaxn).copysign(posneg);
 
     let fac1 = 5.0_f64;
     let fac2 = 1.0_f64 / 3.0_f64;
@@ -290,6 +284,7 @@ pub fn burn_1_zone_const_p(
     let eloi = 1.0 / tab.elo;
     // Upstream `net_burn_const_p.f90:186` sets `iwork = 0`, so `mod_rosenbrock.f:387,394,729`
     // resolves `m2 = nvar` and `nerror = nvar` even when `no_aux_in_error` is true.
+    let _ = tab.no_aux_in_error;
     let nerror = nvar;
 
     let mut nfcn = 0_usize;
@@ -305,6 +300,7 @@ pub fn burn_1_zone_const_p(
     let mut erracc = 1.0e-2_f64;
 
     let mut dy1 = vec![0.0_f64; nvar];
+    let mut dy2 = vec![0.0_f64; nvar];
     let mut dy = vec![0.0_f64; nvar];
     let mut ynew = vec![0.0_f64; nvar];
     let mut fjac = vec![0.0_f64; nvar * nvar];
@@ -399,6 +395,9 @@ pub fn burn_1_zone_const_p(
                             stage_abort = Some(0.5);
                             break;
                         }
+                        if tab.rd32 != 0.0 {
+                            dy2.copy_from_slice(&dy);
+                        }
                     }
                     for j in 0..nvar {
                         let mut c_sum = 0.0_f64;
@@ -408,6 +407,9 @@ pub fn burn_1_zone_const_p(
                                 ak[k][j],
                                 c_sum,
                             );
+                        }
+                        if is == 2 && tab.rd32 != 0.0 {
+                            c_sum += tab.rd32 * dy2[j] + tab.rd31 * dy1[j];
                         }
                         ak[is][j] = dy[j] + c_sum;
                     }
@@ -457,8 +459,8 @@ pub fn burn_1_zone_const_p(
 
             let mut err_sq = 0.0_f64;
             for i in 0..nerror {
-                let sk =
-                    input.atol + input.rtol * y[i].abs().max(ynew[i].abs());
+                let sk = input.atol
+                    + input.rtol * f_max_mesa(y[i].abs(), ynew[i].abs());
                 let r = dy[i] / sk;
                 err_sq += r * r;
             }
@@ -470,8 +472,10 @@ pub fn burn_1_zone_const_p(
                 continue 'retry_loop;
             }
 
-            let mut fac =
-                (spyres_math::pow(err, eloi) / safe).clamp(fac2, fac1);
+            let mut fac = f_max_mesa(
+                fac2,
+                f_min_mesa(fac1, spyres_math::pow(err, eloi) / safe),
+            );
             if ynew.iter().any(|&v| v < y_min || v > y_max) {
                 fac = 100.0;
                 err = 100.0;
@@ -487,22 +491,27 @@ pub fn burn_1_zone_const_p(
             if err <= 1.0 {
                 naccpt += 1;
                 if naccpt > 1 {
-                    let facgus = ((hacc / h)
-                        * spyres_math::pow(err * err / erracc, eloi)
-                        / safe)
-                        .clamp(fac2, fac1);
-                    fac = fac.max(facgus);
+                    let facgus = f_max_mesa(
+                        fac2,
+                        f_min_mesa(
+                            fac1,
+                            (hacc / h)
+                                * spyres_math::pow(err * err / erracc, eloi)
+                                / safe,
+                        ),
+                    );
+                    fac = f_max_mesa(fac, facgus);
                     hnew = h / fac;
                 }
                 hacc = h;
-                erracc = err.max(1.0e-2);
+                erracc = f_max_mesa(1.0e-2, err);
                 y.copy_from_slice(&ynew);
                 x += h;
                 if hnew.abs() > hmaxn {
                     hnew = posneg * hmaxn;
                 }
                 if reject {
-                    hnew = posneg * hnew.abs().min(h.abs());
+                    hnew = posneg * f_min_mesa(hnew.abs(), h.abs());
                 }
                 reject = false;
                 h = hnew;

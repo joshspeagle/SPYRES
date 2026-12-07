@@ -11,6 +11,7 @@
 
 use std::cmp::Ordering;
 
+use crate::fcomplex::Cplx;
 use crate::math_m::pow_rr;
 use crate::powi::powi_var;
 
@@ -21,16 +22,29 @@ pub const MINEXPONENT: i32 = -1021;
 /// `DIGITS(0._RD)`.
 pub const DIGITS: i32 = 53;
 
-/// Fortran `FRACTION(x)` (`frexp` fraction; `FRACTION(+-0) = +-0`).
+/// Fortran `FRACTION(x)` as gfortran 15 compiles it (`ext_real_m.o`
+/// `ext_rt_r_` +0x9fd to +0xa59): `frexp` fraction when `|x| <= HUGE`
+/// (`FRACTION(+-0) = +-0`), otherwise (Inf or NaN) the positive quiet NaN
+/// `0x7ff8000000000000`.
 #[must_use]
 pub fn fraction(x: f64) -> f64 {
-    frexp(x).0
+    if x.abs() <= f64::MAX {
+        frexp(x).0
+    } else {
+        f64::from_bits(0x7ff8_0000_0000_0000)
+    }
 }
 
-/// Fortran `EXPONENT(x)` (`frexp` exponent; `EXPONENT(0) = 0`).
+/// Fortran `EXPONENT(x)` as gfortran 15 compiles it (same object and range):
+/// `frexp` exponent when `|x| <= HUGE` (`EXPONENT(0) = 0`), otherwise
+/// `HUGE(0)`.
 #[must_use]
 pub fn exponent(x: f64) -> i32 {
-    frexp(x).1
+    if x.abs() <= f64::MAX {
+        frexp(x).1
+    } else {
+        i32::MAX
+    }
 }
 
 /// Exact `frexp` on IEEE-754 bits: `x = f * 2**e` with `0.5 <= |f| < 1`.
@@ -332,6 +346,114 @@ impl ExtR {
     pub fn div_r(self, that: f64) -> Self {
         self.divide(Self::from_real(that))
     }
+    /// `ext_rt(c)` (`ext_rt_c_`, `ext_real_m.fypp:163-176`): split `REAL(c)`.
+    #[must_use]
+    pub fn from_cplx(c: Cplx) -> Self {
+        let (f, e) = split(c.re);
+        Self { f, e }
+    }
+
+    /// `this /= that` (`op_neq_rx_rx_`: `.NOT. this == that`).
+    #[must_use]
+    pub fn neq(self, that: Self) -> bool {
+        !self.ext_eq(that)
+    }
+
+    /// `this == ext_rt(that)` (`op_eq_rx_r_`).
+    #[must_use]
+    pub fn eq_r(self, that: f64) -> bool {
+        self.ext_eq(Self::from_real(that))
+    }
+
+    /// `this /= ext_rt(that)` (`op_neq_rx_r_`).
+    #[must_use]
+    pub fn neq_r(self, that: f64) -> bool {
+        self.neq(Self::from_real(that))
+    }
+
+    /// `this < ext_rt(that)` (`op_lt_rx_r_`).
+    #[must_use]
+    pub fn lt_r(self, that: f64) -> bool {
+        self.lt(Self::from_real(that))
+    }
+
+    /// `this > ext_rt(that)` (`op_gt_rx_r_`).
+    #[must_use]
+    pub fn gt_r(self, that: f64) -> bool {
+        self.gt(Self::from_real(that))
+    }
+
+    /// `this <= ext_rt(that)` (`op_le_rx_r_`).
+    #[must_use]
+    pub fn le_r(self, that: f64) -> bool {
+        self.le(Self::from_real(that))
+    }
+
+    /// `this >= ext_rt(that)` (`op_ge_rx_r_`).
+    #[must_use]
+    pub fn ge_r(self, that: f64) -> bool {
+        self.ge(Self::from_real(that))
+    }
+
+    /// `ext_rt(this) + that` (`op_add_r_rx_`).
+    #[must_use]
+    pub fn r_add(this: f64, that: Self) -> Self {
+        Self::from_real(this).plus(that)
+    }
+
+    /// `ext_rt(this) - that` (`op_sub_r_rx_`).
+    #[must_use]
+    pub fn r_sub(this: f64, that: Self) -> Self {
+        Self::from_real(this).minus(that)
+    }
+
+    /// `ext_rt(this) * that` (`op_mul_r_rx_`).
+    #[must_use]
+    pub fn r_mul(this: f64, that: Self) -> Self {
+        Self::from_real(this).times(that)
+    }
+
+    /// `ext_rt(this) / that` (`op_div_r_rx_`).
+    #[must_use]
+    pub fn r_div(this: f64, that: Self) -> Self {
+        Self::from_real(this).divide(that)
+    }
+
+    /// `ext_rt(this) == that` (`op_eq_r_rx_`).
+    #[must_use]
+    pub fn r_eq(this: f64, that: Self) -> bool {
+        Self::from_real(this).ext_eq(that)
+    }
+
+    /// `ext_rt(this) /= that` (`op_neq_r_rx_`).
+    #[must_use]
+    pub fn r_neq(this: f64, that: Self) -> bool {
+        Self::from_real(this).neq(that)
+    }
+
+    /// `ext_rt(this) < that` (`op_lt_r_rx_`).
+    #[must_use]
+    pub fn r_lt(this: f64, that: Self) -> bool {
+        Self::from_real(this).lt(that)
+    }
+
+    /// `ext_rt(this) > that` (`op_gt_r_rx_`).
+    #[must_use]
+    pub fn r_gt(this: f64, that: Self) -> bool {
+        Self::from_real(this).gt(that)
+    }
+
+    /// `ext_rt(this) <= that` (`op_le_r_rx_`).
+    #[must_use]
+    pub fn r_le(this: f64, that: Self) -> bool {
+        Self::from_real(this).le(that)
+    }
+
+    /// `ext_rt(this) >= that` (`op_ge_r_rx_`).
+    #[must_use]
+    pub fn r_ge(this: f64, that: Self) -> bool {
+        Self::from_real(this).ge(that)
+    }
 }
 
 /// `product(rx)` (`product_`).
@@ -353,7 +475,7 @@ pub fn product(rx: &[ExtR]) -> ExtR {
 #[must_use]
 #[inline]
 pub fn split(x: f64) -> (f64, i32) {
-    frexp(x)
+    (fraction(x), exponent(x))
 }
 
 /// Fortran `FLOOR(g)` to default integer.

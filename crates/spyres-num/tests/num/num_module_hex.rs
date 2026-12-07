@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use spyres_math::{
     cos, cosh, exp, pow2, sin, sinpi, tanh, with_numerics_mode, NumericsMode,
 };
+use spyres_num::qsort::sortp_dp;
 use spyres_num::{
     binary_search_1based, brent_global_min, brent_local_min, dop853, dopri5,
     find0_quadratic, find_max_quadratic, integrate, look_for_brackets,
@@ -524,8 +525,18 @@ fn test_num_module_hex_zero_ulp() {
         let a_qsort: Vec<f64> = (1..=100)
             .map(|i| sinpi(f64::from(2.1_f32) * f64::from(i) / 100.0_f64))
             .collect();
-        let ord = qsort_index(&a_qsort);
-        let sorted_vals: Vec<f64> = ord.iter().map(|&k| a_qsort[k]).collect();
+        let mut ord = vec![0_i32; a_qsort.len()];
+        sortp_dp(a_qsort.len(), &mut ord, &a_qsort);
+        let sorted_vals: Vec<f64> = ord
+            .iter()
+            .map(|&k| a_qsort[usize::try_from(k - 1).unwrap()])
+            .collect();
+        // the 0-based wrapper `qsort` (num_lib.f90:450) sorts identically
+        let wrapped = qsort_index(&a_qsort);
+        assert!(wrapped
+            .iter()
+            .zip(&ord)
+            .all(|(&w, &o)| i32::try_from(w).unwrap() + 1 == o));
         idx = check_section(
             "test_qsort",
             &sorted_vals,

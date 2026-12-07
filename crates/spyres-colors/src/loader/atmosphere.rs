@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::sed_cube::{builtin_sed_cube_arc, SedCube};
 use crate::types::ColorsError;
-use crate::utils::interpolate_array;
+use crate::utils::interp_linear_internal;
 
 use super::paths::{
     is_canon_builtin_key, resolve_colors_path, CANON_KURUCZ_ATM, CANON_VEGA_SED,
@@ -31,35 +31,6 @@ pub(super) struct LoadedAtmosphere {
     pub(super) lu_meta: Vec<f64>,
     pub(super) lu_meta_min: f64,
     pub(super) lu_meta_max: f64,
-}
-
-fn populated_lookup_points(cube: &SedCube) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    let mut lu_t = Vec::new();
-    let mut lu_g = Vec::new();
-    let mut lu_m = Vec::new();
-    for (it, &t) in cube.teff_grid.iter().enumerate() {
-        for (ig, &g) in cube.logg_grid.iter().enumerate() {
-            for (im, &m) in cube.meta_grid.iter().enumerate() {
-                if cube.sed_at(it, ig, im).iter().any(|&f| f != 0.0) {
-                    lu_t.push(t);
-                    lu_g.push(g);
-                    lu_m.push(m);
-                }
-            }
-        }
-    }
-    if lu_t.is_empty() {
-        for &t in &cube.teff_grid {
-            for &g in &cube.logg_grid {
-                for &m in &cube.meta_grid {
-                    lu_t.push(t);
-                    lu_g.push(g);
-                    lu_m.push(m);
-                }
-            }
-        }
-    }
-    (lu_t, lu_g, lu_m)
 }
 
 pub(super) fn load_stellar_atmosphere(
@@ -93,8 +64,9 @@ pub(super) fn load_stellar_atmosphere(
         Err(err) => {
             if is_canon_builtin_key(stellar_atm, CANON_KURUCZ_ATM) {
                 let cube = builtin_sed_cube_arc();
-                let (lu_teff, lu_logg, lu_meta) =
-                    populated_lookup_points(&cube);
+                let lu_teff = cube.lu_teff.clone();
+                let lu_logg = cube.lu_logg.clone();
+                let lu_meta = cube.lu_meta.clone();
                 let (lu_meta_min, lu_meta_max) =
                     iter_min_max(lu_meta.iter().copied());
                 Ok(LoadedAtmosphere {
@@ -139,7 +111,7 @@ fn load_or_cached_flux_cube(path: &Path) -> Result<Arc<SedCube>, ColorsError> {
 
 #[derive(Debug, Clone)]
 pub(super) struct LookupRow {
-    file_name: String,
+    pub(super) file_name: String,
     pub(super) teff: f64,
     pub(super) logg: f64,
     pub(super) meta: f64,
@@ -273,36 +245,99 @@ fn iter_min_max(vals: impl Iterator<Item = f64>) -> (f64, f64) {
     (min_v, max_v)
 }
 
-fn unique_sorted_axis(values: impl Iterator<Item = f64>) -> Vec<f64> {
-    let mut out: Vec<f64> = values.collect();
-    out.sort_by(f64::total_cmp);
-    // Match `colors/private/colors_utils.f90:714` (`1.0e-10_dp` uniqueness tol).
-    out.dedup_by(|a, b| (*a - *b).abs() < 1.0e-10);
+pub(super) fn parse_fortran_f64(
+    tok: &str,
+) -> Result<f64, std::num::ParseFloatError> {
+    if tok.contains(['d', 'D']) {
+        let owned = tok.replace(['d', 'D'], "e");
+        owned.parse::<f64>()
+    } else {
+        tok.parse::<f64>()
+    }
+}
+
+pub(super) fn unique_sorted_axis(
+    values: impl Iterator<Item = f64>,
+) -> Vec<f64> {
+    // Match `colors/private/colors_utils.f90:700-739` (`extract_unique_sorted`):
+    // preserve first-seen representatives within `1e-10`, then insertion-sort
+    // ascending.
+    let mut out = Vec::<f64>::new();
+    for v in values {
+        if !out.iter().any(|&u| (v - u).abs() < 1.0e-10) {
+            out.push(v);
+        }
+    }
+    for i in 1..out.len() {
+        let key = out[i];
+        let mut j = i;
+        while j > 0 && out[j - 1] > key {
+            out[j] = out[j - 1];
+            j -= 1;
+        }
+        out[j] = key;
+    }
     out
 }
 
-fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
+/// Parses a stellar SED spectrum file `(wavelength, flux)` skipping blank
+/// lines and `#` comments (`colors/private/colors_utils.f90:406-458`).
+///
+/// # Errors
+/// Parses a stellar atmosphere SED file `(wavelength, flux)` (`colors/private/colors_utils.f90:416-455`).
+///
+/// Matches Fortran `load_sed` by skipping leading `#` lines, then requiring
+/// every subsequent line to parse cleanly as two Fortran floating-point columns
+/// instead of returning an uninitialized tail on blank, comment, or malformed
+/// rows (`#1288`).
+///
+/// # Errors
+/// Returns [`ColorsError::IoError`] if the file cannot be read or
+/// [`ColorsError::InvalidData`] if a non-header line is blank/malformed or fewer
+/// than 2 rows are parsed.
+pub fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
     let mut waves = Vec::new();
     let mut fluxes = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+    let mut in_header = true;
+    for (idx, raw) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        if in_header && raw.starts_with('#') {
             continue;
         }
+        in_header = false;
+        let line = raw.trim();
         let mut toks = line
             .split(|c: char| c == ',' || c.is_ascii_whitespace())
             .filter(|t| !t.is_empty());
         let (Some(w_str), Some(f_str)) = (toks.next(), toks.next()) else {
-            continue;
+            return Err(ColorsError::InvalidData {
+                context: "load_sed_file",
+                detail: format!(
+                    "malformed or blank row at line {line_no} in SED '{}' (Fortran colors/private/colors_utils.f90:416-455 leaves uninitialized tail; #1288)",
+                    path.display()
+                ),
+            });
         };
-        if let (Ok(w), Ok(fl)) = (w_str.parse::<f64>(), f_str.parse::<f64>()) {
-            waves.push(w);
-            fluxes.push(fl);
-        }
+        let w = parse_fortran_f64(w_str).map_err(|e| ColorsError::InvalidData {
+            context: "load_sed_file",
+            detail: format!(
+                "invalid wavelength '{w_str}' at line {line_no} in SED '{}' (colors/private/colors_utils.f90:448-454; #1288): {e}",
+                path.display()
+            ),
+        })?;
+        let fl = parse_fortran_f64(f_str).map_err(|e| ColorsError::InvalidData {
+            context: "load_sed_file",
+            detail: format!(
+                "invalid flux '{f_str}' at line {line_no} in SED '{}' (colors/private/colors_utils.f90:448-454; #1288): {e}",
+                path.display()
+            ),
+        })?;
+        waves.push(w);
+        fluxes.push(fl);
     }
     if waves.len() < 2 {
         return Err(ColorsError::InvalidData {
@@ -372,7 +407,7 @@ fn load_atmosphere_from_sed_files(
             let resampled = if w_row == first_wave {
                 f_row
             } else {
-                interpolate_array(&w_row, &f_row, &first_wave)?
+                interp_linear_internal(&first_wave, &w_row, &f_row)?
             };
             sed_table.extend_from_slice(&resampled);
             let assigned = next_slot;
@@ -383,14 +418,22 @@ fn load_atmosphere_from_sed_files(
         slot_map.push(slot);
     }
 
+    let lu_teff: Vec<f64> = rows.iter().map(|r| r.teff).collect();
+    let lu_logg: Vec<f64> = rows.iter().map(|r| r.logg).collect();
+    let lu_meta: Vec<f64> = rows.iter().map(|r| r.meta).collect();
     SedCube::from_indexed(
         teff_grid, logg_grid, meta_grid, first_wave, slot_map, sed_table,
-    )
+    )?
+    .with_lookup_table(lu_teff, lu_logg, lu_meta)
 }
 
-pub(super) struct VegaSpectrum {
-    pub(super) wavelengths: Vec<f64>,
-    pub(super) fluxes: Vec<f64>,
+/// Reference Vega stellar spectrum $(\lambda, F_\lambda)$.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegaSpectrum {
+    /// Wavelength grid in Angstroms ($\mathrm{\AA}$).
+    pub wavelengths: Vec<f64>,
+    /// Flux density $F_\lambda$ ($\mathrm{erg\,s^{-1}\,cm^{-2}\,\AA^{-1}}$).
+    pub fluxes: Vec<f64>,
 }
 
 pub(super) fn load_optional_vega(
@@ -409,52 +452,68 @@ pub(super) fn load_optional_vega(
     }
 }
 
-pub(super) fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
+/// Parses a reference Vega SED file `(wavelength, flux)` unconditionally
+/// skipping physical line 1 (`colors/private/colors_utils.f90:121-163`).
+///
+/// Every line after line 1 must parse as two Fortran floating-point columns
+/// rather than skipping blank/comment/short rows whose Fortran allocation
+/// leaves an uninitialized tail (`#1288`).
+///
+/// # Errors
+/// Returns [`ColorsError::IoError`] if the file cannot be read or
+/// [`ColorsError::InvalidData`] if the header line is missing, a data row is
+/// blank/malformed, or fewer than 2 rows remain.
+pub fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
-    let mut lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .peekable();
-    let Some(&first) = lines.peek() else {
+    // Match `colors/private/colors_utils.f90:134-160`: unconditionally skip
+    // physical line 1, then parse every remaining line with Fortran `d`/`D`
+    // exponents (failing loudly instead of leaving uninitialized tails).
+    let mut lines = text.lines().enumerate();
+    if lines.next().is_none() {
         return Err(ColorsError::InvalidData {
             context: "load_vega_file",
-            detail: format!("empty Vega SED file '{}'", path.display()),
+            detail: format!(
+                "empty Vega SED '{}': missing header line (colors/private/colors_utils.f90:134-138; #1288)",
+                path.display()
+            ),
         });
-    };
-    let first_tok = first
-        .split(|c: char| c == ',' || c.is_ascii_whitespace())
-        .find(|t| !t.is_empty())
-        .unwrap_or("");
-    if first_tok.parse::<f64>().is_err() {
-        lines.next();
     }
     let mut wavelengths = Vec::new();
     let mut fluxes = Vec::new();
-    for line in lines {
+    for (idx, raw) in lines {
+        let line_no = idx + 1;
+        let line = raw.trim();
         let mut toks = line
             .split(|c: char| c == ',' || c.is_ascii_whitespace())
             .filter(|t| !t.is_empty());
         let (Some(w_s), Some(f_s)) = (toks.next(), toks.next()) else {
-            continue;
+            return Err(ColorsError::InvalidData {
+                context: "load_vega_file",
+                detail: format!(
+                    "malformed or blank row at line {line_no} in Vega SED '{}' (Fortran colors/private/colors_utils.f90:140-160 leaves uninitialized tail; #1288)",
+                    path.display()
+                ),
+            });
         };
-        let w = w_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_vega_file",
-            detail: format!(
-                "invalid wavelength '{w_s}' in '{}': {e}",
-                path.display()
-            ),
-        })?;
-        let fl = f_s.parse::<f64>().map_err(|e| ColorsError::InvalidData {
-            context: "load_vega_file",
-            detail: format!(
-                "invalid flux '{f_s}' in '{}': {e}",
-                path.display()
-            ),
-        })?;
+        let w =
+            parse_fortran_f64(w_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_vega_file",
+                detail: format!(
+                    "invalid wavelength '{w_s}' at line {line_no} in '{}' (colors/private/colors_utils.f90:154-160; #1288): {e}",
+                    path.display()
+                ),
+            })?;
+        let fl =
+            parse_fortran_f64(f_s).map_err(|e| ColorsError::InvalidData {
+                context: "load_vega_file",
+                detail: format!(
+                    "invalid flux '{f_s}' at line {line_no} in '{}' (colors/private/colors_utils.f90:154-160; #1288): {e}",
+                    path.display()
+                ),
+            })?;
         wavelengths.push(w);
         fluxes.push(fl);
     }

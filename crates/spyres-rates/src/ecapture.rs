@@ -82,7 +82,7 @@ impl SpecialWeakRates {
     ///
     /// # Errors
     /// As [`Self::eval_reaction`], and also when the Coulomb options would
-    /// read the unset context (`#169`).
+    /// read the unset context (`#169`, `#894`).
     pub fn eval_reaction_unset_coulomb(
         &self,
         lhs: &str,
@@ -190,9 +190,8 @@ fn eval_ecapture_reaction(
         _ => {
             // Upstream sets neither case and then reads `Ie_ad` / `Je_ad`
             // (`eval_ecapture.f90:243-248`): unset for the first reaction, and
-            // the previous reaction's values after that (subroutine locals,
-            // `#796` territory). No shipped transitions file reaches
-            // this, so it is an explicit error (`#169`).
+            // the previous reaction's values after that (`#169`, subroutine locals).
+            // No shipped transitions file reaches this, so it is an explicit error (`#169`).
             return Err(RatesError::InvalidTableData(format!(
                 "ecapture: '{lhs_name} -> {rhs_name}' changes Z by \
                  {rxn_type}, not +-1; MESA 26.4.1 reads uninitialised \

@@ -52,7 +52,10 @@ impl FromStr for MltOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
+        // Upstream compares case-sensitively with `==` / `select case(trim(...))`
+        // (`turb/private/mlt.f90:77,85-108`), which strips trailing `' '` only.
+        let trimmed = s.trim_end_matches(' ');
+        match trimmed {
             "Cox" => Ok(Self::Cox),
             "TDC" => Ok(Self::Tdc),
             "Henyey" => Ok(Self::Henyey),

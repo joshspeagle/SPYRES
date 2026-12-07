@@ -51,10 +51,9 @@
 //!   [`OpMonoError::Unset`] (`#903`).
 //! - A `compute_kappa_fast` "difficult point" stencil entry that no pass ever
 //!   found (`:1093-1110`): upstream would read an unset `i_grid`;
-//!   [`OpMonoError::Unset`] (`#286`; no deferred issue yet).
+//!   [`OpMonoError::Unset`] (`#909`).
 //! - The fast branch before any `compute_kappa_grid` (`lkap_ross_pcg` not
-//!   associated, `kap_lib.f90:834-839`); [`OpMonoError::Unset`] (`#286`; no
-//!   deferred issue yet).
+//!   associated, `kap_lib.f90:834-839`); [`OpMonoError::Unset`] (`#910`).
 //!
 //! "Cannot find points for interpolation" (`:780-787`, `:1072-1112`) is
 //! upstream's own `ierr = 1`, returned here as [`OpMonoError::Ierr`]; the
@@ -75,15 +74,15 @@ use crate::types::KapConfig;
 pub const NZM: usize = 3000;
 
 /// `log10_bohr_radius_sqr` (`op_eval_mombarg.f90:36`).
-const LOG10_BOHR_RADIUS_SQR: f64 = -16.55280;
+pub(super) const LOG10_BOHR_RADIUS_SQR: f64 = -16.55280;
 /// `logNa`, $\log_{10} N_A$ (`op_eval_mombarg.f90:37`).
-const LOG_NA: f64 = 23.779_750_912_481_397;
+pub(super) const LOG_NA: f64 = 23.779_750_912_481_397;
 /// `diff_v = v(u(1)) - v(u(nptot))` (`op_eval_mombarg.f90:39`), folded at
 /// compile time as gfortran folds the parameter.
 const DIFF_V: f64 = 1.055_297_611_731_974_8 - 0.000_105_655_165_898_926_75;
 /// `dv = diff_v/nptot` (`op_eval_mombarg.f90:663,867,958`).
 #[allow(clippy::cast_precision_loss)]
-const DV: f64 = DIFF_V / NPTOT as f64;
+pub(super) const DV: f64 = DIFF_V / NPTOT as f64;
 /// `1.660538782d-24`, the atomic mass unit used for `mH`
 /// (`op_eval_mombarg.f90:692,893`).
 const AMU_G: f64 = 1.660_538_782e-24;
@@ -191,7 +190,7 @@ pub struct ComputedKappa {
 // ---------------------------------------------------------------------------
 
 /// gfortran's inline `dot_product`: `s = 0; s = s + a(i)*b(i)`.
-fn dot(a: &[f64; NEL], b: &[f64]) -> f64 {
+pub(super) fn dot(a: &[f64; NEL], b: &[f64]) -> f64 {
     let mut s = 0.0_f64;
     for (x, y) in a.iter().zip(b) {
         s += x * y;
@@ -244,7 +243,10 @@ pub fn minloc(a: &[f64]) -> usize {
 
 /// `epa_mix_cell(1:1648)` and `amu_mix_cell`
 /// (`op_eval_mombarg.f90:686-689, 885-889, 983-987`).
-fn mix_epa_amu(grid: &MasterGrid, fk: &[f64; NEL]) -> (Vec<f64>, f64) {
+pub(super) fn mix_epa_amu(
+    grid: &MasterGrid,
+    fk: &[f64; NEL],
+) -> (Vec<f64>, f64) {
     let epatom = grid.epatom_flat();
     let epa: Vec<f64> = (0..NP)
         .map(|i| dot(fk, &epatom[i * NEL..(i + 1) * NEL]))
@@ -256,7 +258,7 @@ fn mix_epa_amu(grid: &MasterGrid, fk: &[f64; NEL]) -> (Vec<f64>, f64) {
 /// `logT = 0.025d0*ite` and
 /// `logRho = 0.25d0*jne + log10(amu_mix_cell) - log10(epa_mix_cell) - logNa`
 /// (`op_eval_mombarg.f90:695-697, 922-923, 990-991`).
-fn mix_log_t_rho(
+pub(super) fn mix_log_t_rho(
     grid: &MasterGrid,
     epa: &[f64],
     amu: f64,
@@ -275,7 +277,7 @@ fn mix_log_t_rho(
 
 /// `log10(amu_mix_cell * mH)` with `mH = chem_isos% W(ih1) * 1.660538782d-24`
 /// (`op_eval_mombarg.f90:692-693, 893-894`).
-fn log_amu_mix(amu: f64) -> Result<f64, OpMonoError> {
+pub(super) fn log_amu_mix(amu: f64) -> Result<f64, OpMonoError> {
     let w_h1 = NuclideCatalog::builtin_ref()
         .get_by_name("h1")
         .map(|e| e.w)
@@ -289,7 +291,7 @@ fn log_amu_mix(amu: f64) -> Result<f64, OpMonoError> {
 /// Rosseland mean cross-section of one OP point `i` (0-based) for the mixture:
 /// `sig_mix_cell` in `f32`, then the trapezoid sum over the `v` mesh
 /// (`op_eval_mombarg.f90:794-813, 899-917`).
-fn sig_ross_at(sig: &[f64], fk: &[f64; NEL], i: usize) -> f64 {
+pub(super) fn sig_ross_at(sig: &[f64], fk: &[f64; NEL], i: usize) -> f64 {
     // `sig_mix_cell(m) = dot_product(fk, sig(:,i,m))`, rounded to `real`.
     #[allow(clippy::cast_possible_truncation)]
     let mix: Vec<f32> = (0..NPTOT)
@@ -322,6 +324,11 @@ pub enum StencilRule {
     /// `compute_kappa_fast`: after `tries > 2`, the four hard-coded "difficult
     /// points" use a wider stencil, others give up (`:1072-1112`).
     Fast,
+    /// `compute_grad`: give up after `tries > 2` (`:206-213`).
+    ComputeGrad,
+    /// `compute_grad_fast`: after `tries > 2`, the four hard-coded
+    /// "difficult points" use a wider stencil, others give up (`:554-587`).
+    FastGrad,
 }
 
 /// The 4x4 stencil chosen around the cell.
@@ -373,6 +380,8 @@ pub fn select_stencil(
     let routine = match rule {
         StencilRule::Compute => "compute_kappa",
         StencilRule::Fast => "compute_kappa_fast",
+        StencilRule::ComputeGrad => "compute_grad",
+        StencilRule::FastGrad => "compute_grad_fast",
     };
 
     // `delta = sqrt((logRho - logRho_cntr)**2/0.25d0 + (logT - logT_cntr)**2
@@ -403,10 +412,12 @@ pub fn select_stencil(
         } else if log_t_min > log_t_cntr && log_rho_min > log_rho_cntr {
             (3, 3)
         } else {
-            // #169, #903: upstream's if/else-if chain has no else.
+            // `#169, #903`: upstream's if/else-if chain has no else.
             let lines = match rule {
                 StencilRule::Compute => "719-731",
                 StencilRule::Fast => "1013-1026",
+                StencilRule::ComputeGrad => "129-141",
+                StencilRule::FastGrad => "481-493",
             };
             return Err(StencilFailure::Unset(format!(
                 "{routine} (kap/private/op_eval_mombarg.f90:{lines}): no \
@@ -495,13 +506,18 @@ pub fn select_stencil(
         }
 
         // The give-up test runs after every pass, including one that found
-        // every point (`:780, :1072`).
+        // every point (`:206, :554, :780, :1072`).
         match rule {
-            StencilRule::Compute => {
-                if tries > 4 {
+            StencilRule::Compute | StencilRule::ComputeGrad => {
+                let (limit, lines) = match rule {
+                    StencilRule::Compute => (4, "780-787"),
+                    StencilRule::ComputeGrad => (2, "206-213"),
+                    _ => unreachable!(),
+                };
+                if tries > limit {
                     return Err(StencilFailure::CannotFindPoints(format!(
-                        "Cannot find points for interpolation compute_kappa \
-                         (kap/private/op_eval_mombarg.f90:780-787): k = {k}, \
+                        "Cannot find points for interpolation {routine} \
+                         (kap/private/op_eval_mombarg.f90:{lines}): k = {k}, \
                          ite_min = {ite_min}, jne_min = {jne_min}, logT = \
                          {log_t_cntr}, logRho = {log_rho_cntr}, ii_min = \
                          {ii_min}, jj_min = {jj_min}, offsets = ({offset1}, \
@@ -509,7 +525,12 @@ pub fn select_stencil(
                     )));
                 }
             }
-            StencilRule::Fast => {
+            StencilRule::Fast | StencilRule::FastGrad => {
+                let lines = if rule == StencilRule::Fast {
+                    "1072-1112"
+                } else {
+                    "554-587"
+                };
                 if tries > 2 {
                     let difficult = (ite_min == 226
                         && jne_min == 90
@@ -546,8 +567,8 @@ pub fn select_stencil(
                     } else {
                         return Err(StencilFailure::CannotFindPoints(format!(
                             "Cannot find points for interpolation \
-                             compute_kappa_fast \
-                             (kap/private/op_eval_mombarg.f90:1072-1112): \
+                             {routine} \
+                             (kap/private/op_eval_mombarg.f90:{lines}): \
                              k = {k}, ite_min = {ite_min}, jne_min = \
                              {jne_min}, logT = {log_t_cntr}, logRho = \
                              {log_rho_cntr}, ii_min = {ii_min}, jj_min = \
@@ -644,14 +665,14 @@ fn fit_and_evaluate(
     })
 }
 
-fn stencil_error(f: StencilFailure) -> OpMonoError {
+pub(super) fn stencil_error(f: StencilFailure) -> OpMonoError {
     match f {
         StencilFailure::CannotFindPoints(msg) => OpMonoError::Ierr(1, msg),
         StencilFailure::Unset(msg) => OpMonoError::Unset(msg),
     }
 }
 
-fn check_dims(grid: &MasterGrid) -> Result<(), OpMonoError> {
+pub(super) fn check_dims(grid: &MasterGrid) -> Result<(), OpMonoError> {
     if grid.dims() == (NEL, NP, NPTOT) {
         Ok(())
     } else {

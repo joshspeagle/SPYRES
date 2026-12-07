@@ -469,7 +469,11 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
                 for k in 0..nz {
                     col[k] = mw.omega_function_weight
                         * spyres_math::log10(
-                            (1.0e-99_f64).max(model.omega[k].abs()),
+                            // MESA 26.4.1 object __mesh_functions_MOD_set_mesh_function_data+0x2370: operand order per `maxsd`/`minsd` (#1301).
+                            spyres_math::f_max_mesa(
+                                model.omega[k].abs(),
+                                1.0e-99,
+                            ),
                         );
                 }
             }

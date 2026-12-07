@@ -388,7 +388,8 @@ pub fn eval_upstream_omega_crit(model: &StarModel, k: usize) -> f64 {
         return 0.0;
     }
     let lrad_div_ledd = get_lrad_div_ledd(model, k);
-    let gamma_factor = 1.0 - lrad_div_ledd.min(0.9999);
+    // MESA 26.4.1 object __star_utils_MOD_omega_crit+0x15b: operand order per `maxsd`/`minsd` (#1301).
+    let gamma_factor = 1.0 - spyres_math::f_min_mesa(lrad_div_ledd, 0.9999);
     // `#1051`: pre-existing non-upstream `.max(0.0)` clamp before `sqrt`.
     (gamma_factor * model.cgrav[k] * model.m_grav[k] / (rmid * rmid * rmid))
         .max(0.0)

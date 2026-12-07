@@ -12,7 +12,7 @@ const FIVE_SIXTHS: f64 = 5.0 / 6.0;
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn rnacre(
+pub(crate) fn rnacre(
     tf: &TFactors,
     a0: f64,
     a1: f64,
@@ -48,7 +48,7 @@ fn rnacre(
 }
 
 #[inline]
-fn rnacre_rev(tf: &TFactors, a0: f64, a1: f64) -> f64 {
+pub(crate) fn rnacre_rev(tf: &TFactors, a0: f64, a1: f64) -> f64 {
     a0 * tf.t932 * spyres_math::exp(-a1 * tf.t9i)
 }
 

@@ -6,20 +6,18 @@
 //!
 //! All `4 x 4` matrices are column-major (`a[(i-1) + 4*(j-1)]`).
 
+use crate::atmos::{eval_atmos_coeffs_isothrm, eval_atmos_coeffs_unno};
 use crate::context::Context;
+use crate::diff::{diff_scheme, Diff, Eqns};
 use crate::ext_complex::ExtC;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
 use crate::grid::{Grid, Point};
-use crate::magnus::{magnus_build_r, magnus_stencil};
 use crate::matmul::{matmul_rr, matvec_r};
 use crate::mode::Wave;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
-use crate::rad::{
-    atmos_chi_r, colloc_gl2_build, colloc_gl4_build, colloc_stencil, diff_kind,
-    DiffKind, GyreTap,
-};
+use crate::rad::{atmos_chi_r, GyreTap};
 use crate::sysmtx::BlockSysmtx;
 use crate::GyreError;
 
@@ -33,15 +31,42 @@ fn ix(i: usize, j: usize) -> usize {
     (i - 1) + N_E * (j - 1)
 }
 
-/// `ad_trans_t` (`ad/ad_trans_m.fypp`) for the `GYRE` (`SET`) and `JCD`
-/// (`JCD_SET`) variable sets.
+/// Variable sets of `ad_trans_t` (`SET`, `DZIEM_SET`, `JCD_SET`, `MIX_SET`,
+/// `LAGP_SET`; `ad_trans_m.fypp:46-52`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdTransSet {
+    /// `SET` (GYRE's canonical variables).
+    Gyre,
+    /// `DZIEM_SET`.
+    Dziem,
+    /// `JCD_SET`.
+    Jcd,
+    /// `MIX_SET`.
+    Mix,
+    /// `LAGP_SET`.
+    Lagp,
+}
+
+/// Builds a column-major `4 x 4` matrix from its rows, mirroring upstream's
+/// element-by-element `G(i,j) = ...` assignments.
+fn m4(r: [[f64; 4]; 4]) -> [f64; 16] {
+    let mut a = [0.0_f64; 16];
+    for i in 0..4 {
+        for j in 0..4 {
+            a[ix(i + 1, j + 1)] = r[i][j];
+        }
+    }
+    a
+}
+
+/// `ad_trans_t` (`ad/ad_trans_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct AdTrans {
     pt: Vec<Point>,
     /// `[V_2, dV_2, U, dU, c_1, dc_1]` per stencil point.
     coeff: Vec<[f64; 6]>,
     l: i32,
-    jcd: bool,
+    set: AdTransSet,
 }
 
 impl AdTrans {
@@ -49,25 +74,22 @@ impl AdTrans {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `DZIEM`, `MIX`, and `LAGP`;
     /// [`GyreError::Abort`] for unrecognized `variables_set`.
     pub fn new(md_p: &ModePar, os_p: &OscPar) -> Result<Self, GyreError> {
-        let jcd = match os_p.variables_set.as_str() {
-            "GYRE" => false,
-            "JCD" => true,
-            "DZIEM" | "MIX" | "LAGP" => {
-                return Err(GyreError::Unported {
-                    what: "adiabatic variables_set other than 'GYRE' and 'JCD'",
-                    at: "ad/ad_trans_m.fypp:116-129",
-                });
-            }
+        // ad_trans_m.fypp:116-129
+        let set = match os_p.variables_set.as_str() {
+            "GYRE" => AdTransSet::Gyre,
+            "DZIEM" => AdTransSet::Dziem,
+            "JCD" => AdTransSet::Jcd,
+            "MIX" => AdTransSet::Mix,
+            "LAGP" => AdTransSet::Lagp,
             _ => return Err(GyreError::Abort("invalid variables_set")),
         };
         Ok(Self {
             pt: Vec::new(),
             coeff: Vec::new(),
             l: md_p.l,
-            jcd,
+            set,
         })
     }
 
@@ -103,16 +125,48 @@ impl AdTrans {
         Ok(())
     }
 
+    /// `omega_c**2` and `lambda` at stencil point `i` (shared head of
+    /// `G_jcd_`, `H_jcd_`, `dH_jcd_`).
     fn jcd_scales(
         &self,
         cx: &Context<'_>,
         i: usize,
         omega: f64,
-    ) -> Result<(f64, Option<f64>), GyreError> {
+    ) -> Result<(f64, f64), GyreError> {
         let omega_rot = cx.omega_rot(self.pt[i])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = (self.l != 0).then(|| cx.lambda_r(omega_rot, omega));
+        let lambda = cx.lambda_r(omega_rot, omega);
         Ok((sq(omega_c), lambda))
+    }
+
+    /// `G_(i, st)` (`ad_trans_m.fypp:341-368`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Abort`] for `SET`; context rotation errors.
+    pub fn g(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: f64,
+    ) -> Result<[f64; 16], GyreError> {
+        match self.set {
+            AdTransSet::Dziem => Ok(Self::g_dziem()),
+            AdTransSet::Jcd => self.g_jcd(cx, i, omega),
+            AdTransSet::Mix => Ok(self.g_mix(i)),
+            AdTransSet::Lagp => Ok(self.g_lagp(i)),
+            AdTransSet::Gyre => Err(GyreError::Abort("invalid set")),
+        }
+    }
+
+    /// `G_dziem_` (`ad_trans_m.fypp:372-408`).
+    fn g_dziem() -> [f64; 16] {
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
     }
 
     /// `G_jcd_(i, st)` (`ad_trans_m.fypp:412-491`); `i` is 0-based.
@@ -128,15 +182,73 @@ impl AdTrans {
     ) -> Result<[f64; 16], GyreError> {
         let [_, _, u, _, c_1, _] = self.coeff[i];
         let (w2, lambda) = self.jcd_scales(cx, i, omega)?;
-        let scale = lambda.unwrap_or(1.0) / (c_1 * w2);
-        let mut g = [0.0_f64; 16];
-        g[ix(1, 1)] = 1.0;
-        g[ix(2, 2)] = scale;
-        g[ix(2, 3)] = scale;
-        g[ix(3, 3)] = -1.0;
-        g[ix(4, 3)] = -(1.0 - u);
-        g[ix(4, 4)] = -1.0;
-        Ok(g)
+        if self.l != 0 {
+            Ok(m4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, lambda / (c_1 * w2), lambda / (c_1 * w2), 0.0],
+                [0.0, 0.0, -1.0, 0.0],
+                [0.0, 0.0, -(1.0 - u), -1.0],
+            ]))
+        } else {
+            Ok(m4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0 / (c_1 * w2), 1.0 / (c_1 * w2), 0.0],
+                [0.0, 0.0, -1.0, 0.0],
+                [0.0, 0.0, -(1.0 - u), -1.0],
+            ]))
+        }
+    }
+
+    /// `G_mix_` (`ad_trans_m.fypp:495-536`).
+    fn g_mix(&self, i: usize) -> [f64; 16] {
+        let u = self.coeff[i][2];
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+            [0.0, 0.0, -(1.0 - u), -1.0],
+        ])
+    }
+
+    /// `G_lagp_` (`ad_trans_m.fypp:540-581`).
+    fn g_lagp(&self, i: usize) -> [f64; 16] {
+        let v_2 = self.coeff[i][0];
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [-v_2, v_2, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+    }
+
+    /// `H_(i, st)` (`ad_trans_m.fypp:585-612`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Abort`] for `SET`; context rotation errors.
+    pub fn h(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: f64,
+    ) -> Result<[f64; 16], GyreError> {
+        match self.set {
+            AdTransSet::Dziem => Ok(Self::h_dziem()),
+            AdTransSet::Jcd => self.h_jcd(cx, i, omega),
+            AdTransSet::Mix => Ok(self.h_mix(i)),
+            AdTransSet::Lagp => Ok(self.h_lagp(i)),
+            AdTransSet::Gyre => Err(GyreError::Abort("invalid set")),
+        }
+    }
+
+    /// `H_dziem_` (`ad_trans_m.fypp:616-652`).
+    fn h_dziem() -> [f64; 16] {
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
     }
 
     /// `H_jcd_(i, st)` (`ad_trans_m.fypp:656-735`); `i` is 0-based.
@@ -152,17 +264,63 @@ impl AdTrans {
     ) -> Result<[f64; 16], GyreError> {
         let [_, _, u, _, c_1, _] = self.coeff[i];
         let (w2, lambda) = self.jcd_scales(cx, i, omega)?;
-        let mut h = [0.0_f64; 16];
-        h[ix(1, 1)] = 1.0;
-        h[ix(2, 2)] = match lambda {
-            Some(lam) => c_1 * w2 / lam,
-            None => c_1 * w2,
-        };
-        h[ix(2, 3)] = 1.0;
-        h[ix(3, 3)] = -1.0;
-        h[ix(4, 3)] = 1.0 - u;
-        h[ix(4, 4)] = -1.0;
-        Ok(h)
+        // ad_trans_m.fypp:672: `this%l /= 0._RD`
+        if f64::from(self.l) != 0.0 {
+            Ok(m4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, c_1 * w2 / lambda, 1.0, 0.0],
+                [0.0, 0.0, -1.0, 0.0],
+                [0.0, 0.0, 1.0 - u, -1.0],
+            ]))
+        } else {
+            Ok(m4([
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, c_1 * w2, 1.0, 0.0],
+                [0.0, 0.0, -1.0, 0.0],
+                [0.0, 0.0, 1.0 - u, -1.0],
+            ]))
+        }
+    }
+
+    /// `H_mix_` (`ad_trans_m.fypp:739-780`).
+    fn h_mix(&self, i: usize) -> [f64; 16] {
+        let u = self.coeff[i][2];
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0 - u, -1.0],
+        ])
+    }
+
+    /// `H_lagp_` (`ad_trans_m.fypp:784-825`).
+    fn h_lagp(&self, i: usize) -> [f64; 16] {
+        let v_2 = self.coeff[i][0];
+        m4([
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 1.0 / v_2, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+    }
+
+    /// `dH_(i, st)` (`ad_trans_m.fypp:829-857`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// Context rotation errors.
+    pub fn dh(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: f64,
+    ) -> Result<[f64; 16], GyreError> {
+        match self.set {
+            AdTransSet::Gyre | AdTransSet::Dziem => Ok([0.0; 16]),
+            AdTransSet::Jcd => self.dh_jcd(cx, i, omega),
+            AdTransSet::Mix => Ok(self.dh_mix(i)),
+            AdTransSet::Lagp => Ok(self.dh_lagp(i)),
+        }
     }
 
     /// `dH_jcd_(i, st)` (`ad_trans_m.fypp:861-943`); `i` is 0-based.
@@ -178,34 +336,72 @@ impl AdTrans {
     ) -> Result<[f64; 16], GyreError> {
         let [_, _, u, du, c_1, dc_1] = self.coeff[i];
         let (w2, lambda) = self.jcd_scales(cx, i, omega)?;
-        let mut dh = [0.0_f64; 16];
-        dh[ix(2, 2)] = match lambda {
-            Some(lam) => c_1 * dc_1 * w2 / lam,
-            None => c_1 * dc_1 * w2,
-        };
-        dh[ix(4, 3)] = -u * du;
-        Ok(dh)
+        // nb: the derivatives of omega_c and lambda are neglected upstream.
+        if f64::from(self.l) != 0.0 {
+            Ok(m4([
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0, c_1 * dc_1 * w2 / lambda, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, -u * du, 0.0],
+            ]))
+        } else {
+            Ok(m4([
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0, c_1 * dc_1 * w2, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, -u * du, 0.0],
+            ]))
+        }
     }
 
-    /// `trans_eqns(xA, i, st)` with `from = .TRUE.`
-    /// (`ad_trans_m.fypp:190-237`): `xA = MATMUL(G, MATMUL(xA, H) - dH)`.
+    /// `dH_mix_` (`ad_trans_m.fypp:947-991`).
+    fn dh_mix(&self, i: usize) -> [f64; 16] {
+        let u = self.coeff[i][2];
+        let du = self.coeff[i][3];
+        m4([
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -u * du, 0.0],
+        ])
+    }
+
+    /// `dH_lagp_` (`ad_trans_m.fypp:995-1037`).
+    fn dh_lagp(&self, i: usize) -> [f64; 16] {
+        let v_2 = self.coeff[i][0];
+        let dv_2 = self.coeff[i][1];
+        m4([
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, -dv_2 / v_2, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ])
+    }
+
+    /// `trans_eqns(xA, i, st, from)` (`ad_trans_m.fypp:190-237`);
+    /// `from = .TRUE.` gives `xA = MATMUL(G, MATMUL(xA, H) - dH)`.
     ///
     /// # Errors
     ///
-    /// Context or matrix multiplication errors.
-    pub fn trans_eqns(
+    /// Context or matrix multiplication errors; [`GyreError::Abort`] for
+    /// `from = .FALSE.`.
+    pub fn trans_eqns_dir(
         &self,
         cx: &Context<'_>,
         xa: &[f64; 16],
         i: usize,
         omega: f64,
+        from: bool,
     ) -> Result<[f64; 16], GyreError> {
-        if !self.jcd {
+        if !from {
+            return Err(GyreError::Abort("not currently supported"));
+        }
+        if self.set == AdTransSet::Gyre {
             return Ok(*xa);
         }
-        let g = self.g_jcd(cx, i, omega)?;
-        let h = self.h_jcd(cx, i, omega)?;
-        let dh = self.dh_jcd(cx, i, omega)?;
+        let g = self.g(cx, i, omega)?;
+        let h = self.h(cx, i, omega)?;
+        let dh = self.dh(cx, i, omega)?;
         let xah = matmul_rr(xa, &h, 4, 4, 4)?;
         let mut t = [0.0_f64; 16];
         for k in 0..16 {
@@ -215,21 +411,49 @@ impl AdTrans {
         Ok(std::array::from_fn(|k| r[k]))
     }
 
-    fn trans_cond_rows(
+    /// [`Self::trans_eqns_dir`] with `from` absent (`.TRUE.`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_eqns_dir`].
+    pub fn trans_eqns(
+        &self,
+        cx: &Context<'_>,
+        xa: &[f64; 16],
+        i: usize,
+        omega: f64,
+    ) -> Result<[f64; 16], GyreError> {
+        self.trans_eqns_dir(cx, xa, i, omega, true)
+    }
+
+    /// `trans_cond(C, i, st, from)` (`ad_trans_m.fypp:241-287`) for a
+    /// `rows x 4` column-major `C`: `C = MATMUL(C, H)` (`from`) or
+    /// `C = MATMUL(C, G)`.
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors.
+    pub fn trans_cond(
         &self,
         cx: &Context<'_>,
         c: &[f64],
         rows: usize,
         i: usize,
         omega: f64,
+        from: bool,
     ) -> Result<Vec<f64>, GyreError> {
-        let h = self.h_jcd(cx, i, omega)?;
-        Ok(matmul_rr(c, &h, rows, 4, 4)?)
+        if self.set == AdTransSet::Gyre {
+            return Ok(c.to_vec());
+        }
+        let m = if from {
+            self.h(cx, i, omega)?
+        } else {
+            self.g(cx, i, omega)?
+        };
+        Ok(matmul_rr(c, &m, rows, 4, 4)?)
     }
 
-    /// `trans_cond(C, i, st)` with `from = .TRUE.`
-    /// (`ad_trans_m.fypp:241-287`): `C = MATMUL(C, H)` for a `2 x 4` `C`
-    /// (`ad_bound`).
+    /// `trans_cond` with `from = .TRUE.` for a `2 x 4` `C` (`ad_bound`).
     ///
     /// # Errors
     ///
@@ -241,15 +465,11 @@ impl AdTrans {
         i: usize,
         omega: f64,
     ) -> Result<[f64; 8], GyreError> {
-        if !self.jcd {
-            return Ok(*c);
-        }
-        let r = self.trans_cond_rows(cx, c, 2, i, omega)?;
+        let r = self.trans_cond(cx, c, 2, i, omega, true)?;
         Ok(std::array::from_fn(|k| r[k]))
     }
 
-    /// `trans_cond(C, i, st)` with `from = .TRUE.` for a `4 x 4` `C`
-    /// (`ad_match`).
+    /// `trans_cond` with `from = .TRUE.` for a `4 x 4` `C` (`ad_match`).
     ///
     /// # Errors
     ///
@@ -261,19 +481,41 @@ impl AdTrans {
         i: usize,
         omega: f64,
     ) -> Result<[f64; 16], GyreError> {
-        if !self.jcd {
-            return Ok(*c);
-        }
-        let r = self.trans_cond_rows(cx, c, 4, i, omega)?;
+        let r = self.trans_cond(cx, c, 4, i, omega, true)?;
         Ok(std::array::from_fn(|k| r[k]))
     }
 
-    /// `trans_vars(y, i, st, from=.FALSE.)` (`ad_trans_m.fypp:291-337`):
-    /// `y = MATMUL(H, y)`.
+    /// `trans_vars(y, i, st, from)` (`ad_trans_m.fypp:291-337`):
+    /// `y = MATMUL(G, y)` (`from`) or `y = MATMUL(H, y)`.
     ///
     /// # Errors
     ///
     /// Context rotation errors.
+    pub fn trans_vars(
+        &self,
+        cx: &Context<'_>,
+        y: [f64; 4],
+        i: usize,
+        omega: f64,
+        from: bool,
+    ) -> Result<[f64; 4], GyreError> {
+        if self.set == AdTransSet::Gyre {
+            return Ok(y);
+        }
+        let m = if from {
+            self.g(cx, i, omega)?
+        } else {
+            self.h(cx, i, omega)?
+        };
+        let r = matvec_r(&m, &y, 4, 4);
+        Ok([r[0], r[1], r[2], r[3]])
+    }
+
+    /// `trans_vars` with `from = .FALSE.`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_vars`].
     pub fn trans_vars_to(
         &self,
         cx: &Context<'_>,
@@ -281,12 +523,7 @@ impl AdTrans {
         i: usize,
         omega: f64,
     ) -> Result<[f64; 4], GyreError> {
-        if !self.jcd {
-            return Ok(y);
-        }
-        let h = self.h_jcd(cx, i, omega)?;
-        let r = matvec_r(&h, &y, 4, 4);
-        Ok([r[0], r[1], r[2], r[3]])
+        self.trans_vars(cx, y, i, omega, false)
     }
 }
 
@@ -379,7 +616,11 @@ impl AdEqns {
     }
 
     /// `xA(i, st)` (`ad_eqns_m.fypp:199-269`).
-    fn xa(
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
+    pub fn xa(
         &self,
         cx: &Context<'_>,
         i: usize,
@@ -452,11 +693,22 @@ enum AdInnerBound {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AdOuterBound {
     Vacuum,
+    Dziem,
+    Isothrm,
+    Unno,
     Jcd,
+    Gamma1,
+    Gamma2,
 }
 
-/// `ad_bound_t` (`ad/ad_bound_m.fypp`) with `REGULAR`/`ZERO_R`/`ZERO_H` inner
-/// and `VACUUM`/`JCD` outer boundaries.
+// `J_V`, `J_AS`, `J_U`, `J_C_1`, `J_GAMMA_1` (`ad_bound_m.fypp:56-60`), 0-based.
+const J_V: usize = 0;
+const J_AS: usize = 1;
+const J_U: usize = 2;
+const J_C_1: usize = 3;
+const J_GAMMA_1: usize = 4;
+
+/// `ad_bound_t` (`ad/ad_bound_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct AdBound {
     tr: AdTrans,
@@ -465,8 +717,8 @@ pub struct AdBound {
     alpha_omg: f64,
     inner: AdInnerBound,
     outer: AdOuterBound,
-    c_1_i: f64,
-    atm_o: [f64; 5], // [V, As, U, c_1, Gamma_1]
+    /// `coeff(1:2, J_V:J_GAMMA_1)`; entries the stencil leaves unset are 0.
+    coeff: [[f64; 5]; 2],
     pt: [Point; 2],
 }
 
@@ -483,14 +735,14 @@ impl AdBound {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for unported boundary conditions or transforms;
-    /// model evaluation errors.
+    /// Invalid options (`ABORT`), boundary-condition assertions, and model
+    /// evaluation errors.
     pub fn new(
         cx: &Context<'_>,
         md_p: &ModePar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        let mut tr = AdTrans::new(md_p, os_p)?;
+        let tr = AdTrans::new(md_p, os_p)?;
         let ml = cx.ml;
         let (pt_i, pt_o) = (cx.pt_i, cx.pt_o);
         let inner = match os_p.inner_bound.as_str() {
@@ -522,6 +774,27 @@ impl AdBound {
         };
         let outer = match os_p.outer_bound.as_str() {
             "VACUUM" => AdOuterBound::Vacuum,
+            "DZIEM" => {
+                if ml.is_vacuum(pt_o)? {
+                    AdOuterBound::Vacuum
+                } else {
+                    AdOuterBound::Dziem
+                }
+            }
+            "ISOTHERMAL" => {
+                if ml.is_vacuum(pt_o)? {
+                    AdOuterBound::Vacuum
+                } else {
+                    AdOuterBound::Isothrm
+                }
+            }
+            "UNNO" => {
+                if ml.is_vacuum(pt_o)? {
+                    AdOuterBound::Vacuum
+                } else {
+                    AdOuterBound::Unno
+                }
+            }
             "JCD" => {
                 if ml.is_vacuum(pt_o)? {
                     AdOuterBound::Vacuum
@@ -529,15 +802,8 @@ impl AdBound {
                     AdOuterBound::Jcd
                 }
             }
-            "DZIEM" | "ISOTHERMAL" | "UNNO" | "GAMMA1" | "GAMMA2" => {
-                if !ml.is_vacuum(pt_o)? {
-                    return Err(GyreError::Unported {
-                        what: "adiabatic outer_bound other than 'VACUUM' and 'JCD' at a non-vacuum outer point",
-                        at: "ad/ad_bound_m.fypp:148-176",
-                    });
-                }
-                AdOuterBound::Vacuum
-            }
+            "GAMMA1" => AdOuterBound::Gamma1,
+            "GAMMA2" => AdOuterBound::Gamma2,
             _ => return Err(GyreError::Abort("invalid outer_bound")),
         };
         let alpha_omg = match os_p.time_factor.as_str() {
@@ -545,42 +811,78 @@ impl AdBound {
             "EXP" => -1.0,
             _ => return Err(GyreError::Abort("invalid time_factor")),
         };
-        ml.check(&[idx::V_2, idx::U, idx::C_1, idx::GAMMA_1])?;
-        let c_1_i = if inner == AdInnerBound::Regular {
-            ml.coeff(idx::C_1, pt_i)?
-        } else {
-            0.0
-        };
-        let atm_o = match outer {
-            AdOuterBound::Vacuum => {
-                [0.0, 0.0, ml.coeff(idx::U, pt_o)?, 0.0, 0.0]
-            }
-            AdOuterBound::Jcd => {
-                let v = ml.coeff(idx::V_2, pt_o)? * sq(pt_o.x);
-                let gamma_1 = ml.coeff(idx::GAMMA_1, pt_o)?;
-                let a_s = ml.coeff(idx::V_2, pt_o)?
-                    * sq(pt_o.x)
-                    * (1.0 - 1.0 / gamma_1);
-                let u = ml.coeff(idx::U, pt_o)?;
-                let c_1 = ml.coeff(idx::C_1, pt_o)?;
-                [v, a_s, u, c_1, gamma_1]
-            }
-        };
-        tr.stencil(cx, &[pt_i, pt_o])?;
-        Ok(Self {
+        let mut bd = Self {
             tr,
             alpha_grv: os_p.alpha_grv,
             alpha_gbc: os_p.alpha_gbc,
             alpha_omg,
             inner,
             outer,
-            c_1_i,
-            atm_o,
+            coeff: [[0.0; 5]; 2],
             pt: [pt_i, pt_o],
-        })
+        };
+        bd.stencil(cx, pt_i, pt_o)?;
+        Ok(bd)
     }
 
-    /// `build_i(st, B, scl)` (`ad_bound_m.fypp:281-447`): `B(2, 4)` column-major.
+    /// `stencil_(pt_i, pt_o)` (`ad_bound_m.fypp:207-277`).
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt_i: Point,
+        pt_o: Point,
+    ) -> Result<(), GyreError> {
+        let ml = cx.ml;
+        ml.check(&[idx::V_2, idx::U, idx::C_1, idx::GAMMA_1])?;
+        self.coeff = [[0.0; 5]; 2];
+        match self.inner {
+            AdInnerBound::Regular => {
+                self.coeff[0][J_C_1] = ml.coeff(idx::C_1, pt_i)?;
+            }
+            AdInnerBound::ZeroR | AdInnerBound::ZeroH => {}
+        }
+        match self.outer {
+            AdOuterBound::Vacuum => {
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+            AdOuterBound::Dziem => {
+                self.coeff[1][J_V] = ml.coeff(idx::V_2, pt_o)? * sq(pt_o.x);
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+                self.coeff[1][J_C_1] = ml.coeff(idx::C_1, pt_o)?;
+            }
+            AdOuterBound::Isothrm | AdOuterBound::Jcd => {
+                let (v, a_s, c_1, gamma_1) =
+                    eval_atmos_coeffs_isothrm(ml, pt_o)?;
+                self.coeff[1][J_V] = v;
+                self.coeff[1][J_AS] = a_s;
+                self.coeff[1][J_C_1] = c_1;
+                self.coeff[1][J_GAMMA_1] = gamma_1;
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+            AdOuterBound::Unno => {
+                let (v, a_s, c_1, gamma_1) = eval_atmos_coeffs_unno(ml, pt_o)?;
+                self.coeff[1][J_V] = v;
+                self.coeff[1][J_AS] = a_s;
+                self.coeff[1][J_C_1] = c_1;
+                self.coeff[1][J_GAMMA_1] = gamma_1;
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+            AdOuterBound::Gamma1 => {}
+            AdOuterBound::Gamma2 => {
+                self.coeff[1][J_C_1] = ml.coeff(idx::C_1, pt_o)?;
+                self.coeff[1][J_GAMMA_1] = ml.coeff(idx::GAMMA_1, pt_o)?;
+                self.coeff[1][J_V] = ml.coeff(idx::V_2, pt_o)?;
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+        }
+        self.tr.stencil(cx, &[pt_i, pt_o])?;
+        self.pt = [pt_i, pt_o];
+        Ok(())
+    }
+
+    /// `build_i(st, B, scl)` (`ad_bound_m.fypp:281-309`) with
+    /// `build_regular_i_`, `build_zero_r_i_` and `build_zero_h_i_`
+    /// (`:313-447`): `B(2, 4)` column-major.
     ///
     /// # Errors
     ///
@@ -595,20 +897,22 @@ impl AdBound {
         let alpha_grv = self.alpha_grv;
         match self.inner {
             AdInnerBound::Regular => {
+                let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_r(omega_rot, omega);
                 let l_i = cx.l_e_r(omega_rot, omega);
-                b[bx(1, 1)] = self.c_1_i * self.alpha_omg * sq(omega_c);
+                b[bx(1, 1)] = c_1 * self.alpha_omg * sq(omega_c);
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = alpha_grv * (-l_i);
                 b[bx(1, 4)] = alpha_grv * 0.0;
                 b[bx(2, 1)] = alpha_grv * 0.0;
                 b[bx(2, 2)] = alpha_grv * 0.0;
                 b[bx(2, 3)] = alpha_grv * l_i;
-                b[bx(2, 4)] = -alpha_grv + (1.0 - alpha_grv);
+                b[bx(2, 4)] = (-alpha_grv) + (1.0 - alpha_grv);
             }
             AdInnerBound::ZeroR => {
                 b[bx(1, 1)] = 1.0;
+                b[bx(1, 2)] = 0.0;
                 b[bx(1, 3)] = alpha_grv * 0.0;
                 b[bx(1, 4)] = alpha_grv * 0.0;
                 b[bx(2, 1)] = alpha_grv * 0.0;
@@ -617,6 +921,7 @@ impl AdBound {
                 b[bx(2, 4)] = alpha_grv * 1.0 + (1.0 - alpha_grv);
             }
             AdInnerBound::ZeroH => {
+                b[bx(1, 1)] = 0.0;
                 b[bx(1, 2)] = 1.0;
                 b[bx(1, 3)] = alpha_grv * 1.0;
                 b[bx(1, 4)] = alpha_grv * 0.0;
@@ -630,7 +935,8 @@ impl AdBound {
         Ok((b, [1.0, 1.0]))
     }
 
-    /// `build_o(st, B, scl)` (`ad_bound_m.fypp:451-538, 715-780`): `B(2, 4)` column-major.
+    /// `build_o(st, B, scl)` (`ad_bound_m.fypp:451-487`) over the outer
+    /// boundary builders (`:491-901`): `B(2, 4)` column-major.
     ///
     /// # Errors
     ///
@@ -640,53 +946,199 @@ impl AdBound {
         cx: &Context<'_>,
         omega: f64,
     ) -> Result<([f64; 8], [f64; 2]), GyreError> {
-        let mut b = [0.0_f64; 8];
-        let bx = |i: usize, j: usize| (i - 1) + 2 * (j - 1);
-        let [v, a_s, u, c_1, gamma_1] = self.atm_o;
-        let omega_rot = cx.omega_rot(self.pt[1])?;
-        let l_e = cx.l_e_r(omega_rot, omega);
-        match self.outer {
-            AdOuterBound::Vacuum => {
-                b[bx(1, 1)] = 1.0;
-                b[bx(1, 2)] = -1.0;
-                b[bx(1, 3)] = self.alpha_grv * 0.0;
-                b[bx(1, 4)] = self.alpha_grv * 0.0;
-                b[bx(2, 1)] = self.alpha_grv * self.alpha_gbc * u;
-                b[bx(2, 2)] = self.alpha_grv * 0.0;
-                b[bx(2, 3)] =
-                    self.alpha_grv * (l_e + 1.0) + (1.0 - self.alpha_grv);
-                b[bx(2, 4)] = self.alpha_grv * 1.0;
+        let b = match self.outer {
+            AdOuterBound::Vacuum => self.build_vacuum_o(cx, omega)?,
+            AdOuterBound::Dziem => self.build_dziem_o(cx, omega)?,
+            AdOuterBound::Isothrm | AdOuterBound::Unno => {
+                self.build_decomp_o(cx, omega)?
             }
-            AdOuterBound::Jcd => {
-                let omega_c = cx.omega_c_r(omega_rot, omega);
-                let lambda = cx.lambda_r(omega_rot, omega);
-                let chi = atmos_chi_r(
-                    v,
-                    a_s,
-                    c_1,
-                    gamma_1,
-                    self.alpha_omg,
-                    omega_c,
-                    lambda,
-                );
-                let ca = c_1 * self.alpha_omg * sq(omega_c);
-                let b_11 = v / gamma_1 - 3.0;
-                let b_12 = lambda / ca - v / gamma_1;
-                b[bx(1, 1)] = chi - b_11;
-                b[bx(1, 2)] = -b_12;
-                b[bx(1, 3)] = self.alpha_grv
-                    * ((lambda / ca - l_e - 1.0) * b_12 / (v / gamma_1 + a_s));
-                b[bx(1, 4)] = self.alpha_grv * 0.0;
-                b[bx(2, 1)] = self.alpha_grv * self.alpha_gbc * u;
-                b[bx(2, 2)] = self.alpha_grv * 0.0;
-                b[bx(2, 3)] =
-                    self.alpha_grv * (l_e + 1.0) + (1.0 - self.alpha_grv);
-                b[bx(2, 4)] = self.alpha_grv * 1.0;
-            }
-        }
+            AdOuterBound::Jcd => self.build_jcd_o(cx, omega)?,
+            AdOuterBound::Gamma1 => self.build_gamma1_o(cx, omega)?,
+            AdOuterBound::Gamma2 => self.build_gamma2_o(cx, omega)?,
+        };
         let b = self.tr.trans_cond_2x4(cx, &b, 1, omega)?;
         Ok((b, [1.0, 1.0]))
     }
+
+    /// `build_vacuum_o_` (`ad_bound_m.fypp:491-538`).
+    fn build_vacuum_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let u = self.coeff[1][J_U];
+        let (alpha_grv, alpha_gbc) = (self.alpha_grv, self.alpha_gbc);
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let l_e = cx.l_e_r(omega_rot, omega);
+        b[bx(1, 1)] = 1.0;
+        b[bx(1, 2)] = -1.0;
+        b[bx(1, 3)] = alpha_grv * 0.0;
+        b[bx(1, 4)] = alpha_grv * 0.0;
+        b[bx(2, 1)] = alpha_grv * alpha_gbc * u;
+        b[bx(2, 2)] = alpha_grv * 0.0;
+        b[bx(2, 3)] = alpha_grv * (l_e + 1.0) + (1.0 - alpha_grv);
+        b[bx(2, 4)] = alpha_grv * 1.0;
+        Ok(b)
+    }
+
+    /// `build_dziem_o_` (`ad_bound_m.fypp:542-597`).
+    fn build_dziem_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let (v, u, c_1) =
+            (self.coeff[1][J_V], self.coeff[1][J_U], self.coeff[1][J_C_1]);
+        let (alpha_grv, alpha_gbc, alpha_omg) =
+            (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let omega_c = cx.omega_c_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega);
+        b[bx(1, 1)] = 1.0
+            + (lambda / (c_1 * alpha_omg * sq(omega_c))
+                - 4.0
+                - c_1 * alpha_omg * sq(omega_c))
+                / v;
+        b[bx(1, 2)] = -1.0;
+        b[bx(1, 3)] = alpha_grv
+            * ((lambda / (c_1 * alpha_omg * sq(omega_c)) - l_e - 1.0) / v);
+        b[bx(1, 4)] = alpha_grv * 0.0;
+        b[bx(2, 1)] = alpha_grv * alpha_gbc * u;
+        b[bx(2, 2)] = alpha_grv * 0.0;
+        b[bx(2, 3)] = alpha_grv * (l_e + 1.0) + (1.0 - alpha_grv);
+        b[bx(2, 4)] = alpha_grv * 1.0;
+        Ok(b)
+    }
+
+    /// `build_decomp_o_` (`ad_bound_m.fypp:601-711`), with its internal
+    /// function `H_`.
+    fn build_decomp_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let [v, a_s, u, c_1, gamma_1] = self.coeff[1];
+        let (alpha_grv, alpha_gbc, alpha_omg) =
+            (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let omega_c = cx.omega_c_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega);
+        let a_11 = v / gamma_1 - 3.0;
+        let a_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
+        let a_13 = alpha_grv * (lambda / (c_1 * alpha_omg * sq(omega_c)));
+        let a_14 = alpha_grv * 0.0;
+        let a_22 = a_s + 1.0;
+        let a_23 = alpha_grv * 0.0;
+        let a_24 = -alpha_grv;
+        let chi = atmos_chi_r(v, a_s, c_1, gamma_1, alpha_omg, omega_c, lambda);
+        // `H_(l, chi)` (`ad_bound_m.fypp:693-709`)
+        let h_ = |l: f64, chi: f64| -> f64 {
+            ((a_11 - chi) * (a_13 - a_14 * (1.0 - l))
+                + a_12 * (a_23 - a_24 * (1.0 - l)))
+                / (chi + l - a_11 - a_22)
+        };
+        let g_1 = (l_e * h_(-l_e, chi) + (l_e + 1.0) * h_(l_e + 1.0, chi))
+            / (2.0 * l_e + 1.0);
+        let g_2 = (h_(-l_e, chi) - h_(l_e + 1.0, chi)) / (2.0 * l_e + 1.0);
+        b[bx(1, 1)] = -(chi - a_11);
+        b[bx(1, 2)] = a_12;
+        b[bx(1, 3)] = -alpha_grv * g_1;
+        b[bx(1, 4)] = alpha_grv * g_2;
+        b[bx(2, 1)] = alpha_grv * alpha_gbc * u;
+        b[bx(2, 2)] = alpha_grv * 0.0;
+        b[bx(2, 3)] = alpha_grv * (l_e + 1.0) + (1.0 - alpha_grv);
+        b[bx(2, 4)] = alpha_grv * 1.0;
+        Ok(b)
+    }
+
+    /// `build_jcd_o_` (`ad_bound_m.fypp:715-780`).
+    fn build_jcd_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let [v, a_s, u, c_1, gamma_1] = self.coeff[1];
+        let (alpha_grv, alpha_gbc, alpha_omg) =
+            (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let omega_c = cx.omega_c_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega);
+        let chi = atmos_chi_r(v, a_s, c_1, gamma_1, alpha_omg, omega_c, lambda);
+        let b_11 = v / gamma_1 - 3.0;
+        let b_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
+        b[bx(1, 1)] = chi - b_11;
+        b[bx(1, 2)] = -b_12;
+        b[bx(1, 3)] = alpha_grv
+            * ((lambda / (c_1 * alpha_omg * sq(omega_c)) - l_e - 1.0) * b_12
+                / (v / gamma_1 + a_s));
+        b[bx(1, 4)] = alpha_grv * 0.0;
+        b[bx(2, 1)] = alpha_grv * alpha_gbc * u;
+        b[bx(2, 2)] = alpha_grv * 0.0;
+        b[bx(2, 3)] = alpha_grv * (l_e + 1.0) + (1.0 - alpha_grv);
+        b[bx(2, 4)] = alpha_grv * 1.0;
+        Ok(b)
+    }
+
+    /// `build_gamma1_o_` (`ad_bound_m.fypp:784-835`).
+    fn build_gamma1_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let alpha_grv = self.alpha_grv;
+        // Evaluated upstream (`Omega_rot`, `omega_c`, `l_e`, `lambda`) though
+        // unused; the context calls have no side effects beyond errors.
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let _omega_c = cx.omega_c_r(omega_rot, omega);
+        let _l_e = cx.l_e_r(omega_rot, omega);
+        let _lambda = cx.lambda_r(omega_rot, omega);
+        b[bx(1, 1)] = 1.0;
+        b[bx(1, 2)] = 0.0;
+        b[bx(1, 3)] = 0.0;
+        b[bx(1, 4)] = 0.0;
+        b[bx(2, 1)] = 0.0;
+        b[bx(2, 2)] = 1.0;
+        b[bx(2, 3)] = alpha_grv * 1.0;
+        b[bx(2, 4)] = 0.0;
+        Ok(b)
+    }
+
+    /// `build_gamma2_o_` (`ad_bound_m.fypp:839-901`).
+    fn build_gamma2_o(
+        &self,
+        cx: &Context<'_>,
+        omega: f64,
+    ) -> Result<[f64; 8], GyreError> {
+        let mut b = [0.0_f64; 8];
+        let [v, _, _, c_1, gamma_1] = self.coeff[1];
+        let alpha_grv = self.alpha_grv;
+        let omega_rot = cx.omega_rot(self.pt[1])?;
+        let omega_c = cx.omega_c_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega);
+        // xi_r ~ r^-(l+2)
+        b[bx(1, 1)] = v / gamma_1 + l_e;
+        b[bx(1, 2)] = lambda / c_1 / sq(omega_c);
+        b[bx(1, 3)] = lambda / c_1 / sq(omega_c);
+        b[bx(1, 4)] = 0.0;
+        b[bx(2, 1)] = alpha_grv * 0.0;
+        b[bx(2, 2)] = alpha_grv * 0.0;
+        b[bx(2, 3)] = alpha_grv * (l_e + 1.0) + (1.0 - alpha_grv);
+        b[bx(2, 4)] = alpha_grv * 1.0;
+        Ok(b)
+    }
+}
+
+fn bx(i: usize, j: usize) -> usize {
+    (i - 1) + 2 * (j - 1)
 }
 
 /// `ad_match_t` (`ad/ad_match_m.fypp`).
@@ -752,32 +1204,58 @@ impl AdMatch {
 
 #[derive(Debug, Clone)]
 enum AdDiffKind {
-    Colloc {
-        eq: AdEqns,
-        dx: f64,
-        reverse: bool,
-        gl2: bool,
-    },
-    MagnusGl2 {
-        eq: AdEqns,
-        dx: f64,
-    },
+    Diff(Diff<AdEqns>),
     Match(AdMatch),
 }
 
-/// `ad_diff_t` (`ad/ad_diff_m.fypp`): `COLLOC_GL2`, `COLLOC_GL4`,
-/// `MAGNUS_GL2`, and segment `ad_match_t`.
+/// `ad_diff_t` (`ad/ad_diff_m.fypp`): the difference scheme of
+/// `diff_factory_m.fypp` on a regular subinterval and `ad_match_t` at a
+/// segment boundary.
 #[derive(Debug, Clone)]
 pub struct AdDiff {
     kind: AdDiffKind,
 }
 
+impl Eqns<f64> for AdEqns {
+    type State = f64;
+
+    fn n_e(&self) -> usize {
+        N_E
+    }
+
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt: &[Point],
+    ) -> Result<(), GyreError> {
+        AdEqns::stencil(self, cx, pt)
+    }
+
+    fn a(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(AdEqns::a(self, cx, i, st)?.to_vec())
+    }
+
+    fn xa(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(AdEqns::xa(self, cx, i, st)?.to_vec())
+    }
+}
+
 impl AdDiff {
-    /// `ad_diff_t(cx, pt_a, pt_b, md_p, nm_p, os_p)`.
+    /// `ad_diff_t(cx, pt_a, pt_b, md_p, nm_p, os_p)` (`ad_diff_m.fypp:69-95`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for remaining schemes; stencil errors.
+    /// Stencil errors; invalid options (`ABORT`).
     pub fn new(
         cx: &Context<'_>,
         pt_a: Point,
@@ -787,49 +1265,24 @@ impl AdDiff {
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
         if pt_a.s != pt_b.s {
+            // Segment boundary; use match conditions
             return Ok(Self {
                 kind: AdDiffKind::Match(AdMatch::new(
                     cx, pt_a, pt_b, md_p, os_p,
                 )?),
             });
         }
-        let mut eq = AdEqns::new(cx, md_p, os_p)?;
-        match diff_kind(&nm_p.diff_scheme)? {
-            DiffKind::CollocGl2 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, true);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: AdDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: true,
-                    },
-                })
-            }
-            DiffKind::CollocGl4 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, false);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: AdDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: false,
-                    },
-                })
-            }
-            DiffKind::MagnusGl2 => {
-                let (dx, pt) = magnus_stencil(pt_a, pt_b, "GL2")?;
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: AdDiffKind::MagnusGl2 { eq, dx },
-                })
-            }
-        }
+        // Regular subinterval; use difference equations
+        let eq = AdEqns::new(cx, md_p, os_p)?;
+        let scheme = diff_scheme(&nm_p.diff_scheme)?;
+        Ok(Self {
+            kind: AdDiffKind::Diff(Diff::new::<f64>(
+                eq, cx, pt_a, pt_b, scheme, None,
+            )?),
+        })
     }
 
-    /// `build(st, E_l, E_r, scl)` (`ad_diff_m.fypp:110-132`).
+    /// `build(st, E_l, E_r, scl)` (`ad_diff_m.fypp:99-125`).
     ///
     /// # Errors
     ///
@@ -841,29 +1294,7 @@ impl AdDiff {
     ) -> Result<([f64; 16], [f64; 16], ExtR), GyreError> {
         let (e_l, e_r, scl) = match &self.kind {
             AdDiffKind::Match(mt) => return mt.build(cx, omega),
-            AdDiffKind::MagnusGl2 { eq, dx } => {
-                let mut domega = eq.a(cx, 0, omega)?;
-                magnus_build_r(N_E, *dx, &mut domega)?
-            }
-            AdDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: true,
-            } => {
-                let a = eq.a(cx, 0, omega)?;
-                colloc_gl2_build::<N_E>(*dx, *reverse, &a)
-            }
-            AdDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: false,
-            } => {
-                let a0 = eq.a(cx, 0, omega)?;
-                let a1 = eq.a(cx, 1, omega)?;
-                colloc_gl4_build::<N_E>(*dx, *reverse, [&a0, &a1])?
-            }
+            AdDiffKind::Diff(df) => df.build::<f64>(cx, omega)?,
         };
         Ok((
             std::array::from_fn(|k| e_l[k]),

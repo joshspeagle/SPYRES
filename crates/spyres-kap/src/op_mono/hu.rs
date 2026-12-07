@@ -55,7 +55,7 @@
 //! # Where SPYRES errors and upstream does not
 //! Reads of local arrays outside what upstream set (`efa`, `flrh`, `fscat`,
 //! `f` of `screen2`) and indices outside an array's bounds are
-//! [`OpMonoError::Unset`] (`#169`). The OP4STARS 1.3 data reached by
+//! [`OpMonoError::Unset`] (`#169`, `#922`, `#923`, `#1386`). The OP4STARS 1.3 data reached by
 //! the reference evaluations reach none of them.
 //!
 //! # Output
@@ -89,7 +89,7 @@ pub(super) const AMASS: [f32; IPE] = [
 ];
 
 /// `JS(140:320)` (`kap/private/op_def.f90:29-40`).
-const JS: [i32; 181] = [
+pub(super) const JS: [i32; 181] = [
     14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 15, 18, 19, 22, 23, 26, 27, 30,
     31, 34, 34, 34, 34, 36, 36, 36, 36, 36, 36, 38, 38, 38, 38, 38, 39, 40, 40,
     40, 40, 40, 41, 42, 42, 42, 42, 42, 43, 44, 44, 44, 44, 44, 45, 46, 46, 46,
@@ -103,7 +103,7 @@ const JS: [i32; 181] = [
 ];
 
 /// `JE(140:320)` (`kap/private/op_def.f90:42-53`).
-const JE: [i32; 181] = [
+pub(super) const JE: [i32; 181] = [
     52, 56, 56, 58, 58, 60, 60, 60, 60, 62, 62, 64, 64, 66, 66, 68, 68, 70, 70,
     72, 72, 74, 74, 74, 74, 76, 76, 78, 78, 80, 80, 80, 80, 81, 82, 82, 82, 82,
     82, 83, 84, 84, 84, 84, 84, 86, 86, 86, 86, 86, 86, 88, 88, 88, 88, 89, 90,
@@ -122,11 +122,11 @@ pub(super) const I3: i32 = 2;
 
 /// Lower bound of the second index of `efa` and `flrh`, `7:118`
 /// (`op_common.f:66`).
-const JH_LO: i32 = 7;
+pub(super) const JH_LO: i32 = 7;
 /// Upper bound of that index.
-const JH_HI: i32 = 118;
+pub(super) const JH_HI: i32 = 118;
 /// Its extent.
-const NJH: usize = 112;
+pub(super) const NJH: usize = 112;
 
 /// The mixture arguments of `op_mono_get_kap`, from [`get_op_mono_args`].
 #[derive(Debug, Clone, PartialEq)]
@@ -255,29 +255,33 @@ pub struct HuKap {
     pub ierr: i32,
 }
 
-/// `kap_get_op_mono` with `use_op_mono_alt_get_kap = .false.`
-/// (`kap/public/kap_lib.f90:345-412`): [`op_mono_get_kap`], then
-/// `kap_rad = exp10(g1)` combined with electron conduction.
-///
-/// `Rho = exp10(logRho)` and `T = exp10(logT)` (`:389-390`) are computed
-/// upstream and never used; they are not computed here. The
-/// `kap_is_initialized` test (`:382-385`) is not mirrored (see
-/// [`get_op_mono_args`]).
+/// Dispatch `kap_get_op_mono` (`kap/public/kap_lib.f90:345-412`), selecting
+/// [`super::op_osc::op_mono_alt_get_kap`] when `use_op_mono_alt_get_kap` is
+/// true or [`op_mono_get_kap`] otherwise, then combining `kap_rad = exp10(g1)`
+/// with electron conduction (`#286`).
 ///
 /// # Errors
-/// As [`op_mono_get_kap`]; and [`OpMonoError::Ierr`] with `-1` when the
-/// electron conduction fails (`kap/private/kap_eval.f90:731-735`).
+/// As [`op_mono_get_kap`] / [`super::op_osc::op_mono_alt_get_kap`], and
+/// [`OpMonoError::Ierr`] with `-1` when electron conduction fails
+/// (`kap/private/kap_eval.f90:731-735`).
 #[allow(clippy::too_many_arguments)]
-pub fn kap_get_op_mono(
+pub fn kap_get_op_mono_with_alt(
     data: &Op4Stars,
     cfg: &crate::KapConfig,
     zbar: f64,
     log_rho: f64,
     log_t: f64,
+    use_op_mono_alt_get_kap: bool,
     args: &OpMonoArgs,
     screening: bool,
 ) -> Result<HuKap, OpMonoError> {
-    let r = op_mono_get_kap(data, args, log_t, log_rho, screening)?;
+    let r = if use_op_mono_alt_get_kap {
+        super::op_osc::op_mono_alt_get_kap(
+            data, true, args, log_t, log_rho, screening,
+        )?
+    } else {
+        op_mono_get_kap(data, args, log_t, log_rho, screening)?
+    };
     let kap_rad = exp10(r.g1);
     let (kap, dlnkap_dlnrho, dlnkap_dlnt, ierr) = super::combine_with_ierr(
         cfg, log_rho, log_t, zbar, kap_rad, r.gy1, r.gx1,
@@ -288,6 +292,32 @@ pub fn kap_get_op_mono(
         dlnkap_dlnt,
         ierr,
     })
+}
+
+/// `kap_get_op_mono` with `use_op_mono_alt_get_kap = .false.`
+/// (`kap/public/kap_lib.f90:345-412`): [`op_mono_get_kap`], then
+/// `kap_rad = exp10(g1)` combined with electron conduction.
+///
+/// `Rho = exp10(logRho)` and `T = exp10(logT)` (`:389-390`) are computed
+/// upstream and never used; they are not computed here. The
+/// `kap_is_initialized` test (`:382-385`) is not mirrored (see
+/// [`get_op_mono_args`]).
+///
+/// # Errors
+/// As [`kap_get_op_mono_with_alt`].
+#[allow(clippy::too_many_arguments)]
+pub fn kap_get_op_mono(
+    data: &Op4Stars,
+    cfg: &crate::KapConfig,
+    zbar: f64,
+    log_rho: f64,
+    log_t: f64,
+    args: &OpMonoArgs,
+    screening: bool,
+) -> Result<HuKap, OpMonoError> {
+    kap_get_op_mono_with_alt(
+        data, cfg, zbar, log_rho, log_t, false, args, screening,
+    )
 }
 
 /// `op_mono_get_kap` (`kap/public/kap_lib.f90:533-562`) → `eval_op_ev`
@@ -317,12 +347,33 @@ pub(super) fn emit(line: &str) {
 
 /// An unset or out-of-bounds read in `findne`'s local arrays
 /// (`kap/private/op_common.f:95-146`; deferred `#922`).
-fn unset_findne(msg: &str) -> OpMonoError {
+pub(super) fn unset_findne(msg: &str) -> OpMonoError {
     OpMonoError::Unset(format!("{msg} (#169, #922)"))
 }
 
+/// An unset or out-of-bounds read in OP4STARS `hu`/`op_common`/`op_ev`/`op_load`
+/// helpers (`kap/private/op_common.f:48-271`, `op_ev.f90:114-132`,
+/// `op_load.f:733-762`; deferred `#1386`).
 pub(super) fn unset(msg: &str) -> OpMonoError {
-    OpMonoError::Unset(format!("{msg} (#169, #286)"))
+    OpMonoError::Unset(format!("{msg} (#169, #1386)"))
+}
+
+#[inline]
+pub(crate) fn f_max_mesa_f32(dst: f32, src: f32) -> f32 {
+    if dst > src {
+        dst
+    } else {
+        src
+    }
+}
+
+#[inline]
+pub(crate) fn f_min_mesa_f32(dst: f32, src: f32) -> f32 {
+    if dst < src {
+        dst
+    } else {
+        src
+    }
 }
 
 /// `eval_op_ev` (`kap/private/op_eval.f90:257-391`).
@@ -442,17 +493,17 @@ fn eval_op_ev(
 }
 
 /// What `abund` returns (`kap/private/op_ev.f90:39-81`).
-struct Abund {
-    flmu: f32,
+pub(super) struct Abund {
+    pub(super) flmu: f32,
     /// `fmu1(1:nrad)`, computed for Fortran parity (`abund`, `op_ev.f90:71-76`);
     /// used only by radiative accelerations.
     _fmu1: [f32; NRAD],
     /// `nkz(k)`: 1-based OP element index of mixture element `k`.
-    nkz: [usize; IPE],
+    pub(super) nkz: [usize; IPE],
 }
 
 /// `abund` (`kap/private/op_ev.f90:39-81`).
-fn abund(
+pub(super) fn abund(
     nel: usize,
     izz: &[i32; IPE],
     fa: &[f32; IPE],
@@ -524,7 +575,11 @@ pub(super) fn xindex(flt: f32) -> Option<([i32; 4], f32, [i32; 4])> {
 }
 
 /// `JS(i)` or `JE(i)` for `i` in `140..=320`.
-fn js_je(table: &[i32; 181], i: i32, what: &str) -> Result<i32, OpMonoError> {
+pub(super) fn js_je(
+    table: &[i32; 181],
+    i: i32,
+    what: &str,
+) -> Result<i32, OpMonoError> {
     usize::try_from(i - 140)
         .ok()
         .and_then(|k| table.get(k).copied())
@@ -565,7 +620,7 @@ pub(super) fn fintp(u: &[f32; 4], r: f32) -> f32 {
 /// `solve` (`kap/private/op_load.f:475-514`): the `z` with `P(z) = v`, and
 /// `uz = PP` at the last iterate before the final step; `None` is
 /// `ierr = 10`.
-fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
+pub(super) fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
     let mut z = (2.0_f32 * v - u[2] - u[1]) / (u[2] - u[1]);
     for _ in 0..10 {
         let uz = fintp(u, z);
@@ -579,17 +634,18 @@ fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
 }
 
 /// What `findne` returns (`kap/private/op_common.f:56-163`).
-pub(super) struct Findne {
-    pub(super) flne: f32,
-    pub(super) uy: f32,
-    pub(super) epa: f32,
+#[allow(dead_code)]
+pub(crate) struct Findne {
+    pub(crate) flne: f32,
+    pub(crate) uy: f32,
+    pub(crate) epa: f32,
     /// `flr(i, j)` as `flr[i-1][j-1]`.
-    pub(super) flr: [[f32; 4]; 4],
+    pub(crate) flr: [[f32; 4]; 4],
     /// `jhmax` after `findne` lowered it (`intent(inout)`).
-    pub(super) jhmax: i32,
+    pub(crate) jhmax: i32,
 }
 
-fn jh_slot(jh: i32) -> Option<usize> {
+pub(super) fn jh_slot(jh: i32) -> Option<usize> {
     if (JH_LO..=JH_HI).contains(&jh) {
         usize::try_from(jh - JH_LO).ok()
     } else {
@@ -625,8 +681,8 @@ pub(super) fn jnn_of(
 }
 
 /// `findne` (`kap/private/op_common.f:56-163`).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn findne(
+#[allow(clippy::too_many_arguments, dead_code)]
+pub(crate) fn findne(
     d: &Op4Stars,
     ilab: &[i32; 4],
     fa: &[f32; IPE],
@@ -695,13 +751,28 @@ pub(super) fn findne(
             unset_findne(&format!("findne: flrh({}, {jh}) read unset", i + 1))
         })
     };
-    // `:115-120`.
-    let mut flrmin = -1000.0_f32;
-    let mut flrmax = 1000.0_f32;
-    for i in 0..4 {
-        flrmin = flrmin.max(flrh_at(i, jhmin)?);
-        flrmax = flrmax.min(flrh_at(i, jhmax)?);
-    }
+    // `:115-120` (`op_common.o:0x1400-0x1432`, `maxps`/`minps` + `maxss`/`minss`):
+    // gfortran vectorizes the 4-row scan and returns `-1000.0` / `1000.0` on NaN.
+    let r = [
+        flrh_at(0, jhmin)?,
+        flrh_at(1, jhmin)?,
+        flrh_at(2, jhmin)?,
+        flrh_at(3, jhmin)?,
+    ];
+    let s = [
+        flrh_at(0, jhmax)?,
+        flrh_at(1, jhmax)?,
+        flrh_at(2, jhmax)?,
+        flrh_at(3, jhmax)?,
+    ];
+    let flrmin = f_max_mesa_f32(
+        f_max_mesa_f32(f_max_mesa_f32(r[3], r[1]), f_max_mesa_f32(r[2], r[0])),
+        -1000.0_f32,
+    );
+    let flrmax = f_min_mesa_f32(
+        f_min_mesa_f32(f_min_mesa_f32(s[3], s[1]), f_min_mesa_f32(s[2], s[0])),
+        1000.0_f32,
+    );
     // `:123-128`.
     if flrho < flrmin || flrho > flrmax {
         emit(&format!(
@@ -917,7 +988,7 @@ pub(super) fn ff(d: &Op4Stars, off: usize, k: usize, fac: f64) -> f32 {
 /// `ft = real(exp10(ITE3*dble(ih)/40d0))` and
 /// `fne = real(exp10(ITE3*dble(jh)/4d0))` (`op_common.f:245, 247, 294, 296`).
 #[allow(clippy::cast_possible_truncation)]
-fn ft_fne(ih: i32, jh: i32) -> (f32, f32) {
+pub(super) fn ft_fne(ih: i32, jh: i32) -> (f32, f32) {
     let ft = exp10(2.0_f64 * f64::from(ih) / 40.0_f64) as f32;
     let fne = exp10(2.0_f64 * f64::from(jh) / 4.0_f64) as f32;
     (ft, fne)
@@ -987,7 +1058,7 @@ pub(super) fn scatt(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss
 )]
-fn brckr(
+pub(super) fn brckr(
     t: f32,
     fne: f32,
     rion: &[f32; 28],
@@ -1234,7 +1305,7 @@ const TWOPI: f32 = 6.283_185;
     clippy::cast_precision_loss,
     clippy::similar_names
 )]
-fn screen2(
+pub(super) fn screen2(
     d: &Op4Stars,
     ft: f32,
     fne: f32,

@@ -29,7 +29,46 @@ kind = "invariant"
 path = "crates/spyres-utils/tests/utils/utils_core.rs"
 language = "rust"
 module = "utils"
-kind = "invariant"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/utils_dict_oracles/mesa_26_4_1_utils_dict_oracles.tsv (libutils.a integer_dict/integer_idict/remove_underbars/utils_nan_dp)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/utils_dict_oracles/mesa_26_4_1_utils_dict_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/utils_dict_oracles.toml"
+precision = "exact"
+routines = [
+  "utils/private/utils_dict.f90::do_get_dict_entries",
+  "utils/private/utils_dict.f90::do_integer_dict_create_hash",
+  "utils/private/utils_dict.f90::do_integer_dict_define",
+  "utils/private/utils_dict.f90::do_integer_dict_lookup",
+  "utils/private/utils_dict.f90::size_integer_dict",
+  "utils/private/utils_idict.f90::do_get_idict_entries",
+  "utils/private/utils_idict.f90::do_integer_idict_create_hash",
+  "utils/private/utils_idict.f90::do_integer_idict_define",
+  "utils/private/utils_idict.f90::do_integer_idict_lookup",
+  "utils/private/utils_idict.f90::size_integer_idict",
+  "utils/private/utils_nan_dp.f90::is_bad_dp",
+  "utils/private/utils_nan_dp.f90::is_inf_dp",
+  "utils/private/utils_nan_dp.f90::is_nan_dp",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_0d",
+  "utils/public/utils_lib.f90::get_dict_entries",
+  "utils/public/utils_lib.f90::get_idict_entries",
+  "utils/public/utils_lib.f90::integer_dict_create_hash",
+  "utils/public/utils_lib.f90::integer_dict_define",
+  "utils/public/utils_lib.f90::integer_dict_define_and_report_duplicates",
+  "utils/public/utils_lib.f90::integer_dict_lookup",
+  "utils/public/utils_lib.f90::integer_dict_map",
+  "utils/public/utils_lib.f90::integer_dict_size",
+  "utils/public/utils_lib.f90::integer_idict_create_hash",
+  "utils/public/utils_lib.f90::integer_idict_define",
+  "utils/public/utils_lib.f90::integer_idict_define_and_report_duplicates",
+  "utils/public/utils_lib.f90::integer_idict_lookup",
+  "utils/public/utils_lib.f90::integer_idict_map",
+  "utils/public/utils_lib.f90::integer_idict_size",
+  "utils/public/utils_lib.f90::is_bad_num",
+  "utils/public/utils_lib.f90::remove_underbars",
+  "utils/public/utils_lib.f90::set_to_NaN",
+]
 
 [[tests]]
 path = "tests/unit/test_data.py"

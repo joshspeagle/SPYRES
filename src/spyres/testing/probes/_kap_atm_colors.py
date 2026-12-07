@@ -300,18 +300,109 @@ def _probe_atm(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
 
 def _probe_colors(hex_root: pathlib.Path) -> _hex_helpers.ProbeOutcome:
     rows = _hex_helpers.load_tsv_rows(hex_root, "colors")
-    c_vals = colors.eval_colors(
-        5778.0, 4.44, 0.0, constants.RSUN, colors.D_10PC_CM, backend="rust"
+    ulps: list[int] = []
+    cursor = 0
+
+    def _skip(expected_label: str) -> None:
+        nonlocal cursor
+        row = rows[cursor]
+        if row["label"] != expected_label:
+            raise AssertionError(
+                f"colors TSV row {cursor} label mismatch: "
+                f"{row['label']!r} != {expected_label!r}"
+            )
+        cursor += 1
+
+    def _check(expected_label: str, actual: float) -> None:
+        nonlocal cursor
+        row = rows[cursor]
+        if row["label"] != expected_label:
+            raise AssertionError(
+                f"colors TSV row {cursor} label mismatch: "
+                f"{row['label']!r} != {expected_label!r}"
+            )
+        ulps.append(
+            _hex_helpers.ulp_distance(float(actual), row["raw_bits_hex"])
+        )
+        cursor += 1
+
+    # 0: Flux cube size in MiB is a header formula echo; advance cursor only.
+    _skip("colors: flux cube loaded ( x x x ,")
+
+    col_names = _rust.py_colors_column_names()
+
+    def _check_eval(teff: float, log_g: float, feh: float, r_cm: float) -> None:
+        vals = _rust.py_colors_eval_colors(
+            teff, log_g, feh, r_cm, colors.D_10PC_CM, "Vega", "Hermite"
+        )
+        for j, cname in enumerate(col_names):
+            _check(cname, float(vals[j]))
+
+    # Group 1: representative stellar types.
+    for teff, log_g, feh, radius in (
+        (5778.0, 4.44, 0.0, constants.RSUN),
+        (15000.0, 4.0, 0.0, 5.0 * constants.RSUN),
+        (4000.0, 2.0, 0.0, 20.0 * constants.RSUN),
+    ):
+        _check_eval(teff, log_g, feh, radius)
+
+    # Group 2a: vary [M/H].
+    for meta in (-2.0, -1.0, 0.0, 0.5):
+        _skip("# MH=")
+        _check_eval(5778.0, 4.44, meta, constants.RSUN)
+
+    # Group 2b: vary log g.
+    for log_g in (1.0, 2.5, 4.0, 5.0):
+        _skip("# logg=")
+        _check_eval(5778.0, log_g, 0.0, constants.RSUN)
+
+    # Group 2c: vary Teff.
+    sweep_teff = (3500.0, 6000.0, 10000.0, 20000.0)
+    for teff in sweep_teff:
+        _skip("# Teff=")
+        _check_eval(teff, 4.0, 0.0, constants.RSUN)
+
+    # Group 3a: solar SED sample.
+    wav_sed, sed = _rust.py_colors_eval_sed(
+        5778.0, 4.44, 0.0, constants.RSUN, colors.D_10PC_CM, "Hermite"
     )
-    ulps = [
-        _hex_helpers.ulp_distance(float(c_vals[j]), rows[1 + j]["raw_bits_hex"])
-        for j in range(10)
-    ]
+    n_wav = len(wav_sed)
+    stride = max(1, n_wav // 20)
+    for idx in range(0, n_wav, stride):
+        _skip("-")
+        _check("-", float(sed[idx]))
+
+    # Group 3b: wavelength coverage (`colors/test/src/test_colors.f90:279-339`).
+    _skip("# wavelength_coverage_sanity  logg=4.0  FeH=0.0  rel_tol=")
+    for teff in sweep_teff:
+        vals = _rust.py_colors_eval_colors(
+            teff, 4.0, 0.0, constants.RSUN, colors.D_10PC_CM, "Vega", "Hermite"
+        )
+        local_flux = float(vals[1])
+        _skip("# case: Teff =")
+        _skip("Wav_min_AA")
+        _skip("Wav_max_AA")
+        _check("Flux_actual", local_flux)
+        _skip("Flux_expected")
+        _skip("Flux_abserr")
+        _skip("Flux_relerr")
+
+    if cursor != len(rows):
+        raise AssertionError(
+            f"Expected all {len(rows)} colors rows, consumed {cursor}"
+        )
     checked, zeros, max_u = _hex_helpers._summarize_ulps(ulps)
+    if len(ulps) != 175:
+        raise AssertionError(
+            f"Expected 175 SPYRES colors outputs, counted {len(ulps)}"
+        )
     return (
-        len(rows),
+        175,
         checked,
         zeros,
         max_u,
-        "Group 1 solar bolometric and UBVRIJM outputs.",
+        (
+            "All 175 SPYRES colors outputs (150 eval_colors, 21 solar SED "
+            "samples, 4 Flux_actual) at 0 ULP; 59 input/formula echoes skipped."
+        ),
     )

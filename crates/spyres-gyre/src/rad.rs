@@ -8,13 +8,13 @@
 //!
 //! All `2 x 2` matrices are column-major `[a11, a21, a12, a22]`.
 
+use crate::atmos::{eval_atmos_coeffs_isothrm, eval_atmos_coeffs_unno};
 use crate::context::Context;
+use crate::diff::{diff_scheme, Diff, Eqns};
 use crate::ext_complex::ExtC;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
 use crate::grid::{Grid, Point};
-use crate::lapack::lu::dgesvx;
-use crate::magnus::{magnus_build_r, magnus_stencil};
 use crate::matmul::matmul_rr;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
@@ -24,14 +24,27 @@ fn sq(x: f64) -> f64 {
     x * x
 }
 
-/// `rad_trans_t` (`rad_trans_m.fypp`) for the `GYRE` (`SET`, no
-/// transformation) and `JCD` variable sets.
+/// Variable sets of `rad_trans_t` (`rad_trans_m.fypp:46-50`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RadTransSet {
+    /// `SET`.
+    Gyre,
+    /// `DZIEM_SET`.
+    Dziem,
+    /// `JCD_SET`.
+    Jcd,
+    /// `MIX_SET`.
+    Mix,
+    /// `LAGP_SET`.
+    Lagp,
+}
+
+/// `rad_trans_t` (`rad_trans_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct RadTrans {
     /// Per stencil point: `[V_2, dV_2, c_1, dc_1]` (`J_V_2 .. J_DC_1`).
     coeff: Vec<[f64; 4]>,
-    /// `set == JCD_SET` (otherwise `SET`).
-    jcd: bool,
+    set: RadTransSet,
 }
 
 impl RadTrans {
@@ -39,24 +52,29 @@ impl RadTrans {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for variable sets other than `GYRE` and
-    /// `JCD`.
+    /// [`GyreError::Abort`] for an invalid `variables_set`.
     pub fn new(os_p: &OscPar) -> Result<Self, GyreError> {
-        match os_p.variables_set.as_str() {
-            "JCD" => Ok(Self {
-                coeff: Vec::new(),
-                jcd: true,
-            }),
-            "GYRE" => Ok(Self {
-                coeff: Vec::new(),
-                jcd: false,
-            }),
-            "DZIEM" | "MIX" | "LAGP" => Err(GyreError::Unported {
-                what: "radial variables_set other than 'GYRE' and 'JCD'",
-                at: "rad/rad_trans_m.fypp:110-117",
-            }),
-            _ => Err(GyreError::Abort("invalid variables_set")),
-        }
+        let set = match os_p.variables_set.as_str() {
+            "GYRE" => RadTransSet::Gyre,
+            "DZIEM" => RadTransSet::Dziem,
+            "JCD" => RadTransSet::Jcd,
+            "MIX" => RadTransSet::Mix,
+            "LAGP" => RadTransSet::Lagp,
+            _ => return Err(GyreError::Abort("invalid variables_set")),
+        };
+        Ok(Self {
+            coeff: Vec::new(),
+            set,
+        })
+    }
+
+    /// `set` is one of those for which `trans_*` apply a transformation
+    /// (`set /= SET .AND. set /= DZIEM_SET .AND. set /= MIX_SET`).
+    fn active(&self) -> bool {
+        !matches!(
+            self.set,
+            RadTransSet::Gyre | RadTransSet::Dziem | RadTransSet::Mix
+        )
     }
 
     /// `stencil(pt)` (`rad_trans_m.fypp:132-168`).
@@ -85,44 +103,77 @@ impl RadTrans {
         Ok(())
     }
 
-    /// `G_jcd_(i, st)` (`rad_trans_m.fypp:360-392`); `i` is 0-based.
-    fn g(&self, i: usize, omega: f64) -> [f64; 4] {
-        let c_1 = self.coeff[i][2];
-        [1.0, 0.0, 0.0, 1.0 / (c_1 * sq(omega))]
+    /// `G_(i, st)` (`rad_trans_m.fypp:333-356`); `i` is 0-based.
+    fn g(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
+        match self.set {
+            // G_jcd_ (:360-392)
+            RadTransSet::Jcd => {
+                let c_1 = self.coeff[i][2];
+                Ok([1.0, 0.0, 0.0, 1.0 / (c_1 * sq(omega))])
+            }
+            // G_lagp_ (:396-423)
+            RadTransSet::Lagp => {
+                let v_2 = self.coeff[i][0];
+                Ok([1.0, -v_2, 0.0, v_2])
+            }
+            _ => Err(GyreError::Abort("invalid set")),
+        }
     }
 
-    /// `H_jcd_(i, st)` (`rad_trans_m.fypp:454-486`).
-    fn h(&self, i: usize, omega: f64) -> [f64; 4] {
-        let c_1 = self.coeff[i][2];
-        [1.0, 0.0, 0.0, c_1 * sq(omega)]
+    /// `H_(i, st)` (`rad_trans_m.fypp:427-450`).
+    fn h(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
+        match self.set {
+            // H_jcd_ (:454-486)
+            RadTransSet::Jcd => {
+                let c_1 = self.coeff[i][2];
+                Ok([1.0, 0.0, 0.0, c_1 * sq(omega)])
+            }
+            // H_lagp_ (:490-517)
+            RadTransSet::Lagp => {
+                let v_2 = self.coeff[i][0];
+                Ok([1.0, 1.0, 0.0, 1.0 / v_2])
+            }
+            _ => Err(GyreError::Abort("invalid vars")),
+        }
     }
 
-    /// `dH_jcd_(i, st)` (`rad_trans_m.fypp:547-580`).
-    fn dh(&self, i: usize, omega: f64) -> [f64; 4] {
-        let c_1 = self.coeff[i][2];
-        let dc_1 = self.coeff[i][3];
-        [0.0, 0.0, 0.0, c_1 * dc_1 * sq(omega)]
+    /// `dH_(i, st)` (`rad_trans_m.fypp:521-543`).
+    fn dh(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
+        match self.set {
+            // dH_jcd_ (:547-580)
+            RadTransSet::Jcd => {
+                let c_1 = self.coeff[i][2];
+                let dc_1 = self.coeff[i][3];
+                Ok([0.0, 0.0, 0.0, c_1 * dc_1 * sq(omega)])
+            }
+            // dH_lagp_ (:584-612)
+            RadTransSet::Lagp => {
+                let v_2 = self.coeff[i][0];
+                let dv_2 = self.coeff[i][1];
+                Ok([0.0, 0.0, 0.0, -dv_2 / v_2])
+            }
+            _ => Err(GyreError::Abort("invalid set")),
+        }
     }
 
-    /// `trans_eqns(xA, i, st)` with `from = .TRUE.`
+    /// `trans_eqns(xA, i, st, from)` with `from = .TRUE.`
     /// (`rad_trans_m.fypp:172-221`): `xA = MATMUL(G, MATMUL(xA, H) - dH)`.
     ///
     /// # Errors
     ///
-    /// [`GyreError::Num`] if `MATMUL` were not inlined.
+    /// [`GyreError::Num`] if `MATMUL` were not inlined; invalid set.
     pub fn trans_eqns(
         &self,
         xa: &[f64; 4],
         i: usize,
         omega: f64,
     ) -> Result<[f64; 4], GyreError> {
-        // `set /= SET .AND. set /= DZIEM_SET .AND. set /= MIX_SET`
-        if !self.jcd {
+        if !self.active() {
             return Ok(*xa);
         }
-        let g = self.g(i, omega);
-        let h = self.h(i, omega);
-        let dh = self.dh(i, omega);
+        let g = self.g(i, omega)?;
+        let h = self.h(i, omega)?;
+        let dh = self.dh(i, omega)?;
         let xah = matmul_rr(xa, &h, 2, 2, 2)?;
         let t: Vec<f64> =
             xah.iter().zip(dh.iter()).map(|(a, b)| a - b).collect();
@@ -130,56 +181,109 @@ impl RadTrans {
         Ok([r[0], r[1], r[2], r[3]])
     }
 
-    /// `trans_cond(C, i, st)` with `from = .TRUE.`
-    /// (`rad_trans_m.fypp:225-275`): `C = MATMUL(C, H)` for a `1 x 2` `C`.
+    /// `trans_eqns` with `from = .FALSE.` (`rad_trans_m.fypp:218-220`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Num`] if `MATMUL` were not inlined.
+    /// Always [`GyreError::Abort`] (`not currently supported`).
+    pub fn trans_eqns_to(&self) -> Result<[f64; 4], GyreError> {
+        Err(GyreError::Abort("not currently supported"))
+    }
+
+    /// `trans_cond(C, i, st, from)` for a `rows x 2` column-major `C`
+    /// (`rad_trans_m.fypp:225-275`): `C = MATMUL(C, H)` (`from`) or
+    /// `C = MATMUL(C, G)`.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Num`] if `MATMUL` were not inlined; invalid set.
+    pub fn trans_cond_dir(
+        &self,
+        c: &[f64],
+        rows: usize,
+        i: usize,
+        omega: f64,
+        from: bool,
+    ) -> Result<Vec<f64>, GyreError> {
+        if !self.active() {
+            return Ok(c.to_vec());
+        }
+        let m = if from {
+            self.h(i, omega)?
+        } else {
+            self.g(i, omega)?
+        };
+        Ok(matmul_rr(c, &m, rows, 2, 2)?)
+    }
+
+    /// [`Self::trans_cond_dir`] with `from = .TRUE.` for a `1 x 2` `C`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_cond_dir`].
     pub fn trans_cond(
         &self,
         c: &[f64; 2],
         i: usize,
         omega: f64,
     ) -> Result<[f64; 2], GyreError> {
-        if !self.jcd {
-            return Ok(*c);
-        }
-        let h = self.h(i, omega);
-        let r = matmul_rr(c, &h, 1, 2, 2)?;
+        let r = self.trans_cond_dir(c, 1, i, omega, true)?;
         Ok([r[0], r[1]])
     }
 
-    /// `trans_cond(C, i, st)` with `from = .TRUE.` for a `2 x 2` `C`
+    /// [`Self::trans_cond_dir`] with `from = .TRUE.` for a `2 x 2` `C`
     /// (`rad_match`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Num`] if `MATMUL` were not inlined.
+    /// As [`Self::trans_cond_dir`].
     pub fn trans_cond_2x2(
         &self,
         c: &[f64; 4],
         i: usize,
         omega: f64,
     ) -> Result<[f64; 4], GyreError> {
-        if !self.jcd {
-            return Ok(*c);
-        }
-        let h = self.h(i, omega);
-        let r = matmul_rr(c, &h, 2, 2, 2)?;
+        let r = self.trans_cond_dir(c, 2, i, omega, true)?;
         Ok([r[0], r[1], r[2], r[3]])
     }
 
-    /// `trans_vars(y, i, st, from=.FALSE.)` (`rad_trans_m.fypp:279-329`):
-    /// `y = MATMUL(H, y)`.
-    #[must_use]
-    pub fn trans_vars_to(&self, y: [f64; 2], i: usize, omega: f64) -> [f64; 2] {
-        if !self.jcd {
-            return y;
+    /// `trans_vars(y, i, st, from)` (`rad_trans_m.fypp:279-329`):
+    /// `y = MATMUL(G, y)` (`from`) or `y = MATMUL(H, y)`.
+    ///
+    /// # Errors
+    ///
+    /// Invalid set.
+    pub fn trans_vars(
+        &self,
+        y: [f64; 2],
+        i: usize,
+        omega: f64,
+        from: bool,
+    ) -> Result<[f64; 2], GyreError> {
+        if !self.active() {
+            return Ok(y);
         }
-        let h = self.h(i, omega);
-        let r = crate::matmul::matvec_r(&h, &y, 2, 2);
-        [r[0], r[1]]
+        let m = if from {
+            self.g(i, omega)?
+        } else {
+            self.h(i, omega)?
+        };
+        let r = crate::matmul::matvec_r(&m, &y, 2, 2);
+        Ok([r[0], r[1]])
+    }
+
+    /// `trans_vars(..., from=.FALSE.)`.
+    ///
+    /// # Errors
+    ///
+    /// Invalid set.
+    pub fn trans_vars_to(
+        &self,
+        y: [f64; 2],
+        i: usize,
+        omega: f64,
+    ) -> Result<[f64; 2], GyreError> {
+        self.trans_vars(y, i, omega, false)
     }
 }
 
@@ -196,10 +300,7 @@ pub struct RadEqns {
 fn alpha_omg(os_p: &OscPar) -> Result<f64, GyreError> {
     match os_p.time_factor.as_str() {
         "OSC" => Ok(1.0),
-        "EXP" => Err(GyreError::Unported {
-            what: "time_factor = 'EXP'",
-            at: "rad/rad_eqns_m.fypp:100-101",
-        }),
+        "EXP" => Ok(-1.0),
         _ => Err(GyreError::Abort("invalid time_factor")),
     }
 }
@@ -252,7 +353,11 @@ impl RadEqns {
     }
 
     /// `xA(i, st)` (`rad_eqns_m.fypp:183-...`).
-    fn xa(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
+    pub fn xa(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
         let [v, a_s, u, c_1, gamma_1] = self.coeff[i];
         let omega_c = omega;
         let xa = [
@@ -305,8 +410,16 @@ pub fn atmos_chi_r(
     }
 }
 
-/// `rad_bound_t` (`rad_bound_m.fypp`) with `REGULAR`/`ZERO_R` inner and
-/// `JCD`/`VACUUM` outer boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RadOuterBound {
+    Vacuum,
+    Dziem,
+    Isothrm,
+    Unno,
+    Jcd,
+}
+
+/// `rad_bound_t` (`rad_bound_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct RadBound {
     tr: RadTrans,
@@ -314,10 +427,9 @@ pub struct RadBound {
     zero_r: bool,
     /// `coeff(1, J_C_1)`.
     c_1_i: f64,
-    /// `coeff(2, [J_V, J_AS, J_C_1, J_GAMMA_1])` (`JCD_TYPE`).
+    /// `coeff(2, [J_V, J_AS, J_C_1, J_GAMMA_1])`.
     atm_o: [f64; 4],
-    /// `type_o == VACUUM_TYPE` (otherwise `JCD_TYPE`).
-    vacuum_o: bool,
+    outer: RadOuterBound,
 }
 
 impl RadBound {
@@ -333,8 +445,7 @@ impl RadBound {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for outer boundary types other than `VACUUM`
-    /// and `JCD`; model evaluation errors.
+    /// Invalid options (`ABORT`), boundary assertions, model errors.
     pub fn new(cx: &Context<'_>, os_p: &OscPar) -> Result<Self, GyreError> {
         let tr = RadTrans::new(os_p)?;
         let ml = cx.ml;
@@ -359,30 +470,24 @@ impl RadBound {
             }
             _ => return Err(GyreError::Abort("invalid inner_bound")),
         };
-        // rad_bound_m.fypp:132-162: every type falls back to VACUUM_TYPE at
-        // a vacuum outer point.
-        let vacuum_o = match os_p.outer_bound.as_str() {
-            "VACUUM" => true,
-            "JCD" => ml.is_vacuum(pt_o)?,
-            "DZIEM" | "ISOTHERMAL" | "UNNO" => {
-                if !ml.is_vacuum(pt_o)? {
-                    return Err(GyreError::Unported {
-                        what: "radial outer_bound 'DZIEM', 'ISOTHERMAL' or 'UNNO' at a non-vacuum outer point",
-                        at: "rad/rad_bound_m.fypp:135-152",
-                    });
-                }
-                true
-            }
+        let non_vac = |t: RadOuterBound| -> Result<RadOuterBound, GyreError> {
+            Ok(if ml.is_vacuum(pt_o)? {
+                RadOuterBound::Vacuum
+            } else {
+                t
+            })
+        };
+        let outer = match os_p.outer_bound.as_str() {
+            "VACUUM" => RadOuterBound::Vacuum,
+            "DZIEM" => non_vac(RadOuterBound::Dziem)?,
+            "ISOTHERMAL" => non_vac(RadOuterBound::Isothrm)?,
+            "UNNO" => non_vac(RadOuterBound::Unno)?,
+            "JCD" => non_vac(RadOuterBound::Jcd)?,
             _ => return Err(GyreError::Abort("invalid outer_bound")),
         };
         let alpha_omg = match os_p.time_factor.as_str() {
             "OSC" => 1.0,
-            "EXP" => {
-                return Err(GyreError::Unported {
-                    what: "time_factor = 'EXP'",
-                    at: "rad/rad_bound_m.fypp:166-167",
-                })
-            }
+            "EXP" => -1.0,
             _ => return Err(GyreError::Abort("invalid time_factor")),
         };
         // stencil_
@@ -392,19 +497,26 @@ impl RadBound {
         } else {
             ml.coeff(idx::C_1, pt_i)?
         };
-        let atm_o = if vacuum_o {
-            // coeff(2,J_U) (rad_bound_m.fypp:217), not used by build_vacuum_o_
-            let _ = ml.coeff(idx::U, pt_o)?;
-            [0.0; 4]
-        } else {
-            // eval_atmos_coeffs_isothrm (atmos_m.fypp:275-296)
-            let v = ml.coeff(idx::V_2, pt_o)? * sq(pt_o.x);
-            let a_s = ml.coeff(idx::V_2, pt_o)?
-                * sq(pt_o.x)
-                * (1.0 - 1.0 / ml.coeff(idx::GAMMA_1, pt_o)?);
-            let c_1 = ml.coeff(idx::C_1, pt_o)?;
-            let gamma_1 = ml.coeff(idx::GAMMA_1, pt_o)?;
-            [v, a_s, c_1, gamma_1]
+        let atm_o = match outer {
+            RadOuterBound::Vacuum => {
+                // coeff(2,J_U) (rad_bound_m.fypp:217), not used
+                let _ = ml.coeff(idx::U, pt_o)?;
+                [0.0; 4]
+            }
+            RadOuterBound::Dziem => [
+                ml.coeff(idx::V_2, pt_o)? * sq(pt_o.x),
+                0.0,
+                ml.coeff(idx::C_1, pt_o)?,
+                0.0,
+            ],
+            RadOuterBound::Isothrm | RadOuterBound::Jcd => {
+                let (v, a_s, c_1, g1) = eval_atmos_coeffs_isothrm(ml, pt_o)?;
+                [v, a_s, c_1, g1]
+            }
+            RadOuterBound::Unno => {
+                let (v, a_s, c_1, g1) = eval_atmos_coeffs_unno(ml, pt_o)?;
+                [v, a_s, c_1, g1]
+            }
         };
         let mut bd = Self {
             tr,
@@ -412,7 +524,7 @@ impl RadBound {
             zero_r,
             c_1_i,
             atm_o,
-            vacuum_o,
+            outer,
         };
         bd.tr.stencil(cx, &[pt_i, pt_o])?;
         Ok(bd)
@@ -436,8 +548,8 @@ impl RadBound {
         Ok((self.tr.trans_cond(&b, 0, omega)?, [1.0]))
     }
 
-    /// `build_o(st, B, scl)` with `build_vacuum_o_` or `build_jcd_o_`
-    /// (`rad_bound_m.fypp:351-567`).
+    /// `build_o(st, B, scl)` over `build_vacuum_o_`, `build_dziem_o_`,
+    /// `build_decomp_o_` and `build_jcd_o_` (`rad_bound_m.fypp:351-567`).
     ///
     /// # Errors
     ///
@@ -446,209 +558,44 @@ impl RadBound {
         &self,
         omega: f64,
     ) -> Result<([f64; 2], [f64; 1]), GyreError> {
-        if self.vacuum_o {
-            // build_vacuum_o_ (rad_bound_m.fypp:392-417)
-            return Ok((self.tr.trans_cond(&[1.0, -1.0], 1, omega)?, [1.0]));
-        }
         let [v, a_s, c_1, gamma_1] = self.atm_o;
         let omega_c = omega;
-        let chi =
-            atmos_chi_r(v, a_s, c_1, gamma_1, self.alpha_omg, omega_c, 0.0);
-        let b_11 = v / gamma_1 - 3.0;
-        let b_12 = -(v / gamma_1);
-        let b = [chi - b_11, -b_12];
+        let b = match self.outer {
+            RadOuterBound::Vacuum => [1.0, -1.0],
+            RadOuterBound::Dziem => {
+                [1.0 - (4.0 + c_1 * self.alpha_omg * sq(omega_c)) / v, -1.0]
+            }
+            RadOuterBound::Isothrm | RadOuterBound::Unno => {
+                let a_11 = v / gamma_1 - 3.0;
+                let a_12 = -v / gamma_1;
+                let chi = atmos_chi_r(
+                    v,
+                    a_s,
+                    c_1,
+                    gamma_1,
+                    self.alpha_omg,
+                    omega_c,
+                    0.0,
+                );
+                [-(chi - a_11), a_12]
+            }
+            RadOuterBound::Jcd => {
+                let chi = atmos_chi_r(
+                    v,
+                    a_s,
+                    c_1,
+                    gamma_1,
+                    self.alpha_omg,
+                    omega_c,
+                    0.0,
+                );
+                let b_11 = v / gamma_1 - 3.0;
+                let b_12 = -v / gamma_1;
+                [chi - b_11, -b_12]
+            }
+        };
         Ok((self.tr.trans_cond(&b, 1, omega)?, [1.0]))
     }
-}
-
-/// Difference scheme selected by `diff_factory_m.fypp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiffKind {
-    /// `COLLOC_GL2`.
-    CollocGl2,
-    /// `COLLOC_GL4`.
-    CollocGl4,
-    /// `MAGNUS_GL2`.
-    MagnusGl2,
-}
-
-/// Dispatch `diff_scheme` (`diff/diff_factory_m.fypp:63-98`).
-///
-/// # Errors
-///
-/// [`GyreError::Unported`] for the remaining schemes.
-pub fn diff_kind(diff_scheme: &str) -> Result<DiffKind, GyreError> {
-    match diff_scheme {
-        "COLLOC_GL2" => Ok(DiffKind::CollocGl2),
-        "COLLOC_GL4" => Ok(DiffKind::CollocGl4),
-        "MAGNUS_GL2" => Ok(DiffKind::MagnusGl2),
-        "MAGNUS_GL4" | "MAGNUS_GL6" | "COLLOC_GL6" | "TRAPZ" | "MIRK" => {
-            Err(GyreError::Unported {
-                what: "diff_scheme other than 'COLLOC_GL2', 'COLLOC_GL4', and 'MAGNUS_GL2'",
-                at: "diff/diff_factory_m.fypp:74-89",
-            })
-        }
-        _ => Err(GyreError::Abort("invalid diff_scheme")),
-    }
-}
-
-/// `diff_scheme` of the collocation difference equations
-/// (`diff/diff_factory_m.fypp:63-98`): `true` for `COLLOC_GL2`, `false`
-/// for `COLLOC_GL4`.
-///
-/// # Errors
-///
-/// [`GyreError::Unported`] for the other schemes.
-pub fn colloc_scheme(diff_scheme: &str) -> Result<bool, GyreError> {
-    match diff_kind(diff_scheme)? {
-        DiffKind::CollocGl2 => Ok(true),
-        DiffKind::CollocGl4 => Ok(false),
-        DiffKind::MagnusGl2 => Err(GyreError::Unported {
-            what: "diff_scheme other than 'COLLOC_GL2' and 'COLLOC_GL4'",
-            at: "diff/diff_factory_m.fypp:74-89",
-        }),
-    }
-}
-
-/// The collocation points of `colloc_diff_t(eq, pt_a, pt_b, scheme)`
-/// (`colloc_diff_m.fypp:121-177`): `(reverse, dx, pt)`.
-#[must_use]
-pub fn colloc_stencil(
-    pt_a: Point,
-    pt_b: Point,
-    gl2: bool,
-) -> (bool, f64, Vec<Point>) {
-    let c_i: Vec<f64> = if gl2 { vec![0.5] } else { gl4().2.to_vec() };
-    let reverse = pt_a.x >= 0.5;
-    let (dx, x0) = if reverse {
-        (pt_a.x - pt_b.x, pt_b.x)
-    } else {
-        (pt_b.x - pt_a.x, pt_a.x)
-    };
-    let pt = c_i
-        .iter()
-        .map(|&c| Point {
-            s: pt_a.s,
-            x: x0 + c * dx,
-        })
-        .collect();
-    (reverse, dx, pt)
-}
-
-/// Shared `build_GL2_` helper for `N_E x N_E` real collocation blocks
-/// (`colloc_diff_m.fypp:216-244`).
-pub(crate) fn colloc_gl2_build<const N_E: usize>(
-    dx: f64,
-    reverse: bool,
-    a: &[f64],
-) -> (Vec<f64>, Vec<f64>, ExtR) {
-    let mut plus = vec![0.0_f64; N_E * N_E];
-    let mut minus = vec![0.0_f64; N_E * N_E];
-    for c in 0..N_E {
-        for r in 0..N_E {
-            let k = r + c * N_E;
-            let h = 0.5 * dx * a[k];
-            let id = if r == c { 1.0 } else { 0.0 };
-            plus[k] = h + id;
-            minus[k] = h - id;
-        }
-    }
-    let scl = ExtR::from_real(1.0);
-    if reverse {
-        (minus, plus, scl)
-    } else {
-        (plus, minus, scl)
-    }
-}
-
-/// Shared `build_GL4_` (`build_irk_`) helper for `N_E x N_E` real
-/// collocation blocks (`colloc_diff_m.fypp:181-387`).
-pub(crate) fn colloc_gl4_build<const N_E: usize>(
-    dx: f64,
-    reverse: bool,
-    a: [&[f64]; 2],
-) -> Result<(Vec<f64>, Vec<f64>, ExtR), GyreError> {
-    const N_S: usize = 2;
-    let nm = N_S * N_E;
-    let (a_ij, b_i, _) = gl4();
-    let mut m = vec![0.0_f64; nm * nm];
-    let mut b = vec![0.0_f64; nm * N_E];
-    for i in 0..N_S {
-        let i_a = i * N_E;
-        for j in 0..N_S {
-            let j_a = j * N_E;
-            let aij = a_ij[i + j * N_S];
-            for c in 0..N_E {
-                for r in 0..N_E {
-                    m[(i_a + r) + (j_a + c) * nm] =
-                        -(dx * aij * a[i][r + c * N_E]);
-                }
-            }
-            if i == j {
-                for c in 0..N_E {
-                    for r in 0..N_E {
-                        let id = if r == c { 1.0 } else { 0.0 };
-                        m[(i_a + r) + (j_a + c) * nm] += id;
-                    }
-                }
-            }
-        }
-        for c in 0..N_E {
-            for r in 0..N_E {
-                b[(i_a + r) + c * nm] = a[i][r + c * N_E];
-            }
-        }
-    }
-    let mut af = vec![0.0_f64; nm * nm];
-    let mut ipiv = vec![0usize; nm];
-    let mut x = vec![0.0_f64; nm * N_E];
-    let o = dgesvx(
-        b'E', b'N', nm, N_E, &mut m, &mut af, &mut ipiv, &mut b, &mut x,
-    )?;
-    if o.info != 0 {
-        return Err(GyreError::LapackInfo {
-            routine: "XGESVX",
-            info: i64::try_from(o.info).unwrap_or(i64::MAX),
-        });
-    }
-    let mut e_a: Vec<f64> = (0..N_E * N_E)
-        .map(|k| if k.is_multiple_of(N_E + 1) { 1.0 } else { 0.0 })
-        .collect();
-    for i in 0..N_S {
-        let i_a = i * N_E;
-        for c in 0..N_E {
-            for r in 0..N_E {
-                let k = x[(i_a + r) + c * nm];
-                e_a[r + c * N_E] += dx * b_i[i] * k;
-            }
-        }
-    }
-    let e_b: Vec<f64> = (0..N_E * N_E)
-        .map(|k| {
-            if k.is_multiple_of(N_E + 1) {
-                -1.0
-            } else {
-                -0.0
-            }
-        })
-        .collect();
-    let scl = ExtR::from_real(1.0);
-    if reverse {
-        Ok((e_b, e_a, scl))
-    } else {
-        Ok((e_a, e_b, scl))
-    }
-}
-
-/// Gauss-Legendre collocation constants (`colloc_diff_m.fypp:48-59`),
-/// folded at compile time with one rounding per operation.
-fn gl4() -> ([f64; 4], [f64; 2], [f64; 2]) {
-    let r3_6 = 3.0_f64.sqrt() / 6.0;
-    // GL4_A_IJ = RESHAPE([0.25, 0.25+r, 0.25-r, 0.25], [2,2]) (column-major)
-    let a_ij = [0.25, 0.25 + r3_6, 0.25 - r3_6, 0.25];
-    let b_i = [0.5, 0.5];
-    let c_i = [0.5 - r3_6, 0.5 + r3_6];
-    (a_ij, b_i, c_i)
 }
 
 /// `rad_match_t` (`rad/rad_match_m.fypp`).
@@ -705,24 +652,50 @@ impl RadMatch {
 
 #[derive(Debug, Clone)]
 enum RadDiffKind {
-    Colloc {
-        eq: RadEqns,
-        dx: f64,
-        reverse: bool,
-        gl2: bool,
-    },
-    MagnusGl2 {
-        eq: RadEqns,
-        dx: f64,
-    },
+    Diff(Diff<RadEqns>),
     Match(RadMatch),
 }
 
-/// `rad_diff_t` (`rad_diff_m.fypp:69-131`): `COLLOC_GL2`, `COLLOC_GL4`,
-/// `MAGNUS_GL2`, and segment `rad_match_t`.
+/// `rad_diff_t` (`rad_diff_m.fypp:69-131`): the difference scheme of
+/// `diff_factory_m.fypp` on a regular subinterval and `rad_match_t` at a
+/// segment boundary.
 #[derive(Debug, Clone)]
 pub struct RadDiff {
     kind: RadDiffKind,
+}
+
+impl Eqns<f64> for RadEqns {
+    type State = f64;
+
+    fn n_e(&self) -> usize {
+        2
+    }
+
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt: &[Point],
+    ) -> Result<(), GyreError> {
+        RadEqns::stencil(self, cx, pt)
+    }
+
+    fn a(
+        &self,
+        _cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(RadEqns::a(self, i, st)?.to_vec())
+    }
+
+    fn xa(
+        &self,
+        _cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(RadEqns::xa(self, i, st)?.to_vec())
+    }
 }
 
 impl RadDiff {
@@ -730,8 +703,7 @@ impl RadDiff {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for difference schemes other than `COLLOC_GL2`,
-    /// `COLLOC_GL4`, and `MAGNUS_GL2`; stencil errors.
+    /// Stencil errors; invalid `diff_scheme` (`ABORT`).
     pub fn new(
         cx: &Context<'_>,
         pt_a: Point,
@@ -744,40 +716,13 @@ impl RadDiff {
                 kind: RadDiffKind::Match(RadMatch::new(cx, pt_a, pt_b, os_p)?),
             });
         }
-        let mut eq = RadEqns::new(os_p)?;
-        match diff_kind(&nm_p.diff_scheme)? {
-            DiffKind::CollocGl2 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, true);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: true,
-                    },
-                })
-            }
-            DiffKind::CollocGl4 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, false);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: false,
-                    },
-                })
-            }
-            DiffKind::MagnusGl2 => {
-                let (dx, pt) = magnus_stencil(pt_a, pt_b, "GL2")?;
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::MagnusGl2 { eq, dx },
-                })
-            }
-        }
+        let eq = RadEqns::new(os_p)?;
+        let scheme = diff_scheme(&nm_p.diff_scheme)?;
+        Ok(Self {
+            kind: RadDiffKind::Diff(Diff::new::<f64>(
+                eq, cx, pt_a, pt_b, scheme, None,
+            )?),
+        })
     }
 
     /// `build(st, E_l, E_r, scl)` (`rad_diff_m.fypp:109-131`).
@@ -787,33 +732,12 @@ impl RadDiff {
     /// LAPACK errors, eigendecomposition errors, and nonzero `XGESVX` info.
     pub fn build(
         &self,
+        cx: &Context<'_>,
         omega: f64,
     ) -> Result<([f64; 4], [f64; 4], ExtR), GyreError> {
         let (e_l, e_r, scl) = match &self.kind {
             RadDiffKind::Match(mt) => return mt.build(omega),
-            RadDiffKind::MagnusGl2 { eq, dx } => {
-                let mut domega = eq.a(0, omega)?;
-                magnus_build_r(2, *dx, &mut domega)?
-            }
-            RadDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: true,
-            } => {
-                let a = eq.a(0, omega)?;
-                colloc_gl2_build::<2>(*dx, *reverse, &a)
-            }
-            RadDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: false,
-            } => {
-                let a0 = eq.a(0, omega)?;
-                let a1 = eq.a(1, omega)?;
-                colloc_gl4_build::<2>(*dx, *reverse, [&a0, &a1])?
-            }
+            RadDiffKind::Diff(df) => df.build::<f64>(cx, omega)?,
         };
         Ok((
             [e_l[0], e_l[1], e_l[2], e_l[3]],
@@ -939,8 +863,8 @@ impl<'a> RadBvp<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `alpha_grv /= 1`, quasi-adiabatic
-    /// eigenfunctions and the paths of the components.
+    /// [`GyreError::Unported`] for quasi-adiabatic eigenfunctions and the
+    /// paths of the components.
     pub fn new(
         cx: &'a Context<'a>,
         gr: &Grid,
@@ -948,12 +872,9 @@ impl<'a> RadBvp<'a> {
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        if os_p.alpha_grv != 1.0 {
-            return Err(GyreError::Unported {
-                what: "radial problem with alpha_grv /= 1",
-                at: "rad/rad_bvp_m.fypp:102-104",
-            });
-        }
+        // `alpha_grv /= 1` only triggers `@:WARN` (stderr text, then
+        // continues) upstream (rad_bvp_m.fypp:102-104); the text is not
+        // printed here, as for the other `@:WARN` sites.
         let bd = RadBound::new(cx, os_p)?;
         let mut df = Vec::with_capacity(gr.n() - 1);
         for j in 0..gr.n() - 1 {
@@ -1021,7 +942,7 @@ impl<'a> RadBvp<'a> {
         self.sm.set_b_o(&b_o, &scl_o);
         tap.build(self.n(), mode_build, omega, &b_i, &b_o);
         for j in 0..self.n() - 1 {
-            let (e_l, e_r, scl) = self.df[j].build(omega)?;
+            let (e_l, e_r, scl) = self.df[j].build(self.cx, omega)?;
             self.sm.set_e(j, &e_l, &e_r, scl);
             tap.block(j + 1, &e_l, &e_r, scl);
         }

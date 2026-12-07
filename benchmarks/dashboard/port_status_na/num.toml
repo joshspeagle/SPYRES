@@ -11,15 +11,6 @@ category = "stub"
 reason = "No-op Fortran mas mass-matrix stub for implicit Rosenbrock wrappers when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass APIs."
 
 [[na]]
-upstream_path = "num/private/mod_rosenbrock.f"
-routine = "calculate_work_sizes"
-parent = ""
-first = 575
-last = 599
-category = "fortran_mem"
-reason = "Computes Fortran rwork/iwork array dimensions for MESA Rosenbrock solvers; rosenbrock.rs allocates typed Vec buffers internally."
-
-[[na]]
 upstream_path = "num/public/accurate_sum.f90"
 routine = "set_acc_acc"
 parent = ""
@@ -180,3 +171,318 @@ first = 292
 last = 316
 category = "fortran_mem"
 reason = "Computes Fortran liwork and lwork workspace lengths for rose2; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_isize"
+parent = "do_newton_wrapper"
+first = 214
+last = 222
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_size"
+parent = "do_newton_wrapper"
+first = 224
+last = 232
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_size_dble"
+parent = "do_newton_wrapper"
+first = 234
+last = 242
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_sizes"
+parent = "do_newton_wrapper"
+first = 244
+last = 252
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_primaries"
+parent = ""
+first = 14
+last = 22
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_secondaries"
+parent = ""
+first = 53
+last = 60
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_xscale"
+parent = ""
+first = 74
+last = 85
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "sizeB"
+parent = ""
+first = 90
+last = 103
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "Bdomain"
+parent = ""
+first = 109
+last = 118
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "xdomain"
+parent = ""
+first = 125
+last = 133
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "eval_equations"
+parent = ""
+first = 147
+last = 155
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "size_equ"
+parent = ""
+first = 159
+last = 171
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "inspectB"
+parent = ""
+first = 176
+last = 184
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "enter_setmatrix"
+parent = ""
+first = 204
+last = 216
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "exit_setmatrix"
+parent = ""
+first = 222
+last = 234
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "failed_in_setmatrix"
+parent = ""
+first = 239
+last = 246
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "force_another_iteration"
+parent = ""
+first = 250
+last = 260
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/num_dfx.dek"
+routine = "dfx"
+parent = ""
+first = 1
+last = 10
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_fcn.dek"
+routine = "fcn"
+parent = ""
+first = 1
+last = 12
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_fcn_blk_dble.dek"
+routine = "fcn_blk_dble"
+parent = ""
+first = 1
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_interp_y.dek"
+routine = "interp_y"
+parent = ""
+first = 3
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_jac.dek"
+routine = "jac"
+parent = ""
+first = 1
+last = 19
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_jac_blk_dble.dek"
+routine = "jac_blk_dble"
+parent = ""
+first = 1
+last = 12
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_mas.dek"
+routine = "mas"
+parent = ""
+first = 1
+last = 8
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_bobyqa_proc.dek"
+routine = "calfun"
+parent = ""
+first = 1
+last = 7
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_newuoa_proc.dek"
+routine = "calfun"
+parent = ""
+first = 1
+last = 7
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_root_fcn.dek"
+routine = "f"
+parent = ""
+first = 1
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_simplex_fcn.dek"
+routine = "fcn"
+parent = ""
+first = 2
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_sjac.dek"
+routine = "sjac"
+parent = ""
+first = 1
+last = 14
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_solout.dek"
+routine = "solout"
+parent = ""
+first = 1
+last = 21
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_solout_root_fcn.dek"
+routine = "f"
+parent = ""
+first = 1
+last = 16
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_radau5_debug_routine.dek"
+routine = "radau5_debug_routine"
+parent = ""
+first = 1
+last = 61
+category = "debug"
+reason = "Debug printing of Radau5 solver state; MESA 26.4.1 contains no Radau5 driver that calls it."
+
+[[na]]
+upstream_path = "num/public/accurate_sum_auto_diff_star_order1.f90"
+routine = "set_acc_acc"
+parent = ""
+first = 212
+last = 217
+category = "fortran_mem"
+reason = "Fortran assignment(=) helper copying sum and compensator; replaced by Rust derived Copy/Clone assignment."
+
+[[na]]
+upstream_path = "num/public/num_isolve.dek"
+routine = "isolve_work_sizes"
+parent = ""
+first = 326
+last = 357
+category = "fortran_mem"
+reason = "Computes Fortran iwork/lwork sizes from the *_work_sizes routines, which are themselves N/A; Rust allocates typed buffers. (Upstream's ros3p and ros3pl calls pass liwork and lwork instead of liwork1 and lwork1.)"
+
+[[na]]
+upstream_path = "num/private/slvseu.dek"
+routine = "slvseu"
+parent = ""
+first = 1
+last = 117
+category = "dead_code"
+reason = "mod_dc_decsol.f does not include slvseu.dek (it includes decomc, decomr, estrad, decsol_done, slvrad and slvrod), so the SEULEX solve routine is never compiled or called."

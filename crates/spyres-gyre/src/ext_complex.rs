@@ -292,6 +292,239 @@ impl ExtC {
                 .times(Self::from_real(2.0_f64.sqrt()))
         }
     }
+    /// `this /= that` (`op_neq_cx_cx_`: `.NOT. this == that`).
+    #[must_use]
+    pub fn neq(self, that: Self) -> bool {
+        !self.ext_eq(that)
+    }
+
+    /// `fraction(cx)` (`fraction_`, `ext_complex_m.fypp:802-815`).
+    #[must_use]
+    pub fn fraction(self) -> Cplx {
+        self.f
+    }
+
+    /// `exponent(cx)` (`exponent_`, `ext_complex_m.fypp:819-832`).
+    #[must_use]
+    pub fn exponent(self) -> i32 {
+        self.e
+    }
+
+    /// `this + ext_ct(that)` (`op_plus_cx_rx_`).
+    #[must_use]
+    pub fn plus_rx(self, that: ExtR) -> Self {
+        self.plus(Self::from_extr(that))
+    }
+
+    /// `this - ext_ct(that)` (`op_minus_cx_rx_`).
+    #[must_use]
+    pub fn minus_rx(self, that: ExtR) -> Self {
+        self.minus(Self::from_extr(that))
+    }
+
+    /// `this * ext_ct(that)` (`op_times_cx_rx_`).
+    #[must_use]
+    pub fn times_rx(self, that: ExtR) -> Self {
+        self.times(Self::from_extr(that))
+    }
+
+    /// `this / ext_ct(that)` (`op_divide_cx_rx_`).
+    #[must_use]
+    pub fn divide_rx(self, that: ExtR) -> Self {
+        self.divide(Self::from_extr(that))
+    }
+
+    /// `this == ext_ct(that)` (`op_eq_cx_rx_`).
+    #[must_use]
+    pub fn eq_rx(self, that: ExtR) -> bool {
+        self.ext_eq(Self::from_extr(that))
+    }
+
+    /// `this /= ext_ct(that)` (`op_neq_cx_rx_`).
+    #[must_use]
+    pub fn neq_rx(self, that: ExtR) -> bool {
+        self.neq(Self::from_extr(that))
+    }
+
+    /// `this + ext_ct(that)` (`op_plus_cx_c_`).
+    #[must_use]
+    pub fn plus_c(self, that: Cplx) -> Self {
+        self.plus(Self::from_cplx(that))
+    }
+
+    /// `this - ext_ct(that)` (`op_minus_cx_c_`).
+    #[must_use]
+    pub fn minus_c(self, that: Cplx) -> Self {
+        self.minus(Self::from_cplx(that))
+    }
+
+    /// `this * ext_ct(that)` (`op_times_cx_c_`).
+    #[must_use]
+    pub fn times_c(self, that: Cplx) -> Self {
+        self.times(Self::from_cplx(that))
+    }
+
+    /// `this / ext_ct(that)` (`op_divide_cx_c_`).
+    #[must_use]
+    pub fn divide_c(self, that: Cplx) -> Self {
+        self.divide(Self::from_cplx(that))
+    }
+
+    /// `this == ext_ct(that)` (`op_eq_cx_c_`).
+    #[must_use]
+    pub fn eq_c(self, that: Cplx) -> bool {
+        self.ext_eq(Self::from_cplx(that))
+    }
+
+    /// `this /= ext_ct(that)` (`op_neq_cx_c_`).
+    #[must_use]
+    pub fn neq_c(self, that: Cplx) -> bool {
+        self.neq(Self::from_cplx(that))
+    }
+
+    /// `this + ext_ct(that)` (`op_plus_cx_r_`).
+    #[must_use]
+    pub fn plus_r(self, that: f64) -> Self {
+        self.plus(Self::from_real(that))
+    }
+
+    /// `this - ext_ct(that)` (`op_minus_cx_r_`).
+    #[must_use]
+    pub fn minus_r(self, that: f64) -> Self {
+        self.minus(Self::from_real(that))
+    }
+
+    /// `this * ext_ct(that)` (`op_times_cx_r_`).
+    #[must_use]
+    pub fn times_r(self, that: f64) -> Self {
+        self.times(Self::from_real(that))
+    }
+
+    /// `this / ext_ct(that)` (`op_divide_cx_r_`).
+    #[must_use]
+    pub fn divide_r(self, that: f64) -> Self {
+        self.divide(Self::from_real(that))
+    }
+
+    /// `this == ext_ct(that)` (`op_eq_cx_r_`).
+    #[must_use]
+    pub fn eq_r(self, that: f64) -> bool {
+        self.ext_eq(Self::from_real(that))
+    }
+
+    /// `this /= ext_ct(that)` (`op_neq_cx_r_`).
+    #[must_use]
+    pub fn neq_r(self, that: f64) -> bool {
+        self.neq(Self::from_real(that))
+    }
+
+    /// `ext_ct(this) + that` (`op_plus_rx_cx_`).
+    #[must_use]
+    pub fn rx_plus(this: ExtR, that: Self) -> Self {
+        Self::from_extr(this).plus(that)
+    }
+
+    /// `ext_ct(this) - that` (`op_minus_rx_cx_`).
+    #[must_use]
+    pub fn rx_minus(this: ExtR, that: Self) -> Self {
+        Self::from_extr(this).minus(that)
+    }
+
+    /// `ext_ct(this) * that` (`op_times_rx_cx_`).
+    #[must_use]
+    pub fn rx_times(this: ExtR, that: Self) -> Self {
+        Self::from_extr(this).times(that)
+    }
+
+    /// `ext_ct(this) / that` (`op_divide_rx_cx_`).
+    #[must_use]
+    pub fn rx_divide(this: ExtR, that: Self) -> Self {
+        Self::from_extr(this).divide(that)
+    }
+
+    /// `ext_ct(this) == that` (`op_eq_rx_cx_`).
+    #[must_use]
+    pub fn rx_eq(this: ExtR, that: Self) -> bool {
+        Self::from_extr(this).ext_eq(that)
+    }
+
+    /// `ext_ct(this) /= that` (`op_neq_rx_cx_`).
+    #[must_use]
+    pub fn rx_neq(this: ExtR, that: Self) -> bool {
+        Self::from_extr(this).neq(that)
+    }
+
+    /// `ext_ct(this) + that` (`op_plus_c_cx_`).
+    #[must_use]
+    pub fn c_plus(this: Cplx, that: Self) -> Self {
+        Self::from_cplx(this).plus(that)
+    }
+
+    /// `ext_ct(this) - that` (`op_minus_c_cx_`).
+    #[must_use]
+    pub fn c_minus(this: Cplx, that: Self) -> Self {
+        Self::from_cplx(this).minus(that)
+    }
+
+    /// `ext_ct(this) * that` (`op_times_c_cx_`).
+    #[must_use]
+    pub fn c_times(this: Cplx, that: Self) -> Self {
+        Self::from_cplx(this).times(that)
+    }
+
+    /// `ext_ct(this) / that` (`op_divide_c_cx_`).
+    #[must_use]
+    pub fn c_divide(this: Cplx, that: Self) -> Self {
+        Self::from_cplx(this).divide(that)
+    }
+
+    /// `ext_ct(this) == that` (`op_eq_c_cx_`).
+    #[must_use]
+    pub fn c_eq(this: Cplx, that: Self) -> bool {
+        Self::from_cplx(this).ext_eq(that)
+    }
+
+    /// `ext_ct(this) /= that` (`op_neq_c_cx_`).
+    #[must_use]
+    pub fn c_neq(this: Cplx, that: Self) -> bool {
+        Self::from_cplx(this).neq(that)
+    }
+
+    /// `ext_ct(this) + that` (`op_plus_r_cx_`).
+    #[must_use]
+    pub fn r_plus(this: f64, that: Self) -> Self {
+        Self::from_real(this).plus(that)
+    }
+
+    /// `ext_ct(this) - that` (`op_minus_r_cx_`).
+    #[must_use]
+    pub fn r_minus(this: f64, that: Self) -> Self {
+        Self::from_real(this).minus(that)
+    }
+
+    /// `ext_ct(this) * that` (`op_times_r_cx_`).
+    #[must_use]
+    pub fn r_times(this: f64, that: Self) -> Self {
+        Self::from_real(this).times(that)
+    }
+
+    /// `ext_ct(this) / that` (`op_divide_r_cx_`).
+    #[must_use]
+    pub fn r_divide(this: f64, that: Self) -> Self {
+        Self::from_real(this).divide(that)
+    }
+
+    /// `ext_ct(this) == that` (`op_eq_r_cx_`).
+    #[must_use]
+    pub fn r_eq(this: f64, that: Self) -> bool {
+        Self::from_real(this).ext_eq(that)
+    }
+
+    /// `ext_ct(this) /= that` (`op_neq_r_cx_`).
+    #[must_use]
+    pub fn r_neq(this: f64, that: Self) -> bool {
+        Self::from_real(this).neq(that)
+    }
 }
 
 /// `product(cx)` (`product_`).
