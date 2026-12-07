@@ -571,12 +571,12 @@ pub fn run_star_astero_with_case_hooks(
         // NEWUOA needs MAXFUN >= NPT: with fewer calls upstream returns X
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
-        // interpolation points (n as `try_newuoa_minimize` pads it).
+        // interpolation points.
         let n_newuoa = checked_active_search_params(&smoke_ctrl)?.len();
         (
             smoke_ctrl.newuoa_max_fcn_calls,
             smoke_ctrl.bobyqa_max_fcn_calls,
-        ) = (2 * n_newuoa.max(2) + 1, 2);
+        ) = (2 * n_newuoa + 1, 2 * n_newuoa + 1);
         &smoke_ctrl
     } else {
         ctrl

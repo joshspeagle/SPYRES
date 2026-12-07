@@ -3,10 +3,11 @@
 //! Ports utility solvers from `num/public/num_lib.f90`, including Knuth
 //! `two_sum`, Neumaier compensated summation, ascending and descending
 //! `binary_search`, index permutation sorting `qsort_index`, linear
-//! root-finding `find0`, quadratic root-finding `find0_quadratic`, and
-//! quadratic maximum interpolation `find_max_quadratic`.
+//! root-finding `find0`, and quadratic maximum interpolation
+//! `find_max_quadratic`.
 
-use crate::NumError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Exact Knuth 2Sum transformation returning `(sum, error)` such that
 /// $s + e = a + b$ in exact real arithmetic without extended-precision
@@ -246,95 +247,14 @@ pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
         a / b
     };
     if y1 * y2 <= 0.0 {
-        let hi = x1.max(x2);
-        let lo = x1.min(x2);
-        if x > hi {
-            x = hi;
-        }
-        if x < lo {
-            x = lo;
-        }
+        // `num_lib.f90:531-532` as `num_lib.o` evaluates them
+        // (`__num_lib_MOD_find0+0x98..0xa8`): `minsd x1,x2`, `maxsd x1,x2`,
+        // `minsd max,x`, `maxsd min,that`.
+        let lo = f_min_mesa(x1, x2);
+        let hi = f_max_mesa(x1, x2);
+        x = f_max_mesa(lo, f_min_mesa(hi, x));
     }
     x
-}
-
-/// Finds the root of the quadratic polynomial passing through $(x_1, y_1)$,
-/// $(x_2, y_2)$, and $(x_3, y_3)$ ($x_1 < x_2 < x_3$ or $x_1 > x_2 > x_3$)
-/// that lies within the interval $[x_1, x_3]$ when $y_1$ and $y_3$ bracket
-/// zero.
-///
-/// # Errors
-///
-/// Returns [`NumError::InvalidParameter`] if the abscissas are not strictly
-/// ordered or $y_1, y_3$ do not bracket zero.
-pub fn find0_quadratic(
-    x1: f64,
-    y1: f64,
-    x2: f64,
-    y2: f64,
-    x3: f64,
-    y3: f64,
-) -> Result<(f64, f64), NumError> {
-    if !y1.is_finite() || !y2.is_finite() || !y3.is_finite() {
-        return Err(NumError::NonFiniteValue(
-            "non-finite ordinate in find0_quadratic",
-        ));
-    }
-    if !((x1 < x2 && x2 < x3) || (x1 > x2 && x2 > x3)) {
-        return Err(NumError::InvalidParameter(
-            "x1, x2, x3 must be strictly monotonic in find0_quadratic",
-        ));
-    }
-    if y1 == 0.0 {
-        return Ok((x1, 0.0));
-    }
-    if y2 == 0.0 {
-        return Ok((x2, 0.0));
-    }
-    if y3 == 0.0 {
-        return Ok((x3, 0.0));
-    }
-    if (y1 > 0.0 && y3 > 0.0) || (y1 < 0.0 && y3 < 0.0) {
-        return Err(NumError::InvalidParameter(
-            "y1 and y3 must bracket zero in find0_quadratic",
-        ));
-    }
-    let dx12 = x2 - x1;
-    let dx23 = x3 - x2;
-    let dx13 = x3 - x1;
-    let b = (y2 - y1) / dx12;
-    let c = ((y3 - y2) / dx23 - b) / dx13;
-    // Newton form: p(x) = y1 + b*(x - x1) + c*(x - x1)*(x - x2)
-    // Expanded in dx = x - x1: c*dx^2 + (b - c*dx12)*dx + y1 = 0
-    let a_q = c;
-    let b_q = b - c * dx12;
-    let c_q = y1;
-    if a_q.abs() < 1e-15 * b_q.abs() {
-        if !x1.is_finite() || !x3.is_finite() {
-            return Err(NumError::NonFiniteValue(
-                "non-finite abscissa in find0_quadratic",
-            ));
-        }
-        return Ok((find0(x1, y1, x3, y3), 0.0));
-    }
-    let disc = b_q * b_q - 4.0 * a_q * c_q;
-    if disc < 0.0 {
-        return Err(NumError::InvalidParameter("negative discriminant"));
-    }
-    let s = disc.sqrt();
-    let xmin = x1.min(x3);
-    let xmax = x1.max(x3);
-    for sign in [1.0_f64, -1.0_f64] {
-        let dx = (-b_q + sign * s) / (2.0 * a_q);
-        let cand = x1 + dx;
-        if cand >= xmin - 1e-12 && cand <= xmax + 1e-12 {
-            let y_cand = y1 + b * (cand - x1) + c * (cand - x1) * (cand - x2);
-            return Ok((cand.clamp(xmin, xmax), y_cand));
-        }
-    }
-    Err(NumError::BracketingFailed(
-        "no quadratic root inside [x1, x3]",
-    ))
 }
 
 /// Finds the location and value `(xmax, ymax, ierr)` of the maximum of the
@@ -356,91 +276,53 @@ pub fn find_max_quadratic(
     y3: f64,
 ) -> (f64, f64, i32) {
     let mut ierr = 0_i32;
-    let dx1 = x2 - x1;
-    let dx2 = x3 - x2;
-    // f(dx) = a + b dx + c dx^2; dx = x - x1 (`num/public/num_lib.f90:568-574`)
+    // Operand order of each `+ - * /` as `__num_lib_MOD_find_max_quadratic`
+    // of `num_lib.o` evaluates it (`subsd`/`mulsd`/`divsd`/`addsd dst, src`,
+    // offsets from the symbol; `f_*_mesa(dst, src)`), which fixes the NaN bits.
+    let dx1 = f_sub_mesa(x2, x1); // +0x1e
+    let dx2 = f_sub_mesa(x3, x2); // +0x31
+    let dy23 = f_sub_mesa(y2, y3); // +0x36
+    let dy21 = f_sub_mesa(y2, y1); // +0x3f
+    let y3dx1 = f_mul_mesa(y3, dx1); // +0x43
+    let r = f_div_mesa(dx1, dx2); // +0x51
+    let sdx = f_add_mesa(dx1, dx2); // +0x56
+    let r_dy23 = f_mul_mesa(r, dy23); // +0x5b
+    let q1 = f_div_mesa(dy21, dx1); // +0x65
+    let q2 = f_div_mesa(dy21, sdx); // +0x6a
+    let t3 = f_div_mesa(r_dy23, sdx); // +0x6f
+    let q12 = f_add_mesa(q2, q1); // +0x74
+    let y2dx1 = f_mul_mesa(y2, dx1); // +0x7e
+    let dx1dx2 = f_mul_mesa(dx1, dx2); // +0x83
+    let den = f_mul_mesa(dx1dx2, sdx); // +0x88
+                                       // f(dx) = a + b dx + c dx^2; dx = x - x1 (`num/public/num_lib.f90:568-574`)
     let a = y1;
-    let b = (y2 - y1) / dx1
-        + (y2 - y1) / (dx1 + dx2)
-        + (dx1 / dx2) * (y2 - y3) / (dx1 + dx2);
-    let c =
-        (dx2 * y1 - dx1 * y2 - dx2 * y2 + dx1 * y3) / (dx1 * dx2 * (dx1 + dx2));
-    let dxmax = -(b / (2.0 * c));
-    let xmax = dxmax + x1;
-    let ymax = a + dxmax * (b + dxmax * c);
+    let b = f_add_mesa(t3, q12); // +0x92
+    let dx2y1 = f_mul_mesa(dx2, y1); // +0x9b
+    let m1 = f_sub_mesa(dx2y1, y2dx1); // +0x9f
+    let y2dx2 = f_mul_mesa(y2, dx2); // +0xa9
+    let m2 = f_sub_mesa(m1, y2dx2); // +0xb3
+    let num = f_add_mesa(m2, y3dx1); // +0xb8
+    let c = f_div_mesa(num, den); // +0xbd
+    let two_c = f_add_mesa(c, c); // +0xc5 (`2*c`)
+    let t = f_div_mesa(b, two_c); // +0xc9
+    let dxmax = -t; // +0xd3 (`xorpd`)
+                    // `xmax = dxmax + x1` with `dxmax = -b/(2c)` is `subsd x1, t` (+0xdb).
+    let xmax = f_sub_mesa(x1, t);
+    let cd = f_mul_mesa(c, dxmax); // +0xe0
+    let bcd = f_add_mesa(cd, b); // +0xee
+    let prod = f_mul_mesa(bcd, dxmax); // +0xf2
+    let ymax = f_add_mesa(prod, a); // +0xf6
     if ymax < y2 {
         ierr = -1;
     }
     // Deferred upstream bug #671: `num/public/num_lib.f90:576` tests
     // `y2 < max(y1, y2)` rather than `y2 < max(y1, y3)`. Reproduce verbatim
     // until v0.1.0.
-    if y2 < y1.max(y2) {
+    if y2 < f_max_mesa(y1, y2) {
         ierr = -1;
     }
     if !((x1 < x2 && x2 < x3) || (x1 > x2 && x2 > x3)) {
         ierr = -1;
     }
     (xmax, ymax, ierr)
-}
-
-/// Solves for the two-piece linear expansion coefficients $(a_0, a_1, a_2)$
-/// at $x$ on a monotonic 3-point grid $(x_0, x_1, x_2)$ such that
-/// $f(x) = a_0 f(x_0) + a_1 f(x_1) + a_2 f(x_2)$ (`two_piece_linear_coeffs`
-/// in `num/public/num_lib.f90:580-613`).
-///
-/// Ported in upstream's order of operations: on the segment containing `x`
-/// the weight of the *far* node is computed first, as
-/// `min(1, max(0, (x - x0)/(x1 - x0)))` or `min(1, max(0, (x - x1)/(x2 - x1)))`,
-/// and the near node takes `1 - weight`. A query outside `[x0, x2]` takes the
-/// nearest endpoint's coefficients, as upstream does.
-///
-/// # Errors
-///
-/// Returns [`NumError::InvalidParameter`] if `(x0, x1, x2)` is not strictly
-/// monotonic (upstream `ierr = -1`), or if `x` is NaN, where upstream falls
-/// through every branch and leaves the coefficients unset (`#169`, deferred `#696`).
-pub fn two_piece_linear_coeffs(
-    x: f64,
-    x0: f64,
-    x1: f64,
-    x2: f64,
-) -> Result<(f64, f64, f64), NumError> {
-    let unset = || {
-        NumError::InvalidParameter(
-            "two_piece_linear_coeffs: x is NaN, coefficients unset upstream",
-        )
-    };
-    if x0 < x1 && x1 < x2 {
-        if x <= x0 {
-            Ok((1.0, 0.0, 0.0))
-        } else if x >= x2 {
-            Ok((0.0, 0.0, 1.0))
-        } else if x <= x1 {
-            let a1 = 1.0_f64.min(0.0_f64.max((x - x0) / (x1 - x0)));
-            Ok((1.0 - a1, a1, 0.0))
-        } else if x < x2 {
-            let a2 = 1.0_f64.min(0.0_f64.max((x - x1) / (x2 - x1)));
-            Ok((0.0, 1.0 - a2, a2))
-        } else {
-            Err(unset())
-        }
-    } else if x0 > x1 && x1 > x2 {
-        if x >= x0 {
-            Ok((1.0, 0.0, 0.0))
-        } else if x <= x2 {
-            Ok((0.0, 0.0, 1.0))
-        } else if x >= x1 {
-            let a1 = 1.0_f64.min(0.0_f64.max((x - x0) / (x1 - x0)));
-            Ok((1.0 - a1, a1, 0.0))
-        } else if x > x2 {
-            let a2 = 1.0_f64.min(0.0_f64.max((x - x1) / (x2 - x1)));
-            Ok((0.0, 1.0 - a2, a2))
-        } else {
-            Err(unset())
-        }
-    } else {
-        Err(NumError::InvalidParameter(
-            "two_piece_linear_coeffs: (x0, x1, x2) not strictly monotonic",
-        ))
-    }
 }

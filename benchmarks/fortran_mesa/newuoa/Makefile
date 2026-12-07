@@ -15,7 +15,7 @@ MESA_DIR ?= $(HOME)/mesa-26.04.1
 BUILD ?= build
 include $(MESA_DIR)/utils/makefile_header
 
-RUNS = chebyquad_n2 chebyquad_n4 chebyquad_n6 chebyquad_n4_npt6 quad_rhoend1 quad_rhoend1em6
+RUNS = chebyquad_n2 chebyquad_n4 chebyquad_n6 chebyquad_n4_npt6 quad_rhoend1 quad_rhoend1em6 quad_nan quad_nan_8
 DRIVER_FLAGS = $(FCbasic) $(FCopt) $(FCfree) -ffp-contract=off -I$(MESA_INCLUDE_DIR)
 LIBS = -fopenmp -L$(MESA_LIB_DIR) -lnum $(LOAD_MATRIX) -lauto_diff $(LD_FLAGS)
 

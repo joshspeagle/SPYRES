@@ -183,6 +183,45 @@ fn test_fidelity3_radial_only_surface_corr_and_ratio_interpolators() {
     assert!((r010_interp - 9.0 / 135.0).abs() < 1.0e-12);
 }
 
+/// A failed track is `Ok(1e99)` and the search goes on
+/// (`astero_run_support.f90:749-753`); an `Err` winds the search down.
+#[test]
+fn test_simplex_failed_track_continues_and_error_aborts() {
+    use spyres_star::StarError;
+    let run = |fail: Result<f64, StarError>| {
+        let mut calls = 0_usize;
+        let r = simplex::try_simplex_minimize_with_budget(
+            &[1.0, 1.7],
+            &[0.0, 0.0],
+            &[2.0, 3.0],
+            8,
+            30,
+            1.0e-10,
+            1.0e-10,
+            0.0,
+            0.0,
+            false,
+            false,
+            1_074_698_122,
+            |x| {
+                calls += 1;
+                if calls == 3 {
+                    return fail.clone();
+                }
+                Ok(spyres_math::pow2(x[0] - 0.9)
+                    + spyres_math::pow2(x[1] - 1.8))
+            },
+        );
+        (r, calls)
+    };
+    let (r, n) = run(Ok(track_extras::FAILED_TRACK_CHI2));
+    assert!(r.is_ok(), "{r:?}");
+    assert!(n > 3, "the search must continue past a failed track: {n}");
+    let (r, n) = run(Err(StarError::InvalidInput(String::from("bad"))));
+    assert!(r.is_err());
+    assert!(n <= 4, "an error winds the search down: {n}");
+}
+
 #[test]
 fn test_simplex_budget_preserves_unclamped_first_param_and_itermax() {
     let mut pts: Vec<(f64, f64)> = Vec::new();

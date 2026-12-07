@@ -14,8 +14,9 @@
     clippy::manual_swap
 )]
 
-use crate::mod_newton::{fmax, fmin};
 use crate::NumError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// `derivs` of `num_rk2.dek`: `(n, x, y, dydx) -> ierr`.
 pub type Derivs<'a> = dyn FnMut(usize, f64, &mut [f64], &mut [f64]) -> i32 + 'a;
@@ -112,9 +113,12 @@ pub fn dfridr(hx: f64, func: &mut dyn FnMut(f64) -> f64) -> (f64, f64) {
             a[j - 1][i - 1] =
                 (a[j - 2][i - 1] * fac - a[j - 2][i - 2]) / (fac - 1.0);
             fac *= con2;
-            let errt = fmax(
-                (a[j - 1][i - 1] - a[j - 2][i - 1]).abs(),
+            // `maxpd` of `num_lib.o` (`__num_lib_MOD_dfridr+0x1b8`): the
+            // destination is `|a(j,i) - a(j-1,i-1)|`, the second argument of
+            // `num_dfridr.dek:41`.
+            let errt = f_max_mesa(
                 (a[j - 1][i - 1] - a[j - 2][i - 2]).abs(),
+                (a[j - 1][i - 1] - a[j - 2][i - 1]).abs(),
             );
             if errt <= err {
                 err = errt;
@@ -162,10 +166,10 @@ pub fn two_piece_linear_coeffs(
         } else if x >= x2 {
             Ok(((0.0, 0.0, 1.0), 0))
         } else if x <= x1 {
-            let a1 = fmin(1.0, fmax(0.0, (x - x0) / (x1 - x0)));
+            let a1 = f_min_mesa(f_max_mesa((x - x0) / (x1 - x0), 0.0), 1.0);
             Ok(((1.0 - a1, a1, 0.0), 0))
         } else if x < x2 {
-            let a2 = fmin(1.0, fmax(0.0, (x - x1) / (x2 - x1)));
+            let a2 = f_min_mesa(f_max_mesa((x - x1) / (x2 - x1), 0.0), 1.0);
             Ok(((0.0, 1.0 - a2, a2), 0))
         } else {
             Err(nan_err)
@@ -176,10 +180,10 @@ pub fn two_piece_linear_coeffs(
         } else if x <= x2 {
             Ok(((0.0, 0.0, 1.0), 0))
         } else if x >= x1 {
-            let a1 = fmin(1.0, fmax(0.0, (x - x0) / (x1 - x0)));
+            let a1 = f_min_mesa(f_max_mesa((x - x0) / (x1 - x0), 0.0), 1.0);
             Ok(((1.0 - a1, a1, 0.0), 0))
         } else if x > x2 {
-            let a2 = fmin(1.0, fmax(0.0, (x - x1) / (x2 - x1)));
+            let a2 = f_min_mesa(f_max_mesa((x - x1) / (x2 - x1), 0.0), 1.0);
             Ok(((0.0, 1.0 - a2, a2), 0))
         } else {
             Err(nan_err)
@@ -201,31 +205,69 @@ pub fn find0_quadratic(
     xx3: f64,
     yy3: f64,
 ) -> (f64, i32) {
-    let s2 = {
-        let t1 = xx3 * xx3 * (-yy1 + yy2)
-            + xx2 * xx2 * (yy1 - yy3)
-            + xx1 * xx1 * (-yy2 + yy3);
-        t1 * t1
-            - 4.0
-                * (xx3 * (-yy1 + yy2) + xx2 * (yy1 - yy3) + xx1 * (-yy2 + yy3))
-                * (xx1 * xx3 * (-xx1 + xx3) * yy2
-                    + xx2 * xx2 * (xx3 * yy1 - xx1 * yy3)
-                    + xx2 * (-(xx3 * xx3) * yy1 + xx1 * xx1 * yy3))
-    };
+    // Operand order of `__num_lib_MOD_find0_quadratic` (`num_lib.o`
+    // `+0x410..+0x5fc`): every `f_*_mesa` takes the destination register of
+    // the SSE instruction first, which decides the NaN an operation returns
+    // (and the default NaN of an invalid one). `x**2` is `x*x`; `-y1 + y2`
+    // is `y2 - y1`.
+    let (x3s, x2s, x1s) = (xx3 * xx3, xx2 * xx2, xx1 * xx1);
+    // `+0x44b..+0x474`.
+    let d21 = f_sub_mesa(yy2, yy1);
+    let d13 = f_sub_mesa(yy1, yy3);
+    let d32 = f_sub_mesa(yy3, yy2);
+    let e31 = f_sub_mesa(xx3, xx1);
+    // `+0x487..+0x4c6`: the squared factor `t` and `s = 4 * (...)`.
+    let p1 = f_mul_mesa(d21, x3s);
+    let p2 = f_mul_mesa(d13, x2s);
+    let q = f_mul_mesa(yy3, xx1);
+    let r1 = f_mul_mesa(d21, xx3);
+    let r2 = f_mul_mesa(d13, xx2);
+    let t = f_add_mesa(p1, p2);
+    let p3 = f_mul_mesa(d32, x1s);
+    let r3 = f_mul_mesa(d32, xx1);
+    let sum_r = f_add_mesa(r1, r2);
+    let t = f_add_mesa(t, p3);
+    let x13 = f_mul_mesa(xx3, xx1);
+    let sum_r = f_add_mesa(sum_r, r3);
+    let four_s = f_mul_mesa(sum_r, 4.0);
+    let t2 = f_mul_mesa(t, t);
+    // `+0x4d7..+0x518`.
+    let u1 = f_mul_mesa(f_mul_mesa(x13, e31), yy2);
+    let w = f_sub_mesa(f_mul_mesa(yy1, xx3), q);
+    let y1x3s = f_mul_mesa(yy1, x3s);
+    let u2 = f_mul_mesa(w, x2s);
+    let u = f_add_mesa(u1, u2);
+    let z = f_sub_mesa(f_mul_mesa(yy3, x1s), y1x3s);
+    let u3 = f_mul_mesa(z, xx2);
+    let u = f_add_mesa(u, u3);
+    // `+0x51d..+0x526`.
+    let s2 = f_sub_mesa(t2, f_mul_mesa(u, four_s));
     if s2 < 0.0 {
         return (0.0, -1);
     }
     let b = s2.sqrt();
-    let a = xx3 * xx3 * (yy1 - yy2)
-        + xx1 * xx1 * (yy2 - yy3)
-        + xx2 * xx2 * (-yy1 + yy3);
-    let denom =
-        2.0 * (xx3 * (yy1 - yy2) + xx1 * (yy2 - yy3) + xx2 * (-yy1 + yy3));
-    let mut x = (a + b) / denom;
-    let mx = fmax(fmax(xx1, xx2), xx3);
-    let mn = fmin(fmin(xx1, xx2), xx3);
+    // `+0x535..+0x5a5`.
+    let d12 = f_sub_mesa(yy1, yy2);
+    let d23 = f_sub_mesa(yy2, yy3);
+    let d31 = f_sub_mesa(yy3, yy1);
+    let a2 = f_mul_mesa(x1s, d23);
+    let a3 = f_mul_mesa(x2s, d31);
+    let dd1 = f_mul_mesa(d12, xx3);
+    let dd2 = f_mul_mesa(d23, xx1);
+    let a1 = f_mul_mesa(x3s, d12);
+    let dd2 = f_add_mesa(dd2, dd1);
+    let dd3 = f_mul_mesa(d31, xx2);
+    let a = f_add_mesa(f_add_mesa(a1, a2), a3);
+    let sum_d = f_add_mesa(dd3, dd2);
+    let denom = f_add_mesa(sum_d, sum_d);
+    // `maxsd`/`minsd` chain (`+0x56e..+0x591`): the second abscissa is the
+    // destination of the first.
+    let mx = f_max_mesa(f_max_mesa(xx2, xx1), xx3);
+    let mn = f_min_mesa(f_min_mesa(xx2, xx1), xx3);
+    // `+0x599..+0x5b3`: `(b + a) / denom`, else `(a - b) / denom`.
+    let mut x = f_div_mesa(f_add_mesa(b, a), denom);
     if x > mx {
-        x = (a - b) / denom;
+        x = f_div_mesa(f_sub_mesa(a, b), denom);
     }
     let ierr = if x < mn || x > mx { -1 } else { 0 };
     (x, ierr)

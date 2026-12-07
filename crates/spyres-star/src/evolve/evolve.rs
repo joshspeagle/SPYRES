@@ -56,6 +56,11 @@ pub struct EvolveStepReport {
     pub varcontrol: f64,
     /// Whether the step converged within tolerances.
     pub converged: bool,
+    /// `true` when `extras_check_model` kept returning `retry` until
+    /// `retry_limit` ran out (`star/private/evolve.f90:2214-2217`): the
+    /// step is kept and the loop ends with no termination code, which is
+    /// not a termination by `extras_check_model`.
+    pub retry_limit_exhausted: bool,
 }
 
 /// Prepared single-attempt state returned by [`star_evolve_step_part1`] and
@@ -1574,6 +1579,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
         }
 
         let mut ts_retry_reason: Option<String> = None;
+        // `extras_check_model` returned `retry` (`run_star_support.f90:212`):
+        // the step finished and `result_reason` stays normal.
+        let mut extras_check_retry = false;
         let mut requested_redo = false;
 
         if let Ok(ref rep) = attempt {
@@ -1802,6 +1810,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 requested_redo = true;
                             }
                             ExtrasDirective::Retry => {
+                                extras_check_retry = true;
                                 ts_retry_reason = Some(String::from(
                                     "extras_check_model retry",
                                 ));
@@ -2007,6 +2016,56 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     err,
                 );
             }
+            // `prepare_to_retry` returns `terminate` without a termination
+            // code (`evolve.f90:2214-2217`) and leaves `result_reason` as the
+            // failed try set it. Solver, timestep, mesh and ierr retries set
+            // a non-normal reason, so the stage ends at once. A normal
+            // reason (`prepare_for_new_try` reset it, `:2007, :2016`) makes
+            // `do_evolve_one_step` run `terminate_normal_evolve_loop`
+            // (`run_star_support.f90:254-258`) on the state the failed try
+            // left. `extras_check_model` retrying (`run_star_support.f90:212`)
+            // leaves a finished step, which is kept like a terminating
+            // `extras_check_model`.
+            if model.aux.step_hist.result_reason == ResultReason::Normal
+                && matches!(checks, StepChecks::RunStage)
+            {
+                match &attempt {
+                    Ok(rep) if extras_check_retry => {
+                        let mut step_rep = finalize_accepted_step(
+                            model,
+                            rep,
+                            0.0,
+                            None,
+                            dt_try,
+                            rsp2_e_old,
+                            retries,
+                            num_splits,
+                            num_merges,
+                            clear_first_model,
+                        );
+                        step_rep.retry_limit_exhausted = true;
+                        return Ok((step_rep, Some(String::new())));
+                    }
+                    _ => {
+                        abandon_step(
+                            model,
+                            pre_remesh_model.take(),
+                            saved,
+                            dt_prev,
+                        )?;
+                        // The `R_center < 0` retry (`evolve.f90:575`) and
+                        // the implicit wind retry end here with a normal
+                        // reason: `terminate_normal_evolve_loop` would write
+                        // history and profile from the half-finished try,
+                        // which is not reproduced (#1482).
+                        return Err(StarError::ConvergenceFailure(format!(
+                            "retry_limit exhausted with result_reason \
+                             normal ({why}); upstream's final writes from \
+                             the failed try are not reproduced (#1482)"
+                        )));
+                    }
+                }
+            }
             abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
             return Err(StarError::StepFailure(Box::new(
                 build_exhausted_step_failure(
@@ -2171,6 +2230,7 @@ fn build_exhausted_step_failure(
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
         Err(StarError::StepFailure(mut info)) => {
             info.model_number = target_mod;
@@ -2178,6 +2238,7 @@ fn build_exhausted_step_failure(
             info.dt = next_dt;
             info.retry_reason = why;
             info.detail = detail;
+            info.retry_limit_exhausted = true;
             *info
         }
         Err(_) => StepFailureInfo {
@@ -2195,6 +2256,7 @@ fn build_exhausted_step_failure(
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
     }
 }
@@ -2563,6 +2625,7 @@ fn do_evolve_one_step_rsp(
             num_merges: 0,
             varcontrol: 0.0,
             converged: true,
+            retry_limit_exhausted: false,
         },
         check_term,
     ))
@@ -3052,6 +3115,7 @@ fn finalize_accepted_step(
         num_merges,
         varcontrol,
         converged: true,
+        retry_limit_exhausted: false,
     }
 }
 

@@ -167,6 +167,19 @@ const fn off(a: usize, c: usize, b: usize) -> usize {
     (a + c) - b
 }
 
+/// Target of the computed `GOTO (1,2,...,15), ijob` that opens each routine:
+/// a value outside `1..=15` selects no label and execution continues with the
+/// next statement, which is label `1` (the full-matrix case) in every routine
+/// (`decomr.dek:78`, `decomc.dek:31,332`, `decsol_done.dek:41`,
+/// `estrad.dek:48,272`, `slvrad.dek:42`, `slvrod.dek:146`).
+const fn goto_label(ijob: i32) -> i32 {
+    if ijob >= 1 && ijob <= 15 {
+        ijob
+    } else {
+        1
+    }
+}
+
 fn invalid(routine: &str, ijob: i32) -> ! {
     // `write(*,*) '<routine>: invalid ijob'; call mesa_error`.
     panic!("{routine}: invalid ijob {ijob}");
@@ -186,7 +199,8 @@ fn invalid(routine: &str, ijob: i32) -> ! {
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`decomr.dek:346-348`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`decomr.dek:346-348`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn decomr<S: Decsol + Decsols + DecsolBlk>(
     d: &HairerDims,
     fjac: &[f64],
@@ -262,7 +276,7 @@ pub fn decomr<S: Decsol + Decsols + DecsolBlk>(
             }
             s.decsol(0, nm1, lde1, e1, mle, mue, ak, ip1)
         };
-    let ier = match ijob {
+    let ier = match goto_label(ijob) {
         1 => {
             for j in 1..=n {
                 for i in 1..=n {
@@ -426,7 +440,8 @@ pub fn decomr<S: Decsol + Decsols + DecsolBlk>(
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`decomc.dek:296-298`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`decomc.dek:296-298`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn decomc<S: Decsolc + Decsolcs>(
     d: &HairerDims,
     fjac: &[f64],
@@ -500,7 +515,7 @@ pub fn decomc<S: Decsolc + Decsolcs>(
         }
         s.decsolc(0, nm1, lde1, e2r, e2i, mle, mue, br, bi, ip2)
     };
-    let ier = match ijob {
+    let ier = match goto_label(ijob) {
         1 => {
             for j in 1..=n {
                 for i in 1..=n {
@@ -686,7 +701,8 @@ pub fn decomc<S: Decsolc + Decsolcs>(
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`decomc.dek:426-428`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`decomc.dek:426-428`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn decsolc_done<S: Decsolc + Decsolcs>(
     d: &HairerDims,
     e2r: &mut [f64],
@@ -701,7 +717,7 @@ pub fn decsolc_done<S: Decsolc + Decsolcs>(
     solver: &mut S,
 ) -> i32 {
     let (n, nm1, lde1) = (d.n, d.nm1, d.lde1);
-    match ijob {
+    match goto_label(ijob) {
         1 | 3 | 5 => solver.decsolc(2, n, lde1, e2r, e2i, n, n, br, bi, ip2),
         8 | 9 => {
             solver.decsolcs(2, n, sp.nzmax, sp.ia, sp.ja, sar, sai, br, bi)
@@ -727,7 +743,8 @@ pub fn decsolc_done<S: Decsolc + Decsolcs>(
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`decsol_done.dek:135-137`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`decsol_done.dek:135-137`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn decsol_done<S: Decsol + Decsols + DecsolBlk>(
     d: &HairerDims,
     e1: &mut [f64],
@@ -753,7 +770,7 @@ pub fn decsol_done<S: Decsol + Decsols + DecsolBlk>(
             ip1,
         );
     }
-    match ijob {
+    match goto_label(ijob) {
         1 | 3 | 5 | 13 | 15 => solver.decsol(2, n, lde1, e1, n, n, ak, ip1),
         8 | 9 => solver.decsols(2, n, sp.nzmax, sp.ia, sp.ja, sa, ak),
         11 => solver.decsol(2, nm1, lde1, e1, nm1, nm1, ak, ip1),
@@ -846,7 +863,8 @@ fn estrad_second_order<S: Decsol>(
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`estrad.dek:329-331`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`estrad.dek:329-331`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn estrad<S: Decsol + Decsols>(
     d: &HairerDims,
     sc: &EstradScalars,
@@ -936,7 +954,7 @@ pub fn estrad<S: Decsol + Decsols>(
                 cont[im1 - 1] = sum + y0[im1 - 1];
             }
         };
-    let mut ier = match ijob {
+    let mut ier = match goto_label(ijob) {
         1 => {
             plain(z1, f2, cont, n);
             solver.decsol(1, n, lde1, e1, n, n, cont, ip1)
@@ -1004,7 +1022,7 @@ pub fn estrad<S: Decsol + Decsols>(
             cont[i] = f1[i] + f2[i];
         }
         // `GOTO (31,32,31,32,31,32,55,55,33,55,41,42,41,42,41)`.
-        ier = match ijob {
+        ier = match goto_label(ijob) {
             1 | 3 | 5 => solver.decsol(1, n, lde1, e1, n, n, cont, ip1),
             2 | 4 | 6 => solver.decsol(1, n, lde1, e1, mle, mue, cont, ip1),
             9 => solver.decsols(1, n, sp.nzmax, sp.ia, sp.ja, sa, cont),
@@ -1153,7 +1171,8 @@ fn slvrad_second_order<S: Decsol + Decsolc>(
 ///
 /// # Panics
 ///
-/// Panics on an invalid `ijob` (`slvrad.dek:332-334`, `mesa_error`).
+/// Panics for `ijob` 7 and 10, where label 55 stops (`slvrad.dek:332-334`, `mesa_error`). A value
+/// outside `1..=15` continues at label 1 as the computed `GOTO` does.
 pub fn slvrad<S: Decsol + Decsols + Decsolc + Decsolcs>(
     d: &HairerDims,
     fjac: &[f64],
@@ -1206,7 +1225,7 @@ pub fn slvrad<S: Decsol + Decsols + Decsolc + Decsolcs>(
         }
         (s1, s2, s3)
     };
-    match ijob {
+    match goto_label(ijob) {
         1 => {
             slvrad_plain(z1, z2, z3, f1, f2, f3, fac1, alphn, betan, n);
             let _ = solver.decsol(1, n, lde1, e1, n, n, z1, ip1);
@@ -1400,7 +1419,7 @@ pub fn slvrod<S: Decsol + Decsols + DecsolBlk>(
             ak[i] += ynew[i];
         }
     };
-    match ijob {
+    match goto_label(ijob) {
         1 => {
             if not_stage1 {
                 add_ynew(ak);

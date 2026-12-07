@@ -11,10 +11,10 @@ description = "Root-finding, optimization, quadrature, ODE, and Newton solvers"
 workspace = true
 
 [dependencies]
-spyres-utils = { path = "../spyres-utils" }
 spyres-math = { path = "../spyres-math" }
 spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-mtx = { path = "../spyres-mtx" }
 
 [dev-dependencies]
 proptest = "1"
+spyres-utils = { path = "../spyres-utils" }
