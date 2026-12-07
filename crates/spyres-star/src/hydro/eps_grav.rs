@@ -124,11 +124,13 @@ fn eval_eps_grav_composition_term(
     ))
 }
 
+/// `do_std_eps_grav` with the composition term's value when evaluated
+/// (`s% eps_grav_composition_term(k)`, `star/private/eps_grav.f90:374`).
 fn eval_eps_grav_std_cell_with_ctx(
     model: &StarModel,
     k: usize,
     ctx: Option<&EosZoneContext>,
-) -> Result<StarAdOrder1, StarError> {
+) -> Result<(StarAdOrder1, Option<f64>), StarError> {
     let dt = model.dt;
 
     // `wrap_dxh_lnd(s,k)/s% dt` and `wrap_dxh_lnT(s,k)/s% dt`
@@ -195,6 +197,7 @@ fn eval_eps_grav_std_cell_with_ctx(
     // `xa == xa_start`: its partials are then the rounding residue of
     // `dE_dRho_for_partials*rho - d_e_with_xa_start_dlnd`
     // (`star/private/eps_grav.f90:187-191, 318-324`).
+    let mut composition_term = None;
     if model.controls.include_composition_in_eps_grav {
         let comp_term = if let Some(shared_ctx) = ctx {
             eval_eps_grav_composition_term(model, k, shared_ctx)?
@@ -202,6 +205,7 @@ fn eval_eps_grav_std_cell_with_ctx(
             let local_ctx = EosZoneContext::new(&model.chem_id)?;
             eval_eps_grav_composition_term(model, k, &local_ctx)?
         };
+        composition_term = Some(comp_term.val);
         eps_grav = eps_grav + comp_term;
     }
 
@@ -212,7 +216,7 @@ fn eval_eps_grav_std_cell_with_ctx(
         )));
     }
 
-    Ok(eps_grav)
+    Ok((eps_grav, composition_term))
 }
 
 /// Evaluates $\epsilon_{\mathrm{grav},k}$ for cell `k` using the standard
@@ -232,7 +236,7 @@ pub fn eval_eps_grav_std_cell(
     model: &StarModel,
     k: usize,
 ) -> Result<StarAdOrder1, StarError> {
-    eval_eps_grav_std_cell_with_ctx(model, k, None)
+    eval_eps_grav_std_cell_with_ctx(model, k, None).map(|(ad, _)| ad)
 }
 
 /// Evaluates $\epsilon_{\mathrm{grav},k} = -T_k (s_k - s_{\mathrm{start},k})/\Delta t$
@@ -277,6 +281,9 @@ fn do_ln_s_eps_grav(
 
 /// Evaluates one cell of `eval1_eps_grav_and_partials` (`eps_grav.f90:72-119`),
 /// returning `(eps_grav_ad, used_std_form)`.
+///
+/// # Errors
+/// As [`eval_eps_grav_cell_terms`].
 pub fn eval_eps_grav_cell(
     model: &StarModel,
     k: usize,
@@ -284,17 +291,36 @@ pub fn eval_eps_grav_cell(
     gam_off: f64,
     ctx: Option<&EosZoneContext>,
 ) -> Result<(StarAdOrder1, bool), StarError> {
+    eval_eps_grav_cell_terms(model, k, gam_on, gam_off, ctx)
+        .map(|(ad, used_std, _)| (ad, used_std))
+}
+
+/// [`eval_eps_grav_cell`] with the composition term upstream stores in
+/// `s% eps_grav_composition_term(k)` when `do_std_eps_grav` evaluates it
+/// (`star/private/eps_grav.f90:187-191, 374`), else `None`.
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] when `get_eos` fails inside
+/// the composition term or `eps_grav` is non-finite.
+pub fn eval_eps_grav_cell_terms(
+    model: &StarModel,
+    k: usize,
+    gam_on: f64,
+    gam_off: f64,
+    ctx: Option<&EosZoneContext>,
+) -> Result<(StarAdOrder1, bool, Option<f64>), StarError> {
     let using_pc = model.aux.eos_frac_pc[k] > 0.0;
     let gam_start = model.gam_start[k];
-    let (ad, used_std) = if using_pc && gam_start >= gam_on {
-        (do_ln_s_eps_grav(model, k)?, false)
+    let (ad, used_std, composition_term) = if using_pc && gam_start >= gam_on {
+        (do_ln_s_eps_grav(model, k)?, false, None)
     } else if using_pc && gam_start > gam_off {
         let alfa = (gam_start - gam_off) / (gam_on - gam_off);
         let eg_lns = do_ln_s_eps_grav(model, k)?;
-        let eg_std = eval_eps_grav_std_cell_with_ctx(model, k, ctx)?;
-        (alfa * eg_lns + (1.0 - alfa) * eg_std, true)
+        let (eg_std, comp) = eval_eps_grav_std_cell_with_ctx(model, k, ctx)?;
+        (alfa * eg_lns + (1.0 - alfa) * eg_std, true, comp)
     } else {
-        (eval_eps_grav_std_cell_with_ctx(model, k, ctx)?, true)
+        let (eg_std, comp) = eval_eps_grav_std_cell_with_ctx(model, k, ctx)?;
+        (eg_std, true, comp)
     };
     if is_bad(ad.val) {
         return Err(StarError::MicrophysicsError(format!(
@@ -302,8 +328,10 @@ pub fn eval_eps_grav_cell(
             ad.val
         )));
     }
-    Ok((ad, used_std))
+    Ok((ad, used_std, composition_term))
 }
+
+type EpsGravCell = (StarAdOrder1, bool, Option<f64>);
 
 /// Populates `model.aux.d_eps_grav_dx[k * species .. (k + 1) * species]` for
 /// cell `k` (`star/private/eps_grav.f90:53, 302-305`).
@@ -373,6 +401,7 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
     }
     model.eps_grav_ad.fill(StarAdOrder1::ZERO);
     model.aux.d_eps_grav_dx.fill(0.0);
+    model.aux.eps_grav_composition_term.resize(nz, 0.0);
 
     let gam_on = model.controls.gamma_ln_s_eps_grav_full_on;
     let gam_off = model.controls.gamma_ln_s_eps_grav_full_off;
@@ -387,20 +416,27 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
 
     if need_ctx {
         let ctx = EosZoneContext::new(&model.chem_id)?;
-        let cell_results: Result<Vec<(StarAdOrder1, bool)>, StarError> = (0
-            ..nz)
+        let cell_results: Result<Vec<EpsGravCell>, StarError> = (0..nz)
             .into_par_iter()
-            .map(|k| eval_eps_grav_cell(model, k, gam_on, gam_off, Some(&ctx)))
+            .map(|k| {
+                eval_eps_grav_cell_terms(model, k, gam_on, gam_off, Some(&ctx))
+            })
             .collect();
-        for (k, (ad, used_std)) in cell_results?.into_iter().enumerate() {
+        for (k, (ad, used_std, comp)) in cell_results?.into_iter().enumerate() {
             model.eps_grav_ad[k] = ad;
+            if let Some(c) = comp {
+                model.aux.eps_grav_composition_term[k] = c;
+            }
             fill_d_eps_grav_dx_cell(model, k, used_std, inc_comp, dt);
         }
     } else {
         for k in 0..nz {
-            let (ad, used_std) =
-                eval_eps_grav_cell(model, k, gam_on, gam_off, None)?;
+            let (ad, used_std, comp) =
+                eval_eps_grav_cell_terms(model, k, gam_on, gam_off, None)?;
             model.eps_grav_ad[k] = ad;
+            if let Some(c) = comp {
+                model.aux.eps_grav_composition_term[k] = c;
+            }
             fill_d_eps_grav_dx_cell(model, k, used_std, inc_comp, dt);
         }
     }

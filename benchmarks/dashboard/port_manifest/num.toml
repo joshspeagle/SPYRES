@@ -57,7 +57,7 @@ upstream_lines = 2243
 upstream_sha256 = "fe535f20c8fd23d0066236359bd0cbbcda297c3270a2000a059d526f133f5c4a"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_bobyqa.rs"]
-notes = "Verbatim port of Powell's BOBYQA (do_BOBYQA, BOBYQB, ALTMOV, PRELIM, RESCUE, TRSBOX, UPDATE) in mod_bobyqa.rs over one flat W array as upstream; BOBYQB's NTRITS>0 block reads ZMAT column NPTM+1 because MESA's loop closes early (reproduced). The stand-in bobyqa.rs is a departure kept until its callers move; no oracle yet."
+notes = "Verbatim port of Powell's BOBYQA (do_BOBYQA, BOBYQB, ALTMOV, PRELIM, RESCUE, TRSBOX, UPDATE) in mod_bobyqa.rs over one flat W array as upstream; BOBYQB's NTRITS>0 block reads ZMAT column NPTM+1 because MESA's loop closes early (reproduced). The astero powell_grid driver calls bobyqa_port; the stand-in bobyqa.rs is deleted. No oracle yet."
 
 [files.routine_map]
 "ALTMOV" = "crates/spyres-num/src/mod_bobyqa.rs::altmov"
@@ -215,14 +215,14 @@ module = "num"
 upstream_lines = 376
 upstream_sha256 = "5bae0dd70ed8ea755d450f7fc4bb1130715c32be5402127b26ff67e446e32a7d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/num_lib_port.rs", "crates/spyres-num/src/simplex.rs"]
-notes = "i4_uniform (single-precision arithmetic, nint, seed update) and perm_uniform ported verbatim in num_lib_port.rs; a zero seed, where upstream stops, is an explicit error (#660). r8_uniform_01 and get_seed are in simplex.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function. No oracle yet."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs", "crates/spyres-num/src/mod_random.rs"]
+notes = "i4_uniform (single-precision arithmetic, nint, seed update) and perm_uniform ported verbatim in num_lib_port.rs; a zero seed, where upstream stops, is an explicit error (#660). r8_uniform_01 and get_seed are in mod_random.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function. i4_uniform, perm_uniform and r8_uniform_01 are checked against MESA rows in benchmarks/fortran_mesa/simplex_oracles."
 
 [files.routine_map]
-"get_seed" = "crates/spyres-num/src/simplex.rs::get_seed"
+"get_seed" = "crates/spyres-num/src/mod_random.rs::get_seed"
 "i4_uniform" = "crates/spyres-num/src/num_lib_port.rs::i4_uniform"
 "perm_uniform" = "crates/spyres-num/src/num_lib_port.rs::perm_uniform"
-"r8_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
+"r8_uniform_01" = "crates/spyres-num/src/mod_random.rs::r8_uniform_01"
 
 [[files]]
 upstream_path = "num/private/mod_root.f90"
@@ -276,8 +276,8 @@ module = "num"
 upstream_lines = 386
 upstream_sha256 = "4a956ff9675680096d72bf1c987b834c9583a80fcfb5286310fce4421c60a3f6"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
-notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is unset upstream, and reading it is an explicit error (#169); a zero seed in the random search, where upstream stops, is an explicit error (#660). The stand-in nm_simplex_with_op in simplex.rs is untouched. No oracle yet."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs"]
+notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is unset upstream, and reading it is an explicit error (#169); a zero seed in the random search, where upstream stops, is an explicit error (#660). The astero simplex driver calls do_simplex; the stand-in simplex.rs is deleted. Eleven MESA rows in benchmarks/fortran_mesa/simplex_oracles cover plain, ARS, bounded, retry, shrink, stop and restart runs."
 
 [files.routine_map]
 "do_simplex" = "crates/spyres-num/src/mod_simplex.rs::do_simplex"
@@ -485,7 +485,7 @@ upstream_sha256 = "32e234244357ab4e9c984ed4064a7c0df3df9f01953fec1d869b54bc252f7
 status = "partial"
 spyres_files = [
   "crates/spyres-num/src/rosenbrock_coeffs.rs",
-  "crates/spyres-num/src/simplex.rs",
+  "crates/spyres-num/src/mod_simplex.rs",
   "crates/spyres-star/src/diffusion/diffusion.rs",
 ]
 notes = "Solver and simplex enums ported as RosMethod, SimplexOp, and IsolveSolver; newton work/iwork parameter indices unported."
@@ -593,17 +593,17 @@ module = "num"
 upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/simplex.rs", "crates/spyres-num/src/num_lib_port.rs"]
-notes = "find0_quadratic, get_i4_uniform, get_perm_uniform, integrate, linear_interp and two_piece_linear_coeffs are ported verbatim in num_lib_port.rs (a NaN x in two_piece_linear_coeffs leaves the weights unset upstream and is an explicit error, #696 and #169); the other search, interpolation, sorting and PRNG routines are in search.rs, simplex.rs and qsort.rs; 8 null_* stubs are N/A. No oracle yet."
+spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/mod_random.rs", "crates/spyres-num/src/num_lib_port.rs"]
+notes = "find0_quadratic, get_i4_uniform, get_perm_uniform, integrate, linear_interp and two_piece_linear_coeffs are ported verbatim in num_lib_port.rs (a NaN x in two_piece_linear_coeffs leaves the weights unset upstream and is an explicit error, #696 and #169); the other search, interpolation, sorting and PRNG routines are in search.rs, mod_random.rs and qsort.rs; 8 null_* stubs are N/A. No oracle yet."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
 "find0_quadratic" = "crates/spyres-num/src/num_lib_port.rs::find0_quadratic"
 "find_max_quadratic" = "crates/spyres-num/src/search.rs::find_max_quadratic"
-"get_dp_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
+"get_dp_uniform_01" = "crates/spyres-num/src/mod_random.rs::r8_uniform_01"
 "get_i4_uniform" = "crates/spyres-num/src/num_lib_port.rs::get_i4_uniform"
 "get_perm_uniform" = "crates/spyres-num/src/num_lib_port.rs::get_perm_uniform"
-"get_seed_for_random" = "crates/spyres-num/src/simplex.rs::get_seed_for_random"
+"get_seed_for_random" = "crates/spyres-num/src/mod_random.rs::get_seed_for_random"
 "integrate" = "crates/spyres-num/src/num_lib_port.rs::integrate"
 "linear_interp" = "crates/spyres-num/src/num_lib_port.rs::linear_interp"
 "qsort" = "crates/spyres-num/src/search.rs::qsort_index"
@@ -827,13 +827,13 @@ module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
-notes = "NM_simplex forwards to do_simplex in mod_simplex.rs and simplex_info_str returns the label and ierr (-1 for an unknown code); simplex_op_code is SimplexOp::from_info_str in simplex.rs (#1121). No oracle yet."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs"]
+notes = "NM_simplex forwards to do_simplex in mod_simplex.rs and simplex_info_str returns the label and ierr (-1 for an unknown code); simplex_op_code is SimplexOp::from_info_str in mod_simplex.rs (#1121). No oracle yet."
 
 [files.routine_map]
 "NM_simplex" = "crates/spyres-num/src/mod_simplex.rs::nm_simplex_entry"
 "simplex_info_str" = "crates/spyres-num/src/mod_simplex.rs::simplex_info_str"
-"simplex_op_code" = "crates/spyres-num/src/simplex.rs::SimplexOp::from_info_str"
+"simplex_op_code" = "crates/spyres-num/src/mod_simplex.rs::SimplexOp::from_info_str"
 
 [[files]]
 upstream_path = "num/public/num_simplex_fcn.dek"
@@ -841,7 +841,7 @@ module = "num"
 upstream_lines = 11
 upstream_sha256 = "4dfb23292aafb6546580cbe9b8ce85daee214d4c75a3c18d2fb4b96d85e535b8"
 status = "absent"
-notes = "Fortran fcn simplex objective callback interface; simplex.rs accepts FnMut closures."
+notes = "Fortran fcn simplex objective callback interface; do_simplex accepts FnMut closures."
 
 [[files]]
 upstream_path = "num/public/num_sjac.dek"

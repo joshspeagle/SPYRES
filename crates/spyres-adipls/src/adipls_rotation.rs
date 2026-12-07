@@ -35,7 +35,7 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::{atan, libm_pow};
+use spyres_math::{atan, f_add_mesa, f_div_mesa, f_mul_mesa, libm_pow};
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
@@ -820,9 +820,31 @@ pub fn delta3(
     vinta(x, &ci, &mut cint, nn, 1, 1);
     let mut del3 = vec![0.0_f64; nn];
     for n in 0..nn {
-        let d = t1int[n] + t2int[n] + t3int[n] + t4int[n];
-        del3[n] =
-            -d / freq / freq / 2.0_f64 / cint[n] / omgrtp[n] / omgrtp[n] * oms2;
+        // The object accumulates `t1int + t2int + t3int` in `xmm1` and adds
+        // it to `t4int` loaded in `xmm0` (`addsd xmm0, xmm1`, `delta3.d.o`
+        // +0xde5), so `t4int` is the destination of the last add and a NaN
+        // there wins over a NaN in the partial sum.
+        let d = f_add_mesa(
+            t4int[n],
+            f_add_mesa(f_add_mesa(t1int[n], t2int[n]), t3int[n]),
+        );
+        // delta3.d.f:126: `-del3(n)/freq/.../omgrtp(n)*oms2` negates the
+        // whole product (the reference object ends the chain with `xorpd`
+        // on the sign bit), so a NaN from 0/0 at cint(1) = 0 is negated
+        // after the division. Each step is one SSE2 scalar instruction in
+        // the object's operand order, and the sign flip is an explicit bit
+        // xor, so neither the compiler nor the platform decides the NaN bits
+        // (#165).
+        let mut v = f_div_mesa(d, freq);
+        v = f_div_mesa(v, freq);
+        v = f_div_mesa(v, 2.0_f64);
+        v = f_div_mesa(v, cint[n]);
+        v = f_div_mesa(v, omgrtp[n]);
+        v = f_div_mesa(v, omgrtp[n]);
+        // `cvtss2sd` loads `oms2` into `xmm0` and `mulsd xmm0, xmm1` multiplies
+        // by `v`, so `oms2` is the destination (`delta3.d.o` +0xe6f).
+        v = f_mul_mesa(oms2, v);
+        del3[n] = f64::from_bits(v.to_bits() ^ 0x8000_0000_0000_0000);
     }
     let mut sl = vec![0.0_f64; nn];
     for n in 0..nn {

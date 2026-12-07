@@ -183,6 +183,14 @@ pub struct FamilyReport {
     pub hydrate_errors: usize,
     /// First hydration error.
     pub first_hydrate_error: Option<String>,
+    /// Cells of written outputs whose integer entry value the Rust type
+    /// cannot hold (a [`access::NOT_REPRESENTABLE`] setter error: out of
+    /// range, or a code the Rust enum lacks), by field, counted per cell
+    /// and call. Such a value is read as one MESA had not set before the
+    /// call; the cell starts as the marker instead (other cells of the
+    /// field keep their hydrated values). Every other setter error is a
+    /// hydration error.
+    pub unrepresentable_entries: BTreeMap<String, usize>,
     /// Entry auto-diff values with a nonzero derivative in a lane
     /// `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), by
     /// field; the value is hydrated without it.
@@ -256,13 +264,15 @@ pub const NONE_COMPARED: &str = "(no exit field compared)";
 /// Header of [`scorecard_tsv`].
 pub const SCORECARD_HEADER: &str = "capture\troutine\tcalls\tidentical\t\
 partial\tdiffering\tboth_failed\trust_errors\tunpaired\tfields_compared\t\
-fields_differing\tfields_not_compared\tfirst_mismatch";
+fields_differing\tfields_not_compared\tunrepresentable_entries\t\
+first_mismatch";
 
 /// One tab-separated line per routine of `rep` (no header): the capture
 /// label, calls, the identical, partial, differing and both-failed calls,
 /// Rust errors, unpaired records, fields compared and differing, the
-/// written fields not compared (comma-separated, `-` for none), and the
-/// first mismatch (the field and call of the earliest differing exit
+/// written fields not compared (comma-separated, `-` for none), the
+/// unrepresentable entry cells (`field:cells`, comma-separated, `-` for
+/// none; [`FamilyReport::unrepresentable_entries`]), and the first mismatch (the field and call of the earliest differing exit
 /// record, else the first error, else `-`). Routines without a binding get
 /// `unbound` there.
 #[must_use]
@@ -290,11 +300,20 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
         } else {
             f.not_compared.keys().cloned().collect::<Vec<_>>().join(",")
         };
+        let unrep = if f.unrepresentable_entries.is_empty() {
+            "-".to_string()
+        } else {
+            f.unrepresentable_entries
+                .iter()
+                .map(|(n, c)| format!("{n}:{c}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let differing = f.fields.values().filter(|t| t.differ > 0).count();
         let _ = writeln!(
             out,
             "{capture}\t{fam}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{differing}\t\
-             {not_compared}\t{}",
+             {not_compared}\t{unrep}\t{}",
             f.calls,
             f.identical,
             f.partial,
@@ -309,7 +328,7 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
     for (fam, n) in &rep.unbound {
         let _ = writeln!(
             out,
-            "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\t0\t0\t0\t-\tunbound"
+            "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\t0\t0\t0\t-\t-\tunbound"
         );
     }
     out
@@ -533,28 +552,6 @@ fn bits(v: &Value) -> Vec<u64> {
     }
 }
 
-/// `mixing_type(k)`, MESA's integer code, as SPYRES's `MixingType`.
-fn hydrate_mixing_type(
-    m: &mut StarModel,
-    lay: &Layout,
-    slot: Slot,
-    v: &Value,
-) -> Result<(), String> {
-    for (i, x) in lay.cells(slot, v)? {
-        let Value::Int(code) = x else {
-            return Err("expected an integer".into());
-        };
-        let t = i32::try_from(code)
-            .ok()
-            .and_then(spyres_turb::MixingType::from_code)
-            .ok_or_else(|| format!("unknown mixing type {code}"))?;
-        *m.mixing_type
-            .get_mut(i)
-            .ok_or_else(|| format!("cell {i} beyond mixing_type"))? = t;
-    }
-    Ok(())
-}
-
 /// `xh_old(:, k)`, the solver variables at the start of the step, which
 /// SPYRES keeps one array per variable (`lnd_old`, `ln_t_old`, ...): each
 /// element whose MESA index (`i_lnd`, `i_lnT`, ...) the entry record holds
@@ -761,6 +758,9 @@ fn replay_call(
     // Entry fields given a value (a dropped field counts: it stays
     // poisoned on purpose); every other exit output starts as a marker.
     let mut hydrated: BTreeSet<&str> = BTreeSet::new();
+    let written: BTreeSet<&str> = fields_of(sout_schema).collect();
+    // Cells left unhydrated for an unrepresentable entry value.
+    let mut unrep_cells: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
     for name in fields_of(sin_schema) {
         if name.starts_with("arg_") || name.starts_with("ctx_") {
             continue;
@@ -797,13 +797,6 @@ fn replay_call(
             }
             continue;
         }
-        if base == "mixing_type" {
-            if let Err(e) = hydrate_mixing_type(&mut m, &lay, slot, &v) {
-                hydrate_failed = true;
-                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
-            }
-            continue;
-        }
         if base == "xh_old" {
             if let Err(e) = hydrate_xh_old(&mut m, &lay, slot, &v, sin) {
                 hydrate_failed = true;
@@ -827,6 +820,17 @@ fn replay_call(
         };
         for (i, x) in cells {
             if let Err(e) = (fm.set)(&mut m, i, &x) {
+                // An integer of an output the Rust type cannot hold is read
+                // as MESA's value left unset before the call: the cell
+                // starts as the marker, so a Rust routine that reads it
+                // rather than writing it differs from MESA.
+                if written.contains(name) && access::is_not_representable(&e) {
+                    unrep_cells.entry(name).or_default().insert(i);
+                    *rep.unrepresentable_entries
+                        .entry(name.to_string())
+                        .or_default() += 1;
+                    continue;
+                }
                 hydrate_failed = true;
                 note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
                 break;
@@ -840,13 +844,18 @@ fn replay_call(
     // or whose marker does not read back before or after the call (a
     // getter that derives its value from state the call sets, such as
     // `i_dv_dt` under `u_flag`), is `unconfirmed`: equal to MESA's value,
-    // it is not compared. Malformed
-    // names and shapes are reported by the comparison below.
+    // it is not compared. A cell whose entry integer the Rust type cannot
+    // hold (`unrepresentable_entries`) starts as a marker too, and only
+    // that cell. Malformed names and shapes are reported by the comparison
+    // below.
     let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     let mut unconfirmed: BTreeSet<&str> = BTreeSet::new();
     let mut markers: Vec<(&str, &FieldMap, usize, usize, Value)> = Vec::new();
     for name in fields_of(sout_schema) {
-        if name.starts_with("arg_") || hydrated.contains(name) {
+        let only = unrep_cells.get(name);
+        if name.starts_with("arg_")
+            || (hydrated.contains(name) && only.is_none())
+        {
             continue;
         }
         let Ok((base, slot)) = split_name(name) else {
@@ -860,6 +869,9 @@ fn replay_call(
             continue;
         };
         for (i, x) in cells {
+            if only.is_some_and(|c| !c.contains(&i)) {
+                continue;
+            }
             let n = match &x {
                 Value::Vec(xs) => xs.len(),
                 _ => 1,

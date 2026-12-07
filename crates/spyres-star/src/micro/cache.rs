@@ -368,6 +368,13 @@ struct CachedMicroOutputs {
     latent_ddlnrho: Vec<f64>,
     dln_e_dxa_for_partials: Vec<f64>,
     dln_peos_dxa_for_partials: Vec<f64>,
+    // Output-only stores of `do_eos` (`micro.f90:357-361, 499-508`).
+    d_eos_dxa: Vec<f64>,
+    cv_for_partials: Vec<f64>,
+    de_drho_for_partials: Vec<f64>,
+    ds_drho_for_partials: Vec<f64>,
+    ds_dt_for_partials: Vec<f64>,
+    qq: Vec<f64>,
     ln_peos_ad: Vec<StarAdOrder1>,
     ln_e_ad: Vec<StarAdOrder1>,
     ln_s_ad: Vec<StarAdOrder1>,
@@ -470,7 +477,13 @@ impl CachedMicroOutputs {
                 latent_ddlnt,
                 latent_ddlnrho,
                 dln_e_dxa_for_partials,
-                dln_peos_dxa_for_partials
+                dln_peos_dxa_for_partials,
+                d_eos_dxa,
+                cv_for_partials,
+                de_drho_for_partials,
+                ds_drho_for_partials,
+                ds_dt_for_partials,
+                qq
             ]
         );
     }
@@ -573,7 +586,13 @@ impl CachedMicroOutputs {
                 latent_ddlnt,
                 latent_ddlnrho,
                 dln_e_dxa_for_partials,
-                dln_peos_dxa_for_partials
+                dln_peos_dxa_for_partials,
+                d_eos_dxa,
+                cv_for_partials,
+                de_drho_for_partials,
+                ds_drho_for_partials,
+                ds_dt_for_partials,
+                qq
             ]
         );
         model.set_m_grav_and_grav()

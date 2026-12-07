@@ -34,6 +34,8 @@
 //!
 //! Deferred issues for both are pending (package G2 report).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+
 use crate::NumError;
 
 /// Result returned by [`newuoa`] and [`newuoa_with_workspace`].
@@ -230,24 +232,6 @@ fn need_w(w: &[f64], end: usize) -> Result<(), NumError> {
         ));
     }
     Ok(())
-}
-
-/// Fortran `DMAX1(A, B)` as gfortran evaluates it.
-fn dmax1(a: f64, b: f64) -> f64 {
-    if b > a || a.is_nan() {
-        b
-    } else {
-        a
-    }
-}
-
-/// Fortran `DMIN1(A, B)` as gfortran evaluates it.
-fn dmin1(a: f64, b: f64) -> f64 {
-    if b < a || a.is_nan() {
-        b
-    } else {
-        a
-    }
 }
 
 /// Statement labels of `NEWUOB` that are targets of `GOTO`.
@@ -514,7 +498,7 @@ where
                 for i in 1..=n {
                     dsq += w[d(i)] * w[d(i)];
                 }
-                dnorm = dmin1(delta, dsq.sqrt());
+                dnorm = f_min_mesa(dsq.sqrt(), delta);
                 if dnorm < half * rho {
                     knew = -1;
                     delta *= tenth;
@@ -530,7 +514,7 @@ where
                     let diffc_v = diffc.ok_or(NumError::InvalidParameter(
                         "NEWUOA read DIFFC before setting it (#169)",
                     ))?;
-                    if temp <= dmax1(dmax1(diffa, diffb), diffc_v) {
+                    if temp <= f_max_mesa(f_max_mesa(diffa, diffb), diffc_v) {
                         lbl = Lb::L460;
                         continue;
                     }
@@ -795,15 +779,15 @@ where
                 if r <= tenth {
                     delta = half * dnorm;
                 } else if r <= 0.7 {
-                    delta = dmax1(half * delta, dnorm);
+                    delta = f_max_mesa(half * delta, dnorm);
                 } else {
-                    delta = dmax1(half * delta, dnorm + dnorm);
+                    delta = f_max_mesa(dnorm + dnorm, half * delta);
                 }
                 if delta <= 1.5 * rho {
                     delta = rho;
                 }
                 // mod_newuoa.f:504-529
-                let rq = dmax1(tenth * delta, rho);
+                let rq = f_max_mesa(tenth * delta, rho);
                 rhosq = rq * rq;
                 let mut ktemp: usize = 0;
                 let mut detrat = zero;
@@ -965,8 +949,10 @@ where
                     }
                 }
                 if knew > 0 {
-                    dstep =
-                        dmax1(dmin1(tenth * distsq.sqrt(), half * delta), rho);
+                    dstep = f_max_mesa(
+                        f_min_mesa(tenth * distsq.sqrt(), half * delta),
+                        rho,
+                    );
                     dsq = dstep * dstep;
                     lbl = Lb::L120;
                     continue;
@@ -975,7 +961,7 @@ where
                     lbl = Lb::L100;
                     continue;
                 }
-                if dmax1(delta, dnorm) > rho {
+                if f_max_mesa(dnorm, delta) > rho {
                     lbl = Lb::L100;
                     continue;
                 }
@@ -994,7 +980,7 @@ where
                     } else {
                         rho *= tenth;
                     }
-                    delta = dmax1(delta, rho);
+                    delta = f_max_mesa(delta, rho);
                     lbl = Lb::L90;
                     continue;
                 }
@@ -1365,7 +1351,7 @@ pub fn bigden(
             break;
         }
         if iterc > 1 {
-            densav = dmax1(densav, denold);
+            densav = f_max_mesa(densav, denold);
         }
         if denmax.abs() <= 1.1 * densav.abs() {
             break;
@@ -1721,8 +1707,8 @@ fn trsapp(
                     if iterc == 1 {
                         crvmin = temp;
                     }
-                    crvmin = dmin1(crvmin, temp);
-                    alpha = dmin1(alpha, gg / dhd);
+                    crvmin = f_min_mesa(temp, crvmin);
+                    alpha = f_min_mesa(gg / dhd, alpha);
                 }
                 let qadd = alpha * (gg - half * alpha * dhd);
                 qred += qadd;

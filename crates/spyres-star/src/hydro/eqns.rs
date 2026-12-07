@@ -1061,14 +1061,21 @@ pub fn assemble_henyey_system(
             }
         }
         if !model.controls.rsp2_flag {
+            crate::hydro::temperature::store_flux_limit_record(model, k);
             try_do1_temperature_eqn(model, k, sys)?;
         }
-        let ergs_k = crate::hydro::energy::do1_energy_eqn_with_ergs_error(
+        // `dedt`, `dL_dm`, ... are stored as far as the call got, as
+        // `get1_energy_eqn` does (`hydro_energy.f90:86-99, 462-465`).
+        let mut stores = crate::hydro::energy::EnergyEqnStores::default();
+        let ergs_res = crate::hydro::energy::do1_energy_eqn_stored(
             model,
             k,
             include_chem,
             sys,
-        )?;
+            &mut stores,
+        );
+        stores.store(model, k);
+        let ergs_k = ergs_res?;
         model.aux.ergs_error[k] = ergs_k;
         model.aux.fdotv_drag_energy[k] =
             crate::hydro::energy::fdotv_drag_energy_value(model, k);

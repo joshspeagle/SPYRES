@@ -566,6 +566,7 @@ fn build_step_failure_info(
         retries: model.step_retry_cnt,
         retry_reason: String::new(),
         detail,
+        retry_limit_exhausted: false,
     }
 }
 

@@ -12,6 +12,7 @@ use crate::mod_newton::{
     do_newton, get_newton_work_sizes, Decsol, DecsolBlk, NewtonArgs,
     NewtonProcs,
 };
+use crate::mod_random::get_seed;
 use crate::num_def::{
     R_TOL_MAX_CORRECTION, R_TOL_MAX_RESIDUAL, R_TOL_RESIDUAL_NORM,
     SQUARE_MATRIX_TYPE,
@@ -22,7 +23,6 @@ use crate::search::{
     binary_search_qp, binary_search_sg, qsort_index, qsort_string_index,
     qsort_strings,
 };
-use crate::simplex::get_seed;
 use crate::solout_root::{
     look_for_solout_brackets, solout_root, solout_root_with_initial_guess,
 };

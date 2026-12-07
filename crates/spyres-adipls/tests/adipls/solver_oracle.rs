@@ -325,7 +325,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
             iordtr: 0,
             status_log: &mut slog,
         };
-        let (mut det, mut ddsol) = (0.0_f64, 0.0_f64);
+        let (mut det, mut ddsol) = (0.0_f64, 7.0_f64);
         let mut ds1 = [0.0_f64; 16];
         let (mut iord, mut icry) = (0_i32, 0_i32);
         shtint(

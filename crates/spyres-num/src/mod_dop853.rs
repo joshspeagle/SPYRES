@@ -979,7 +979,21 @@ pub fn dop853(
     lout: i32,
 ) -> Result<i32, NumError> {
     do_dop853(
-        n, fcn, x, y, xend, h, max_step_size, max_steps, rtol, atol, itol,
-        solout, iout, work, iwork, lout,
+        n,
+        fcn,
+        x,
+        y,
+        xend,
+        h,
+        max_step_size,
+        max_steps,
+        rtol,
+        atol,
+        itol,
+        solout,
+        iout,
+        work,
+        iwork,
+        lout,
     )
 }

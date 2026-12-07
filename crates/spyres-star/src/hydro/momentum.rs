@@ -341,6 +341,25 @@ pub fn wrap_d_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// ([`calc_ptot_ad_tw`]); MLT turbulent pressure and the `RTI` terms are
 /// separate terms of the residual (`star/private/hydro_momentum.f90:113-128`).
 pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
+    expected_non_hse_terms(model, k).other_ad
+}
+
+/// Output arguments of `expected_non_HSE_term`
+/// (`star/private/hydro_momentum.f90:371-453`).
+#[derive(Debug, Clone, Copy)]
+pub struct NonHseTerms {
+    /// `other_ad = extra_ad - accel_ad + drag + Uq_ad`.
+    pub other_ad: StarAdOrder1,
+    /// `accel_ad`, zero without `v_flag`.
+    pub accel_ad: StarAdOrder1,
+    /// `Uq_ad`, zero without `v_flag` or a turbulent-viscosity drag.
+    pub uq_ad: StarAdOrder1,
+}
+
+/// [`expected_non_hse_term`] with `accel_ad` and `Uq_ad`.
+pub fn expected_non_hse_terms(model: &mut StarModel, k: usize) -> NonHseTerms {
+    let mut accel_out = StarAdOrder1::ZERO;
+    let mut uq_out = StarAdOrder1::ZERO;
     if model.aux.dvdt_drag.len() < model.nz {
         model.aux.dvdt_drag.resize(model.nz, 0.0);
     }
@@ -378,6 +397,7 @@ pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
         let mut accel_ad = StarAdOrder1::ZERO;
         accel_ad.val = accel;
         accel_ad.d1[I_V_00] = d_accel_dv;
+        accel_out = accel_ad;
         non_hse = non_hse - accel_ad;
 
         // `drag = -s% drag_coefficient*v_00/s% dt` (`hydro_momentum.f90:424-428`).
@@ -387,6 +407,7 @@ pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
 
         if model.controls.rsp2_flag {
             let uq = model.aux.uq_ad[k];
+            uq_out = uq;
             if uq.val != 0.0 || uq.d1.iter().any(|&d| d != 0.0) {
                 non_hse = non_hse + uq;
             }
@@ -395,12 +416,27 @@ pub fn expected_non_hse_term(model: &mut StarModel, k: usize) -> StarAdOrder1 {
         {
             // `Uq_ad = compute_tdc_Uq_face(s, k, ierr)`
             // (`star/private/hydro_momentum.f90:433-436`).
-            non_hse = non_hse
-                + crate::hydro::tdc_hydro::compute_tdc_uq_face(model, k);
+            let uq = crate::hydro::tdc_hydro::compute_tdc_uq_face(model, k);
+            uq_out = uq;
+            non_hse = non_hse + uq;
         }
     }
 
-    non_hse
+    NonHseTerms {
+        other_ad: non_hse,
+        accel_ad: accel_out,
+        uq_ad: uq_out,
+    }
+}
+
+/// `d_Ptot_dxa(j)` of `calc_Ptot_ad_tw` for cell `cell` without
+/// `skip_Peos`: `Peos(k)*dlnPeos_dxa_for_partials(j,k)` scaled by the
+/// time-centering weight (`star/private/star_utils.f90:3404-3407`).
+#[must_use]
+pub fn d_ptot_dxa(model: &StarModel, cell: usize, j: usize) -> f64 {
+    let d = model.peos[cell]
+        * model.aux.dln_peos_dxa_for_partials[cell * model.species + j];
+    eval_p_theta(model, cell) * d
 }
 
 /// `calc_Ptot_ad_tw` with `skip_mlt_Pturb = .true.`
@@ -558,14 +594,9 @@ fn try_get1_momentum_eqn(
         let resid1 = resid1_ad.val;
         let ptotavg = dptot_info.ptotavg;
         let iptotavg = dptot_info.iptotavg_ad.val;
-        let d_ptot_dxa = |cell: usize, j: usize| {
-            let d = model.peos[cell]
-                * model.aux.dln_peos_dxa_for_partials[cell * sp + j];
-            eval_p_theta(model, cell) * d
-        };
         for j in 0..sp {
             let ivar = model.layout.chem_var_index(j);
-            let d_ptot00_dxa00 = d_ptot_dxa(k, j);
+            let d_ptot00_dxa00 = d_ptot_dxa(model, k, j);
             let d_dptot_dxa00 = -d_ptot00_dxa00;
             let d_ptotavg_dxa00 = if k == 0 {
                 d_ptot00_dxa00
@@ -579,7 +610,7 @@ fn try_get1_momentum_eqn(
                 resid1 * d_iptotavg_dxa00 - iptotavg * d_dptot_dxa00;
             sys.add_partial(k, i_equ, k, ivar, d_residual_dxa00);
             if k > 0 {
-                let d_ptotm1_dxam1 = d_ptot_dxa(k - 1, j);
+                let d_ptotm1_dxam1 = d_ptot_dxa(model, k - 1, j);
                 let d_dptot_dxam1 = d_ptotm1_dxam1;
                 let d_ptotavg_dxam1 = dptot_info.beta * d_ptotm1_dxam1;
                 let d_iptotavg_dxam1 = -iptotavg * d_ptotavg_dxam1 / ptotavg;

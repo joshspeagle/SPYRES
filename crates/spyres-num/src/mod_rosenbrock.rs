@@ -950,8 +950,9 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                     } else {
                         for i in 1..=n {
                             let ysafe = y[i - 1];
-                            let delt =
-                                (p.uround * f_max_mesa(ysafe.abs(), 1.0e-5)).sqrt();
+                            let delt = (p.uround
+                                * f_max_mesa(ysafe.abs(), 1.0e-5))
+                            .sqrt();
                             y[i - 1] = ysafe + delt;
                             ierr = {
                                 let p1 = &mut ak1[..n];
@@ -997,7 +998,8 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                 }
                 if !p.autnms {
                     if p.idfx == 0 {
-                        let delt = (p.uround * f_max_mesa(x.abs(), 1.0e-5)).sqrt();
+                        let delt =
+                            (p.uround * f_max_mesa(x.abs(), 1.0e-5)).sqrt();
                         let xdelt = *x + delt;
                         ierr = {
                             let p1 = &mut ak1[..n];
@@ -1204,7 +1206,10 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                     continue 'main;
                 }
                 let eloi = 1.0 / f64::from(ros_elo);
-                fac = f_max_mesa(f_min_mesa(pow(err, eloi) / p.safe, p.fac1), p.fac2);
+                fac = f_max_mesa(
+                    f_min_mesa(pow(err, eloi) / p.safe, p.fac1),
+                    p.fac2,
+                );
                 if minval(&ynew[..n]) < p.y_min || maxval(&ynew[..n]) > p.y_max
                 {
                     fac = 100.0;

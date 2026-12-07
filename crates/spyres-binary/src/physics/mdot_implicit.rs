@@ -4,9 +4,9 @@
 //! root-finding solvers (`check_implicit_rlo` and `pick_mdot_for_implicit_rlo`
 //! in `binary/private/binary_mdot.f90:36-425`).
 
-use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{MSUN, SECYER};
-use spyres_math::{pow, pow2};
+use spyres_math::pow;
 use spyres_star::StarError;
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -18,8 +18,9 @@ pub(crate) fn mesa_find0(xx1: f64, yy1: f64, xx2: f64, yy2: f64) -> f64 {
     spyres_num::find0(xx1, yy1, xx2, yy2)
 }
 
-/// Three-point quadratic root finder matching `find0_quadratic` in
-/// `num/public/num_lib.f90:536-556` without dimensional CGS slope cutoffs.
+/// `find0_quadratic` (`num/public/num_lib.f90:536-556`) through the verbatim
+/// port in `spyres-num`; `None` when upstream sets `ierr /= 0`
+/// (`binary_mdot.f90:355-363` then falls back to `find0`).
 #[inline]
 pub(crate) fn mesa_find0_quadratic(
     xx1: f64,
@@ -29,38 +30,9 @@ pub(crate) fn mesa_find0_quadratic(
     xx3: f64,
     yy3: f64,
 ) -> Option<f64> {
-    let xx1_2 = pow2(xx1);
-    let xx2_2 = pow2(xx2);
-    let xx3_2 = pow2(xx3);
-    let term1 =
-        xx3_2 * (-yy1 + yy2) + xx2_2 * (yy1 - yy3) + xx1_2 * (-yy2 + yy3);
-    let lin = xx3 * (-yy1 + yy2) + xx2 * (yy1 - yy3) + xx1 * (-yy2 + yy3);
-    let c_term = xx1 * xx3 * (-xx1 + xx3) * yy2
-        + xx2_2 * (xx3 * yy1 - xx1 * yy3)
-        + xx2 * (-xx3_2 * yy1 + xx1_2 * yy3);
-    let s2 = pow2(term1) - 4.0 * lin * c_term;
-    if !s2.is_finite() || s2 < 0.0 {
-        return None;
-    }
-    let b = s2.sqrt();
-    let a = xx3_2 * (yy1 - yy2) + xx1_2 * (yy2 - yy3) + xx2_2 * (-yy1 + yy3);
-    let denom =
-        2.0 * (xx3 * (yy1 - yy2) + xx1 * (yy2 - yy3) + xx2 * (-yy1 + yy3));
-    if denom == 0.0 {
-        return None;
-    }
-    // `num/public/num_lib.f90:553-555`.
-    let hi = f_max_mesa(f_max_mesa(xx1, xx2), xx3);
-    let lo = f_min_mesa(f_min_mesa(xx1, xx2), xx3);
-    let mut x = (a + b) / denom;
-    if x > hi {
-        x = (a - b) / denom;
-    }
-    if !x.is_finite() || x < lo || x > hi {
-        None
-    } else {
-        Some(x)
-    }
+    let (x, ierr) =
+        spyres_num::num_lib_port::find0_quadratic(xx1, yy1, xx2, yy2, xx3, yy3);
+    (ierr == 0).then_some(x)
 }
 
 /// Root-finding mode corresponding to `&binary_controls::solver_type`

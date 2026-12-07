@@ -332,6 +332,37 @@ impl<'a> StageStepper<'a> {
                     self.set_termination_code(reason, is_set);
                     return Ok(self.stop());
                 }
+                // `prepare_to_retry` returns `terminate` once `retry_cnt`
+                // passes `retry_limit` and sets no `termination_code`
+                // (`star/private/evolve.f90:2214-2217`; the `dt` floor branch
+                // at `:2240-2246` does set one). `do_evolve_one_step` then
+                // leaves `step_loop` with `continue_evolve_loop = .false.`
+                // (`star/job/run_star_support.f90:230-233`), runs
+                // `after_step_loop` with `result = terminate`, which only
+                // calls `extras_finish_step` once more and discards its
+                // result (`:734-737`), and returns with `ierr = 0`.
+                // `terminate_normal_evolve_loop` (final history row via
+                // `star_finish_step`, profile, termination photo and model,
+                // `do_saves`; `:768-845`) runs only when `result_reason` is
+                // still normal (`:254-258`). It is normal after
+                // `prepare_for_new_try` (`evolve.f90:2007, 2016`) unless the
+                // failed try set another reason: solver, timestep, mesh and
+                // ierr retries do (`struct_burn_mix.f90:600`,
+                // `timestep.f90:47`, `adjust_mesh.f90`), so for them this arm
+                // ends the stage with no writes. The retries that leave it
+                // normal are `extras_check_model` returning `retry`
+                // (`run_star_support.f90:212`), which `star_evolve_step`
+                // turns into a normal terminate with the finished step (the
+                // `Ok` arm above), and the `R_center < 0` retry
+                // (`evolve.f90:575`), which is an error (#1482).
+                // `run1_star` then calls `after_evolve_loop` (`:118`). Read
+                // from the Fortran, not measured on a MESA run.
+                Err(StarError::StepFailure(info))
+                    if info.retry_limit_exhausted =>
+                {
+                    self.set_termination_code(String::new(), false);
+                    return Ok(self.stop());
+                }
                 Err(e) => return Err(e),
             };
         self.steps_taken += 1;
@@ -373,7 +404,9 @@ impl<'a> StageStepper<'a> {
                 || model.aux.step_hist.termination_code.is_some();
             self.set_termination_code(code, is_set);
             will_terminate = true;
-            self.terminated_by_extras = true;
+            // A retry exhaustion ends with no termination code and is not a
+            // termination by `extras_check_model` (`evolve.f90:2214-2217`).
+            self.terminated_by_extras = !step_rep.retry_limit_exhausted;
         }
         match finish_dir {
             ExtrasDirective::Error(msg) => {

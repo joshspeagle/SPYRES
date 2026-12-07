@@ -10,7 +10,9 @@ the calls replayed; the calls identical to MESA's exit record (every
 written field compared and equal), partial (compared fields equal, but a
 written field has no counterpart), differing, and failed on both sides;
 the Rust errors, the unpaired records, the fields compared and differing,
-the written fields not compared, and the first mismatch (``unbound`` for
+the written fields not compared, the entry cells whose integer the Rust
+type cannot hold (started as the marker), and the first mismatch
+(``unbound`` for
 a routine without a SPYRES counterpart).
 The label of a sample is its file name without ``_state_sample.replay``.
 

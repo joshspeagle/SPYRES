@@ -2,7 +2,8 @@
 //! Powell trust-region `NEWUOA` / `BOBYQA` optimization and Cartesian grid
 //! scan drivers (`astero/private/astero_run_support.f90:366-707`).
 
-use spyres_num::{bobyqa, newuoa_with_workspace, NumError};
+use spyres_num::mod_bobyqa::bobyqa_port;
+use spyres_num::{newuoa_with_workspace, NumError};
 use spyres_star::StarError;
 
 /// Maps trust-region coordinate `u` to physical parameter value relative to
@@ -64,12 +65,9 @@ where
     F: FnMut(&[f64]) -> Result<f64, StarError>,
 {
     let n = x_first.len().min(x_lower.len()).min(x_upper.len());
-    if n == 0 || max_evals == 0 {
-        return Ok((Vec::new(), 0.0, 0));
-    }
-    let n_eff = n.max(2);
-    let npt = 2 * n_eff + 1;
-    let mut u = vec![0.0_f64; n_eff];
+    // `npt = 2*nvar + 1` (`astero_run_support.f90:660`).
+    let npt = 2 * n + 1;
+    let mut u = vec![0.0_f64; n];
     let r_beg = rhobeg;
     // `do_bobyqa_or_newuoa` passes `newuoa_rhoend` unchanged (the shipped
     // `fast_newuoa` inlist sets 1.0 > RHOBEG = 0.45) and lets NEWUOA's own
@@ -80,15 +78,14 @@ where
     // (`astero_run_support.f90:670-671`). This is the BOBYQA length, which is
     // too short for NEWUOA's BIGDEN: that path errors (Deferred bug #754,
     // `#169`).
-    let mut w =
-        vec![0.0_f64; (npt + 5) * (npt + n_eff) + 3 * n_eff * (n_eff + 5) / 2];
+    let mut w = vec![0.0_f64; (npt + 5) * (npt + n) + 3 * n * (n + 5) / 2];
     let mut best_x: Vec<f64> = x_first[..n].to_vec();
     let mut best_f = f64::INFINITY;
     let mut evals = 0usize;
     let mut cb_err: Option<StarError> = None;
 
     let res = newuoa_with_workspace(
-        n_eff,
+        n,
         npt,
         &mut u,
         r_beg,
@@ -118,11 +115,7 @@ where
                 best_f = f;
                 best_x = phys;
             }
-            Ok(if n_eff > n {
-                f + 1.0e-6 * spyres_math::pow2(u_try[n])
-            } else {
-                f
-            })
+            Ok(f)
         },
     );
     if let Some(err) = cb_err {
@@ -139,7 +132,7 @@ where
     Ok((best_x, best_f, evals))
 }
 
-/// Minimizes `eval_fn(x)` using `spyres_num::bobyqa` on $[-1, 1]^n$ normalized
+/// Minimizes `eval_fn(x)` using `spyres_num::bobyqa_port` on $[-1, 1]^n$ normalized
 /// unit-cube coordinates (`do_bobyqa_or_newuoa`, `astero_run_support.f90:534-707`).
 pub fn bobyqa_minimize<F>(
     x_first: &[f64],
@@ -221,21 +214,18 @@ where
     F: FnMut(&[f64]) -> Result<f64, StarError>,
 {
     let n = x_first.len().min(x_lower.len()).min(x_upper.len());
-    if n == 0 || max_evals == 0 {
-        return Ok((Vec::new(), 0.0, 0));
-    }
-    let n_eff = n.max(2);
-    let npt = 2 * n_eff + 1;
-    let mut u = vec![0.0_f64; n_eff];
-    let xl = vec![xl_val; n_eff];
-    let xu = vec![xu_val; n_eff];
+    // `npt = 2*nvar + 1` (`astero_run_support.f90:660`).
+    let npt = 2 * n + 1;
+    let mut u = vec![0.0_f64; n];
+    let xl = vec![xl_val; n];
+    let xu = vec![xu_val; n];
     let mut best_x: Vec<f64> = x_first[..n].to_vec();
     let mut best_f = f64::INFINITY;
     let mut evals = 0usize;
     let mut cb_err: Option<StarError> = None;
 
-    let res = bobyqa(
-        n_eff,
+    let res = bobyqa_port(
+        n,
         npt,
         &mut u,
         &xl,
@@ -266,11 +256,7 @@ where
                 best_f = f;
                 best_x = phys;
             }
-            Ok(if n_eff > n {
-                f + 1.0e-6 * spyres_math::pow2(u_try[n])
-            } else {
-                f
-            })
+            Ok(f)
         },
     );
     if let Some(err) = cb_err {

@@ -25,11 +25,27 @@ pub fn eval_cell_dpe_dt_ad(
     k: usize,
     dt: f64,
 ) -> StarAdOrder1 {
-    let rates = crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt);
+    dpe_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
+}
+
+/// `dpe_dt_ad` from one `get_dke_dt_dpe_dt` result
+/// (`star/private/hydro_energy.f90:455-458`).
+#[must_use]
+pub fn dpe_dt_ad(rates: &crate::hydro::cell_energy::DkeDpeDt) -> StarAdOrder1 {
     let mut dpe_dt_ad = StarAdOrder1::constant(rates.dpe_dt);
     dpe_dt_ad.d1[I_LNR_00] = rates.d_dpedt_dlnr00;
     dpe_dt_ad.d1[I_LNR_P1] = rates.d_dpedt_dlnrp1;
     dpe_dt_ad
+}
+
+/// `dke_dt_ad` from one `get_dke_dt_dpe_dt` result
+/// (`star/private/hydro_energy.f90:450-453`).
+#[must_use]
+pub fn dke_dt_ad(rates: &crate::hydro::cell_energy::DkeDpeDt) -> StarAdOrder1 {
+    let mut dke_dt_ad = StarAdOrder1::constant(rates.dke_dt);
+    dke_dt_ad.d1[I_V_00] = rates.d_dkedt_dv00;
+    dke_dt_ad.d1[I_V_P1] = rates.d_dkedt_dvp1;
+    dke_dt_ad
 }
 
 /// Evaluates the kinetic energy rate $de_K/dt$ in
@@ -39,11 +55,7 @@ pub fn eval_cell_dpe_dt_ad(
 /// [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
 #[must_use]
 pub fn eval_dke_dt_ad(model: &StarModel, k: usize, dt: f64) -> StarAdOrder1 {
-    let rates = crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt);
-    let mut dke_dt_ad = StarAdOrder1::constant(rates.dke_dt);
-    dke_dt_ad.d1[I_V_00] = rates.d_dkedt_dv00;
-    dke_dt_ad.d1[I_V_P1] = rates.d_dkedt_dvp1;
-    dke_dt_ad
+    dke_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
 }
 
 /// `v_flag` name for [`eval_dke_dt_ad`], kept for existing callers.

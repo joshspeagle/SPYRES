@@ -245,6 +245,8 @@ pub(crate) fn eval_eos_kap_range_by_mode(
         for (k, lnd_new, rho_new, out) in pt_results {
             model.lnd[k] = lnd_new;
             model.rho[k] = rho_new;
+            // `do_eos_for_cell`'s `get_eos` (`micro.f90:357-361`).
+            crate::micro::micro::store_d_eos_dxa(model, k, &out);
             store_eos_for_cell(model, k, &out)?;
         }
     }
@@ -283,6 +285,7 @@ pub(crate) fn eval_eos_kap_range_by_mode(
             StarError::MicrophysicsError(format!("do_eos_for_cell failed: {e}"))
         })?;
         for (&k, out) in dt_cells.iter().zip(dt_results.iter()) {
+            crate::micro::micro::store_d_eos_dxa(model, k, out);
             store_eos_for_cell(model, k, out)?;
         }
     }

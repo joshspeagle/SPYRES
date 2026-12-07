@@ -300,7 +300,7 @@ c ii = 4, so that t**anres is taken out of y4 (shtint.c.d.f:150)
           do j=1,20
             ds1h(mod(j-1,4)+1,(j-1)/4+1)=0.d0
           end do
-          shdd=0.d0
+          shdd=7.d0
           shdet=0.d0
           kev1=4
           kfit=7

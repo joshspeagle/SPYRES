@@ -207,7 +207,12 @@ fn sample_routines_with_every_written_field_compared_replay_identically() {
             "GET_AREA_INFO_OPT_TIME_CENTER",
             "SET_ENERGY_EQN_SCAL",
             "GET_DKE_DT_DPE_DT",
+            "STORE_EOS_FOR_CELL",
         ],
+    );
+    assert_all_identical(
+        &run_wd(&Controls::default()),
+        &["SWITCH_TO_RADIATIVE"],
     );
 }
 
@@ -217,7 +222,7 @@ fn sample_routines_with_uncompared_written_fields_are_partial() {
     assert_compared_fields_identical(
         &r,
         &[
-            "STORE_EOS_FOR_CELL",
+            "DO_EOS_FOR_CELL",
             "DO1_MLT_2",
             "CALC_PTOT_AD_TW",
             "EXPECTED_NON_HSE_TERM",
@@ -229,11 +234,93 @@ fn sample_routines_with_uncompared_written_fields_are_partial() {
             "DO1_CHEM_EQNS",
         ],
     );
-    // DO1_ENERGY_EQN writes dedt and dL_dm, which have no counterpart.
+    // DO1_ENERGY_EQN writes Chi and Pvsc, which have no counterpart.
     let f = &r.families["DO1_ENERGY_EQN"];
     assert_eq!((f.identical, f.partial), (0, f.calls));
-    assert_eq!(f.not_compared.get("dedt"), Some(&f.calls), "{f:?}");
-    assert_eq!(f.not_compared.get("dL_dm"), Some(&f.calls), "{f:?}");
+    assert_eq!(f.not_compared.get("Chi"), Some(&f.calls), "{f:?}");
+    assert_eq!(f.not_compared.get("Pvsc"), Some(&f.calls), "{f:?}");
+}
+
+/// Every call of `fam` compared `fields` and found them identical.
+fn assert_fields_compared(r: &Report, fam: &str, fields: &[&str]) {
+    let f = &r.families[fam];
+    for name in fields {
+        let t = f
+            .fields
+            .get(*name)
+            .unwrap_or_else(|| panic!("{fam} {name}"));
+        assert_eq!((t.compared, t.differ), (f.calls, 0), "{fam} {name}");
+    }
+}
+
+#[test]
+fn outputs_upstream_stores_beside_the_equations_match_mesa() {
+    let r = run(&Controls::default());
+    assert_fields_compared(
+        &r,
+        "DO1_ENERGY_EQN",
+        &[
+            "dL_dm",
+            "dwork_dm",
+            "energy_sources",
+            "energy_others",
+            "dedt",
+            "dkedt",
+            "dpedt",
+        ],
+    );
+    assert_fields_compared(
+        &r,
+        "DO1_DLNT_DM_EQN",
+        &["flux_limit_R", "flux_limit_lambda"],
+    );
+    assert_fields_compared(
+        &r,
+        "DO1_MLT_2",
+        &[
+            "Lambda_ad",
+            "Y_face_ad",
+            "dvc_dt_TDC",
+            "mlt_mixing_type",
+            "tdc_num_iters",
+        ],
+    );
+    let eos = [
+        "Cv_for_partials",
+        "QQ",
+        "dE_dRho_for_partials",
+        "dS_dRho_for_partials",
+        "dS_dT_for_partials",
+    ];
+    assert_fields_compared(&r, "STORE_EOS_FOR_CELL", &eos);
+    assert_fields_compared(&r, "DO_EOS_FOR_CELL", &eos);
+    assert_fields_compared(&r, "DO_EOS_FOR_CELL", &["d_eos_dxa"]);
+    assert_fields_compared(&r, "CALC_PTOT_AD_TW", &["arg_d_ptot_dxa"]);
+    assert_fields_compared(
+        &r,
+        "EXPECTED_NON_HSE_TERM",
+        &["arg_accel_ad", "arg_uq_ad", "arg_other"],
+    );
+    let wd = run_wd(&Controls::default());
+    assert_fields_compared(
+        &wd,
+        "EVAL_EPS_GRAV_AND_PARTIALS",
+        &["eps_grav_composition_term"],
+    );
+    assert_fields_compared(
+        &wd,
+        "DO1_ENERGY_EQN",
+        &["eps_grav_composition_term"],
+    );
+    assert_fields_compared(&wd, "SWITCH_TO_RADIATIVE", &["mlt_mixing_type"]);
+    // hse_riemann uses the dPrad/dm form without flux limiting: MESA zeroes
+    // an entry left unset by an earlier step (hydro_temperature.f90:111-112).
+    let hse = run_on(HSE_SAMPLE, &Controls::default());
+    assert_fields_compared(
+        &hse,
+        "DO1_DLNT_DM_EQN",
+        &["flux_limit_R", "flux_limit_lambda"],
+    );
 }
 
 #[test]
@@ -382,7 +469,7 @@ fn scorecard_has_one_line_per_routine() {
     let r = run(&Controls::default());
     let tsv = scorecard_tsv(&r, "sample");
     let cols = SCORECARD_HEADER.split('\t').count();
-    assert_eq!(cols, 13);
+    assert_eq!(cols, 14);
     let rows: Vec<Vec<&str>> =
         tsv.lines().map(|l| l.split('\t').collect()).collect();
     assert_eq!(rows.len(), r.families.len() + r.unbound.len());
@@ -395,13 +482,17 @@ fn scorecard_has_one_line_per_routine() {
     assert_eq!(energy[3], "0");
     assert_eq!(energy[2], energy[4]);
     assert_eq!(energy[5], "0");
-    assert!(energy[11].split(',').any(|n| n == "dedt"), "{energy:?}");
-    assert_eq!(energy[12], "-");
+    assert!(energy[11].split(',').any(|n| n == "Chi"), "{energy:?}");
+    assert_eq!((energy[12], energy[13]), ("-", "-"));
     let neu = rows
         .iter()
         .find(|c| c[1] == "DO_NEU_FOR_CELL")
         .expect("neutrino row");
     assert_eq!((neu[2], neu[11]), (neu[3], "-"));
+    // The sample's `do1_mlt_2` entry `mlt_mixing_type` is an integer MESA
+    // had not set (not a `MixingType` code) in both calls.
+    let mlt = rows.iter().find(|c| c[1] == "DO1_MLT_2").expect("mlt row");
+    assert_eq!(mlt[12], "mlt_mixing_type:2", "{mlt:?}");
 }
 
 #[test]
@@ -592,6 +683,35 @@ fn exit_only_index_whose_getter_ignores_the_marker_is_not_compared() {
     assert!(!f.fields.contains_key("i_dv_dt"), "{:?}", f.fields);
     assert_eq!(f.not_compared.get("i_dv_dt"), Some(&f.calls), "{f:?}");
     assert_eq!(f.identical, 0, "{f:?}");
+}
+
+#[test]
+fn unrepresentable_entry_cell_starts_as_the_marker_and_is_counted() {
+    // `mlt_mixing_type` on entry to the sample's `do1_mlt_2` is not a
+    // `MixingType` code (MESA had not set it): the cell starts as the
+    // marker, is counted, and the exit value Rust writes is compared.
+    let f = &run(&Controls::default()).families["DO1_MLT_2"];
+    assert!(f.calls > 0);
+    assert_eq!(f.hydrate_errors, 0, "{:?}", f.first_hydrate_error);
+    assert_eq!(
+        f.unrepresentable_entries.get("mlt_mixing_type"),
+        Some(&f.calls)
+    );
+    assert_eq!(f.unrepresentable_entries.len(), 1, "{f:?}");
+    let t = &f.fields["mlt_mixing_type"];
+    assert_eq!((t.compared, t.differ), (f.calls, 0));
+}
+
+#[test]
+fn other_setter_errors_on_written_fields_stay_hydration_errors() {
+    // An entry `i_lnT = 0` is not a 1-based slot: a malformed value, not
+    // one the type cannot hold, so it fails hydration.
+    let s = add_column(SAMPLE, "SIN_DO_NEU_FOR_CELL", "i_lnT:i", "0");
+    let s = add_column(&s, "SOUT_DO_NEU_FOR_CELL", "i_lnT:i", "2");
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!(f.hydrate_errors, f.calls, "{f:?}");
+    assert!(f.unrepresentable_entries.is_empty(), "{f:?}");
+    assert_eq!(f.differing(), f.calls);
 }
 
 #[test]
