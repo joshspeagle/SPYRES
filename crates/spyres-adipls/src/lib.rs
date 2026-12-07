@@ -41,6 +41,7 @@ pub mod controls;
 pub mod driver;
 pub mod error;
 pub mod gensr;
+pub mod gensr_ode;
 pub mod model;
 pub mod output;
 pub mod parser;
@@ -62,6 +63,9 @@ pub use gensr::{
     aramax, deriv2, derive, derivk, leq, leqdet, leqsd, lininh4, lir, lir1,
     notwin, notwni, store, vinta, vintk, zero, DerivkCache, LirState,
     VintkCache,
+};
+pub use gensr_ode::{
+    egenv2, eiginh, iclcon, ieigst, intgpt, length, lininh, rnmean, strcompr,
 };
 pub use model::{
     fgong_amdl, store_amdl, AmdlAa, FgongAmdlOutput, FgongModel,

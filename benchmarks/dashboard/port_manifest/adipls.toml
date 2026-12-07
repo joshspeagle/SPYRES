@@ -965,8 +965,14 @@ upstream_path = "adipls/adipack.c/gensr/eiginh.d.f"
 module = "adipls"
 upstream_lines = 342
 upstream_sha256 = "ad3db8fa3b3b46c8c168c329fd83c24374ed2f4bedc2e30026a59ef3e9585003"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `eiginh.d.f:1-342` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"eiginh" = "crates/spyres-adipls/src/gensr_ode.rs::eiginh"
+"ieigst" = "crates/spyres-adipls/src/gensr_ode.rs::ieigst"
+"egenv2" = "crates/spyres-adipls/src/gensr_ode.rs::egenv2"
+"iclcon" = "crates/spyres-adipls/src/gensr_ode.rs::iclcon"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/getcas.f"
@@ -981,8 +987,11 @@ upstream_path = "adipls/adipack.c/gensr/intgpt.d.f"
 module = "adipls"
 upstream_lines = 11
 upstream_sha256 = "56b75487cf9a874cc0e92a9b0edccbdd9e46726e43a39f1359f687deaa93702c"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `intgpt.d.f:1-11` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"intgpt" = "crates/spyres-adipls/src/gensr_ode.rs::intgpt"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/iprsgn.d.f"
@@ -1005,8 +1014,11 @@ upstream_path = "adipls/adipack.c/gensr/length.f"
 module = "adipls"
 upstream_lines = 17
 upstream_sha256 = "2954b456cf2fdcf8dd82406b0b32d30687d090aafd244d5fb44bfba985599859"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `length.f:1-17` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"length" = "crates/spyres-adipls/src/gensr_ode.rs::length"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/leq.d.f"
@@ -1026,8 +1038,11 @@ upstream_path = "adipls/adipack.c/gensr/lininh.new.d.f"
 module = "adipls"
 upstream_lines = 277
 upstream_sha256 = "86bdd7fbfcb1813fe27b34839bbf010a0908e2697c9b1a905e388a24e6ecb196"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `lininh.new.d.f:1-277` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"lininh" = "crates/spyres-adipls/src/gensr_ode.rs::lininh"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/lininh4.d.f"
@@ -1141,8 +1156,11 @@ upstream_path = "adipls/adipack.c/gensr/rnmean.d.f"
 module = "adipls"
 upstream_lines = 45
 upstream_sha256 = "c3b9a9224edb4a417fd49163687ea33e80d94fb35c8b68ee92023e12f027adcc"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rnmean.d.f:1-45` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"rnmean" = "crates/spyres-adipls/src/gensr_ode.rs::rnmean"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/skpcom.f"
@@ -1192,8 +1210,11 @@ upstream_path = "adipls/adipack.c/gensr/strcompr.f"
 module = "adipls"
 upstream_lines = 24
 upstream_sha256 = "5b3b05554932824a9cf80a3ccf3633515a50edd5e606b4273fdbce4c6d9c1783"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `strcompr.f:1-24` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"strcompr" = "crates/spyres-adipls/src/gensr_ode.rs::strcompr"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/vinta.d.f"
