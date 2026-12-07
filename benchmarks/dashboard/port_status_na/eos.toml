@@ -2,6 +2,753 @@
 # Port-status N/A fragment for 'eos' (merged by merge_registries).
 
 [[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "read_one"
+parent = ""
+first = 69
+last = 89
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "write_one"
+parent = ""
+first = 91
+last = 116
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "exp10"
+parent = ""
+first = 118
+last = 122
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "blend_tables"
+parent = ""
+first = 125
+last = 144
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "additive_volume"
+parent = ""
+first = 147
+last = 258
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_mixing.f90"
+routine = "cms_mixing"
+parent = ""
+first = 264
+last = 309
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_resample.f90"
+routine = "cms_resample"
+parent = ""
+first = 23
+last = 274
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_resample.f90"
+routine = "mesa_init"
+parent = "cms_resample"
+first = 156
+last = 165
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosCMS_builder/src/cms_resample.f90"
+routine = "do_stuff"
+parent = "cms_resample"
+first = 167
+last = 272
+category = "offline_builder"
+reason = "Standalone offline CMS table builder utility (eos/eosCMS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/azbar.f90"
+routine = "azbar"
+parent = ""
+first = 2
+last = 32
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/create_eos_files.f90"
+routine = "create_eosDT_files"
+parent = ""
+first = 20
+last = 199
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/create_eos_files.f90"
+routine = "do_stop"
+parent = "create_eosDT_files"
+first = 75
+last = 79
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/create_eos_files.f90"
+routine = "Make_EoS_Files"
+parent = "create_eosDT_files"
+first = 81
+last = 197
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/eos5_xtrin_h-he.f"
+routine = "esac_hhe"
+parent = ""
+first = 4
+last = 367
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/eos5_xtrin_h-he.f"
+routine = "t6rinteos_hhe"
+parent = ""
+first = 370
+last = 430
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/eos5_xtrin_h-he.f"
+routine = "readcoeos_hhe"
+parent = ""
+first = 434
+last = 537
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/eos5_xtrin_h-he.f"
+routine = "radsub_hhe"
+parent = ""
+first = 543
+last = 626
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
+routine = "setup_eos"
+parent = ""
+first = 30
+last = 81
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
+routine = "get_composition_info"
+parent = ""
+first = 83
+last = 134
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
+routine = "helm_opal_scvh"
+parent = ""
+first = 136
+last = 463
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
+routine = "check_results"
+parent = "helm_opal_scvh"
+first = 372
+last = 396
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
+routine = "get_helmeos"
+parent = "helm_opal_scvh"
+first = 398
+last = 461
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "opal_eos"
+parent = ""
+first = 4
+last = 62
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "esac"
+parent = ""
+first = 66
+last = 420
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "t6rinteos"
+parent = ""
+first = 423
+last = 482
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "readcoeos"
+parent = ""
+first = 486
+last = 583
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "quadeos"
+parent = ""
+first = 586
+last = 610
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "gmass"
+parent = ""
+first = 612
+last = 654
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_core.f"
+routine = "radsub"
+parent = ""
+first = 656
+last = 741
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_scvh_driver.f90"
+routine = "interpolate_opal_scvh"
+parent = ""
+first = 26
+last = 56
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_scvh_driver.f90"
+routine = "do_opal_scvh"
+parent = ""
+first = 58
+last = 488
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/opal_scvh_driver.f90"
+routine = "blend"
+parent = ""
+first = 490
+last = 596
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "setup_scvh"
+parent = ""
+first = 56
+last = 60
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "alloc_for_scvh"
+parent = ""
+first = 62
+last = 100
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "alloc"
+parent = "alloc_for_scvh"
+first = 78
+last = 98
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "read_data_for_scvh"
+parent = ""
+first = 102
+last = 247
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "fill_and_smooth"
+parent = "read_data_for_scvh"
+first = 154
+last = 226
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "extra_smoothing"
+parent = "read_data_for_scvh"
+first = 228
+last = 245
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "read_file_for_scvh"
+parent = ""
+first = 249
+last = 305
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "write_file_for_scvh"
+parent = ""
+first = 307
+last = 343
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "locate_logT"
+parent = ""
+first = 345
+last = 355
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "interp_densities"
+parent = ""
+first = 357
+last = 371
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "interp_vals_bicub"
+parent = ""
+first = 373
+last = 575
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "interp_value"
+parent = "interp_vals_bicub"
+first = 521
+last = 573
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "do_stop"
+parent = ""
+first = 577
+last = 581
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "interpolate_scvh"
+parent = ""
+first = 583
+last = 1007
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "get_values"
+parent = "interpolate_scvh"
+first = 996
+last = 1005
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "fscvh"
+parent = ""
+first = 1009
+last = 1062
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/scvh_core.f90"
+routine = "entropy_of_mixing"
+parent = ""
+first = 1064
+last = 1267
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "esac"
+parent = ""
+first = 25
+last = 358
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "t6rinteos"
+parent = ""
+first = 361
+last = 421
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "readcoeos"
+parent = ""
+first = 425
+last = 521
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "quadeos"
+parent = ""
+first = 524
+last = 548
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "gmass"
+parent = ""
+first = 550
+last = 591
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "radsub"
+parent = ""
+first = 593
+last = 678
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = "rhoofp"
+parent = ""
+first = 681
+last = 781
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "free_eos_set_version"
+parent = ""
+first = 69
+last = 92
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "free_eos_set_options"
+parent = ""
+first = 95
+last = 98
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "free_eos_eval"
+parent = ""
+first = 100
+last = 167
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "make_free_eos_table"
+parent = ""
+first = 172
+last = 574
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "read_namelist"
+parent = "make_free_eos_table"
+first = 246
+last = 280
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "set_mass_fractions"
+parent = "make_free_eos_table"
+first = 282
+last = 316
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "write_table"
+parent = "make_free_eos_table"
+first = 318
+last = 433
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "Setup_MESA"
+parent = "make_free_eos_table"
+first = 435
+last = 502
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "check_for_bad"
+parent = "make_free_eos_table"
+first = 504
+last = 514
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosFreeEOS_builder/src/free_eos_table.f90"
+routine = "mesa_eos_eval"
+parent = "make_free_eos_table"
+first = 516
+last = 572
+category = "offline_builder"
+reason = "Standalone offline FreeEOS table builder utility (eos/eosFreeEOS_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_example.f90"
+routine = "eos_plotter"
+parent = ""
+first = 1
+last = 202
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_example.f90"
+routine = "Setup_eos"
+parent = "eos_plotter"
+first = 132
+last = 158
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_example.f90"
+routine = "Shutdown_eos"
+parent = "eos_plotter"
+first = 161
+last = 167
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_example.f90"
+routine = "Set_Composition"
+parent = "eos_plotter"
+first = 170
+last = 200
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "eos_plotter"
+parent = ""
+first = 1
+last = 607
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "Setup_eos"
+parent = "eos_plotter"
+first = 426
+last = 452
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "Shutdown_eos"
+parent = "eos_plotter"
+first = 455
+last = 461
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "Set_Composition"
+parent = "eos_plotter"
+first = 464
+last = 510
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "dfridr_func"
+parent = "eos_plotter"
+first = 512
+last = 539
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "eos_call"
+parent = "eos_plotter"
+first = 541
+last = 584
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/plotter/src/eos_plotter.f90"
+routine = "in_eos_blend"
+parent = "eos_plotter"
+first = 587
+last = 604
+category = "pgstar_plotting"
+reason = "Standalone offline EOS plotting utility (eos/plotter/make/makefile_base); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg010"
+parent = ""
+first = 236
+last = 310
+category = "dead_code"
+reason = "Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (lines 120-123) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg040"
+parent = ""
+first = 401
+last = 507
+category = "dead_code"
+reason = "Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (lines 134-137) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqleg080"
+parent = ""
+first = 509
+last = 656
+category = "dead_code"
+reason = "Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (lines 140-143) are commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag010"
+parent = ""
+first = 658
+last = 736
+category = "dead_code"
+reason = "Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (line 123) is commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag040"
+parent = ""
+first = 838
+last = 977
+category = "dead_code"
+reason = "Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (line 137) is commented out in MESA 26.4.1."
+
+[[na]]
+upstream_path = "eos/private/gauss_fermi.f90"
+routine = "dqlag080"
+parent = ""
+first = 979
+last = 1197
+category = "dead_code"
+reason = "Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (line 143) is commented out in MESA 26.4.1."
+
+[[na]]
 upstream_path = "eos/private/helm.f90"
 routine = "show_h5"
 parent = ""
@@ -63,6 +810,33 @@ first = 461
 last = 464
 category = "fortran_mem"
 reason = "Contained helper deallocating associated 2D Fortran pointer arrays inside free_helm_table; replaced by Rust Drop."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "FITION9"
+first = 756
+last = 777
+category = "debug"
+reason = "Disabled debug-only scalar assertion inside FITION9 guarded by debug_FITION9 = .false."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "FSCRliq8"
+first = 1008
+last = 1029
+category = "debug"
+reason = "Disabled debug-only scalar assertion inside FSCRliq8 guarded by debug_FSCRliq8 = .false."
+
+[[na]]
+upstream_path = "eos/private/pc_eos.f90"
+routine = "check1"
+parent = "EXCOR7"
+first = 2138
+last = 2159
+category = "debug"
+reason = "Disabled debug-only table-vs-analytic comparison helper inside EXCOR7 guarded by debug_EXCOR7_table = .false."
 
 [[na]]
 upstream_path = "eos/public/eos_def.f90"
@@ -172,83 +946,3 @@ last = 83
 category = "fortran_mem"
 reason = "Public wrapper around get_eos_ptr returning a Fortran EoS_General_Info pointer from an integer handle."
 
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqleg010"
-parent = ""
-first = 236
-last = 310
-category = "dead_code"
-reason = "Unused 10-point Gauss-Legendre quadrature variant; calls in dfermi (lines 120-123) are commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqleg040"
-parent = ""
-first = 401
-last = 507
-category = "dead_code"
-reason = "Unused 40-point Gauss-Legendre quadrature variant; calls in dfermi (lines 134-137) are commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqleg080"
-parent = ""
-first = 509
-last = 656
-category = "dead_code"
-reason = "Unused 80-point Gauss-Legendre quadrature variant; calls in dfermi (lines 140-143) are commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqlag010"
-parent = ""
-first = 658
-last = 736
-category = "dead_code"
-reason = "Unused 10-point Gauss-Laguerre quadrature variant; call in dfermi (line 123) is commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqlag040"
-parent = ""
-first = 838
-last = 977
-category = "dead_code"
-reason = "Unused 40-point Gauss-Laguerre quadrature variant; call in dfermi (line 137) is commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/gauss_fermi.f90"
-routine = "dqlag080"
-parent = ""
-first = 979
-last = 1197
-category = "dead_code"
-reason = "Unused 80-point Gauss-Laguerre quadrature variant; call in dfermi (line 143) is commented out in MESA 26.4.1."
-
-[[na]]
-upstream_path = "eos/private/pc_eos.f90"
-routine = "check1"
-parent = "FITION9"
-first = 756
-last = 777
-category = "debug"
-reason = "Disabled debug-only scalar assertion inside FITION9 guarded by debug_FITION9 = .false."
-
-[[na]]
-upstream_path = "eos/private/pc_eos.f90"
-routine = "check1"
-parent = "FSCRliq8"
-first = 1008
-last = 1029
-category = "debug"
-reason = "Disabled debug-only scalar assertion inside FSCRliq8 guarded by debug_FSCRliq8 = .false."
-
-[[na]]
-upstream_path = "eos/private/pc_eos.f90"
-routine = "check1"
-parent = "EXCOR7"
-first = 2138
-last = 2159
-category = "debug"
-reason = "Disabled debug-only table-vs-analytic comparison helper inside EXCOR7 guarded by debug_EXCOR7_table = .false."

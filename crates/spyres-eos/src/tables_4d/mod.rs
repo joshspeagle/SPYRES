@@ -7,6 +7,7 @@
 //! `Do_EoS_Interpolations`, `Get_FreeEOS_alfa`, and `get_opal_scvh_alfa_and_partials`).
 
 pub mod blend_alfa;
+pub mod load_unwired;
 pub mod slice_cache;
 pub mod spline;
 pub mod table_io;

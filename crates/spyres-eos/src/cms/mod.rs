@@ -6,6 +6,7 @@
 //! and `include_radiation`).
 
 pub mod config;
+pub mod init_unwired;
 pub mod table;
 
 pub use config::{get_cms_alfa, CmsConfig, CMS_NUM_XS, CMS_XSTR, CMS_XVALS};

@@ -9,8 +9,11 @@ pub mod elect;
 pub mod eosfi;
 pub mod excor;
 pub mod excor_table;
+pub mod excor_table_writer;
 pub mod ferinv;
+pub mod fscrliq8_table;
 pub mod melange;
+pub mod support_unwired;
 
 pub use melange::{melange9, Melange9Output};
 
