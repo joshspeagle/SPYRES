@@ -420,7 +420,11 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
     let mut imax = 0_usize;
     for (i, &ci) in c.iter().enumerate() {
         let ca = ci.abs();
-        if ca >= cmax {
+        // mchcff.d.f:119: `if(ca.lt.cmax) go to 30`, so a NaN `ca` falls
+        // through and replaces `imax` and `cmax`.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        let replace = !(ca < cmax);
+        if replace {
             imax = i;
             cmax = ca;
         }
@@ -795,7 +799,15 @@ pub fn takata(
     #[allow(clippy::approx_constant)]
     const PI_TAKATA: f64 = 3.141_593_f64;
     if nn == 0 || iasn == 0 {
-        return Ok(0);
+        // nn = 0 reads x(1) and aa(.,1) outside the arrays, and iasn = 0
+        // divides by zero in mod(n - 2, iasn) (takata.d.f:46, :71).
+        return Err(AdiplsError::Solver {
+            routine: "takata",
+            message: format!(
+                "nn = {nn}, iasn = {iasn}: upstream behaviour is undefined \
+                 (takata.d.f:46-71), deferred issue pending"
+            ),
+        });
     }
     let g = cgrav;
     let r3 = powi_f90(data[1], 3);

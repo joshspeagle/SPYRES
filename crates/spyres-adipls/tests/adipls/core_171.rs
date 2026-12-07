@@ -267,7 +267,7 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
     )
     .expect("takata iasn=2 on odd nn=101 must not index OOB");
     assert!(iord_iasn2 >= 0);
-    assert_eq!(
+    assert!(
         takata(
             &x101,
             &y101,
@@ -279,10 +279,10 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
             15.0_f64,
             STANDARD_CGRAV
         )
-        .expect("takata iasn=0"),
-        0
+        .is_err(),
+        "takata iasn=0 divides by zero upstream"
     );
-    assert_eq!(
+    assert!(
         takata(
             &[],
             &[],
@@ -294,8 +294,8 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
             15.0_f64,
             STANDARD_CGRAV
         )
-        .expect("takata nn=0"),
-        0
+        .is_err(),
+        "takata nn=0 reads outside the arrays"
     );
 
     // 3. `order` (`order.d.f:117-123`) on `nn = 1, x[0] = 0.0` (`ns = 2, nsr = 1`):
