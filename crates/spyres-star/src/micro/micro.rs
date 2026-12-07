@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{
     get_composition_info, get_composition_info_from_props, NuclideCatalog,
     SpeciesProps,
@@ -759,8 +760,15 @@ fn remap_xa_for_network(
                 "clean1 invalid abundance sum at zone {k}: {abs_sum}"
             )));
         }
+        // `net/private/net_eval.f90:822-850` (`do_clean1`, `net_eval.o:12e..148`):
+        // explicit threshold comparisons leave `NaN` untouched.
+        #[allow(clippy::manual_clamp)]
         for val in &mut *new_row {
-            *val = (*val).clamp(TINY_X, 1.0);
+            if *val < TINY_X {
+                *val = TINY_X;
+            } else if *val > 1.0 {
+                *val = 1.0;
+            }
         }
         let xsum: f64 = new_row.iter().sum();
         if is_bad(xsum) || (xsum - 1.0).abs() > XSUM_TOL {
@@ -936,12 +944,9 @@ pub fn change_model_network_with_adjust(
 /// to 1 within the tolerance are left untouched.
 pub(crate) fn clamp_and_renormalize_xa(xa: &mut [f64]) {
     for x in xa.iter_mut() {
-        // `max(0d0, min(1d0, x))`: `min`/`max` (not `clamp`) so a NaN is
-        // handled as the Fortran intrinsics do.
-        #[allow(clippy::manual_clamp)]
-        {
-            *x = (*x).min(1.0).max(0.0);
-        }
+        // `star/private/hydro_vars.f90:746-754`, `hydro_vars.o:527-52b`:
+        // `minsd 1.0, x` then `maxsd 0.0, result`.
+        *x = f_max_mesa(f_min_mesa(*x, 1.0), 0.0);
     }
     let mut sum_xa = 0.0;
     for &x in xa.iter() {
@@ -981,12 +986,12 @@ fn write_cell_comp_moments(
     model.ye[k] = comp.ye;
     // `star/private/micro.f90:321-324`.
     model.aux.mass_correction[k] = comp.mass_correction;
-    // `star/private/star_utils.f90:2029-2043` (`get_XYZ`).
-    let xh = comp.xh.clamp(0.0, 1.0);
-    let xhe = comp.xhe.clamp(0.0, 1.0);
+    // `star/private/star_utils.f90:2029-2043` (`get_XYZ`, `star_utils.o:b5bb..b638`).
+    let xh = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
+    let xhe = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
     model.xh_mass[k] = xh;
     model.yhe_mass[k] = xhe;
-    model.z_mass[k] = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
+    model.z_mass[k] = f_min_mesa(f_max_mesa(1.0 - (xh + xhe), 0.0), 1.0);
 }
 
 /// [`set_basic_vars`] with the clamp and renormalization of `xa` made
@@ -1866,21 +1871,13 @@ pub fn do_neu(model: &mut StarModel) -> Result<(), StarError> {
 }
 
 fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
-    if model.controls.use_other_neu {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_neu = .true. requires an other_neu hook",
-        )));
-    }
     let nz = model.nz;
     if model.aux.nonnucneu_channels.len() != nz {
         model.aux.nonnucneu_channels.resize(nz, [0.0; 5]);
     }
-    // `do1_neu_kap` tests `s% T(k) >= Tmin_neu` with the fixed
-    // `Tmin_neu = 1d7` (`star/private/micro.f90:221`, `neu/public/neu_def.f90:24`);
-    // upstream has no `min_t_for_neu` control.
-    const T_MIN_NEU: f64 = 1.0e7;
-    let min_t = T_MIN_NEU;
     let factor = model.controls.non_nuc_neu_factor;
+    // `star/private/neu.f90:67-70`: `do_clear_neu_for_cell` runs before the
+    // `use_other_neu` check (`star/private/neu.f90:78`).
     if factor <= 0.0 {
         model.non_nuc_neu.fill(0.0);
         model.d_non_nuc_neu_dlnd.fill(0.0);
@@ -1888,6 +1885,17 @@ fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.nonnucneu_channels.fill([0.0; 5]);
         return Ok(());
     }
+    if model.controls.use_other_neu {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_neu = .true. requires an other_neu hook",
+        )));
+    }
+    // `do1_neu_kap` tests `s% T(k) >= Tmin_neu` with the fixed
+    // `Tmin_neu = 1d7` (`star/private/micro.f90:221`, `neu/public/neu_def.f90:24`);
+    // upstream has no `min_t_for_neu` control.
+    const T_MIN_NEU: f64 = 1.0e7;
+    let min_t = T_MIN_NEU;
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
 
     let flags = NeuFlags::all();
     let results: Result<Vec<(f64, f64, f64, [f64; 5])>, StarError> = (0..nz)
@@ -1923,18 +1931,35 @@ fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
                     "neu_get failed at zone {k}: {e}"
                 ))
             })?;
-            let val = total.val * factor;
+            // `star/private/neu.f90:106-115`: `loss(:)` is scaled by
+            // `non_nuc_neu_factor` when `!= 1` before multiplying by `rho`/`T`,
+            // while `sources(:, ineu)` channels remain unscaled.
+            let (val, d_rho_scaled, d_t_scaled) = if factor == 1.0 {
+                (total.val, total.d_rho, total.d_t)
+            } else {
+                (
+                    total.val * factor,
+                    total.d_rho * factor,
+                    total.d_t * factor,
+                )
+            };
             if is_bad(val) {
+                if stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "do_neu_for_cell",
+                        format_args!(
+                            "bad s% non_nuc_neu({k}) = {val}"
+                        ),
+                    ));
+                }
                 return Err(StarError::MicrophysicsError(format!(
                     "do_neu_for_cell: non-finite non_nuc_neu ({val}) at zone {k}"
                 )));
             }
-            // `star/private/neu.f90:106-115`: `loss(:)` is scaled by
-            // `non_nuc_neu_factor` while `sources(:, ineu)` channels remain unscaled.
             Ok((
                 val,
-                total.d_rho * rho_k * factor,
-                total.d_t * t_k * factor,
+                d_rho_scaled * rho_k,
+                d_t_scaled * t_k,
                 [plas.val, brem.val, phot.val, pair.val, reco.val],
             ))
         })
@@ -2228,15 +2253,13 @@ pub(crate) fn eval_kap_for_range(
                         "get_kap starting composition error at zone {k}: {e}"
                     ))
                 })?;
-            let xh_s = comp.xh.clamp(0.0, 1.0);
-            let xhe_s = comp.xhe.clamp(0.0, 1.0);
-            let z_s = (1.0 - (xh_s + xhe_s)).clamp(0.0, 1.0);
+            let xh_s = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
+            let xhe_s = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
+            let z_s = f_min_mesa(f_max_mesa(1.0 - (xh_s + xhe_s), 0.0), 1.0);
             (xs, comp.zbar, xh_s, xhe_s, z_s)
         } else {
-            // `star/private/kap_support.f90:250` + `star_utils.f90:2029-2043`
-            // (`get_XYZ` directly from `s% xa(:, k)` so partial EOS
-            // updates in `predictive_mix` see trial `xa_mx` without
-            // requiring `xh_mass`/`yhe_mass`/`z_mass` to be overwritten).
+            // `star/private/kap_support.f90:250` + `star/private/star_utils.f90:2029-2043`
+            // (`get_XYZ` directly from `s% xa(:, k)`, `star_utils.o:b5bb..b638`).
             let xa_slice = &model.xa[k * species..(k + 1) * species];
             let mut xh_s = 0.0;
             let mut xhe_s = 0.0;
@@ -2247,9 +2270,9 @@ pub(crate) fn eval_kap_for_range(
                     xhe_s += xj;
                 }
             }
-            let xh_c = xh_s.clamp(0.0, 1.0);
-            let xhe_c = xhe_s.clamp(0.0, 1.0);
-            let z_c = (1.0 - (xh_c + xhe_c)).clamp(0.0, 1.0);
+            let xh_c = f_min_mesa(f_max_mesa(xh_s, 0.0), 1.0);
+            let xhe_c = f_min_mesa(f_max_mesa(xhe_s, 0.0), 1.0);
+            let z_c = f_min_mesa(f_max_mesa(1.0 - (xh_c + xhe_c), 0.0), 1.0);
             (xa_slice, model.zbar[k], xh_c, xhe_c, z_c)
         };
 

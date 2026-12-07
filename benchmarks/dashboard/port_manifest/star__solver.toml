@@ -38,8 +38,8 @@ upstream_lines = 1460
 upstream_sha256 = "f779283daa37ed7a74c712cd5620e72c1fd0b56f467a6e71adf9f5f2197a1f32"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/cell_energy.rs", "crates/spyres-star/src/hydro/energy.rs", "crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/hydro/momentum.rs", "crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/tdc_hydro.rs", "crates/spyres-star/src/hydro/temperature.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/hydro/work.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/rsp/rsp2_ad.rs", "crates/spyres-star/src/solver/auto_diff_unwired.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs", "crates/spyres-star/src/state/star_ad.rs"]
-routine_map_partial = ["get_RSP2_conv_velocity", "get_etrb", "get_face_weights_ad_support", "shift_m1", "shift_p1", "wrap", "wrap_ChiRho_m1", "wrap_ChiT_m1", "wrap_Cp_m1", "wrap_Hp_00", "wrap_Hp_p1", "wrap_Peos_m1", "wrap_e_00", "wrap_grad_ad_m1", "wrap_opt_time_center_r_00", "wrap_opt_time_center_r_m1", "wrap_opt_time_center_r_p1", "wrap_opt_time_center_v_00", "wrap_opt_time_center_v_m1", "wrap_opt_time_center_v_p1", "wrap_v_00", "wrap_v_m1", "wrap_v_p1", "wrap_w_00", "wrap_w_m1"]
-notes = "seeded from coverage-map.md (partial): quick. 3/118 wrapper names; Rust builds stencil duals ad hoc"
+routine_map_partial = ["get_RSP2_conv_velocity", "get_etrb", "get_face_weights_ad_support", "shift_m1", "shift_p1", "wrap", "wrap_ChiRho_m1", "wrap_ChiT_m1", "wrap_Cp_m1", "wrap_Hp_00", "wrap_Hp_p1", "wrap_grad_ad_m1", "wrap_opt_time_center_v_00", "wrap_opt_time_center_v_m1", "wrap_opt_time_center_v_p1", "wrap_v_00", "wrap_v_m1", "wrap_v_p1", "wrap_w_00", "wrap_w_m1"]
+notes = "Updated for Mass-Port M4: wrap_Peos_m1 (momentum.rs:113 with k==0 -> 0; star/private/auto_diff_support.f90:550-560), wrap_e_00 (energy.rs:161; star/private/auto_diff_support.f90:528-536), and wrap_opt_time_center_r_{00,m1,p1} (tdc_hydro.rs:185-214; star/private/auto_diff_support.f90:1121-1152) promoted verbatim; wrap_v_*/wrap_opt_time_center_v_* omit the u_flag branch in tdc_hydro.rs, get_etrb/wrap remain specialized, and 12 wrappers sit in excluded mix/mesh/state/rsp files."
 [files.routine_map]
 "get_RSP2_conv_velocity" = "crates/spyres-star/src/mix/mix_info.rs::set_mixing_info_with_skip"
 "get_etrb" = "crates/spyres-star/src/hydro/cell_energy.rs::cell_rsp2_eturb"
@@ -397,7 +397,7 @@ upstream_sha256 = "c69ddb86cbacf2a9445cf22ade171dbb2b8920fe3c1621428c6ef1f580a6b
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/micro/op_mono.rs"]
 routine_map_partial = ["frac_op_mono", "fraction_of_op_mono", "get_kap", "prepare_kap", "setup_for_op_mono"]
-notes = "Updated for #1275 (#1199): `get_kap` with `op_mono` ('hu'/'mombarg' validated at dispatch time per `kap_support.f90:442-444`, #286 superseded), compton/`kap_frac_*`, and loud rejection on null `use_other_kap` hooks."
+notes = "Updated for #1275 (#1199) and Mass-Port M4: `get_kap` with `op_mono` ('hu'/'mombarg' validated at dispatch time per `star/private/kap_support.f90:442-444`), compton/`kap_frac_*`, `star_utils.o` `f_min_mesa(f_max_mesa(..., 0.0), 1.0)` `get_XYZ` clamp parity, and loud rejection on null `use_other_kap` hooks; `op_mono.rs` (`#1305`) and `kap_frac_op_mono`/`mombarg` keep partials."
 [files.routine_map]
 "get_kap" = "crates/spyres-star/src/micro/micro.rs::eval_kap_for_range"
 "prepare_kap" = "crates/spyres-star/src/micro/op_mono.rs::prepare_op_mono"
@@ -448,7 +448,7 @@ upstream_sha256 = "240e1e3b9ea027ef3cc0d9665bf462a24dd63487bd886eaefc7876b3cb3c7
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/solver_support_unwired.rs", "crates/spyres-star/src/inlist/populate.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/micro/net.rs", "crates/spyres-star/src/micro/other_hooks.rs"]
 routine_map_partial = ["default_set_op_mono_factors", "default_set_rate_factors", "do1_net", "do_micro_change_net", "do_net", "get_screening_mode", "net_tables", "set_net"]
-notes = "seeded from coverage-map.md (partial): quick. `do_net` present; `set_rate_factors`/`other_net_get`, `op_mono_factors`, `net_tables`, weak-rate options absent; `save_rates` ported unwired in solver_support_unwired.rs; adds non-upstream `min_logt_for_net` (#148)"
+notes = "Updated for Mass-Port M4: do_net/do1_net honor eps_nuc_factor != 1 scaling, post-scale is_bad re-check, and stop_for_bad_nums fatal aborts (`star/private/net.f90:259-264,365-390`); net_tables/set_net/do_micro_change_net handle local rate tables, weak rates, and xa composition remap, and save_rates sits unwired in solver_support_unwired.rs. Remaining: use_other_net_get/use_other_net_derivs/other_rate_get, nonlocal_NiCo_kap_gamma, save_rates wiring, set_rate_factors hook, and get_screening_mode in excluded inlist/populate.rs."
 [files.routine_map]
 "default_set_rate_factors" = "crates/spyres-star/src/micro/net.rs::build_rate_factors"
 "do1_net" = "crates/spyres-star/src/micro/net.rs::do_net_inner+scale_eps_nuc_categories+eval_zone_eps_nuc_categories"
@@ -467,8 +467,8 @@ upstream_lines = 129
 upstream_sha256 = "eb389c0cdac158edafcd55c2528fbd83ab1a4435208ad08570d5e549ca5b2883"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/micro.rs"]
-routine_map_partial = ["do_clear_neu_for_cell", "do_neu_for_cell"]
-notes = "seeded from coverage-map.md (ported): quick"
+routine_map_partial = ["do_neu_for_cell"]
+notes = "Updated for Mass-Port M4: do_clear_neu_for_cell promoted verbatim (non_nuc_neu_factor <= 0 clears before use_other_neu check per `star/private/neu.f90:67-70`); do_neu_for_cell scales `(d_rho * factor) * rho` when `factor != 1` and aborts fatally on `stop_for_bad_nums` (`star/private/neu.f90:106-125`), remaining partial only because `use_other_neu` hook is unported."
 [files.routine_map]
 "do_clear_neu_for_cell" = "crates/spyres-star/src/micro/micro.rs::do_neu+do_neu_inner"
 "do_neu_for_cell" = "crates/spyres-star/src/micro/micro.rs::do_neu+do_neu_inner"
@@ -601,8 +601,8 @@ upstream_lines = 512
 upstream_sha256 = "4fc87a16c865370ecb0205a68ba7f79b5a9ac4e915a6e8c07e2d4ce3fcc332c6"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/init/pre_ms.rs"]
-routine_map_partial = ["Get_results", "Get_results::set_superad_reduction", "check_if_must_fall_back_to_MLT", "do1_mlt_eval", "get_gradT"]
-notes = "Updated for #1275 (#888): verbatim `Get_results` (`wrap_r_00` when `!include_mlt_in_velocity_time_centering`), `set_superad_reduction` (`beta_ad.powf(0.5)` matching `pow(beta, 0.5d0)`, reproducing #267), `check_if_must_fall_back_to_MLT`, alt scale height, and removal of invented #155 latch surface `gradr` factor."
+routine_map_partial = ["Get_results", "do1_mlt_eval", "get_gradT"]
+notes = "Updated for #1275 (#888) and Mass-Port M4: `check_if_must_fall_back_to_MLT` (`star/private/turb_support.f90:48-56`) and `Get_results::set_superad_reduction` (`star/private/turb_support.f90:448-509`, `beta_ad.powf(0.5)`, `#267`) promoted verbatim; `do1_mlt_2` calls `compute_tdc_Eq_div_w_face` before `bad_params` bailout (`star/private/turb_support.f90:236-243`) and uses `turb_support.o`/`turb_info.o`/`star_utils.o` `f_max_mesa`/`f_min_mesa` operand orders; `Get_results` (`include_mlt_Pturb_in_thermodynamic_gradients`), `do1_mlt_eval` (`include_mlt_in_velocity_time_centering`/`use_other_mlt_results`), and `get_gradT` (excluded `init/pre_ms.rs`) remain partial."
 [files.routine_map]
 "Get_results" = "crates/spyres-star/src/hydro/vars.rs::do1_mlt_2+eval_superad_reduction+thermohaline_xh1+tap_get_results"
 "Get_results::set_superad_reduction" = "crates/spyres-star/src/hydro/vars.rs::eval_superad_reduction"

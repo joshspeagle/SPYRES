@@ -111,6 +111,9 @@ pub fn wrap_peos_00(model: &StarModel, k: usize) -> StarAdOrder1 {
 #[must_use]
 #[inline]
 pub fn wrap_peos_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k == 0 {
+        return StarAdOrder1::ZERO;
+    }
     let p = model.peos[k - 1];
     let lp = &model.ln_peos_ad[k - 1];
     StarAdOrder1::from_dlnd_dlnt_m1(p, p * lp.d1[I_LND_00], p * lp.d1[I_LNT_00])

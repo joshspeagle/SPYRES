@@ -6,6 +6,7 @@
 //! top-level microphysics/hydro variable evaluation (`set_hydro_vars` in
 //! `star/private/hydro_vars.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     MixingType, BOLTZ_SIGMA, CGAS, CLIGHT, CRAD, FOUR_PI, LN10,
 };
@@ -461,8 +462,11 @@ pub(crate) fn do1_mlt_2(
                 let abs_du_div_cs = if k == 0 {
                     1.0e99
                 } else if k + 1 < nz {
-                    (vel[k] - vel[k + 1]).abs().max((vel[k] - vel[k - 1]).abs())
-                        / cs_start_k
+                    // `turb_info.o:16a7..16af`: `maxsd(|u[k]-u[k+1]|, |u[k]-u[k-1]|)`.
+                    f_max_mesa(
+                        (vel[k] - vel[k - 1]).abs(),
+                        (vel[k] - vel[k + 1]).abs(),
+                    ) / cs_start_k
                 } else {
                     0.0
                 };
@@ -494,9 +498,13 @@ pub(crate) fn do1_mlt_2(
                 .ln_t_start
                 .iter()
                 .copied()
-                .fold(f64::NEG_INFINITY, f64::max)
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
         } else {
-            model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            model
+                .ln_t
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
         };
         make_gradr_sticky = max_lnt_start / LN10
             >= mw.min_logt_for_make_gradr_sticky_in_solver_iters;
@@ -536,6 +544,21 @@ pub(crate) fn do1_mlt_2(
         && model.aux.have_mlt_vc
         && model.dt > 0.0
         && !(model.mstar_dot.abs() > 1.0e-99 && k < model.aux.k_const_mass);
+
+    // `Eq_div_w = compute_tdc_Eq_div_w_face(s, k, ierr)` runs before the
+    // `bad_params` bailout (`star/private/turb_support.f90:236-243,292-295`),
+    // storing `Eq_ad(k)` and `Eq(k)` (`star/private/tdc_hydro.f90:352-353`).
+    let eq_div_w = if using_tdc
+        && (model.controls.v_flag || model.controls.u_flag)
+        && model.controls.tdc_alpha_m > 0.0
+    {
+        let (eq_face, eq_out) =
+            crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face(model, k);
+        store_tdc_eq(model, k, eq_out);
+        eq_face
+    } else {
+        StarAdOrder1::ZERO
+    };
 
     let ptot_f = p_f;
     // `Pr = crad*pow4(T)/3d0` (`star/private/turb_support.f90:253`).
@@ -593,22 +616,6 @@ pub(crate) fn do1_mlt_2(
 
     if !bad_params {
         if using_tdc {
-            // `Eq_div_w = compute_tdc_Eq_div_w_face(s, k, ierr)` when
-            // `(v_flag .or. u_flag) .and. using_TDC .and. TDC_alpha_M > 0`
-            // (`star/private/turb_support.f90:236-243`); the call also
-            // stores `Eq_ad(k)` and `Eq(k)` (`tdc_hydro.f90:352-353`).
-            let eq_div_w = if (model.controls.v_flag || model.controls.u_flag)
-                && model.controls.tdc_alpha_m > 0.0
-            {
-                let (eq_face, eq_out) =
-                    crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face(
-                        model, k,
-                    );
-                store_tdc_eq(model, k, eq_out);
-                eq_face
-            } else {
-                StarAdOrder1::ZERO
-            };
             // `conv_vel_start = mlt_vc_old(k)` when `okay_to_set_mlt_vc`,
             // else `mlt_vc(k)` (`star/private/turb_support.f90:314-318`).
             // A missing or short array has no upstream value.
@@ -639,8 +646,13 @@ pub(crate) fn do1_mlt_2(
                      (`star/private/turb_support.f90:324`), but it is unset",
                 )));
             };
-            let l_max = l_ref.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let scale = l_ref[k].abs().max(1.0e-3 * l_max);
+            // `turb_support.o:104a, 109f`: `maxval` uses `f_max_mesa(x, acc)` and
+            // `max(abs(L(k)), 1e-3*maxval)` has `1e-3*l_max` as `maxsd` `dst`.
+            let l_max = l_ref
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
+            let scale = f_max_mesa(1.0e-3 * l_max, l_ref[k].abs());
             let tdc_params = TdcParams {
                 conv_vel_start: vc_old,
                 mixing_length_alpha,
@@ -1365,7 +1377,8 @@ fn redo_convective_region(
     let dr = top_r - bot_r;
     // `s% alpha_mlt(k)` is read as is (`star/private/turb_info.f90:578`).
     let alpha_k = model.aux.mixing.alpha_mlt[k_top];
-    if dr < alpha_k * top_hp.min(bot_hp) {
+    // `turb_info.o:0x7d`: `minsd 0x8(%r10), %xmm0` (`dst = top_hp`, `src = bot_hp`).
+    if dr < alpha_k * f_min_mesa(top_hp, bot_hp) {
         for kk in k_top..=k_bot {
             if dr < model.aux.mixing.mlt_mixing_length[kk] {
                 let new_alpha = dr / model.scale_height[kk];
@@ -1645,7 +1658,8 @@ pub(crate) fn set_scale_height(model: &mut StarModel) {
         } else {
             (peos_face / cgrav_k).sqrt() / rho_face
         };
-        model.scale_height[k] = hp.min(alt_hp);
+        // `star_utils.o:c9b4`: `minsd %xmm4, %xmm0` (`dst = alt_hp`, `src = hp`).
+        model.scale_height[k] = f_min_mesa(alt_hp, hp);
     }
 }
 

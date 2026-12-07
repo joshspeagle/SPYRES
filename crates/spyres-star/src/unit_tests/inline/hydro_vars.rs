@@ -965,3 +965,51 @@ fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
     let (dv_a, _) = super::face_dv_and_energy(&m_r, kf, 1.0, 0.0, rho_f);
     assert!((dv_a.val - (1.0 / rho_0 - 1.0 / (0.9 * rho_0))).abs() < 1.0e-12);
 }
+
+#[test]
+fn test_m4_b3_vars_tdc_eq_scale_and_scale_height_nan_parity() {
+    // 1. `wrap_peos_m1(model, 0)` returns zero instead of underflowing
+    //    (`star/private/auto_diff_support.f90:550-560`).
+    let mut m = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    super::set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    assert_eq!(crate::hydro::momentum::wrap_peos_m1(&m, 0).val, 0.0);
+
+    // 2. `Get_results` calls `compute_tdc_Eq_div_w_face` and writes `eq_ad`/
+    //    `eq_rsp` before bailing out on `bad_params`
+    //    (`star/private/turb_support.f90:236-243,292-295`).
+    let mut m_eq = m.clone();
+    m_eq.controls.v_flag = true;
+    m_eq.controls.mlt_option = MltOption::Tdc;
+    m_eq.controls.tdc_alpha_m = 0.5;
+    m_eq.dt = 1.0e4;
+    m_eq.aux.have_mlt_vc = true;
+    let nz = m_eq.nz;
+    m_eq.v = vec![1.0e3; nz];
+    m_eq.v_start = vec![1.0e3; nz];
+    m_eq.aux.mlt_vc_old = vec![1.0e4; nz];
+    m_eq.mlt_vc = vec![1.0e4; nz];
+    m_eq.mlt_vc_ad = vec![StarAdOrder1::constant(1.0e4); nz];
+    m_eq.opacity[1] = 0.0; // triggers `bad_params`
+    m_eq.aux.rsp.eq_rsp = vec![123.0; nz];
+    let _ = super::do1_mlt_2(&mut m_eq, 1, None, None).expect("do1_mlt_2");
+    assert_ne!(m_eq.aux.rsp.eq_rsp[1], 123.0);
+
+    // 3. `set_scale_height` (`star_utils.o:c9b4`) preserves finite `hp` when
+    //    `alt_hp` is `NaN` (`minsd %xmm4, %xmm0`, `dst = alt_hp`, `src = hp`).
+    let mut m_hp = m;
+    m_hp.cgrav[0] = -1.0; // enters `cgrav <= 0` arm -> alt_hp = r[0]
+    m_hp.r[0] = f64::NAN;
+    m_hp.peos[0] = 1.0e15;
+    m_hp.rho[0] = 1.0;
+    m_hp.grav[0] = 1.0e4;
+    super::set_scale_height(&mut m_hp);
+    assert_eq!(m_hp.scale_height[0], 1.0e11);
+}
