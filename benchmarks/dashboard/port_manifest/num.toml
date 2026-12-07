@@ -98,15 +98,14 @@ module = "num"
 upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/dop853.rs", "crates/spyres-num/src/rk.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["do_dop853", "dp86co", "hinit"]
-notes = "dop853.rs inlines dp86co and calls rk.rs::hinit_step with scalar atol/rtol; omits solout, stiffness test, vector itol, and dense contd8. contd8 is in dense_output.rs and reproduces upstream's implicitly single-precision conpar (rounded to binary32, read from the reference object)."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dop853.rs"]
+notes = "do_dop853, dp86co and hinit are ported verbatim in mod_dop853.rs (solout, stiffness test, vector itol and dense output included) and contd8 in dense_output.rs, which reproduces upstream's implicitly single-precision conpar. The stand-ins dop853.rs and rk.rs are untouched. No oracle yet."
 
 [files.routine_map]
 "contd8" = "crates/spyres-num/src/dense_output.rs::contd8"
-"do_dop853" = "crates/spyres-num/src/dop853.rs::dop853"
-"dp86co" = "crates/spyres-num/src/dop853.rs::dop853"
-"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
+"do_dop853" = "crates/spyres-num/src/mod_dop853.rs::do_dop853"
+"dp86co" = "crates/spyres-num/src/mod_dop853.rs::dp86co"
+"hinit" = "crates/spyres-num/src/mod_dop853.rs::hinit"
 
 [[files]]
 upstream_path = "num/private/mod_dopri5.f"
@@ -114,16 +113,15 @@ module = "num"
 upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs", "crates/spyres-num/src/rk_tableau.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["contd5", "do_dopri5", "dopcor", "hinit"]
-notes = "dopri5/hinit_step omit solout, stiffness detection, and vector itol; dense_eval evaluates full stored history without icomp selection; cdopri tables are consts. cdopri is in dense_output.rs as a coefficient struct."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dopri5.rs"]
+notes = "do_dopri5, dopcor, hinit and contd5 are ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs; iwork(2) of 2 or 3 and the dense store the storage check misses are explicit errors (#169). The stand-in rk.rs is untouched. No oracle yet."
 
 [files.routine_map]
 "cdopri" = "crates/spyres-num/src/dense_output.rs::cdopri"
-"contd5" = "crates/spyres-num/src/rk_tableau.rs::DopriResult::dense_eval"
-"do_dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
-"dopcor" = "crates/spyres-num/src/rk.rs::dopri5"
-"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
+"contd5" = "crates/spyres-num/src/mod_dopri5.rs::contd5"
+"do_dopri5" = "crates/spyres-num/src/mod_dopri5.rs::do_dopri5"
+"dopcor" = "crates/spyres-num/src/mod_dopri5.rs::dopcor"
+"hinit" = "crates/spyres-num/src/mod_dopri5.rs::hinit"
 
 [[files]]
 upstream_path = "num/private/mod_integrate.f90"
@@ -251,9 +249,9 @@ module = "num"
 upstream_lines = 1862
 upstream_sha256 = "a60e6ce7270ed30523b33fbdc4d627c4665d4d7f4daa6488281c0b5f3917525f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs", "crates/spyres-num/src/rosenbrock_coeffs.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["do_rodas", "do_rodas3", "do_rodas4", "do_rodasp", "do_ros2", "do_ros3p", "do_ros3pl", "do_rose2", "rodas3_coeffs", "rodas4_coeffs", "rodasp_coeffs", "ros2_coeffs", "ros3p_coeffs", "ros3pl_coeffs", "roscor", "rose2_coeffs"]
-notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A. contro3 and contro4 are in dense_output.rs."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/ros_coeffs.rs", "crates/spyres-num/src/rosenbrock.rs"]
+routine_map_partial = ["do_rodas", "do_rodas3", "do_rodas4", "do_rodasp", "do_ros2", "do_ros3p", "do_ros3pl", "do_rose2", "roscor"]
+notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A. contro3 and contro4 are in dense_output.rs. The seven *_coeffs routines are in ros_coeffs.rs, generated from the Fortran assignments in order. No oracle yet."
 
 [files.routine_map]
 "contro3" = "crates/spyres-num/src/dense_output.rs::contro3"
@@ -266,14 +264,14 @@ notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout
 "do_ros3p" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 "do_ros3pl" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 "do_rose2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"rodas3_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"rodas4_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"rodasp_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros3p_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros3pl_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"rodas3_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodas3_coeffs"
+"rodas4_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodas4_coeffs"
+"rodasp_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodasp_coeffs"
+"ros2_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros2_coeffs"
+"ros3p_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros3p_coeffs"
+"ros3pl_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros3pl_coeffs"
 "roscor" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_core"
-"rose2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"rose2_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rose2_coeffs"
 
 [[files]]
 upstream_path = "num/private/mod_simplex.f90"
@@ -524,12 +522,11 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "3351fbcb0a451772ca3977253817f8c75acd6cad8aa42759890f1905d59c3ecd"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/dop853.rs"]
-routine_map_partial = ["dop853"]
-notes = "dop853 ported in dop853.rs without solout, dense output, stiffness detection, or vector itol; dop853_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_dop853.rs"]
+notes = "dop853 forwards to do_dop853 in mod_dop853.rs; dop853_work_sizes is N/A."
 
 [files.routine_map]
-"dop853" = "crates/spyres-num/src/dop853.rs::dop853"
+"dop853" = "crates/spyres-num/src/mod_dop853.rs::dop853"
 
 [[files]]
 upstream_path = "num/public/num_dopri5.dek"
@@ -537,12 +534,11 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "0ab3c564de0080b174cbd3fa4aa290a383fe96b831416f31bed2db7bb49d927e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs"]
-routine_map_partial = ["dopri5"]
-notes = "dopri5 ported in rk.rs without solout, stiffness detection, or vector itol; dopri5_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_dopri5.rs"]
+notes = "dopri5 forwards to do_dopri5 in mod_dopri5.rs; dopri5_work_sizes is N/A."
 
 [files.routine_map]
-"dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
+"dopri5" = "crates/spyres-num/src/mod_dopri5.rs::dopri5"
 
 [[files]]
 upstream_path = "num/public/num_fcn.dek"

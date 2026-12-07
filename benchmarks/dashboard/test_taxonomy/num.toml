@@ -136,10 +136,6 @@ precision = "exact"
 routines = [
   "num/private/mod_brent.f90::eval_global_min",
   "num/private/mod_brent.f90::eval_local_min",
-  "num/private/mod_dop853.f::do_dop853",
-  "num/private/mod_dop853.f::dp86co",
-  "num/private/mod_dopri5.f::do_dopri5",
-  "num/private/mod_dopri5.f::dopcor",
   "num/private/mod_qsort.f90::sortp_dp",
   "num/private/mod_root.f90::do_look_for_brackets",
   "num/private/mod_root.f90::do_safe_root_with_brackets",

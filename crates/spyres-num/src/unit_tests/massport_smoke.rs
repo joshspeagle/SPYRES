@@ -664,3 +664,112 @@ fn cdopri_coefficients_satisfy_the_row_sum_conditions() {
     assert!((c.a3[0] + c.a3[1] - c.c[1]).abs() < 1e-15);
     assert!((c.a4[0] + c.a4[1] + c.a4[2] - c.c[2]).abs() < 1e-15);
 }
+
+#[test]
+fn do_dop853_and_do_dopri5_integrate_exponential_decay_with_dense_output() {
+    use crate::mod_dop853::{do_dop853, Fcn, InterpY, Solout};
+    use crate::mod_dopri5::do_dopri5;
+    for which in 0..2 {
+        let mut fcn =
+            |_n: usize, _x: f64, _h: f64, y: &[f64], f: &mut [f64]| {
+                f[0] = -y[0];
+                0
+            };
+        let mut mid = Vec::new();
+        let mut solout = |_nr: i32,
+                          xold: f64,
+                          x: f64,
+                          _n: usize,
+                          _y: &mut [f64],
+                          rwork: &mut [f64],
+                          iwork: &mut [i32],
+                          interp: InterpY<'_>,
+                          _irtrn: &mut i32| {
+            if x > xold {
+                let xm = f64::midpoint(xold, x);
+                let (v, ierr) = interp(1, xm, rwork, iwork);
+                assert_eq!(ierr, 0);
+                mid.push((xm, v));
+            }
+        };
+        let mut x = 0.0;
+        let mut y = [1.0];
+        let mut h = 0.0;
+        let mut work = vec![0.0; 20 + 11 + 3 + 8 + 10];
+        let mut iwork = vec![0_i32; 21];
+        iwork[4] = 1;
+        let fcn_ref: &mut Fcn<'_> = &mut fcn;
+        let solout_ref: &mut Solout<'_> = &mut solout;
+        let idid = if which == 0 {
+            do_dop853(
+                1,
+                fcn_ref,
+                &mut x,
+                &mut y,
+                1.0,
+                &mut h,
+                0.0,
+                0,
+                &[1e-10],
+                &[1e-10],
+                0,
+                solout_ref,
+                2,
+                &mut work,
+                &mut iwork,
+                0,
+            )
+        } else {
+            do_dopri5(
+                1,
+                fcn_ref,
+                &mut x,
+                &mut y,
+                1.0,
+                &mut h,
+                0.0,
+                0,
+                &[1e-10],
+                &[1e-10],
+                0,
+                solout_ref,
+                2,
+                &mut work,
+                &mut iwork,
+                0,
+            )
+            .unwrap()
+        };
+        assert_eq!(idid, 1);
+        assert!((y[0] - spyres_math::exp(-1.0)).abs() < 1e-8);
+        assert!(mid.len() > 1);
+        for (xm, v) in mid {
+            assert!((v - spyres_math::exp(-xm)).abs() < 1e-6);
+        }
+        assert!(iwork[17] > 0);
+    }
+}
+
+#[test]
+fn ros_coeffs_fill_the_method_tables_and_reject_wrong_stage_counts() {
+    use crate::ros_coeffs::{
+        rodas3_coeffs, rodas4_coeffs, rodasp_coeffs, ros2_coeffs,
+        ros3p_coeffs, ros3pl_coeffs, rose2_coeffs,
+    };
+    for (c, name, ns) in [
+        (ros2_coeffs(2).unwrap(), "ros2", 2),
+        (rose2_coeffs(3).unwrap(), "rose2", 3),
+        (ros3p_coeffs(3).unwrap(), "ros3p", 3),
+        (ros3pl_coeffs(4).unwrap(), "ros3pl", 4),
+        (rodas3_coeffs(4).unwrap(), "rodas3", 4),
+        (rodas4_coeffs(6).unwrap(), "rodas4", 6),
+        (rodasp_coeffs(6).unwrap(), "rodasp", 6),
+    ] {
+        assert_eq!((c.ros_name, c.ns), (name, ns));
+        assert!(c.ros_elo >= 2);
+        assert_eq!(c.ros_m.len(), ns);
+    }
+    assert!(ros2_coeffs(3).is_err());
+    let c = rodas3_coeffs(4).unwrap();
+    assert_eq!(c.rc[3 + 2 * 4], -(8.0 / 3.0));
+}
