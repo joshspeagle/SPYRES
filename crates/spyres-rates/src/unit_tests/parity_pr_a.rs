@@ -830,19 +830,18 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
             .expect("omitted default rate table falls through to REACLIB");
             // Exact bits on whichever path the reaction reaches: REACLIB's
             // own value where it has the reaction, 7FF4... where it has not.
-            match eval_reaclib_handle(&rxn.name, tf.t9, false) {
-                Ok((f, _, _, _)) => {
-                    assert_eq!(unset.to_bits(), f.to_bits(), "{}", rxn.name);
-                }
-                Err(_) => {
-                    absent_from_reaclib += 1;
-                    assert_eq!(
-                        unset.to_bits(),
-                        0x7FF4_0000_0000_0000,
-                        "{}",
-                        rxn.name
-                    );
-                }
+            if let Ok((f, _, _, _)) =
+                eval_reaclib_handle(&rxn.name, tf.t9, false)
+            {
+                assert_eq!(unset.to_bits(), f.to_bits(), "{}", rxn.name);
+            } else {
+                absent_from_reaclib += 1;
+                assert_eq!(
+                    unset.to_bits(),
+                    0x7FF4_0000_0000_0000,
+                    "{}",
+                    rxn.name
+                );
             }
         }
     }
