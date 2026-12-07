@@ -306,6 +306,33 @@ pub struct Csexpc {
     pub ytt43: f64,
 }
 
+/// Locals of `setbcs` that upstream keeps between calls (`save`,
+/// `setbcs.n.d.f:95`; `.bss`, so zero before the first call). The surface and
+/// centre branches leave some of them unset, so a call reads what an earlier
+/// call wrote (`setbcs.n.d.f:163-220`, `:456-502`, `:631-657`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SetbcsSaved {
+    /// Boundary coefficients `c11`, `c13`, `c21`, `c23`, `c31`, `c33`,
+    /// `c41`, `c43`.
+    pub c11: f64,
+    /// See `c11`.
+    pub c13: f64,
+    /// See `c11`.
+    pub c21: f64,
+    /// See `c11`.
+    pub c23: f64,
+    /// See `c11`.
+    pub c31: f64,
+    /// See `c11`.
+    pub c33: f64,
+    /// See `c11`.
+    pub c41: f64,
+    /// See `c11`.
+    pub c43: f64,
+    /// Surface velocity exponent `us`.
+    pub us: f64,
+}
+
 /// NRKM boundary coefficients matching `common/cnrkbc/`
 /// (`adipls/adipack.c/adipls/setbcs.n.d.f:80-81`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -611,6 +638,7 @@ pub fn setbcs(
     csexpc: &mut Csexpc,
     cnrkbc: &mut Cnrkbc,
     kdgbcs: &mut i32,
+    saved: &mut SetbcsSaved,
 ) -> Result<(), AdiplsError> {
     const AC11: f64 = 1.0_f64;
     const AC31: f64 = 0.0_f64;
@@ -702,42 +730,46 @@ pub fn setbcs(
             let c1 = (p2 * (el + 2.0_f64) - ec * a2) * x2;
             let c2 = ell * (p2 - (el + 3.0_f64) * bc * a2 / sig) * x2;
 
-            let c11 = 1.0_f64 + c1 * f2;
-            let c13 = -c1;
-            let c21 = el + 1.0_f64 + c2 * f2;
-            let c23 = -c2;
-            let c31 = -3.0_f64 * alb * (a2 + (el + 1.0_f64) * p2 / ec) * x2;
+            saved.c11 = 1.0_f64 + c1 * f2;
+            saved.c13 = -c1;
+            saved.c21 = el + 1.0_f64 + c2 * f2;
+            saved.c23 = -c2;
+            saved.c31 = -3.0_f64 * alb * (a2 + (el + 1.0_f64) * p2 / ec) * x2;
             let c3 = 3.0_f64
                 * (0.4_f64 * (el - 1.0_f64) * rh2 + a2 + (1.0_f64 - alb) * p2)
                 * x2;
-            let c33 = 1.0_f64 + c3;
-            let c41 = el * c31;
-            let c43 = el - 2.0_f64 + el * c3;
+            saved.c33 = 1.0_f64 + c3;
+            saved.c41 = el * saved.c31;
+            saved.c43 = el - 2.0_f64 + el * c3;
 
             if istnrk == 1 {
                 cnrkbc.isngbt = 1;
                 if ii == 2 {
-                    cnrkbc.cbc[0][0] = c21;
-                    cnrkbc.cbc[0][1] = -c11;
-                    cnrkbc.cavc[0][0] = 1.0_f64 / c11;
-                    cnrkbc.cavc[1][0] = (el + 1.0_f64) / c11;
+                    cnrkbc.cbc[0][0] = saved.c21;
+                    cnrkbc.cbc[0][1] = -saved.c11;
+                    cnrkbc.cavc[0][0] = 1.0_f64 / saved.c11;
+                    cnrkbc.cavc[1][0] = (el + 1.0_f64) / saved.c11;
                 } else {
-                    let delta = c11 * c33 - c31 * c13;
+                    let delta = saved.c11 * saved.c33 - saved.c31 * saved.c13;
                     cnrkbc.cbc[0][1] = -delta;
-                    cnrkbc.cbc[0][0] = c21 * c33 - c23 * c31;
-                    cnrkbc.cbc[0][2] = c23 * c11 - c21 * c13;
+                    cnrkbc.cbc[0][0] =
+                        saved.c21 * saved.c33 - saved.c23 * saved.c31;
+                    cnrkbc.cbc[0][2] =
+                        saved.c23 * saved.c11 - saved.c21 * saved.c13;
                     cnrkbc.cbc[1][3] = -delta;
-                    cnrkbc.cbc[1][0] = c41 * c33 - c43 * c31;
-                    cnrkbc.cbc[1][2] = c43 * c11 - c41 * c13;
+                    cnrkbc.cbc[1][0] =
+                        saved.c41 * saved.c33 - saved.c43 * saved.c31;
+                    cnrkbc.cbc[1][2] =
+                        saved.c43 * saved.c11 - saved.c41 * saved.c13;
 
-                    cnrkbc.cavc[0][0] = c33 / delta;
-                    cnrkbc.cavc[0][2] = -c13 / delta;
-                    cnrkbc.cavc[1][0] = (el + 1.0_f64) * c33 / delta;
-                    cnrkbc.cavc[1][2] = -(el + 1.0_f64) * c13 / delta;
-                    cnrkbc.cavc[2][0] = -c31 / delta;
-                    cnrkbc.cavc[2][2] = c11 / delta;
-                    cnrkbc.cavc[3][0] = -(el - 2.0_f64) * c31 / delta;
-                    cnrkbc.cavc[3][2] = (el - 2.0_f64) * c11 / delta;
+                    cnrkbc.cavc[0][0] = saved.c33 / delta;
+                    cnrkbc.cavc[0][2] = -saved.c13 / delta;
+                    cnrkbc.cavc[1][0] = (el + 1.0_f64) * saved.c33 / delta;
+                    cnrkbc.cavc[1][2] = -(el + 1.0_f64) * saved.c13 / delta;
+                    cnrkbc.cavc[2][0] = -saved.c31 / delta;
+                    cnrkbc.cavc[2][2] = saved.c11 / delta;
+                    cnrkbc.cavc[3][0] = -(el - 2.0_f64) * saved.c31 / delta;
+                    cnrkbc.cavc[3][2] = (el - 2.0_f64) * saved.c11 / delta;
                 }
             } else {
                 let mut a10 = AC11;
@@ -745,11 +777,11 @@ pub fn setbcs(
                 let mut k = 1_usize;
                 while k <= kex {
                     let k0 = k - 1;
-                    y[iy + k0] = c11 * a10 + c13 * a30;
-                    y[iy + k0 + 1] = c21 * a10 + c23 * a30;
+                    y[iy + k0] = saved.c11 * a10 + saved.c13 * a30;
+                    y[iy + k0 + 1] = saved.c21 * a10 + saved.c23 * a30;
                     if ii != 2 {
-                        y[iy + k0 + 2] = c31 * a10 + c33 * a30;
-                        y[iy + k0 + 3] = c41 * a10 + c43 * a30;
+                        y[iy + k0 + 2] = saved.c31 * a10 + saved.c33 * a30;
+                        y[iy + k0 + 3] = saved.c41 * a10 + saved.c43 * a30;
                     }
                     y[k0] = a10;
                     y[k0 + 1] = (el + 1.0_f64) * a10;
@@ -785,35 +817,42 @@ pub fn setbcs(
             *kdgbcs -= 1;
         }
         let nibc0 = nibc - 1;
-        let (c11, c21) = if bcs.ibotbc == 1 {
-            (1.0_f64 - bcs.fcttbc, bcs.fcttbc)
+        // The chain has no `else` (`setbcs.n.d.f:163-220`): for any other
+        // `ibotbc`, `saved.c11` and `saved.c21` keep what an earlier call left (`save`,
+        // `setbcs.n.d.f:95`; `.bss`, so zero before the first call).
+        if bcs.ibotbc == 1 {
+            saved.c21 = bcs.fcttbc;
+            saved.c11 = 1.0_f64 - bcs.fcttbc;
         } else if bcs.ibotbc == 0 {
             let qxs = aa.get(1, nibc0)? / sig;
             let ak1 = 1.0_f64 - aa.get(2, nibc0)? / (qxs * ell);
             let ak2 = 1.0_f64 - qxs * aa.get(4, nibc0)?;
             let akr = ak1 * ak2;
             if akr > 0.0_f64 {
-                (1.0_f64, (ell * akr).sqrt() / ak1)
+                saved.c11 = 1.0_f64;
+                saved.c21 = (ell * akr).sqrt() / ak1;
             } else {
+                saved.c21 = bcs.fcttbc;
+                saved.c11 = 1.0_f64 - bcs.fcttbc;
                 cnrkbc.ibotb1 = 1;
                 *kdgbcs -= 2;
-                (1.0_f64 - bcs.fcttbc, bcs.fcttbc)
             }
         } else if bcs.ibotbc == 2 {
-            let c11 = if radial {
+            saved.c11 = if radial {
                 -sig * aa.get(2, nibc0)? / (x[nibc0] * aa.get(1, nibc0)?)
             } else {
                 1.0_f64 - sig * aa.get(2, nibc0)? / (ell * aa.get(1, nibc0)?)
             };
-            (c11, 2.0_f64 - aa.get(2, nibc0)?)
-        } else {
-            let c11 = if radial {
+            saved.c21 = 2.0_f64 - aa.get(2, nibc0)?;
+        } else if bcs.ibotbc == 3 {
+            saved.c11 = if radial {
                 -sig * aa.get(2, nibc0)? / (x[nibc0] * aa.get(1, nibc0)?)
             } else {
                 1.0_f64 - sig * aa.get(2, nibc0)? / (ell * aa.get(1, nibc0)?)
             };
-            (c11, 3.0_f64 - aa.get(2, nibc0)?)
-        };
+            saved.c21 = 3.0_f64 - aa.get(2, nibc0)?;
+        }
+        let (c11, c21) = (saved.c11, saved.c21);
 
         if istnrk == 1 {
             cnrkbc.cbc[0][0] = c21;
@@ -827,18 +866,6 @@ pub fn setbcs(
     // Surface boundary conditions (`setbcs.n.d.f:404-763`).
     let an = data[6];
     let mut ny1 = 0_usize;
-    let mut us = 0.0_f64;
-
-    let (c11, c13, c21, c23, c31, c33, c41, c43): (
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-    );
 
     if singsf {
         // Singular surface (`setbcs.n.d.f:508-657`).
@@ -872,33 +899,29 @@ pub fn setbcs(
             // Radial singular surface (`setbcs.n.d.f:631-657`).
             csexpc.y11 = (2.0_f64 * gm1 - 4.0_f64 - sig) / gm1;
             csexpc.yt11 = 0.0_f64;
-            c11 = 1.0_f64 + csexpc.y11 * dt;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt;
             csexpc.y13 = 0.0_f64;
             csexpc.yt13 = 0.0_f64;
-            c13 = 0.0_f64;
+            saved.c13 = 0.0_f64;
 
             if an <= f64::from(1.0e-10_f32) {
                 csexpc.y21 = -(3.0_f64
                     + 4.0_f64 / gm1
                     + sig * (1.0_f64 + 1.0_f64 / gm1))
                     / sig;
-                c21 = 1.0_f64 / sig + csexpc.y21 * dt;
+                saved.c21 = 1.0_f64 / sig + csexpc.y21 * dt;
                 csexpc.yt21 = 0.0_f64;
             } else {
                 csexpc.y21 = (4.0_f64 * as_val - sig * (ang + 1.0_f64))
                     / ((an + 1.0_f64) * sig);
                 csexpc.yt21 = u0 / (sig * (an + 1.0_f64));
-                c21 = 1.0_f64 / sig
+                saved.c21 = 1.0_f64 / sig
                     + csexpc.y21 * dt
                     + csexpc.yt21 * libm_pow(dt, an + 1.0_f64);
             }
             csexpc.y23 = 0.0_f64;
             csexpc.yt23 = 0.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 0.0_f64;
-            c41 = 0.0_f64;
-            c43 = 0.0_f64;
+            saved.c23 = 0.0_f64;
         } else if an > f64::from(1.0e-10_f32) {
             let dt_an = libm_pow(dt, an);
             let dt_an1 = libm_pow(dt, an + 1.0_f64);
@@ -910,12 +933,12 @@ pub fn setbcs(
                     / (an + 1.0_f64);
             csexpc.yt11 =
                 (1.0_f64 - alb) * u0 / (gm1 * (2.0_f64 * an + 1.0_f64));
-            c11 = 1.0_f64 + csexpc.y11 * dt + csexpc.yt11 * dt_an1;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt + csexpc.yt11 * dt_an1;
 
             csexpc.y13 = ((1.0_f64 + as_val) * els + (el + 1.0_f64) * ang)
                 / (an + 1.0_f64);
             csexpc.yt13 = 0.0_f64;
-            c13 = csexpc.y13 * dt;
+            saved.c13 = csexpc.y13 * dt;
 
             csexpc.y21 = -els
                 + (els * as_val * (6.0_f64 - els)
@@ -923,22 +946,22 @@ pub fn setbcs(
                     / (an + 1.0_f64);
             csexpc.yt21 = (1.0_f64 - alb) * els * u0 * as_val
                 / ((an + 1.0_f64) * (2.0_f64 * an + 1.0_f64));
-            c21 = els + csexpc.y21 * dt + csexpc.yt21 * dt_an1;
+            saved.c21 = els + csexpc.y21 * dt + csexpc.yt21 * dt_an1;
 
             csexpc.y23 = els
                 * (1.0_f64
                     + (as_val * (els - 3.0_f64 - el)
                         - 2.0_f64 * (1.0_f64 + ang))
                         / (an + 1.0_f64));
-            c23 = -els + csexpc.y23 * dt;
+            saved.c23 = -els + csexpc.y23 * dt;
 
             csexpc.y31 = 0.0_f64;
             csexpc.yt31 = -alb * u0 / (an + 1.0_f64);
-            c31 = csexpc.yt31 * dt_an1;
+            saved.c31 = csexpc.yt31 * dt_an1;
 
             csexpc.y33 = el - 1.0_f64;
             csexpc.yt33 = u0 / (an + 1.0_f64);
-            c33 = 1.0_f64 + csexpc.y33 * dt + csexpc.yt33 * dt_an1;
+            saved.c33 = 1.0_f64 + csexpc.y33 * dt + csexpc.yt33 * dt_an1;
 
             csexpc.y41 = 0.0_f64;
             csexpc.yt41 = u0 * alb;
@@ -956,7 +979,7 @@ pub fn setbcs(
                         - 2.0_f64 * (an + 1.0_f64) / gm1)
                     / gm1
                     + (an + 4.0_f64) / ((an + 1.0_f64) * (an + 2.0_f64)));
-            c41 = if anres == 0.0_f64 {
+            saved.c41 = if anres == 0.0_f64 {
                 csexpc.yt41 * dt_an
                     + csexpc.yt241 * dt_an1
                     + csexpc.ytt41 * dt_2an1
@@ -974,7 +997,7 @@ pub fn setbcs(
                 / (1.0_f64 + an);
             csexpc.ytt43 =
                 -u0 * u0 * (an + 4.0_f64) / ((an + 1.0_f64) * (an + 2.0_f64));
-            c43 = if anres == 0.0_f64 {
+            saved.c43 = if anres == 0.0_f64 {
                 -el + csexpc.y43 * dt
                     + csexpc.yt43 * dt_an
                     + csexpc.yt243 * dt_an1
@@ -984,7 +1007,7 @@ pub fn setbcs(
                     + csexpc.yt243 * dt_an1
                     + csexpc.ytt43 * dt_2an1
             };
-            us = 0.0_f64;
+            saved.us = 0.0_f64;
         } else {
             csexpc.y11 =
                 els * (ang - 1.0_f64) - ang * (4.0_f64 + sig) + 2.0_f64;
@@ -1000,15 +1023,15 @@ pub fn setbcs(
             csexpc.y43 = -(6.0_f64 + el * (el + 5.0_f64))
                 + 3.0_f64 * ang * (-csexpc.y13 + csexpc.y23 / els + csexpc.y33);
 
-            c11 = 1.0_f64 + csexpc.y11 * dt;
-            c13 = csexpc.y13 * dt;
-            c21 = els + csexpc.y21 * dt;
-            c23 = -els + csexpc.y23 * dt;
-            c31 = csexpc.y31 * dt;
-            c33 = 1.0_f64 + csexpc.y33 * dt;
-            c41 = 3.0_f64 + csexpc.y41 * dt;
-            c43 = -(3.0_f64 + el) + csexpc.y43 * dt;
-            us = 3.0_f64;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt;
+            saved.c13 = csexpc.y13 * dt;
+            saved.c21 = els + csexpc.y21 * dt;
+            saved.c23 = -els + csexpc.y23 * dt;
+            saved.c31 = csexpc.y31 * dt;
+            saved.c33 = 1.0_f64 + csexpc.y33 * dt;
+            saved.c41 = 3.0_f64 + csexpc.y41 * dt;
+            saved.c43 = -(3.0_f64 + el) + csexpc.y43 * dt;
+            saved.us = 3.0_f64;
         }
     } else {
         *nd = nn;
@@ -1043,42 +1066,38 @@ pub fn setbcs(
         }
 
         if *istsb1 == 9 {
-            c11 = 0.0_f64;
-            c13 = 0.0_f64;
-            c21 = 1.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 1.0_f64;
-            c41 = 0.0_f64;
-            c43 = -el - aa.get(5, nn0)?;
+            saved.c11 = 0.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c21 = 1.0_f64;
+            saved.c23 = 0.0_f64;
+            saved.c31 = 0.0_f64;
+            saved.c33 = 1.0_f64;
+            saved.c41 = 0.0_f64;
+            saved.c43 = -el - aa.get(5, nn0)?;
         } else if radial {
-            c11 = 1.0_f64;
-            c13 = 0.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 0.0_f64;
-            c41 = 0.0_f64;
-            c43 = 0.0_f64;
-            c21 = if *istsb1 == 1 {
+            saved.c11 = 1.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c23 = 0.0_f64;
+            saved.c21 = if *istsb1 == 1 {
                 x[nn0] * c21_iso / sigx_iso
             } else {
                 fctsb1 * aa.get(1, nn0)? * x[nn0] / sig
             };
         } else {
-            c11 = 1.0_f64;
-            c13 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 1.0_f64;
-            c41 = aa.get(5, nn0)?;
-            c43 = -el - c41;
+            saved.c11 = 1.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c31 = 0.0_f64;
+            saved.c33 = 1.0_f64;
+            saved.c41 = aa.get(5, nn0)?;
+            saved.c43 = -el - saved.c41;
             if *istsb1 == 1 {
-                c21 = elsx_iso * c21_iso;
-                c23 = -elsx_iso
+                saved.c21 = elsx_iso * c21_iso;
+                saved.c23 = -elsx_iso
                     * (1.0_f64 - (el + 1.0_f64 - elsx_iso) / (vg_iso + a_iso));
             } else {
                 let etat = els * aa.get(1, nn0)?;
-                c21 = fctsb1 * etat;
-                c23 = -aa.get(10, nn0)? * etat;
+                saved.c21 = fctsb1 * etat;
+                saved.c23 = -aa.get(10, nn0)? * etat;
             }
         }
     }
@@ -1088,36 +1107,38 @@ pub fn setbcs(
             cnrkbc.isngsf = 1;
         }
         if ii == 2 {
-            cnrkbc.cbc[2][0] = c21;
-            cnrkbc.cbc[2][1] = -c11;
+            cnrkbc.cbc[2][0] = saved.c21;
+            cnrkbc.cbc[2][1] = -saved.c11;
             if cnrkbc.isngsf == 0 {
                 return Ok(());
             }
-            cnrkbc.cavs[0][0] = 1.0_f64 / c11;
+            cnrkbc.cavs[0][0] = 1.0_f64 / saved.c11;
             cnrkbc.cavs[1][0] = if radial {
-                1.0_f64 / (sig * c11)
+                1.0_f64 / (sig * saved.c11)
             } else {
-                els / c11
+                els / saved.c11
             };
         } else {
-            let delta = c11 * c33 - c31 * c13;
+            let delta = saved.c11 * saved.c33 - saved.c31 * saved.c13;
             cnrkbc.cbc[2][1] = -delta;
-            cnrkbc.cbc[2][0] = c21 * c33 - c23 * c31;
-            cnrkbc.cbc[2][2] = c23 * c11 - c21 * c13;
+            cnrkbc.cbc[2][0] = saved.c21 * saved.c33 - saved.c23 * saved.c31;
+            cnrkbc.cbc[2][2] = saved.c23 * saved.c11 - saved.c21 * saved.c13;
             cnrkbc.cbc[3][3] = -delta;
-            cnrkbc.cbc[3][0] = c41 * c33 - c43 * c31;
-            cnrkbc.cbc[3][2] = c43 * c11 - c41 * c13;
+            cnrkbc.cbc[3][0] = saved.c41 * saved.c33 - saved.c43 * saved.c31;
+            cnrkbc.cbc[3][2] = saved.c43 * saved.c11 - saved.c41 * saved.c13;
             if cnrkbc.isngsf == 0 {
                 return Ok(());
             }
-            cnrkbc.cavs[0][0] = c33 / delta;
-            cnrkbc.cavs[0][2] = -c13 / delta;
-            cnrkbc.cavs[1][0] = els * (c31 + c33) / delta;
-            cnrkbc.cavs[1][2] = -els * (c11 + c13) / delta;
-            cnrkbc.cavs[2][0] = -c31 / delta;
-            cnrkbc.cavs[2][2] = c11 / delta;
-            cnrkbc.cavs[3][0] = (us * c33 + (el + us) * c31) / delta;
-            cnrkbc.cavs[3][2] = -(us * c13 + (el + us) * c11) / delta;
+            cnrkbc.cavs[0][0] = saved.c33 / delta;
+            cnrkbc.cavs[0][2] = -saved.c13 / delta;
+            cnrkbc.cavs[1][0] = els * (saved.c31 + saved.c33) / delta;
+            cnrkbc.cavs[1][2] = -els * (saved.c11 + saved.c13) / delta;
+            cnrkbc.cavs[2][0] = -saved.c31 / delta;
+            cnrkbc.cavs[2][2] = saved.c11 / delta;
+            cnrkbc.cavs[3][0] =
+                (saved.us * saved.c33 + (el + saved.us) * saved.c31) / delta;
+            cnrkbc.cavs[3][2] =
+                -(saved.us * saved.c13 + (el + saved.us) * saved.c11) / delta;
         }
         return Ok(());
     }
@@ -1130,11 +1151,11 @@ pub fn setbcs(
     let mut k = 1_usize;
     while k <= kex {
         let k0 = k - 1;
-        y[ny0 * iy + k0] = a10 * c11 + a30 * c13;
-        y[ny0 * iy + k0 + 1] = a10 * c21 + a30 * c23;
+        y[ny0 * iy + k0] = a10 * saved.c11 + a30 * saved.c13;
+        y[ny0 * iy + k0 + 1] = a10 * saved.c21 + a30 * saved.c23;
         if ii != 2 {
-            y[ny0 * iy + k0 + 2] = a10 * c31 + a30 * c33;
-            y[ny0 * iy + k0 + 3] = a10 * c41 + a30 * c43;
+            y[ny0 * iy + k0 + 2] = a10 * saved.c31 + a30 * saved.c33;
+            y[ny0 * iy + k0 + 3] = a10 * saved.c41 + a30 * saved.c43;
         }
         if an >= 0.0_f64 {
             y[ny1_0 * iy + k0] = a10;
@@ -1142,7 +1163,7 @@ pub fn setbcs(
                 if radial { a10 / sig } else { els * (a10 - a30) };
             if ii != 2 {
                 y[ny1_0 * iy + k0 + 2] = a30;
-                y[ny1_0 * iy + k0 + 3] = us * a10 - (el + us) * a30;
+                y[ny1_0 * iy + k0 + 3] = saved.us * a10 - (el + saved.us) * a30;
             }
         }
         a30 = AS32;

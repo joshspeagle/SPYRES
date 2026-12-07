@@ -22,7 +22,7 @@ use crate::parser::AdiplsInput;
 use crate::postproc::{DefaultSigoutHandler, SetssmOutput};
 use crate::rhs::{
     res_adimod, setups_adi, sp_radial_eps, AdiplsSetupState, BcsDat, Cincnt,
-    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
+    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, SetbcsSaved, XlmultCache,
 };
 use crate::solve::{signew, sigscn, sigsol};
 use crate::tap::{
@@ -532,6 +532,7 @@ impl AdiplsSolver {
         let mut csexpc = Csexpc::default();
         let mut cnrkbc = Cnrkbc::default();
         let mut kdgbcs = 0_i32;
+        let mut setbcs_saved = SetbcsSaved::default();
         let mut xlmult_cache = XlmultCache::default();
         let mut order_state = crate::solve::OrderState::default();
         let mut sigsol_state = crate::solve::SigsolState::default();
@@ -761,6 +762,7 @@ impl AdiplsSolver {
                             cnrkbc: &mut cnrkbc,
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
+                            setbcs_saved: &mut setbcs_saved,
                             cgrav,
                             order_state: &mut order_state,
                             sigsol_state: &mut sigsol_state,

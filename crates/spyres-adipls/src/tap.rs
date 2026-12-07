@@ -6,7 +6,8 @@ use crate::adipls_rotation::Delta2State;
 use crate::model::AmdlAa;
 use crate::output::Csummm;
 use crate::rhs::{
-    BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
+    BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, SetbcsSaved,
+    XlmultCache,
 };
 use crate::AdiplsError;
 
@@ -353,6 +354,8 @@ pub struct SolverContext<'a> {
     pub cprcns: &'a Cprcns,
     /// Diagnostic boundary flag (`common/cdgsbr/`).
     pub kdgbcs: &'a mut i32,
+    /// `save`d locals of `setbcs` (`setbcs.n.d.f:95`).
+    pub setbcs_saved: &'a mut SetbcsSaved,
     /// Gravitational constant `cgrav` (`common/ccgrav/`).
     pub cgrav: f64,
     /// Saved state of `nrkint` (`common/cnrkrh/`, `save`).

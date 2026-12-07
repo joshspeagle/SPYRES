@@ -550,7 +550,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"]
 evidence_tests = ["crates/spyres-adipls/tests/adipls/kiner_oracle.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). `nn = 0`, `vinta` early exit and `lir` `inter < 0` return explicit errors per #169 (#1483, #1191), outside the oracle rows against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_kiner.hex`): CASE rows (20)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). `nn = 0`, `vinta` early exit and `lir` `inter < 0` return explicit errors per #169 (#1483, #1191); no oracle row reaches those paths. Every other branch is covered by the oracle rows against MESA 26.4.1 `libadipls.a`. Oracle row keys (`mesa_26_4_1_adipls_kiner.hex`): CASE rows (20)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 
@@ -757,7 +757,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"]
 evidence_tests = ["crates/spyres-adipls/tests/adipls/solver_oracle.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): IN, AA, Y, S, CBC, CAVC, CAVS, CSX (67 cases). Lines no row reaches: the `ig` stop (:116-118) and the oscillatory-region diagnostic (:191)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): IN, AA, Y, S, CBC, CAVC, CAVS, CSX (76 cases, run in one process so the `save`d locals carry from case to case: `ibotbc` outside 0..3 on a truncated model reads the `c11` and `c21` of the previous call, :163-232, and radial surface calls with `ii = 4` read earlier `c31`, `c33`, `c41`, `c43` and `us`, :472-502, :631-657). Lines no row reaches: the `ig` stop (:116-118) and the oscillatory-region diagnostic (:191)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
 
