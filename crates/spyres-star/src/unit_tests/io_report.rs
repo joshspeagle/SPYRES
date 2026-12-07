@@ -716,3 +716,32 @@ fn test_eval_csound_at_and_rsp_csound_face_match_upstream_expressions() {
         Err(StarError::InvalidInput(_))
     ));
 }
+
+#[test]
+fn test_set_mass_conv_core_does_not_clamp_negative_gap_dq_limit_and_eps_burn_smoke(
+) {
+    let mut model = make_conv_core_test_model();
+    model.aux.mixing.cz_bot_mass = vec![0.2 * M_SUN];
+    model.aux.mixing.cz_top_mass = vec![0.4 * M_SUN];
+    model.controls.conv_core_gap_dq_limit = 0.0;
+    let sum_zero = eval_conv_and_mx_summary(&model);
+    assert!((sum_zero.mass_conv_core - 0.4).abs() < 1.0e-12);
+    assert_eq!(
+        sum_zero.mass_semiconv_core.to_bits(),
+        set_mass_semiconv_core(sum_zero.mass_conv_core).to_bits()
+    );
+
+    // Upstream `report.f90:461` (`dm_limit = conv_core_gap_dq_limit * xmstar`)
+    // does not clamp negative limits to 0 (#789).
+    model.controls.conv_core_gap_dq_limit = -0.05;
+    let sum_neg = eval_conv_and_mx_summary(&model);
+    assert_eq!(sum_neg.mass_conv_core.to_bits(), 0.0_f64.to_bits());
+
+    // `set_power_info::center_value_eps_burn` matches `center_value_by`.
+    model.aux.eps_nuc_categories = vec![[0.0; spyres_chem::NUM_CATEGORIES]; 3];
+    model.aux.eps_nuc_categories[2][0] = 123.0;
+    model.aux.eps_nuc_categories[1][0] = 50.0;
+    let ce0 = center_value_eps_burn(&model, 0).expect("center_value_eps_burn");
+    assert!((ce0 - 123.0).abs() < 1.0e-12);
+    assert_eq!(get_mixing_regions(&model).len(), 1);
+}

@@ -397,15 +397,7 @@ pub fn get_mach1_location_info(
 /// Resets all core-boundary fields to zero (`clear_core_info`,
 /// `star/private/report.f90:1193-1209`).
 pub fn clear_core_info(info: &mut CoreBoundaryInfo) {
-    info.kbdy_1based = 0;
-    info.mass_msun = 0.0;
-    info.radius_rsun = 0.0;
-    info.lg_t = 0.0;
-    info.lg_rho = 0.0;
-    info.lum_lsun = 0.0;
-    info.vel_cms = 0.0;
-    info.omega = 0.0;
-    info.omega_div_omega_crit = 0.0;
+    *info = CoreBoundaryInfo::default();
 }
 
 #[cfg(test)]

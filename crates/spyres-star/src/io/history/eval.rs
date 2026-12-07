@@ -442,36 +442,9 @@ fn eval_scalar_column(
         } else {
             0.0
         }),
-        "gamma1_min" => {
-            // `set_min_gamma1` in `star/private/report.f90:35-51`.
-            let o = &model.controls.output;
-            let mut min_g1 = 1.0e99_f64;
-            for k in (0..nz).rev() {
-                if model.q[k] > o.gamma1_limit_max_q {
-                    break;
-                }
-                let vesc = if model.r[k] > 0.0 {
-                    (2.0 * model.cgrav[k] * model.m[k] / model.r[k])
-                        .max(0.0)
-                        .sqrt()
-                } else {
-                    0.0
-                };
-                if model.controls.u_flag {
-                    if model.u[k] > vesc * o.gamma1_limit_max_v_div_vesc {
-                        break;
-                    }
-                } else if model.controls.v_flag
-                    && model.v[k] > vesc * o.gamma1_limit_max_v_div_vesc
-                {
-                    break;
-                }
-                if model.gamma1[k] < min_g1 {
-                    min_g1 = model.gamma1[k];
-                }
-            }
-            MesaCellValue::Float(min_g1)
-        }
+        "gamma1_min" => MesaCellValue::Float(
+            crate::evolve::core_masses::eval_min_gamma1(model),
+        ),
         "logQ_max" => MesaCellValue::Float(if nz > 0 {
             (0..nz)
                 .map(|k| {

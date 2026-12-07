@@ -323,9 +323,9 @@ pub fn check_adjust_net(
             "check_adjust_net: failed to change net to {net_name} (star/private/adjust_net.f90:226-231)"
         )));
     }
-    // `s% using_revised_net_name`, `s% revised_net_name` (`:233-234`) feed
-    // only photo restarts, which reject this control
-    // (`photo_io::read_photo_bytes`).
+    // `star/private/adjust_net.f90:233-234`.
+    model.aux.step_hist.using_revised_net_name = true;
+    model.aux.step_hist.revised_net_name = model.job.net_name.clone();
     model.aux.need_to_setvars = true;
     Ok(())
 }

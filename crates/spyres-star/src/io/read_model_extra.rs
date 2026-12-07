@@ -76,11 +76,16 @@ pub struct SavedModelProperties {
     pub num_retries: i64,
 }
 
-fn match_keyword(key: &str, txt: &str, value: &mut f64) -> bool {
+/// Matches leading-space-trimmed numeric property `key` in `.mod` header line `txt`
+/// (`match_keyword`, `star/private/read_model.f90:848-866`).
+pub(crate) fn match_keyword(key: &str, txt: &str, value: &mut f64) -> bool {
     let trimmed = txt.trim_start_matches(' ');
     let Some(rest) = trimmed.strip_prefix(key) else {
         return false;
     };
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
     let Some(token) = rest.split_whitespace().next() else {
         return false;
     };
@@ -92,11 +97,21 @@ fn match_keyword(key: &str, txt: &str, value: &mut f64) -> bool {
     }
 }
 
-fn match_keyword_for_string(key: &str, txt: &str, value: &mut String) -> bool {
+/// Matches leading-space-trimmed single-quoted string property `key` in `.mod`
+/// header line `txt` (`match_keyword_for_string`,
+/// `star/private/read_model.f90:869-915`).
+pub(crate) fn match_keyword_for_string(
+    key: &str,
+    txt: &str,
+    value: &mut String,
+) -> bool {
     let trimmed = txt.trim_start_matches(' ');
     let Some(rest) = trimmed.strip_prefix(key) else {
         return false;
     };
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return false;
+    }
     let after_spaces = rest.trim_start_matches(' ');
     let Some(quoted) = after_spaces.strip_prefix('\'') else {
         return false;
@@ -107,13 +122,84 @@ fn match_keyword_for_string(key: &str, txt: &str, value: &mut String) -> bool {
     true
 }
 
+/// Applies one `.mod` header property line to `props`
+/// (`read_properties`, `star/private/read_model.f90:816-844`).
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn parse_property_line(
+    rec: &str,
+    props: &mut SavedModelProperties,
+) -> bool {
+    let mut tmp = 0.0_f64;
+    if match_keyword_for_string("net_name", rec, &mut props.net_name) {
+        return true;
+    }
+    if match_keyword("species", rec, &mut tmp) {
+        props.species = tmp as i64;
+        return true;
+    }
+    if match_keyword("n_shells", rec, &mut tmp) {
+        props.n_shells = tmp as i64;
+        return true;
+    }
+    if match_keyword("model_number", rec, &mut tmp) {
+        props.model_number = tmp as i64;
+        return true;
+    }
+    if match_keyword("M/Msun", rec, &mut props.m_div_msun)
+        || match_keyword("star_age", rec, &mut props.star_age)
+        || match_keyword("initial_z", rec, &mut props.initial_z)
+        || match_keyword("initial_y", rec, &mut props.initial_y)
+        || match_keyword(
+            "mixing_length_alpha",
+            rec,
+            &mut props.mixing_length_alpha,
+        )
+        || match_keyword("tau_factor", rec, &mut props.tau_factor)
+        || match_keyword("Teff", rec, &mut props.teff)
+        || match_keyword("power_nuc_burn", rec, &mut props.power_nuc_burn)
+        || match_keyword("power_h_burn", rec, &mut props.power_h_burn)
+        || match_keyword("power_he_burn", rec, &mut props.power_he_burn)
+        || match_keyword("power_z_burn", rec, &mut props.power_z_burn)
+        || match_keyword("power_photo", rec, &mut props.power_photo)
+        || match_keyword("Tsurf_factor", rec, &mut props.tsurf_factor)
+        || match_keyword("opacity_factor", rec, &mut props.opacity_factor)
+        || match_keyword(
+            "crystal_core_boundary_mass",
+            rec,
+            &mut props.crystal_core_boundary_mass,
+        )
+        || match_keyword("xmstar", rec, &mut props.xmstar)
+        || match_keyword("R_center", rec, &mut props.r_center)
+        || match_keyword("L_center", rec, &mut props.l_center)
+        || match_keyword("v_center", rec, &mut props.v_center)
+        || match_keyword(
+            "cumulative_energy_error",
+            rec,
+            &mut props.cumulative_energy_error,
+        )
+    {
+        return true;
+    }
+    if match_keyword("year_month_day_when_created", rec, &mut tmp) {
+        props.year_month_day_when_created = tmp as i64;
+        return true;
+    }
+    if match_keyword("tau_photosphere", rec, &mut tmp) {
+        return true;
+    }
+    if match_keyword("num_retries", rec, &mut tmp) {
+        props.num_retries = tmp as i64;
+        return true;
+    }
+    false
+}
+
 #[allow(clippy::cast_possible_truncation)]
 fn read_properties_from_reader<R: BufRead>(
     mut reader: R,
     props: &mut SavedModelProperties,
 ) -> Result<(), StarError> {
     let mut line = String::new();
-    let mut tmp = 0.0_f64;
     loop {
         line.clear();
         let n = reader.read_line(&mut line).map_err(|e| {
@@ -132,66 +218,7 @@ fn read_properties_from_reader<R: BufRead>(
         if rec.trim_end_matches(' ').is_empty() {
             return Ok(());
         }
-        if match_keyword_for_string("net_name", rec, &mut props.net_name) {
-            continue;
-        }
-        if match_keyword("species", rec, &mut tmp) {
-            props.species = tmp as i64;
-            continue;
-        }
-        if match_keyword("n_shells", rec, &mut tmp) {
-            props.n_shells = tmp as i64;
-            continue;
-        }
-        if match_keyword("model_number", rec, &mut tmp) {
-            props.model_number = tmp as i64;
-            continue;
-        }
-        if match_keyword("M/Msun", rec, &mut props.m_div_msun)
-            || match_keyword("star_age", rec, &mut props.star_age)
-            || match_keyword("initial_z", rec, &mut props.initial_z)
-            || match_keyword("initial_y", rec, &mut props.initial_y)
-            || match_keyword(
-                "mixing_length_alpha",
-                rec,
-                &mut props.mixing_length_alpha,
-            )
-            || match_keyword("tau_factor", rec, &mut props.tau_factor)
-            || match_keyword("Teff", rec, &mut props.teff)
-            || match_keyword("power_nuc_burn", rec, &mut props.power_nuc_burn)
-            || match_keyword("power_h_burn", rec, &mut props.power_h_burn)
-            || match_keyword("power_he_burn", rec, &mut props.power_he_burn)
-            || match_keyword("power_z_burn", rec, &mut props.power_z_burn)
-            || match_keyword("power_photo", rec, &mut props.power_photo)
-            || match_keyword("Tsurf_factor", rec, &mut props.tsurf_factor)
-            || match_keyword("opacity_factor", rec, &mut props.opacity_factor)
-            || match_keyword(
-                "crystal_core_boundary_mass",
-                rec,
-                &mut props.crystal_core_boundary_mass,
-            )
-            || match_keyword("xmstar", rec, &mut props.xmstar)
-            || match_keyword("R_center", rec, &mut props.r_center)
-            || match_keyword("L_center", rec, &mut props.l_center)
-            || match_keyword("v_center", rec, &mut props.v_center)
-            || match_keyword(
-                "cumulative_energy_error",
-                rec,
-                &mut props.cumulative_energy_error,
-            )
-        {
-            continue;
-        }
-        if match_keyword("year_month_day_when_created", rec, &mut tmp) {
-            props.year_month_day_when_created = tmp as i64;
-            continue;
-        }
-        if match_keyword("tau_photosphere", rec, &mut tmp) {
-            continue;
-        }
-        if match_keyword("num_retries", rec, &mut tmp) {
-            props.num_retries = tmp as i64;
-        }
+        let _ = parse_property_line(rec, props);
     }
 }
 

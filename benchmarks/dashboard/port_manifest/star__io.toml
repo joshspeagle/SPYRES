@@ -133,24 +133,22 @@ upstream_path = "star/private/photo_in.f90"
 module = "star"
 upstream_lines = 320
 upstream_sha256 = "b51c3098035d230ce93af5babce140346f49e8da65e9fa0f9fea061ba2196e46"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/io/photo_io.rs"]
-routine_map_partial = ["read_star_photo"]
-notes = "seeded from coverage-map.md (partial): quick. Own binary format; cannot read upstream photos; equivalent role"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/micro/adjust_net.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
+notes = "ported `read_star_photo` (`read_photo_bytes`, `load_photo_bytes`) in `photo_io.rs`, preserving rotation/structural flags, forced tau/opacity factors, `revised_net_name`, `astero_revised_max_yr_dt`, `dt_next <= 0` fallback, and `need_to_setvars`"
 [files.routine_map]
-"read_star_photo" = "crates/spyres-star/src/io/photo_io.rs::read_photo_bytes+load_photo_bytes"
+"read_star_photo" = "crates/spyres-star/src/io/photo_io.rs::read_star_photo+read_photo_bytes+load_photo_bytes"
 
 [[files]]
 upstream_path = "star/private/photo_out.f90"
 module = "star"
 upstream_lines = 179
 upstream_sha256 = "61a9ce57ba8eac0d90458bf4479fe7cc1b86f37e99cd0f6cdb883e157f664ca3"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/io/photo_io.rs"]
-routine_map_partial = ["output_star_photo"]
-notes = "seeded from coverage-map.md (partial): quick. Own format"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
+notes = "ported `output_star_photo` (`try_write_photo_bytes`, `write_photo_bytes`) in `photo_io.rs` with binary checkpoint serialization and `need_to_setvars = true`"
 [files.routine_map]
-"output_star_photo" = "crates/spyres-star/src/io/photo_io.rs::try_write_photo_bytes+write_photo_bytes"
+"output_star_photo" = "crates/spyres-star/src/io/photo_io.rs::output_star_photo+try_write_photo_bytes+write_photo_bytes"
 
 [[files]]
 upstream_path = "star/private/profile.f90"
@@ -211,57 +209,55 @@ upstream_path = "star/private/read_model.f90"
 module = "star"
 upstream_lines = 986
 upstream_sha256 = "e36873acc786d6be0fb0b451b0e006341f7019e828d347f4d6bba6332a3971d5"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/io/model_io.rs", "crates/spyres-star/src/io/read_model_extra.rs"]
-routine_map_partial = ["do_read_saved_model", "do_read_saved_model::read_prev", "do_read_saved_model::read_prev_properties", "finish_load_model", "get_chem_col_names", "match_keyword", "match_keyword_for_string", "read1_model", "read_properties"]
-notes = "seeded from coverage-map.md (partial): quick. Reads header and columns; `read_properties` variants, `mlt_vc`/`RSP` extras partially; error handling replaced by defaults (lead L6); `do_read_saved_model_{number,properties,age}`, `do_read_net_name` ported unwired in `read_model_extra.rs`"
+notes = "ported `read_properties`, `match_keyword`, `match_keyword_for_string`, `get_chem_col_names`, `read1_model`, `read_prev`, `read_prev_properties`, `do_read_saved_model`, and `finish_load_model` alongside `read_model_extra.rs` scalar header readers"
 [files.routine_map]
 "do_read_net_name" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_net_name"
 "do_read_saved_model_age" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_saved_model_age"
 "do_read_saved_model_number" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_saved_model_number"
 "do_read_saved_model_properties" = "crates/spyres-star/src/io/read_model_extra.rs::do_read_saved_model_properties"
-"do_read_saved_model" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir+read_mod_str"
+"do_read_saved_model" = "crates/spyres-star/src/io/model_io.rs::do_read_saved_model+read_mod_str_with_dir+read_mod_str"
 "finish_load_model" = "crates/spyres-star/src/init/load_model.rs::finish_load_model"
-"get_chem_col_names" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"match_keyword" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"match_keyword_for_string" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"read1_model" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"read_properties" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"do_read_saved_model::read_prev" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
-"do_read_saved_model::read_prev_properties" = "crates/spyres-star/src/io/model_io.rs::read_mod_str_with_dir"
+"get_chem_col_names" = "crates/spyres-star/src/io/model_io.rs::get_chem_col_names"
+"match_keyword" = "crates/spyres-star/src/io/read_model_extra.rs::match_keyword"
+"match_keyword_for_string" = "crates/spyres-star/src/io/read_model_extra.rs::match_keyword_for_string"
+"read1_model" = "crates/spyres-star/src/io/model_io.rs::read1_model"
+"read_properties" = "crates/spyres-star/src/io/model_io.rs::read_properties"
+"do_read_saved_model::read_prev" = "crates/spyres-star/src/io/model_io.rs::read_prev"
+"do_read_saved_model::read_prev_properties" = "crates/spyres-star/src/io/model_io.rs::read_prev_properties"
 
 [[files]]
 upstream_path = "star/private/report.f90"
 module = "star"
 upstream_lines = 1419
 upstream_sha256 = "9a49293bcf589937f71f1f3fa53ad15562f460667eb8415fe3bd630f0c98d642"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/history/eval.rs", "crates/spyres-star/src/io/history/parser.rs", "crates/spyres-star/src/io/history/specs.rs", "crates/spyres-star/src/io/history/writer.rs", "crates/spyres-star/src/io/history_cols_legacy.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/io/report_extra.rs", "crates/spyres-star/src/state/core_boundaries.rs"]
-routine_map_partial = ["do_report", "do_report::center_omega_div_omega_crit", "do_report::find_conv_mx_regions", "do_report::find_mx_regions", "do_report::set_mass_conv_core", "do_report::set_mass_semiconv_core", "find_epsnuc_zone", "get_burn_zone_info", "get_core_info", "get_info_at_q", "get_info_at_q::interp2", "get_info_at_q::interp3", "get_mixing_regions", "set_core_info", "set_min_gamma1", "set_power_info", "set_power_info::center_value_eps_burn"]
-notes = "seeded from coverage-map.md (partial): quick. Core masses and power categories; `volume_at_q`, `get_mass_info`, `get_info_at_surface`, `get_mach1_location_info`, `clear_core_info` ported unwired in `report_extra.rs`"
+notes = "ported `do_report`, convective/mixing/burning zone summaries (`set_mass_conv_core`, `set_mass_semiconv_core`, `get_mixing_regions`, `find_conv_mx_regions`, `find_mx_regions`, `get_burn_zone_info`, `find_epsnuc_zone`), core boundary interpolation (`get_core_info`, `set_core_info`, `get_info_at_q`, `clear_core_info`), `set_power_info`, `set_min_gamma1`, `volume_at_q`, `get_mass_info`, `get_info_at_surface`, and `get_mach1_location_info`"
 [files.routine_map]
 "clear_core_info" = "crates/spyres-star/src/io/report_extra.rs::clear_core_info"
 "do_report::volume_at_q" = "crates/spyres-star/src/io/report_extra.rs::volume_at_q"
 "get_info_at_surface" = "crates/spyres-star/src/io/report_extra.rs::get_info_at_surface"
 "get_mach1_location_info" = "crates/spyres-star/src/io/report_extra.rs::get_mach1_location_info"
 "get_mass_info" = "crates/spyres-star/src/io/report_extra.rs::get_mass_info"
-"do_report" = "crates/spyres-star/src/io/report/summaries.rs::StepReportContext::compute"
-"find_epsnuc_zone" = "crates/spyres-star/src/io/report/summaries.rs::eval_epsnuc_zones"
-"get_burn_zone_info" = "crates/spyres-star/src/io/report/summaries.rs::eval_epsnuc_zones"
+"do_report" = "crates/spyres-star/src/io/report/summaries.rs::StepReportContext::compute+StepReportContext::compute_checked"
+"find_epsnuc_zone" = "crates/spyres-star/src/io/report/summaries.rs::find_epsnuc_zone"
+"get_burn_zone_info" = "crates/spyres-star/src/io/report/summaries.rs::eval_epsnuc_zones_checked+eval_epsnuc_zones"
 "get_core_info" = "crates/spyres-star/src/state/core_boundaries.rs::compute_core_masses"
 "get_info_at_q" = "crates/spyres-star/src/state/core_boundaries.rs::get_info_at_q"
-"get_mixing_regions" = "crates/spyres-star/src/io/report/summaries.rs::eval_conv_and_mx_summary"
+"get_mixing_regions" = "crates/spyres-star/src/io/report/summaries.rs::get_mixing_regions"
 "set_core_info" = "crates/spyres-star/src/state/core_boundaries.rs::eval_set_core_info"
 "set_min_gamma1" = "crates/spyres-star/src/evolve/core_masses.rs::eval_min_gamma1"
-"set_power_info" = "crates/spyres-star/src/state/core_boundaries.rs::compute_power_categories"
-"set_power_info::center_value_eps_burn" = "crates/spyres-star/src/io/report/summaries.rs::StepReportContext::compute"
-"do_report::set_mass_conv_core" = "crates/spyres-star/src/io/report/summaries.rs::eval_conv_and_mx_summary"
-"do_report::set_mass_semiconv_core" = "crates/spyres-star/src/io/report/summaries.rs::eval_conv_and_mx_summary"
+"set_power_info" = "crates/spyres-star/src/state/core_boundaries.rs::compute_power_categories+set_power_info"
+"set_power_info::center_value_eps_burn" = "crates/spyres-star/src/io/report/summaries.rs::center_value_eps_burn"
+"do_report::set_mass_conv_core" = "crates/spyres-star/src/io/report/summaries.rs::set_mass_conv_core"
+"do_report::set_mass_semiconv_core" = "crates/spyres-star/src/io/report/summaries.rs::set_mass_semiconv_core"
 "do_report::center_omega_div_omega_crit" = "crates/spyres-star/src/io/report/scalars.rs::eval_center_omega_div_omega_crit"
-"do_report::find_conv_mx_regions" = "crates/spyres-star/src/io/report/summaries.rs::eval_conv_and_mx_summary"
-"do_report::find_mx_regions" = "crates/spyres-star/src/io/report/summaries.rs::eval_conv_and_mx_summary"
-"get_info_at_q::interp3" = "crates/spyres-star/src/state/core_boundaries.rs::get_info_at_q"
-"get_info_at_q::interp2" = "crates/spyres-star/src/state/core_boundaries.rs::get_info_at_q"
+"do_report::find_conv_mx_regions" = "crates/spyres-star/src/io/report/summaries.rs::find_conv_mx_regions"
+"do_report::find_mx_regions" = "crates/spyres-star/src/io/report/summaries.rs::find_mx_regions"
+"get_info_at_q::interp3" = "crates/spyres-star/src/state/core_boundaries.rs::interp3"
+"get_info_at_q::interp2" = "crates/spyres-star/src/state/core_boundaries.rs::interp2"
 
 [[files]]
 upstream_path = "star/private/star_history_def.f90"
@@ -312,12 +308,11 @@ upstream_path = "star/private/write_model.f90"
 module = "star"
 upstream_lines = 281
 upstream_sha256 = "b2b21d7bf7ed221170548e81c5d0b698e8d8fd7684e86f3beaaa4e0c3e1e4e70"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/model_io.rs"]
-routine_map_partial = ["do_write_model", "do_write_model::header", "do_write_model::write1", "do_write_model::write1_eol"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "ported `do_write_model` (`write_mod_string`), `header` (`write_mod_column_header`), `write1` (`write1_field`), and `write1_eol` in upstream column order"
 [files.routine_map]
 "do_write_model" = "crates/spyres-star/src/io/model_io.rs::write_mod_string"
-"do_write_model::write1_eol" = "crates/spyres-star/src/io/model_io.rs::write_mod_string"
-"do_write_model::write1" = "crates/spyres-star/src/io/model_io.rs::write_mod_string"
-"do_write_model::header" = "crates/spyres-star/src/io/model_io.rs::write_mod_string"
+"do_write_model::write1_eol" = "crates/spyres-star/src/io/model_io.rs::write1_eol"
+"do_write_model::write1" = "crates/spyres-star/src/io/model_io.rs::write1_field"
+"do_write_model::header" = "crates/spyres-star/src/io/model_io.rs::write_mod_column_header"
