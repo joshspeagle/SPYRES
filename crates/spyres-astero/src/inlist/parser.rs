@@ -2,8 +2,8 @@
 //! Strict schema-validated namelist parser for `&astero_search_controls`
 //! (`astero/private/astero_run_support.f90`).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 use spyres_schema::{
     is_include_key, parse_namelist_file, section_include_prefix,
@@ -63,10 +63,12 @@ fn expect_str(sec: &str, a: &NamelistAssignment) -> Result<String, StarError> {
     }
 }
 
+const MAX_INCLUDE_LEVEL: usize = 10;
+
 fn resolve_extra_astero_includes(
     case_dir: &Path,
     blocks: &[NamelistBlock],
-    visited: &mut HashSet<(String, PathBuf)>,
+    level: usize,
     out_assigns: &mut HashMap<String, Vec<NamelistAssignment>>,
     pgstar_active: bool,
 ) -> Result<(), StarError> {
@@ -74,6 +76,12 @@ fn resolve_extra_astero_includes(
     struct Inc {
         read: Option<bool>,
         name: Option<String>,
+    }
+
+    if level >= MAX_INCLUDE_LEVEL {
+        return Err(StarError::InvalidInput(format!(
+            "ERROR: too many levels of nested extra astero_search_controls inlist files (level {level} >= {MAX_INCLUDE_LEVEL}; astero/public/astero_def.f90:862-866)"
+        )));
     }
 
     let mut per_sec: HashMap<String, HashMap<usize, Inc>> = HashMap::new();
@@ -86,95 +94,89 @@ fn resolve_extra_astero_includes(
         for a in &block.assignments {
             entry.push(a.clone());
             let low = a.name.to_ascii_lowercase();
-            if low == read_key {
-                if let Some(idx) =
-                    a.subscript.as_deref().and_then(|s| s.parse::<usize>().ok())
-                {
-                    let b = match a.value {
-                        ControlValue::Logical(v) => v,
-                        ref other => {
-                            return Err(StarError::InvalidInput(format!(
-                                "expected boolean for '&{sec}::{low}({idx})', found {other:?}"
-                            )));
+            if low == read_key || low == name_key {
+                if let Some(sub) = a.subscript.as_deref() {
+                    for slot in parse_subscript_tokens(sub)? {
+                        let range: Vec<usize> = match slot {
+                            None => (1..=5).collect(),
+                            Some(idx @ 1..=5) => vec![idx],
+                            Some(idx) => {
+                                return Err(StarError::InvalidInput(format!(
+                                    "'&{sec}::{low}({idx})' index must be in 1..=5"
+                                )));
+                            }
+                        };
+                        for idx in range {
+                            let inc = per_sec
+                                .entry(sec.clone())
+                                .or_default()
+                                .entry(idx)
+                                .or_default();
+                            if low == read_key {
+                                inc.read = Some(expect_bool(
+                                    &sec,
+                                    &NamelistAssignment {
+                                        subscript: None,
+                                        ..a.clone()
+                                    },
+                                )?);
+                            } else {
+                                inc.name = Some(expect_str(&sec, a)?);
+                            }
                         }
-                    };
-                    per_sec
-                        .entry(sec.clone())
-                        .or_default()
-                        .entry(idx)
-                        .or_default()
-                        .read = Some(b);
-                }
-            } else if low == name_key {
-                if let Some(idx) =
-                    a.subscript.as_deref().and_then(|s| s.parse::<usize>().ok())
-                {
-                    let s = expect_str(&sec, a)?;
-                    per_sec
-                        .entry(sec.clone())
-                        .or_default()
-                        .entry(idx)
-                        .or_default()
-                        .name = Some(s);
+                    }
                 }
             }
         }
     }
 
-    let mut pending: Vec<(String, PathBuf)> = Vec::new();
+    // `read1_astero_search_inlist` (`astero/public/astero_def.f90:895-905`):
+    // copy include flags/filenames locally before recursing in slot order 1..=5.
     for (sec, slots) in per_sec {
         if sec == "astero_pgstar_controls" && !pgstar_active {
             continue;
         }
-        let mut indices: Vec<usize> = slots.keys().copied().collect();
-        indices.sort_unstable();
-        for idx in indices {
-            if let Some(inc) = slots.get(&idx) {
-                if inc.read == Some(true) {
-                    let Some(fname) =
-                        inc.name.as_deref().map(str::trim).filter(|s| {
-                            !s.is_empty()
-                                && !s.eq_ignore_ascii_case("undefined")
-                        })
-                    else {
-                        return Err(StarError::InvalidInput(format!(
-                            "&{sec} include flag at index {idx} is .true. without a valid filename"
-                        )));
-                    };
-                    let inc_path = case_dir.join(fname);
-                    if !inc_path.is_file() {
-                        return Err(StarError::IoError(format!(
-                            "missing '&{sec}' extra inlist file '{}'",
-                            inc_path.display()
-                        )));
-                    }
-                    let key = (sec.clone(), inc_path.clone());
-                    if visited.insert(key.clone()) {
-                        pending.push(key);
-                    }
+        for idx in 1..=5 {
+            let Some(inc) = slots.get(&idx) else {
+                continue;
+            };
+            if inc.read == Some(true) {
+                let Some(fname) =
+                    inc.name.as_deref().map(str::trim).filter(|s| {
+                        !s.is_empty() && !s.eq_ignore_ascii_case("undefined")
+                    })
+                else {
+                    return Err(StarError::InvalidInput(format!(
+                        "&{sec} include flag at index {idx} is .true. without a valid filename"
+                    )));
+                };
+                let inc_path = case_dir.join(fname);
+                if !inc_path.is_file() {
+                    return Err(StarError::IoError(format!(
+                        "missing '&{sec}' extra inlist file '{}'",
+                        inc_path.display()
+                    )));
                 }
+                let extra_blocks =
+                    parse_namelist_file(&inc_path).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed parsing extra inlist '{}' for '&{sec}': {e}",
+                            inc_path.display()
+                        ))
+                    })?;
+                let filtered: Vec<NamelistBlock> = extra_blocks
+                    .into_iter()
+                    .filter(|b| b.name.eq_ignore_ascii_case(&sec))
+                    .collect();
+                resolve_extra_astero_includes(
+                    case_dir,
+                    &filtered,
+                    level + 1,
+                    out_assigns,
+                    pgstar_active,
+                )?;
             }
         }
-    }
-
-    for (sec, path) in pending {
-        let extra_blocks = parse_namelist_file(&path).map_err(|e| {
-            StarError::IoError(format!(
-                "failed parsing extra inlist '{}' for '&{sec}': {e}",
-                path.display()
-            ))
-        })?;
-        let filtered: Vec<NamelistBlock> = extra_blocks
-            .into_iter()
-            .filter(|b| b.name.eq_ignore_ascii_case(&sec))
-            .collect();
-        resolve_extra_astero_includes(
-            case_dir,
-            &filtered,
-            visited,
-            out_assigns,
-            pgstar_active,
-        )?;
     }
     Ok(())
 }
@@ -190,6 +192,51 @@ pub fn parse_astero_search_controls(
     )
 }
 
+/// Parses `&astero_search_controls` from an explicit inlist `filename` relative
+/// to `case_dir`, matching `read_astero_search_controls(filename, ierr)`
+/// (`astero/public/astero_def.f90:842-849`).
+///
+/// # Errors
+/// Returns [`StarError`] when the file is missing, fails namelist parsing,
+/// exceeds `level >= 10` include nesting, or contains unknown/invalid controls.
+pub fn parse_astero_search_controls_from_file(
+    case_dir: &Path,
+    filename: &str,
+    options: InlistLoadOptions,
+) -> Result<AsteroSearchControls, StarError> {
+    let trimmed = filename.trim();
+    if trimmed == "inlist_astero_search_controls" {
+        return parse_astero_search_controls_with_options(case_dir, options);
+    }
+    let target_path = if Path::new(trimmed).is_absolute() {
+        Path::new(trimmed).to_path_buf()
+    } else {
+        case_dir.join(trimmed)
+    };
+    if !target_path.is_file() {
+        return Err(StarError::IoError(format!(
+            "Failed to open astero search inlist file '{}'",
+            target_path.display()
+        )));
+    }
+    let blocks = parse_namelist_file(&target_path).map_err(|e| {
+        StarError::IoError(format!(
+            "Failed while trying to read astero search inlist file '{}': {e}",
+            target_path.display()
+        ))
+    })?;
+    let mut section_assigns: HashMap<String, Vec<NamelistAssignment>> =
+        HashMap::new();
+    resolve_extra_astero_includes(
+        case_dir,
+        &blocks,
+        1,
+        &mut section_assigns,
+        false,
+    )?;
+    build_controls_from_assignments(&section_assigns, options, false)
+}
+
 /// Parses `&astero_search_controls` (and validates `&astero_pgstar_controls`)
 /// from `case_dir` with explicit [`InlistLoadOptions`].
 pub fn parse_astero_search_controls_with_options(
@@ -198,7 +245,6 @@ pub fn parse_astero_search_controls_with_options(
 ) -> Result<AsteroSearchControls, StarError> {
     let ast_path = case_dir.join("inlist_astero_search_controls");
     let main_inlist = case_dir.join("inlist");
-    let mut visited: HashSet<(String, PathBuf)> = HashSet::new();
     let mut section_assigns: HashMap<String, Vec<NamelistAssignment>> =
         HashMap::new();
 
@@ -225,7 +271,7 @@ pub fn parse_astero_search_controls_with_options(
         resolve_extra_astero_includes(
             case_dir,
             &blocks,
-            &mut visited,
+            1,
             &mut section_assigns,
             pgstar_active,
         )?;
@@ -249,7 +295,7 @@ pub fn parse_astero_search_controls_with_options(
         resolve_extra_astero_includes(
             case_dir,
             &ast_blocks,
-            &mut visited,
+            1,
             &mut section_assigns,
             pgstar_active,
         )?;
@@ -265,6 +311,14 @@ pub fn parse_astero_search_controls_with_options(
         )));
     }
 
+    build_controls_from_assignments(&section_assigns, options, pgstar_active)
+}
+
+fn build_controls_from_assignments(
+    section_assigns: &HashMap<String, Vec<NamelistAssignment>>,
+    options: InlistLoadOptions,
+    pgstar_active: bool,
+) -> Result<AsteroSearchControls, StarError> {
     let key_sets: HashMap<String, Vec<String>> = section_assigns
         .iter()
         .map(|(sec, assigns)| {
@@ -286,6 +340,11 @@ pub fn parse_astero_search_controls_with_options(
             apply_assignment(a, &mut ctrl)?;
         }
     }
+    // `read1_astero_search_inlist` (`astero/public/astero_def.f90:897-899`):
+    // reset include flags and filenames to defaults once consumed.
+    ctrl.read_extra_astero_search_inlist = [false; 5];
+    ctrl.extra_astero_search_inlist_name =
+        std::array::from_fn(|_| String::from("undefined"));
     finalize_controls(&mut ctrl)?;
     Ok(ctrl)
 }

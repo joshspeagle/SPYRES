@@ -465,3 +465,300 @@ fn test_jdot_and_edot_read_cached_photosphere_ignoring_live_shifts() {
         star_hook_before.aux.extra_jdot[0].to_bits()
     );
 }
+
+#[test]
+fn test_1171_839_858_missing_wind_registry_twins_donor_switch_and_jdot_hooks() {
+    use crate::physics::mdot_implicit::{
+        ImplicitMdotSolver, ImplicitStepAction,
+    };
+    use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
+    use crate::system::jdot::{
+        default_jdot_gr_by_id, default_jdot_mb_by_id,
+        default_jdot_missing_wind_by_id, default_jdot_ml_by_id,
+    };
+    use crate::system::mutators::BinaryRegistry;
+    use crate::system::twins::set_model_twins_flag;
+    use crate::{BinaryCompanion, BinaryInlistControls, BinarySystem};
+    use spyres_const::{MSUN, SECYER};
+    use spyres_star::{
+        io::report::set_phot_info, load_zams_model, StarControls, StarError,
+        StarJobControls,
+    };
+
+    let mut s1 = load_zams_model(
+        StarControls {
+            initial_mass: 1.2,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS s1");
+    let mut s2 = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS s2");
+    set_phot_info(&mut s1);
+    set_phot_info(&mut s2);
+
+    let bctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.2,
+        m2_msun: 1.0,
+        initial_period_in_days: 3.0,
+        mdot_scheme: String::from("roche_lobe"),
+        keep_donor_fixed: true,
+        mass_transfer_alpha: 0.1,
+        mass_transfer_beta: 0.2,
+        mass_transfer_delta: 0.3,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys =
+        BinarySystem::from_controls_two_stars(s1, s2, bctrl).expect("two-star");
+
+    // `#1171` item 3: `default_jdot_missing_wind` uses stored `fixed_xfer_fraction`
+    // (NOT `1 - alpha - beta - delta`) and fails loudly on empty `acc.j_rot`.
+    sys.fixed_xfer_fraction = 0.25;
+    sys.mtransfer_rate = -1.0e-7 * MSUN / SECYER;
+    let j0 = if let BinaryCompanion::Star(ref mut acc) = sys.companion {
+        acc.mstar_dot = 0.0;
+        acc.j_rot[0]
+    } else {
+        panic!("expected stellar companion");
+    };
+    let got_mw = sys.default_jdot_missing_wind().expect("missing_wind");
+    let want_mw = (0.0 - (-1.0e-7 * MSUN / SECYER) * 0.25) * j0;
+    assert_eq!(got_mw.to_bits(), want_mw.to_bits());
+    let saved_jrot = if let BinaryCompanion::Star(ref mut acc) = sys.companion {
+        std::mem::take(&mut acc.j_rot)
+    } else {
+        unreachable!()
+    };
+    assert!(matches!(
+        sys.default_jdot_missing_wind(),
+        Err(StarError::InvalidInput(_))
+    ));
+    if let BinaryCompanion::Star(ref mut acc) = sys.companion {
+        acc.j_rot = saved_jrot;
+    }
+
+    // `#1171` items 1-4: `BinaryRegistry` rejects invalid `binary_id` (`ierr = -1`)
+    // and executes valid mutations / `default_jdot_*_by_id`.
+    let mut reg = BinaryRegistry::new();
+    let bad_id = 999_usize;
+    assert!(matches!(
+        default_jdot_gr_by_id(&mut reg, bad_id),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        default_jdot_ml_by_id(&mut reg, bad_id),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        default_jdot_missing_wind_by_id(&mut reg, bad_id),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        default_jdot_mb_by_id(&mut reg, bad_id, [false, false]),
+        Err(StarError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        reg.set_ignore_rlof_flag_by_id(bad_id, true),
+        Err(StarError::InvalidInput(_))
+    ));
+    let id = reg.insert(sys.clone());
+    reg.set_ignore_rlof_flag_by_id(id, true)
+        .expect("set ignore_rlof_flag");
+    assert!(reg.binary_ptr(id).unwrap().ignore_rlof_flag);
+    assert!(default_jdot_gr_by_id(&mut reg, id).is_ok());
+
+    // `#839`: `set_donor_star` honors (1) `keep_donor_fixed` before positive-rate swap,
+    // (2) `roche_lobe` small-mdot swap without flipping bounds, and (3) explicit `Err`
+    // if switching onto a point mass.
+    let mut solver =
+        ImplicitMdotSolver::from_controls(&sys.controls, sys.change_factor)
+            .expect("solver");
+    sys.mtransfer_rate = 1.0e-6 * MSUN / SECYER;
+    sys.controls.keep_donor_fixed = true;
+    assert!(!sys
+        .set_donor_star(Some(&mut solver))
+        .expect("keep_donor_fixed holds donor"));
+    assert_eq!(sys.donor_i, 1);
+
+    sys.controls.keep_donor_fixed = false;
+    sys.controls.mdot_scheme = String::from("roche_lobe");
+    sys.controls.mdot_limit_donor_switch = 1.0e-5;
+    sys.doing_first_model_of_run = false;
+    sys.rl_relative_gap = [-0.2, -0.05];
+    sys.mtransfer_rate = 1.0e-8 * MSUN / SECYER;
+    let m1_probe = -1.0e-7 * MSUN / SECYER;
+    let _ = solver
+        .evaluate_trial("roche_lobe", 1, 20, m1_probe, 0.0, 0.05, -0.5, 0.8)
+        .expect("seed solver bracket");
+    let mut solver_unflipped =
+        ImplicitMdotSolver::from_controls(&sys.controls, sys.change_factor)
+            .expect("solver unflipped");
+    let _ = solver_unflipped
+        .evaluate_trial("roche_lobe", 1, 20, m1_probe, 0.0, 0.05, -0.5, 0.8)
+        .expect("seed reference bracket");
+    assert!(sys
+        .set_donor_star(Some(&mut solver))
+        .expect("roche_lobe donor switch"));
+    assert_eq!(sys.donor_i, 2);
+    assert_eq!(
+        sys.mtransfer_rate.to_bits(),
+        (1.0e-8 * MSUN / SECYER).to_bits()
+    );
+    let m2_probe = -2.0e-7 * MSUN / SECYER;
+    let act_after = solver
+        .evaluate_trial("roche_lobe", 2, 20, m2_probe, 0.0, -0.05, -0.5, 0.8)
+        .expect("after switch");
+    let act_want = solver_unflipped
+        .evaluate_trial("roche_lobe", 2, 20, m2_probe, 0.0, -0.05, -0.5, 0.8)
+        .expect("reference");
+    match (act_after, act_want) {
+        (
+            ImplicitStepAction::TryNextMdot(a),
+            ImplicitStepAction::TryNextMdot(b),
+        ) => {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        other => panic!("expected TryNextMdot parity, got {other:?}"),
+    }
+
+    // Switching back to star 1 fails loudly if star 1 is a point mass (`#839` item 3).
+    sys.point_mass_i = 1;
+    assert!(matches!(
+        sys.set_donor_star(Some(&mut solver)),
+        Err(StarError::InvalidInput(_))
+    ));
+    sys.point_mass_i = 0;
+
+    // `#858`: `set_point_mass_i` leaves `step_mtransfer_rate` untouched.
+    sys.step_mtransfer_rate = -3.21e17;
+    sys.last_termination_reason = Some(String::from("prev"));
+    sys.set_point_mass_i(2).expect("set_point_mass_i");
+    assert_eq!(sys.step_mtransfer_rate.to_bits(), (-3.21e17_f64).to_bits());
+    assert!(sys.last_termination_reason.is_none());
+
+    // `model_twins_flag` wiring (`set_model_twins_flag`, `apply_binary_job_controls_after`,
+    // `set_angular_momentum_j`, `default_jdot_ls` exact `-0.0 -> +0.0`).
+    let mut stored_flag = false;
+    set_model_twins_flag(&mut sys, true, &mut stored_flag).expect("set twins");
+    assert!(stored_flag && sys.model_twins_flag && sys.ignore_rlof_flag);
+    assert_eq!(sys.point_mass_i, 2);
+    sys.set_angular_momentum_j().expect("twins j_orb + spin");
+    let jls_zero = sys.default_jdot_ls(10.0, 10.0, 0.0, 0.0, 0.0, 0.0, 100.0);
+    assert_eq!(jls_zero.to_bits(), 0.0_f64.to_bits());
+    sys.donor.mstar_dot = -1.0e-8 * MSUN / SECYER;
+    sys.last_mdot.mdot_system_wind[0] = sys.donor.mstar_dot;
+    let jls_twins = sys.default_jdot_ls(10.0, 12.0, 0.5, 0.0, 0.0, 0.0, 100.0);
+    let want_twins_ls: f64 = 2.0 * (-2.0 - 0.5) / 100.0;
+    assert_eq!(jls_twins.to_bits(), want_twins_ls.to_bits());
+
+    sys.controls.change_model_twins_flag = true;
+    sys.controls.new_model_twins_flag = false;
+    sys.apply_binary_job_controls_after(false)
+        .expect("apply_binary_job_controls_after");
+    assert!(!sys.model_twins_flag);
+
+    // `use_other_jdot_*` and `use_other_extra_jdot` wiring via `BinaryExtras`.
+    {
+        struct CustomJdotExtras;
+        impl BinaryExtras for CustomJdotExtras {
+            fn other_jdot_gr(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_gr = -11.0;
+                Ok(())
+            }
+            fn other_jdot_ml(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_ml = -22.0;
+                Ok(())
+            }
+            fn other_jdot_ls(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_ls = -33.0;
+                Ok(())
+            }
+            fn other_jdot_missing_wind(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_missing_wind = -44.0;
+                Ok(())
+            }
+            fn other_jdot_mb(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_mb = -55.0;
+                Ok(())
+            }
+            fn other_extra_jdot(
+                &mut self,
+                bin: &mut BinarySystem,
+            ) -> Result<(), StarError> {
+                bin.last_jdot.jdot_extra = -66.0;
+                Ok(())
+            }
+        }
+        let _ = DefaultBinaryExtras;
+        sys.controls.do_jdot_gr = true;
+        sys.controls.do_jdot_ml = true;
+        sys.controls.do_jdot_ls = true;
+        sys.controls.do_jdot_missing_wind = true;
+        sys.controls.do_jdot_mb = true;
+        sys.controls.use_other_jdot_gr = true;
+        sys.controls.use_other_jdot_ml = true;
+        sys.controls.use_other_jdot_ls = true;
+        sys.controls.use_other_jdot_missing_wind = true;
+        sys.controls.use_other_jdot_mb = true;
+        sys.controls.use_other_extra_jdot = true;
+        let m1 = sys.donor.mstar;
+        let m2 = sys.accretor_mass_g();
+        let j_sum = sys
+            .get_jdot_for_step(
+                &mut CustomJdotExtras,
+                m1,
+                m2,
+                1.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                100.0,
+                [false, false],
+            )
+            .expect("custom jdot sum");
+        assert_eq!(sys.last_jdot.jdot_gr.to_bits(), (-11.0_f64).to_bits());
+        assert_eq!(sys.last_jdot.jdot_ml.to_bits(), (-22.0_f64).to_bits());
+        assert_eq!(sys.last_jdot.jdot_ls.to_bits(), (-33.0_f64).to_bits());
+        assert_eq!(
+            sys.last_jdot.jdot_missing_wind.to_bits(),
+            (-44.0_f64).to_bits()
+        );
+        assert_eq!(sys.last_jdot.jdot_mb.to_bits(), (-55.0_f64).to_bits());
+        assert_eq!(sys.last_jdot.jdot_extra.to_bits(), (-66.0_f64).to_bits());
+        assert_eq!(
+            j_sum.jdot_total.to_bits(),
+            ((-55.0_f64 + -11.0 + -22.0 + -44.0 - 66.0)
+                * sys.controls.jdot_multiplier
+                + -33.0)
+                .to_bits()
+        );
+    }
+}

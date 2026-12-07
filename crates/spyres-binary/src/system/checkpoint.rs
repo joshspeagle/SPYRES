@@ -23,6 +23,8 @@ impl BinarySystem {
             point_mass_i: self.point_mass_i,
             donor_i: self.donor_i,
             ignore_rlof_flag: self.ignore_rlof_flag,
+            model_twins_flag: self.model_twins_flag,
+            fixed_xfer_fraction: self.fixed_xfer_fraction,
             eq_initial_bh_mass: self.eq_initial_bh_mass,
             donor_irradiation_flux: self.donor.controls.irradiation_flux,
             donor_column_depth_for_irradiation: self
@@ -106,6 +108,8 @@ impl BinarySystem {
         self.point_mass_i = snap.point_mass_i;
         self.donor_i = snap.donor_i;
         self.ignore_rlof_flag = snap.ignore_rlof_flag;
+        self.model_twins_flag = snap.model_twins_flag;
+        self.fixed_xfer_fraction = snap.fixed_xfer_fraction;
         self.eq_initial_bh_mass = snap.eq_initial_bh_mass;
         self.donor.controls.irradiation_flux = snap.donor_irradiation_flux;
         self.donor.controls.column_depth_for_irradiation =
@@ -242,8 +246,9 @@ const BINARY_CHECKPOINT_MAGIC: &[u8; 8] = b"FMBINCP1";
 // Version 3 adds `init_rl_relative_gap_old`, the `rl_relative_gap_old` that
 // upstream's binary photo carries (`binary/private/binary_photos.f90:94-95`);
 // Version 4 adds `doing_first_model_of_run` (`b% doing_first_model_of_run`).
+// Version 5 adds `model_twins_flag` and `fixed_xfer_fraction`.
 // The positional codec cannot read payloads from earlier versions.
-const BINARY_CHECKPOINT_VERSION: u32 = 4;
+const BINARY_CHECKPOINT_VERSION: u32 = 5;
 
 fn decode_binary_checkpoint_frame(
     bytes: &[u8],

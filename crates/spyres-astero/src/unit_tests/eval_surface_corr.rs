@@ -212,3 +212,190 @@ fn test_estimate_l0_n_obs_matches_mesa_init_obs_data_orders() {
     let got = estimate_l0_n_obs(&[1890.0, 2025.0, 2160.0], 135.0);
     assert_eq!(got, vec![14.0, 15.0, 16.0]);
 }
+
+#[test]
+fn astero_lib_kjeldsen_radial_and_l0_inertia_helpers_match_fortran() {
+    let l0_f = [1000.0, 1100.0, 1200.0];
+    let l0_i = [2.0e-8, 4.0e-8, 8.0e-8];
+    let alfa = (1025.0 - 1000.0) / (1100.0 - 1000.0);
+    let beta = 1.0 - alfa;
+    let want = alfa * l0_i[1] + beta * l0_i[0];
+    assert_eq!(
+        astero_interpolate_l0_inertia(1025.0, &l0_f, &l0_i).to_bits(),
+        want.to_bits()
+    );
+
+    let l0_obs = [-1.0, 1100.0, 1200.0];
+    let mut corr = vec![-999.0; 3];
+    astero_get_kjeldsen_radial_freq_corr(
+        -2.5, 4.9, 1150.0, 1.0, true, &l0_obs, &l0_f, &mut corr, &l0_i,
+    );
+    assert_eq!(corr[0], -999.0);
+    let expected1 = 1100.0 + (-2.5) * pow(1100.0 / 1150.0, 4.9);
+    assert_eq!(corr[1].to_bits(), expected1.to_bits());
+}
+
+#[test]
+fn pr_b3_surface_corr_helpers_ratios_and_unclamped_singular_paths() {
+    use crate::eval::ratios_chi2::{
+        eval_astero_chi2, eval_frequency_ratios_r02_with_dnu, AsteroChi2Weights,
+    };
+    use crate::inlist::controls::AsteroSearchControls;
+
+    // 1. `power_law` & `sonoi` analytical derivatives match dual evaluations.
+    let (pv, pda, pdb) = power_law(2500.0, 3090.0, -3.5e-3, 4.5);
+    let r = 2500.0 / 3090.0;
+    assert_eq!(pv.to_bits(), (-3.5e-3 * pow(r, 4.5)).to_bits());
+    assert!((pda - pow(r, 4.5)).abs() < 1.0e-15);
+    assert!((pdb - pv * spyres_math::log(r)).abs() < 1.0e-15);
+
+    let (sv, sda, sdb) = sonoi(2500.0, 3090.0, -4.0e-3, 7.0);
+    let rb = pow(r, 7.0);
+    let want_sv = -4.0e-3 * 3090.0 * (1.0 - 1.0 / (1.0 + rb));
+    assert!((sv - want_sv).abs() < 1.0e-12);
+    assert!(sda > 0.0 && sdb.is_finite());
+
+    // 2. Unclamped singular cubic, power_law, and sonoi yield `NaN` parameters
+    // (`astero_support.f90:865-905, 1086-1091, 1215-1220`).
+    let (cc, a3) = eval_cubic_corr(
+        &[2000.0, 2100.0],
+        &[0.1, 0.1],
+        &[0.0, 0.0],
+        &[1.0e-7, 1.0e-7],
+        1.0,
+    );
+    assert!(a3.is_nan() && cc.iter().all(|v| v.is_nan()));
+    let (_, pa, pb) = eval_power_law_corr(
+        &[2000.0, 2000.0],
+        &[0.1, 0.1],
+        &[2000.0, 2000.0],
+        &[1.0e-7, 1.0e-7],
+        &[2000.0, 2000.0],
+        &[1.0e-7, 1.0e-7],
+        2000.0,
+        1.0,
+    );
+    assert_eq!(pa.to_bits(), (-5.25_f64).to_bits());
+    assert_eq!(pb.to_bits(), 5.37_f64.to_bits());
+    let (_, sa, sb) = eval_sonoi_corr(
+        &[2000.0, 2000.0],
+        &[0.1, 0.1],
+        &[2000.0, 2000.0],
+        &[1.0e-7, 1.0e-7],
+        &[2000.0, 2000.0],
+        &[1.0e-7, 1.0e-7],
+        2000.0,
+        1.0,
+    );
+    assert_eq!(sa.to_bits(), (-3.59e-3_f64).to_bits());
+    assert_eq!(sb.to_bits(), 11.26_f64.to_bits());
+
+    // 3. `get_kjeldsen_nonradial_freq_corr` skips negative `l_obs`.
+    let l_obs = [-1.0, 2070.0];
+    let l_freq = [2005.0, 2072.0];
+    let mut l_corr = [-99.0; 2];
+    get_kjeldsen_nonradial_freq_corr(
+        -2.5,
+        4.5,
+        2500.0,
+        1.0,
+        true,
+        &l_obs,
+        &l_freq,
+        &mut l_corr,
+        &[1.2e-7, 1.0e-7],
+        &[2000.0, 2135.0],
+        &[1.0e-7, 1.0e-7],
+    );
+    assert_eq!(l_corr[0], -99.0);
+    assert!(l_corr[1] != l_freq[1] && l_corr[1].is_finite());
+
+    // 4. `init_obs_data`: rejects `delta_nu <= 0` when `l0_n_obs` absent,
+    // computes weighted OLS `delta_nu`/`delta_nu_sigma` when `l0_n_obs` supplied,
+    // and estimates `l0_n_obs` when `delta_nu > 0`.
+    let mut ctrl = AsteroSearchControls {
+        correction_scheme: String::from("kjeldsen"),
+        correction_b: 4.5,
+        delta_nu: 0.0,
+        delta_nu_sigma: 0.0,
+        nu_max: 2100.0,
+        nl: [3, 0, 0, 0],
+        ..AsteroSearchControls::default()
+    };
+    ctrl.freq_target[0] = vec![1965.0, 2100.0, 2235.0];
+    ctrl.freq_sigma[0] = vec![0.1; 3];
+    let missing_dnu = init_obs_data(&ctrl)
+        .expect_err("missing delta_nu without l0_n_obs must error");
+    assert!(matches!(missing_dnu, StarError::InvalidInput(_)));
+
+    ctrl.l0_n_obs = vec![14.0, 15.0, 16.0];
+    let wls_out = init_obs_data(&ctrl).expect("init_obs_data WLS delta_nu");
+    assert!((wls_out.avg_nu_obs - 2100.0).abs() < 1.0e-12);
+    assert!((wls_out.avg_radial_n - 15.0).abs() < 1.0e-12);
+    assert!((wls_out.delta_nu - 135.0).abs() < 1.0e-12);
+    assert!(wls_out.delta_nu_sigma > 0.0 && wls_out.delta_nu_sigma.is_finite());
+
+    ctrl.l0_n_obs.clear();
+    ctrl.delta_nu = 135.0;
+    let est_out = init_obs_data(&ctrl).expect("init_obs_data estimate orders");
+    assert_eq!(est_out.l0_n_obs.len(), 3);
+    assert!((est_out.avg_nu_obs - 2100.0).abs() < 1.0e-12);
+
+    // 5. Unclamped `dnu1` in `r02` and unclamped `chi2_seismo_fraction` in `eval_astero_chi2`.
+    let (r02_zero, _, _) = eval_frequency_ratios_r02_with_dnu(
+        &[2000.0, 2135.0],
+        &[0.1, 0.1],
+        &[2070.0, 2070.0],
+        &[0.1, 0.1],
+        &[1995.0, 2130.0],
+        &[0.1, 0.1],
+        0,
+        0,
+        135.0,
+    );
+    assert!(r02_zero[0].is_infinite() && r02_zero[0] > 0.0);
+
+    let (r02_nan, _, _) = eval_frequency_ratios_r02_with_dnu(
+        &[2000.0, 2135.0],
+        &[0.1, 0.1],
+        &[2070.0, 2070.0],
+        &[0.1, 0.1],
+        &[1995.0, 2135.0],
+        &[0.1, 0.1],
+        0,
+        0,
+        135.0,
+    );
+    assert!(r02_nan[0].is_nan());
+
+    let w = AsteroChi2Weights {
+        chi2_seismo_fraction: 1.5,
+        chi2_seismo_r_010_fraction: -0.2,
+        chi2_seismo_r_02_fraction: 2.0,
+        chi2_seismo_delta_nu_fraction: -1.0,
+        chi2_seismo_nu_max_fraction: 2.0,
+        ..AsteroChi2Weights::default()
+    };
+    let (chi2, c_seis, c_spec, _, _, _) = eval_astero_chi2(
+        &w,
+        &[2000.0],
+        &[1.0],
+        &[2001.0],
+        &[],
+        &[],
+        &[],
+        &[0.1],
+        &[0.1],
+        &[0.2],
+        0.0,
+        0.0,
+        0.0,
+        2500.0,
+        10.0,
+        2510.0,
+        &[5777.0],
+        &[10.0],
+        &[5787.0],
+    );
+    assert_eq!(chi2.to_bits(), (1.5 * c_seis - 0.5 * c_spec).to_bits());
+}

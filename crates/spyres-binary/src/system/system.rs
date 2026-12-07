@@ -189,6 +189,12 @@ pub struct BinarySystem {
     pub donor_i: usize,
     /// Suppress RLOF mass transfer when `true` (`ignore_rlof_flag`).
     pub ignore_rlof_flag: bool,
+    /// Model companion as twin of star 1 (`model_twins_flag`).
+    #[serde(default)]
+    pub model_twins_flag: bool,
+    /// Stored fixed mass-transfer fraction `1 - alpha - beta - delta` (`b% fixed_xfer_fraction`).
+    #[serde(default)]
+    pub fixed_xfer_fraction: f64,
     /// Equivalent non-rotating BH mass $M_{\mathrm{BH},0}^{\mathrm{eq}}$ in grams (`b% eq_initial_bh_mass`).
     pub eq_initial_bh_mass: f64,
     /// Suppress binary hard limits on the active step (`b% ignore_hard_limits_this_step`).

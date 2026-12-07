@@ -136,14 +136,12 @@ fn test_bh_spin_and_initial_mass_use_pow2_grouping() {
     let m_bh_zero_eq = ratio;
     let m_bh = 1.0_f64;
     let actual_spin = eval_bh_spin(m_bh, m_bh_zero_eq);
-    let expected_spin = ((2.0 / 3.0_f64).sqrt()
+    let expected_spin = (2.0 / 3.0_f64).sqrt()
         * ratio
-        * (4.0 - (18.0 * pow2(ratio) - 2.0).max(0.0).sqrt()))
-    .clamp(0.0, 1.0);
-    let legacy_spin = ((2.0 / 3.0_f64).sqrt()
+        * (4.0 - (18.0 * pow2(ratio) - 2.0).sqrt());
+    let legacy_spin = (2.0 / 3.0_f64).sqrt()
         * ratio
-        * (4.0 - (18.0 * ratio * ratio - 2.0).max(0.0).sqrt()))
-    .clamp(0.0, 1.0);
+        * (4.0 - (18.0 * ratio * ratio - 2.0).sqrt());
     assert_ne!(expected_spin.to_bits(), legacy_spin.to_bits());
     assert_eq!(actual_spin.to_bits(), expected_spin.to_bits());
 }

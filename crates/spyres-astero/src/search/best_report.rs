@@ -30,6 +30,179 @@ pub(crate) fn format_show_best_report(
     format_show_best_report_with_ratios(ctrl, s, s)
 }
 
+/// Formats `show_best_el_info` (`astero/public/astero_def.f90:1338-1368`).
+pub(crate) fn show_best_el_info(
+    out: &mut String,
+    ctrl: &AsteroSearchControls,
+    s: &AsteroSampleResult,
+) {
+    for l in 0..4 {
+        if ctrl.nl[l] > 0 && !s.model_freqs[l].is_empty() {
+            let h1 = format!("l={l}");
+            let h2 = format!("l{l}_freq");
+            let h3 = format!("l{l}_corr");
+            let h4 = format!("l{l}_obs");
+            let h5 = format!("l{l}_sigma");
+            let _ = writeln!(
+                out,
+                "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}{:>20}",
+                h1, "n", "chi2term", h2, h3, h4, h5, "log E"
+            );
+            for i in 0..ctrl.nl[l].min(s.model_freqs[l].len()) {
+                let f_obs = ctrl.freq_target[l].get(i).copied().unwrap_or(-1.0);
+                if f_obs < 0.0 {
+                    continue;
+                }
+                let f_sig = ctrl.freq_sigma[l].get(i).copied().unwrap_or(1.0);
+                let f_m = s.model_freqs[l][i];
+                let f_c = s.model_freqs_corr[l].get(i).copied().unwrap_or(f_m);
+                let e = s.model_inertias[l].get(i).copied().unwrap_or(1.0e-30);
+                let ord = s.model_orders[l].get(i).copied().unwrap_or(0);
+                let chi2term = spyres_math::pow2((f_c - f_obs) / f_sig);
+                let log_e = spyres_math::safe_log10(e);
+                let _ = writeln!(
+                    out,
+                    "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}{:20.10}",
+                    ord,
+                    fortran_0pe(chi2term, 20, 10, None),
+                    f_m,
+                    f_c,
+                    f_obs,
+                    f_sig,
+                    log_e
+                );
+            }
+        }
+    }
+}
+
+/// Formats `show_best_r010_ratios_info` (`astero/public/astero_def.f90:1371-1400`).
+pub(crate) fn show_best_r010_ratios_info(
+    out: &mut String,
+    ctrl: &AsteroSearchControls,
+    s: &AsteroSampleResult,
+    ratios_source: &AsteroSampleResult,
+) {
+    let _ = writeln!(
+        out,
+        "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
+        "r01", "l=0 n", "chi2term", "r01", "r01_obs", "r01_sigma", "l0_obs"
+    );
+    for k in 0..s.ratios_n.min(ratios_source.model_r01.len()) {
+        let sig = s.obs_r01_sigmas[k];
+        let mr01 = ratios_source.model_r01[k];
+        let chi2term = spyres_math::pow2((mr01 - s.obs_r01[k]) / sig);
+        let idx0 = s.ratios_l0_first + 1 + k;
+        let ord0 = ratios_source.model_orders[0]
+            .get(idx0)
+            .copied()
+            .unwrap_or(0);
+        let f0_obs = ctrl.freq_target[0].get(idx0).copied().unwrap_or(0.0);
+        let _ = writeln!(
+            out,
+            "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
+            ord0,
+            fortran_0pe(chi2term, 20, 10, None),
+            mr01,
+            s.obs_r01[k],
+            sig,
+            f0_obs
+        );
+    }
+    let _ = writeln!(
+        out,
+        "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
+        "r10", "l=1 n", "chi2term", "r10", "r10_obs", "r10_sigma", "l1_obs"
+    );
+    for k in 0..s.ratios_n.min(ratios_source.model_r10.len()) {
+        let sig = s.obs_r10_sigmas[k];
+        let mr10 = ratios_source.model_r10[k];
+        let chi2term = spyres_math::pow2((mr10 - s.obs_r10[k]) / sig);
+        let idx1 = s.ratios_l1_first + 1 + k;
+        let ord1 = ratios_source.model_orders[1]
+            .get(idx1)
+            .copied()
+            .unwrap_or(0);
+        let f1_obs = ctrl.freq_target[1].get(idx1).copied().unwrap_or(0.0);
+        let _ = writeln!(
+            out,
+            "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
+            ord1,
+            fortran_0pe(chi2term, 20, 10, None),
+            mr10,
+            s.obs_r10[k],
+            sig,
+            f1_obs
+        );
+    }
+}
+
+/// Formats `show_best_r02_ratios_info` (`astero/public/astero_def.f90:1403-1420`).
+pub(crate) fn show_best_r02_ratios_info(
+    out: &mut String,
+    ctrl: &AsteroSearchControls,
+    s: &AsteroSampleResult,
+    ratios_source: &AsteroSampleResult,
+) -> Result<(), StarError> {
+    let _ = writeln!(
+        out,
+        "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
+        "r02", "l=0 n", "chi2term", "r02", "r02_obs", "r02_sigma", "l0_obs"
+    );
+    // `show_best_r02_ratios_info` (`astero_def.f90:1410-1418`) loops
+    // `do i = 1, nl(0)` without adding `ratios_l0_first` and cycles
+    // only on `sigmas_r02(i) == 0d0`.
+    let nl0 = ctrl.nl[0];
+    if s.obs_r02_sigmas.len() < nl0
+        || s.obs_r02.len() < nl0
+        || ratios_source.model_r02.len() < nl0
+        || ratios_source.model_orders[0].len() < nl0
+        || ctrl.freq_target[0].len() < nl0
+    {
+        return Err(StarError::InvalidInput(format!(
+            "show_best_r02_ratios_info array length mismatch for nl(0)={nl0}: \
+             obs_sigmas={}, obs={}, model_r02={}, model_orders0={}, freq_target0={} \
+             (astero/public/astero_def.f90:1410-1418)",
+            s.obs_r02_sigmas.len(),
+            s.obs_r02.len(),
+            ratios_source.model_r02.len(),
+            ratios_source.model_orders[0].len(),
+            ctrl.freq_target[0].len()
+        )));
+    }
+    for k in 0..nl0 {
+        let sig = s.obs_r02_sigmas[k];
+        if sig == 0.0 {
+            continue;
+        }
+        let mr02 = ratios_source.model_r02[k];
+        let chi2term = spyres_math::pow2((mr02 - s.obs_r02[k]) / sig);
+        let ord0 = ratios_source.model_orders[0][k];
+        let f0_obs = ctrl.freq_target[0][k];
+        let _ = writeln!(
+            out,
+            "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
+            ord0,
+            fortran_0pe(chi2term, 20, 10, None),
+            mr02,
+            s.obs_r02[k],
+            sig,
+            f0_obs
+        );
+    }
+    Ok(())
+}
+
+/// Contained `write1` helper inside `show_best`
+/// (`astero/public/astero_def.f90:1493-1501`).
+fn show_best_write1(buf: &mut String, label: &str, x: f64) {
+    if x.abs() < 1.0e6 {
+        let _ = writeln!(buf, "{label:>40}{x:20.10}");
+    } else {
+        let _ = writeln!(buf, "{label:>40}{}", fortran_0pe(x, 20, 10, None));
+    }
+}
+
 /// Formats `show_best` (`astero/public/astero_def.f90:1338-1503`), reading
 /// frequency/scalar fields from the best sample `s` while reading
 /// `show_best_r010_ratios_info` (`:1371-1400`) and `show_best_r02_ratios_info`
@@ -43,187 +216,16 @@ pub(crate) fn format_show_best_report_with_ratios(
 ) -> Result<String, StarError> {
     let mut out = String::new();
     if ctrl.weights.chi2_seismo_fraction > 0.0 {
-        for l in 0..4 {
-            if ctrl.nl[l] > 0 && !s.model_freqs[l].is_empty() {
-                let h1 = format!("l={l}");
-                let h2 = format!("l{l}_freq");
-                let h3 = format!("l{l}_corr");
-                let h4 = format!("l{l}_obs");
-                let h5 = format!("l{l}_sigma");
-                let _ = writeln!(
-                    out,
-                    "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}{:>20}",
-                    h1, "n", "chi2term", h2, h3, h4, h5, "log E"
-                );
-                for i in 0..ctrl.nl[l].min(s.model_freqs[l].len()) {
-                    let f_obs =
-                        ctrl.freq_target[l].get(i).copied().unwrap_or(-1.0);
-                    let f_sig =
-                        ctrl.freq_sigma[l].get(i).copied().unwrap_or(1.0);
-                    if f_obs < 0.0 || f_sig <= 0.0 {
-                        continue;
-                    }
-                    let f_m = s.model_freqs[l][i];
-                    let f_c =
-                        s.model_freqs_corr[l].get(i).copied().unwrap_or(f_m);
-                    let e =
-                        s.model_inertias[l].get(i).copied().unwrap_or(1.0e-30);
-                    let ord = s.model_orders[l].get(i).copied().unwrap_or(0);
-                    let chi2term = spyres_math::pow2((f_c - f_obs) / f_sig);
-                    let log_e = spyres_math::log10(e.max(1.0e-99));
-                    let _ = writeln!(
-                        out,
-                        "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}{:20.10}",
-                        ord,
-                        fortran_0pe(chi2term, 20, 10, None),
-                        f_m,
-                        f_c,
-                        f_obs,
-                        f_sig,
-                        log_e
-                    );
-                }
-            }
-        }
-        if ctrl.weights.chi2_seismo_r_010_fraction > 0.0 && s.ratios_n > 0 {
-            let _ = writeln!(
-                out,
-                "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
-                "r01",
-                "l=0 n",
-                "chi2term",
-                "r01",
-                "r01_obs",
-                "r01_sigma",
-                "l0_obs"
-            );
-            for k in 0..s.ratios_n.min(ratios_source.model_r01.len()) {
-                let sig = s.obs_r01_sigmas[k];
-                if sig <= 0.0 {
-                    continue;
-                }
-                let mr01 = ratios_source.model_r01[k];
-                let chi2term = spyres_math::pow2((mr01 - s.obs_r01[k]) / sig);
-                let idx0 = s.ratios_l0_first + 1 + k;
-                let ord0 = ratios_source.model_orders[0]
-                    .get(idx0)
-                    .copied()
-                    .unwrap_or(0);
-                let f0_obs =
-                    ctrl.freq_target[0].get(idx0).copied().unwrap_or(0.0);
-                let _ = writeln!(
-                    out,
-                    "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
-                    ord0,
-                    fortran_0pe(chi2term, 20, 10, None),
-                    mr01,
-                    s.obs_r01[k],
-                    sig,
-                    f0_obs
-                );
-            }
-            let _ = writeln!(
-                out,
-                "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
-                "r10",
-                "l=1 n",
-                "chi2term",
-                "r10",
-                "r10_obs",
-                "r10_sigma",
-                "l1_obs"
-            );
-            for k in 0..s.ratios_n.min(ratios_source.model_r10.len()) {
-                let sig = s.obs_r10_sigmas[k];
-                if sig <= 0.0 {
-                    continue;
-                }
-                let mr10 = ratios_source.model_r10[k];
-                let chi2term = spyres_math::pow2((mr10 - s.obs_r10[k]) / sig);
-                let idx1 = s.ratios_l1_first + 1 + k;
-                let ord1 = ratios_source.model_orders[1]
-                    .get(idx1)
-                    .copied()
-                    .unwrap_or(0);
-                let f1_obs =
-                    ctrl.freq_target[1].get(idx1).copied().unwrap_or(0.0);
-                let _ = writeln!(
-                    out,
-                    "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
-                    ord1,
-                    fortran_0pe(chi2term, 20, 10, None),
-                    mr10,
-                    s.obs_r10[k],
-                    sig,
-                    f1_obs
-                );
-            }
+        show_best_el_info(&mut out, ctrl, s);
+        if ctrl.weights.chi2_seismo_r_010_fraction > 0.0 {
+            show_best_r010_ratios_info(&mut out, ctrl, s, ratios_source);
         }
         if ctrl.weights.chi2_seismo_r_02_fraction > 0.0
             && !s.obs_r02_sigmas.is_empty()
         {
-            let _ = writeln!(
-                out,
-                "\n{:>6}{:>6}{:>20}{:>20}{:>20}{:>20}{:>20}",
-                "r02",
-                "l=0 n",
-                "chi2term",
-                "r02",
-                "r02_obs",
-                "r02_sigma",
-                "l0_obs"
-            );
-            // `show_best_r02_ratios_info` (`astero_def.f90:1410-1418`) loops
-            // `do i = 1, nl(0)` without adding `ratios_l0_first` and cycles
-            // only on `sigmas_r02(i) == 0d0`.
-            let nl0 = ctrl.nl[0];
-            if s.obs_r02_sigmas.len() < nl0
-                || s.obs_r02.len() < nl0
-                || ratios_source.model_r02.len() < nl0
-                || ratios_source.model_orders[0].len() < nl0
-                || ctrl.freq_target[0].len() < nl0
-            {
-                return Err(StarError::InvalidInput(format!(
-                    "show_best_r02_ratios_info array length mismatch for nl(0)={nl0}: \
-                     obs_sigmas={}, obs={}, model_r02={}, model_orders0={}, freq_target0={} \
-                     (astero/public/astero_def.f90:1410-1418)",
-                    s.obs_r02_sigmas.len(),
-                    s.obs_r02.len(),
-                    ratios_source.model_r02.len(),
-                    ratios_source.model_orders[0].len(),
-                    ctrl.freq_target[0].len()
-                )));
-            }
-            for k in 0..nl0 {
-                let sig = s.obs_r02_sigmas[k];
-                if sig == 0.0 {
-                    continue;
-                }
-                let mr02 = ratios_source.model_r02[k];
-                let chi2term = spyres_math::pow2((mr02 - s.obs_r02[k]) / sig);
-                let ord0 = ratios_source.model_orders[0][k];
-                let f0_obs = ctrl.freq_target[0][k];
-                let _ = writeln!(
-                    out,
-                    "      {:6}{}{:20.10}{:20.10}{:20.10}{:20.10}",
-                    ord0,
-                    fortran_0pe(chi2term, 20, 10, None),
-                    mr02,
-                    s.obs_r02[k],
-                    sig,
-                    f0_obs
-                );
-            }
+            show_best_r02_ratios_info(&mut out, ctrl, s, ratios_source)?;
         }
     }
-    let write1 = |buf: &mut String, label: &str, x: f64| {
-        if x.abs() < 1.0e6 {
-            let _ = writeln!(buf, "{label:>40}{x:20.10}");
-        } else {
-            let _ =
-                writeln!(buf, "{label:>40}{}", fortran_0pe(x, 20, 10, None));
-        }
-    };
     if ctrl.age_sigma > 0.0 && ctrl.include_age_in_chi2_spectro {
         let chi2term =
             spyres_math::pow2((s.age_yr - ctrl.age_target) / ctrl.age_sigma);
@@ -259,19 +261,19 @@ pub(crate) fn format_show_best_report_with_ratios(
             continue;
         }
         let _ = writeln!(out);
-        write1(&mut out, name, s.constraint_values[i]);
+        show_best_write1(&mut out, name, s.constraint_values[i]);
         if c.sigma > 0.0 && c.include {
             let chi2term = spyres_math::pow2(
                 (s.constraint_values[i] - c.target) / c.sigma,
             );
-            write1(&mut out, &format!("{name}_obs"), c.target);
-            write1(&mut out, &format!("{name}_sigma"), c.sigma);
-            write1(&mut out, &format!("{name} chi2term"), chi2term);
+            show_best_write1(&mut out, &format!("{name}_obs"), c.target);
+            show_best_write1(&mut out, &format!("{name}_sigma"), c.sigma);
+            show_best_write1(&mut out, &format!("{name} chi2term"), chi2term);
         }
     }
     let _ = writeln!(out);
-    write1(&mut out, "delta_nu", s.delta_nu_uhz);
-    write1(&mut out, "nu_max", s.nu_max_uhz);
+    show_best_write1(&mut out, "delta_nu", s.delta_nu_uhz);
+    show_best_write1(&mut out, "nu_max", s.nu_max_uhz);
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -292,24 +294,24 @@ pub(crate) fn format_show_best_report_with_ratios(
             continue;
         }
         let val = param_slot_value(&s.params, pname).unwrap_or(0.0);
-        write1(&mut out, pname, val);
+        show_best_write1(&mut out, pname, val);
     }
     let _ =
         writeln!(out, "{:>40}{}", "age", fortran_1pe(s.age_yr, 20, 10, None));
     let _ = writeln!(out);
-    if (ctrl.weights.chi2_seismo_fraction - 1.0).abs() < 1.0e-15 {
-        write1(&mut out, "chi^2 seismo", s.chi2_seismo);
-    } else if ctrl.weights.chi2_seismo_fraction <= 0.0 {
-        write1(&mut out, "chi^2 spectro", s.chi2_spectro);
+    if ctrl.weights.chi2_seismo_fraction == 1.0 {
+        show_best_write1(&mut out, "chi^2 seismo", s.chi2_seismo);
+    } else if ctrl.weights.chi2_seismo_fraction == 0.0 {
+        show_best_write1(&mut out, "chi^2 spectro", s.chi2_spectro);
     } else {
-        write1(&mut out, "chi^2 combined", s.chi2);
-        write1(
+        show_best_write1(&mut out, "chi^2 combined", s.chi2);
+        show_best_write1(
             &mut out,
             "chi2_seismo_fraction",
             ctrl.weights.chi2_seismo_fraction,
         );
-        write1(&mut out, "chi^2 seismo", s.chi2_seismo);
-        write1(&mut out, "chi^2 spectro", s.chi2_spectro);
+        show_best_write1(&mut out, "chi^2 seismo", s.chi2_seismo);
+        show_best_write1(&mut out, "chi^2 spectro", s.chi2_spectro);
     }
     let _ = writeln!(out, "\n{:>40}{:16}\n\n", "model number", s.model_number);
     Ok(out)

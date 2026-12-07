@@ -39,7 +39,9 @@ pub mod eval;
 pub mod inlist;
 pub mod pulse;
 pub mod search;
+pub mod work;
 
+pub use eval::mode_scan::{astero_get_one_el_info, MatchedDegreeWithAlt};
 pub use eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r01_r10, eval_frequency_ratios_r02,
     eval_frequency_ratios_r02_with_dnu, eval_frequency_ratios_with_trimming,
@@ -56,11 +58,14 @@ pub use eval::scaling::{
     eval_radial_delta_nu_ols, DELTA_NU_SUN, NU_MAX_SUN, TEFF_SUN_ASTERO,
 };
 pub use eval::surface_corr::{
+    astero_get_kjeldsen_radial_freq_corr, astero_interpolate_l0_inertia,
     estimate_l0_n_obs, estimate_l0_n_obs_with_numax, eval_combined_corr,
     eval_cubic_corr, eval_kjeldsen_corr, eval_power_law_corr,
     eval_power_law_corr_radial_only, eval_sonoi_corr,
-    eval_sonoi_corr_radial_only, eval_surf_coefs, interpolate_l0_inertia,
-    try_eval_kjeldsen_corr,
+    eval_sonoi_corr_radial_only, eval_surf_coefs,
+    get_kjeldsen_nonradial_freq_corr, get_kjeldsen_radial_freq_corr,
+    init_obs_data, interpolate_l0_inertia, power_law, power_law_dual, sonoi,
+    sonoi_dual, try_eval_kjeldsen_corr, InitObsDataOutput,
 };
 pub use inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam, SpectroConstraint,
@@ -72,7 +77,14 @@ pub use inlist::inventory::{
     ASTERO_SEARCH_CONTROLS_SUPPORTED, ASTERO_SEARCH_CONTROLS_UNUSED,
 };
 pub use inlist::parser::{
-    parse_astero_search_controls, parse_astero_search_controls_with_options,
+    parse_astero_search_controls, parse_astero_search_controls_from_file,
+    parse_astero_search_controls_with_options,
+};
+pub use pulse::adipls_support::{
+    adipls_get_one_el_info, spcout_adi, AdiplsModeInfoFn, AsteroAdipls,
+};
+pub use pulse::gyre_support::{
+    astero_gyre_get_modes, store_new_oscillation_results, AsteroGyre,
 };
 pub use search::driver::{
     run_single_astero_track_with_case_hooks, run_star_astero,
@@ -90,6 +102,7 @@ pub use search::powell_grid::{
     powell_quadratic_minimize, scan_cartesian_grid, try_bobyqa_minimize,
     try_newuoa_minimize,
 };
+pub use search::sample_io::save_sample_results_to_file;
 pub use search::simplex::{
     nelder_mead_minimize, simplex_minimize_with_options,
     try_simplex_minimize_with_options,

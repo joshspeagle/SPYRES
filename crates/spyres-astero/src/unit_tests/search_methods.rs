@@ -54,3 +54,25 @@ fn scan_grid_with_min_above_max_has_no_points() {
     ctrl.indexed_params[0] = param(true, 1.0, 1.2, 1.0, 0.1);
     assert!(build_scan_grid_params(&ctrl).is_empty());
 }
+
+#[test]
+fn checked_active_search_params_errors_when_min_ge_max_and_bobyqa_param_unclamped(
+) {
+    use crate::search::methods::checked_active_search_params;
+    use crate::search::powell_grid::map_bobyqa_param;
+
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.param_names[0] = String::from("alpha");
+    ctrl.indexed_params[0] = param(true, 1.8, 2.0, 1.5, 0.1);
+    assert!(checked_active_search_params(&ctrl).is_err());
+
+    // NEWUOA can evaluate outside `[-1, 1]`; `bobyqa_param` must not clamp `u`.
+    assert!(
+        (map_bobyqa_param(2.0, 1.0, 0.8, 1.4) - (1.0 + 2.0 * 0.4)).abs()
+            < 1.0e-14
+    );
+    assert!(
+        (map_bobyqa_param(-2.0, 1.0, 0.8, 1.4) - (1.0 - 2.0 * 0.2)).abs()
+            < 1.0e-14
+    );
+}

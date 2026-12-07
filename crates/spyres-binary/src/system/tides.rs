@@ -7,7 +7,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{MixingType, MSUN, PI, RSUN};
+use spyres_interp1d::interp_4_to_1;
 use spyres_math::{exp, pow, pow2};
 use spyres_star::{
     apply_uniform_rotation, cached_photosphere_info,
@@ -27,19 +29,10 @@ pub(crate) fn eval_star_r_gyr_sq_with_mr(
     m_star: f64,
     r_phot_cm: f64,
 ) -> f64 {
-    if star.nz == 0 || m_star <= 0.0 || r_phot_cm <= 0.0 {
-        return 0.1;
-    }
     let mut i_tot = 0.0_f64;
     for k in 0..star.nz {
         let dm_k = star.dm_bar.get(k).copied().unwrap_or(star.dm[k]);
-        let i_k = star
-            .aux
-            .i_rot
-            .get(k)
-            .copied()
-            .filter(|&v| v > 0.0)
-            .unwrap_or((2.0 / 3.0) * star.r[k] * star.r[k]);
+        let i_k = star.aux.i_rot.get(k).copied().unwrap_or(0.0);
         i_tot += dm_k * i_k;
     }
     i_tot / (m_star * r_phot_cm * r_phot_cm)
@@ -155,14 +148,14 @@ pub(crate) fn eval_star_am_removed_post_step(star: &StarModel) -> f64 {
     if !star.controls.rotation_flag || star.mstar_dot >= 0.0 || star.nz == 0 {
         return 0.0;
     }
-    let mass_lost = (star.mstar_old - star.mstar).max(0.0);
+    let mass_lost = star.mstar_old - star.mstar;
     if mass_lost <= 0.0
         || star.dq_old.len() != star.nz
         || star.aux.j_rot_old.len() != star.nz
     {
         return 0.0;
     }
-    let xm_old = (star.mstar_old - star.m_center).max(0.0);
+    let xm_old = star.mstar_old - star.m_center;
     let nz = star.nz;
     let mut dm00 = 0.0_f64;
     let mut dm_sum = 0.0_f64;
@@ -176,7 +169,7 @@ pub(crate) fn eval_star_am_removed_post_step(star: &StarModel) -> f64 {
             0.5 * (dmm1 + dm00)
         };
         if dm_sum + dm_k >= mass_lost {
-            dm_k = (mass_lost - dm_sum).max(0.0);
+            dm_k = mass_lost - dm_sum;
             j_removed += dm_k * star.aux.j_rot_old[k];
             break;
         }
@@ -185,7 +178,7 @@ pub(crate) fn eval_star_am_removed_post_step(star: &StarModel) -> f64 {
     }
     let mw = &star.controls.mix_wind;
     if mw.do_adjust_j_lost {
-        let f_adj = mw.adjust_j_fraction.clamp(0.0, 1.0);
+        let f_adj = mw.adjust_j_fraction;
         f_adj * mass_lost * star.aux.j_rot_old[0] + (1.0 - f_adj) * j_removed
     } else {
         j_removed
@@ -224,24 +217,17 @@ fn eval_sync_spin_to_orbit_delta_j(
     // `qratio = b% m(b% a_i) / b% m(b% d_i)`, inverted for the accretor
     // (`binary/private/binary_tides.f90:66-72, 406-414`): for the accretor
     // this is `1/(m_a/m_d)`, which can differ from `m_d/m_a` in the last bit.
-    let qratio = if p.m_star > 0.0 && p.m_companion > 0.0 {
-        if p.is_donor {
-            upstream_tidal_qratio(p.m_star, p.m_companion, true)
-        } else {
-            upstream_tidal_qratio(p.m_companion, p.m_star, false)
-        }
+    let qratio = if p.is_donor {
+        upstream_tidal_qratio(p.m_star, p.m_companion, true)
     } else {
-        0.0
+        upstream_tidal_qratio(p.m_companion, p.m_star, false)
     };
+    // `binary/private/binary_tides.f90:129-134` early returns.
     if p.separation <= 0.0
         || qratio <= 0.0
         || p.rl_cm <= 0.0
         || p.dt_next <= 0.0
         || p.f_tid <= 0.0
-        || p.period <= 0.0
-        || p.r_phot_cm <= 0.0
-        || !star.controls.rotation_flag
-        || nz == 0
         || p.sync_type.eq_ignore_ascii_case("None")
     {
         return Ok(None);
@@ -272,13 +258,7 @@ fn eval_sync_spin_to_orbit_delta_j(
             p.separation,
             p.period,
         )?;
-        if k_div_t <= 0.0 {
-            return Ok(Some((0.0, vec![0.0; nz])));
-        }
         let r_gyr_sq = eval_star_r_gyr_sq_with_mr(star, p.m_star, p.r_phot_cm);
-        if r_gyr_sq <= 0.0 {
-            return Ok(Some((0.0, vec![0.0; nz])));
-        }
         eval_tsync(
             k_div_t,
             qratio,
@@ -289,13 +269,9 @@ fn eval_sync_spin_to_orbit_delta_j(
         )
     };
 
-    if !t_sync.is_finite() || t_sync <= 0.0 {
-        return Ok(Some((0.0, vec![0.0; nz])));
-    }
-
     let delta_j = if p.sync_mode.eq_ignore_ascii_case("tdyn_div_tkh") {
-        eval_tdyn_div_tkh_delta_j(star, &j_sync, t_sync, p.dt_next)
-    } else {
+        eval_tdyn_div_tkh_delta_j(star, &j_sync, t_sync, p.dt_next)?
+    } else if p.sync_mode.eq_ignore_ascii_case("Uniform") {
         let a1 = hut_f2(p.eccentricity);
         let a2 = pow(1.0 - p.eccentricity * p.eccentricity, 1.5)
             * hut_f5(p.eccentricity);
@@ -303,6 +279,8 @@ fn eval_sync_spin_to_orbit_delta_j(
         (0..nz)
             .map(|k| factor * (star.j_rot[k] - a1 / a2 * j_sync[k]))
             .collect()
+    } else {
+        vec![0.0; nz]
     };
     Ok(Some((t_sync, delta_j)))
 }
@@ -385,14 +363,41 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
     }
 }
 
-fn interp_val_to_face(vals: &[f64], dq: &[f64], k: usize) -> f64 {
-    if k == 0 || k >= vals.len() {
-        return vals.first().copied().unwrap_or(0.0);
+/// Face interpolation matching `star_interp_val_to_pt`
+/// (`star/private/star_utils.f90:779-811`).
+fn interp_val_to_face(
+    vals: &[f64],
+    dq: &[f64],
+    k: usize,
+) -> Result<f64, StarError> {
+    let sz = vals.len();
+    if k >= sz || dq.len() < sz {
+        return Err(StarError::InvalidInput(format!(
+            "interp_val_to_face index {k} out of bounds for vals.len()={sz}, dq.len()={} (star/private/star_utils.f90:787)",
+            dq.len()
+        )));
     }
-    let dq_m1 = dq.get(k - 1).copied().unwrap_or(1.0);
-    let dq_00 = dq.get(k).copied().unwrap_or(1.0);
-    let sum = (dq_m1 + dq_00).max(1.0e-30);
-    (dq_00 * vals[k - 1] + dq_m1 * vals[k]) / sum
+    if k == 0 {
+        return Ok(vals[0]);
+    }
+    if k >= 2 && k + 1 < sz {
+        return interp_4_to_1(
+            0.5 * (dq[k - 2] + dq[k - 1]),
+            0.5 * (dq[k - 1] + dq[k]),
+            0.5 * (dq[k] + dq[k + 1]),
+            0.5 * dq[k - 2] + dq[k - 1],
+            vals[k - 2],
+            vals[k - 1],
+            vals[k],
+            vals[k + 1],
+        )
+        .map_err(|e| {
+            StarError::InvalidInput(format!(
+                "interp_val_to_pt (star/private/star_utils.f90:808): {e}"
+            ))
+        });
+    }
+    Ok((vals[k] * dq[k - 1] + vals[k - 1] * dq[k]) / (dq[k - 1] + dq[k]))
 }
 
 fn eval_tdyn_div_tkh_delta_j(
@@ -400,23 +405,19 @@ fn eval_tdyn_div_tkh_delta_j(
     j_sync: &[f64],
     t_sync: f64,
     dt_next: f64,
-) -> Vec<f64> {
+) -> Result<Vec<f64>, StarError> {
     let nz = star.nz;
     let mut tdyn_div_tkh = vec![0.0_f64; nz];
     let mut delta_total_j = 0.0_f64;
     for k in 0..nz {
-        let rho_f = interp_val_to_face(&star.rho, &star.dq, k);
-        let cv_f = interp_val_to_face(&star.cv, &star.dq, k);
-        let t_f = interp_val_to_face(&star.t, &star.dq, k);
-        let cs_f = interp_val_to_face(&star.csound, &star.dq, k).max(1.0e-30);
-        let lum_k = if star.lum[k] == 0.0 {
-            1.0e-30
-        } else {
-            star.lum[k]
-        };
-        let tkh = 4.0 * PI * star.r[k] * star.r[k] * rho_f * cv_f * t_f / lum_k;
+        let rho_f = interp_val_to_face(&star.rho, &star.dq, k)?;
+        let cv_f = interp_val_to_face(&star.cv, &star.dq, k)?;
+        let t_f = interp_val_to_face(&star.t, &star.dq, k)?;
+        let cs_f = interp_val_to_face(&star.csound, &star.dq, k)?;
+        let tkh =
+            4.0 * PI * star.r[k] * star.r[k] * rho_f * cv_f * t_f / star.lum[k];
         let tdyn = 1.0 / cs_f;
-        tdyn_div_tkh[k] = if tkh == 0.0 { 0.0 } else { tdyn / tkh };
+        tdyn_div_tkh[k] = tdyn / tkh;
         let dm_k = star.dm_bar.get(k).copied().unwrap_or(star.dm[k]);
         delta_total_j += (star.j_rot[k] - j_sync[k]).abs() * dm_k;
     }
@@ -438,14 +439,6 @@ fn eval_tdyn_div_tkh_delta_j(
                 sum_j_non_sync += dm_k * dj.abs() * pow2(tdyn_div_tkh[k]);
             }
         }
-        if sum_j_non_sync <= 0.0 || delta_total_j <= sum_j_sync {
-            for k in 0..nz {
-                if !layers_in_sync[k] {
-                    delta_j[k] = 0.0;
-                }
-            }
-            break;
-        }
         let ff = (delta_total_j - sum_j_sync) / sum_j_non_sync;
         for k in 0..nz {
             if layers_in_sync[k] {
@@ -453,15 +446,17 @@ fn eval_tdyn_div_tkh_delta_j(
             }
             let dj_full = star.j_rot[k] - j_sync[k];
             // `binary/private/binary_tides.f90:234, 236`:
-            // `pow2(tdyn_div_tkh(k))`.
+            // `pow2(tdyn_div_tkh(k))`; `binary_tides.o:0x1e20, 0x1e9a`:
+            // `dj_full` in `%xmm1` (DST), `scaled` in `%xmm0` (SRC).
             let scaled = dj_full * pow2(tdyn_div_tkh[k]) * ff;
-            if (dj_full >= 0.0 && scaled >= dj_full)
-                || (dj_full < 0.0 && scaled <= dj_full)
-            {
-                delta_j[k] = dj_full;
-                layers_in_sync[k] = true;
+            let next_dj = if dj_full >= 0.0 {
+                f_min_mesa(dj_full, scaled)
             } else {
-                delta_j[k] = scaled;
+                f_max_mesa(dj_full, scaled)
+            };
+            delta_j[k] = next_dj;
+            if next_dj == dj_full {
+                layers_in_sync[k] = true;
             }
         }
         let new_sync_count = layers_in_sync.iter().filter(|&&b| b).count();
@@ -470,7 +465,7 @@ fn eval_tdyn_div_tkh_delta_j(
         }
         num_sync_layers = new_sync_count;
     }
-    delta_j
+    Ok(delta_j)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -493,20 +488,16 @@ fn eval_star_k_div_t_with_state(
     } else if prescription.eq_ignore_ascii_case("Hut_conv") {
         let (m_env_msun, r_env_rsun) =
             eval_convective_envelope_mass_and_size_with_rphot(star, r_phot_cm);
-        if m_env_msun > 0.0 && r_env_rsun > 0.0 {
-            Ok(eval_k_div_t_convective(
-                m_star / MSUN,
-                m_env_msun,
-                r_phot_cm / RSUN,
-                r_env_rsun,
-                l_phot_lsun.max(1.0e-30),
-                period,
-                omega_surf,
-                tidal_reduction,
-            ))
-        } else {
-            Ok(0.0)
-        }
+        Ok(eval_k_div_t_convective(
+            m_star / MSUN,
+            m_env_msun,
+            r_phot_cm / RSUN,
+            r_env_rsun,
+            l_phot_lsun,
+            period,
+            omega_surf,
+            tidal_reduction,
+        ))
     } else if prescription.eq_ignore_ascii_case("None") {
         Ok(0.0)
     } else {

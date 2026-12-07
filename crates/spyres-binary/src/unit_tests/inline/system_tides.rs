@@ -169,22 +169,19 @@ fn test_eval_tdyn_div_tkh_delta_j_uses_pow2_grouping() {
     let t_sync = 1.0e10_f64;
     let dt_next = 1.0e8_f64;
 
-    let actual = eval_tdyn_div_tkh_delta_j(&star, &j_sync, t_sync, dt_next);
+    let actual = eval_tdyn_div_tkh_delta_j(&star, &j_sync, t_sync, dt_next)
+        .expect("eval_tdyn_div_tkh_delta_j");
 
     let mut tdyn_div_tkh = vec![0.0_f64; nz];
     let mut delta_total_j = 0.0_f64;
     for k in 0..nz {
-        let rho_f = interp_val_to_face(&star.rho, &star.dq, k);
-        let cv_f = interp_val_to_face(&star.cv, &star.dq, k);
-        let t_f = interp_val_to_face(&star.t, &star.dq, k);
-        let cs_f = interp_val_to_face(&star.csound, &star.dq, k).max(1.0e-30);
-        let lum_k = if star.lum[k] == 0.0 {
-            1.0e-30
-        } else {
-            star.lum[k]
-        };
-        let tkh = 4.0 * PI * star.r[k] * star.r[k] * rho_f * cv_f * t_f / lum_k;
-        tdyn_div_tkh[k] = if tkh == 0.0 { 0.0 } else { (1.0 / cs_f) / tkh };
+        let rho_f = interp_val_to_face(&star.rho, &star.dq, k).expect("rho_f");
+        let cv_f = interp_val_to_face(&star.cv, &star.dq, k).expect("cv_f");
+        let t_f = interp_val_to_face(&star.t, &star.dq, k).expect("t_f");
+        let cs_f = interp_val_to_face(&star.csound, &star.dq, k).expect("cs_f");
+        let tkh =
+            4.0 * PI * star.r[k] * star.r[k] * rho_f * cv_f * t_f / star.lum[k];
+        tdyn_div_tkh[k] = (1.0 / cs_f) / tkh;
         let dm_k = star.dm_bar.get(k).copied().unwrap_or(star.dm[k]);
         delta_total_j += (star.j_rot[k] - j_sync[k]).abs() * dm_k;
     }
@@ -204,14 +201,6 @@ fn test_eval_tdyn_div_tkh_delta_j_uses_pow2_grouping() {
                 sum_j_non_sync += dm_k * dj.abs() * pow2(tdyn_div_tkh[k]);
             }
         }
-        if sum_j_non_sync <= 0.0 || delta_total_j <= sum_j_sync {
-            for k in 0..nz {
-                if !layers_in_sync[k] {
-                    expected[k] = 0.0;
-                }
-            }
-            break;
-        }
         let ff = (delta_total_j - sum_j_sync) / sum_j_non_sync;
         for k in 0..nz {
             if layers_in_sync[k] {
@@ -219,13 +208,14 @@ fn test_eval_tdyn_div_tkh_delta_j_uses_pow2_grouping() {
             }
             let dj_full = star.j_rot[k] - j_sync[k];
             let scaled = dj_full * pow2(tdyn_div_tkh[k]) * ff;
-            if (dj_full >= 0.0 && scaled >= dj_full)
-                || (dj_full < 0.0 && scaled <= dj_full)
-            {
-                expected[k] = dj_full;
-                layers_in_sync[k] = true;
+            let next_dj = if dj_full >= 0.0 {
+                f_min_mesa(dj_full, scaled)
             } else {
-                expected[k] = scaled;
+                f_max_mesa(dj_full, scaled)
+            };
+            expected[k] = next_dj;
+            if next_dj == dj_full {
+                layers_in_sync[k] = true;
             }
         }
         let new_sync_count = layers_in_sync.iter().filter(|&&b| b).count();
@@ -248,4 +238,82 @@ fn test_eval_tdyn_div_tkh_delta_j_uses_pow2_grouping() {
             "zone {k}: bit mismatch {a:.16e} vs {e:.16e}"
         );
     }
+}
+
+#[test]
+fn test_sync_spin_to_orbit_nan_propagation_and_interp_bounds() {
+    let err_oob = interp_val_to_face(&[1.0, 2.0], &[0.5, 0.5], 2)
+        .expect_err("k >= vals.len() must return Err instead of panicking");
+    assert!(matches!(err_oob, StarError::InvalidInput(_)));
+
+    let err_dq = interp_val_to_face(&[1.0, 2.0, 3.0], &[0.5, 0.5], 1)
+        .expect_err("dq.len() < vals.len() must return Err");
+    assert!(matches!(err_dq, StarError::InvalidInput(_)));
+
+    let star_nan_rho = {
+        let mut s = rotating_zams_star(1.5, 1.0e-5);
+        s.rho[2] = f64::NAN;
+        s
+    };
+    let j_sync_nan = vec![0.0; star_nan_rho.nz];
+    let dj_nan_rho = eval_tdyn_div_tkh_delta_j(
+        &star_nan_rho,
+        &j_sync_nan,
+        1.0e8,
+        10.0 * SECDAY,
+    )
+    .expect("interp_4_to_1 propagates NaN density via IEEE-754 (#1211)");
+    assert!(dj_nan_rho[2].is_nan());
+
+    let star_nan_lum = {
+        let mut s = rotating_zams_star(1.5, 1.0e-5);
+        s.lum[2] = f64::NAN;
+        s
+    };
+    let dj_nan = eval_tdyn_div_tkh_delta_j(
+        &star_nan_lum,
+        &j_sync_nan,
+        1.0e8,
+        10.0 * SECDAY,
+    )
+    .expect("NaN lum flows through tkh and f_{min,max}_mesa");
+    assert!(dj_nan[2].is_nan());
+
+    let star = rotating_zams_star(1.5, 1.0e-5);
+    let params_nan_m = SyncSpinOrbitParams {
+        m_star: f64::NAN,
+        m_companion: 1.4 * MSUN,
+        is_donor: true,
+        r_phot_cm: star_photosphere_radius_cm(&star).expect("r_phot"),
+        l_phot_lsun: 1.0,
+        omega_avg_surf: 1.0e-5,
+        separation: 2.0e12,
+        period: 1.0e6,
+        eccentricity: 0.0,
+        rl_cm: 8.0e11,
+        dt_next: 10.0 * SECDAY,
+        f_tid: 1.0,
+        sync_type: "Hut_conv",
+        sync_mode: "Uniform",
+        tidal_reduction: 2.0,
+    };
+    let (_, dj_m_nan) = eval_sync_spin_to_orbit_delta_j(&star, &params_nan_m)
+        .expect("NaN mass evaluation")
+        .expect("NaN qratio skips <= 0 early return");
+    assert!(dj_m_nan[0].is_nan());
+
+    let k_zero_lum = eval_star_k_div_t_with_state(
+        &star,
+        1.5 * MSUN,
+        star_photosphere_radius_cm(&star).expect("r_phot"),
+        0.0,
+        1.0e-5,
+        "Hut_conv",
+        2.0,
+        1.4 / 1.5,
+        2.0e12,
+        1.0e6,
+    )
+    .expect("zero luminosity runs IEEE division without 1e-30 clamp");
+    assert_eq!(k_zero_lum.to_bits(), 0.0_f64.to_bits());
 }

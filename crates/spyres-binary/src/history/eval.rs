@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Binary history row evaluation (`binary/private/binary_history.f90:56-90,507-749`).
 
-use spyres_const::{LSUN, MSUN, PI, RSUN, SECDAY, SECYER, STANDARD_CGRAV};
+use spyres_autodiff::f_min_mesa;
+use spyres_const::{LSUN, MSUN, PI, RSUN, SECDAY, SECYER};
 use spyres_star::{
     eval_surf_avg_rotation_info, safe_log10, MesaCellValue, StarError,
 };
 
 use crate::history::columns::BinaryHistoryColumnSpec;
-use crate::physics::edd_wind::eval_accreted_material_j;
+use crate::physics::edd_wind::eval_bh_spin;
 use crate::system::jdot::eval_star_spin_j;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
@@ -34,8 +35,6 @@ pub fn evaluate_binary_history_row(
     // `b% r(1..2)` (`star_b_r_cm`), refreshed at `binarydata_init` and
     // `binary_evolve_step` (`binary/private/binary_evolve.f90:92,97,286,291`).
     let r_by_star = sys.star_b_r_cm();
-    let acc_slot = usize::from(sys.donor_i == 1);
-    let r_a_cm = r_by_star[acc_slot];
     let rl_by_star = map_donor_acc_to_stars(sys.donor_i, sys.rl);
     let comp_mdot_by_star =
         map_donor_acc_to_stars(sys.donor_i, sys.last_mdot.component_mdot);
@@ -45,8 +44,12 @@ pub fn evaluate_binary_history_row(
         map_donor_acc_to_stars(sys.donor_i, sys.last_mdot.mdot_system_wind);
 
     let j_spin_1 = sys.star_ref(1).map_or(0.0, eval_star_spin_j);
-    let j_spin_2 = sys.star_ref(2).map_or(0.0, eval_star_spin_j);
-    let m_tot = (m_by_star[0] + m_by_star[1]).max(1.0e-99);
+    let j_spin_2 = if sys.point_mass_i == 2 && sys.model_twins_flag {
+        j_spin_1
+    } else {
+        sys.star_ref(2).map_or(0.0, eval_star_spin_j)
+    };
+    let m_tot = m_by_star[0] + m_by_star[1];
     let fixed_xfer = 1.0
         - sys.mass_transfer_alpha
         - sys.mass_transfer_beta
@@ -59,27 +62,6 @@ pub fn evaluate_binary_history_row(
         sys.last_edot.edot_tidal,
         sys.last_edot.edot_enhance,
     );
-
-    // `binary_mdot.f90:562-565, 964-982` and `binary_history.f90:671-675`.
-    let (accretion_mode, acc_am_div_kep_am) = if sys.controls.do_j_accretion
-        && sys.point_mass_i == 0
-        && sys.model_number > 0
-        && sys.separation > 0.0
-        && r_a_cm > 0.0
-    {
-        let m_acc = sys.accretor_mass_g();
-        let (j_acc, mode) = eval_accreted_material_j(
-            sys.donor.mstar,
-            m_acc,
-            r_a_cm,
-            sys.separation,
-        );
-        let j_kep = (STANDARD_CGRAV * m_acc * r_a_cm).max(0.0).sqrt();
-        let ratio = if j_kep > 0.0 { j_acc / j_kep } else { 0.0 };
-        (i64::from(mode), ratio)
-    } else {
-        (0_i64, 0.0)
-    };
 
     let rows = specs
         .iter()
@@ -125,23 +107,22 @@ pub fn evaluate_binary_history_row(
                 "P_rot_div_P_orb_1" => {
                     let v = sys.star_ref(1).map_or(0.0, |s| {
                         let om = eval_surf_avg_rotation_info(s).omega;
-                        if sys.period > 0.0 {
-                            2.0 * PI / om / sys.period
-                        } else {
-                            0.0
-                        }
+                        2.0 * PI / om / sys.period
                     });
                     MesaCellValue::Float(v)
                 }
                 "P_rot_div_P_orb_2" => {
-                    let v = sys.star_ref(2).map_or(0.0, |s| {
+                    let v = if let Some(s) = sys.star_ref(2) {
                         let om = eval_surf_avg_rotation_info(s).omega;
-                        if sys.period > 0.0 {
+                        2.0 * PI / om / sys.period
+                    } else if sys.point_mass_i == 2 && sys.model_twins_flag {
+                        sys.star_ref(1).map_or(0.0, |s| {
+                            let om = eval_surf_avg_rotation_info(s).omega;
                             2.0 * PI / om / sys.period
-                        } else {
-                            0.0
-                        }
-                    });
+                        })
+                    } else {
+                        0.0
+                    };
                     MesaCellValue::Float(v)
                 }
                 // `binary_history.f90:575-578`, `run_binary_support.f90:449-453`:
@@ -162,12 +143,14 @@ pub fn evaluate_binary_history_row(
                 }
                 "sum_of_masses" => MesaCellValue::Float(m_tot / MSUN),
                 "mass_ratio" => {
-                    MesaCellValue::Float(m_by_star[1] / m_by_star[0].max(1.0e-99))
+                    MesaCellValue::Float(m_by_star[1] / m_by_star[0])
                 }
-                "obs_mass_ratio" => MesaCellValue::Float(
-                    (m_by_star[1] / m_by_star[0].max(1.0e-99))
-                        .min(m_by_star[0] / m_by_star[1].max(1.0e-99)),
-                ),
+                // `binary/private/binary_history.f90:592` (`binary_history.o:0x1758`):
+                // `minpd` has `DST = m(1)/m(2)`, `SRC = m(2)/m(1)`.
+                "obs_mass_ratio" => MesaCellValue::Float(f_min_mesa(
+                    m_by_star[0] / m_by_star[1],
+                    m_by_star[1] / m_by_star[0],
+                )),
                 "lg_mtransfer_rate" => MesaCellValue::Float(safe_log10(
                     sys.step_mtransfer_rate.abs() / MSUN * SECYER,
                 )),
@@ -190,7 +173,7 @@ pub fn evaluate_binary_history_row(
                     sys_wind_by_star[1].abs() / MSUN * SECYER,
                 )),
                 "star_1_div_star_2_mass" => {
-                    MesaCellValue::Float(m_by_star[0] / m_by_star[1].max(1.0e-99))
+                    MesaCellValue::Float(m_by_star[0] / m_by_star[1])
                 }
                 // Reproduces `binary_history.f90:610-612` verbatim (`b% m(i) - initial_mass(i)`,
                 // grams minus solar masses; `#183` under `#169`).
@@ -237,46 +220,27 @@ pub fn evaluate_binary_history_row(
                             m_bh_zero_eq_g,
                             ..
                         } if sys.point_mass_i != 0 => {
-                            let eq_m = if sys.eq_initial_bh_mass > 0.0 {
-                                sys.eq_initial_bh_mass
-                            } else {
+                            let eq_m = if sys.eq_initial_bh_mass == 0.0 {
                                 *m_bh_zero_eq_g
-                            };
-                            if eq_m > 0.0 {
-                                let denom =
-                                    (*mass_g).min(6.0_f64.sqrt() * eq_m);
-                                let ratio = eq_m / denom.max(1.0e-99);
-                                // `binary/private/binary_history.f90:641`:
-                                // `18d0*pow2(...)`.
-                                (2.0_f64 / 3.0).sqrt()
-                                    * ratio
-                                    * (4.0
-                                        - (18.0 * spyres_math::pow2(ratio)
-                                            - 2.0)
-                                            .max(0.0)
-                                            .sqrt())
                             } else {
-                                0.0
-                            }
+                                sys.eq_initial_bh_mass
+                            };
+                            eval_bh_spin(*mass_g, eq_m)
                         }
                         _ => 0.0,
                     };
                     MesaCellValue::Float(spin)
                 }
-                "v_orb_1" => MesaCellValue::Float(if sys.period > 0.0 {
+                "v_orb_1" => MesaCellValue::Float(
                     2.0 * PI * m_by_star[1] / m_tot * sys.separation
                         / sys.period
-                        / 1.0e5
-                } else {
-                    0.0
-                }),
-                "v_orb_2" => MesaCellValue::Float(if sys.period > 0.0 {
+                        / 1.0e5,
+                ),
+                "v_orb_2" => MesaCellValue::Float(
                     2.0 * PI * m_by_star[0] / m_tot * sys.separation
                         / sys.period
-                        / 1.0e5
-                } else {
-                    0.0
-                }),
+                        / 1.0e5,
+                ),
                 "J_orb" => MesaCellValue::Float(sys.angular_momentum_j),
                 "J_spin_1" => MesaCellValue::Float(j_spin_1),
                 "J_spin_2" => MesaCellValue::Float(j_spin_2),
@@ -292,8 +256,12 @@ pub fn evaluate_binary_history_row(
                     MesaCellValue::Float(sys.last_jdot.jdot_missing_wind)
                 }
                 "extra_jdot" => MesaCellValue::Float(sys.last_jdot.jdot_extra),
-                "accretion_mode" => MesaCellValue::Int(accretion_mode),
-                "acc_am_div_kep_am" => MesaCellValue::Float(acc_am_div_kep_am),
+                "accretion_mode" => {
+                    MesaCellValue::Int(sys.last_mdot.accretion_mode)
+                }
+                "acc_am_div_kep_am" => {
+                    MesaCellValue::Float(sys.last_mdot.acc_am_div_kep_am)
+                }
                 "edot" => MesaCellValue::Float(edot_tot),
                 "edot_tidal" => MesaCellValue::Float(edot_tidal),
                 "edot_enhance" => MesaCellValue::Float(edot_enhance),
