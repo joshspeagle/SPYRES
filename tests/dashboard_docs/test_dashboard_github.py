@@ -285,3 +285,37 @@ def test_sync_populates_parity_726_without_extra_api_calls(
     assert by_num[781]["labels"] == ["parity"]
     assert by_num[880]["labels"] == []
     assert not any("/issues/726" in c for c in fake.calls)
+
+
+def test_sync_records_state_of_every_issue_cited_by_known_gaps(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cited issue outside every tracker still gets a snapshot record."""
+    toml_path = tmp_path / "benchmarks" / "history_harness" / "known_gaps.toml"
+    toml_path.parent.mkdir(parents=True)
+    toml_path.write_text(
+        '[[gaps]]\nsuite = "star"\ncase = "x"\nissue = "#1508"\n'
+        'cluster_issue = "#994"\n',
+        encoding="utf-8",
+    )
+    snap = tmp_path / "benchmarks" / "dashboard" / "github_snapshot.json"
+    fake = _FakeGitHub(
+        children=[],
+        issues=[_issue(1508, state="OPEN"), _issue(994, state="closed")],
+    )
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    payload = gh.sync_github_snapshot(snap)
+    assert [
+        (x["number"], x["state"]) for x in payload["known_gaps_issues"]
+    ] == [(994, "closed"), (1508, "open")]
+    assert json.loads(snap.read_text(encoding="utf-8")) == payload
+
+
+def test_snapshot_without_known_gaps_ledger_records_no_extra_issues(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside the repository layout the list is empty, not an error."""
+    fake = _FakeGitHub(children=[], issues=[_issue(5, BUG)])
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    payload = gh.sync_github_snapshot(tmp_path / "s.json")
+    assert payload["known_gaps_issues"] == []

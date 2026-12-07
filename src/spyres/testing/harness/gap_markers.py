@@ -621,6 +621,8 @@ def load_issue_states(
             states[int(item["number"])] = str(item["state"]).lower()
         for item in snap.get("parity_726", []):
             states[int(item["number"])] = str(item["state"]).lower()
+        for item in snap.get("known_gaps_issues", []):
+            states[int(item["number"])] = str(item["state"]).lower()
 
     if fetch_github_api:
         del extra_issue_numbers
