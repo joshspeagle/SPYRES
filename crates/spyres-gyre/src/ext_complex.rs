@@ -134,7 +134,7 @@ impl ExtC {
             self.f
                 .mul_real(powi_var(
                     RADIX_RD,
-                    (self.e - MINEXPONENT).max(-DIGITS - 1),
+                    (self.e.wrapping_sub(MINEXPONENT)).max(-DIGITS - 1),
                 ))
                 .mul_real(powi_var(RADIX_RD, MINEXPONENT))
         }
@@ -198,17 +198,23 @@ impl ExtC {
         } else {
             let (f, e) = if self.e > that.e {
                 (
-                    self.f + Self::raw(that.f, that.e - self.e).to_cplx(),
+                    self.f
+                        + Self::raw(that.f, that.e.wrapping_sub(self.e))
+                            .to_cplx(),
                     self.e,
                 )
             } else {
                 (
-                    Self::raw(self.f, self.e - that.e).to_cplx() + that.f,
+                    Self::raw(self.f, self.e.wrapping_sub(that.e)).to_cplx()
+                        + that.f,
                     that.e,
                 )
             };
             let (sf, se) = split(f);
-            Self { f: sf, e: se + e }
+            Self {
+                f: sf,
+                e: se.wrapping_add(e),
+            }
         }
     }
 
@@ -225,12 +231,15 @@ impl ExtC {
         } else {
             let (f, e) = if self.e > that.e {
                 (
-                    self.f - Self::raw(that.f, that.e - self.e).to_cplx(),
+                    self.f
+                        - Self::raw(that.f, that.e.wrapping_sub(self.e))
+                            .to_cplx(),
                     self.e,
                 )
             } else {
                 (
-                    Self::raw(self.f, self.e - that.e).to_cplx() - that.f,
+                    Self::raw(self.f, self.e.wrapping_sub(that.e)).to_cplx()
+                        - that.f,
                     that.e,
                 )
             };
@@ -244,7 +253,7 @@ impl ExtC {
         if self.f.is_zero() || that.f.is_zero() {
             Self::from_real(0.0)
         } else {
-            Self::from_cplx(self.f * that.f).scale(self.e + that.e)
+            Self::from_cplx(self.f * that.f).scale(self.e.wrapping_add(that.e))
         }
     }
 
@@ -254,7 +263,7 @@ impl ExtC {
         if self.f.is_zero() && !that.f.is_zero() {
             Self::from_real(0.0)
         } else {
-            Self::from_cplx(self.f / that.f).scale(self.e - that.e)
+            Self::from_cplx(self.f / that.f).scale(self.e.wrapping_sub(that.e))
         }
     }
 
@@ -288,7 +297,7 @@ impl ExtC {
         if self.e % 2 == 0 {
             s.scale(self.e / 2)
         } else {
-            s.scale((self.e - 1) / 2)
+            s.scale(self.e.wrapping_sub(1) / 2)
                 .times(Self::from_real(2.0_f64.sqrt()))
         }
     }
@@ -532,7 +541,7 @@ impl ExtC {
 pub fn product(cx: &[ExtC]) -> ExtC {
     let mut p = ExtC {
         f: Cplx::new(1.0, 0.0),
-        e: cx.iter().map(|x| x.e).sum(),
+        e: cx.iter().fold(0_i32, |a, x| a.wrapping_add(x.e)),
     };
     for x in cx {
         let (f, e) = split(p.f * x.f);
