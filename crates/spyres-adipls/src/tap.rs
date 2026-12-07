@@ -307,7 +307,12 @@ pub trait SigoutHandler {
     /// each `adipls` call with the array the previous call left behind. A
     /// handler that never reaches `rotker` may ignore it: the default returns
     /// the state, and the solver keeps it. A handler that keeps the state
-    /// returns `None`.
+    /// returns `None` and must return it from [`take_delta2`](Self::take_delta2).
+    ///
+    /// Contract: while a call runs, the solver holds no copy of the state, so
+    /// a panic in the call loses it (the solver continues from zeros), and
+    /// calls on one solver must be serialised (no clone of the solver and no
+    /// concurrent call during a run). Upstream has one process-wide `f3int`.
     fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
         Some(state)
     }
