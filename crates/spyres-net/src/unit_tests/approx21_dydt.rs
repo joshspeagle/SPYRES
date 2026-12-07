@@ -313,3 +313,36 @@ fn approx21_dfdt_dfdrho_propagates_bad_dydt_error() {
     assert!(matches!(err_dd, NetError::IntegrationError(_)));
     assert_eq!(d_epstotal_dy[0].to_bits(), 42.0_f64.to_bits());
 }
+
+#[test]
+fn approx21_indices_try_from_net_and_beta_cap_nan_parity() {
+    let basic = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    assert!(
+        Approx21Indices::try_from_net(&basic).is_err(),
+        "non-approx21 net must fail instead of silently aliasing slot 0"
+    );
+
+    let (g, idx) = load_approx21("approx21.net");
+    let total_r = g.num_reactions + 23;
+    let mut y = vec![1.0e-4_f64; g.num_isos];
+    y[idx.ihe4] = 0.2;
+    y[idx.ih1] = 0.2;
+    let mut rat = vec![1.0_f64; total_r];
+    let mut dt = vec![1.25_f64; total_r];
+    let mut dd = vec![2.5_f64; total_r];
+    let mut dy1 = vec![0.0_f64; total_r];
+    let mut dy2 = vec![0.0_f64; total_r];
+    rat[idx.irhe3ag] = f64::NAN;
+
+    crate::approx21_special::approx21_special_reactions(
+        &idx, 1.0e8, 1.0e3, 4.0, 2.0, &y, false, 1.0, &mut rat, &mut dt,
+        &mut dd, &mut dy1, &mut dy2,
+    )
+    .expect("special reactions with NaN irhe3ag");
+    // `minsd %xmm0(=xx), %xmm3(=NaN)` returns `xx` and zeroes derivatives (`net_approx21.o:10868`).
+    let expected_cap = 0.896 / y[idx.ihe4];
+    assert_eq!(rat[idx.irhe3ag].to_bits(), expected_cap.to_bits());
+    assert_eq!(dy1[idx.irhe3ag], -expected_cap / y[idx.ihe4]);
+    assert_eq!(dt[idx.irhe3ag], 0.0);
+    assert_eq!(dd[idx.irhe3ag], 0.0);
+}

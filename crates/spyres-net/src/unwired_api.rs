@@ -14,6 +14,7 @@
 use spyres_chem::{NuclideCatalog, DEL_MN, DEL_MP};
 use spyres_rates::{RatesCatalog, NUM_BUNDLED_REACTIONS};
 
+use crate::derivs_support::{do_clean1, do_clean_up_fractions};
 use crate::net_bundle::SPECIAL_CASE_REACTIONS;
 use crate::parser::builtin_net_files;
 use crate::types::{
@@ -1014,6 +1015,39 @@ pub fn iso_b(ci: usize) -> Result<f64, NetError> {
     Ok(e.binding_energy - (e.z as f64) * DEL_MP - (e.n as f64) * DEL_MN)
 }
 
+/// Public wrapper cleaning a single zone's mass fractions in place
+/// (`clean1` in `net/public/net_lib.f90:1201-1208`).
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] if `do_clean1` rejects the zone.
+pub fn clean1(
+    species: usize,
+    xa: &mut [f64],
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), NetError> {
+    do_clean1(species, xa, 1, max_sum_abs, xsum_tol)
+}
+
+/// Public wrapper cleaning and renormalizing zone mass fractions over 1-based
+/// zone range `nzlo..=nzhi` in column-major `xa` (`(species, nz)`)
+/// (`clean_up_fractions` in `net/public/net_lib.f90:1185-1198`).
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] if bounds are invalid or any zone fails
+/// [`do_clean1`].
+pub fn clean_up_fractions(
+    nzlo: usize,
+    nzhi: usize,
+    species: usize,
+    nz: usize,
+    xa: &mut [f64],
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), NetError> {
+    do_clean_up_fractions(nzlo, nzhi, species, nz, xa, max_sum_abs, xsum_tol)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1187,5 +1221,35 @@ mod tests {
         let b = iso_b(ih1).unwrap();
         assert!((b + e.mass_excess).abs() < 1e-12);
         assert!(iso_b(0).is_err());
+    }
+
+    #[test]
+    fn test_clean1_and_clean_up_fractions_match_fortran_semantics() {
+        let mut z0 = [-0.0_f64, 0.25, 0.75];
+        clean1(3, &mut z0, 10.0, 1.0e-2).unwrap();
+        assert_eq!(z0[0].to_bits(), 1.0e-99_f64.to_bits());
+
+        let mut z1 = [-0.0_f64, -1.0e-5, 0.25, 0.75, 1.25];
+        clean1(5, &mut z1, 10.0, 1.0).unwrap();
+        // `xsum = 0.25 + 0.75 + 1.0 + 2 * 1e-99 = 2.0` -> `1e-99 / 2.0`.
+        let expected_floor = (1.0e-99_f64 / 2.0).to_bits();
+        assert_eq!(z1[0].to_bits(), expected_floor);
+        assert_eq!(z1[1].to_bits(), expected_floor);
+        assert!((z1.iter().sum::<f64>() - 1.0).abs() < 1.0e-15);
+
+        let mut bad_abs = [6.0, 6.0];
+        assert!(clean1(2, &mut bad_abs, 10.0, 1.0).is_err());
+
+        let mut nan_zone = [f64::NAN, 0.5];
+        assert!(clean1(2, &mut nan_zone, 10.0, 1.0).is_err());
+        // With max_sum_abs <= 1, upstream IEEE NaN < 1e-99 / > 1 / |NaN-1|>tol are false.
+        clean1(2, &mut nan_zone, 1.0, 1.0e-2).unwrap();
+        assert!(nan_zone[0].is_nan());
+
+        let mut grid = [0.0, 0.5, 0.5, -0.2, 0.4, 0.6];
+        clean_up_fractions(1, 2, 3, 2, &mut grid, 10.0, 0.5).unwrap();
+        assert!((grid[0..3].iter().sum::<f64>() - 1.0).abs() < 1.0e-15);
+        assert!((grid[3..6].iter().sum::<f64>() - 1.0).abs() < 1.0e-15);
+        assert!(clean_up_fractions(0, 2, 3, 2, &mut grid, 10.0, 0.5).is_err());
     }
 }
