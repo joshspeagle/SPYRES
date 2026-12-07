@@ -532,8 +532,7 @@ schema = "site:i id:i model:i solver_iter:i k:i temp:r out_eps:r out_ierr:i"
     assert!(!summary.all_identical());
 }
 
-#[test]
-fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
+fn sample_kap_config_tokens() -> Vec<String> {
     let mut toks = vec![
         "Zbase=3F947AE147AE147B".to_string(),
         "kap_option='gs98'".to_string(),
@@ -552,7 +551,7 @@ fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
         "kap_Type2_full_on_X=3EB0C6F7A0B5ED8D".to_string(),
         "kap_Type2_full_off_dZ=3F50624DD2F1A9FC".to_string(),
         "kap_Type2_full_on_dZ=3F847AE147AE147B".to_string(),
-        "logT_Compton_blend_hi=4021947AE147AE14".to_string(),
+        "logT_Compton_blend_hi=40216147AE147AE1".to_string(),
         "logR_Compton_blend_lo=C01FF5C28F5C28F6".to_string(),
         "show_info=F".to_string(),
         "dbg=F".to_string(),
@@ -566,6 +565,12 @@ fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
         toks.push(format!("kap_logical_ctrl({i})=F"));
         toks.push(format!("kap_character_ctrl({i})=''"));
     }
+    toks
+}
+
+#[test]
+fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
+    let toks = sample_kap_config_tokens();
     let refs: Vec<&str> = toks.iter().map(String::as_str).collect();
     let cfg = spyres_replay::kap::kap_config_from_config(&refs).unwrap();
     assert_eq!(cfg.zbase, 0.02);
@@ -594,4 +599,92 @@ fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
     let ec_cfg =
         spyres_replay::kap::kap_ec_config_from_map(&ec_cfg_map).unwrap();
     assert!(!ec_cfg.use_blouin_conductive_opacities);
+
+    assert!(spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::OutOfBounds("oob")
+    ));
+    assert!(spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::InvalidComposition("bad comp")
+    ));
+    assert!(spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::NumericalFailure("nan")
+    ));
+    assert!(!spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::MissingTable("missing")
+    ));
+    assert!(!spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::InvalidOption("opt".into())
+    ));
+    assert!(!spyres_replay::kap::is_eval_kap_error(
+        &spyres_kap::KapError::TableIo("io".into())
+    ));
+}
+
+#[test]
+fn non_eval_kap_error_records_ierr_mismatch() {
+    let toks = sample_kap_config_tokens();
+    // When MESA returns `ierr != 0`, non-evaluation errors (e.g. missing
+    // AESOPUS file -> `TableIo`) must record an `ierr` mismatch instead of
+    // passing silently.
+    let bad_aesopus_cfg: String = toks
+        .iter()
+        .map(|s| {
+            if s.starts_with("kap_lowT_option=") {
+                "kap_lowT_option='AESOPUS'"
+            } else if s.starts_with("aesopus_filename=") {
+                "aesopus_filename='nonexistent_aesopus_table_1506.h5'"
+            } else {
+                s.as_str()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let rec_line = format!(
+        "KAP 7 1 1 0 1 2,6 {:016X},{:016X} {:016X} {:016X} \
+         {:016X} {:016X} {:016X} {:016X} {:016X} {:016X} \
+         {:016X},{:016X},{:016X},{:016X} {:016X} {:016X} {:016X} \
+         {:016X},{:016X} -1",
+        0.7_f64.to_bits(),
+        0.02_f64.to_bits(),
+        (-8.0_f64).to_bits(),
+        3.5_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        1.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        1.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+        0.0_f64.to_bits(),
+    );
+    let mut replay_text = String::from("RUN\n");
+    replay_text.push_str("SCHEMA KAP ");
+    replay_text.push_str(spyres_replay::kap::KAP_SCHEMA);
+    replay_text.push('\n');
+    replay_text.push_str("CONFIG KAP ");
+    replay_text.push_str(&bad_aesopus_cfg);
+    replay_text.push('\n');
+    replay_text.push_str(&rec_line);
+    replay_text.push('\n');
+    let bad_summary =
+        spyres_replay::replay(std::io::Cursor::new(replay_text)).unwrap();
+    assert!(!bad_summary.all_identical());
+    let kap_res = &bad_summary.families["KAP"];
+    assert_eq!(kap_res.calls, 1);
+    assert_eq!(kap_res.identical, 0);
+    let (_, diff) = kap_res.first.as_ref().unwrap();
+    assert_eq!(diff.discrete.len(), 1);
+    assert!(
+        diff.discrete[0].contains("ierr:")
+            && diff.discrete[0].contains("unexpected error class"),
+        "{:?}",
+        diff.discrete
+    );
 }

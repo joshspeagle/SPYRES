@@ -12,7 +12,7 @@
 
 use spyres_kap::{
     kap_get, kap_get_elect_cond_opacity, loader::kap_tables, KapCoOption,
-    KapConfig, KapLowTOption, KapOption, NUM_KAP_FRACS,
+    KapConfig, KapError, KapLowTOption, KapOption, NUM_KAP_FRACS,
 };
 
 use crate::compare::CallDiff;
@@ -393,6 +393,31 @@ fn compare_vec(diff: &mut CallDiff, field: &str, mesa: &[f64], flex: &[f64]) {
     diff.real_vec(field, mesa, flex, element_name);
 }
 
+/// Returns `true` when `err` belongs to an upstream evaluation failure mode
+/// (`OutOfBounds`, `InvalidComposition`, or `NumericalFailure`) rather than a
+/// table loading, missing slice, or invalid option configuration failure.
+#[must_use]
+pub const fn is_eval_kap_error(err: &KapError) -> bool {
+    matches!(
+        err,
+        KapError::OutOfBounds(_)
+            | KapError::InvalidComposition(_)
+            | KapError::NumericalFailure(_)
+    )
+}
+
+fn record_kap_err_diff(diff: &mut CallDiff, mesa_ierr: i64, err: &KapError) {
+    if mesa_ierr == 0 {
+        diff.discrete("ierr", "0", format!("error: {err}").as_str());
+    } else if !is_eval_kap_error(err) {
+        diff.discrete(
+            "ierr",
+            mesa_ierr.to_string().as_str(),
+            format!("unexpected error class: {err}").as_str(),
+        );
+    }
+}
+
 /// Replays one `KAP` record with the configuration of the run's `CONFIG KAP`
 /// line.
 ///
@@ -478,9 +503,7 @@ pub fn replay_kap(
             );
         }
         Err(e) => {
-            if mesa_ierr == 0 {
-                diff.discrete("ierr", "0", format!("error: {e}").as_str());
-            }
+            record_kap_err_diff(&mut diff, mesa_ierr, &e);
         }
     }
     Ok(Replayed::Compared(diff))
@@ -520,9 +543,7 @@ pub fn replay_kap_ec(
             );
         }
         Err(e) => {
-            if mesa_ierr == 0 {
-                diff.discrete("ierr", "0", format!("error: {e}").as_str());
-            }
+            record_kap_err_diff(&mut diff, mesa_ierr, &e);
         }
     }
     Ok(Replayed::Compared(diff))

@@ -756,7 +756,7 @@ def _fortran_decl_for(
     return _wrap_fortran_list(prefixes[ty], formatted, "         ")
 
 
-def render_config_writer(probe: ProbeSpec) -> str:
+def render_config_writer(probe: ProbeSpec, indent: str = "         ") -> str:
     """Generates ``call fm_kv_<kind>(...)`` statements for a config block."""
     if not probe.config_fields or probe.fortran is None:
         return ""
@@ -769,7 +769,7 @@ def render_config_writer(probe: ProbeSpec) -> str:
             label = cf.name if cf.count == 1 else f"{cf.name}({idx})"
             expr = overrides.get(label, f"{handle}% {label}")
             lines.append(
-                f"         call fm_kv_{cf.kind}(buf, n, '{label}', {expr})"
+                f"{indent}call fm_kv_{cf.kind}(buf, n, '{label}', {expr})"
             )
     return "\n".join(lines)
 
@@ -845,7 +845,7 @@ def render_subroutine(
             lines.append("      integer :: j")
         if ftn.config.handle_decl:
             lines.append(f"      {ftn.config.handle_decl}")
-        lines.append("      logical, save :: config_written = .false.")
+        lines.append("      logical, save :: config_written(16) = .false.")
     else:
         lines.append("      integer :: n, u")
         if has_chem:
@@ -858,15 +858,17 @@ def render_subroutine(
         prefix = f"CONFIG {probe.family}"
         lines.extend(
             [
-                "      if (u /= 0 .and. .not. config_written) then",
-                "         config_written = .true.",
-                f"         buf = '{prefix}'",
-                f"         n = {len(prefix)}",
-                f"         {ftn.config.lookup}",
-                f"         if ({ftn.config.status_var} == 0) then",
-                render_config_writer(probe),
+                "      if (u /= 0) then",
+                "         if (.not. config_written(s% id)) then",
+                "            config_written(s% id) = .true.",
+                f"            buf = '{prefix}'",
+                f"            n = {len(prefix)}",
+                f"            {ftn.config.lookup}",
+                f"            if ({ftn.config.status_var} == 0) then",
+                render_config_writer(probe, indent="               "),
+                "            end if",
+                "            write(u, '(A)') buf(1:n)",
                 "         end if",
-                "         write(u, '(A)') buf(1:n)",
                 "      end if",
             ]
         )

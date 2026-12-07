@@ -34,9 +34,81 @@ fn assert_replay_ok(text: &str, expected: &[(&str, usize)]) {
     assert!(summary.all_identical());
 }
 
+fn parse_real_bits(tok: &str) -> f64 {
+    f64::from_bits(u64::from_str_radix(tok, 16).unwrap())
+}
+
+fn assert_sample_covers_b2_branches(text: &str) {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut cfg_count = 0_usize;
+    let mut log_t_hi = f64::NAN;
+    let mut full_on_x = f64::NAN;
+    let mut full_off_x = f64::NAN;
+    let mut type2_on = false;
+    let mut t_hi_compton_hits = 0_usize;
+    let mut type2_x_ramp_hits = 0_usize;
+
+    for (idx, &ln) in lines.iter().enumerate() {
+        if ln.starts_with("CONFIG ") {
+            cfg_count += 1;
+            assert!(
+                idx > 0 && lines[idx - 1].starts_with("# case: "),
+                "CONFIG at line {} missing `# case:` provenance line",
+                idx + 1
+            );
+            if ln.starts_with("CONFIG KAP ") {
+                for tok in ln.split_whitespace().skip(2) {
+                    let (k, v) = tok.split_once('=').unwrap();
+                    match k {
+                        "logT_Compton_blend_hi" => {
+                            log_t_hi = parse_real_bits(v);
+                        }
+                        "kap_Type2_full_on_X" => full_on_x = parse_real_bits(v),
+                        "kap_Type2_full_off_X" => {
+                            full_off_x = parse_real_bits(v);
+                        }
+                        "use_Type2_opacities" => type2_on = v == "T",
+                        _ => {}
+                    }
+                }
+            }
+        } else if ln.starts_with("KAP ") {
+            let toks: Vec<&str> = ln.split_whitespace().collect();
+            let cids: Vec<usize> =
+                toks[6].split(',').map(|s| s.parse().unwrap()).collect();
+            let xa: Vec<f64> =
+                toks[7].split(',').map(parse_real_bits).collect();
+            let log_t = parse_real_bits(toks[9]);
+            let fracs: Vec<f64> =
+                toks[16].split(',').map(parse_real_bits).collect();
+            if log_t >= log_t_hi && fracs[3].to_bits() == 1.0_f64.to_bits() {
+                t_hi_compton_hits += 1;
+            }
+            let x_h: f64 = cids
+                .iter()
+                .zip(&xa)
+                .filter(|&(&cid, _)| cid == 2 || cid == 3)
+                .map(|(_, &x)| x)
+                .sum();
+            if type2_on
+                && full_on_x < x_h
+                && x_h < full_off_x
+                && 0.0 < fracs[2]
+                && fracs[2] < 1.0
+            {
+                type2_x_ramp_hits += 1;
+            }
+        }
+    }
+    assert_eq!(cfg_count, 15);
+    assert!(t_hi_compton_hits >= 1);
+    assert!(type2_x_ramp_hits >= 1);
+}
+
 #[test]
 fn kap_regimes_sample_replays_bit_identically() {
-    assert_replay_ok(KAP_SAMPLE, &[("KAP", 63), ("KAP_EC", 5)]);
+    assert_replay_ok(KAP_SAMPLE, &[("KAP", 59), ("KAP_EC", 5)]);
+    assert_sample_covers_b2_branches(KAP_SAMPLE);
 }
 
 #[test]
@@ -59,8 +131,8 @@ fn flipped_kap_output_bit_is_reported() {
     let summary = spyres_replay::replay(Cursor::new(mutated)).unwrap();
     assert!(!summary.all_identical());
     let kap = &summary.families["KAP"];
-    assert_eq!(kap.calls, 63);
-    assert_eq!(kap.identical, 62);
+    assert_eq!(kap.calls, 59);
+    assert_eq!(kap.identical, 58);
     let (_, diff) = kap.first.as_ref().unwrap();
     assert_eq!(diff.mismatches.len(), 1);
     assert_eq!(diff.mismatches[0].field, "out_kap");

@@ -132,6 +132,18 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/unit/test_replay_run_capture.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_select_kap_sample.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_dashboard.py"
 language = "python"
 module = "tooling"

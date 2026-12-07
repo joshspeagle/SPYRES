@@ -55,6 +55,56 @@ import stepdump_patch  # noqa: E402
 UNBOUNDED_MODELS = 1_000_000_000
 
 
+def _isolate_data_caches(
+    src_data: pathlib.Path, dst_data: pathlib.Path
+) -> None:
+    """Builds an overlay ``data/`` tree with real empty ``*/cache/`` dirs.
+
+    Replicates ``build_gcov_overlay.sh`` so MESA components that ignore
+    ``MESA_CACHES_DIR`` (notably ``pc_support`` writing into
+    ``data/eosPC_support_data/cache``) cannot write into the pristine tree.
+    """
+    dst_data.mkdir(parents=True, exist_ok=True)
+    for item in sorted(src_data.iterdir()):
+        if item.is_dir() and (item / "cache").exists():
+            dst_sub = dst_data / item.name
+            dst_sub.mkdir(parents=True, exist_ok=True)
+            (dst_sub / "cache").mkdir(exist_ok=True)
+            for child in sorted(item.iterdir()):
+                if child.name == "cache":
+                    continue
+                (dst_sub / child.name).symlink_to(child)
+        else:
+            (dst_data / item.name).symlink_to(item)
+
+
+def resolve_caches_dir(
+    mesa_dir: pathlib.Path,
+    scratch: pathlib.Path,
+    caches_dir: pathlib.Path | None,
+) -> pathlib.Path:
+    """Resolves an isolated ``MESA_CACHES_DIR`` outside ``mesa_dir``.
+
+    Always ignores any pre-set ``MESA_CACHES_DIR`` environment variable and
+    refuses equal or nested paths relative to ``mesa_dir``.
+    """
+    mesa_resolved = mesa_dir.resolve()
+    resolved = (
+        caches_dir.resolve()
+        if caches_dir is not None
+        else (scratch / "mesa_caches").resolve()
+    )
+    if (
+        resolved == mesa_resolved
+        or resolved.is_relative_to(mesa_resolved)
+        or mesa_resolved.is_relative_to(resolved)
+    ):
+        raise ValueError(
+            "resolved MESA_CACHES_DIR must stay strictly outside --mesa-dir"
+        )
+    return resolved
+
+
 def build_overlay(
     mesa_dir: pathlib.Path,
     overlay: pathlib.Path,
@@ -89,6 +139,8 @@ def build_overlay(
         target = overlay / entry.name
         if entry.name in copy_dirs:
             shutil.copytree(entry, target, symlinks=True)
+        elif entry.name == "data":
+            _isolate_data_caches(entry, target)
         else:
             target.symlink_to(entry)
     replay_patch.patch_tree(overlay, manifest)
@@ -131,6 +183,7 @@ def _header(
         "# produced by: benchmarks/fortran_mesa/replay/run_capture.py "
         "(capture calls only, MESA_SKIP_OPTIONAL=t); "
         "values are IEEE-754 binary64 bit patterns in hexadecimal",
+        f"# mesa_caches: {meta.get('mesa_caches', 'isolated (default)')}",
     ]
     stepdump_header = run_stepdumps._header(case_dir, ident, models, meta)
     lines += [ln for ln in stepdump_header if ln.startswith("# inlist_")]
@@ -326,6 +379,13 @@ def main() -> None:
         default=None,
         help="OpenMP threads of the capture run (default: the reference 4).",
     )
+    parser.add_argument(
+        "--caches-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Isolated MESA_CACHES_DIR override (default: "
+        "<scratch>/mesa_caches; ignores env).",
+    )
     args = parser.parse_args()
     families = (
         {f.strip() for f in args.families.split(",") if f.strip()}
@@ -335,14 +395,19 @@ def main() -> None:
     manifest = replay_patch.load_manifest(args.probes, families)
     mesa_dir = args.mesa_dir.resolve()
     scratch = args.scratch.resolve()
+    resolved_caches_dir = resolve_caches_dir(mesa_dir, scratch, args.caches_dir)
+    caches_mode = (
+        "isolated (explicit)"
+        if args.caches_dir is not None
+        else "isolated (default)"
+    )
     overlay = scratch / "mesa_overlay"
     env = run_stepdumps.sdk_env(args.mesasdk_root.resolve(), overlay)
-    if not env.get("MESA_CACHES_DIR"):
-        env["MESA_CACHES_DIR"] = str(scratch / "mesa_caches")
+    env["MESA_CACHES_DIR"] = str(resolved_caches_dir)
     if not args.reuse_overlay:
         if scratch.exists() and any(scratch.iterdir()):
             raise SystemExit("--scratch must be empty or absent")
-        pathlib.Path(env["MESA_CACHES_DIR"]).mkdir(parents=True, exist_ok=True)
+        resolved_caches_dir.mkdir(parents=True, exist_ok=True)
         build_overlay(
             mesa_dir,
             overlay,
@@ -352,7 +417,7 @@ def main() -> None:
             state_routines=args.state_routine,
         )
     else:
-        pathlib.Path(env["MESA_CACHES_DIR"]).mkdir(parents=True, exist_ok=True)
+        resolved_caches_dir.mkdir(parents=True, exist_ok=True)
     if args.omp_threads is not None:
         env["OMP_NUM_THREADS"] = str(args.omp_threads)
     if args.state_snap and env["OMP_NUM_THREADS"] != "1":
@@ -364,6 +429,7 @@ def main() -> None:
     if args.state_only:
         extra_env[f"{state_patch.MARKER}_ONLY"] = args.state_only.upper()
     meta = run_stepdumps.build_meta(mesa_dir, env)
+    meta["mesa_caches"] = caches_mode
     work = scratch / "cases"
     work.mkdir(parents=True, exist_ok=True)
     out = args.out.resolve()
