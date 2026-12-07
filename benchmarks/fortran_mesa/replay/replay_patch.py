@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 import tomllib
 from collections.abc import Callable
@@ -101,6 +102,14 @@ class ProbeSite:
     end: str = ""
     anchor: str = ""
     insert: str = ""
+    # Caller file when it differs from ``ProbeFortran.file``; that file then
+    # gets its own writer copy ``<subroutine>_<file stem>``.
+    file: str = ""
+    # ``explicit`` sites only: insert after (default) or before the anchor.
+    position: str = "after"
+    # Zone index expression substituted for ``{k}`` in ``call_repl`` (a
+    # caller without an integer ``k`` records zone 0).
+    k: str = "k"
 
 
 @dataclass(frozen=True)
@@ -120,10 +129,25 @@ class ProbeFortran:
     use_common_in_subroutine: bool = False
     wrapper_signature: tuple[str, ...] = ()
     extra_decls: dict[str, str] = field(default_factory=dict)
+    # Explicit array bounds for a writer parameter (``name(dims)``), copied
+    # from the callee's declaration so sequence association matches upstream.
+    extra_dims: dict[str, str] = field(default_factory=dict)
     emit_overrides: dict[str, str] = field(default_factory=dict)
     chem_id_field: str = ""
     config: ProbeConfigFortran | None = None
     sites: tuple[ProbeSite, ...] = ()
+    # ``end module`` anchors of further caller files named by sites.
+    extra_end_anchors: dict[str, str] = field(default_factory=dict)
+
+    def site_file(self, site: ProbeSite) -> str:
+        """Caller file of ``site``."""
+        return site.file or self.file
+
+    def writer_name(self, file_spec: str) -> str:
+        """Writer subroutine name inside ``file_spec``."""
+        if file_spec == self.file:
+            return self.subroutine
+        return f"{self.subroutine}_{pathlib.PurePath(file_spec).stem.lower()}"
 
 
 @dataclass(frozen=True)
@@ -241,10 +265,17 @@ def _parse_probe_entry(
     raw_ftn = raw.get("fortran")
     if isinstance(raw_ftn, dict):
         extra_decls: dict[str, str] = {}
+        extra_dims: dict[str, str] = {}
         for ed in raw_ftn.get("extra_decls", ()):
             ed_ty = str(ed["type"])
             for nm in ed.get("names", ()):
                 extra_decls[str(nm)] = ed_ty
+                if "dims" in ed:
+                    if ed_ty not in ("v", "sv", "iv", "m2"):
+                        raise ValueError(
+                            f"{family}: `dims` on non-array `{nm}` ({ed_ty})"
+                        )
+                    extra_dims[str(nm)] = str(ed["dims"])
         emit_ovr = {
             str(k): str(v) for k, v in raw_ftn.get("emit_overrides", {}).items()
         }
@@ -265,9 +296,32 @@ def _parse_probe_entry(
                 end=str(s.get("end", "")),
                 anchor=str(s.get("anchor", "")),
                 insert=str(s.get("insert", "")),
+                file=str(s.get("file", "")),
+                position=str(s.get("position", "after")),
+                k=str(s.get("k", "k")),
             )
             for s in raw_ftn.get("sites", ())
         )
+        for site in sites:
+            if site.position not in ("after", "before"):
+                raise ValueError(
+                    f"{family}: site {site.site_id} position "
+                    f"`{site.position}` is not `after` or `before`"
+                )
+        extra_end = {
+            str(e["file"]): str(e["end_anchor"])
+            for e in raw_ftn.get("extra_files", ())
+        }
+        for site in sites:
+            if (
+                site.file
+                and site.file != raw_ftn["file"]
+                and (site.file not in extra_end)
+            ):
+                raise ValueError(
+                    f"{family}: site {site.site_id} file `{site.file}` has "
+                    "no `extra_files` end_anchor"
+                )
         fortran = ProbeFortran(
             file=str(raw_ftn["file"]),
             subroutine=str(raw_ftn["subroutine"]),
@@ -286,10 +340,12 @@ def _parse_probe_entry(
                 str(x) for x in raw_ftn.get("wrapper_signature", ())
             ),
             extra_decls=extra_decls,
+            extra_dims=extra_dims,
             emit_overrides=emit_ovr,
             chem_id_field=str(raw_ftn.get("chem_id_field", "")),
             config=cfg_ftn,
             sites=sites,
+            extra_end_anchors=extra_end,
         )
 
     return ProbeSpec(
@@ -669,7 +725,9 @@ def _wrap_fortran_list(prefix: str, items: list[str], indent: str) -> str:
     return "\n".join(lines)
 
 
-def _fortran_decl_for(ty: str, names: list[str]) -> str:
+def _fortran_decl_for(
+    ty: str, names: list[str], dims: dict[str, str] | None = None
+) -> str:
     prefixes = {
         "i": "      integer, intent(in) :: ",
         "l": "      logical, intent(in) :: ",
@@ -683,10 +741,11 @@ def _fortran_decl_for(ty: str, names: list[str]) -> str:
     }
     if ty not in prefixes:
         raise ValueError(f"unsupported Fortran parameter type `{ty}`")
+    dims = dims or {}
     if ty in ("v", "sv", "iv"):
-        formatted = [f"{n}(:)" for n in names]
+        formatted = [f"{n}({dims.get(n, ':')})" for n in names]
     elif ty == "m2":
-        formatted = [f"{n}(:,:)" for n in names]
+        formatted = [f"{n}({dims.get(n, ':,:')})" for n in names]
     else:
         formatted = names
     return _wrap_fortran_list(prefixes[ty], formatted, "         ")
@@ -713,11 +772,13 @@ def render_subroutine(
     probe: ProbeSpec,
     manifest: ProbeManifest,
     include_use_common: bool,
+    name: str | None = None,
 ) -> str:
     """Generates the complete Fortran writer subroutine for one probe."""
     ftn = probe.fortran
     if ftn is None:
         return ""
+    name = name or ftn.subroutine
     field_map = dict(probe.fields)
     type_lookup: dict[str, str] = {}
     for fname, fty in probe.fields:
@@ -741,7 +802,7 @@ def render_subroutine(
 
     header_args = ["s", "k", "site", *sig_params]
     sig_line = _wrap_fortran_list(
-        f"   subroutine {ftn.subroutine}(", header_args, "         "
+        f"   subroutine {name}(", header_args, "         "
     )
     sig_line += ")"
 
@@ -766,7 +827,7 @@ def render_subroutine(
     for ty in ("i", "l", "s", "r", "a", "v", "sv", "iv", "m2"):
         pnames = by_ty.get(ty)
         if pnames:
-            lines.append(_fortran_decl_for(ty, pnames))
+            lines.append(_fortran_decl_for(ty, pnames, ftn.extra_dims))
 
     lines.append(f"      character(len={manifest.max_line_len}) :: buf")
     has_chem = bool(ftn.chem_id_field)
@@ -847,7 +908,7 @@ def render_subroutine(
             "         write(u, '(A)') buf(1:n)",
             "      end if",
             "!$omp end critical (fm_replay)",
-            f"   end subroutine {ftn.subroutine}",
+            f"   end subroutine {name}",
             "",
         ]
     )
@@ -862,7 +923,9 @@ def _replace_once(text: str, anchor: str, new: str, what: str) -> str:
     return text.replace(anchor, new)
 
 
-def _insert_wrapper_site(text: str, ftn: ProbeFortran, site: ProbeSite) -> str:
+def _insert_wrapper_site(
+    text: str, ftn: ProbeFortran, site: ProbeSite, writer: str | None = None
+) -> str:
     count = text.count(site.start)
     if count != 1:
         raise ValueError(
@@ -875,7 +938,9 @@ def _insert_wrapper_site(text: str, ftn: ProbeFortran, site: ProbeSite) -> str:
     first_line = site.start[1:]
     indent = first_line[: len(first_line) - len(first_line.lstrip())]
     before = ftn.pre_call.format(indent=indent, site=site.site_id)
-    repl = ftn.call_repl.format(site=site.site_id)
+    repl = ftn.call_repl.format(site=site.site_id, k=site.k)
+    if writer and writer != ftn.subroutine:
+        repl = repl.replace(f"{ftn.subroutine}(", f"{writer}(")
     if ftn.call_head not in call_stmt:
         raise ValueError(
             f"{ftn.subroutine}: call_head `{ftn.call_head}` missing in "
@@ -908,42 +973,66 @@ def patch_file_for_probes(
             "end module star_utils",
         )
 
-    need_common = "use star_utils" not in text
+    # Writers need the helpers unless the module imports all of star_utils
+    # (``only:`` imports, here or inside routines, do not reach them).
+    need_common = (
+        re.search(
+            r"^\s*use\s+star_utils\s*$", text, re.IGNORECASE | re.MULTILINE
+        )
+        is None
+    )
     writers = ""
     end_anchor: str | None = None
     for probe in probes:
         ftn = probe.fortran
         if ftn is None:
             continue
-        if ftn.decl_anchor and ftn.decl_insert:
+        here = [s for s in ftn.sites if ftn.site_file(s) == file_name]
+        primary = file_name == ftn.file
+        if not here and not primary:
+            continue
+        writer = ftn.writer_name(file_name)
+        if primary and ftn.decl_anchor and ftn.decl_insert:
             text = _replace_once(
                 text,
                 ftn.decl_anchor,
                 ftn.decl_anchor + ftn.decl_insert,
                 f"{probe.family} declarations",
             )
-        for site in ftn.sites:
+        for site in here:
             if ftn.call_mode == "wrapper":
-                text = _insert_wrapper_site(text, ftn, site)
+                text = _insert_wrapper_site(text, ftn, site, writer)
             elif ftn.call_mode == "explicit":
                 rendered_ins = site.insert.format(site=site.site_id)
+                if writer != ftn.subroutine:
+                    rendered_ins = rendered_ins.replace(
+                        f"{ftn.subroutine}(", f"{writer}("
+                    )
+                if site.position == "before":
+                    # Anchor starts at a line break; the record precedes it.
+                    new = "\n" + rendered_ins + site.anchor[1:]
+                else:
+                    new = site.anchor + rendered_ins
                 text = _replace_once(
                     text,
                     site.anchor,
-                    site.anchor + rendered_ins,
+                    new,
                     f"{probe.family} site {site.site_id}",
                 )
             else:
                 raise ValueError(
                     f"{probe.family}: unknown call_mode `{ftn.call_mode}`"
                 )
+        this_end = (
+            ftn.end_anchor if primary else ftn.extra_end_anchors[file_name]
+        )
         if end_anchor is None:
-            end_anchor = ftn.end_anchor
-        elif end_anchor != ftn.end_anchor:
+            end_anchor = this_end
+        elif end_anchor != this_end:
             raise ValueError(
-                f"{file_name}: conflicting end_anchor `{ftn.end_anchor}`"
+                f"{file_name}: conflicting end_anchor `{this_end}`"
             )
-        writers += render_subroutine(probe, manifest, need_common)
+        writers += render_subroutine(probe, manifest, need_common, writer)
 
     if end_anchor is not None and writers:
         banner = (
@@ -978,8 +1067,15 @@ def group_probes_by_file(manifest: ProbeManifest) -> dict[str, list[ProbeSpec]]:
     """Groups active probes that declare Fortran hooks by target file."""
     grouped: dict[str, list[ProbeSpec]] = {}
     for probe in manifest.probes:
-        if probe.fortran is not None and probe.fortran.sites:
-            grouped.setdefault(probe.fortran.file, []).append(probe)
+        ftn = probe.fortran
+        if ftn is not None and ftn.sites:
+            files = [ftn.file] + [
+                f
+                for f in dict.fromkeys(ftn.site_file(s) for s in ftn.sites)
+                if f != ftn.file
+            ]
+            for f in files:
+                grouped.setdefault(f, []).append(probe)
     return grouped
 
 
@@ -987,8 +1083,12 @@ def required_package_dirs(manifest: ProbeManifest) -> set[str]:
     """Top-level MESA module directories that patched files live in."""
     pkgs = {"star"}
     for probe in manifest.probes:
-        if probe.fortran is not None and "/" in probe.fortran.file:
-            pkgs.add(probe.fortran.file.split("/", 1)[0])
+        ftn = probe.fortran
+        if ftn is None:
+            continue
+        for f in [ftn.file, *(s.file for s in ftn.sites if s.file)]:
+            if "/" in f:
+                pkgs.add(f.split("/", 1)[0])
     return pkgs
 
 
@@ -1013,18 +1113,59 @@ def patch_tree(
         star_utils_path.write_text(star_utils_out, encoding="utf-8")
     touched.append(star_utils_path)
 
+    new_users: list[str] = []
     for file_spec, file_probes in grouped.items():
         path = resolve_probe_file(target_root, file_spec)
+        text = path.read_text(encoding="utf-8")
         out = patch_file_for_probes(
             file_spec,
-            path.read_text(encoding="utf-8"),
+            text,
             file_probes,
             manifest,
         )
+        if "use star_utils" not in text and "use star_utils" in out:
+            new_users.append(path.stem)
         if not dry_run:
             path.write_text(out, encoding="utf-8")
         touched.append(path)
+    depend = target_root / "star" / "make" / ".depend"
+    if new_users and depend.is_file():
+        text = add_star_utils_dependency(
+            depend.read_text(encoding="utf-8"), new_users
+        )
+        if not dry_run:
+            depend.write_text(text, encoding="utf-8")
+        touched.append(depend)
     return touched
+
+
+def add_star_utils_dependency(depend: str, stems: list[str]) -> str:
+    """Adds ``star_utils.mod`` to the make rules of files given writers.
+
+    A writer inserted into a module that did not use ``star_utils`` before
+    makes that module depend on ``star_utils.mod``; the generated
+    ``star/make/.depend`` predates the edit, so without this ``make`` may
+    compile the module against the unpatched ``star_utils.mod``.
+
+    Raises:
+        ValueError: If a file's rule is missing or ``star_utils`` itself
+            depends on the file (a writer there would be circular).
+    """
+    lines = depend.split("\n")
+    su = next((ln for ln in lines if ln.startswith("star_utils.o ")), None)
+    if su is None:
+        raise ValueError(".depend has no star_utils.o rule")
+    for stem in stems:
+        if f" {stem}.mod" in su:
+            raise ValueError(
+                f"star_utils depends on {stem}: a writer there is circular"
+            )
+        prefix = f"{stem}.o {stem}.mod :"
+        idx = [i for i, ln in enumerate(lines) if ln.startswith(prefix)]
+        if len(idx) != 1:
+            raise ValueError(f".depend has {len(idx)} rules for {stem}.o")
+        lines[idx[0]] = lines[idx[0]].rstrip() + " star_utils.mod "
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------

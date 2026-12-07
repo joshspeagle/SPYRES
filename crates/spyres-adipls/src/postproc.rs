@@ -411,7 +411,7 @@ pub fn varfrq_with_observer(
     }
 
     let kvarfi_isize = isize::try_from(*kvarfi).unwrap_or(0);
-    let _ = derivk(x, y, &mut wrk[0], 1, nn, iy, 1, kvarfi_isize, derivk_cache);
+    derivk(x, y, &mut wrk[0], 1, nn, iy, 1, kvarfi_isize, derivk_cache)?;
 
     if el > sp_radial_eps() && varcon.ivarf == 3 {
         varcon.ivarf = 1;

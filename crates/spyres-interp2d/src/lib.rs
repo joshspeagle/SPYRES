@@ -27,6 +27,7 @@ pub mod akima_pd;
 pub mod bicub;
 pub mod bicub_eval;
 pub mod bipm;
+pub mod exact;
 pub mod renka790;
 pub(crate) mod renka790_support;
 pub mod spline1d;

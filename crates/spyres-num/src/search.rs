@@ -39,16 +39,17 @@ pub fn neumaier_sum(values: &[f64]) -> f64 {
     sum + comp
 }
 
-fn binary_search_1based_impl<Le, Lt>(
-    vec: &[f64],
-    val: f64,
+fn binary_search_1based_impl<T, Le, Lt>(
+    vec: &[T],
+    val: T,
     hint: isize,
     le: Le,
     lt: Lt,
 ) -> isize
 where
-    Le: Fn(f64, f64) -> bool,
-    Lt: Fn(f64, f64) -> bool,
+    T: Copy + PartialEq,
+    Le: Fn(T, T) -> bool,
+    Lt: Fn(T, T) -> bool,
 {
     let n = vec.len();
     let n_isize = n as isize;
@@ -118,6 +119,41 @@ pub fn binary_search_1based(vec: &[f64], val: f64, hint: isize) -> isize {
     }
 }
 
+/// Generic 1-based search shared by the three precision variants.
+fn binary_search_generic<T: Copy + PartialOrd>(
+    vec: &[T],
+    val: T,
+    hint: isize,
+) -> isize {
+    let n = vec.len();
+    if n <= 1 {
+        return n as isize;
+    }
+    if vec[n - 1] < vec[0] {
+        binary_search_1based_impl(vec, val, hint, |a, b| a >= b, |a, b| a > b)
+    } else {
+        binary_search_1based_impl(vec, val, hint, |a, b| a <= b, |a, b| a < b)
+    }
+}
+
+/// `binary_search_sg` (`num/public/num_binary_search.dek:102-179`): the
+/// `real(sp)` variant of [`binary_search_1based`].
+#[must_use]
+pub fn binary_search_sg(vec: &[f32], val: f32, hint: isize) -> isize {
+    binary_search_generic(vec, val, hint)
+}
+
+/// `binary_search_qp` (`num/public/num_binary_search.dek:182-259`): the
+/// `real(qp)` variant of [`binary_search_1based`].
+#[must_use]
+pub fn binary_search_qp(
+    vec: &[spyres_math::Quad],
+    val: spyres_math::Quad,
+    hint: isize,
+) -> isize {
+    binary_search_generic(vec, val, hint)
+}
+
 /// Locates the 0-based interval index `k` in `vec`, delegating to
 /// [`binary_search_1based`] (`num/public/num_binary_search.dek:12-89`).
 ///
@@ -147,12 +183,30 @@ pub fn binary_search(
 }
 
 /// Returns the 0-based permutation indices sorting `vals` in non-decreasing
-/// order (`vals[idx[k]] <= vals[idx[k + 1]]`).
+/// order (`vals[idx[k]] <= vals[idx[k + 1]]`): `qsort`
+/// (`num/public/num_lib.f90:450-455`), which calls
+/// [`crate::qsort::sortp_dp`].
 #[must_use]
 pub fn qsort_index(vals: &[f64]) -> Vec<usize> {
-    let mut idx: Vec<usize> = (0..vals.len()).collect();
-    idx.sort_by(|&a, &b| vals[a].total_cmp(&vals[b]));
-    idx
+    let n = vals.len();
+    let mut index = vec![0_i32; n];
+    crate::qsort::sortp_dp(n, &mut index, vals);
+    index.iter().map(|&i| (i - 1) as usize).collect()
+}
+
+/// `qsort_strings` (`num/public/num_lib.f90:457-462`).
+pub fn qsort_strings(index: &mut [i32], n: usize, strings: &[&str]) {
+    crate::qsort::sortp_string(n, index, strings);
+}
+
+/// `qsort_string_index` (`num/public/num_lib.f90:464-470`).
+pub fn qsort_string_index(
+    index: &mut [i32],
+    n: usize,
+    string_index: &[i32],
+    strings: &[&str],
+) {
+    crate::qsort::sortp_string_index(n, index, string_index, strings);
 }
 
 /// Evaluates linear interpolation between `(x1, y1)` and `(x2, y2)` at `x`.
