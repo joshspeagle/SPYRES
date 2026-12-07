@@ -92,9 +92,8 @@ fn test_starspots_inlist_validates_with_no_unsupported_controls() {
     assert_eq!(bundle.job.mesa_dir, "../../..");
 }
 
-/// A requested `history_columns_file` that does not exist is a loud error.
-/// `mesa_dir` does not open a fallback to `star/defaults/history_columns.list`
-/// (upstream `star/private/history_specs.f90:116`) in `SPYRES`.
+/// A requested `history_columns_file` that does not exist still fails loudly
+/// even when `&star_job::mesa_dir` is set (`star/private/history_specs.f90:112`).
 #[test]
 fn test_missing_history_columns_file_errors_even_with_mesa_dir_set() {
     let tmp = TempCaseGuard::new("missing_columns");
@@ -116,4 +115,145 @@ fn test_missing_history_columns_file_errors_even_with_mesa_dir_set() {
         matches!(err, StarError::IoError(_)),
         "expected IoError, got {err:?}"
     );
+}
+
+#[test]
+fn test_non_blank_mesa_dir_overrides_default_columns_data_and_energy_warning() {
+    let tmp = TempCaseGuard::new("override_all");
+    let case_dir = tmp.root.join("case");
+    let mesa_root = tmp.root.join("custom_mesa");
+    let defaults_dir = mesa_root.join("star").join("defaults");
+    let data_dir = mesa_root.join("data");
+    fs::create_dir_all(&case_dir).expect("mkdir case");
+    fs::create_dir_all(&defaults_dir).expect("mkdir defaults");
+    fs::create_dir_all(&data_dir).expect("mkdir data");
+    fs::write(data_dir.join("version_number"), "r26.4.1\n")
+        .expect("write version_number");
+    fs::write(
+        defaults_dir.join("history_columns.list"),
+        "model_number\nstar_age\n",
+    )
+    .expect("write default history_columns.list");
+    fs::write(defaults_dir.join("profile_columns.list"), "zone\nlogT\n")
+        .expect("write default profile_columns.list");
+    fs::write(mesa_root.join("stop_warnings_for_rel_E_err"), "")
+        .expect("write energy warning sentinel");
+    fs::write(
+        case_dir.join("inlist"),
+        "&star_job\n\
+           mesa_dir = '../custom_mesa'\n\
+         /\n\
+         &kap\n\
+           zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let bundle =
+        InlistBundle::from_file(&case_dir.join("inlist")).expect("parse");
+    let mut extras = spyres_star::inlist::runner::DefaultStarExtras;
+    let model = spyres_star::init::job_init::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut extras,
+    )
+    .expect("init model with valid mesa_dir");
+    assert_eq!(model.controls.output.warn_when_large_rel_run_e_err, 1.0e99);
+
+    let hist_specs = resolve_star_history_columns(&model, Some(&case_dir))
+        .expect("resolve mesa_dir default history columns");
+    assert_eq!(hist_specs.len(), 2);
+    let prof_specs = spyres_star::io::profile::resolve_star_profile_columns(
+        &model,
+        Some(&case_dir),
+    )
+    .expect("resolve mesa_dir default profile columns");
+    assert_eq!(prof_specs.len(), 2);
+
+    // Local case column lists still take precedence over `<mesa_dir>/star/defaults`.
+    fs::write(case_dir.join("history_columns.list"), "model_number\n")
+        .expect("write local history_columns.list");
+    let local_specs = resolve_star_history_columns(&model, Some(&case_dir))
+        .expect("local history_columns.list beats mesa_dir");
+    assert_eq!(local_specs.len(), 1);
+}
+
+#[test]
+fn test_non_blank_missing_mesa_dir_fails_loudly() {
+    let tmp = TempCaseGuard::new("missing_mesa_dir");
+    fs::write(
+        tmp.root.join("inlist"),
+        "&star_job\n\
+           mesa_dir = 'no_such_mesa_tree'\n\
+         /\n\
+         &kap\n\
+           zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let bundle =
+        InlistBundle::from_file(&tmp.root.join("inlist")).expect("parse");
+    let mut extras = spyres_star::inlist::runner::DefaultStarExtras;
+    let err = spyres_star::init::job_init::init_or_update_model_from_bundle(
+        &bundle,
+        None,
+        &mut extras,
+    )
+    .expect_err("nonexistent mesa_dir must fail");
+    assert!(matches!(err, StarError::IoError(_)), "{err:?}");
+
+    let model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            initial_z: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls {
+            mesa_dir: String::from("no_such_mesa_tree"),
+            ..StarJobControls::default()
+        },
+    )
+    .expect("zams in memory");
+    let herr = resolve_star_history_columns(&model, Some(&tmp.root))
+        .expect_err("missing mesa_dir default history_columns must fail");
+    assert!(matches!(herr, StarError::IoError(_)), "{herr:?}");
+    let perr = spyres_star::io::profile::resolve_star_profile_columns(
+        &model,
+        Some(&tmp.root),
+    )
+    .expect_err("missing mesa_dir default profile_columns must fail");
+    assert!(matches!(perr, StarError::IoError(_)), "{perr:?}");
+}
+
+#[test]
+fn test_stop_warnings_for_rel_e_err_ignores_high_threshold() {
+    let tmp = TempCaseGuard::new("warn_threshold");
+    fs::write(tmp.root.join("stop_warnings_for_rel_E_err"), "")
+        .expect("write sentinel");
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            initial_z: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls {
+            mesa_dir: tmp.root.to_string_lossy().into_owned(),
+            ..StarJobControls::default()
+        },
+    )
+    .expect("zams");
+    model.controls.output.warn_when_large_rel_run_e_err = 123.0;
+    spyres_star::inlist::runner::check_if_want_to_stop_warnings(
+        &mut model,
+        Some(&tmp.root),
+    );
+    assert_eq!(model.controls.output.warn_when_large_rel_run_e_err, 123.0);
 }

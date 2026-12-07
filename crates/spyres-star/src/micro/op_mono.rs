@@ -973,25 +973,23 @@ pub fn calc_g_rad_not_ported(
     ))
 }
 
-/// `load_op_mono_data` → `op_dload` (`kap/public/kap_lib.f90:420-430`,
+/// `load_op_mono_data` -> `op_dload` (`kap/public/kap_lib.f90:420-430`,
 /// `kap/private/op_load.f:33-394`), through the load-once guard of
-/// [`spyres_kap::op_mono::load_op_mono_data`].
+/// [`spyres_kap::op_mono::load_op_mono_data_with_cache`] (`#1207`, `#286`).
 ///
-/// Upstream reads `op_mono_data_cache_filename` when it can open it, and
-/// otherwise opens `<op_mono_data_path>/m01.index` first, failing with
-/// `ierr = -1` when it cannot (`kap/private/op_load.f:94-141`). SPYRES
-/// always loads the data files and never reads or writes the cache (the cache
-/// holds the same values; module docs of `spyres_kap::op_mono::op4stars`),
-/// so it needs `op_mono_data_path` even where a cache would do upstream.
-/// Prints `op_dload`'s "loading OP mono data..." lines (`op_load.f:130`) to
-/// standard output when it loads, as upstream.
+/// Upstream reads `op_mono_data_cache_filename` when it can open it
+/// (`kap/private/op_load.f:96-99, 342-394`), and otherwise opens
+/// `<op_mono_data_path>/m01.index`, failing with `ierr = -1` when it cannot
+/// (`:136-141`), and writes the binary cache if `op_mono_data_cache_filename`
+/// is non-blank (`:101-118`). Prints `op_dload`'s diagnostic lines (`:130`,
+/// `:347`) to standard output when loading.
 ///
 /// The `kap_is_initialized` test of `load_op_mono_data` (`:425-428`) always
 /// passes in a star run (`star_init` calls `kap_init`) and is not mirrored.
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] naming the control, environment variable and
-/// bundle when the data are missing, or with the loader's error.
+/// bundle when neither cache nor data are readable, or with the loader's error.
 fn load_op_mono_data(
     c: &OpMonoControls,
     site: &str,
@@ -1000,9 +998,14 @@ fn load_op_mono_data(
         return Ok(d);
     }
     let cache = c.op_mono_data_cache_filename.trim_end();
+    let cache_path = (!cache.is_empty()).then(|| Path::new(cache));
+    let cache_readable =
+        cache_path.is_some_and(|p| std::fs::File::open(p).is_ok());
     let path = c.op_mono_data_path.trim_end();
     let index = format!("{path}/m01.index");
-    if path.is_empty() || std::fs::File::open(&index).is_err() {
+    if !cache_readable
+        && (path.is_empty() || std::fs::File::open(&index).is_err())
+    {
         let what = if path.is_empty() {
             format!(
                 "op_mono_data_path is blank and ${ENV_OP_MONO_DATA_PATH} \
@@ -1011,28 +1014,43 @@ fn load_op_mono_data(
         } else {
             format!("cannot open '{index}'")
         };
+        let cache_note = if cache.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; cache op_mono_data_cache_filename = '{cache}' is not \
+                 readable"
+            )
+        };
         return Err(StarError::InvalidInput(format!(
             "{site}: OP mono data for op_mono_method = 'hu' is missing: \
-             {what} (op_dload, kap/private/op_load.f:136-141; SPYRES does \
-             not read the cache op_mono_data_cache_filename = '{cache}'). Set \
-             &controls::op_mono_data_path, or leave it blank and set \
+             {what}{cache_note} (op_dload, kap/private/op_load.f:96-141). \
+             Set &controls::op_mono_data_path, or leave it blank and set \
              ${ENV_OP_MONO_DATA_PATH} (and optionally \
              ${ENV_OP_MONO_DATA_CACHE_FILENAME}), to the OP4STARS_1.3/mono \
              directory of the '{OP4STARS_BUNDLE}' data bundle \
              (spyres data fetch --bundle {OP4STARS_BUNDLE})"
         )));
     }
-    println!(" loading OP mono data...");
-    let d = spyres_kap::op_mono::load_op_mono_data(Path::new(path)).map_err(
-        |e| {
-            println!(" error while loading OP data, ierr = {}", ierr_of(&e));
-            StarError::InvalidInput(format!(
-                "{site}: load_op_mono_data (kap/public/kap_lib.f90:420-430) \
-                 failed for '{path}': {e}"
-            ))
-        },
-    )?;
-    println!(" done loading OP mono data");
+    if cache_readable {
+        println!("reading OP cache file {cache}");
+    } else {
+        println!(" loading OP mono data...");
+    }
+    let d = spyres_kap::op_mono::load_op_mono_data_with_cache(
+        Path::new(path),
+        cache_path,
+    )
+    .map_err(|e| {
+        println!(" error while loading OP data, ierr = {}", ierr_of(&e));
+        StarError::InvalidInput(format!(
+            "{site}: load_op_mono_data (kap/public/kap_lib.f90:420-430) \
+             failed for '{path}': {e}"
+        ))
+    })?;
+    if !cache_readable {
+        println!(" done loading OP mono data");
+    }
     Ok(d)
 }
 

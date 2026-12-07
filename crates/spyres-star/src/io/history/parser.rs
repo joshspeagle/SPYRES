@@ -449,23 +449,34 @@ pub fn resolve_star_history_columns(
             ))
         })?;
         parse_star_history_columns(&text, path.parent().or(case_dir), model)?
-    } else if let Some(d) = case_dir {
-        let local = d.join("history_columns.list");
-        if local.is_file() {
-            let text = fs::read_to_string(&local).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to open {}: {e}",
-                    local.display()
-                ))
-            })?;
-            parse_star_history_columns(&text, Some(d), model)?
-        } else {
-            parse_star_history_columns(
-                DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
-                case_dir,
-                model,
-            )?
-        }
+    } else if let Some(local) = case_dir
+        .map(|d| d.join("history_columns.list"))
+        .filter(|p| p.is_file())
+    {
+        let text = fs::read_to_string(&local).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open {}: {e}",
+                local.display()
+            ))
+        })?;
+        parse_star_history_columns(&text, case_dir, model)?
+    } else if let Some(mesa_dir) =
+        crate::controls::star_job::resolve_star_mesa_dir(
+            &model.job.mesa_dir,
+            case_dir,
+        )
+    {
+        let default_list = mesa_dir
+            .join("star")
+            .join("defaults")
+            .join("history_columns.list");
+        let text = fs::read_to_string(&default_list).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open history_columns.list {}: {e}",
+                default_list.display()
+            ))
+        })?;
+        parse_star_history_columns(&text, default_list.parent(), model)?
     } else {
         parse_star_history_columns(
             DEFAULT_STAR_HISTORY_COLUMNS_TEXT,

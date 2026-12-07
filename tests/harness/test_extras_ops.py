@@ -159,9 +159,33 @@ _updates_with_ops_factory = _bad({"ops": [], "updates": {"dt_next": 1.0}})
 _terminate_and_continue_factory = _bad(
     {"action": "terminate", "continue_with": "after"}
 )
-_missing_file_factory = _bad(
-    {"ops": [{"op": "read_controls", "filename": "no_such_inlist"}]}
-)
+
+
+def _missing_file_factory(suite: str, case_dir: pathlib.Path) -> object:
+    """Missing `read_controls` file discards open error & preserves state."""
+    return _OpsExtras(
+        {
+            "ops": [
+                {"op": "updates", "updates": {"dt_next": 3.0}},
+                {"op": "read_controls", "filename": "no_such_inlist"},
+            ],
+            "continue_with": "after",
+        }
+    )
+
+
+def _malformed_inlist_factory(suite: str, case_dir: pathlib.Path) -> object:
+    import os
+    import tempfile
+
+    bad_path = (
+        pathlib.Path(tempfile.gettempdir())
+        / f"spyres_bad_controls_{os.getpid()}"
+    )
+    bad_path.write_text("&controls\n  not a valid line\n/\n", encoding="utf-8")
+    return _OpsExtras(
+        {"ops": [{"op": "read_controls", "filename": str(bad_path)}]}
+    )
 
 
 def _run(
@@ -201,6 +225,16 @@ def test_read_controls_op_rereads_the_case_inlist(
     assert rep["total_steps"] == 1
 
 
+def test_read_controls_missing_file_op_succeeds_and_keeps_controls(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Missing `read_controls` file keeps old controls (`ctrls_io.f90:638`)."""
+    _OpsExtras.seen.clear()
+    rep = _run(tmp_path, "_missing_file_factory")
+    assert rep["total_steps"] == 1
+    assert _OpsExtras.seen == [3.0]
+
+
 @pytest.mark.parametrize(
     ("factory", "match"),
     [
@@ -210,7 +244,7 @@ def test_read_controls_op_rereads_the_case_inlist(
         ("_missing_method_factory", "names 'nowhere'"),
         ("_updates_with_ops_factory", "must put its updates"),
         ("_terminate_and_continue_factory", "must keep going"),
-        ("_missing_file_factory", "Failed to open control namelist"),
+        ("_malformed_inlist_factory", "failed to parse inlist"),
     ],
 )
 def test_malformed_ops_and_failing_calls_are_errors(

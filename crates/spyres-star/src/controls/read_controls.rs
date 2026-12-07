@@ -51,8 +51,10 @@ pub struct ControlsNamelist {
 /// Returns [`StarError::InvalidInput`] when the model holds no namelist
 /// state (it was not built from an inlist), when the file sets an unknown
 /// or unsupported control (unless the run allows unsupported controls), or when a
-/// value does not parse; returns [`StarError::IoError`] when the file
-/// cannot be found or parsed.
+/// namelist value or syntax fails to parse. File-open and include-depth errors
+/// are discarded (`star/private/ctrls_io.f90:628-638`, `#1201`), leaving the
+/// model unchanged (or re-storing existing namelist values when `filename` is
+/// blank).
 pub fn star_read_controls(
     model: &mut StarModel,
     case_dir: &Path,
@@ -65,13 +67,23 @@ pub fn star_read_controls(
         )));
     };
     let allow = state.allow_unsupported_controls;
-    // A failed read is an error here; upstream's `read_controls` discards the
-    // read's `ierr` and goes on with the old controls (#941).
-    let section = InlistBundle::read_controls_group_onto(
-        case_dir,
-        filename,
-        state.section,
-    )?;
+    // Upstream `read_controls` skips opening when `filename` is blank
+    // (`ctrls_io.f90:671`) and discards `read_controls_file`'s open `ierr`
+    // inside `check_controls` (`ctrls_io.f90:628-638`, `#1201`), keeping the
+    // old controls and namelist state when `filename` cannot be opened.
+    let section = if filename.trim().is_empty() {
+        state.section
+    } else {
+        match InlistBundle::read_controls_group_onto(
+            case_dir,
+            filename,
+            state.section,
+        ) {
+            Ok(section) => section,
+            Err(StarError::IoError(_)) => return Ok(()),
+            Err(err) => return Err(err),
+        }
+    };
     let (mut controls, job) = InlistBundle::store_controls_from_namelist(
         case_dir, &section, &model.job, allow,
     )?;

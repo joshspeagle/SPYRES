@@ -2,11 +2,14 @@
 //! Zero-Age Main Sequence (ZAMS) model catalog, `interp_q` Lagrangian
 //! interpolation, and `load_zams_model` (`star/private/init_model.f90`).
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::{M_SUN, SECYER};
 
+use crate::controls::star_job::resolve_star_mesa_data_dir;
 use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::state::model::StarModel;
 
@@ -14,6 +17,9 @@ const BUILTIN_ZAMS_BYTES: &[u8] =
     include_bytes!("../../data/zams_z2m2_y28_subset.bin");
 
 static BUILTIN_ZAMS_CATALOG: OnceLock<ZamsCatalog> = OnceLock::new();
+static MESA_DIR_ZAMS_CACHE: OnceLock<
+    Mutex<HashMap<PathBuf, Arc<ZamsCatalog>>>,
+> = OnceLock::new();
 
 /// Rounds a ZAMS model header mass to the 8-decimal catalog index-table value
 /// (`star/private/init_model.f90:210, 254, 444-446`).
@@ -674,5 +680,62 @@ pub fn load_zams_model(
     controls: StarControls,
     job: StarJobControls,
 ) -> Result<StarModel, StarError> {
+    load_zams_model_with_case_dir(controls, job, None)
+}
+
+/// Loads a ZAMS [`StarModel`], resolving non-blank `&star_job::mesa_dir`
+/// (`<mesa_dir>/data/star_data/zams_models/<zams_filename>`,
+/// `star/private/init_model.f90:166`) relative to `case_dir` before falling
+/// back to the embedded `zams_z2m2_y28` subset (`#1209`).
+///
+/// # Errors
+/// Returns [`StarError`] if a custom `<mesa_dir>` ZAMS catalog fails to open
+/// or parse, if `controls.initial_mass` is invalid, or if initialization fails.
+pub fn load_zams_model_with_case_dir(
+    controls: StarControls,
+    job: StarJobControls,
+    case_dir: Option<&Path>,
+) -> Result<StarModel, StarError> {
+    if let Some(data_dir) = resolve_star_mesa_data_dir(&job.mesa_dir, case_dir)
+    {
+        let zams_name = controls.zams_filename.trim();
+        let effective_name = if zams_name.is_empty() {
+            "zams_z2m2_y28.data"
+        } else {
+            zams_name
+        };
+        let zams_dir = data_dir.join("star_data").join("zams_models");
+        let zams_path = zams_dir.join(effective_name);
+        if zams_path.is_file() {
+            let key = std::fs::canonicalize(&zams_path)
+                .unwrap_or_else(|_| zams_path.clone());
+            let cache =
+                MESA_DIR_ZAMS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+            let cached = cache.lock().ok().and_then(|g| g.get(&key).cloned());
+            let catalog = if let Some(cat) = cached {
+                cat
+            } else {
+                let text =
+                    std::fs::read_to_string(&zams_path).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed to open ZAMS model file '{}': {e}",
+                            zams_path.display()
+                        ))
+                    })?;
+                let parsed = Arc::new(ZamsCatalog::parse_ascii(&text)?);
+                if let Ok(mut g) = cache.lock() {
+                    g.insert(key, Arc::clone(&parsed));
+                }
+                parsed
+            };
+            return load_zams_model_from_catalog(&catalog, controls, job);
+        }
+        if zams_dir.is_dir() || effective_name != "zams_z2m2_y28.data" {
+            return Err(StarError::IoError(format!(
+                "failed to open ZAMS model file '{}'",
+                zams_path.display()
+            )));
+        }
+    }
     load_zams_model_from_catalog(ZamsCatalog::builtin(), controls, job)
 }

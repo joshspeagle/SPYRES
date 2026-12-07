@@ -1107,22 +1107,6 @@ def test_star_directive_custom_termination_code_and_validation(
             {
                 "action": "terminate",
                 "termination_code_slot": "t_xtra1",
-                "termination_code_str": "",
-            },
-            "empty or whitespace-only",
-        ),
-        (
-            {
-                "action": "terminate",
-                "termination_code_slot": "t_xtra1",
-                "termination_code_str": "   ",
-            },
-            "empty or whitespace-only",
-        ),
-        (
-            {
-                "action": "terminate",
-                "termination_code_slot": "t_xtra1",
                 "termination_code_str": 123,
             },
             "expected str",
@@ -1134,6 +1118,50 @@ def test_star_directive_custom_termination_code_and_validation(
                 str(tmp_path / "out_bad"),
                 extras=_ReturnDirectiveProbe(bad_res),
             )
+
+    for blank_str in ("", "   "):
+        rep_blank = _rust.trace_star_case(
+            str(case_dir),
+            str(tmp_path / "out_blank"),
+            extras=_ReturnDirectiveProbe(
+                {
+                    "action": "terminate",
+                    "termination_code_slot": "t_xtra1",
+                    "termination_code_str": blank_str,
+                }
+            ),
+        )
+        assert rep_blank["passed"] is True
+        assert rep_blank["termination_code"] == ""
+
+    req_case = tmp_path / "req_term_blank_is_set"
+    req_case.mkdir()
+    (req_case / "inlist").write_text(
+        "&star_job\n"
+        "  required_termination_code_string(1) = 'max_age'\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02\n"
+        "/\n"
+        "&controls\n"
+        "  initial_mass = 1.0\n"
+        "  max_model_number = 5\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    rep_set_blank = _rust.trace_star_case(
+        str(req_case),
+        str(tmp_path / "out_set_blank"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "",
+            }
+        ),
+    )
+    assert rep_set_blank["passed"] is False
+    assert rep_set_blank["termination_code"] == ""
 
     dt_case_dir = tmp_path / "dt_limit_term_slot"
     dt_case_dir.mkdir()

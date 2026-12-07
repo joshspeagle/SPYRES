@@ -45,20 +45,19 @@ pub fn photo_restart_filename(
 /// `&star_job::required_termination_code_string(1:9)`, matching
 /// `termination_code_string_okay` (`star/job/run_star_support.f90:828-843`).
 ///
-/// Returns `true` when `termination_code` is empty (`s% termination_code == 0`
-/// at `:831`), when all entries of `required` are empty (`:833-834`), or when
-/// any non-empty trimmed entry matches `termination_code` (including
-/// species-parameterized limits such as `xa_central_lower_limit(h1)` matching
-/// `xa_central_lower_limit`).
+/// `None` represents unset `s% termination_code == 0` (passes unconditionally
+/// at `:831`); `Some(code)` represents `s% termination_code /= 0`, including
+/// `Some("")` when a runtime `termination_code_str(t_xtraN)` override was set
+/// to a blank string (`#1205`).
 #[must_use]
-pub fn termination_code_string_okay(
+pub fn termination_code_string_okay_opt(
     required: &[String],
-    termination_code: &str,
+    termination_code: Option<&str>,
 ) -> bool {
-    let term = termination_code.trim();
-    if term.is_empty() {
+    let Some(raw_term) = termination_code else {
         return true;
-    }
+    };
+    let term = raw_term.trim();
     let mut any_non_empty = false;
     for raw in required {
         let req = raw.trim();
@@ -66,15 +65,69 @@ pub fn termination_code_string_okay(
             continue;
         }
         any_non_empty = true;
-        if term == req
-            || term
-                .strip_prefix(req)
-                .is_some_and(|rest| rest.starts_with('('))
+        if !term.is_empty()
+            && (term == req
+                || term
+                    .strip_prefix(req)
+                    .is_some_and(|rest| rest.starts_with('(')))
         {
             return true;
         }
     }
     !any_non_empty
+}
+
+/// Checks whether `termination_code` satisfies
+/// `&star_job::required_termination_code_string(1:9)`, matching
+/// `termination_code_string_okay` (`star/job/run_star_support.f90:828-843`).
+///
+/// Returns `true` when `termination_code` is empty (`s% termination_code == 0`
+/// sentinel on `&str` inputs at `:831`), when all entries of `required` are
+/// empty (`:833-834`), or when any non-empty trimmed entry matches
+/// `termination_code` (including species-parameterized limits such as
+/// `xa_central_lower_limit(h1)` matching `xa_central_lower_limit`).
+#[must_use]
+pub fn termination_code_string_okay(
+    required: &[String],
+    termination_code: &str,
+) -> bool {
+    let term = termination_code.trim();
+    termination_code_string_okay_opt(
+        required,
+        (!term.is_empty()).then_some(term),
+    )
+}
+
+/// Checks for `<mesa_dir>/stop_warnings_for_rel_E_err`
+/// (`check_if_want_to_stop_warnings`,
+/// `star/job/run_star_support.f90:1117-1134, 2789`).
+///
+/// When `warn_when_large_rel_run_E_err < 100` and the sentinel file exists
+/// under active `&star_job::mesa_dir` (or `$MESA_DIR` when blank,
+/// `const/public/const_def.f90:186-192`), sets `warn_when_large_rel_run_e_err`
+/// to `1.0e99` and prints `' turn off warnings for rel_run_E_err'`.
+pub fn check_if_want_to_stop_warnings(
+    model: &mut StarModel,
+    case_dir: Option<&Path>,
+) {
+    if model.controls.output.warn_when_large_rel_run_e_err >= 1.0e2 {
+        return;
+    }
+    let mesa_dir = crate::controls::star_job::resolve_star_mesa_dir(
+        &model.job.mesa_dir,
+        case_dir,
+    )
+    .or_else(|| {
+        std::env::var_os("MESA_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    });
+    if let Some(dir) = mesa_dir {
+        if dir.join("stop_warnings_for_rel_E_err").exists() {
+            model.controls.output.warn_when_large_rel_run_e_err = 1.0e99;
+            println!(" turn off warnings for rel_run_E_err");
+        }
+    }
 }
 
 /// Checks whether `abs(cumulative_energy_error / total_energy_end)` exceeds
@@ -264,6 +317,10 @@ pub struct StageRunReport {
     /// Termination code that ended the stage (e.g. `"max_age"`,
     /// `"xa_central_lower_limit"`, `"max_model_number"`).
     pub termination_code: String,
+    /// `true` when `s% termination_code /= 0` (including blank runtime
+    /// `termination_code_str(t_xtraN)` overrides, `#1205`), `false` when
+    /// `s% termination_code == 0` (unset).
+    pub has_termination_code: bool,
     /// Wall-clock runtime of the stage in seconds (`s`).
     pub runtime_sec: f64,
     /// Final [`HistoryRow`] summary at the end of the stage.
@@ -273,6 +330,16 @@ pub struct StageRunReport {
     /// Run counters of the stage's model when the stage ended, or `None`
     /// when the stage did not run its own evolve loop.
     pub counters: Option<StageCounters>,
+}
+
+impl StageRunReport {
+    /// Returns the explicit termination string when `has_termination_code` is
+    /// `true`, or `None` when `s% termination_code == 0` (unset).
+    #[must_use]
+    pub fn termination_code_opt(&self) -> Option<&str> {
+        self.has_termination_code
+            .then_some(self.termination_code.as_str())
+    }
 }
 
 /// Cumulative run counters of a stage's model when the stage ended, read

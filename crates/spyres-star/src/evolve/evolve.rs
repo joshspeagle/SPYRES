@@ -921,6 +921,10 @@ pub fn star_pick_next_timestep_after_step(
             model_number: model.model_number,
             reason,
         }),
+        TimestepAction::TerminateBlank => Err(StarError::Terminated {
+            model_number: model.model_number,
+            reason: String::new(),
+        }),
     }
 }
 
@@ -1755,6 +1759,27 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                     Some(reason),
                                 ));
                             }
+                            ExtrasDirective::TerminateBlank => {
+                                model.aux.step_hist.termination_code =
+                                    Some(String::new());
+                                let (varcontrol, picked_dt_next) =
+                                    pick_dt_next_for_terminate(model, extras)?;
+                                return Ok((
+                                    finalize_accepted_step(
+                                        model,
+                                        rep,
+                                        varcontrol,
+                                        picked_dt_next,
+                                        dt_try,
+                                        rsp2_e_old,
+                                        retries,
+                                        num_splits,
+                                        num_merges,
+                                        clear_first_model,
+                                    ),
+                                    Some(String::new()),
+                                ));
+                            }
                             ExtrasDirective::Error(msg) => {
                                 abandon_step(
                                     model,
@@ -1874,6 +1899,20 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                         return Err(StarError::Terminated {
                                             model_number: target_mod,
                                             reason,
+                                        });
+                                    }
+                                    TimestepAction::TerminateBlank => {
+                                        abandon_step(
+                                            model,
+                                            pre_remesh_model.take(),
+                                            saved,
+                                            dt_prev,
+                                        )?;
+                                        model.aux.step_hist.termination_code =
+                                            Some(String::new());
+                                        return Err(StarError::Terminated {
+                                            model_number: target_mod,
+                                            reason: String::new(),
                                         });
                                     }
                                 }
@@ -2463,6 +2502,10 @@ fn do_evolve_one_step_rsp(
             match extras.extras_check_model(model) {
                 ExtrasDirective::KeepGoing => None,
                 ExtrasDirective::Terminate(reason) => Some(reason),
+                ExtrasDirective::TerminateBlank => {
+                    model.aux.step_hist.termination_code = Some(String::new());
+                    Some(String::new())
+                }
                 ExtrasDirective::Error(msg) => {
                     return Err(StarError::ConvergenceFailure(msg));
                 }

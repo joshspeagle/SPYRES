@@ -82,8 +82,9 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "max_steps_to_relax_entropy",
     "max_tries_for_create_initial_model",
     "max_z_for_add",
-    // Installation-location key (`DECISIONS #68`): stored on
-    // `StarJobControls::mesa_dir`; data come from the verified bundles.
+    // Installation-location key (`#1209`): stored on `StarJobControls::mesa_dir`
+    // and honored when non-blank for `<mesa_dir>/data`, default column lists,
+    // and `stop_warnings_for_rel_E_err`.
     "mesa_dir",
     "min_x_for_add",
     "min_x_for_keep",

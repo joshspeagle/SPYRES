@@ -20,7 +20,12 @@ pub enum ExtrasDirective {
     /// Force a step retry with reduced timestep (`retry`).
     Retry,
     /// Terminate the evolutionary stage with the given reason string (`terminate`).
+    /// An empty string represents `s% termination_code == 0` (unset).
     Terminate(String),
+    /// Terminate the evolutionary stage with an explicit `t_xtraN` slot whose
+    /// runtime `termination_code_str(t_xtraN)` was overwritten with a blank
+    /// string (`s% termination_code /= 0`, `star/job/run_star_support.f90:828-843`).
+    TerminateBlank,
     /// Abort the stage immediately with a fatal error message (`#147`).
     Error(String),
 }

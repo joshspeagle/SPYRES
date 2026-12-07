@@ -14,7 +14,8 @@ use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
 use spyres_star::inlist::runner::{
     photo_restart_filename, rel_run_e_err_exceeds_warn_limit, run_inlist_stage,
     run_test_suite_case_with_extras, termination_code_string_okay,
-    DefaultStarExtras, ExtrasDirective, StarExtras, StarLogsOptions,
+    termination_code_string_okay_opt, DefaultStarExtras, ExtrasDirective,
+    StarExtras, StarLogsOptions,
 };
 use spyres_star::io::model_io::{load_photo_bytes, write_photo_bytes};
 use spyres_star::{init_or_update_model_from_bundle, StarError, StarModel};
@@ -95,6 +96,15 @@ fn test_termination_code_string_okay_matches_upstream_run_star_support() {
         termination_code_string_okay(&req, ""),
         "empty termination_code matches upstream s% termination_code == 0"
     );
+    assert!(
+        !termination_code_string_okay_opt(&req, Some("")),
+        "explicit blank runtime termination_code_str (s% termination_code != 0) must not match non-empty required codes (#1205)"
+    );
+    assert!(
+        termination_code_string_okay_opt(&empty, Some("")),
+        "explicit blank runtime termination_code_str passes when required list is empty"
+    );
+    assert!(termination_code_string_okay_opt(&req, None));
     assert!(termination_code_string_okay(&req, "max_age"));
     assert!(!termination_code_string_okay(&req, "max_model_number"));
 

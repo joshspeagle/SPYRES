@@ -2,6 +2,38 @@
 //! Job-level initialization, relaxation, and output controls
 //! (`StarJobControls`, corresponding to `star_data/private/star_job_controls*.inc`).
 
+use std::path::{Path, PathBuf};
+
+/// Resolves a non-blank `&star_job::mesa_dir` path relative to `case_dir` when
+/// given, returning `None` when `mesa_dir` is blank
+/// (`const/public/const_def.f90:186-192`).
+#[must_use]
+pub fn resolve_star_mesa_dir(
+    mesa_dir: &str,
+    case_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let trimmed = mesa_dir.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    Some(match case_dir {
+        Some(dir) if path.is_relative() => dir.join(path),
+        _ => path.to_path_buf(),
+    })
+}
+
+/// Resolves `<mesa_dir>/data` when `&star_job::mesa_dir` is non-blank
+/// (`mesa_data_dir = trim(mesa_dir)//'/data'`,
+/// `const/public/const_def.f90:191-192`).
+#[must_use]
+pub fn resolve_star_mesa_data_dir(
+    mesa_dir: &str,
+    case_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    resolve_star_mesa_dir(mesa_dir, case_dir).map(|dir| dir.join("data"))
+}
+
 /// Job-level initialization and model-building controls (`&star_job` namelist
 /// in `star_data/private/star_job_controls.inc`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -703,14 +735,13 @@ pub struct StarJobControls {
     pub pgstar_flag: bool,
     /// MESA installation directory (`mesa_dir`, `star/defaults/star_job.defaults:10-18`).
     ///
-    /// Installation-location key (`DECISIONS #68`). Upstream it overrides
-    /// `$MESA_DIR` when non-blank to locate the data tree
-    /// (`const/public/const_def.f90:186-198`) and, for output only, the default
-    /// column lists (`star/private/history_specs.f90:116-119`,
-    /// `star/private/profile.f90:85-88`) and the `stop_warnings_for_rel_E_err`
-    /// sentinel (`star/job/run_star_support.f90:1124`). `SPYRES` supplies
-    /// those resources from its verified MESA `26.4.1` copies, so the value is
-    /// stored and not used to resolve paths.
+    /// When non-blank, resolves relative paths against the case directory and
+    /// overrides the default installation root for `<mesa_dir>/data`
+    /// (`const/public/const_def.f90:186-198`, `star/private/star_private_def.f90:445`),
+    /// `<mesa_dir>/star/defaults/{history,profile}_columns.list`
+    /// (`star/private/history_specs.f90:116-119`, `star/private/profile.f90:85-88`),
+    /// and the `stop_warnings_for_rel_E_err` sentinel
+    /// (`star/job/run_star_support.f90:1117-1134`, `#1209`).
     pub mesa_dir: String,
     /// Custom `history_columns.list` path (`history_columns_file` in `star/defaults/star_job.defaults:214`).
     pub history_columns_file: String,

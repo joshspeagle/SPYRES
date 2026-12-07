@@ -148,12 +148,58 @@ fn test_read_controls_rejects_unknown_control_and_leaves_model_unchanged() {
 }
 
 #[test]
-fn test_read_controls_missing_file_is_an_io_error() {
+fn test_read_controls_missing_file_preserves_model_and_succeeds() {
     let dir = case_dir("missing");
     let mut model = model_from(&dir, "inlist_a");
-    let err = star_read_controls(&mut model, &dir, "no_such_inlist")
-        .expect_err("missing file");
-    assert!(matches!(err, StarError::IoError(_)), "{err:?}");
+    let before = format!("{:?}", model.controls);
+    star_read_controls(&mut model, &dir, "no_such_inlist")
+        .expect("missing file discards open error (#1201)");
+    assert_eq!(format!("{:?}", model.controls), before);
+}
+
+#[test]
+fn test_read_controls_blank_filename_restores_namelist_controls() {
+    let dir = case_dir("blank_name");
+    let mut model = model_from(&dir, "inlist_a");
+    let expected = model.controls.max_years_for_timestep;
+    model.controls.max_years_for_timestep = 42.0;
+    star_read_controls(&mut model, &dir, "   ")
+        .expect("blank filename re-stores existing namelist controls (#1201)");
+    assert_eq!(model.controls.max_years_for_timestep, expected);
+}
+
+#[test]
+fn test_read_controls_missing_extra_inlist_keeps_parent_edits() {
+    let dir = case_dir("missing_extra");
+    std::fs::write(
+        dir.join("inlist_parent"),
+        "&controls\n\
+           read_extra_controls_inlist(1) = .true.\n\
+           extra_controls_inlist_name(1) = 'no_such_extra'\n\
+           xa_central_lower_limit(1) = 0.25d0\n\
+         /\n",
+    )
+    .expect("write parent");
+    let mut model = model_from(&dir, "inlist_a");
+    star_read_controls(&mut model, &dir, "inlist_parent")
+        .expect("missing extra include discards open error (#1201)");
+    assert_eq!(model.controls.xa_central_lower_limit[0], 0.25);
+}
+
+#[test]
+fn test_read_controls_syntax_error_still_fails_loudly() {
+    let dir = case_dir("syntax_err");
+    std::fs::write(
+        dir.join("inlist_bad"),
+        "&controls\n  not a valid line\n/\n",
+    )
+    .expect("write bad inlist");
+    let mut model = model_from(&dir, "inlist_a");
+    let before = format!("{:?}", model.controls);
+    let err = star_read_controls(&mut model, &dir, "inlist_bad")
+        .expect_err("malformed namelist syntax must still fail");
+    assert!(matches!(err, StarError::InvalidInput(_)), "{err:?}");
+    assert_eq!(format!("{:?}", model.controls), before);
 }
 
 #[test]

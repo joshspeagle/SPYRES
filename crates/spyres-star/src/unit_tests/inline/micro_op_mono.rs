@@ -341,3 +341,54 @@ fn unknown_op_mono_method_skips_inactive_paths_and_errors_at_dispatch() {
         "{grad_err}"
     );
 }
+
+#[test]
+fn cache_filename_bypasses_missing_data_path_and_surfaces_loader_errors() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_op_mono_cache_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Missing cache + blank data path errors loudly naming both controls.
+    let missing_cache = dir.join("missing.cache");
+    let c_missing = OpMonoControls {
+        op_mono_data_path: String::new(),
+        op_mono_data_cache_filename: missing_cache
+            .to_string_lossy()
+            .into_owned(),
+        ..OpMonoControls::default()
+    };
+    let msg_missing = load_op_mono_data(&c_missing, "site")
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(msg_missing.contains("op_mono_data_path"), "{msg_missing}");
+    assert!(
+        msg_missing.contains("op_mono_data_cache_filename"),
+        "{msg_missing}"
+    );
+    assert!(
+        !msg_missing.contains("does not read the cache"),
+        "{msg_missing}"
+    );
+
+    // Existing unreadable/corrupt cache bypasses blank `op_mono_data_path`
+    // and fails loudly inside `load_op_mono_data_with_cache` (`#1207`).
+    let bad_cache = dir.join("corrupt.cache");
+    std::fs::write(&bad_cache, b"bad_cache_bytes").unwrap();
+    let c_corrupt = OpMonoControls {
+        op_mono_data_path: String::new(),
+        op_mono_data_cache_filename: bad_cache.to_string_lossy().into_owned(),
+        ..OpMonoControls::default()
+    };
+    let msg_corrupt = load_op_mono_data(&c_corrupt, "site")
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(msg_corrupt.contains("load_op_mono_data"), "{msg_corrupt}");
+    assert!(
+        !msg_corrupt.contains("op_mono_data_path is blank"),
+        "{msg_corrupt}"
+    );
+}
