@@ -1481,7 +1481,10 @@ pub fn geninh(
 pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
     let mut amx = 0.0_f64;
     for &val in a.iter().take(n) {
-        amx = amx.max(val.abs());
+        // danorm.d.f:18; `maxsd` with destination `abs(a(i))` (offset 0x6f
+        // of `danorm_`): ties and NaN return `amx`.
+        let av = val.abs();
+        amx = if av > amx { av } else { amx };
     }
     if amx <= 0.0_f64 {
         return 0.0_f64;
