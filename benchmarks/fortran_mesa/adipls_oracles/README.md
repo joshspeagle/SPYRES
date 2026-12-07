@@ -182,6 +182,8 @@ The expected agreement level for a port that routes these calls through `spyres_
 
 Row A is the only one in which truncating the whole sum `nw1-1+frfit*(nn+1-nw1)` (`adipls.c.d.f:1689-1690`) and truncating the product alone differ: `frfit = -1/nn` in single precision gives a product of -0.9457, so `27 - 0.9457` truncates to 26 and the product alone would give 27. The Rust replay is `crates/spyres-adipls/tests/adipls/fitting_point_oracle.rs`.
 
+Two notes on these files. The driver reports `control_mismatches = 5` on every row, and that is expected: the controls are a hand-made variation of the case's pruned input (`calls.list` and `pruned_*.in`), not a MESA capture, and the 5 common-block controls the driver does not take from `calls.list` differ from that list. The Rust replay builds the same control state from the same two files, so the comparison is consistent. The nine `#` lines at the top of each `oracle_*.tsv` (title, `mesa_version`, `mesa_git_commit`, `mesasdk_version`, `compiler`, `adipls_build`, `model` with the SHA-256 of `model.tsv`, `input`, `values`) are written by hand, not by the driver: after the run below, prepend them to `out.tsv` and compare the data lines (`grep -v '^#'`) with the committed file. The replay ignores them.
+
 ```bash
 cd benchmarks/fortran_mesa/adipls_oracles
 W=$ADIPLS_ORACLE_WORK/fitting_point; mkdir -p $W; D=$PWD/data/fitting_point_reset

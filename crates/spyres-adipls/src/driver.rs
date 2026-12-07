@@ -967,7 +967,7 @@ impl AdiplsSolver {
                                 &mut scan_sign,
                             );
                             // The scan's last `signew` saved its `sign`
-                            // (`sigscn.c.d.f:177`, `:191`), also on error.
+                            // (`sigscn.c.d.f:177`), also on error.
                             self.note_sign(scan_sign);
                             scan?;
                             if icry < 0 {
@@ -1047,5 +1047,65 @@ impl AdiplsSolver {
             ssm_records: Vec::new(),
             modes: AdiModeStore::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRUNED_IN: &str = "\
+2  'amdl.mesa'
+4  '0'
+9  'ttt.adipls.prt'
+11 'agsm.mesa'
+15 '0'
+-1 ''
+mod.osc.cst.int.out
+,,,,,,,
+,,1,,,,,,,,,,,,,,,,,,,,
+   0,3,0,1,,,,,,,
+    1,  220,   ,    1,10,,,,,,,,
+,2,100,1000,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,
+6.67430e-8
+,,0,,
+1,,,,,,,,,,,,,,,
+5,0,0.99,,,,,,,,,,,,,,
+,,,,,-1,,,,,,,,,,,,,,
+9,10,,20,1,,,,,,,,
+1,,,,,,,,,,,,,,,
+0,,,,6,,,,,,
+,,,,,-5000,100,,,,,,,,,,,,,,,,,,,,,,,,
+";
+
+    /// `signew` stores its `save`d `sign` before the window test
+    /// (`signew.n.d.f:97`, `:128`), so the solver records it even when the
+    /// step then fails.
+    #[test]
+    fn sign_is_stored_when_the_signew_step_errors() {
+        let input = crate::parse_adipls_pruned_in(PRUNED_IN).unwrap();
+        let solver = AdiplsSolver::new(input);
+        let stored = || {
+            solver
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign
+        };
+        let before = stored();
+        let mut icry = 0;
+        // nsig = 1: sign = sigp + dfsig = 1.5, outside the window [10, 20].
+        let out = solver.signew_saving(1, 1.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(icry, -1);
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
+        assert_ne!(before.to_bits(), 1.5_f64.to_bits());
+        // An out-of-range nsig returns before assigning `sign`
+        // (`signew.n.d.f:116-123`): the stored value stays.
+        let out = solver.signew_saving(9, 7.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
     }
 }

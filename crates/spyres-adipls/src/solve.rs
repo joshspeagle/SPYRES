@@ -1101,7 +1101,7 @@ pub fn signew(
 /// `signew` leaves its function value unset when it sets `icry = -1`
 /// (`signew.n.d.f:119-135`: `nsig` out of range or `sigma**2` outside the
 /// window); every caller assigns and then uses it (`adipls.c.d.f:1837`,
-/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`, `:191`). The value
+/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`). The value
 /// is undefined upstream (deferred issues #1465 and #1421).
 fn signew_unset_error() -> AdiplsError {
     AdiplsError::Solver {
@@ -1992,7 +1992,7 @@ pub fn sigsol(
 /// Returns [`AdiplsError::UnsupportedControl`] if `nsig` is outside `1..=4` or
 /// propagates errors from [`stevft`], [`sigint`], [`signew`], [`sigsol`], and
 /// `sigout_handler`. `sign_saved` carries the value `signew` last saved
-/// (`sigscn.c.d.f:177`, `:191`) back to the caller.
+/// (`sigscn.c.d.f:177`) back to the caller.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -2112,7 +2112,7 @@ pub fn sigscn(
             } else {
                 // `signew` errors itself when its value is unset
                 // (`icry = -1`, signew.n.d.f:128-135; used at
-                // sigscn.c.d.f:177, :191; #1421, #1465).
+                // sigscn.c.d.f:177; #1421, #1465).
                 signew(*nsig, sigp, dsigs, sgtrw1, sgtrw2, icry, sign_saved)?
             };
         }
