@@ -11,8 +11,15 @@
 
 use crate::dense_output::cdopri;
 use crate::mod_dop853::{fsign, Fcn, Solout};
-use crate::mod_newton::{fmax, fmin};
 use crate::NumError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+
+// Operand order of every Fortran `min`/`max` follows the reference object
+// (`minsd`/`maxsd dst, src`; a NaN or a tie gives `src`), checked in
+// `mod_dopri5.o` of the MESA 26.4.1 build. `dopcor`: `max(|y|,|y1|)` at
+// 0x268f and 0x3834 (dst `|y|`), `min(fac11/safe, facc1)` at 0x310e,
+// `max(1e-4, err)` at 0x31a4, `fac` at 0x3465 and 0x346b, `min(|hnew|,|h|)`
+// at 0x34dd. `hinit`: 0x6bc, 0x95c, 0x97e, 0x996 and 0x9a3.
 use spyres_math::{pow, pow2};
 
 /// Scalar controls `do_dopri5` hands to `dopcor`.
@@ -79,7 +86,10 @@ fn contd5_interp(i: i32, x: f64, rwork: &[f64], iwork: &[i32]) -> (f64, i32) {
 /// never set (`#169`): `iwork(2)` of 2 or 3 passes the input check but
 /// leaves the coefficients unset (`mod_dopri5.f:242-249`, #1403), and the
 /// dense-output store is not covered by the storage check, which uses
-/// `ieys` instead of `ieco` (`mod_dopri5.f:168`, #1404).
+/// `ieys` instead of `ieco` (`mod_dopri5.f:168`, #1404). It also returns
+/// an error when `fcn` fails inside `hinit`: upstream returns before setting
+/// the step (`mod_dopri5.f:516` against `:540`), and the unset value would
+/// become `h` (`:266`) and leave through `work(7)` (`:190`).
 ///
 /// # Panics
 ///
@@ -226,7 +236,7 @@ pub fn do_dopri5(
             &icomp_s,
             nrd,
             &mut stats,
-        );
+        )?;
     }
     work[6] = *h;
     iwork[16..20].copy_from_slice(&stats);
@@ -256,7 +266,7 @@ fn dopcor(
     icomp: &[i32],
     nrd: usize,
     stats: &mut [i32; 4],
-) -> i32 {
+) -> Result<i32, NumError> {
     let [y1, k1, k2, k3, k4, k5, k6, ysti] = v;
     let cf = cdopri();
     let [c2, c3, c4, c5] = cf.c;
@@ -290,7 +300,7 @@ fn dopcor(
     let mut ierr = fcn(n, *x, h, y, k1);
     if ierr != 0 {
         *h_out = h;
-        return -5;
+        return Ok(-5);
     }
     let hmax = hmax_in.abs();
     let iord = 5;
@@ -298,12 +308,20 @@ fn dopcor(
         let (hh, e) = hinit(
             n, fcn, *x, y, posneg, k1, k2, k3, iord, hmax, atol, rtol, itol,
         );
+        if e != 0 {
+            // `hinit` returns before setting its result (`mod_dopri5.f:516`
+            // against `:540`), so the unset value would become `h` (`:266`)
+            // and leave through `work(7)` (`:190`): no defined behaviour.
+            return Err(NumError::InvalidParameter(
+                "dopri5: fcn failed in hinit; h is unset upstream (#169)",
+            ));
+        }
         h = hh;
         ierr = e;
     }
     if ierr != 0 {
         *h_out = h;
-        return -5;
+        return Ok(-5);
     }
     stats[0] += 2;
     let mut reject = false;
@@ -339,7 +357,7 @@ fn dopcor(
         );
         if irtrn < 0 {
             *h_out = h;
-            return 2;
+            return Ok(2);
         }
     }
     macro_rules! try_fcn {
@@ -430,19 +448,19 @@ fn dopcor(
         let mut err = 0.0_f64;
         for i in 0..n {
             let sk = if itol == 0 {
-                atoli + rtoli * fmax(y[i].abs(), y1[i].abs())
+                atoli + rtoli * f_max_mesa(y[i].abs(), y1[i].abs())
             } else {
-                atol[i] + rtol[i] * fmax(y[i].abs(), y1[i].abs())
+                atol[i] + rtol[i] * f_max_mesa(y[i].abs(), y1[i].abs())
             };
             err += pow2(k4[i] / sk);
         }
         err = (err / n as f64).sqrt();
         let fac11 = pow(err, expo1);
         let mut fac = fac11 / pow(facold, beta);
-        fac = fmax(facc2, fmin(facc1, fac / safe));
+        fac = f_max_mesa(f_min_mesa(fac / safe, facc1), facc2);
         hnew = h / fac;
         if err <= 1.0 {
-            facold = fmax(err, 1.0e-4);
+            facold = f_max_mesa(1.0e-4, err);
             stats[2] += 1;
             if stats[2] % p.nstiff == 0 || iasti > 0 {
                 let mut stnum = 0.0_f64;
@@ -516,11 +534,11 @@ fn dopcor(
                 hnew = posneg * hmax;
             }
             if reject {
-                hnew = posneg * fmin(hnew.abs(), h.abs());
+                hnew = posneg * f_min_mesa(hnew.abs(), h.abs());
             }
             reject = false;
         } else {
-            hnew = h / fmin(facc1, fac11 / safe);
+            hnew = h / f_min_mesa(fac11 / safe, facc1);
             reject = true;
             if stats[2] >= 1 {
                 stats[3] += 1;
@@ -530,12 +548,12 @@ fn dopcor(
         h = hnew;
     }
     *h_out = h;
-    idid
+    Ok(idid)
 }
 
 /// `hinit` of `mod_dopri5.f` (`:455-545`): the initial step size. Returns
-/// `(h, ierr)`; the value is meaningless (0) when `fcn` fails, as upstream
-/// returns it unset.
+/// `(h, ierr)`; the value is meaningless when `fcn` fails, as upstream
+/// returns it unset, and the caller turns that into an error (`#169`).
 #[allow(clippy::too_many_arguments)]
 fn hinit(
     n: usize,
@@ -570,7 +588,7 @@ fn hinit(
     } else {
         (dny / dnf).sqrt() * 0.01
     };
-    h = fmin(h, hmax);
+    h = f_min_mesa(h, hmax);
     h = fsign(h, posneg);
     for i in 0..n {
         y1[i] = y[i] + h * f0[i];
@@ -589,13 +607,13 @@ fn hinit(
         der2 += pow2((f1[i] - f0[i]) / sk);
     }
     der2 = der2.sqrt() / h;
-    let der12 = fmax(der2.abs(), dnf.sqrt());
+    let der12 = f_max_mesa(der2.abs(), dnf.sqrt());
     let h1 = if der12 <= 1.0e-15 {
-        fmax(1.0e-6, h.abs() * 1.0e-3)
+        f_max_mesa(h.abs() * 1.0e-3, 1.0e-6)
     } else {
         pow(0.01 / der12, 1.0 / f64::from(iord))
     };
-    h = fmin(fmin(100.0 * h.abs(), h1), hmax);
+    h = f_min_mesa(f_min_mesa(100.0 * h.abs(), hmax), h1);
     (fsign(h, posneg), 0)
 }
 

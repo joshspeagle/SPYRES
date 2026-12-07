@@ -20,7 +20,7 @@ use crate::NumError;
 /// `derivs` of `num_rk2.dek`: `(n, x, y, dydx) -> ierr`.
 pub type Derivs<'a> = dyn FnMut(usize, f64, &mut [f64], &mut [f64]) -> i32 + 'a;
 
-/// `rk2` (`num_rk2.dek:1-45`): one midpoint step. `yout` is set only when
+/// `rk2` (`num_rk2.dek:4-41`): one midpoint step. `yout` is set only when
 /// `derivs` succeeds. Returns `ierr`.
 pub fn rk2(
     n: usize,
@@ -47,7 +47,7 @@ pub fn rk2(
     ierr
 }
 
-/// `rk4` (`num_rk4.dek:1-60`): one classical fourth-order step. Returns
+/// `rk4` (`num_rk4.dek:4-53`): one classical fourth-order step. Returns
 /// `ierr`.
 pub fn rk4(
     n: usize,

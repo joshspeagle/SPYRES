@@ -7,7 +7,7 @@
 //! internal procedures share the host's `ierr`, as upstream: a failing
 //! `shrink` only ends that loop and leaves `ierr` set while the search goes
 //! on (`mod_simplex.f90`, `shrink`). On the early returns upstream leaves
-//! `f_final` unset; it is 0 here and `x_final` is untouched.
+//! `f_final` unset (reading it is an explicit error); `x_final` is untouched.
 
 #![allow(clippy::manual_midpoint, clippy::assign_op_pattern)]
 
@@ -75,8 +75,9 @@ pub struct SimplexSetup<'a> {
 /// Outputs of `do_simplex`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SimplexResult {
-    /// Best value found.
-    pub f_final: f64,
+    /// Best value found; `None` on the returns where upstream leaves
+    /// `f_final` unset (read it through [`SimplexResult::f_final`]).
+    f_final: Option<f64>,
     /// Iterations.
     pub num_iters: i32,
     /// Function calls.
@@ -87,6 +88,20 @@ pub struct SimplexResult {
     pub num_accepted_for_ars: i32,
     /// Error code.
     pub ierr: i32,
+}
+
+impl SimplexResult {
+    /// `f_final`.
+    ///
+    /// # Errors
+    ///
+    /// [`NumError::InvalidParameter`] when upstream leaves `f_final` unset:
+    /// every return with `ierr /= 0` (#169).
+    pub fn f_final(&self) -> Result<f64, NumError> {
+        self.f_final.ok_or(NumError::InvalidParameter(
+            "do_simplex: f_final is unset upstream when ierr /= 0 (#169)",
+        ))
+    }
 }
 
 struct Nm<'a, 'b> {
@@ -437,7 +452,7 @@ pub fn do_simplex(
             }
         }
     }
-    nm.r.f_final = nm.f[l - 1];
+    nm.r.f_final = Some(nm.f[l - 1]);
     for i in 1..=n {
         x_final[i - 1] = nm.sx(i, l);
     }
