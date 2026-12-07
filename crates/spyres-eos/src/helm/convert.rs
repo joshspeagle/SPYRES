@@ -224,7 +224,7 @@ pub fn get_helmeos_results_into(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn get_helm_for_eosdt_impl<const D: usize>(
+fn get_helm_for_eosdt_core(
     table: &HelmTable,
     z: f64,
     abar: f64,
@@ -238,10 +238,10 @@ fn get_helm_for_eosdt_impl<const D: usize>(
     a_baryon: &[f64],
     cfg: &HelmConfig,
     out: &mut EosEvalOutput,
-) -> Result<(bool, Vec<[f64; D]>), EosError> {
+    d_dabar: &mut [f64; NUM_EOS_BASIC_RESULTS],
+    d_dzbar: &mut [f64; NUM_EOS_BASIC_RESULTS],
+) -> Result<Option<(f64, f64, f64)>, EosError> {
     let mut helm_res = [0.0_f64; NUM_HELM_RESULTS];
-    let mut d_dabar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
-    let mut d_dzbar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
     let off_table = get_helmeos_results_into(
         table,
         z,
@@ -254,8 +254,8 @@ fn get_helm_for_eosdt_impl<const D: usize>(
         cfg,
         &mut helm_res,
         out,
-        &mut d_dabar,
-        &mut d_dzbar,
+        d_dabar,
+        d_dzbar,
     )
     .map_err(|code| EosError::OffTable {
         context: "get_helm_for_eosdt",
@@ -264,7 +264,7 @@ fn get_helm_for_eosdt_impl<const D: usize>(
         ),
     })?;
     if off_table {
-        return Ok((true, Vec::new()));
+        return Ok(None);
     }
 
     // Matches `composition_info` (`chem/public/chem_lib.f90:205-223, 237-239`)
@@ -286,23 +286,32 @@ fn get_helm_for_eosdt_impl<const D: usize>(
     d_dabar[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
     d_dzbar[I_FRAC_HELM..=I_FRAC_IDEAL].fill(0.0);
 
-    let d_dxa_full: Vec<[f64; D]> = a_baryon
-        .iter()
-        .zip(z_int.iter())
-        .map(|(&ai, &zi)| {
-            let dabar_dx = abar_ci * (ai - abar_ci) / ai / sumx;
-            let dzbar_dx = abar_ci * ((zi as f64) - zbar_ci) / ai / sumx;
-            std::array::from_fn(|j| {
-                d_dabar[j] * dabar_dx + d_dzbar[j] * dzbar_dx
-            })
-        })
-        .collect();
-
     out.res[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
     out.d_dln_t[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
     out.d_dlnd[I_PHASE..=I_LATENT_DDLNRHO].fill(0.0);
     out.set_single_component_fraction(I_FRAC_HELM);
-    Ok((false, d_dxa_full))
+    Ok(Some((sumx, abar_ci, zbar_ci)))
+}
+
+fn fill_helm_d_dxa<const D: usize>(
+    sumx: f64,
+    abar_ci: f64,
+    zbar_ci: f64,
+    a_baryon: &[f64],
+    z_int: &[usize],
+    d_dabar: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dzbar: &[f64; NUM_EOS_BASIC_RESULTS],
+    dst: &mut Vec<[f64; D]>,
+) {
+    dst.clear();
+    dst.reserve(a_baryon.len().min(z_int.len()));
+    for (&ai, &zi) in a_baryon.iter().zip(z_int.iter()) {
+        let dabar_dx = abar_ci * (ai - abar_ci) / ai / sumx;
+        let dzbar_dx = abar_ci * ((zi as f64) - zbar_ci) / ai / sumx;
+        dst.push(std::array::from_fn(|j| {
+            d_dabar[j] * dabar_dx + d_dzbar[j] * dzbar_dx
+        }));
+    }
 }
 
 /// Evaluates `get_helm_for_eosdt` (`eos/private/eos_helm_eval.f90:35-100`)
@@ -327,14 +336,39 @@ pub fn get_helm_for_eosdt_into(
     cfg: &HelmConfig,
     out: &mut EosEvalOutput,
 ) -> Result<bool, EosError> {
-    let (skip, d_dxa) = get_helm_for_eosdt_impl::<2>(
-        table, z, abar, zbar, rho, log_rho, t, log_t, xa, z_int, a_baryon, cfg,
+    let mut d_dabar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dzbar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let Some((sumx, abar_ci, zbar_ci)) = get_helm_for_eosdt_core(
+        table,
+        z,
+        abar,
+        zbar,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        xa,
+        z_int,
+        a_baryon,
+        cfg,
         out,
-    )?;
-    if !skip {
-        out.d_dxa = d_dxa;
-    }
-    Ok(skip)
+        &mut d_dabar,
+        &mut d_dzbar,
+    )?
+    else {
+        return Ok(true);
+    };
+    fill_helm_d_dxa::<2>(
+        sumx,
+        abar_ci,
+        zbar_ci,
+        a_baryon,
+        z_int,
+        &d_dabar,
+        &d_dzbar,
+        &mut out.d_dxa,
+    );
+    Ok(false)
 }
 
 /// Evaluates `get_helm_for_eosdt` (`eos/private/eos_helm_eval.f90:35-100`)
@@ -360,14 +394,43 @@ pub fn get_helm_for_eosdt_full_dxa(
 ) -> Result<(EosEvalOutput, Vec<[f64; NUM_EOS_BASIC_RESULTS]>, bool), EosError>
 {
     let mut out = EosEvalOutput::zeros(xa.len());
-    let (skip, d_dxa_full) = get_helm_for_eosdt_impl::<NUM_EOS_BASIC_RESULTS>(
-        table, z, abar, zbar, rho, log_rho, t, log_t, xa, z_int, a_baryon, cfg,
+    let mut d_dabar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dzbar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let Some((sumx, abar_ci, zbar_ci)) = get_helm_for_eosdt_core(
+        table,
+        z,
+        abar,
+        zbar,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        xa,
+        z_int,
+        a_baryon,
+        cfg,
         &mut out,
-    )?;
-    if !skip {
-        out.d_dxa = d_dxa_full.iter().map(|ch| [ch[0], ch[1]]).collect();
-    }
-    Ok((out, d_dxa_full, skip))
+        &mut d_dabar,
+        &mut d_dzbar,
+    )?
+    else {
+        return Ok((out, Vec::new(), true));
+    };
+    let mut d_dxa_full = Vec::new();
+    fill_helm_d_dxa::<NUM_EOS_BASIC_RESULTS>(
+        sumx,
+        abar_ci,
+        zbar_ci,
+        a_baryon,
+        z_int,
+        &d_dabar,
+        &d_dzbar,
+        &mut d_dxa_full,
+    );
+    out.d_dxa.clear();
+    out.d_dxa.reserve(d_dxa_full.len());
+    out.d_dxa.extend(d_dxa_full.iter().map(|ch| [ch[0], ch[1]]));
+    Ok((out, d_dxa_full, false))
 }
 
 /// Public MESA wrapper matching `eos_convert_helm_results`
@@ -462,5 +525,63 @@ pub fn eval_helm_eos_zones(
         (0..n).into_par_iter().map(eval_one).collect()
     } else {
         (0..n).map(eval_one).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::get_helm_for_eosdt_into;
+    use crate::helm::{HelmConfig, HelmTable};
+    use crate::types::EosEvalOutput;
+
+    #[test]
+    fn test_get_helm_for_eosdt_into_fills_empty_and_reuses_capacity() {
+        let ht = HelmTable::builtin().expect("builtin HELM");
+        let cfg = HelmConfig::default();
+        let xa = [0.7, 0.3];
+        let z_int = [1_usize, 2_usize];
+        let a_baryon = [1.0, 4.0];
+
+        let mut empty_out = EosEvalOutput::zeros(0);
+        let skip = get_helm_for_eosdt_into(
+            ht,
+            0.0,
+            1.29,
+            1.14,
+            1.0,
+            0.0,
+            1.0e8,
+            8.0,
+            &xa,
+            &z_int,
+            &a_baryon,
+            &cfg,
+            &mut empty_out,
+        )
+        .expect("on-table HELM");
+        assert!(!skip);
+        assert_eq!(empty_out.d_dxa.len(), 2);
+
+        let cap_before = empty_out.d_dxa.capacity();
+        let ptr_before = empty_out.d_dxa.as_ptr();
+        let skip2 = get_helm_for_eosdt_into(
+            ht,
+            0.0,
+            1.29,
+            1.14,
+            10.0,
+            1.0,
+            1.0e8,
+            8.0,
+            &xa,
+            &z_int,
+            &a_baryon,
+            &cfg,
+            &mut empty_out,
+        )
+        .expect("reuse HELM buffer");
+        assert!(!skip2);
+        assert_eq!(empty_out.d_dxa.capacity(), cap_before);
+        assert_eq!(empty_out.d_dxa.as_ptr(), ptr_before);
     }
 }

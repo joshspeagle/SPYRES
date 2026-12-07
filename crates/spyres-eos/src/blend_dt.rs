@@ -6,7 +6,10 @@
 //! `get_HELM_alfa`, and `combine_for_eosdt`):
 //! `CMS -> Skye -> PC -> FreeEOS -> OPAL/SCVH -> HELM -> ideal`.
 
-use crate::blend::{blend_eos_results, is_contained, min_distance_to_polygon};
+use crate::blend::{
+    blend_eos_results, blend_eos_results_zero_dxa, is_contained,
+    min_distance_to_polygon,
+};
 use crate::cms::{
     eval_cms_eos_from_weights, get_cms_alfa, CmsConfig, CmsTableSet,
 };
@@ -266,7 +269,7 @@ fn eval_eosdt_component_from_weights(
             Ok(if skip { None } else { Some(out) })
         }
         EosComponent::Skye => {
-            let mut out = EosEvalOutput::zeros(xa.len());
+            let mut out = EosEvalOutput::zeros(0);
             let skip = get_skye_for_eosdt_into(
                 &cfg.skye, ht, t, rho, abar, zbar, xa, z_int, acmi, a_baryon,
                 &mut out,
@@ -278,7 +281,7 @@ fn eval_eosdt_component_from_weights(
         )
         .map(Some),
         EosComponent::Ideal => {
-            let mut out = EosEvalOutput::zeros(xa.len());
+            let mut out = EosEvalOutput::zeros(0);
             let skip = get_ideal_for_eosdt_into(
                 z, x, abar, zbar, rho, log_rho, t, log_t, xa, acmi, a_baryon,
                 &mut out,
@@ -395,14 +398,14 @@ where
         context: "combine_level_skippable",
         detail: String::from("missing 1st component output in blend"),
     })?;
-    Ok(Some(combine_two_eos_components(
+    Ok(Some(blend_eos_results_zero_dxa(
         alfa,
         d_alfa_dlog_t,
         d_alfa_dlog_rho,
         // `eos/private/eosdt_eval.f90:1492`: `logical, parameter :: linear_blend = .false.`
         false,
-        &out_1st,
         &out_2nd,
+        &out_1st,
     )))
 }
 
@@ -427,7 +430,7 @@ fn eval_helm_component(
     a_baryon: &[f64],
     cfg: &HelmConfig,
 ) -> Result<Option<EosEvalOutput>, EosError> {
-    let mut out = EosEvalOutput::zeros(xa.len());
+    let mut out = EosEvalOutput::zeros(0);
     let skip = get_helm_for_eosdt_into(
         ht, z, abar, zbar, rho, log_rho, t, log_t, xa, z_int, a_baryon, cfg,
         &mut out,
@@ -1084,12 +1087,8 @@ fn resolve_dt_pair(
     Ok((v, lv))
 }
 
-/// Evaluates a single EOS component directly from precomputed composition
-/// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`),
-/// returning `Ok(None)` when the component sets `skip = .true.` (such as `HELM`
-/// off-table).
 #[allow(clippy::too_many_arguments)]
-pub fn try_test_one_eosdt_component(
+fn try_test_one_eosdt_component_resolved(
     ht: &HelmTable,
     which_eos: EosComponent,
     z: f64,
@@ -1101,16 +1100,12 @@ pub fn try_test_one_eosdt_component(
     azion: &[f64],
     acmi: &[f64],
     a_baryon: &[f64],
-    rho_in: Option<f64>,
-    log_rho_in: Option<f64>,
-    t_in: Option<f64>,
-    log_t_in: Option<f64>,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
     cfg: &EosConfig,
 ) -> Result<Option<EosEvalOutput>, EosError> {
-    let (t, log_t) =
-        resolve_dt_pair(t_in, log_t_in, "T", "test_one_eosdt_component")?;
-    let (rho, log_rho) =
-        resolve_dt_pair(rho_in, log_rho_in, "Rho", "test_one_eosdt_component")?;
     let Some(mut out) = eval_eosdt_component_from_weights(
         which_eos,
         ht,
@@ -1142,6 +1137,39 @@ pub fn try_test_one_eosdt_component(
 
 /// Evaluates a single EOS component directly from precomputed composition
 /// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`),
+/// returning `Ok(None)` when the component sets `skip = .true.` (such as `HELM`
+/// off-table).
+#[allow(clippy::too_many_arguments)]
+pub fn try_test_one_eosdt_component(
+    ht: &HelmTable,
+    which_eos: EosComponent,
+    z: f64,
+    x: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z_int: &[usize],
+    azion: &[f64],
+    acmi: &[f64],
+    a_baryon: &[f64],
+    rho_in: Option<f64>,
+    log_rho_in: Option<f64>,
+    t_in: Option<f64>,
+    log_t_in: Option<f64>,
+    cfg: &EosConfig,
+) -> Result<Option<EosEvalOutput>, EosError> {
+    let (t, log_t) =
+        resolve_dt_pair(t_in, log_t_in, "T", "test_one_eosdt_component")?;
+    let (rho, log_rho) =
+        resolve_dt_pair(rho_in, log_rho_in, "Rho", "test_one_eosdt_component")?;
+    try_test_one_eosdt_component_resolved(
+        ht, which_eos, z, x, abar, zbar, xa, z_int, azion, acmi, a_baryon, rho,
+        log_rho, t, log_t, cfg,
+    )
+}
+
+/// Evaluates a single EOS component directly from precomputed composition
+/// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`),
 /// mapping `skip = .true.` to `Err(EosError::OffTable)`.
 #[allow(clippy::too_many_arguments)]
 pub fn test_one_eosdt_component(
@@ -1162,18 +1190,18 @@ pub fn test_one_eosdt_component(
     log_t_in: Option<f64>,
     cfg: &EosConfig,
 ) -> Result<EosEvalOutput, EosError> {
-    let (t_fallback, _) =
+    let (t, log_t) =
         resolve_dt_pair(t_in, log_t_in, "T", "test_one_eosdt_component")?;
-    let (rho_fallback, _) =
+    let (rho, log_rho) =
         resolve_dt_pair(rho_in, log_rho_in, "Rho", "test_one_eosdt_component")?;
-    try_test_one_eosdt_component(
-        ht, which_eos, z, x, abar, zbar, xa, z_int, azion, acmi, a_baryon,
-        rho_in, log_rho_in, t_in, log_t_in, cfg,
+    try_test_one_eosdt_component_resolved(
+        ht, which_eos, z, x, abar, zbar, xa, z_int, azion, acmi, a_baryon, rho,
+        log_rho, t, log_t, cfg,
     )?
     .ok_or_else(|| EosError::OffTable {
         context: "test_one_eosdt_component",
         detail: format!(
-            "component {which_eos:?} skipped evaluation at rho={rho_fallback:e}, T={t_fallback:e}"
+            "component {which_eos:?} skipped evaluation at rho={rho:e}, T={t:e}"
         ),
     })
 }

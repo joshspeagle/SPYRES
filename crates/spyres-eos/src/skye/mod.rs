@@ -196,6 +196,71 @@ pub fn try_get_skye_alfa_simple(
     get_skye_alfa_simple(config, log_rho, log_t)
 }
 
+fn with_skye_weights<R>(
+    mass_fraction_limit: f64,
+    xa: &[f64],
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    f: impl FnOnce(&[f64], &[f64], &[f64]) -> R,
+) -> R {
+    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let populate = |azion: &mut [f64],
+                    acmi: &mut [f64],
+                    a_sel: &mut [f64],
+                    select_xa: &mut [f64],
+                    ya: &mut [f64]| {
+        let mut n = 0_usize;
+        let mut norm = 0.0_f64;
+        for j in 0..species {
+            if xa[j] > mass_fraction_limit {
+                azion[n] = z[j] as f64;
+                acmi[n] = acmi_in[j];
+                a_sel[n] = a_in[j];
+                select_xa[n] = xa[j];
+                norm += xa[j];
+                n += 1;
+            }
+        }
+        for x in &mut select_xa[..n] {
+            *x /= norm;
+        }
+        let mut ya_norm = 0.0_f64;
+        for idx in 0..n {
+            let yj = select_xa[idx] / a_sel[idx];
+            ya[idx] = yj;
+            ya_norm += yj;
+        }
+        for y in &mut ya[..n] {
+            *y /= ya_norm;
+        }
+        n
+    };
+    if species <= 32 {
+        let mut azion = [0.0_f64; 32];
+        let mut acmi = [0.0_f64; 32];
+        let mut a_sel = [0.0_f64; 32];
+        let mut select_xa = [0.0_f64; 32];
+        let mut ya = [0.0_f64; 32];
+        let n = populate(
+            &mut azion,
+            &mut acmi,
+            &mut a_sel,
+            &mut select_xa,
+            &mut ya,
+        );
+        return f(&azion[..n], &acmi[..n], &ya[..n]);
+    }
+    let mut azion = vec![0.0_f64; species];
+    let mut acmi = vec![0.0_f64; species];
+    let mut a_sel = vec![0.0_f64; species];
+    let mut select_xa = vec![0.0_f64; species];
+    let mut ya = vec![0.0_f64; species];
+    let n =
+        populate(&mut azion, &mut acmi, &mut a_sel, &mut select_xa, &mut ya);
+    f(&azion[..n], &acmi[..n], &ya[..n])
+}
+
 /// Evaluate `skye_eos` (`eos/private/skye.f90:276-399`) verbatim into `out`,
 /// updating thermodynamic and phase channels `0..19` while preserving
 /// caller blend-fraction slots `19..26` and `d_dxa`.
@@ -224,36 +289,31 @@ pub fn skye_eos_into(
     let din = ye * den.val;
     let f_rad = compute_f_rad(temp, den);
 
-    let mut azion = Vec::with_capacity(species);
-    let mut acmi = Vec::with_capacity(species);
-    let mut a_sel = Vec::with_capacity(species);
-    let mut select_xa = Vec::with_capacity(species);
-    let mut norm = 0.0_f64;
+    let (mut f_ideal_ion, xnefer, coul) = with_skye_weights(
+        config.mass_fraction_limit_for_skye,
+        xa,
+        z,
+        acmi_in,
+        a_in,
+        |azion, acmi, ya| {
+            let f_id = compute_f_ideal_ion(temp, den, abar, acmi, ya);
+            let xne = compute_xne(den, ytot1, zbar);
+            let nonideal = nonideal_corrections(
+                ya,
+                azion,
+                acmi,
+                config.skye_min_gamma_for_solid,
+                config.skye_max_gamma_for_liquid,
+                config.skye_solid_mixing_rule,
+                den,
+                temp,
+                xne,
+                abar,
+            )?;
+            Ok::<_, EosError>((f_id, xne, nonideal))
+        },
+    )?;
 
-    for j in 0..species {
-        if xa[j] > config.mass_fraction_limit_for_skye {
-            azion.push(z[j] as f64);
-            acmi.push(acmi_in[j]);
-            a_sel.push(a_in[j]);
-            select_xa.push(xa[j]);
-            norm += xa[j];
-        }
-    }
-    for x in &mut select_xa {
-        *x /= norm;
-    }
-    let mut ya = Vec::with_capacity(select_xa.len());
-    let mut ya_norm = 0.0_f64;
-    for (&x, &aj) in select_xa.iter().zip(a_sel.iter()) {
-        let yj = x / aj;
-        ya.push(yj);
-        ya_norm += yj;
-    }
-    for y in &mut ya {
-        *y /= ya_norm;
-    }
-
-    let mut f_ideal_ion = compute_f_ideal_ion(temp, den, abar, &acmi, &ya);
     if config.skye_use_ion_offsets {
         let offset = compute_ion_offset_from_za(
             &xa[..species],
@@ -273,20 +333,6 @@ pub fn skye_eos_into(
         ytot1,
         ye,
     );
-    let xnefer = compute_xne(den, ytot1, zbar);
-
-    let coul = nonideal_corrections(
-        &ya,
-        &azion,
-        &acmi,
-        config.skye_min_gamma_for_solid,
-        config.skye_max_gamma_for_liquid,
-        config.skye_solid_mixing_rule,
-        den,
-        temp,
-        xnefer,
-        abar,
-    )?;
 
     pack_for_export_into(
         f_ideal_ion,
@@ -470,4 +516,69 @@ pub fn eval_skye_eos_zones(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{skye_eos_into, SkyeConfig};
+    use crate::helm::HelmTable;
+    use crate::types::EosEvalOutput;
+
+    #[test]
+    fn test_skye_stack_and_heap_species_paths_match_bit_identically() {
+        let ht = HelmTable::builtin().expect("builtin HELM");
+        let cfg = SkyeConfig {
+            skye_use_ion_offsets: false,
+            ..SkyeConfig::default()
+        };
+        let mut xa25 = vec![0.0_f64; 25];
+        xa25[0] = 0.5;
+        xa25[1] = 0.5;
+        let mut z25 = vec![6_usize; 25];
+        z25[1] = 8;
+        let mut w25 = vec![12.0_f64; 25];
+        w25[1] = 16.0;
+        let mut out25 = EosEvalOutput::zeros(0);
+        skye_eos_into(
+            &cfg,
+            ht,
+            1.0e7,
+            1.0e5,
+            13.714_285_7,
+            6.857_142_8,
+            &xa25,
+            &z25,
+            &w25,
+            &w25,
+            &mut out25,
+        )
+        .expect("25sp skye_eos_into");
+
+        let mut xa40 = vec![0.0_f64; 40];
+        xa40[0] = 0.5;
+        xa40[1] = 0.5;
+        let mut z40 = vec![6_usize; 40];
+        z40[1] = 8;
+        let mut w40 = vec![12.0_f64; 40];
+        w40[1] = 16.0;
+        let mut out40 = EosEvalOutput::zeros(0);
+        skye_eos_into(
+            &cfg,
+            ht,
+            1.0e7,
+            1.0e5,
+            13.714_285_7,
+            6.857_142_8,
+            &xa40,
+            &z40,
+            &w40,
+            &w40,
+            &mut out40,
+        )
+        .expect("40sp skye_eos_into");
+
+        for (a, b) in out25.res.iter().zip(out40.res.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
 }

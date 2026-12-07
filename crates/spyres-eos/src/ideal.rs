@@ -37,37 +37,55 @@ pub fn get_ideal_alfa(
     })
 }
 
-fn select_ideal_weights(
+fn with_ideal_weights<R>(
     xa: &[f64],
     weights: &[f64],
     a: &[f64],
-) -> (Vec<f64>, Vec<f64>) {
+    f: impl FnOnce(&[f64], &[f64]) -> R,
+) -> R {
     let species = xa.len().min(weights.len()).min(a.len());
-    let mut acmi = Vec::with_capacity(species);
-    let mut a_sel = Vec::with_capacity(species);
-    let mut select_xa = Vec::with_capacity(species);
-    let mut norm = 0.0_f64;
-    for j in 0..species {
-        if xa[j] > IDEAL_MASS_FRACTION_LIMIT {
-            acmi.push(weights[j]);
-            a_sel.push(a[j]);
-            select_xa.push(xa[j]);
-            norm += xa[j];
+    let populate = |acmi: &mut [f64],
+                    a_sel: &mut [f64],
+                    select_xa: &mut [f64],
+                    ya: &mut [f64]| {
+        let mut n = 0_usize;
+        let mut norm = 0.0_f64;
+        for j in 0..species {
+            if xa[j] > IDEAL_MASS_FRACTION_LIMIT {
+                acmi[n] = weights[j];
+                a_sel[n] = a[j];
+                select_xa[n] = xa[j];
+                norm += xa[j];
+                n += 1;
+            }
         }
+        if n > 0 {
+            let mut ya_norm = 0.0_f64;
+            for idx in 0..n {
+                let yj = (select_xa[idx] / norm) / a_sel[idx];
+                ya[idx] = yj;
+                ya_norm += yj;
+            }
+            for y in &mut ya[..n] {
+                *y /= ya_norm;
+            }
+        }
+        n
+    };
+    if species <= 32 {
+        let mut acmi = [0.0_f64; 32];
+        let mut a_sel = [0.0_f64; 32];
+        let mut select_xa = [0.0_f64; 32];
+        let mut ya = [0.0_f64; 32];
+        let n = populate(&mut acmi, &mut a_sel, &mut select_xa, &mut ya);
+        return f(&acmi[..n], &ya[..n]);
     }
-    let mut ya = Vec::with_capacity(select_xa.len());
-    if !select_xa.is_empty() {
-        let mut ya_norm = 0.0_f64;
-        for (&x, &aj) in select_xa.iter().zip(a_sel.iter()) {
-            let yj = (x / norm) / aj;
-            ya.push(yj);
-            ya_norm += yj;
-        }
-        for y in &mut ya {
-            *y /= ya_norm;
-        }
-    }
-    (acmi, ya)
+    let mut acmi = vec![0.0_f64; species];
+    let mut a_sel = vec![0.0_f64; species];
+    let mut select_xa = vec![0.0_f64; species];
+    let mut ya = vec![0.0_f64; species];
+    let n = populate(&mut acmi, &mut a_sel, &mut select_xa, &mut ya);
+    f(&acmi[..n], &ya[..n])
 }
 
 /// Evaluates `ideal_eos` (`eos/private/ideal.f90:107-204`) verbatim into `out`,
@@ -89,11 +107,12 @@ pub fn ideal_eos_into(
     a: &[f64],
     out: &mut EosEvalOutput,
 ) -> Result<(), EosError> {
-    let (acmi, ya) = select_ideal_weights(xa, weights, a);
     let temp = AutoDiffReal2VarOrder3::var1(temp_in);
     let den = AutoDiffReal2VarOrder3::var2(den_in);
 
-    let f_ideal_ion = compute_f_ideal_ion(temp, den, abar, &acmi, &ya);
+    let f_ideal_ion = with_ideal_weights(xa, weights, a, |acmi, ya| {
+        compute_f_ideal_ion(temp, den, abar, acmi, ya)
+    });
     let zero = AutoDiffReal2VarOrder3::constant(0.0);
     let etaele = AutoDiffReal2VarOrder3::constant(-1.0e99);
     let xnefer = AutoDiffReal2VarOrder3::constant(1.0e-20);
@@ -337,5 +356,32 @@ mod tests {
         assert!(!skip);
         assert_eq!(out.res[I_FRAC_HELM], 0.0);
         assert_eq!(out.res[I_FRAC_IDEAL], 1.0);
+
+        // Verify 25-species stack fast path matches 40-species heap fallback
+        // (`species > 32`) bit-for-bit when extra species are below threshold.
+        let mut xa25 = vec![1.0e-12_f64; 25];
+        xa25[0] = 0.7;
+        xa25[1] = 0.3;
+        let w25 = vec![4.002603_f64; 25];
+        let a25 = vec![4.0_f64; 25];
+        let mut out25 = EosEvalOutput::zeros(0);
+        ideal_eos_into(
+            1.0e5, 1.0e-2, 0.7, 1.3, 1.1, &xa25, &w25, &a25, &mut out25,
+        )
+        .expect("25sp ideal_eos_into");
+
+        let mut xa40 = vec![1.0e-12_f64; 40];
+        xa40[0] = 0.7;
+        xa40[1] = 0.3;
+        let w40 = vec![4.002603_f64; 40];
+        let a40 = vec![4.0_f64; 40];
+        let mut out40 = EosEvalOutput::zeros(0);
+        ideal_eos_into(
+            1.0e5, 1.0e-2, 0.7, 1.3, 1.1, &xa40, &w40, &a40, &mut out40,
+        )
+        .expect("40sp ideal_eos_into");
+        for (a, b) in out25.res.iter().zip(out40.res.iter()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
     }
 }

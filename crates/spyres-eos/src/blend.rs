@@ -254,6 +254,58 @@ fn blend_d_dxa_channels<const D: usize>(
         .collect()
 }
 
+fn blend_d_dxa_or_empty_zero(
+    alpha: f64,
+    beta: f64,
+    d_dxa_1: &[[f64; NUM_EOS_D_DXA_RESULTS]],
+    d_dxa_2: &[[f64; NUM_EOS_D_DXA_RESULTS]],
+) -> Vec<[f64; NUM_EOS_D_DXA_RESULTS]> {
+    match (d_dxa_1.is_empty(), d_dxa_2.is_empty()) {
+        (true, true) => Vec::new(),
+        (true, false) => d_dxa_2
+            .iter()
+            .map(|r2| std::array::from_fn(|k| alpha * 0.0 + beta * r2[k]))
+            .collect(),
+        (false, true) => d_dxa_1
+            .iter()
+            .map(|r1| std::array::from_fn(|k| alpha * r1[k] + beta * 0.0))
+            .collect(),
+        (false, false) => blend_d_dxa_channels::<NUM_EOS_D_DXA_RESULTS>(
+            alpha, beta, d_dxa_1, d_dxa_2,
+        ),
+    }
+}
+
+pub(crate) fn blend_eos_results_zero_dxa(
+    alpha_in: f64,
+    d_alpha_dlog_t_in: f64,
+    d_alpha_dlog_rho_in: f64,
+    linear_blend: bool,
+    res_1: &EosEvalOutput,
+    res_2: &EosEvalOutput,
+) -> EosEvalOutput {
+    let (alpha, beta, res, d_dlnd, d_dln_t) = blend_scalars_and_coeffs(
+        alpha_in,
+        d_alpha_dlog_t_in,
+        d_alpha_dlog_rho_in,
+        linear_blend,
+        &res_1.res,
+        &res_1.d_dlnd,
+        &res_1.d_dln_t,
+        &res_2.res,
+        &res_2.d_dlnd,
+        &res_2.d_dln_t,
+    );
+    let d_dxa =
+        blend_d_dxa_or_empty_zero(alpha, beta, &res_1.d_dxa, &res_2.d_dxa);
+    EosEvalOutput {
+        res,
+        d_dlnd,
+        d_dln_t,
+        d_dxa,
+    }
+}
+
 /// Blends two [`EosEvalOutput`] evaluations (`res_1` with weight $\alpha$ and
 /// `res_2` with weight $\beta = 1 - \alpha$) including the chain-rule terms
 /// from $\partial\alpha/\partial\log_{10}T$ and
@@ -339,8 +391,81 @@ pub fn do_blend_full_dxa(
 
 #[cfg(test)]
 mod tests {
-    use super::{blend_eos_results, do_blend_full_dxa};
+    use super::{
+        blend_eos_results, blend_eos_results_zero_dxa, do_blend_full_dxa,
+    };
     use crate::types::{EosEvalOutput, NUM_EOS_BASIC_RESULTS};
+
+    #[test]
+    fn test_blend_eos_results_zero_dxa_matches_explicit_zeros() {
+        let mut r1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        r1[0] = 3.25;
+        r1[1] = -1.5;
+        let mut r2 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        r2[0] = 2.75;
+        r2[1] = 0.75;
+        let out_with_dxa = EosEvalOutput {
+            res: r1,
+            d_dlnd: r1,
+            d_dln_t: r1,
+            d_dxa: vec![[1.2, -0.4], [0.3, 0.8]],
+        };
+        let out_explicit_zero = EosEvalOutput {
+            res: r2,
+            d_dlnd: r2,
+            d_dln_t: r2,
+            d_dxa: vec![[0.0, 0.0]; 2],
+        };
+        let out_empty_zero = EosEvalOutput {
+            res: r2,
+            d_dlnd: r2,
+            d_dln_t: r2,
+            d_dxa: Vec::new(),
+        };
+
+        let ref1 = blend_eos_results(
+            0.35,
+            0.1,
+            -0.2,
+            false,
+            &out_with_dxa,
+            &out_explicit_zero,
+        );
+        let got1 = blend_eos_results_zero_dxa(
+            0.35,
+            0.1,
+            -0.2,
+            false,
+            &out_with_dxa,
+            &out_empty_zero,
+        );
+        assert_eq!(ref1.d_dxa.len(), got1.d_dxa.len());
+        for (a, b) in ref1.d_dxa.iter().zip(got1.d_dxa.iter()) {
+            assert_eq!(a[0].to_bits(), b[0].to_bits());
+            assert_eq!(a[1].to_bits(), b[1].to_bits());
+        }
+
+        let ref2 = blend_eos_results(
+            0.35,
+            0.1,
+            -0.2,
+            false,
+            &out_explicit_zero,
+            &out_with_dxa,
+        );
+        let got2 = blend_eos_results_zero_dxa(
+            0.35,
+            0.1,
+            -0.2,
+            false,
+            &out_empty_zero,
+            &out_with_dxa,
+        );
+        for (a, b) in ref2.d_dxa.iter().zip(got2.d_dxa.iter()) {
+            assert_eq!(a[0].to_bits(), b[0].to_bits());
+            assert_eq!(a[1].to_bits(), b[1].to_bits());
+        }
+    }
 
     /// Regression snapshot verifying internal consistency between
     /// `do_blend_full_dxa`, `blend_eos_results`, and the blend formula.
