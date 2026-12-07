@@ -28,3 +28,174 @@ family = "MLT"
 routine = "set_MLT"
 file = "turb/public/turb.f90"
 first_site_id = 3
+
+[[requests]]
+family = "KAP"
+routine = "kap_get"
+file = "kap/public/kap_lib.f90"
+first_site_id = 7
+omit = ["handle", "species", "net_iso"]
+emit_overrides = { chem_id = "chem_id(1:species)", xa = "xa(1:species)", out_dlnkap_dxa = "dlnkap_dxa(1:species)" }
+
+[requests.element_labels.kap_fracs]
+kind = "named"
+names = ["lowT", "highT", "Type2", "Compton"]
+
+[requests.element_labels.dlnkap_dxa]
+kind = "grouped"
+groups = ["dlnkap_dxa"]
+group_label = "species"
+
+[[requests.config_fields]]
+name = "Zbase"
+type = "r"
+
+[[requests.config_fields]]
+name = "kap_option"
+type = "s"
+
+[[requests.config_fields]]
+name = "kap_CO_option"
+type = "s"
+
+[[requests.config_fields]]
+name = "kap_lowT_option"
+type = "s"
+
+[[requests.config_fields]]
+name = "aesopus_filename"
+type = "s"
+
+[[requests.config_fields]]
+name = "kap_blend_logT_upper_bdy"
+type = "r"
+
+[[requests.config_fields]]
+name = "kap_blend_logT_lower_bdy"
+type = "r"
+
+[[requests.config_fields]]
+name = "cubic_interpolation_in_X"
+type = "l"
+
+[[requests.config_fields]]
+name = "cubic_interpolation_in_Z"
+type = "l"
+
+[[requests.config_fields]]
+name = "include_electron_conduction"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_blouin_conductive_opacities"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_Zbase_for_Type1"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_Type2_opacities"
+type = "l"
+
+[[requests.config_fields]]
+name = "kap_Type2_full_off_X"
+type = "r"
+
+[[requests.config_fields]]
+name = "kap_Type2_full_on_X"
+type = "r"
+
+[[requests.config_fields]]
+name = "kap_Type2_full_off_dZ"
+type = "r"
+
+[[requests.config_fields]]
+name = "kap_Type2_full_on_dZ"
+type = "r"
+
+[[requests.config_fields]]
+name = "logT_Compton_blend_hi"
+type = "r"
+
+[[requests.config_fields]]
+name = "logR_Compton_blend_lo"
+type = "r"
+
+[[requests.config_fields]]
+name = "show_info"
+type = "l"
+
+[[requests.config_fields]]
+name = "dbg"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_other_elect_cond_opacity"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_other_compton_opacity"
+type = "l"
+
+[[requests.config_fields]]
+name = "use_other_radiative_opacity"
+type = "l"
+
+[[requests.config_fields]]
+name = "kap_ctrl"
+type = "r"
+count = 10
+
+[[requests.config_fields]]
+name = "kap_integer_ctrl"
+type = "i"
+count = 10
+
+[[requests.config_fields]]
+name = "kap_logical_ctrl"
+type = "l"
+count = 10
+
+[[requests.config_fields]]
+name = "kap_character_ctrl"
+type = "s"
+count = 10
+
+[requests.fortran_config]
+uses = [
+  "use kap_lib, only: kap_ptr",
+  "use kap_def, only: Kap_General_Info, aesopus_filename",
+  "use kap_def, only: kap_option_str, kap_CO_option_str, kap_lowT_option_str",
+]
+handle_decl = "type (Kap_General_Info), pointer :: rq"
+lookup = "call kap_ptr(handle, rq, ierr_rq)"
+status_var = "ierr_rq"
+handle_var = "rq"
+
+[requests.fortran_config.emit_overrides]
+kap_option = "kap_option_str(rq% kap_option)"
+kap_CO_option = "kap_CO_option_str(rq% kap_CO_option)"
+kap_lowT_option = "kap_lowT_option_str(rq% kap_lowT_option)"
+aesopus_filename = "aesopus_filename"
+
+[[requests]]
+family = "KAP_EC"
+routine = "kap_get_elect_cond_opacity"
+file = "kap/public/kap_lib.f90"
+first_site_id = 10
+omit = ["handle"]
+
+[[requests.config_fields]]
+name = "use_blouin_conductive_opacities"
+type = "l"
+
+[requests.fortran_config]
+uses = [
+  "use kap_lib, only: kap_ptr",
+  "use kap_def, only: Kap_General_Info",
+]
+handle_decl = "type (Kap_General_Info), pointer :: rq"
+lookup = "call kap_ptr(handle, rq, ierr_rq)"
+status_var = "ierr_rq"
+handle_var = "rq"

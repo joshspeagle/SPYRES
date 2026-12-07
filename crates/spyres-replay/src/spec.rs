@@ -547,8 +547,8 @@ impl ProbeManifest {
         }
     }
 
-    /// Manifest containing the four built-in MESA/SPYRES families
-    /// (`TDC`, `MLT`, `GETR`, `EOS`).
+    /// Manifest containing the built-in MESA/SPYRES families
+    /// (`TDC`, `MLT`, `GETR`, `EOS`, `KAP`, `KAP_EC`).
     #[must_use]
     pub fn builtin() -> Self {
         let mut m = Self::new();
@@ -557,6 +557,8 @@ impl ProbeManifest {
             crate::turb::mlt_spec(),
             crate::turb::getr_spec(),
             crate::eos::eos_spec(),
+            crate::kap::kap_spec(),
+            crate::kap::kap_ec_spec(),
         ] {
             m.insert(spec);
         }

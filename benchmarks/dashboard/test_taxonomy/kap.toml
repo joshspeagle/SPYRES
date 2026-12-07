@@ -108,6 +108,22 @@ module = "kap"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-kap/tests/kap/kap_replay_1506.rs"
+language = "rust"
+module = "kap"
+kind = "oracle"
+provenance = "crates/spyres-replay/tests/data/kap_regimes_sample.replay (59 KAP and 5 KAP_EC calls across 14 MESA r26.4.1 test_suite cases produced deterministically by select_kap_sample.py covering sites 7/8/9/10, OPAL Type 1/2 CO, OP, Freedman11, AESOPUS, conductive, Compton incl. logT>=logT_Compton_blend_hi, Type 2 frac_X ramp, and AESOPUS ierr=-1 evaluation errors at 0 ULP; #1506)"
+
+[[tests.oracles]]
+reference = "crates/spyres-replay/tests/data/kap_regimes_sample.replay"
+recipe = "benchmarks/fortran_mesa/recipes/replay_capture.toml"
+precision = "exact"
+routines = [
+  "kap/public/kap_lib.f90::kap_get",
+  "kap/public/kap_lib.f90::kap_get_elect_cond_opacity",
+]
+
+[[tests]]
 path = "tests/physics/test_kap_wave3b2.py"
 language = "python"
 module = "kap"
