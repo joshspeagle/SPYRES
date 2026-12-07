@@ -36,7 +36,7 @@ fn pack_coeffs(coeffs: &[CubicCoeffs]) -> Vec<f64> {
 }
 
 fn unpack_coeffs(f1: &[f64]) -> Vec<CubicCoeffs> {
-    f1.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
+    f1.as_chunks::<4>().0.to_vec()
 }
 
 /// `interp_pm` (`interp_1d_lib.f90:507-518`): piecewise-monotonic cubic
@@ -96,7 +96,7 @@ fn m3(
     let nx = x.len();
     let mut f1 = pack_values(&y[..nx]);
     let nwork = crate::exact::MP_WORK_SIZE;
-    let mut work = vec![0.0; nx * nwork as usize];
+    let mut work = vec![0.0; nx * nwork.cast_unsigned() as usize];
     check(lib_api::interp_m3(x, nx, &mut f1, which, nwork, &mut work, ""))?;
     Ok(unpack_coeffs(&f1))
 }

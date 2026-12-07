@@ -192,7 +192,6 @@ fn uniform10_setup() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (x, y, z)
 }
 
-
 fn mk(x: &[f64], y: &[f64], z: &[f64]) -> (Vec<[f64; 4]>, bool, bool) {
     let nb = BicubicBc::NotAKnot;
     interp_mkbicub_db(x, y, z, nb, &[], nb, &[], nb, &[], nb, &[])
@@ -211,7 +210,10 @@ fn eval_with_hint_zero(
     iliny: bool,
     coeffs: &[[f64; 4]],
 ) -> Result<spyres_interp2d::BicubicEval, Interp2dError> {
-    let (nx, ny) = (x.len() as i32, y.len() as i32);
+    let (nx, ny) = (
+        i32::try_from(x.len()).expect("len fits"),
+        i32::try_from(y.len()).expect("len fits"),
+    );
     let (i, j, xp, yp, hx, hxi, hy, hyi, ierr) = herm2xy_db(
         xget,
         yget,
@@ -235,8 +237,21 @@ fn eval_with_hint_zero(
     }
     let mut fval = [0.0; 6];
     fvbicub_db(
-        &[1; 6], 1, 1, &mut fval, &[1], &[1], &[xp], &[yp], &[hx], &[hxi],
-        &[hy], &[hyi], &patch, 2, 2,
+        &[1; 6],
+        1,
+        1,
+        &mut fval,
+        &[1],
+        &[1],
+        &[xp],
+        &[yp],
+        &[hx],
+        &[hxi],
+        &[hy],
+        &[hyi],
+        &patch,
+        2,
+        2,
     );
     Ok(spyres_interp2d::BicubicEval {
         f: fval[0],
@@ -272,9 +287,9 @@ fn cells(
         xget,
         yget,
         x,
-        x.len() as i32,
+        i32::try_from(x.len()).expect("len fits"),
         y,
-        y.len() as i32,
+        i32::try_from(y.len()).expect("len fits"),
         if ilinx { 1 } else { 2 },
         if iliny { 1 } else { 2 },
         0,
@@ -342,19 +357,27 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
         match g.section.as_str() {
             "zonfind_x" => {
                 assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
-                let (ix, _) = cells(
-                    g.xget, y_nu[0], &x_nu, &y_nu, ilinx_nu, iliny_nu,
-                );
-                let direct = zonfind_db(&x_nu, x_nu.len() as i32, g.xget, 0) - 1;
+                let (ix, _) =
+                    cells(g.xget, y_nu[0], &x_nu, &y_nu, ilinx_nu, iliny_nu);
+                let direct = zonfind_db(
+                    &x_nu,
+                    i32::try_from(x_nu.len()).expect("len fits"),
+                    g.xget,
+                    0,
+                ) - 1;
                 assert_eq!(direct, ix);
                 assert_bits_zero_ulp(&ctx, f64::from(ix), g.outputs["cell_0"]);
             }
             "zonfind_y" => {
                 assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
-                let (_, jy) = cells(
-                    x_nu[0], g.xget, &x_nu, &y_nu, ilinx_nu, iliny_nu,
-                );
-                let direct = zonfind_db(&y_nu, y_nu.len() as i32, g.xget, 0) - 1;
+                let (_, jy) =
+                    cells(x_nu[0], g.xget, &x_nu, &y_nu, ilinx_nu, iliny_nu);
+                let direct = zonfind_db(
+                    &y_nu,
+                    i32::try_from(y_nu.len()).expect("len fits"),
+                    g.xget,
+                    0,
+                ) - 1;
                 assert_eq!(direct, jy);
                 assert_bits_zero_ulp(&ctx, f64::from(jy), g.outputs["cell_0"]);
             }
@@ -363,8 +386,12 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
                 let (_, jy) = cells(
                     x_atm[0], g.xget, &x_atm, &y_atm, ilinx_atm, iliny_atm,
                 );
-                let direct =
-                    zonfind_db(&y_atm, y_atm.len() as i32, g.xget, 0) - 1;
+                let direct = zonfind_db(
+                    &y_atm,
+                    i32::try_from(y_atm.len()).expect("len fits"),
+                    g.xget,
+                    0,
+                ) - 1;
                 assert_eq!(direct, jy);
                 assert_bits_zero_ulp(&ctx, f64::from(jy), g.outputs["cell_0"]);
             }
@@ -417,9 +444,8 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
             }
             "bipm_nu" => {
                 let exp_ierr = f64::from_bits(g.outputs["ierr"]);
-                let r = interp_evbipm_db(
-                    g.xget, g.yget, &x_nu, &y_nu, &bipm_nu,
-                );
+                let r =
+                    interp_evbipm_db(g.xget, g.yget, &x_nu, &y_nu, &bipm_nu);
                 if exp_ierr != 0.0 {
                     assert_eq!(g.outputs.len(), 1, "{ctx}: unexpected keys");
                     assert!(
@@ -498,5 +524,7 @@ fn test_all_698_interp2d_zonfind_and_knot_oracles() {
         }
     }
     assert_eq!(consumed, 698, "every oracle row must be consumed");
-    eprintln!("rows evaluated with hint 0 (unset in MESA): {unknown_hint_rows}");
+    eprintln!(
+        "rows evaluated with hint 0 (unset in MESA): {unknown_hint_rows}"
+    );
 }

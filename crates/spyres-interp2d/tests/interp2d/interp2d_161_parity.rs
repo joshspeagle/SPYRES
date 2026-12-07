@@ -4397,7 +4397,7 @@ fn test_mkspline_db_reproduces_exact_cubic_second_derivatives_across_all_knots()
         }
         let (ilinx, ierr) = mkspline_db(
             &x,
-            x.len() as i32,
+            i32::try_from(x.len()).expect("len fits"),
             &mut fspl,
             bc_min as i32,
             wk1,
