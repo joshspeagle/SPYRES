@@ -540,6 +540,15 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
                     * delta[i]
                     * spyres_math::pow2(cgrav[i] * m[i]);
                 if denom.abs() < 1.0e-50 || is_bad(denom) {
+                    if model.controls.stop_for_bad_nums {
+                        return Err(crate::solver::support::fatal_bad_num_error(
+                            "set_rotation_mixing_info::setup",
+                            format!(
+                                "denom[{}] = {denom:e} (star/private/rotation_mix_info.f90:669-675)",
+                                i + 1
+                            ),
+                        ));
+                    }
                     ve0[i] = 1.0e99;
                 } else {
                     ve0[i] = grada[i]
@@ -556,9 +565,29 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
                     / gradt_sub_grada[i];
             }
             if is_bad(ve0[i]) {
+                if model.controls.stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "set_rotation_mixing_info::setup",
+                        format!(
+                            "ve0[{}] = {:e} (star/private/rotation_mix_info.f90:681-687)",
+                            i + 1,
+                            ve0[i]
+                        ),
+                    ));
+                }
                 ve0[i] = 1.0e99;
             }
             if is_bad(ve_mu[i]) {
+                if model.controls.stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "set_rotation_mixing_info::setup",
+                        format!(
+                            "ve_mu[{}] = {:e} (star/private/rotation_mix_info.f90:688-694)",
+                            i + 1,
+                            ve_mu[i]
+                        ),
+                    ));
+                }
                 ve_mu[i] = 1.0e99;
             }
         }
@@ -867,12 +896,12 @@ fn set_d_gsf(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
 
 /// `calc_eta` (`star/private/magnetic_diffusion.f90:38-41`): magnetic
 /// diffusivity (cm^2 s^-1) from the electrical conductivity `sig` (s^-1).
-fn calc_eta(sig: f64) -> f64 {
+pub(crate) fn calc_eta(sig: f64) -> f64 {
     (CLIGHT * CLIGHT / (4.0 * PI)) / sig
 }
 
 /// `sige1` (`magnetic_diffusion.f90:88-100`).
-fn sige1(z: f64, t: f64, xgamma: f64) -> f64 {
+pub(crate) fn sige1(z: f64, t: f64, xgamma: f64) -> f64 {
     let f = if t >= 4.2e5 { (4.2e5 / t).sqrt() } else { 1.0 };
     let xlambda =
         (3.0 * z * z * z).sqrt() * spyres_math::pow(xgamma, -1.5) * f + 1.0;
@@ -884,12 +913,12 @@ fn sige1(z: f64, t: f64, xgamma: f64) -> f64 {
 }
 
 /// `sige2` (`magnetic_diffusion.f90:110-113`).
-fn sige2(t: f64, rho: f64, kap_cond: f64) -> f64 {
+pub(crate) fn sige2(t: f64, rho: f64, kap_cond: f64) -> f64 {
     1.11e9 * t * t / (rho * kap_cond)
 }
 
 /// `sige3` (`magnetic_diffusion.f90:123-133`).
-fn sige3(z: f64, t: f64, xgamma: f64) -> f64 {
+pub(crate) fn sige3(z: f64, t: f64, xgamma: f64) -> f64 {
     let rme = 8.5646e-23 * t * t * t * xgamma * xgamma * xgamma
         / spyres_math::pow5(z);
     let rm23 = spyres_math::pow(rme, 2.0 / 3.0);
@@ -900,9 +929,18 @@ fn sige3(z: f64, t: f64, xgamma: f64) -> f64 {
     8.630e21 * rme / (z * ctmp * xi)
 }
 
-/// `calc_sige` (`magnetic_diffusion.f90:53-78`): electrical conductivity
-/// (s^-1) after S.-C. Yoon (2003).
-fn calc_sige(abar: f64, zbar: f64, rho: f64, t: f64, kap_cond: f64) -> f64 {
+/// `calc_sige` (`magnetic_diffusion.f90:53-85`): electrical conductivity
+/// (s^-1) after S.-C. Yoon (2003). `cp` and `opacity` match the upstream
+/// parameter list (`:55-56`), where local `alpha` (`:62`) is unused.
+pub(crate) fn calc_sige(
+    abar: f64,
+    zbar: f64,
+    rho: f64,
+    t: f64,
+    _cp: f64,
+    kap_cond: f64,
+    _opacity: f64,
+) -> f64 {
     let gamma = 0.2275
         * spyres_math::pow2(zbar)
         * spyres_math::pow(rho * 1.0e-6 / abar, ONE_THIRD)
@@ -964,7 +1002,15 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
     for k in 1..(nz - 1) {
         let xkap = 16.0 * spyres_const::BOLTZ_SIGMA * t[k] * t[k] * t[k]
             / (3.0 * su.opacity[k] * rho[k] * rho[k] * su.cp[k]);
-        let xsig = calc_sige(su.abar[k], su.zbar[k], rho[k], t[k], kap_cond[k]);
+        let xsig = calc_sige(
+            su.abar[k],
+            su.zbar[k],
+            rho[k],
+            t[k],
+            su.cp[k],
+            kap_cond[k],
+            su.opacity[k],
+        );
         let xeta = calc_eta(xsig);
         let xmagn = su.n2[k];
         let xmagnmu = su.n2_mu[k];

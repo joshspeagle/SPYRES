@@ -248,11 +248,11 @@ fn eval_wind_for_scheme(
         )));
     }
     if use_other {
-        return extras.other_wind(model, l1, m1, r1, t1)?.ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "use_other_wind / scheme='other' requires an other_wind hook",
-            ))
-        });
+        // Upstream initializes `s% other_wind => null_other_wind`
+        // (`star/private/init.f90:599`, `star/other/other_wind.f90:35-48`),
+        // returning `w = 0` (`ierr = 0`) when no custom hook is installed
+        // (#859).
+        return Ok(extras.other_wind(model, l1, m1, r1, t1)?.unwrap_or(0.0));
     }
     // Validate `Dutch_wind_lowT_scheme` lazily only when `'Dutch'` is active
     // (`star/private/winds.f90:576-593`).
@@ -290,8 +290,8 @@ fn eval_wind_for_scheme(
 ///
 /// # Errors
 /// Returns [`StarError`] if wind controls are invalid, `model.photosphere`
-/// is unset (call [`crate::io::report::set_phot_info`] first), or a required
-/// `other_wind` hook fails or is missing.
+/// is unset (call [`crate::io::report::set_phot_info`] first), or an
+/// `other_wind` hook fails.
 pub fn do_set_mdot_with_extras(
     model: &mut StarModel,
     extras: &dyn StarExtras,
