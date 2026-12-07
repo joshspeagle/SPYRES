@@ -3,6 +3,7 @@
 //! `get_xa_for_standard_metals`, `get_xa`, and `adjust_z_fractions`) matching
 //! `star/private/adjust_xyz.f90:910-1220`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{
     lodders03_element_atom_percent, solar_element_zfrac, NuclideCatalog,
     SolarScale, NUM_CHEM_ELEMENTS,
@@ -51,7 +52,8 @@ pub fn get_xa_for_accretion(model: &StarModel) -> Result<Vec<f64>, StarError> {
             .min(model.controls.accretion_species_id.len())
             .min(model.controls.accretion_species_xa.len());
         for j in 0..n_spec {
-            let iso = model.controls.accretion_species_id[j].trim();
+            let iso =
+                model.controls.accretion_species_id[j].trim_end_matches(' ');
             if iso.is_empty() {
                 continue;
             }
@@ -226,9 +228,13 @@ pub(crate) fn standard_metals_xa(
         other => {
             if (1.0 - (h1 + h2 + he3 + he4)).abs() < 1.0e-8 {
                 if h1 > he4 {
-                    h1 = (1.0 - (h2 + he3 + he4)).clamp(0.0, 1.0);
+                    h1 = f_max_mesa(
+                        f_min_mesa(1.0 - (h2 + he3 + he4), 1.0),
+                        0.0,
+                    );
                 } else {
-                    he4 = (1.0 - (h1 + h2 + he3)).clamp(0.0, 1.0);
+                    he4 =
+                        f_max_mesa(f_min_mesa(1.0 - (h1 + h2 + he3), 1.0), 0.0);
                 }
                 [0.0_f64; NUM_CHEM_ELEMENTS]
             } else {
@@ -240,7 +246,7 @@ pub(crate) fn standard_metals_xa(
         }
     };
 
-    let z_init = (1.0 - (h1 + h2 + he3 + he4)).clamp(0.0, 1.0);
+    let z_init = f_max_mesa(f_min_mesa(1.0 - (h1 + h2 + he3 + he4), 1.0), 0.0);
     let xa = get_xa(
         chem_id,
         catalog,
@@ -421,7 +427,7 @@ fn adjust_z_fractions(
 
     if let Some(js) = jskip {
         let sum_new: f64 = new_xa.iter().sum();
-        new_xa[js] = (ztotal - sum_new).max(0.0);
+        new_xa[js] = f_max_mesa(ztotal - sum_new, 0.0);
         for j in 0..species {
             if j == js || z_num[j] <= 2 {
                 continue;

@@ -9,6 +9,7 @@
 //! relax supplies `before_evolve`, `adjust_model`, `check_model` and
 //! `finish_model` through [`RelaxHooks`].
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{M_SUN, RSUN, SECYER};
 use spyres_turb::MltOption;
 
@@ -715,13 +716,10 @@ impl RelaxHooks for RelaxOmega {
         // `do_bare_bones_check_model` only gathers history values.
         let since_start =
             model.model_number as f64 - self.starting_model_number as f64;
-        // MESA 26.4.1 object __relax_MOD_relax_omega_check_model+0xd5
-        // (`minsd`) and +0xd9 (`maxsd`): operand order (#1301).
-        let frac = spyres_math::f_max_mesa(
-            spyres_math::f_min_mesa(
-                since_start / self.num_steps_to_use as f64,
-                1.0,
-            ),
+        // `star/private/relax.f90:1354-1355`,
+        // `star/make/relax.o:0x2fd5,0x2fd9`.
+        let frac = f_max_mesa(
+            f_min_mesa(since_start / self.num_steps_to_use as f64, 1.0),
             0.0,
         );
         let new_omega = match self.kind {
@@ -743,11 +741,18 @@ impl RelaxHooks for RelaxOmega {
         };
         let this_step_omega =
             frac * new_omega + (1.0 - frac) * self.starting_omega;
-        let omega_surf = model.omega[0];
+        let &omega_surf = model.omega.first().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "relax_omega_check_model: empty omega reads omega(1) OOB \
+                 (star/private/relax.f90:1373; #169, #1433)",
+            ))
+        })?;
         let result = if model.model_number
             > self.starting_model_number + self.num_steps_to_use + 50
+            // `star/private/relax.f90:1373`, `star/make/relax.o:0x2ff7`
+            // (`maxsd 1.0d-10, |new_omega|`).
             || (omega_surf - new_omega).abs()
-                < 1.0e-4 * 1.0e-10_f64.max(new_omega.abs())
+                < 1.0e-4 * f_max_mesa(new_omega.abs(), 1.0e-10)
         {
             RelaxHookResult::Terminate(String::from(RELAX_FINISHED_OKAY))
         } else {
@@ -781,6 +786,14 @@ pub(crate) fn do_relax_uniform_omega(
 ) -> Result<(), StarError> {
     if !model.controls.rotation_flag {
         return Ok(());
+    }
+    if model.omega.len() < model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "do_relax_uniform_omega: omega length {} < nz {} \
+             (star/private/relax.f90:1266-1274; #169, #1433)",
+            model.omega.len(),
+            model.nz
+        )));
     }
     if model.omega[..model.nz].iter().all(|&w| w == target_value) {
         return Ok(());

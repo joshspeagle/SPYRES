@@ -115,3 +115,38 @@ fn test_interpolate_onto_faces_matches_upstream_weights() {
         (1.0 - 3.0 / 7.0) * 20.0 + (3.0 / 7.0) * 40.0
     );
 }
+
+#[test]
+fn test_set_leak_frac_nan_returns_one_and_nz1_errors() {
+    let mut model = StarModel::new(
+        1,
+        vec![1],
+        crate::controls::StarJobControls::default(),
+        crate::controls::StarControls::default(),
+    );
+    model.mstar_dot = 1.0e18;
+    model.lum[0] = 1.0e33;
+    let flux = vec![Quad::ZERO, q(1.0e18)];
+    // `f_min_mesa(NaN, 1.0) -> 1.0` matching `eps_mdot.o:0x2c7f` (`minsd 1.0, leak_frac`).
+    let lf = set_leak_frac(
+        &model,
+        1.0,
+        &[0.0, 1.0e12],
+        &[0.0, 0.5],
+        &flux,
+        f64::NAN,
+    );
+    assert_eq!(lf[1].to_bits(), 1.0_f64.to_bits());
+
+    let rec = AdjustMassRecord {
+        dm_before: vec![1.0],
+        total_energy_profile_before: vec![1.0],
+        outer_frac_sub1: 0.0,
+        mid_frac_sub1: 0.0,
+        inner_frac_sub1: 0.0,
+        k_below_const_q: 1,
+        k_const_mass: 1,
+    };
+    let err = calculate_eps_mdot(&mut model, &rec, 1.0).unwrap_err();
+    assert!(err.to_string().contains("model has 1"));
+}

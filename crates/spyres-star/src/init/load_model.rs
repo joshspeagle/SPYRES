@@ -358,6 +358,54 @@ pub(super) fn do_relax_initial_entropy(
     do_relax_entropy(model, job.max_steps_to_relax_entropy, target, extras)
 }
 
+/// Saved atmosphere controls held across
+/// `setup_for_relax_after_create_pre_ms_model` and
+/// `done_relax_after_create_pre_ms_model` (`star/private/init.f90:1126-1142`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SavedPreMsAtm {
+    pub(crate) atm_option: AtmOption,
+    pub(crate) atm_t_tau_relation: AtmTTauRelation,
+    pub(crate) atm_t_tau_opacity: AtmTTauOpacity,
+    pub(crate) pextra_factor: f64,
+}
+
+/// Saves `atm_option`, `atm_T_tau_relation`, `atm_T_tau_opacity`, and
+/// `Pextra_factor` and switches to the `T_tau`/`Eddington`/`fixed`/`2.0`
+/// pre-MS relaxation atmosphere
+/// (`model_builder::setup_for_relax_after_create_pre_ms_model`,
+/// `star/private/init.f90:1126-1135`).
+pub(crate) fn setup_for_relax_after_create_pre_ms_model(
+    model: &mut StarModel,
+) -> SavedPreMsAtm {
+    let c = &mut model.controls;
+    let saved = SavedPreMsAtm {
+        atm_option: c.atm_option,
+        atm_t_tau_relation: c.atm_t_tau_relation,
+        atm_t_tau_opacity: c.atm_t_tau_opacity,
+        pextra_factor: c.pextra_factor,
+    };
+    c.atm_option = AtmOption::TTau;
+    c.atm_t_tau_relation = AtmTTauRelation::Eddington;
+    c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    c.pextra_factor = 2.0;
+    saved
+}
+
+/// Restores `atm_option`, `atm_T_tau_relation`, `atm_T_tau_opacity`, and
+/// `Pextra_factor` after pre-MS relaxation
+/// (`model_builder::done_relax_after_create_pre_ms_model`,
+/// `star/private/init.f90:1137-1142`).
+pub(crate) fn done_relax_after_create_pre_ms_model(
+    model: &mut StarModel,
+    saved: SavedPreMsAtm,
+) {
+    let c = &mut model.controls;
+    c.atm_option = saved.atm_option;
+    c.atm_t_tau_relation = saved.atm_t_tau_relation;
+    c.atm_t_tau_opacity = saved.atm_t_tau_opacity;
+    c.pextra_factor = saved.pextra_factor;
+}
+
 /// The relaxes `model_builder` applies to a new pre-main-sequence model
 /// (`star/private/init.f90:1077-1109`), with the atmosphere set by
 /// `setup_for_relax_after_create_pre_ms_model` and restored by
@@ -366,17 +414,7 @@ pub(super) fn relax_after_create_pre_ms_model(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let c = &mut model.controls;
-    let saved_atm = (
-        c.atm_option,
-        c.atm_t_tau_relation,
-        c.atm_t_tau_opacity,
-        c.pextra_factor,
-    );
-    c.atm_option = AtmOption::TTau;
-    c.atm_t_tau_relation = AtmTTauRelation::Eddington;
-    c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
-    c.pextra_factor = 2.0;
+    let saved_atm = setup_for_relax_after_create_pre_ms_model(model);
 
     // `lg_max_abs_mdot = -1000` picks the default rate by mass
     // (`star/private/init.f90:874`).
@@ -399,12 +437,43 @@ pub(super) fn relax_after_create_pre_ms_model(
         do_relax_to_radiative_core(model, extras)?;
     }
 
-    let c = &mut model.controls;
-    (
-        c.atm_option,
-        c.atm_t_tau_relation,
-        c.atm_t_tau_opacity,
-        c.pextra_factor,
-    ) = saved_atm;
+    done_relax_after_create_pre_ms_model(model, saved_atm);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_and_done_relax_after_create_pre_ms_model_round_trip_atm() {
+        let mut model = StarModel::new(
+            10,
+            vec![1, 2],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.controls.atm_option = AtmOption::Table;
+        model.controls.atm_t_tau_relation = AtmTTauRelation::KrishnaSwamy;
+        model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+        model.controls.pextra_factor = 1.25;
+
+        let saved = setup_for_relax_after_create_pre_ms_model(&mut model);
+        assert_eq!(model.controls.atm_option, AtmOption::TTau);
+        assert_eq!(
+            model.controls.atm_t_tau_relation,
+            AtmTTauRelation::Eddington
+        );
+        assert_eq!(model.controls.atm_t_tau_opacity, AtmTTauOpacity::Fixed);
+        assert_eq!(model.controls.pextra_factor, 2.0);
+
+        done_relax_after_create_pre_ms_model(&mut model, saved);
+        assert_eq!(model.controls.atm_option, AtmOption::Table);
+        assert_eq!(
+            model.controls.atm_t_tau_relation,
+            AtmTTauRelation::KrishnaSwamy
+        );
+        assert_eq!(model.controls.atm_t_tau_opacity, AtmTTauOpacity::Iterated);
+        assert_eq!(model.controls.pextra_factor, 1.25);
+    }
 }

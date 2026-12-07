@@ -374,3 +374,246 @@ fn test_retry_restores_leave_recycled_storage_and_next_remesh_reads_it() {
         omega_at_second_remesh.iter().copied().map(Some).collect();
     assert_eq!(spare_prefix(&model, omega_at_second_remesh.len()), want2);
 }
+
+#[test]
+fn test_do_interp_cell_val_interpolates_interior_and_copies_edges() {
+    let dq_old = [0.25, 0.25, 0.25, 0.25];
+    let xq_old_plus1 = [0.0, 0.25, 0.5, 0.75, 1.0];
+    let val_old = [1.0, 2.0, 3.0, 4.0];
+
+    let dq = [0.25, 0.125, 0.125, 0.25, 0.25];
+    let xq = [0.0, 0.25, 0.375, 0.5, 0.75];
+    let mut val_out = vec![0.0; 5];
+
+    do_interp_cell_val(
+        5,
+        4,
+        2,
+        3,
+        &mut val_out,
+        &val_old,
+        &xq,
+        &xq_old_plus1,
+        &dq,
+        &dq_old,
+    )
+    .expect("do_interp_cell_val");
+
+    assert_eq!(val_out[0].to_bits(), val_old[0].to_bits());
+    assert!(val_out[1] > val_old[0] && val_out[1] < val_old[2]);
+    assert!(val_out[2] > val_out[1] && val_out[2] < val_old[2]);
+    assert_eq!(val_out[3].to_bits(), val_old[2].to_bits());
+    assert_eq!(val_out[4].to_bits(), val_old[3].to_bits());
+}
+
+#[test]
+fn test_revised_cell_oob_and_adjust_mesh_small_grid_parity() {
+    // 1. Upstream `star/private/mesh_adjust.f90:1371` indexes `xh_old(:, k)` with new `k`;
+    //    when `nz > nz_old` and `k >= nz_old` is `CellType::Revised`, SPYRES
+    //    fails loudly (`#169`, `#1416`).
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            okay_to_remesh: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 1 Msun ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+
+    let nz_old = model.nz;
+    let dq0 = model.dq[0];
+    let mut dq_new = Vec::with_capacity(nz_old + 1);
+    dq_new.push(0.5 * dq0);
+    dq_new.push(0.5 * dq0);
+    dq_new.extend_from_slice(&model.dq[1..]);
+
+    let mut plan = build_plan_for_given_dq(&model, &dq_new).expect("plan");
+    plan.cell_type[nz_old] = CellType::Revised;
+    let err = execute_adjust_mesh_from_plan_with(&mut model, plan, false)
+        .expect_err("CellType::Revised at k >= nz_old must fail cleanly");
+    assert!(err.to_string().contains("#1416"), "{err}");
+
+    // 2. `effective_mix_wind_controls` preserves `max_center_cell_dq >= 1.0`
+    //    and `do_adjust_mesh` no longer silently skips `nz == 3`.
+    let mut small = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            okay_to_remesh: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load 1 Msun ZAMS");
+    small.resize_zones(3);
+    small.dq = vec![0.4, 0.3, 0.3];
+    small.set_qs();
+    small.set_xqs();
+    small.set_m_and_dm();
+    small.r = vec![3.0e10, 2.0e10, 1.0e10];
+    small.ln_r = small.r.iter().map(|&r| spyres_math::log(r)).collect();
+    small.ln_t = vec![15.0, 16.0, 17.0];
+    small.t = small.ln_t.iter().map(|&t| spyres_math::exp(t)).collect();
+    small.ln_peos = vec![30.0, 35.0, 40.0];
+    small.peos = small.ln_peos.iter().map(|&p| spyres_math::exp(p)).collect();
+    small.lnd = vec![-2.0, 0.0, 2.0];
+    small.rho = small.lnd.iter().map(|&d| spyres_math::exp(d)).collect();
+    small.csound = vec![1.0e7, 2.0e7, 3.0e7];
+    small.lum = vec![1.0e33, 0.8e33, 0.2e33];
+    small.energy = vec![1.0e15, 2.0e15, 3.0e15];
+    small.eta = vec![-5.0, -5.0, -5.0];
+    small.dt = 1.0e5;
+    let sp = small.species;
+    let row0 = small.xa[..sp].to_vec();
+    for k in 1..3 {
+        small.xa[k * sp..(k + 1) * sp].copy_from_slice(&row0);
+    }
+
+    let mut cfg = MeshFunctionConfig::from_controls(&small.controls);
+    cfg.max_center_cell_dq = 1.5;
+    let plan_unclamped = try_plan_standard_mesh(&small, &cfg)
+        .expect("max_center_cell_dq = 1.5 plans on 3-zone grid")
+        .expect("plan_unclamped");
+
+    let mut cfg_small_center =
+        MeshFunctionConfig::from_controls(&small.controls);
+    cfg_small_center.max_center_cell_dq = 1.0e-2;
+    let plan_clamped = try_plan_standard_mesh(&small, &cfg_small_center)
+        .expect("max_center_cell_dq = 1e-2 plans on 3-zone grid")
+        .expect("plan_clamped");
+    let center_dq_unclamped =
+        *plan_unclamped.dq_new.last().expect("unclamped center dq");
+    let center_dq_clamped =
+        *plan_clamped.dq_new.last().expect("clamped center dq");
+    assert!(
+        center_dq_unclamped > 0.5 && center_dq_clamped < 0.25,
+        "unclamped 1.5 allows center dq={center_dq_unclamped} > 0.5 \
+         vs 1e-2 bound {center_dq_clamped}"
+    );
+
+    let std_cfg = MeshFunctionConfig::from_controls(&small.controls);
+    let plan3 = try_plan_standard_mesh(&small, &std_cfg)
+        .expect("nz == 3 should plan without silent skip")
+        .expect("plan on 3-zone grid");
+    assert!(plan3.dq_new.len() >= 3);
+
+    small.resize_zones(1);
+    small.dq = vec![1.0];
+    let err1 = crate::mesh::adjust::do_adjust_mesh(&mut small, &std_cfg)
+        .expect_err("nz == 1 must error loudly per #1392");
+    assert!(matches!(err1, StarError::InvalidInput(_)), "{err1}");
+}
+
+#[test]
+fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
+    use crate::mesh::adjust::{eval_mesh_gval, MeshFunctionConfig};
+    use crate::mesh::adjust_mass::compute_delta_m;
+    use crate::mesh::functions::{
+        get_net_iso_0based, set_mesh_function_data_with_controls,
+    };
+
+    // 1. Fortran `len_trim`/`trim` strips trailing blanks, not leading blanks.
+    let mut model =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    assert!(get_net_iso_0based(&model, "h1   ").is_some());
+    assert!(get_net_iso_0based(&model, " h1").is_none());
+
+    // 2. `E_function`, `R_function2`, `omega_function` NaN precedence
+    //    matching `mesh_functions.o` `maxsd`/`minsd`.
+    model.controls.rotation_flag = true;
+    model.controls.mix_wind.e_function_weight = 1.0;
+    model.controls.mix_wind.e_function_param = 7.0;
+    model.controls.mix_wind.r_function2_weight = 1.0;
+    model.controls.mix_wind.r_function2_param1 = 0.8;
+    model.controls.mix_wind.r_function2_param2 = 0.2;
+    model.controls.mix_wind.omega_function_weight = 1.0;
+    model.ln_e[0] = f64::NAN;
+    model.r[1] = f64::NAN;
+    model.omega[0] = f64::NAN;
+    model.omega[1] = -1.0e-5;
+    let n_fn = crate::num_mesh_functions(&model).expect("nfcns");
+    let mf = set_mesh_function_data_with_controls(
+        &model,
+        &model.controls.mix_wind,
+        n_fn,
+    )
+    .expect("set_mesh_function_data NaN");
+    let e_idx = mf.names.iter().position(|n| n == "E_function").expect("E");
+    let r2_idx = mf
+        .names
+        .iter()
+        .position(|n| n == "R_function2")
+        .expect("R2");
+    let om_idx = mf
+        .names
+        .iter()
+        .position(|n| n == "omega_function")
+        .expect("om");
+    // `maxsd param, lnE/ln10`: NaN dst selects param (`7.0`).
+    assert_eq!(mf.column(e_idx, model.nz)[0].to_bits(), 7.0_f64.to_bits());
+    // `maxsd param2, r/r0` -> `param2` -> `minsd param1, param2` = `0.2`.
+    assert_eq!(mf.column(r2_idx, model.nz)[1].to_bits(), 0.2_f64.to_bits());
+    // `maxsd 1e-99, |omega|`: NaN dst selects `1e-99` (`log10(1e-99)`).
+    assert_eq!(
+        mf.column(om_idx, model.nz)[0].to_bits(),
+        spyres_math::log10(1.0e-99).to_bits()
+    );
+
+    // 3. `eval_mesh_gval` finite smoke after `f_min_mesa`/`f_max_mesa`.
+    model.ln_e[0] = spyres_math::log(model.energy[0]);
+    model.r[1] = 0.5 * (model.r[0] + model.r[2]);
+    model.omega[0] = -1.0e-5;
+    let cfg = MeshFunctionConfig::from_controls(&model.controls);
+    assert_eq!(eval_mesh_gval(&model, &cfg).len(), model.nz);
+
+    // 4. `get_xq_integral_col` and `get_old_value_integral` NaN operand order
+    //    (`mesh_adjust.o:0x8ffd, 0xa26b`).
+    let xq_nan = get_xq_integral_col(
+        0,
+        2,
+        &[0.0, 0.5],
+        f64::NAN,
+        0.5,
+        0,
+        1,
+        0,
+        &[2.0, 4.0],
+        &[0.0, 0.0],
+        None,
+    );
+    assert!(!xq_nan.is_nan());
+    let old_nan = get_old_value_integral(
+        0,
+        2,
+        &[0.0, 0.5],
+        &[0.5, 0.5],
+        f64::NAN,
+        0.5,
+        &[2.0, 4.0],
+    );
+    assert_eq!(old_nan.to_bits(), 0.0_f64.to_bits());
+
+    // 5. `do_mesh_adjust` signed `J_tot` check (`adjust_mesh.f90:498`,
+    //    `f_max_mesa(j_tot2, j_tot1)` without invented `.abs()`):
+    //    negative J_tot triggers signed max check because |J2 - J1| >= 0 > 0.01*J_max < 0.
+    let mut m_j =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_j.controls.rotation_flag = true;
+    m_j.j_rot.fill(-1.0e10);
+    m_j.omega.fill(-1.0e-5);
+    let plan_noop =
+        build_plan_for_given_dq(&m_j, &m_j.dq.clone()).expect("plan");
+    let err_j = execute_adjust_mesh_from_plan_with(&mut m_j, plan_noop, false)
+        .expect_err("negative J_tot must trigger signed max check");
+    assert!(err_j.to_string().contains("angular momentum"), "{err_j}");
+
+    // 6. `compute_delta_m` rejects `NaN` dt.
+    assert!(compute_delta_m(&mut m_j, f64::NAN).is_err());
+}

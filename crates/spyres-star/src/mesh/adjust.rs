@@ -6,6 +6,7 @@
 
 use std::sync::Mutex;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 
@@ -166,7 +167,7 @@ impl MeshFunctionConfig {
             .xa_function_weight
             .iter()
             .copied()
-            .fold(0.0_f64, f64::max);
+            .fold(0.0_f64, |acc, w| f_max_mesa(w, acc));
         let xa_p = mw
             .xa_function_param
             .iter()
@@ -230,16 +231,7 @@ fn effective_mix_wind_controls(
     mw.mesh_max_allowed_ratio = cfg.mesh_max_allowed_ratio;
     mw.max_delta_x_for_merge = cfg.max_delta_x_for_merge;
     mw.max_surface_cell_dq = cfg.max_surface_cell_dq;
-    // Legacy Rust `MeshFunctionConfig` callers (`system_init.rs`) pass `1.0` as
-    // a pre-#153 "no forced center split" sentinel; in MESA 26.4.1
-    // `mesh_plan.f90:151, 954`, `max_center_cell_dq >= 1.0` terminates
-    // `pick_new_points` at `k_new = 1` (`nz = 1`), whereas `StarControls`
-    // callers hit the `*cfg == base` early return above untouched.
-    mw.max_center_cell_dq = if cfg.max_center_cell_dq >= 1.0 {
-        mw.max_center_cell_dq.max(1.0e-2)
-    } else {
-        cfg.max_center_cell_dq
-    };
+    mw.max_center_cell_dq = cfg.max_center_cell_dq;
 
     if (cfg.xa_function_weight - base.xa_function_weight).abs() > 0.0
         || (cfg.xa_function_param - base.xa_function_param).abs() > 0.0
@@ -248,7 +240,7 @@ fn effective_mix_wind_controls(
             mw.xa_function_weight.fill(0.0);
         } else {
             if mw.xa_function_species.is_empty()
-                || mw.xa_function_species[0].trim().is_empty()
+                || mw.xa_function_species[0].trim_end_matches(' ').is_empty()
             {
                 if mw.xa_function_species.is_empty() {
                     mw.xa_function_species.push(String::from("he4"));
@@ -313,7 +305,10 @@ pub fn eval_effective_mesh_delta_coeff(
         if fac == 1.0 {
             continue;
         }
-        let sp = mw.xa_function_species.get(j).map_or("", |s| s.trim());
+        let sp = mw
+            .xa_function_species
+            .get(j)
+            .map_or("", |s| s.trim_end_matches(' '));
         let Some(j0) = get_net_iso_0based(model, sp) else {
             continue;
         };
@@ -354,9 +349,10 @@ pub fn eval_mesh_gval(model: &StarModel, cfg: &MeshFunctionConfig) -> Vec<f64> {
 
     let mut out = vec![0.0_f64; nz];
     for k in 0..(nz - 1) {
-        let dg = ginfo.delta_gval_max[k]
-            .min(ginfo.delta_gval_max[k + 1])
-            .max(1.0e-99);
+        let dg = f_max_mesa(
+            f_min_mesa(ginfo.delta_gval_max[k], ginfo.delta_gval_max[k + 1]),
+            1.0e-99,
+        );
         let mut max_ratio = 0.0_f64;
         for j in 0..num_gvals {
             let col = ginfo.fcns.column(j, nz);
@@ -382,14 +378,15 @@ pub fn try_plan_standard_mesh(
     cfg: &MeshFunctionConfig,
 ) -> Result<Option<StandardMeshPlan>, StarError> {
     let nz = model.nz;
-    if nz < 4 {
-        return Ok(None);
-    }
     let mw = effective_mix_wind_controls(model, cfg);
 
     if mw.remesh_max_allowed_logt < 100.0 {
-        let max_logt =
-            model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10;
+        let max_logt = model
+            .ln_t
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
+            / LN10;
         if max_logt > mw.remesh_max_allowed_logt {
             return Ok(None);
         }
@@ -431,14 +428,16 @@ fn try_plan_standard_mesh_with_cleaned_xa(
         get_gval_info_with_controls_and_xa(model, mw, num_gvals, xa_clean)?;
 
     let mut do_not_split = vec![false; nz];
-    for k in 0..(nz - 1) {
+    for k in 0..nz.saturating_sub(1) {
         do_not_split[k] = (model.ln_r[k] - model.ln_r[k + 1]
             < 2.0 * mw.mesh_min_dlnr)
             || (model.r[k] - model.r[k + 1]
                 < 2.0 * mw.mesh_min_dr_div_cs * model.csound[k]);
     }
-    do_not_split[nz - 1] = model.r[nz - 1] - model.r_center
-        < 2.0 * mw.mesh_min_dr_div_cs * model.csound[nz - 1];
+    if nz > 0 {
+        do_not_split[nz - 1] = model.r[nz - 1] - model.r_center
+            < 2.0 * mw.mesh_min_dr_div_cs * model.csound[nz - 1];
+    }
 
     let raw_dq_old = model.dq.clone();
     let mut dq_old = raw_dq_old.clone();
@@ -531,7 +530,7 @@ pub fn plan_mesh(
     cfg: &MeshFunctionConfig,
 ) -> (Vec<f64>, usize, usize) {
     let _ = model.aux.planned_mesh.take();
-    if model.nz < 4 || suppressed_by_evolve_guards(model, cfg) {
+    if suppressed_by_evolve_guards(model, cfg) {
         return (model.dq.clone(), 0, 0);
     }
 
@@ -627,13 +626,14 @@ fn do_adjust_mesh_with(
     }
 
     let nz = model.nz;
-    if nz < 4 {
-        return Ok((0, 0));
-    }
     let mw = effective_mix_wind_controls(model, cfg);
     if mw.remesh_max_allowed_logt < 100.0 {
-        let max_logt =
-            model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10;
+        let max_logt = model
+            .ln_t
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
+            / LN10;
         if max_logt > mw.remesh_max_allowed_logt {
             return Ok((0, 0));
         }
