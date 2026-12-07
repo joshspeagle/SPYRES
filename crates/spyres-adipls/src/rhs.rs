@@ -842,6 +842,16 @@ pub fn setbcs(
 
     if singsf {
         // Singular surface (`setbcs.n.d.f:508-657`).
+        if nn < 2 {
+            // `nd = nn-1 = 0`, then `x(nd)` and `aa(5,nd)` are read before
+            // the arrays (`setbcs.n.d.f:508,514,518`): undefined upstream
+            // (#1483).
+            return Err(AdiplsError::InvalidModel {
+                message: format!(
+                    "setbcs with a singular surface and nn={nn} reads x(0) and aa(5,0) (setbcs.n.d.f:508,514,518, #1483)"
+                ),
+            });
+        }
         *nd = nn - 1;
         *ny = *nd + 1;
         ny1 = *nd + 2;
