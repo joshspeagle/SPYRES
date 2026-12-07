@@ -87,6 +87,54 @@ impl GyreConstants {
         }
         Ok(())
     }
+
+    /// `read_constants(unit)` (`constants_m.fypp:92-132`) from the input
+    /// file's text. `gyre_dir_env` is `get_env('GYRE_DIR', ...)`: the
+    /// environment variable when set, which the `&constants` namelist may
+    /// then override.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Assert`] unless there is exactly one `&constants`
+    /// namelist and `GYRE_DIR` ends up non-empty; [`GyreError::Namelist`]
+    /// for unknown or malformed items.
+    pub fn read_constants(
+        &mut self,
+        text: &str,
+        gyre_dir_env: Option<&str>,
+    ) -> Result<(), GyreError> {
+        let groups = crate::namelist::parse_groups(text)?;
+        let cn: Vec<_> =
+            groups.iter().filter(|g| g.name == "constants").collect();
+        if cn.len() != 1 {
+            return Err(GyreError::Assert(
+                "Input file should contain exactly one &constants namelist",
+            ));
+        }
+        if let Some(d) = gyre_dir_env {
+            self.gyre_dir = d.chars().take(256).collect();
+        }
+        for (obj, v) in &cn[0].items {
+            match obj.as_str() {
+                "g_gravity" => self.g_gravity = v.to_real(obj)?,
+                "c_light" => self.c_light = v.to_real(obj)?,
+                "a_radiation" => self.a_radiation = v.to_real(obj)?,
+                "m_sun" => self.m_sun = v.to_real(obj)?,
+                "r_sun" => self.r_sun = v.to_real(obj)?,
+                "l_sun" => self.l_sun = v.to_real(obj)?,
+                "gyre_dir" => self.gyre_dir = v.to_string_len(obj, 256)?,
+                _ => {
+                    return Err(GyreError::Namelist(crate::namelist::NmlError(
+                        format!("unknown object '{obj}' in &constants"),
+                    )))
+                }
+            }
+        }
+        if self.gyre_dir.is_empty() {
+            return Err(GyreError::Assert("GYRE_DIR is not set"));
+        }
+        Ok(())
+    }
 }
 
 impl Default for GyreConstants {

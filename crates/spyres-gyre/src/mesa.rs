@@ -15,9 +15,12 @@ use crate::fcomplex::Cplx;
 use crate::grid::Grid;
 use crate::grid_refine::refine_grid;
 use crate::mode::Mode;
-use crate::model::EvolModel;
+use crate::model::{read_mesa_model, EvolModel};
 use crate::nad::NadBvp;
-use crate::par::{select_par_1, select_par_v, GyrePars, ModePar, NumPar};
+use crate::par::{
+    select_par_1, select_par_v, GridPar, GyrePars, ModePar, ModelPar, NumPar,
+    OscPar, RotPar, ScanPar,
+};
 use crate::prox::prox_search;
 use crate::rad::{GyreTap, NoTap, RadBvp};
 use crate::search::{bracket_search, build_scan, check_scan, RealBvp};
@@ -32,6 +35,23 @@ fn mode_ints(md: &Mode<'_>) -> [i64; 5] {
         i64::from(md.n_pg),
         i64::try_from(md.wave.n).unwrap_or(i64::MAX),
     ]
+}
+
+/// Which parameter sets `get_par` is asked for (the `PRESENT` flags).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ParSel {
+    /// `model_par`.
+    pub model: bool,
+    /// `mode_par`.
+    pub mode: bool,
+    /// `rot_par`.
+    pub rot: bool,
+    /// `num_par`.
+    pub num: bool,
+    /// `grid_par`.
+    pub grid: bool,
+    /// `scan_par`.
+    pub scan: bool,
 }
 
 /// GYRE's MESA library state.
@@ -104,6 +124,113 @@ impl GyreMesa {
             global_data,
             point_data,
             version,
+            &self.constants,
+        )?);
+        Ok(())
+    }
+
+    /// `get_par(model_par, mode_par, osc_par, rot_par, num_par, grid_par,
+    /// scan_par)` (`gyre_mesa_m.fypp:137-162`): a copy of the parameter
+    /// sets. Upstream guards the `osc_par` copy with `PRESENT(model_par)`
+    /// (line 152, a copy-paste slip) and `PRESENT` of an absent optional is
+    /// not defined, so `osc` is returned only when `model` is requested.
+    #[must_use]
+    pub fn get_par(&self, want: ParSel) -> GyrePars {
+        let p = &self.pars;
+        GyrePars {
+            model: if want.model {
+                p.model.clone()
+            } else {
+                ModelPar::default()
+            },
+            mode: if want.mode {
+                p.mode.clone()
+            } else {
+                Vec::new()
+            },
+            // Upstream bug reproduced: #1359 (gyre_mesa_m.fypp:152).
+            osc: if want.model {
+                p.osc.clone()
+            } else {
+                Vec::new()
+            },
+            rot: if want.rot { p.rot.clone() } else { Vec::new() },
+            num: if want.num { p.num.clone() } else { Vec::new() },
+            grid: if want.grid {
+                p.grid.clone()
+            } else {
+                Vec::new()
+            },
+            scan: if want.scan {
+                p.scan.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    /// `set_par(...)` (`gyre_mesa_m.fypp:166-191`): `None` is an absent
+    /// optional argument. Upstream guards the `osc_par` assignment with
+    /// `PRESENT(model_par)` (line 181), which is reproduced (#1359); with `model`
+    /// present and `osc` absent upstream reads an absent argument, so that
+    /// case is an explicit error.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Assert`] for `model` present without `osc`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_par(
+        &mut self,
+        model: Option<ModelPar>,
+        mode: Option<Vec<ModePar>>,
+        osc: Option<Vec<OscPar>>,
+        rot: Option<Vec<RotPar>>,
+        num: Option<Vec<NumPar>>,
+        grid: Option<Vec<GridPar>>,
+        scan: Option<Vec<ScanPar>>,
+    ) -> Result<(), GyreError> {
+        if let Some(m) = model {
+            // Upstream bug reproduced: #1359 (gyre_mesa_m.fypp:181).
+            let o = osc.ok_or(GyreError::Assert(
+                "set_par: osc_par absent while model_par is present (gyre_mesa_m.fypp:181, #1359)",
+            ))?;
+            self.pars.model = m;
+            self.pars.osc = o;
+        }
+        if let Some(v) = mode {
+            self.pars.mode = v;
+        }
+        if let Some(v) = rot {
+            self.pars.rot = v;
+        }
+        if let Some(v) = num {
+            self.pars.num = v;
+        }
+        if let Some(v) = grid {
+            self.pars.grid = v;
+        }
+        if let Some(v) = scan {
+            self.pars.scan = v;
+        }
+        Ok(())
+    }
+
+    /// `read_model(file)` (`gyre_mesa_m.fypp:195-220`) from the file's
+    /// contents; `file` is recorded in the model parameters.
+    ///
+    /// # Errors
+    ///
+    /// Errors of `read_mesa_model`.
+    pub fn read_model(
+        &mut self,
+        file: &str,
+        contents: &str,
+    ) -> Result<(), GyreError> {
+        self.model = None;
+        self.pars.model.file = file.chars().take(256).collect();
+        self.model = Some(read_mesa_model(
+            &self.pars.model,
+            contents,
             &self.constants,
         )?);
         Ok(())
