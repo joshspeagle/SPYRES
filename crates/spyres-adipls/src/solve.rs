@@ -54,7 +54,7 @@ pub fn shtint(
     _nw1: usize,
     nibc: usize,
     _nn: usize,
-    nev1: usize,
+    nev1: i64,
     nd: usize,
     ny: usize,
     iasn: usize,
@@ -72,16 +72,11 @@ pub fn shtint(
 ) -> Result<(), AdiplsError> {
     *icry = 0;
 
-    // Fortran signed integer arithmetic (shtint.c.d.f:23-45). Index
+    // Fortran signed integer arithmetic (shtint.c.d.f:60-86). Index
     // arguments below 1 or a surface span without a point read x(0) or beyond
-    // the array, which upstream leaves undefined (deferred issue pending).
-    let (i_nibc, i_nev1, i_nfit, i_nd, i_iasn) = (
-        nibc as i64,
-        nev1 as i64,
-        nfit as i64,
-        nd as i64,
-        iasn as i64,
-    );
+    // the array, which upstream leaves undefined (deferred issue #1420).
+    let (i_nibc, i_nev1, i_nfit, i_nd, i_iasn) =
+        (nibc as i64, nev1, nfit as i64, nd as i64, iasn as i64);
     if iasn > 1
         && ((i_nev1 - i_nibc) % i_iasn != 0
             || (i_nfit - i_nev1) % i_iasn != 0
@@ -93,19 +88,30 @@ pub fn shtint(
     let nni1_i = (i_nev1 - i_nibc) / i_iasn + 1;
     let nni2_i = (i_nfit - i_nev1) / i_iasn + 1;
     let nnis_i = (i_nd - i_nfit) / i_iasn + 1;
-    if nibc == 0 || nev1 == 0 || nfit == 0 || nd == 0 || ny == 0 || nnis_i < 1 {
+    if nibc == 0 || nfit == 0 || nd == 0 || ny == 0 || nnis_i < 1 {
         return Err(AdiplsError::Solver {
             routine: "shtint",
             message: format!(
                 "indices nibc={nibc}, nev1={nev1}, nfit={nfit}, nd={nd}, \
-                 ny={ny} read outside x and y (shtint.c.d.f:60-95); \
+                 ny={ny} read outside x and y (shtint.c.d.f:102, :140); \
                  upstream behaviour is undefined, deferred issue pending"
             ),
         });
     }
     let nd1 = nibc;
     let nni1 = usize::try_from(nni1_i).unwrap_or(0);
-    let nd2 = nev1;
+    if nni2_i > 1 && nev1 < 1 {
+        // shtint.c.d.f:115 reads x(nev1) for the intermediate region.
+        return Err(AdiplsError::Solver {
+            routine: "shtint",
+            message: format!(
+                "nev1 = {nev1} <= 0 reads x(nev1) outside the mesh \
+                 (shtint.c.d.f:115); upstream behaviour is undefined, \
+                 deferred issue #1420"
+            ),
+        });
+    }
+    let nd2 = usize::try_from(nev1).unwrap_or(0);
     let nni2 = usize::try_from(nni2_i).unwrap_or(0);
     let nnis = nnis_i as usize;
 
@@ -155,8 +161,8 @@ pub fn shtint(
             isn,
             nd2,
             nni2,
-            nev1 - 1,
-            nev1 - 1,
+            nd2 - 1,
+            nd2 - 1,
             mdintg,
             aa,
             ctx.rhs,
@@ -282,7 +288,7 @@ pub fn sigint(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: usize,
+    nev1: i64,
     iasn: usize,
     ii: usize,
     ig: usize,
@@ -300,7 +306,7 @@ pub fn sigint(
 ) -> Result<(), AdiplsError> {
     // sigint.n.d.f:15-19
     let istnrk = i32::from(mdintg == 3);
-    let icncbc = if nibc == nev1 && ctx.cincnt.irsevn < 3 {
+    let icncbc = if nibc as i64 == nev1 && ctx.cincnt.irsevn < 3 {
         2
     } else {
         1
@@ -335,7 +341,7 @@ pub fn sigint(
             nw1,
             nibc: nibc as i64,
             nn: nn as i64,
-            nev1: nev1 as i64,
+            nev1,
             iasn: iasn as i64,
             ii,
             initnr: *initnr,
@@ -445,8 +451,8 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
 /// # Errors
 /// [`AdiplsError::Solver`] when `is` or `js` is outside `1..=4` with
 /// `isetsl != 1`: upstream then writes `ds1(is, i)` and `ds1(i, js)` outside
-/// the array (`mchcff.d.f:84-85`), which is undefined (deferred issue
-/// pending).
+/// the array (`mchcff.d.f:99-100`), which is undefined (deferred issue
+/// #1424).
 pub fn mchcff(
     ds: &[f64; 16],
     c: &mut [f64; 4],
@@ -464,8 +470,8 @@ pub fn mchcff(
                 routine: "mchcff",
                 message: format!(
                     "is = {is}, js = {js} outside 1..=4 writes ds1 out of \
-                     bounds (mchcff.d.f:84-85); upstream behaviour is \
-                     undefined, deferred issue pending"
+                     bounds (mchcff.d.f:99-100); upstream behaviour is \
+                     undefined, deferred issue #1424"
                 ),
             });
         };
@@ -597,8 +603,16 @@ pub fn mchsol(
 /// All mesh indices (`nibc`, `nfit`, `nev1`) are 1-based.
 ///
 /// # Errors
-/// Propagates [`AdiplsError`] from `aa.get(...)`.
-#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::float_cmp)]
+/// Propagates [`AdiplsError`] from `aa.get(...)`, and returns [`AdiplsError::Solver`]
+/// when `xfit = -1` and `nev1` is outside `1..=nn` (`stevft.n.d.f:114`, #1423).
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::float_cmp,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 pub fn stevft(
     x: &[f64],
     nn: usize,
@@ -607,16 +621,16 @@ pub fn stevft(
     iasn: usize,
     radial: bool,
     fulmod: bool,
-    nev1: &mut usize,
+    nev1: &mut i64,
     xfit1: &mut f64,
     aa: &AmdlAa,
     rhs: &RhsDat,
     cincnt: &Cincnt,
 ) -> Result<(), AdiplsError> {
     if radial || cincnt.irsevn == -1 {
-        *nev1 = nibc;
+        *nev1 = nibc as i64;
     } else {
-        *nev1 = *nfit;
+        *nev1 = *nfit as i64;
         if *nfit > 5 || cincnt.xfit != -1.0_f64 {
             let nsev = if fulmod { 5_usize } else { nibc };
             let nlev = if cincnt.xfit == -1.0_f64 || cincnt.irsevn >= 2 {
@@ -625,7 +639,7 @@ pub fn stevft(
                 *nfit
             };
             for n in nsev..=nlev {
-                *nev1 = n;
+                *nev1 = n as i64;
                 let a1 = aa.get(1, n - 1)?;
                 let a2 = aa.get(2, n - 1)?;
                 let a4 = aa.get(4, n - 1)?;
@@ -638,45 +652,44 @@ pub fn stevft(
         }
     }
 
-    if *nev1 <= nibc + 5 {
-        *nev1 = nibc;
+    // stevft.n.d.f:90: `nev1 - nibc .le. 5`.
+    let nibc_i = nibc as i64;
+    if *nev1 - nibc_i <= 5 {
+        *nev1 = nibc_i;
     }
-    // stevft.n.d.f:40-46: without the `nn > 30` guard upstream sets
-    // `nev1 = nn - 30 <= 0`, which later indexes `x` outside the mesh.
-    if *nev1 + 30 >= nn {
-        if nn <= 30 {
-            return Err(AdiplsError::Solver {
-                routine: "stevft",
-                message: format!(
-                    "nn = {nn} <= 30 sets nev1 = nn - 30 and indexes x \
-                     outside the mesh (stevft.n.d.f:42-46); upstream \
-                     behaviour is undefined, deferred issue pending"
-                ),
-            });
-        }
-        *nev1 = nn - 30;
+    // stevft.n.d.f:95-100: signed integer arithmetic; for nn <= 30 this
+    // makes nev1 <= 0, which is defined here and only read out of bounds
+    // below (x(nfit) at :114, #1423) or in shtint (#1420).
+    let nn_i = nn as i64;
+    if *nev1 >= nn_i - 30 {
+        *nev1 = nn_i - 30;
     }
-    if iasn == 0 {
-        return Err(AdiplsError::Solver {
-            routine: "stevft",
-            message: "iasn = 0 divides by zero in mod(nev1 - nibc, iasn) \
-                      (stevft.n.d.f:47); upstream behaviour is undefined, \
-                      deferred issue pending"
-                .to_string(),
-        });
-    }
-    let iasn_s = iasn.cast_signed();
-    let diff = (*nev1).cast_signed() - nibc.cast_signed();
-    if diff % iasn_s != 0 {
-        let nstp = diff / iasn_s + 1;
-        *nev1 = (nibc.cast_signed() + nstp * iasn_s).cast_unsigned();
+    // stevft.n.d.f:105-108 (Fortran `mod` and `/` truncate toward zero).
+    let iasn_s = iasn as i64;
+    if (*nev1 - nibc_i) % iasn_s != 0 {
+        let nstp = (*nev1 - nibc_i) / iasn_s + 1;
+        *nev1 = nibc_i + nstp * iasn_s;
     }
     if cincnt.xfit == -1.0_f64 {
-        *nfit = *nev1;
-        *xfit1 = x[*nfit - 1];
+        // stevft.n.d.f:113-114: nfit = nev1; xfit1 = x(nfit).
+        let idx = usize::try_from(*nev1)
+            .ok()
+            .filter(|&i| i >= 1 && i <= nn)
+            .ok_or_else(|| AdiplsError::Solver {
+                routine: "stevft",
+                message: format!(
+                    "nfit = nev1 = {} reads x(nfit) outside the mesh \
+                     (stevft.n.d.f:114); upstream behaviour is undefined, \
+                     deferred issue #1423",
+                    *nev1
+                ),
+            })?;
+        *nfit = idx;
+        *xfit1 = x[idx - 1];
     }
-    if *nev1 > nibc && cincnt.irsevn >= 2 && *nev1 > *nfit {
-        *nfit = *nev1;
+    if *nev1 > nibc_i && cincnt.irsevn >= 2 && *nev1 > *nfit as i64 {
+        // stevft.n.d.f:126-128; nev1 > nibc >= 1 here.
+        *nfit = *nev1 as usize;
         *xfit1 = x[*nfit - 1];
     }
 
@@ -761,7 +774,7 @@ pub fn rsnfit(
 /// # Errors
 /// Propagates [`AdiplsError`] from `aa.get(...)`.
 ///
-/// Upstream keeps `yy` as `save`d static storage (`takata.d.f:41-42`) and
+/// Upstream keeps `yy` as `save`d static storage (`takata.d.f:29`, assigned at :52-54) and
 /// reads `yy(., k + iasn)` at mesh points it never set (`iasn = 2`, odd
 /// `k + iasn`, and `k + iasn = nn + 1`). Here those reads give zero, which is
 /// what upstream holds in a first call or whenever `iasn` and `nn` do not
@@ -863,11 +876,12 @@ pub struct OrderState {
     pub irsor1: i32,
 }
 
-fn order_past_end(what: &str) -> AdiplsError {
+fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
     AdiplsError::Solver {
         routine: "order",
         message: format!(
-            "{what} reads past the end of the solution array (order.d.f:40-48);              upstream behaviour is undefined, deferred issue pending"
+            "{what} reads past the end of the solution array (order.d.f:{lines}); \
+             upstream behaviour is undefined, deferred issue {issue}"
         ),
     }
 }
@@ -927,14 +941,16 @@ pub fn order(
         let irsor1 = st.irsor1;
         // order.d.f:35-36; the `max` operand order follows the reference
         // object's `maxsd` (|y(1,nn)| is the destination).
-        let last = nn.checked_sub(1).ok_or_else(|| order_past_end("phxmin"))?;
+        let last = nn
+            .checked_sub(1)
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?;
         let a1 = y
             .get(last * iy)
-            .ok_or_else(|| order_past_end("phxmin"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
             .abs();
         let a3 = y
             .get(last * iy + 2)
-            .ok_or_else(|| order_past_end("phxmin"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
             .abs();
         let phxmin = eprufl * if a1 > a3 { a1 } else { a3 };
 
@@ -945,7 +961,7 @@ pub fn order(
         }
         while y
             .get((ns - 1) * iy)
-            .ok_or_else(|| order_past_end("scan"))?
+            .ok_or_else(|| order_past_end("scan", "127-130", "#1418"))?
             .abs()
             <= phxmin
         {
@@ -961,7 +977,7 @@ pub fn order(
         };
         let col = |n: usize| -> Result<&[f64], AdiplsError> {
             y.get((n - 1) * iy..(n - 1) * iy + 3)
-                .ok_or_else(|| order_past_end("mesh point"))
+                .ok_or_else(|| order_past_end("mesh point", "127-130", "#1418"))
         };
         let mut iordst = [0_i32; 2];
         for slot in iordst.iter_mut().take(ncase) {
@@ -1113,7 +1129,7 @@ pub fn sigitr(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     iasn: usize,
     ii: usize,
     ig: usize,
@@ -1255,7 +1271,12 @@ pub fn sigitr(
 ///
 /// # Errors
 /// Propagates errors from [`sigitr`] and [`mchsol`].
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 pub fn sigitc(
     sig: &mut f64,
     x: &[f64],
@@ -1265,7 +1286,7 @@ pub fn sigitc(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     iasn: usize,
     ii: usize,
     ig: usize,
@@ -1341,14 +1362,14 @@ pub fn sigitc(
         )?;
     }
 
-    if *nev1 > nibc && !radial {
+    if *nev1 > nibc as i64 && !radial {
         sclasl(
             x,
             y,
             iy,
             nn,
             ii,
-            *nev1,
+            *nev1 as usize,
             nw1,
             ctx.rhs.el,
             ctx.cincnt.iplneq,
@@ -1379,6 +1400,12 @@ pub fn setlog(
     istatus: i32,
     el: f64,
     iord: i32,
+    iordtr: i32,
+    iord1: i32,
+    iord2: i32,
+    dsolrc: f64,
+    dsig1: f64,
+    dsig2: f64,
     sig: f64,
     ddsig: f64,
     ddsol: f64,
@@ -1403,6 +1430,12 @@ pub fn setlog(
         ddsol,
         xfit1,
         xfitst,
+        iord1,
+        iord2,
+        dsolrc,
+        dsig1,
+        dsig2,
+        iordtr,
     });
 }
 
@@ -1410,12 +1443,25 @@ pub fn setlog(
 /// retry counters of the Richardson loop, and the stored solution `yri`
 /// (`common/yyyyri/`). Upstream sets `i_dsigremax = 3` only when a call
 /// ends, so the first call starts with both counters at zero.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SigsolState {
     /// `i_dsigre`.
     pub i_dsigre: i32,
     /// `i_dsigremax`.
     pub i_dsigremax: i32,
+    /// `dsig`, the last `gravpo` correction (`sigsol.c.d.f:142-286`); a
+    /// `gravpo` error return leaves it holding the previous value (#1422).
+    pub dsig: f64,
+    /// `dsig1` (`sigsol.c.d.f:218-221`).
+    pub dsig1: f64,
+    /// `dsig2` (`sigsol.c.d.f:283-286`).
+    pub dsig2: f64,
+    /// `dsolrc`, returned by `testri` (`sigsol.c.d.f:300-302`).
+    pub dsolrc: f64,
+    /// `iord1` (`sigsol.c.d.f:228`).
+    pub iord1: i32,
+    /// `iord2` (`sigsol.c.d.f:255`).
+    pub iord2: i32,
 }
 
 fn aa_flat10(aa: &AmdlAa) -> Result<Vec<f64>, AdiplsError> {
@@ -1459,7 +1505,7 @@ pub fn sigsol(
     nn: usize,
     nnw: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     nfit: &mut usize,
     istsb1: &mut i32,
     iscan: i32,
@@ -1488,11 +1534,15 @@ pub fn sigsol(
     let mut ddsig = 0.0_f64;
     let mut ddsol = 0.0_f64;
     let mut sigc = 0.0_f64;
-    let mut dsig;
+    // `save`d locals (`sigsol.c.d.f:25`): they start from the previous
+    // call's values and are written back after label 90.
+    let mut dsig = ctx.sigsol_state.dsig;
     let (mut sigrc1, mut sigrc2) = (0.0_f64, 0.0_f64);
-    let (mut dsig1, mut dsig2);
-    let mut iord1;
-    let mut iord2;
+    let mut dsig1 = ctx.sigsol_state.dsig1;
+    let mut dsig2 = ctx.sigsol_state.dsig2;
+    let mut dsolrc = ctx.sigsol_state.dsolrc;
+    let mut iord1 = ctx.sigsol_state.iord1;
+    let mut iord2 = ctx.sigsol_state.iord2;
     let mut iasn;
     let mut ifrich;
     let mut yri = vec![0.0_f64; 4 * (nn + 1)];
@@ -1522,9 +1572,13 @@ pub fn sigsol(
                 ctx.xlmult_cache,
             );
             if out.icry < 0 {
+                // gravpo leaves `dsig` unset (#1422): upstream's `save`d
+                // `dsig` keeps its current value, the previous call's at label 136 (#1422).
                 *$icry = out.icry;
+                dsig
+            } else {
+                out.dsig
             }
-            out.dsig
         }};
     }
 
@@ -1579,8 +1633,8 @@ pub fn sigsol(
                 ctx,
                 observer,
             )?;
-            let d = gravpo_call!(iasn, icry);
-            *sig += d;
+            dsig = gravpo_call!(iasn, icry);
+            *sig += dsig;
             ii = 4;
             ig = 2;
             ctx.cincnt.icow = 0;
@@ -1628,7 +1682,22 @@ pub fn sigsol(
                     y[(n - 1) * iy + 3] = 0.0_f64;
                 }
             }
-            let nwor1 = if ctx.rhs.el < 50.0_f64 { nw1 } else { *nev1 };
+            let nwor1 = if ctx.rhs.el < 50.0_f64 {
+                nw1
+            } else {
+                // sigsol.c.d.f:199-203: `nwor1 = nev1`, then x(nwor1).
+                usize::try_from(*nev1).ok().filter(|&v| v >= 1).ok_or_else(
+                    || AdiplsError::Solver {
+                        routine: "sigsol",
+                        message: format!(
+                            "nev1 = {} <= 0 gives x(nwor1) outside the mesh \
+                             (sigsol.c.d.f:199-203); upstream behaviour is undefined, \
+                             deferred issue pending",
+                            *nev1
+                        ),
+                    },
+                )?
+            };
             let nnwor = nn - nwor1 + 1;
             macro_rules! order_call {
                 ($iord:expr) => {{
@@ -1755,6 +1824,7 @@ pub fn sigsol(
                         sigrc2,
                         dsgrcp,
                     );
+                    dsolrc = o.dsolrc;
                     *isigcv = o.isigcv;
                     istatus = o.istatus;
                 }
@@ -1841,11 +1911,23 @@ pub fn sigsol(
         ctx.cincnt.icow = icowc;
     }
 
+    ctx.sigsol_state.dsig = dsig;
+    ctx.sigsol_state.dsig1 = dsig1;
+    ctx.sigsol_state.dsig2 = dsig2;
+    ctx.sigsol_state.dsolrc = dsolrc;
+    ctx.sigsol_state.iord1 = iord1;
+    ctx.sigsol_state.iord2 = iord2;
     if istatus > 0 {
         setlog(
             istatus,
             ctx.rhs.el,
             *iord,
+            ctx.iordtr,
+            iord1,
+            iord2,
+            dsolrc,
+            dsig1,
+            dsig2,
             *sig,
             ddsig,
             ddsol,
@@ -1891,7 +1973,7 @@ pub fn sigscn(
     nn: usize,
     nnw: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     nfit: &mut usize,
     istsb1: &mut i32,
     icry: &mut i32,
@@ -1990,14 +2072,14 @@ pub fn sigscn(
                 let v = signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?;
                 if *icry < 0 {
                     // signew leaves its function value unset when the new
-                    // sigma**2 is outside the window (signew.n.d.f:23-33),
-                    // and sigscn.c.d.f:171 then uses it.
+                    // sigma**2 is outside the window (signew.n.d.f:128-135),
+                    // and sigscn.c.d.f:177, :191 then use it (#1421).
                     return Err(AdiplsError::Solver {
                         routine: "sigscn",
                         message: "signew returned an unset value outside \
-                                  the sigma**2 window (signew.n.d.f:23-33); \
-                                  upstream behaviour is undefined, deferred \
-                                  issue pending"
+                                  the sigma**2 window (signew.n.d.f:128-135, \
+                                  sigscn.c.d.f:177, :191); upstream behaviour \
+                                  is undefined, deferred issue #1421"
                             .to_string(),
                     });
                 }

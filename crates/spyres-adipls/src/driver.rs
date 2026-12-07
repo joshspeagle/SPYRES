@@ -369,7 +369,8 @@ impl AdiplsSolver {
         let mut nrkint_state = crate::adipls_nrkint::NrkintState::default();
         let mut signw_pg_state = SignwPgState::default();
         let mut status_log = Vec::new();
-        let mut nev1 = nibc;
+        #[allow(clippy::cast_possible_wrap)]
+        let mut nev1 = nibc as i64;
         let mut icry = 0_i32;
 
         let mut nel = nsel;

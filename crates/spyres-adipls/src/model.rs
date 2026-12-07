@@ -479,10 +479,13 @@ fn populate_fgong_data(
             / (wvar[3] * wvar[9]);
         let mut d2amax = 0.0_f64;
         for n in 1..nn {
-            // fgong-amdl.d.f:113; `maxsd` with destination the quotient
-            // (offset 0xf5b of `fgong-amdl.d.o`): ties and NaN return `d2amax`.
+            // astero/private/adipls_support.f90:899 (the routine MESA's astero
+            // runs; fgong-amdl.d.f:113 is the stand-alone ADIPLS copy).
+            // libastero.a __adipls_support_MOD_fgong_amdl+0xb57: `maxsd` with
+            // the quotient as source and d2amax as destination, so ties and
+            // NaN return the quotient (#1301). Same as `f_max_mesa(d2amax, q)`.
             let q = row5[n] / pow2(x[n]);
-            d2amax = if q > d2amax { q } else { d2amax };
+            d2amax = if d2amax > q { d2amax } else { q };
             if x[n] >= 0.05_f64 {
                 break;
             }

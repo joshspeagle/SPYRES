@@ -209,6 +209,18 @@ pub struct AdiStatusLogEntry {
     pub xfit1: f64,
     /// Original fitting radius `xfitst`.
     pub xfitst: f64,
+    /// Orders of the two Richardson solutions (`iord1`; `istatus` 4, 5).
+    pub iord1: i32,
+    /// `iord2` (`istatus` 4, 5).
+    pub iord2: i32,
+    /// Relative eigenfunction difference `dsolrc` (`istatus` 4, 5).
+    pub dsolrc: f64,
+    /// Gravitational-potential correction `dsig1` (`istatus` 9).
+    pub dsig1: f64,
+    /// Gravitational-potential correction `dsig2` (`istatus` 9).
+    pub dsig2: f64,
+    /// Trial-mode order `iordtr` (`istatus` 7).
+    pub iordtr: i32,
 }
 
 /// Persistent state for [`signw_pg`](crate::solve::signw_pg) (`nsig == 4`
@@ -244,7 +256,7 @@ pub struct SigoutArgs<'a> {
     /// Integration method `mdintg`.
     pub mdintg: i32,
     /// 1-based evanescent transition index `nev1`.
-    pub nev1: usize,
+    pub nev1: i64,
     /// 1-based fitting point index `nfit`.
     pub nfit: usize,
     /// Active surface boundary condition flag `istsb1`.
