@@ -40,38 +40,10 @@ fn check(
 }
 
 /// Rows whose only difference from MESA is the sign or payload of an
-/// arithmetic NaN: `(row.field, MESA bits, Rust bits)`. The NaN a `+`, `-`,
-/// `*` or `/` makes from two NaN operands depends on the machine operand order
-/// of that instruction on x86, which Rust does not fix. This list must equal
-/// the set of differing rows exactly, so fixing a site (a `f_*_mesa` helper
-/// per operation, from the object) makes the test fail until the entry is
-/// removed. Tracked by the NaN-propagation parity issue.
-const KNOWN_NAN_BIT_DIFFS: &[(&str, &str, &str)] = &[
-    ("M nan_x1.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_y1.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_x2.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_y2.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_x3.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_y3.xmax", "7FF8000000000000", "FFF8000000000000"),
-    (
-        "M zero_x2_negzer.ymax",
-        "7FF8000000000000",
-        "FFF8000000000000",
-    ),
-    (
-        "M negzero_x2_x3.ymax",
-        "7FF8000000000000",
-        "FFF8000000000000",
-    ),
-    ("M all_x_zero.xmax", "FFF8000000000000", "7FF8000000000000"),
-    ("M ninf_x1.xmax", "FFF8000000000000", "7FF8000000000000"),
-    ("M inf_y2.ymax", "7FF8000000000000", "FFF8000000000000"),
-    ("M inf_y1_y3.xmax", "FFF8000000000000", "7FF8000000000000"),
-    ("M same_x.xmax", "FFF8000000000000", "7FF8000000000000"),
-    ("M two_nan.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M nan_x1_x3.xmax", "7FF8000000000000", "FFF8000000000000"),
-    ("M tie_y.ymax", "7FF8000000000000", "FFF8000000000000"),
-];
+/// arithmetic NaN: `(row.field, MESA bits, Rust bits)`. Empty since
+/// `find_max_quadratic` follows the object's operand order (`f_*_mesa`); a
+/// future difference is listed here and tracked by #1474.
+const KNOWN_NAN_BIT_DIFFS: &[(&str, &str, &str)] = &[];
 
 const QNAN: f64 = f64::from_bits(0x7FF8_0000_0000_0000);
 
@@ -141,11 +113,6 @@ fn num_lib_nan_rows_match_mesa_26_4_1_bit_for_bit() {
                             "S {}: x of call {ncall}",
                             t[1]
                         );
-                        if ncall > 60 {
-                            return Err(NumError::InvalidParameter(
-                                "driver stops after 60 calls",
-                            ));
-                        }
                         let mut y = x * x - 2.0;
                         let mut dydx = 2.0 * x;
                         match mode {
@@ -157,6 +124,11 @@ fn num_lib_nan_rows_match_mesa_26_4_1_bit_for_bit() {
                         }
                         assert_eq!(y.to_bits(), rec[1], "S {} y", t[1]);
                         assert_eq!(dydx.to_bits(), rec[2], "S {} dydx", t[1]);
+                        if ncall > 60 {
+                            return Err(NumError::InvalidParameter(
+                                "driver stops after 60 calls",
+                            ));
+                        }
                         Ok((y, dydx))
                     },
                     x_guess,

@@ -7,6 +7,7 @@
 //! `find_max_quadratic`.
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Exact Knuth 2Sum transformation returning `(sum, error)` such that
 /// $s + e = a + b$ in exact real arithmetic without extended-precision
@@ -275,18 +276,42 @@ pub fn find_max_quadratic(
     y3: f64,
 ) -> (f64, f64, i32) {
     let mut ierr = 0_i32;
-    let dx1 = x2 - x1;
-    let dx2 = x3 - x2;
-    // f(dx) = a + b dx + c dx^2; dx = x - x1 (`num/public/num_lib.f90:568-574`)
+    // Operand order of each `+ - * /` as `__num_lib_MOD_find_max_quadratic`
+    // of `num_lib.o` evaluates it (`subsd`/`mulsd`/`divsd`/`addsd dst, src`,
+    // offsets from the symbol; `f_*_mesa(dst, src)`), which fixes the NaN bits.
+    let dx1 = f_sub_mesa(x2, x1); // +0x1e
+    let dx2 = f_sub_mesa(x3, x2); // +0x31
+    let dy23 = f_sub_mesa(y2, y3); // +0x36
+    let dy21 = f_sub_mesa(y2, y1); // +0x3f
+    let y3dx1 = f_mul_mesa(y3, dx1); // +0x43
+    let r = f_div_mesa(dx1, dx2); // +0x51
+    let sdx = f_add_mesa(dx1, dx2); // +0x56
+    let r_dy23 = f_mul_mesa(r, dy23); // +0x5b
+    let q1 = f_div_mesa(dy21, dx1); // +0x65
+    let q2 = f_div_mesa(dy21, sdx); // +0x6a
+    let t3 = f_div_mesa(r_dy23, sdx); // +0x6f
+    let q12 = f_add_mesa(q2, q1); // +0x74
+    let y2dx1 = f_mul_mesa(y2, dx1); // +0x7e
+    let dx1dx2 = f_mul_mesa(dx1, dx2); // +0x83
+    let den = f_mul_mesa(dx1dx2, sdx); // +0x88
+                                       // f(dx) = a + b dx + c dx^2; dx = x - x1 (`num/public/num_lib.f90:568-574`)
     let a = y1;
-    let b = (y2 - y1) / dx1
-        + (y2 - y1) / (dx1 + dx2)
-        + (dx1 / dx2) * (y2 - y3) / (dx1 + dx2);
-    let c =
-        (dx2 * y1 - dx1 * y2 - dx2 * y2 + dx1 * y3) / (dx1 * dx2 * (dx1 + dx2));
-    let dxmax = -(b / (2.0 * c));
-    let xmax = dxmax + x1;
-    let ymax = a + dxmax * (b + dxmax * c);
+    let b = f_add_mesa(t3, q12); // +0x92
+    let dx2y1 = f_mul_mesa(dx2, y1); // +0x9b
+    let m1 = f_sub_mesa(dx2y1, y2dx1); // +0x9f
+    let y2dx2 = f_mul_mesa(y2, dx2); // +0xa9
+    let m2 = f_sub_mesa(m1, y2dx2); // +0xb3
+    let num = f_add_mesa(m2, y3dx1); // +0xb8
+    let c = f_div_mesa(num, den); // +0xbd
+    let two_c = f_add_mesa(c, c); // +0xc5 (`2*c`)
+    let t = f_div_mesa(b, two_c); // +0xc9
+    let dxmax = -t; // +0xd3 (`xorpd`)
+                    // `xmax = dxmax + x1` with `dxmax = -b/(2c)` is `subsd x1, t` (+0xdb).
+    let xmax = f_sub_mesa(x1, t);
+    let cd = f_mul_mesa(c, dxmax); // +0xe0
+    let bcd = f_add_mesa(cd, b); // +0xee
+    let prod = f_mul_mesa(bcd, dxmax); // +0xf2
+    let ymax = f_add_mesa(prod, a); // +0xf6
     if ymax < y2 {
         ierr = -1;
     }

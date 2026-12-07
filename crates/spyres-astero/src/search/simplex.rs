@@ -224,14 +224,14 @@ fn control_i32(value: usize, name: &str) -> Result<i32, StarError> {
 /// `eval_fn` returns the objective for a trial point and the upstream
 /// operation code (`num/public/num_def.f90:38-44`). A value below
 /// `chi2_tol` sets `ierr = -1`, which stops the search
-/// (`astero_run_support.f90:760-764`). An error from `eval_fn` that stands
-/// for a failed star run (`eval1` returning `ierr /= 0` from `run1_star`:
-/// microphysics, solver-convergence and step failures) is handled as
-/// `simplex_f` handles it (`:741-747`): `ierr` stays `0`, the value `1d99` is
-/// returned and the search continues. Any other error (invalid input, I/O,
-/// termination) has no upstream counterpart (upstream stops with
-/// `mesa_error` on its save failures): the search is wound down without
-/// further evaluations and the error is returned.
+/// (`astero_run_support.f90:760-764`). A failed track is not an error
+/// upstream: the evolve loop ends with `ierr = 0`, `eval1` yields no new
+/// chi^2 and `simplex_f` returns `1d99` with `ierr = 0`, so the search goes
+/// on (`:749-753`). `eval_fn` represents that by returning `Ok(1e99)`
+/// (`FAILED_TRACK_CHI2`). Any `Err` from `eval_fn` has no upstream
+/// counterpart (upstream stops with `mesa_error`, or the Rust engine reports
+/// an unported path), so the search is wound down without further
+/// evaluations and the error is returned.
 ///
 /// Returns `(x, f, num_fcn_calls)`. On a normal exit these are upstream's
 /// `x_final` and `f_final`. Upstream leaves both unset when `ierr /= 0`
@@ -327,15 +327,6 @@ where
                 return 1.0e99;
             };
             match eval_fn(&x[..n], op) {
-                Err(
-                    StarError::MicrophysicsError(_)
-                    | StarError::ConvergenceFailure(_)
-                    | StarError::StepFailure(_),
-                ) => {
-                    // `simplex_f`, `astero_run_support.f90:741-747`:
-                    // 'got ierr from eval1 in astero -- try again'.
-                    1.0e99
-                }
                 Err(e) => {
                     cb_err = Some(e);
                     *ierr = -1;

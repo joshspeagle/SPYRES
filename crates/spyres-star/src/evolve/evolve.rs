@@ -2171,6 +2171,7 @@ fn build_exhausted_step_failure(
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
         Err(StarError::StepFailure(mut info)) => {
             info.model_number = target_mod;
@@ -2178,6 +2179,7 @@ fn build_exhausted_step_failure(
             info.dt = next_dt;
             info.retry_reason = why;
             info.detail = detail;
+            info.retry_limit_exhausted = true;
             *info
         }
         Err(_) => StepFailureInfo {
@@ -2195,6 +2197,7 @@ fn build_exhausted_step_failure(
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
     }
 }

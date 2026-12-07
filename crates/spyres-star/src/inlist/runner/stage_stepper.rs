@@ -332,6 +332,28 @@ impl<'a> StageStepper<'a> {
                     self.set_termination_code(reason, is_set);
                     return Ok(self.stop());
                 }
+                // `prepare_to_retry` returns `terminate` once `retry_cnt`
+                // passes `retry_limit` and sets no `termination_code`
+                // (`star/private/evolve.f90:2214-2217`; the `dt` floor branch
+                // at `:2240-2246` does set one). `do_evolve_one_step` then
+                // leaves `step_loop` with `continue_evolve_loop = .false.`
+                // (`star/job/run_star_support.f90:230-233`), runs
+                // `after_step_loop` with `result = terminate`, which only
+                // calls `extras_finish_step` once more and discards its
+                // result (`:734-737`), and returns with `ierr = 0` unless
+                // `result_reason == result_reason_normal`, the only case in
+                // which `terminate_normal_evolve_loop` writes the final
+                // profile, history and saves (`:254-258`, `:768-845`).
+                // The failed attempt's `result_reason` is not normal, so no
+                // history row or LOGS write follows. `run1_star` then calls
+                // `after_evolve_loop` (`:118`). This is a reading of the
+                // Fortran, not measured on a MESA run.
+                Err(StarError::StepFailure(info))
+                    if info.retry_limit_exhausted =>
+                {
+                    self.set_termination_code(String::new(), false);
+                    return Ok(self.stop());
+                }
                 Err(e) => return Err(e),
             };
         self.steps_taken += 1;

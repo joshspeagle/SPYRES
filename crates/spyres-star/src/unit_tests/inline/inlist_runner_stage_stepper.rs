@@ -514,6 +514,46 @@ fn test_stage_stepper_photo_interval_skips_abnormal_stop_and_writes_normal_stop(
     );
 }
 
+/// `prepare_to_retry` returns `terminate` once `retry_cnt > retry_limit`
+/// (`star/private/evolve.f90:2214-2217`): the evolve loop ends with
+/// `ierr = 0` and no termination code, so the stage stops instead of failing;
+/// the typed `StepFailureInfo::retry_limit_exhausted` marks this path.
+#[test]
+fn test_stage_stepper_retry_limit_ends_the_stage_without_a_termination_code() {
+    struct AlwaysRetryExtras;
+    impl StarExtras for AlwaysRetryExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (ExtrasDirective::Retry, 0.0)
+        }
+    }
+
+    let (_tmp, bundle, mut model, _) = setup_stage(
+        "retry_limit_terminates",
+        "",
+        "max_model_number = 10\n  retry_limit = 1\n  use_other_timestep_limit = .true.\n",
+    );
+    let mut extras = AlwaysRetryExtras;
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin retry_limit");
+    let mut stopped = false;
+    for _ in 0..4 {
+        stopped = stepper.step(&mut model, &mut extras, None).expect(
+            "retry_limit exhaustion ends the stage, it is not an error",
+        );
+        if stopped {
+            break;
+        }
+    }
+    assert!(stopped, "the stage must stop once retry_limit is exhausted");
+    assert_eq!(stepper.termination_code(), "");
+}
+
 #[test]
 fn test_stage_stepper_max_number_retries_preserves_result_reason_and_skips_saves(
 ) {

@@ -125,6 +125,10 @@ pub struct StepFailureInfo {
     pub retry_reason: String,
     /// Concise summary of the failure site and cause.
     pub detail: String,
+    /// `true` when the step gave up because `retry_cnt` passed `retry_limit`:
+    /// `prepare_to_retry` returns `terminate` (`star/private/evolve.f90:2214-2217`)
+    /// and the evolve loop ends with `ierr = 0` instead of raising an error.
+    pub retry_limit_exhausted: bool,
 }
 
 impl fmt::Display for StepFailureInfo {
