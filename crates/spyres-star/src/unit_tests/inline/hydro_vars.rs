@@ -1034,3 +1034,40 @@ fn fixed_gradr_read_without_the_clearing_option_is_an_explicit_error() {
     m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
     check_fixed_gradr_defined(&m, "turb_info.f90:220").unwrap();
 }
+
+/// Through the real `turb_info.f90:220` caller: sticky mode reached by
+/// `min_logT_for_make_gradr_sticky_in_solver_iters` alone is an explicit
+/// error from `do1_mlt_2`, and `zero_when_allocate` (the array is `.false.`,
+/// `alloc.f90:2269-2270`) or `make_gradr_sticky_in_solver_iters` make it a
+/// defined read (#1516, #1491).
+#[test]
+fn do1_mlt_2_sticky_by_min_logt_alone_errors_unless_the_array_is_defined() {
+    let mut base = crate::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS");
+    super::set_hydro_vars(&mut base, false, false).expect("set_hydro_vars");
+    let k = base.nz / 2;
+    base.controls.mix_wind.make_gradr_sticky_in_solver_iters = false;
+    base.controls
+        .mix_wind
+        .min_logt_for_make_gradr_sticky_in_solver_iters = 0.0;
+    base.controls.mix_wind.zero_when_allocate = false;
+
+    let mut m = base.clone();
+    let err = super::do1_mlt_2(&mut m, k, None, None).unwrap_err();
+    assert!(err.to_string().contains("turb_info.f90:220"), "{err}");
+
+    let mut m = base.clone();
+    m.controls.mix_wind.zero_when_allocate = true;
+    super::do1_mlt_2(&mut m, k, None, None).expect("defined .false.");
+
+    let mut m = base;
+    m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
+    super::do1_mlt_2(&mut m, k, None, None).expect("cleared by hydro_vars");
+}

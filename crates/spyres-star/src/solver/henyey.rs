@@ -917,8 +917,9 @@ pub fn solve_henyey_step(
     let saved_doing_sbm = model.aux.doing_struct_burn_mix;
     // `iter = 0; s% solver_iter = iter` (`star/private/star_solver.f90:190-191`).
     model.aux.solver_iter = 0;
+    // Upstream never clears `fixed_gradr_for_rest_of_solver_iters` here; the
+    // only clear is `hydro_vars.f90:568-570` (#1516).
     model.aux.fixed_gradr_sticky.resize(nz, false);
-    model.aux.fixed_gradr_sticky.fill(false);
     model.aux.doing_struct_burn_mix = true;
 
     let mut sys = HenyeySystem::new(0, 0, Vec::new());

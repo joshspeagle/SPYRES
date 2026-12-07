@@ -376,7 +376,7 @@ fn cache_filename_bypasses_missing_data_path_and_surfaces_loader_errors() {
 
 /// A failed OP call leaves `kap_op` at the `-finit-real=snan` value: with
 /// `ierr /= 0` the fraction is zeroed and `is_bad(kap_op)` gives a retry
-/// (`kap_support.f90:447-461`, #906, #1491); with `ierr == 0` and a fraction
+/// (`star/private/kap_support.f90:447-461`, #906, #1491); with `ierr == 0` and a fraction
 /// of 1 `get_kap` copies the unset local out unchanged (`:453-456`).
 #[test]
 fn unset_kap_op_retries_or_is_copied_with_exact_bits() {
@@ -397,5 +397,23 @@ fn unset_kap_op_retries_or_is_copied_with_exact_bits() {
             }
         }
         other => panic!("expected the copied OP mono triple, got {other:?}"),
+    }
+}
+
+/// The mombarg failure arm of `get_kap` retries for every blend fraction and
+/// never reads a value other than `7FF4000000000000` for `kap_op`: with any
+/// other unset value (1.0, say) `ierr /= 0` would zero `beta` and the
+/// standard opacity would be returned instead (`star/private/kap_support.f90:446-466`,
+/// #1491).
+#[test]
+fn mombarg_failure_arm_retries_for_every_blend_fraction() {
+    for b in [0.25, 0.5, 1.0] {
+        for ierr in [1, 7, -1] {
+            let r = mombarg_ierr_retry(3, 6.0, -5.0, Ad2::constant(b), ierr);
+            assert!(
+                matches!(r, Err(StarError::MicrophysicsError(_))),
+                "beta {b} ierr {ierr}: {r:?}"
+            );
+        }
     }
 }

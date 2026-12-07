@@ -288,7 +288,9 @@ impl Fe56He4Table {
     /// local `real(dp)` array, so under `-finit-real=snan` the value is
     /// `7FF4000000000000`; the MESA 26.4.1 oracle rows `fe_oob_low` and
     /// `fe_oob_high` record exactly these bits with `ierr = 1` (`#1285`,
-    /// `#1491`). Callers must test `ierr` as upstream's do.
+    /// `#1491`). Callers must test `ierr` as upstream's do. No engine code calls
+    /// this yet; it is the upstream-shaped result for the oracle test, and
+    /// maps every `Err` of [`Self::eval`] (only `Interp` today) to `ierr = 1`.
     #[must_use]
     pub fn eval_with_ierr(&self, log10_ne: f64, log10_t: f64) -> (f64, i32) {
         match self.eval(log10_ne, log10_t) {

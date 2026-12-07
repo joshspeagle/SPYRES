@@ -240,17 +240,20 @@ pub(crate) fn eval_gradr_factor_ad(
 /// `star/private/alloc.f90:1036` allocates without a value
 /// (`do1D_logical`, `:2269-2270`, fills it only under `zero_when_allocate`).
 /// The only store that defines it before `turb_info.f90:57,220` read it is
-/// `hydro_vars.f90:568-570`, which runs only when
+/// `hydro_vars.f90:568-570`, the only clear upstream has, which runs only when
 /// `make_gradr_sticky_in_solver_iters` is set. With sticky mode reached
 /// through `min_logT_for_make_gradr_sticky_in_solver_iters` alone, upstream
-/// reads an element nothing has set. A logical is not initialised by
+/// reads an element nothing has set (with `zero_when_allocate` the array is
+/// `.false.` and defined, so there is no error). A logical is not initialised by
 /// `-finit-real=snan`, so there is no defined value to reproduce: an
 /// explicit error at the consuming read (`#1516`, `#1491`).
 fn check_fixed_gradr_defined(
     model: &StarModel,
     site: &str,
 ) -> Result<(), StarError> {
-    if model.controls.mix_wind.make_gradr_sticky_in_solver_iters {
+    if model.controls.mix_wind.make_gradr_sticky_in_solver_iters
+        || model.controls.mix_wind.zero_when_allocate
+    {
         return Ok(());
     }
     Err(StarError::InvalidInput(format!(

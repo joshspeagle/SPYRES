@@ -1000,10 +1000,22 @@ impl MombargKap {
                 || (log_rho_cntr - cell.log_rho_cntr_old).abs() > 0.1
             {
                 // `:818-826`. Upstream stores `fk_old`, `logT_cntr_old` and
-                // `logRho_cntr_old` even when `compute_kappa` fails (#906);
-                // the failure is returned before the store here, and the
-                // caller stops (#169, #906).
-                let c = compute_kappa(grid, k, fk, log_t_cntr, log_rho_cntr)?;
+                // `logRho_cntr_old` and copies the grid sections out even
+                // when `compute_kappa` fails, so a later call near this cell
+                // interpolates on those grids (#906). That store is not
+                // ported, and the caller would retry, so a failure here is
+                // an explicit error and not an `Ierr` the caller retries.
+                // The module arrays are `.data` holding `7FF4000000000000`
+                // (`objvar_probe.py` on `kap_lib.o`: `fk_old`,
+                // `logT_cntr_old`, `logRho_cntr_old`, `logT_grid_old`,
+                // `logRho_grid_old`, `lkap_grid_old`).
+                let c = compute_kappa(grid, k, fk, log_t_cntr, log_rho_cntr)
+                    .map_err(|e| match e {
+                        OpMonoError::Ierr(code, msg) => OpMonoError::Unset(format!(
+                            "call_compute_kappa_mombarg (kap/public/kap_lib.f90:818-826) at k = {k}: compute_kappa returned ierr = {code} ({msg}); upstream still stores fk_old, logT_cntr_old and logRho_cntr_old, which a later call near this cell reads (#906)"
+                        )),
+                        other => other,
+                    })?;
                 cell.log_t_grid = c.log_t_grid;
                 cell.log_rho_grid = c.log_rho_grid;
                 cell.lkap_grid = c.lkap_ross;

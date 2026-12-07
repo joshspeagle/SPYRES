@@ -499,7 +499,8 @@ impl PrimaryStateBuffer {
             // A new try starts outside the solver (`prepare_for_new_try`,
             // `star/private/evolve.f90:2019`).
             a.solver_iter = 0;
-            a.fixed_gradr_sticky.fill(false);
+            // `fixed_gradr_for_rest_of_solver_iters` is not cleared here
+            // upstream; only `hydro_vars.f90:568-570` clears it (#1516).
             self.mixing.restore_pre_hydro(&mut a.mixing);
             if let Some(ref eg) = self.extra_grav_if_nonzero {
                 a.extra_grav.clone_from(eg);

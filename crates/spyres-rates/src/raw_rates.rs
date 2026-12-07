@@ -11,7 +11,6 @@ use std::sync::Arc;
 use spyres_const::MISSING_VALUE;
 use spyres_interp1d::{interp_pm, interp_value_and_slope, CubicCoeffs};
 use spyres_utils::is_bad;
-use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 
 use crate::loader::RatesCatalog;
 use crate::ratelib::eval_analytic_rate;
@@ -367,11 +366,13 @@ pub fn eval_reaction_raw_with_overrides<S: std::hash::BuildHasher>(
 /// evaluation. If the reaction is absent from REACLIB (e.g., `r_al26-1_to_al26-2`,
 /// `r_al26-2_to_al26-1`, `r1..r9`), upstream `do_jina_reaclib` shadows `ierr` and
 /// leaves `lambda` unset and reports success (`rates/private/raw_rates.f90:
-/// 1083-1093`, `ierr = 0`); `do_default` then copies it (`:770`). MESA is built
-/// with `-finit-real=snan` and `lambda` is a local of `do_default` (`:764`), so
-/// `raw_rate` is the signalling NaN `7FF4000000000000` (`#1300`, `#1491`).
-/// That value is returned here as `Ok`; what the caller does with it is
-/// upstream's (`#896`).
+/// 1083-1093`, `:770`). This is not a `-finit-real=snan` read: in the
+/// reference object `raw_rates.o`, `do_default` is inlined into
+/// `set_raw_rate`, `lambda` sits at `0x28(%rsp)` and nothing stores to that
+/// slot on the default path (the only `7FF4000000000000` store goes to
+/// `rr`, the `eval_table` argument), so MESA returns whatever an earlier call
+/// left there. With no defined value to reproduce, SPYRES returns
+/// [`RatesError::UnknownReaction`] (`#169`, `#896`, `#1300`).
 ///
 /// # Errors
 /// Returns [`RatesError`] when table evaluation fails, detailed balance is
@@ -416,8 +417,14 @@ pub fn eval_reaction_raw_with_table_policy<S: std::hash::BuildHasher>(
         }
     }
     if !use_default_rate_tables && info.op_code == 1 {
-        return Ok(eval_reaclib_with_cat(cat, &info.name, tf.t9, false)
-            .map_or(f64::from_bits(UNSET_LOCAL_REAL_64), |(f, _, _, _)| f));
+        return eval_reaclib_with_cat(cat, &info.name, tf.t9, false)
+            .map(|(f, _, _, _)| f)
+            .map_err(|_| {
+                RatesError::UnknownReaction(format!(
+                    "unlisted default table reaction '{}' under local rate_list.txt is absent from REACLIB; upstream do_jina_reaclib (rates/private/raw_rates.f90:1083-1093) shadows ierr and returns uninitialized stack memory (#169, #896, #1300)",
+                    info.name
+                ))
+            });
     }
     eval_reaction_raw(cat, info, temp, tf)
 }

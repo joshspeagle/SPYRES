@@ -119,14 +119,23 @@ pub fn resolve_rsp_map_column_names(
     Ok(cols)
 }
 
+/// `(1x,d18.10)` of `add_to_map` (`star/private/rsp.f90:538-556`), which
+/// writes `get_profile_val` unchanged (no `is_bad -> 1d99` substitution as in
+/// `profile.f90:890`): gfortran prints a NaN as `NaN` and an infinity as
+/// `Infinity` or `-Infinity`, right-justified in 18 columns (#907, #1491).
 fn write_mesa_d18_10(out: &mut String, x: f64) {
-    let v = if !x.is_finite() {
-        -1.0e99
-    } else if x == 0.0 {
-        0.0
-    } else {
-        x
-    };
+    if !x.is_finite() {
+        let tok = if x.is_nan() {
+            "NaN"
+        } else if x < 0.0 {
+            "-Infinity"
+        } else {
+            "Infinity"
+        };
+        let _ = write!(out, "{tok:>18}");
+        return;
+    }
+    let v = if x == 0.0 { 0.0 } else { x };
     let mut raw = String::with_capacity(24);
     let _ = write!(raw, "{v:.10E}");
     let tok = if let Some((mant, exp_s)) = raw.split_once('E') {
@@ -243,4 +252,27 @@ pub fn format_rsp_map_rows(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod d18_10_tests {
+    use super::write_mesa_d18_10;
+
+    /// A non-finite value is written as gfortran's `d18.10` writes it, not
+    /// as `-1.0E+99` (`star/private/rsp.f90:538-556`).
+    #[test]
+    fn non_finite_values_print_as_gfortran_d18_10_does() {
+        let fmt = |x: f64| {
+            let mut s = String::new();
+            write_mesa_d18_10(&mut s, x);
+            s
+        };
+        assert_eq!(
+            fmt(f64::from_bits(0x7FF4_0000_0000_0000)),
+            format!("{:>18}", "NaN")
+        );
+        assert_eq!(fmt(f64::INFINITY), format!("{:>18}", "Infinity"));
+        assert_eq!(fmt(f64::NEG_INFINITY), format!("{:>18}", "-Infinity"));
+        assert_eq!(fmt(1.5), "  1.5000000000E+00");
+    }
 }

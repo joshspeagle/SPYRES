@@ -22,9 +22,13 @@
 //!
 //! - `kap_op` when $\log T \le 3.5$ or $\ge 8$ with a positive fraction
 //!   (`star/private/kap_support.f90:414`, read at `:451-466`): `#904`;
-//! - (`kap_op` after `call_compute_kappa_mombarg` returns an `ierr` without
-//!   setting it, `#906`, is no longer an error: the unset local is
-//!   `7FF4000000000000` and `get_kap` retries, `#1491`);
+//! - `kap_op` after `call_compute_kappa_mombarg` fails inside
+//!   `compute_kappa` (`kap_lib.f90:818-826`): upstream still stores
+//!   `fk_old`, `logT_cntr_old` and `logRho_cntr_old`, which a later call near
+//!   the cell reads, and that store is not ported: `#906`. Failures of the
+//!   interpolation and of the electron conduction leave upstream's state
+//!   defined, and retry like the `'hu'` path (`kap_op` is
+//!   `7FF4000000000000`, `#1491`);
 //! - cell `k > 3000` in the per-cell cache (`kap_lib.f90:36-39, 807-830`):
 //!   `#905`; no `ii_min`/`jj_min` branch (`op_eval_mombarg.f90:713-731,
 //!   1009-1026`): `#903` (both raised in `spyres_kap`);
@@ -450,22 +454,13 @@ pub fn get_kap_op_mono(
                 cell.zbar,
             ) {
                 Ok(r) => r,
-                // `:440, 447-461`: the call failed with `ierr /= 0` and did
-                // not set `kap_op` or its partials, locals that
-                // `-finit-real=snan` leaves `7FF4000000000000` (#906,
-                // #1491). `ierr /= 0` zeroes `beta`, then `is_bad(kap_op)`
-                // gives `ierr = 1`: a retry.
                 Err(OpMonoError::Ierr(ierr, _)) => {
-                    let unset = f64::from_bits(UNSET_LOCAL_REAL_64);
-                    return op_mono_tail(
+                    return mombarg_ierr_retry(
                         k,
                         log_t,
                         cell.log_rho,
                         beta,
                         ierr,
-                        unset,
-                        unset,
-                        unset,
                     );
                 }
                 Err(e) => return Err(mombarg_error(k, &e)),
@@ -505,7 +500,8 @@ pub fn get_kap_op_mono(
 ///   `#169` for the `'hu'` path (`#286`, deferred `#918`).
 ///   `star/radiative_levitation` reaches it 51 times in MESA's run.
 ///   The `'mombarg'` failures (`#906`) go through the same upstream block
-///   (`:447-461`) and now return the same retry (`#1491`).
+///   (`:447-461`); those whose upstream state is defined (not the
+///   `compute_kappa` branch, `#906`) return the same retry (`#1491`).
 fn get_kap_op_mono_hu(
     c: &OpMonoControls,
     kap_cfg: &KapConfig,
@@ -669,8 +665,26 @@ pub fn blend_op_mono(
     (spyres_math::exp(lnkap.val), lnkap.d1val1, lnkap.d1val2)
 }
 
-/// A Mombarg failure other than `ierr /= 0` as `get_kap` meets it; the
-/// kap-level message names its issue (#903, #905) or #286.
+/// `get_kap` after `call_compute_kappa_mombarg` returned `ierr /= 0` with
+/// upstream's state fully defined (the interpolation and the electron
+/// conduction; a `compute_kappa` failure is an explicit error, `#906`).
+/// The call did not set `kap_op` or its partials, locals that
+/// `-finit-real=snan` leaves `7FF4000000000000` (`star/private/kap_support.f90:446-466`,
+/// `#1491`): `ierr /= 0` zeroes `beta`, then `is_bad(kap_op)` gives
+/// `ierr = 1`, a retry.
+fn mombarg_ierr_retry(
+    k: usize,
+    log_t: f64,
+    log_rho: f64,
+    beta: Ad2,
+    ierr: i32,
+) -> Result<OpMonoKap, StarError> {
+    let unset = f64::from_bits(UNSET_LOCAL_REAL_64);
+    op_mono_tail(k, log_t, log_rho, beta, ierr, unset, unset, unset)
+}
+
+/// A Mombarg failure that `get_kap` does not retry; the kap-level message
+/// names its issue (#903, #905, #906, #910) or #286.
 fn mombarg_error(k: usize, e: &OpMonoError) -> StarError {
     StarError::InvalidInput(format!("get_kap at cell {k}: {e}"))
 }
