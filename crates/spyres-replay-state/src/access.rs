@@ -7,6 +7,17 @@ use spyres_star::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LNT_00, MESA_LANE, NUM_STAR_AD_VARS,
 };
 
+/// Prefix of a setter error for an integer the Rust type cannot hold (out
+/// of range, or not a code the Rust enum has): the one setter error the
+/// replay may read as a value MESA had not set before the call.
+pub const NOT_REPRESENTABLE: &str = "not representable: ";
+
+/// Whether a setter error is [`NOT_REPRESENTABLE`].
+#[must_use]
+pub fn is_not_representable(e: &str) -> bool {
+    e.starts_with(NOT_REPRESENTABLE)
+}
+
 /// The real held by `v`.
 ///
 /// # Errors
@@ -40,8 +51,8 @@ pub fn set_cell(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
 /// Sets `vec[k]` of an integer column.
 ///
 /// # Errors
-/// Returns a message for a non-integer value, one an `i32` cannot hold,
-/// or an index out of range.
+/// Returns a message for a non-integer value or an index out of range, or
+/// a [`NOT_REPRESENTABLE`] one for an integer an `i32` cannot hold.
 pub fn set_cell_int(
     vec: &mut [i32],
     k: usize,
@@ -215,12 +226,13 @@ pub fn get_cell_bool(vec: &[bool], k: usize) -> Value {
 /// Sets an integer scalar of any width.
 ///
 /// # Errors
-/// Returns a message for a non-integer value or one the type cannot hold.
+/// Returns a message for a non-integer value, or a [`NOT_REPRESENTABLE`]
+/// one for an integer the type cannot hold.
 pub fn set_int<T: TryFrom<i64>>(x: &mut T, v: &Value) -> Result<(), String> {
     match v {
         Value::Int(i) => {
             *x = T::try_from(*i)
-                .map_err(|_| format!("integer {i} does not fit"))?;
+                .map_err(|_| format!("{NOT_REPRESENTABLE}integer {i}"))?;
             Ok(())
         }
         other => Err(format!("expected an integer, found {other:?}")),
@@ -281,8 +293,8 @@ pub fn get_index(x: usize) -> Value {
 /// (`const_def.f90` `no_mixing` = 0, ...).
 ///
 /// # Errors
-/// Returns a message for a non-integer value, an unknown code or a cell
-/// beyond the column.
+/// Returns a message for a non-integer value or a cell beyond the column,
+/// or a [`NOT_REPRESENTABLE`] one for a code `MixingType` does not have.
 pub fn set_mixing_code(
     vec: &mut [spyres_turb::MixingType],
     k: usize,
@@ -294,7 +306,7 @@ pub fn set_mixing_code(
     let t = i32::try_from(*code)
         .ok()
         .and_then(spyres_turb::MixingType::from_code)
-        .ok_or_else(|| format!("unknown mixing type {code}"))?;
+        .ok_or_else(|| format!("{NOT_REPRESENTABLE}mixing type {code}"))?;
     *vec.get_mut(k)
         .ok_or_else(|| format!("cell {k} beyond the column"))? = t;
     Ok(())

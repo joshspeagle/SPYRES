@@ -1040,8 +1040,6 @@ pub fn assemble_henyey_system(
     model.aux.fdotv_drag_energy.resize(nz, 0.0);
     model.aux.dedt_rti.resize(nz, 0.0);
     model.aux.dudt_rti.resize(nz, 0.0);
-    model.aux.flux_limit_r.resize(nz, 0.0);
-    model.aux.flux_limit_lambda.resize(nz, 0.0);
     // `if (s% drag_coefficient > 0) s% dvdt_drag(1) = 0`: the surface face's
     // momentum row is the boundary condition (`hydro_eqns.f90:750-755`).
     if model.controls.drag_coefficient > 0.0 && nz > 0 {
@@ -1063,24 +1061,21 @@ pub fn assemble_henyey_system(
             }
         }
         if !model.controls.rsp2_flag {
+            crate::hydro::temperature::store_flux_limit_record(model, k);
             try_do1_temperature_eqn(model, k, sys)?;
-            // `s% flux_limit_R(k)` and `s% flux_limit_lambda(k)`
-            // (`star/private/hydro_temperature.f90:111-123`).
-            if let Some((r, lambda)) =
-                crate::hydro::temperature::alt_dlnt_dm_flux_limit_record(
-                    model, k,
-                )
-            {
-                model.aux.flux_limit_r[k] = r;
-                model.aux.flux_limit_lambda[k] = lambda;
-            }
         }
-        let ergs_k = crate::hydro::energy::do1_energy_eqn_with_ergs_error(
+        // `dedt`, `dL_dm`, ... are stored as far as the call got, as
+        // `get1_energy_eqn` does (`hydro_energy.f90:86-99, 462-465`).
+        let mut stores = crate::hydro::energy::EnergyEqnStores::default();
+        let ergs_res = crate::hydro::energy::do1_energy_eqn_stored(
             model,
             k,
             include_chem,
             sys,
-        )?;
+            &mut stores,
+        );
+        stores.store(model, k);
+        let ergs_k = ergs_res?;
         model.aux.ergs_error[k] = ergs_k;
         model.aux.fdotv_drag_energy[k] =
             crate::hydro::energy::fdotv_drag_energy_value(model, k);

@@ -133,6 +133,29 @@ pub struct HydroAuxState {
     /// [`Self::flux_limit_r`] (`hydro_temperature.f90:112-123`).
     #[serde(default)]
     pub flux_limit_lambda: Vec<f64>,
+    /// Per-cell energy-equation terms in $\mathrm{erg\,g^{-1}\,s^{-1}}$
+    /// as the last energy-equation evaluation stored them; output only.
+    /// `dL_dm(k)` (`star/private/hydro_energy.f90:94`).
+    #[serde(default)]
+    pub dl_dm: Vec<f64>,
+    /// `dwork_dm(k)` (`hydro_energy.f90:95`).
+    #[serde(default)]
+    pub dwork_dm: Vec<f64>,
+    /// `energy_sources(k)` (`hydro_energy.f90:96`).
+    #[serde(default)]
+    pub energy_sources: Vec<f64>,
+    /// `energy_others(k)` (`hydro_energy.f90:98`).
+    #[serde(default)]
+    pub energy_others: Vec<f64>,
+    /// `dedt(k)`, zero in the `eps_grav` form (`hydro_energy.f90:465`).
+    #[serde(default)]
+    pub dedt: Vec<f64>,
+    /// `dkedt(k)`, zero in the `eps_grav` form (`hydro_energy.f90:462`).
+    #[serde(default)]
+    pub dkedt: Vec<f64>,
+    /// `dpedt(k)`, zero in the `eps_grav` form (`hydro_energy.f90:463`).
+    #[serde(default)]
+    pub dpedt: Vec<f64>,
     /// Per-cell drag heating `FdotV_drag_energy(k)` in
     /// $\mathrm{erg\,g^{-1}\,s^{-1}}$ as recorded by the last
     /// energy-equation evaluation (`star/private/hydro_energy.f90:281-299`);
@@ -640,6 +663,13 @@ impl HydroAuxState {
             eps_grav_composition_term: vec![0.0; nz],
             flux_limit_r: vec![0.0; nz],
             flux_limit_lambda: vec![0.0; nz],
+            dl_dm: vec![0.0; nz],
+            dwork_dm: vec![0.0; nz],
+            energy_sources: vec![0.0; nz],
+            energy_others: vec![0.0; nz],
+            dedt: vec![0.0; nz],
+            dkedt: vec![0.0; nz],
+            dpedt: vec![0.0; nz],
             fdotv_drag_energy: vec![0.0; nz],
             eos_frac_pc: vec![0.0; nz],
             kap_frac: vec![[0.0; 4]; nz],

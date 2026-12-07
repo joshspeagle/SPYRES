@@ -295,6 +295,27 @@ pub fn alt_dlnt_dm_flux_limit_record(
     })
 }
 
+/// Stores [`alt_dlnt_dm_flux_limit_record`] in `aux.flux_limit_r` and
+/// `aux.flux_limit_lambda` at face `k`, where the temperature equation
+/// stores them: before its residual can fail
+/// (`star/private/hydro_temperature.f90:111-127`). Call it before
+/// [`try_do1_temperature_eqn`].
+pub fn store_flux_limit_record(model: &mut StarModel, k: usize) {
+    if let Some((r, lambda)) = alt_dlnt_dm_flux_limit_record(model, k) {
+        let nz = model.nz;
+        for v in [
+            &mut model.aux.flux_limit_r,
+            &mut model.aux.flux_limit_lambda,
+        ] {
+            if v.len() != nz {
+                v.resize(nz, 0.0);
+            }
+        }
+        model.aux.flux_limit_r[k] = r;
+        model.aux.flux_limit_lambda[k] = lambda;
+    }
+}
+
 /// Fallible variant of [`do1_temperature_eqn`] returning [`StarError`] on
 /// non-finite residuals or `dlnPdm_qhse` (`hydro_temperature.f90:186,294,446`).
 ///

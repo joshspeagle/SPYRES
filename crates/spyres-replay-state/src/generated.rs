@@ -250,11 +250,32 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.de_drho_for_partials[..], k) },
     },
     FieldMap {
+        mesa: "dedt",
+        rust: "aux.dedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dedt[..], k) },
+    },
+    FieldMap {
         mesa: "dedt_eqn_r_scale",
         rust: "controls.dedt_eqn_r_scale",
         how: "name",
         set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dedt_eqn_r_scale, v) },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dedt_eqn_r_scale) },
+    },
+    FieldMap {
+        mesa: "dkedt",
+        rust: "aux.dkedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dkedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dkedt[..], k) },
+    },
+    FieldMap {
+        mesa: "dL_dm",
+        rust: "aux.dl_dm",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dl_dm[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dl_dm[..], k) },
     },
     FieldMap {
         mesa: "dlnddt_RTI_diffusion_factor",
@@ -376,6 +397,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.aux.doing_relax) },
     },
     FieldMap {
+        mesa: "dpedt",
+        rust: "aux.dpedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dpedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dpedt[..], k) },
+    },
+    FieldMap {
         mesa: "dq",
         rust: "dq",
         how: "name",
@@ -439,6 +467,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dvdt_drag[..], k) },
     },
     FieldMap {
+        mesa: "dwork_dm",
+        rust: "aux.dwork_dm",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dwork_dm[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dwork_dm[..], k) },
+    },
+    FieldMap {
         mesa: "dxdt_nuc",
         rust: "dxdt_nuc",
         how: "name",
@@ -493,6 +528,20 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.energy[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.energy[..], k) },
+    },
+    FieldMap {
+        mesa: "energy_others",
+        rust: "aux.energy_others",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.energy_others[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.energy_others[..], k) },
+    },
+    FieldMap {
+        mesa: "energy_sources",
+        rust: "aux.energy_sources",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.energy_sources[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.energy_sources[..], k) },
     },
     FieldMap {
         mesa: "energy_start",
@@ -2251,16 +2300,9 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("d_dxdt_nuc_dT", "SPYRES stores d_dxdt_nuc_dlnt (times T, micro/net.rs); the chem binding converts"),
     ("d_vc_dv", "no Rust field of this name"),
     ("dblk", "no Rust field of this name"),
-    ("dedt", "no Rust field of this name"),
     ("detrbdt", "no Rust field of this name"),
-    ("dkedt", "no Rust field of this name"),
-    ("dL_dm", "no Rust field of this name"),
     ("dominant_iso_for_thermohaline", "no Rust field of this name"),
-    ("dpedt", "no Rust field of this name"),
-    ("dwork_dm", "no Rust field of this name"),
     ("dxdt_mix", "not stored; SPYRES forms the mixing rate from sig and xa inside do1_chem_eqns (hydro/eqns.rs)"),
-    ("energy_others", "no Rust field of this name"),
-    ("energy_sources", "no Rust field of this name"),
     ("eos_handle", "handle; the EOS configuration comes from the CONFIG EOS record"),
     ("eps_grav_form_for_energy_eqn", "no Rust field of this name"),
     ("Eq", "no Rust field of this name"),
@@ -2370,18 +2412,23 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.d_i_rot_dlnr.fill(POISON);
     m.aux.de_drho_for_partials.fill(POISON);
     m.aux.de_drho_start.fill(POISON);
+    m.aux.dedt.fill(POISON);
     m.aux.dedt_rti.fill(POISON);
     m.aux.diffusion_d_self.fill(POISON);
     m.aux.diffusion_dx.fill(POISON);
+    m.aux.dkedt.fill(POISON);
+    m.aux.dl_dm.fill(POISON);
     m.aux.dln_e_dxa_for_partials.fill(POISON);
     m.aux.dln_peos_dxa_for_partials.fill(POISON);
     m.aux.dpdr_drhodr_info.fill(POISON);
     m.aux.dpdr_info.fill(POISON);
+    m.aux.dpedt.fill(POISON);
     m.aux.drhodr_info.fill(POISON);
     m.aux.ds_drho_for_partials.fill(POISON);
     m.aux.ds_dt_for_partials.fill(POISON);
     m.aux.dudt_rti.fill(POISON);
     m.aux.dvdt_drag.fill(POISON);
+    m.aux.dwork_dm.fill(POISON);
     m.aux.dxh_alpha_rti.fill(POISON);
     m.aux.dxh_lnd.fill(POISON);
     m.aux.dxh_lnr.fill(POISON);
@@ -2390,6 +2437,8 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.dxh_v.fill(POISON);
     m.aux.e_field.fill(POISON);
     m.aux.edv.fill(POISON);
+    m.aux.energy_others.fill(POISON);
+    m.aux.energy_sources.fill(POISON);
     m.aux.eos_frac_pc.fill(POISON);
     m.aux.eps_diffusion.fill(POISON);
     m.aux.eps_grav_composition_term.fill(POISON);
@@ -3937,9 +3986,12 @@ pub fn visit_reals(
     f("aux.d_i_rot_dlnr", &m.aux.d_i_rot_dlnr);
     f("aux.de_drho_for_partials", &m.aux.de_drho_for_partials);
     f("aux.de_drho_start", &m.aux.de_drho_start);
+    f("aux.dedt", &m.aux.dedt);
     f("aux.dedt_rti", &m.aux.dedt_rti);
     f("aux.diffusion_d_self", &m.aux.diffusion_d_self);
     f("aux.diffusion_dx", &m.aux.diffusion_dx);
+    f("aux.dkedt", &m.aux.dkedt);
+    f("aux.dl_dm", &m.aux.dl_dm);
     f("aux.dln_e_dxa_for_partials", &m.aux.dln_e_dxa_for_partials);
     f(
         "aux.dln_peos_dxa_for_partials",
@@ -3947,11 +3999,13 @@ pub fn visit_reals(
     );
     f("aux.dpdr_drhodr_info", &m.aux.dpdr_drhodr_info);
     f("aux.dpdr_info", &m.aux.dpdr_info);
+    f("aux.dpedt", &m.aux.dpedt);
     f("aux.drhodr_info", &m.aux.drhodr_info);
     f("aux.ds_drho_for_partials", &m.aux.ds_drho_for_partials);
     f("aux.ds_dt_for_partials", &m.aux.ds_dt_for_partials);
     f("aux.dudt_rti", &m.aux.dudt_rti);
     f("aux.dvdt_drag", &m.aux.dvdt_drag);
+    f("aux.dwork_dm", &m.aux.dwork_dm);
     f("aux.dxh_alpha_rti", &m.aux.dxh_alpha_rti);
     f("aux.dxh_lnd", &m.aux.dxh_lnd);
     f("aux.dxh_lnr", &m.aux.dxh_lnr);
@@ -3960,6 +4014,8 @@ pub fn visit_reals(
     f("aux.dxh_v", &m.aux.dxh_v);
     f("aux.e_field", &m.aux.e_field);
     f("aux.edv", &m.aux.edv);
+    f("aux.energy_others", &m.aux.energy_others);
+    f("aux.energy_sources", &m.aux.energy_sources);
     f("aux.eos_frac_pc", &m.aux.eos_frac_pc);
     f("aux.eps_diffusion", &m.aux.eps_diffusion);
     f(
@@ -8749,9 +8805,12 @@ pub fn visit_reals_mut(
         &mut m.aux.de_drho_for_partials[..],
     );
     f("aux.de_drho_start", &mut m.aux.de_drho_start[..]);
+    f("aux.dedt", &mut m.aux.dedt[..]);
     f("aux.dedt_rti", &mut m.aux.dedt_rti[..]);
     f("aux.diffusion_d_self", &mut m.aux.diffusion_d_self[..]);
     f("aux.diffusion_dx", &mut m.aux.diffusion_dx[..]);
+    f("aux.dkedt", &mut m.aux.dkedt[..]);
+    f("aux.dl_dm", &mut m.aux.dl_dm[..]);
     f(
         "aux.dln_e_dxa_for_partials",
         &mut m.aux.dln_e_dxa_for_partials[..],
@@ -8762,6 +8821,7 @@ pub fn visit_reals_mut(
     );
     f("aux.dpdr_drhodr_info", &mut m.aux.dpdr_drhodr_info[..]);
     f("aux.dpdr_info", &mut m.aux.dpdr_info[..]);
+    f("aux.dpedt", &mut m.aux.dpedt[..]);
     f("aux.drhodr_info", &mut m.aux.drhodr_info[..]);
     f(
         "aux.ds_drho_for_partials",
@@ -8770,6 +8830,7 @@ pub fn visit_reals_mut(
     f("aux.ds_dt_for_partials", &mut m.aux.ds_dt_for_partials[..]);
     f("aux.dudt_rti", &mut m.aux.dudt_rti[..]);
     f("aux.dvdt_drag", &mut m.aux.dvdt_drag[..]);
+    f("aux.dwork_dm", &mut m.aux.dwork_dm[..]);
     f("aux.dxh_alpha_rti", &mut m.aux.dxh_alpha_rti[..]);
     f("aux.dxh_lnd", &mut m.aux.dxh_lnd[..]);
     f("aux.dxh_lnr", &mut m.aux.dxh_lnr[..]);
@@ -8778,6 +8839,8 @@ pub fn visit_reals_mut(
     f("aux.dxh_v", &mut m.aux.dxh_v[..]);
     f("aux.e_field", &mut m.aux.e_field[..]);
     f("aux.edv", &mut m.aux.edv[..]);
+    f("aux.energy_others", &mut m.aux.energy_others[..]);
+    f("aux.energy_sources", &mut m.aux.energy_sources[..]);
     f("aux.eos_frac_pc", &mut m.aux.eos_frac_pc[..]);
     f("aux.eps_diffusion", &mut m.aux.eps_diffusion[..]);
     f(

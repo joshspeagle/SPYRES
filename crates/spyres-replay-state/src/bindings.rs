@@ -353,7 +353,8 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
 
 /// `do1_energy_eqn(s, k, do_chem, nvar, ierr)`: the live per-cell body of
 /// `assemble_henyey_system` (`hydro/eqns.rs`), which also stores
-/// `ergs_error(k)` and `FdotV_drag_energy(k)`. MESA evaluates `eps_grav`
+/// `ergs_error(k)`, `FdotV_drag_energy(k)` and the energy terms (`dedt`,
+/// `dL_dm`, ...). MESA evaluates `eps_grav`
 /// inside the equation (`setup_eps_grav`, `hydro_energy.f90:406-410`),
 /// SPYRES in the earlier `eval_eps_grav` sweep; the binding runs that
 /// sweep's step for cell `k` first, so both start from the same state.
@@ -367,30 +368,24 @@ fn do1_energy_eqn(
     if spyres_star::hydro::energy::eps_grav_form(m) {
         eps_grav_cell(m, k)?;
     }
-    let terms = spyres_star::hydro::energy::do1_energy_eqn_terms(
-        m, k, do_chem, &mut sys,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut stores = spyres_star::hydro::energy::EnergyEqnStores::default();
+    let res = spyres_star::hydro::energy::do1_energy_eqn_stored(
+        m,
+        k,
+        do_chem,
+        &mut sys,
+        &mut stores,
+    );
+    stores.store(m, k);
+    let ergs_error = res.map_err(|e| e.to_string())?;
     let drag = spyres_star::hydro::energy::fdotv_drag_energy_value(m, k);
     for (v, x) in [
-        (&mut m.aux.ergs_error, terms.ergs_error),
+        (&mut m.aux.ergs_error, ergs_error),
         (&mut m.aux.fdotv_drag_energy, drag),
     ] {
         *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
     }
-    let mut out = henyey_outputs(&sys, k, r)?;
-    // Per-cell values upstream stores beside the residual
-    // (hydro_energy.f90:94-99, 462-465); SPYRES returns them.
-    out.extend([
-        ("dL_dm", Value::Real(terms.dl_dm)),
-        ("dwork_dm", Value::Real(terms.dwork_dm)),
-        ("energy_sources", Value::Real(terms.energy_sources)),
-        ("energy_others", Value::Real(terms.energy_others)),
-        ("dedt", Value::Real(terms.dedt)),
-        ("dkedt", Value::Real(terms.dkedt)),
-        ("dpedt", Value::Real(terms.dpedt)),
-    ]);
-    Ok(out)
+    henyey_outputs(&sys, k, r)
 }
 
 /// `do1_momentum_eqn(s, k, nvar, ierr)`: the live per-face body of
@@ -442,20 +437,11 @@ fn do1_dlnt_dm_eqn(
         return Err("RSP2_flag: SPYRES has no per-cell counterpart".into());
     }
     let mut sys = henyey_from_entry(m, k, r)?;
+    // The flux limiter is stored before the equation, as
+    // hydro/eqns.rs assemble_henyey_system does (hydro_temperature.f90:111-127).
+    spyres_star::hydro::temperature::store_flux_limit_record(m, k);
     spyres_star::hydro::temperature::try_do1_temperature_eqn(m, k, &mut sys)
         .map_err(|e| e.to_string())?;
-    // Stored after the equation as hydro/eqns.rs assemble_henyey_system
-    // does (hydro_temperature.f90:111-123).
-    if let Some((fr, fl)) =
-        spyres_star::hydro::temperature::alt_dlnt_dm_flux_limit_record(m, k)
-    {
-        for (v, x) in [
-            (&mut m.aux.flux_limit_r, fr),
-            (&mut m.aux.flux_limit_lambda, fl),
-        ] {
-            *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
-        }
-    }
     henyey_outputs(&sys, k, r)
 }
 
@@ -662,6 +648,8 @@ fn do_eos_for_cell(
             &m.eos_config,
         )
         .map_err(|e| e.to_string())?;
+    // `get_eos` fills `d_eos_dxa` before `store_eos_for_cell` (`micro.f90:357-361`).
+    micro::store_d_eos_dxa(m, k, &out);
     micro::store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
     Ok(Vec::new())
 }

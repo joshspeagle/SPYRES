@@ -183,9 +183,13 @@ pub struct FamilyReport {
     pub hydrate_errors: usize,
     /// First hydration error.
     pub first_hydrate_error: Option<String>,
-    /// Integer entry values of written outputs that the Rust type cannot
-    /// hold (MESA had not set them before the call), by field: such an
-    /// output starts as the unwritten marker instead.
+    /// Cells of written outputs whose integer entry value the Rust type
+    /// cannot hold (a [`access::NOT_REPRESENTABLE`] setter error: out of
+    /// range, or a code the Rust enum lacks), by field, counted per cell
+    /// and call. Such a value is read as one MESA had not set before the
+    /// call; the cell starts as the marker instead (other cells of the
+    /// field keep their hydrated values). Every other setter error is a
+    /// hydration error.
     pub unrepresentable_entries: BTreeMap<String, usize>,
     /// Entry auto-diff values with a nonzero derivative in a lane
     /// `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), by
@@ -260,13 +264,15 @@ pub const NONE_COMPARED: &str = "(no exit field compared)";
 /// Header of [`scorecard_tsv`].
 pub const SCORECARD_HEADER: &str = "capture\troutine\tcalls\tidentical\t\
 partial\tdiffering\tboth_failed\trust_errors\tunpaired\tfields_compared\t\
-fields_differing\tfields_not_compared\tfirst_mismatch";
+fields_differing\tfields_not_compared\tunrepresentable_entries\t\
+first_mismatch";
 
 /// One tab-separated line per routine of `rep` (no header): the capture
 /// label, calls, the identical, partial, differing and both-failed calls,
 /// Rust errors, unpaired records, fields compared and differing, the
-/// written fields not compared (comma-separated, `-` for none), and the
-/// first mismatch (the field and call of the earliest differing exit
+/// written fields not compared (comma-separated, `-` for none), the
+/// unrepresentable entry cells (`field:cells`, comma-separated, `-` for
+/// none; [`FamilyReport::unrepresentable_entries`]), and the first mismatch (the field and call of the earliest differing exit
 /// record, else the first error, else `-`). Routines without a binding get
 /// `unbound` there.
 #[must_use]
@@ -294,11 +300,20 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
         } else {
             f.not_compared.keys().cloned().collect::<Vec<_>>().join(",")
         };
+        let unrep = if f.unrepresentable_entries.is_empty() {
+            "-".to_string()
+        } else {
+            f.unrepresentable_entries
+                .iter()
+                .map(|(n, c)| format!("{n}:{c}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let differing = f.fields.values().filter(|t| t.differ > 0).count();
         let _ = writeln!(
             out,
             "{capture}\t{fam}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{differing}\t\
-             {not_compared}\t{}",
+             {not_compared}\t{unrep}\t{}",
             f.calls,
             f.identical,
             f.partial,
@@ -313,7 +328,7 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
     for (fam, n) in &rep.unbound {
         let _ = writeln!(
             out,
-            "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\t0\t0\t0\t-\tunbound"
+            "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\t0\t0\t0\t-\t-\tunbound"
         );
     }
     out
@@ -744,6 +759,8 @@ fn replay_call(
     // poisoned on purpose); every other exit output starts as a marker.
     let mut hydrated: BTreeSet<&str> = BTreeSet::new();
     let written: BTreeSet<&str> = fields_of(sout_schema).collect();
+    // Cells left unhydrated for an unrepresentable entry value.
+    let mut unrep_cells: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
     for name in fields_of(sin_schema) {
         if name.starts_with("arg_") || name.starts_with("ctx_") {
             continue;
@@ -803,11 +820,12 @@ fn replay_call(
         };
         for (i, x) in cells {
             if let Err(e) = (fm.set)(&mut m, i, &x) {
-                // An entry value of an output the Rust type cannot hold
-                // (MESA's integer left unset before the call) is not read
-                // before MESA writes it; it starts as the marker instead.
-                if written.contains(name) && matches!(x, Value::Int(_)) {
-                    hydrated.remove(name);
+                // An integer of an output the Rust type cannot hold is read
+                // as MESA's value left unset before the call: the cell
+                // starts as the marker, so a Rust routine that reads it
+                // rather than writing it differs from MESA.
+                if written.contains(name) && access::is_not_representable(&e) {
+                    unrep_cells.entry(name).or_default().insert(i);
                     *rep.unrepresentable_entries
                         .entry(name.to_string())
                         .or_default() += 1;
@@ -826,15 +844,18 @@ fn replay_call(
     // or whose marker does not read back before or after the call (a
     // getter that derives its value from state the call sets, such as
     // `i_dv_dt` under `u_flag`), is `unconfirmed`: equal to MESA's value,
-    // it is not compared. An entry integer the Rust type cannot hold
-    // (`unrepresentable_entries`) is not hydrated, so it starts as a
-    // marker too. Malformed names and shapes are reported by the
-    // comparison below.
+    // it is not compared. A cell whose entry integer the Rust type cannot
+    // hold (`unrepresentable_entries`) starts as a marker too, and only
+    // that cell. Malformed names and shapes are reported by the comparison
+    // below.
     let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     let mut unconfirmed: BTreeSet<&str> = BTreeSet::new();
     let mut markers: Vec<(&str, &FieldMap, usize, usize, Value)> = Vec::new();
     for name in fields_of(sout_schema) {
-        if name.starts_with("arg_") || hydrated.contains(name) {
+        let only = unrep_cells.get(name);
+        if name.starts_with("arg_")
+            || (hydrated.contains(name) && only.is_none())
+        {
             continue;
         }
         let Ok((base, slot)) = split_name(name) else {
@@ -848,6 +869,9 @@ fn replay_call(
             continue;
         };
         for (i, x) in cells {
+            if only.is_some_and(|c| !c.contains(&i)) {
+                continue;
+            }
             let n = match &x {
                 Value::Vec(xs) => xs.len(),
                 _ => 1,

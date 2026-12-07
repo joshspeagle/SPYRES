@@ -1,32 +1,32 @@
-capture	routine	calls	identical	partial	differing	both_failed	rust_errors	unpaired	fields_compared	fields_differing	fields_not_compared	first_mismatch
-1p3m_ms_high_z	CALC_PTOT_AD_TW	12	0	12	0	0	0	0	2	0	Pvsc,Pvsc_start,solver_test_partials_val	-
-1p3m_ms_high_z	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-
-1p3m_ms_high_z	DO1_MLT_2	2	0	2	0	0	0	0	30	0	Chi,Chi_ad,Eq,mlt_Gamma_ad	-
-1p3m_ms_high_z	DO1_MOMENTUM_EQN	3	0	3	0	0	0	0	5	0	Pvsc,Pvsc@k-1,Pvsc_start,Pvsc_start@k-1,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	DO_EOS_FOR_CELL	12	0	12	0	0	0	0	55	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,timing_num_get_eos_calls,timing_num_solve_eos_calls	-
-1p3m_ms_high_z	DO_NEU_FOR_CELL	11	11	0	0	0	0	0	8	0	-	-
-1p3m_ms_high_z	EVAL_DLNPDM_QHSE	12	0	12	0	0	0	0	2	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	EXPECTED_NON_HSE_TERM	12	0	12	0	0	0	0	5	0	Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-1p3m_ms_high_z	GET_AREA_INFO_OPT_TIME_CENTER	12	12	0	0	0	0	0	2	0	-	-
-1p3m_ms_high_z	GET_DKE_DT_DPE_DT	4	4	0	0	0	0	0	6	0	-	-
-1p3m_ms_high_z	SET_ENERGY_EQN_SCAL	12	12	0	0	0	0	0	1	0	-	-
-1p3m_ms_high_z	STORE_EOS_FOR_CELL	12	12	0	0	0	0	0	39	0	-	-
-gyre_in_mesa_wd	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-
-gyre_in_mesa_wd	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-gyre_in_mesa_wd	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-gyre_in_mesa_wd	DO1_MOMENTUM_EQN	3	0	3	0	0	0	0	5	0	Pvsc,Pvsc@k-1,Pvsc_start,Pvsc_start@k-1,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-gyre_in_mesa_wd	DO1_RADIUS_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-gyre_in_mesa_wd	EXPECTED_NON_HSE_TERM	3	0	3	0	0	0	0	5	0	Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-hse_riemann	CALC_PTOT_AD_TW	12	0	12	0	0	0	0	2	0	Pvsc,Pvsc_start,solver_test_partials_val	-
-hse_riemann	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-hse_riemann	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-hse_riemann	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-
-hse_riemann	DO1_RADIUS_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-
-hse_riemann	DO1_RIEMANN_MOMENTUM_EQN	3	0	1	2	0	0	0	5	1	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Pvsc,Pvsc_start,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	dudt_RTI line 63 (model, iter, k) (1, 0, 3) elem 0: MESA 0000000000000000 Rust 3F3AA5076D302E4C
-wd_diffusion	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-
-wd_diffusion	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-
-wd_diffusion	EVAL_EPS_GRAV_AND_PARTIALS	6	0	6	0	0	0	0	3	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-
-wd_diffusion	SWITCH_TO_RADIATIVE	4	4	0	0	0	0	0	7	0	-	-
+capture	routine	calls	identical	partial	differing	both_failed	rust_errors	unpaired	fields_compared	fields_differing	fields_not_compared	unrepresentable_entries	first_mismatch
+1p3m_ms_high_z	CALC_PTOT_AD_TW	12	0	12	0	0	0	0	2	0	Pvsc,Pvsc_start,solver_test_partials_val	-	-
+1p3m_ms_high_z	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-	-
+1p3m_ms_high_z	DO1_MLT_2	2	0	2	0	0	0	0	30	0	Chi,Chi_ad,Eq,mlt_Gamma_ad	mlt_mixing_type:2	-
+1p3m_ms_high_z	DO1_MOMENTUM_EQN	3	0	3	0	0	0	0	5	0	Pvsc,Pvsc@k-1,Pvsc_start,Pvsc_start@k-1,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	DO_EOS_FOR_CELL	12	0	12	0	0	0	0	55	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,timing_num_get_eos_calls,timing_num_solve_eos_calls	-	-
+1p3m_ms_high_z	DO_NEU_FOR_CELL	11	11	0	0	0	0	0	8	0	-	-	-
+1p3m_ms_high_z	EVAL_DLNPDM_QHSE	12	0	12	0	0	0	0	2	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	EXPECTED_NON_HSE_TERM	12	0	12	0	0	0	0	5	0	Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+1p3m_ms_high_z	GET_AREA_INFO_OPT_TIME_CENTER	12	12	0	0	0	0	0	2	0	-	-	-
+1p3m_ms_high_z	GET_DKE_DT_DPE_DT	4	4	0	0	0	0	0	6	0	-	-	-
+1p3m_ms_high_z	SET_ENERGY_EQN_SCAL	12	12	0	0	0	0	0	1	0	-	-	-
+1p3m_ms_high_z	STORE_EOS_FOR_CELL	12	12	0	0	0	0	0	39	0	-	-	-
+gyre_in_mesa_wd	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-	-
+gyre_in_mesa_wd	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+gyre_in_mesa_wd	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+gyre_in_mesa_wd	DO1_MOMENTUM_EQN	3	0	3	0	0	0	0	5	0	Pvsc,Pvsc@k-1,Pvsc_start,Pvsc_start@k-1,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+gyre_in_mesa_wd	DO1_RADIUS_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+gyre_in_mesa_wd	EXPECTED_NON_HSE_TERM	3	0	3	0	0	0	0	5	0	Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+hse_riemann	CALC_PTOT_AD_TW	12	0	12	0	0	0	0	2	0	Pvsc,Pvsc_start,solver_test_partials_val	-	-
+hse_riemann	DO1_DENSITY_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+hse_riemann	DO1_DLNT_DM_EQN	3	0	3	0	0	0	0	6	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+hse_riemann	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-	-
+hse_riemann	DO1_RADIUS_EQN	3	0	3	0	0	0	0	4	0	solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	-
+hse_riemann	DO1_RIEMANN_MOMENTUM_EQN	3	0	1	2	0	0	0	5	1	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Pvsc,Pvsc_start,Uq,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var	-	dudt_RTI line 63 (model, iter, k) (1, 0, 3) elem 0: MESA 0000000000000000 Rust 3F3AA5076D302E4C
+wd_diffusion	DO1_CHEM_EQNS	3	0	3	0	0	0	0	4	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_dx_sink,solver_test_partials_val,solver_test_partials_var	-	-
+wd_diffusion	DO1_ENERGY_EQN	3	0	3	0	0	0	0	18	0	Chi,Chi@k+1,Chi_ad,Chi_ad@k+1,Eq,Eq@k+1,Pvsc,Pvsc@k+1,Pvsc@k-1,Pvsc_start,Pvsc_start@k+1,Pvsc_start@k-1,detrbdt,retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-	-
+wd_diffusion	EVAL_EPS_GRAV_AND_PARTIALS	6	0	6	0	0	0	0	3	0	retry_message,solver_test_partials_dval_dx,solver_test_partials_val,solver_test_partials_var,timing_num_get_eos_calls	-	-
+wd_diffusion	SWITCH_TO_RADIATIVE	4	4	0	0	0	0	0	7	0	-	-	-

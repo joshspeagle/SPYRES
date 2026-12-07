@@ -711,7 +711,7 @@ pub fn do1_mlt_2(
             let tdc_out = tdc_full.output;
             // `s% tdc_num_iters(k)` and `s% dvc_dt_TDC(k)` after `set_TDC`
             // (`star/private/turb_support.f90:328-335`).
-            model.aux.mixing.tdc_num_iters[k] = tdc_iters(tdc_full.num_iters)?;
+            model.aux.mixing.tdc_num_iters[k] = tdc_iters(tdc_full.num_iters);
             model.aux.mixing.dvc_dt_tdc[k] =
                 (tdc_out.conv_vel.val - vc_old) / model.dt;
             // Upstream `set_TDC` (`turb/public/turb.f90:114-130`) keeps `Gamma`
@@ -755,7 +755,7 @@ pub fn do1_mlt_2(
                     let tdc_out2 = tdc_full2.output;
                     // `turb_support.f90:350-356`.
                     model.aux.mixing.tdc_num_iters[k] =
-                        tdc_iters(tdc_full2.num_iters)?;
+                        tdc_iters(tdc_full2.num_iters);
                     model.aux.mixing.dvc_dt_tdc[k] =
                         (tdc_out2.conv_vel.val - vc_old) / model.dt;
                     mix_type = tdc_out2.mixing_type;
@@ -1209,13 +1209,11 @@ fn tap_get_results(
     crate::io::replay_tap::get_results(model, k, &args);
 }
 
-/// MESA's integer `tdc_num_iters` from the solver's count.
-fn tdc_iters(n: usize) -> Result<i32, StarError> {
-    i32::try_from(n).map_err(|_| {
-        StarError::MicrophysicsError(format!(
-            "TDC iteration count {n} overflows"
-        ))
-    })
+/// MESA's default-integer `tdc_num_iters` from the solver's count, which
+/// `set_TDC` fills with no failure path; the count is bounded by the TDC
+/// iteration limit, so the saturation is never reached.
+fn tdc_iters(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
 }
 
 fn set_no_mixing_face(
