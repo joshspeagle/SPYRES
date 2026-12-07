@@ -699,7 +699,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         perfac: 1.0_f64,
         data,
     };
-    let mut nev1 = 2_usize;
+    let mut nev1 = 2_i64;
     let mut nfit_st = 99_usize;
     let mut xfit_st = x[nfit_st - 1];
     stevft(
@@ -717,7 +717,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         &cincnt,
     )
     .expect("stevft");
-    assert!(nev1 >= 2 && nev1 <= x.len() - 30);
+    assert!(nev1 >= 2 && usize::try_from(nev1).unwrap() <= x.len() - 30);
 
     // Radial order counting on a 2-zero synthetic radial eigenfunction
     let mut y_ord = vec![0.0_f64; 8 * 101];
@@ -776,6 +776,12 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         3,
         1.0,
         2,
+        0,
+        0,
+        0,
+        0.0,
+        0.0,
+        0.0,
         4.0,
         1.0e-8,
         1.0e-9,

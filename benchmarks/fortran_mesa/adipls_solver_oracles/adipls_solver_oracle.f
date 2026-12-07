@@ -346,7 +346,7 @@ c order: sequential calls so the saved irsor1 carries over
       irotsl=0
       em=0.d0
       iy2=8
-      do io=1,20
+      do io=1,22
         nno=41
         iaso=1
         if(io.eq.5.or.io.eq.6.or.io.eq.12) iaso=2
@@ -394,7 +394,16 @@ c order: sequential calls so the saved irsor1 carries over
           irso=-15
           els_=0.d0
         end if
-        if(io.ge.13) then
+        if(io.eq.21) then
+          irso=8
+          els_=1.d0
+        end if
+        if(io.eq.22) then
+          irso=0
+          els_=1.d0
+          mdo=2
+        end if
+        if(io.ge.13.and.io.le.20) then
           irso=mod(io,3)*6-5
           els_=dble(mod(io,2))
           mdo=5

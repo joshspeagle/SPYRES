@@ -126,8 +126,8 @@ fn stuck(routine: &'static str) -> AdiplsError {
 ///
 /// # Errors
 ///
-/// [`AdiplsError::Solver`] for the endless re-read described in
-/// [`stuck`], and from `rdfrqr` (`icase` that upstream stops on).
+/// [`AdiplsError::Solver`] for the endless re-read described by
+/// `stuck`, and from `rdfrqr` (`icase` that upstream stops on).
 pub fn signew_full(
     itrsig: i32,
     nsig: i32,

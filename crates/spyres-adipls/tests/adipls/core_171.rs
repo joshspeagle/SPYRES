@@ -161,7 +161,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
 }
 
 #[test]
-fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
+fn test_stevft_small_grid_alignment_and_signed_nev1() {
     let input = parse_adipls_pruned_in(BASE_PRUNED_IN).expect("parse input");
     let cincnt = Cincnt::from_input(&input);
 
@@ -180,7 +180,7 @@ fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
         perfac: 1.0_f64,
         data: data31,
     };
-    let mut nev1 = 15_usize;
+    let mut nev1 = 15_i64;
     let mut nfit_st = 20_usize;
     let mut xfit_st = x31[nfit_st - 1];
     stevft(
@@ -198,26 +198,49 @@ fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
         &cincnt,
     )
     .expect("stevft nn=31, nibc=2, iasn=2 must not underflow");
-    assert!((1..=31).contains(&nev1));
-    assert_eq!(nev1 % 2, 0);
+    // nev1 = nn - 30 = 1; mod(1 - 2, 2) /= 0 gives nev1 = 2 + 1 * 2 = 4.
+    assert_eq!(nev1, 4);
 
-    // `iasn = 0` must also return cleanly without division by zero.
-    let mut nev1_zero = 2_usize;
+    // nn = 20 gives nev1 = nn - 30 = -10 (defined integer arithmetic,
+    // stevft.n.d.f:95-100). With xfit /= -1 nothing reads x(nev1), so the
+    // call succeeds; with xfit = -1 it reads x(nfit = -10) (:114, #1423).
+    let (_, x20, aa20) = build_uniform_sphere_test_amdl(20);
+    let mut nev1_neg = 2_i64;
+    let mut nfit_neg = 10_usize;
+    let mut xfit_neg = x20[nfit_neg - 1];
     stevft(
-        &x31,
-        31,
+        &x20,
+        20,
         2,
-        &mut nfit_st,
-        0,
+        &mut nfit_neg,
+        2,
         false,
         true,
-        &mut nev1_zero,
-        &mut xfit_st,
-        &aa31,
+        &mut nev1_neg,
+        &mut xfit_neg,
+        &aa20,
         &rhs31,
         &cincnt,
     )
-    .expect_err("stevft iasn=0 divides by zero upstream");
+    .expect("stevft nn=20 with xfit /= -1 only computes integers");
+    assert_eq!(nev1_neg, -10);
+    let mut cincnt_m1 = cincnt;
+    cincnt_m1.xfit = -1.0_f64;
+    stevft(
+        &x20,
+        20,
+        2,
+        &mut nfit_neg,
+        2,
+        false,
+        true,
+        &mut nev1_neg,
+        &mut xfit_neg,
+        &aa20,
+        &rhs31,
+        &cincnt_m1,
+    )
+    .expect_err("stevft xfit=-1 reads x(nfit) with nfit = -10");
 }
 
 #[test]

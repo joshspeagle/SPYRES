@@ -247,7 +247,7 @@ fn order_matches_mesa_libadipls_bit_for_bit() {
             .collect()
     };
     let (xs, ys, ps, rs) = (of("OX"), of("OY"), of("OP"), of("OR"));
-    assert_eq!(xs.len(), 20);
+    assert_eq!(xs.len(), 22);
     let mut st = OrderState::default();
     let aa = AmdlAa::new_unset(41);
     for k in 0..xs.len() {
