@@ -591,7 +591,9 @@ fn min_mixing_timescale(model: &StarModel) -> f64 {
             + model.aux.extra_omegadot[k] * irot
             + model.aux.extra_jdot[k])
             .abs();
-        let dt00 = omega.abs().max(1.0e-12) * irot / rate.max(1.0e-50);
+        // MESA 26.4.1 object __solve_omega_mix_MOD_do_solve_omega_mix+0xa14; __solve_omega_mix_MOD_do_solve_omega_mix+0xa4e: `maxsd` operand order (#1301).
+        let dt00 = spyres_math::f_max_mesa(omega.abs(), 1.0e-12) * irot
+            / rate.max(1.0e-50);
         if dt00 < dt {
             dt = dt00;
         }

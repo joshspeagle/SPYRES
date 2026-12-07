@@ -4,7 +4,6 @@
 
 use crate::block_tridiag::check_blocks;
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Computes row preconditioner factors for a banded matrix stored in left-aligned
 /// band-major format `(ku + kl + 1, n)`, matching upstream
@@ -17,10 +16,10 @@ use spyres_utils::is_bad_slice;
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if `n == 0`,
-/// [`MtxError::DimensionMismatch`] if `bands` or `pre_conditioner` lengths do
-/// not match `(ku + kl + 1) * n` and `n`, or [`MtxError::NonFiniteInput`] if
-/// `bands` contains `NaN`/`Inf`.
+/// Returns [`MtxError::InvalidParameter`] if `n == 0` or the band buffer size
+/// overflows, or [`MtxError::DimensionMismatch`] if `bands` or
+/// `pre_conditioner` lengths do not match `(ku + kl + 1) * n` and `n`.
+/// Non-finite values follow IEEE-754 propagation (`pre_conditioners.f90:98-134`).
 pub fn compute_band_preconditioner(
     n: usize,
     kl: usize,
@@ -43,11 +42,6 @@ pub fn compute_band_preconditioner(
     if bands.len() != expected || pre_conditioner.len() != n {
         return Err(MtxError::DimensionMismatch(
             "bands or pre_conditioner length mismatch",
-        ));
-    }
-    if is_bad_slice(bands) {
-        return Err(MtxError::NonFiniteInput(
-            "bands contains NaN/Inf in compute_band_preconditioner",
         ));
     }
 
@@ -97,7 +91,7 @@ pub fn compute_band_preconditioner(
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] on mismatched block or output slice
-/// lengths, or [`MtxError::NonFiniteInput`] if any block contains `NaN`/`Inf`.
+/// lengths. Non-finite values follow IEEE-754 propagation.
 pub fn compute_block_preconditioner(
     nvar: usize,
     nz: usize,
@@ -110,11 +104,6 @@ pub fn compute_block_preconditioner(
     if pre_conditioner.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "pre_conditioner length must equal nz * nvar",
-        ));
-    }
-    if is_bad_slice(lblk) || is_bad_slice(dblk) || is_bad_slice(ublk) {
-        return Err(MtxError::NonFiniteInput(
-            "block arrays contain NaN/Inf in compute_block_preconditioner",
         ));
     }
 
@@ -155,9 +144,9 @@ pub fn compute_block_preconditioner(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] on mismatched lengths,
-/// [`MtxError::NonFiniteInput`] on non-finite block/preconditioner entries, or
+/// Returns [`MtxError::DimensionMismatch`] on mismatched lengths, or
 /// [`MtxError::SingularMatrix`] if any entry of `right_pre_conditioner` is `0`.
+/// Non-finite values follow IEEE-754 propagation.
 pub fn compute_block_left_preconditioner(
     nvar: usize,
     nz: usize,
@@ -172,15 +161,6 @@ pub fn compute_block_left_preconditioner(
     if right_pre_conditioner.len() != n_eq || pre_conditioner.len() != n_eq {
         return Err(MtxError::DimensionMismatch(
             "preconditioner lengths must equal nz * nvar",
-        ));
-    }
-    if is_bad_slice(lblk)
-        || is_bad_slice(dblk)
-        || is_bad_slice(ublk)
-        || is_bad_slice(right_pre_conditioner)
-    {
-        return Err(MtxError::NonFiniteInput(
-            "inputs contain NaN/Inf in compute_block_left_preconditioner",
         ));
     }
     if let Some((idx, _)) = right_pre_conditioner

@@ -19,7 +19,7 @@
 //!   `simpson_integration_fn`) and trapezoidal (`trapezoidal_integration`)
 //!   quadrature, geometric dilution (`dilute_flux`), piecewise-linear filter
 //!   resampling (`interpolate_array`), and grid search (`find_interval`,
-//!   `compute_interp_radius`).
+//!   `compute_interp_radius_lookup`).
 //! - [`sed_cube`]: Preloaded 4D `Kurucz2003all` atmosphere SED lookup cube
 //!   $(T_{\mathrm{eff}}, \log g, [\mathrm{M/H}], \lambda)$ and lazy singleton
 //!   [`builtin_sed_cube`].
@@ -71,14 +71,20 @@ pub use filters_data::{
     FilterCurve, COLOR_COLUMN_NAMES, JOHNSON_FILTERS, JOHNSON_FILTER_NAMES,
     NUM_COLORS_OUT, NUM_JOHNSON_FILTERS,
 };
-pub use interp::{h00, h01, h10, h11};
+pub use interp::{
+    h00, h01, h10, h11, hermite_tensor_interp3d, trilinear_interp,
+};
 pub use loader::{
-    ColorsContext, ColorsEvalOutput, ColorsLoadConfig, LoadedFilter,
+    colors_history_column_names, get_closest_stellar_models,
+    how_many_colors_history_columns, load_filter_file, load_sed_file,
+    load_vega_file, ColorsContext, ColorsEvalOutput, ColorsLoadConfig,
+    LoadedFilter, SedFileGrid, VegaSpectrum,
 };
 pub use photometry::{
-    calculate_bolometric_phot, calculate_synthetic, calculate_synthetic_flux,
-    compute_ab_zero_point, compute_st_zero_point, compute_vega_zero_point,
-    flux_to_magnitude,
+    calculate_bolometric_phot, calculate_bolometric_phot_mut,
+    calculate_synthetic, calculate_synthetic_flux,
+    calculate_synthetic_with_csv, compute_ab_zero_point, compute_st_zero_point,
+    compute_vega_zero_point, flux_to_magnitude,
 };
 pub use sed_cube::{builtin_sed_cube, SedCube};
 pub use types::{
@@ -86,10 +92,12 @@ pub use types::{
     PARALLEL_ZONE_THRESHOLD, Z_OVER_X_REF_GS98,
 };
 pub use utils::{
-    compute_interp_radius, compute_interp_radius_lookup, dilute_flux,
-    find_bracket_index, find_interval, find_nearest_point, interpolate_array,
-    is_dummy_axis, linear_interpolate, remove_dat, simpson_integration,
-    simpson_integration_fn, trapezoidal_integration,
+    basename, compute_interp_radius_lookup, dilute_flux, find_bracket_index,
+    find_containing_cell, find_interval, find_nearest_point,
+    interp_linear_internal, interpolate_array, is_dummy_axis,
+    linear_interpolate, mesa_max, mesa_min, remove_dat, resolve_path,
+    simpson_integration, simpson_integration_fn, trapezoidal_integration,
+    MESA_X86_RUNTIME_NAN,
 };
 
 #[cfg(test)]

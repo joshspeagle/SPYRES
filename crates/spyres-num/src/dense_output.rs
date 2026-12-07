@@ -14,7 +14,7 @@
 /// `iwork` (`nd`, then `icomp(1:nd)`). Returns `(value, ierr)`; `ierr = -1`
 /// and a value of 0 when `ii` is not in `icomp`.
 ///
-/// Reproduced as upstream (deferred bug, issue number to be added):
+/// Reproduced as upstream (deferred bug, #1400):
 /// `conpar` (`mod_dop853.f:831`) has no declaration and `mod_dop853.f` has
 /// no `implicit` statement in `contd8`, so it is a default-kind (binary32)
 /// real. The reference object rounds it to single precision on the store

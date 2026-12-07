@@ -131,7 +131,8 @@ pub fn burn_1_zone_const_density_with_qs(
     let start = input.t_start;
     let stopp = input.t_end;
     // Upstream overwrites `stptry_in` (`net_burn_const_density.f90:257-258`).
-    let stptry = (start * 1.0e-10).max(1.0e-16);
+    // MESA 26.4.1 object __net_burn_const_density_MOD_burn_const_density_1_zone+0x16c1: `maxsd` operand order (#1301).
+    let stptry = spyres_math::f_max_mesa(start * 1.0e-10, 1.0e-16);
     let stpmin = stptry * 1.0e-12;
 
     let mut step_buf = OneZoneStepBuf::new(species);

@@ -256,16 +256,14 @@ fn test_sync_spin_to_orbit_nan_propagation_and_interp_bounds() {
         s
     };
     let j_sync_nan = vec![0.0; star_nan_rho.nz];
-    let err_rho = eval_tdyn_div_tkh_delta_j(
+    let dj_nan_rho = eval_tdyn_div_tkh_delta_j(
         &star_nan_rho,
         &j_sync_nan,
         1.0e8,
         10.0 * SECDAY,
     )
-    .expect_err(
-        "interp_4_to_1 rejects NaN density per star/private/star_utils.f90:808",
-    );
-    assert!(matches!(err_rho, StarError::InvalidInput(_)));
+    .expect("interp_4_to_1 propagates NaN density via IEEE-754 (#1211)");
+    assert!(dj_nan_rho[2].is_nan());
 
     let star_nan_lum = {
         let mut s = rotating_zams_star(1.5, 1.0e-5);
