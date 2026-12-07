@@ -8,18 +8,22 @@ upstream_lines = 903
 upstream_sha256 = "96ccf95d84360060ab52cdfe8e9305fd707c8d9166375dc25c1cf09c9b96aa8a"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_bound_t_", "build_i", "build_jcd_o_", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_h_i_", "build_zero_r_i_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM/JCD outer boundaries (with vacuum fallback on other outer types when ml.is_vacuum(pt_o)); non-vacuum DZIEM/ISOTHERMAL/UNNO/GAMMA1/GAMMA2 (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_gamma1_o_, build_gamma2_o_) are unported."
+notes = "AdBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM/DZIEM/ISOTHERMAL/UNNO/JCD/GAMMA1/GAMMA2 outer boundaries; atmosphere coefficients come from atmos.rs. Only the VACUUM and JCD paths have MESA reference vectors."
 [files.routine_map]
 "ad_bound_t_" = "crates/spyres-gyre/src/ad.rs::AdBound::new"
-"build_i" = "crates/spyres-gyre/src/ad.rs::build_i"
-"build_jcd_o_" = "crates/spyres-gyre/src/ad.rs::build_o"
-"build_o" = "crates/spyres-gyre/src/ad.rs::build_o"
-"build_regular_i_" = "crates/spyres-gyre/src/ad.rs::build_i"
-"build_vacuum_o_" = "crates/spyres-gyre/src/ad.rs::build_o"
-"build_zero_h_i_" = "crates/spyres-gyre/src/ad.rs::build_i"
-"build_zero_r_i_" = "crates/spyres-gyre/src/ad.rs::build_i"
-"stencil_" = "crates/spyres-gyre/src/ad.rs::AdBound::new"
+"build_decomp_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_decomp_o"
+"build_decomp_o_::H_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_decomp_o"
+"build_dziem_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_dziem_o"
+"build_gamma1_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_gamma1_o"
+"build_gamma2_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_gamma2_o"
+"build_i" = "crates/spyres-gyre/src/ad.rs::AdBound::build_i"
+"build_jcd_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_jcd_o"
+"build_o" = "crates/spyres-gyre/src/ad.rs::AdBound::build_o"
+"build_regular_i_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_i"
+"build_vacuum_o_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_vacuum_o"
+"build_zero_h_i_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_i"
+"build_zero_r_i_" = "crates/spyres-gyre/src/ad.rs::AdBound::build_i"
+"stencil_" = "crates/spyres-gyre/src/ad.rs::AdBound::stencil"
 
 [[files]]
 upstream_path = "gyre/gyre/src/ad/ad_bvp_m.fypp"
@@ -42,8 +46,7 @@ upstream_lines = 134
 upstream_sha256 = "427eef14da408a555bb00eb280cdb0d3aaf801fca72103cdb64839a3b149c1f2"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_diff_t_", "build"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary AdMatch; remaining diff schemes return Unported."
+notes = "AdDiff dispatches every diff_scheme through the generic Diff (COLLOC_GL2/4/6, MAGNUS_GL2/4/6, TRAPZ, MIRK) and the segment-boundary AdMatch. Real GL2, GL4 and MAGNUS_GL2 are checked by the MESA reference tests; the other schemes have smoke tests only."
 [files.routine_map]
 "ad_diff_t_" = "crates/spyres-gyre/src/ad.rs::AdDiff::new"
 "build" = "crates/spyres-gyre/src/ad.rs::AdDiff::build"
@@ -58,10 +61,10 @@ spyres_files = ["crates/spyres-gyre/src/ad.rs"]
 routine_map_partial = ["A", "ad_eqns_t_", "stencil", "xA"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Full 4x4 adiabatic ODE system (AdEqns) in GYRE canonical variables (OSC and EXP time_factor)."
 [files.routine_map]
-"A" = "crates/spyres-gyre/src/ad.rs::a"
+"A" = "crates/spyres-gyre/src/ad.rs::AdEqns::a"
 "ad_eqns_t_" = "crates/spyres-gyre/src/ad.rs::AdEqns::new"
 "stencil" = "crates/spyres-gyre/src/ad.rs::AdEqns::stencil"
-"xA" = "crates/spyres-gyre/src/ad.rs::xa"
+"xA" = "crates/spyres-gyre/src/ad.rs::AdEqns::xa"
 
 [[files]]
 upstream_path = "gyre/gyre/src/ad/ad_match_m.fypp"
@@ -84,20 +87,27 @@ upstream_lines = 1039
 upstream_sha256 = "b5ec9d74da6b0797b8f0e6d995007072869d33f54b750e42a7654da23914a721"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["G_", "G_jcd_", "H_", "H_jcd_", "ad_trans_t_", "dH_", "dH_jcd_", "stencil", "trans_cond", "trans_eqns", "trans_vars"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdTrans implements variables_set='GYRE' (SET) and 'JCD' (JCD_SET: full stencil, G_jcd_, H_jcd_, dH_jcd_). G_/H_/dH_ dispatch only JCD_SET (DZIEM/MIX/LAGP unported); trans_eqns and trans_cond implement from=.TRUE. only (from=.FALSE. absent/abort); trans_vars implements from=.FALSE. only."
+notes = "AdTrans implements every variables_set (GYRE, DZIEM, JCD, MIX, LAGP) with G_, H_ and dH_ per set, plus trans_eqns (from=.TRUE. only; from=.FALSE. aborts as upstream does), trans_cond and trans_vars. Checked by the existing JCD end-to-end tests and by smoke tests for the other sets; the DZIEM, MIX and LAGP matrices have no MESA reference vectors."
 [files.routine_map]
-"G_" = "crates/spyres-gyre/src/ad.rs::g_jcd"
-"G_jcd_" = "crates/spyres-gyre/src/ad.rs::g_jcd"
-"H_" = "crates/spyres-gyre/src/ad.rs::h_jcd"
-"H_jcd_" = "crates/spyres-gyre/src/ad.rs::h_jcd"
+"G_" = "crates/spyres-gyre/src/ad.rs::AdTrans::g"
+"G_dziem_" = "crates/spyres-gyre/src/ad.rs::AdTrans::g_dziem"
+"G_jcd_" = "crates/spyres-gyre/src/ad.rs::AdTrans::g_jcd"
+"G_lagp_" = "crates/spyres-gyre/src/ad.rs::AdTrans::g_lagp"
+"G_mix_" = "crates/spyres-gyre/src/ad.rs::AdTrans::g_mix"
+"H_" = "crates/spyres-gyre/src/ad.rs::AdTrans::h"
+"H_dziem_" = "crates/spyres-gyre/src/ad.rs::AdTrans::h_dziem"
+"H_jcd_" = "crates/spyres-gyre/src/ad.rs::AdTrans::h_jcd"
+"H_lagp_" = "crates/spyres-gyre/src/ad.rs::AdTrans::h_lagp"
+"H_mix_" = "crates/spyres-gyre/src/ad.rs::AdTrans::h_mix"
 "ad_trans_t_" = "crates/spyres-gyre/src/ad.rs::AdTrans::new"
-"dH_" = "crates/spyres-gyre/src/ad.rs::dh_jcd"
-"dH_jcd_" = "crates/spyres-gyre/src/ad.rs::dh_jcd"
+"dH_" = "crates/spyres-gyre/src/ad.rs::AdTrans::dh"
+"dH_jcd_" = "crates/spyres-gyre/src/ad.rs::AdTrans::dh_jcd"
+"dH_lagp_" = "crates/spyres-gyre/src/ad.rs::AdTrans::dh_lagp"
+"dH_mix_" = "crates/spyres-gyre/src/ad.rs::AdTrans::dh_mix"
 "stencil" = "crates/spyres-gyre/src/ad.rs::AdTrans::stencil"
-"trans_cond" = "crates/spyres-gyre/src/ad.rs::trans_cond_2x4+trans_cond_4x4"
-"trans_eqns" = "crates/spyres-gyre/src/ad.rs::trans_eqns"
-"trans_vars" = "crates/spyres-gyre/src/ad.rs::trans_vars_to"
+"trans_cond" = "crates/spyres-gyre/src/ad.rs::AdTrans::trans_cond"
+"trans_eqns" = "crates/spyres-gyre/src/ad.rs::AdTrans::trans_eqns_dir"
+"trans_vars" = "crates/spyres-gyre/src/ad.rs::AdTrans::trans_vars"
 
 [[files]]
 upstream_path = "gyre/gyre/src/bvp/bound_m.fypp"
@@ -129,12 +139,15 @@ module = "gyre"
 upstream_lines = 298
 upstream_sha256 = "7d33867854e3a2646443a9608d3f6d411ffa92e3aceb7b0aa5be2ed04c545008"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["atmos_chi_r_", "eval_atmos_coeffs_isothrm"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). atmos_chi_r shared by RadBound and AdBound JCD outer boundaries; eval_atmos_coeffs_isothrm inlined in both RadBound::new (rad.rs) and AdBound::new (ad.rs). atmos_chi_c_, eval_atmos_cutoff_freqs, and eval_atmos_coeffs_unno are unported."
+spyres_files = ["crates/spyres-gyre/src/atmos.rs", "crates/spyres-gyre/src/atmos_cutoff.rs", "crates/spyres-gyre/src/rad.rs"]
+routine_map_partial = ["atmos_chi_r_"]
+notes = "atmos.rs holds the complex chi (all six branches) and the unno and isothermal coefficient evaluators; atmos_cutoff.rs the cutoff frequencies; rad.rs::atmos_chi_r the real chi. The real chi omits upstream's one-time warning when the imaginary part of the wavenumber is discarded, so it stays partial."
 [files.routine_map]
+"atmos_chi_c_" = "crates/spyres-gyre/src/atmos.rs::atmos_chi_c"
 "atmos_chi_r_" = "crates/spyres-gyre/src/rad.rs::atmos_chi_r"
-"eval_atmos_coeffs_isothrm" = "crates/spyres-gyre/src/rad.rs::RadBound::new"
+"eval_atmos_coeffs_isothrm" = "crates/spyres-gyre/src/atmos.rs::eval_atmos_coeffs_isothrm"
+"eval_atmos_coeffs_unno" = "crates/spyres-gyre/src/atmos.rs::eval_atmos_coeffs_unno"
+"eval_atmos_cutoff_freqs" = "crates/spyres-gyre/src/atmos_cutoff.rs::eval_atmos_cutoff_freqs"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/constants_m.fypp"
@@ -257,15 +270,16 @@ module = "gyre"
 upstream_lines = 391
 upstream_sha256 = "4898184baafbbdaea20f15d69b3668dd8502644b11b4c5a2ce963f405b312d3b"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_${S}$_", "build_GL2_${S}$_", "build_GL4_${S}$_", "build_irk_${S}$_", "colloc_diff_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for build_GL2_${S}$_ (real in rad.rs::colloc_gl2_build; complex inline in nad.rs::NadDiff::build); Rule A partial for build/build_GL4/build_irk/colloc_diff (complex GL4 and build_GL6_${S}$_ are unported)."
+spyres_files = ["crates/spyres-gyre/src/diff.rs"]
+routine_map_partial = ["build_GL4_${S}$_", "build_GL6_${S}$_", "build_irk_${S}$_"]
+notes = "Generic Diff over Scalar covers the colloc schemes. The real instantiation of GL2 and GL4 is checked by the MESA reference tests; GL6 is smoke-tested only. The complex irk path needs ZGESVX (not ported) and returns Unported, so GL4, GL6 and irk stay partial."
 [files.routine_map]
-"build_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl2_build+colloc_gl4_build"
-"build_GL2_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl2_build"
-"build_GL4_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl4_build"
-"build_irk_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_gl4_build"
-"colloc_diff_${S}$_" = "crates/spyres-gyre/src/rad.rs::colloc_stencil+colloc_scheme+gl4"
+"build_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build"
+"build_GL2_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_gl2"
+"build_GL4_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_gl_irk"
+"build_GL6_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_gl_irk"
+"build_irk_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_irk"
+"colloc_diff_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/diff/diff_factory_m.fypp"
@@ -273,11 +287,10 @@ module = "gyre"
 upstream_lines = 102
 upstream_sha256 = "b27d8262d4e73ad52edeae9eb5cec8d58288d991ead7ba36cc3a1bfe923e425d"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["diff_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). Scheme dispatch (COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2); COLLOC_GL6, MAGNUS_GL4, MAGNUS_GL6, TRAPZ, MIRK return Unported."
+spyres_files = ["crates/spyres-gyre/src/diff.rs"]
+notes = "Diff::new dispatches COLLOC_GL2/4/6, MAGNUS_GL2/4/6, TRAPZ and MIRK for real and complex instantiations."
 [files.routine_map]
-"diff_${S}$_" = "crates/spyres-gyre/src/rad.rs::diff_kind"
+"diff_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/diff/diff_m.fypp"
@@ -301,29 +314,38 @@ module = "gyre"
 upstream_lines = 358
 upstream_sha256 = "063135d0699a8c6302676a41b92addab98c2ffd6766ebf819427322b53b22e66"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_${S}$_", "dOmega_GL2_${S}$_", "magnus_diff_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for dOmega_GL2_${S}$_ across AdDiff/RadDiff::build (rt) and NadDiff::build (ct); Rule A partial for build/magnus_diff (GL4/GL6 and dOmega_GL{4,6}_${S}$_ return Unported)."
+spyres_files = ["crates/spyres-gyre/src/diff.rs", "crates/spyres-gyre/src/magnus.rs"]
+notes = "Diff::build_magnus forms dOmega for GL2/GL4/GL6 and calls Scalar::magnus_build (magnus.rs). MAGNUS_GL2 is checked by the MESA reference tests; GL4 and GL6 are smoke-tested only."
 [files.routine_map]
-"build_${S}$_" = "crates/spyres-gyre/src/magnus.rs::magnus_build_r+magnus_build_c+magnus_blocks"
-"dOmega_GL2_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdDiff::build"
-"magnus_diff_${S}$_" = "crates/spyres-gyre/src/magnus.rs::magnus_stencil"
+"build_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+"dOmega_GL2_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+"dOmega_GL4_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+"dOmega_GL6_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_magnus"
+"magnus_diff_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/diff/mirk_diff_m.fypp"
 module = "gyre"
 upstream_lines = 165
 upstream_sha256 = "72e533e2efdec0352f48d2028d602320a474d594e901b0eb43021cee7376dc27"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/diff.rs"]
+notes = "Diff::build_mirk. No MESA reference vectors yet."
+[files.routine_map]
+"build_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_mirk"
+"mirk_diff_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/diff/trapz_diff_m.fypp"
 module = "gyre"
 upstream_lines = 141
 upstream_sha256 = "db41c017a0c430a9bbc2edde3a0cbe0524c804fe505e517978a946ee394be05a"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/diff.rs"]
+notes = "Diff::build_trapz (with the TRAPZ weights of nad_diff_t_ for complex). No MESA reference vectors yet."
+[files.routine_map]
+"build_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_trapz"
+"trapz_diff_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/ext/ext_complex_m.fypp"
@@ -952,14 +974,27 @@ module = "gyre"
 upstream_lines = 872
 upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0d42"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
-routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "sing_decompose_c_", "sing_decompose_r_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2x2 closed-form & n-D DGEEV/ZGEEV eigendecomposition (magnus.rs) and real/complex SVD (scalar.rs::sing_decompose_vh). Remaining 13 linear_solve_*, matrix_exp*, diagonal*, outer_product*, commutator_, etc. are unported."
+spyres_files = ["crates/spyres-gyre/src/linalg.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
+routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "linear_solve_mat_${S}$_", "linear_solve_vec_${S}$_", "sing_decompose_c_", "sing_decompose_r_"]
+notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real; the complex instantiation needs ZGESVX (not ported) and returns Unported. Smoke tests only; no MESA reference vectors."
 [files.routine_map]
+"commutator_${S}$_" = "crates/spyres-gyre/src/linalg.rs::commutator"
+"diagonal_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal"
+"diagonal_matrix_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal_matrix"
 "eigen_decompose_2_${S}$_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_2_r+eigen_decompose_2_c"
 "eigen_decompose_c_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_c+sort_eigenpairs"
 "eigen_decompose_r_" = "crates/spyres-gyre/src/magnus.rs::eigen_decompose_r+sort_eigenpairs"
 "eigen_decompose_r_::reconstruct_eigenvector_" = "crates/spyres-gyre/src/magnus.rs::reconstruct_eigenvectors"
+"identity_matrix" = "crates/spyres-gyre/src/linalg.rs::identity_matrix"
+"linear_solve_mat_${S}$_" = "crates/spyres-gyre/src/linalg.rs::linear_solve_mat"
+"linear_solve_vec_${S}$_" = "crates/spyres-gyre/src/linalg.rs::linear_solve_vec"
+"matrix_exp_${S}$_" = "crates/spyres-gyre/src/linalg.rs::matrix_exp_c"
+"matrix_exp_eigen_" = "crates/spyres-gyre/src/linalg.rs::matrix_exp_eigen"
+"measure_bandwidth_full_${S}$_" = "crates/spyres-gyre/src/linalg.rs::measure_bandwidth_full"
+"outer_product_${S}$_" = "crates/spyres-gyre/src/linalg.rs::outer_product"
+"outer_product_l_" = "crates/spyres-gyre/src/linalg.rs::outer_product_l"
+"partition_${S}$_" = "crates/spyres-gyre/src/linalg.rs::partition"
+"permutation_matrix" = "crates/spyres-gyre/src/linalg.rs::permutation_matrix"
 "sing_decompose_c_" = "crates/spyres-gyre/src/scalar.rs::Cplx::sing_decompose_vh"
 "sing_decompose_r_" = "crates/spyres-gyre/src/scalar.rs::f64::sing_decompose_vh"
 
@@ -1267,17 +1302,20 @@ upstream_lines = 893
 upstream_sha256 = "15fcae317d53a8adf4070759ed7c910f798e1049d2c3f4cabe3f55d0506abedd"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build_i", "build_o", "build_regular_i_", "build_vacuum_o_", "build_zero_h_i_", "build_zero_r_i_", "nad_bound_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM outer boundaries with time_factor='OSC'; DZIEM/ISOTHERMAL/UNNO/JCD outer bounds (build_dziem_o_, build_decomp_o_, build_decomp_o_::H_, build_jcd_o_) and EXP return Unported."
+notes = "NadBound supports REGULAR/ZERO_R/ZERO_H inner and VACUUM/DZIEM/ISOTHERMAL/UNNO/JCD outer boundaries (complex atmos_chi_c with all six branches), OSC and EXP time_factor, and applies trans_cond. The outer builders are branches of NadBound::build_o. Only VACUUM has MESA reference vectors."
 [files.routine_map]
-"build_i" = "crates/spyres-gyre/src/nad.rs::build_i"
-"build_o" = "crates/spyres-gyre/src/nad.rs::build_o"
-"build_regular_i_" = "crates/spyres-gyre/src/nad.rs::build_i"
-"build_vacuum_o_" = "crates/spyres-gyre/src/nad.rs::build_o"
-"build_zero_h_i_" = "crates/spyres-gyre/src/nad.rs::build_i"
-"build_zero_r_i_" = "crates/spyres-gyre/src/nad.rs::build_i"
+"build_decomp_o_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_decomp_o_::H_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_dziem_o_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_i" = "crates/spyres-gyre/src/nad.rs::NadBound::build_i"
+"build_jcd_o_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_o" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_regular_i_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_i"
+"build_vacuum_o_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_o"
+"build_zero_h_i_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_i"
+"build_zero_r_i_" = "crates/spyres-gyre/src/nad.rs::NadBound::build_i"
 "nad_bound_t_" = "crates/spyres-gyre/src/nad.rs::NadBound::new"
-"stencil_" = "crates/spyres-gyre/src/nad.rs::NadBound::new"
+"stencil_" = "crates/spyres-gyre/src/nad.rs::NadBound::stencil"
 
 [[files]]
 upstream_path = "gyre/gyre/src/nad/nad_bvp_m.fypp"
@@ -1300,8 +1338,8 @@ upstream_lines = 200
 upstream_sha256 = "be62b2d4a01bd6ffec352405f8f390a113464e866c5d66c1270dd7e4db6348f1"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build", "nad_diff_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadDiff dispatches COLLOC_GL2, MAGNUS_GL2 (with midpoint regularization), and segment-boundary NadMatch; COLLOC_GL4 and TRAPZ return Unported."
+routine_map_partial = ["build"]
+notes = "NadDiff dispatches every diff_scheme through the generic Diff with the TRAPZ weights and Magnus/colloc regularization of upstream. Complex COLLOC_GL4/GL6 return Unported (ZGESVX is not ported), so build stays partial."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/nad.rs::NadDiff::build"
 "nad_diff_t_" = "crates/spyres-gyre/src/nad.rs::NadDiff::new"
@@ -1313,13 +1351,12 @@ upstream_lines = 413
 upstream_sha256 = "72f8661e81fe023b75c65371c0d226d6cd51e8577537843526582d87daba20a3"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["A", "nad_eqns_t_", "stencil", "xA"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 6x6 complex nonadiabatic equations (NadEqns); supports conv_scheme='FROZEN_PESNELL_1' (P1) and time_factor='OSC'; time_factor='EXP' and conv_scheme='FROZEN_PESNELL_4' (P4) return Unported (xa hardcodes P1)."
+notes = "NadEqns supports OSC and EXP time_factor, both FROZEN_PESNELL conv_schemes, and applies trans_eqns. Only OSC with FROZEN_PESNELL_1 has MESA reference vectors."
 [files.routine_map]
-"A" = "crates/spyres-gyre/src/nad.rs::a"
+"A" = "crates/spyres-gyre/src/nad.rs::NadEqns::a"
 "nad_eqns_t_" = "crates/spyres-gyre/src/nad.rs::NadEqns::new"
 "stencil" = "crates/spyres-gyre/src/nad.rs::NadEqns::stencil"
-"xA" = "crates/spyres-gyre/src/nad.rs::xa"
+"xA" = "crates/spyres-gyre/src/nad.rs::NadEqns::xa"
 
 [[files]]
 upstream_path = "gyre/gyre/src/nad/nad_match_m.fypp"
@@ -1328,8 +1365,7 @@ upstream_lines = 275
 upstream_sha256 = "eeaeea9266fd230b02d82637591c9efef1960b8f95e717e97b434ce7be84e2d8"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build", "nad_match_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadMatch 6x6 complex segment-boundary match conditions (y_1, y_3, y_6 continuous)."
+notes = "NadMatch builds the segment-boundary match conditions and applies trans_cond to E_l and E_r."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/nad.rs::NadMatch::build"
 "nad_match_t_" = "crates/spyres-gyre/src/nad.rs::NadMatch::new"
@@ -1342,11 +1378,24 @@ upstream_lines = 1135
 upstream_sha256 = "e9ec4d6acf6f7ad5985313855ffe8db3d949ff61f1ae152e14050b8302b33bbe"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_trans_t_", "stencil"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadTrans supports variables_set='GYRE' (SET no-op, model check/evaluation in stencil); DZIEM/JCD/LAGP transforms (G_*/H_*/dH_*) and trans_eqns/trans_cond/trans_vars fns are unported."
+notes = "NadTrans implements variables_set GYRE, DZIEM, JCD and LAGP (6x6 complex G_, H_, dH_) with trans_eqns, trans_cond and trans_vars. Only the GYRE set has MESA reference vectors; the others have smoke tests only."
 [files.routine_map]
+"G_" = "crates/spyres-gyre/src/nad.rs::NadTrans::g"
+"G_dziem_" = "crates/spyres-gyre/src/nad.rs::NadTrans::g_dziem"
+"G_jcd_" = "crates/spyres-gyre/src/nad.rs::NadTrans::g_jcd"
+"G_lagp_" = "crates/spyres-gyre/src/nad.rs::NadTrans::g_lagp"
+"H_" = "crates/spyres-gyre/src/nad.rs::NadTrans::h"
+"H_dziem_" = "crates/spyres-gyre/src/nad.rs::NadTrans::h_dziem"
+"H_jcd_" = "crates/spyres-gyre/src/nad.rs::NadTrans::h_jcd"
+"H_lagp_" = "crates/spyres-gyre/src/nad.rs::NadTrans::h_lagp"
+"dH_" = "crates/spyres-gyre/src/nad.rs::NadTrans::dh"
+"dH_jcd_" = "crates/spyres-gyre/src/nad.rs::NadTrans::dh_jcd"
+"dH_lagp_" = "crates/spyres-gyre/src/nad.rs::NadTrans::dh_lagp"
 "nad_trans_t_" = "crates/spyres-gyre/src/nad.rs::NadTrans::new"
 "stencil" = "crates/spyres-gyre/src/nad.rs::NadTrans::stencil"
+"trans_cond" = "crates/spyres-gyre/src/nad.rs::NadTrans::trans_cond"
+"trans_eqns" = "crates/spyres-gyre/src/nad.rs::NadTrans::trans_eqns_dir"
+"trans_vars" = "crates/spyres-gyre/src/nad.rs::NadTrans::trans_vars"
 
 [[files]]
 upstream_path = "gyre/gyre/src/nad/qad_eval_m.fypp"
@@ -1569,10 +1618,10 @@ spyres_files = ["crates/spyres-gyre/src/rad.rs"]
 routine_map_partial = ["A", "rad_eqns_t_", "stencil", "xA"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2x2 radial adiabatic equations (RadEqns) with time_factor='OSC'; EXP returns Unported. Pass 2 demoted stencil to partial (delegates to partial EvolModel methods and returns Result)."
 [files.routine_map]
-"A" = "crates/spyres-gyre/src/rad.rs::a"
+"A" = "crates/spyres-gyre/src/rad.rs::RadEqns::a"
 "rad_eqns_t_" = "crates/spyres-gyre/src/rad.rs::RadEqns::new"
 "stencil" = "crates/spyres-gyre/src/rad.rs::RadEqns::stencil"
-"xA" = "crates/spyres-gyre/src/rad.rs::xa"
+"xA" = "crates/spyres-gyre/src/rad.rs::RadEqns::xa"
 
 [[files]]
 upstream_path = "gyre/gyre/src/rad/rad_match_m.fypp"

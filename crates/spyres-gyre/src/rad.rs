@@ -9,12 +9,11 @@
 //! All `2 x 2` matrices are column-major `[a11, a21, a12, a22]`.
 
 use crate::context::Context;
+use crate::diff::{diff_scheme, Diff, Eqns};
 use crate::ext_complex::ExtC;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
 use crate::grid::{Grid, Point};
-use crate::lapack::lu::dgesvx;
-use crate::magnus::{magnus_build_r, magnus_stencil};
 use crate::matmul::matmul_rr;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
@@ -252,7 +251,11 @@ impl RadEqns {
     }
 
     /// `xA(i, st)` (`rad_eqns_m.fypp:183-...`).
-    fn xa(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
+    pub fn xa(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
         let [v, a_s, u, c_1, gamma_1] = self.coeff[i];
         let omega_c = omega;
         let xa = [
@@ -461,196 +464,6 @@ impl RadBound {
     }
 }
 
-/// Difference scheme selected by `diff_factory_m.fypp`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiffKind {
-    /// `COLLOC_GL2`.
-    CollocGl2,
-    /// `COLLOC_GL4`.
-    CollocGl4,
-    /// `MAGNUS_GL2`.
-    MagnusGl2,
-}
-
-/// Dispatch `diff_scheme` (`diff/diff_factory_m.fypp:63-98`).
-///
-/// # Errors
-///
-/// [`GyreError::Unported`] for the remaining schemes.
-pub fn diff_kind(diff_scheme: &str) -> Result<DiffKind, GyreError> {
-    match diff_scheme {
-        "COLLOC_GL2" => Ok(DiffKind::CollocGl2),
-        "COLLOC_GL4" => Ok(DiffKind::CollocGl4),
-        "MAGNUS_GL2" => Ok(DiffKind::MagnusGl2),
-        "MAGNUS_GL4" | "MAGNUS_GL6" | "COLLOC_GL6" | "TRAPZ" | "MIRK" => {
-            Err(GyreError::Unported {
-                what: "diff_scheme other than 'COLLOC_GL2', 'COLLOC_GL4', and 'MAGNUS_GL2'",
-                at: "diff/diff_factory_m.fypp:74-89",
-            })
-        }
-        _ => Err(GyreError::Abort("invalid diff_scheme")),
-    }
-}
-
-/// `diff_scheme` of the collocation difference equations
-/// (`diff/diff_factory_m.fypp:63-98`): `true` for `COLLOC_GL2`, `false`
-/// for `COLLOC_GL4`.
-///
-/// # Errors
-///
-/// [`GyreError::Unported`] for the other schemes.
-pub fn colloc_scheme(diff_scheme: &str) -> Result<bool, GyreError> {
-    match diff_kind(diff_scheme)? {
-        DiffKind::CollocGl2 => Ok(true),
-        DiffKind::CollocGl4 => Ok(false),
-        DiffKind::MagnusGl2 => Err(GyreError::Unported {
-            what: "diff_scheme other than 'COLLOC_GL2' and 'COLLOC_GL4'",
-            at: "diff/diff_factory_m.fypp:74-89",
-        }),
-    }
-}
-
-/// The collocation points of `colloc_diff_t(eq, pt_a, pt_b, scheme)`
-/// (`colloc_diff_m.fypp:121-177`): `(reverse, dx, pt)`.
-#[must_use]
-pub fn colloc_stencil(
-    pt_a: Point,
-    pt_b: Point,
-    gl2: bool,
-) -> (bool, f64, Vec<Point>) {
-    let c_i: Vec<f64> = if gl2 { vec![0.5] } else { gl4().2.to_vec() };
-    let reverse = pt_a.x >= 0.5;
-    let (dx, x0) = if reverse {
-        (pt_a.x - pt_b.x, pt_b.x)
-    } else {
-        (pt_b.x - pt_a.x, pt_a.x)
-    };
-    let pt = c_i
-        .iter()
-        .map(|&c| Point {
-            s: pt_a.s,
-            x: x0 + c * dx,
-        })
-        .collect();
-    (reverse, dx, pt)
-}
-
-/// Shared `build_GL2_` helper for `N_E x N_E` real collocation blocks
-/// (`colloc_diff_m.fypp:216-244`).
-pub(crate) fn colloc_gl2_build<const N_E: usize>(
-    dx: f64,
-    reverse: bool,
-    a: &[f64],
-) -> (Vec<f64>, Vec<f64>, ExtR) {
-    let mut plus = vec![0.0_f64; N_E * N_E];
-    let mut minus = vec![0.0_f64; N_E * N_E];
-    for c in 0..N_E {
-        for r in 0..N_E {
-            let k = r + c * N_E;
-            let h = 0.5 * dx * a[k];
-            let id = if r == c { 1.0 } else { 0.0 };
-            plus[k] = h + id;
-            minus[k] = h - id;
-        }
-    }
-    let scl = ExtR::from_real(1.0);
-    if reverse {
-        (minus, plus, scl)
-    } else {
-        (plus, minus, scl)
-    }
-}
-
-/// Shared `build_GL4_` (`build_irk_`) helper for `N_E x N_E` real
-/// collocation blocks (`colloc_diff_m.fypp:181-387`).
-pub(crate) fn colloc_gl4_build<const N_E: usize>(
-    dx: f64,
-    reverse: bool,
-    a: [&[f64]; 2],
-) -> Result<(Vec<f64>, Vec<f64>, ExtR), GyreError> {
-    const N_S: usize = 2;
-    let nm = N_S * N_E;
-    let (a_ij, b_i, _) = gl4();
-    let mut m = vec![0.0_f64; nm * nm];
-    let mut b = vec![0.0_f64; nm * N_E];
-    for i in 0..N_S {
-        let i_a = i * N_E;
-        for j in 0..N_S {
-            let j_a = j * N_E;
-            let aij = a_ij[i + j * N_S];
-            for c in 0..N_E {
-                for r in 0..N_E {
-                    m[(i_a + r) + (j_a + c) * nm] =
-                        -(dx * aij * a[i][r + c * N_E]);
-                }
-            }
-            if i == j {
-                for c in 0..N_E {
-                    for r in 0..N_E {
-                        let id = if r == c { 1.0 } else { 0.0 };
-                        m[(i_a + r) + (j_a + c) * nm] += id;
-                    }
-                }
-            }
-        }
-        for c in 0..N_E {
-            for r in 0..N_E {
-                b[(i_a + r) + c * nm] = a[i][r + c * N_E];
-            }
-        }
-    }
-    let mut af = vec![0.0_f64; nm * nm];
-    let mut ipiv = vec![0usize; nm];
-    let mut x = vec![0.0_f64; nm * N_E];
-    let o = dgesvx(
-        b'E', b'N', nm, N_E, &mut m, &mut af, &mut ipiv, &mut b, &mut x,
-    )?;
-    if o.info != 0 {
-        return Err(GyreError::LapackInfo {
-            routine: "XGESVX",
-            info: i64::try_from(o.info).unwrap_or(i64::MAX),
-        });
-    }
-    let mut e_a: Vec<f64> = (0..N_E * N_E)
-        .map(|k| if k.is_multiple_of(N_E + 1) { 1.0 } else { 0.0 })
-        .collect();
-    for i in 0..N_S {
-        let i_a = i * N_E;
-        for c in 0..N_E {
-            for r in 0..N_E {
-                let k = x[(i_a + r) + c * nm];
-                e_a[r + c * N_E] += dx * b_i[i] * k;
-            }
-        }
-    }
-    let e_b: Vec<f64> = (0..N_E * N_E)
-        .map(|k| {
-            if k.is_multiple_of(N_E + 1) {
-                -1.0
-            } else {
-                -0.0
-            }
-        })
-        .collect();
-    let scl = ExtR::from_real(1.0);
-    if reverse {
-        Ok((e_b, e_a, scl))
-    } else {
-        Ok((e_a, e_b, scl))
-    }
-}
-
-/// Gauss-Legendre collocation constants (`colloc_diff_m.fypp:48-59`),
-/// folded at compile time with one rounding per operation.
-fn gl4() -> ([f64; 4], [f64; 2], [f64; 2]) {
-    let r3_6 = 3.0_f64.sqrt() / 6.0;
-    // GL4_A_IJ = RESHAPE([0.25, 0.25+r, 0.25-r, 0.25], [2,2]) (column-major)
-    let a_ij = [0.25, 0.25 + r3_6, 0.25 - r3_6, 0.25];
-    let b_i = [0.5, 0.5];
-    let c_i = [0.5 - r3_6, 0.5 + r3_6];
-    (a_ij, b_i, c_i)
-}
-
 /// `rad_match_t` (`rad/rad_match_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct RadMatch {
@@ -705,24 +518,50 @@ impl RadMatch {
 
 #[derive(Debug, Clone)]
 enum RadDiffKind {
-    Colloc {
-        eq: RadEqns,
-        dx: f64,
-        reverse: bool,
-        gl2: bool,
-    },
-    MagnusGl2 {
-        eq: RadEqns,
-        dx: f64,
-    },
+    Diff(Diff<RadEqns>),
     Match(RadMatch),
 }
 
-/// `rad_diff_t` (`rad_diff_m.fypp:69-131`): `COLLOC_GL2`, `COLLOC_GL4`,
-/// `MAGNUS_GL2`, and segment `rad_match_t`.
+/// `rad_diff_t` (`rad_diff_m.fypp:69-131`): the difference scheme of
+/// `diff_factory_m.fypp` on a regular subinterval and `rad_match_t` at a
+/// segment boundary.
 #[derive(Debug, Clone)]
 pub struct RadDiff {
     kind: RadDiffKind,
+}
+
+impl Eqns<f64> for RadEqns {
+    type State = f64;
+
+    fn n_e(&self) -> usize {
+        2
+    }
+
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt: &[Point],
+    ) -> Result<(), GyreError> {
+        RadEqns::stencil(self, cx, pt)
+    }
+
+    fn a(
+        &self,
+        _cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(RadEqns::a(self, i, st)?.to_vec())
+    }
+
+    fn xa(
+        &self,
+        _cx: &Context<'_>,
+        i: usize,
+        st: f64,
+    ) -> Result<Vec<f64>, GyreError> {
+        Ok(RadEqns::xa(self, i, st)?.to_vec())
+    }
 }
 
 impl RadDiff {
@@ -730,8 +569,7 @@ impl RadDiff {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for difference schemes other than `COLLOC_GL2`,
-    /// `COLLOC_GL4`, and `MAGNUS_GL2`; stencil errors.
+    /// Stencil errors; invalid `diff_scheme` (`ABORT`).
     pub fn new(
         cx: &Context<'_>,
         pt_a: Point,
@@ -744,40 +582,13 @@ impl RadDiff {
                 kind: RadDiffKind::Match(RadMatch::new(cx, pt_a, pt_b, os_p)?),
             });
         }
-        let mut eq = RadEqns::new(os_p)?;
-        match diff_kind(&nm_p.diff_scheme)? {
-            DiffKind::CollocGl2 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, true);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: true,
-                    },
-                })
-            }
-            DiffKind::CollocGl4 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, false);
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::Colloc {
-                        eq,
-                        dx,
-                        reverse,
-                        gl2: false,
-                    },
-                })
-            }
-            DiffKind::MagnusGl2 => {
-                let (dx, pt) = magnus_stencil(pt_a, pt_b, "GL2")?;
-                eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: RadDiffKind::MagnusGl2 { eq, dx },
-                })
-            }
-        }
+        let eq = RadEqns::new(os_p)?;
+        let scheme = diff_scheme(&nm_p.diff_scheme)?;
+        Ok(Self {
+            kind: RadDiffKind::Diff(Diff::new::<f64>(
+                eq, cx, pt_a, pt_b, scheme, None,
+            )?),
+        })
     }
 
     /// `build(st, E_l, E_r, scl)` (`rad_diff_m.fypp:109-131`).
@@ -787,33 +598,12 @@ impl RadDiff {
     /// LAPACK errors, eigendecomposition errors, and nonzero `XGESVX` info.
     pub fn build(
         &self,
+        cx: &Context<'_>,
         omega: f64,
     ) -> Result<([f64; 4], [f64; 4], ExtR), GyreError> {
         let (e_l, e_r, scl) = match &self.kind {
             RadDiffKind::Match(mt) => return mt.build(omega),
-            RadDiffKind::MagnusGl2 { eq, dx } => {
-                let mut domega = eq.a(0, omega)?;
-                magnus_build_r(2, *dx, &mut domega)?
-            }
-            RadDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: true,
-            } => {
-                let a = eq.a(0, omega)?;
-                colloc_gl2_build::<2>(*dx, *reverse, &a)
-            }
-            RadDiffKind::Colloc {
-                eq,
-                dx,
-                reverse,
-                gl2: false,
-            } => {
-                let a0 = eq.a(0, omega)?;
-                let a1 = eq.a(1, omega)?;
-                colloc_gl4_build::<2>(*dx, *reverse, [&a0, &a1])?
-            }
+            RadDiffKind::Diff(df) => df.build::<f64>(cx, omega)?,
         };
         Ok((
             [e_l[0], e_l[1], e_l[2], e_l[3]],
@@ -1021,7 +811,7 @@ impl<'a> RadBvp<'a> {
         self.sm.set_b_o(&b_o, &scl_o);
         tap.build(self.n(), mode_build, omega, &b_i, &b_o);
         for j in 0..self.n() - 1 {
-            let (e_l, e_r, scl) = self.df[j].build(omega)?;
+            let (e_l, e_r, scl) = self.df[j].build(self.cx, omega)?;
             self.sm.set_e(j, &e_l, &e_r, scl);
             tap.block(j + 1, &e_l, &e_r, scl);
         }

@@ -17,6 +17,7 @@ use crate::fcomplex::Cplx;
 use crate::lapack::{
     aux, blas, gtsv, lu, svd, zaux, zblas, zlu, zsvd, LapackError,
 };
+use crate::{GyreError, GyreNumError};
 
 /// An element type of GYRE's templated matrices.
 pub trait Scalar: Copy + Debug + PartialEq {
@@ -143,6 +144,42 @@ pub trait Scalar: Copy + Debug + PartialEq {
         du: &mut [Self],
         b: &mut [Self],
     ) -> usize;
+    /// `MATMUL(A, B)` for `A (m x k)` and `B (k x n)`.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreNumError::MatmulLibraryPath`] beyond the inline limit.
+    fn matmul(
+        a: &[Self],
+        b: &[Self],
+        m: usize,
+        k: usize,
+        n: usize,
+    ) -> Result<Vec<Self>, GyreNumError>;
+    /// `linear_solve(A, B)` (`linalg_m.fypp:448-493`, `XGESVX('E', 'N', ...)`)
+    /// for a square `A (n x n)` and `B (n x nrhs)`; returns `X`.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK errors; non-zero `INFO` (`ASSERT`).
+    fn linear_solve(
+        n: usize,
+        nrhs: usize,
+        a: &[Self],
+        b: &[Self],
+    ) -> Result<Vec<Self>, GyreError>;
+    /// `magnus_diff_t%build` from the slope matrix `dOmega`
+    /// (`magnus_diff_m.fypp:145-256`): `(E_l, E_r, scl)`.
+    ///
+    /// # Errors
+    ///
+    /// Eigendecomposition errors.
+    #[allow(clippy::type_complexity)]
+    fn magnus_build(
+        n_e: usize,
+        dx: f64,
+        domega: &mut [Self],
+    ) -> Result<(Vec<Self>, Vec<Self>, Self::Ext), GyreError>;
     /// `sing_decompose(A, sigma, U, V_H)` (`linalg_m.fypp:703-768`): the
     /// right singular vectors `V_H` of a square `n x n` matrix, column-major,
     /// and `INFO`.
@@ -274,6 +311,46 @@ impl Scalar for f64 {
     ) -> usize {
         gtsv::dgtsv(n, dl, d, du, b)
     }
+
+    fn matmul(
+        a: &[Self],
+        b: &[Self],
+        m: usize,
+        k: usize,
+        n: usize,
+    ) -> Result<Vec<Self>, GyreNumError> {
+        crate::matmul::matmul_rr(a, b, m, k, n)
+    }
+    fn linear_solve(
+        n: usize,
+        nrhs: usize,
+        a: &[Self],
+        b: &[Self],
+    ) -> Result<Vec<Self>, GyreError> {
+        // linear_solve_mat_r_ (linalg_m.fypp:448-493)
+        let mut a_ = a.to_vec();
+        let mut b_ = b.to_vec();
+        let mut af = vec![0.0_f64; n * n];
+        let mut ipiv = vec![0usize; n];
+        let mut x = vec![0.0_f64; n * nrhs];
+        let o = lu::dgesvx(
+            b'E', b'N', n, nrhs, &mut a_, &mut af, &mut ipiv, &mut b_, &mut x,
+        )?;
+        if o.info != 0 {
+            return Err(GyreError::LapackInfo {
+                routine: "XGESVX",
+                info: i64::try_from(o.info).unwrap_or(i64::MAX),
+            });
+        }
+        Ok(x)
+    }
+    fn magnus_build(
+        n_e: usize,
+        dx: f64,
+        domega: &mut [Self],
+    ) -> Result<(Vec<Self>, Vec<Self>, ExtR), GyreError> {
+        crate::magnus::magnus_build_r(n_e, dx, domega)
+    }
     fn sing_decompose_vh(
         n: usize,
         a: &mut [Self],
@@ -403,6 +480,34 @@ impl Scalar for Cplx {
         b: &mut [Self],
     ) -> usize {
         gtsv::zgtsv(n, dl, d, du, b)
+    }
+
+    fn matmul(
+        a: &[Self],
+        b: &[Self],
+        m: usize,
+        k: usize,
+        n: usize,
+    ) -> Result<Vec<Self>, GyreNumError> {
+        crate::matmul::matmul_cc(a, b, m, k, n)
+    }
+    fn linear_solve(
+        _n: usize,
+        _nrhs: usize,
+        _a: &[Self],
+        _b: &[Self],
+    ) -> Result<Vec<Self>, GyreError> {
+        Err(GyreError::Unported {
+            what: "complex linear_solve (ZGESVX is not ported)",
+            at: "matrix/linalg_m.fypp:448-493",
+        })
+    }
+    fn magnus_build(
+        n_e: usize,
+        dx: f64,
+        domega: &mut [Self],
+    ) -> Result<(Vec<Self>, Vec<Self>, ExtC), GyreError> {
+        crate::magnus::magnus_build_c(n_e, dx, domega)
     }
     fn sing_decompose_vh(
         n: usize,

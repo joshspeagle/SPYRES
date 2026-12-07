@@ -314,3 +314,9 @@ path = "tests/physics/test_pulse_live_compare.py"
 language = "python"
 module = "gyre"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/solvers_smoke.rs"
+language = "rust"
+module = "gyre"
+kind = "invariant"

@@ -679,7 +679,7 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
     r_eq.stencil(&cx, &pt_mid).expect("r stencil");
     let mut a_eq = AdEqns::new(&cx, &md_p, &os_p).expect("AdEqns");
     a_eq.stencil(&cx, &pt_mid).expect("a stencil");
-    let mut n_eq = NadEqns::new(&cx, &os_p).expect("NadEqns");
+    let mut n_eq = NadEqns::new(&cx, &md_p, &os_p).expect("NadEqns");
     n_eq.stencil(&cx, &pt_mid).expect("n stencil");
 
     let w_test = 3.25;
@@ -939,10 +939,7 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
     for vs in ["DZIEM", "MIX", "LAGP"] {
         let mut os_other = os_p.clone();
         os_other.variables_set = vs.into();
-        assert!(matches!(
-            AdTrans::new(&md_p, &os_other),
-            Err(GyreError::Unported { .. })
-        ));
+        assert!(AdTrans::new(&md_p, &os_other).is_ok());
     }
     let mut os_bad = os_p.clone();
     os_bad.variables_set = "INVALID".into();
@@ -953,17 +950,19 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
 
     let mut nm_gl4 = nm_p.clone();
     nm_gl4.diff_scheme = "COLLOC_GL4".into();
+    // Complex COLLOC_GL4 needs ZGESVX, which is not yet ported.
+    let df_gl4 =
+        NadDiff::new(&cx, gr.pt[0], gr.pt[1], &md_p, &nm_gl4, &os_p).unwrap();
     assert!(matches!(
-        NadDiff::new(&cx, gr.pt[0], gr.pt[1], &nm_gl4, &os_p),
+        df_gl4.build(&cx, Cplx::new(2.0, 0.01)),
         Err(GyreError::Unported { .. })
     ));
 
     let mut nm_trapz = nm_p.clone();
     nm_trapz.diff_scheme = "TRAPZ".into();
-    assert!(matches!(
-        NadDiff::new(&cx, gr.pt[0], gr.pt[1], &nm_trapz, &os_p),
-        Err(GyreError::Unported { .. })
-    ));
+    assert!(
+        NadDiff::new(&cx, gr.pt[0], gr.pt[1], &md_p, &nm_trapz, &os_p).is_ok()
+    );
 
     let mut rt_tar = rt_p.clone();
     rt_tar.coriolis_method = "TAR".into();
