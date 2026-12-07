@@ -10,7 +10,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/photometry.rs", "crates/spyres-colors/src/utils.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
-notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including incomplete-grid mini_incomplete_corner, kurucz_bol::solar, kurucz_incomplete::gap_20k_logg2 via compute_interp_radius_lookup) and all 175 module_hex probe outputs (234 TSV rows in Rust, 64-bit IEEE-754 .to_bits() equality, DECISIONS #108, #1156, #1157, #1286)."
+notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (including incomplete-grid mini_incomplete_corner, kurucz_bol::solar, kurucz_incomplete::gap_20k_logg2 via compute_interp_radius_lookup) and all 175 module_hex probe outputs (234 TSV rows in Rust, 64-bit IEEE-754 .to_bits() equality, #1148, #1156, #1157, #1286)."
 [files.routine_map]
 "calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
 "calculate_bolometric_phot" = "crates/spyres-colors/src/photometry.rs::calculate_bolometric_phot+calculate_bolometric_phot_mut"
@@ -90,7 +90,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
-notes = "All 10 Hermite basis, 3D scalar, 4D cube vector, and file-stencil interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and all 175 module_hex probe outputs (234 TSV rows in Rust, DECISIONS #108, #1286, #1288)."
+notes = "All 10 Hermite basis, 3D scalar, 4D cube vector, and file-stencil interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and all 175 module_hex probe outputs (234 TSV rows in Rust, #1148, #1286, #1288)."
 [files.routine_map]
 "compute_derivatives_at_point" = "crates/spyres-colors/src/interp.rs::hermite_fd_slope+hermite_tensor_interp3d"
 "compute_derivatives_at_point_4d" = "crates/spyres-colors/src/interp.rs::SedCube::diff_stencil+SedCube::eval_sed_hermite_into"
@@ -131,7 +131,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
-notes = "All 4 trilinear 3D scalar, 4D cube vector, and file-stencil routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (SSE2 minsd/maxsd NaN semantics, DECISIONS #108, #1286, #1288); eval_sed_trilinear returns Err(InvalidArrayLength) if any axis has fewer than 2 points where upstream reads f_values_4d(i+1) out of bounds (`linear_interp.f90:211-219`, #1288)."
+notes = "All 4 trilinear 3D scalar, 4D cube vector, and file-stencil routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (SSE2 minsd/maxsd NaN semantics, #1148, #1286, #1288); eval_sed_trilinear returns Err(InvalidArrayLength) if any axis has fewer than 2 points where upstream reads f_values_4d(i+1) out of bounds (`linear_interp.f90:211-219`, #1288)."
 [files.routine_map]
 "construct_sed_from_files" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::construct_sed_linear"
 "construct_sed_linear" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_trilinear"
@@ -147,7 +147,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/photometry.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
 evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
-notes = "All 5 synthetic photometry and Vega/AB/ST zero-point routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (sentinels, uncleaned flux product, 8-arg CSV wrapper, xorpd NaN sign, DECISIONS #108, #1156, #1286)."
+notes = "All 5 synthetic photometry and Vega/AB/ST zero-point routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv (sentinels, uncleaned flux product, 8-arg CSV wrapper, xorpd NaN sign, #1148, #1156, #1286)."
 [files.routine_map]
 "calculate_synthetic" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic+calculate_synthetic_with_csv"
 "calculate_synthetic_flux" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic_flux"

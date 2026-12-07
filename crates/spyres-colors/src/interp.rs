@@ -286,7 +286,7 @@ impl SedCube {
                 && !scale.val().is_nan()
                 && next.val().is_nan()
             {
-                // `DECISIONS #108`: `0 * Inf` dilution generates `-qNaN`.
+                // `#1148`: `0 * Inf` dilution generates `-qNaN`.
                 T::from_f64(MESA_X86_RUNTIME_NAN)
             } else {
                 next
@@ -367,7 +367,7 @@ impl SedCube {
             &self.meta_grid,
         )?;
         // Hardware x86-64 SSE2 `minsd`/`maxsd` semantics (`linear_interp.o:0x3ec`,
-        // `DECISIONS #108`): `max(0.0, min(1.0, t))` evaluates `NaN -> 1.0`.
+        // `#1148`): `max(0.0, min(1.0, t))` evaluates `NaN -> 1.0`.
         let tx = mesa_max(0.0, mesa_min(1.0, tx_raw));
         let ty = mesa_max(0.0, mesa_min(1.0, ty_raw));
         let tz = mesa_max(0.0, mesa_min(1.0, tz_raw));
@@ -390,7 +390,7 @@ impl SedCube {
         let scale = (r / d) * (r / d);
         let mut interp = vec![0.0_f64; nlam];
         for lam in 0..nlam {
-            // `linear_interp.o:0x4c9` (`DECISIONS #108`): `max(TINY, corner)`
+            // `linear_interp.o:0x4c9` (`#1148`): `max(TINY, corner)`
             // returns `TINY` (`1e-10`) on `NaN` corners.
             let corners = rows.map(|row| mesa_max(TINY, row[lam]));
             let mut val = trilinear_cell_blend(corners, tx, ty, tz, TINY);
@@ -524,7 +524,7 @@ impl SedCube {
 fn hermite_fd_slope(fm: f64, fp: f64, span: f64) -> f64 {
     let slope = (fp - fm) / span;
     if !fm.is_nan() && !fp.is_nan() && slope.is_nan() {
-        // `DECISIONS #108`: degenerate `0.0 / 0.0` yields x86 SSE2 `-qNaN`.
+        // `#1148`: degenerate `0.0 / 0.0` yields x86 SSE2 `-qNaN`.
         MESA_X86_RUNTIME_NAN
     } else {
         slope
@@ -535,7 +535,7 @@ fn hermite_fd_slope(fm: f64, fp: f64, span: f64) -> f64 {
 fn mul_nan_x86<T: RealScalar>(lhs: T, rhs: f64) -> T {
     let prod = lhs * T::from_f64(rhs);
     if !lhs.val().is_nan() && !rhs.is_nan() && prod.val().is_nan() {
-        // `DECISIONS #108`: `0.0 * +-Inf` yields x86 SSE2 `-qNaN`.
+        // `#1148`: `0.0 * +-Inf` yields x86 SSE2 `-qNaN`.
         T::from_f64(MESA_X86_RUNTIME_NAN)
     } else {
         prod
@@ -576,7 +576,7 @@ fn trilinear_cell_blend(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if `f_values.len() != nx * ny *
-/// nz` or any axis is empty (`DECISIONS #43`, `#1288`).
+/// nz` or any axis is empty (`#169`, `#1288`).
 pub fn hermite_tensor_interp3d(
     x_val: f64,
     y_val: f64,
@@ -659,7 +659,7 @@ pub fn hermite_tensor_interp3d(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if `f_values.len() != nx * ny *
-/// nz` or any axis has fewer than 2 points (`DECISIONS #43`, `#1288`).
+/// nz` or any axis has fewer than 2 points (`#169`, `#1288`).
 pub fn trilinear_interp(
     x_val: f64,
     y_val: f64,

@@ -40,13 +40,13 @@ fn cleaned_flux_at<T: RealScalar>(
 }
 
 /// Evaluates `-2.5 * log10(x)` matching gfortran's `mulsd [2.5]; xorpd [signbit]`
-/// (`colors/private/bolometric.o:0x16d,0x175`, `DECISIONS #108`), preventing
+/// (`colors/private/bolometric.o:0x16d,0x175`, `#1148`), preventing
 /// LLVM `-O3` from folding `-(2.5 * y)` into `(-2.5) * y` and dropping the
 /// quiet-`NaN` sign flip.
 #[inline]
 pub(crate) fn mesa_neg_2p5_log10<T: RealScalar>(x: T) -> T {
     if x.val().is_nan() {
-        // `bolometric.o:0x16d,0x175` (`DECISIONS #108`): gfortran emits
+        // `bolometric.o:0x16d,0x175` (`#1148`): gfortran emits
         // `mulsd [2.5]; xorpd [signbit]`, whereas LLVM `-O3` folds
         // `-(2.5 * log10(x))` into `(-2.5) * log10(x)` (and eliminates any
         // `-(2.5 * ...)` vs `^ signbit` branch on the same expression).
@@ -137,7 +137,7 @@ pub fn calculate_bolometric_phot<T: RealScalar>(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if array lengths are mismatched
-/// or shorter than `2` (`DECISIONS #43`, `#1288`).
+/// or shorter than `2` (`#169`, `#1288`).
 pub fn calculate_synthetic_flux<T: RealScalar>(
     wavelengths: &[f64],
     convolved_flux: &[T],
@@ -180,7 +180,7 @@ pub fn calculate_synthetic_flux<T: RealScalar>(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if input slices differ in length
-/// or have fewer than 2 points (`DECISIONS #43`, `#1288`).
+/// or have fewer than 2 points (`#169`, `#1288`).
 /// Shared helper evaluating uncleaned convolution and synthetic magnitude
 /// (`synthetic.f90:66, 108-120`).
 fn synthetic_mag_from_convolved<T: RealScalar>(
@@ -209,7 +209,7 @@ fn synthetic_mag_from_convolved<T: RealScalar>(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if slices differ in length or
-/// have fewer than 2 points (`DECISIONS #43`, `#1288`).
+/// have fewer than 2 points (`#169`, `#1288`).
 pub fn calculate_synthetic<T: RealScalar>(
     wavelengths: &[f64],
     fluxes: &[T],
@@ -247,7 +247,7 @@ pub fn calculate_synthetic<T: RealScalar>(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] on mismatched or short input
-/// slices (`DECISIONS #43`, `#1288`), or [`ColorsError::SyntheticCsvIo`]
+/// slices (`#169`, `#1288`), or [`ColorsError::SyntheticCsvIo`]
 /// (carrying `fallback_mag = f64::MAX`) if CSV creation/writing fails.
 pub fn calculate_synthetic_with_csv(
     wavelengths: &[f64],
@@ -317,7 +317,7 @@ pub fn calculate_synthetic_with_csv(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if filter interpolation or
-/// quadrature inputs have invalid lengths (`DECISIONS #43`, `#1288`).
+/// quadrature inputs have invalid lengths (`#169`, `#1288`).
 pub fn compute_vega_zero_point(
     vega_wave: &[f64],
     vega_flux: &[f64],
@@ -340,7 +340,7 @@ pub fn compute_vega_zero_point(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if `filt_wave` and `filt_trans`
-/// have invalid lengths (`DECISIONS #43`, `#1288`).
+/// have invalid lengths (`#169`, `#1288`).
 pub fn compute_ab_zero_point(
     filt_wave: &[f64],
     filt_trans: &[f64],
@@ -375,7 +375,7 @@ pub fn compute_ab_zero_point(
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if `filt_wave` and `filt_trans`
-/// have invalid lengths (`DECISIONS #43`, `#1288`).
+/// have invalid lengths (`#169`, `#1288`).
 pub fn compute_st_zero_point(
     filt_wave: &[f64],
     filt_trans: &[f64],

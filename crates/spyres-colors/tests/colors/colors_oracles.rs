@@ -246,17 +246,17 @@ fn parse_hex_u64(raw: &str) -> u64 {
         .unwrap_or_else(|e| panic!("invalid hex {raw:?}: {e}"))
 }
 
+struct ScratchDir(PathBuf);
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn test_colors_oracles_324_exact_bit_parity() {
     let mut table = OracleTable::load();
     assert_eq!(table.rows.len(), 324, "expected 324 oracle rows");
-
-    struct ScratchDir(PathBuf);
-    impl Drop for ScratchDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     let oracles_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/fortran_mesa/colors_oracles");

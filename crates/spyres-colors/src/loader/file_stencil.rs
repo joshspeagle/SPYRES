@@ -398,7 +398,7 @@ impl SedFileGrid {
 ///
 /// # Errors
 /// Returns [`ColorsError::InvalidArrayLength`] if the lookup arrays differ in
-/// length or contain fewer than 4 points (`DECISIONS #43`, `#1288`).
+/// length or contain fewer than 4 points (`#169`, `#1288`).
 pub fn get_closest_stellar_models(
     teff: f64,
     log_g: f64,
