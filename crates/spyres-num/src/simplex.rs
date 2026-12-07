@@ -499,3 +499,40 @@ where
         num_shrinks,
     })
 }
+
+/// `get_seed` (`num/private/mod_random.f90:27-98`): a seed from the current
+/// time. `values` is the `date_and_time` array of upstream (year, month,
+/// day, UTC offset in minutes, hour, minute, second, millisecond), which
+/// the caller supplies because the result depends on the clock.
+#[must_use]
+pub fn get_seed(values: &[i32; 8]) -> i32 {
+    let mut temp = 0.0_f64;
+    temp += f64::from(values[1] - 1) / 11.0;
+    temp += f64::from(values[2] - 1) / 30.0;
+    temp += f64::from(values[4]) / 23.0;
+    temp += f64::from(values[5]) / 59.0;
+    temp += f64::from(values[6]) / 59.0;
+    temp += f64::from(values[7]) / 999.0;
+    temp /= 6.0;
+    while temp <= 0.0 {
+        temp += 1.0;
+    }
+    while 1.0 < temp {
+        temp -= 1.0;
+    }
+    // int(real(huge(1), 8) * temp): truncation toward zero
+    let mut seed = (f64::from(i32::MAX) * temp) as i32;
+    if seed == 0 {
+        seed = 1;
+    }
+    if seed == i32::MAX {
+        seed -= 1;
+    }
+    seed
+}
+
+/// `get_seed_for_random` (`num/public/num_lib.f90:498-503`).
+#[must_use]
+pub fn get_seed_for_random(values: &[i32; 8]) -> i32 {
+    get_seed(values)
+}

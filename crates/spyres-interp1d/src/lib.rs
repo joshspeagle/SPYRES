@@ -28,6 +28,7 @@
 )]
 
 pub mod eval;
+pub mod exact;
 pub mod mp;
 pub mod pm;
 pub mod remesh;

@@ -546,6 +546,143 @@ pub fn libm_hypot(x: f64, y: f64) -> f64 {
     }
 }
 
+/// Compute $\sin(x)$ as the MESA `26.4.1` reference build's glibc 2.39 `sin`
+/// does (`glibc::sin`) in `NumericsMode::Strict`, for the upstream call sites
+/// that bypass `math_lib` into Fortran's `sin` intrinsic (`#1301`). Removed in
+/// `v0.2.0`, when the libm pin is lifted.
+#[must_use]
+#[inline]
+pub fn libm_sin(x: f64) -> f64 {
+    if is_strict() {
+        glibc::sin(x)
+    } else {
+        fast_ops::sin(x)
+    }
+}
+
+/// Compute $\cos(x)$ as the reference build's glibc 2.39 `cos` does
+/// (`glibc::cos`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_cos(x: f64) -> f64 {
+    if is_strict() {
+        glibc::cos(x)
+    } else {
+        fast_ops::cos(x)
+    }
+}
+
+/// Compute $\tan(x)$ as the reference build's glibc 2.39 `tan` does
+/// (`glibc::tan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_tan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::tan(x)
+    } else {
+        fast_ops::tan(x)
+    }
+}
+
+/// Compute $\arctan(x)$ as the reference build's glibc 2.39 `atan` does
+/// (`glibc::atan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan(x)
+    } else {
+        fast_ops::atan(x)
+    }
+}
+
+/// Compute $\operatorname{atan2}(y, x)$ as the reference build's glibc 2.39
+/// `atan2` does (`glibc::atan2`) in `NumericsMode::Strict` (`#1301`; see
+/// [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan2(y: f64, x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan2(y, x)
+    } else {
+        fast_ops::atan2(y, x)
+    }
+}
+
+/// Compute `sincos(x)`, the pair $(\sin x, \cos x)$, as the reference build's
+/// glibc 2.39 `sincos` does (`glibc::sincos`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). `sincos` is its own routine: its `do_sin` and
+/// `do_cos` are inlined, so its results are not always those of `sin` and
+/// `cos`.
+#[must_use]
+#[inline]
+pub fn libm_sincos(x: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::sincos(x)
+    } else {
+        fast_ops::sin_cos(x)
+    }
+}
+
+/// Compute $\ln(1 + x)$ as the reference build's glibc 2.39 `log1p` does
+/// (`glibc::log1p`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_log1p(x: f64) -> f64 {
+    if is_strict() {
+        glibc::log1p(x)
+    } else {
+        fast_ops::ln_1p(x)
+    }
+}
+
+/// Compute the complex logarithm `clog(re + i im)` as the reference build's
+/// glibc 2.39 `clog` does (`glibc::clog`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). Returns `(real, imaginary)`.
+#[must_use]
+#[inline]
+pub fn libm_clog(re: f64, im: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::clog(re, im)
+    } else {
+        (
+            fast_ops::ln(fast_ops::hypot(re, im)),
+            fast_ops::atan2(im, re),
+        )
+    }
+}
+
+/// Compute the complex exponential `cexp(re + i im)` as the reference build's
+/// glibc 2.39 `cexp` does (`glibc::cexp`) in `NumericsMode::Strict`
+/// (`#1301`; see [`libm_sin`]). Returns `(real, imaginary)`.
+#[must_use]
+#[inline]
+pub fn libm_cexp(re: f64, im: f64) -> (f64, f64) {
+    if is_strict() {
+        glibc::cexp(re, im)
+    } else {
+        let e = fast_ops::exp(re);
+        let (s, c) = fast_ops::sin_cos(im);
+        (e * c, e * s)
+    }
+}
+
+/// Compute the complex power `cpow(x, c)` as the reference build's glibc 2.39
+/// `cpow` does (`glibc::cpow`, `cexp (c * clog (x))`) in
+/// `NumericsMode::Strict` (`#1301`; see [`libm_sin`]), for the Fortran
+/// `complex ** complex` upstream compiles to a `cpow` call (GYRE `wave_m`).
+/// `x` and `c` are `(real, imaginary)` pairs, and so is the result.
+#[must_use]
+#[inline]
+pub fn libm_cpow(x: (f64, f64), c: (f64, f64)) -> (f64, f64) {
+    if is_strict() {
+        glibc::cpow(x, c)
+    } else {
+        let (lr, li) = libm_clog(x.0, x.1);
+        libm_cexp(c.0 * lr - c.1 * li, c.0 * li + c.1 * lr)
+    }
+}
+
 /// Compute $\exp(x)$ via `crlibm::exp_rn` (round-to-nearest) in
 /// `NumericsMode::Strict` for upstream MESA `26.4.1` call sites that bypass
 /// `math_lib` into Fortran's `exp` intrinsic (`#198`; `100.00%` bit match on
