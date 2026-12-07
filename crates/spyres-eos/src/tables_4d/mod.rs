@@ -18,17 +18,19 @@ pub use blend_alfa::{
     OpalScvhConfig,
 };
 pub use spline::{
-    do_eos_interpolations, eval_xtable, eval_xtable_16, locate_log_q,
-    locate_log_t, EosDtTableKind, EosDtVertex, EosDtXzTable,
-    NUM_EOS_TABLE_VALS,
+    check_xeos_interpolation_data, do_eos_interpolations, eval_xtable,
+    eval_xtable_16, locate_log_q, locate_log_t, make_xeos_interpolation_data,
+    EosDtTableKind, EosDtVertex, EosDtXzTable, NUM_EOS_TABLE_VALS,
 };
 pub use table_set::{
-    eosdt_relative_data_path, format_xz_str, DtXzInfo, EosDtTableSet,
+    eosdt_relative_data_path, eosdt_table_stem, eosdt_table_stem_with_controls,
+    format_xz_str, get_eosdt_table_filenames, DtXzInfo, EosDtTableSet,
 };
 
 use crate::types::{
-    EosError, EosEvalOutput, I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH, I_LN_E,
-    I_LN_PGAS, I_LN_S, NUM_EOS_BASIC_RESULTS,
+    EosError, EosEvalOutput, I_FRAC_FREE_EOS, I_FRAC_HELM, I_FRAC_OPAL_SCVH,
+    I_LATENT_DDLNRHO, I_LN_E, I_LN_PGAS, I_LN_S, I_PHASE,
+    NUM_EOS_BASIC_RESULTS, NUM_EOS_FRAC_RESULTS,
 };
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_utils::is_bad;
@@ -453,6 +455,23 @@ pub fn get1_eosdt_results(
     ))
 }
 
+fn map_xz_dxa<const D: usize>(
+    z_int: &[usize],
+    d_dx: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dz: &[f64; NUM_EOS_BASIC_RESULTS],
+    row_of: impl Fn(&[f64; NUM_EOS_BASIC_RESULTS]) -> [f64; D],
+) -> Vec<[f64; D]> {
+    let mut d_dxa = Vec::with_capacity(z_int.len());
+    for &zi in z_int {
+        match zi {
+            1 => d_dxa.push(row_of(d_dx)),
+            2 => d_dxa.push([0.0; D]),
+            _ => d_dxa.push(row_of(d_dz)),
+        }
+    }
+    d_dxa
+}
+
 /// Evaluates `get_opal_scvh_for_eosdt` or `get_FreeEOS_for_eosdt` from precomputed nuclear charges `z_int`.
 ///
 /// Mirrors `get1_for_eosdt` in `eos/private/eosdt_eval.f90` (lines 1584..1629).
@@ -479,21 +498,66 @@ pub fn eval_eosdt_table_from_weights(
         tiny,
     )?;
 
-    let mut d_dxa = Vec::with_capacity(z_int.len());
-    for &zi in z_int {
-        match zi {
-            1 => d_dxa.push([d_dx[I_LN_PGAS], d_dx[I_LN_E]]),
-            2 => d_dxa.push([0.0, 0.0]),
-            _ => d_dxa.push([d_dz[I_LN_PGAS], d_dz[I_LN_E]]),
-        }
-    }
-    out.d_dxa = d_dxa;
+    out.d_dxa =
+        map_xz_dxa(z_int, &d_dx, &d_dz, |arr| [arr[I_LN_PGAS], arr[I_LN_E]]);
     let frac_idx = match kind {
         EosDtTableKind::OpalScvh => I_FRAC_OPAL_SCVH,
         EosDtTableKind::FreeEos => I_FRAC_FREE_EOS,
     };
     out.set_single_component_fraction(frac_idx);
     Ok(out)
+}
+
+/// Verbatim full-26-channel variant of `get1_for_eosdt` / `get_opal_scvh_for_eosdt`
+/// / `get_FreeEOS_for_eosdt` (`eos/private/eosdt_eval.f90:976-1058, 1584-1629`),
+/// assigning all 26 channels into `d_dxa` (`Vec<[f64; NUM_EOS_BASIC_RESULTS]>`),
+/// zeroing `i_phase..=i_latent_ddlnRho` and `i_frac..`, and setting the active
+/// `i_frac_*` marker to `1.0`.
+#[allow(clippy::too_many_arguments)]
+pub fn eval_eosdt_table_from_weights_full_dxa(
+    tables: &EosDtTableSet,
+    kind: EosDtTableKind,
+    z: f64,
+    x: f64,
+    log_rho: f64,
+    log_t: f64,
+    z_int: &[usize],
+    use_linear_interp_for_x: bool,
+    tiny: f64,
+) -> Result<
+    (
+        [f64; NUM_EOS_BASIC_RESULTS],
+        [f64; NUM_EOS_BASIC_RESULTS],
+        [f64; NUM_EOS_BASIC_RESULTS],
+        Vec<[f64; NUM_EOS_BASIC_RESULTS]>,
+    ),
+    EosError,
+> {
+    let (mut out, d_dx, d_dz) = get1_eosdt_results(
+        tables,
+        kind,
+        z,
+        x,
+        log_rho,
+        log_t,
+        use_linear_interp_for_x,
+        tiny,
+    )?;
+    let d_dxa = map_xz_dxa(z_int, &d_dx, &d_dz, |arr| *arr);
+    let phase_end = I_LATENT_DDLNRHO + 1;
+    out.res[I_PHASE..phase_end].fill(0.0);
+    out.d_dln_t[I_PHASE..phase_end].fill(0.0);
+    out.d_dlnd[I_PHASE..phase_end].fill(0.0);
+    let frac_end = I_FRAC_HELM + NUM_EOS_FRAC_RESULTS;
+    out.res[I_FRAC_HELM..frac_end].fill(0.0);
+    out.d_dlnd[I_FRAC_HELM..frac_end].fill(0.0);
+    out.d_dln_t[I_FRAC_HELM..frac_end].fill(0.0);
+    let frac_idx = match kind {
+        EosDtTableKind::OpalScvh => I_FRAC_OPAL_SCVH,
+        EosDtTableKind::FreeEos => I_FRAC_FREE_EOS,
+    };
+    out.res[frac_idx] = 1.0;
+    Ok((out.res, out.d_dlnd, out.d_dln_t, d_dxa))
 }
 
 fn comp_and_z_int(

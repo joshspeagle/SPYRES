@@ -230,6 +230,10 @@ fn do_safe_get_pgas_t(
     other_value: f64,
     doing_get_t: bool,
     initial_guess: f64,
+    xbnd1: Option<f64>,
+    xbnd2: Option<f64>,
+    other_at_bnd1: Option<f64>,
+    other_at_bnd2: Option<f64>,
     xacc: f64,
     yacc: f64,
     ntry: usize,
@@ -266,8 +270,20 @@ fn do_safe_get_pgas_t(
         Ok((f, dfdx))
     };
 
-    let (xb1, xb3, y1, y3) =
-        look_for_brackets(initial_guess, 0.1, ntry, &mut get_f_df)?;
+    let (xb1, xb3, y1, y3) = match (xbnd1, xbnd2) {
+        (Some(b1), Some(b3)) if b1 != b3 => {
+            let y1 = match other_at_bnd1 {
+                Some(v) => v - other_value,
+                None => get_f_df(b1)?.0,
+            };
+            let y3 = match other_at_bnd2 {
+                Some(v) => v - other_value,
+                None => get_f_df(b3)?.0,
+            };
+            (b1, b3, y1, y3)
+        }
+        _ => look_for_brackets(initial_guess, 0.1, ntry, &mut get_f_df)?,
+    };
     let root = brent_safe_zero(
         xb1,
         xb3,
@@ -287,6 +303,47 @@ fn do_safe_get_pgas_t(
     })
 }
 
+/// Solves for $\log_{10} T$ at fixed $\log_{10} P_{\mathrm{gas}}$ and target
+/// `other_value` with explicit bracket bounds and endpoint values
+/// (`eosPT_get_T` in `eos/public/eos_lib.f90:783-869`).
+#[allow(clippy::too_many_arguments)]
+pub fn eos_pt_get_t_with_bounds(
+    ht: &HelmTable,
+    chem_id: &[usize],
+    xa: &[f64],
+    log_pgas: f64,
+    which_other: usize,
+    other_value: f64,
+    log_t_guess: f64,
+    log_t_bnd1: Option<f64>,
+    log_t_bnd2: Option<f64>,
+    other_at_bnd1: Option<f64>,
+    other_at_bnd2: Option<f64>,
+    log_t_tol: f64,
+    other_tol: f64,
+    max_iter: usize,
+    cfg: &EosConfig,
+) -> Result<EosPtInverseOutput, EosError> {
+    do_safe_get_pgas_t(
+        ht,
+        chem_id,
+        xa,
+        log_pgas,
+        which_other,
+        other_value,
+        true,
+        log_t_guess,
+        log_t_bnd1,
+        log_t_bnd2,
+        other_at_bnd1,
+        other_at_bnd2,
+        log_t_tol,
+        other_tol,
+        max_iter,
+        cfg,
+    )
+}
+
 /// Solves for $\log_{10} T$ at fixed $\log_{10} P_{\mathrm{gas}}$ and target `other_value` (`eosPT_get_T`).
 #[allow(clippy::too_many_arguments)]
 pub fn eos_pt_get_t(
@@ -302,16 +359,60 @@ pub fn eos_pt_get_t(
     max_iter: usize,
     cfg: &EosConfig,
 ) -> Result<EosPtInverseOutput, EosError> {
-    do_safe_get_pgas_t(
+    eos_pt_get_t_with_bounds(
         ht,
         chem_id,
         xa,
         log_pgas,
         which_other,
         other_value,
-        true,
         log_t_guess,
+        None,
+        None,
+        None,
+        None,
         log_t_tol,
+        other_tol,
+        max_iter,
+        cfg,
+    )
+}
+
+/// Solves for $\log_{10} P_{\mathrm{gas}}$ at fixed $\log_{10} T$ and target
+/// `other_value` with explicit bracket bounds and endpoint values
+/// (`eosPT_get_Pgas` in `eos/private/eospt_eval.f90:327-390`).
+#[allow(clippy::too_many_arguments)]
+pub fn eos_pt_get_pgas_with_bounds(
+    ht: &HelmTable,
+    chem_id: &[usize],
+    xa: &[f64],
+    log_t: f64,
+    which_other: usize,
+    other_value: f64,
+    log_pgas_guess: f64,
+    log_pgas_bnd1: Option<f64>,
+    log_pgas_bnd2: Option<f64>,
+    other_at_bnd1: Option<f64>,
+    other_at_bnd2: Option<f64>,
+    log_pgas_tol: f64,
+    other_tol: f64,
+    max_iter: usize,
+    cfg: &EosConfig,
+) -> Result<EosPtInverseOutput, EosError> {
+    do_safe_get_pgas_t(
+        ht,
+        chem_id,
+        xa,
+        log_t,
+        which_other,
+        other_value,
+        false,
+        log_pgas_guess,
+        log_pgas_bnd1,
+        log_pgas_bnd2,
+        other_at_bnd1,
+        other_at_bnd2,
+        log_pgas_tol,
         other_tol,
         max_iter,
         cfg,
@@ -333,15 +434,18 @@ pub fn eos_pt_get_pgas(
     max_iter: usize,
     cfg: &EosConfig,
 ) -> Result<EosPtInverseOutput, EosError> {
-    do_safe_get_pgas_t(
+    eos_pt_get_pgas_with_bounds(
         ht,
         chem_id,
         xa,
         log_t,
         which_other,
         other_value,
-        false,
         log_pgas_guess,
+        None,
+        None,
+        None,
+        None,
         log_pgas_tol,
         other_tol,
         max_iter,

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired verbatim ports of the remaining `eos/private/eos_ctrls_io.f90`
-//! routines (`read_namelist`, `read_controls_file`, `write_namelist`,
-//! `set_controls_for_writing`, `get_eos_controls`, `set_eos_controls`).
+//! Verbatim ports of the `eos/private/eos_ctrls_io.f90` control routines
+//! (`set_default_controls`, `store_controls`, `read_namelist`,
+//! `read_controls_file`, `write_namelist`, `set_controls_for_writing`,
+//! `get_eos_controls`, `set_eos_controls`).
 
 use std::fmt::Write as _;
 use std::fs;
@@ -118,6 +119,177 @@ impl Default for EosNamelistBuffer {
             }),
         }
     }
+}
+
+/// Resets namelist buffer `buf` to upstream `eos.defaults` values
+/// (`eos/private/eos_ctrls_io.f90:360-362`).
+pub fn set_default_controls(buf: &mut EosNamelistBuffer) {
+    *buf = EosNamelistBuffer::default();
+}
+
+/// Copies all `&eos` namelist module controls from `buf` into `rq`
+/// (`eos/private/eos_ctrls_io.f90:365-482`).
+pub fn store_controls(rq: &mut EosControlsState, buf: &EosNamelistBuffer) {
+    let src = &buf.state;
+
+    // controls for HELM (`eos_ctrls_io.f90:367-372`)
+    rq.config.opal_scvh.z_all_helm = src.config.opal_scvh.z_all_helm;
+    rq.config.opal_scvh.log_t_all_helm = src.config.opal_scvh.log_t_all_helm;
+    rq.config.opal_scvh.log_t_low_all_helm =
+        src.config.opal_scvh.log_t_low_all_helm;
+    rq.config.helm.coulomb_temp_cut = src.config.helm.coulomb_temp_cut;
+    rq.config.helm.coulomb_den_cut = src.config.helm.coulomb_den_cut;
+
+    // controls for OPAL_SCVH (`eos_ctrls_io.f90:373-382`)
+    rq.config.use_opal_scvh = src.config.use_opal_scvh;
+    rq.config.opal_scvh.log_t_low_all_scvh =
+        src.config.opal_scvh.log_t_low_all_scvh;
+    rq.config.opal_scvh.log_t_all_opal = src.config.opal_scvh.log_t_all_opal;
+    rq.config.opal_scvh.log_rho1_opal_scvh_limit =
+        src.config.opal_scvh.log_rho1_opal_scvh_limit;
+    rq.config.opal_scvh.log_rho2_opal_scvh_limit =
+        src.config.opal_scvh.log_rho2_opal_scvh_limit;
+    rq.config.opal_scvh.log_rho_min_opal_scvh_limit =
+        src.config.opal_scvh.log_rho_min_opal_scvh_limit;
+    rq.config.opal_scvh.log_q_max_opal_scvh =
+        src.config.opal_scvh.log_q_max_opal_scvh;
+    rq.config.opal_scvh.log_q_min_opal_scvh =
+        src.config.opal_scvh.log_q_min_opal_scvh;
+    rq.config.opal_scvh.z_all_opal = src.config.opal_scvh.z_all_opal;
+
+    // controls for FreeEOS (`eos_ctrls_io.f90:383-407`)
+    rq.config.use_free_eos = src.config.use_free_eos;
+    rq.config.free_eos.log_q_max_hi = src.config.free_eos.log_q_max_hi;
+    rq.config.free_eos.log_q_max_lo = src.config.free_eos.log_q_max_lo;
+    rq.config.free_eos.log_q_min_hi = src.config.free_eos.log_q_min_hi;
+    rq.config.free_eos.log_q_min_lo = src.config.free_eos.log_q_min_lo;
+    rq.config.free_eos.log_rho_min_hi = src.config.free_eos.log_rho_min_hi;
+    rq.config.free_eos.log_rho_min_lo = src.config.free_eos.log_rho_min_lo;
+    rq.config.free_eos.log_rho_max_hi = src.config.free_eos.log_rho_max_hi;
+    rq.config.free_eos.log_rho_max_lo = src.config.free_eos.log_rho_max_lo;
+    rq.config.free_eos.log_t_min_hi = src.config.free_eos.log_t_min_hi;
+    rq.config.free_eos.log_t_min_lo = src.config.free_eos.log_t_min_lo;
+    rq.config.free_eos.log_t_max_hi = src.config.free_eos.log_t_max_hi;
+    rq.config.free_eos.log_t_max_lo = src.config.free_eos.log_t_max_lo;
+    rq.config.free_eos.log_q_cut_lo_z_max =
+        src.config.free_eos.log_q_cut_lo_z_max;
+    rq.config.free_eos.log_q_cut_lo_z_hi =
+        src.config.free_eos.log_q_cut_lo_z_hi;
+    rq.config.free_eos.log_q_cut_lo_z_lo =
+        src.config.free_eos.log_q_cut_lo_z_lo;
+    rq.config.free_eos.log_q_cut_hi_z_hi =
+        src.config.free_eos.log_q_cut_hi_z_hi;
+    rq.config.free_eos.log_q_cut_hi_z_lo =
+        src.config.free_eos.log_q_cut_hi_z_lo;
+    rq.config.free_eos.log_rho_cut_hi = src.config.free_eos.log_rho_cut_hi;
+    rq.config.free_eos.log_rho_cut_lo = src.config.free_eos.log_rho_cut_lo;
+    rq.config.free_eos.log_t_cut_hi = src.config.free_eos.log_t_cut_hi;
+    rq.config.free_eos.log_t_cut_lo = src.config.free_eos.log_t_cut_lo;
+    rq.suffix_for_free_eos_z
+        .clone_from(&src.suffix_for_free_eos_z);
+
+    // controls for CMS (`eos_ctrls_io.f90:408-427`)
+    rq.config.use_cms = src.config.use_cms;
+    rq.config.cms.use_fixed_composition = src.config.cms.use_fixed_composition;
+    rq.config.cms.fixed_composition_index =
+        src.config.cms.fixed_composition_index;
+    rq.config.cms.max_z_for_any_cms = src.config.cms.max_z_for_any_cms;
+    rq.config.cms.max_z_for_all_cms = src.config.cms.max_z_for_all_cms;
+    rq.config.cms.logq_max_for_any_cms = src.config.cms.logq_max_for_any_cms;
+    rq.config.cms.logq_max_for_all_cms = src.config.cms.logq_max_for_all_cms;
+    rq.config.cms.logq_min_for_any_cms = src.config.cms.logq_min_for_any_cms;
+    rq.config.cms.logq_min_for_all_cms = src.config.cms.logq_min_for_all_cms;
+    rq.config.cms.logrho_max_for_all_cms =
+        src.config.cms.logrho_max_for_all_cms;
+    rq.config.cms.logrho_max_for_any_cms =
+        src.config.cms.logrho_max_for_any_cms;
+    rq.config.cms.logrho_min_for_all_cms =
+        src.config.cms.logrho_min_for_all_cms;
+    rq.config.cms.logrho_min_for_any_cms =
+        src.config.cms.logrho_min_for_any_cms;
+    rq.config.cms.logt_max_for_all_cms = src.config.cms.logt_max_for_all_cms;
+    rq.config.cms.logt_max_for_any_cms = src.config.cms.logt_max_for_any_cms;
+    rq.config.cms.logt_min_for_all_cms = src.config.cms.logt_min_for_all_cms;
+    rq.config.cms.logt_min_for_any_cms = src.config.cms.logt_min_for_any_cms;
+    rq.config.cms.logt_max_for_all_cms_pure_he =
+        src.config.cms.logt_max_for_all_cms_pure_he;
+    rq.config.cms.logt_max_for_any_cms_pure_he =
+        src.config.cms.logt_max_for_any_cms_pure_he;
+
+    // controls for PC (`eos_ctrls_io.f90:428-439`)
+    rq.config.use_pc = src.config.use_pc;
+    rq.config.pc.mass_fraction_limit_for_pc =
+        src.config.pc.mass_fraction_limit_for_pc;
+    rq.config.pc.log_rho1_pc_limit = src.config.pc.log_rho1_pc_limit;
+    rq.config.pc.log_rho2_pc_limit = src.config.pc.log_rho2_pc_limit;
+    rq.config.pc.pc_use_gamma_limit_instead_of_t =
+        src.config.pc.pc_use_gamma_limit_instead_of_t;
+    rq.config.pc.log_t1_pc_limit = src.config.pc.log_t1_pc_limit;
+    rq.config.pc.log_t2_pc_limit = src.config.pc.log_t2_pc_limit;
+    rq.config.pc.log_gamma_e_all_helm = src.config.pc.log_gamma_e_all_helm;
+    rq.config.pc.log_gamma_e_all_pc = src.config.pc.log_gamma_e_all_pc;
+    rq.config.pc.pc_gamma_start_crystal = src.config.pc.pc_gamma_start_crystal;
+    rq.config.pc.pc_gamma_full_crystal = src.config.pc.pc_gamma_full_crystal;
+
+    // controls for Skye (`eos_ctrls_io.f90:440-451`)
+    rq.config.use_skye = src.config.use_skye;
+    rq.config.skye.skye_use_ion_offsets = src.config.skye.skye_use_ion_offsets;
+    rq.config.skye.mass_fraction_limit_for_skye =
+        src.config.skye.mass_fraction_limit_for_skye;
+    rq.config.skye.skye_min_gamma_for_solid =
+        src.config.skye.skye_min_gamma_for_solid;
+    rq.config.skye.skye_max_gamma_for_liquid =
+        src.config.skye.skye_max_gamma_for_liquid;
+    rq.config.skye.skye_solid_mixing_rule =
+        src.config.skye.skye_solid_mixing_rule;
+    rq.config.skye.use_simple_skye_blends =
+        src.config.skye.use_simple_skye_blends;
+    rq.config.skye.log_rho_min_for_any_skye =
+        src.config.skye.log_rho_min_for_any_skye;
+    rq.config.skye.log_rho_min_for_all_skye =
+        src.config.skye.log_rho_min_for_all_skye;
+    rq.config.skye.log_t_min_for_any_skye =
+        src.config.skye.log_t_min_for_any_skye;
+    rq.config.skye.log_t_min_for_all_skye =
+        src.config.skye.log_t_min_for_all_skye;
+
+    // misc (`eos_ctrls_io.f90:453-460`)
+    rq.config.helm.include_radiation = src.config.helm.include_radiation;
+    rq.config.pc.include_radiation = src.config.pc.include_radiation;
+    rq.config.cms.include_radiation = src.config.cms.include_radiation;
+    rq.config.helm.include_elec_pos = src.config.helm.include_elec_pos;
+    rq.config.free_eos.use_linear_interp_for_x =
+        src.config.free_eos.use_linear_interp_for_x;
+    rq.config.opal_scvh.use_linear_interp_for_x =
+        src.config.opal_scvh.use_linear_interp_for_x;
+    rq.config.eosdt_use_linear_interp_to_helm =
+        src.config.eosdt_use_linear_interp_to_helm;
+    rq.eosdt_file_prefix.clone_from(&src.eosdt_file_prefix);
+    rq.config.okay_to_convert_ierr_to_skip =
+        src.config.okay_to_convert_ierr_to_skip;
+    rq.config.free_eos.tiny_fuzz = src.config.free_eos.tiny_fuzz;
+    rq.config.opal_scvh.tiny_fuzz = src.config.opal_scvh.tiny_fuzz;
+
+    // other eos (`eos_ctrls_io.f90:462-464`)
+    rq.use_other_eos_component = src.use_other_eos_component;
+    rq.use_other_eos_results = src.use_other_eos_results;
+
+    // user inputs (`eos_ctrls_io.f90:466-470`)
+    rq.config.eos_ctrl = src.config.eos_ctrl;
+    rq.config.eos_integer_ctrl = src.config.eos_integer_ctrl;
+    rq.config.eos_logical_ctrl = src.config.eos_logical_ctrl;
+    rq.eos_character_ctrl.clone_from(&src.eos_character_ctrl);
+
+    // debugging (`eos_ctrls_io.f90:472-481`)
+    rq.dbg = src.dbg;
+    rq.log_t_lo = src.log_t_lo;
+    rq.log_t_hi = src.log_t_hi;
+    rq.log_rho_lo = src.log_rho_lo;
+    rq.log_rho_hi = src.log_rho_hi;
+    rq.x_lo = src.x_lo;
+    rq.x_hi = src.x_hi;
+    rq.z_lo = src.z_lo;
+    rq.z_hi = src.z_hi;
 }
 
 /// Populates namelist module buffer `buf` from `rq`
@@ -1069,7 +1241,7 @@ pub fn set_eos_controls(
     set_controls_for_writing(rq, &mut buf);
     let tmp = format!("&eos {}={} /", name.trim(), val.trim());
     let _ = parse_eos_namelist_text(&tmp, &mut buf)?;
-    *rq = buf.state;
+    store_controls(rq, &buf);
     Ok(())
 }
 
@@ -1089,7 +1261,7 @@ pub fn read_controls_file(
     let mut buf = EosNamelistBuffer::default();
     set_controls_for_writing(rq, &mut buf);
     read_controls_file_with_buf(&mut buf, filename, level)?;
-    *rq = buf.state;
+    store_controls(rq, &buf);
     Ok(())
 }
 
@@ -1174,8 +1346,9 @@ pub fn read_namelist(
 #[cfg(test)]
 mod tests {
     use super::{
-        get_eos_controls, read_controls_file, read_namelist, set_eos_controls,
-        write_namelist, EosControlsState,
+        get_eos_controls, read_controls_file, read_namelist,
+        set_default_controls, set_eos_controls, store_controls, write_namelist,
+        EosControlsState, EosNamelistBuffer,
     };
     use crate::eos_def_init::eos_def_init;
     use std::path::Path;
@@ -1185,6 +1358,29 @@ mod tests {
         let def = eos_def_init();
         let mut rq = read_namelist(&def, Path::new("")).unwrap();
         assert!((rq.gamma_e_all_helm - spyres_math::exp10(-1.8)).abs() < 1e-12);
+
+        let mut buf = EosNamelistBuffer::default();
+        buf.state.config.use_pc = true;
+        buf.state.use_other_eos_component = true;
+        buf.state.eosdt_file_prefix = String::from("custom_eos");
+        buf.state.eos_character_ctrl[2] = String::from("tag");
+        buf.state.dbg = true;
+        buf.state.log_t_lo = 3.5;
+        store_controls(&mut rq, &buf);
+        assert!(rq.config.use_pc);
+        assert!(rq.use_other_eos_component);
+        assert_eq!(rq.eosdt_file_prefix, "custom_eos");
+        assert_eq!(rq.eos_character_ctrl[2], "tag");
+        assert!(rq.dbg);
+        assert_eq!(rq.log_t_lo, 3.5);
+
+        set_default_controls(&mut buf);
+        store_controls(&mut rq, &buf);
+        assert!(!rq.config.use_pc);
+        assert!(!rq.use_other_eos_component);
+        assert_eq!(rq.eosdt_file_prefix, "mesa");
+        assert!(!rq.dbg);
+        assert_eq!(rq.log_t_lo, -1.0e99);
 
         set_eos_controls(&mut rq, "use_PC", ".true.").unwrap();
         assert!(rq.config.use_pc);

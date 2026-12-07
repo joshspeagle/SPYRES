@@ -180,21 +180,24 @@ pub fn quintic_blend(alpha0: f64) -> (f64, f64) {
     }
 }
 
-/// Blends two [`EosEvalOutput`] evaluations (`res_1` with weight $\alpha$ and
-/// `res_2` with weight $\beta = 1 - \alpha$) including the chain-rule terms
-/// from $\partial\alpha/\partial\log_{10}T$ and
-/// $\partial\alpha/\partial\log_{10}\rho$.
-///
-/// Matches `Do_Blend` in `eos/private/eosdt_support.f90`.
-#[must_use]
-pub fn blend_eos_results(
+fn blend_scalars_and_coeffs(
     alpha_in: f64,
     d_alpha_dlog_t_in: f64,
     d_alpha_dlog_rho_in: f64,
     linear_blend: bool,
-    res_1: &EosEvalOutput,
-    res_2: &EosEvalOutput,
-) -> EosEvalOutput {
+    res_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    res_2: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd_2: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t_2: &[f64; NUM_EOS_BASIC_RESULTS],
+) -> (
+    f64,
+    f64,
+    [f64; NUM_EOS_BASIC_RESULTS],
+    [f64; NUM_EOS_BASIC_RESULTS],
+    [f64; NUM_EOS_BASIC_RESULTS],
+) {
     let d_alpha0_dlnt = d_alpha_dlog_t_in / LN10;
     let d_alpha0_dlnd = d_alpha_dlog_rho_in / LN10;
     let (alpha, d_alpha_dlnd, d_alpha_dlnt) = if linear_blend {
@@ -217,39 +220,198 @@ pub fn blend_eos_results(
     let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
 
     for j in 0..NUM_EOS_BASIC_RESULTS {
-        res[j] = alpha * res_1.res[j] + beta * res_2.res[j];
-        d_dlnd[j] = alpha * res_1.d_dlnd[j]
-            + beta * res_2.d_dlnd[j]
-            + d_alpha_dlnd * res_1.res[j]
-            + d_beta_dlnd * res_2.res[j];
-        d_dln_t[j] = alpha * res_1.d_dln_t[j]
-            + beta * res_2.d_dln_t[j]
-            + d_alpha_dlnt * res_1.res[j]
-            + d_beta_dlnt * res_2.res[j];
+        res[j] = alpha * res_1[j] + beta * res_2[j];
+        d_dlnd[j] = alpha * d_dlnd_1[j]
+            + beta * d_dlnd_2[j]
+            + d_alpha_dlnd * res_1[j]
+            + d_beta_dlnd * res_2[j];
+        d_dln_t[j] = alpha * d_dln_t_1[j]
+            + beta * d_dln_t_2[j]
+            + d_alpha_dlnt * res_1[j]
+            + d_beta_dlnt * res_2[j];
     }
 
-    let species = res_1.d_dxa.len().max(res_2.d_dxa.len());
-    let mut d_dxa = vec![[0.0_f64; NUM_EOS_D_DXA_RESULTS]; species];
+    (alpha, beta, res, d_dlnd, d_dln_t)
+}
+
+fn blend_d_dxa_channels<const D: usize>(
+    alpha: f64,
+    beta: f64,
+    d_dxa_1: &[[f64; D]],
+    d_dxa_2: &[[f64; D]],
+    species: usize,
+) -> Vec<[f64; D]> {
+    let mut d_dxa = vec![[0.0_f64; D]; species];
     for (i, row) in d_dxa.iter_mut().enumerate() {
-        let r1 = res_1
-            .d_dxa
-            .get(i)
-            .copied()
-            .unwrap_or([0.0; NUM_EOS_D_DXA_RESULTS]);
-        let r2 = res_2
-            .d_dxa
-            .get(i)
-            .copied()
-            .unwrap_or([0.0; NUM_EOS_D_DXA_RESULTS]);
+        let r1 = d_dxa_1.get(i).copied().unwrap_or([0.0; D]);
+        let r2 = d_dxa_2.get(i).copied().unwrap_or([0.0; D]);
         for (val, (&v1, &v2)) in row.iter_mut().zip(r1.iter().zip(r2.iter())) {
             *val = alpha * v1 + beta * v2;
         }
     }
+    d_dxa
+}
+
+/// Blends two [`EosEvalOutput`] evaluations (`res_1` with weight $\alpha$ and
+/// `res_2` with weight $\beta = 1 - \alpha$) including the chain-rule terms
+/// from $\partial\alpha/\partial\log_{10}T$ and
+/// $\partial\alpha/\partial\log_{10}\rho$.
+///
+/// Matches `Do_Blend` in `eos/private/eosdt_support.f90:175-240` for public
+/// `d_dxa` (`NUM_EOS_D_DXA_RESULTS = 2`) outputs; see [`do_blend_full_dxa`]
+/// for full `NUM_EOS_BASIC_RESULTS = 26` internal `d_dxa` blending.
+#[must_use]
+pub fn blend_eos_results(
+    alpha_in: f64,
+    d_alpha_dlog_t_in: f64,
+    d_alpha_dlog_rho_in: f64,
+    linear_blend: bool,
+    res_1: &EosEvalOutput,
+    res_2: &EosEvalOutput,
+) -> EosEvalOutput {
+    let (alpha, beta, res, d_dlnd, d_dln_t) = blend_scalars_and_coeffs(
+        alpha_in,
+        d_alpha_dlog_t_in,
+        d_alpha_dlog_rho_in,
+        linear_blend,
+        &res_1.res,
+        &res_1.d_dlnd,
+        &res_1.d_dln_t,
+        &res_2.res,
+        &res_2.d_dlnd,
+        &res_2.d_dln_t,
+    );
+    let species = res_1.d_dxa.len().max(res_2.d_dxa.len());
+    let d_dxa = blend_d_dxa_channels::<NUM_EOS_D_DXA_RESULTS>(
+        alpha,
+        beta,
+        &res_1.d_dxa,
+        &res_2.d_dxa,
+        species,
+    );
 
     EosEvalOutput {
         res,
         d_dlnd,
         d_dln_t,
         d_dxa,
+    }
+}
+
+/// Verbatim `Do_Blend` (`eos/private/eosdt_support.f90:175-240`) including
+/// full 26-channel composition derivatives `(NUM_EOS_BASIC_RESULTS, species)`.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn do_blend_full_dxa(
+    alpha_in: f64,
+    d_alpha_dlog_t_in: f64,
+    d_alpha_dlog_rho_in: f64,
+    linear_blend: bool,
+    res_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t_1: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa_1: &[[f64; NUM_EOS_BASIC_RESULTS]],
+    res_2: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd_2: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t_2: &[f64; NUM_EOS_BASIC_RESULTS],
+    d_dxa_2: &[[f64; NUM_EOS_BASIC_RESULTS]],
+) -> (
+    [f64; NUM_EOS_BASIC_RESULTS],
+    [f64; NUM_EOS_BASIC_RESULTS],
+    [f64; NUM_EOS_BASIC_RESULTS],
+    Vec<[f64; NUM_EOS_BASIC_RESULTS]>,
+) {
+    let (alpha, beta, res, d_dlnd, d_dln_t) = blend_scalars_and_coeffs(
+        alpha_in,
+        d_alpha_dlog_t_in,
+        d_alpha_dlog_rho_in,
+        linear_blend,
+        res_1,
+        d_dlnd_1,
+        d_dln_t_1,
+        res_2,
+        d_dlnd_2,
+        d_dln_t_2,
+    );
+    let species = d_dxa_1.len().max(d_dxa_2.len());
+    let d_dxa = blend_d_dxa_channels(alpha, beta, d_dxa_1, d_dxa_2, species);
+    (res, d_dlnd, d_dln_t, d_dxa)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{blend_eos_results, do_blend_full_dxa};
+    use crate::types::{EosEvalOutput, NUM_EOS_BASIC_RESULTS};
+
+    #[test]
+    fn test_do_blend_full_dxa_matches_blend_eos_results_and_all_26_channels() {
+        let mut r1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut d1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut t1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut r2 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut d2 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut t2 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut dxa1_full = vec![[0.0_f64; NUM_EOS_BASIC_RESULTS]; 2];
+        let mut dxa2_full = vec![[0.0_f64; NUM_EOS_BASIC_RESULTS]; 2];
+        for j in 0..NUM_EOS_BASIC_RESULTS {
+            r1[j] = 1.5 + 0.1 * (j as f64);
+            d1[j] = 0.2 + 0.01 * (j as f64);
+            t1[j] = -0.3 + 0.02 * (j as f64);
+            r2[j] = -2.0 + 0.05 * (j as f64);
+            d2[j] = 0.4 - 0.01 * (j as f64);
+            t2[j] = 0.7 + 0.015 * (j as f64);
+            dxa1_full[0][j] = 0.5 + (j as f64);
+            dxa1_full[1][j] = -0.25 + 0.5 * (j as f64);
+            dxa2_full[0][j] = -1.25 + 0.3 * (j as f64);
+            dxa2_full[1][j] = 2.0 - 0.1 * (j as f64);
+        }
+        let out1 = EosEvalOutput {
+            res: r1,
+            d_dlnd: d1,
+            d_dln_t: t1,
+            d_dxa: vec![
+                [dxa1_full[0][0], dxa1_full[0][1]],
+                [dxa1_full[1][0], dxa1_full[1][1]],
+            ],
+        };
+        let out2 = EosEvalOutput {
+            res: r2,
+            d_dlnd: d2,
+            d_dln_t: t2,
+            d_dxa: vec![
+                [dxa2_full[0][0], dxa2_full[0][1]],
+                [dxa2_full[1][0], dxa2_full[1][1]],
+            ],
+        };
+
+        for linear in [false, true] {
+            let alpha_in = 0.35_f64;
+            let s = if linear {
+                alpha_in
+            } else {
+                -alpha_in
+                    * alpha_in
+                    * alpha_in
+                    * (-10.0 + alpha_in * (15.0 - 6.0 * alpha_in))
+            };
+            let beta = 1.0 - s;
+            let pub_blend =
+                blend_eos_results(alpha_in, 0.25, -0.4, linear, &out1, &out2);
+            let (full_r, full_d, full_t, full_dxa) = do_blend_full_dxa(
+                alpha_in, 0.25, -0.4, linear, &r1, &d1, &t1, &dxa1_full, &r2,
+                &d2, &t2, &dxa2_full,
+            );
+            assert_eq!(full_r, pub_blend.res);
+            assert_eq!(full_d, pub_blend.d_dlnd);
+            assert_eq!(full_t, pub_blend.d_dln_t);
+            for sp in 0..2 {
+                assert_eq!(&full_dxa[sp][0..2], &pub_blend.d_dxa[sp][..]);
+                for j in 0..NUM_EOS_BASIC_RESULTS {
+                    let expected =
+                        s * dxa1_full[sp][j] + beta * dxa2_full[sp][j];
+                    assert_eq!(full_dxa[sp][j].to_bits(), expected.to_bits());
+                }
+            }
+        }
     }
 }

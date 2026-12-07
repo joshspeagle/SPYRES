@@ -141,6 +141,27 @@ pub fn do_convert_helm_results(
     (out, d_dabar, d_dzbar)
 }
 
+/// Public MESA wrapper matching `eos_convert_helm_results`
+/// (`eos/public/eos_lib.f90:590-613`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn eos_convert_helm_results(
+    helm_res: &[f64; NUM_HELM_RESULTS],
+    _z: f64,
+    _x: f64,
+    abar: f64,
+    zbar: f64,
+    rho: f64,
+    t: f64,
+    _basic_flag: bool,
+) -> (
+    EosEvalOutput,
+    [f64; NUM_EOS_BASIC_RESULTS],
+    [f64; NUM_EOS_BASIC_RESULTS],
+) {
+    do_convert_helm_results(abar, zbar, rho, t, helm_res)
+}
+
 /// Evaluates the 26-channel `HELM` equation of state (`get_helm_for_eosdt` in
 /// `eos/private/eos_helm_eval.f90`) using the built-in [`HelmTable`].
 ///

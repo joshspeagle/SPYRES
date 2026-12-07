@@ -58,24 +58,30 @@ pub mod tables_4d;
 pub mod types;
 
 pub use blend::{
-    blend_eos_results, is_contained, is_contained_scalar,
+    blend_eos_results, do_blend_full_dxa, is_contained, is_contained_scalar,
     min_distance_from_point_to_line_segment, min_distance_to_polygon, quadrant,
     quintic_blend, winding_number,
 };
 pub use blend_dt::{
     combine_two_eos_components, eos_dt_get, eos_dt_get_component,
-    eos_dt_get_from_weights, eos_dt_get_from_weights_with_tables,
+    eos_dt_get_from_controls, eos_dt_get_from_weights,
+    eos_dt_get_from_weights_with_tables, eos_dt_get_with_hooks,
     eos_dt_get_with_logs, eos_dt_get_zones_with_logs, get_helm_alfa,
-    test_one_eosdt_component, EosComponent, EosConfig,
+    test_one_eosdt_component, try_test_one_eosdt_component, EosComponent,
+    EosConfig,
 };
 pub use cms::{
     eval_cms_eos, eval_cms_eos_from_weights, eval_cms_fixed_x, get_cms_alfa,
     include_cms_radiation, CmsConfig, CmsTableSet, CmsXTable, CMS_NUM_XS,
     CMS_XSTR, CMS_XVALS,
 };
+pub use eos_ctrls_io::{
+    set_default_controls, store_controls, EosControlsState, EosNamelistBuffer,
+};
 pub use eos_pt::{
-    eos_pt_get, eos_pt_get_pgas, eos_pt_get_t, eos_pt_get_with_linear,
-    get_pt_args, EosPtInverseOutput, EosPtOutput,
+    eos_pt_get, eos_pt_get_pgas, eos_pt_get_pgas_with_bounds, eos_pt_get_t,
+    eos_pt_get_t_with_bounds, eos_pt_get_with_linear, get_pt_args,
+    EosPtInverseOutput, EosPtOutput,
 };
 pub use free_energy::{
     compute_derived_quantities, compute_f_ideal_ion, compute_f_rad,
@@ -93,10 +99,11 @@ pub use gauss_fermi::{
     dfermi, dfermi_order1, DQLAG020_WG, DQLAG020_XG, DQLEG020_WG, DQLEG020_XG,
 };
 pub use helm::{
-    do_convert_helm_results, eos_get_helm_results, eval_helm_coulomb,
-    eval_helm_eos, eval_helm_eos_zones, get_helm_results, h3, h5, helmeos2,
-    CubicBasis1D, HelmCell, HelmConfig, HelmTable, HelmThermoVar, HelmVertex,
-    QuinticBasis1D, H_VALID, NUM_HELM_RESULTS,
+    do_convert_helm_results, eos_convert_helm_results, eos_get_helm_results,
+    eval_helm_coulomb, eval_helm_eos, eval_helm_eos_zones, get_helm_results,
+    h3, h5, helmeos2, helmeos2_eval, CubicBasis1D, HelmCell, HelmConfig,
+    HelmTable, HelmThermoVar, HelmVertex, QuinticBasis1D, H_VALID,
+    NUM_HELM_RESULTS,
 };
 pub use ideal::{
     eval_ideal_eos, eval_ideal_eos_from_weights, get_ideal_alfa,
@@ -121,12 +128,15 @@ pub use skye::{
     SkyeSolidMixingRule,
 };
 pub use tables_4d::{
-    do_eos_interpolations, eosdt_relative_data_path,
-    eval_eosdt_table_from_weights, eval_free_eos, eval_opal_scvh_eos,
-    eval_xtable, format_xz_str, get1_eosdt_for_x, get1_eosdt_results,
+    check_xeos_interpolation_data, do_eos_interpolations,
+    eosdt_relative_data_path, eosdt_table_stem, eosdt_table_stem_with_controls,
+    eval_eosdt_table_from_weights, eval_eosdt_table_from_weights_full_dxa,
+    eval_free_eos, eval_opal_scvh_eos, eval_xtable, format_xz_str,
+    get1_eosdt_for_x, get1_eosdt_results, get_eosdt_table_filenames,
     get_free_eos_alfa, get_opal_scvh_alfa_and_partials, locate_log_q,
-    locate_log_t, DtXzInfo, EosDtTableKind, EosDtTableSet, EosDtVertex,
-    EosDtXzTable, FreeEosConfig, OpalScvhConfig, NUM_EOS_TABLE_VALS,
+    locate_log_t, make_xeos_interpolation_data, DtXzInfo, EosDtTableKind,
+    EosDtTableSet, EosDtVertex, EosDtXzTable, FreeEosConfig, OpalScvhConfig,
+    NUM_EOS_TABLE_VALS,
 };
 pub use types::{
     EosError, EosEvalOutput, EOS_BASIC_RESULT_NAMES, I_CHI_RHO, I_CHI_T, I_CP,

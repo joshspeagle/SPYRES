@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired verbatim ports of the remaining `eos/private/eosdt_load_tables.f90`
-//! routines (`request_user_to_reinstall`, `check_for_error_in_eosDT_data`,
+//! Verbatim ports of the `eos/private/eosdt_load_tables.f90` loader/cache
+//! helpers (`request_user_to_reinstall`, `check_for_error_in_eosDT_data`,
 //! `load_single_eosDT_table_by_id::{do_read,read_one}`,
 //! `Load1_eosDT_Table::failed`, and `Read_EoS_Cache`).
 
-use std::io::{BufReader, Read};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -162,6 +162,100 @@ fn read_fortran_record<R: Read>(
         });
     }
     Ok(buf)
+}
+
+fn write_fortran_record<W: Write>(
+    writer: &mut W,
+    data: &[u8],
+    context: &'static str,
+) -> Result<(), EosError> {
+    let len = u32::try_from(data.len()).map_err(|_| EosError::TableIo {
+        context,
+        detail: String::from("Fortran cache record exceeds 4 GiB"),
+    })?;
+    let marker = len.to_le_bytes();
+    writer.write_all(&marker).map_err(|e| EosError::TableIo {
+        context,
+        detail: e.to_string(),
+    })?;
+    writer.write_all(data).map_err(|e| EosError::TableIo {
+        context,
+        detail: e.to_string(),
+    })?;
+    writer.write_all(&marker).map_err(|e| EosError::TableIo {
+        context,
+        detail: e.to_string(),
+    })?;
+    Ok(())
+}
+
+/// Writes an unformatted Fortran `.bin` `eosDT` cache file matching
+/// [`read_eos_cache`] (`eos/private/eosdt_load_tables.f90:390-404`).
+///
+/// # Errors
+/// Returns [`EosError::TableIo`] on file creation or write failure.
+pub fn write_eos_cache(
+    x_in: f64,
+    z_in: f64,
+    ep: &EosDtXzTable,
+    vertices: &[EosDtVertex],
+    cache_filename: &Path,
+) -> Result<(), EosError> {
+    const CTX: &str = "Write_EoS_Cache";
+    let ngrid = ep.num_log_qs * ep.num_log_ts;
+    if vertices.len() != ngrid {
+        return Err(EosError::TableIo {
+            context: CTX,
+            detail: format!(
+                "vertex count mismatch: expected {ngrid}, got {}",
+                vertices.len()
+            ),
+        });
+    }
+    let mut hdr = Vec::with_capacity(76);
+    hdr.extend_from_slice(&x_in.to_le_bytes());
+    hdr.extend_from_slice(&z_in.to_le_bytes());
+    hdr.extend_from_slice(&(ep.num_log_ts as i32).to_le_bytes());
+    hdr.extend_from_slice(&ep.log_t_min.to_le_bytes());
+    hdr.extend_from_slice(&ep.log_t_max.to_le_bytes());
+    hdr.extend_from_slice(&ep.del_log_t.to_le_bytes());
+    hdr.extend_from_slice(&(ep.num_log_qs as i32).to_le_bytes());
+    hdr.extend_from_slice(&ep.log_q_min.to_le_bytes());
+    hdr.extend_from_slice(&ep.log_q_max.to_le_bytes());
+    hdr.extend_from_slice(&ep.del_log_q.to_le_bytes());
+    hdr.extend_from_slice(&ep.version.to_le_bytes());
+
+    let floats_per_cell = 4 * NUM_EOS_TABLE_VALS;
+    let mut payload = vec![0_u8; ngrid * floats_per_cell * 8];
+    for jt in 0..ep.num_log_ts {
+        for iq in 0..ep.num_log_qs {
+            let cell = iq * ep.num_log_ts + jt;
+            let base = (jt * ep.num_log_qs + iq) * floats_per_cell;
+            for v in 0..NUM_EOS_TABLE_VALS {
+                for m in 0..4 {
+                    let off = (base + v * 4 + m) * 8;
+                    payload[off..off + 8].copy_from_slice(
+                        &vertices[cell].coeffs[v * 4 + m].to_le_bytes(),
+                    );
+                }
+            }
+        }
+    }
+
+    let file = std::fs::File::create(cache_filename).map_err(|e| {
+        EosError::TableIo {
+            context: CTX,
+            detail: format!("{}: {e}", cache_filename.display()),
+        }
+    })?;
+    let mut writer = BufWriter::new(file);
+    write_fortran_record(&mut writer, &hdr, CTX)?;
+    write_fortran_record(&mut writer, &payload, CTX)?;
+    writer.flush().map_err(|e| EosError::TableIo {
+        context: CTX,
+        detail: e.to_string(),
+    })?;
+    Ok(())
 }
 
 /// Reads an unformatted Fortran `.bin` `eosDT` cache file and verifies its

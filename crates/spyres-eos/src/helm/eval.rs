@@ -475,3 +475,18 @@ pub fn eos_get_helm_results(
     )?;
     Ok(res)
 }
+
+/// Public alias mirroring `helmeos2_eval` (`eos/public/eos_lib.f90:224-242`).
+#[allow(clippy::too_many_arguments)]
+pub fn helmeos2_eval(
+    table: &HelmTable,
+    t: f64,
+    log_t: f64,
+    rho: f64,
+    log_rho: f64,
+    abar: f64,
+    zbar: f64,
+    config: &HelmConfig,
+) -> Result<([f64; NUM_HELM_RESULTS], bool), i32> {
+    helmeos2(table, t, log_t, rho, log_rho, abar, zbar, config)
+}

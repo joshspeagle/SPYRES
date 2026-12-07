@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unwired verbatim ports of the custom `other_eos` component level-0 blending
+//! Verbatim ports of the custom `other_eos` component level-0 blending
 //! routines from `eos/private/eosdt_eval.f90` (`get_other_for_eosdt` `:273-313`
 //! and `get_level0_for_eosdt` `:316-379`).
 
-use crate::blend_dt::{combine_two_eos_components, EosConfig};
+use crate::blend_dt::{combine_level_skippable, EosConfig};
 use crate::other::OtherEosHooks;
 use crate::types::{
     EosError, EosEvalOutput, I_FRAC_HELM, NUM_EOS_FRAC_RESULTS,
@@ -18,7 +18,7 @@ use crate::types::{
 /// Propagates any [`EosError`] returned by `other.other_eos_component`.
 #[allow(clippy::too_many_arguments)]
 pub fn get_other_for_eosdt(
-    other: &mut dyn OtherEosHooks,
+    other: &mut (dyn OtherEosHooks + '_),
     chem_id: &[usize],
     xa: &[f64],
     rho: f64,
@@ -48,10 +48,10 @@ pub fn get_other_for_eosdt(
 /// Propagates errors from `other.other_eos_frac`, non-skipped
 /// `other.other_eos_component`, or `fallback`.
 #[allow(clippy::too_many_arguments)]
-pub fn get_level0_for_eosdt<F>(
+pub fn get_level0_for_eosdt<'a, 'b, F>(
     cfg: &EosConfig,
     use_other_eos_component: bool,
-    other: Option<&mut dyn OtherEosHooks>,
+    other: Option<&'a mut (dyn OtherEosHooks + 'b)>,
     chem_id: &[usize],
     xa: &[f64],
     rho: f64,
@@ -79,40 +79,27 @@ where
             (1.0, 0.0, 0.0, None)
         };
 
-    if alfa >= 1.0 {
-        return fallback();
-    }
-
-    let hook = other_hook.ok_or_else(|| EosError::InvalidState {
-        context: "get_level0_for_eosdt",
-        detail: String::from("missing OtherEosHooks for alfa < 1"),
-    })?;
-    let first_res =
-        get_other_for_eosdt(hook, chem_id, xa, rho, log_rho, t, log_t, species);
-    let out_1st = match first_res {
-        Ok((out, skip)) => {
-            if skip {
-                return fallback();
-            }
-            out
-        }
-        Err(_) if cfg.okay_to_convert_ierr_to_skip => return fallback(),
-        Err(err) => return Err(err),
-    };
-
-    if alfa <= 0.0 {
-        return Ok(out_1st);
-    }
-
-    let out_2nd = fallback()?;
-    Ok(combine_two_eos_components(
+    combine_level_skippable(
         alfa,
         d_alfa_dlog_t,
         d_alfa_dlog_rho,
-        cfg.linear_blend,
-        &out_1st,
-        &out_2nd,
-    ))
+        cfg,
+        || {
+            let hook = other_hook.ok_or_else(|| EosError::InvalidState {
+                context: "get_level0_for_eosdt",
+                detail: String::from("missing OtherEosHooks for alfa < 1"),
+            })?;
+            let (out, skip) = get_other_for_eosdt(
+                hook, chem_id, xa, rho, log_rho, t, log_t, species,
+            )?;
+            Ok(if skip { None } else { Some(out) })
+        },
+        || fallback().map(Some),
+    )?
+    .ok_or_else(|| EosError::OffTable {
+        context: "get_level0_for_eosdt",
+        detail: String::from("level 0 and fallback both skipped"),
+    })
 }
 
 #[cfg(test)]

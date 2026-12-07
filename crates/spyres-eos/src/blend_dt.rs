@@ -10,11 +10,14 @@ use crate::blend::{blend_eos_results, is_contained, min_distance_to_polygon};
 use crate::cms::{
     eval_cms_eos_from_weights, get_cms_alfa, CmsConfig, CmsTableSet,
 };
+use crate::eos_ctrls_io::EosControlsState;
+use crate::eosdt_other::get_level0_for_eosdt;
 use crate::helm::{
     do_convert_helm_results, helmeos2, HelmConfig, HelmTable, HELM_LOGDHI,
     HELM_LOGDLO, HELM_LOGTHI, HELM_LOGTLO,
 };
 use crate::ideal::eval_ideal_eos_from_weights;
+use crate::other::OtherEosHooks;
 use crate::pc::{eval_pc_eos_from_weights, get_pc_alfa, PcConfig};
 use crate::skye::{
     eval_skye_eos_from_weights, get_skye_alfa, try_get_skye_alfa_simple,
@@ -145,7 +148,7 @@ pub(crate) fn compute_xz_from_weights(
         }
     }
     let z = (1.0 - (x + y)).clamp(0.0, 1.0);
-    (x.clamp(0.0, 1.0), z)
+    (x, z)
 }
 
 /// Computes the raw `HELM` polygon blend fraction `(alfa, d_alfa_dlogT, d_alfa_dlogRho)`.
@@ -301,42 +304,87 @@ fn should_convert_to_skip(err: &EosError, cfg: &EosConfig) -> bool {
     cfg.okay_to_convert_ierr_to_skip && !matches!(err, EosError::TableIo { .. })
 }
 
-/// Executes `combine_for_eosdt` for a single level (`skip = true` unconditionally
-/// when `eval_1st` returns `Ok(None)`, or on `Err` when
-/// `okay_to_convert_ierr_to_skip` is enabled).
-fn combine_level_skippable<F1, F2>(
-    alfa: f64,
-    d_alfa_dlog_t: f64,
-    d_alfa_dlog_rho: f64,
+/// Executes `combine_for_eosdt` (`eos/private/eosdt_eval.f90:1464-1581`) for
+/// a single cascade level (`skip = true` -> `Ok(None)` when a component skips
+/// or fails under `okay_to_convert_ierr_to_skip`, never swallowing `TableIo`).
+pub(crate) fn combine_level_skippable<F1, F2>(
+    alfa_in: f64,
+    d_alfa_dlog_t_in: f64,
+    d_alfa_dlog_rho_in: f64,
     cfg: &EosConfig,
     eval_1st: F1,
     eval_2nd: F2,
-) -> Result<EosEvalOutput, EosError>
+) -> Result<Option<EosEvalOutput>, EosError>
 where
     F1: FnOnce() -> Result<Option<EosEvalOutput>, EosError>,
-    F2: FnOnce() -> Result<EosEvalOutput, EosError>,
+    F2: FnOnce() -> Result<Option<EosEvalOutput>, EosError>,
 {
-    if alfa >= 1.0 {
-        return eval_2nd();
-    }
-    let out_1st = match eval_1st() {
-        Ok(Some(out1)) => out1,
-        Ok(None) => return eval_2nd(),
-        Err(ref e) if should_convert_to_skip(e, cfg) => return eval_2nd(),
-        Err(e) => return Err(e),
+    let mut alfa = alfa_in;
+    let mut d_alfa_dlog_t = d_alfa_dlog_t_in;
+    let mut d_alfa_dlog_rho = d_alfa_dlog_rho_in;
+
+    let out_1st: Option<EosEvalOutput> = if alfa < 1.0 {
+        match eval_1st() {
+            Ok(Some(out1)) => {
+                if alfa == 0.0 {
+                    return Ok(Some(out1));
+                }
+                Some(out1)
+            }
+            Ok(None) => {
+                alfa = 1.0;
+                d_alfa_dlog_t = 0.0;
+                d_alfa_dlog_rho = 0.0;
+                None
+            }
+            Err(e) => {
+                if !should_convert_to_skip(&e, cfg) {
+                    return Err(e);
+                }
+                alfa = 1.0;
+                d_alfa_dlog_t = 0.0;
+                d_alfa_dlog_rho = 0.0;
+                None
+            }
+        }
+    } else {
+        None
     };
-    if alfa <= 0.0 {
-        return Ok(out_1st);
+
+    if alfa == 1.0 {
+        return match eval_2nd() {
+            Ok(opt) => Ok(opt),
+            Err(e) => {
+                if !should_convert_to_skip(&e, cfg) {
+                    return Err(e);
+                }
+                Ok(None)
+            }
+        };
     }
-    let out_2nd = eval_2nd()?;
-    Ok(combine_two_eos_components(
+
+    let out_2nd = match eval_2nd() {
+        Ok(Some(out2)) => out2,
+        Ok(None) => return Ok(None),
+        Err(e) => {
+            if !should_convert_to_skip(&e, cfg) {
+                return Err(e);
+            }
+            return Ok(None);
+        }
+    };
+    let out_1st = out_1st.ok_or_else(|| EosError::InvalidState {
+        context: "combine_level_skippable",
+        detail: String::from("missing 1st component output in blend"),
+    })?;
+    Ok(Some(combine_two_eos_components(
         alfa,
         d_alfa_dlog_t,
         d_alfa_dlog_rho,
         cfg.linear_blend,
         &out_1st,
         &out_2nd,
-    ))
+    )))
 }
 
 /// Evaluates `HELM` for `eosDT_get` with the given [`HelmTable`] and [`HelmConfig`]
@@ -410,9 +458,8 @@ fn eval_helm_component(
     Ok(Some(out))
 }
 
-/// Evaluates the full 7-level `eosDT_get` cascade with explicit table sets.
 #[allow(clippy::too_many_arguments)]
-pub fn eos_dt_get_from_weights_with_tables(
+fn eos_dt_get_from_weights_with_tables_impl(
     ht: &HelmTable,
     dt_tables: &EosDtTableSet,
     cms_tables: &CmsTableSet,
@@ -424,12 +471,16 @@ pub fn eos_dt_get_from_weights_with_tables(
     log_t: f64,
     abar: f64,
     zbar: f64,
+    chem_id: Option<&[usize]>,
     xa: &[f64],
     z_int: &[usize],
     azion: &[f64],
     acmi: &[f64],
     a_baryon: &[f64],
     cfg: &EosConfig,
+    use_other_eos_component: bool,
+    use_other_eos_results: bool,
+    other: Option<&mut dyn OtherEosHooks>,
 ) -> Result<EosEvalOutput, EosError> {
     if !(rho > 0.0 && t > 0.0 && rho.is_finite() && t.is_finite()) {
         return Err(EosError::InvalidState {
@@ -494,12 +545,6 @@ pub fn eos_dt_get_from_weights_with_tables(
                     a_baryon,
                     cfg,
                 )
-                .and_then(|opt| {
-                    opt.ok_or_else(|| EosError::InvalidState {
-                        context: "eos_dt_get_from_weights_with_tables",
-                        detail: "ideal EOS component skipped".to_string(),
-                    })
-                })
             },
         )
     };
@@ -656,44 +701,109 @@ pub fn eos_dt_get_from_weights_with_tables(
         )
     };
 
-    let (a_cms, dt_cms, dr_cms) = if cfg.use_cms {
-        get_cms_alfa(&cfg.cms, log_rho, log_t, z)
-    } else {
-        (1.0, 0.0, 0.0)
+    let eval_lvl1 = || {
+        let (a_cms, dt_cms, dr_cms) = if cfg.use_cms {
+            get_cms_alfa(&cfg.cms, log_rho, log_t, z)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        combine_level_skippable(
+            a_cms,
+            dt_cms,
+            dr_cms,
+            cfg,
+            || {
+                eval_eosdt_component_from_weights(
+                    EosComponent::Cms,
+                    ht,
+                    dt_tables,
+                    cms_tables,
+                    x,
+                    z,
+                    rho,
+                    log_rho,
+                    t,
+                    log_t,
+                    abar,
+                    zbar,
+                    xa,
+                    z_int,
+                    azion,
+                    acmi,
+                    a_baryon,
+                    cfg,
+                )
+            },
+            eval_lvl2,
+        )?
+        .ok_or_else(|| EosError::OffTable {
+            context: "eos_dt_get_from_weights_with_tables",
+            detail: format!("all eosDT levels skipped at rho={rho:e}, T={t:e}"),
+        })
     };
-    let mut out = combine_level_skippable(
-        a_cms,
-        dt_cms,
-        dr_cms,
-        cfg,
-        || {
-            eval_eosdt_component_from_weights(
-                EosComponent::Cms,
-                ht,
-                dt_tables,
-                cms_tables,
-                x,
-                z,
-                rho,
-                log_rho,
-                t,
-                log_t,
-                abar,
-                zbar,
-                xa,
-                z_int,
-                azion,
-                acmi,
-                a_baryon,
-                cfg,
-            )
-        },
-        eval_lvl2,
-    )?;
+
+    let cids = chem_id.unwrap_or(&[]);
+    let mut other_opt = other;
+    let mut out = if use_other_eos_component {
+        let hook_ref = other_opt.as_deref_mut();
+        get_level0_for_eosdt(
+            cfg,
+            true,
+            hook_ref,
+            cids,
+            xa,
+            rho,
+            log_rho,
+            t,
+            log_t,
+            xa.len(),
+            eval_lvl1,
+        )?
+    } else {
+        eval_lvl1()?
+    };
+
+    if use_other_eos_results {
+        let hook = other_opt.ok_or_else(|| EosError::InvalidState {
+            context: "eos_dt_get_from_weights_with_tables",
+            detail: String::from(
+                "use_other_eos_results is true without OtherEosHooks",
+            ),
+        })?;
+        hook.other_eos_results(cids, xa, rho, log_rho, t, log_t, &mut out)?;
+    }
+
     if out.d_dxa.len() < xa.len() {
         out.d_dxa.resize(xa.len(), [0.0; NUM_EOS_D_DXA_RESULTS]);
     }
     Ok(out)
+}
+
+/// Evaluates the full 7-level `eosDT_get` cascade with explicit table sets.
+#[allow(clippy::too_many_arguments)]
+pub fn eos_dt_get_from_weights_with_tables(
+    ht: &HelmTable,
+    dt_tables: &EosDtTableSet,
+    cms_tables: &CmsTableSet,
+    x: f64,
+    z: f64,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z_int: &[usize],
+    azion: &[f64],
+    acmi: &[f64],
+    a_baryon: &[f64],
+    cfg: &EosConfig,
+) -> Result<EosEvalOutput, EosError> {
+    eos_dt_get_from_weights_with_tables_impl(
+        ht, dt_tables, cms_tables, x, z, rho, log_rho, t, log_t, abar, zbar,
+        None, xa, z_int, azion, acmi, a_baryon, cfg, false, false, None,
+    )
 }
 
 /// Evaluates the hierarchical 7-level `eosDT_get` equation of state from precomputed atomic weights.
@@ -766,6 +876,27 @@ pub fn eos_dt_get_with_logs(
     xa: &[f64],
     cfg: &EosConfig,
 ) -> Result<EosEvalOutput, EosError> {
+    eos_dt_get_with_hooks(
+        ht, rho, log_rho, t, log_t, chem_id, xa, cfg, false, false, None,
+    )
+}
+
+/// Evaluates `eosDT_get` with optional `use_other_eos_component` (level 0)
+/// and `use_other_eos_results` post-hook (`eos/private/eosdt_eval.f90:190-380`).
+#[allow(clippy::too_many_arguments)]
+pub fn eos_dt_get_with_hooks(
+    ht: &HelmTable,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    chem_id: &[usize],
+    xa: &[f64],
+    cfg: &EosConfig,
+    use_other_eos_component: bool,
+    use_other_eos_results: bool,
+    other: Option<&mut dyn OtherEosHooks>,
+) -> Result<EosEvalOutput, EosError> {
     let catalog = NuclideCatalog::builtin_ref();
     let comp =
         get_composition_info(catalog, chem_id, xa, true).map_err(|e| {
@@ -776,7 +907,7 @@ pub fn eos_dt_get_with_logs(
         })?;
     let (z_int, azion, acmi, a_baryon) =
         extract_species_weights(catalog, chem_id, "eos_dt_get")?;
-    eos_dt_get_from_weights_with_tables(
+    eos_dt_get_from_weights_with_tables_impl(
         ht,
         EosDtTableSet::builtin(),
         CmsTableSet::builtin(),
@@ -788,12 +919,46 @@ pub fn eos_dt_get_with_logs(
         log_t,
         comp.abar,
         comp.zbar,
+        Some(chem_id),
         xa,
         &z_int,
         &azion,
         &acmi,
         &a_baryon,
         cfg,
+        use_other_eos_component,
+        use_other_eos_results,
+        other,
+    )
+}
+
+/// Evaluates `eosDT_get` from a full [`EosControlsState`] and optional
+/// [`OtherEosHooks`], honoring `use_other_eos_component` and
+/// `use_other_eos_results` (`eos/private/eosdt_eval.f90:190-270`).
+#[allow(clippy::too_many_arguments)]
+pub fn eos_dt_get_from_controls(
+    ht: &HelmTable,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    chem_id: &[usize],
+    xa: &[f64],
+    controls: &EosControlsState,
+    other: Option<&mut dyn OtherEosHooks>,
+) -> Result<EosEvalOutput, EosError> {
+    eos_dt_get_with_hooks(
+        ht,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        chem_id,
+        xa,
+        &controls.config,
+        controls.use_other_eos_component,
+        controls.use_other_eos_results,
+        other,
     )
 }
 
@@ -888,9 +1053,11 @@ fn resolve_dt_pair(
 }
 
 /// Evaluates a single EOS component directly from precomputed composition
-/// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`).
+/// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`),
+/// returning `Ok(None)` when the component sets `skip = .true.` (such as `HELM`
+/// off-table).
 #[allow(clippy::too_many_arguments)]
-pub fn test_one_eosdt_component(
+pub fn try_test_one_eosdt_component(
     ht: &HelmTable,
     which_eos: EosComponent,
     z: f64,
@@ -907,12 +1074,12 @@ pub fn test_one_eosdt_component(
     t_in: Option<f64>,
     log_t_in: Option<f64>,
     cfg: &EosConfig,
-) -> Result<EosEvalOutput, EosError> {
+) -> Result<Option<EosEvalOutput>, EosError> {
     let (t, log_t) =
         resolve_dt_pair(t_in, log_t_in, "T", "test_one_eosdt_component")?;
     let (rho, log_rho) =
         resolve_dt_pair(rho_in, log_rho_in, "Rho", "test_one_eosdt_component")?;
-    let mut out = eval_eosdt_component_from_weights(
+    let Some(mut out) = eval_eosdt_component_from_weights(
         which_eos,
         ht,
         EosDtTableSet::builtin(),
@@ -932,16 +1099,51 @@ pub fn test_one_eosdt_component(
         a_baryon,
         cfg,
     )?
-    .ok_or_else(|| EosError::OffTable {
-        context: "test_one_eosdt_component",
-        detail: format!(
-            "component {which_eos:?} skipped evaluation at rho={rho:e}, T={t:e}"
-        ),
-    })?;
+    else {
+        return Ok(None);
+    };
     if out.d_dxa.len() < xa.len() {
         out.d_dxa.resize(xa.len(), [0.0; NUM_EOS_D_DXA_RESULTS]);
     }
-    Ok(out)
+    Ok(Some(out))
+}
+
+/// Evaluates a single EOS component directly from precomputed composition
+/// weights (`Test_one_eosDT_component` in `eos/private/eosdt_eval.f90:75-187`),
+/// mapping `skip = .true.` to `Err(EosError::OffTable)`.
+#[allow(clippy::too_many_arguments)]
+pub fn test_one_eosdt_component(
+    ht: &HelmTable,
+    which_eos: EosComponent,
+    z: f64,
+    x: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    z_int: &[usize],
+    azion: &[f64],
+    acmi: &[f64],
+    a_baryon: &[f64],
+    rho_in: Option<f64>,
+    log_rho_in: Option<f64>,
+    t_in: Option<f64>,
+    log_t_in: Option<f64>,
+    cfg: &EosConfig,
+) -> Result<EosEvalOutput, EosError> {
+    let (t_fallback, _) =
+        resolve_dt_pair(t_in, log_t_in, "T", "test_one_eosdt_component")?;
+    let (rho_fallback, _) =
+        resolve_dt_pair(rho_in, log_rho_in, "Rho", "test_one_eosdt_component")?;
+    try_test_one_eosdt_component(
+        ht, which_eos, z, x, abar, zbar, xa, z_int, azion, acmi, a_baryon,
+        rho_in, log_rho_in, t_in, log_t_in, cfg,
+    )?
+    .ok_or_else(|| EosError::OffTable {
+        context: "test_one_eosdt_component",
+        detail: format!(
+            "component {which_eos:?} skipped evaluation at rho={rho_fallback:e}, T={t_fallback:e}"
+        ),
+    })
 }
 
 /// Evaluates a single EOS component from composition `chem_id`/`xa`
@@ -968,8 +1170,99 @@ pub fn eos_dt_get_component(
         })?;
     let (z_int, azion, acmi, a_baryon) =
         extract_species_weights(catalog, chem_id, "eos_dt_get_component")?;
-    test_one_eosdt_component(
+    try_test_one_eosdt_component(
         ht, which_eos, comp.xz, comp.xh, comp.abar, comp.zbar, xa, &z_int,
         &azion, &acmi, &a_baryon, rho_in, log_rho_in, t_in, log_t_in, cfg,
-    )
+    )?
+    .ok_or_else(|| EosError::OffTable {
+        context: "eos_dt_get_component",
+        detail: format!("component {which_eos:?} skipped evaluation"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{combine_level_skippable, compute_xz_from_weights, EosConfig};
+    use crate::types::{EosError, EosEvalOutput, I_LN_PGAS};
+
+    #[test]
+    fn test_combine_level_skippable_and_xz_weights_match_upstream() {
+        let mut out1 = EosEvalOutput::zeros(1);
+        out1.res[I_LN_PGAS] = 10.0;
+        let mut out2 = EosEvalOutput::zeros(1);
+        out2.res[I_LN_PGAS] = 20.0;
+        let cfg = EosConfig::default();
+
+        // alfa == 0.0 short-circuits without invoking 2nd.
+        let r_zero = combine_level_skippable(
+            0.0,
+            0.0,
+            0.0,
+            &cfg,
+            || Ok(Some(out1.clone())),
+            || panic!("eval_2nd must not run when alfa == 0.0 succeeds"),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(r_zero.res[I_LN_PGAS], 10.0);
+
+        // Domain error converts to skip under okay_to_convert_ierr_to_skip,
+        // while TableIo propagates cleanly.
+        let r_skip = combine_level_skippable(
+            0.5,
+            0.0,
+            0.0,
+            &cfg,
+            || {
+                Err(EosError::OffTable {
+                    context: "test",
+                    detail: "off table".to_string(),
+                })
+            },
+            || Ok(Some(out2.clone())),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(r_skip.res[I_LN_PGAS], 20.0);
+
+        let err_io = combine_level_skippable(
+            0.5,
+            0.0,
+            0.0,
+            &cfg,
+            || {
+                Err(EosError::TableIo {
+                    context: "test",
+                    detail: "corrupt".to_string(),
+                })
+            },
+            || Ok(Some(out2.clone())),
+        )
+        .unwrap_err();
+        assert!(matches!(err_io, EosError::TableIo { .. }));
+
+        // Negative alfa (< 0.0) blends 1st and 2nd per combine_for_eosdt rather
+        // than clamping/returning 1st prematurely.
+        let r_neg = combine_level_skippable(
+            -0.1,
+            0.0,
+            0.0,
+            &EosConfig {
+                linear_blend: true,
+                ..cfg
+            },
+            || Ok(Some(out1.clone())),
+            || Ok(Some(out2.clone())),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            (r_neg.res[I_LN_PGAS] - (20.0 * (-0.1) + 10.0 * 1.1)).abs() < 1e-12
+        );
+
+        // compute_xz_from_weights preserves un-clamped X matching chem_lib.
+        let (x, z) = compute_xz_from_weights(&[1, 2], &[1.00005, 0.0]);
+        assert!((x - 1.00005).abs() < 1e-15);
+        assert_eq!(z, 0.0);
+    }
 }
