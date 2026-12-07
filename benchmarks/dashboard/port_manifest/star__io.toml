@@ -39,16 +39,20 @@ module = "star"
 upstream_lines = 4272
 upstream_sha256 = "1aa84beac20e10233eeee6cdcbd62607865ed62426c7a5b2b93d4bda7aa6f216"
 status = "partial"
-spyres_files = ["crates/spyres-schema/src/namelist.rs", "crates/spyres-star/src/controls/defaults.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs", "crates/spyres-star/src/inlist/populate_limits.rs", "crates/spyres-star/src/inlist/populate_phase5b.rs"]
+spyres_files = ["crates/spyres-schema/src/namelist.rs", "crates/spyres-star/src/controls/ctrls_io.rs", "crates/spyres-star/src/controls/defaults.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs", "crates/spyres-star/src/inlist/populate_limits.rs", "crates/spyres-star/src/inlist/populate_phase5b.rs"]
 routine_map_partial = ["check_controls", "do_one_setup", "read_controls", "read_controls_file", "set_default_controls", "store_controls"]
-notes = "seeded from coverage-map.md (partial): deep. 593/1375 `&controls` names read; unknown names silently ignored (#147); no `write_controls`/`get_control`/`set_control`"
+notes = "seeded from coverage-map.md (partial): deep. 593/1375 `&controls` names wired in parser; `write_controls`, `set_controls_for_writing`, `get_control`, `set_control` ported unwired (T0) in `ctrls_io.rs` (`#147`)"
 [files.routine_map]
 "check_controls" = "crates/spyres-star/src/inlist/populate.rs::InlistBundle::populate_controls_physics"
 "do_one_setup" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options+InlistBundle::from_file"
+"get_control" = "crates/spyres-star/src/controls/ctrls_io.rs::get_control"
 "read_controls" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options"
 "read_controls_file" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::load_sections_in_case_dir+InlistBundle::load_file_recursive+InlistBundle::resolve_section_includes"
+"set_control" = "crates/spyres-star/src/controls/ctrls_io.rs::set_control"
+"set_controls_for_writing" = "crates/spyres-star/src/controls/ctrls_io.rs::set_controls_for_writing"
 "set_default_controls" = "crates/spyres-star/src/controls/defaults.rs::StarControls::default"
 "store_controls" = "crates/spyres-star/src/inlist/populate.rs::InlistBundle::populate_controls_physics+InlistBundle::populate_controls_output+InlistBundle::populate_typed_structs_with_options"
+"write_controls" = "crates/spyres-star/src/controls/ctrls_io.rs::write_controls"
 
 [[files]]
 upstream_path = "star/private/history.f90"
@@ -252,13 +256,18 @@ module = "star"
 upstream_lines = 1763
 upstream_sha256 = "367272b93ad201ccf3423c244e1222af016970520d7ba24b1b254f05bb590807"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/controls/star_job.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
+spyres_files = ["crates/spyres-star/src/controls/star_job.rs", "crates/spyres-star/src/controls/star_job_ctrls_io.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
 routine_map_partial = ["do_read_star_job", "read_star_job_file", "set_default_star_job_controls", "store_star_job_controls"]
-notes = "seeded from coverage-map.md (partial): deep. 104/419 names read, ~59 used"
+notes = "seeded from coverage-map.md (partial): deep. 104/419 names wired in parser; `check_star_job_controls`, `set_star_job_controls_for_writing`, `do_write_star_job`, `get_star_job`, `set_star_job` ported unwired (T0) in `star_job_ctrls_io.rs`"
 [files.routine_map]
+"check_star_job_controls" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::check_star_job_controls"
 "do_read_star_job" = "crates/spyres-star/src/inlist/parser.rs::from_file_in_case_dir_with_options+from_file"
+"do_write_star_job" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::do_write_star_job"
+"get_star_job" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::get_star_job"
 "read_star_job_file" = "crates/spyres-star/src/inlist/parser.rs::load_sections_in_case_dir+load_file_recursive+resolve_section_includes"
 "set_default_star_job_controls" = "crates/spyres-star/src/controls/star_job.rs::default"
+"set_star_job" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::set_star_job"
+"set_star_job_controls_for_writing" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::set_star_job_controls_for_writing"
 "store_star_job_controls" = "crates/spyres-star/src/inlist/populate.rs::populate_star_job"
 
 [[files]]
