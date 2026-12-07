@@ -919,13 +919,12 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
     assert_eq!(gm0_npg, npg0);
     assert!((gm0_w - w0).abs() < 1.0e-2);
 
-    // 6. Explicit Unported error contracts remain intact (no silent fallback).
+    // 6. Explicit error contracts remain intact (no silent fallback).
+    // `alpha_grv /= 1` only warns upstream (rad_bvp_m.fypp:102-104), so the
+    // radial problem is still built.
     let mut os_no_grv = os_p.clone();
     os_no_grv.alpha_grv = 0.0;
-    assert!(matches!(
-        RadBvp::new(&cx, &gr, &md_p, &nm_p, &os_no_grv),
-        Err(GyreError::Unported { .. })
-    ));
+    assert!(RadBvp::new(&cx, &gr, &md_p, &nm_p, &os_no_grv).is_ok());
 
     for l in [0, 1, 2] {
         let md_l = ModePar {
@@ -950,13 +949,10 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
 
     let mut nm_gl4 = nm_p.clone();
     nm_gl4.diff_scheme = "COLLOC_GL4".into();
-    // Complex COLLOC_GL4 needs ZGESVX, which is not yet ported.
+    // Complex COLLOC_GL4 solves through ZGESVX (lapack/zgesvx.rs).
     let df_gl4 =
         NadDiff::new(&cx, gr.pt[0], gr.pt[1], &md_p, &nm_gl4, &os_p).unwrap();
-    assert!(matches!(
-        df_gl4.build(&cx, Cplx::new(2.0, 0.01)),
-        Err(GyreError::Unported { .. })
-    ));
+    assert!(df_gl4.build(&cx, Cplx::new(2.0, 0.01)).is_ok());
 
     let mut nm_trapz = nm_p.clone();
     nm_trapz.diff_scheme = "TRAPZ".into();

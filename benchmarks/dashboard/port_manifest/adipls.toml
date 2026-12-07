@@ -563,7 +563,7 @@ upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf686
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["mchsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` determinant branch returns `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet`. Partial until a libadipls.a oracle covers it."
 [files.routine_map]
 "mchsol" = "crates/spyres-adipls/src/solve.rs::mchsol"
 
@@ -611,7 +611,6 @@ upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["order"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`)."
 [files.routine_map]
 "order" = "crates/spyres-adipls/src/solve.rs::order"
@@ -721,7 +720,6 @@ upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["setbcs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
@@ -790,7 +788,7 @@ upstream_sha256 = "c62244419805395caff144f1d51bc6092a911d68dec4df8b10933ae6c1691
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigint"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for `mdintg = 5` (`sigint.n.d.f:1-93`); `mdintg == 3` (`nrkint`) returns `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet."
 [files.routine_map]
 "sigint" = "crates/spyres-adipls/src/solve.rs::sigint"
 
@@ -824,11 +822,10 @@ module = "adipls"
 upstream_lines = 371
 upstream_sha256 = "0aaf5971dd7d3b10595781e29e81ac67974232ed202137a57cd4bf93cf79fc9c"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["signew"]
+spyres_files = ["crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_signew.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for `itrsig == 1` (`signew.n.d.f:1-371`); `|itrsig| >= 2` returns `UnsupportedControl`."
 [files.routine_map]
-"signew" = "crates/spyres-adipls/src/solve.rs::signew"
+"signew" = "crates/spyres-adipls/src/adipls_signew.rs::signew_full"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/sigout.c.d.f"
@@ -863,7 +860,7 @@ upstream_sha256 = "a3710a9f204210e2d5dbe5e7ec6f583db0b3eee413b7e69671c12531e6278
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`); `iriche == 1` (`testri`) and nonradial Cowling `icow >= 1` return `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet."
 [files.routine_map]
 "sigsol" = "crates/spyres-adipls/src/solve.rs::sigsol"
 

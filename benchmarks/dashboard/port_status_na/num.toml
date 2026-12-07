@@ -11,15 +11,6 @@ category = "stub"
 reason = "No-op Fortran mas mass-matrix stub for implicit Rosenbrock wrappers when imas = 0; rosenbrock.rs omits null callbacks via identity/diagonal-mass APIs."
 
 [[na]]
-upstream_path = "num/private/mod_rosenbrock.f"
-routine = "calculate_work_sizes"
-parent = ""
-first = 575
-last = 599
-category = "fortran_mem"
-reason = "Computes Fortran rwork/iwork array dimensions for MESA Rosenbrock solvers; rosenbrock.rs allocates typed Vec buffers internally."
-
-[[na]]
 upstream_path = "num/public/accurate_sum.f90"
 routine = "set_acc_acc"
 parent = ""

@@ -32,8 +32,8 @@ upstream_lines = 262
 upstream_sha256 = "3df92eb0784d9760d3ebda7ae1d42f017e604b84c67ddc36320e1e7e7e8c77b3"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported."
+routine_map_partial = ["ad_bvp_t_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdBvp constructor (AdBvp::new) and homogeneous wave recovery (ad_wave_hom with inlined wave_t_y_). quasiad_eigfuncs, matrix_type='BAND', and wave_t_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "ad_bvp_t_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/ad.rs::ad_wave_hom"
@@ -58,8 +58,7 @@ upstream_lines = 271
 upstream_sha256 = "e4a87270b84202fd9d00539ee557a42d080e2e94539da2033161f65e43e5770b"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["A", "ad_eqns_t_", "stencil", "xA"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Full 4x4 adiabatic ODE system (AdEqns) in GYRE canonical variables (OSC and EXP time_factor)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Full 4x4 adiabatic ODE system (AdEqns) in GYRE canonical variables (OSC and EXP time_factor). Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "A" = "crates/spyres-gyre/src/ad.rs::AdEqns::a"
 "ad_eqns_t_" = "crates/spyres-gyre/src/ad.rs::AdEqns::new"
@@ -73,8 +72,7 @@ upstream_lines = 222
 upstream_sha256 = "76b56da71f1b12a71d2d806c6f50fd2ec847b8976cae9e818ed68d71cd09e497"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs"]
-routine_map_partial = ["ad_match_t_", "build", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdMatch segment-boundary match conditions (4x4 continuous y_1, y_3 and jump in y_2, y_4)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). AdMatch segment-boundary match conditions (4x4 continuous y_1, y_3 and jump in y_2, y_4). Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "ad_match_t_" = "crates/spyres-gyre/src/ad.rs::AdMatch::new"
 "build" = "crates/spyres-gyre/src/ad.rs::AdMatch::build"
@@ -124,8 +122,8 @@ upstream_lines = 330
 upstream_sha256 = "0ed1c6502d3dc42716e722b5a524b18f86844ba5e68f0be374349c5854bbf4e6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build_${S}$_", "bvp_${S}$_", "det_${S}$_", "factor_${S}$_", "soln_vec_hom_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_ are unported."
+routine_map_partial = ["bvp_${S}$_", "soln_vec_hom_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). bvp_${S}$_ stays partial (matrix_type='BAND' returns Unported); soln_vec_hom_ stays partial with block_sysmtx soln_vec_hom_. soln_vec_inhom_, resd_vec_hom_ and resd_vec_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::build"
 "bvp_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
@@ -271,8 +269,7 @@ upstream_lines = 391
 upstream_sha256 = "4898184baafbbdaea20f15d69b3668dd8502644b11b4c5a2ce963f405b312d3b"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/diff.rs"]
-routine_map_partial = ["build_GL4_${S}$_", "build_GL6_${S}$_", "build_irk_${S}$_"]
-notes = "Generic Diff over Scalar covers the colloc schemes. The real instantiation of GL2 and GL4 is checked by the MESA reference tests; GL6 is smoke-tested only. The complex irk path needs ZGESVX (not ported) and returns Unported, so GL4, GL6 and irk stay partial."
+notes = "Generic Diff over Scalar covers the colloc schemes. The real instantiation of GL2 and GL4 is checked by the MESA reference tests; GL6 is smoke-tested only. The complex irk path solves through ZGESVX (lapack/zgesvx.rs)."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build"
 "build_GL2_${S}$_" = "crates/spyres-gyre/src/diff.rs::Diff::build_gl2"
@@ -684,8 +681,7 @@ upstream_lines = 466
 upstream_sha256 = "3220c562cc4a1187e1e95de2e697c06fdcb2ca7fc2e51a883b19efe5b0b94979"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid.rs"]
-routine_map_partial = ["grid_t_nest_", "grid_t_split_", "grid_t_x_", "pt_x", "s_x"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 13 grid_t constructors and segment/point query methods are ported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 13 grid_t constructors and segment/point query methods are ported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 6; grid_t_nest_ MAX and MIN follow the reference object (maxsd and minsd with the base grid value as source). No replay oracle yet."
 [files.routine_map]
 "grid_t_nest_" = "crates/spyres-gyre/src/grid.rs::Grid::nest"
 "grid_t_split_" = "crates/spyres-gyre/src/grid.rs::Grid::split"
@@ -744,8 +740,7 @@ upstream_lines = 227
 upstream_sha256 = "94c389e0f5030761d9b36e1018d5f7f8159b266a4fa1a718a648b69ec416cd1c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["find_turn", "find_turn::eval_gamma_", "gamma_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 3 turning-point and propagation-discriminant routines ported in search.rs."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 3 turning-point and propagation-discriminant routines ported in search.rs. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 6; no replay oracle yet."
 [files.routine_map]
 "find_turn" = "crates/spyres-gyre/src/search.rs::find_turn"
 "find_turn::eval_gamma_" = "crates/spyres-gyre/src/search.rs::find_turn"
@@ -997,8 +992,8 @@ upstream_lines = 744
 upstream_sha256 = "f0e0ce656a712b24e20b96bcaeab4860b8edf4a3e15d5a69668d8a306cf86cab"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/sysmtx.rs"]
-routine_map_partial = ["backsub_${S}$_", "det_${S}$_", "factor_${S}$_", "scale_rows_${S}$_", "set_E_${S}$_", "soln_vec_hom_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. soln_vec_inhom_${S}$_, resd_vec_hom_${S}$_, resd_vec_inhom_${S}$_, dump_${S}$_ are unported."
+routine_map_partial = ["soln_vec_hom_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). soln_vec_hom_ stays partial (SVD routines partial). soln_vec_inhom_, resd_vec_hom_, resd_vec_inhom_ and dump_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::backsub"
 "block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::new"
@@ -1017,8 +1012,8 @@ upstream_lines = 872
 upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0d42"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/linalg.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
-routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "linear_solve_mat_${S}$_", "linear_solve_vec_${S}$_", "sing_decompose_c_", "sing_decompose_r_"]
-notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real; the complex instantiation needs ZGESVX (not ported) and returns Unported. Smoke tests only; no MESA reference vectors."
+routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "sing_decompose_c_", "sing_decompose_r_"]
+notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Smoke tests only; no MESA reference vectors."
 [files.routine_map]
 "commutator_${S}$_" = "crates/spyres-gyre/src/linalg.rs::commutator"
 "diagonal_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal"
@@ -1090,8 +1085,8 @@ upstream_lines = 2522
 upstream_sha256 = "0bcb5682e95c06afad1e3613201fceee9cf45ff3704a1cd28981c21a46c64ee0"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["E_norm", "dW_dx", "dW_eps_dx", "dx_max", "dx_min", "dx_rms", "dzeta_dx", "omega_int", "zeta"]
-notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. Partial: E_norm (the zero-amplitude @:WARN is not printed), dW_dx and dW_eps_dx (the class default model arm, t_dyn = t_kh = 1, is unreachable for evol_model_t only), dzeta_dx and zeta and omega_int (x**(complex) is glibc cpow, not ported, so l_i /= 0 returns Unported; vacuum points abort as upstream does for evol_model_t), and dx_min/dx_max/dx_rms (upstream subtracts pt(:n)%x from pt(2:)%x, non-conformable arrays; returns Unported). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega)."
+routine_map_partial = ["E_norm", "dW_dx", "dW_eps_dx", "dx_max", "dx_min", "dx_rms"]
+notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. Partial: E_norm (the zero-amplitude @:WARN is not printed), dW_dx and dW_eps_dx (the class default model arm, t_dyn = t_kh = 1, is unreachable for evol_model_t only), dzeta_dx (vacuum points abort as upstream does for evol_model_t; zeta and omega_int are full, the real**complex factor x**(2*l_i) and x**(2*l_e+1) is spyres_math::libm_cpow, glibc 2.39 cpow), and dx_min/dx_max/dx_rms (upstream subtracts pt(:n)%x from pt(2:)%x, non-conformable arrays; returns Unported). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega)."
 [files.routine_map]
 "E" = "crates/spyres-gyre/src/mode.rs::Wave::e+Wave::e_uncached+Wave::e_with_cache"
 "E_g" = "crates/spyres-gyre/src/mode.rs::Wave::e_g"
@@ -1412,8 +1407,8 @@ upstream_lines = 231
 upstream_sha256 = "a95a0b36e7209bfce209ee3bf00166720123436da498fe936f236aca13607b0c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["nad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadBvp constructor (BLOCK matrix_type only) and homogeneous wave recovery nad_wave_hom; wave_t_inhom_ is unported."
+routine_map_partial = ["nad_bvp_t_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). NadBvp constructor (BLOCK matrix_type only) and homogeneous wave recovery nad_wave_hom (with the variables transformation back to the canonical form, trans_vars from=.FALSE.); wave_t_inhom_ is unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "nad_bvp_t_" = "crates/spyres-gyre/src/nad.rs::NadBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/nad.rs::nad_wave_hom"
@@ -1426,8 +1421,7 @@ upstream_lines = 200
 upstream_sha256 = "be62b2d4a01bd6ffec352405f8f390a113464e866c5d66c1270dd7e4db6348f1"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/nad.rs"]
-routine_map_partial = ["build"]
-notes = "NadDiff dispatches every diff_scheme through the generic Diff with the TRAPZ weights and Magnus/colloc regularization of upstream. Complex COLLOC_GL4/GL6 return Unported (ZGESVX is not ported), so build stays partial."
+notes = "NadDiff dispatches every diff_scheme through the generic Diff with the TRAPZ weights and Magnus/colloc regularization of upstream. Complex COLLOC_GL4/GL6 solve through ZGESVX (lapack/zgesvx.rs)."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/nad.rs::NadDiff::build"
 "nad_diff_t_" = "crates/spyres-gyre/src/nad.rs::NadDiff::new"
@@ -1677,8 +1671,8 @@ upstream_lines = 341
 upstream_sha256 = "ebba68a6c6d59d59aaaa59b2f5201271f8b4d11d4fedfeedea3746ff3f99eb4c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["rad_bvp_t_", "wave_t_hom_", "wave_t_y_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadBvp constructor in rad.rs (BLOCK only, alpha_grv==1, quasiad_eigfuncs=false) and radial-to-6D Wave reconstruction with Eulerian potential integral in mode.rs::rad_wave_hom. wave_t_inhom_ is unported."
+routine_map_partial = ["rad_bvp_t_", "wave_t_y_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadBvp constructor in rad.rs (BLOCK only, quasiad_eigfuncs=false; alpha_grv /= 1 only warns upstream and builds) and radial-to-6D Wave reconstruction with Eulerian potential integral in mode.rs::rad_wave_hom. wave_t_inhom_ is unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "rad_bvp_t_" = "crates/spyres-gyre/src/rad.rs::RadBvp::new"
 "wave_t_hom_" = "crates/spyres-gyre/src/mode.rs::rad_wave_hom"
@@ -1691,8 +1685,7 @@ upstream_lines = 133
 upstream_sha256 = "5ba0d5a4ec3429a9b01200751f943ac4891bcddae4ade2046c3589ac4015c364"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build", "rad_diff_t_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary RadMatch."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadDiff dispatches COLLOC_GL2, COLLOC_GL4, MAGNUS_GL2, and segment-boundary RadMatch. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/rad.rs::RadDiff::build"
 "rad_diff_t_" = "crates/spyres-gyre/src/rad.rs::RadDiff::new"
@@ -1718,8 +1711,7 @@ upstream_lines = 189
 upstream_sha256 = "679c6ef37dfcdc51bdf19aa13ba48691c8ea2da95100e1b50d118db1974f5c70"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["build", "rad_match_t_", "stencil_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadMatch 2x2 segment-boundary match conditions with RadTrans transformation."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). RadMatch 2x2 segment-boundary match conditions with RadTrans transformation. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "build" = "crates/spyres-gyre/src/rad.rs::RadMatch::build"
 "rad_match_t_" = "crates/spyres-gyre/src/rad.rs::RadMatch::new"
@@ -1889,8 +1881,7 @@ upstream_lines = 77
 upstream_sha256 = "91a5cc3f8fbe76fe629032fc6827f59fd015d41f9b11d5ddcd5039d408bcf4bf"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/prox.rs", "crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["eval_discrim_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook). Reviewed against upstream at 26.4.1 in #1301 chunk 6; no replay oracle yet."
 [files.routine_map]
 "eval_discrim_${S}$_" = "crates/spyres-gyre/src/search.rs::eval_discrim"
 

@@ -5,7 +5,8 @@
 Keeps the ``#`` header, ``RUN``, the ``SCHEMA`` lines of the state record
 families, ``CONFIG EOS``, the ``SST_*`` records, and ``--calls`` complete
 calls per routine, evenly spaced in file order (an entry record and its
-exit record, matched by ``seq``). Nested calls keep their own pairs.
+exit record, matched by ``seq``; ``0`` leaves a routine out). Nested calls
+keep their own pairs.
 
 Usage::
 
@@ -50,6 +51,9 @@ def main() -> None:
     keep: dict[str, set[str]] = {}
     for fam, s in seqs.items():
         n = calls.get(fam, args.calls)
+        if n <= 0:  # routine left out of the sample
+            keep[fam] = set()
+            continue
         step = max(1, len(s) // n)
         keep[fam] = set(s[::step][:n])
     out = []

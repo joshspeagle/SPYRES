@@ -33,6 +33,7 @@ program gen_rates_extended_oracles
       rates_reaction_id, get_weak_rate_id, get_weak_info_list_id, &
       get_ecapture_rate_id, get_ecapture_info_list_id, eval_ecapture_reaction_info, &
       eval_FL_epsnuc_3alf, eval_ecapnuc_rate, screening_option, &
+      is_weak_reaction, eval_weak_reaction_info, &
       get_mui_value, get_vs_value, reaclib_indices_for_reaction, &
       reaclib_lookup, reaclib_reaction_rates
    use raw_rates, only: set_raw_rate, set_raw_rates, eval_raw_rate, &
@@ -169,6 +170,14 @@ contains
          character(len=16) :: '', 'no_screening', 'extended', 'salpeter', 'chugunov']
       character(len=16), parameter :: sc_lbls(5) = [ &
          character(len=16) :: 'blank', 'no_screening', 'extended', 'salpeter', 'chugunov']
+      character(len=16), parameter :: sc_case_names(4) = [ &
+         character(len=16) :: 'EXtended', 'SALPETER', 'No_Screening  ', 'chugunov  ']
+      character(len=24), parameter :: sc_case_lbls(4) = [ &
+         character(len=24) :: 'EXtended', 'SALPETER', 'trail_no_screening', 'trail_chugunov']
+      character(len=16), parameter :: sc_err_names(3) = [ &
+         character(len=16) :: 'off', 'none', '  extended']
+      character(len=24), parameter :: sc_err_lbls(3) = [ &
+         character(len=24) :: 'off', 'none', 'lead_extended']
 
       allocate(cc)
       do s = 1, 2
@@ -231,6 +240,18 @@ contains
          if (ierr /= 0) stop 'screening_option failed'
          call write_row(u, row_id, 'option_id', 'screen:'//trim(sc_lbls(k)), &
             0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'id', dble(opt_id))
+      end do
+      do k = 1, 4
+         opt_id = screening_option(sc_case_names(k), ierr)
+         if (ierr /= 0) stop 'screening_option case failed'
+         call write_row(u, row_id, 'option_id', 'screen_case:'//trim(sc_case_lbls(k)), &
+            0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'id', dble(opt_id))
+      end do
+      do k = 1, 3
+         opt_id = screening_option(trim(sc_err_names(k)), ierr)
+         if (ierr == 0) stop 'expected screening_option error'
+         call write_row(u, row_id, 'option_id', 'screen_err:'//trim(sc_err_lbls(k)), &
+            0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'rejected', 1.0_dp)
       end do
 
       deallocate(cc)
@@ -790,13 +811,15 @@ contains
    subroutine emit_reaclib_ext_section(u, row_id)
       integer, intent(in) :: u
       integer, intent(inout) :: row_id
-      integer :: lo, hi, num_l, ierr, k, j, idx_e, ir
+      integer :: lo, hi, lo_w, hi_w, num_l, ierr, k, j, idx_e, ir
       integer :: nin(2), nout(1)
       real(dp) :: t9, lam, dlam, rlam, drlam, nanv, pinf, ninf
-      real(dp) :: ln_l(20), l_a(20), dl_a(20), inv_a(20), dinv_a(20), edge_vals(5)
+      real(dp) :: ln_l(20), l_a(20), dl_a(20), inv_a(20), dinv_a(20), edge_vals(5), w_vals(7)
       character(len=max_id_length) :: e_handle
       character(len=16), parameter :: edge_lbls(5) = [ &
          character(len=16) :: 'nan', 'pinf', 'ninf', 'nzero', 'pzero']
+      character(len=16), parameter :: w_lbls(7) = [ &
+         character(len=16) :: 't0p01', 't1em4', 'nan', 'pinf', 'ninf', 'nzero', 'pzero']
       character(len=32), parameter :: inv_handles(3) = [ &
          character(len=32) :: 'r_c12_ag_o16', 'r_he4_he4_he4_to_c12', 'r_p31_pa_si28']
       character(len=32), parameter :: rev_handles(3) = [ &
@@ -887,6 +910,23 @@ contains
             2.5_dp, 0.0_dp, edge_vals(k), 1.0_dp, 0.0_dp, 'inv_lambda', inv_a(1))
          call write_row(u, row_id, 'reaclib_inv_lam', trim(edge_lbls(k))//':r_c12_ag_o16', &
             2.5_dp, 0.0_dp, edge_vals(k), 1.0_dp, 0.0_dp, 'dinv_lambda_dlnT', dinv_a(1))
+      end do
+
+      ! 2c. reaclib 'w'-flag weak term edge/clamp parity (#744, #1169)
+      call do_reaclib_indices_for_reaction('r_c11_wk_b11', reaclib_rates, lo_w, hi_w, ierr)
+      if (ierr /= 0) stop 'do_reaclib_indices_for_reaction r_c11_wk_b11 failed'
+      w_vals = [0.01_dp, 1.0e-4_dp, edge_vals(1), edge_vals(2), edge_vals(3), edge_vals(4), edge_vals(5)]
+      do k = 1, 7
+         t9 = w_vals(k)
+         call reaclib_reaction_rates(lo_w, hi_w, t9, reaclib_rates, chem_isos, .false., lam, dlam, rlam, drlam, ierr)
+         call write_row(u, row_id, 'reaclib_w_edge', trim(w_lbls(k))//':r_c11_wk_b11', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'lambda', lam)
+         call write_row(u, row_id, 'reaclib_w_edge', trim(w_lbls(k))//':r_c11_wk_b11', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'dlambda', dlam)
+         call write_row(u, row_id, 'reaclib_w_edge', trim(w_lbls(k))//':r_c11_wk_b11', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'rlambda', rlam)
+         call write_row(u, row_id, 'reaclib_w_edge', trim(w_lbls(k))//':r_c11_wk_b11', &
+            t9, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'drlambda', drlam)
       end do
 
       ! 3. compute_some_lambdas & get_reaclib_rate_and_dlnT (forward + reverse reaction id)
@@ -1005,18 +1045,23 @@ contains
    subroutine emit_weak_ext_section(u, row_id)
       integer, intent(in) :: u
       integer, intent(inout) :: row_id
-      integer, pointer :: ids(:)
+      integer, pointer :: ids(:), rids(:)
+      type(Coulomb_Info), target :: cc_tgt
+      type(Coulomb_Info), pointer :: cc_ptr
+      logical :: saved_do_ec
       real(dp), pointer :: lam(:), dlam_dt(:), dlam_dr(:), q(:), dq_dt(:), dq_dr(:), qn(:), dqn_dt(:), dqn_dr(:)
-      integer :: ierr, k, wid, lid
+      integer :: ierr, k, wid, lid, ir_w
       real(dp) :: t9, lyerho, yerho
       real(dp) :: s_lam, s_dlam_dt, s_dlam_dr, s_qn, s_dqn_dt, s_dqn_dr
       character(len=16), parameter :: info_lhs(6) = [character(len=16) :: &
          'o14', 'be7', 'mg24', 'na24', 'f20', 'fe56']
       character(len=16), parameter :: info_rhs(6) = [character(len=16) :: &
          'n14', 'li7', 'na24', 'mg24', 'ne20', 'mn56']
+      character(len=32), parameter :: is_wk_rxns(5) = [character(len=32) :: &
+         'rni56ec_to_fe54', 'r_be7_wk_li7', 'r_h1_h1_wk_h2', 'r_c12_ag_o16', 'r_al26-1_to_al26-2']
       character(len=64) :: lbl
 
-      allocate(ids(1), lam(1), dlam_dt(1), dlam_dr(1), q(1), dq_dt(1), dq_dr(1), qn(1), dqn_dt(1), dqn_dr(1))
+      allocate(ids(1), rids(1), lam(1), dlam_dt(1), dlam_dr(1), q(1), dq_dt(1), dq_dr(1), qn(1), dqn_dt(1), dqn_dr(1))
 
       ! 1. weak_info_list & weak_rate_id lookup
       do k = 1, 6
@@ -1078,7 +1123,39 @@ contains
          end select
       end do
 
-      deallocate(ids, lam, dlam_dt, dlam_dr, q, dq_dt, dq_dr, qn, dqn_dt, dqn_dr)
+      ! 4. is_weak_reaction predicates (#745)
+      do k = 1, 5
+         ir_w = rates_reaction_id(trim(is_wk_rxns(k)))
+         if (ir_w <= 0) stop 'missing is_weak_reaction id'
+         call write_row(u, row_id, 'is_weak_reaction', trim(is_wk_rxns(k)), &
+            0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 'is_weak', dble(merge(1, 0, is_weak_reaction(ir_w))))
+      end do
+
+      ! 5. eval_weak_reaction_info low-T weak_lowT_rate blending (Z < 26 and Z >= 26)
+      saved_do_ec = do_ecapture
+      do_ecapture = .false.
+      use_suzuki_tables = .false.
+      cc_ptr => cc_tgt
+      ids(1) = get_weak_rate_id('be7', 'li7')
+      rids(1) = rates_reaction_id('r_be7_wk_li7')
+      if (ids(1) <= 0 .or. rids(1) <= 0) stop 'missing be7->li7 ids'
+      call eval_weak_reaction_info(1, ids, rids, cc_ptr, 0.015_dp, 1.0e2_dp, &
+         0.0_dp, 0.0_dp, 0.0_dp, lam, dlam_dt, dlam_dr, q, dq_dt, dq_dr, qn, dqn_dt, dqn_dr, ierr)
+      if (ierr /= 0) stop 'eval_weak_reaction_info be7 failed'
+      call write_weak9_ec(u, row_id, 'weak_info_eval', 'be7_li7:r_be7_wk_li7', 0.015_dp, 1.0e2_dp, 0.0_dp, 0.0_dp, 0.0_dp, &
+         lam(1), dlam_dt(1), dlam_dr(1), q(1), dq_dt(1), dq_dr(1), qn(1), dqn_dt(1), dqn_dr(1))
+
+      ids(1) = get_weak_rate_id('co56', 'fe56')
+      rids(1) = rates_reaction_id('rco56ec_to_fe56')
+      if (ids(1) <= 0 .or. rids(1) <= 0) stop 'missing co56->fe56 ids'
+      call eval_weak_reaction_info(1, ids, rids, cc_ptr, 0.068_dp, 1.0e7_dp, &
+         0.0_dp, 0.0_dp, 0.0_dp, lam, dlam_dt, dlam_dr, q, dq_dt, dq_dr, qn, dqn_dt, dqn_dr, ierr)
+      if (ierr /= 0) stop 'eval_weak_reaction_info co56 failed'
+      call write_weak9_ec(u, row_id, 'weak_info_eval', 'co56_fe56:rco56ec_to_fe56', 0.068_dp, 1.0e7_dp, 0.0_dp, 0.0_dp, 0.0_dp, &
+         lam(1), dlam_dt(1), dlam_dr(1), q(1), dq_dt(1), dq_dr(1), qn(1), dqn_dt(1), dqn_dr(1))
+      do_ecapture = saved_do_ec
+
+      deallocate(ids, rids, lam, dlam_dt, dlam_dr, q, dq_dt, dq_dr, qn, dqn_dt, dqn_dr)
    end subroutine emit_weak_ext_section
 
 end program gen_rates_extended_oracles

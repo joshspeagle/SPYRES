@@ -895,6 +895,7 @@ dependencies = [
 name = "spyres-replay-state"
 version = "0.1.0"
 dependencies = [
+ "spyres-const",
  "spyres-eos",
  "spyres-replay",
  "spyres-star",

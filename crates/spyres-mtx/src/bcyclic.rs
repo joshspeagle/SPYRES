@@ -45,7 +45,6 @@ use crate::lapack::aux::{dlacpy, dlange, dlantr};
 use crate::lapack::lu::{dgecon, dgerfs, dgesvx, dgetrs as lapack_dgetrs};
 use crate::lapack::{dlamch, lsame, LapackError};
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Minimum number of active odd or even rows required to dispatch a cyclic
 /// reduction level across the `rayon` thread pool.
@@ -589,9 +588,9 @@ impl BcyclicFactorization {
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`], or
-/// [`MtxError::SingularMatrix`] (with 0-based singular shell index) if any
-/// diagonal block or Schur complement is singular.
+/// Returns [`MtxError::DimensionMismatch`] or [`MtxError::SingularMatrix`]
+/// (with 0-based singular shell index) if any diagonal block or Schur
+/// complement is singular. Non-finite values follow IEEE-754 propagation.
 pub fn bcyclic_factor(
     nvar: usize,
     nz: usize,
@@ -616,9 +615,9 @@ pub fn bcyclic_factor(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`],
-/// [`MtxError::InvalidParameter`], or [`MtxError::SingularMatrix`] if any
-/// diagonal block or Schur complement is singular.
+/// Returns [`MtxError::DimensionMismatch`], [`MtxError::InvalidParameter`], or
+/// [`MtxError::SingularMatrix`] if any diagonal block or Schur complement is
+/// singular. Non-finite values follow IEEE-754 propagation.
 pub fn bcyclic_factor_with_options(
     nvar: usize,
     nz: usize,
@@ -629,11 +628,6 @@ pub fn bcyclic_factor_with_options(
     options: BcyclicDgesvxOptions,
 ) -> Result<BcyclicFactorization, MtxError> {
     let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
-    if is_bad_slice(lblk) || is_bad_slice(dblk) || is_bad_slice(ublk) {
-        return Err(MtxError::NonFiniteInput(
-            "bcyclic block arrays contain NaN/Inf",
-        ));
-    }
 
     let mut l_work = lblk.to_vec();
     let mut d_work = dblk.to_vec();
@@ -880,9 +874,9 @@ pub fn bcyclic_factor_with_options(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] if `rhs.len() != nz * nvar`,
-/// [`MtxError::NonFiniteInput`] if `rhs` contains `NaN`/`Inf`, or propagates
-/// any [`dgetrs`] error.
+/// Returns [`MtxError::DimensionMismatch`] if `rhs.len() != nz * nvar`, or
+/// propagates any [`dgetrs`] error. Non-finite values follow IEEE-754
+/// propagation.
 pub fn bcyclic_solve(
     factor: &BcyclicFactorization,
     rhs: &mut [f64],
@@ -894,11 +888,6 @@ pub fn bcyclic_solve(
     if rhs.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "rhs length mismatch in bcyclic_solve",
-        ));
-    }
-    if is_bad_slice(rhs) {
-        return Err(MtxError::NonFiniteInput(
-            "rhs contains NaN/Inf in bcyclic_solve",
         ));
     }
 
@@ -1047,9 +1036,9 @@ pub fn bcyclic_solve(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`], [`MtxError::NonFiniteInput`], or
-/// [`MtxError::SingularMatrix`] (carrying the 0-based singular shell index) if
-/// any diagonal block is singular.
+/// Returns [`MtxError::DimensionMismatch`] or [`MtxError::SingularMatrix`]
+/// (carrying the 0-based singular shell index) if any diagonal block is
+/// singular. Non-finite values follow IEEE-754 propagation.
 pub fn solve_block_tridiag_bcyclic(
     nvar: usize,
     nz: usize,
@@ -1063,15 +1052,6 @@ pub fn solve_block_tridiag_bcyclic(
     if rhs.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "rhs length mismatch in solve_block_tridiag_bcyclic",
-        ));
-    }
-    if is_bad_slice(lblk)
-        || is_bad_slice(dblk)
-        || is_bad_slice(ublk)
-        || is_bad_slice(rhs)
-    {
-        return Err(MtxError::NonFiniteInput(
-            "block-tridiagonal input contains NaN or Inf",
         ));
     }
 
