@@ -260,8 +260,8 @@ impl<'a> Context<'a> {
         let omega_max = ci.get_x_max();
         // MIN(MAX(st%omega_r, omega_min), omega_max) (context_m.fypp:424-426):
         // `maxsd omega_min,omega_r` then `minsd omega_max` (context_m.o
-        // eps_t_c_ 0x932/0x938, eps_rho_c_ 0xc7e/0xc84, eps_t_r_ 0xae1/0xae7,
-        // eps_rho_r_ 0xe1d/0xe23)
+        // eps_t_c_+0xa2/+0xa8, eps_rho_c_+0x9e/+0xa4, eps_t_r_+0xa1/+0xa7,
+        // eps_rho_r_+0x9d/+0xa3)
         let omega = f_min_mesa(f_max_mesa(omega, omega_min), omega_max);
         ci.eval_f(omega)
     }
@@ -303,6 +303,22 @@ impl<'a> Context<'a> {
                 st.omega,
             )?
             .re),
+        }
+    }
+
+    /// Error unless `eps_rho`/`eps_T` can be evaluated without `st%omega_r`
+    /// (model source). A FILE source interpolates at `st%omega_r`
+    /// (`context_m.fypp:426`), which the state-less callers do not carry.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Abort`] for a FILE `deps_source`.
+    pub fn require_state_free_eps(&self) -> Result<(), GyreError> {
+        match self.deps_source {
+            DepsSource::Model => Ok(()),
+            DepsSource::File => Err(GyreError::Abort(
+                "deps_source FILE needs st%omega_r: not threaded through the nonadiabatic build",
+            )),
         }
     }
 
@@ -401,13 +417,13 @@ impl<'a> Context<'a> {
             "UPPER_DELTA" => {
                 let dp = self.ml.delta_p(self.pt_i.x, self.pt_o.x)?;
                 let dg = self.ml.delta_g(self.pt_i.x, self.pt_o.x, lambda)?;
-                // maxsd dg,dp (freq_context_m.o freq_scale_context_ 0x6e5)
+                // maxsd dg,dp (freq_context_m.o freq_scale_context_+0x115)
                 Ok(1.0 / (twopi * f_max_mesa(dp, dg)))
             }
             "LOWER_DELTA" => {
                 let dp = self.ml.delta_p(self.pt_i.x, self.pt_o.x)?;
                 let dg = self.ml.delta_g(self.pt_i.x, self.pt_o.x, lambda)?;
-                // minsd dg,dp (freq_context_m.o freq_scale_context_ 0x82d)
+                // minsd dg,dp (freq_context_m.o freq_scale_context_+0x25d)
                 Ok(1.0 / (twopi * f_min_mesa(dp, dg)))
             }
             "ROSSBY_I" => Ok(-(f64::from(self.l * (self.l + 1))

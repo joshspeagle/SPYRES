@@ -8,17 +8,14 @@
 //!   (`linalg_m.fypp:371,374`, `q = -0.5_RD*(b + SIGN(1,b)*s)`);
 //! * `MAGNUS_R`, `MAGNUS_C`: `magnus_diff_rt/_ct%build` with `MAGNUS_GL2` on
 //!   a constant equations type (`magnus_diff_m.fypp:199`,
-//!   `exp(-lambda(i)*this%dx)`), whose `scl` also carries the
-//!   `nad_diff_m.fypp:184` form.
+//!   `exp(-lambda(i)*this%dx)`) for `dx` of 1, 0.5 and 2. The
+//!   `nad_diff_m.fypp:184` form is not covered by any row;
+//! * `EXT_EXP`, `EXT_ARITH`, `EXT_CARITH`: `exp(ext_rt)` (`FLOOR` at
+//!   `ext_real_m.fypp:633`) and `ext_rt`/`ext_ct` arithmetic with exponents
+//!   that overflow the default integer.
 //!
-//! * `EXT_EXP`, `EXT_ARITH`: `exp(ext_rt)` (`FLOOR` at `ext_real_m.fypp:633`)
-//!   and `ext_rt` arithmetic with exponents that overflow the default
-//!   integer.
-//!
-//! Every row the driver wrote is compared; unknown sections fail. Where the
-//! Fortran result is a NaN the Rust result must be a NaN (arithmetic NaN
-//! payloads are unspecified in Rust); every other word is compared by
-//! `to_bits()`.
+//! Every row the driver wrote is compared; unknown sections fail. Every word
+//! is compared by `to_bits()`, NaN sign and payload included.
 
 #![allow(
     clippy::float_cmp,
@@ -29,6 +26,7 @@
 
 use std::path::PathBuf;
 
+use spyres_gyre::ext_complex::ExtC;
 use spyres_gyre::ext_real::ExtR;
 use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::magnus::{
@@ -50,12 +48,8 @@ fn cplxs(s: &str) -> Vec<Cplx> {
     reals(s).chunks(2).map(|c| Cplx::new(c[0], c[1])).collect()
 }
 
-/// Exact bits, or both NaN.
-fn same(a: f64, b: f64, nan: &mut usize) -> bool {
-    if a.is_nan() && b.is_nan() {
-        *nan += 1;
-        return true;
-    }
+/// Exact bits, NaN sign and payload included.
+fn same(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits()
 }
 
@@ -71,11 +65,11 @@ fn tally(
     }
 }
 
-fn same_c(a: &[Cplx], want: &[Cplx], nan: &mut usize) -> bool {
+fn same_c(a: &[Cplx], want: &[Cplx]) -> bool {
     a.len() == want.len()
         && a.iter()
             .zip(want)
-            .all(|(x, y)| same(x.re, y.re, nan) && same(x.im, y.im, nan))
+            .all(|(x, y)| same(x.re, y.re) && same(x.im, y.im))
 }
 
 #[test]
@@ -84,8 +78,7 @@ fn signed_zero_rows_match_mesa_bits() {
         .join("tests/data/mesa_26_4_1_gyre_signed_zero_rows.tsv");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("rows file (recipe {DRIVER_DIR}): {e}"));
-    let mut counts = [0usize; 6];
-    let mut nan = 0usize;
+    let mut counts = [0usize; 7];
     let mut blocks: std::collections::BTreeMap<(String, usize), usize> =
         std::collections::BTreeMap::new();
     let mut bad: Vec<String> = Vec::new();
@@ -100,9 +93,9 @@ fn signed_zero_rows_match_mesa_bits() {
                 let w = cplxs(out);
                 let e = eigen_decompose_r(2, &mut a, false).unwrap();
                 let r = [
-                    same_c(&e.lambda, &w[0..2], &mut nan),
-                    same_c(&e.vl, &w[2..6], &mut nan),
-                    same_c(&e.vr, &w[6..10], &mut nan),
+                    same_c(&e.lambda, &w[0..2]),
+                    same_c(&e.vl, &w[2..6]),
+                    same_c(&e.vr, &w[6..10]),
                 ];
                 tally(&mut blocks, sec, &r);
                 r.iter().all(|&b| b)
@@ -113,44 +106,42 @@ fn signed_zero_rows_match_mesa_bits() {
                 let w = cplxs(out);
                 let e = eigen_decompose_c(2, &mut a, false).unwrap();
                 let r = [
-                    same_c(&e.lambda, &w[0..2], &mut nan),
-                    same_c(&e.vl, &w[2..6], &mut nan),
-                    same_c(&e.vr, &w[6..10], &mut nan),
+                    same_c(&e.lambda, &w[0..2]),
+                    same_c(&e.vl, &w[2..6]),
+                    same_c(&e.vr, &w[6..10]),
                 ];
                 tally(&mut blocks, sec, &r);
                 r.iter().all(|&b| b)
             }
             "MAGNUS_R" => {
                 counts[2] += 1;
-                let mut a = reals(inp);
+                let all = reals(inp);
+                let dx = all[0];
+                let mut a = all[1..].to_vec();
                 let o: Vec<&str> = out.rsplitn(2, ' ').collect();
                 let exp_e: i32 = o[0].parse().unwrap();
                 let w = reals(o[1]);
-                let (el, er, scl) = magnus_build_r(2, 1.0, &mut a).unwrap();
-                let ok_el = el
-                    .iter()
-                    .zip(&w[0..4])
-                    .all(|(x, y)| same(*x, *y, &mut nan));
-                let ok_er = er
-                    .iter()
-                    .zip(&w[4..8])
-                    .all(|(x, y)| same(*x, *y, &mut nan));
-                let r =
-                    [ok_el, ok_er, same(scl.f, w[8], &mut nan), scl.e == exp_e];
+                let (el, er, scl) = magnus_build_r(2, dx, &mut a).unwrap();
+                let ok_el = el.iter().zip(&w[0..4]).all(|(x, y)| same(*x, *y));
+                let ok_er = er.iter().zip(&w[4..8]).all(|(x, y)| same(*x, *y));
+                let r = [ok_el, ok_er, same(scl.f, w[8]), scl.e == exp_e];
                 tally(&mut blocks, sec, &r);
                 r.iter().all(|&b| b)
             }
             "MAGNUS_C" => {
                 counts[3] += 1;
-                let mut a = cplxs(inp);
+                let all = reals(inp);
+                let dx = all[0];
+                let mut a: Vec<Cplx> =
+                    all[1..].chunks(2).map(|c| Cplx::new(c[0], c[1])).collect();
                 let o: Vec<&str> = out.rsplitn(2, ' ').collect();
                 let exp_e: i32 = o[0].parse().unwrap();
                 let w = cplxs(o[1]);
-                let (el, er, scl) = magnus_build_c(2, 1.0, &mut a).unwrap();
+                let (el, er, scl) = magnus_build_c(2, dx, &mut a).unwrap();
                 let r = [
-                    same_c(&el, &w[0..4], &mut nan),
-                    same_c(&er, &w[4..8], &mut nan),
-                    same_c(&[scl.f], &w[8..9], &mut nan),
+                    same_c(&el, &w[0..4]),
+                    same_c(&er, &w[4..8]),
+                    same_c(&[scl.f], &w[8..9]),
                     scl.e == exp_e,
                 ];
                 tally(&mut blocks, sec, &r);
@@ -165,8 +156,7 @@ fn signed_zero_rows_match_mesa_bits() {
                 };
                 let o: Vec<&str> = out.split(' ').collect();
                 let r = x.exp();
-                same(r.f, hexf(o[0]), &mut nan)
-                    && r.e == o[1].parse::<i32>().unwrap()
+                same(r.f, hexf(o[0])) && r.e == o[1].parse::<i32>().unwrap()
             }
             "EXT_ARITH" => {
                 counts[5] += 1;
@@ -188,8 +178,31 @@ fn signed_zero_rows_match_mesa_bits() {
                     4 => a.divide(b),
                     _ => panic!("unknown op {op}"),
                 };
-                same(r.f, hexf(o[0]), &mut nan)
-                    && r.e == o[1].parse::<i32>().unwrap()
+                same(r.f, hexf(o[0])) && r.e == o[1].parse::<i32>().unwrap()
+            }
+            "EXT_CARITH" => {
+                counts[6] += 1;
+                let op: i32 = id.split(' ').nth(1).unwrap().parse().unwrap();
+                let w: Vec<&str> = inp.split(' ').collect();
+                let a = ExtC {
+                    f: Cplx::new(hexf(w[0]), hexf(w[1])),
+                    e: w[2].parse().unwrap(),
+                };
+                let b = ExtC {
+                    f: Cplx::new(hexf(w[3]), hexf(w[4])),
+                    e: w[5].parse().unwrap(),
+                };
+                let o: Vec<&str> = out.split(' ').collect();
+                let r = match op {
+                    1 => a.plus(b),
+                    2 => a.minus(b),
+                    3 => a.times(b),
+                    4 => a.divide(b),
+                    _ => panic!("unknown op {op}"),
+                };
+                same(r.f.re, hexf(o[0]))
+                    && same(r.f.im, hexf(o[1]))
+                    && r.e == o[2].parse::<i32>().unwrap()
             }
             other => panic!("unknown section {other}"),
         };
@@ -199,7 +212,7 @@ fn signed_zero_rows_match_mesa_bits() {
     }
     assert_eq!(
         counts,
-        [2401, 9363, 2401, 9363, 12, 784],
+        [2401, 9363, 7203, 12745, 12, 784, 784],
         "every row consumed"
     );
     assert!(
@@ -208,5 +221,4 @@ fn signed_zero_rows_match_mesa_bits() {
         bad.len(),
         &bad[..bad.len().min(8)]
     );
-    eprintln!("signed_zero rows ok, NaN-accepted words: {nan}");
 }

@@ -473,7 +473,7 @@ impl ExtR {
 pub fn product(rx: &[ExtR]) -> ExtR {
     let mut p = ExtR {
         f: 1.0,
-        e: rx.iter().map(|x| x.e).sum(),
+        e: rx.iter().fold(0_i32, |a, x| a.wrapping_add(x.e)),
     };
     for x in rx {
         let g = p.f * x.f;

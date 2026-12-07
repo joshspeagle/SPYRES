@@ -20,7 +20,7 @@ $(OUT_DIR)/gen_gyre_signed_zero_oracle : gen_gyre_signed_zero_oracle.f90
 	   -L$(MESA_LIB_DIR) $(LOAD_MESA_NUMERICS) $(LD_FLAGS)
 
 generate : $(OUT_DIR)/gen_gyre_signed_zero_oracle
-	$(OUT_DIR)/gen_gyre_signed_zero_oracle $(OUT_DIR)/rows.tsv 
+	$(OUT_DIR)/gen_gyre_signed_zero_oracle $(OUT_DIR)/rows.tsv
 	cp $(OUT_DIR)/rows.tsv $(VECTORS)
 
 .PHONY: generate

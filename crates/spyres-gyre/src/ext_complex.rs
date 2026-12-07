@@ -211,7 +211,10 @@ impl ExtC {
                 )
             };
             let (sf, se) = split(f);
-            Self { f: sf, e: se + e }
+            Self {
+                f: sf,
+                e: se.wrapping_add(e),
+            }
         }
     }
 
@@ -538,7 +541,7 @@ impl ExtC {
 pub fn product(cx: &[ExtC]) -> ExtC {
     let mut p = ExtC {
         f: Cplx::new(1.0, 0.0),
-        e: cx.iter().map(|x| x.e).sum(),
+        e: cx.iter().fold(0_i32, |a, x| a.wrapping_add(x.e)),
     };
     for x in cx {
         let (f, e) = split(p.f * x.f);

@@ -602,13 +602,15 @@ impl NadEqns {
     ///
     /// # Errors
     ///
-    /// Context and model errors.
+    /// Context and model errors; [`GyreError::Abort`] for a FILE `deps_source`
+    /// (the state's `omega_r` is not threaded here).
     pub fn a(
         &self,
         cx: &Context<'_>,
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        cx.require_state_free_eps()?;
         self.a_st(
             cx,
             i,
@@ -639,13 +641,15 @@ impl NadEqns {
     ///
     /// # Errors
     ///
-    /// Context and model errors.
+    /// Context and model errors; [`GyreError::Abort`] for a FILE `deps_source`
+    /// (the state's `omega_r` is not threaded here).
     pub fn xa(
         &self,
         cx: &Context<'_>,
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        cx.require_state_free_eps()?;
         self.xa_st(
             cx,
             i,
@@ -1214,7 +1218,7 @@ impl NadBound {
                 b[bx(1, 2)] = a_12;
                 // -alpha_grv*G_1 = -(alpha_grv*G_1): the widened product, then
                 // xorpd .LC42 on both parts (nad_bound_m.o build_decomp_o_
-                // +0xb4a..0xb5f, the real part first)
+                // +0xb49 and +0xb57, the real part first)
                 b[bx(1, 3)] = -(c(alpha_grv) * g_1);
                 b[bx(1, 4)] = c(alpha_grv) * g_2;
                 b[bx(1, 5)] = c(0.0);
@@ -1481,9 +1485,10 @@ impl NadDiff {
             let _lambda2 = sqrt_c(a[ix(4, 3)] * a[ix(3, 4)]);
             let lambda3 = sqrt_c(a[ix(6, 5)] * a[ix(5, 6)]);
             // -SUM(lambda, MASK)*dx = -(SUM*dx): SUM accumulates from
-            // (+0,+0) (addpd at nad_diff_m.o build+0x59e, 0xaee), the real
-            // dx widens to a full complex product (+0xb18..0xb43) and the
-            // sign flip is last (xorpd with the sign mask at +0xb53).
+            // (+0,+0) (pxor at nad_diff_m.o build+0x575, masked addpd at
+            // +0x59e), the real dx widens to a full complex product
+            // (+0x5c8..0x5f3) and the sign flip is last (xorpd with the sign
+            // mask at +0x603).
             let sum = Cplx::new(0.0, 0.0) + lambda3;
             let arg = -sum.mul_real(*dx);
             scl = scl.times(ExtC::from_cplx(arg).exp());

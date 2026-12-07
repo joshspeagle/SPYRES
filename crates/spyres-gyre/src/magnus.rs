@@ -31,9 +31,9 @@ fn gl6_c_i() -> [f64; 3] {
 /// `lambda(2) = c/q` in `eigen_decompose_2_r_` (`linalg_m.fypp:378`): the
 /// negation is folded into the Smith division of `c` by `qp`, with the
 /// branch on `|Im qp| > |Re qp|` (`comisd`/`ja` at `linalg_m.o`
-/// `eigen_decompose_r_+0x1202`), the numerators `(r*(-0) - c, r*c)` and
+/// `eigen_decompose_r_+0x11e2` and `+0x11ef`), the numerators `(r*(-0) - c, r*c)` and
 /// `(-c*r, c + (-0)*r)` of the two branches (`+0x11f5..0x1238`,
-/// `+0x1530..0x1568`) and the divisor `Re qp + Im qp * r`.
+/// `+0x1530..0x1578`) and the divisor `Re qp + Im qp * r`.
 fn real_div_neg(c: f64, qp: Cplx) -> Cplx {
     if qp.im.abs() > qp.re.abs() {
         let r = qp.re / qp.im;
@@ -50,8 +50,8 @@ fn real_div_neg(c: f64, qp: Cplx) -> Cplx {
 /// `lambda(2) = c/q` in `eigen_decompose_2_c_` (`linalg_m.fypp:378`): the
 /// negation is folded into the Smith division by `qp`, with the numerators
 /// `((-ci)*r - cr, (-ci) - (-cr)*r)` for `|Im qp| <= |Re qp|` (`linalg_m.o`
-/// `eigen_decompose_c_+0x8b2c..0x8b7e`) and `((-cr)*r - ci, (-ci)*r + cr)`
-/// otherwise (`+0x8e20..0x8e6d`), `r` and the divisor as in
+/// `eigen_decompose_c_+0x107c..0x10ce`) and `((-cr)*r - ci, (-ci)*r + cr)`
+/// otherwise (`+0x1370..0x13bd`), `r` and the divisor as in
 /// [`real_div_neg`].
 fn cplx_div_neg(c: Cplx, qp: Cplx) -> Cplx {
     if qp.im.abs() > qp.re.abs() {
@@ -75,7 +75,7 @@ pub fn eigen_decompose_2_r(a: &[f64; 4]) -> ([Cplx; 2], [Cplx; 4], [Cplx; 4]) {
     let s = sqrt_c(Cplx::new(b * b - 4.0 * c_det, 0.0));
     // q = -0.5_RD*(...) is -(0.5*(...)): the widened product, then the sign
     // flip (xorpd .LC1 after the mulsd chain, linalg_m.o eigen_decompose_r_
-    // +0x1161..0x11bc)
+    // +0x1181..0x11c8)
     let qp = Cplx::real_mul(0.5, c(b) + Cplx::real_mul(1.0_f64.copysign(b), s));
     let q = -qp;
     let lambda = [q, real_div_neg(c_det, qp)];
@@ -342,7 +342,7 @@ fn magnus_blocks(
         if lambda[i].re >= 0.0 {
             // exp(-lambda(i)*dx) = -(lambda*dx): complex product, then sign flip
             // (xorpd .LC15 after the widened multiply, magnus_diff_m.o
-            // build_ct_+0x7b4, build_rt_+0x813)
+            // build_ct_+0x784, build_rt_+0x813)
             let arg = -lambda[i].mul_real(dx);
             zscal(n_e, exp_c(arg), &mut v_pos[s..e], 1);
         }

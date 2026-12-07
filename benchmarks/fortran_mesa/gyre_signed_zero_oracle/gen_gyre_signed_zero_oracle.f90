@@ -211,17 +211,20 @@ contains
    ! magnus_diff_rt/_ct with MAGNUS_GL2: dOmega = A, so the build receives
    ! the constant matrix; dx = pt_b%x - pt_a%x = 1.
    subroutine magnus_real()
-      integer              :: i1, i2, i3, i4, id
+      integer              :: i1, i2, i3, i4, id, idx
+      real(RD)             :: dxs(3)
       type(const_eqns_rt)  :: eq
       type(magnus_diff_rt) :: df
       type(state_rt)       :: st
       real(RD)             :: el(2,2), er(2,2)
       type(ext_rt)         :: scl
       type(point_t)        :: pa, pb
-      pa = point_t(1, 0._RD)
-      pb = point_t(1, 1._RD)
+      dxs = [1._RD, 0.5_RD, 2._RD]
       st = state_rt(0._RD)
       id = 0
+      do idx = 1, 3
+      pa = point_t(1, 0._RD)
+      pb = point_t(1, dxs(idx))
       do i1 = 1, 7
          do i2 = 1, 7
             do i3 = 1, 7
@@ -232,6 +235,7 @@ contains
                   call df%build(st, el, er, scl)
                   id = id + 1
                   write(u, '(A,A,I0,A)', ADVANCE='NO') 'MAGNUS_R', CHAR(9), id, CHAR(9)
+                  call emit_r([dxs(idx)])
                   call emit_r(RESHAPE(eq%a0, [4]))
                   call tab()
                   call emit_r(RESHAPE(el, [4]))
@@ -241,6 +245,7 @@ contains
                end do
             end do
          end do
+      end do
       end do
    end subroutine magnus_real
 
@@ -252,13 +257,16 @@ contains
       complex(RD)          :: el(2,2), er(2,2)
       type(ext_ct)         :: scl
       type(point_t)        :: pa, pb
-      integer              :: k(8)
-      pa = point_t(1, 0._RD)
-      pb = point_t(1, 1._RD)
+      integer              :: k(8), idx
+      real(RD)             :: dxs(3)
+      dxs = [1._RD, 0.5_RD, 2._RD]
       st = state_ct(CMPLX(0._RD, 0._RD, RD), 0._RD)
       id = 0
+      do idx = 1, 3
+      pa = point_t(1, 0._RD)
+      pb = point_t(1, dxs(idx))
       do n = 0, 4**8 - 1
-         if (MODULO(n, 7) /= 0) cycle
+         if (MODULO(n, 7*idx**2) /= 0) cycle
          k(1) = MODULO(n, 4) + 1
          k(2) = MODULO(n/4, 4) + 1
          k(3) = MODULO(n/16, 4) + 1
@@ -274,12 +282,14 @@ contains
          call df%build(st, el, er, scl)
          id = id + 1
          write(u, '(A,A,I0,A)', ADVANCE='NO') 'MAGNUS_C', CHAR(9), id, CHAR(9)
+         call emit_r([dxs(idx)])
          call emit_c(RESHAPE(eq%a0, [4]))
          call tab()
          call emit_c(RESHAPE(el, [4]))
          call emit_c(RESHAPE(er, [4]))
          call emit_c([fraction(scl)])
          write(u, '(I0)') exponent(scl)
+      end do
       end do
    end subroutine magnus_cplx
 
@@ -332,7 +342,47 @@ contains
             end do
          end do
       end do
+
    end subroutine ext_cases
+
+   ! ext_ct arithmetic with exponents that overflow the default integer
+   ! (ext_complex_m.fypp op_plus_cx_cx_ and neighbours, scale_, product_).
+   subroutine ext_ccases()
+      integer      :: des(7), i, j, k, l, id, op
+      type(ext_ct) :: a, b, r
+      des = [0, 1, -1, 1073741823, -1073741823, 2147483647 - 2, -2147483647]
+      id = 0
+      do op = 1, 4
+         do i = 1, SIZE(des)
+            do j = 1, SIZE(des)
+               do k = 1, 2
+                  do l = 1, 2
+                     a = scale(ext_ct(CMPLX((-1._RD)**k*1.5_RD, 0.25_RD, RD)), des(i))
+                     b = scale(ext_ct(CMPLX(0.75_RD, (-1._RD)**l*0.5_RD, RD)), des(j))
+                     select case (op)
+                     case (1)
+                        r = a + b
+                     case (2)
+                        r = a - b
+                     case (3)
+                        r = a*b
+                     case default
+                        r = a/b
+                     end select
+                     id = id + 1
+                     write(u, '(A,A,I0,A,I0,A)', ADVANCE='NO') 'EXT_CARITH', CHAR(9), id, ' ', op, CHAR(9)
+                     call emit_c([fraction(a)])
+                     write(u, '(I0,A)', ADVANCE='NO') exponent(a), ' '
+                     call emit_c([fraction(b)])
+                     write(u, '(I0,A)', ADVANCE='NO') exponent(b), CHAR(9)
+                     call emit_c([fraction(r)])
+                     write(u, '(I0)') exponent(r)
+                  end do
+               end do
+            end do
+         end do
+      end do
+   end subroutine ext_ccases
 
 end module gen_sz_m
 
@@ -354,6 +404,7 @@ program gen_gyre_signed_zero_oracle
    call magnus_real()
    call magnus_cplx()
    call ext_cases()
+   call ext_ccases()
 
    close(u)
 
