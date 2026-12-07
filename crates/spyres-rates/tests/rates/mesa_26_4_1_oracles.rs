@@ -46,12 +46,14 @@ use spyres_rates::{
     eval_reaclib_handle, eval_reaclib_inverse_ratio, eval_reaclib_inverse_term,
     eval_reaclib_terms, eval_reaclib_terms_with_mode, eval_reaction_raw,
     eval_reaction_raw_with_overrides, eval_vs_coulomb,
-    eval_vs_coulomb_with_derivs, eval_weak_reaction_pair, screen5_init_az_info,
+    eval_vs_coulomb_with_derivs, eval_weak_reaction_info,
+    eval_weak_reaction_pair, is_weak_reaction, screen5_init_az_info,
     screen_chugunov, screen_extended, screen_pair, screen_salpeter,
     set_raw_rate, set_raw_rates, try_bilinear_interp_2d, try_eval_suzuki_one,
-    try_eval_weak_reaction_with_table, try_eval_weaklib_one, CoulombMuiOption,
-    CoulombVsOption, EcaptureTables, RateTable1D, RatesCatalog, ScreenInfo,
-    ScreeningMode, SpecialWeakRates, TFactors,
+    try_eval_weak_reaction_with_table, try_eval_weaklib_one, ActiveWeakTables,
+    CoulombMuiOption, CoulombVsOption, EcaptureTables, RateTable1D,
+    RatesCatalog, ReactionInfo, ScreenInfo, ScreeningMode, SpecialWeakRates,
+    TFactors, WeaklibBlendControls, DEFAULT_REACLIB_MIN_T9,
 };
 
 fn oracles_dir() -> PathBuf {
@@ -294,16 +296,18 @@ fn test_all_185_mesa_26_4_1_rates_oracles_match_in_strict_mode() {
                 other => panic!("unknown section {other}"),
             };
 
-            let ulp = ulp_distance(got, row.expected);
             assert_eq!(
-                ulp,
-                0,
-                "row {} ({}:{} {}) nonzero ULP={ulp}: got={got:.17e} expected={:.17e}",
+                got.to_bits(),
+                row.expected.to_bits(),
+                "row {} ({}:{} {}) bit mismatch: got={got:.17e} (0x{:016x}) \
+                 expected={:.17e} (0x{:016x})",
                 row.row_id,
                 row.section,
                 row.label,
                 row.out_name,
-                row.expected
+                got.to_bits(),
+                row.expected,
+                row.expected.to_bits()
             );
         }
 
@@ -335,13 +339,16 @@ fn test_all_185_mesa_26_4_1_rates_oracles_match_in_strict_mode() {
                     "vs" => vs,
                     other => panic!("unexpected coulomb output {other}"),
                 };
-                let ulp = ulp_distance(got, crow.expected);
-                assert!(
-                    ulp == 0,
-                    "coulomb row {} ({lbl} {}) ULP={ulp} != 0: got={got:.17e} expected={:.17e}",
+                assert_eq!(
+                    got.to_bits(),
+                    crow.expected.to_bits(),
+                    "coulomb row {} ({lbl} {}) bit mismatch: got={got:.17e} \
+                     (0x{:016x}) expected={:.17e} (0x{:016x})",
                     crow.row_id,
                     crow.out_name,
-                    crow.expected
+                    got.to_bits(),
+                    crow.expected,
+                    crow.expected.to_bits()
                 );
             }
         }
@@ -428,11 +435,25 @@ fn load_tsv_rows(filename: &str, expected_count: usize) -> Vec<OracleRow> {
 }
 
 fn load_extended_oracles() -> Vec<OracleRow> {
-    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2392)
+    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2450)
 }
 
-fn assert_zero_ulp(row: &OracleRow, got: f64) {
+fn assert_exact_bits(row: &OracleRow, got: f64) {
     if row.expected.is_nan() {
+        #[cfg(target_arch = "x86_64")]
+        assert_eq!(
+            got.to_bits(),
+            row.expected.to_bits(),
+            "extended row {} ({}:{} {}) NaN bit mismatch: got={got:.17e} \
+             (0x{:016x}) expected=0x{:016x}",
+            row.row_id,
+            row.section,
+            row.label,
+            row.out_name,
+            got.to_bits(),
+            row.expected.to_bits()
+        );
+        #[cfg(not(target_arch = "x86_64"))]
         assert!(
             got.is_nan(),
             "extended row {} ({}:{} {}) expected NaN, got={got:.17e} (0x{:016x})",
@@ -444,11 +465,10 @@ fn assert_zero_ulp(row: &OracleRow, got: f64) {
         );
         return;
     }
-    let ulp = ulp_distance(got, row.expected);
     assert_eq!(
-        ulp,
-        0,
-        "extended row {} ({}:{} {}) nonzero ULP={ulp}: got={got:.17e} \
+        got.to_bits(),
+        row.expected.to_bits(),
+        "extended row {} ({}:{} {}) bit mismatch: got={got:.17e} \
          (0x{:016x}) expected={:.17e} (0x{:016x})",
         row.row_id,
         row.section,
@@ -522,7 +542,7 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                         s if s.starts_with("rs_") => pick_ad3(cc.rs, s),
                         other => panic!("unexpected coulomb_ctx field {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "coulomb_mui" => {
                     let (_, opt_s) =
@@ -571,7 +591,7 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                             ad
                         }
                     };
-                    assert_zero_ulp(row, pick_ad3(ad, &row.out_name));
+                    assert_exact_bits(row, pick_ad3(ad, &row.out_name));
                 }
                 "coulomb_vs" => {
                     let (_, opt_s) = row.label.split_once(':').expect("vs lbl");
@@ -610,7 +630,7 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                             ad
                         }
                     };
-                    assert_zero_ulp(row, pick_ad3(ad, &row.out_name));
+                    assert_exact_bits(row, pick_ad3(ad, &row.out_name));
                 }
                 "option_id" => {
                     let (kind, name) =
@@ -628,20 +648,44 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                                 CoulombVsOption::Itoh2002 => 2.0,
                             }
                         }
-                        "screen" => {
-                            let arg = if name == "blank" { "" } else { name };
-                            match ScreeningMode::from_name(arg)
-                                .expect("screen mode")
-                            {
+                        "screen" | "screen_case" => {
+                            let arg = match name {
+                                "blank" => "",
+                                "trail_no_screening" => "No_Screening  ",
+                                "trail_chugunov" => "chugunov  ",
+                                other => other,
+                            };
+                            let via_mesa = ScreeningMode::from_mesa_option(arg)
+                                .expect("mesa screen mode");
+                            if kind == "screen" {
+                                assert_eq!(
+                                    ScreeningMode::from_name(arg)
+                                        .expect("screen mode"),
+                                    via_mesa
+                                );
+                            }
+                            match via_mesa {
                                 ScreeningMode::NoScreening => 0.0,
                                 ScreeningMode::Salpeter => 3.0,
                                 ScreeningMode::Extended => 2.0,
                                 ScreeningMode::Chugunov => 4.0,
                             }
                         }
+                        "screen_err" => {
+                            let arg = if name == "lead_extended" {
+                                "  extended"
+                            } else {
+                                name
+                            };
+                            assert!(
+                                ScreeningMode::from_mesa_option(arg).is_err(),
+                                "expected rejection for '{arg}'"
+                            );
+                            1.0
+                        }
                         other => panic!("unexpected option kind {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 _ => {}
             }
@@ -699,7 +743,7 @@ fn test_extended_screening_context_and_az_oracles_match_zero_ulp() {
                         "a_e" => sc.a_e,
                         other => panic!("unexpected screen_ctx field {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "screen5_az" => {
                     let (zs13, zhat, zhat2, lzav, aznut, zs13inv) =
@@ -713,7 +757,7 @@ fn test_extended_screening_context_and_az_oracles_match_zero_ulp() {
                         "zs13inv" => zs13inv,
                         other => panic!("unexpected screen5_az field {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "screen_edge" => {
                     let parts: Vec<&str> = row.label.split(':').collect();
@@ -758,7 +802,7 @@ fn test_extended_screening_context_and_az_oracles_match_zero_ulp() {
                     if parts[1].starts_with("h12_") && !row.expected.is_nan() {
                         assert_eq!(got.to_bits(), row.expected.to_bits());
                     }
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 _ => {}
             }
@@ -809,7 +853,7 @@ fn test_extended_ecapture_and_psi_oracles_match_zero_ulp() {
                             j_ad
                         }
                     };
-                    assert_zero_ulp(row, pick_ad3(ad, &row.out_name));
+                    assert_exact_bits(row, pick_ad3(ad, &row.out_name));
                 }
                 "ecapture_tbl" => {
                     let parts: Vec<&str> = row.label.split(':').collect();
@@ -869,7 +913,7 @@ fn test_extended_ecapture_and_psi_oracles_match_zero_ulp() {
                         }
                         other => panic!("unexpected ecapture_tbl kind {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "ecapture_eval" => {
                     let (mode_tag, pair_tag) =
@@ -939,7 +983,7 @@ fn test_extended_ecapture_and_psi_oracles_match_zero_ulp() {
                     } else {
                         assert!(ulp_distance(g1, g3) <= 4);
                     }
-                    assert_zero_ulp(row, g3);
+                    assert_exact_bits(row, g3);
                 }
                 _ => {}
             }
@@ -964,7 +1008,7 @@ fn test_extended_ecapnuc_pycno_tfactors_and_analytic_oracles_match_zero_ulp() {
                         "snep" => snep,
                         other => panic!("unexpected ecapnuc field {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "pycno_ext" => {
                     let (eps, d_t, d_rho) =
@@ -975,7 +1019,7 @@ fn test_extended_ecapnuc_pycno_tfactors_and_analytic_oracles_match_zero_ulp() {
                         "deps_nuc_dRho" => d_rho,
                         other => panic!("unexpected pycno field {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "tfactors" => {
                     let tf = TFactors::from_log_t(x[0], x[1]);
@@ -1050,7 +1094,7 @@ fn test_extended_ecapnuc_pycno_tfactors_and_analytic_oracles_match_zero_ulp() {
                     if !row.expected.is_nan() && row.expected == 0.0 {
                         assert_eq!(got.to_bits(), row.expected.to_bits());
                     }
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "ratelib_analytic" => {
                     let (op_str, _) =
@@ -1063,7 +1107,7 @@ fn test_extended_ecapnuc_pycno_tfactors_and_analytic_oracles_match_zero_ulp() {
                         "rr" => rr,
                         other => panic!("unexpected analytic col {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 _ => {}
             }
@@ -1093,6 +1137,9 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
         let batch_vals =
             set_raw_rates(&irs_all, tf_batch.temp, &tf_batch).expect("batch");
         assert_eq!(batch_vals.len(), 316);
+
+        let active_weak = ActiveWeakTables::default_builtin();
+        let mut consumed_added = 0usize;
 
         for row in &rows {
             let x = row.inputs;
@@ -1196,13 +1243,13 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         }
                         other => panic!("unexpected reaclib_api kind {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "reaclib_inv" => {
                     let (_, terms) =
                         cat.reaclib_terms(&row.label).expect("inv terms");
                     let got = eval_reaclib_inverse_ratio(&terms[0], x[0]);
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "reaclib_inv_lam" => {
                     let (_, handle) =
@@ -1220,7 +1267,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                     if !row.expected.is_nan() && row.expected == 0.0 {
                         assert_eq!(got.to_bits(), row.expected.to_bits());
                     }
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "rev_coeff" => {
                     let (_, terms) =
@@ -1232,7 +1279,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         "inv_part24" => terms[0].inv_part[23],
                         other => panic!("unexpected rev_coeff {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "raw_rate_all" | "raw_rate_fn" => {
                     let got = if row.section == "raw_rate_fn" {
@@ -1253,7 +1300,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         let tf = TFactors::from_log_t(x[1], x[2]);
                         set_raw_rate(ir, x[2], &tf).expect("set_raw_rate")
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "rate_table" => {
                     let got = if row.label == "c12ag_deboer_meta" {
@@ -1294,7 +1341,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                             other => panic!("unexpected rate_table {other}"),
                         }
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "weak_info" => {
                     let (lhs, rhs) =
@@ -1327,7 +1374,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         }
                         other => panic!("unexpected weak_info col {other}"),
                     };
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "weaklib_ext" => {
                     let (_, pair_s) =
@@ -1361,7 +1408,7 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         ulp_distance(got, pick_weak9(w2, &row.out_name)),
                         0
                     );
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
                 }
                 "suzuki_all" => {
                     let (lhs, rhs) = row.label.split_once('_').expect("pair");
@@ -1382,10 +1429,82 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                         assert!(bval.is_finite());
                     }
                     let got = pick_weak9(ev, &row.out_name);
-                    assert_zero_ulp(row, got);
+                    assert_exact_bits(row, got);
+                }
+                "reaclib_w_edge" => {
+                    let (_, handle) =
+                        row.label.split_once(':').expect("reaclib_w_edge lbl");
+                    let (_, terms) =
+                        cat.reaclib_terms(handle).expect("reaclib_terms w");
+                    let (lam, dlam, rlam, drlam) = eval_reaclib_terms(
+                        terms,
+                        x[0],
+                        DEFAULT_REACLIB_MIN_T9,
+                        false,
+                    );
+                    let got = match row.out_name.as_str() {
+                        "lambda" => lam,
+                        "dlambda" => dlam,
+                        "rlambda" => rlam,
+                        "drlambda" => drlam,
+                        other => {
+                            panic!("unexpected reaclib_w_edge col {other}")
+                        }
+                    };
+                    assert_exact_bits(row, got);
+                    consumed_added += 1;
+                }
+                "is_weak_reaction" => {
+                    let ir = cat
+                        .reaction_id_by_name(&row.label)
+                        .expect("is_weak reaction id");
+                    let rxn =
+                        cat.reaction_by_id(ir).expect("is_weak reaction info");
+                    let got = if is_weak_reaction(rxn) {
+                        1.0_f64
+                    } else {
+                        0.0_f64
+                    };
+                    assert_eq!(
+                        got.to_bits(),
+                        if ReactionInfo::is_weak_reaction(rxn) {
+                            1.0_f64
+                        } else {
+                            0.0_f64
+                        }
+                        .to_bits()
+                    );
+                    assert_exact_bits(row, got);
+                    consumed_added += 1;
+                }
+                "weak_info_eval" => {
+                    let (pair_s, rxn_name) =
+                        row.label.split_once(':').expect("weak_info_eval lbl");
+                    let (lhs, rhs) = pair_s.split_once('_').expect("pair");
+                    let ir = cat
+                        .reaction_id_by_name(rxn_name)
+                        .expect("weak_info_eval reaction id");
+                    let rxn =
+                        cat.reaction_by_id(ir).expect("weak_info_eval rxn");
+                    let ev = eval_weak_reaction_info(
+                        &active_weak,
+                        lhs,
+                        rhs,
+                        Some(rxn),
+                        x[0],
+                        x[1],
+                        false,
+                        false,
+                        &WeaklibBlendControls::default(),
+                    )
+                    .expect("eval_weak_reaction_info");
+                    let got = pick_weak9(ev, &row.out_name);
+                    assert_exact_bits(row, got);
+                    consumed_added += 1;
                 }
                 _ => {}
             }
         }
+        assert_eq!(consumed_added, 51, "all new rates sections consumed");
     });
 }

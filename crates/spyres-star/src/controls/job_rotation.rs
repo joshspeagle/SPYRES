@@ -75,7 +75,8 @@ fn after_c_burn(model: &StarModel, c12_limit: f64) -> bool {
 
 /// `safe_log10` (`math/public/math_lib_crmath.f90`): `log10(max(1d-99, x))`.
 fn safe_log10(x: f64) -> f64 {
-    log10(x.max(1.0e-99))
+    // MESA 26.4.1 object __math_lib_MOD_safe_log10_+0x2a: operand order per `maxsd`/`minsd` (#1301).
+    log10(spyres_math::f_max_mesa(x, 1.0e-99))
 }
 
 /// `relax_tau_factor` (`star/job/run_star_support.f90:1069-1092`): one step

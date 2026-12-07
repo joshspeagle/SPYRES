@@ -42,7 +42,10 @@ use crate::tap::{
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
-    clippy::similar_names
+    clippy::similar_names,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
 )]
 pub fn shtint(
     x: &[f64],
@@ -51,7 +54,7 @@ pub fn shtint(
     _nw1: usize,
     nibc: usize,
     _nn: usize,
-    nev1: usize,
+    nev1: i64,
     nd: usize,
     ny: usize,
     iasn: usize,
@@ -69,29 +72,48 @@ pub fn shtint(
 ) -> Result<(), AdiplsError> {
     *icry = 0;
 
-    if nibc == 0 || nev1 < nibc || nfit < nev1 || nd < nfit {
-        return Err(AdiplsError::Solver {
-            routine: "shtint",
-            message: format!(
-                "invalid shooting bounds nibc={nibc}, nev1={nev1}, nfit={nfit}, nd={nd}"
-            ),
-        });
-    }
-
+    // Fortran signed integer arithmetic (shtint.c.d.f:60-86). Index
+    // arguments below 1 or a surface span without a point read x(0) or beyond
+    // the array, which upstream leaves undefined (deferred issue #1420).
+    let (i_nibc, i_nev1, i_nfit, i_nd, i_iasn) =
+        (nibc as i64, nev1, nfit as i64, nd as i64, iasn as i64);
     if iasn > 1
-        && (!(nev1 - nibc).is_multiple_of(iasn)
-            || !(nfit - nev1).is_multiple_of(iasn)
-            || !(nd - nfit).is_multiple_of(iasn))
+        && ((i_nev1 - i_nibc) % i_iasn != 0
+            || (i_nfit - i_nev1) % i_iasn != 0
+            || (i_nd - i_nfit) % i_iasn != 0)
     {
         *icry = -1;
         return Ok(());
     }
-
+    let nni1_i = (i_nev1 - i_nibc) / i_iasn + 1;
+    let nni2_i = (i_nfit - i_nev1) / i_iasn + 1;
+    let nnis_i = (i_nd - i_nfit) / i_iasn + 1;
+    if nibc == 0 || nfit == 0 || nd == 0 || ny == 0 || nnis_i < 1 {
+        return Err(AdiplsError::Solver {
+            routine: "shtint",
+            message: format!(
+                "indices nibc={nibc}, nev1={nev1}, nfit={nfit}, nd={nd}, \
+                 ny={ny} read outside x and y (shtint.c.d.f:102, :140); \
+                 upstream behaviour is undefined, deferred issue pending"
+            ),
+        });
+    }
     let nd1 = nibc;
-    let nni1 = (nev1 - nd1) / iasn + 1;
-    let nd2 = nev1;
-    let nni2 = (nfit - nd2) / iasn + 1;
-    let nnis = (nd - nfit) / iasn + 1;
+    let nni1 = usize::try_from(nni1_i).unwrap_or(0);
+    if nni2_i > 1 && nev1 < 1 {
+        // shtint.c.d.f:115 reads x(nev1) for the intermediate region.
+        return Err(AdiplsError::Solver {
+            routine: "shtint",
+            message: format!(
+                "nev1 = {nev1} <= 0 reads x(nev1) outside the mesh \
+                 (shtint.c.d.f:115); upstream behaviour is undefined, \
+                 deferred issue #1420"
+            ),
+        });
+    }
+    let nd2 = usize::try_from(nev1).unwrap_or(0);
+    let nni2 = usize::try_from(nni2_i).unwrap_or(0);
+    let nnis = nnis_i as usize;
 
     *iord = 0;
     let iasn_s = isize::try_from(iasn).unwrap_or(1);
@@ -139,8 +161,8 @@ pub fn shtint(
             isn,
             nd2,
             nni2,
-            nev1 - 1,
-            nev1 - 1,
+            nd2 - 1,
+            nd2 - 1,
             mdintg,
             aa,
             ctx.rhs,
@@ -251,7 +273,13 @@ pub fn shtint(
 /// # Errors
 /// Returns [`AdiplsError::UnsupportedControl`] if `mdintg == 3` (`nrkint` is
 /// unported/unreached) or propagates errors from [`setbcs`] / [`shtint`].
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
 pub fn sigint(
     x: &[f64],
     y: &mut [f64],
@@ -260,11 +288,11 @@ pub fn sigint(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: usize,
+    nev1: i64,
     iasn: usize,
     ii: usize,
     ig: usize,
-    _initnr: &mut i32,
+    initnr: &mut i32,
     nfit: usize,
     istsb1: &mut i32,
     det: &mut f64,
@@ -276,17 +304,9 @@ pub fn sigint(
     ctx: &mut SolverContext<'_>,
     observer: &mut impl AdiplsTapObserver,
 ) -> Result<(), AdiplsError> {
-    if mdintg == 3 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "mdintg",
-            message: String::from(
-                "sigint with mdintg=3 (nrkint) is unported in Package A2a",
-            ),
-        });
-    }
-
-    let istnrk = 0_i32;
-    let icncbc = if nibc == nev1 && ctx.cincnt.irsevn < 3 {
+    // sigint.n.d.f:15-19
+    let istnrk = i32::from(mdintg == 3);
+    let icncbc = if nibc as i64 == nev1 && ctx.cincnt.irsevn < 3 {
         2
     } else {
         1
@@ -309,10 +329,52 @@ pub fn sigint(
     )?;
     ctx.rhs.anres = 0.0_f64;
 
-    shtint(
-        x, y, iy, nw1, nibc, nn, nev1, nd, ny, iasn, ii, ig, nfit, mdintg, det,
-        ddsol, ds1, iord, icry, aa, ctx,
-    )?;
+    if mdintg == 3 {
+        // sigint.n.d.f:42-49; `ncnorm` truncates the real expression.
+        let ncnorm =
+            (nibc as f64 + ctx.cincnt.fcnorm * ((nn - nibc) as f64)) as i64;
+        if *initnr == 1 && ctx.cincnt.nnwwin == 0 {
+            ctx.nrkint_state.nrkm.nrkwsp = 0;
+        }
+        let args = crate::adipls_nrkint::NrkintArgs {
+            iy,
+            nw1,
+            nibc: nibc as i64,
+            nn: nn as i64,
+            nev1,
+            iasn: iasn as i64,
+            ii,
+            initnr: *initnr,
+            nfit: nfit as i64,
+        };
+        let cm = crate::adipls_nrkint::NrkintCommon {
+            cnrkbc: &*ctx.cnrkbc,
+            bcs: &*ctx.bcs,
+            cprcns: ctx.cprcns,
+            cincnt: &*ctx.cincnt,
+            aa,
+            rot: &*ctx.rot,
+            csexpc: &*ctx.csexpc,
+        };
+        let o = crate::adipls_nrkint::nrkint(
+            x,
+            y,
+            args,
+            ncnorm,
+            ctx.rhs,
+            &cm,
+            ctx.nrkint_state,
+        )?;
+        *det = o.det;
+        *ddsol = o.ddsol;
+        *icry = o.icry;
+        *initnr = 0;
+    } else {
+        shtint(
+            x, y, iy, nw1, nibc, nn, nev1, nd, ny, iasn, ii, ig, nfit, mdintg,
+            det, ddsol, ds1, iord, icry, aa, ctx,
+        )?;
+    }
 
     observer.on_tap(AdiplsTapEvent::Det {
         sig: ctx.rhs.sig,
@@ -358,7 +420,11 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
     let mut imax = 0_usize;
     for (i, &ci) in c.iter().enumerate() {
         let ca = ci.abs();
-        if ca >= cmax {
+        // mchcff.d.f:119: `if(ca.lt.cmax) go to 30`, so a NaN `ca` falls
+        // through and replaces `imax` and `cmax`.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        let replace = !(ca < cmax);
+        if replace {
             imax = i;
             cmax = ca;
         }
@@ -385,6 +451,12 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
 ///
 /// When `isetsl == 1`, searches all 16 `(is, js)` pairs and updates `*is` and
 /// `*js` to the minimum-residual pair.
+///
+/// # Errors
+/// [`AdiplsError::Solver`] when `is` or `js` is outside `1..=4` with
+/// `isetsl != 1`: upstream then writes `ds1(is, i)` and `ds1(i, js)` outside
+/// the array (`mchcff.d.f:99-100`), which is undefined (deferred issue
+/// #1424).
 pub fn mchcff(
     ds: &[f64; 16],
     c: &mut [f64; 4],
@@ -392,12 +464,23 @@ pub fn mchcff(
     js: &mut i32,
     isetsl: i32,
     err: &mut f64,
-) {
+) -> Result<(), AdiplsError> {
     if isetsl != 1 {
-        let isu = usize::try_from(*is).unwrap_or(1).clamp(1, 4);
-        let jsu = usize::try_from(*js).unwrap_or(1).clamp(1, 4);
+        let (Some(isu), Some(jsu)) = (
+            usize::try_from(*is).ok().filter(|v| (1..=4).contains(v)),
+            usize::try_from(*js).ok().filter(|v| (1..=4).contains(v)),
+        ) else {
+            return Err(AdiplsError::Solver {
+                routine: "mchcff",
+                message: format!(
+                    "is = {is}, js = {js} outside 1..=4 writes ds1 out of \
+                     bounds (mchcff.d.f:99-100); upstream behaviour is \
+                     undefined, deferred issue #1424"
+                ),
+            });
+        };
         *err = mchcf1(ds, c, isu, jsu);
-        return;
+        return Ok(());
     }
 
     let mut ismin = 0_i32;
@@ -423,12 +506,13 @@ pub fn mchcff(
     }
 
     if ismin == 0 {
-        return;
+        return Ok(());
     }
 
     *is = ismin;
     *js = jsmin;
     *err = errmin;
+    Ok(())
 }
 
 /// Combine center- and surface-integrated shooting solutions at fitting point
@@ -453,7 +537,10 @@ pub fn mchsol(
     imstsl: i32,
     moddet: i32,
     det: &mut f64,
-    ds1: &[f64; 16],
+    ds1: &mut [f64; 16],
+    aa: &AmdlAa,
+    alb: f64,
+    els: f64,
     icry: &mut i32,
     observer: &mut impl AdiplsTapObserver,
 ) -> Result<(), AdiplsError> {
@@ -478,18 +565,19 @@ pub fn mchsol(
         }
     } else {
         let mut c = [0.0_f64; 4];
-        mchcff(ds1, &mut c, imissl, imjssl, imstsl, det);
+        mchcff(ds1, &mut c, imissl, imjssl, imstsl, det)?;
         if *det < 0.0_f64 {
             *icry = -1;
             return Ok(());
         }
         if moddet == 1 {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "moddet",
-                message: String::from(
-                    "mchsol with moddet=1 (anldet) is unported in Package A2a",
-                ),
-            });
+            // mchsol.n.d.f:50; anldet reads only aa(1,nfit) and aa(5,nfit).
+            let mut aa_col = vec![0.0_f64; nfit * 10];
+            aa_col[(nfit - 1) * 10] = aa.row(1)?[nfit - 1];
+            aa_col[(nfit - 1) * 10 + 4] = aa.row(5)?[nfit - 1];
+            crate::adipls_misc::anldet(
+                ds1, &mut c, y, iy, &aa_col, 10, nn, nfit, alb, els,
+            );
         }
         for n in nw1..=nfit {
             let base = (n - 1) * iy;
@@ -519,8 +607,16 @@ pub fn mchsol(
 /// All mesh indices (`nibc`, `nfit`, `nev1`) are 1-based.
 ///
 /// # Errors
-/// Propagates [`AdiplsError`] from `aa.get(...)`.
-#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::float_cmp)]
+/// Propagates [`AdiplsError`] from `aa.get(...)`, and returns [`AdiplsError::Solver`]
+/// when `xfit = -1` and `nev1` is outside `1..=nn` (`stevft.n.d.f:114`, #1423).
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::float_cmp,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 pub fn stevft(
     x: &[f64],
     nn: usize,
@@ -529,16 +625,16 @@ pub fn stevft(
     iasn: usize,
     radial: bool,
     fulmod: bool,
-    nev1: &mut usize,
+    nev1: &mut i64,
     xfit1: &mut f64,
     aa: &AmdlAa,
     rhs: &RhsDat,
     cincnt: &Cincnt,
 ) -> Result<(), AdiplsError> {
     if radial || cincnt.irsevn == -1 {
-        *nev1 = nibc;
+        *nev1 = nibc as i64;
     } else {
-        *nev1 = *nfit;
+        *nev1 = *nfit as i64;
         if *nfit > 5 || cincnt.xfit != -1.0_f64 {
             let nsev = if fulmod { 5_usize } else { nibc };
             let nlev = if cincnt.xfit == -1.0_f64 || cincnt.irsevn >= 2 {
@@ -547,7 +643,7 @@ pub fn stevft(
                 *nfit
             };
             for n in nsev..=nlev {
-                *nev1 = n;
+                *nev1 = n as i64;
                 let a1 = aa.get(1, n - 1)?;
                 let a2 = aa.get(2, n - 1)?;
                 let a4 = aa.get(4, n - 1)?;
@@ -560,30 +656,44 @@ pub fn stevft(
         }
     }
 
-    if nn == 0 || iasn == 0 {
-        return Ok(());
+    // stevft.n.d.f:90: `nev1 - nibc .le. 5`.
+    let nibc_i = nibc as i64;
+    if *nev1 - nibc_i <= 5 {
+        *nev1 = nibc_i;
     }
-    if *nev1 <= nibc + 5 {
-        *nev1 = nibc;
+    // stevft.n.d.f:95-100: signed integer arithmetic; for nn <= 30 this
+    // makes nev1 <= 0, which is defined here and only read out of bounds
+    // below (x(nfit) at :114, #1423) or in shtint (#1420).
+    let nn_i = nn as i64;
+    if *nev1 >= nn_i - 30 {
+        *nev1 = nn_i - 30;
     }
-    if nn > 30 && *nev1 >= nn - 30 {
-        *nev1 = nn - 30;
-    }
-    let iasn_s = iasn.cast_signed();
-    if iasn_s > 0 {
-        let diff = (*nev1).cast_signed() - nibc.cast_signed();
-        if diff % iasn_s != 0 {
-            let nstp = diff / iasn_s + 1;
-            let aligned = nibc.cast_signed() + nstp * iasn_s;
-            *nev1 = usize::try_from(aligned).unwrap_or(nibc).max(1);
-        }
+    // stevft.n.d.f:105-108 (Fortran `mod` and `/` truncate toward zero).
+    let iasn_s = iasn as i64;
+    if (*nev1 - nibc_i) % iasn_s != 0 {
+        let nstp = (*nev1 - nibc_i) / iasn_s + 1;
+        *nev1 = nibc_i + nstp * iasn_s;
     }
     if cincnt.xfit == -1.0_f64 {
-        *nfit = *nev1;
-        *xfit1 = x[*nfit - 1];
+        // stevft.n.d.f:113-114: nfit = nev1; xfit1 = x(nfit).
+        let idx = usize::try_from(*nev1)
+            .ok()
+            .filter(|&i| i >= 1 && i <= nn)
+            .ok_or_else(|| AdiplsError::Solver {
+                routine: "stevft",
+                message: format!(
+                    "nfit = nev1 = {} reads x(nfit) outside the mesh \
+                     (stevft.n.d.f:114); upstream behaviour is undefined, \
+                     deferred issue #1423",
+                    *nev1
+                ),
+            })?;
+        *nfit = idx;
+        *xfit1 = x[idx - 1];
     }
-    if *nev1 > nibc && cincnt.irsevn >= 2 && *nev1 > *nfit {
-        *nfit = *nev1;
+    if *nev1 > nibc_i && cincnt.irsevn >= 2 && *nev1 > *nfit as i64 {
+        // stevft.n.d.f:126-128; nev1 > nibc >= 1 here.
+        *nfit = *nev1 as usize;
         *xfit1 = x[*nfit - 1];
     }
 
@@ -591,7 +701,16 @@ pub fn stevft(
 }
 
 /// Shift the fitting point index `nfit` on convergence retry, matching
-/// `rsnfit` (`adipls/adipack.c/adipls/rsnfit.n.d.f:1-68`) including `f32` `0.05` arithmetic.
+/// `rsnfit` (`adipls/adipack.c/adipls/rsnfit.n.d.f:1-68`) including the
+/// default-real `0.05` arithmetic and `nint`.
+///
+/// Upstream has no clamp beyond `max0(10, .)` (odd retry, `rsnfit.n.d.f:29`),
+/// `min0(., nn - 10)` (even retry, `rsnfit.n.d.f:31`) and
+/// `min(nn - 10, max(10, .))` (`nftrcs != 0`, `rsnfit.n.d.f:52`).
+///
+/// # Errors
+/// [`AdiplsError::Solver`] when the final `nfit` is outside `1..=nn`, where
+/// upstream reads `x(nfit)` outside the mesh (`rsnfit.n.d.f:61`, #1397).
 pub fn rsnfit(
     x: &[f64],
     nibc: usize,
@@ -600,61 +719,54 @@ pub fn rsnfit(
     xfit1: &mut f64,
     nftcnt: &mut i32,
     nftrcs: i32,
-) {
+) -> Result<(), AdiplsError> {
     *nftcnt += 1;
-    if nn == 0 || x.len() < nn {
-        return;
-    }
-    let safe_lo = nibc.min(nn).max(1);
-    let lo = 10_usize.min(nn).max(safe_lo);
-    let hi_10 = nn.saturating_sub(10).max(safe_lo).min(nn);
-    let hi_clamp = hi_10.max(lo);
-    let nn_i32 = i32::try_from(nn).unwrap_or(i32::MAX);
-
+    let nn_i = i64::try_from(nn).unwrap_or(i64::MAX);
+    let mut nf = i64::try_from(*nfit).unwrap_or(i64::MAX);
     if nftrcs == 0 {
-        let lo_i32 = i32::try_from(lo).unwrap_or(1);
-        let hi_i32 = i32::try_from(hi_10).unwrap_or(nn_i32);
-        #[allow(clippy::cast_precision_loss)]
-        let nfit_f = (*nfit) as f32;
-        #[allow(clippy::cast_precision_loss)]
-        let step_f = (0.05_f32 * (*nftcnt as f32)) * (nn_i32 as f32);
-        let new_nfit = if *nftcnt % 2 == 1 {
-            #[allow(clippy::cast_possible_truncation)]
-            let cand = (nfit_f - step_f).round() as i32;
-            cand.max(lo_i32)
-        } else {
-            #[allow(clippy::cast_possible_truncation)]
-            let cand = (nfit_f + step_f).round() as i32;
-            cand.min(hi_i32)
-        };
-        *nfit = usize::try_from(new_nfit)
-            .unwrap_or(safe_lo)
-            .clamp(safe_lo, nn);
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        {
+            let step = (0.05_f32 * (*nftcnt as f32)) * (nn as f32);
+            if *nftcnt % 2 == 1 {
+                nf = ((nf as f32) - step).round() as i64;
+                nf = nf.max(10);
+            } else {
+                nf = ((nf as f32) + step).round() as i64;
+                nf = nf.min(nn_i - 10);
+            }
+        }
     } else {
-        let dx = 0.05_f64 * (*xfit1).min(1.0_f64 - *xfit1);
+        // rsnfit.n.d.f:38; `minsd` with destination `xfit1` (offset 0x217 of
+        // `rsnfit_`): ties and NaN return `1 - xfit1`.
+        let other = 1.0_f64 - *xfit1;
+        let dx = 0.05_f64 * if *xfit1 < other { *xfit1 } else { other };
         if *nftcnt % 2 == 1 {
             *xfit1 -= f64::from(*nftcnt) * dx;
         } else {
             *xfit1 += f64::from(*nftcnt) * dx;
         }
-        let mut nf = 1_usize;
         for (n0, &xn) in x.iter().take(nn).enumerate() {
-            nf = n0 + 1;
+            nf = i64::try_from(n0 + 1).unwrap_or(i64::MAX);
             if xn > *xfit1 {
                 break;
             }
         }
-        *nfit = nf.clamp(lo, hi_clamp);
+        nf = (nn_i - 10).min(nf.max(10));
     }
-
-    if ((*nfit).cast_signed() - nibc.cast_signed()).rem_euclid(2) != 0 {
-        if *nfit < nn {
-            *nfit += 1;
-        } else if *nfit > safe_lo {
-            *nfit -= 1;
-        }
+    if (nf - i64::try_from(nibc).unwrap_or(0)) % 2 != 0 {
+        nf += 1;
     }
+    if nf < 1 || nf > nn_i || x.len() < nn {
+        return Err(AdiplsError::Solver {
+            routine: "rsnfit",
+            message: format!(
+                "nfit = {nf} is outside the mesh of {nn} points (rsnfit.n.d.f:61, #1397)"
+            ),
+        });
+    }
+    *nfit = usize::try_from(nf).unwrap_or(1);
     *xfit1 = x[*nfit - 1];
+    Ok(())
 }
 
 /// Takata (2006) dipolar ($l = 1$) radial order classifier matching `takata`
@@ -665,6 +777,13 @@ pub fn rsnfit(
 ///
 /// # Errors
 /// Propagates [`AdiplsError`] from `aa.get(...)`.
+///
+/// Upstream keeps `yy` as `save`d static storage (`takata.d.f:29`, assigned at :52-54) and
+/// reads `yy(., k + iasn)` at mesh points it never set (`iasn = 2`, odd
+/// `k + iasn`, and `k + iasn = nn + 1`). Here those reads give zero, which is
+/// what upstream holds in a first call or whenever `iasn` and `nn` do not
+/// change between calls; stale values from an earlier, larger model are not
+/// reproduced (deferred issue #1398).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn takata(
     x: &[f64],
@@ -679,15 +798,14 @@ pub fn takata(
 ) -> Result<i32, AdiplsError> {
     #[allow(clippy::approx_constant)]
     const PI_TAKATA: f64 = 3.141_593_f64;
-    if nn == 0 || iasn == 0 {
-        return Ok(0);
-    }
     let g = cgrav;
     let r3 = powi_f90(data[1], 3);
     let r2 = data[1] * data[1];
 
-    let mut yy1 = vec![0.0_f64; nn];
-    let mut yy2 = vec![0.0_f64; nn];
+    // `yy` is static storage of 20000 points (takata.d.f:29); entries this
+    // call never sets read as zero (#1398), including yy(.,k+iasn) past nn.
+    let mut yy1 = vec![0.0_f64; nn + iasn + 2];
+    let mut yy2 = vec![0.0_f64; nn + iasn + 2];
 
     for n in 1..=nn {
         if n == 1 || (n - 2) % iasn == 0 {
@@ -718,7 +836,7 @@ pub fn takata(
         }
     }
 
-    if x[0] == 0.0_f64 && nn >= 2 {
+    if x[0] == 0.0_f64 {
         yy1[0] = yy1[1];
         yy2[0] = yy2[1];
     }
@@ -729,9 +847,6 @@ pub fn takata(
         if k == 1 || (k - 2) % iasn == 0 {
             let k0 = k - 1;
             let k1 = k0 + iasn;
-            if k1 >= nn {
-                continue;
-            }
             let phx1 = yy1[k0];
             let phy1 = yy2[k0];
             let phx2 = yy1[k1];
@@ -752,16 +867,40 @@ pub fn takata(
     })
 }
 
+/// Local `save`d storage of `order` (`order.d.f:11`): `irsor1` keeps its
+/// value between calls, and label 25 reads it when `mdintg == 2` skips the
+/// assignment (`order.d.f:23-28`, `:114`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OrderState {
+    /// `irsor1` of the previous call (zero before the first).
+    pub irsor1: i32,
+}
+
+fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
+    AdiplsError::Solver {
+        routine: "order",
+        message: format!(
+            "{what} reads past the end of the solution array (order.d.f:{lines}); \
+             upstream behaviour is undefined, deferred issue {issue}"
+        ),
+    }
+}
+
 /// Compute mode radial order `iord` using Scuflaire, Lee, or Takata
 /// classification, matching `order` (`adipls/adipack.c/adipls/order.d.f:1-293`).
 ///
+/// `y` is column-major `(iy, nn+1)`. `iprint == -1` skips the whole
+/// classification (`order.d.f:10`); the diagnostic prints are omitted.
+///
 /// # Errors
-/// Propagates [`AdiplsError`] from [`takata`].
+/// Propagates [`AdiplsError`] from [`takata`], and returns an error where the
+/// upstream scan reads beyond `y`.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::similar_names,
-    clippy::float_cmp
+    clippy::float_cmp,
+    clippy::cast_possible_wrap
 )]
 pub fn order(
     x: &[f64],
@@ -777,112 +916,108 @@ pub fn order(
     nn: usize,
     iasn: usize,
     mdintg: i32,
+    iprint: i32,
+    st: &mut OrderState,
     eprufl: f64,
     cgrav: f64,
 ) -> Result<(), AdiplsError> {
-    if mdintg == 2 {
-        if (1..=10).contains(&irsord)
-            && el == 1.0_f64
-            && icow <= 1
-            && (0..=irsord).contains(iord)
+    // order.d.f:10-11: iprint == -1 goes to label 30, which only prints.
+    if iprint == -1 {
+        return Ok(());
+    }
+    if mdintg != 2 {
+        if irsord == 20 && (el - 1.0_f64).abs() <= 1.0e-10_f64 {
+            *iord = takata(x, y, nn, iasn, data, aa, iy, sig, cgrav)?;
+            return Ok(());
+        }
+        st.irsor1 = if ((el - 1.0_f64).abs() > 1.0e-10_f64
+            && (!(-11..=11).contains(&irsord)))
+            || icow != 0
         {
-            *iord += 1;
-        }
-        return Ok(());
-    }
-
-    if irsord == 20 && (el - 1.0_f64).abs() <= 1.0e-10_f64 {
-        *iord = takata(x, y, nn, iasn, data, aa, iy, sig, cgrav)?;
-        return Ok(());
-    }
-
-    let irsor1 = if ((el - 1.0_f64).abs() > 1.0e-10_f64
-        && (!(-11..=11).contains(&irsord)))
-        || icow != 0
-    {
-        0
-    } else {
-        irsord
-    };
-
-    if nn == 0 || iasn == 0 {
-        return Ok(());
-    }
-    let nn0 = nn - 1;
-    let phxmin = eprufl * y[nn0 * iy].abs().max(y[nn0 * iy + 2].abs());
-
-    let mut ns = if x[0] == 0.0_f64 { 2_usize } else { 1_usize };
-    let nsr = if data[6] < 0.0_f64 { nn } else { nn - 1 };
-
-    if nsr < ns || (nsr - ns) % iasn != 0 {
-        return Ok(());
-    }
-
-    while ns <= nsr && y[(ns - 1) * iy].abs() <= phxmin {
-        ns += iasn;
-    }
-    if ns > nsr {
-        *iord = 0;
-        return Ok(());
-    }
-
-    let (ncase, mut iphx) = if irsor1 < -10 {
-        (2_usize, 2_i32)
-    } else if irsor1 > 10 {
-        (1_usize, 2_i32)
-    } else {
-        (1_usize, 1_i32)
-    };
-
-    let mut iordst = [0_i32; 2];
-    for slot in iordst.iter_mut().take(ncase) {
-        let ns_start = ns;
-        let base_s = (ns_start - 1) * iy;
-        let mut phx2 = if iphx == 1 {
-            y[base_s]
+            0
         } else {
-            y[base_s] - y[base_s + 2]
+            irsord
         };
-        // Upstream `order.d.f:159-164, 193-198` assigns `y(2, n)` in both
-        // `iphy == 1` and `iphy != 1` branches.
-        let mut phy2 = y[base_s + 1];
+        let irsor1 = st.irsor1;
+        // order.d.f:35-36; the `max` operand order follows the reference
+        // object's `maxsd` (|y(1,nn)| is the destination).
+        let last = nn
+            .checked_sub(1)
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?;
+        let a1 = y
+            .get(last * iy)
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .abs();
+        let a3 = y
+            .get(last * iy + 2)
+            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .abs();
+        let phxmin = eprufl * if a1 > a3 { a1 } else { a3 };
 
-        let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
-        let mut iordg = 0_i32;
+        let mut ns = if x[0] == 0.0_f64 { 2_usize } else { 1_usize };
+        let nsr = if data[6] < 0.0_f64 { nn } else { nn - 1 };
+        if (nsr as i64 - ns as i64) % (iasn as i64) != 0 {
+            return Ok(());
+        }
+        while y
+            .get((ns - 1) * iy)
+            .ok_or_else(|| order_past_end("scan", "127-130", "#1418"))?
+            .abs()
+            <= phxmin
+        {
+            ns += iasn;
+        }
 
-        let mut n = ns_start + iasn;
-        while n <= nsr {
-            let phx1 = phx2;
-            let phy1 = phy2;
-            let base = (n - 1) * iy;
-            phx2 = if iphx == 1 {
-                y[base]
-            } else {
-                y[base] - y[base + 2]
-            };
-            phy2 = y[base + 1];
-
-            if phx2.abs() >= phxmin && phx1 * phx2 <= 0.0_f64 {
-                let phy2m = (phx1 * phy2 - phx2 * phy1) / (phx1 - phx2);
-                let dfyy = phy2m * (phx2 - phx1);
-                if dfyy < 0.0_f64 {
-                    iordp += 1;
-                } else if dfyy > 0.0_f64 {
-                    iordg += 1;
+        let (ncase, mut iphx) = if irsor1 < -10 {
+            (2_usize, 2_i32)
+        } else if irsor1 > 10 {
+            (1_usize, 2_i32)
+        } else {
+            (1_usize, 1_i32)
+        };
+        let col = |n: usize| -> Result<&[f64], AdiplsError> {
+            y.get((n - 1) * iy..(n - 1) * iy + 3)
+                .ok_or_else(|| order_past_end("mesh point", "127-130", "#1418"))
+        };
+        let mut iordst = [0_i32; 2];
+        for slot in iordst.iter_mut().take(ncase) {
+            let c = col(ns)?;
+            let mut phx2 = if iphx == 1 { c[0] } else { c[0] - c[2] };
+            let mut phy2 = c[1];
+            let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
+            let mut iordg = 0_i32;
+            // order.d.f:99: `ns` itself advances, so a second case starts
+            // one step further on.
+            ns += iasn;
+            let mut n = ns;
+            while n <= nsr {
+                let phx1 = phx2;
+                let phy1 = phy2;
+                let c = col(n)?;
+                phx2 = if iphx == 1 { c[0] } else { c[0] - c[2] };
+                phy2 = c[1];
+                if phx2.abs() >= phxmin && phx1 * phx2 <= 0.0_f64 {
+                    let phy2m = (phx1 * phy2 - phx2 * phy1) / (phx1 - phx2);
+                    let dfyy = phy2m * (phx2 - phx1);
+                    if dfyy < 0.0_f64 {
+                        iordp += 1;
+                    } else if dfyy > 0.0_f64 {
+                        iordg += 1;
+                    }
                 }
+                n += iasn;
             }
-            n += iasn;
+            *slot = if iphx == 2 && iordp >= iordg {
+                iordp - iordg + 1
+            } else {
+                iordp - iordg
+            };
+            iphx = 1;
         }
-
-        *slot = if iphx == 2 && iordp >= iordg {
-            iordp - iordg + 1
-        } else {
-            iordp - iordg
-        };
-        iphx = 1;
+        *iord = iordst[0];
     }
-
-    *iord = iordst[0];
+    // Label 25 (order.d.f:132-136) uses the saved `irsor1`.
+    let irsor1 = st.irsor1;
     if (1..=10).contains(&irsor1)
         && el == 1.0_f64
         && icow <= 1
@@ -890,7 +1025,6 @@ pub fn order(
     {
         *iord += 1;
     }
-
     Ok(())
 }
 
@@ -995,7 +1129,7 @@ pub fn sigitr(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     iasn: usize,
     ii: usize,
     ig: usize,
@@ -1137,7 +1271,12 @@ pub fn sigitr(
 ///
 /// # Errors
 /// Propagates errors from [`sigitr`] and [`mchsol`].
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 pub fn sigitc(
     sig: &mut f64,
     x: &[f64],
@@ -1147,7 +1286,7 @@ pub fn sigitc(
     nibc: usize,
     nn: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     iasn: usize,
     ii: usize,
     ig: usize,
@@ -1189,7 +1328,7 @@ pub fn sigitc(
             break;
         }
         if nftcnt <= nftmx1 {
-            rsnfit(x, nibc, nn, nfit, xfit1, &mut nftcnt, nftrcs);
+            rsnfit(x, nibc, nn, nfit, xfit1, &mut nftcnt, nftrcs)?;
             *sig = sigst;
             *istatus = 3;
             continue;
@@ -1214,20 +1353,23 @@ pub fn sigitc(
             imstsl,
             moddet,
             &mut det,
-            &ds1,
+            &mut ds1,
+            aa,
+            ctx.rhs.alb,
+            ctx.rhs.els,
             icry,
             observer,
         )?;
     }
 
-    if *nev1 > nibc && !radial {
+    if *nev1 > nibc as i64 && !radial {
         sclasl(
             x,
             y,
             iy,
             nn,
             ii,
-            *nev1,
+            *nev1 as usize,
             nw1,
             ctx.rhs.el,
             ctx.cincnt.iplneq,
@@ -1258,6 +1400,12 @@ pub fn setlog(
     istatus: i32,
     el: f64,
     iord: i32,
+    iordtr: i32,
+    iord1: i32,
+    iord2: i32,
+    dsolrc: f64,
+    dsig1: f64,
+    dsig2: f64,
     sig: f64,
     ddsig: f64,
     ddsol: f64,
@@ -1267,7 +1415,9 @@ pub fn setlog(
     epsufl: f64,
     log: &mut Vec<AdiStatusLogEntry>,
 ) {
-    let per = perfac / sig.abs().max(epsufl).sqrt();
+    // `maxsd` with destination `abs(sig)` (offset 0x9ef4 of `setlog_`).
+    let sa = sig.abs();
+    let per = perfac / (if sa > epsufl { sa } else { epsufl }).sqrt();
     let anu = 16666.667_f64 / per;
     log.push(AdiStatusLogEntry {
         istatus,
@@ -1280,21 +1430,70 @@ pub fn setlog(
         ddsol,
         xfit1,
         xfitst,
+        iord1,
+        iord2,
+        dsolrc,
+        dsig1,
+        dsig2,
+        iordtr,
     });
 }
 
+/// Values `sigsol` keeps between calls (`save`, `sigsol.c.d.f:25`): the
+/// retry counters of the Richardson loop, and the stored solution `yri`
+/// (`common/yyyyri/`). Upstream sets `i_dsigremax = 3` only when a call
+/// ends, so the first call starts with both counters at zero.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SigsolState {
+    /// `i_dsigre`.
+    pub i_dsigre: i32,
+    /// `i_dsigremax`.
+    pub i_dsigremax: i32,
+    /// `dsig`, the last `gravpo` correction (`sigsol.c.d.f:142-286`); a
+    /// `gravpo` error return leaves it holding the previous value (#1422).
+    pub dsig: f64,
+    /// `dsig1` (`sigsol.c.d.f:218-221`).
+    pub dsig1: f64,
+    /// `dsig2` (`sigsol.c.d.f:283-286`).
+    pub dsig2: f64,
+    /// `dsolrc`, returned by `testri` (`sigsol.c.d.f:300-302`).
+    pub dsolrc: f64,
+    /// `iord1` (`sigsol.c.d.f:228`).
+    pub iord1: i32,
+    /// `iord2` (`sigsol.c.d.f:255`).
+    pub iord2: i32,
+}
+
+fn aa_flat10(aa: &AmdlAa) -> Result<Vec<f64>, AdiplsError> {
+    let nn = aa.nn();
+    let mut out = vec![0.0_f64; 10 * nn];
+    for r in 1..=10_usize {
+        let row = aa.row(r)?;
+        for n in 0..nn {
+            out[n * 10 + r - 1] = row[n];
+        }
+    }
+    Ok(out)
+}
+
 /// Solve for an eigenfrequency and eigenfunction from a trial $\sigma^2$,
-/// matching `sigsol` (`adipls/adipack.c/adipls/sigsol.c.d.f:1-470`).
+/// matching `sigsol` (`adipls/adipack.c/adipls/sigsol.c.d.f:1-470`),
+/// including Richardson extrapolation (`iriche == 1`) and the Cowling
+/// variants (`icow` 1 to 3). The `write` diagnostics are omitted.
+///
+/// `y` is column-major `(iy, nn + 1)`.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] when `iriche == 1` (`testri` /
-/// Richardson extrapolation is unreached in MESA 26.4.1) or when `icow >= 1`
-/// non-radially (`gravpo` is unreached in MESA 26.4.1), or propagates errors
-/// from [`sigitc`] and [`order`].
+/// Propagates errors from [`sigitc`], [`order`], [`rsnfit`] and the model
+/// rows read for `gravpo` and `testri`.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
-    clippy::similar_names
+    clippy::similar_names,
+    clippy::cognitive_complexity,
+    unused_assignments,
+    clippy::float_cmp,
+    clippy::cast_precision_loss
 )]
 pub fn sigsol(
     sig: &mut f64,
@@ -1306,7 +1505,7 @@ pub fn sigsol(
     nn: usize,
     nnw: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     nfit: &mut usize,
     istsb1: &mut i32,
     iscan: i32,
@@ -1332,131 +1531,378 @@ pub fn sigsol(
     let xfitst = xfit1;
     let icowc = ctx.cincnt.icow;
 
-    if ctx.cincnt.iriche == 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "iriche",
-            message: String::from(
-                "sigsol with iriche=1 (Richardson extrapolation / testri) is unported in Package A2a",
-            ),
-        });
-    }
-
     let mut ddsig = 0.0_f64;
     let mut ddsol = 0.0_f64;
-    let mut sigc;
+    let mut sigc = 0.0_f64;
+    // `save`d locals (`sigsol.c.d.f:25`): they start from the previous
+    // call's values and are written back after label 90.
+    let mut dsig = ctx.sigsol_state.dsig;
+    let (mut sigrc1, mut sigrc2) = (0.0_f64, 0.0_f64);
+    let mut dsig1 = ctx.sigsol_state.dsig1;
+    let mut dsig2 = ctx.sigsol_state.dsig2;
+    let mut dsolrc = ctx.sigsol_state.dsolrc;
+    let mut iord1 = ctx.sigsol_state.iord1;
+    let mut iord2 = ctx.sigsol_state.iord2;
+    let mut iasn;
+    let mut ifrich;
+    let mut yri = vec![0.0_f64; 4 * (nn + 1)];
 
-    loop {
-        let ifrich = 0_i32;
-        let iasn = 1_usize;
+    // gravpo call shared by labels 136, 181, 267 (`y(3,nw1)` receives the
+    // corrected third component, `aa` is passed from its first zone).
+    macro_rules! gravpo_call {
+        ($iasn:expr, $icry:expr) => {{
+            let aaf = aa_flat10(aa)?;
+            let off = (nw1 - 1) * iy;
+            let yin = y[off..].to_vec();
+            let out = crate::adipls_kernels::gravpo(
+                &x[nw1 - 1..],
+                &yin,
+                &ctx.rhs.data,
+                &aaf,
+                iy,
+                10,
+                nnw,
+                $iasn,
+                &mut y[off + 2..],
+                iy,
+                ctx.rhs.el,
+                ctx.rhs.ell,
+                ctx.rhs.els,
+                ctx.cprcns.eprufl,
+                ctx.xlmult_cache,
+            );
+            if out.icry < 0 {
+                // gravpo leaves `dsig` unset (#1422): upstream's `save`d
+                // `dsig` keeps its current value, the previous call's at label 136 (#1422).
+                *$icry = out.icry;
+                dsig
+            } else {
+                out.dsig
+            }
+        }};
+    }
 
-        let (ii, ig) = if radial {
+    'l10: loop {
+        let mut dsgrcp = 0.0_f64;
+        if ctx.cincnt.iriche == 1 {
+            ifrich = 1_i32;
+            iasn = 2_usize;
+        } else {
+            ifrich = 0_i32;
+            iasn = 1_usize;
+        }
+        let (mut ii, mut ig);
+        if radial {
+            ii = 2_usize;
+            ig = 1_usize;
             if ctx.cincnt.icow == 1 {
                 ctx.cincnt.icow = 0;
             }
-            (2_usize, 1_usize)
         } else if ctx.cincnt.icow == 0 {
-            (4_usize, 2_usize)
+            ii = 4;
+            ig = 2;
+        } else if ctx.cincnt.icow == 1 {
+            ii = 2;
+            ig = 1;
+            sigitc(
+                sig,
+                x,
+                y,
+                iy,
+                nw1,
+                nibc,
+                nn,
+                mdintg,
+                nev1,
+                iasn,
+                ii,
+                ig,
+                ifrich,
+                nfit,
+                istsb1,
+                iscan,
+                &mut xfit1,
+                &mut ddsig,
+                &mut ddsol,
+                iord,
+                icry,
+                isolcv,
+                isigcv,
+                &mut istatus,
+                aa,
+                ctx,
+                observer,
+            )?;
+            dsig = gravpo_call!(iasn, icry);
+            *sig += dsig;
+            ii = 4;
+            ig = 2;
+            ctx.cincnt.icow = 0;
         } else {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "icow",
-                message: format!(
-                    "sigsol with nonradial icow={} requires gravpo (Package A2b)",
-                    ctx.cincnt.icow
-                ),
-            });
-        };
-
-        sigitc(
-            sig,
-            x,
-            y,
-            iy,
-            nw1,
-            nibc,
-            nn,
-            mdintg,
-            nev1,
-            iasn,
-            ii,
-            ig,
-            ifrich,
-            nfit,
-            istsb1,
-            iscan,
-            &mut xfit1,
-            &mut ddsig,
-            &mut ddsol,
-            iord,
-            icry,
-            isolcv,
-            isigcv,
-            &mut istatus,
-            aa,
-            ctx,
-            observer,
-        )?;
-
-        sigc = *sig;
-        let nwor1 = if ctx.rhs.el < 50.0_f64 { nw1 } else { *nev1 };
-        let nnwor = nn - nwor1 + 1;
-        let y_order_off = (nwor1 - 1) * iy;
-        // `order` only accesses `aa` via `takata` when `mdintg != 2 && irsord == 20 && el ~= 1`.
-        let aa_ord: std::borrow::Cow<'_, AmdlAa> = if nwor1 == 1
-            || mdintg == 2
-            || ctx.cincnt.irsord != 20
-            || (ctx.rhs.el - 1.0_f64).abs() > 1.0e-10_f64
-        {
-            std::borrow::Cow::Borrowed(aa)
-        } else {
-            std::borrow::Cow::Owned(aa.slice_from(nwor1 - 1)?)
-        };
-        order(
-            &x[nwor1 - 1..],
-            &y[y_order_off..],
-            &ctx.rhs.data,
-            aa_ord.as_ref(),
-            ctx.rhs.el,
-            *sig,
-            ctx.cincnt.icow,
-            ctx.cincnt.irsord,
-            iy,
-            iord,
-            nnwor,
-            iasn,
-            mdintg,
-            ctx.cprcns.eprufl,
-            ctx.cgrav,
-        )?;
-
-        *sigtst = *sig;
-
-        if ctx.cincnt.itsord == 1 && *iord != ctx.iordtr {
-            if nftcnt <= nftmx1 {
-                rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs);
-                *sig = sigst;
-                istatus = 8;
-                continue;
-            }
-            istatus = 7;
+            ii = 2;
+            ig = 1;
         }
 
-        if radial {
-            for n in nw1..=nn {
-                let base = (n - 1) * iy;
-                y[base + 2] = 0.0_f64;
-                y[base + 3] = 0.0_f64;
+        'l20: loop {
+            sigitc(
+                sig,
+                x,
+                y,
+                iy,
+                nw1,
+                nibc,
+                nn,
+                mdintg,
+                nev1,
+                iasn,
+                ii,
+                ig,
+                ifrich,
+                nfit,
+                istsb1,
+                iscan,
+                &mut xfit1,
+                &mut ddsig,
+                &mut ddsol,
+                iord,
+                icry,
+                isolcv,
+                isigcv,
+                &mut istatus,
+                aa,
+                ctx,
+                observer,
+            )?;
+            sigc = *sig;
+            dsig = 0.0_f64;
+            if ig == 1 && !radial {
+                dsig = gravpo_call!(iasn, icry);
+                sigc = *sig + dsig;
+                for n in nw1..=nn {
+                    y[(n - 1) * iy + 3] = 0.0_f64;
+                }
             }
+            let nwor1 = if ctx.rhs.el < 50.0_f64 {
+                nw1
+            } else {
+                // sigsol.c.d.f:199-203: `nwor1 = nev1`, then x(nwor1).
+                usize::try_from(*nev1).ok().filter(|&v| v >= 1).ok_or_else(
+                    || AdiplsError::Solver {
+                        routine: "sigsol",
+                        message: format!(
+                            "nev1 = {} <= 0 gives x(nwor1) outside the mesh \
+                             (sigsol.c.d.f:199-203); upstream behaviour is undefined, \
+                             deferred issue pending",
+                            *nev1
+                        ),
+                    },
+                )?
+            };
+            let nnwor = nn - nwor1 + 1;
+            macro_rules! order_call {
+                ($iord:expr) => {{
+                    let aa_ord: std::borrow::Cow<'_, AmdlAa> = if nwor1 == 1
+                        || mdintg == 2
+                        || ctx.cincnt.irsord != 20
+                        || (ctx.rhs.el - 1.0_f64).abs() > 1.0e-10_f64
+                    {
+                        std::borrow::Cow::Borrowed(aa)
+                    } else {
+                        std::borrow::Cow::Owned(aa.slice_from(nwor1 - 1)?)
+                    };
+                    order(
+                        &x[nwor1 - 1..],
+                        &y[(nwor1 - 1) * iy..],
+                        &ctx.rhs.data,
+                        aa_ord.as_ref(),
+                        ctx.rhs.el,
+                        *sig,
+                        ctx.cincnt.icow,
+                        ctx.cincnt.irsord,
+                        iy,
+                        $iord,
+                        nnwor,
+                        iasn,
+                        mdintg,
+                        0,
+                        ctx.order_state,
+                        ctx.cprcns.eprufl,
+                        ctx.cgrav,
+                    )?;
+                }};
+            }
+            order_call!(iord);
+
+            if ctx.cincnt.iriche == 1 {
+                if *isigcv < 0 {
+                    break 'l10;
+                }
+                if ctx.cincnt.icow == 3 {
+                    sigrc1 = *sig;
+                    dsig1 = 0.0_f64;
+                } else {
+                    sigrc1 = sigc;
+                    dsig1 = dsig;
+                }
+                *sigtst = *sig;
+                iord1 = *iord;
+                for n in nw1..=nn {
+                    for i in 0..4 {
+                        yri[(n - 1) * 4 + i] = y[(n - 1) * iy + i];
+                    }
+                }
+                ifrich = 2;
+                iasn = 1;
+                ctx.cincnt.fsig = ctx.cincnt.fsig0;
+                if ctx.cincnt.dsigre > -1.0_f64 {
+                    *sig *= 1.0_f64 + ctx.cincnt.dsigre;
+                }
+                sigitc(
+                    sig,
+                    x,
+                    y,
+                    iy,
+                    nw1,
+                    nibc,
+                    nn,
+                    mdintg,
+                    nev1,
+                    iasn,
+                    ii,
+                    ig,
+                    ifrich,
+                    nfit,
+                    istsb1,
+                    iscan,
+                    &mut xfit1,
+                    &mut ddsig,
+                    &mut ddsol,
+                    iord,
+                    icry,
+                    isolcv,
+                    isigcv,
+                    &mut istatus,
+                    aa,
+                    ctx,
+                    observer,
+                )?;
+                iord2 = *iord;
+                sigc = *sig;
+                dsig = 0.0_f64;
+                if ig == 1 && !radial {
+                    dsig = gravpo_call!(iasn, icry);
+                    sigc = *sig + dsig;
+                    for n in nw1..=nn {
+                        y[(n - 1) * iy + 3] = 0.0_f64;
+                    }
+                }
+                if *isigcv < 0 {
+                    break 'l10;
+                }
+                if ctx.cincnt.icow == 3 {
+                    sigrc2 = *sig;
+                    dsig2 = 0.0_f64;
+                } else {
+                    sigrc2 = sigc;
+                    dsig2 = dsig;
+                }
+                order_call!(&mut iord2);
+                if iord1 != iord2 && ctx.cincnt.itsord != -1 {
+                    let aaf = aa_flat10(aa)?;
+                    let o = crate::adipls_misc::testri(
+                        &x[nw1 - 1..],
+                        &y[(nw1 - 1) * iy..],
+                        &yri[(nw1 - 1) * 4..],
+                        iy,
+                        4,
+                        nnw,
+                        2,
+                        &aaf,
+                        10,
+                        ctx.rhs.el,
+                        sigrc1,
+                        sigrc2,
+                        dsgrcp,
+                    );
+                    dsolrc = o.dsolrc;
+                    *isigcv = o.isigcv;
+                    istatus = o.istatus;
+                }
+                if dsig2 != 0.0_f64
+                    && *isigcv == 1
+                    && (dsig1 / dsig2 - 1.0_f64).abs() >= f64::from(0.2_f32)
+                {
+                    *isigcv = -3;
+                    istatus = 9;
+                }
+                if *isigcv == 1 {
+                    let sigrce = (4.0_f64 * sigrc2 - sigrc1) / 3.0_f64;
+                    let perrce = ctx.rhs.perfac / sigrce.sqrt();
+                    let frqrce = 16.666_666_666_667_f64 / perrce;
+                    ctx.csummm.set_f64(37, frqrce)?;
+                    dsgrcp = (sigrc1 - sigrc2).abs();
+                    let _ = dsgrcp;
+                    *iord = iord2;
+                } else if ctx.sigsol_state.i_dsigre
+                    <= ctx.sigsol_state.i_dsigremax
+                    && dsigre0 <= -1.0_f64
+                {
+                    ctx.sigsol_state.i_dsigre += 1;
+                    let k = f64::from(ctx.sigsol_state.i_dsigre);
+                    let f = (sigrc2 / sigrc1 - 1.0_f64).abs();
+                    ctx.cincnt.dsigre = if iord2 > iord1 {
+                        -(k * 0.5_f64) * f
+                    } else {
+                        (k * 0.5_f64) * f
+                    };
+                    *sig = sigst;
+                    istatus = 6;
+                    ifrich = 1;
+                    iasn = 2;
+                    continue 'l20;
+                } else if nftcnt <= nftmx1 {
+                    rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs)?;
+                    *sig = sigst;
+                    istatus = 6;
+                    ifrich = 1;
+                    iasn = 2;
+                    continue 'l20;
+                } else {
+                    if istatus != 9 {
+                        istatus = 4;
+                    }
+                    break 'l10;
+                }
+            } else {
+                *sigtst = *sig;
+            }
+
+            if ctx.cincnt.itsord == 1 && *iord != ctx.iordtr {
+                if nftcnt <= nftmx1 {
+                    rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs)?;
+                    *sig = sigst;
+                    istatus = 8;
+                    continue 'l10;
+                }
+                istatus = 7;
+            }
+            if radial {
+                for n in nw1..=nn {
+                    let base = (n - 1) * iy;
+                    y[base + 2] = 0.0_f64;
+                    y[base + 3] = 0.0_f64;
+                }
+            }
+            break 'l10;
         }
-        break;
     }
 
-    // Store summary scalars `xfit1`, `sigc`, `ddsig`, `ddsol` into `csummm`
-    // matching `common/csumma/` equivalence (`adipls.c.d.f:40-44`).
+    // Label 90. `xfit1`, `sigc`, `ddsig` and `ddsol` live in
+    // `common/csumma/` upstream (`adipls.c.d.f:40-44`).
     ctx.csummm.set_f64(14, xfit1)?;
     ctx.csummm.set_f64(21, sigc)?;
     ctx.csummm.set_f64(28, ddsig)?;
     ctx.csummm.set_f64(29, ddsol)?;
-    let _ = nnw;
 
     if *nfit != nfitst {
         *nfit = nfitst;
@@ -1465,11 +1911,23 @@ pub fn sigsol(
         ctx.cincnt.icow = icowc;
     }
 
+    ctx.sigsol_state.dsig = dsig;
+    ctx.sigsol_state.dsig1 = dsig1;
+    ctx.sigsol_state.dsig2 = dsig2;
+    ctx.sigsol_state.dsolrc = dsolrc;
+    ctx.sigsol_state.iord1 = iord1;
+    ctx.sigsol_state.iord2 = iord2;
     if istatus > 0 {
         setlog(
             istatus,
             ctx.rhs.el,
             *iord,
+            ctx.iordtr,
+            iord1,
+            iord2,
+            dsolrc,
+            dsig1,
+            dsig2,
             *sig,
             ddsig,
             ddsol,
@@ -1482,6 +1940,8 @@ pub fn sigsol(
     }
 
     ctx.cincnt.dsigre = dsigre0;
+    ctx.sigsol_state.i_dsigre = 0;
+    ctx.sigsol_state.i_dsigremax = 3;
     Ok(())
 }
 
@@ -1513,7 +1973,7 @@ pub fn sigscn(
     nn: usize,
     nnw: usize,
     mdintg: i32,
-    nev1: &mut usize,
+    nev1: &mut i64,
     nfit: &mut usize,
     istsb1: &mut i32,
     icry: &mut i32,
@@ -1609,7 +2069,21 @@ pub fn sigscn(
             sig = if *nsig == 4 {
                 signw_pg(sig1, sig2, *iscan, isig, icry, ctx.signw_pg_state)
             } else {
-                signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?
+                let v = signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?;
+                if *icry < 0 {
+                    // signew leaves its function value unset when the new
+                    // sigma**2 is outside the window (signew.n.d.f:128-135),
+                    // and sigscn.c.d.f:177, :191 then use it (#1421).
+                    return Err(AdiplsError::Solver {
+                        routine: "sigscn",
+                        message: "signew returned an unset value outside \
+                                  the sigma**2 window (signew.n.d.f:128-135, \
+                                  sigscn.c.d.f:177, :191); upstream behaviour \
+                                  is undefined, deferred issue #1421"
+                            .to_string(),
+                    });
+                }
+                v
             };
         }
 
@@ -1771,10 +2245,15 @@ pub fn sigscn(
                         observer,
                     )?;
 
-                    if (sigtst < sigi1.min(sigi2)
-                        || sigtst > sigi1.max(sigi2)
-                        || isolcv < 0)
-                        && iretry <= 3
+                    // `sigtst < min(sigi1,sigi2) .or. sigtst > max(...)`
+                    // (sigscn.c.d.f:339-340). The reference object computes
+                    // `minsd sigi2,sigi1` (offset 0x14cf of `sigscn_`: the
+                    // destination is `sigi1`, so ties and NaN return `sigi2`)
+                    // and `maxsd sigi2,sigi1` (0x14e3), then `comisd`/`seta`
+                    // (0x14ef, 0x1501).
+                    let mn = if sigi1 < sigi2 { sigi1 } else { sigi2 };
+                    let mx = if sigi1 > sigi2 { sigi1 } else { sigi2 };
+                    if (mn > sigtst || sigtst > mx || isolcv < 0) && iretry <= 3
                     {
                         iretry += 1;
                         sig = sig0;

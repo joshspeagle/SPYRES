@@ -634,7 +634,8 @@ pub(crate) fn atm_eos_proc(
     // `Prad = radiation_pressure(T)` (`star/private/atm_support.f90:1208`,
     // `eos/public/eos_lib.f90:91`: `crad*T*T*T*T/3d0`).
     let prad = CRAD * t * t * t * t / 3.0;
-    let pgas = (p - prad).max(1.0e-99);
+    // MESA 26.4.1 object __atm_support_MOD_eos_proc+0x16e: operand order per `maxsd`/`minsd` (#1301).
+    let pgas = spyres_math::f_max_mesa(p - prad, 1.0e-99);
     // `star/private/atm_support.f90:1211-1219`: unclamped ideal density
     // guess passed directly to `log10(rho)` (`#857`).
     let rho_guess = crate::rsp::eos_inv::eval1_gamma_pt_get_rho(chem, p, t);

@@ -564,3 +564,274 @@ fn test_derivs_paired_rejects_out_of_bounds_category_with_1239() {
         assert!(msg.contains("#169"), "{msg}");
     }
 }
+
+#[test]
+fn test_screen_nan_branches_and_bounds_guards() {
+    use crate::screen::screen_net;
+    use crate::screen_combo::set_combo_screen_rates;
+    use crate::types::IH1;
+    use spyres_rates::ScreeningMode;
+
+    // 1. `screen_net`: `NaN` temperature flows through `f_max_mesa(f_min_mesa(h12, 300.0), 0.0)`
+    // -> `300.0` (`scor = exp(300.0)`), matching `rates/private/screen5.f90:268`.
+    let mut g_basic =
+        NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let y = vec![0.1_f64; g_basic.num_isos];
+    let nr = g_basic.num_reactions;
+    let r_raw = vec![1.0_f64; nr];
+    let r_raw_dt = vec![0.0_f64; nr];
+    let r_raw_drho = vec![0.0_f64; nr];
+    let mut r_scr = vec![0.0_f64; nr];
+    let mut r_scr_dt = vec![0.0_f64; nr];
+    let mut r_scr_drho = vec![0.0_f64; nr];
+    screen_net(
+        &g_basic,
+        &y,
+        f64::NAN,
+        1.0e3,
+        f64::NAN,
+        3.0,
+        &r_raw,
+        &r_raw_dt,
+        &r_raw_drho,
+        &mut r_scr,
+        &mut r_scr_dt,
+        &mut r_scr_drho,
+        ScreeningMode::Extended,
+        1.5,
+        2.0,
+        3.0,
+    )
+    .expect("NaN temp resolves via MESA f_min/f_max order");
+    let c12_ag = g_basic
+        .reaction_index_by_name("r_c12_ag_o16")
+        .expect("c12(a,g)o16")
+        - 1;
+    assert_eq!(r_scr[c12_ag].to_bits(), spyres_math::exp(300.0).to_bits());
+    assert_eq!(r_scr_dt[c12_ag], 0.0);
+
+    // 2. Out-of-range nuclide ID in `screening_pair` returns `Err` instead of panicking.
+    let saved_net_iso = g_basic.net_iso.clone();
+    g_basic.net_iso.truncate(2);
+    let err_cid = screen_net(
+        &g_basic,
+        &y,
+        1.0e8,
+        1.0e3,
+        8.0,
+        3.0,
+        &r_raw,
+        &r_raw_dt,
+        &r_raw_drho,
+        &mut r_scr,
+        &mut r_scr_dt,
+        &mut r_scr_drho,
+        ScreeningMode::Extended,
+        1.5,
+        2.0,
+        3.0,
+    )
+    .unwrap_err();
+    assert!(matches!(err_cid, NetError::InvalidReactionOrIso(_)));
+    g_basic.net_iso = saved_net_iso;
+
+    // 3. `set_combo_screen_rates`: `NaN` pp2/pp3 mismatch returns `Err` (`!=`, not `.abs() > 0`).
+    let mut g_pp = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let nr_pp = g_pp.num_reactions;
+    let i_pp2 = g_pp.reaction_index_by_name("r34_pp2").expect("r34_pp2") - 1;
+    let i_pp3 = g_pp.reaction_index_by_name("r34_pp3").expect("r34_pp3") - 1;
+    let y_pp = vec![0.1_f64; g_pp.num_isos];
+    let z_pp = vec![0.0_f64; nr_pp];
+    let mut rs = vec![1.0_f64; nr_pp];
+    let mut rs_dt = vec![0.0_f64; nr_pp];
+    let mut rs_dd = vec![0.0_f64; nr_pp];
+    rs[i_pp2] = f64::NAN;
+    rs[i_pp3] = 1.0;
+    let err_nan = set_combo_screen_rates(
+        &g_pp, &y_pp, &z_pp, &z_pp, &z_pp, &mut rs, &mut rs_dt, &mut rs_dd,
+    )
+    .unwrap_err();
+    assert!(matches!(err_nan, NetError::IntegrationError(_)));
+
+    // 4. `set_combo_screen_rates`: missing `ih1` returns `Err` instead of underflowing.
+    rs[i_pp2] = 1.0;
+    g_pp.net_iso[IH1] = 0;
+    let err_ih1 = set_combo_screen_rates(
+        &g_pp, &y_pp, &z_pp, &z_pp, &z_pp, &mut rs, &mut rs_dt, &mut rs_dd,
+    )
+    .unwrap_err();
+    assert!(matches!(err_ih1, NetError::InvalidReactionOrIso(_)));
+}
+
+#[test]
+fn test_derivs_paired_zero_slot_errors_and_quad_eps_nuc_rate() {
+    use crate::derivs_paired::{
+        get_basic_2_to_1_derivs, get_general_1_to_1_derivs,
+    };
+    use crate::types::ReaclibKind;
+    use spyres_const::QCONV;
+
+    let mut g = NetGeneralInfo::from_name("h_burn.net").expect("h_burn.net");
+    let paired_basic = g
+        .reaction_reaclib_kind
+        .iter()
+        .position(|&k| {
+            matches!(k, ReaclibKind::Pg | ReaclibKind::Ng | ReaclibKind::Ag)
+        })
+        .expect("basic 2->1 reaction");
+    let mut w = NetWorkState::new(&g);
+    w.y.fill(0.1);
+    w.rate_screened.fill(1.23e4);
+    w.eps_neu_rate.fill(99.0);
+    let mut dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
+    let mut eps_nuc_mev = [Quad::ZERO; NUM_RVS];
+
+    get_basic_2_to_1_derivs(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        paired_basic,
+        false,
+        false,
+    )
+    .expect("basic 2->1");
+    assert_eq!(w.eps_neu_rate[paired_basic], 0.0);
+    assert_eq!(w.eps_neu_rate[paired_basic + 1], 0.0);
+
+    // Quad `* QCONV` before `.to_f64()` matches upstream `real(qp)`.
+    let gen_1_to_1 = g
+        .reaction_reaclib_kind
+        .iter()
+        .position(|&k| k == ReaclibKind::GeneralOneOne);
+    if let Some(idx1) = gen_1_to_1 {
+        w.eps_neu_rate[idx1] = 42.0;
+        w.eps_neu_rate[idx1 + 1] = 42.0;
+        get_general_1_to_1_derivs(
+            &g,
+            &mut w,
+            &mut dydt,
+            &mut eps_nuc_mev,
+            idx1,
+            false,
+            false,
+        )
+        .expect("general 1->1");
+        assert_eq!(w.eps_neu_rate[idx1], 0.0);
+        assert_eq!(w.eps_neu_rate[idx1 + 1], 0.0);
+        let q = w.reaction_q(&g, idx1).unwrap();
+        let i1 = g.net_iso[g.reactions[idx1].in_iso[0] as usize] - 1;
+        let y1 = w.y[i1];
+        let d_f = match g.reactions[idx1].in_num[0] {
+            1 => y1,
+            2 => y1 * y1 / 2.0,
+            3 => y1 * y1 * y1 / 6.0,
+            _ => unreachable!("unsupported stoichiometric count"),
+        };
+        let b_f = Quad::from_f64(w.rate_screened[idx1]) * d_f;
+        let expected = ((b_f * q) * QCONV).to_f64();
+        assert_eq!(w.eps_nuc_rate[idx1].to_bits(), expected.to_bits());
+    }
+
+    // Zero slot / invalid cid triggers explicit `#169` error rather than panic.
+    let bad_cid = g.reactions[paired_basic].in_iso[0];
+    g.net_iso[bad_cid as usize] = 0;
+    let err = get_basic_2_to_1_derivs(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        paired_basic,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("#169"), "{err}");
+}
+
+#[test]
+fn test_derivs_support_bounds_guards_reject_oob_slots() {
+    use crate::derivs_support::{do_in_out_neu, update_special_rates};
+    use crate::types::{IHE4, IN14};
+
+    let mut g = NetGeneralInfo::from_name("basic.net").expect("basic.net");
+    let mut w = NetWorkState::new(&g);
+    let mut dydt = vec![[Quad::ZERO; NUM_RVS]; g.num_isos];
+    let mut eps_nuc_mev = [Quad::ZERO; NUM_RVS];
+    w.y.fill(0.1);
+    w.rate_screened.fill(1.0);
+
+    // Out-of-bounds `idr` in `do_in_out_neu` hits `#169` / `#1239` error guard.
+    let err_idr = do_in_out_neu(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        0,
+        1.0,
+        1,
+        [1, 0, 0],
+        [1.0, 0.0, 0.0],
+        1,
+        [1, 0, 0],
+        [1.0, 0.0, 0.0],
+        [g.num_isos + 1, 0, 0],
+        [1.0, 0.0, 0.0],
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(err_idr.to_string().contains("#1239"), "{err_idr}");
+
+    // `update_special_rates` rejects missing `he4`/`n14` cleanly instead of panicking.
+    let i_3a = g
+        .reaction_index_by_name("r_he4_he4_he4_to_c12")
+        .expect("3a")
+        - 1;
+    let rf = vec![1.0_f64; g.num_reactions];
+    let saved_he4 = g.net_iso[IHE4];
+    g.net_iso[IHE4] = 0;
+    let err_3a = update_special_rates(
+        &g,
+        &mut w,
+        &mut dydt,
+        &mut eps_nuc_mev,
+        i_3a,
+        2.0e8,
+        1.0e4,
+        4.0,
+        2.0,
+        &rf,
+        true,
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(err_3a.to_string().contains("#169"), "{err_3a}");
+    g.net_iso[IHE4] = saved_he4;
+
+    if let Some(i_n14ag) = g.reaction_index_by_name("rn14ag_lite") {
+        g.net_iso[IN14] = 0;
+        let err_n14 = update_special_rates(
+            &g,
+            &mut w,
+            &mut dydt,
+            &mut eps_nuc_mev,
+            i_n14ag - 1,
+            2.0e8,
+            1.0e4,
+            4.0,
+            2.0,
+            &rf,
+            false,
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert!(err_n14.to_string().contains("#169"), "{err_n14}");
+    }
+}

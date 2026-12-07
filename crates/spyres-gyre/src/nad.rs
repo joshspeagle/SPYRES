@@ -11,16 +11,20 @@
 //! `-fdump-tree-optimized` output of GYRE's own build of these modules).
 //! All `6 x 6` matrices are column-major (`a[(i-1) + 6*(j-1)]`).
 
+use crate::atmos::{
+    atmos_chi_c, eval_atmos_coeffs_isothrm, eval_atmos_coeffs_unno,
+};
 use crate::context::Context;
 use crate::crmath::sqrt_c;
+use crate::diff::{diff_scheme, Diff, DiffScheme, Eqns};
 use crate::ext_complex::ExtC;
 use crate::fcomplex::Cplx;
 use crate::grid::{Grid, Point};
-use crate::magnus::{magnus_build_c, magnus_stencil};
+use crate::matmul::{matmul_cc, matvec_c};
 use crate::mode::Wave;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
-use crate::rad::{colloc_stencil, diff_kind, DiffKind, GyreTap};
+use crate::rad::GyreTap;
 use crate::sysmtx::BlockSysmtx;
 use crate::GyreError;
 
@@ -35,53 +39,392 @@ fn ix(i: usize, j: usize) -> usize {
     (i - 1) + N_E * (j - 1)
 }
 
-/// `nad_trans_t` (`nad_trans_m.fypp`) for the `GYRE` variable set
-/// (`SET`: no transformation).
+/// Variable sets of `nad_trans_t` (`SET`, `DZIEM_SET`, `JCD_SET`,
+/// `LAGP_SET`; `nad_trans_m.fypp:44-49`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NadTransSet {
+    /// `SET` (GYRE's canonical variables).
+    Gyre,
+    /// `DZIEM_SET`.
+    Dziem,
+    /// `JCD_SET`.
+    Jcd,
+    /// `LAGP_SET`.
+    Lagp,
+}
+
+/// Builds a column-major `6 x 6` complex matrix from its nonzero entries
+/// `(i, j, value)` (1-based); every other element is the `0._RD`
+/// upstream assigns explicitly.
+fn m6(entries: &[(usize, usize, Cplx)]) -> [Cplx; 36] {
+    let mut a = [c(0.0); 36];
+    for &(i, j, v) in entries {
+        a[ix(i, j)] = v;
+    }
+    a
+}
+
+/// `nad_trans_t` (`nad/nad_trans_m.fypp`).
 #[derive(Debug, Clone)]
-pub struct NadTrans;
+pub struct NadTrans {
+    pt: Vec<Point>,
+    /// `[V_2, dV_2, U, dU, c_1, dc_1]` per stencil point.
+    coeff: Vec<[f64; 6]>,
+    l: i32,
+    set: NadTransSet,
+}
 
 impl NadTrans {
     /// `nad_trans_t(cx, md_p, os_p)` (`nad_trans_m.fypp:102-135`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for variable sets other than `GYRE`.
-    pub fn new(os_p: &OscPar) -> Result<Self, GyreError> {
-        match os_p.variables_set.as_str() {
-            "GYRE" => Ok(Self),
-            "DZIEM" | "JCD" | "LAGP" => Err(GyreError::Unported {
-                what: "nonadiabatic variables_set other than 'GYRE'",
-                at: "nad/nad_trans_m.fypp:116-121",
-            }),
-            _ => Err(GyreError::Abort("invalid variables_set")),
-        }
+    /// [`GyreError::Abort`] for unrecognized `variables_set`.
+    pub fn new(md_p: &ModePar, os_p: &OscPar) -> Result<Self, GyreError> {
+        let set = match os_p.variables_set.as_str() {
+            "GYRE" => NadTransSet::Gyre,
+            "DZIEM" => NadTransSet::Dziem,
+            "JCD" => NadTransSet::Jcd,
+            "LAGP" => NadTransSet::Lagp,
+            _ => return Err(GyreError::Abort("invalid variables_set")),
+        };
+        Ok(Self {
+            pt: Vec::new(),
+            coeff: Vec::new(),
+            l: md_p.l,
+            set,
+        })
     }
 
-    /// `stencil(pt)` (`nad_trans_m.fypp:139-182`). With `SET` the
-    /// coefficients are never used; they are still evaluated, as upstream
-    /// does, so that evaluation errors surface.
+    /// `stencil(pt)` (`nad_trans_m.fypp:139-182`).
     ///
     /// # Errors
     ///
     /// Model evaluation errors.
     pub fn stencil(
-        &self,
+        &mut self,
         cx: &Context<'_>,
         pt: &[Point],
     ) -> Result<(), GyreError> {
         let ml = cx.ml;
         ml.check(&[idx::V_2, idx::U, idx::C_1])?;
+        self.coeff = Vec::with_capacity(pt.len());
         for &p in pt {
-            if !ml.is_vacuum(p)? {
-                let _ = ml.coeff(idx::V_2, p)?;
-                let _ = ml.dcoeff(idx::V_2, p)?;
-                let _ = ml.dcoeff(idx::U, p)?;
-            }
-            let _ = ml.coeff(idx::U, p)?;
-            let _ = ml.coeff(idx::C_1, p)?;
-            let _ = ml.dcoeff(idx::C_1, p)?;
+            let (v_2, dv_2, du) = if ml.is_vacuum(p)? {
+                (f64::MAX, f64::MAX, -f64::MAX)
+            } else {
+                (
+                    ml.coeff(idx::V_2, p)?,
+                    ml.dcoeff(idx::V_2, p)?,
+                    ml.dcoeff(idx::U, p)?,
+                )
+            };
+            let u = ml.coeff(idx::U, p)?;
+            let c_1 = ml.coeff(idx::C_1, p)?;
+            let dc_1 = ml.dcoeff(idx::C_1, p)?;
+            self.coeff.push([v_2, dv_2, u, du, c_1, dc_1]);
         }
+        self.pt = pt.to_vec();
         Ok(())
+    }
+
+    /// `omega_c` and `lambda` at stencil point `i` (head of `G_jcd_`,
+    /// `H_jcd_`, `dH_jcd_`).
+    fn jcd_scales(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<(Cplx, Cplx), GyreError> {
+        let omega_rot = cx.omega_rot(self.pt[i])?;
+        let omega_c = cx.omega_c_c(omega_rot, omega);
+        let lambda = cx.lambda_c(omega_rot)?;
+        Ok((omega_c, lambda))
+    }
+
+    /// `G_(i, st)` (`nad_trans_m.fypp:337-362`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Abort`] for `SET`; context errors.
+    pub fn g(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        match self.set {
+            NadTransSet::Dziem => Ok(Self::g_dziem()),
+            NadTransSet::Jcd => self.g_jcd(cx, i, omega),
+            NadTransSet::Lagp => Ok(self.g_lagp(i)),
+            NadTransSet::Gyre => Err(GyreError::Abort("invalid set")),
+        }
+    }
+
+    /// `G_dziem_` (`nad_trans_m.fypp:366-424`).
+    fn g_dziem() -> [Cplx; 36] {
+        m6(&[
+            (1, 1, c(1.0)),
+            (2, 2, c(1.0)),
+            (2, 3, c(1.0)),
+            (3, 3, c(1.0)),
+            (4, 4, c(1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ])
+    }
+
+    /// `G_jcd_` (`nad_trans_m.fypp:428-551`).
+    fn g_jcd(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        let [_, _, u, _, c_1, _] = self.coeff[i];
+        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        // c_1*omega_c**2
+        let c1oc2 = Cplx::real_mul(c_1, omega_c.powi2());
+        let g22 = if self.l != 0 {
+            lambda / c1oc2
+        } else {
+            Cplx::real_div(1.0, c1oc2)
+        };
+        Ok(m6(&[
+            (1, 1, c(1.0)),
+            (2, 2, g22),
+            (2, 3, g22),
+            (3, 3, c(-1.0)),
+            (4, 3, c(-(1.0 - u))),
+            (4, 4, c(-1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ]))
+    }
+
+    /// `G_lagp_` (`nad_trans_m.fypp:555-618`).
+    fn g_lagp(&self, i: usize) -> [Cplx; 36] {
+        let v_2 = self.coeff[i][0];
+        m6(&[
+            (1, 1, c(1.0)),
+            (2, 1, c(-v_2)),
+            (2, 2, c(v_2)),
+            (3, 3, c(1.0)),
+            (4, 4, c(1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ])
+    }
+
+    /// `H_(i, st)` (`nad_trans_m.fypp:622-647`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// [`GyreError::Abort`] for `SET`; context errors.
+    pub fn h(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        match self.set {
+            NadTransSet::Dziem => Ok(Self::h_dziem()),
+            NadTransSet::Jcd => self.h_jcd(cx, i, omega),
+            NadTransSet::Lagp => Ok(self.h_lagp(i)),
+            NadTransSet::Gyre => Err(GyreError::Abort("invalid set")),
+        }
+    }
+
+    /// `H_dziem_` (`nad_trans_m.fypp:651-709`).
+    fn h_dziem() -> [Cplx; 36] {
+        m6(&[
+            (1, 1, c(1.0)),
+            (2, 2, c(1.0)),
+            (2, 3, c(-1.0)),
+            (3, 3, c(1.0)),
+            (4, 4, c(1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ])
+    }
+
+    /// `H_jcd_` (`nad_trans_m.fypp:713-836`).
+    fn h_jcd(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        let [_, _, u, _, c_1, _] = self.coeff[i];
+        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        // c_1*omega_c**2
+        let c1oc2 = Cplx::real_mul(c_1, omega_c.powi2());
+        let h22 = if self.l != 0 { c1oc2 / lambda } else { c1oc2 };
+        Ok(m6(&[
+            (1, 1, c(1.0)),
+            (2, 2, h22),
+            (2, 3, c(1.0)),
+            (3, 3, c(-1.0)),
+            (4, 3, c(1.0 - u)),
+            (4, 4, c(-1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ]))
+    }
+
+    /// `H_lagp_` (`nad_trans_m.fypp:840-903`).
+    fn h_lagp(&self, i: usize) -> [Cplx; 36] {
+        let v_2 = self.coeff[i][0];
+        m6(&[
+            (1, 1, c(1.0)),
+            (2, 1, c(1.0)),
+            (2, 2, c(1.0 / v_2)),
+            (3, 3, c(1.0)),
+            (4, 4, c(1.0)),
+            (5, 5, c(1.0)),
+            (6, 6, c(1.0)),
+        ])
+    }
+
+    /// `dH_(i, st)` (`nad_trans_m.fypp:907-931`); `i` is 0-based.
+    ///
+    /// # Errors
+    ///
+    /// Context errors.
+    pub fn dh(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        match self.set {
+            NadTransSet::Gyre | NadTransSet::Dziem => Ok([c(0.0); 36]),
+            NadTransSet::Jcd => self.dh_jcd(cx, i, omega),
+            NadTransSet::Lagp => Ok(self.dh_lagp(i)),
+        }
+    }
+
+    /// `dH_jcd_` (`nad_trans_m.fypp:935-1063`).
+    fn dh_jcd(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        let [_, _, u, du, c_1, dc_1] = self.coeff[i];
+        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        // c_1*dc_1*omega_c**2: (c_1*dc_1) real, then real*complex
+        let t = Cplx::real_mul(c_1 * dc_1, omega_c.powi2());
+        let d22 = if self.l != 0 { t / lambda } else { t };
+        Ok(m6(&[(2, 2, d22), (4, 3, c(-u * du))]))
+    }
+
+    /// `dH_lagp_` (`nad_trans_m.fypp:1067-1100`).
+    fn dh_lagp(&self, i: usize) -> [Cplx; 36] {
+        let v_2 = self.coeff[i][0];
+        let dv_2 = self.coeff[i][1];
+        m6(&[(2, 2, c(-dv_2 / v_2))])
+    }
+
+    /// `trans_eqns(xA, i, st, from)` (`nad_trans_m.fypp:186-233`);
+    /// `from = .TRUE.` gives `xA = MATMUL(G, MATMUL(xA, H) - dH)`.
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors; [`GyreError::Abort`] for
+    /// `from = .FALSE.`.
+    pub fn trans_eqns_dir(
+        &self,
+        cx: &Context<'_>,
+        xa: &[Cplx; 36],
+        i: usize,
+        omega: Cplx,
+        from: bool,
+    ) -> Result<[Cplx; 36], GyreError> {
+        if !from {
+            return Err(GyreError::Abort("not currently supported"));
+        }
+        if self.set == NadTransSet::Gyre {
+            return Ok(*xa);
+        }
+        let g = self.g(cx, i, omega)?;
+        let h = self.h(cx, i, omega)?;
+        let dh = self.dh(cx, i, omega)?;
+        let xah = matmul_cc(xa, &h, N_E, N_E, N_E)?;
+        let mut t = [c(0.0); 36];
+        for k in 0..36 {
+            t[k] = xah[k] - dh[k];
+        }
+        let r = matmul_cc(&g, &t, N_E, N_E, N_E)?;
+        Ok(std::array::from_fn(|k| r[k]))
+    }
+
+    /// [`Self::trans_eqns_dir`] with `from` absent (`.TRUE.`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_eqns_dir`].
+    pub fn trans_eqns(
+        &self,
+        cx: &Context<'_>,
+        xa: &[Cplx; 36],
+        i: usize,
+        omega: Cplx,
+    ) -> Result<[Cplx; 36], GyreError> {
+        self.trans_eqns_dir(cx, xa, i, omega, true)
+    }
+
+    /// `trans_cond(C, i, st, from)` (`nad_trans_m.fypp:237-283`) for a
+    /// `rows x 6` column-major `C`: `C = MATMUL(C, H)` (`from`) or
+    /// `C = MATMUL(C, G)`.
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors.
+    pub fn trans_cond(
+        &self,
+        cx: &Context<'_>,
+        cm: &[Cplx],
+        rows: usize,
+        i: usize,
+        omega: Cplx,
+        from: bool,
+    ) -> Result<Vec<Cplx>, GyreError> {
+        if self.set == NadTransSet::Gyre {
+            return Ok(cm.to_vec());
+        }
+        let m = if from {
+            self.h(cx, i, omega)?
+        } else {
+            self.g(cx, i, omega)?
+        };
+        Ok(matmul_cc(cm, &m, rows, N_E, N_E)?)
+    }
+
+    /// `trans_vars(y, i, st, from)` (`nad_trans_m.fypp:287-333`):
+    /// `y = MATMUL(G, y)` (`from`) or `y = MATMUL(H, y)`.
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors.
+    pub fn trans_vars(
+        &self,
+        cx: &Context<'_>,
+        y: [Cplx; 6],
+        i: usize,
+        omega: Cplx,
+        from: bool,
+    ) -> Result<[Cplx; 6], GyreError> {
+        if self.set == NadTransSet::Gyre {
+            return Ok(y);
+        }
+        let m = if from {
+            self.g(cx, i, omega)?
+        } else {
+            self.h(cx, i, omega)?
+        };
+        let r = matvec_c(&m, &y, N_E, N_E);
+        Ok(std::array::from_fn(|k| r[k]))
     }
 }
 
@@ -97,6 +440,8 @@ struct NadCoeff {
     nabla_ad: f64,
     dnabla_ad: f64,
     nabla: f64,
+    c_lum: f64,
+    dc_lum: f64,
     c_rad: f64,
     dc_rad: f64,
     c_thn: f64,
@@ -123,6 +468,8 @@ pub struct NadEqns {
     alpha_egv: f64,
     alpha_omg: f64,
     x_atm: f64,
+    /// `conv_scheme == P4_CONV_SCHEME` (otherwise `P1_CONV_SCHEME`).
+    conv_p4: bool,
     coeff: Vec<NadCoeff>,
     pt: Vec<Point>,
 }
@@ -132,30 +479,23 @@ impl NadEqns {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `time_factor = 'EXP'` and
-    /// `conv_scheme = 'FROZEN_PESNELL_4'`; invalid options.
-    pub fn new(cx: &Context<'_>, os_p: &OscPar) -> Result<Self, GyreError> {
-        let tr = NadTrans::new(os_p)?;
+    /// Invalid options (`ABORT`).
+    pub fn new(
+        cx: &Context<'_>,
+        md_p: &ModePar,
+        os_p: &OscPar,
+    ) -> Result<Self, GyreError> {
+        let tr = NadTrans::new(md_p, os_p)?;
         let alpha_omg = match os_p.time_factor.as_str() {
             "OSC" => 1.0,
-            "EXP" => {
-                return Err(GyreError::Unported {
-                    what: "time_factor = 'EXP'",
-                    at: "nad/nad_eqns_m.fypp:143-144",
-                })
-            }
+            "EXP" => -1.0,
             _ => return Err(GyreError::Abort("invalid time_factor")),
         };
-        match os_p.conv_scheme.as_str() {
-            "FROZEN_PESNELL_1" => {}
-            "FROZEN_PESNELL_4" => {
-                return Err(GyreError::Unported {
-                    what: "conv_scheme = 'FROZEN_PESNELL_4'",
-                    at: "nad/nad_eqns_m.fypp:152-153",
-                })
-            }
+        let conv_p4 = match os_p.conv_scheme.as_str() {
+            "FROZEN_PESNELL_1" => false,
+            "FROZEN_PESNELL_4" => true,
             _ => return Err(GyreError::Abort("invalid conv_scheme")),
-        }
+        };
         let x_atm = if os_p.x_atm < 0.0 {
             cx.pt_o.x
         } else {
@@ -174,6 +514,7 @@ impl NadEqns {
             alpha_egv: os_p.alpha_egv,
             alpha_omg,
             x_atm,
+            conv_p4,
             coeff: Vec::new(),
             pt: Vec::new(),
         })
@@ -226,6 +567,8 @@ impl NadEqns {
                 dnabla_ad: ml.dcoeff(idx::NABLA_AD, p)?,
                 nabla: ml.coeff(idx::NABLA, p)?,
                 ups_t: ml.coeff(idx::UPS_T, p)?,
+                c_lum: ml.coeff(idx::C_LUM, p)?,
+                dc_lum: ml.dcoeff(idx::C_LUM, p)?,
                 c_rad: 0.0,
                 dc_rad: 0.0,
                 c_thn: 0.0,
@@ -236,9 +579,6 @@ impl NadEqns {
                 kap_rho: 0.0,
                 kap_t: 0.0,
             };
-            // J_C_LUM, J_DC_LUM are stencilled but unused by xA.
-            let _ = ml.coeff(idx::C_LUM, p)?;
-            let _ = ml.dcoeff(idx::C_LUM, p)?;
             self.coeff.push(NadCoeff {
                 c_rad: ml.coeff(idx::C_RAD, p)?,
                 dc_rad: ml.dcoeff(idx::C_RAD, p)?,
@@ -275,8 +615,12 @@ impl NadEqns {
     }
 
     /// `xA(i, st)` (`nad_eqns_m.fypp:259-411`).
+    ///
+    /// # Errors
+    ///
+    /// Context and model errors.
     #[allow(clippy::too_many_lines)]
-    fn xa(
+    pub fn xa(
         &self,
         cx: &Context<'_>,
         i: usize,
@@ -295,6 +639,8 @@ impl NadEqns {
             nabla_ad,
             dnabla_ad,
             nabla,
+            c_lum,
+            dc_lum,
             c_rad,
             dc_rad,
             c_thn,
@@ -333,8 +679,13 @@ impl NadEqns {
         let f_rh = c(1.0) - c(0.25 * alpha_rht) * i_omega_c * c(c_thn);
         let df_rh =
             -(c(0.25 * alpha_rht) * i_omega_c * c(c_thn) * c(dc_thn) / f_rh);
-        // P1_CONV_SCHEME
-        let conv_term = lambda * c(c_rad) * c(3.0 + dc_rad) / c1ao2;
+        let conv_term = if self.conv_p4 {
+            // P4_CONV_SCHEME (nad_eqns_m.fypp:345-346)
+            lambda * (c(c_lum * (3.0 + dc_lum)) - c(c_lum - c_rad)) / c1ao2
+        } else {
+            // P1_CONV_SCHEME (nad_eqns_m.fypp:343-344)
+            lambda * c(c_rad) * c(3.0 + dc_rad) / c1ao2
+        };
 
         let eps_rho = cx.eps_rho_c(pt)?;
         let eps_t = cx.eps_t_c(pt)?;
@@ -420,8 +771,8 @@ impl NadEqns {
             c(-(alpha_hfl * f64::MAX))
         };
         a[ix(6, 6)] = c(-1.0) - l_i;
-        // trans_eqns: no transformation for SET
-        Ok(a)
+        // Apply the variables transformation
+        self.tr.trans_eqns(cx, &a, i, omega)
     }
 }
 
@@ -432,37 +783,66 @@ enum NadInnerBound {
     ZeroH,
 }
 
-/// `nad_bound_t` (`nad_bound_m.fypp`) with `REGULAR`/`ZERO_R`/`ZERO_H` inner
-/// and `VACUUM` outer boundaries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NadOuterBound {
+    Vacuum,
+    Dziem,
+    Isothrm,
+    Unno,
+    Jcd,
+}
+
+// `J_V` ... `J_UPS_T` (`nad_bound_m.fypp:57-64`), 0-based.
+const J_V: usize = 0;
+const J_AS: usize = 1;
+const J_U: usize = 2;
+const J_C_1: usize = 3;
+const J_GAMMA_1: usize = 4;
+const J_NABLA_AD: usize = 5;
+const J_C_THN: usize = 6;
+const J_LAST: usize = 8;
+
+/// `nad_bound_t` (`nad/nad_bound_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct NadBound {
+    tr: NadTrans,
     alpha_grv: f64,
     alpha_gbc: f64,
     alpha_rht: f64,
     alpha_omg: f64,
     inner: NadInnerBound,
-    /// `coeff(1, J_C_1)`.
-    c_1_i: f64,
-    /// `coeff(2, [J_V, J_U, J_NABLA_AD, J_C_THN])`.
-    coeff_o: [f64; 4],
+    outer: NadOuterBound,
+    branch_o: String,
+    /// `coeff(1:2, J_V:J_UPS_T)`; entries the stencil leaves unset are 0.
+    coeff: [[f64; J_LAST]; 2],
     pt: [Point; 2],
 }
 
-impl NadBound {
-    /// `n_i`.
-    pub const N_I: usize = 3;
-    /// `n_o`.
-    pub const N_O: usize = 3;
+fn bx(i: usize, j: usize) -> usize {
+    (i - 1) + 3 * (j - 1)
+}
 
-    /// `nad_bound_t(cx, md_p, os_p)` (`nad_bound_m.fypp:112-204`) and
-    /// `stencil_` (`:208-276`).
+impl NadBound {
+    /// `n_i`, `n_o`, `n_e`.
+    pub const N_I: usize = 3;
+    /// See [`Self::N_I`].
+    pub const N_O: usize = 3;
+    /// See [`Self::N_I`].
+    pub const N_E: usize = 6;
+
+    /// `nad_bound_t(cx, md_p, os_p)` (`nad_bound_m.fypp:116-208`) and
+    /// `stencil_` (`:212-286`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for non-vacuum outer boundaries and
-    /// `time_factor = 'EXP'`; model evaluation errors.
-    pub fn new(cx: &Context<'_>, os_p: &OscPar) -> Result<Self, GyreError> {
-        let tr = NadTrans::new(os_p)?;
+    /// Invalid options (`ABORT`), boundary-condition assertions, and model
+    /// evaluation errors.
+    pub fn new(
+        cx: &Context<'_>,
+        md_p: &ModePar,
+        os_p: &OscPar,
+    ) -> Result<Self, GyreError> {
+        let tr = NadTrans::new(md_p, os_p)?;
         let ml = cx.ml;
         let (pt_i, pt_o) = (cx.pt_i, cx.pt_o);
         let inner = match os_p.inner_bound.as_str() {
@@ -492,31 +872,67 @@ impl NadBound {
             }
             _ => return Err(GyreError::Abort("invalid inner_bound")),
         };
-        // nad_bound_m.fypp:148-180: every type falls back to VACUUM_TYPE
-        // at a vacuum outer point.
-        match os_p.outer_bound.as_str() {
-            "VACUUM" => {}
-            "DZIEM" | "ISOTHERMAL" | "UNNO" | "JCD" => {
-                if !ml.is_vacuum(pt_o)? {
-                    return Err(GyreError::Unported {
-                        what: "nonadiabatic outer_bound other than 'VACUUM' at a non-vacuum outer point",
-                        at: "nad/nad_bound_m.fypp:150-180",
-                    });
+        let outer = match os_p.outer_bound.as_str() {
+            "VACUUM" => NadOuterBound::Vacuum,
+            "DZIEM" => {
+                if ml.is_vacuum(pt_o)? {
+                    NadOuterBound::Vacuum
+                } else {
+                    NadOuterBound::Dziem
+                }
+            }
+            "ISOTHERMAL" => {
+                if ml.is_vacuum(pt_o)? {
+                    NadOuterBound::Vacuum
+                } else {
+                    NadOuterBound::Isothrm
+                }
+            }
+            "UNNO" => {
+                if ml.is_vacuum(pt_o)? {
+                    NadOuterBound::Vacuum
+                } else {
+                    NadOuterBound::Unno
+                }
+            }
+            "JCD" => {
+                if ml.is_vacuum(pt_o)? {
+                    NadOuterBound::Vacuum
+                } else {
+                    NadOuterBound::Jcd
                 }
             }
             _ => return Err(GyreError::Abort("invalid outer_bound")),
-        }
+        };
         let alpha_omg = match os_p.time_factor.as_str() {
             "OSC" => 1.0,
-            "EXP" => {
-                return Err(GyreError::Unported {
-                    what: "time_factor = 'EXP'",
-                    at: "nad/nad_bound_m.fypp:185-186",
-                })
-            }
+            "EXP" => -1.0,
             _ => return Err(GyreError::Abort("invalid time_factor")),
         };
-        // stencil_
+        let mut bd = Self {
+            tr,
+            alpha_grv: os_p.alpha_grv,
+            alpha_gbc: os_p.alpha_gbc,
+            alpha_rht: os_p.alpha_rht,
+            alpha_omg,
+            inner,
+            outer,
+            branch_o: os_p.outer_bound_branch.clone(),
+            coeff: [[0.0; J_LAST]; 2],
+            pt: [pt_i, pt_o],
+        };
+        bd.stencil(cx, pt_i, pt_o)?;
+        Ok(bd)
+    }
+
+    /// `stencil_(pt_i, pt_o)` (`nad_bound_m.fypp:212-286`).
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt_i: Point,
+        pt_o: Point,
+    ) -> Result<(), GyreError> {
+        let ml = cx.ml;
         ml.check(&[
             idx::V_2,
             idx::U,
@@ -525,30 +941,53 @@ impl NadBound {
             idx::NABLA_AD,
             idx::C_THN,
         ])?;
-        let c_1_i = if inner == NadInnerBound::Regular {
-            ml.coeff(idx::C_1, pt_i)?
-        } else {
-            0.0
-        };
-        let v = ml.coeff(idx::V_2, pt_o)? * (pt_o.x * pt_o.x);
-        let u = ml.coeff(idx::U, pt_o)?;
-        let nabla_ad = ml.coeff(idx::NABLA_AD, pt_o)?;
-        let c_thn = ml.coeff(idx::C_THN, pt_o)?;
-        tr.stencil(cx, &[pt_i, pt_o])?;
-        Ok(Self {
-            alpha_grv: os_p.alpha_grv,
-            alpha_gbc: os_p.alpha_gbc,
-            alpha_rht: os_p.alpha_rht,
-            alpha_omg,
-            inner,
-            c_1_i,
-            coeff_o: [v, u, nabla_ad, c_thn],
-            pt: [pt_i, pt_o],
-        })
+        self.coeff = [[0.0; J_LAST]; 2];
+        match self.inner {
+            NadInnerBound::Regular => {
+                self.coeff[0][J_C_1] = ml.coeff(idx::C_1, pt_i)?;
+            }
+            NadInnerBound::ZeroR | NadInnerBound::ZeroH => {}
+        }
+        match self.outer {
+            NadOuterBound::Vacuum => {
+                self.coeff[1][J_V] =
+                    ml.coeff(idx::V_2, pt_o)? * (pt_o.x * pt_o.x);
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+            NadOuterBound::Dziem => {
+                self.coeff[1][J_V] =
+                    ml.coeff(idx::V_2, pt_o)? * (pt_o.x * pt_o.x);
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+                self.coeff[1][J_C_1] = ml.coeff(idx::C_1, pt_o)?;
+            }
+            NadOuterBound::Isothrm | NadOuterBound::Jcd => {
+                let (v, a_s, c_1, gamma_1) =
+                    eval_atmos_coeffs_isothrm(ml, pt_o)?;
+                self.coeff[1][J_V] = v;
+                self.coeff[1][J_AS] = a_s;
+                self.coeff[1][J_C_1] = c_1;
+                self.coeff[1][J_GAMMA_1] = gamma_1;
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+            NadOuterBound::Unno => {
+                let (v, a_s, c_1, gamma_1) = eval_atmos_coeffs_unno(ml, pt_o)?;
+                self.coeff[1][J_V] = v;
+                self.coeff[1][J_AS] = a_s;
+                self.coeff[1][J_C_1] = c_1;
+                self.coeff[1][J_GAMMA_1] = gamma_1;
+                self.coeff[1][J_U] = ml.coeff(idx::U, pt_o)?;
+            }
+        }
+        self.coeff[1][J_NABLA_AD] = ml.coeff(idx::NABLA_AD, pt_o)?;
+        self.coeff[1][J_C_THN] = ml.coeff(idx::C_THN, pt_o)?;
+        self.tr.stencil(cx, &[pt_i, pt_o])?;
+        self.pt = [pt_i, pt_o];
+        Ok(())
     }
 
-    /// `build_i(st, B, scl)` (`nad_bound_m.fypp:280-479`):
-    /// `B(3, 6)` column-major and `scl(3)`.
+    /// `build_i(st, B, scl)` (`nad_bound_m.fypp:290-318`) with
+    /// `build_regular_i_`, `build_zero_r_i_` and `build_zero_h_i_`
+    /// (`:322-491`): `B(3, 6)` column-major.
     ///
     /// # Errors
     ///
@@ -558,16 +997,15 @@ impl NadBound {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
-        let (c_1, alpha_grv, alpha_omg) =
-            (self.c_1_i, self.alpha_grv, self.alpha_omg);
+        let alpha_grv = self.alpha_grv;
         let mut b = [c(0.0); 18];
-        let bx = |i: usize, j: usize| (i - 1) + 3 * (j - 1);
         match self.inner {
             NadInnerBound::Regular => {
+                let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_c(omega_rot, omega);
                 let l_i = cx.l_e_c(omega_rot)?;
-                b[bx(1, 1)] = c(c_1 * alpha_omg) * omega_c.powi2();
+                b[bx(1, 1)] = c(c_1 * self.alpha_omg) * omega_c.powi2();
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = c(alpha_grv) * (-l_i);
                 b[bx(1, 4)] = c(alpha_grv * 0.0);
@@ -576,7 +1014,7 @@ impl NadBound {
                 b[bx(2, 1)] = c(alpha_grv * 0.0);
                 b[bx(2, 2)] = c(alpha_grv * 0.0);
                 b[bx(2, 3)] = c(alpha_grv) * l_i;
-                b[bx(2, 4)] = c(-alpha_grv + (1.0 - alpha_grv));
+                b[bx(2, 4)] = c((-alpha_grv) + (1.0 - alpha_grv));
                 b[bx(2, 5)] = c(alpha_grv * 0.0);
                 b[bx(2, 6)] = c(alpha_grv * 0.0);
                 b[bx(3, 1)] = c(0.0);
@@ -627,12 +1065,12 @@ impl NadBound {
                 b[bx(3, 6)] = c(0.0);
             }
         }
-        // trans_cond: no transformation for SET
-        Ok((b, [c(1.0); 3]))
+        let r = self.tr.trans_cond(cx, &b, 3, 0, omega, true)?;
+        Ok((std::array::from_fn(|k| r[k]), [c(1.0); 3]))
     }
 
-    /// `build_o(st, B, scl)` with `build_vacuum_o_`
-    /// (`nad_bound_m.fypp:483-590`).
+    /// `build_o(st, B, scl)` (`nad_bound_m.fypp:495-531`) over the outer
+    /// boundary builders (`:535-...`): `B(3, 6)` column-major.
     ///
     /// # Errors
     ///
@@ -642,7 +1080,7 @@ impl NadBound {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
-        let [v, u, nabla_ad, c_thn] = self.coeff_o;
+        let [v, a_s, u, c_1, gamma_1, nabla_ad, c_thn, _] = self.coeff[1];
         let (alpha_grv, alpha_gbc, alpha_rht, alpha_omg) = (
             self.alpha_grv,
             self.alpha_gbc,
@@ -655,32 +1093,122 @@ impl NadBound {
         let l_e = cx.l_e_c(omega_rot)?;
         let f_rht = c(1.0) - c(0.25 * alpha_rht) * i_omega_c * c(c_thn);
         let mut b = [c(0.0); 18];
-        let bx = |i: usize, j: usize| (i - 1) + 3 * (j - 1);
-        b[bx(1, 1)] = c(1.0);
-        b[bx(1, 2)] = c(-1.0);
-        b[bx(1, 3)] = c(alpha_grv * 0.0);
-        b[bx(1, 4)] = c(alpha_grv * 0.0);
-        b[bx(1, 5)] = c(0.0);
-        b[bx(1, 6)] = c(0.0);
-        b[bx(2, 1)] = c(alpha_grv * alpha_gbc * u);
-        b[bx(2, 2)] = c(alpha_grv * 0.0);
-        b[bx(2, 3)] = c(alpha_grv) * (l_e + c(1.0)) + c(1.0 - alpha_grv);
-        b[bx(2, 4)] = c(alpha_grv * 1.0);
-        b[bx(2, 5)] = c(alpha_grv * 0.0);
-        b[bx(2, 6)] = c(alpha_grv * 0.0);
-        b[bx(3, 1)] = c(2.0 - 4.0 * nabla_ad * v);
-        b[bx(3, 2)] = c(4.0 * nabla_ad * v);
-        b[bx(3, 3)] = c(alpha_grv * 0.0);
-        b[bx(3, 4)] = c(alpha_grv * 0.0);
-        b[bx(3, 5)] = c(4.0) * f_rht;
-        b[bx(3, 6)] = c(-1.0);
-        Ok((b, [c(1.0); 3]))
+        // Rows 2 and 3 are common to every outer type
+        // (`B(2,:)` and `B(3,:)` of each `build_*_o_`).
+        let common = |b: &mut [Cplx; 18]| {
+            b[bx(2, 1)] = c(alpha_grv * alpha_gbc * u);
+            b[bx(2, 2)] = c(alpha_grv * 0.0);
+            b[bx(2, 3)] = c(alpha_grv) * (l_e + c(1.0)) + c(1.0 - alpha_grv);
+            b[bx(2, 4)] = c(alpha_grv * 1.0);
+            b[bx(2, 5)] = c(alpha_grv * 0.0);
+            b[bx(2, 6)] = c(alpha_grv * 0.0);
+            b[bx(3, 1)] = c(2.0 - 4.0 * nabla_ad * v);
+            b[bx(3, 2)] = c(4.0 * nabla_ad * v);
+            b[bx(3, 3)] = c(alpha_grv * 0.0);
+            b[bx(3, 4)] = c(alpha_grv * 0.0);
+            b[bx(3, 5)] = c(4.0) * f_rht;
+            b[bx(3, 6)] = c(-1.0);
+        };
+        // c_1*alpha_omg*omega_c**2
+        let c1ao2 = c(c_1 * alpha_omg) * omega_c.powi2();
+        match self.outer {
+            NadOuterBound::Vacuum => {
+                // build_vacuum_o_ (nad_bound_m.fypp:535-...)
+                b[bx(1, 1)] = c(1.0);
+                b[bx(1, 2)] = c(-1.0);
+                b[bx(1, 3)] = c(alpha_grv * 0.0);
+                b[bx(1, 4)] = c(alpha_grv * 0.0);
+                b[bx(1, 5)] = c(0.0);
+                b[bx(1, 6)] = c(0.0);
+                common(&mut b);
+            }
+            NadOuterBound::Dziem => {
+                // build_dziem_o_
+                let lambda = cx.lambda_c(omega_rot)?;
+                b[bx(1, 1)] = c(1.0) + (lambda / c1ao2 - c(4.0) - c1ao2) / c(v);
+                b[bx(1, 2)] = c(-1.0);
+                b[bx(1, 3)] =
+                    c(alpha_grv) * ((lambda / c1ao2 - l_e - c(1.0)) / c(v));
+                b[bx(1, 4)] = c(alpha_grv * 0.0);
+                b[bx(1, 5)] = c(0.0);
+                b[bx(1, 6)] = c(0.0);
+                common(&mut b);
+            }
+            NadOuterBound::Isothrm | NadOuterBound::Unno => {
+                // build_decomp_o_
+                let lambda = cx.lambda_c(omega_rot)?;
+                let a_11 = c(v / gamma_1 - 3.0);
+                let a_12 = lambda / c1ao2 - c(v / gamma_1);
+                let a_13 = c(alpha_grv) * (lambda / c1ao2);
+                let a_14 = c(alpha_grv * 0.0);
+                let a_23 = c(alpha_grv * 0.0);
+                let a_24 = c(-alpha_grv);
+                let chi = atmos_chi_c(
+                    v,
+                    a_s,
+                    c_1,
+                    gamma_1,
+                    alpha_omg,
+                    omega_c,
+                    lambda,
+                    &self.branch_o,
+                )?;
+                // H_(l, chi); upstream bug reproduced: #1362
+                // (nad_bound_m.fypp:793-794): the denominator subtracts a_12
+                // where the adiabatic H_ subtracts a_22.
+                let h_ = |l: Cplx, chi: Cplx| -> Cplx {
+                    ((a_11 - chi) * (a_13 - a_14 * (c(1.0) - l))
+                        + a_12 * (a_23 - a_24 * (c(1.0) - l)))
+                        / (chi + l - a_11 - a_12)
+                };
+                let g_1 = (l_e * h_(-l_e, chi)
+                    + (l_e + c(1.0)) * h_(l_e + c(1.0), chi))
+                    / (Cplx::real_mul(2.0, l_e) + c(1.0));
+                let g_2 = (h_(-l_e, chi) - h_(l_e + c(1.0), chi))
+                    / (Cplx::real_mul(2.0, l_e) + c(1.0));
+                b[bx(1, 1)] = -(chi - a_11);
+                b[bx(1, 2)] = a_12;
+                b[bx(1, 3)] = c(-alpha_grv) * g_1;
+                b[bx(1, 4)] = c(alpha_grv) * g_2;
+                b[bx(1, 5)] = c(0.0);
+                b[bx(1, 6)] = c(0.0);
+                common(&mut b);
+            }
+            NadOuterBound::Jcd => {
+                // build_jcd_o_
+                let lambda = cx.lambda_c(omega_rot)?;
+                let chi = atmos_chi_c(
+                    v,
+                    a_s,
+                    c_1,
+                    gamma_1,
+                    alpha_omg,
+                    omega_c,
+                    lambda,
+                    &self.branch_o,
+                )?;
+                let b_11 = c(v / gamma_1 - 3.0);
+                let b_12 = lambda / c1ao2 - c(v / gamma_1);
+                b[bx(1, 1)] = chi - b_11;
+                b[bx(1, 2)] = -b_12;
+                b[bx(1, 3)] = c(alpha_grv)
+                    * ((lambda / c1ao2 - l_e - c(1.0)) * b_12
+                        / c(v / gamma_1 + a_s));
+                b[bx(1, 4)] = c(alpha_grv * 0.0);
+                b[bx(1, 5)] = c(0.0);
+                b[bx(1, 6)] = c(0.0);
+                common(&mut b);
+            }
+        }
+        let r = self.tr.trans_cond(cx, &b, 3, 1, omega, true)?;
+        Ok((std::array::from_fn(|k| r[k]), [c(1.0); 3]))
     }
 }
 
 /// `nad_match_t` (`nad/nad_match_m.fypp`).
 #[derive(Debug, Clone)]
 pub struct NadMatch {
+    tr: NadTrans,
     v_l: f64,
     v_r: f64,
     u_l: f64,
@@ -699,6 +1227,7 @@ impl NadMatch {
         cx: &Context<'_>,
         pt_a: Point,
         pt_b: Point,
+        md_p: &ModePar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
         let ml = cx.ml;
@@ -709,9 +1238,10 @@ impl NadMatch {
         let u_r = ml.coeff(idx::U, pt_b)?;
         let nabla_ad_l = ml.coeff(idx::NABLA_AD, pt_a)?;
         let nabla_ad_r = ml.coeff(idx::NABLA_AD, pt_b)?;
-        let tr = NadTrans::new(os_p)?;
+        let mut tr = NadTrans::new(md_p, os_p)?;
         tr.stencil(cx, &[pt_a, pt_b])?;
         Ok(Self {
+            tr,
             v_l,
             v_r,
             u_l,
@@ -722,8 +1252,15 @@ impl NadMatch {
     }
 
     /// `build(st, E_l, E_r, scl)` (`nad_match_m.fypp:147-273`).
-    #[must_use]
-    pub fn build(&self) -> ([Cplx; 36], [Cplx; 36], ExtC) {
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors from the transformation.
+    pub fn build(
+        &self,
+        cx: &Context<'_>,
+        omega: Cplx,
+    ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
         let mut e_l = [c(0.0); 36];
         let mut e_r = [c(0.0); 36];
         e_l[ix(1, 1)] = c(-1.0);
@@ -747,96 +1284,122 @@ impl NadMatch {
         e_r[ix(5, 2)] = c(self.v_r * self.nabla_ad_r);
         e_r[ix(5, 5)] = c(1.0);
         e_r[ix(6, 6)] = c(1.0);
-        (e_l, e_r, ExtC::from_real(1.0))
+        // Apply the variables transformation
+        let e_l = self.tr.trans_cond(cx, &e_l, N_E, 0, omega, true)?;
+        let e_r = self.tr.trans_cond(cx, &e_r, N_E, 1, omega, true)?;
+        Ok((
+            std::array::from_fn(|k| e_l[k]),
+            std::array::from_fn(|k| e_r[k]),
+            ExtC::from_real(1.0),
+        ))
     }
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 enum NadDiffKind {
-    CollocGl2 {
-        colloc_eq: NadEqns,
-        dx: f64,
-        reverse: bool,
-        omega_rot: f64,
-    },
-    MagnusGl2 {
-        df_eq: NadEqns,
+    Diff {
+        df: Diff<NadEqns>,
+        /// `df%eq`, stenciled at the midpoint.
         mid_eq: NadEqns,
         dx: f64,
+        omega_rot: f64,
     },
     Match(NadMatch),
 }
 
-/// `nad_diff_t` (`nad_diff_m.fypp:77-198`): `COLLOC_GL2`, `MAGNUS_GL2`, and
+/// `nad_diff_t` (`nad_diff_m.fypp:77-198`): the difference schemes of
+/// `diff_factory_m.fypp` (with `TRAPZ` weights of `nad_diff_t_`) and
 /// segment `nad_match_t`.
 #[derive(Debug, Clone)]
 pub struct NadDiff {
     kind: NadDiffKind,
 }
 
+impl Eqns<Cplx> for NadEqns {
+    type State = Cplx;
+
+    fn n_e(&self) -> usize {
+        N_E
+    }
+
+    fn stencil(
+        &mut self,
+        cx: &Context<'_>,
+        pt: &[Point],
+    ) -> Result<(), GyreError> {
+        NadEqns::stencil(self, cx, pt)
+    }
+
+    fn a(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: Cplx,
+    ) -> Result<Vec<Cplx>, GyreError> {
+        Ok(NadEqns::a(self, cx, i, st)?.to_vec())
+    }
+
+    fn xa(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: Cplx,
+    ) -> Result<Vec<Cplx>, GyreError> {
+        Ok(NadEqns::xa(self, cx, i, st)?.to_vec())
+    }
+}
+
 impl NadDiff {
-    /// `nad_diff_t(cx, pt_a, pt_b, md_p, nm_p, os_p)`.
+    /// `nad_diff_t(cx, pt_a, pt_b, md_p, nm_p, os_p)`
+    /// (`nad_diff_m.fypp:77-123`).
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for schemes other than `COLLOC_GL2` and
-    /// `MAGNUS_GL2`; stencil errors.
+    /// Stencil errors; invalid options (`ABORT`).
     pub fn new(
         cx: &Context<'_>,
         pt_a: Point,
         pt_b: Point,
+        md_p: &ModePar,
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
         if pt_a.s != pt_b.s {
             return Ok(Self {
-                kind: NadDiffKind::Match(NadMatch::new(cx, pt_a, pt_b, os_p)?),
+                kind: NadDiffKind::Match(NadMatch::new(
+                    cx, pt_a, pt_b, md_p, os_p,
+                )?),
             });
         }
-        let eq = NadEqns::new(cx, os_p)?;
-        if nm_p.diff_scheme == "TRAPZ" {
-            return Err(GyreError::Unported {
-                what: "nonadiabatic diff_scheme 'TRAPZ'",
-                at: "nad/nad_diff_m.fypp:101-102",
-            });
-        }
-        let kind = diff_kind(&nm_p.diff_scheme)?;
-        let dx_m = pt_b.x - pt_a.x;
+        // Regular subinterval; use difference equations
+        let eq = NadEqns::new(cx, md_p, os_p)?;
+        let scheme = diff_scheme(&nm_p.diff_scheme)?;
+        let w: Option<&[f64]> = if scheme == DiffScheme::Trapz {
+            Some(&[0.5, 0.5, 0.5, 0.5, 0.0, 1.0])
+        } else {
+            None
+        };
+        let df = Diff::new::<Cplx>(eq.clone(), cx, pt_a, pt_b, scheme, w)?;
+        // Set up midpoint eqns_t (used for regularization of Magnus schemes)
+        let dx = pt_b.x - pt_a.x;
         let pt_m = Point {
             s: pt_a.s,
-            x: pt_a.x + 0.5 * dx_m,
+            x: pt_a.x + 0.5 * dx,
         };
-        let mut mid_eq = eq.clone();
+        let mut mid_eq = eq;
         mid_eq.stencil(cx, &[pt_m])?;
+        // Set up midpoint Omega_rot (used for regularization of colloc
+        // schemes)
         let omega_rot = cx.omega_rot(pt_m)?;
-        match kind {
-            DiffKind::CollocGl2 => {
-                let (reverse, dx, pt) = colloc_stencil(pt_a, pt_b, true);
-                let mut colloc_eq = eq;
-                colloc_eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: NadDiffKind::CollocGl2 {
-                        colloc_eq,
-                        dx,
-                        reverse,
-                        omega_rot,
-                    },
-                })
-            }
-            DiffKind::MagnusGl2 => {
-                let (dx, pt) = magnus_stencil(pt_a, pt_b, "GL2")?;
-                let mut df_eq = eq;
-                df_eq.stencil(cx, &pt)?;
-                Ok(Self {
-                    kind: NadDiffKind::MagnusGl2 { df_eq, mid_eq, dx },
-                })
-            }
-            DiffKind::CollocGl4 => Err(GyreError::Unported {
-                what:
-                    "complex COLLOC_GL4 (linear_solve with XGESVX for complex)",
-                at: "diff/colloc_diff_m.fypp:248-268",
-            }),
-        }
+        Ok(Self {
+            kind: NadDiffKind::Diff {
+                df,
+                mid_eq,
+                dx,
+                omega_rot,
+            },
+        })
     }
 
     /// `build(st, E_l, E_r, scl)` (`nad_diff_m.fypp:142-198`).
@@ -849,51 +1412,38 @@ impl NadDiff {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
-        match &self.kind {
-            NadDiffKind::Match(mt) => Ok(mt.build()),
-            NadDiffKind::CollocGl2 {
-                colloc_eq,
-                dx,
-                reverse,
-                omega_rot,
-            } => {
-                let a = colloc_eq.a(cx, 0, omega)?;
-                let h: [Cplx; 36] =
-                    std::array::from_fn(|k| Cplx::real_mul(0.5 * *dx, a[k]));
-                let id = |k: usize| {
-                    if k.is_multiple_of(N_E + 1) {
-                        c(1.0)
-                    } else {
-                        c(0.0)
-                    }
-                };
-                let plus: [Cplx; 36] = std::array::from_fn(|k| h[k] + id(k));
-                let minus: [Cplx; 36] = std::array::from_fn(|k| h[k] - id(k));
-                let (e_l, e_r) = if *reverse {
-                    (minus, plus)
-                } else {
-                    (plus, minus)
-                };
-                // scl = ext_ct(1._RD); then scl = scl/sqrt(omega_c) (nad_diff_m.fypp:188-190)
-                let omega_c = cx.omega_c_c(*omega_rot, omega);
-                let scl = ExtC::from_real(1.0)
-                    .divide(ExtC::from_cplx(sqrt_c(omega_c)));
-                Ok((e_l, e_r, scl))
-            }
-            NadDiffKind::MagnusGl2 { df_eq, mid_eq, dx } => {
-                let mut domega = df_eq.a(cx, 0, omega)?;
-                let (el, er, mut scl) = magnus_build_c(N_E, *dx, &mut domega)?;
-                let a_mid = mid_eq.a(cx, 0, omega)?;
-                let lambda3 = sqrt_c(a_mid[ix(6, 5)] * a_mid[ix(5, 6)]);
-                let arg = (-lambda3).mul_real(*dx);
-                scl = scl.times(ExtC::from_cplx(arg).exp());
-                Ok((
-                    std::array::from_fn(|k| el[k]),
-                    std::array::from_fn(|k| er[k]),
-                    scl,
-                ))
-            }
+        let NadDiffKind::Diff {
+            df,
+            mid_eq,
+            dx,
+            omega_rot,
+        } = &self.kind
+        else {
+            let NadDiffKind::Match(mt) = &self.kind else {
+                unreachable!("two variants")
+            };
+            return mt.build(cx, omega);
+        };
+        let (e_l, e_r, mut scl) = df.build::<Cplx>(cx, omega)?;
+        // Apply regularization corrections
+        if df.is_magnus() {
+            // Rescale by the uncoupled eigenvalues, in order to help the root
+            // finder (MAGNUS_EIGVAL_MASK = [.FALSE.,.FALSE.,.TRUE.])
+            let a = mid_eq.a(cx, 0, omega)?;
+            let _lambda1 = sqrt_c(a[ix(2, 1)] * a[ix(1, 2)]);
+            let _lambda2 = sqrt_c(a[ix(4, 3)] * a[ix(3, 4)]);
+            let lambda3 = sqrt_c(a[ix(6, 5)] * a[ix(5, 6)]);
+            let arg = (-lambda3).mul_real(*dx);
+            scl = scl.times(ExtC::from_cplx(arg).exp());
+        } else if df.is_colloc() {
+            let omega_c = cx.omega_c_c(*omega_rot, omega);
+            scl = scl.divide(ExtC::from_cplx(sqrt_c(omega_c)));
         }
+        Ok((
+            std::array::from_fn(|k| e_l[k]),
+            std::array::from_fn(|k| e_r[k]),
+            scl,
+        ))
     }
 }
 
@@ -906,6 +1456,8 @@ pub struct NadBvp<'a> {
     pub gr: Grid,
     bd: NadBound,
     df: Vec<NadDiff>,
+    /// `tr`, the stencilled variables transformation.
+    pub tr: NadTrans,
     /// The system matrix.
     pub sm: BlockSysmtx<Cplx>,
     factored: bool,
@@ -930,10 +1482,17 @@ impl<'a> NadBvp<'a> {
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        let bd = NadBound::new(cx, os_p)?;
+        let bd = NadBound::new(cx, md_p, os_p)?;
         let mut df = Vec::with_capacity(gr.n() - 1);
         for j in 0..gr.n() - 1 {
-            df.push(NadDiff::new(cx, gr.pt[j], gr.pt[j + 1], nm_p, os_p)?);
+            df.push(NadDiff::new(
+                cx,
+                gr.pt[j],
+                gr.pt[j + 1],
+                md_p,
+                nm_p,
+                os_p,
+            )?);
         }
         match nm_p.matrix_type.as_str() {
             "BLOCK" => {}
@@ -948,12 +1507,14 @@ impl<'a> NadBvp<'a> {
         let sm =
             BlockSysmtx::new(gr.n() - 1, N_E, NadBound::N_I, NadBound::N_O);
         // bp%tr = nad_trans_t(...); call bp%tr%stencil(gr%pt)
-        NadTrans::new(os_p)?.stencil(cx, &gr.pt)?;
+        let mut tr = NadTrans::new(md_p, os_p)?;
+        tr.stencil(cx, &gr.pt)?;
         Ok(Self {
             cx,
             gr: gr.clone(),
             bd,
             df,
+            tr,
             sm,
             factored: false,
             md_p: md_p.clone(),
@@ -1027,8 +1588,8 @@ impl<'a> NadBvp<'a> {
 }
 
 /// `wave_t(bp, st, id)` for the nonadiabatic BVP (`wave_t_hom_` and
-/// `wave_t_y_`, `nad_bvp_m.fypp:133-229`). The `SET` variables need no
-/// transformation back (`nad_trans_m.fypp:287-333`).
+/// `wave_t_y_`, `nad_bvp_m.fypp:133-229`), including the variables
+/// transformation back to GYRE's canonical form (`nad_trans_m.fypp:287-333`).
 ///
 /// # Errors
 ///
@@ -1041,7 +1602,18 @@ pub fn nad_wave_hom<'a>(
 ) -> Result<Wave<'a>, GyreError> {
     bp.build(omega, true, tap)?;
     bp.factor()?;
-    let y = bp.soln_vec_hom()?;
+    let mut y = bp.soln_vec_hom()?;
+    // Convert to canonical form (nad_bvp_m.fypp:150-153)
+    for j in 0..bp.n() {
+        let yj = bp.tr.trans_vars(
+            bp.cx,
+            std::array::from_fn(|r| y[6 * j + r]),
+            j,
+            omega,
+            false,
+        )?;
+        y[6 * j..6 * j + 6].copy_from_slice(&yj);
+    }
     let discrim = bp.det()?;
     Wave::new(
         omega, y, discrim, bp.cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p, id,

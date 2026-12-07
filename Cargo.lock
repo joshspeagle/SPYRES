@@ -591,7 +591,6 @@ dependencies = [
  "spyres-interp2d",
  "spyres-kap",
  "spyres-math",
- "spyres-num",
  "spyres-utils",
 ]
 
@@ -878,6 +877,7 @@ dependencies = [
  "spyres-const",
  "spyres-eos",
  "spyres-interp1d",
+ "spyres-interp2d",
  "spyres-math",
  "spyres-utils",
 ]
@@ -888,6 +888,17 @@ version = "0.1.0"
 dependencies = [
  "spyres-autodiff",
  "spyres-eos",
+ "spyres-turb",
+]
+
+[[package]]
+name = "spyres-replay-state"
+version = "0.1.0"
+dependencies = [
+ "spyres-const",
+ "spyres-eos",
+ "spyres-replay",
+ "spyres-star",
  "spyres-turb",
 ]
 

@@ -292,6 +292,20 @@ pub fn kapcn_get(
     Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
 }
 
+/// Check whether `(logR, logT)` lies outside the `kapCN` table domain
+/// (`outside_R_and_T_bounds` in `kap/private/kapcn.f90:310-315`).
+#[must_use]
+pub(crate) fn outside_r_and_t_bounds(
+    kcn: &KapCnData,
+    log_r: f64,
+    log_t: f64,
+) -> bool {
+    log_r < kcn.log_rs[0]
+        || log_r > kcn.log_rs[kcn.log_rs.len() - 1]
+        || log_t < kcn.log_ts[0]
+        || log_t > kcn.log_ts[kcn.log_ts.len() - 1]
+}
+
 fn kapcn_interp(
     kcn: &KapCnData,
     z: f64,
@@ -301,11 +315,7 @@ fn kapcn_interp(
     log_r: f64,
     log_t: f64,
 ) -> Result<[f64; 3], KapError> {
-    if log_r < kcn.log_rs[0]
-        || log_r > kcn.log_rs[kcn.log_rs.len() - 1]
-        || log_t < kcn.log_ts[0]
-        || log_t > kcn.log_ts[kcn.log_ts.len() - 1]
-    {
+    if outside_r_and_t_bounds(kcn, log_r, log_t) {
         return Err(KapError::OutOfBounds(
             "kapCN_interp: logR, logT outside table bounds",
         ));

@@ -270,7 +270,8 @@ pub(crate) fn biggest_smallest(
                 "split_merge_amr_nz_baseline must be nonzero",
             )));
         }
-        xmin = spyres_math::log((1.0_f64).max(model.r_center));
+        // MESA 26.4.1 object __adjust_mesh_split_merge_MOD_remesh_split_merge+0x1bb6: operand order per `maxsd`/`minsd` (#1301).
+        xmin = spyres_math::log(spyres_math::f_max_mesa(model.r_center, 1.0));
         let xmax = model.ln_r[0];
         inner_dx_baseline = (xmax - xmin) / (nz_baseline as f64);
     } else {

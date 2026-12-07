@@ -1,0 +1,74 @@
+# Output of scripts/autodiff/minmax_operand_order.py --mesa-dir <built MESA 26.4.1>: operand order of maxsd/minsd in auto_diff/make/*.o (gfortran, MESA SDK x86_64-linux-26.6.1)
+== auto_diff_real_1var_order1
+  max_self_real   maxsd dst=%rdi       src=%rsi
+  max_self_int    maxsd dst=INT%rsi    src=%rdi
+  max_real_self   maxsd dst=%rsi       src=%rdi
+  max_int_self    maxsd dst=INT%rdi    src=%rsi
+  min_self_real   minsd dst=%rdi       src=%rsi
+  min_self_int    minsd dst=INT%rsi    src=%rdi
+  min_real_self   minsd dst=%rsi       src=%rdi
+  min_int_self    minsd dst=INT%rdi    src=%rsi
+== auto_diff_real_2var_order1
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=%rsi       src=INT%rdx
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=%rdx       src=INT%rsi
+  min_self_real   minsd dst=%rdx       src=%rsi
+  min_self_int    minsd dst=%rsi       src=INT%rdx
+  min_real_self   minsd dst=%rsi       src=%rdx
+  min_int_self    minsd dst=%rdx       src=INT%rsi
+== auto_diff_real_4var_order1
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=%rsi       src=INT%rdx
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=%rdx       src=INT%rsi
+  min_self_real   minsd dst=%rdx       src=%rsi
+  min_self_int    minsd dst=%rsi       src=INT%rdx
+  min_real_self   minsd dst=%rsi       src=%rdx
+  min_int_self    minsd dst=%rdx       src=INT%rsi
+== auto_diff_real_15var_order1
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=INT%rdx    src=%rsi
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=INT%rsi    src=%rdx
+  min_self_real   minsd dst=%rsi       src=%rdx
+  min_self_int    minsd dst=INT%rdx    src=%rsi
+  min_real_self   minsd dst=%rdx       src=%rsi
+  min_int_self    minsd dst=INT%rsi    src=%rdx
+== auto_diff_real_star_order1
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=INT%rdx    src=%rsi
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=INT%rsi    src=%rdx
+  min_self_real   minsd dst=%rsi       src=%rdx
+  min_self_int    minsd dst=INT%rdx    src=%rsi
+  min_real_self   minsd dst=%rdx       src=%rsi
+  min_int_self    minsd dst=INT%rsi    src=%rdx
+== auto_diff_real_2var_order2
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=%rsi       src=INT%rdx
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=%rdx       src=INT%rsi
+  min_self_real   minsd dst=%rdx       src=%rsi
+  min_self_int    minsd dst=%rsi       src=INT%rdx
+  min_real_self   minsd dst=%rsi       src=%rdx
+  min_int_self    minsd dst=%rdx       src=INT%rsi
+== auto_diff_real_2var_order3
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=%rsi       src=INT%rdx
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=%rdx       src=INT%rsi
+  min_self_real   minsd dst=%rdx       src=%rsi
+  min_self_int    minsd dst=%rsi       src=INT%rdx
+  min_real_self   minsd dst=%rsi       src=%rdx
+  min_int_self    minsd dst=%rdx       src=INT%rsi
+== auto_diff_real_tdc
+  max_self_real   maxsd dst=%rsi       src=%rdx
+  max_self_int    maxsd dst=%rsi       src=INT%rdx
+  max_real_self   maxsd dst=%rdx       src=%rsi
+  max_int_self    maxsd dst=%rdx       src=INT%rsi
+  min_self_real   minsd dst=%rdx       src=%rsi
+  min_self_int    minsd dst=%rsi       src=INT%rdx
+  min_real_self   minsd dst=%rsi       src=%rdx
+  min_int_self    minsd dst=%rdx       src=INT%rsi
+table agrees with the objects

@@ -68,6 +68,7 @@ pub mod screen_combo;
 pub mod types;
 #[cfg(test)]
 mod unit_tests;
+pub mod unwired_api;
 pub mod weak_eval;
 pub mod work_state;
 
@@ -110,6 +111,9 @@ pub use types::{
     APPROX21_CO56_NUM_REACTIONS, APPROX21_NUM_MESA_REACTIONS,
     APPROX21_NUM_REACTIONS, MAX_SAFE_LOGT_FOR_RATES, NRATTAB, NUM_RVS,
     RATTAB_TEMP_LO, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP,
+};
+pub use weak_eval::{
+    eval1_weak_rate, eval_co56_ec_rate, eval_ni56_ec_rate, SingleWeakRateEval,
 };
 
 use spyres_rates::Screening;

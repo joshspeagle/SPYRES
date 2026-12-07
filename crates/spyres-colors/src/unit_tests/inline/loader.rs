@@ -12,6 +12,7 @@ use super::filters_csv::{
 };
 use super::*;
 use crate::sed_cube::{builtin_sed_cube, builtin_sed_cube_arc};
+use crate::D_10PC_CM;
 
 static TEST_TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -47,14 +48,19 @@ fn builtin_sed_cube_arc_shares_singleton_allocation() {
 }
 
 #[test]
-fn builtin_johnson_propagates_custom_vega_zero_point_error() {
+fn builtin_johnson_allows_zero_vega_zp_at_load_matching_upstream() {
     let narrow_vega = VegaSpectrum {
         wavelengths: vec![4000.0, 5000.0],
         fluxes: vec![1.0e-8, 1.0e-8],
     };
-    let err = builtin_johnson_loaded_filters(Some(&narrow_vega))
-        .expect_err("narrow Vega SED must error instead of falling back");
-    assert!(matches!(err, ColorsError::NonPositiveFlux { .. }));
+    let filters = builtin_johnson_loaded_filters(Some(&narrow_vega)).expect(
+        "upstream colors_lib stores raw zero points without load rejection",
+    );
+    // B (`filters[0]`) overlaps `[4000, 5000]` AA, while I (`filters[1]`)
+    // yields `int_filter == 0` -> `-1.0` sentinel (`synthetic.f90:111-121`
+    // maps `zp <= 0` to `f64::MAX` at evaluation rather than rejecting at load).
+    assert!(filters[0].vega_zero_point > 0.0);
+    assert_eq!(filters[1].vega_zero_point.to_bits(), (-1.0_f64).to_bits());
 }
 
 #[test]
@@ -135,9 +141,11 @@ fn builtin_gaia_filters_parse_propagate_error_and_match_disk() {
         wavelengths: vec![20000.0, 30000.0],
         fluxes: vec![1.0e-8, 1.0e-8],
     };
-    let err = builtin_gaia_loaded_filters(Some(&off_band_vega))
-        .expect_err("off-band Vega SED must error for built-in Gaia");
-    assert!(matches!(err, ColorsError::NonPositiveFlux { .. }));
+    let off_band = builtin_gaia_loaded_filters(Some(&off_band_vega)).expect(
+        "upstream colors_lib stores raw -1.0 sentinel for off-band Vega",
+    );
+    assert_eq!(off_band[3].name, "Grvs");
+    assert_eq!(off_band[3].vega_zero_point.to_bits(), (-1.0_f64).to_bits());
 
     if let Some(mesa_dir) = std::env::var_os("MESA_DIR") {
         let mesa_root = PathBuf::from(mesa_dir);
@@ -185,4 +193,158 @@ fn load_instrument_filters_on_disk_gaia_requires_vega_sed() {
     )
     .expect_err("on-disk Gaia dir without disk Vega SED must error");
     assert!(matches!(err, ColorsError::IoError { .. }));
+}
+
+#[test]
+fn non_last_filter_csv_error_sets_neg1_without_failing_while_last_fails() {
+    let temp = TempDirGuard::new("csv_filter_order");
+    let root = temp.path();
+    let inst_dir = root.join("inst");
+    let atm_dir = root.join("atm");
+    let res_dir = root.join("results");
+    fs::create_dir_all(&inst_dir).unwrap();
+    fs::create_dir_all(&atm_dir).unwrap();
+    fs::create_dir_all(&res_dir).unwrap();
+    fs::write(inst_dir.join("inst"), "A.dat\nB.dat\n").unwrap();
+    fs::write(
+        inst_dir.join("A.dat"),
+        "# wav trans\n3000.0 1.0\n5000.0 1.0\n7000.0 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        inst_dir.join("B.dat"),
+        "# wav trans\n3000.0 0.0\n5000.0 1.0\n7000.0 1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("vega.txt"),
+        "# wav flux\n2000.0 1.0\n8000.0 1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        atm_dir.join("lookup_table.csv"),
+        "file_name, teff, logg, meta\ns1.txt, 4000.0, 4.0, 0.0\ns2.txt, 6000.0, 4.0, 0.0\n",
+    )
+    .unwrap();
+    for fname in ["s1.txt", "s2.txt"] {
+        fs::write(
+            atm_dir.join(fname),
+            "# wav flux\n2000.0 1.0e5\n5000.0 1.0e5\n8000.0 1.0e5\n",
+        )
+        .unwrap();
+    }
+
+    // With `sed_per_model = true`, CSV filename is `<filter>_SED_00000001.csv` inside `results/`.
+    // Put a directory at `A_SED_00000001.csv` so filter 1 (`A`) fails CSV write while filter 2 (`B`) succeeds.
+    fs::create_dir_all(res_dir.join("A_SED_00000001.csv")).unwrap();
+    let cfg = ColorsLoadConfig {
+        instrument: "./inst",
+        stellar_atm: "./atm",
+        vega_sed: "./vega.txt",
+        mag_system: "Vega",
+        distance: D_10PC_CM,
+        z_over_x_ref: 0.0229,
+        make_csv: true,
+        sed_per_model: true,
+        colors_results_directory: "./results",
+    };
+    let ctx = ColorsContext::load(&cfg, Some(root)).unwrap();
+    let ok_out = ctx
+        .eval_and_maybe_write_csv(
+            5000.0, 4.0, 0.0229, 0.0229, 6.957e10, 1, true,
+        )
+        .expect("last filter succeeded, so upstream synthetic resets ierr=0");
+    assert_eq!(ok_out.filter_mags.len(), 2);
+    assert_eq!(ok_out.filter_mags[0].to_bits(), (-1.0_f64).to_bits());
+    assert!(ok_out.filter_mags[1].is_finite() && ok_out.filter_mags[1] > -1.0);
+
+    // Negative/zero Vega zero-point is retained at load and yields `f64::MAX` on eval.
+    fs::write(
+        root.join("vega_zero.txt"),
+        "# wav flux\n2000.0 0.0\n8000.0 0.0\n",
+    )
+    .unwrap();
+    let zero_zp_cfg = ColorsLoadConfig {
+        vega_sed: "./vega_zero.txt",
+        make_csv: false,
+        ..cfg.clone()
+    };
+    let zero_ctx = ColorsContext::load(&zero_zp_cfg, Some(root)).unwrap();
+    assert_eq!(zero_ctx.filters[0].vega_zero_point, 0.0);
+    let max_out = zero_ctx
+        .eval_and_maybe_write_csv(
+            5000.0, 4.0, 0.0229, 0.0229, 6.957e10, 1, false,
+        )
+        .unwrap();
+    assert_eq!(max_out.filter_mags[0].to_bits(), f64::MAX.to_bits());
+
+    // Now block last filter (`B_SED_00000002.csv` as directory) -> `HistoryEvalFailed` on last filter.
+    fs::create_dir_all(res_dir.join("B_SED_00000002.csv")).unwrap();
+    let err = ctx
+        .eval_and_maybe_write_csv(
+            5000.0, 4.0, 0.0229, 0.0229, 6.957e10, 2, true,
+        )
+        .expect_err("last filter CSV failure must surface HistoryEvalFailed");
+    match err {
+        ColorsError::HistoryEvalFailed { output, is_io, .. } => {
+            assert!(is_io);
+            assert_eq!(output.filter_mags[1].to_bits(), (-1.0_f64).to_bits());
+            assert!(
+                output.filter_mags[0].is_finite()
+                    && output.filter_mags[0] > -1.0
+            );
+        }
+        other => panic!("expected HistoryEvalFailed, got {other:?}"),
+    }
+}
+
+#[test]
+fn strict_loaders_trilinear_sub2_and_single_point_interval_return_errors() {
+    use super::atmosphere::load_sed_file;
+    use crate::sed_cube::SedCube;
+    use crate::utils::find_interval;
+
+    let temp = TempDirGuard::new("strict_errors");
+    let sed_blank = temp.path().join("sed_blank.dat");
+    fs::write(&sed_blank, "# header\n4000.0 1.0\n\n5000.0 2.0\n").unwrap();
+    assert!(matches!(
+        load_sed_file(&sed_blank),
+        Err(ColorsError::InvalidData { .. })
+    ));
+
+    let sed_bad_comment = temp.path().join("sed_mid_comment.dat");
+    fs::write(&sed_bad_comment, "# h\n4000.0 1.0\n# bad\n5000.0 2.0\n")
+        .unwrap();
+    assert!(matches!(
+        load_sed_file(&sed_bad_comment),
+        Err(ColorsError::InvalidData { .. })
+    ));
+
+    let vega_blank = temp.path().join("vega_blank.dat");
+    fs::write(&vega_blank, "header line\n4000.0 1.0\n\n5000.0 2.0\n").unwrap();
+    assert!(matches!(
+        load_vega_file(&vega_blank),
+        Err(ColorsError::InvalidData { .. })
+    ));
+
+    let cube_sub2 = SedCube::from_dense(
+        vec![5000.0],
+        vec![4.0, 4.5],
+        vec![0.0, 0.5],
+        vec![4000.0, 5000.0],
+        vec![1.0; 8],
+    )
+    .unwrap();
+    assert!(matches!(
+        cube_sub2.eval_sed_trilinear(5000.0, 4.2, 0.2, 1.0, 1.0),
+        Err(ColorsError::InvalidArrayLength { .. })
+    ));
+
+    assert_eq!(find_interval(&[5.0], 3.0).unwrap(), (0, 0.0));
+    assert_eq!(find_interval(&[5.0], 5.0).unwrap(), (0, 0.0));
+    assert_eq!(find_interval(&[5.0], 6.0).unwrap(), (-1, 1.0));
+    assert!(matches!(
+        find_interval(&[5.0], f64::NAN),
+        Err(ColorsError::InvalidData { .. })
+    ));
 }

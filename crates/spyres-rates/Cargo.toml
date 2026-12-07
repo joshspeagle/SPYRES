@@ -13,6 +13,7 @@ spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
 spyres-interp1d = { path = "../spyres-interp1d" }
+spyres-interp2d = { path = "../spyres-interp2d" }
 spyres-math = { path = "../spyres-math" }
 spyres-utils = { path = "../spyres-utils" }
 serde.workspace = true

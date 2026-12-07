@@ -1,0 +1,11 @@
+&colors
+   use_colors = .true.
+   instrument = './fixtures/mini_filters'
+   vega_sed = './fixtures/mini_vega.txt'
+   stellar_atm = './fixtures/mini_atm'
+   colors_results_directory = './mini_results_missing'
+   mag_system = 'Vega'
+   distance = 3.0857d19
+   make_csv = .false.
+   sed_per_model = .false.
+/

@@ -275,6 +275,35 @@ contains
       call locate_logT(rq, 8, -8d0, -1d0, 1, p, lfind, idx, log0, log1, err)
       call emit_err(unit_no, rc, 'loc_unif_ninf', err, idx, lfind, 'clipped_lo')
 
+      ! Infinite log_min_in/log_max_in clamped by finite endpoints (#1266)
+      p => unif(1:4)
+      lfind = -6.5d0
+      call locate_logR(rq, 4, ninf, pinf, 1, p, lfind, idx, log0, log1, err)
+      call emit_err(unit_no, rc, 'loc_pinf_ninf_ili1', err, idx, lfind, 'pinf_ninf_ili1')
+      call emit_num(unit_no, rc, 'loc_pinf_ninf_ili1', 'out', 'log0', log0)
+      call emit_num(unit_no, rc, 'loc_pinf_ninf_ili1', 'out', 'log1', log1)
+
+      lfind = -6.5d0
+      call locate_logR(rq, 4, ninf, pinf, 0, p, lfind, idx, log0, log1, err)
+      call emit_err(unit_no, rc, 'loc_pinf_ninf_ili0', err, idx, lfind, 'pinf_ninf_ili0')
+      call emit_num(unit_no, rc, 'loc_pinf_ninf_ili0', 'out', 'log0', log0)
+      call emit_num(unit_no, rc, 'loc_pinf_ninf_ili0', 'out', 'log1', log1)
+
+      ! Uniform (ili=1) with NaN endpoint clamped by finite log_min_in/log_max_in
+      p => nan_first
+      lfind = -6.5d0
+      call locate_logT(rq, 4, -8d0, -5d0, 1, p, lfind, idx, log0, log1, err)
+      call emit_err(unit_no, rc, 'loc_nan0_ili1', err, idx, lfind, 'nan0_ili1')
+      call emit_num(unit_no, rc, 'loc_nan0_ili1', 'out', 'log0', log0)
+      call emit_num(unit_no, rc, 'loc_nan0_ili1', 'out', 'log1', log1)
+
+      p => nan_last
+      lfind = -6.5d0
+      call locate_logT(rq, 4, -8d0, -5d0, 1, p, lfind, idx, log0, log1, err)
+      call emit_err(unit_no, rc, 'loc_nan3_ili1', err, idx, lfind, 'nan3_ili1')
+      call emit_num(unit_no, rc, 'loc_nan3_ili1', 'out', 'log0', log0)
+      call emit_num(unit_no, rc, 'loc_nan3_ili1', 'out', 'log1', log1)
+
       clip_to_kap_table_boundaries = .true.
       call free_kap_handle(handle)
    end subroutine emit_locate_log_cases

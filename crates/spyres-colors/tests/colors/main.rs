@@ -5,3 +5,4 @@
 
 mod colors_26_4_1_parity;
 mod colors_hex;
+mod colors_oracles;

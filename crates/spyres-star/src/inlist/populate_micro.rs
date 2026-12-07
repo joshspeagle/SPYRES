@@ -635,30 +635,18 @@ impl InlistBundle {
         ] {
             kap.try_f64_into("kap", dst, key)?;
         }
-        if kcfg.kap_type2_full_off_x > 0.71 {
-            return Err(StarError::InvalidInput(format!(
-                "'&kap::kap_type2_full_off_x' ({}) must be <= 0.71",
-                kcfg.kap_type2_full_off_x
-            )));
-        }
-        if kcfg.kap_type2_full_on_x > 0.71 {
-            return Err(StarError::InvalidInput(format!(
-                "'&kap::kap_type2_full_on_x' ({}) must be <= 0.71",
-                kcfg.kap_type2_full_on_x
-            )));
-        }
-        if kcfg.kap_type2_full_off_x < kcfg.kap_type2_full_on_x {
-            return Err(StarError::InvalidInput(format!(
-                "'&kap::kap_type2_full_off_x' ({}) must be >= '&kap::kap_type2_full_on_x' ({})",
-                kcfg.kap_type2_full_off_x, kcfg.kap_type2_full_on_x
-            )));
-        }
-        if kcfg.kap_type2_full_off_dz > kcfg.kap_type2_full_on_dz {
-            return Err(StarError::InvalidInput(format!(
-                "'&kap::kap_type2_full_off_dz' ({}) must be <= '&kap::kap_type2_full_on_dz' ({})",
-                kcfg.kap_type2_full_off_dz, kcfg.kap_type2_full_on_dz
-            )));
-        }
+        spyres_kap::controls_io::validate_kap_type2_bounds(
+            kcfg.kap_type2_full_off_x,
+            kcfg.kap_type2_full_on_x,
+            kcfg.kap_type2_full_off_dz,
+            kcfg.kap_type2_full_on_dz,
+        )
+        .map_err(|err| match err {
+            spyres_kap::KapError::InvalidOption(msg) => {
+                StarError::InvalidInput(msg)
+            }
+            other => StarError::InvalidInput(other.to_string()),
+        })?;
 
         apply_micro_indexed_slice(
             "kap",
