@@ -32,7 +32,8 @@
 //! radiative-acceleration tables outside their arrays) and an element of the
 //! radiative-acceleration list missing from the mixture (`abund`'s `k1 = -1`,
 //! `:65-73`) are [`OpMonoError::Unset`] (`#169`; deferred `#930`
-//! for `abund`, `#931` for `rd`). The OP4STARS 1.3 data reached by the
+//! for `abund` `k1 = -1`, `#931` for `rd` `umesh`/`semesh`, `#1386` for
+//! remaining array bounds). The OP4STARS 1.3 data reached by the
 //! reference evaluations reach none of them.
 
 // The loops index several upstream arrays with the same Fortran index, in

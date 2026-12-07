@@ -23,7 +23,7 @@ use rayon::prelude::*;
 use spyres_math::str_to_double;
 use spyres_utils::is_bad;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn push_u8(buf: &mut Vec<u8>, v: u8) {
     buf.push(v);
@@ -580,11 +580,7 @@ pub fn build_full_kap_tables_bytes(
         for (iz, &z) in FIXED_ZS.iter().enumerate() {
             for &x_raw in &FIXED_XS[..FIXED_NUM_XS[iz]] {
                 let x = if x_raw + z > 1.0 { 1.0 - z } else { x_raw };
-                let fname = format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                );
+                let (fname, _) = create_fname(prefix, false, x, z)?;
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
@@ -607,7 +603,7 @@ pub fn build_full_kap_tables_bytes(
     push_str(&mut out, "lowT_Freedman11");
     push_u32(&mut out, FREEDMAN_ZS.len());
     for &z in &FREEDMAN_ZS {
-        let fname = format!("lowT_Freedman11_z{}.data", get_output_string(z)?);
+        let (fname, _) = create_fname("lowT_Freedman11", true, 0.0, z)?;
         let x_bytes = parse_fixed_file_bytes(&kap_dir.join(fname), 0.0, z)?;
         push_f64(&mut out, z);
         push_u32(&mut out, 1);
@@ -622,11 +618,7 @@ pub fn build_full_kap_tables_bytes(
         let mut tasks = Vec::with_capacity(40);
         for (iz, &z) in CO_ZS.iter().enumerate() {
             for &x in &CO_XS {
-                let fname = format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                );
+                let fname = format!("{}.data", create_co_fname(prefix, z, x)?);
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
@@ -662,4 +654,73 @@ pub fn build_full_kap_tables_bytes(
 
     let _validated = parse_kap_tables(&out)?;
     Ok(out)
+}
+
+/// Format the ASCII `.data` and binary `.bin` cache filenames for a
+/// fixed-metal or low-$T$ opacity table, matching MESA `load_kap.f90::create_fname`.
+pub fn create_fname(
+    prefix: &str,
+    low_t_freedman11: bool,
+    x: f64,
+    z: f64,
+) -> Result<(String, String), KapError> {
+    let zstr = get_output_string(z)?;
+    if low_t_freedman11 {
+        return Ok((
+            format!("{prefix}_z{zstr}.data"),
+            format!("{prefix}_z{zstr}.bin"),
+        ));
+    }
+    let xstr = get_output_string(x)?;
+    Ok((
+        format!("{prefix}_z{zstr}_x{xstr}.data"),
+        format!("{prefix}_z{zstr}_x{xstr}.bin"),
+    ))
+}
+
+/// Resolve the ASCII `.data` filename, source path, cache `.bin` path, and
+/// temp cache `.bin` path, matching MESA `load_kap.f90::Get_Filenames`.
+pub fn get_filenames(
+    prefix: &str,
+    low_t_freedman11: bool,
+    x: f64,
+    z: f64,
+    data_dir: &Path,
+    kap_cache_dir: &Path,
+    kap_temp_cache_dir: &Path,
+) -> Result<(String, PathBuf, PathBuf, PathBuf), KapError> {
+    let (fname, cache_fname) = create_fname(prefix, low_t_freedman11, x, z)?;
+    let filename = data_dir.join(&fname);
+    let cache_filename = kap_cache_dir.join(&cache_fname);
+    let temp_cache_filename = kap_temp_cache_dir.join(&cache_fname);
+    Ok((fname, filename, cache_filename, temp_cache_filename))
+}
+
+/// Format the base CO filename stem (`{prefix}_z{Z}_x{X}`), matching MESA
+/// `load_co_kap.f90::Create_fname`.
+pub fn create_co_fname(
+    prefix: &str,
+    z: f64,
+    x: f64,
+) -> Result<String, KapError> {
+    let zstr = get_output_string(z)?;
+    let xstr = get_output_string(x)?;
+    Ok(format!("{prefix}_z{zstr}_x{xstr}"))
+}
+
+/// Resolve the CO filename stem, `.data` path, `.bin` cache path, and
+/// `.bin` temp cache path, matching MESA `load_co_kap.f90::Get_CO_Filenames`.
+pub fn get_co_filenames(
+    prefix: &str,
+    z: f64,
+    x: f64,
+    data_dir: &Path,
+    kap_cache_dir: &Path,
+    kap_temp_cache_dir: &Path,
+) -> Result<(String, PathBuf, PathBuf, PathBuf), KapError> {
+    let stem = create_co_fname(prefix, z, x)?;
+    let filename = data_dir.join(format!("{stem}.data"));
+    let cache_filename = kap_cache_dir.join(format!("{stem}.bin"));
+    let temp_cache_filename = kap_temp_cache_dir.join(format!("{stem}.bin"));
+    Ok((stem, filename, cache_filename, temp_cache_filename))
 }

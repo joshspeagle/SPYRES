@@ -14,10 +14,10 @@ use spyres_utils::{resolve_spyres_cache_dir, resolve_spyres_data_dir};
 
 use crate::loader::KapTables;
 use crate::loader_ascii::{
-    build_full_kap_tables_bytes, fixed_field, parse_kapcn_fixed_f,
+    build_full_kap_tables_bytes, create_co_fname, create_fname, fixed_field,
+    parse_kapcn_fixed_f,
 };
 use crate::loader_parse::parse_kap_tables;
-use crate::spline::get_output_string;
 use crate::types::KapError;
 
 /// Magic header for `FMKAP001` opacity binary payload.
@@ -113,25 +113,19 @@ pub fn kap_source_relpaths(kap_dir: &Path) -> Result<Vec<String>, KapError> {
         for (iz, &z) in FIXED_ZS.iter().enumerate() {
             for &x_raw in &FIXED_XS[..FIXED_NUM_XS[iz]] {
                 let x = if x_raw + z > 1.0 { 1.0 - z } else { x_raw };
-                rels.push(format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                ));
+                let (fname, _) = create_fname(prefix, false, x, z)?;
+                rels.push(fname);
             }
         }
     }
     for &z in &FREEDMAN_ZS {
-        rels.push(format!("lowT_Freedman11_z{}.data", get_output_string(z)?));
+        let (fname, _) = create_fname("lowT_Freedman11", true, 0.0, z)?;
+        rels.push(fname);
     }
     for &prefix in CO_PREFIXES {
         for &z in &CO_ZS {
             for &x in &CO_XS {
-                rels.push(format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                ));
+                rels.push(format!("{}.data", create_co_fname(prefix, z, x)?));
             }
         }
     }

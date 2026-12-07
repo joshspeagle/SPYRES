@@ -304,46 +304,44 @@ upstream_path = "kap/private/load_co_kap.f90"
 module = "kap"
 upstream_lines = 913
 upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e8505e"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/cache_write.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
-routine_map_partial = ["Create_fname", "Get_CO_Filenames", "Make_CO_Interpolation_Data", "Make_CO_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table", "Prepare_Kap_CO_X_Table::find_next_dXC_table", "Prepare_Kap_CO_X_Table::find_next_dXO_table", "Read_Kap_CO_Table", "Setup_Kap_CO_Tables", "find_in_dXs", "load_one_CO"]
-notes = "get_dX_lookup matches verbatim and Write_Kap_CO_X_Table_Cache is ported unwired in cache_write.rs; CO fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); remaining loader routines are routine_map_partial; Tracked by #704."
+notes = "All 15 CO loader, lookup, interpolation, and binary cache routines ported (create_co_fname, get_co_filenames, find_in_dxs, find_next_dxc_table, find_next_dxo_table, check_interpolation_data, prepare_kap_co_x_table, read_kap_co_x_table_cache, read_kap_co_x_table_ascii, write_kap_co_x_table_cache); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
 [files.routine_map]
-"Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
-"Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
+"Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::create_co_fname"
+"Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::get_co_filenames"
 "Make_CO_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
-"Make_CO_Interpolation_Data::Check_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
-"Prepare_Kap_CO_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_co_file_bytes"
-"Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_co_file_bytes"
-"Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_co_file_bytes"
-"Prepare_Kap_CO_X_Table::find_next_dXC_table" = "crates/spyres-kap/src/loader_parse.rs::parse_kap_tables"
-"Prepare_Kap_CO_X_Table::find_next_dXO_table" = "crates/spyres-kap/src/loader_parse.rs::parse_kap_tables"
-"Read_Kap_CO_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_co_file_bytes"
+"Make_CO_Interpolation_Data::Check_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::check_interpolation_data"
+"Prepare_Kap_CO_X_Table" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_co_x_table"
+"Prepare_Kap_CO_X_Table::Read_Kap_CO_X_Table" = "crates/spyres-kap/src/cache_write.rs::read_kap_co_x_table_cache+read_kap_co_x_table_ascii"
+"Prepare_Kap_CO_X_Table::Setup_Kap_CO_X_Table" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_co_x_table"
+"Prepare_Kap_CO_X_Table::find_next_dXC_table" = "crates/spyres-kap/src/loader.rs::find_next_dxc_table"
+"Prepare_Kap_CO_X_Table::find_next_dXO_table" = "crates/spyres-kap/src/loader.rs::find_next_dxo_table"
+"Read_Kap_CO_Table" = "crates/spyres-kap/src/cache_write.rs::read_kap_co_x_table_cache+read_kap_co_x_table_ascii"
 "Setup_Kap_CO_Tables" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "Write_Kap_CO_X_Table_Cache" = "crates/spyres-kap/src/cache_write.rs::write_kap_co_x_table_cache"
-"find_in_dXs" = "crates/spyres-kap/src/loader_parse.rs::parse_kap_tables"
+"find_in_dXs" = "crates/spyres-kap/src/loader.rs::find_in_dxs"
 "get_dX_lookup" = "crates/spyres-kap/src/loader.rs::get_dx_lookup"
-"load_one_CO" = "crates/spyres-kap/src/loader_ascii.rs::parse_co_file_bytes"
+"load_one_CO" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_co_x_table"
 
 [[files]]
 upstream_path = "kap/private/load_kap.f90"
 module = "kap"
 upstream_lines = 765
 upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd73e"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/cache_write.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
-routine_map_partial = ["Get_Filenames", "Make_Interpolation_Data", "Make_Interpolation_Data::Check_Interpolation_Data", "Prepare_Kap_X_Table", "Prepare_Kap_X_Table::Read_Kap_X_Table", "Prepare_Kap_X_Table::Setup_Kap_X_Table", "create_fname", "load_one", "setup_kap_tables", "setup_kap_tables::setup", "setup_kap_tables::setup_lowT"]
-notes = "Write_Kap_X_Table_Cache ported unwired in cache_write.rs; fixed-metal fit_kap_spline applies Check_Interpolation_Data post-fit 0.0 zeroing (#1195) while FMKAP001 i16 quantization declares SPYRES storage-container bounds (#1241); remaining loader routines are routine_map_partial; Tracked by #704."
+notes = "All 12 fixed-metal and low-T loader, filename, interpolation, and binary cache routines ported (create_fname, get_filenames, check_interpolation_data, prepare_kap_x_table, read_kap_x_table_cache, read_kap_x_table_ascii, write_kap_x_table_cache); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
 [files.routine_map]
-"Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
+"Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::get_filenames"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
-"Make_Interpolation_Data::Check_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
-"Prepare_Kap_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_fixed_file_bytes"
-"Prepare_Kap_X_Table::Read_Kap_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_fixed_file_bytes"
-"Prepare_Kap_X_Table::Setup_Kap_X_Table" = "crates/spyres-kap/src/loader_ascii.rs::parse_fixed_file_bytes"
+"Make_Interpolation_Data::Check_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::check_interpolation_data"
+"Prepare_Kap_X_Table" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_x_table"
+"Prepare_Kap_X_Table::Read_Kap_X_Table" = "crates/spyres-kap/src/cache_write.rs::read_kap_x_table_cache+read_kap_x_table_ascii"
+"Prepare_Kap_X_Table::Setup_Kap_X_Table" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_x_table"
 "Write_Kap_X_Table_Cache" = "crates/spyres-kap/src/cache_write.rs::write_kap_x_table_cache"
-"create_fname" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
-"load_one" = "crates/spyres-kap/src/loader_ascii.rs::parse_fixed_file_bytes"
+"create_fname" = "crates/spyres-kap/src/loader_ascii.rs::create_fname"
+"load_one" = "crates/spyres-kap/src/cache_write.rs::prepare_kap_x_table"
 "setup_kap_tables" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "setup_kap_tables::setup" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
 "setup_kap_tables::setup_lowT" = "crates/spyres-kap/src/loader_ascii.rs::build_full_kap_tables_bytes"
@@ -353,10 +351,9 @@ upstream_path = "kap/private/op_common.f"
 module = "kap"
 upstream_lines = 312
 upstream_sha256 = "74e8da94715c8e698af9f33c08acf4eef5e72101988463e2c9882d2ae3bc6c2f"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
-routine_map_partial = ["findne", "jrange", "scatt", "screen1", "xindex", "yindex"]
-notes = "findux, fint, fintp match verbatim; xindex/yindex specialize i3=2 and lookup/screen helpers add bounds guards returning OpMonoError; Tracked by #286."
+notes = "All 9 OP4STARS interpolation and lookup routines ported in op_mono/hu.rs; findne mirrors libkap.a SIMD maxps/minps NaN semantics (#922), xindex/yindex specialize i3=2, and unset/out-of-range array accesses return OpMonoError::Unset (#169, #1386). Tracked by #286."
 [files.routine_map]
 "findne" = "crates/spyres-kap/src/op_mono/hu.rs::findne"
 "findux" = "crates/spyres-kap/src/op_mono/hu.rs::findux"
@@ -381,10 +378,9 @@ upstream_path = "kap/private/op_ev.f90"
 module = "kap"
 upstream_lines = 229
 upstream_sha256 = "6b327809ea571c18421e9239a3c59cb8417df5747d98981058543d21f8704f8a"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
-routine_map_partial = ["abund", "interp", "mix", "rd"]
-notes = "ross matches verbatim; rd and mix fuse in rd_mix over 0..ntot with bounds checks, abund returns OpMonoError on missing kz, interp specializes i3=2; Tracked by #286."
+notes = "All 5 OP4STARS abundance/mixing/interpolation routines ported in op_mono/hu.rs; rd and mix combine over 0..ntot, interp specializes i3=2, and unset/missing-element indices return OpMonoError::Unset (#169, #923, #1386). Tracked by #286."
 [files.routine_map]
 "abund" = "crates/spyres-kap/src/op_mono/hu.rs::abund"
 "interp" = "crates/spyres-kap/src/op_mono/hu.rs::interp"
@@ -397,10 +393,9 @@ upstream_path = "kap/private/op_eval.f90"
 module = "kap"
 upstream_lines = 534
 upstream_sha256 = "19616f56cd1cb89bec1483fa820d6843f42ff31313b4686cdd088efbea6c7b0f"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/op_osc.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
-routine_map_partial = ["eval_op_ev", "eval_op_radacc"]
-notes = "eval_alt_op ported unwired in op_osc.rs (#286, #169); eval_op_ev and eval_op_radacc remain routine_map_partial; Tracked by #286 and #1164."
+notes = "All 3 OP4STARS evaluation entrypoints ported (eval_op_ev in hu.rs, eval_op_radacc via op_mono_get_radacc in radacc.rs, eval_alt_op in op_osc.rs) with explicit #169 bounds guards (#922, #930, #1386). Tracked by #286."
 [files.routine_map]
 "eval_alt_op" = "crates/spyres-kap/src/op_mono/op_osc.rs::eval_alt_op"
 "eval_op_ev" = "crates/spyres-kap/src/op_mono/hu.rs::eval_op_ev"
@@ -411,10 +406,9 @@ upstream_path = "kap/private/op_eval_mombarg.f90"
 module = "kap"
 upstream_lines = 1171
 upstream_sha256 = "5327093fb10ee6661b77699adac0071ac7a03744e73ae75456536e0117ac9c27"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/mombarg.rs", "crates/spyres-kap/src/op_mono/mombarg_grad.rs"]
-routine_map_partial = ["compute_kappa", "compute_kappa_fast", "compute_kappa_grid", "interpolate_kappa"]
-notes = "compute_grad, compute_gamma_grid (#169, #1311), and compute_grad_fast (#169, #903, #909) ported unwired in mombarg_grad.rs; kappa and kappa_grid paths remain routine_map_partial; Tracked by #286, #903, #909, #1164, and #1311."
+notes = "All 7 Mombarg monochromatic opacity and radiative-acceleration routines ported (op_mono/mombarg.rs and op_mono/mombarg_grad.rs) with explicit #169 OOB/dimension guards (#903, #909, #910, #1311). Tracked by #286."
 [files.routine_map]
 "compute_gamma_grid" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_gamma_grid"
 "compute_grad" = "crates/spyres-kap/src/op_mono/mombarg_grad.rs::compute_grad"
@@ -429,10 +423,9 @@ upstream_path = "kap/private/op_load.f"
 module = "kap"
 upstream_lines = 766
 upstream_sha256 = "3945690db9be8c57879fbe0fe07d322935199c53d06eccb28ae7bf757df8815c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/op4stars.rs"]
-routine_map_partial = ["BRCKR", "IMESH", "msh", "op_dload", "screen2"]
-notes = "solve, FUNS, FMH, FDETA, FDF1F2 match verbatim; op_dload_with_cache implements binary op_mono_data_cache_filename read/write/version stop (#1207); bounds guards add typed OpMonoError checks; Tracked by #286 and #1250."
+notes = "All 10 OP4STARS binary loader and frequency/mesh routines ported in op_mono/hu.rs and op_mono/op4stars.rs; op_dload_with_cache implements binary op_mono_data_cache_filename read/write/version stop (#1207), and bounds checks return OpMonoError (#169, #922, #1386). Tracked by #286."
 [files.routine_map]
 "BRCKR" = "crates/spyres-kap/src/op_mono/hu.rs::brckr"
 "FDETA" = "crates/spyres-kap/src/op_mono/hu.rs::fdeta"
@@ -450,10 +443,9 @@ upstream_path = "kap/private/op_load_master.f90"
 module = "kap"
 upstream_lines = 80
 upstream_sha256 = "509edb1c75eeba94555319d6615169fa77ddbc26f499cff158863f45003b19b8"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/master_grid.rs"]
-routine_map_partial = ["load_op_master"]
-notes = "validates record lengths/trailing bytes cleanly and leaves cache empty on failed load instead of aborting; Tracked by #286."
+notes = "load_op_master ported via load_master_grid and call_load_op_master (op_mono/master_grid.rs), validating record lengths/trailing bytes cleanly and returning OpMonoError instead of aborting (#169, #913). Tracked by #286."
 [files.routine_map]
 "load_op_master" = "crates/spyres-kap/src/op_mono/master_grid.rs::load_master_grid+call_load_op_master"
 
@@ -495,10 +487,9 @@ upstream_path = "kap/private/op_radacc.f90"
 module = "kap"
 upstream_lines = 310
 upstream_sha256 = "4f94569eb1a5de46bd4fc92b9870828c57810f54fb8baaa9e6f5ca5bd441fc6c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/radacc.rs"]
-routine_map_partial = ["abund", "rd"]
-notes = "mix, ross, interp match verbatim; abund and rd add explicit OpMonoError bounds/index guards; Tracked by #286 and #931."
+notes = "All 5 OP4STARS radiative-acceleration routines ported in op_mono/radacc.rs with #169 element/grid bounds guards returning OpMonoError (#930, #931, #1386). Tracked by #286."
 [files.routine_map]
 "abund" = "crates/spyres-kap/src/op_mono/radacc.rs::abund"
 "interp" = "crates/spyres-kap/src/op_mono/radacc.rs::interp"

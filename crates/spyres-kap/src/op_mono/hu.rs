@@ -55,7 +55,7 @@
 //! # Where SPYRES errors and upstream does not
 //! Reads of local arrays outside what upstream set (`efa`, `flrh`, `fscat`,
 //! `f` of `screen2`) and indices outside an array's bounds are
-//! [`OpMonoError::Unset`] (`#169`). The OP4STARS 1.3 data reached by
+//! [`OpMonoError::Unset`] (`#169`, `#922`, `#923`, `#1386`). The OP4STARS 1.3 data reached by
 //! the reference evaluations reach none of them.
 //!
 //! # Output
@@ -351,8 +351,29 @@ pub(super) fn unset_findne(msg: &str) -> OpMonoError {
     OpMonoError::Unset(format!("{msg} (#169, #922)"))
 }
 
+/// An unset or out-of-bounds read in OP4STARS `hu`/`op_common`/`op_ev`/`op_load`
+/// helpers (`kap/private/op_common.f:48-271`, `op_ev.f90:114-132`,
+/// `op_load.f:733-762`; deferred `#1386`).
 pub(super) fn unset(msg: &str) -> OpMonoError {
-    OpMonoError::Unset(format!("{msg} (#169, #286)"))
+    OpMonoError::Unset(format!("{msg} (#169, #1386)"))
+}
+
+#[inline]
+pub(crate) fn f_max_mesa_f32(dst: f32, src: f32) -> f32 {
+    if dst > src {
+        dst
+    } else {
+        src
+    }
+}
+
+#[inline]
+pub(crate) fn f_min_mesa_f32(dst: f32, src: f32) -> f32 {
+    if dst < src {
+        dst
+    } else {
+        src
+    }
 }
 
 /// `eval_op_ev` (`kap/private/op_eval.f90:257-391`).
@@ -613,14 +634,15 @@ pub(super) fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
 }
 
 /// What `findne` returns (`kap/private/op_common.f:56-163`).
-pub(super) struct Findne {
-    pub(super) flne: f32,
-    pub(super) uy: f32,
-    pub(super) epa: f32,
+#[allow(dead_code)]
+pub(crate) struct Findne {
+    pub(crate) flne: f32,
+    pub(crate) uy: f32,
+    pub(crate) epa: f32,
     /// `flr(i, j)` as `flr[i-1][j-1]`.
-    pub(super) flr: [[f32; 4]; 4],
+    pub(crate) flr: [[f32; 4]; 4],
     /// `jhmax` after `findne` lowered it (`intent(inout)`).
-    pub(super) jhmax: i32,
+    pub(crate) jhmax: i32,
 }
 
 pub(super) fn jh_slot(jh: i32) -> Option<usize> {
@@ -659,8 +681,8 @@ pub(super) fn jnn_of(
 }
 
 /// `findne` (`kap/private/op_common.f:56-163`).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn findne(
+#[allow(clippy::too_many_arguments, dead_code)]
+pub(crate) fn findne(
     d: &Op4Stars,
     ilab: &[i32; 4],
     fa: &[f32; IPE],
@@ -729,13 +751,28 @@ pub(super) fn findne(
             unset_findne(&format!("findne: flrh({}, {jh}) read unset", i + 1))
         })
     };
-    // `:115-120`.
-    let mut flrmin = -1000.0_f32;
-    let mut flrmax = 1000.0_f32;
-    for i in 0..4 {
-        flrmin = flrmin.max(flrh_at(i, jhmin)?);
-        flrmax = flrmax.min(flrh_at(i, jhmax)?);
-    }
+    // `:115-120` (`op_common.o:0x1400-0x1432`, `maxps`/`minps` + `maxss`/`minss`):
+    // gfortran vectorizes the 4-row scan and returns `-1000.0` / `1000.0` on NaN.
+    let r = [
+        flrh_at(0, jhmin)?,
+        flrh_at(1, jhmin)?,
+        flrh_at(2, jhmin)?,
+        flrh_at(3, jhmin)?,
+    ];
+    let s = [
+        flrh_at(0, jhmax)?,
+        flrh_at(1, jhmax)?,
+        flrh_at(2, jhmax)?,
+        flrh_at(3, jhmax)?,
+    ];
+    let flrmin = f_max_mesa_f32(
+        f_max_mesa_f32(f_max_mesa_f32(r[3], r[1]), f_max_mesa_f32(r[2], r[0])),
+        -1000.0_f32,
+    );
+    let flrmax = f_min_mesa_f32(
+        f_min_mesa_f32(f_min_mesa_f32(s[3], s[1]), f_min_mesa_f32(s[2], s[0])),
+        1000.0_f32,
+    );
     // `:123-128`.
     if flrho < flrmin || flrho > flrmax {
         emit(&format!(

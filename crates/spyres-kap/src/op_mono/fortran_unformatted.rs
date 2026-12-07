@@ -113,6 +113,15 @@ impl Record<'_> {
     pub(crate) fn f32(&mut self) -> Result<f32, &'static str> {
         self.word().map(f32::from_le_bytes)
     }
+
+    /// A double-precision `REAL(dp)` item, bit pattern kept.
+    pub(crate) fn f64(&mut self) -> Result<f64, &'static str> {
+        let lo = self.word()?;
+        let hi = self.word()?;
+        Ok(f64::from_le_bytes([
+            lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2], hi[3],
+        ]))
+    }
 }
 
 #[cfg(test)]

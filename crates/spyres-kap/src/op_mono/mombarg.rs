@@ -51,10 +51,9 @@
 //!   [`OpMonoError::Unset`] (`#903`).
 //! - A `compute_kappa_fast` "difficult point" stencil entry that no pass ever
 //!   found (`:1093-1110`): upstream would read an unset `i_grid`;
-//!   [`OpMonoError::Unset`] (`#286`; no deferred issue yet).
+//!   [`OpMonoError::Unset`] (`#909`).
 //! - The fast branch before any `compute_kappa_grid` (`lkap_ross_pcg` not
-//!   associated, `kap_lib.f90:834-839`); [`OpMonoError::Unset`] (`#286`; no
-//!   deferred issue yet).
+//!   associated, `kap_lib.f90:834-839`); [`OpMonoError::Unset`] (`#910`).
 //!
 //! "Cannot find points for interpolation" (`:780-787`, `:1072-1112`) is
 //! upstream's own `ierr = 1`, returned here as [`OpMonoError::Ierr`]; the

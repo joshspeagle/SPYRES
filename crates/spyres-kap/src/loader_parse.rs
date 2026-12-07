@@ -2,9 +2,10 @@
 //! Binary cursor and parser (`FMKAP001` format) for `kap_tables.bin`.
 
 use crate::loader::{
-    get_dx_lookup, AesopusData, AesopusSlice, AesopusZSet, KapCnData,
-    KapCnZSet, KapCoSet, KapCoSubTable, KapCoXTable, KapCoZTable, KapFixedSet,
-    KapTables, KapXTable, KapZTable, KAP_CO_DXS,
+    find_in_dxs, find_next_dxc_table, find_next_dxo_table, get_dx_lookup,
+    AesopusData, AesopusSlice, AesopusZSet, KapCnData, KapCnZSet, KapCoSet,
+    KapCoSubTable, KapCoXTable, KapCoZTable, KapFixedSet, KapTables, KapXTable,
+    KapZTable,
 };
 use crate::types::KapError;
 use std::sync::OnceLock;
@@ -215,15 +216,12 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                         } else {
                             None
                         };
-                        if let Some(ixc) = KAP_CO_DXS
-                            .iter()
-                            .position(|&v| (v - dxc).abs() < 1.0e-6)
-                        {
-                            if let Some(ixo) = KAP_CO_DXS
-                                .iter()
-                                .position(|&v| (v - dxo).abs() < 1.0e-6)
-                            {
-                                co_table_numbers[ixc][ixo] = (n + 1) as i32;
+                        let ixc = find_in_dxs(dxc);
+                        if ixc > 0 {
+                            let ixo = find_in_dxs(dxo);
+                            if ixo > 0 {
+                                co_table_numbers[(ixc - 1) as usize]
+                                    [(ixo - 1) as usize] = (n + 1) as i32;
                             }
                         }
                         co_tables.push(KapCoSubTable {
@@ -235,32 +233,12 @@ pub fn parse_kap_tables(bytes: &[u8]) -> Result<KapTables, KapError> {
                             spline: OnceLock::new(),
                         });
                     }
-                    let mut next_dxc_table = vec![-1_i32; num_co_tables];
-                    let mut next_dxo_table = vec![-1_i32; num_co_tables];
-                    for i in 0..num_co_tables {
-                        let dxc = co_tables[i].dxc;
-                        let dxo = co_tables[i].dxo;
-                        if dxc > dxo {
-                            next_dxc_table[i] = (i + 2) as i32;
-                        } else {
-                            for (j, tj) in co_tables.iter().enumerate() {
-                                if tj.dxc > dxc && (tj.dxo - dxo).abs() == 0.0 {
-                                    next_dxc_table[i] = (j + 1) as i32;
-                                    break;
-                                }
-                            }
-                        }
-                        if dxc < dxo {
-                            next_dxo_table[i] = (i + 2) as i32;
-                        } else {
-                            for (j, tj) in co_tables.iter().enumerate() {
-                                if tj.dxo > dxo && (tj.dxc - dxc).abs() == 0.0 {
-                                    next_dxo_table[i] = (j + 1) as i32;
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    let next_dxc_table = (0..num_co_tables)
+                        .map(|i| find_next_dxc_table(&co_tables, i))
+                        .collect();
+                    let next_dxo_table = (0..num_co_tables)
+                        .map(|i| find_next_dxo_table(&co_tables, i))
+                        .collect();
                     x_tables.push(KapCoXTable {
                         x,
                         z,
