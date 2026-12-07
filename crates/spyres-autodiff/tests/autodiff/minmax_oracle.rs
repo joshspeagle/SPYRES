@@ -18,6 +18,13 @@ const ORACLE_HEX: &str = include_str!(concat!(
     "/../../benchmarks/fortran_mesa/autodiff_minmax_oracles/mesa_26_4_1_autodiff_minmax.hex"
 ));
 
+/// The integer operand the driver records as a `real(dp)`.
+#[allow(clippy::cast_possible_truncation)]
+fn small_int(x: f64) -> i32 {
+    assert!(x.fract() == 0.0 && x.abs() < 1.0e6, "{x}");
+    x as i32
+}
+
 fn parse_hex(word: &str) -> u64 {
     u64::from_str_radix(word, 16).expect("hex word")
 }
@@ -47,6 +54,10 @@ fn eval_order1<const N: usize>(op: &str, a: f64, b: f64) -> (f64, Vec<f64>) {
         "min_self" => x.min(y),
         "min_self_real" => x.min_scalar(b),
         "min_real_self" => DualOrder1::min_real_self(a, y),
+        "max_self_int" => x.max_self_int(small_int(b)),
+        "max_int_self" => DualOrder1::max_int_self(small_int(a), y),
+        "min_self_int" => x.min_self_int(small_int(b)),
+        "min_int_self" => DualOrder1::min_int_self(small_int(a), y),
         other => panic!("unknown op {other}"),
     };
     (out.val, out.d1.to_vec())
@@ -86,6 +97,10 @@ fn eval_o2(op: &str, a: f64, b: f64) -> (f64, Vec<f64>) {
         "min_self" => x.min(y),
         "min_self_real" => x.min_scalar(b),
         "min_real_self" => AutoDiffReal2VarOrder2::min_real_self(a, y),
+        "max_self_int" => x.max_self_int(small_int(b)),
+        "max_int_self" => AutoDiffReal2VarOrder2::max_int_self(small_int(a), y),
+        "min_self_int" => x.min_self_int(small_int(b)),
+        "min_int_self" => AutoDiffReal2VarOrder2::min_int_self(small_int(a), y),
         other => panic!("unknown op {other}"),
     };
     (
@@ -142,6 +157,10 @@ fn eval_o3(op: &str, a: f64, b: f64) -> (f64, Vec<f64>) {
         "min_self" => x.min(y),
         "min_self_real" => x.min_scalar(b),
         "min_real_self" => AutoDiffReal2VarOrder3::min_real_self(a, y),
+        "max_self_int" => x.max_self_int(small_int(b)),
+        "max_int_self" => AutoDiffReal2VarOrder3::max_int_self(small_int(a), y),
+        "min_self_int" => x.min_self_int(small_int(b)),
+        "min_int_self" => AutoDiffReal2VarOrder3::min_int_self(small_int(a), y),
         other => panic!("unknown op {other}"),
     };
     (
@@ -226,7 +245,7 @@ fn test_autodiff_max_min_matches_mesa_26_4_1_libauto_diff_bit_for_bit() {
         count += 1;
     }
     assert_eq!(
-        count, 546,
+        count, 910,
         "expected 7 types x 6 ops x 13 pairs = 546 cases"
     );
 }

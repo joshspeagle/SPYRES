@@ -10,7 +10,7 @@ use spyres_adipls::{
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::sin;
 
-const BASE_PRUNED_IN: &str = "\
+pub(crate) const BASE_PRUNED_IN: &str = "\
 2  'amdl.mesa'
 4  '0'
 9  'ttt.adipls.prt'
@@ -161,7 +161,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
 }
 
 #[test]
-fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
+fn test_stevft_small_grid_alignment_and_signed_nev1() {
     let input = parse_adipls_pruned_in(BASE_PRUNED_IN).expect("parse input");
     let cincnt = Cincnt::from_input(&input);
 
@@ -180,7 +180,7 @@ fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
         perfac: 1.0_f64,
         data: data31,
     };
-    let mut nev1 = 15_usize;
+    let mut nev1 = 15_i64;
     let mut nfit_st = 20_usize;
     let mut xfit_st = x31[nfit_st - 1];
     stevft(
@@ -198,26 +198,49 @@ fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
         &cincnt,
     )
     .expect("stevft nn=31, nibc=2, iasn=2 must not underflow");
-    assert!((1..=31).contains(&nev1));
-    assert_eq!(nev1 % 2, 0);
+    // nev1 = nn - 30 = 1; mod(1 - 2, 2) /= 0 gives nev1 = 2 + 1 * 2 = 4.
+    assert_eq!(nev1, 4);
 
-    // `iasn = 0` must also return cleanly without division by zero.
-    let mut nev1_zero = 2_usize;
+    // nn = 20 gives nev1 = nn - 30 = -10 (defined integer arithmetic,
+    // stevft.n.d.f:95-100). With xfit /= -1 nothing reads x(nev1), so the
+    // call succeeds; with xfit = -1 it reads x(nfit = -10) (:114, #1423).
+    let (_, x20, aa20) = build_uniform_sphere_test_amdl(20);
+    let mut nev1_neg = 2_i64;
+    let mut nfit_neg = 10_usize;
+    let mut xfit_neg = x20[nfit_neg - 1];
     stevft(
-        &x31,
-        31,
+        &x20,
+        20,
         2,
-        &mut nfit_st,
-        0,
+        &mut nfit_neg,
+        2,
         false,
         true,
-        &mut nev1_zero,
-        &mut xfit_st,
-        &aa31,
+        &mut nev1_neg,
+        &mut xfit_neg,
+        &aa20,
         &rhs31,
         &cincnt,
     )
-    .expect("stevft iasn=0 guard");
+    .expect("stevft nn=20 with xfit /= -1 only computes integers");
+    assert_eq!(nev1_neg, -10);
+    let mut cincnt_m1 = cincnt;
+    cincnt_m1.xfit = -1.0_f64;
+    stevft(
+        &x20,
+        20,
+        2,
+        &mut nfit_neg,
+        2,
+        false,
+        true,
+        &mut nev1_neg,
+        &mut xfit_neg,
+        &aa20,
+        &rhs31,
+        &cincnt_m1,
+    )
+    .expect_err("stevft xfit=-1 reads x(nfit) with nfit = -10");
 }
 
 #[test]
@@ -244,36 +267,6 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
     )
     .expect("takata iasn=2 on odd nn=101 must not index OOB");
     assert!(iord_iasn2 >= 0);
-    assert_eq!(
-        takata(
-            &x101,
-            &y101,
-            101,
-            0,
-            &data101,
-            &aa101,
-            8,
-            15.0_f64,
-            STANDARD_CGRAV
-        )
-        .expect("takata iasn=0"),
-        0
-    );
-    assert_eq!(
-        takata(
-            &[],
-            &[],
-            0,
-            1,
-            &data101,
-            &aa101,
-            8,
-            15.0_f64,
-            STANDARD_CGRAV
-        )
-        .expect("takata nn=0"),
-        0
-    );
 
     // 3. `order` (`order.d.f:117-123`) on `nn = 1, x[0] = 0.0` (`ns = 2, nsr = 1`):
     //    previously panicked on `nsr - ns` `usize` underflow.
@@ -295,10 +288,12 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
         1,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         1.0e-12_f64,
         STANDARD_CGRAV,
     )
-    .expect("order nn=1 full model must not underflow nsr - ns");
+    .expect_err("order nn=1 scan reads past y (order.d.f:40-48)");
     assert_eq!(iord_single, 7);
 
     order(
@@ -315,10 +310,12 @@ fn test_takata_and_order_coarse_and_single_point_guards() {
         0,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         1.0e-12_f64,
         STANDARD_CGRAV,
     )
-    .expect("order nn=0 guard");
+    .expect_err("order nn=0 reads y(.,0)");
 }
 
 #[test]

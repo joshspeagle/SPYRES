@@ -6,12 +6,12 @@ use spyres_adipls::{
     adirhs, aramax, danorm, deriv2, derive, derivk, geninh, leq, leqdet, leqsd,
     lininh4, lir, lir1, mchcf1, mchcff, mchsol, notwin, notwni, order,
     parse_adipls_pruned_in, res_adimod, rsnfit, sclasl, set_adipls_controls,
-    setbcs, setlog, setups_adi, shtint, sigint, signew, sigscn, sigsol, stevft,
-    store, takata, vinta, vintk, xlmult, zero, AdiStatusLogEntry,
-    AdiplsControlState, AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa,
-    BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, Csummm, DerivkCache, LirState,
-    NoopTapObserver, RhsDat, RotDat, SignwPgState, SigoutArgs, SigoutHandler,
-    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
+    setbcs, setlog, setups_adi, shtint, signew, sigscn, stevft, store, takata,
+    vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
+    AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
+    Cprcns, Csexpc, Csummm, DerivkCache, LirState, NoopTapObserver, RhsDat,
+    RotDat, SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
+    TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
     ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_const::STANDARD_CGRAV;
@@ -618,7 +618,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     let mut is = 1_i32;
     let mut js = 1_i32;
     let mut err = 1.0_f64;
-    mchcff(&ds1, &mut c, &mut is, &mut js, 1, &mut err);
+    mchcff(&ds1, &mut c, &mut is, &mut js, 1, &mut err).unwrap();
     assert!((0.0_f64..1.0e-14_f64).contains(&err));
     let mut err1 = mchcf1(
         &ds1,
@@ -637,9 +637,26 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     }
     let mut icry = 0_i32;
     let mut rec = TapRecorder::new();
+    let mut ds1m = ds1;
     mchsol(
-        &mut y, 8, 1, 3, 4, 2, 2, &mut is, &mut js, 1, 0, &mut err1, &ds1,
-        &mut icry, &mut rec,
+        &mut y,
+        8,
+        1,
+        3,
+        4,
+        2,
+        2,
+        &mut is,
+        &mut js,
+        1,
+        0,
+        &mut err1,
+        &mut ds1m,
+        &AmdlAa::new_unset(3),
+        0.0,
+        1.0,
+        &mut icry,
+        &mut rec,
     )
     .expect("mchsol");
     assert_eq!(icry, 0);
@@ -682,7 +699,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         perfac: 1.0_f64,
         data,
     };
-    let mut nev1 = 2_usize;
+    let mut nev1 = 2_i64;
     let mut nfit_st = 99_usize;
     let mut xfit_st = x[nfit_st - 1];
     stevft(
@@ -700,7 +717,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         &cincnt,
     )
     .expect("stevft");
-    assert!(nev1 >= 2 && nev1 <= x.len() - 30);
+    assert!(nev1 >= 2 && usize::try_from(nev1).unwrap() <= x.len() - 30);
 
     // Radial order counting on a 2-zero synthetic radial eigenfunction
     let mut y_ord = vec![0.0_f64; 8 * 101];
@@ -724,6 +741,8 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         101,
         1,
         5,
+        0,
+        &mut spyres_adipls::OrderState::default(),
         ADIPLS_DEFAULT_EPSUFL.sqrt(),
         STANDARD_CGRAV,
     )
@@ -757,6 +776,12 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         3,
         1.0,
         2,
+        0,
+        0,
+        0,
+        0.0,
+        0.0,
+        0.0,
         4.0,
         1.0e-8,
         1.0e-9,
@@ -794,7 +819,10 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut csexpc = Csexpc::default();
     let mut cnrkbc = Cnrkbc::default();
     let mut kdgbcs = 0_i32;
+    let mut nrkint_state = spyres_adipls::NrkintState::default();
+    let mut sigsol_state = spyres_adipls::SigsolState::default();
     let mut xcache = XlmultCache::default();
+    let mut order_state = spyres_adipls::OrderState::default();
     let mut pg_state = SignwPgState::default();
     let mut csummm = Csummm::zeroed();
     let mut slog = Vec::new();
@@ -805,7 +833,6 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut iord = 0_i32;
     let mut icry = 0_i32;
     let mut istsb1 = 1_i32;
-    let mut initnr = 1_i32;
     let mut obs = NoopTapObserver;
 
     // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:36-38`)
@@ -834,38 +861,6 @@ fn test_147_unsupported_controls_fail_loudly() {
         }
     ));
 
-    // 3. `mchsol` moddet == 1
-    let mut imissl = 1;
-    let mut imjssl = 1;
-    let err_mch = mchsol(
-        &mut y,
-        8,
-        1,
-        101,
-        4,
-        2,
-        50,
-        &mut imissl,
-        &mut imjssl,
-        1,
-        1,
-        &mut det,
-        &[
-            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 1.0,
-        ],
-        &mut icry,
-        &mut obs,
-    )
-    .expect_err("mchsol moddet=1 must fail loudly (#147)");
-    assert!(matches!(
-        err_mch,
-        AdiplsError::UnsupportedControl {
-            control: "moddet",
-            ..
-        }
-    ));
-
     // 4. `sigint` mdintg == 3, `sigsol` iriche == 1 & nonradial icow == 1, `sigscn` bad nsig
     {
         let mut ctx = SolverContext {
@@ -878,6 +873,9 @@ fn test_147_unsupported_controls_fail_loudly() {
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
             cgrav: STANDARD_CGRAV,
+            order_state: &mut order_state,
+            sigsol_state: &mut sigsol_state,
+            nrkint_state: &mut nrkint_state,
             xlmult_cache: &mut xcache,
             signw_pg_state: &mut pg_state,
             csummm: &mut csummm,
@@ -891,112 +889,9 @@ fn test_147_unsupported_controls_fail_loudly() {
         )
         .expect("shtint stride mismatch sets icry=-1");
         assert_eq!(icry, -1);
-        let err_int = sigint(
-            &x,
-            &mut y,
-            8,
-            1,
-            2,
-            101,
-            3,
-            2,
-            1,
-            2,
-            1,
-            &mut initnr,
-            50,
-            &mut istsb1,
-            &mut det,
-            &mut ddsol,
-            &mut ds1,
-            &mut iord,
-            &mut icry,
-            &aa,
-            &mut ctx,
-            &mut obs,
-        )
-        .expect_err("sigint mdintg=3 must fail loudly (#147)");
-        assert!(matches!(
-            err_int,
-            AdiplsError::UnsupportedControl {
-                control: "mdintg",
-                ..
-            }
-        ));
-
         ctx.cincnt.iriche = 1;
-        let mut sig = 10.0_f64;
         let mut nev1 = 2;
         let mut nfit = 50;
-        let mut isolcv = 0;
-        let mut isigcv = 0;
-        let mut sigtst = 0.0;
-        let err_ri = sigsol(
-            &mut sig,
-            &x,
-            &mut y,
-            8,
-            1,
-            2,
-            101,
-            101,
-            5,
-            &mut nev1,
-            &mut nfit,
-            &mut istsb1,
-            10,
-            &mut iord,
-            &mut icry,
-            &mut isolcv,
-            &mut isigcv,
-            &mut sigtst,
-            &aa,
-            &mut ctx,
-            &mut obs,
-        )
-        .expect_err("sigsol iriche=1 must fail loudly (#147)");
-        assert!(matches!(
-            err_ri,
-            AdiplsError::UnsupportedControl {
-                control: "iriche",
-                ..
-            }
-        ));
-
-        ctx.cincnt.iriche = 0;
-        ctx.cincnt.icow = 1;
-        let err_cow = sigsol(
-            &mut sig,
-            &x,
-            &mut y,
-            8,
-            1,
-            2,
-            101,
-            101,
-            5,
-            &mut nev1,
-            &mut nfit,
-            &mut istsb1,
-            10,
-            &mut iord,
-            &mut icry,
-            &mut isolcv,
-            &mut isigcv,
-            &mut sigtst,
-            &aa,
-            &mut ctx,
-            &mut obs,
-        )
-        .expect_err("sigsol nonradial icow=1 must fail loudly (#147)");
-        assert!(matches!(
-            err_cow,
-            AdiplsError::UnsupportedControl {
-                control: "icow",
-                ..
-            }
-        ));
-
         ctx.cincnt.icow = 0;
         let mut iscan = 20_i32;
         let mut bad_nsig = 9_i32;
@@ -1256,21 +1151,21 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     }
     let mut iturpr = 0_i32;
     let mut omgrtp = [0.0_f64; 1];
-    assert!(matches!(
-        res_adimod(
-            &x_tiny,
-            &aa_tiny,
-            data,
-            1,
-            IVARMD,
-            1,
-            0,
-            &mut iturpr,
-            0,
-            &mut omgrtp
-        ),
-        Err(AdiplsError::InvalidModel { .. })
-    ));
+    // nn_in = 1 with iriche = 0 is defined upstream (nshift = 0, nn = 1).
+    let tiny = res_adimod(
+        &x_tiny,
+        &aa_tiny,
+        data,
+        1,
+        IVARMD,
+        1,
+        0,
+        &mut iturpr,
+        0,
+        &mut omgrtp,
+    )
+    .expect("res_adimod nn_in = 1, iriche = 0");
+    assert_eq!(tiny.nn, 1);
     let mut data_tiny_nonsing = data;
     data_tiny_nonsing[6] = -1.0_f64;
     assert!(matches!(

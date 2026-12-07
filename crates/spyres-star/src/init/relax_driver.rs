@@ -715,8 +715,15 @@ impl RelaxHooks for RelaxOmega {
         // `do_bare_bones_check_model` only gathers history values.
         let since_start =
             model.model_number as f64 - self.starting_model_number as f64;
-        let frac = 0.0_f64
-            .max(1.0_f64.min(since_start / self.num_steps_to_use as f64));
+        // MESA 26.4.1 object __relax_MOD_relax_omega_check_model+0xd5
+        // (`minsd`) and +0xd9 (`maxsd`): operand order (#1301).
+        let frac = spyres_math::f_max_mesa(
+            spyres_math::f_min_mesa(
+                since_start / self.num_steps_to_use as f64,
+                1.0,
+            ),
+            0.0,
+        );
         let new_omega = match self.kind {
             RelaxOmegaKind::NewOmega => self.target_value,
             RelaxOmegaKind::NewOmegaDivOmegaCrit => {

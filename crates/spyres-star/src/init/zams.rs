@@ -656,7 +656,11 @@ pub fn load_zams_model_from_catalog(
     let dt_sec = yrs_for_init_timestep(m_effective) * SECYER;
     // `model_builder` (`star/private/init.f90:1052-1053`).
     let dt_next = if model.controls.max_years_for_timestep > 0.0 {
-        dt_sec.min(SECYER * model.controls.max_years_for_timestep)
+        // MESA 26.4.1 object __init_MOD_model_builder+0x395: operand order per `maxsd`/`minsd` (#1301).
+        spyres_math::f_min_mesa(
+            SECYER * model.controls.max_years_for_timestep,
+            dt_sec,
+        )
     } else {
         dt_sec
     };

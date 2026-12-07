@@ -574,7 +574,8 @@ fn init_or_update_model_impl_inner(
     if job.limit_initial_dt && !restart {
         if job.years_for_initial_dt > 0.0 {
             model.dt_next =
-                model.dt_next.min(job.years_for_initial_dt * SECYER);
+                // MESA 26.4.1 object __run_star_support_MOD_do_star_job_controls_after+0x34b0: `minsd` operand order (#1301).
+                spyres_math::f_min_mesa(job.years_for_initial_dt * SECYER, model.dt_next);
         } else if job.seconds_for_initial_dt > 0.0 {
             model.dt_next = model.dt_next.min(job.seconds_for_initial_dt);
         }

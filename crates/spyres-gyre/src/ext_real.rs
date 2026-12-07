@@ -22,16 +22,29 @@ pub const MINEXPONENT: i32 = -1021;
 /// `DIGITS(0._RD)`.
 pub const DIGITS: i32 = 53;
 
-/// Fortran `FRACTION(x)` (`frexp` fraction; `FRACTION(+-0) = +-0`).
+/// Fortran `FRACTION(x)` as gfortran 15 compiles it (`ext_real_m.o`
+/// `ext_rt_r_` +0x9fd to +0xa59): `frexp` fraction when `|x| <= HUGE`
+/// (`FRACTION(+-0) = +-0`), otherwise (Inf or NaN) the positive quiet NaN
+/// `0x7ff8000000000000`.
 #[must_use]
 pub fn fraction(x: f64) -> f64 {
-    frexp(x).0
+    if x.abs() <= f64::MAX {
+        frexp(x).0
+    } else {
+        f64::from_bits(0x7ff8_0000_0000_0000)
+    }
 }
 
-/// Fortran `EXPONENT(x)` (`frexp` exponent; `EXPONENT(0) = 0`).
+/// Fortran `EXPONENT(x)` as gfortran 15 compiles it (same object and range):
+/// `frexp` exponent when `|x| <= HUGE` (`EXPONENT(0) = 0`), otherwise
+/// `HUGE(0)`.
 #[must_use]
 pub fn exponent(x: f64) -> i32 {
-    frexp(x).1
+    if x.abs() <= f64::MAX {
+        frexp(x).1
+    } else {
+        i32::MAX
+    }
 }
 
 /// Exact `frexp` on IEEE-754 bits: `x = f * 2**e` with `0.5 <= |f| < 1`.
@@ -462,7 +475,7 @@ pub fn product(rx: &[ExtR]) -> ExtR {
 #[must_use]
 #[inline]
 pub fn split(x: f64) -> (f64, i32) {
-    frexp(x)
+    (fraction(x), exponent(x))
 }
 
 /// Fortran `FLOOR(g)` to default integer.

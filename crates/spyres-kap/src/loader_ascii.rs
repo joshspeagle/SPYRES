@@ -23,7 +23,7 @@ use rayon::prelude::*;
 use spyres_math::str_to_double;
 use spyres_utils::is_bad;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn push_u8(buf: &mut Vec<u8>, v: u8) {
     buf.push(v);
@@ -323,25 +323,109 @@ fn read_aesopus_section_bytes(
     Ok(bytes)
 }
 
-fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
+pub(crate) fn fixed_field<'a>(
+    line: &'a str,
+    start: usize,
+    width: usize,
+    path: &Path,
+    label: &str,
+) -> Result<&'a str, KapError> {
+    let bytes = line.as_bytes();
+    if start >= bytes.len() {
+        return Ok("");
+    }
+    let end = (start + width).min(bytes.len());
+    std::str::from_utf8(&bytes[start..end]).map_err(|e| {
+        KapError::TableIo(format!(
+            "invalid UTF-8 reading {label} in {}: {e}",
+            path.display()
+        ))
+    })
+}
+
+/// Parse a Fortran fixed-width `Fw.d` floating-point field (`kapcn.f90:100,199-202`, `#1234`).
+///
+/// Mirrors Fortran formatted float reads (`BLANK='NULL'`, explicit `.` suppresses `10^-d` scaling).
+pub(crate) fn parse_kapcn_fixed_f(
+    field: &str,
+    decimals: usize,
+    path: &Path,
+    label: &str,
+) -> Result<f64, KapError> {
+    let trimmed = field.trim();
+    if trimmed.is_empty() {
+        return Ok(0.0);
+    }
+    let exp_pos = trimmed.find(['e', 'E', 'd', 'D']);
+    let (mant, exp_part) = match exp_pos {
+        Some(pos) => (&trimmed[..pos], &trimmed[pos..]),
+        None => (trimmed, ""),
+    };
+    if mant.contains('.') || decimals == 0 {
+        return parse_f64_str(trimmed, path, label);
+    }
+    let (sign, digits) = if let Some(rest) = mant.strip_prefix(['+', '-']) {
+        (&mant[..1], rest)
+    } else {
+        ("", mant)
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return parse_f64_str(trimmed, path, label);
+    }
+    let mut normalized = String::with_capacity(trimmed.len() + 2);
+    normalized.push_str(sign);
+    if digits.len() <= decimals {
+        normalized.push_str("0.");
+        for _ in 0..(decimals - digits.len()) {
+            normalized.push('0');
+        }
+        normalized.push_str(digits);
+    } else {
+        let split = digits.len() - decimals;
+        normalized.push_str(&digits[..split]);
+        normalized.push('.');
+        normalized.push_str(&digits[split..]);
+    }
+    normalized.push_str(exp_part);
+    parse_f64_str(&normalized, path, label)
+}
+
+pub(crate) fn build_kapcn_section_bytes(
+    kap_dir: &Path,
+) -> Result<Vec<u8>, KapError> {
     let fcn_path = kap_dir.join("kR_Z_fCN.data");
     let fcn_text = fs::read_to_string(&fcn_path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", fcn_path.display()))
     })?;
     let mut rows: Vec<(f64, [f64; 7], [f64; 3])> = Vec::new();
     for line in fcn_text.lines().skip(1) {
-        let toks: Vec<&str> = line.split_whitespace().collect();
-        if toks.len() < 11 {
+        if line.trim().is_empty() {
             continue;
         }
-        let z = parse_f64_str(toks[0], &fcn_path, "kapCN Z")?;
+        // `kap/private/kapcn.f90:100`: `read(io,'(f7.5,11f9.1)') kapCN_Z(i), kapCN_fC(:,i), kapCN_fN(:,i)`
+        let z = parse_kapcn_fixed_f(
+            fixed_field(line, 0, 7, &fcn_path, "kapCN Z")?,
+            5,
+            &fcn_path,
+            "kapCN Z",
+        )?;
         let mut fcs = [0.0; 7];
-        for i in 0..7 {
-            fcs[i] = parse_f64_str(toks[1 + i], &fcn_path, "kapCN fC")?;
+        for (i, slot) in fcs.iter_mut().enumerate() {
+            *slot = parse_kapcn_fixed_f(
+                fixed_field(line, 7 + i * 9, 9, &fcn_path, "kapCN fC")?,
+                1,
+                &fcn_path,
+                "kapCN fC",
+            )?;
         }
         let mut fns = [0.0; 3];
-        for i in 0..3 {
-            fns[i] = parse_f64_str(toks[8 + i], &fcn_path, "kapCN fN")?;
+        for (i, slot) in fns.iter_mut().enumerate() {
+            *slot = parse_kapcn_fixed_f(
+                fixed_field(line, 7 + (7 + i) * 9, 9, &fcn_path, "kapCN fN")?,
+                1,
+                &fcn_path,
+                "kapCN fN",
+            )?;
         }
         rows.push((z, fcs, fns));
     }
@@ -371,9 +455,20 @@ fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
             let trimmed = lines[idx].trim_start();
             if trimmed.starts_with("log T") {
                 if log_rs.is_empty() {
-                    for tok in trimmed.split_whitespace().skip(2) {
-                        log_rs.push(parse_f64_str(
-                            tok,
+                    // `kap/private/kapcn.f90:199`: `read(io,'(5x,17f7.3)') logR`
+                    let n_cols = lines[idx].len().saturating_sub(5).div_ceil(7);
+                    let n_lr = n_cols.min(17);
+                    for c in 0..n_lr {
+                        let raw = fixed_field(
+                            lines[idx],
+                            5 + c * 7,
+                            7,
+                            &cn_path,
+                            "kapCN logR",
+                        )?;
+                        log_rs.push(parse_kapcn_fixed_f(
+                            raw,
+                            3,
                             &cn_path,
                             "kapCN logR",
                         )?);
@@ -389,15 +484,24 @@ fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
                 let mut grid = Vec::with_capacity(num_lr * 18);
                 let mut lts = Vec::with_capacity(18);
                 for j in 0..18 {
-                    let mut toks = lines[idx + 1 + j].split_whitespace();
-                    lts.push(parse_f64_tok_raw(
-                        &mut toks,
+                    // `kap/private/kapcn.f90:201`: `read(io,'(f5.3,17f7.3)') logT(j), table(:,j)`
+                    let row_line = lines[idx + 1 + j];
+                    lts.push(parse_kapcn_fixed_f(
+                        fixed_field(row_line, 0, 5, &cn_path, "kapCN logT")?,
+                        3,
                         &cn_path,
                         "kapCN logT",
                     )?);
-                    for _ in 0..num_lr {
-                        let v = parse_f64_tok_raw(
-                            &mut toks,
+                    for c in 0..num_lr {
+                        let v = parse_kapcn_fixed_f(
+                            fixed_field(
+                                row_line,
+                                5 + c * 7,
+                                7,
+                                &cn_path,
+                                "kapCN log_kap",
+                            )?,
+                            3,
                             &cn_path,
                             "kapCN log_kap",
                         )?;
@@ -476,11 +580,7 @@ pub fn build_full_kap_tables_bytes(
         for (iz, &z) in FIXED_ZS.iter().enumerate() {
             for &x_raw in &FIXED_XS[..FIXED_NUM_XS[iz]] {
                 let x = if x_raw + z > 1.0 { 1.0 - z } else { x_raw };
-                let fname = format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                );
+                let (fname, _) = create_fname(prefix, false, x, z)?;
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
@@ -503,7 +603,7 @@ pub fn build_full_kap_tables_bytes(
     push_str(&mut out, "lowT_Freedman11");
     push_u32(&mut out, FREEDMAN_ZS.len());
     for &z in &FREEDMAN_ZS {
-        let fname = format!("lowT_Freedman11_z{}.data", get_output_string(z)?);
+        let (fname, _) = create_fname("lowT_Freedman11", true, 0.0, z)?;
         let x_bytes = parse_fixed_file_bytes(&kap_dir.join(fname), 0.0, z)?;
         push_f64(&mut out, z);
         push_u32(&mut out, 1);
@@ -518,11 +618,7 @@ pub fn build_full_kap_tables_bytes(
         let mut tasks = Vec::with_capacity(40);
         for (iz, &z) in CO_ZS.iter().enumerate() {
             for &x in &CO_XS {
-                let fname = format!(
-                    "{prefix}_z{}_x{}.data",
-                    get_output_string(z)?,
-                    get_output_string(x)?
-                );
+                let fname = format!("{}.data", create_co_fname(prefix, z, x)?);
                 tasks.push((iz, x, z, kap_dir.join(fname)));
             }
         }
@@ -558,4 +654,73 @@ pub fn build_full_kap_tables_bytes(
 
     let _validated = parse_kap_tables(&out)?;
     Ok(out)
+}
+
+/// Format the ASCII `.data` and binary `.bin` cache filenames for a
+/// fixed-metal or low-$T$ opacity table, matching MESA `load_kap.f90::create_fname`.
+pub fn create_fname(
+    prefix: &str,
+    low_t_freedman11: bool,
+    x: f64,
+    z: f64,
+) -> Result<(String, String), KapError> {
+    let zstr = get_output_string(z)?;
+    if low_t_freedman11 {
+        return Ok((
+            format!("{prefix}_z{zstr}.data"),
+            format!("{prefix}_z{zstr}.bin"),
+        ));
+    }
+    let xstr = get_output_string(x)?;
+    Ok((
+        format!("{prefix}_z{zstr}_x{xstr}.data"),
+        format!("{prefix}_z{zstr}_x{xstr}.bin"),
+    ))
+}
+
+/// Resolve the ASCII `.data` filename, source path, cache `.bin` path, and
+/// temp cache `.bin` path, matching MESA `load_kap.f90::Get_Filenames`.
+pub fn get_filenames(
+    prefix: &str,
+    low_t_freedman11: bool,
+    x: f64,
+    z: f64,
+    data_dir: &Path,
+    kap_cache_dir: &Path,
+    kap_temp_cache_dir: &Path,
+) -> Result<(String, PathBuf, PathBuf, PathBuf), KapError> {
+    let (fname, cache_fname) = create_fname(prefix, low_t_freedman11, x, z)?;
+    let filename = data_dir.join(&fname);
+    let cache_filename = kap_cache_dir.join(&cache_fname);
+    let temp_cache_filename = kap_temp_cache_dir.join(&cache_fname);
+    Ok((fname, filename, cache_filename, temp_cache_filename))
+}
+
+/// Format the base CO filename stem (`{prefix}_z{Z}_x{X}`), matching MESA
+/// `load_co_kap.f90::Create_fname`.
+pub fn create_co_fname(
+    prefix: &str,
+    z: f64,
+    x: f64,
+) -> Result<String, KapError> {
+    let zstr = get_output_string(z)?;
+    let xstr = get_output_string(x)?;
+    Ok(format!("{prefix}_z{zstr}_x{xstr}"))
+}
+
+/// Resolve the CO filename stem, `.data` path, `.bin` cache path, and
+/// `.bin` temp cache path, matching MESA `load_co_kap.f90::Get_CO_Filenames`.
+pub fn get_co_filenames(
+    prefix: &str,
+    z: f64,
+    x: f64,
+    data_dir: &Path,
+    kap_cache_dir: &Path,
+    kap_temp_cache_dir: &Path,
+) -> Result<(String, PathBuf, PathBuf, PathBuf), KapError> {
+    let stem = create_co_fname(prefix, z, x)?;
+    let filename = data_dir.join(format!("{stem}.data"));
+    let cache_filename = kap_cache_dir.join(format!("{stem}.bin"));
+    let temp_cache_filename = kap_temp_cache_dir.join(format!("{stem}.bin"));
+    Ok((stem, filename, cache_filename, temp_cache_filename))
 }

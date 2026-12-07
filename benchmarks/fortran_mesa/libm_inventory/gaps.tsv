@@ -1,0 +1,20 @@
+rank	symbol	class	sites_in_lib_archives	lib_sites_by_module	status	note
+1	__crmath_MOD_log10_r_sp_	crmath	20	star:18;gyre:2	NO PORT	GAP, low priority: single-precision log10 (`log10(real)`); in-lib sites are star pgstar plotting (18) and gyre util_m string formatting (2); kap freedman/ferguson sites are build-time preprocessor objects
+2	log10f	libm	15	binary:13;gyre:2	NO PORT	GAP, low priority: single precision; in-lib sites: binary pgbinary plotting 13, gyre string_m 2
+3	_gfortran_pow_r16_i4	libgfortran-num	9	star:6;gyre:3	UNVERIFIE	libgfortran pow_r16_i4 is a different routine from libgcc __powitf2: for negative exponents libgfortran inverts the base before the loop, libgcc inverts the result; equal for n >= 0 by reading; libgfortran source not consulted in this inventory
+4	sinq	libquadmath	6	gyre:6	NO PORT	GAP: libquadmath sinq; sites: gyre tidal_coeff_m 6 (tides / TAR)
+5	cosf	libm	5	binary:5	NO PORT	GAP, low priority: single precision; in-lib sites: binary pgbinary orbit plotting 5
+6	cosq	libquadmath	5	gyre:5	NO PORT	GAP: libquadmath cosq; sites: gyre tidal_coeff_m 5 (tides / TAR)
+7	sinf	libm	4	binary:4	NO PORT	GAP, low priority: single precision; in-lib sites: binary pgbinary orbit plotting 4
+8	zgbtrs_	blas-lapack	4	gyre:3;mtx:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths
+9	atan2q	libquadmath	3	gyre:3	NO PORT	GAP: libquadmath atan2q; sites: gyre tidal_coeff_m 3 (tides / TAR)
+10	dstevr_f95_	blas-lapack	3	gyre:3	NO PORT	GAP: LAPACK95 wrapper of dstevr; gyre tar_eigen_m only (TAR)
+11	zgbtrf_	blas-lapack	3	mtx:2;gyre:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths
+12	__crmath_MOD_atan_c_dp_	crmath	2	gyre:2	NO PORT	GAP: complex atan (gyre, 2 sites); verify which GYRE routine calls it
+13	sqrtq	libquadmath	2	gyre:2	NO PORT	GAP: libquadmath sqrtq; sites: gyre tidal_coeff_m 1, tar_eigen_m 1 (tides / TAR)
+14	zgetrs_	blas-lapack	2	gyre:1;mtx:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths
+15	dgesv1_f95_	blas-lapack	1	gyre:1	NO PORT	GAP: LAPACK95 wrapper of dgesv; gyre anapoly_5_1_model_m only (test model)
+16	dgtsv_	blas-lapack	1	gyre:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths
+17	tgamma	libm	1	gyre:1	NO PORT	GAP: gyre special_m factorial for n > 11 only; scope is the project lead's decision
+18	zgesvx_	blas-lapack	1	gyre:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths
+19	zgtsv_	blas-lapack	1	gyre:1	NO PORT	GAP: LAPACK routine; call sites in gyre and mtx complex/band paths

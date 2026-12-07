@@ -59,6 +59,14 @@ routines = [
   "math/public/math_lib_crmath.f90::pow_r_",
 ]
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/math_powi_oracles/mesa_26_4_1_powi_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/math_powi_oracles.toml"
+precision = "exact"
+routines = [
+  "math/public/math_lib_crmath.f90::pow_i_",
+]
+
 [[tests]]
 path = "crates/spyres-math/tests/math/quad.rs"
 language = "rust"
@@ -77,6 +85,12 @@ language = "python"
 module = "math"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 math/test/test_output.INTRINSIC & auto_diff/test/test_output"
+
+[[tests]]
+path = "crates/spyres-math/tests/math/sse_minmax_vectors.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
 
 [[tests]]
 path = "tests/unit/test_numerics_mode.py"

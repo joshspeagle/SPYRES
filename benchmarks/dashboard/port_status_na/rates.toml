@@ -62,7 +62,7 @@ parent = "load_user_weak_tables"
 first = 637
 last = 691
 category = "fortran_mem"
-reason = "Manual Fortran pointer reallocation helper copying 5 weak metadata arrays and move_alloc-growing weak_reactions_tables by +1; note appending new weak reactions in load_user_weak_tables itself is unported (#895)."
+reason = "Manual Fortran pointer reallocation helper copying 5 weak metadata arrays and move_alloc-growing weak_reactions_tables by +1; replaced by Vec append inside load_weak_tables_with_base (#895)."
 
 [[na]]
 upstream_path = "rates/private/load_weak.f90"

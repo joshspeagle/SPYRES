@@ -241,7 +241,7 @@ fn dgbtrs_trans_solves_banded_transpose_with_pivoting() {
         );
     }
 
-    // Trailing slack beyond `ldab * n` must not trigger `NonFiniteInput`.
+    // Trailing slack beyond `ldab * n` must be ignored during banded solve.
     let mut lu_with_slack = lu_band.clone();
     lu_with_slack.push(f64::NAN);
     let mut x_slack = rhs;
@@ -294,19 +294,48 @@ fn rcond_banded_and_dense_hager_parity_and_validation() {
     );
     assert!((rc_band - rc_dense).abs() < 1e-15);
 
-    // Non-finite input rejection rather than silent Ok(0.0).
+    // SPYRES regression snapshots (#1213, #1326, #146):
+    // - Unfactored `ab`/`a_mat` NaN propagates through `anorm` (`dlangb.f:183` / `dlange`).
+    // - Factored-NaN or singular LU returns an explicit error in `hager_rcond_1norm`
+    //   instead of `Ok(0.0)` because upstream `mtx/public/mtx_rcond.dek:26,60`
+    //   leaves `rcond` unset (#1326).
     let mut ab_nan = ab.clone();
     ab_nan[LDAB * N - 1] = f64::NAN;
+    let rc_ab_nan =
+        rcond_banded(N, KL, KU, &ab_nan, &lu_band, LDAB, &ipiv_band)
+            .expect("rcond_banded propagates IEEE NaN from ab");
+    assert_eq!(rc_ab_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    let mut lu_band_nan = ab_nan.clone();
+    let mut ipiv_nan = vec![0_usize; N];
+    dgbtrf(N, KL, KU, &mut lu_band_nan, LDAB, &mut ipiv_nan).unwrap();
     assert!(matches!(
-        rcond_banded(N, KL, KU, &ab_nan, &lu_band, LDAB, &ipiv_band),
+        rcond_banded(N, KL, KU, &ab_nan, &lu_band_nan, LDAB, &ipiv_nan),
         Err(MtxError::NonFiniteInput(_))
     ));
+    let mut lu_band_sing = lu_band.clone();
+    lu_band_sing[(LDAB - 1 - KL) * N] = 0.0;
+    assert_eq!(
+        rcond_banded(N, KL, KU, &ab, &lu_band_sing, LDAB, &ipiv_band),
+        Err(MtxError::SingularMatrix(0))
+    );
+
     let mut dense_nan = a_dense;
     dense_nan[0] = f64::NAN;
+    let rc_dense_nan = rcond_dense(N, &dense_nan, &lu_dense, &ipiv_dense)
+        .expect("rcond_dense propagates IEEE NaN from a_mat");
+    assert_eq!(rc_dense_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    let mut lu_dense_nan = dense_nan.to_vec();
+    dgetrf(N, &mut lu_dense_nan, &mut ipiv_nan).unwrap();
     assert!(matches!(
-        rcond_dense(N, &dense_nan, &lu_dense, &ipiv_dense),
+        rcond_dense(N, &dense_nan, &lu_dense_nan, &ipiv_nan),
         Err(MtxError::NonFiniteInput(_))
     ));
+    let mut lu_dense_sing = lu_dense.clone();
+    lu_dense_sing[0] = 0.0;
+    assert_eq!(
+        rcond_dense(N, &a_dense, &lu_dense_sing, &ipiv_dense),
+        Err(MtxError::SingularMatrix(0))
+    );
 }
 
 #[test]

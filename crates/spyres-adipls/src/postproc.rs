@@ -1094,7 +1094,16 @@ pub fn sigout(
     state: &mut SigoutState,
 ) -> Result<(), AdiplsError> {
     let radial = args.rhs.el <= sp_radial_eps();
-    let per = args.rhs.perfac / args.sig.abs().max(args.cprcns.epsufl).sqrt();
+    // sigout.c.d.f:77; `maxsd` with destination `abs(sig)` (offset 0x125 of
+    // `sigout_`): ties and NaN return `epsufl`.
+    let sa = args.sig.abs();
+    let per = args.rhs.perfac
+        / (if sa > args.cprcns.epsufl {
+            sa
+        } else {
+            args.cprcns.epsufl
+        })
+        .sqrt();
     args.csummm.set_f64(25, per)?;
 
     let nn_col = (args.nn - 1) * args.iy;
@@ -1228,7 +1237,15 @@ pub fn sigout(
             &mut state.varfrq_cache,
             args.observer,
         )?;
-        let perv = args.rhs.perfac / sigv.abs().max(args.cprcns.epsufl).sqrt();
+        // `maxsd` with destination `abs(sigv)` (offset 0x175c of `sigout_`).
+        let sva = sigv.abs();
+        let perv = args.rhs.perfac
+            / (if sva > args.cprcns.epsufl {
+                sva
+            } else {
+                args.cprcns.epsufl
+            })
+            .sqrt();
         let frqv = 16.666_666_666_667_f64 / perv;
         args.csummm.set_f64(26, perv)?;
         args.csummm.set_f64(27, frqv)?;

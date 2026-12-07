@@ -115,15 +115,14 @@ upstream_path = "atm/private/atm_t_tau_uniform.f90"
 module = "atm"
 upstream_lines = 702
 upstream_sha256 = "235432ea8971cc1fd6a380e729d25585e993738d7f153d63b6e83bd5f86963c5"
-status = "partial"
-spyres_files = ["crates/spyres-atm/src/t_tau_uniform.rs"]
-routine_map_partial = ["build_T_tau_uniform", "build_T_tau_uniform::build_data", "build_T_tau_uniform::build_fcn", "build_T_tau_uniform::build_solout"]
-notes = "All 6 uniform-opacity T(tau) routines ported in t_tau_uniform.rs; eval_data and eval_T_tau_uniform now match upstream 0-ULP parity (removed upfront non-finite guards and is_bad(lnT) check), while build_T_tau_uniform* drop unused kap_proc and depend on spyres_num::dopri5 (#1101) post-hoc history reconstruction instead of online build_solout (tracked under #1101; upstream build_solout omits intent(out) irtrn = 0 in #1274; Refs #1159)."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-atm/src/t_tau_uniform.rs", "crates/spyres-atm/src/dopri5_atm.rs", "crates/spyres-atm/src/utils.rs"]
+notes = "All 6 uniform-opacity T(tau) routines ported verbatim in t_tau_uniform.rs using dopri5_atm.rs; eval_data and eval_T_tau_uniform match upstream 0-ULP, and build_T_tau_uniform* implement build_t_tau_uniform + build_t_tau_uniform_with_kap (with kap_proc signature), remove invented upfront get_T_tau_base validation, and run online build_solout returning partial outward-in profiles on irtrn=-1 (#1274 irtrn=0 handled explicitly; Refs #1101, #1159)."
 [files.routine_map]
-"build_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform"
-"build_T_tau_uniform::build_data" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+eval_uniform_data"
-"build_T_tau_uniform::build_fcn" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+eval_uniform_data"
-"build_T_tau_uniform::build_solout" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform"
+"build_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+build_t_tau_uniform_with_kap"
+"build_T_tau_uniform::build_data" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_data"
+"build_T_tau_uniform::build_fcn" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_fcn"
+"build_T_tau_uniform::build_solout" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_solout"
 "eval_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_t_tau_uniform"
 "eval_data" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_t_tau_uniform+eval_uniform_data"
 
@@ -132,19 +131,18 @@ upstream_path = "atm/private/atm_t_tau_varying.f90"
 module = "atm"
 upstream_lines = 824
 upstream_sha256 = "b87a6638575b10f4316b38f63d177977c0652d3b66c51f27a1f888dd985ebad5"
-status = "partial"
-spyres_files = ["crates/spyres-atm/src/t_tau_varying.rs"]
-routine_map_partial = ["build_T_tau_varying", "build_T_tau_varying::build_data", "build_T_tau_varying::build_fcn", "build_T_tau_varying::build_solout", "eval_T_tau_varying", "eval_data", "eval_data_try", "eval_data_try::eval_fcn"]
-notes = "All 8 active routines ported in t_tau_varying.rs (eval_data_try::eval_solout is N/A); invented finiteness/positivity guards removed, eval_T_tau_varying central/_p/_m error order and UnknownId pre-validation fixed for #1159, and remaining partiality is solely shared spyres_num::dopri5 (#1101: idid=-4 stiffness detection, !err.is_finite() failure, and post-hoc build_solout reconstruction tracked under #1101; upstream build_solout omits intent(out) irtrn = 0 in #1274; Refs #1159)."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-atm/src/t_tau_varying.rs", "crates/spyres-atm/src/dopri5_atm.rs", "crates/spyres-atm/src/utils.rs"]
+notes = "All 8 active routines ported verbatim in t_tau_varying.rs using dopri5_atm.rs (eval_data_try::eval_solout is N/A with IOUT=0); removes upfront get_T_tau_base check, implements online build_solout returning partial outward-in profiles on irtrn=-1 (#1274), and preserves mod_dopri5.f step-halving on stage errors, NaN error rejection, and lout=0 stiffness monitoring (Refs #1101, #1159)."
 [files.routine_map]
 "build_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
-"build_T_tau_varying::build_data" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
-"build_T_tau_varying::build_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
-"build_T_tau_varying::build_solout" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
+"build_T_tau_varying::build_data" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_data"
+"build_T_tau_varying::build_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_fcn"
+"build_T_tau_varying::build_solout" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_solout"
 "eval_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying"
 "eval_data" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data"
 "eval_data_try" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data_try"
-"eval_data_try::eval_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data_try"
+"eval_data_try::eval_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingEvalCtx::eval_fcn"
 
 [[files]]
 upstream_path = "atm/private/atm_table.f90"
@@ -166,16 +164,15 @@ upstream_path = "atm/private/atm_utils.f90"
 module = "atm"
 upstream_lines = 207
 upstream_sha256 = "9832ae436836e08da1afa3bb9501f27746d243183bd42cdf6c857fc068a66bf6"
-status = "partial"
-spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/table_parse.rs"]
-routine_map_partial = ["create_E2_interpolant", "init"]
-notes = "5 of 6 routines ported across utils.rs and table_parse.rs (shutdown is Fortran-global N/A); eval_Teff_g, eval_Paczynski_gradr, and eval_E2 ([0, 30] spline with NaN pass-through and +-Inf clamping) match upstream 0-ULP (Closes #1158), while init and create_E2_interpolant use LazyLock binary unpacking without use_cache or mutable ierr."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-atm/src/utils.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/src/e2_data.rs"]
+notes = "All 5 active routines ported across utils.rs, table_parse.rs, and e2_data.rs (shutdown is N/A in port_status_na/atm.toml); eval_Teff_g, eval_Paczynski_gradr, and eval_E2 match upstream 0-ULP, and atm_utils_init + create_e2_interpolant construct the 571-point Steffen spline and initialize table_atm matching builtin tables bit-for-bit."
 [files.routine_map]
-"create_E2_interpolant" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
-"eval_E2" = "crates/spyres-atm/src/utils.rs::eval_e2"
+"create_E2_interpolant" = "crates/spyres-atm/src/utils.rs::create_e2_interpolant"
+"eval_E2" = "crates/spyres-atm/src/utils.rs::eval_e2+eval_e2_with_spline"
 "eval_Paczynski_gradr" = "crates/spyres-atm/src/utils.rs::eval_paczynski_gradr"
 "eval_Teff_g" = "crates/spyres-atm/src/utils.rs::eval_teff_g"
-"init" = "crates/spyres-atm/src/table_parse.rs::builtin_atm_tables+parse_atm_tables"
+"init" = "crates/spyres-atm/src/utils.rs::atm_utils_init+create_e2_interpolant"
 
 [[files]]
 upstream_path = "atm/private/e2_pairs.dek"
@@ -183,24 +180,23 @@ module = "atm"
 upstream_lines = 581
 upstream_sha256 = "0e2780b0c0c5544084c8e0f33e9b4e8859d409dbe1a4e7820dfca3113ea55100"
 status = "partial"
-spyres_files = ["crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
-notes = "All 571 E2 spline pairs match crates/spyres-atm/data/atm_tables.bin unpacked by table_parse.rs::parse_atm_tables; 0 routines, verified via eval_E2 0-ULP oracles."
+spyres_files = ["crates/spyres-atm/src/e2_data.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
+notes = "All 571 E2 spline pairs transcribed verbatim in e2_data.rs and unpacked in atm_tables.bin; 0 routines, verified bit-for-bit against create_e2_interpolant and eval_E2 0-ULP oracles."
 
 [[files]]
 upstream_path = "atm/private/table_atm.f90"
 module = "atm"
 upstream_lines = 684
 upstream_sha256 = "674d7603fcb66327b13a1eae50cad1afef22a9b8d85a3c7d5bbb53e6c0f855e4"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
-routine_map_partial = ["get_table_values::load_atm_table", "table_atm_init", "table_atm_init::load_table_summary"]
-notes = "5 of 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped); get_table_values and do_interp match upstream 0-ULP across Z/Teff/logg clamping and non-finite Z/Inf inputs while safely rejecting NaN logg/Teff under #169 / #1242 (upstream bicub_db.f:2132-2134 segfault, Closes #1158); load/init routines remain partial via LazyLock FATM0001 binary atm_tables.bin without use_cache."
+notes = "All 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped, 0 partial); get_table_values and do_interp match upstream 0-ULP (#169 / #1242), and table_atm_init, load_table_summary, and load_atm_table parse upstream summary and .tbl ASCII files into bicubic splines matching atm_tables.bin bit-for-bit."
 [files.routine_map]
-"get_table_values" = "crates/spyres-atm/src/table.rs::get_table_values"
-"get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values"
-"get_table_values::load_atm_table" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
-"table_atm_init" = "crates/spyres-atm/src/table_parse.rs::builtin_atm_tables+parse_atm_tables"
-"table_atm_init::load_table_summary" = "crates/spyres-atm/src/table_parse.rs::parse_atm_tables"
+"get_table_values" = "crates/spyres-atm/src/table.rs::get_table_values+get_table_values_from"
+"get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values+get_table_values_from"
+"get_table_values::load_atm_table" = "crates/spyres-atm/src/table_parse.rs::load_atm_table"
+"table_atm_init" = "crates/spyres-atm/src/table_parse.rs::table_atm_init+load_atm_tables_from_data_dir"
+"table_atm_init::load_table_summary" = "crates/spyres-atm/src/table_parse.rs::load_table_summary"
 
 [[files]]
 upstream_path = "atm/public/atm_def.f90"

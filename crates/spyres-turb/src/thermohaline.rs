@@ -52,7 +52,11 @@ impl FromStr for ThermohalineOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
+        // Upstream compares case-sensitively with `==`
+        // (`turb/private/thermohaline.f90:64,67-68,79,83,86-90`), ignoring
+        // trailing `' '` only.
+        let trimmed = s.trim_end_matches(' ');
+        match trimmed {
             "Kippenhahn" => Ok(Self::Kippenhahn),
             "Traxler_Garaud_Stellmach_11" => Ok(Self::TraxlerGaraudStellmach11),
             "Brown_Garaud_Stellmach_13" => Ok(Self::BrownGaraudStellmach13),

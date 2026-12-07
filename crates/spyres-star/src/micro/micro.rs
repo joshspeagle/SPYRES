@@ -979,7 +979,6 @@ pub(crate) fn set_basic_vars_with(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
-    let catalog = NuclideCatalog::builtin_ref();
 
     model.set_m_and_dm();
     model.set_m_grav_and_grav()?;
@@ -995,24 +994,7 @@ pub(crate) fn set_basic_vars_with(
                 &mut model.xa[k * species..(k + 1) * species],
             );
         }
-        let xa_k = &model.xa[k * species..(k + 1) * species];
-        let comp = get_composition_info(catalog, &model.chem_id, xa_k, true)
-            .map_err(|e| {
-                StarError::MicrophysicsError(format!(
-                    "composition error at zone {k}: {e}"
-                ))
-            })?;
-        model.abar[k] = comp.abar;
-        model.zbar[k] = comp.zbar;
-        model.z2bar[k] = comp.z2bar;
-        model.z53bar[k] = comp.z53bar;
-        model.ye[k] = comp.ye;
-        // `star/private/star_utils.f90:2029-2043` (`get_XYZ`).
-        let xh = comp.xh.clamp(0.0, 1.0);
-        let xhe = comp.xhe.clamp(0.0, 1.0);
-        model.xh_mass[k] = xh;
-        model.yhe_mass[k] = xhe;
-        model.z_mass[k] = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
+        set_cell_composition(model, k)?;
     }
     // `star/private/hydro_vars.f90:758`: `set_vars_for_solver` passes
     // `skip_basic_vars = .true.` (`solver_support.f90:824`) and sets
@@ -1020,6 +1002,40 @@ pub(crate) fn set_basic_vars_with(
     if fix_xa {
         model.set_rmid()?;
     }
+    Ok(())
+}
+
+/// Composition moments of cell `k` as [`set_basic_vars`] refreshes them
+/// for every cell before `do_eos` (the `basic_composition_info` call of
+/// `do_eos_for_cell`, `star/private/micro.f90:321-324`, with the `get_XYZ`
+/// clamps of `star/private/star_utils.f90:2029-2043`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] for an unknown isotope.
+pub fn set_cell_composition(
+    model: &mut StarModel,
+    k: usize,
+) -> Result<(), StarError> {
+    let catalog = NuclideCatalog::builtin_ref();
+    let species = model.species;
+    let xa_k = &model.xa[k * species..(k + 1) * species];
+    let comp = get_composition_info(catalog, &model.chem_id, xa_k, true)
+        .map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "composition error at zone {k}: {e}"
+            ))
+        })?;
+    model.abar[k] = comp.abar;
+    model.zbar[k] = comp.zbar;
+    model.z2bar[k] = comp.z2bar;
+    model.z53bar[k] = comp.z53bar;
+    model.ye[k] = comp.ye;
+    // `star/private/star_utils.f90:2029-2043` (`get_XYZ`).
+    let xh = comp.xh.clamp(0.0, 1.0);
+    let xhe = comp.xhe.clamp(0.0, 1.0);
+    model.xh_mass[k] = xh;
+    model.yhe_mass[k] = xhe;
+    model.z_mass[k] = (1.0 - (xh + xhe)).clamp(0.0, 1.0);
     Ok(())
 }
 
@@ -1438,7 +1454,7 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
 
 /// Pre-extracted nuclide weights and EOS table references for repeated
 /// single-zone `get_eos` calls (`star/private/eos_support.f90:44-101`).
-pub(crate) struct EosZoneContext {
+pub struct EosZoneContext {
     ht: &'static HelmTable,
     dt_tables: &'static EosDtTableSet,
     cms_tables: &'static CmsTableSet,
@@ -1452,7 +1468,7 @@ pub(crate) struct EosZoneContext {
 impl EosZoneContext {
     /// Builds an [`EosZoneContext`] for `chem_id` using the built-in EOS
     /// tables and nuclide catalog.
-    pub(crate) fn new(chem_id: &[usize]) -> Result<Self, StarError> {
+    pub fn new(chem_id: &[usize]) -> Result<Self, StarError> {
         let ht = builtin_helm_table()?;
         let catalog = NuclideCatalog::builtin_ref();
         let props =
@@ -1492,7 +1508,7 @@ impl EosZoneContext {
     /// Evaluates single-zone `get_eos` at explicit `(xa, rho, log_rho, t, log_t)`
     /// (`get_eos` in `star/private/eos_support.f90:44-101`).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn eval_cell(
+    pub fn eval_cell(
         &self,
         k: usize,
         xa: &[f64],

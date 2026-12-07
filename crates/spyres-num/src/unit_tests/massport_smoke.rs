@@ -664,3 +664,703 @@ fn cdopri_coefficients_satisfy_the_row_sum_conditions() {
     assert!((c.a3[0] + c.a3[1] - c.c[1]).abs() < 1e-15);
     assert!((c.a4[0] + c.a4[1] + c.a4[2] - c.c[2]).abs() < 1e-15);
 }
+
+#[test]
+fn do_dop853_and_do_dopri5_integrate_exponential_decay_with_dense_output() {
+    use crate::mod_dop853::{do_dop853, Fcn, InterpY, Solout};
+    use crate::mod_dopri5::do_dopri5;
+    for which in 0..2 {
+        let mut fcn =
+            |_n: usize, _x: f64, _h: f64, y: &[f64], f: &mut [f64]| {
+                f[0] = -y[0];
+                0
+            };
+        let mut mid = Vec::new();
+        let mut solout = |_nr: i32,
+                          xold: f64,
+                          x: f64,
+                          _n: usize,
+                          _y: &mut [f64],
+                          rwork: &mut [f64],
+                          iwork: &mut [i32],
+                          interp: InterpY<'_>,
+                          _irtrn: &mut i32| {
+            if x > xold {
+                let xm = f64::midpoint(xold, x);
+                let (v, ierr) = interp(1, xm, rwork, iwork);
+                assert_eq!(ierr, 0);
+                mid.push((xm, v));
+            }
+        };
+        let mut x = 0.0;
+        let mut y = [1.0];
+        let mut h = 0.0;
+        let mut work = vec![0.0; 20 + 11 + 3 + 8 + 10];
+        let mut iwork = vec![0_i32; 21];
+        iwork[4] = 1;
+        let fcn_ref: &mut Fcn<'_> = &mut fcn;
+        let solout_ref: &mut Solout<'_> = &mut solout;
+        let idid = if which == 0 {
+            do_dop853(
+                1,
+                fcn_ref,
+                &mut x,
+                &mut y,
+                1.0,
+                &mut h,
+                0.0,
+                0,
+                &[1e-10],
+                &[1e-10],
+                0,
+                solout_ref,
+                2,
+                &mut work,
+                &mut iwork,
+                0,
+            )
+            .unwrap()
+        } else {
+            do_dopri5(
+                1,
+                fcn_ref,
+                &mut x,
+                &mut y,
+                1.0,
+                &mut h,
+                0.0,
+                0,
+                &[1e-10],
+                &[1e-10],
+                0,
+                solout_ref,
+                2,
+                &mut work,
+                &mut iwork,
+                0,
+            )
+            .unwrap()
+        };
+        assert_eq!(idid, 1, "x={x} h={h} y={y:?} stats={:?}", &iwork[13..20]);
+        assert!((y[0] - spyres_math::exp(-1.0)).abs() < 1e-8);
+        assert!(mid.len() > 1);
+        for (xm, v) in mid {
+            assert!((v - spyres_math::exp(-xm)).abs() < 1e-6);
+        }
+        assert!(iwork[17] > 0);
+    }
+}
+
+#[test]
+fn ros_coeffs_fill_the_method_tables_and_reject_wrong_stage_counts() {
+    use crate::ros_coeffs::{
+        rodas3_coeffs, rodas4_coeffs, rodasp_coeffs, ros2_coeffs, ros3p_coeffs,
+        ros3pl_coeffs, rose2_coeffs,
+    };
+    for (c, name, ns) in [
+        (ros2_coeffs(2).unwrap(), "ros2", 2),
+        (rose2_coeffs(3).unwrap(), "rose2", 3),
+        (ros3p_coeffs(3).unwrap(), "ros3p", 3),
+        (ros3pl_coeffs(4).unwrap(), "ros3pl", 4),
+        (rodas3_coeffs(4).unwrap(), "rodas3", 4),
+        (rodas4_coeffs(6).unwrap(), "rodas4", 6),
+        (rodasp_coeffs(6).unwrap(), "rodasp", 6),
+    ] {
+        assert_eq!((c.ros_name, c.ns), (name, ns));
+        assert!(c.ros_elo >= 2);
+        assert_eq!(c.ros_m.len(), ns);
+    }
+    assert!(ros2_coeffs(3).is_err());
+    let c = rodas3_coeffs(4).unwrap();
+    assert_eq!(c.rc[3 + 2 * 4], -(8.0 / 3.0));
+}
+
+struct ScalarSolver;
+
+impl Decsol for ScalarSolver {
+    fn decsol(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _ndim: usize,
+        a: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        b: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        if iop == 1 {
+            b[0] /= a[0];
+        }
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsols for ScalarSolver {
+    fn decsols(
+        &mut self,
+        _iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        _sa: &mut [f64],
+        _b: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+}
+
+impl DecsolBlk for ScalarSolver {
+    fn decsolblk(
+        &mut self,
+        _iop: i32,
+        _caller_id: i32,
+        _nvar: usize,
+        _nz: usize,
+        _lblk: &mut [f64],
+        _dblk: &mut [f64],
+        _ublk: &mut [f64],
+        _brhs: &mut [f64],
+        _ipiv: &mut [i32],
+    ) -> i32 {
+        -1
+    }
+}
+
+/// `y' = -y` with a dense one-by-one Jacobian and a dense-output check.
+struct DecayProcs {
+    steps: usize,
+    max_interp_err: f64,
+}
+
+impl crate::mod_rosenbrock::RosProcs for DecayProcs {
+    fn fcn(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+    ) -> i32 {
+        f[0] = -y[0];
+        0
+    }
+    fn fcn_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn jac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+        dfdy: &mut [f64],
+        _ldfy: usize,
+    ) -> i32 {
+        f[0] = -y[0];
+        dfdy[0] = -1.0;
+        0
+    }
+    fn jac_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _l: &mut [f64],
+        _d: &mut [f64],
+        _u: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn sjac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _nzmax: usize,
+        _ia: &mut [usize],
+        _ja: &mut [usize],
+        _v: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn dfx(&mut self, _n: usize, _x: f64, _y: &[f64], _fx: &mut [f64]) -> i32 {
+        -1
+    }
+    fn mas(&mut self, _n: usize, _am: &mut [f64], _lmas: usize) {}
+    fn solout(
+        &mut self,
+        nr: i32,
+        xold: f64,
+        x: f64,
+        _n: usize,
+        y: &mut [f64],
+        rwork: &mut [f64],
+        iwork: &mut [i32],
+        interp_y: crate::mod_dop853::InterpY<'_>,
+        _irtrn: &mut i32,
+    ) {
+        if nr > 0 {
+            self.steps += 1;
+            let xm = f64::midpoint(xold, x);
+            let (v, ierr) = interp_y(1, xm, rwork, iwork);
+            assert_eq!(ierr, 0);
+            let e = (v - spyres_math::exp(-xm)).abs();
+            if e > self.max_interp_err {
+                self.max_interp_err = e;
+            }
+            assert!((y[0] - spyres_math::exp(-x)).abs() < 1e-3);
+        }
+    }
+}
+
+#[test]
+fn rodas_family_integrates_scalar_decay_with_dense_output() {
+    use crate::mod_dc_decsol::BlockArgs;
+    use crate::mod_rosenbrock::{do_rodas4, do_ros2, RodasBlk, RodasSetup};
+    let rtol = [1.0e-8];
+    let atol = [1.0e-10];
+    let mk = |iout: i32| RodasSetup {
+        n: 1,
+        ifcn: 0,
+        xend: 1.0,
+        max_step_size: 0.0,
+        max_steps: 0,
+        rtol: &rtol,
+        atol: &atol,
+        itol: 0,
+        y_min: -1.0e300,
+        y_max: 1.0e300,
+        ijac: 1,
+        nzmax: 0,
+        isparse: 0,
+        mljac_in: 0,
+        mujac_in: 0,
+        idfx: 0,
+        imas: 0,
+        mlmas: 0,
+        mumas: 0,
+        iout,
+        lout: 0,
+    };
+    for four in [true, false] {
+        let mut procs = DecayProcs {
+            steps: 0,
+            max_interp_err: 0.0,
+        };
+        let mut solver = ScalarSolver;
+        let (mut l, mut d, mut u) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+        let (mut a, mut b, mut c) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+        let mut bk = RodasBlk {
+            blk: BlockArgs {
+                caller_id: 0,
+                nvar: 0,
+                nz: 0,
+                lblk: &mut l,
+                dblk: &mut d,
+                ublk: &mut u,
+            },
+            uf_lblk: &mut a,
+            uf_dblk: &mut b,
+            uf_ublk: &mut c,
+        };
+        let mut x = 0.0;
+        let mut y = [1.0];
+        let mut h = 1.0e-3;
+        let mut work = vec![0.0; 7];
+        let mut iwork = vec![0_i32; 20];
+        let st = mk(1);
+        let idid = if four {
+            do_rodas4(
+                &st,
+                &mut procs,
+                &mut solver,
+                &mut bk,
+                &mut x,
+                &mut y,
+                &mut h,
+                &mut work,
+                &mut iwork,
+            )
+        } else {
+            do_ros2(
+                &st,
+                &mut procs,
+                &mut solver,
+                &mut bk,
+                &mut x,
+                &mut y,
+                &mut h,
+                &mut work,
+                &mut iwork,
+            )
+        }
+        .unwrap();
+        assert_eq!(idid, 1, "x={x} h={h} y={y:?} stats={:?}", &iwork[13..20]);
+        assert!((x - 1.0).abs() < 1e-12);
+        let tol = if four { 1e-6 } else { 1e-3 };
+        assert!((y[0] - spyres_math::exp(-1.0)).abs() < tol, "{}", y[0]);
+        assert!(iwork[15] > 0 && iwork[16] > 0);
+        assert_eq!(usize::try_from(iwork[16]).unwrap(), procs.steps);
+        assert!(procs.max_interp_err < 1e-2);
+    }
+}
+
+#[test]
+fn num_lib_port_small_routines_behave() {
+    use crate::num_lib_port::{
+        dfridr, find0_quadratic, i4_uniform, integrate, linear_interp,
+        perm_uniform, rk2, rk4, two_piece_linear_coeffs,
+    };
+    // i4_uniform stays in range and updates the seed; perm is a permutation.
+    let mut seed = 123_456_789_i32;
+    for _ in 0..50 {
+        let v = i4_uniform(3, 9, &mut seed).unwrap();
+        assert!((3..=9).contains(&v));
+    }
+    assert!(i4_uniform(1, 2, &mut 0).is_err());
+    let mut p = [0_i32; 6];
+    perm_uniform(6, 0, &mut seed, &mut p).unwrap();
+    let mut q = p;
+    q.sort_unstable();
+    assert_eq!(q, [0, 1, 2, 3, 4, 5]);
+    // rk2 and rk4 on y' = y.
+    let mut derivs = |_n: usize, _x: f64, y: &mut [f64], dydx: &mut [f64]| {
+        dydx[0] = y[0];
+        0
+    };
+    let (mut y, dydx, mut yo) = ([1.0], [1.0], [0.0]);
+    assert_eq!(rk4(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-6);
+    assert_eq!(rk2(1, &mut y, &dydx, 0.0, 0.1, &mut yo, &mut derivs), 0);
+    assert!((yo[0] - spyres_math::exp(0.1)).abs() < 1e-3);
+    // dfridr: d/dx exp(x) at 0.
+    let (d, err) = dfridr(0.5, &mut |dx| spyres_math::exp(dx));
+    assert!((d - 1.0).abs() < 1e-9 && err < 1e-8);
+    // integrate x^2 on [0, 3] with Simpson 3/8 (exact for cubics).
+    let mut ierr = 0;
+    let v = integrate(
+        &mut |x, _a, _e| x * x,
+        0.0,
+        3.0,
+        &[],
+        1e-12,
+        1e-12,
+        10,
+        &mut ierr,
+    );
+    assert_eq!(ierr, 0);
+    assert!((v - 9.0).abs() < 1e-12);
+    // find0_quadratic on y = x^2 - 2 through three points.
+    let (x, ierr) = find0_quadratic(1.0, -1.0, 1.5, 0.25, 2.0, 2.0);
+    assert_eq!(ierr, 0);
+    assert!((x - 2.0_f64.sqrt()).abs() < 1e-6);
+    assert_eq!(linear_interp(0.0, 0.0, 2.0, 4.0, 1.0), 2.0);
+    let ((a0, a1, a2), ierr) =
+        two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
+    assert_eq!((ierr, a0, a1, a2), (0, 0.5, 0.5, 0.0));
+}
+
+struct DiagSolver;
+
+impl Decsol for DiagSolver {
+    fn decsol(
+        &mut self,
+        iop: i32,
+        n: usize,
+        ndim: usize,
+        a: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        b: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        if iop == 1 {
+            for i in 0..n {
+                b[i] /= a[i * ndim];
+            }
+        }
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsols for DiagSolver {
+    fn decsols(
+        &mut self,
+        _iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        _sa: &mut [f64],
+        _b: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+}
+
+impl DecsolBlk for DiagSolver {
+    fn decsolblk(
+        &mut self,
+        _iop: i32,
+        _caller_id: i32,
+        _nvar: usize,
+        _nz: usize,
+        _lblk: &mut [f64],
+        _dblk: &mut [f64],
+        _ublk: &mut [f64],
+        _brhs: &mut [f64],
+        _ipiv: &mut [i32],
+    ) -> i32 {
+        -1
+    }
+}
+
+/// `y_i' = -y_i`, finite-difference banded Jacobian only.
+struct DecayN;
+
+impl crate::mod_rosenbrock::RosProcs for DecayN {
+    fn fcn(
+        &mut self,
+        n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+    ) -> i32 {
+        for i in 0..n {
+            f[i] = -y[i];
+        }
+        0
+    }
+    fn fcn_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn jac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _d: &mut [f64],
+        _ldfy: usize,
+    ) -> i32 {
+        -1
+    }
+    fn jac_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _l: &mut [f64],
+        _d: &mut [f64],
+        _u: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn sjac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _nzmax: usize,
+        _ia: &mut [usize],
+        _ja: &mut [usize],
+        _v: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn dfx(&mut self, _n: usize, _x: f64, _y: &[f64], _fx: &mut [f64]) -> i32 {
+        -1
+    }
+    fn mas(&mut self, _n: usize, _am: &mut [f64], _lmas: usize) {}
+    fn solout(
+        &mut self,
+        _nr: i32,
+        _xold: f64,
+        _x: f64,
+        _n: usize,
+        _y: &mut [f64],
+        _rwork: &mut [f64],
+        _iwork: &mut [i32],
+        _interp_y: crate::mod_dop853::InterpY<'_>,
+        _irtrn: &mut i32,
+    ) {
+    }
+}
+
+#[test]
+fn roscor_banded_finite_difference_jacobian_two_stage() {
+    use crate::mod_dc_decsol::BlockArgs;
+    use crate::mod_rosenbrock::{isolve, RodasBlk, RodasSetup};
+    let rtol = [1.0e-8; 3];
+    let atol = [1.0e-10; 3];
+    let st = RodasSetup {
+        n: 3,
+        ifcn: 1,
+        xend: 1.0,
+        max_step_size: 0.0,
+        max_steps: 0,
+        rtol: &rtol,
+        atol: &atol,
+        itol: 1,
+        y_min: -1.0e300,
+        y_max: 1.0e300,
+        ijac: 0,
+        nzmax: 0,
+        isparse: 0,
+        mljac_in: 0,
+        mujac_in: 0,
+        idfx: 1,
+        imas: 0,
+        mlmas: 0,
+        mumas: 0,
+        iout: 0,
+        lout: 0,
+    };
+    let (mut l, mut d, mut u) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+    let (mut a, mut b, mut c) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+    let mut bk = RodasBlk {
+        blk: BlockArgs {
+            caller_id: 0,
+            nvar: 0,
+            nz: 0,
+            lblk: &mut l,
+            dblk: &mut d,
+            ublk: &mut u,
+        },
+        uf_lblk: &mut a,
+        uf_dblk: &mut b,
+        uf_ublk: &mut c,
+    };
+    let mut x = 0.0;
+    let mut y = [1.0, 2.0, 3.0];
+    let mut h = 1.0e-3;
+    let mut work = vec![0.0; 7];
+    let mut iwork = vec![0_i32; 20];
+    let idid = isolve(
+        crate::num_def::ROS2_SOLVER,
+        &st,
+        &mut DecayN,
+        &mut DiagSolver,
+        &mut bk,
+        &mut x,
+        &mut y,
+        &mut h,
+        &mut work,
+        &mut iwork,
+    )
+    .unwrap();
+    assert_eq!(idid, 1);
+    for (i, v) in y.iter().enumerate() {
+        let want = (i as f64 + 1.0) * spyres_math::exp(-1.0);
+        assert!((v - want).abs() < 1e-3, "{i} {v} {want}");
+    }
+    let idid = isolve(
+        99,
+        &st,
+        &mut DecayN,
+        &mut DiagSolver,
+        &mut bk,
+        &mut x,
+        &mut y,
+        &mut h,
+        &mut work,
+        &mut iwork,
+    )
+    .unwrap();
+    assert_eq!(idid, -7);
+}
+
+#[test]
+fn nelder_mead_and_brent_find_quadratic_minima() {
+    use crate::mod_brent::{eval_global_min, eval_local_min};
+    use crate::mod_simplex::{do_simplex, simplex_info_str, SimplexSetup};
+    let (lo, hi, first) = ([-5.0, -5.0], [5.0, 5.0], [3.0, 2.0]);
+    let setup = SimplexSetup {
+        n: 2,
+        x_lower: &lo,
+        x_upper: &hi,
+        x_first: &first,
+        start_from_given_simplex_and_f: false,
+        x_atol: 1e-10,
+        x_rtol: 1e-10,
+        iter_max: 1000,
+        fcn_calls_max: 5000,
+        centroid_weight_power: 0.0,
+        enforce_bounds: true,
+        adaptive_random_search: false,
+        alpha: 1.0,
+        beta: 2.0,
+        gamma: 0.5,
+        delta: 0.5,
+    };
+    let mut xf = [0.0; 2];
+    let mut sx = [0.0; 6];
+    let mut f = [0.0; 3];
+    let mut seed = 12345;
+    let mut fcn = |_n: usize, x: &[f64], _op: i32, _ierr: &mut i32| {
+        (x[0] - 1.0) * (x[0] - 1.0) + (x[1] + 0.5) * (x[1] + 0.5)
+    };
+    let r = do_simplex(&setup, &mut xf, &mut sx, &mut f, &mut seed, &mut fcn)
+        .unwrap();
+    assert_eq!(r.ierr, 0);
+    assert!((xf[0] - 1.0).abs() < 1e-4 && (xf[1] + 0.5).abs() < 1e-4);
+    assert_eq!(simplex_info_str(3), ("expand", 0));
+    assert_eq!(simplex_info_str(0), ("", -1));
+    let (v, x, ierr) = eval_local_min(100, 0.0, 4.0, 1e-10, 1e-12, &mut |x| {
+        (x - 1.5) * (x - 1.5) + 2.0
+    });
+    assert_eq!(ierr, 0);
+    assert!((x - 1.5).abs() < 1e-6 && (v - 2.0).abs() < 1e-10);
+    let (v, x, ierr) = eval_global_min(
+        1000,
+        0.0,
+        4.0,
+        3.0,
+        2.5,
+        2.2e-16,
+        1e-10,
+        1e-10,
+        &mut |x| (x - 1.5) * (x - 1.5) + 2.0,
+    );
+    assert_eq!(ierr, 0);
+    assert!((x - 1.5).abs() < 1e-3 && (v - 2.0).abs() < 1e-5, "{x} {v}");
+}

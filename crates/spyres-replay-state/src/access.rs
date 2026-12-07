@@ -3,7 +3,9 @@
 //! storage, used by the generated field map.
 
 use spyres_replay::record::{MesaAd, Value, STAR_AD_LANES};
-use spyres_star::state::star_ad::{StarAdOrder1, MESA_LANE, NUM_STAR_AD_VARS};
+use spyres_star::state::star_ad::{
+    StarAdExt, StarAdOrder1, I_LND_00, I_LNT_00, MESA_LANE, NUM_STAR_AD_VARS,
+};
 
 /// The real held by `v`.
 ///
@@ -42,18 +44,67 @@ pub fn get_cell(vec: &[f64], k: usize) -> Value {
 }
 
 /// Sets the cell-`k` block `vec[k*n..(k+1)*n]` of a cell-major array with
-/// `n` = the record vector's length (MESA's `(n, nz)` column `k`).
+/// `n` = the record vector's length (MESA's `(n, nz)` column `k`). An
+/// array `StarModel::new` leaves empty (`xa_sub_xa_start`) is first sized
+/// to `nz` blocks of poison.
 ///
 /// # Errors
 /// Returns a message for a non-vector value or a block out of range.
-pub fn set_stride(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
+pub fn set_stride(
+    vec: &mut Vec<f64>,
+    nz: usize,
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
     let xs = vector(v)?;
     let n = xs.len();
+    if vec.is_empty() {
+        vec.resize(nz * n, crate::POISON);
+    }
     let len = vec.len();
     vec.get_mut(k * n..(k + 1) * n)
         .ok_or_else(|| format!("block {k} of {n} outside length {len}"))?
         .copy_from_slice(xs);
     Ok(())
+}
+
+/// Side of a square block of `len` entries.
+fn square_side(len: usize) -> Result<usize, String> {
+    let s = len.isqrt();
+    if s * s == len {
+        Ok(s)
+    } else {
+        Err(format!("block of {len} entries is not square"))
+    }
+}
+
+/// [`set_stride`] for a square block SPYRES keeps row-major: MESA's
+/// column-major `(s, s)` slice `x(a, b)` goes to `vec[k*n + a*s + b]`.
+///
+/// # Errors
+/// As [`set_stride`], or for a block that is not square.
+pub fn set_stride_t(
+    vec: &mut Vec<f64>,
+    nz: usize,
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let xs = vector(v)?;
+    let s = square_side(xs.len())?;
+    let t: Vec<f64> = (0..s * s).map(|i| xs[(i % s) * s + i / s]).collect();
+    set_stride(vec, nz, k, &Value::Vec(t))
+}
+
+/// The cell-`k` block of [`set_stride_t`] in MESA's column-major order.
+#[must_use]
+pub fn get_stride_t(vec: &[f64], k: usize, n: usize) -> Value {
+    let Value::Vec(xs) = get_stride(vec, k, n) else {
+        return Value::Missing;
+    };
+    let Ok(s) = square_side(n) else {
+        return Value::Missing;
+    };
+    Value::Vec((0..n).map(|i| xs[(i % s) * s + i / s]).collect())
 }
 
 /// The cell-`k` block of length `n`, or [`Value::Missing`].
@@ -112,6 +163,28 @@ pub fn set_bool(x: &mut bool, v: &Value) -> Result<(), String> {
         }
         other => Err(format!("expected a logical, found {other:?}")),
     }
+}
+
+/// Sets cell `k` of a logical column.
+///
+/// # Errors
+/// Returns a message for a non-logical value or `k` out of range.
+pub fn set_cell_bool(
+    vec: &mut [bool],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let n = vec.len();
+    let x = vec
+        .get_mut(k)
+        .ok_or_else(|| format!("cell {k} outside {n} cells"))?;
+    set_bool(x, v)
+}
+
+/// Cell `k` of a logical column (`Missing` when out of range).
+#[must_use]
+pub fn get_cell_bool(vec: &[bool], k: usize) -> Value {
+    vec.get(k).map_or(Value::Missing, |b| Value::Logical(*b))
 }
 
 /// Sets an integer scalar of any width.
@@ -198,6 +271,51 @@ pub fn set_ad(
 pub fn get_ad(vec: &[StarAdOrder1], k: usize) -> Value {
     vec.get(k)
         .map_or(Value::Missing, |x| Value::Ad(Box::new(ad_to_mesa(x))))
+}
+
+/// Sets cell `k` of an auto-diff field SPYRES keeps as three columns:
+/// the value and its partials in `lnd(k)` and `lnT(k)`
+/// (`StarAdOrder1::from_dlnd_dlnt_00`).
+///
+/// # Errors
+/// Returns a message for a non-auto-diff value, `k` out of range, or a
+/// nonzero partial in any other slot (SPYRES has nowhere to keep it).
+pub fn set_ad_split(
+    cols: [&mut [f64]; 3],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let x = ad(v)?;
+    if let Some(i) = (0..NUM_STAR_AD_VARS)
+        .find(|&i| i != I_LND_00 && i != I_LNT_00 && x.d1[i] != 0.0)
+    {
+        return Err(format!(
+            "slot {i} = {:e}: only the cell-k lnd and lnT partials are kept",
+            x.d1[i]
+        ));
+    }
+    for (col, y) in
+        cols.into_iter()
+            .zip([x.val, x.d1[I_LND_00], x.d1[I_LNT_00]])
+    {
+        let n = col.len();
+        *col.get_mut(k)
+            .ok_or_else(|| format!("cell {k} outside length {n}"))? = y;
+    }
+    Ok(())
+}
+
+/// Cell `k` of a split auto-diff field in MESA's lane layout, or
+/// [`Value::Missing`].
+#[must_use]
+pub fn get_ad_split(cols: [&[f64]; 3], k: usize) -> Value {
+    let [val, dd, dt] = cols;
+    match (val.get(k), dd.get(k), dt.get(k)) {
+        (Some(&a), Some(&b), Some(&c)) => Value::Ad(Box::new(ad_to_mesa(
+            &StarAdOrder1::from_dlnd_dlnt_00(a, b, c),
+        ))),
+        _ => Value::Missing,
+    }
 }
 
 /// Bit patterns of a MESA auto-diff value as compared by replay: the value,

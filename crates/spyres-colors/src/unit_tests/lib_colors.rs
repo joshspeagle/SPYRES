@@ -285,14 +285,16 @@ fn test_full_76x11x8x1199_sed_cube_and_domain_sweeps() {
             out[1] > 0.0 && out.iter().all(|v| v.is_finite()),
             "non-finite or non-positive output at ({teff}, {logg}, {meta}): {out:?}"
         );
-        let sed = cube.eval_sed(
-            teff,
-            logg,
-            meta,
-            RSUN,
-            D_10PC_CM,
-            SedInterpMethod::Linear,
-        );
+        let sed = cube
+            .eval_sed(
+                teff,
+                logg,
+                meta,
+                RSUN,
+                D_10PC_CM,
+                SedInterpMethod::Linear,
+            )
+            .expect("domain sweep linear sed");
         assert_eq!(sed.len(), 1199);
         assert!(sed.iter().any(|&f| f > 0.0));
     }

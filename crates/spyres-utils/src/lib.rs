@@ -11,7 +11,12 @@
 
 pub mod bin_codec;
 pub mod cache_envelope;
+pub mod dict_avl;
+pub mod idict_avl;
+pub mod nan;
 pub mod sha256;
+pub mod system_unwired;
+pub mod unwired;
 
 mod array_utils;
 mod dict;

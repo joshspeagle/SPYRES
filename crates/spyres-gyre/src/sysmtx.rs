@@ -36,20 +36,36 @@ pub struct BlockSysmtx<T: Scalar> {
     pub scl: Vec<T::Ext>,
 }
 
+/// gfortran `MAXVAL(abs(x))` as compiled in the reference object
+/// (`block_sysmtx_m.o`, `scale_rows_rt_` at `.text+0x2b00`: first loop
+/// `comisd |x|, -Inf; jb` skips leading NaNs, then `maxsd` with the running
+/// maximum as source, so a later NaN keeps the maximum). An empty array
+/// gives `-HUGE`, an all-NaN array the positive quiet NaN
+/// (`.LC23`, `.LC22`).
 fn maxabs<T: Scalar>(it: impl Iterator<Item = T>) -> f64 {
-    // MAXVAL of a non-empty array: running maximum from the first element.
-    let mut m = f64::NEG_INFINITY;
-    let mut first = true;
+    let mut m: Option<f64> = None;
+    let mut any = false;
     for v in it {
+        any = true;
         let a = v.abs_m();
-        if first {
-            m = a;
-            first = false;
-        } else if a > m {
-            m = a;
+        match m {
+            None => {
+                if a >= f64::NEG_INFINITY {
+                    m = Some(a);
+                }
+            }
+            Some(cur) => {
+                if a > cur {
+                    m = Some(a);
+                }
+            }
         }
     }
-    m
+    match (m, any) {
+        (Some(v), _) => v,
+        (None, true) => f64::from_bits(0x7ff8_0000_0000_0000),
+        (None, false) => -f64::MAX,
+    }
 }
 
 fn info_err(routine: &'static str, info: usize) -> GyreError {

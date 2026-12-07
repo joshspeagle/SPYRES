@@ -20,7 +20,7 @@
 //! tables, `Z = 1` suffix, and grid bounds) read by
 //! [`IonTableGrid::try_from_embedded_full`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use rayon::prelude::*;
@@ -32,8 +32,9 @@ use spyres_utils::resolve_spyres_cache_dir;
 use spyres_utils::sha256::compute_sha256_bytes;
 
 use crate::ion_ascii::{
-    build_table_splines, compute_ion_dir_sha256, parse_ion_ascii_table,
-    read_and_validate_ion_headers,
+    build_table_splines, compute_ion_dir_sha256, get_ion_table_filenames,
+    ion_read_sizes, load1_ion_table, parse_ion_ascii_table,
+    read_and_validate_ion_headers, IonAsciiHeader,
 };
 use crate::ion_cache::{
     decode_fmion001_table, embedded_ion_manifest, fmion_err, ion_cache_path,
@@ -41,7 +42,10 @@ use crate::ion_cache::{
     FMION_HEADER_BYTES, ION_CACHE_BUILDER_VERSION, ION_CACHE_MAGIC,
     ION_TABLES_FULL_BIN, ION_TABLES_FULL_NAME, ION_TABLES_MANIFEST_NAME,
 };
-use crate::{IonError, IonScalar, NUM_ION_XS, NUM_ION_XS_FOR_Z, NUM_ION_ZS};
+use crate::{
+    IonError, IonScalar, ION_XS, ION_ZS, NUM_ION_XS, NUM_ION_XS_FOR_Z,
+    NUM_ION_ZS,
+};
 
 /// Minimum accepted `ion_*.data` format version (`min_version = 49`,
 /// `ionization/public/ionization_def.f90:91`).
@@ -326,6 +330,131 @@ impl IonTableGrid {
             coeffs,
         })
     }
+}
+
+/// Configuration returned by [`init_ion_tables`] (`Init_ion_tables` in
+/// `ionization/private/ion_tables_load.f90:29-41`).
+#[derive(Debug, Clone)]
+pub struct IonTablesConfig {
+    /// Directory holding `ion_*.data` files (`mesa_data_dir/ionization_data`).
+    pub data_dir: PathBuf,
+    /// Directory holding per-table `.bin` Fortran cache files.
+    pub cache_dir: PathBuf,
+    /// Filename prefix (typically `"ion"`).
+    pub file_prefix: String,
+    /// Suffix appended to `Z = 1.00` tables (e.g. `""`, `"_CO_0"`, `"_CO_1"`).
+    pub z1_suffix: String,
+    /// Whether to read/write per-table Fortran unformatted `.bin` caches.
+    pub use_cache: bool,
+    /// Reference grid metadata from [`ion_read_sizes`].
+    pub reference: IonAsciiHeader,
+}
+
+/// Initializes ionization table loading configuration and reads reference grid
+/// dimensions from the first composition table (`Init_ion_tables` in
+/// `ionization/private/ion_tables_load.f90:29-41`).
+///
+/// # Errors
+/// Returns [`IonError`] if the first table (`ion_00z00x.data`) cannot be read
+/// or has version below [`ION_MIN_VERSION`].
+pub fn init_ion_tables(
+    data_dir: &Path,
+    file_prefix: &str,
+    z1_suffix: &str,
+    cache_dir: Option<&Path>,
+    use_cache: bool,
+) -> Result<IonTablesConfig, IonError> {
+    let reference = ion_read_sizes(data_dir, file_prefix, z1_suffix)?;
+    let resolved_cache = match cache_dir {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => data_dir.join("cache"),
+    };
+    Ok(IonTablesConfig {
+        data_dir: data_dir.to_path_buf(),
+        cache_dir: resolved_cache,
+        file_prefix: file_prefix.to_string(),
+        z1_suffix: z1_suffix.to_string(),
+        use_cache,
+        reference,
+    })
+}
+
+/// Reads a single `(iz, ix)` composition table via [`get_ion_table_filenames`]
+/// and [`load1_ion_table`] (`Load_ion_Table::read_one` in
+/// `ionization/private/ion_tables_load.f90:157-174`).
+///
+/// # Errors
+/// Returns [`IonError`] if the table fails header validation, parsing, or spline
+/// construction.
+pub fn read_one_ion_table(
+    config: &IonTablesConfig,
+    iz: usize,
+    ix: usize,
+) -> Result<Vec<Vec<f64>>, IonError> {
+    let z = ION_ZS[iz];
+    let x = ION_XS[ix];
+    let (data_path, cache_path) = get_ion_table_filenames(
+        &config.data_dir,
+        &config.cache_dir,
+        &config.file_prefix,
+        &config.z1_suffix,
+        z,
+        x,
+    );
+    load1_ion_table(
+        x,
+        z,
+        &config.reference,
+        &data_path,
+        Some(&cache_path),
+        config.use_cache,
+    )
+}
+
+/// Loads all valid `(Z, X)` composition tables with `Z + X <= 1.0000001` into
+/// [`IonTableGrid`] (`Load_ion_Table::do_read` in
+/// `ionization/private/ion_tables_load.f90:120-155`).
+///
+/// # Errors
+/// Returns [`IonError`] if any table fails validation or spline fitting.
+#[allow(clippy::assigning_clones)]
+pub fn do_read_ion_tables(
+    config: &IonTablesConfig,
+) -> Result<IonTableGrid, IonError> {
+    let mut coeffs = vec![vec![Vec::new(); NUM_ION_XS]; NUM_ION_ZS];
+    for iz in 0..NUM_ION_ZS {
+        let mut last_loaded = 0usize;
+        for ix in 0..NUM_ION_XS {
+            if ION_ZS[iz] + ION_XS[ix] > 1.000_000_1 {
+                continue;
+            }
+            coeffs[iz][ix] = read_one_ion_table(config, iz, ix)?;
+            last_loaded = ix;
+        }
+        for ix in (last_loaded + 1)..NUM_ION_XS {
+            coeffs[iz][ix] = coeffs[iz][last_loaded].clone();
+        }
+    }
+    Ok(IonTableGrid {
+        log_q_min: config.reference.log_q_min,
+        del_log_q: config.reference.del_log_q,
+        num_log_qs: config.reference.num_log_qs,
+        log_t_min: config.reference.log_t_min,
+        del_log_t: config.reference.del_log_t,
+        num_log_ts: config.reference.num_log_ts,
+        coeffs,
+    })
+}
+
+/// Loads the 4D ionization spline tables from `config` (`Load_ion_Table` in
+/// `ionization/private/ion_tables_load.f90:107-176`).
+///
+/// # Errors
+/// Returns [`IonError`] if any table fails validation or spline fitting.
+pub fn load_ion_table(
+    config: &IonTablesConfig,
+) -> Result<IonTableGrid, IonError> {
+    do_read_ion_tables(config)
 }
 
 /// Locate the 0-based cell index and clamp out-of-range coordinates
