@@ -295,10 +295,12 @@ impl AdiplsSolver {
         let nn = nn0;
         if nn == 0 || (nn == 1 && fulmod) {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
-            // (`adipls.c.d.f:1658-1659`), and a single-point model with
-            // `x(1) = 0` reads `x(2)` in `setbcs` (`setbcs.n.d.f:246`)
-            // (#1483). A one-point model with `x(1) /= 0` is not rejected:
-            // no read outside it was found on that path.
+            // (`adipls.c.d.f:1658-1659`). A single-point model with
+            // `x(1) = 0` first reads `x(0)` at `adipls.c.d.f:1745` when the
+            // degree is radial with `xfit = -1` (`nfit = 0.5*nn = 0`,
+            // `:1736`), otherwise `x(2)` in `setbcs` (`setbcs.n.d.f:246`)
+            // (#1483). A one-point model with `x(1) /= 0` is rejected only
+            // on the radial `xfit = -1` path, by the `nfit = 0` check below.
             return Err(AdiplsError::InvalidModel {
                 message: format!(
                     "adipls with nn={nn} mesh points reads outside the model \
@@ -417,6 +419,17 @@ impl AdiplsSolver {
                     });
                 }
                 nfit += 1;
+            }
+            if nfit == 0 {
+                // `nfit = 0.5*nn` truncates to 0 for nn = 1 (`:1736`), the
+                // parity shift at `:1741` needs `iriche = 1`, and `:1745`
+                // then reads `xfit1 = x(0)`, before `common /xarra/ x(1)`:
+                // undefined upstream (#1483).
+                return Err(AdiplsError::InvalidModel {
+                    message: String::from(
+                        "adipls fitting point nfit=0 reads x(0) (adipls.c.d.f:1736,1745, #1483)",
+                    ),
+                });
             }
             let xfit1 = x[nfit - 1];
             csummm.set_f64(14, xfit1)?;
