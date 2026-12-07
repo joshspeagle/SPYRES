@@ -33,26 +33,27 @@ pub(crate) struct StarLatchedReportFlags {
 }
 
 impl StarLatchedReportFlags {
-    pub(crate) fn from_star(star: &StarModel) -> Self {
+    /// Initializes step-entry report flags matching `prepare_for_new_step`
+    /// (`star/private/evolve.f90:1941-1942`,
+    /// `crates/spyres-star/src/evolve/evolve.rs:352-358`).
+    pub(crate) fn for_new_step(star: &StarModel) -> Self {
         Self {
-            need_to_update_history_now: star
-                .aux
-                .step_hist
-                .need_to_update_history_now,
-            need_to_save_profiles_now: star
-                .aux
-                .step_hist
-                .need_to_save_profiles_now,
-            save_profiles_model_priority: if star
-                .aux
-                .step_hist
+            need_to_update_history_now: star.doing_first_model_of_run,
+            need_to_save_profiles_now: false,
+            save_profiles_model_priority: DELTA_PROFILE_PRIORITY,
+        }
+    }
+
+    /// OR-merges any report flags already set on `star` during step tries
+    /// into `self`, preserving `#1048` latching across `Redo`/`Retry` tries.
+    pub(crate) fn merge_from_star(&mut self, star: &StarModel) {
+        self.need_to_update_history_now |=
+            star.aux.step_hist.need_to_update_history_now;
+        if star.aux.step_hist.need_to_save_profiles_now {
+            self.need_to_save_profiles_now = true;
+            self.save_profiles_model_priority = self
                 .save_profiles_model_priority
-                == 0
-            {
-                DELTA_PROFILE_PRIORITY
-            } else {
-                star.aux.step_hist.save_profiles_model_priority
-            },
+                .max(star.aux.step_hist.save_profiles_model_priority);
         }
     }
 
@@ -494,6 +495,7 @@ impl BinarySystem {
                 continue;
             };
             let outcome = do_check_limits(star, None, was_first)?;
+            latched_reports[idx - 1].merge_from_star(star);
             latch_report_flags_after_limit_outcome(
                 star,
                 &outcome,
@@ -532,17 +534,17 @@ impl BinarySystem {
         }
     }
 
-    pub(crate) fn capture_latched_report_flags(
+    pub(crate) fn latched_report_flags_for_new_step(
         &self,
     ) -> [StarLatchedReportFlags; 2] {
         [
             self.star_ref(1).map_or_else(
                 StarLatchedReportFlags::default,
-                StarLatchedReportFlags::from_star,
+                StarLatchedReportFlags::for_new_step,
             ),
             self.star_ref(2).map_or_else(
                 StarLatchedReportFlags::default,
-                StarLatchedReportFlags::from_star,
+                StarLatchedReportFlags::for_new_step,
             ),
         ]
     }

@@ -232,7 +232,7 @@ impl BinarySystem {
         let mut outer_retry = 0_usize;
         let mut first_try = true;
         let mut redo_cnts = [0_usize; 2];
-        let mut latched_reports = self.capture_latched_report_flags();
+        let mut latched_reports = self.latched_report_flags_for_new_step();
         // Upstream star (1 or 2) that the driver's local `s` pointer
         // designates (#842). The implicit-wind accretor skip reads
         // `s% was_in_implicit_wind_limit` through it
