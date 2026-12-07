@@ -195,6 +195,27 @@ pub struct StepHistoryScalars {
     pub using_revised_max_yr_dt: bool,
     /// Revised maximum timestep in years for graded `max_age` approach (`revised_max_yr_dt`).
     pub revised_max_yr_dt: f64,
+    /// Whether asteroseismology overrides `max_years_for_timestep` (`astero_using_revised_max_yr_dt`).
+    #[serde(default)]
+    pub astero_using_revised_max_yr_dt: bool,
+    /// Revised maximum timestep in years set by asteroseismology (`astero_revised_max_yr_dt`).
+    #[serde(default)]
+    pub astero_revised_max_yr_dt: f64,
+    /// Whether an adaptive network adjustment updated `revised_net_name` (`using_revised_net_name`).
+    #[serde(default)]
+    pub using_revised_net_name: bool,
+    /// Network name recorded by `check_adjust_net` (`revised_net_name`).
+    #[serde(default)]
+    pub revised_net_name: String,
+    /// Saved `tau_factor` applied on photo restart (`force_tau_factor`, `photo_in.f90:95-99`).
+    #[serde(default)]
+    pub force_tau_factor: f64,
+    /// Saved `Tsurf_factor` recorded by `.mod`/relax paths (`force_Tsurf_factor`, `photo_in.f90:101-105`).
+    #[serde(default)]
+    pub force_tsurf_factor: f64,
+    /// Saved `opacity_factor` applied on photo restart (`force_opacity_factor`, `photo_in.f90:107-111`).
+    #[serde(default)]
+    pub force_opacity_factor: f64,
     /// Cumulative integrated extra heating in $\mathrm{erg}$ (`cumulative_extra_heating`).
     pub cumulative_extra_heating: f64,
     /// Canonical MESA `termination_code_str` set when `do_check_limits`
@@ -319,6 +340,13 @@ impl Default for StepHistoryScalars {
             phase_of_evolution: 1,
             using_revised_max_yr_dt: false,
             revised_max_yr_dt: 0.0,
+            astero_using_revised_max_yr_dt: false,
+            astero_revised_max_yr_dt: 0.0,
+            using_revised_net_name: false,
+            revised_net_name: String::new(),
+            force_tau_factor: 0.0,
+            force_tsurf_factor: 0.0,
+            force_opacity_factor: 0.0,
             cumulative_extra_heating: 0.0,
             termination_code: None,
             result_reason: ResultReason::Normal,

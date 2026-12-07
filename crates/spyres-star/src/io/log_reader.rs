@@ -292,3 +292,45 @@ pub fn read_profiles_index_file(
     })?;
     read_profiles_index_str(&text)
 }
+
+/// Reads up to `max_num_mods` entries from `profiles.index`, returning an empty
+/// [`ProfilesIndex`] if the file does not exist or cannot be parsed
+/// (`read_profiles_info` in `star/private/profile.f90:1138-1160`).
+#[must_use]
+pub fn read_profiles_info(path: &Path, max_num_mods: usize) -> ProfilesIndex {
+    let Ok(text) = fs::read_to_string(path) else {
+        return ProfilesIndex::default();
+    };
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let Some(first) = lines.next() else {
+        return ProfilesIndex::default();
+    };
+    let Some(declared) = first
+        .split_whitespace()
+        .next()
+        .and_then(|t| t.parse::<usize>().ok())
+    else {
+        return ProfilesIndex::default();
+    };
+    let count = declared.min(max_num_mods);
+    let mut entries = Vec::with_capacity(count);
+    for line in lines.take(count) {
+        let mut toks = line.split_whitespace();
+        let (Some(m), Some(p), Some(n)) = (
+            toks.next().and_then(|t| t.parse::<usize>().ok()),
+            toks.next().and_then(|t| t.parse::<i32>().ok()),
+            toks.next().and_then(|t| t.parse::<usize>().ok()),
+        ) else {
+            return ProfilesIndex::default();
+        };
+        entries.push(ProfilesIndexEntry {
+            model_number: m,
+            priority: p,
+            profile_number: n,
+        });
+    }
+    if entries.len() != count {
+        return ProfilesIndex::default();
+    }
+    ProfilesIndex { entries }
+}

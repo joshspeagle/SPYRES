@@ -39,6 +39,22 @@ pub struct CoreBoundaryInfo {
     pub lum_lsun: f64,
     /// Interpolated radial velocity in $\mathrm{cm\,s^{-1}}$ (`bdy_v`).
     pub vel_cms: f64,
+    /// Interpolated $\log_{10}(P_{\mathrm{eos}}/\mathrm{dyn\,cm^{-2}})$ (`bdy_lgP`).
+    pub lg_p: f64,
+    /// Interpolated local gravity in $\mathrm{cm\,s^{-2}}$ (`bdy_g`).
+    pub g_cms2: f64,
+    /// Interpolated hydrogen mass fraction (`bdy_X`).
+    pub x: f64,
+    /// Interpolated helium mass fraction (`bdy_Y`).
+    pub y: f64,
+    /// Interpolated pressure scale height in $\mathrm{cm}$ (`bdy_scale_height`).
+    pub scale_height: f64,
+    /// Radial log gradient $\mathrm{d}\ln X / \mathrm{d}r$ in $\mathrm{cm^{-1}}$ (`bdy_dlnX_dr`).
+    pub dlnx_dr: f64,
+    /// Radial log gradient $\mathrm{d}\ln Y / \mathrm{d}r$ in $\mathrm{cm^{-1}}$ (`bdy_dlnY_dr`).
+    pub dlny_dr: f64,
+    /// Radial log gradient $\mathrm{d}\ln\rho / \mathrm{d}r$ in $\mathrm{cm^{-1}}$ (`bdy_dlnRho_dr`).
+    pub dlnrho_dr: f64,
     /// Interpolated angular velocity in $\mathrm{rad\,s^{-1}}$ (`bdy_omega`).
     pub omega: f64,
     /// Interpolated $\Omega / \Omega_{\mathrm{crit}}$ (`bdy_omega_div_omega_crit`).
@@ -156,7 +172,8 @@ pub fn k_for_q_1based(model: &StarModel, q: f64) -> usize {
 /// Sub-cell core mass fraction $q_{\mathrm{core}}$ and interpolated boundary
 /// properties from dominant-species crossover between cell centers `k - 1` and
 /// `k` (`set_core_info` + `get_info_at_q` in `star/private/report.f90:1212-1386`).
-fn eval_set_core_info(model: &StarModel, k: usize) -> CoreBoundaryInfo {
+#[must_use]
+pub fn eval_set_core_info(model: &StarModel, k: usize) -> CoreBoundaryInfo {
     let core_q = if k == 0 || model.species == 0 {
         1.0
     } else {
@@ -179,6 +196,35 @@ fn eval_set_core_info(model: &StarModel, k: usize) -> CoreBoundaryInfo {
         }
     };
     get_info_at_q(model, core_q)
+}
+
+#[inline]
+fn interp2(alfa: f64, f0: f64, f1: f64) -> f64 {
+    alfa * f0 + (1.0 - alfa) * f1
+}
+
+/// Exact `interp3` formula and `[fmin, fmax]` clamp (`star/private/report.f90:1370-1379`,
+/// reproducing upstream `x2` term at `:1376` logged under `#169`/`#187`).
+#[inline]
+fn interp3(
+    x: f64,
+    x0: f64,
+    x1: f64,
+    x2: f64,
+    f0: f64,
+    f1: f64,
+    f2: f64,
+) -> f64 {
+    let fmin = f0.min(f1).min(f2);
+    let fmax = f0.max(f1).max(f2);
+    let denom = (x0 - x1) * (x0 - x2) * (-x1 + x2);
+    if denom == 0.0 {
+        return f1;
+    }
+    let raw = (f1 * (x - x0) * (x - x2) * (x0 - x2)
+        - (x - x1) * (f0 * (x - x2) * (x1 - x2) + (x - x0) * (x0 - x1) * x2))
+        / denom;
+    raw.max(fmin).min(fmax)
 }
 
 /// Interpolates stellar structure properties at fractional mass coordinate
@@ -223,6 +269,14 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
             lg_rho: model.lnd[0] / LN10,
             lum_lsun: model.lum[0] / L_SUN,
             vel_cms,
+            lg_p: model.ln_peos[0] / LN10,
+            g_cms2: model.grav[0],
+            x: model.xh_mass[0],
+            y: model.yhe_mass[0],
+            scale_height: model.scale_height[0],
+            dlnx_dr: 0.0,
+            dlny_dr: 0.0,
+            dlnrho_dr: 0.0,
             omega,
             omega_div_omega_crit,
         };
@@ -239,42 +293,92 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
     let x2 = 0.5 * model.dq[k0 + 1] + model.dq[k0] + model.dq[k0 - 1];
     let alfa = ((bdy_q - model.q[k0 + 1]) / model.dq[k0]).clamp(0.0, 1.0);
 
-    let interp3 = |f0: f64, f1: f64, f2: f64| -> f64 {
-        let fmin = f0.min(f1).min(f2);
-        let fmax = f0.max(f1).max(f2);
-        let denom = (x0 - x1) * (x0 - x2) * (-x1 + x2);
-        if denom == 0.0 {
-            return f1;
-        }
-        // Verbatim reproduction of `report.f90:1375-1378` (`#187` under `#169`).
-        let raw = (f1 * (x - x0) * (x - x2) * (x0 - x2)
-            - (x - x1)
-                * (f0 * (x - x2) * (x1 - x2) + (x - x0) * (x0 - x1) * x2))
-            / denom;
-        raw.max(fmin).min(fmax)
-    };
-    let interp2 = |f0: f64, f1: f64| -> f64 { alfa * f0 + (1.0 - alfa) * f1 };
+    let lg_t = interp3(
+        x,
+        x0,
+        x1,
+        x2,
+        model.ln_t[k0 - 1],
+        model.ln_t[k0],
+        model.ln_t[k0 + 1],
+    ) / LN10;
+    let lg_rho = interp3(
+        x,
+        x0,
+        x1,
+        x2,
+        model.lnd[k0 - 1],
+        model.lnd[k0],
+        model.lnd[k0 + 1],
+    ) / LN10;
+    let lg_p = interp3(
+        x,
+        x0,
+        x1,
+        x2,
+        model.ln_peos[k0 - 1],
+        model.ln_peos[k0],
+        model.ln_peos[k0 + 1],
+    ) / LN10;
+    let x_h = interp3(
+        x,
+        x0,
+        x1,
+        x2,
+        model.xh_mass[k0 - 1],
+        model.xh_mass[k0],
+        model.xh_mass[k0 + 1],
+    );
+    let y_he = interp3(
+        x,
+        x0,
+        x1,
+        x2,
+        model.yhe_mass[k0 - 1],
+        model.yhe_mass[k0],
+        model.yhe_mass[k0 + 1],
+    );
 
-    let lg_t =
-        interp3(model.ln_t[k0 - 1], model.ln_t[k0], model.ln_t[k0 + 1]) / LN10;
-    let lg_rho =
-        interp3(model.lnd[k0 - 1], model.lnd[k0], model.lnd[k0 + 1]) / LN10;
     let r0 = model.r[k0];
     let r1 = model.r[k0 + 1];
     let radius_rsun =
-        spyres_math::pow(interp2(r0 * r0 * r0, r1 * r1 * r1), 1.0 / 3.0)
+        spyres_math::pow(interp2(alfa, r0 * r0 * r0, r1 * r1 * r1), 1.0 / 3.0)
             / R_SUN;
-    let lum_lsun = interp2(model.lum[k0], model.lum[k0 + 1]) / L_SUN;
+    let lum_lsun = interp2(alfa, model.lum[k0], model.lum[k0 + 1]) / L_SUN;
+    let g_cms2 = interp2(alfa, model.grav[k0], model.grav[k0 + 1]);
+    let scale_height =
+        interp2(alfa, model.scale_height[k0], model.scale_height[k0 + 1]);
+
+    let klo = k0 - 1;
+    let khi = k0 + 1;
+    let dr_mid = model.rmid[klo] - model.rmid[khi];
+    let (dlnx_dr, dlny_dr, dlnrho_dr) = if dr_mid == 0.0 {
+        (0.0, 0.0, 0.0)
+    } else {
+        (
+            spyres_math::log(
+                model.xh_mass[klo].max(1.0e-99)
+                    / model.xh_mass[khi].max(1.0e-99),
+            ) / dr_mid,
+            spyres_math::log(
+                model.yhe_mass[klo].max(1.0e-99)
+                    / model.yhe_mass[khi].max(1.0e-99),
+            ) / dr_mid,
+            (model.lnd[klo] - model.lnd[khi]) / dr_mid,
+        )
+    };
+
     let vel_cms = if model.controls.u_flag {
-        interp2(model.u[k0], model.u[k0 + 1])
+        interp2(alfa, model.u[k0], model.u[k0 + 1])
     } else if model.controls.v_flag {
-        interp2(model.v[k0], model.v[k0 + 1])
+        interp2(alfa, model.v[k0], model.v[k0 + 1])
     } else {
         0.0
     };
     let (omega, omega_div_omega_crit) = if model.controls.rotation_flag {
-        let om = interp2(model.omega[k0], model.omega[k0 + 1]);
+        let om = interp2(alfa, model.omega[k0], model.omega[k0 + 1]);
         let wc = interp2(
+            alfa,
             crate::io::report::eval_upstream_omega_crit(model, k0),
             crate::io::report::eval_upstream_omega_crit(model, k0 + 1),
         );
@@ -292,6 +396,14 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
         lg_rho,
         lum_lsun,
         vel_cms,
+        lg_p,
+        g_cms2,
+        x: x_h,
+        y: y_he,
+        scale_height,
+        dlnx_dr,
+        dlny_dr,
+        dlnrho_dr,
         omega,
         omega_div_omega_crit,
     }
@@ -335,6 +447,7 @@ pub fn compute_core_masses(model: &StarModel) -> CoreMasses {
         .collect();
 
     let mut out = CoreMasses::default();
+    crate::io::report_extra::clear_core_info(&mut out.neutron_rich_bdy);
 
     for k in 0..nz {
         if model.ye[k] <= ts.neutron_rich_core_boundary_ye_max {
@@ -346,6 +459,11 @@ pub fn compute_core_masses(model: &StarModel) -> CoreMasses {
             break;
         }
     }
+
+    crate::io::report_extra::clear_core_info(&mut out.fe_bdy);
+    crate::io::report_extra::clear_core_info(&mut out.co_bdy);
+    crate::io::report_extra::clear_core_info(&mut out.one_bdy);
+    crate::io::report_extra::clear_core_info(&mut out.he_bdy);
 
     let mut have_he = false;
     let mut have_co = false;
@@ -515,8 +633,16 @@ pub fn compute_power_categories(
     // Matches `set_power_info` in `star/private/report.f90:62-113`:
     // `L_by_category` is always populated before checking `eps_nuc_factor == 0`.
     let mut l_by_category_lsun = [0.0_f64; NUM_CATEGORIES];
-    for (dst, &erg) in l_by_category_lsun.iter_mut().zip(&cat_erg) {
+    for (c, (dst, &erg)) in
+        l_by_category_lsun.iter_mut().zip(&cat_erg).enumerate()
+    {
         *dst = erg / L_SUN;
+        if spyres_utils::is_bad(*dst) && model.controls.stop_for_bad_nums {
+            return Err(StarError::InvalidInput(format!(
+                "set_power_info: bad L_by_category({c}) = {dst} \
+                 (`star/private/report.f90:66-74`)"
+            )));
+        }
     }
     let (
         power_nuc_burn,

@@ -24,6 +24,7 @@ mod init_zams;
 mod inlist_inventory;
 mod inlist_runner;
 mod io_history_cols_legacy;
+mod io_history_eval;
 mod io_logs_writer;
 mod io_profile_eval;
 mod io_report;

@@ -12,7 +12,16 @@ const PHOTO_MAGIC: &[u8; 8] = b"FMPHOTO2";
 /// Binary `.photo` format version written by the generated `serde` encoder.
 pub const PHOTO_FORMAT_VERSION: u32 = 30;
 
-/// Computes a deterministic 64-bit FNV-1a checksum of `.photo` restart bytes
+/// Writes a binary `.photo` checkpoint and marks `model.aux.need_to_setvars = true`
+/// matching `output_star_photo` (`star/private/photo_out.f90:31-177`).
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if `serde` binary encoding fails.
+pub fn output_star_photo(model: &mut StarModel) -> Result<Vec<u8>, StarError> {
+    let bytes = try_write_photo_bytes(model)?;
+    model.aux.need_to_setvars = true;
+    Ok(bytes)
+}
 /// (`./ck` in upstream MESA `test_suite_helpers`).
 #[must_use]
 pub fn compute_photo_checksum(bytes: &[u8]) -> u64 {
@@ -106,8 +115,11 @@ pub fn load_photo_bytes(bytes: &[u8]) -> Result<StarModel, StarError> {
 /// Restores a [`StarModel`] from binary `.photo` restart bytes and applies the
 /// caller-supplied `controls` and `job` settings while preserving checkpoint
 /// state owned by `photo_in` (`star/private/photo_in.f90:71-125, 174, 291`:
-/// `initial_z`, structural/rotation flags, `net_name`, revised `max_years_for_timestep`,
-/// unclipped `dt_next` fallback, and `need_to_setvars = true`).
+/// `initial_z`, structural/rotation flags including `w_div_wc_flag`,
+/// `d_omega_flag`, and `am_nu_rot_flag`, forced `tau_factor`/`opacity_factor`
+/// overrides, `net_name` / `revised_net_name`, revised
+/// `max_years_for_timestep`, `dt_next <= 0` fallback to `dt_next_unclipped`,
+/// and `need_to_setvars = true`).
 ///
 /// # Errors
 /// Returns [`StarError::IoError`] if header validation, `numerics_mode`, or
@@ -117,14 +129,6 @@ pub fn read_photo_bytes(
     controls: StarControls,
     job: StarJobControls,
 ) -> Result<StarModel, StarError> {
-    // `photo_in` restores `s% net_name` from `using_revised_net_name` /
-    // `revised_net_name` (`star/private/photo_in.f90:81-82,113-114`), which
-    // SPYRES photos do not store.
-    if job.enable_adaptive_network {
-        return Err(StarError::IoError(String::from(
-            "photo restart with enable_adaptive_network: using_revised_net_name / revised_net_name (star/private/photo_in.f90:81-82,113-114) are not stored in SPYRES photos (#466)",
-        )));
-    }
     let mut model = load_photo_bytes(bytes)?;
     let photo_initial_z = model.controls.initial_z;
     let photo_v_flag = model.controls.v_flag;
@@ -133,6 +137,9 @@ pub fn read_photo_bytes(
     let photo_rsp2_flag = model.controls.rsp2_flag;
     let photo_rsp_flag = model.controls.rsp_flag;
     let photo_rti_flag = model.controls.rti_flag;
+    let photo_w_div_wc_flag = model.controls.w_div_wc_flag;
+    let photo_d_omega_flag = model.controls.d_omega_flag;
+    let photo_am_nu_rot_flag = model.controls.am_nu_rot_flag;
     let photo_need_to_set_history_names_etc =
         model.controls.output.need_to_set_history_names_etc;
     let photo_net_name = model.job.net_name.clone();
@@ -140,7 +147,10 @@ pub fn read_photo_bytes(
     model.controls = controls;
     model.job = job;
 
-    // Restore photo-authoritative state (`photo_in.f90:71-75, 116-124, 248-250`).
+    // Restore photo-authoritative state (`star/private/photo_in.f90:71-125, 248-250`).
+    // Note: `j_rot_flag`, `Tsurf_factor`, `set_to_this_Tsurf_factor`, and
+    // `relax_to_this_opacity_factor` are not wired on `StarControls`/`StarJobControls`
+    // (#169), while `force_tsurf_factor` and `force_opacity_factor` are preserved.
     model.controls.initial_z = photo_initial_z;
     model.controls.v_flag = photo_v_flag;
     model.controls.u_flag = photo_u_flag;
@@ -148,17 +158,140 @@ pub fn read_photo_bytes(
     model.controls.rsp2_flag = photo_rsp2_flag;
     model.controls.rsp_flag = photo_rsp_flag;
     model.controls.rti_flag = photo_rti_flag;
+    model.controls.w_div_wc_flag = photo_w_div_wc_flag;
+    model.controls.d_omega_flag = photo_d_omega_flag;
+    model.controls.am_nu_rot_flag = photo_am_nu_rot_flag;
     model.controls.output.need_to_set_history_names_etc =
         photo_need_to_set_history_names_etc;
-    model.job.net_name = photo_net_name;
+    if model.aux.step_hist.force_tau_factor > 0.0
+        && model.controls.tau_factor != model.aux.step_hist.force_tau_factor
+        && model.controls.tau_factor != model.job.set_to_this_tau_factor
+    {
+        model.controls.tau_factor = model.aux.step_hist.force_tau_factor;
+    }
+    if model.aux.step_hist.force_opacity_factor > 0.0
+        && model.controls.opacity_factor
+            != model.aux.step_hist.force_opacity_factor
+    {
+        model.controls.opacity_factor =
+            model.aux.step_hist.force_opacity_factor;
+    }
+    model.job.net_name = if model.aux.step_hist.using_revised_net_name
+        && !model.aux.step_hist.revised_net_name.is_empty()
+    {
+        model.aux.step_hist.revised_net_name.clone()
+    } else {
+        photo_net_name
+    };
     if model.aux.step_hist.using_revised_max_yr_dt {
         model.controls.max_years_for_timestep =
             model.aux.step_hist.revised_max_yr_dt;
     }
-    // `photo_in.f90:174, 291`.
-    if model.dt_next <= 0.0 && model.aux.step_hist.dt_next_unclipped > 0.0 {
+    if model.aux.step_hist.astero_using_revised_max_yr_dt {
+        model.controls.max_years_for_timestep =
+            model.aux.step_hist.astero_revised_max_yr_dt;
+    }
+    // `star/private/photo_in.f90:174, 291`.
+    if model.dt_next <= 0.0 {
         model.dt_next = model.aux.step_hist.dt_next_unclipped;
     }
     model.aux.need_to_setvars = true;
     Ok(model)
+}
+
+/// Alias of [`read_photo_bytes`] matching upstream `read_star_photo`
+/// (`star/private/photo_in.f90:31-294`).
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if header validation, `numerics_mode`, or
+/// binary decoding fails.
+pub fn read_star_photo(
+    bytes: &[u8],
+    controls: StarControls,
+    job: StarJobControls,
+) -> Result<StarModel, StarError> {
+    read_photo_bytes(bytes, controls, job)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn photo_in_out_preserves_rotation_flags_forced_factors_and_revised_net() {
+        let mut model = StarModel::new(
+            2,
+            vec![1, 2],
+            StarJobControls {
+                enable_adaptive_network: true,
+                net_name: String::from("00001_55.net"),
+                ..StarJobControls::default()
+            },
+            StarControls {
+                rotation_flag: true,
+                w_div_wc_flag: true,
+                d_omega_flag: true,
+                am_nu_rot_flag: true,
+                tau_factor: 0.5,
+                opacity_factor: 1.5,
+                ..StarControls::default()
+            },
+        );
+        model.dt_next = 0.0;
+        model.aux.step_hist.dt_next_unclipped = 2.5e8;
+        model.aux.step_hist.force_tau_factor = 0.25;
+        model.aux.step_hist.force_opacity_factor = 1.75;
+        model.aux.step_hist.using_revised_net_name = true;
+        model.aux.step_hist.revised_net_name = String::from("00002_60.net");
+        model.aux.step_hist.astero_using_revised_max_yr_dt = true;
+        model.aux.step_hist.astero_revised_max_yr_dt = 12.5;
+        model.aux.need_to_setvars = false;
+
+        let bytes = output_star_photo(&mut model).expect("output_star_photo");
+        assert!(model.aux.need_to_setvars);
+
+        let restart_ctrl = StarControls {
+            w_div_wc_flag: false,
+            d_omega_flag: false,
+            am_nu_rot_flag: false,
+            tau_factor: 1.0,
+            opacity_factor: 1.0,
+            ..StarControls::default()
+        };
+        let restart_job = StarJobControls {
+            enable_adaptive_network: true,
+            set_to_this_tau_factor: -1.0,
+            ..StarJobControls::default()
+        };
+        let restarted =
+            read_star_photo(&bytes, restart_ctrl, restart_job.clone())
+                .expect("read_star_photo");
+        assert!(restarted.controls.w_div_wc_flag);
+        assert!(restarted.controls.d_omega_flag);
+        assert!(restarted.controls.am_nu_rot_flag);
+        assert_eq!(restarted.controls.tau_factor.to_bits(), 0.25_f64.to_bits());
+        assert_eq!(
+            restarted.controls.opacity_factor.to_bits(),
+            1.75_f64.to_bits()
+        );
+        assert_eq!(restarted.job.net_name, "00002_60.net");
+        assert_eq!(
+            restarted.controls.max_years_for_timestep.to_bits(),
+            12.5_f64.to_bits()
+        );
+        assert_eq!(restarted.dt_next.to_bits(), 2.5e8_f64.to_bits());
+        assert!(restarted.aux.need_to_setvars);
+
+        // When inlist `tau_factor == set_to_this_tau_factor`, `force_tau_factor`
+        // does not override it (`photo_in.f90:96`).
+        let override_ctrl = StarControls {
+            tau_factor: 0.1,
+            ..StarControls::default()
+        };
+        let mut override_job = restart_job;
+        override_job.set_to_this_tau_factor = 0.1;
+        let kept = read_star_photo(&bytes, override_ctrl, override_job)
+            .expect("set_to_this_tau_factor honored");
+        assert_eq!(kept.controls.tau_factor.to_bits(), 0.1_f64.to_bits());
+    }
 }

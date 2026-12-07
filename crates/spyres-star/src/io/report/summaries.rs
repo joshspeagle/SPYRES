@@ -86,53 +86,15 @@ pub struct ConvAndMixSummary {
     pub mx_r: [f64; 4],
 }
 
-/// Evaluates [`ConvAndMixSummary`] matching `mix_info.f90:472-529` and
-/// `report.f90:456-501, 595-730, 1389-1417`.
-///
-/// # Panics
-///
-/// Panics if the stored `cz_bot_mass` and `cz_top_mass` differ in length,
-/// which only a bug can cause: `set_cz_bdy_mass` writes them together.
+/// Evaluates convective core mass in $M_\odot$ (`set_mass_conv_core`,
+/// `star/private/report.f90:456-475`).
 #[must_use]
-pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
+pub fn set_mass_conv_core(model: &StarModel, cz_regions: &[(f64, f64)]) -> f64 {
     let nz = model.nz;
-    if nz == 0 || model.controls.rsp_flag {
-        return ConvAndMixSummary {
-            cz_bdy_dq: vec![0.0; nz],
-            ..ConvAndMixSummary::default()
-        };
+    if nz == 0 {
+        return 0.0;
     }
-    let cz_bdy_dq = if model.aux.mixing.have_mixing_info
-        && model.aux.mixing.cz_bdy_dq.len() == nz
-    {
-        model.aux.mixing.cz_bdy_dq.clone()
-    } else {
-        eval_cz_bdy_dq(model)
-    };
-
-    // 1. `set_mass_conv_core` reads `s% cz_bot_mass`/`s% cz_top_mass` and
-    // `s% n_conv_regions` as the last `set_cz_bdy_mass` left them
-    // (`report.f90:456-475`), set inside `set_mixing_info` with that
-    // moment's `q` and `xmstar` (`mix_info.f90:236-238, 472-517`). Before
-    // mixing info has ever been set they hold `n_conv_regions = 0`
-    // (`star/private/init.f90:719-721`), so `mass_conv_core` is 0.
-    let mx = &model.aux.mixing;
-    assert_eq!(
-        mx.cz_bot_mass.len(),
-        mx.cz_top_mass.len(),
-        "cz_bot_mass and cz_top_mass must hold one entry per convective \
-         region (set together by set_cz_bdy_mass)"
-    );
-    let cz_regions: Vec<(f64, f64)> = mx
-        .cz_bot_mass
-        .iter()
-        .copied()
-        .zip(mx.cz_top_mass.iter().copied())
-        .collect();
-
-    // 2. `set_mass_conv_core` (`report.f90:456-475`).
-    let gap_dq = model.controls.conv_core_gap_dq_limit.max(0.0);
-    let dm_limit = gap_dq * model.xmstar;
+    let dm_limit = model.controls.conv_core_gap_dq_limit * model.xmstar;
     let mut mass_conv_core = 0.0;
     for (j, &(bot_m, top_m)) in cz_regions.iter().enumerate() {
         if bot_m <= model.m[nz - 1] + dm_limit {
@@ -148,16 +110,32 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
             break;
         }
     }
+    mass_conv_core
+}
 
-    // 3. `set_mass_semiconv_core` (`star/private/report.f90:478-501`).
-    // Verbatim reproduction of upstream MESA `26.4.1` (`#184` under `#169`):
-    // `report.f90:486-492` exits the core scan on `mixing_type(k) == convective_mixing`
-    // and then immediately returns because `mixing_type(ktop) /= semiconvective_mixing`,
-    // leaving `mass_semiconv_core == mass_conv_core` unconditionally.
-    let mass_semiconv_core = mass_conv_core;
+/// Evaluates semiconvective core mass in $M_\odot$ (`set_mass_semiconv_core`,
+/// `star/private/report.f90:478-501`).
+///
+/// Verbatim reproduction of upstream MESA `26.4.1` (`#184` under `#169`):
+/// `report.f90:486-492` exits the core scan on `mixing_type(k) == convective_mixing`
+/// and then immediately returns because `mixing_type(ktop) /= semiconvective_mixing`,
+/// leaving `mass_semiconv_core == mass_conv_core` unconditionally.
+#[must_use]
+pub fn set_mass_semiconv_core(mass_conv_core: f64) -> f64 {
+    mass_conv_core
+}
 
-    // 4. `get_mixing_regions` (`report.f90:1389-1417`, surface -> center).
+/// Scans mixing regions from surface to center (`get_mixing_regions`,
+/// `star/private/report.f90:1389-1417`).
+#[must_use]
+pub fn get_mixing_regions(
+    model: &StarModel,
+) -> Vec<(MixingType, usize, usize)> {
+    let nz = model.nz;
     let mut regions: Vec<(MixingType, usize, usize)> = Vec::new();
+    if nz == 0 {
+        return regions;
+    }
     let mut cur_type = model.mixing_type[0];
     let mut cur_top = 0_usize;
     for k in 1..nz {
@@ -177,11 +155,19 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
         }
         cur_top = k;
     }
+    regions
+}
 
-    // 5. `find_conv_mx_regions` (`report.f90:595-652`).
+/// Locates the two largest convective mixing regions (`find_conv_mx_regions`,
+/// `star/private/report.f90:595-652`).
+fn find_conv_mx_regions(
+    model: &StarModel,
+    cz_bdy_dq: &[f64],
+    regions: &[(MixingType, usize, usize)],
+) -> (Option<(usize, usize)>, [f64; 4], [f64; 4]) {
     let mut conv1: Option<(f64, usize, usize)> = None;
     let mut conv2: Option<(f64, usize, usize)> = None;
-    for &(mt, top, bot) in &regions {
+    for &(mt, top, bot) in regions {
         if mt != MixingType::ConvectiveMixing {
             continue;
         }
@@ -208,8 +194,16 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
         conv_mx_r[2] = model.r[top] / R_SUN;
         conv_mx_r[3] = model.r[bot] / R_SUN;
     }
+    (largest_conv_top_bot, conv_mx_q, conv_mx_r)
+}
 
-    // 6. `find_mx_regions` (`report.f90:655-730`).
+/// Locates the two largest contiguous mixing regions (`find_mx_regions`,
+/// `star/private/report.f90:655-730`).
+fn find_mx_regions(
+    model: &StarModel,
+    cz_bdy_dq: &[f64],
+    regions: &[(MixingType, usize, usize)],
+) -> ([f64; 4], [f64; 4]) {
     let mut mx1: Option<(f64, usize, usize)> = None;
     let mut mx2: Option<(f64, usize, usize)> = None;
     let mut idx = 0_usize;
@@ -243,6 +237,56 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
         mx_r[2] = model.r[top] / R_SUN;
         mx_r[3] = model.r[bot] / R_SUN;
     }
+    (mx_q, mx_r)
+}
+
+/// Evaluates [`ConvAndMixSummary`] matching `mix_info.f90:472-529` and
+/// `report.f90:456-501, 595-730, 1389-1417`.
+///
+/// # Panics
+///
+/// Panics if the stored `cz_bot_mass` and `cz_top_mass` differ in length,
+/// which only a bug can cause: `set_cz_bdy_mass` writes them together.
+#[must_use]
+pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
+    let nz = model.nz;
+    if nz == 0 || model.controls.rsp_flag {
+        return ConvAndMixSummary {
+            cz_bdy_dq: vec![0.0; nz],
+            ..ConvAndMixSummary::default()
+        };
+    }
+    let cz_bdy_dq = if model.aux.mixing.have_mixing_info
+        && model.aux.mixing.cz_bdy_dq.len() == nz
+    {
+        model.aux.mixing.cz_bdy_dq.clone()
+    } else {
+        eval_cz_bdy_dq(model)
+    };
+
+    // `set_mass_conv_core` reads `s% cz_bot_mass`/`s% cz_top_mass` and
+    // `s% n_conv_regions` as the last `set_cz_bdy_mass` left them
+    // (`report.f90:456-475`).
+    let mx = &model.aux.mixing;
+    assert_eq!(
+        mx.cz_bot_mass.len(),
+        mx.cz_top_mass.len(),
+        "cz_bot_mass and cz_top_mass must hold one entry per convective \
+         region (set together by set_cz_bdy_mass)"
+    );
+    let cz_regions: Vec<(f64, f64)> = mx
+        .cz_bot_mass
+        .iter()
+        .copied()
+        .zip(mx.cz_top_mass.iter().copied())
+        .collect();
+
+    let mass_conv_core = set_mass_conv_core(model, &cz_regions);
+    let mass_semiconv_core = set_mass_semiconv_core(mass_conv_core);
+    let regions = get_mixing_regions(model);
+    let (largest_conv_top_bot, conv_mx_q, conv_mx_r) =
+        find_conv_mx_regions(model, &cz_bdy_dq, &regions);
+    let (mx_q, mx_r) = find_mx_regions(model, &cz_bdy_dq, &regions);
 
     ConvAndMixSummary {
         cz_bdy_dq,
@@ -254,6 +298,141 @@ pub fn eval_conv_and_mx_summary(model: &StarModel) -> ConvAndMixSummary {
         mx_q,
         mx_r,
     }
+}
+
+/// Scans one nuclear burning contour (`find_epsnuc_zone`,
+/// `star/private/report.f90:759-851`).
+fn find_epsnuc_zone(
+    model: &StarModel,
+    i_start: &mut isize,
+    burn_min1: f64,
+    burn_min2: f64,
+) -> [f64; 4] {
+    const NULL_ZONE: f64 = -20.0;
+    let nz = model.nz;
+    let find0_m = spyres_num::find0;
+    let (mut b1, mut b2, mut b3, mut b4) =
+        (NULL_ZONE, NULL_ZONE, NULL_ZONE, NULL_ZONE);
+    if *i_start < 0 {
+        return [b1, b2, b3, b4];
+    }
+    let mut burn_zone = 0_u8;
+    let (mut prev_m, mut prev_x) = if (*i_start as usize) + 1 < nz {
+        let ip = (*i_start as usize) + 1;
+        (model.m[ip], model.eps_nuc[ip])
+    } else {
+        (0.0, 0.0)
+    };
+    let mut cur_m = 0.0;
+    let mut finished_early = false;
+    let mut idx = *i_start;
+    while idx >= 0 {
+        let k = idx as usize;
+        cur_m = model.m[k];
+        let cur_x = model.eps_nuc[k];
+        match burn_zone {
+            0 => {
+                if cur_x > burn_min2 {
+                    b2 = if k + 1 == nz {
+                        0.0
+                    } else {
+                        find0_m(
+                            prev_m,
+                            prev_x - burn_min2,
+                            cur_m,
+                            cur_x - burn_min2,
+                        )
+                    };
+                    b1 = b2;
+                    burn_zone = 2;
+                } else if cur_x > burn_min1 {
+                    b1 = if k + 1 == nz {
+                        0.0
+                    } else {
+                        find0_m(
+                            prev_m,
+                            prev_x - burn_min1,
+                            cur_m,
+                            cur_x - burn_min1,
+                        )
+                    };
+                    burn_zone = 1;
+                }
+            }
+            1 => {
+                if cur_x > burn_min2 {
+                    b2 = find0_m(
+                        prev_m,
+                        prev_x - burn_min2,
+                        cur_m,
+                        cur_x - burn_min2,
+                    );
+                    burn_zone = 2;
+                } else if cur_x < burn_min1 {
+                    b4 = find0_m(
+                        prev_m,
+                        prev_x - burn_min1,
+                        cur_m,
+                        cur_x - burn_min1,
+                    );
+                    *i_start = idx;
+                    finished_early = true;
+                    break;
+                }
+            }
+            2 => {
+                if cur_x < burn_min1 {
+                    b4 = find0_m(
+                        prev_m,
+                        prev_x - burn_min1,
+                        cur_m,
+                        cur_x - burn_min1,
+                    );
+                    b3 = b4;
+                    *i_start = idx;
+                    finished_early = true;
+                    break;
+                }
+                if cur_x < burn_min2 {
+                    b3 = find0_m(
+                        prev_m,
+                        prev_x - burn_min2,
+                        cur_m,
+                        cur_x - burn_min2,
+                    );
+                    burn_zone = 3;
+                }
+            }
+            _ => {
+                if cur_x < burn_min1 {
+                    b4 = find0_m(
+                        prev_m,
+                        prev_x - burn_min1,
+                        cur_m,
+                        cur_x - burn_min1,
+                    );
+                    *i_start = idx;
+                    finished_early = true;
+                    break;
+                }
+            }
+        }
+        prev_m = cur_m;
+        prev_x = cur_x;
+        idx -= 1;
+    }
+    if !finished_early {
+        *i_start = -1;
+        match burn_zone {
+            0 => {}
+            1 | 3 => b4 = cur_m,
+            _ => {
+                b3 = cur_m;
+                b4 = cur_m;
+            }
+        }
+    }
+    [b1, b2, b3, b4]
 }
 
 /// Evaluates up to 3 burning-zone enclosed-mass contours `epsnuc_out[0..12]` in
@@ -298,132 +477,11 @@ pub fn eval_epsnuc_zones_checked(
     }
     let burn_min1 = model.controls.output.burn_min1;
     let burn_min2 = model.controls.output.burn_min2;
-    let find0_m = spyres_num::find0;
-
     let mut i_start: isize = (nz as isize) - 1;
     for zone_slot in 0..3 {
         let base = 4 * zone_slot;
-        if i_start < 0 {
-            break;
-        }
-        let (mut b1, mut b2, mut b3, mut b4) =
-            (NULL_ZONE, NULL_ZONE, NULL_ZONE, NULL_ZONE);
-        let mut burn_zone = 0_u8;
-        let (mut prev_m, mut prev_x) = if (i_start as usize) + 1 < nz {
-            let ip = (i_start as usize) + 1;
-            (model.m[ip], model.eps_nuc[ip])
-        } else {
-            (0.0, 0.0)
-        };
-        let mut cur_m = 0.0;
-        let mut finished_early = false;
-        let mut idx = i_start;
-        while idx >= 0 {
-            let k = idx as usize;
-            cur_m = model.m[k];
-            let cur_x = model.eps_nuc[k];
-            match burn_zone {
-                0 => {
-                    if cur_x > burn_min2 {
-                        b2 = if k + 1 == nz {
-                            0.0
-                        } else {
-                            find0_m(
-                                prev_m,
-                                prev_x - burn_min2,
-                                cur_m,
-                                cur_x - burn_min2,
-                            )
-                        };
-                        b1 = b2;
-                        burn_zone = 2;
-                    } else if cur_x > burn_min1 {
-                        b1 = if k + 1 == nz {
-                            0.0
-                        } else {
-                            find0_m(
-                                prev_m,
-                                prev_x - burn_min1,
-                                cur_m,
-                                cur_x - burn_min1,
-                            )
-                        };
-                        burn_zone = 1;
-                    }
-                }
-                1 => {
-                    if cur_x > burn_min2 {
-                        b2 = find0_m(
-                            prev_m,
-                            prev_x - burn_min2,
-                            cur_m,
-                            cur_x - burn_min2,
-                        );
-                        burn_zone = 2;
-                    } else if cur_x < burn_min1 {
-                        b4 = find0_m(
-                            prev_m,
-                            prev_x - burn_min1,
-                            cur_m,
-                            cur_x - burn_min1,
-                        );
-                        i_start = idx;
-                        finished_early = true;
-                        break;
-                    }
-                }
-                2 => {
-                    if cur_x < burn_min1 {
-                        b4 = find0_m(
-                            prev_m,
-                            prev_x - burn_min1,
-                            cur_m,
-                            cur_x - burn_min1,
-                        );
-                        b3 = b4;
-                        i_start = idx;
-                        finished_early = true;
-                        break;
-                    }
-                    if cur_x < burn_min2 {
-                        b3 = find0_m(
-                            prev_m,
-                            prev_x - burn_min2,
-                            cur_m,
-                            cur_x - burn_min2,
-                        );
-                        burn_zone = 3;
-                    }
-                }
-                _ => {
-                    if cur_x < burn_min1 {
-                        b4 = find0_m(
-                            prev_m,
-                            prev_x - burn_min1,
-                            cur_m,
-                            cur_x - burn_min1,
-                        );
-                        i_start = idx;
-                        finished_early = true;
-                        break;
-                    }
-                }
-            }
-            prev_m = cur_m;
-            prev_x = cur_x;
-            idx -= 1;
-        }
-        if !finished_early {
-            i_start = -1;
-            match burn_zone {
-                0 => {}
-                1 | 3 => b4 = cur_m,
-                _ => {
-                    b3 = cur_m;
-                    b4 = cur_m;
-                }
-            }
-        }
+        let [b1, b2, b3, b4] =
+            find_epsnuc_zone(model, &mut i_start, burn_min1, burn_min2);
         out[base] = b1;
         out[base + 1] = b2;
         out[base + 2] = b3;
@@ -697,6 +755,21 @@ pub struct StepReportContext {
     pub d_mix_non_rotation: Vec<f64>,
 }
 
+/// Evaluates central `dq`-averaged energy generation rate for burning category
+/// `category_idx` (`set_power_info::center_value_eps_burn`,
+/// `star/private/report.f90:116-134`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if zone arrays are shorter than `model.nz`.
+pub fn center_value_eps_burn(
+    model: &StarModel,
+    category_idx: usize,
+) -> Result<f64, StarError> {
+    center_value_by(model, model.nz, |k| {
+        model.aux.eps_nuc_categories[k][category_idx]
+    })
+}
+
 impl StepReportContext {
     /// Computes all per-step report diagnostics from `model`, propagating
     /// explicit `#169` errors from [`eval_epsnuc_zones_checked`] and
@@ -734,9 +807,7 @@ impl StepReportContext {
         let mut center_eps_burn = [0.0; NUM_CATEGORIES];
         if nz > 0 {
             for (c, dst) in center_eps_burn.iter_mut().enumerate() {
-                *dst = center_value_by(model, nz, |k| {
-                    model.aux.eps_nuc_categories[k][c]
-                })?;
+                *dst = center_value_eps_burn(model, c)?;
             }
         }
 

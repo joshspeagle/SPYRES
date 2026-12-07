@@ -13,9 +13,14 @@ use crate::controls::StarError;
 use crate::evolve::evolve::set_age;
 use crate::inlist::runner::StarExtras;
 use crate::io::history::{HistoryColumnSpec, MesaCellValue};
-use crate::io::profile::eval::{eval_profile_scalar, ProfilePrefixCache};
+use crate::io::profile::eval::{
+    eval_profile_scalar, ProfileEvalExtras, ProfilePrefixCache,
+};
 use crate::io::profile::ProfileColumnSpec;
-use crate::io::report::{resolve_iso_slot, StepReportContext};
+use crate::io::profile_getval_extra::eval_nuclide_prop;
+use crate::io::report::{
+    iso_slot_for_chem_id, resolve_iso_slot, StepReportContext,
+};
 use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 use crate::state::star_lib_history_ids::do_get_history_id;
@@ -256,9 +261,13 @@ pub fn num_standard_profile_columns(
             ProfileColumnSpec::Scalar(_)
             | ProfileColumnSpec::Nuclide(_, _)
             | ProfileColumnSpec::LogNuclide(_, _)
-            | ProfileColumnSpec::CategoryEps(_) => {
+            | ProfileColumnSpec::CategoryEps(_)
+            | ProfileColumnSpec::NuclideProp(_, _, _)
+            | ProfileColumnSpec::RateProp(_, _)
+            | ProfileColumnSpec::Extra(_) => {
                 numcols += 1;
             }
+            ProfileColumnSpec::AddRates(_) => {}
         }
     }
     numcols
@@ -278,6 +287,7 @@ pub fn get_data_for_profile_columns(
     let nz = model.nz;
     let ctx = StepReportContext::compute_checked(model)?;
     let prefixes = ProfilePrefixCache::build(model, &ctx, specs);
+    let extras = ProfileEvalExtras::default();
     let mut names = Vec::new();
     let mut vals = Vec::new();
     let mut is_int = Vec::new();
@@ -364,6 +374,29 @@ pub fn get_data_for_profile_columns(
                         })
                         .collect(),
                 );
+                is_int.push(false);
+            }
+            ProfileColumnSpec::NuclideProp(prop, cid, iso) => {
+                let slot = iso_slot_for_chem_id(model, *cid);
+                names.push(format!("{}{iso}", prop.header_prefix()));
+                let mut col = Vec::with_capacity(nz);
+                for k in 0..nz {
+                    col.push(eval_nuclide_prop(
+                        model, *prop, *cid, slot, k, &extras,
+                    )?);
+                }
+                vals.push(col);
+                is_int.push(false);
+            }
+            ProfileColumnSpec::RateProp(kind, rname) => {
+                names.push(format!("{}{rname}", kind.header_prefix()));
+                vals.push(vec![0.0; nz]);
+                is_int.push(false);
+            }
+            ProfileColumnSpec::AddRates(_) => {}
+            ProfileColumnSpec::Extra(slot_1based) => {
+                names.push(format!("extra_{slot_1based}"));
+                vals.push(vec![0.0; nz]);
                 is_int.push(false);
             }
         }
