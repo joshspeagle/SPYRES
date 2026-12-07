@@ -49,50 +49,7 @@ pub(crate) fn f_sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 
-/// Fortran `Max(dst, src)` matching MESA `26.4.1` `libauto_diff.a`
-/// (`maxsd dst, src`; `#1148`, `#1176`).
-///
-/// Uses `if dst > src { dst } else { src }` rather than `f64::max` so hardware
-/// `maxsd`/`minsd` NaN and `+-0.0` tie behavior (returning `src` when either
-/// operand is `NaN` or on zero ties) is preserved without LLVM `maxnum` CSE.
-#[inline]
-#[must_use]
-pub fn f_max_mesa(dst: f64, src: f64) -> f64 {
-    if dst > src {
-        dst
-    } else {
-        src
-    }
-}
-
-/// Fortran `Min(dst, src)` matching MESA `26.4.1` `libauto_diff.a`
-/// (`minsd dst, src`; `#1148`, `#1176`).
-#[inline]
-#[must_use]
-pub fn f_min_mesa(dst: f64, src: f64) -> f64 {
-    if dst < src {
-        dst
-    } else {
-        src
-    }
-}
-
-/// Fortran `dst + src` matching MESA `26.4.1` SSE2 `addsd src, dst` NaN
-/// precedence when both operands are `NaN` (`#1148`, `#1250`).
-///
-/// Selects `dst` first on `NaN`, then `src`, avoiding LLVM commutative `fadd`
-/// and `(-a)*x + b*y -> b*y - a*x` rewrites that drop `dst`'s `NaN` sign bit.
-#[inline]
-#[must_use]
-pub fn f_add_mesa(dst: f64, src: f64) -> f64 {
-    if dst.is_nan() {
-        dst
-    } else if src.is_nan() {
-        src
-    } else {
-        dst + src
-    }
-}
+pub use spyres_math::{f_add_mesa, f_max_mesa, f_min_mesa};
 
 /// Fortran `Max(a, b)` for `order2_gen`/`order3_gen` (`maxsd dst=a, src=b`).
 #[inline]
