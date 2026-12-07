@@ -2,141 +2,6 @@
 # Port-status N/A fragment for 'kap' (merged by merge_registries).
 
 [[na]]
-upstream_path = "kap/private/kap_aesopus.f90"
-routine = "kap_aesopus_shutdown"
-parent = ""
-first = 60
-last = 63
-category = "fortran_mem"
-reason = "Resets global Fortran AESOPUS initialization flag; Rust owns parsed AesopusTables inside KapTables."
-
-[[na]]
-upstream_path = "kap/private/kapcn.f90"
-routine = "kapCN_shutdown"
-parent = ""
-first = 76
-last = 79
-category = "fortran_mem"
-reason = "Deallocates global Fortran kapCN table arrays; Rust owns KapCnData inside KapTables via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "do_alloc_kap"
-parent = ""
-first = 655
-last = 677
-category = "fortran_mem"
-reason = "Allocates an integer-indexed Fortran Kap_General_Info handle slot; Rust constructs KapConfig structs directly."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "do_free_kap"
-parent = ""
-first = 680
-last = 684
-category = "fortran_mem"
-reason = "Releases an integer-indexed Fortran Kap_General_Info handle slot; Rust uses ownership and Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "get_kap_ptr"
-parent = ""
-first = 687
-last = 697
-category = "fortran_mem"
-reason = "Resolves an integer Fortran kap handle to a pointer; Rust passes typed KapTables and KapConfig references."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "do_Free_Kap_Tables"
-parent = ""
-first = 724
-last = 832
-category = "fortran_mem"
-reason = "Manual Fortran pointer deallocation across fixed-metal and CO opacity table trees; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "free_z_tables"
-parent = "do_Free_Kap_Tables"
-first = 742
-last = 753
-category = "fortran_mem"
-reason = "Internal Fortran pointer deallocator for fixed-metal Z table arrays; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "free_x_tables"
-parent = "do_Free_Kap_Tables"
-first = 755
-last = 777
-category = "fortran_mem"
-reason = "Internal Fortran pointer deallocator for fixed-metal X table arrays and spline buffers; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "free_co_z_tables"
-parent = "do_Free_Kap_Tables"
-first = 779
-last = 791
-category = "fortran_mem"
-reason = "Internal Fortran pointer deallocator for CO-enhanced Z table arrays; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "free_co_x_tables"
-parent = "do_Free_Kap_Tables"
-first = 793
-last = 814
-category = "fortran_mem"
-reason = "Internal Fortran pointer deallocator for CO-enhanced X table arrays; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_def.f90"
-routine = "free_co_table"
-parent = "do_Free_Kap_Tables"
-first = 816
-last = 830
-category = "fortran_mem"
-reason = "Internal Fortran pointer deallocator for one CO-enhanced opacity table and spline buffer; Rust frees via Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_lib.f90"
-routine = "kap_shutdown"
-parent = ""
-first = 65
-last = 69
-category = "fortran_mem"
-reason = "Deallocates global Fortran kap tables and resets kap_is_initialized; Rust manages KapTables lifetimes via ownership and Arc."
-
-[[na]]
-upstream_path = "kap/public/kap_lib.f90"
-routine = "alloc_kap_handle"
-parent = ""
-first = 74
-last = 78
-category = "fortran_mem"
-reason = "Public wrapper allocating an integer Fortran kap handle slot; Rust constructs KapConfig structs directly."
-
-[[na]]
-upstream_path = "kap/public/kap_lib.f90"
-routine = "free_kap_handle"
-parent = ""
-first = 98
-last = 103
-category = "fortran_mem"
-reason = "Public wrapper releasing an integer Fortran kap handle slot; Rust uses ownership and Drop."
-
-[[na]]
-upstream_path = "kap/public/kap_lib.f90"
-routine = "kap_ptr"
-parent = ""
-first = 106
-last = 116
-category = "fortran_mem"
-reason = "Public wrapper dereferencing an integer Fortran kap handle to a pointer; Rust passes typed KapConfig references."
-
-[[na]]
 upstream_path = "kap/plotter/src/kap_plotter.f90"
 routine = "kap_plotter"
 parent = ""
@@ -570,6 +435,15 @@ reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/m
 
 [[na]]
 upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = ""
+parent = ""
+first = 1028
+last = 1039
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
 routine = "opaltab"
 parent = ""
 first = 1042
@@ -885,6 +759,15 @@ reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/m
 
 [[na]]
 upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = ""
+parent = ""
+first = 1089
+last = 1108
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
 routine = "SPLINE"
 parent = ""
 first = 1111
@@ -1011,6 +894,15 @@ reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/m
 
 [[na]]
 upstream_path = "kap/preprocessor/xztrin21.f"
+routine = ""
+parent = ""
+first = 755
+last = 765
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
 routine = "opaltab"
 parent = ""
 first = 768
@@ -1080,3 +972,138 @@ first = 1194
 last = 1302
 category = "dead_code"
 reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/private/kap_aesopus.f90"
+routine = "kap_aesopus_shutdown"
+parent = ""
+first = 60
+last = 63
+category = "fortran_mem"
+reason = "Resets global Fortran AESOPUS initialization flag; Rust owns parsed AesopusTables inside KapTables."
+
+[[na]]
+upstream_path = "kap/private/kapcn.f90"
+routine = "kapCN_shutdown"
+parent = ""
+first = 76
+last = 79
+category = "fortran_mem"
+reason = "Deallocates global Fortran kapCN table arrays; Rust owns KapCnData inside KapTables via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_alloc_kap"
+parent = ""
+first = 655
+last = 677
+category = "fortran_mem"
+reason = "Allocates an integer-indexed Fortran Kap_General_Info handle slot; Rust constructs KapConfig structs directly."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_free_kap"
+parent = ""
+first = 680
+last = 684
+category = "fortran_mem"
+reason = "Releases an integer-indexed Fortran Kap_General_Info handle slot; Rust uses ownership and Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "get_kap_ptr"
+parent = ""
+first = 687
+last = 697
+category = "fortran_mem"
+reason = "Resolves an integer Fortran kap handle to a pointer; Rust passes typed KapTables and KapConfig references."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "do_Free_Kap_Tables"
+parent = ""
+first = 724
+last = 832
+category = "fortran_mem"
+reason = "Manual Fortran pointer deallocation across fixed-metal and CO opacity table trees; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_z_tables"
+parent = "do_Free_Kap_Tables"
+first = 742
+last = 753
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for fixed-metal Z table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_x_tables"
+parent = "do_Free_Kap_Tables"
+first = 755
+last = 777
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for fixed-metal X table arrays and spline buffers; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_z_tables"
+parent = "do_Free_Kap_Tables"
+first = 779
+last = 791
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for CO-enhanced Z table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_x_tables"
+parent = "do_Free_Kap_Tables"
+first = 793
+last = 814
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for CO-enhanced X table arrays; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_def.f90"
+routine = "free_co_table"
+parent = "do_Free_Kap_Tables"
+first = 816
+last = 830
+category = "fortran_mem"
+reason = "Internal Fortran pointer deallocator for one CO-enhanced opacity table and spline buffer; Rust frees via Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "kap_shutdown"
+parent = ""
+first = 65
+last = 69
+category = "fortran_mem"
+reason = "Deallocates global Fortran kap tables and resets kap_is_initialized; Rust manages KapTables lifetimes via ownership and Arc."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "alloc_kap_handle"
+parent = ""
+first = 74
+last = 78
+category = "fortran_mem"
+reason = "Public wrapper allocating an integer Fortran kap handle slot; Rust constructs KapConfig structs directly."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "free_kap_handle"
+parent = ""
+first = 98
+last = 103
+category = "fortran_mem"
+reason = "Public wrapper releasing an integer Fortran kap handle slot; Rust uses ownership and Drop."
+
+[[na]]
+upstream_path = "kap/public/kap_lib.f90"
+routine = "kap_ptr"
+parent = ""
+first = 106
+last = 116
+category = "fortran_mem"
+reason = "Public wrapper dereferencing an integer Fortran kap handle to a pointer; Rust passes typed KapConfig references."

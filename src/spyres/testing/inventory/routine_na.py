@@ -6,8 +6,10 @@ no counterpart by design, such as Fortran memory management, module-global
 callback adapters, debug helpers, empty stubs, and ``pgstar`` plotting. Each
 ``[[na]]`` entry carries ``upstream_path``, ``routine``, ``category`` and
 ``reason``, and may carry ``parent``, ``first`` and ``last`` to pin the
-inventory row. The routine table reports these routines as their own level.
-They are never counted as mapped and never removed from the denominators.
+inventory row. Unnamed Fortran 77 ``program``/``blockdata`` entries may use
+``routine = ""`` when pinned by both ``first`` and ``last``. The routine table
+reports these routines as their own level. They are never counted as mapped and
+never removed from the denominators.
 """
 
 from __future__ import annotations
@@ -55,9 +57,16 @@ def _load_na_single_file(path: pathlib.Path) -> list[NotApplicable]:
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     out: list[NotApplicable] = []
     for item in raw.get("na", []):
-        for field in ("upstream_path", "routine", "category", "reason"):
+        for field in ("upstream_path", "category", "reason"):
             if not item.get(field):
                 raise ValueError(f"{path.name}: entry lacks {field!r}: {item}")
+        if "routine" not in item or not isinstance(item["routine"], str):
+            raise ValueError(f"{path.name}: entry lacks 'routine': {item}")
+        if not item["routine"] and ("first" not in item or "last" not in item):
+            raise ValueError(
+                f"{path.name}: unnamed 'routine' requires 'first' and "
+                f"'last': {item}"
+            )
         out.append(
             NotApplicable(
                 upstream_path=str(item["upstream_path"]),

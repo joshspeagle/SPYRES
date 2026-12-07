@@ -155,6 +155,15 @@ category = "offline_builder"
 reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
 
 [[na]]
+upstream_path = "eos/eosDT_builder/src/eos5_xtrin_h-he.f"
+routine = ""
+parent = ""
+first = 628
+last = 657
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
 upstream_path = "eos/eosDT_builder/src/helm_opal_scvh_driver.f90"
 routine = "setup_eos"
 parent = ""
@@ -444,6 +453,15 @@ reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_bu
 
 [[na]]
 upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = ""
+parent = ""
+first = 4
+last = 22
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
 routine = "esac"
 parent = ""
 first = 25
@@ -502,6 +520,15 @@ routine = "rhoofp"
 parent = ""
 first = 681
 last = 781
+category = "offline_builder"
+reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
+
+[[na]]
+upstream_path = "eos/eosDT_builder/src/xtrin.f"
+routine = ""
+parent = ""
+first = 784
+last = 794
 category = "offline_builder"
 reason = "Standalone offline eosDT/SCVH/OPAL table builder utility (eos/eosDT_builder/make/makefile); never compiled into libeos (eos/make/makefile_base) or called at runtime."
 
@@ -945,4 +972,3 @@ first = 77
 last = 83
 category = "fortran_mem"
 reason = "Public wrapper around get_eos_ptr returning a Fortran EoS_General_Info pointer from an integer handle."
-
