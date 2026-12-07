@@ -28,6 +28,13 @@ kind = "oracle"
 provenance = "crates/spyres-replay/tests/data/accreted_material_j_sample.replay (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1; #552)"
 
 [[tests]]
+path = "crates/spyres-replay-state/tests/state/main.rs"
+language = "rust"
+module = "tooling"
+kind = "oracle"
+provenance = "crates/spyres-replay-state/tests/data/{1p3m_ms_high_z,wd_diffusion,hse_riemann,gyre_in_mesa_wd}_state_sample.replay (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1; #1313)"
+
+[[tests]]
 path = "crates/spyres-replay/tests/replay/replay_roundtrip.rs"
 language = "rust"
 module = "tooling"
@@ -107,6 +114,12 @@ kind = "invariant"
 
 [[tests]]
 path = "tests/unit/test_ci_shards.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
+path = "tests/unit/test_replay_probe_gen.py"
 language = "python"
 module = "tooling"
 kind = "invariant"

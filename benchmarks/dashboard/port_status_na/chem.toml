@@ -2,6 +2,114 @@
 # Port-status N/A fragment for 'chem' (merged by merge_registries).
 
 [[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "read_input_parameters"
+parent = ""
+first = 46
+last = 77
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "init_preprocessor"
+parent = ""
+first = 79
+last = 87
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "read_mass_table"
+parent = ""
+first = 89
+last = 142
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "skip_header"
+parent = "read_mass_table"
+first = 135
+last = 141
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "process_winvn_table"
+parent = ""
+first = 144
+last = 254
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "write_entry"
+parent = "process_winvn_table"
+first = 248
+last = 253
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "cleanup"
+parent = ""
+first = 256
+last = 258
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "parse_line_mass_unit"
+parent = ""
+first = 260
+last = 280
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "parse_line_nuclides_header"
+parent = ""
+first = 282
+last = 305
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "parse_line_pfcn"
+parent = ""
+first = 307
+last = 322
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/chem_support.f90"
+routine = "parse_line"
+parent = ""
+first = 324
+last = 347
+category = "dead_code"
+reason = "Support module for the standalone offline isotopes.data table builder executable; unused at runtime by libchem."
+
+[[na]]
+upstream_path = "chem/preprocessor/src/create_table.f90"
+routine = "create_table"
+parent = ""
+first = 1
+last = 24
+category = "dead_code"
+reason = "Standalone offline isotopes.data table-builder driver program; never called at runtime."
+
+[[na]]
 upstream_path = "chem/public/chem_def.f90"
 routine = "init_chem_tables"
 parent = ""

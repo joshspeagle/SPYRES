@@ -224,7 +224,10 @@ pub(crate) fn eval_kjeldsen_params_with_solar(
     if r_scale <= 0.0 {
         return Ok((Some(dnu_mod), -1.0, r_scale));
     }
-    let a_val = (avg_obs - r_scale * avg_mod).min(0.0) * (n0 as f64) / sum_nu_b;
+    // MESA 26.4.1 object __astero_support_MOD_get_one_el_info+0x9a3: `minsd` operand order (#1301).
+    let a_val = spyres_math::f_min_mesa(avg_obs - r_scale * avg_mod, 0.0)
+        * (n0 as f64)
+        / sum_nu_b;
     let a_div_r = a_val / r_scale;
     Ok((Some(dnu_mod), a_div_r, r_scale))
 }

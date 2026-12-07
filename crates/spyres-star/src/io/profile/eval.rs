@@ -214,7 +214,12 @@ pub(crate) fn eval_profile_scalar(
         "log_dr" => MesaCellValue::Float(safe_log10(dr)),
         "dlogR" => MesaCellValue::Float(
             (if k + 1 == nz {
-                model.ln_r[k] - spyres_math::log(model.r_center.max(1.0))
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0xba19: operand order per `maxsd`/`minsd` (#1301).
+                model.ln_r[k]
+                    - spyres_math::log(spyres_math::f_max_mesa(
+                        model.r_center,
+                        1.0,
+                    ))
             } else {
                 model.ln_r[k] - model.ln_r[k + 1]
             }) / LN10,
@@ -555,21 +560,29 @@ pub(crate) fn eval_profile_scalar(
         }
         "brunt_N" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                model.brunt_n2[k].max(0.0).sqrt()
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
+                spyres_math::f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
         }
         "brunt_frequency" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                (SECDAY / TWO_PI) * model.brunt_n2[k].max(0.0).sqrt()
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x1a49: operand order per `maxsd`/`minsd` (#1301).
+                (SECDAY / TWO_PI)
+                    * spyres_math::f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
         }
         "log_brunt_nu" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                safe_log10((1.0e6 / TWO_PI) * model.brunt_n2[k].max(0.0).sqrt())
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
+                safe_log10(
+                    (1.0e6 / TWO_PI)
+                        * spyres_math::f_max_mesa(0.0, model.brunt_n2[k])
+                            .sqrt(),
+                )
             } else {
                 0.0
             })

@@ -477,7 +477,9 @@ pub fn eval1_mesa_eos_and_kap(
     }
     let pgas = spyres_math::exp(eos.res[I_LN_PGAS]);
     let csnd = csnd_stored.unwrap_or_else(|| {
-        (eos.res[I_GAMMA1] * (prad + pgas) / rho).max(0.0).sqrt()
+        // MESA 26.4.1 object __rsp_eval_eos_and_kap_MOD_eval1_mesa_eos_and_kap+0x2d4: `maxsd` operand order (#1301).
+        spyres_math::f_max_mesa(eos.res[I_GAMMA1] * (prad + pgas) / rho, 0.0)
+            .sqrt()
     });
     let chi_t = eos.res[I_CHI_T];
     let chi_rho = eos.res[I_CHI_RHO];

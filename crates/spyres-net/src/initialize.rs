@@ -237,14 +237,27 @@ impl NetGeneralInfo {
         rate_overrides: &[(String, Arc<RateTable1D>)],
     ) -> Result<Self, NetError> {
         let nuclides = NuclideCatalog::builtin_ref();
-        let max_chem_id = 7856_usize;
-        let mut net_iso = vec![0_usize; max_chem_id + 1];
         let mut chem_id: Vec<usize> = parsed.active_isos.into_iter().collect();
         chem_id.sort_unstable();
+        let num_isos = chem_id.len();
+        if num_isos == 0 {
+            return Err(NetError::ParseError(
+                "setup_iso_info: net must contain at least one isotope"
+                    .to_string(),
+            ));
+        }
+        let max_cid = nuclides
+            .len()
+            .max(chem_id.iter().copied().max().unwrap_or(0));
+        let mut net_iso = vec![0_usize; max_cid + 1];
         for (idx, &cid) in chem_id.iter().enumerate() {
+            if cid == 0 || nuclides.get_by_id(cid).is_none() {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "setup_iso_info: invalid chem_id {cid} (#169)"
+                )));
+            }
             net_iso[cid] = idx + 1;
         }
-        let num_isos = chem_id.len();
 
         let mut rxn_map: HashMap<usize, ReactionInfo> = parsed
             .active_reactions
@@ -320,6 +333,11 @@ impl NetGeneralInfo {
                 continue;
             };
             let r_idx = r_i_1based - 1;
+            if r_idx <= idx {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "setup_reaction_info: reverse pair index {r_idx} <= {idx} (net_initialize.f90:2061-2069)"
+                )));
+            }
             let ir = reaction_id[idx];
             idx += 1;
             for k in (idx..r_idx).rev() {
@@ -338,8 +356,14 @@ impl NetGeneralInfo {
 
         let ordered_reactions: Vec<ReactionInfo> = reaction_id
             .iter()
-            .map(|id| rxn_map.remove(id).unwrap())
-            .collect();
+            .map(|id| {
+                rxn_map.remove(id).ok_or_else(|| {
+                    NetError::InvalidReactionOrIso(format!(
+                        "setup_reaction_info: missing reaction id {id}"
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
 
         let ineut = nuclides.get_nuclide_index("neut").unwrap_or(1) as u16;
         let iprot = nuclides.get_nuclide_index("prot").unwrap_or(3) as u16;
@@ -418,7 +442,11 @@ impl NetGeneralInfo {
         let mut z52 = Vec::with_capacity(num_isos);
         let mut mion = Vec::with_capacity(num_isos);
         for &cid in &chem_id {
-            let e = nuclides.get_by_id(cid).unwrap();
+            let e = nuclides.get_by_id(cid).ok_or_else(|| {
+                NetError::InvalidReactionOrIso(format!(
+                    "setup_iso_info: unknown chem_id {cid}"
+                ))
+            })?;
             let zf = e.z as f64;
             z158.push(spyres_math::pow(zf, 1.58));
             z52.push(spyres_math::pow(zf, 2.50));

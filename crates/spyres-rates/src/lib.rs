@@ -41,7 +41,11 @@ pub mod loader;
 pub mod other_screening;
 pub mod pycno;
 pub mod ratelib;
+pub mod ratelib_unwired;
+pub mod rates_api;
 pub mod raw_rates;
+pub mod reaclib_input;
+pub mod reaction_parameters;
 pub mod screen;
 pub mod screen_chugunov;
 mod special_rates;
@@ -51,6 +55,7 @@ pub mod types;
 mod unit_tests;
 pub mod user_tables;
 pub mod weak;
+pub mod weaklib_setup;
 
 pub use coulomb::{
     coulomb_set_context, do_mui_coulomb, do_vs_coulomb, eval_mui_coulomb,
@@ -68,7 +73,8 @@ pub use pycno::{eval_fl_epsnuc_3alf, eval_fl_epsnuc_3alf_with_derivs};
 pub use ratelib::eval_analytic_rate;
 pub use raw_rates::{
     eval_interp_rate_table, eval_reaclib_handle, eval_reaction_raw,
-    eval_reaction_raw_with_overrides, set_raw_rate, set_raw_rates, RateTable1D,
+    eval_reaction_raw_with_overrides, eval_reaction_raw_with_table_policy,
+    set_raw_rate, set_raw_rates, RateTable1D,
 };
 pub use screen::{
     screen5_init_az_info, screen_extended, screen_pair, screen_salpeter,
@@ -80,14 +86,18 @@ pub use tfactors::{
     eval_reaclib_terms_with_mode, get_partition_fcn_indx, TFactors, TPART,
 };
 pub use types::{
-    CoulombMuiOption, CoulombVsOption, RatesError, ReaclibTerm, ReactionInfo,
-    ScreenEval, ScreeningMode, WeakRateEval, DEFAULT_REACLIB_MIN_T9,
-    LOW_T9_PP_CUTOFF, MAX_LN_LAMBDA, NUM_BUNDLED_REACTIONS,
-    NUM_PREDEFINED_REACTIONS,
+    is_weak_reaction, CoulombMuiOption, CoulombVsOption, RatesError,
+    ReaclibTerm, ReactionInfo, ScreenEval, ScreeningMode, WeakRateEval,
+    DEFAULT_REACLIB_MIN_T9, LOW_T9_PP_CUTOFF, MAX_LN_LAMBDA,
+    NUM_BUNDLED_REACTIONS, NUM_PREDEFINED_REACTIONS,
+};
+pub use user_tables::{
+    load_user_weak_tables, read_rate_list, resolve_rate_table_file,
+    ActiveWeakTables,
 };
 pub use weak::{
-    eval_weak_reaction_pair, eval_weak_reaction_pair_ierr,
-    try_bilinear_interp_2d, try_eval_suzuki_one,
+    eval_weak_reaction_info, eval_weak_reaction_pair,
+    eval_weak_reaction_pair_ierr, try_bilinear_interp_2d, try_eval_suzuki_one,
     try_eval_weak_reaction_with_table, try_eval_weak_reaction_with_table_ierr,
-    try_eval_weaklib_one,
+    try_eval_weaklib_one, WeaklibBlendControls,
 };

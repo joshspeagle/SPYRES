@@ -1165,13 +1165,13 @@ impl InlistBundle {
         }
 
         if let Some(s) = ctrl.try_get_str("controls", "mlt_option")? {
-            c.mlt_option = match s.trim().to_ascii_lowercase().as_str() {
-                "cox" => MltOption::Cox,
-                "henyey" => MltOption::Henyey,
-                "ml1" => MltOption::Ml1,
-                "ml2" => MltOption::Ml2,
-                "mihalas" => MltOption::Mihalas,
-                "tdc" => MltOption::Tdc,
+            c.mlt_option = match s.trim_end_matches(' ') {
+                "Cox" => MltOption::Cox,
+                "Henyey" => MltOption::Henyey,
+                "ML1" => MltOption::Ml1,
+                "ML2" => MltOption::Ml2,
+                "Mihalas" => MltOption::Mihalas,
+                "TDC" => MltOption::Tdc,
                 "none" => {
                     c.mixing_length_alpha = 0.0;
                     MltOption::Cox
@@ -1404,15 +1404,11 @@ impl InlistBundle {
         if let Some(s) =
             ctrl.try_get_str("controls", "semiconvection_option")?
         {
-            c.semiconvection_option = match s
-                .trim()
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "langer_85 mixing; gradt = gradr" => {
+            c.semiconvection_option = match s.trim_end_matches(' ') {
+                "Langer_85 mixing; gradT = gradr" => {
                     SemiconvectionOption::Langer85GradTIsGradr
                 }
-                "langer_85" => SemiconvectionOption::Langer85,
+                "Langer_85" => SemiconvectionOption::Langer85,
                 other => {
                     return Err(StarError::InvalidInput(format!(
                         "unrecognized '&controls::semiconvection_option' option '{other}'"
@@ -1421,13 +1417,12 @@ impl InlistBundle {
             };
         }
         if let Some(s) = ctrl.try_get_str("controls", "thermohaline_option")? {
-            c.thermohaline_option = match s.trim().to_ascii_lowercase().as_str()
-            {
-                "kippenhahn" => ThermohalineOption::Kippenhahn,
-                "traxler_garaud_stellmach_11" => {
+            c.thermohaline_option = match s.trim_end_matches(' ') {
+                "Kippenhahn" => ThermohalineOption::Kippenhahn,
+                "Traxler_Garaud_Stellmach_11" => {
                     ThermohalineOption::TraxlerGaraudStellmach11
                 }
-                "brown_garaud_stellmach_13" => {
+                "Brown_Garaud_Stellmach_13" => {
                     ThermohalineOption::BrownGaraudStellmach13
                 }
                 other => {

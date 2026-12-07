@@ -106,7 +106,7 @@ pub(crate) fn eval_net_approx21_into(
     screening: Screening<'_>,
     use_3a_fl87: bool,
 ) -> Result<(f64, f64, f64, f64), NetError> {
-    let idx = Approx21Indices::from_net(g);
+    let idx = Approx21Indices::try_from_net(g)?;
     let m = g.num_reactions;
     let total_r = if g.add_co56_to_approx21 {
         APPROX21_CO56_NUM_REACTIONS

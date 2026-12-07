@@ -1,0 +1,22 @@
+[package]
+name = "spyres-replay-state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Replays per-cell MESA 26.4.1 star routines from captured star state through the SPYRES ports"
+
+[dependencies]
+spyres-const = { path = "../spyres-const" }
+spyres-eos = { path = "../spyres-eos" }
+spyres-replay = { path = "../spyres-replay" }
+spyres-star = { path = "../spyres-star" }
+spyres-turb = { path = "../spyres-turb" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "state"
+path = "tests/state/main.rs"

@@ -2,6 +2,285 @@
 # Port-status N/A fragment for 'ionization' (merged by merge_registries).
 
 [[na]]
+upstream_path = "ionization/preprocessor/src/lib_alert.f90"
+routine = "alert"
+parent = ""
+first = 19
+last = 38
+category = "fortran_io"
+reason = "Stdout diagnostic alert helper for the standalone offline TFDH ionization-table builder executable."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/lib_rkqsstep.f90"
+routine = "rkqs"
+parent = ""
+first = 64
+last = 179
+category = "dead_code"
+reason = "Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/lib_rkqsstep.f90"
+routine = "rkck"
+parent = "rkqs"
+first = 121
+last = 177
+category = "dead_code"
+reason = "Cash-Karp Runge-Kutta stepper for the standalone offline TFDH ionization-table generator; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/lib_util.f90"
+routine = "reallocate_dp"
+parent = ""
+first = 16
+last = 48
+category = "fortran_mem"
+reason = "Array reallocation helper for the standalone offline TFDH ionization-table generator; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/main.f90"
+routine = "main"
+parent = ""
+first = 8
+last = 495
+category = "dead_code"
+reason = "Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/main.f90"
+routine = "write_header"
+parent = "main"
+first = 472
+last = 493
+category = "dead_code"
+reason = "Standalone offline TFDH ionization-table generation executable; runtime uses prebuilt tables in libionization."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/maintest.f90"
+routine = "maintest"
+parent = ""
+first = 12
+last = 122
+category = "dead_code"
+reason = "Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/maintest.f90"
+routine = "write_header"
+parent = "maintest"
+first = 99
+last = 120
+category = "dead_code"
+reason = "Standalone build-verification test driver for the offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_bi.f90"
+routine = "bound_integral"
+parent = ""
+first = 19
+last = 69
+category = "dead_code"
+reason = "Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_bi.f90"
+routine = "d_fermidirac"
+parent = ""
+first = 71
+last = 86
+category = "dead_code"
+reason = "Bound-electron Fermi-Dirac integrator for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_density.f90"
+routine = "qi_total"
+parent = ""
+first = 32
+last = 38
+category = "dead_code"
+reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_density.f90"
+routine = "qi_vector"
+parent = ""
+first = 41
+last = 49
+category = "dead_code"
+reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_density.f90"
+routine = "ne_total"
+parent = ""
+first = 52
+last = 69
+category = "dead_code"
+reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_density.f90"
+routine = "ne_plasma"
+parent = ""
+first = 72
+last = 79
+category = "dead_code"
+reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_density.f90"
+routine = "ne_bound"
+parent = ""
+first = 82
+last = 102
+category = "dead_code"
+reason = "Plasma and bound-electron density kernel for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_fast_tfdh.f90"
+routine = "fasttfdh"
+parent = ""
+first = 22
+last = 88
+category = "dead_code"
+reason = "Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_fast_tfdh.f90"
+routine = "d_fasttfdh"
+parent = ""
+first = 90
+last = 110
+category = "dead_code"
+reason = "Stripped TFDH integrator used only by the standalone offline ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_gfdi.f90"
+routine = "gfdi"
+parent = ""
+first = 20
+last = 95
+category = "dead_code"
+reason = "Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_gfdi.f90"
+routine = "f_gfdi"
+parent = "gfdi"
+first = 74
+last = 93
+category = "dead_code"
+reason = "Generalized Fermi-Dirac integral evaluator for the standalone offline TFDH preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_run_tfdh.f90"
+routine = "run_tfdh"
+parent = ""
+first = 25
+last = 90
+category = "dead_code"
+reason = "TFDH driver routine used only by the standalone offline ionization-table generator; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_tfdh.f90"
+routine = "tfdh"
+parent = ""
+first = 22
+last = 163
+category = "dead_code"
+reason = "Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/mod_tfdh.f90"
+routine = "d_tfdh"
+parent = ""
+first = 165
+last = 194
+category = "dead_code"
+reason = "Full TFDH Poisson-equation integrator for the standalone offline ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/root_chi.f90"
+routine = "rootfind_chi"
+parent = ""
+first = 22
+last = 162
+category = "dead_code"
+reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/root_chi.f90"
+routine = "delta_ne"
+parent = "rootfind_chi"
+first = 119
+last = 122
+category = "dead_code"
+reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/root_chi.f90"
+routine = "bracket_chi"
+parent = "rootfind_chi"
+first = 124
+last = 160
+category = "dead_code"
+reason = "Chemical-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/preprocessor/src/root_vex.f90"
+routine = "rootfind_vex"
+parent = ""
+first = 16
+last = 60
+category = "dead_code"
+reason = "Central-potential root finder used only by the standalone offline TFDH ionization preprocessor; never called at runtime."
+
+[[na]]
+upstream_path = "ionization/private/ion_table_plot.f90"
+routine = "do_create_table_plot_files"
+parent = ""
+first = 31
+last = 133
+category = "fortran_io"
+reason = "Writes 2D diagnostic plot data grids to ./plot_data/*.data ASCII files via Fortran I/O units; only uncalled plot dumper."
+
+[[na]]
+upstream_path = "ionization/private/ion_table_plot.f90"
+routine = "plot_one"
+parent = ""
+first = 136
+last = 196
+category = "fortran_io"
+reason = "Writes 2D diagnostic plot data grids to ./plot_data/*.data ASCII files via Fortran I/O units; only uncalled plot dumper."
+
+[[na]]
+upstream_path = "ionization/private/ion_table_plot.f90"
+routine = "save1"
+parent = "plot_one"
+first = 190
+last = 194
+category = "fortran_io"
+reason = "Writes 2D diagnostic plot data grids to ./plot_data/*.data ASCII files via Fortran I/O units; only uncalled plot dumper."
+
+[[na]]
+upstream_path = "ionization/private/ion_table_plot.f90"
+routine = "open_plot_files"
+parent = ""
+first = 199
+last = 271
+category = "fortran_io"
+reason = "Writes 2D diagnostic plot data grids to ./plot_data/*.data ASCII files via Fortran I/O units; only uncalled plot dumper."
+
+[[na]]
+upstream_path = "ionization/private/ion_table_plot.f90"
+routine = "open1"
+parent = "open_plot_files"
+first = 265
+last = 269
+category = "fortran_io"
+reason = "Writes 2D diagnostic plot data grids to ./plot_data/*.data ASCII files via Fortran I/O units; only uncalled plot dumper."
+
+[[na]]
 upstream_path = "ionization/private/mod_ionization.f90"
 routine = "do_init_ionization"
 parent = ""

@@ -67,3 +67,9 @@ language = "python"
 module = "ionization"
 kind = "oracle"
 provenance = "benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv (uint64 bit-exact Python parity, #1277)"
+
+[[tests]]
+path = "crates/spyres-ionization/tests/ionization/ion_loaders.rs"
+language = "rust"
+module = "ionization"
+kind = "invariant"

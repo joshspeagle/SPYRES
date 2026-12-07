@@ -11,14 +11,18 @@
 use crate::pm::{fortran_sign1, interp_pm};
 use crate::{validate_grid_and_widths, CubicCoeffs, Interp1dError, MpLimiter};
 
-/// Two-argument minmod limiter:
+/// Two-argument minmod limiter matching `interp_1d/private/interp_1d_misc.f90:613,627`
+/// (`minmod1` / `minmod`, distinct from `minmod1_autodiff` at `:658`):
 /// $$\mathrm{minmod}(a, b)
 ///   = \tfrac{1}{2}\,(\mathrm{sign}(1, a) + \mathrm{sign}(1, b))
 ///     \,\min(|a|, |b|)$$
 #[inline]
 #[must_use]
 pub fn minmod(a: f64, b: f64) -> f64 {
-    f64::midpoint(fortran_sign1(a), fortran_sign1(b)) * a.abs().min(b.abs())
+    let abs_a = a.abs();
+    let abs_b = b.abs();
+    let abs_min = if abs_a < abs_b { abs_a } else { abs_b };
+    f64::midpoint(fortran_sign1(a), fortran_sign1(b)) * abs_min
 }
 
 /// Four-argument minmod limiter applied sequentially
@@ -47,7 +51,8 @@ pub fn median(a: f64, b: f64, c: f64) -> f64 {
 /// # Errors
 ///
 /// Returns [`Interp1dError`] if `x` and `y` have mismatched lengths, fewer than
-/// 2 points, non-finite values, or non-monotonic abscissas.
+/// 2 points, or zero/non-monotonic interval widths. Non-finite `y` values
+/// propagate via IEEE-754 arithmetic matching `interp_1d_mp.f90:93-261` (`#1211`).
 ///
 /// # Examples
 ///

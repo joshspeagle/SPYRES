@@ -9,4 +9,8 @@ mod g4_zlapack_vectors;
 mod g5_eig_vectors;
 mod g5_gyre_in_mesa;
 mod gyre_core_170;
+mod minmax_oracle;
 mod scale_oracle;
+mod zgesvx_vectors;
+mod solvers_smoke;
+mod wave_smoke;

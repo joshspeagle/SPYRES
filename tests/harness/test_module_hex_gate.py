@@ -48,6 +48,9 @@ def test_live_module_hex_gate_and_summary_match() -> None:
     assert by_mod["kap"].status == "pass_0_ulp"
     assert by_mod["kap"].checked_values == 21
     assert by_mod["kap"].zero_ulp_values == 21
+    assert by_mod["colors"].status == "pass_0_ulp"
+    assert by_mod["colors"].checked_values == 175
+    assert by_mod["colors"].zero_ulp_values == 175
     assert by_mod["net"].status == "partial_0_ulp"
     assert by_mod["net"].checked_values == 116
     assert by_mod["net"].zero_ulp_values == 116

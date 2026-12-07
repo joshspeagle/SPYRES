@@ -135,3 +135,948 @@ first = 106
 last = 116
 category = "fortran_mem"
 reason = "Public wrapper dereferencing an integer Fortran kap handle to a pointer; Rust passes typed KapConfig references."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "kap_plotter"
+parent = ""
+first = 1
+last = 541
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "Setup_eos"
+parent = "kap_plotter"
+first = 375
+last = 401
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "Shutdown_eos"
+parent = "kap_plotter"
+first = 404
+last = 410
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "Setup_kap"
+parent = "kap_plotter"
+first = 413
+last = 436
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "Shutdown_kap"
+parent = "kap_plotter"
+first = 439
+last = 445
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "Set_Composition"
+parent = "kap_plotter"
+first = 448
+last = 498
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/plotter/src/kap_plotter.f90"
+routine = "dfridr_func"
+parent = "kap_plotter"
+first = 500
+last = 539
+category = "dead_code"
+reason = "Offline kap plotter routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/co_enhanced.f90"
+routine = "Do_CO_Test"
+parent = ""
+first = 31
+last = 64
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/co_enhanced.f90"
+routine = "Write_CO_Files"
+parent = ""
+first = 66
+last = 92
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/co_enhanced.f90"
+routine = "Create_Filename"
+parent = ""
+first = 94
+last = 111
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/co_enhanced.f90"
+routine = "Do_CO_Tables"
+parent = ""
+first = 113
+last = 222
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/co_enhanced.f90"
+routine = "Do_CO_Table"
+parent = ""
+first = 224
+last = 266
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/create_tables.f90"
+routine = "create_tables"
+parent = ""
+first = 20
+last = 95
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Init_ferg_logP"
+parent = ""
+first = 60
+last = 68
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Get_logK_filename"
+parent = ""
+first = 70
+last = 98
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Read_logKs"
+parent = ""
+first = 100
+last = 160
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Find_logP"
+parent = ""
+first = 162
+last = 172
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Eval_lowTemp_logK"
+parent = ""
+first = 174
+last = 184
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "Read_logPs"
+parent = ""
+first = 186
+last = 296
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferg_logP.f90"
+routine = "eval_ferg_logP"
+parent = ""
+first = 298
+last = 329
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "init_ferg"
+parent = ""
+first = 41
+last = 72
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "set_ferg_logTs"
+parent = ""
+first = 74
+last = 106
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "set_ferg_logRs"
+parent = ""
+first = 108
+last = 119
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "read_ferg"
+parent = ""
+first = 121
+last = 227
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "get_ferg_filename"
+parent = ""
+first = 229
+last = 354
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/ferguson.f90"
+routine = "eval_ferg"
+parent = ""
+first = 356
+last = 430
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/fixed_metal.f90"
+routine = "Do_Test"
+parent = ""
+first = 31
+last = 72
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/fixed_metal.f90"
+routine = "Write_Files"
+parent = ""
+first = 74
+last = 144
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/fixed_metal.f90"
+routine = "Do_Table"
+parent = ""
+first = 146
+last = 221
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/fixed_metal.f90"
+routine = "create_fname"
+parent = ""
+first = 223
+last = 243
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/freedman.f90"
+routine = "get_Freedman_fname"
+parent = ""
+first = 39
+last = 64
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/freedman.f90"
+routine = "init_freedman"
+parent = ""
+first = 66
+last = 168
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/freedman.f90"
+routine = "eval_freedman"
+parent = ""
+first = 170
+last = 246
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "init_preprocessor"
+parent = ""
+first = 67
+last = 91
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "read_namelist"
+parent = ""
+first = 93
+last = 159
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "setup"
+parent = ""
+first = 161
+last = 197
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "read_output_logTs"
+parent = ""
+first = 199
+last = 238
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "Get_Results"
+parent = ""
+first = 240
+last = 399
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "get_lowT_blend"
+parent = "Get_Results"
+first = 373
+last = 397
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/kap_support.f90"
+routine = "get_output_string"
+parent = ""
+first = 402
+last = 425
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "init_opal_type1"
+parent = ""
+first = 20
+last = 26
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "eval_opal_type1"
+parent = ""
+first = 29
+last = 77
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "instruct"
+parent = ""
+first = 79
+last = 175
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "opacgn93"
+parent = ""
+first = 178
+last = 297
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "opac"
+parent = ""
+first = 300
+last = 722
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "t6rinterp"
+parent = ""
+first = 725
+last = 838
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "readco"
+parent = ""
+first = 842
+last = 996
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "quad"
+parent = ""
+first = 999
+last = 1025
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "opaltab"
+parent = ""
+first = 1042
+last = 1206
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "SPLINE"
+parent = ""
+first = 1209
+last = 1235
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "SPLINT"
+parent = ""
+first = 1237
+last = 1256
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "FITY"
+parent = ""
+first = 1258
+last = 1289
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "FITX"
+parent = ""
+first = 1291
+last = 1315
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "GETD"
+parent = ""
+first = 1318
+last = 1343
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "INTERP"
+parent = ""
+first = 1346
+last = 1477
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type1.f"
+routine = "SMOOTH"
+parent = ""
+first = 1480
+last = 1589
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "init_opal_type2"
+parent = ""
+first = 28
+last = 34
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "eval_opal_type2"
+parent = ""
+first = 38
+last = 52
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "open_unit2"
+parent = ""
+first = 56
+last = 85
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "instruct2"
+parent = ""
+first = 88
+last = 200
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "opac2"
+parent = ""
+first = 203
+last = 600
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "cointerp"
+parent = ""
+first = 603
+last = 863
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "t6rinterp2"
+parent = ""
+first = 866
+last = 974
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "readco2"
+parent = ""
+first = 977
+last = 1245
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "quad2"
+parent = ""
+first = 1248
+last = 1293
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "type2"
+parent = ""
+first = 1296
+last = 1318
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "SPLINE2"
+parent = ""
+first = 1321
+last = 1343
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "SPLINT2"
+parent = ""
+first = 1345
+last = 1368
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "FITY2"
+parent = ""
+first = 1370
+last = 1401
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "FITX2"
+parent = ""
+first = 1403
+last = 1426
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "GETD2"
+parent = ""
+first = 1429
+last = 1453
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "INTERP2"
+parent = ""
+first = 1456
+last = 1582
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "SMOOTH2"
+parent = ""
+first = 1585
+last = 1695
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/opal_type2.f"
+routine = "opaltab2"
+parent = ""
+first = 1698
+last = 1859
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/plot.f90"
+routine = "plot_kap_builder"
+parent = ""
+first = 1
+last = 157
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/plot.f90"
+routine = "Build_Plots"
+parent = "plot_kap_builder"
+first = 11
+last = 131
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/src/plot.f90"
+routine = "Open_Plot_Outfiles"
+parent = "plot_kap_builder"
+first = 133
+last = 155
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "instruct"
+parent = ""
+first = 1
+last = 112
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "opac"
+parent = ""
+first = 115
+last = 484
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "cointerp"
+parent = ""
+first = 487
+last = 746
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "t6rinterp"
+parent = ""
+first = 749
+last = 856
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "readco"
+parent = ""
+first = 859
+last = 1057
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "quad"
+parent = ""
+first = 1060
+last = 1086
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "SPLINE"
+parent = ""
+first = 1111
+last = 1133
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "SPLINT"
+parent = ""
+first = 1135
+last = 1155
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "FITY"
+parent = ""
+first = 1157
+last = 1187
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "FITX"
+parent = ""
+first = 1189
+last = 1212
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "GETD"
+parent = ""
+first = 1215
+last = 1239
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "INTERP"
+parent = ""
+first = 1242
+last = 1372
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "SMOOTH"
+parent = ""
+first = 1375
+last = 1483
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xcotrin21.f"
+routine = "opaltab"
+parent = ""
+first = 1486
+last = 1647
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "instruct"
+parent = ""
+first = 1
+last = 97
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "opacgn93"
+parent = ""
+first = 100
+last = 214
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "opac"
+parent = ""
+first = 217
+last = 503
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "t6rinterp"
+parent = ""
+first = 506
+last = 613
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "readco"
+parent = ""
+first = 617
+last = 723
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "quad"
+parent = ""
+first = 726
+last = 752
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "opaltab"
+parent = ""
+first = 768
+last = 930
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "SPLINE"
+parent = ""
+first = 933
+last = 959
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "SPLINT"
+parent = ""
+first = 961
+last = 981
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "FITY"
+parent = ""
+first = 983
+last = 1013
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "FITX"
+parent = ""
+first = 1015
+last = 1038
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "GETD"
+parent = ""
+first = 1041
+last = 1066
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "INTERP"
+parent = ""
+first = 1069
+last = 1191
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."
+
+[[na]]
+upstream_path = "kap/preprocessor/xztrin21.f"
+routine = "SMOOTH"
+parent = ""
+first = 1194
+last = 1302
+category = "dead_code"
+reason = "Offline kap preprocessor routine excluded from MESA libkap (kap/make/makefile_base) and unreferenced by runtime star/binary/kap modules."

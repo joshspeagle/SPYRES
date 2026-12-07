@@ -215,3 +215,57 @@ fn test_get_weaklib_rates_weaklib_ierr_only_from_final_weaklib_reaction() {
     let err_d = res_d.expect_err("non-last is_bad(Qneu) must still error");
     assert!(err_d.to_string().contains("Qneu"), "{err_d}");
 }
+
+#[test]
+fn test_eval1_weak_rate_zero_id_ni56_co56_and_unknown_nuclide() {
+    let nuclides = NuclideCatalog::builtin_ref();
+    let cid_ni56 = nuclides.get_nuclide_index("ni56").unwrap() as u16;
+    let cid_co56 = nuclides.get_nuclide_index("co56").unwrap() as u16;
+
+    // `id == 0` maps to upstream `ierr = -1` (`net_derivs.f90:1607`).
+    let err_id0 = eval1_weak_rate(
+        0,
+        "rni56ec_to_fe56",
+        [cid_ni56, cid_co56],
+        3.0e9,
+        0.5,
+        1.0e7,
+        1.0,
+        26.0,
+        1.0,
+        false,
+        None,
+        None,
+    )
+    .unwrap_err();
+    assert!(matches!(err_id0, NetError::InvalidReactionOrIso(_)));
+
+    // Unknown nuclide id returns explicit error instead of panicking.
+    let err_cid = eval_weak_blended_no_special(
+        "bad_rxn",
+        [u16::MAX, cid_co56],
+        true,
+        None,
+        3.0,
+        5.0e6,
+        false,
+    )
+    .unwrap_err();
+    assert!(matches!(err_cid, NetError::InvalidReactionOrIso(_)));
+
+    let ni_full =
+        eval_ni56_ec_rate(3.0e9, 1.0e7, 0.5, 1.0, 26.0, 1.0, false, None)
+            .expect("eval_ni56_ec_rate full");
+    let ni_half =
+        eval_ni56_ec_rate(3.0e9, 1.0e7, 0.5, 1.0, 26.0, 0.5, false, None)
+            .expect("eval_ni56_ec_rate half");
+    assert!(ni_full.rate > 0.0 && ni_full.rate.is_finite());
+    assert_eq!(ni_half.rate.to_bits(), (ni_full.rate * 0.5).to_bits());
+    assert_eq!(ni_half.q.to_bits(), ni_full.q.to_bits());
+    assert_eq!(ni_half.qneu.to_bits(), ni_full.qneu.to_bits());
+
+    let co_eval =
+        eval_co56_ec_rate(3.0e9, 1.0e7, 0.5, 1.0, 26.0, 0.25, false, None)
+            .expect("eval_co56_ec_rate");
+    assert!(co_eval.rate > 0.0 && co_eval.rate.is_finite());
+}
