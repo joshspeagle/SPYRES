@@ -19,7 +19,10 @@ use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
-use spyres_adipls::{eiginh, gravpo, lininh, testri};
+use spyres_adipls::{
+    eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
+    xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
+};
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -318,6 +321,129 @@ fn eiginh_matches_mesa_libadipls_forward_and_inward(rec: &Rec) {
     assert_eq!(i64::from(icls), int_of(rec, "EI_BC", 0), "inward icls");
 }
 
+/// Calls that reach glibc `exp`, `log`, `pow`, `sin`, `cos` and `atan2`
+/// through Fortran intrinsics (`rnmean.d.f:26`, `xlmult.d.f:101-109`,
+/// `sclasl.c.d.f:38`, `eiginh.d.f:155-188`, `:298-327`). The driver inputs
+/// are values where the crlibm and glibc results differ.
+fn intrinsic_calls_match_mesa_libadipls(rec: &Rec) {
+    // rnmean: Gaussian weights `exp(-3 xx**2)`; imean 65 and 77 differ.
+    let a = fv(rec, "RN_A");
+    for (k, imean0) in [65, 77, 31, 101].into_iter().enumerate() {
+        let mut imean = imean0;
+        let mut b = vec![0.0_f64; 60];
+        rnmean(&a, &mut b, 60, 1, 1, &mut imean);
+        assert_eq!(i64::from(imean), int_of(rec, "RN_I", k), "rnmean {k}");
+        same(&format!("rnmean {k}"), &b, &rec["RN_B"][k]);
+    }
+    // xlmult: `log(ax)`, `log(ay)`, `exp(xml)` (icxm = 1) and `ax**el`.
+    for (name, icxm) in [("XL1", 1), ("XL0", 0)] {
+        let n = rec.map[&format!("{name}_IN")].len();
+        assert_eq!(n, rec.map[name].len());
+        for k in 0..n {
+            let q = &rec[&format!("{name}_IN")][k];
+            let q: Vec<f64> = q.iter().map(|b| f64::from_bits(*b)).collect();
+            let mut cache = XlmultCache::default();
+            let (v, ierr) = xlmult(q[0], q[1], q[2], icxm, &mut cache);
+            let want = &rec[name][k];
+            assert_eq!(v.to_bits(), want[0], "{name} {k}");
+            assert_eq!(f64::from(ierr).to_bits(), want[1], "{name} ierr {k}");
+        }
+    }
+    // sclasl, plane case: `exp(el * (x(n) - x(nev1)))`.
+    for k in 0..rec.map["SC_P"].len() {
+        let el = fv_k(rec, "SC_P_IN", k)[0];
+        let xs2 = fv_k(rec, "SC_P_X", k);
+        let mut y = [1.1_f64, -0.6, 0.4, 0.9];
+        let mut cache = XlmultCache::default();
+        sclasl(&xs2, &mut y, 2, 2, 2, 2, 1, el, 1, &mut cache);
+        same(&format!("sclasl plane {k}"), &y, &rec["SC_P"][k]);
+    }
+    // ieigst and iclcon: oscillatory, degenerate and two real roots.
+    let mut k = 0;
+    for (im, ncase) in [3_usize, 3, 9].into_iter().enumerate() {
+        let am: [f64; 4] = fv_k(rec, "EG_A", im).try_into().unwrap();
+        let tv = fv_k(rec, "EG_T", im);
+        for _ in 0..ncase {
+            let y0 = fv_k(rec, "EG_Y0", k);
+            let mut yo = Vec::new();
+            let (mut ies, mut icls) = (Vec::new(), Vec::new());
+            for t in &tv {
+                let mut yy = [y0[0], y0[1]];
+                let mut al = [0.0_f64; 2];
+                let mut cc = [0.0_f64; 8];
+                let ie = ieigst(&am, &mut yy, *t, 1, &mut al, &mut cc);
+                icls.push(f64::from(iclcon(0.0, &am, *t, &al, &cc, ie)));
+                ies.push(f64::from(ie));
+                yo.extend_from_slice(&yy);
+            }
+            let io: Vec<f64> = ies.into_iter().chain(icls).collect();
+            same(&format!("ieigst {im} {k}"), &yo, &rec["EG_Y"][k]);
+            same(&format!("ie, iclcon {im} {k}"), &io, &rec["EG_I"][k]);
+            k += 1;
+        }
+    }
+    assert_eq!(k, rec.map["EG_Y"].len());
+}
+
+fn fv_k(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
+    rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+}
+
+/// `varfrq` (`varfrq.n.d.f:101`, `:139`, `:203`): `epsufl**(1/(1+el))`,
+/// `xx**el` and `xx**(-1-el)` through glibc `pow`.
+fn varfrq_matches_mesa_libadipls(rec: &Rec) {
+    const NV: usize = 60;
+    let x = fv(rec, "VF_X");
+    let y = fv(rec, "VF_Y");
+    let av = fv(rec, "VF_AA");
+    let data: [f64; 8] = fv(rec, "VF_D").try_into().unwrap();
+    let mut aa = AmdlAa::new_unset(NV);
+    for row in [1_usize, 2, 3, 4, 5, 10] {
+        let vals: Vec<f64> = (0..NV).map(|n| av[n * 10 + row - 1]).collect();
+        aa.set_row(row, vals).unwrap();
+    }
+    let cprcns = Cprcns::default();
+    let mut cache = VarfrqCache::default();
+    for k in 0..rec.map["VF_S"].len() {
+        let inp = fv_k(rec, "VF_IN", k);
+        let el = inp[0];
+        let mut varcon = Varcon {
+            ivarf: inp[1] as i32,
+            npvarf: 0,
+            kvarfc: 2,
+        };
+        let ell = el * (el + 1.0);
+        let rhs = RhsDat {
+            el,
+            ell,
+            alb: 1.0,
+            els: ell.sqrt(),
+            el1: el - 1.0,
+            sig: 2.5,
+            anres: 0.0,
+            perfac: 0.0,
+            data,
+        };
+        let sigv = varfrq(
+            &x,
+            &y,
+            &data,
+            &aa,
+            2.5,
+            3,
+            NV,
+            1,
+            &rhs,
+            &cprcns,
+            &mut varcon,
+            &mut cache,
+        )
+        .unwrap();
+        let want = &rec["VF_S"][k];
+        assert_eq!(sigv.to_bits(), want[0], "varfrq {k}");
+    }
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -329,6 +455,8 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes(&rec);
     testri_matches_mesa_libadipls_for_reject_and_accept_branches(&rec);
     eiginh_matches_mesa_libadipls_forward_and_inward(&rec);
+    intrinsic_calls_match_mesa_libadipls(&rec);
+    varfrq_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();

@@ -312,7 +312,646 @@ c with x(1) > 0 and then x(1) = 0 (nc = 1 and nc = 2, :2234-2237)
       call tcase(iout,'TR6',xt,yt,yrt,aag,10,1,2.d0,0.d0)
       call tcase(iout,'TR7',xt,yt,yrt,aag,10,1,2.d0,0.1d0)
       call tcase(iout,'TR8',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
+      call isweep(iout)
       close(iout)
+      end
+c
+c  Calls that reach glibc libm through Fortran intrinsics (exp, log, pow,
+c  sin, cos, atan2) in rnmean, xlmult, sclasl, ieigst and iclcon, on inputs
+c  where crlibm and glibc round differently (found by search, #1301).
+      subroutine isweep(iout)
+      implicit double precision(a-h,o-z)
+      dimension a(60),b(60),ys(2,2),xs2(2),yo(100),imv(4)
+      dimension am(2,2),cc(2,4),yy(4),al(2),tv(24),rr(3),w(2),q(3)
+      common/clscon/ icls
+      do n=1,60
+        a(n)=sin(1.7d0*n)+0.3d0*cos(0.9d0*n)
+      end do
+      call orec(iout,'RN_A',a,60)
+      imv(1)=65
+      imv(2)=77
+      imv(3)=31
+      imv(4)=101
+      do k=1,4
+        imean=imv(k)
+        call rnmean(a,b,60,1,1,imean)
+        rr(1)=imean
+        call orec(iout,'RN_I',rr,1)
+        call orec(iout,'RN_B',b,60)
+      end do
+c  xlmult, icxm = 1: log(ax), log(ay), exp(xml)
+      q(1)=0.7545938667902385d0
+      q(2)=0.8779619297468517d0
+      q(3)=6.67330477456084d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=1.1017123932992372d0
+      q(2)=1.6090227763460032d0
+      q(3)=4.449807007197834d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=1.1435526936619729d0
+      q(2)=0.694340850111445d0
+      q(3)=2.770807586175347d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=2.410713387697296d0
+      q(2)=1.4091322683909857d0
+      q(3)=1.3051894159248894d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=3.109249758421996d0
+      q(2)=3.0852310016346993d0
+      q(3)=3.673944844540527d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=0.592963353218344d0
+      q(2)=1.239652506842412d0
+      q(3)=3.8204485141548137d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=1.3297107450013081d0
+      q(2)=0.6954031070084798d0
+      q(3)=4.251554282985271d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=2.691344985188902d0
+      q(2)=1.436101808033986d0
+      q(3)=4.621932658352728d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+      q(1)=2.566485085558073d0
+      q(2)=0.8832589465171148d0
+      q(3)=5.067030936222205d0
+      call orec(iout,'XL1_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),1,ierr)
+      w(2)=ierr
+      call orec(iout,'XL1',w,2)
+c  xlmult, icxm = 0: pow(ax, el)
+      q(1)=0.73d0
+      q(2)=0.12504981284417874d0
+      q(3)=4.131866764003594d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=0.22240537690130938d0
+      q(3)=6.130349023004533d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=2.358830610492175d0
+      q(3)=3.3639487482433195d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=4.038046299533406d0
+      q(3)=7.783455654398608d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=3.6193423547537775d0
+      q(3)=3.150974424301385d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=1.7765475949654284d0
+      q(3)=10.842610259117025d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=3.166188084488346d0
+      q(3)=9.287544691540095d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+      q(1)=0.73d0
+      q(2)=0.8802698393817247d0
+      q(3)=9.884568828341752d0
+      call orec(iout,'XL0_IN',q,3)
+      w(1)=xlmult(q(1),q(2),q(3),0,ierr)
+      w(2)=ierr
+      call orec(iout,'XL0',w,2)
+c  sclasl, plane case: exp(el*(x(n)-x(nev1))) with x(nev1) = 0
+      q(1)=3.1064417990073396d0
+      xs2(1)=-0.9947501889450217d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=1.9453111913283356d0
+      xs2(1)=-0.8616317857777224d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=8.124733038239317d0
+      xs2(1)=-0.16830289918778119d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=4.835931172903282d0
+      xs2(1)=-0.27947452560509833d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=2.6523728868776866d0
+      xs2(1)=-0.5302838120205408d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=4.966591249358045d0
+      xs2(1)=-0.5630462996296748d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=7.072651770683082d0
+      xs2(1)=-0.5554201655285996d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+      q(1)=3.0361963055934202d0
+      xs2(1)=-0.014024012929317542d0
+      xs2(2)=0.d0
+      call orec(iout,'SC_P_IN',q,1)
+      call orec(iout,'SC_P_X',xs2,2)
+      ys(1,1)=1.1d0
+      ys(2,1)=-0.6d0
+      ys(1,2)=0.4d0
+      ys(2,2)=0.9d0
+      call sclasl(xs2,ys,2,2,2,2,1,q(1),1)
+      call orec(iout,'SC_P',ys,4)
+c  ieigst and iclcon: oscillatory, degenerate and two real roots
+      am(1,1)=0.3d0
+      am(2,1)=-0.9d0
+      am(1,2)=1.1d0
+      am(2,2)=-0.2d0
+      tv(1)=0.9378384546911536d0
+      tv(2)=-0.38626160141944343d0
+      tv(3)=-0.14942474224273394d0
+      tv(4)=0.6977617518674353d0
+      tv(5)=-0.4054089588367856d0
+      tv(6)=1.040041786446076d0
+      tv(7)=-0.0662806393694384d0
+      tv(8)=-1.0611328091217278d0
+      tv(9)=1.0462067664345194d0
+      tv(10)=-0.7390231919116155d0
+      tv(11)=0.17731221387128215d0
+      tv(12)=-0.5655326640709866d0
+      nt=12
+      call orec(iout,'EG_A',am,4)
+      call orec(iout,'EG_T',tv,nt)
+      yy0=1.0d0
+      yy1=0.0d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=-0.7d0
+      yy1=1.3d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.45d0
+      yy1=0.8d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      am(1,1)=0.6d0
+      am(2,1)=-0.2d0
+      am(1,2)=0.8d0
+      am(2,2)=-0.2d0
+      tv(1)=-0.17385492565979943d0
+      tv(2)=0.20558746046987153d0
+      tv(3)=-0.7887757353016986d0
+      tv(4)=0.2600389337141138d0
+      tv(5)=-0.49012059090665405d0
+      tv(6)=0.8976952291132789d0
+      tv(7)=0.5174898946282018d0
+      tv(8)=-0.84574708943508d0
+      tv(9)=-0.8828026727285401d0
+      tv(10)=-0.8737019793680719d0
+      tv(11)=-0.7990443693865312d0
+      tv(12)=-0.6892356651400307d0
+      nt=12
+      call orec(iout,'EG_A',am,4)
+      call orec(iout,'EG_T',tv,nt)
+      yy0=1.0d0
+      yy1=0.0d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=-0.7d0
+      yy1=1.3d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.45d0
+      yy1=0.8d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      am(1,1)=0.7d0
+      am(2,1)=0.3d0
+      am(1,2)=0.5d0
+      am(2,2)=-0.4d0
+      tv(1)=-1.1789780899500484d0
+      tv(2)=0.5239430270112702d0
+      tv(3)=0.06971364362192123d0
+      tv(4)=-0.4374844417583683d0
+      tv(5)=0.7007399704883281d0
+      tv(6)=-0.9392839320780939d0
+      tv(7)=0.326127144244424d0
+      tv(8)=0.31417156902111687d0
+      tv(9)=-0.3405196223083059d0
+      tv(10)=-0.8870155391683221d0
+      tv(11)=-0.4451966440789584d0
+      tv(12)=-0.18625690905399894d0
+      tv(13)=1.1376449607533947d0
+      tv(14)=0.034918683416635954d0
+      tv(15)=0.0702117108936644d0
+      tv(16)=-0.3241889773728548d0
+      tv(17)=-1.1246593752437835d0
+      tv(18)=0.16714058589419567d0
+      tv(19)=-0.1465650608377047d0
+      tv(20)=1.020340688524492d0
+      tv(21)=0.08871857646222292d0
+      tv(22)=0.989733290812205d0
+      tv(23)=-0.377596238601693d0
+      tv(24)=0.41614612490190384d0
+      nt=24
+      call orec(iout,'EG_A',am,4)
+      call orec(iout,'EG_T',tv,nt)
+      yy0=1.0d0
+      yy1=0.0d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=-0.7d0
+      yy1=1.3d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.45d0
+      yy1=0.8d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.10535031873971334d0
+      yy1=-0.6003963415876621d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.034453755972481126d0
+      yy1=-0.6481392143878815d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.22794019443702584d0
+      yy1=0.35306712086884384d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=-0.048464787215761085d0
+      yy1=-0.16203356804902014d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=0.32012140477723916d0
+      yy1=0.9130638443939774d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+      yy0=-0.13789295520433242d0
+      yy1=-0.3482969411253931d0
+      q(1)=yy0
+      q(2)=yy1
+      call orec(iout,'EG_Y0',q,2)
+      do n=1,nt
+        yy(1)=yy0
+        yy(2)=yy1
+        call ieigst(am,yy,tv(n),1,al,cc,ie)
+        icl=iclcon(0.d0,am,tv(n),al,cc,ie)
+        yo(2*n-1)=yy(1)
+        yo(2*n)=yy(2)
+        b(n)=ie
+        b(nt+n)=icl
+      end do
+      call orec(iout,'EG_Y',yo,2*nt)
+      call orec(iout,'EG_I',b,2*nt)
+c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
+      call varsw(iout)
+      return
+      end
+c
+      subroutine varsw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nv=60)
+      dimension xv(nv),yv(3,nv),av(10,nv),dv(8),sv(2),elv(10),iv(10)
+      common/rhsdat/ el,ell,alb,els,el1
+      common/varcon/ ivarf,npvarf,kvarfc
+      common/cprcns/ epsprc,epsufl,epsofl,eprufl
+      epsprc=1.d-13
+      epsufl=1.d-37
+      epsofl=1.d0/epsufl
+      eprufl=sqrt(epsufl)
+      do n=1,nv
+        xv(n)=0.0165d0*(n-1)+0.0021d0*sin(1.9d0*n)
+        yv(1,n)=exp(-2.d0*xv(n))*cos(3.d0*xv(n))+0.2d0
+        yv(2,n)=sin(2.3d0*xv(n))+0.4d0
+        yv(3,n)=0.5d0*cos(1.4d0*xv(n))
+        av(1,n)=1.2d0+0.1d0*cos(1.1d0*n)
+        av(2,n)=0.8d0+0.1d0*sin(0.7d0*n)
+        av(3,n)=0.6d0+0.05d0*n
+        av(4,n)=-0.4d0+0.07d0*cos(1.3d0*n)
+        av(5,n)=0.9d0+0.05d0*sin(1.7d0*n)
+        av(6,n)=0.d0
+        av(7,n)=0.d0
+        av(8,n)=0.d0
+        av(9,n)=0.d0
+        av(10,n)=1.d0
+      end do
+      xv(1)=0.d0
+      do j=1,8
+        dv(j)=0.d0
+      end do
+      dv(7)=-1.d0
+      call orec(iout,'VF_X',xv,nv)
+      call orec(iout,'VF_Y',yv,3*nv)
+      call orec(iout,'VF_AA',av,10*nv)
+      call orec(iout,'VF_D',dv,8)
+      elv(1)=2.d0
+      elv(2)=3.d0
+      elv(3)=2.37d0
+      elv(4)=2.0700000000000003d0
+      elv(5)=4.72d0
+      elv(6)=6.9799999999999995d0
+      elv(7)=2.d0
+      elv(8)=1.5d0
+      elv(9)=4.62d0
+      iv(1)=1
+      iv(2)=2
+      iv(3)=1
+      iv(4)=1
+      iv(5)=1
+      iv(6)=2
+      iv(7)=3
+      iv(8)=1
+      iv(9)=2
+      do ic=1,9
+        el=elv(ic)
+        ell=el*(el+1.d0)
+        els=sqrt(ell)
+        alb=1.d0
+        el1=el-1.d0
+        ivarf=iv(ic)
+        npvarf=0
+        kvarfc=2
+        sig=2.5d0
+        sv(1)=el
+        sv(2)=ivarf
+        call orec(iout,'VF_IN',sv,2)
+        call varfrq(xv,yv,dv,av,sig,3,10,nv,1,sigv)
+        sv(1)=sigv
+        sv(2)=ivarf
+        call orec(iout,'VF_S',sv,2)
+      end do
+      return
       end
 c
       subroutine flat(yl,ylf)

@@ -19,7 +19,7 @@
 //! - [`sigscn`] (`adipls/adipack.c/adipls/sigscn.c.d.f`)
 //! - [`setlog`] (`adipls/adipack.c/adipls/adipls.c.d.f:2095-2205`)
 
-use spyres_math::{intrinsic_pow, powi_f90};
+use spyres_math::{libm_pow, powi_f90};
 
 use crate::error::AdiplsError;
 use crate::gensr::{leq, notwin};
@@ -210,7 +210,7 @@ pub fn shtint(
             let n1 = nd + 1 - n;
             let n2 = ny + 1 - n;
             let t = 1.0_f64 - x[n1 - 1];
-            let tn = intrinsic_pow(t, ctx.rhs.anres);
+            let tn = libm_pow(t, ctx.rhs.anres);
             let y_col = (n2 - 1) * iy;
             y[y_col + 3] += ctx.csexpc.yt41 * tn;
             y[y_col + 7] += ctx.csexpc.yt43 * tn;

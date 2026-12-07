@@ -86,7 +86,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             )
         })
         .collect();
-    assert_eq!(recs.len(), 25 * 8);
+    assert_eq!(recs.len(), 49 * 8);
     let mut k = 0;
     let mut ncase = 0;
     while k < recs.len() {
@@ -192,7 +192,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
         k += 8;
         ncase += 1;
     }
-    assert_eq!(ncase, 25);
+    assert_eq!(ncase, 49);
 }
 
 #[test]

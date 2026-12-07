@@ -18,3 +18,7 @@ make -C benchmarks/fortran_mesa/adipls_gensr_oracles MESA_DIR=/path/to/mesa-26.4
 The replay test is `crates/spyres-adipls/tests/adipls/gensr_oracle.rs`. Singular-matrix and degenerate-mesh branches are not exercised.
 
 `testri` lives in the `adipls` driver object, which references `modmod`, `spcout_adi` and `resdif`; the driver defines empty stubs for them (never called). `lininh` is exercised with `isn = 1` from `x(1)` and `isn = -1` from `x(5)`, the way `shtint` calls it for the surface integration. `eiginh` is run the same two ways (it returns the classification count `icls` through `common /clscon/`). `gravpo` runs with `x(1) = 0` and `x(1) > 0`; `testri` runs the reject (`dsgrcp = 0`) and accept (`dsgrcp = 0.1`) branches with `x(1) > 0` and `x(1) = 0`.
+
+## Intrinsic-function rows
+
+`isweep` and `varsw` in the driver call `rnmean`, `xlmult`, `sclasl`, `ieigst`, `iclcon` and `varfrq` on inputs where glibc and crlibm round differently (the Fortran `exp`, `log`, `sin`, `cos`, `atan2` and `**` compile to glibc calls in the reference object). The inputs were found by search and are fixed in the driver. `adipls_solver_oracle.f` has extra `setbcs` cases for the same reason (`dt**an` and `x1**(el-1)`).

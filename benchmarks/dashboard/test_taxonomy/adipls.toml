@@ -170,6 +170,12 @@ routines = [
   "adipls/adipack.c/gensr/lininh4.d.f::lininh4",
   "adipls/adipack.c/gensr/lininh.new.d.f::lininh",
   "adipls/adipack.c/gensr/eiginh.d.f::eiginh",
+  "adipls/adipack.c/gensr/eiginh.d.f::ieigst",
+  "adipls/adipack.c/gensr/eiginh.d.f::iclcon",
+  "adipls/adipack.c/gensr/rnmean.d.f::rnmean",
+  "adipls/adipack.c/adipls/xlmult.d.f::xlmult",
+  "adipls/adipack.c/adipls/sclasl.c.d.f::sclasl",
+  "adipls/adipack.c/adipls/varfrq.n.d.f::varfrq",
   "adipls/adipack.c/adipls/gravpo.n.d.f::gravpo",
   "adipls/adipack.c/adipls/adipls.c.d.f::testri",
 ]

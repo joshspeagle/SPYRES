@@ -10,7 +10,7 @@
 //!   `oms`, `f4`, `f4int`) are rounded to `f32`, and the expression for
 //!   `oms2` is evaluated in single precision (see [`oms2_single`]).
 //! - `x**2.` and `x**2` are `x * x`; other constant powers (`x**3.`,
-//!   `freq**4.`, `x**6.`) go through `spyres_math::intrinsic_pow`.
+//!   `freq**4.`, `x**6.`) go through `spyres_math::libm_pow`.
 //! - Unit I/O (`write(77)`, `write(78)`, `del3test`, `write(idsrkr)`) is not
 //!   reproduced; [`rotker`] returns the kernel record instead.
 //! - `write`/`print` diagnostics are omitted.
@@ -28,7 +28,7 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::{atan, intrinsic_pow};
+use spyres_math::{atan, libm_pow};
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
@@ -75,9 +75,9 @@ pub fn rhskdbh(
     let dom = a(3);
     let d2om = a(4);
     let omgrtp = a(5);
-    let b1 = 8.0_f64 * pi * intrinsic_pow(x, 6.0_f64) * rho * omgrtp * dom
+    let b1 = 8.0_f64 * pi * libm_pow(x, 6.0_f64) * rho * omgrtp * dom
         / (3.0_f64 * (q * q));
-    let b2 = intrinsic_pow(x, 3.0_f64)
+    let b2 = libm_pow(x, 3.0_f64)
         * (4.0_f64 * omgrtp * dom
             + 2.0_f64 * x * (dom * dom + omgrtp * d2om) / 3.0_f64)
         / q;
@@ -109,7 +109,7 @@ pub fn bckdbh(
     let q = a(1);
     let dom = a(3);
     let omgrtp = a(5);
-    let s = intrinsic_pow(x2, 4.0_f64)
+    let s = libm_pow(x2, 4.0_f64)
         * omgrtp
         * (5.0_f64 * omgrtp + 2.0_f64 * x2 * dom)
         / (3.0_f64 * q)
@@ -146,7 +146,7 @@ pub fn uhx(
     let pi = pi_atan();
     let mut aq = vec![0.0_f64; 10 * nn];
     for n in 1..=nn {
-        let q = aa[(n - 1) * ia] * intrinsic_pow(x[n - 1], 3.0_f64);
+        let q = aa[(n - 1) * ia] * libm_pow(x[n - 1], 3.0_f64);
         let rho = aa[(n - 1) * ia] * aa[(n - 1) * ia + 4] / (4.0_f64 * pi);
         let c = (n - 1) * 10;
         aq[c] = q;
@@ -355,7 +355,7 @@ pub fn sph(
     let mut etaxi = vec![0.0_f64; nn];
     for n in 1..=nn {
         let xn = x[n - 1];
-        let q = av(1, n) * intrinsic_pow(xn, 3.0_f64);
+        let q = av(1, n) * libm_pow(xn, 3.0_f64);
         let rho = av(1, n) * av(5, n) / (4.0_f64 * pi);
         xi[n - 1] = y[(n - 1) * iy];
         eta[n - 1] = y[(n - 1) * iy + 1] / ell;
@@ -759,7 +759,7 @@ pub fn delta3(
         rho[n] = av(1, n + 1) * av(5, n + 1) / (4.0_f64 * pi);
         xi[n] = y[n * iy];
         eta[n] = y[n * iy + 1] / ell;
-        q[n] = av(1, n + 1) * intrinsic_pow(x[n], 3.0_f64);
+        q[n] = av(1, n + 1) * libm_pow(x[n], 3.0_f64);
         uu[n] = av(4, n + 1) / x[n];
     }
     uu[0] = 0.0;
@@ -785,7 +785,7 @@ pub fn delta3(
             * (ell * rho[n] - freq * freq * rho[n] * a(2) / a(1))
             * freq
             * freq
-            - 2.0_f64 * u1(n) * intrinsic_pow(freq, 4.0_f64) * rho[n] * a(2)
+            - 2.0_f64 * u1(n) * libm_pow(freq, 4.0_f64) * rho[n] * a(2)
                 / a(1)
                 / x[n];
         t2[n] = t2[n] * eta[n] * eta[n] * x[n] * x[n];
