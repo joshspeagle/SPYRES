@@ -12,14 +12,11 @@
 //!   `row = ldab - 1 - kl`.
 //! - In left band-vector multiplication (`band_multiply_xa`), entry $A_{i,j}$
 //!   is stored in compact upper-aligned layout at `row = ku + i - j`.
-//! - Banded LU factorization, solve, and condition-number routines (`dgbtrf`,
-//!   `dgbtrs`, `dgbtrs_trans`, `solve_banded`, `rcond_banded`) reject non-finite
-//!   matrix and vector entries (`NaN`, `Inf`) with [`MtxError::NonFiniteInput`],
-//!   whereas `dense_to_band`, `band_to_dense`, and `band_multiply_xa` follow
-//!   IEEE-754 propagation directly.
+//! - All banded matrix conversions, factorizations, solves, and condition-number
+//!   routines propagate non-finite values according to IEEE-754 rules,
+//!   matching upstream MESA/LAPACK behavior.
 
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Converts a row-major dense $N \times N$ matrix `a` (row stride `ndim >= n`)
 /// into band storage `ab` of shape `(ldab, n)` with `ldab >= ml + mu + 1`.
@@ -188,10 +185,10 @@ pub fn band_multiply_xa(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if `ldab < 2 * kl + ku + 1`,
-/// [`MtxError::DimensionMismatch`] if slice lengths do not match,
-/// [`MtxError::NonFiniteInput`] if `ab` contains `NaN` or $\pm\infty$, or
-/// [`MtxError::SingularMatrix`] if a pivot is zero.
+/// Returns [`MtxError::InvalidParameter`] if `n == 0` or `ldab < 2 * kl + ku + 1`,
+/// [`MtxError::DimensionMismatch`] if slice lengths do not match, or
+/// [`MtxError::SingularMatrix`] if a pivot is zero. Non-finite entries
+/// propagate according to IEEE-754 rules (`dgbtrf`/`dgbtf2`).
 pub fn dgbtrf(
     n: usize,
     kl: usize,
@@ -208,11 +205,6 @@ pub fn dgbtrf(
     if ab.len() < ldab * n || ipiv.len() != n {
         return Err(MtxError::DimensionMismatch(
             "ab must have length >= ldab * n and ipiv must have length n",
-        ));
-    }
-    if is_bad_slice(&ab[..(ldab * n)]) {
-        return Err(MtxError::NonFiniteInput(
-            "banded matrix ab contains NaN/Inf",
         ));
     }
 
@@ -327,9 +319,9 @@ fn dgbtrf_blocked_row_major(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] if dimensions or pivot indices are
-/// invalid, [`MtxError::DimensionMismatch`] on buffer size mismatch,
-/// [`MtxError::NonFiniteInput`] if inputs contain `NaN`/`Inf`, or
-/// [`MtxError::SingularMatrix`] if a diagonal pivot entry is zero.
+/// invalid, [`MtxError::DimensionMismatch`] on buffer size mismatch, or
+/// [`MtxError::SingularMatrix`] if a diagonal pivot entry is zero. Non-finite
+/// values propagate according to IEEE-754 rules (`dgbtrs`).
 #[allow(clippy::too_many_arguments)]
 pub fn dgbtrs_trans(
     trans: bool,
@@ -350,9 +342,6 @@ pub fn dgbtrs_trans(
         return Err(MtxError::DimensionMismatch(
             "ab, ipiv, or b length mismatch in dgbtrs",
         ));
-    }
-    if is_bad_slice(&ab[..(ldab * n)]) || is_bad_slice(b) {
-        return Err(MtxError::NonFiniteInput("ab or rhs b contains NaN/Inf"));
     }
     if ipiv.iter().any(|&l| l >= n) {
         return Err(MtxError::InvalidParameter("pivot index out of bounds"));
@@ -434,8 +423,8 @@ pub fn dgbtrs_trans(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes, [`MtxError::NonFiniteInput`] on non-finite inputs, or
-/// [`MtxError::SingularMatrix`] if a diagonal entry is zero.
+/// invalid shapes, or [`MtxError::SingularMatrix`] if a diagonal entry is
+/// zero. Non-finite values propagate according to IEEE-754 rules.
 pub fn dgbtrs(
     n: usize,
     kl: usize,
@@ -481,9 +470,9 @@ pub fn solve_banded(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] on invalid band/pivot bounds,
-/// [`MtxError::DimensionMismatch`] on buffer size mismatch, or
-/// [`MtxError::NonFiniteInput`] if `ab` or `lu_ab` contains `NaN`/`Inf`.
+/// Returns [`MtxError::InvalidParameter`] on invalid band/pivot bounds or
+/// [`MtxError::DimensionMismatch`] on buffer size mismatch. Non-finite values
+/// follow IEEE-754 propagation (`dlangb` / `dgbcon`).
 pub fn rcond_banded(
     n: usize,
     kl: usize,
@@ -503,11 +492,6 @@ pub fn rcond_banded(
             "buffer length mismatch in rcond_banded",
         ));
     }
-    if is_bad_slice(&ab[..(ldab * n)]) || is_bad_slice(&lu_ab[..(ldab * n)]) {
-        return Err(MtxError::NonFiniteInput(
-            "ab or lu_ab contains NaN/Inf in rcond_banded",
-        ));
-    }
     if ipiv.iter().any(|&p| p >= n) {
         return Err(MtxError::InvalidParameter(
             "pivot index out of bounds in rcond_banded",
@@ -523,7 +507,9 @@ pub fn rcond_banded(
             let row = (diag + i) - j;
             col_sum += ab[row * n + j].abs();
         }
-        anorm = anorm.max(col_sum);
+        if anorm < col_sum || col_sum.is_nan() {
+            anorm = col_sum;
+        }
     }
     crate::dense::hager_rcond_1norm(n, anorm, |trans, v| {
         dgbtrs_trans(trans, n, kl, ku, lu_ab, ldab, ipiv, v)

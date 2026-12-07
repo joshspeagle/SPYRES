@@ -619,3 +619,65 @@ fn test_interp_mkbicub_db_and_mkspline_db_propagate_ieee_and_keep_grid_checks()
         Err(Interp2dError::NonFiniteInput)
     );
 }
+
+/// Verifies bit-exact IEEE-754 `NaN` propagation against MESA 26.4.1 for
+/// `interp_evbicub_db` (`coeffs`), `interp_mkbipm_db` / `interp_evbipm_db`
+/// (`z`/`coeffs`), and `interp_rgbi3p_db` (`z` and queries) (`#1211`, `#109`).
+#[test]
+fn test_interp2d_eval_bipm_and_akima_nonfinite_ieee_parity_mesa_26_4_1() {
+    let xs = [0.0_f64, 1.0, 2.0, 3.0];
+    let ys = [0.0_f64, 1.0, 2.0, 3.0];
+    let mut z = vec![1.0_f64; 16];
+    z[4 + 1] = f64::NAN;
+
+    let (c_bicub, ilinx, iliny) = interp_mkbicub_db(
+        &xs,
+        &ys,
+        &z,
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .expect("interp_mkbicub_db allows IEEE NaN in z");
+    let f_out =
+        interp_evbicub_db(0.5, 0.5, &xs, &ys, ilinx, iliny, &c_bicub).unwrap();
+    for val in [
+        f_out.f,
+        f_out.df_dx,
+        f_out.df_dy,
+        f_out.d2f_dx2,
+        f_out.d2f_dy2,
+        f_out.d2f_dxdy,
+    ] {
+        assert_eq!(val.to_bits(), 0x7FF8_0000_0000_0000);
+    }
+
+    let c_bipm = interp_mkbipm_db(&xs, &ys, &z)
+        .expect("interp_mkbipm_db propagates IEEE NaN in z");
+    let v_bipm = interp_evbipm_db(0.5, 0.5, &xs, &ys, &c_bipm)
+        .expect("interp_evbipm_db propagates IEEE NaN coeffs");
+    assert_eq!(v_bipm.to_bits(), 0x7FF8_0000_0000_0000);
+
+    // MESA 26.4.1 `interp_rgbi3p_db`: NaN in z propagates as 0x7FF8_0000_0000_0000
+    // across finite, NaN, +Inf, and -Inf query points.
+    let mut z_akima = [0.0_f64; 16];
+    for ix in 0..4 {
+        for iy in 0..4 {
+            z_akima[ix * 4 + iy] = ((iy * 4 + ix + 1) as f64) * 1.0;
+        }
+    }
+    z_akima[4] = f64::NAN;
+    let xi = [0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+    let yi = [0.5, 0.5, 0.5, 0.5];
+    let z_out = interp_rgbi3p_db(&xs, &ys, &z_akima, &xi, &yi)
+        .expect("interp_rgbi3p_db propagates IEEE NaN/Inf");
+    assert_eq!(
+        z_out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [0x7FF8_0000_0000_0000; 4]
+    );
+}

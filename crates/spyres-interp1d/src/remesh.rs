@@ -46,7 +46,7 @@ pub fn interpolate_vector_pm(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if the spacing is non-monotonic or non-finite.
+/// Returns [`Interp1dError`] if the spacing has zero or non-monotonic width.
 pub fn interp_3_to_1(
     pdqm1: f64,
     pdq00: f64,
@@ -68,7 +68,7 @@ pub fn interp_3_to_1(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if the spacing is non-monotonic or non-finite.
+/// Returns [`Interp1dError`] if the spacing has zero or non-monotonic width.
 pub fn interp_3_to_2(
     pdqm1: f64,
     pdq00: f64,
@@ -91,7 +91,7 @@ pub fn interp_3_to_2(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if the spacing is non-monotonic or non-finite.
+/// Returns [`Interp1dError`] if the spacing has zero or non-monotonic width.
 #[allow(clippy::too_many_arguments)]
 pub fn interp_4_to_1(
     pdqm1: f64,

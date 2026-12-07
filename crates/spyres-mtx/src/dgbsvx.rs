@@ -10,7 +10,6 @@ use crate::precond::{
     compute_block_preconditioner,
 };
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Solution vector, 1-norm reciprocal condition estimate, and applied scale
 /// factors returned by `dgbsvx_*` and equilibrated solvers.
@@ -45,9 +44,9 @@ pub struct PreconditionedSolve {
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes or for `kl >= 2` (#695), [`MtxError::NonFiniteInput`] on
-/// non-finite inputs, or [`MtxError::SingularMatrix`] if any preconditioner
-/// row is zero or LU encounters a zero pivot.
+/// invalid shapes or for `kl >= 2` (#695), or [`MtxError::SingularMatrix`] if
+/// any preconditioner row is zero or LU encounters a zero pivot. Non-finite
+/// entries propagate via IEEE-754 arithmetic (`#1213`).
 pub fn dgbsvx_banded_from_bands(
     n: usize,
     kl: usize,
@@ -71,11 +70,6 @@ pub fn dgbsvx_banded_from_bands(
     if b.len() != n {
         return Err(MtxError::DimensionMismatch(
             "rhs b length mismatch in dgbsvx_banded_from_bands",
-        ));
-    }
-    if is_bad_slice(b) {
-        return Err(MtxError::NonFiniteInput(
-            "rhs b contains NaN/Inf in dgbsvx_banded_from_bands",
         ));
     }
 
@@ -144,8 +138,8 @@ pub fn dgbsvx_banded_from_bands(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid shapes, [`MtxError::NonFiniteInput`] on non-finite inputs, or
-/// [`MtxError::SingularMatrix`] on zero preconditioner row or zero LU pivot.
+/// invalid shapes or [`MtxError::SingularMatrix`] on zero preconditioner row or
+/// zero LU pivot. Non-finite entries propagate via IEEE-754 arithmetic (`#1213`).
 pub fn dgbsvx_banded(
     n: usize,
     kl: usize,
@@ -162,11 +156,6 @@ pub fn dgbsvx_banded(
     if ab.len() < ldab * n || b.len() != n {
         return Err(MtxError::DimensionMismatch(
             "ab or b length mismatch in dgbsvx_banded",
-        ));
-    }
-    if is_bad_slice(&ab[..(ldab * n)]) || is_bad_slice(b) {
-        return Err(MtxError::NonFiniteInput(
-            "ab or b contains NaN/Inf in dgbsvx_banded",
         ));
     }
 
@@ -227,20 +216,17 @@ pub fn dgbsvx_banded(
 /// (messages and the `lower.data`, `upper.data`, `diagonal.data` dumps,
 /// `DGBSVX_wrapper.f90:253-280`) are not reproduced.
 ///
-/// Zero or non-finite preconditioner sums are not rejected here: upstream
-/// divides by them and the resulting `Inf`/`NaN` band entries reach
-/// `DGBTRF`. In this crate [`crate::band::dgbtrf`] still returns
-/// [`MtxError::NonFiniteInput`] for them, and
-/// [`compute_block_preconditioner`] / [`compute_block_left_preconditioner`]
-/// keep their own input checks; neither is upstream's behaviour.
+/// Non-finite entries propagate via IEEE-754 arithmetic through preconditioners
+/// and `DGBTRF`/`DGBCON`/`DGBTRS`/`DGBRFS` matching `DGBSVX_wrapper.f90:217-292`
+/// (`#1213`), while zero preconditioner sums continue to report
+/// [`MtxError::SingularMatrix`] in [`compute_block_left_preconditioner`].
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] on shape mismatches,
-/// [`MtxError::NonFiniteInput`] on non-finite entries reaching a checked
-/// routine, or [`MtxError::SingularMatrix`] when `DGBTRF` finds an exactly
-/// zero pivot (upstream then reads `x_flat` unset, `DGBSVX_wrapper.f90:287`;
-/// Deferred bug #752, DECISIONS #43).
+/// Returns [`MtxError::DimensionMismatch`] on shape mismatches, or
+/// [`MtxError::SingularMatrix`] on zero preconditioner rows or when `DGBTRF`
+/// finds an exactly zero pivot (upstream then reads `x_flat` unset,
+/// `DGBSVX_wrapper.f90:287`; Deferred bug #752, DECISIONS #43).
 pub fn dgbsvx_block_tridiagonal(
     nvar: usize,
     nz: usize,

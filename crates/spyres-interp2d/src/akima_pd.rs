@@ -29,7 +29,6 @@
 
 use crate::spline1d::splinck_db;
 use crate::Interp2dError;
-use spyres_utils::is_bad;
 
 /// Relative index offsets for the 4 candidate 4-point stencils around `i0`.
 const IDLT: [[isize; 3]; 4] =
@@ -170,7 +169,9 @@ where
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `nxd < 2`, `nyd < 2`, `xd` or `yd` is not
-/// strictly ascending, or `zd` length/finiteness is invalid.
+/// strictly ascending, or `zd` length does not match `nxd * nyd`. Non-finite
+/// `zd` entries propagate via IEEE-754 arithmetic matching
+/// `interp_2d/private/akima760_db.f:105-120` (`#1211`).
 pub fn rgpd3p_db(
     xd: &[f64],
     yd: &[f64],
@@ -196,9 +197,6 @@ pub fn rgpd3p_db(
             expected: nxd * nyd,
             actual: zd.len(),
         });
-    }
-    if zd.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
     }
     splinck_db(xd, 1.0e-3, "x")?;
     splinck_db(yd, 1.0e-3, "y")?;

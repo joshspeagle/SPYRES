@@ -43,16 +43,19 @@ use proptest::prelude::*;
 use spyres_mtx::{
     band_multiply_xa, band_to_col_sparse_with_diag, band_to_column_sparse,
     band_to_dense, band_to_row_sparse, band_to_row_sparse_with_diag,
-    clip_block, clip_blocks, col_sparse_0_based_to_dense,
-    column_sparse_to_band, column_sparse_to_dense, decsol_option,
-    decsol_option_str, dense_to_band, dense_to_col_0_based,
-    dense_to_col_sparse, dense_to_row_0_based, dense_to_row_sparse,
-    dense_to_sparse_with_diag, dgbtrf, dgbtrs, dgetrf, dgetrs_trans,
+    bcyclic_factor, bcyclic_solve, clip_block, clip_blocks,
+    col_sparse_0_based_to_dense, column_sparse_to_band, column_sparse_to_dense,
+    compute_band_preconditioner, compute_block_left_preconditioner,
+    compute_block_preconditioner, decsol_option, decsol_option_str,
+    dense_to_band, dense_to_col_0_based, dense_to_col_sparse,
+    dense_to_row_0_based, dense_to_row_sparse, dense_to_sparse_with_diag,
+    dgbsvx_banded_from_bands, dgbtrf, dgbtrs, dgeequ, dgetrf, dgetrs_trans,
     find_loc_in_sparse, is_block_tridiagonal_decsol, lu_factored_square_mm,
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c, rcond_banded,
     rcond_dense, row_sparse_0_based_to_dense, row_sparse_to_band,
     row_sparse_to_dense, solve_banded, solve_block_tridiag_bcyclic,
-    solve_dense, solve_dense_multi, DecsolOption, MtxError, SparseFormat,
+    solve_dense, solve_dense_multi, DecsolOption, Equilibration, MtxError,
+    SparseFormat,
 };
 
 /// Verifies solver option enums and string helpers against `mtx_def.f90`.
@@ -682,11 +685,136 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
         solve_block_tridiag_bcyclic(2, 3, &lblk, &dblk, &ublk, &brhs, false),
         Err(MtxError::SingularMatrix(1))
     );
+    // Block-tridiagonal bcyclic propagates NaN in IEEE arithmetic (#1213, #146):
+    // block 0 NaN no longer masks block 1's singularity, and when all blocks
+    // have nonzero pivots, IEEE NaN propagates bit-exact with MESA 26.4.1.
     dblk[0] = f64::NAN;
-    assert!(matches!(
+    assert_eq!(
         solve_block_tridiag_bcyclic(2, 3, &lblk, &dblk, &ublk, &brhs, false),
-        Err(MtxError::NonFiniteInput(_))
-    ));
+        Err(MtxError::SingularMatrix(1))
+    );
+    dblk = [
+        2.0,
+        1.0,
+        1.0,
+        f64::NAN,
+        2.0,
+        0.0,
+        0.0,
+        2.0,
+        2.0,
+        0.0,
+        0.0,
+        2.0,
+    ];
+    let bcyclic_nan =
+        solve_block_tridiag_bcyclic(2, 3, &lblk, &dblk, &ublk, &brhs, false)
+            .expect("solve_block_tridiag_bcyclic propagates IEEE NaN");
+    assert_eq!(
+        bcyclic_nan.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [0x7FF8_0000_0000_0000; 6]
+    );
+}
+
+/// Verifies bit-exact IEEE-754 `NaN`/`Inf` propagation against MESA 26.4.1 /
+/// LAPACK across dense LU, equilibration, preconditioners, `bcyclic`, and the
+/// retained `DECISIONS #43` `kl >= 2` guard (`#1213`).
+#[test]
+fn test_mtx_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
+    // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
+    let mut lu = [f64::NAN, 1.0, 1.0, 2.0];
+    let mut ipiv = [0usize; 2];
+    dgetrf(2, &mut lu, &mut ipiv).expect("dgetrf propagates NaN pivot");
+    assert_eq!(ipiv, [0, 1]);
+    assert_eq!(lu[0].to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(lu[3].to_bits(), 0x7FF8_0000_0000_0000);
+    let mut b = [1.0, 2.0];
+    dgetrs_trans(false, 2, &lu, &ipiv, &mut b)
+        .expect("dgetrs_trans propagates NaN");
+    assert_eq!(b[0].to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(b[1].to_bits(), 0x7FF8_0000_0000_0000);
+
+    // Zero at (0,0) with NaN below stays SingularMatrix(0), while +Inf swaps row 1.
+    let mut lu_sing = [0.0, 1.0, f64::NAN, 2.0];
+    assert_eq!(
+        dgetrf(2, &mut lu_sing, &mut ipiv),
+        Err(MtxError::SingularMatrix(0))
+    );
+    let mut lu_inf = [0.0, 1.0, f64::INFINITY, 2.0];
+    dgetrf(2, &mut lu_inf, &mut ipiv).expect("dgetrf swaps +Inf pivot");
+    assert_eq!(ipiv, [1, 1]);
+
+    // 2. Dense equilibration (`dgeequ`) on NaN and +Inf entries.
+    let eq_nan = dgeequ(2, &[f64::NAN, 2.0, 1.0, 4.0]).unwrap();
+    assert_eq!(eq_nan.rowcnd.to_bits(), 0x3FE0_0000_0000_0000);
+    assert_eq!(eq_nan.colcnd.to_bits(), 0x3FD0_0000_0000_0000);
+    assert_eq!(eq_nan.amax.to_bits(), 0x4010_0000_0000_0000);
+    assert_eq!(eq_nan.row_scale[0].to_bits(), 0x3FE0_0000_0000_0000);
+    assert_eq!(eq_nan.row_scale[1].to_bits(), 0x3FD0_0000_0000_0000);
+    assert_eq!(eq_nan.equed, Equilibration::None);
+
+    let eq_inf = dgeequ(2, &[f64::INFINITY, 2.0, 1.0, 4.0]).unwrap();
+    assert_eq!(eq_inf.rowcnd.to_bits(), 0x0030_0000_0000_0000);
+    assert_eq!(eq_inf.colcnd.to_bits(), 0x0010_0000_0000_0000);
+    assert_eq!(eq_inf.amax.to_bits(), 0x7FF0_0000_0000_0000);
+
+    // 3. Band & block preconditioners (`pre_conditioners.f90`).
+    #[rustfmt::skip]
+    let bands = [
+        f64::NAN, 0.0, 0.0,
+        2.0, f64::NAN, 3.0,
+        0.0, 0.0, 0.0,
+    ];
+    let mut band_pc = [0.0_f64; 3];
+    compute_band_preconditioner(3, 1, 1, &bands, &mut band_pc).unwrap();
+    assert_eq!(
+        band_pc.map(f64::to_bits),
+        [
+            0x4000_0000_0000_0000,
+            0x0000_0000_0000_0000,
+            0x4008_0000_0000_0000,
+        ]
+    );
+
+    let lblk = [0.0_f64; 12];
+    let ublk = [0.0_f64; 12];
+    let dblk = [
+        2.0,
+        1.0,
+        1.0,
+        f64::NAN,
+        2.0,
+        0.0,
+        0.0,
+        2.0,
+        2.0,
+        0.0,
+        0.0,
+        2.0,
+    ];
+    let mut rpc = [0.0_f64; 6];
+    let mut lpc = [0.0_f64; 6];
+    compute_block_preconditioner(2, 3, &lblk, &dblk, &ublk, &mut rpc).unwrap();
+    assert_eq!(rpc[0].to_bits(), 0x4008_0000_0000_0000);
+    assert_eq!(rpc[1].to_bits(), 0x7FF8_0000_0000_0000);
+    compute_block_left_preconditioner(
+        2, 3, &lblk, &dblk, &ublk, &rpc, &mut lpc,
+    )
+    .unwrap();
+    assert_eq!(lpc[0].to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(lpc[1].to_bits(), 0x7FF8_0000_0000_0000);
+
+    // 4. Reusable bcyclic factorization and solve propagate IEEE NaN.
+    let fac = bcyclic_factor(2, 3, &lblk, &dblk, &ublk, false).unwrap();
+    let mut rhs = [1.0_f64; 6];
+    bcyclic_solve(&fac, &mut rhs, false).unwrap();
+    assert_eq!(rhs.map(f64::to_bits), [0x7FF8_0000_0000_0000; 6]);
+
+    // 5. Retained DECISIONS #43 guard: `kl >= 2` in `dgbsvx_banded_from_bands`.
+    let bands_kl2 = vec![1.0_f64; 4 * 4];
+    let err = dgbsvx_banded_from_bands(4, 2, 1, &bands_kl2, &[1.0; 4])
+        .expect_err("kl >= 2 remains guarded per #695 / DECISIONS #43");
+    assert!(matches!(err, MtxError::InvalidParameter(_)));
 }
 
 proptest! {

@@ -241,7 +241,7 @@ fn dgbtrs_trans_solves_banded_transpose_with_pivoting() {
         );
     }
 
-    // Trailing slack beyond `ldab * n` must not trigger `NonFiniteInput`.
+    // Trailing slack beyond `ldab * n` must be ignored during banded solve.
     let mut lu_with_slack = lu_band.clone();
     lu_with_slack.push(f64::NAN);
     let mut x_slack = rhs;
@@ -294,19 +294,36 @@ fn rcond_banded_and_dense_hager_parity_and_validation() {
     );
     assert!((rc_band - rc_dense).abs() < 1e-15);
 
-    // Non-finite input rejection rather than silent Ok(0.0).
+    // IEEE-754 propagation matching upstream MESA/LAPACK (#1213, #146):
+    // when only the unfactored norm matrix contains NaN, anorm propagates NaN
+    // (`dlangb.f:183` / `dlange`); when the factored LU buffer also contains
+    // NaN (end-to-end `mtx_rcond_banded` flow), Hager's estimator returns 0.0.
     let mut ab_nan = ab.clone();
     ab_nan[LDAB * N - 1] = f64::NAN;
-    assert!(matches!(
-        rcond_banded(N, KL, KU, &ab_nan, &lu_band, LDAB, &ipiv_band),
-        Err(MtxError::NonFiniteInput(_))
-    ));
+    let rc_ab_nan =
+        rcond_banded(N, KL, KU, &ab_nan, &lu_band, LDAB, &ipiv_band)
+            .expect("rcond_banded propagates IEEE NaN");
+    assert_eq!(rc_ab_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    let mut lu_band_nan = ab_nan.clone();
+    let mut ipiv_nan = vec![0_usize; N];
+    dgbtrf(N, KL, KU, &mut lu_band_nan, LDAB, &mut ipiv_nan).unwrap();
+    let rc_band_factored_nan =
+        rcond_banded(N, KL, KU, &ab_nan, &lu_band_nan, LDAB, &ipiv_nan).expect(
+            "mtx_rcond_banded returns Ok(0.0) when factored LU has NaN",
+        );
+    assert_eq!(rc_band_factored_nan.to_bits(), 0x0000_0000_0000_0000);
+
     let mut dense_nan = a_dense;
     dense_nan[0] = f64::NAN;
-    assert!(matches!(
-        rcond_dense(N, &dense_nan, &lu_dense, &ipiv_dense),
-        Err(MtxError::NonFiniteInput(_))
-    ));
+    let rc_dense_nan = rcond_dense(N, &dense_nan, &lu_dense, &ipiv_dense)
+        .expect("rcond_dense propagates IEEE NaN from a_mat");
+    assert_eq!(rc_dense_nan.to_bits(), 0x7FF8_0000_0000_0000);
+    let mut lu_dense_nan = dense_nan.to_vec();
+    dgetrf(N, &mut lu_dense_nan, &mut ipiv_nan).unwrap();
+    let rc_dense_factored_nan =
+        rcond_dense(N, &dense_nan, &lu_dense_nan, &ipiv_nan)
+            .expect("rcond_dense returns Ok(0.0) when factored LU has NaN");
+    assert_eq!(rc_dense_factored_nan.to_bits(), 0x0000_0000_0000_0000);
 }
 
 #[test]

@@ -17,7 +17,6 @@
 
 use crate::MtxError;
 use spyres_autodiff::DualOrder1;
-use spyres_utils::is_bad_slice;
 
 /// Computes the in-place LU factorization $P A = L U$ of a row-major
 /// $N \times N$ matrix `a` with partial pivoting.
@@ -30,8 +29,9 @@ use spyres_utils::is_bad_slice;
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if `a.len() != n * n` or
-/// `ipiv.len() != n`, [`MtxError::NonFiniteInput`] if `a` contains `NaN` or
-/// $\pm\infty$, or [`MtxError::SingularMatrix`] if a pivot is exactly zero.
+/// `ipiv.len() != n`, [`MtxError::InvalidParameter`] if `n == 0`, or
+/// [`MtxError::SingularMatrix`] if a pivot is exactly zero. Non-finite
+/// values propagate according to IEEE-754 rules (`dgetrf`/`my_getf2`).
 pub fn dgetrf(
     n: usize,
     a: &mut [f64],
@@ -43,11 +43,6 @@ pub fn dgetrf(
     if a.len() != n * n || ipiv.len() != n {
         return Err(MtxError::DimensionMismatch(
             "a must have length n * n and ipiv must have length n",
-        ));
-    }
-    if is_bad_slice(a) {
-        return Err(MtxError::NonFiniteInput(
-            "dense matrix a contains NaN/Inf",
         ));
     }
 
@@ -102,9 +97,9 @@ pub fn dgetrf(
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if slice lengths do not match `n`,
-/// [`MtxError::InvalidParameter`] if any pivot index is out of bounds,
-/// [`MtxError::NonFiniteInput`] if `lu` or `b` contains `NaN` or $\pm\infty$,
-/// or [`MtxError::SingularMatrix`] if a diagonal entry of $U$ is zero.
+/// [`MtxError::InvalidParameter`] if `n == 0` or any pivot index is out of
+/// bounds, or [`MtxError::SingularMatrix`] if a diagonal entry of $U$ is zero.
+/// Non-finite values propagate according to IEEE-754 rules.
 pub fn dgetrs_trans(
     trans: bool,
     n: usize,
@@ -119,9 +114,6 @@ pub fn dgetrs_trans(
         return Err(MtxError::DimensionMismatch(
             "lu must have length n * n and ipiv, rhs must have length n",
         ));
-    }
-    if is_bad_slice(lu) || is_bad_slice(rhs) {
-        return Err(MtxError::NonFiniteInput("lu or rhs contains NaN/Inf"));
     }
     for &piv in ipiv {
         if piv >= n {
@@ -225,9 +217,6 @@ pub fn dgetrs_multi(
         return Err(MtxError::DimensionMismatch(
             "rhs_mat must have length n * nrhs for dgetrs_multi",
         ));
-    }
-    if is_bad_slice(lu) || is_bad_slice(rhs_mat) {
-        return Err(MtxError::NonFiniteInput("lu or rhs_mat contains NaN/Inf"));
     }
     for &piv in ipiv {
         if piv >= n {
@@ -396,9 +385,9 @@ where
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if matrix/vector lengths do not
-/// match `n`, [`MtxError::NonFiniteInput`] if `a_mat` or `lu` contains
-/// `NaN`/`Inf`, or [`MtxError::InvalidParameter`] if `ipiv` contains an
-/// out-of-bounds pivot index.
+/// match `n`, or [`MtxError::InvalidParameter`] if `ipiv` contains an
+/// out-of-bounds pivot index. Non-finite values follow IEEE-754 propagation
+/// (`dlange` / `dgecon`).
 pub fn rcond_dense(
     n: usize,
     a_mat: &[f64],
@@ -408,11 +397,6 @@ pub fn rcond_dense(
     if n == 0 || a_mat.len() != n * n || lu.len() != n * n || ipiv.len() != n {
         return Err(MtxError::DimensionMismatch(
             "a_mat and lu must have length n * n and ipiv must have length n",
-        ));
-    }
-    if is_bad_slice(a_mat) || is_bad_slice(lu) {
-        return Err(MtxError::NonFiniteInput(
-            "a_mat or lu contains NaN/Inf in rcond_dense",
         ));
     }
     if ipiv.iter().any(|&p| p >= n) {
@@ -426,7 +410,9 @@ pub fn rcond_dense(
         for i in 0..n {
             col_sum += a_mat[i * n + j].abs();
         }
-        anorm = anorm.max(col_sum);
+        if anorm < col_sum || col_sum.is_nan() {
+            anorm = col_sum;
+        }
     }
     hager_rcond_1norm(n, anorm, |trans, v| dgetrs_trans(trans, n, lu, ipiv, v))
 }

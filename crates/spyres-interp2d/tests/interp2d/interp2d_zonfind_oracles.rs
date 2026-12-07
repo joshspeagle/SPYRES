@@ -582,18 +582,48 @@ fn test_interp2d_nonfinite_eval_guards_dec43_1242() {
             ),
             Err(Interp2dError::NonFiniteInput)
         );
-        assert_eq!(
-            interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
-            Err(Interp2dError::NonFiniteInput)
-        );
-        assert_eq!(
-            interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0]),
-            Err(Interp2dError::NonFiniteInput)
-        );
-        assert_eq!(
-            interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad]),
-            Err(Interp2dError::NonFiniteInput)
-        );
+        match bad {
+            x if x.is_nan() => {
+                assert!(matches!(
+                    interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange { axis: "x", value }) if value.is_nan()
+                ));
+                assert!(matches!(
+                    interp_evbipm_db(0.0, bad, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange { axis: "y", value }) if value.is_nan()
+                ));
+                let z_i =
+                    interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0])
+                        .expect("akima rgbi3p propagates IEEE NaN");
+                assert_eq!(z_i[0].to_bits(), 0x7FF8_0000_0000_0000);
+                let z_f = interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad])
+                    .expect("akima rgsf3p propagates IEEE NaN");
+                assert_eq!(z_f[0].to_bits(), 0x7FF8_0000_0000_0000);
+            }
+            _ => {
+                assert_eq!(
+                    interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange {
+                        axis: "x",
+                        value: bad
+                    })
+                );
+                assert_eq!(
+                    interp_evbipm_db(0.0, bad, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange {
+                        axis: "y",
+                        value: bad
+                    })
+                );
+                let z_i =
+                    interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0])
+                        .expect("akima rgbi3p propagates IEEE Inf");
+                assert_eq!(z_i[0].to_bits(), 0xFFF0_0000_0000_0000);
+                let z_f = interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad])
+                    .expect("akima rgsf3p propagates IEEE Inf");
+                assert!(z_f[0].is_nan());
+            }
+        }
     }
 
     let mut bad_x = x_nu.clone();

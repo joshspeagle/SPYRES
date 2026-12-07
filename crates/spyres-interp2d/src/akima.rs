@@ -13,7 +13,6 @@
 
 pub use crate::akima_pd::rgpd3p_db;
 use crate::Interp2dError;
-use spyres_utils::is_bad;
 
 /// Locates the Akima interval index `0..=n` along a strictly ascending grid.
 ///
@@ -191,9 +190,6 @@ pub fn interp_rgbi3p_db(
             actual: 0,
         });
     }
-    if xi.iter().any(|&v| is_bad(v)) || yi.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
-    }
     let pdd = rgpd3p_db(xd, yd, zd)?;
     Ok(xi
         .iter()
@@ -229,9 +225,6 @@ pub fn interp_rgsf3p_db(
             min_points: 1,
             actual: 0,
         });
-    }
-    if xi.iter().any(|&v| is_bad(v)) || yi.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
     }
     let pdd = rgpd3p_db(xd, yd, zd)?;
     let nxi = xi.len();

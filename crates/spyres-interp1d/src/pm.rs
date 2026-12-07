@@ -5,7 +5,17 @@
 
 use crate::{validate_grid_and_widths, CubicCoeffs, Interp1dError};
 use spyres_autodiff::DualOrder1;
-use spyres_utils::is_bad;
+
+/// Fortran `min(dst, src)` matching gfortran SSE2 `minsd src, dst` so `NaN` in
+/// `dst` propagates rather than being swallowed by `f64::min`.
+#[inline]
+fn f_min_mesa(dst: f64, src: f64) -> f64 {
+    if dst < src {
+        dst
+    } else {
+        src
+    }
+}
 
 /// Computes Fortran `dsign(1.0, val)`, returning `+1.0` when `val >= 0.0`
 /// (including `-0.0` and `+0.0`) and `-1.0` when `val < 0.0`.
@@ -41,7 +51,8 @@ fn limit_endpoint_slope(p: f64, s: f64) -> f64 {
 /// # Errors
 ///
 /// Returns [`Interp1dError`] if `x` and `y` have mismatched lengths, fewer than
-/// 2 points, non-finite values, or non-monotonic abscissas.
+/// 2 points, or zero/non-monotonic interval widths. Non-finite `y` values
+/// propagate via IEEE-754 arithmetic matching `interp_1d_pm.f90:89-135` (`#1211`).
 ///
 /// # Examples
 ///
@@ -101,7 +112,8 @@ fn mk_pmcub(
 
     for i in 1..(n - 1) {
         let pi = (s[i - 1] * h[i] + s[i] * h[i - 1]) / (h[i - 1] + h[i]);
-        let min_s = s[i - 1].abs().min(s[i].abs()).min(0.5 * pi.abs());
+        let min_s =
+            f_min_mesa(f_min_mesa(s[i - 1].abs(), s[i].abs()), 0.5 * pi.abs());
         coeffs[i][1] = (fortran_sign1(s[i - 1]) + fortran_sign1(s[i])) * min_s;
     }
 
@@ -139,8 +151,7 @@ fn mk_pmcub(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if `x` is not strictly monotonic or contains
-/// non-finite values.
+/// Returns [`Interp1dError`] if `x` has zero or non-monotonic interval widths.
 pub fn interp_4pt_pm(
     x: &[f64; 4],
     y: &[f64; 4],
@@ -170,7 +181,9 @@ fn limit_endpoint_slope_autodiff<const N: usize>(
 /// # Errors
 ///
 /// Returns [`Interp1dError`] if `x` and `y` have mismatched lengths, fewer than
-/// 2 points, non-finite values, or non-monotonic primal abscissas.
+/// 2 points, or zero/non-monotonic primal interval widths. Non-finite `y`
+/// primal/derivative values propagate via IEEE-754 arithmetic matching
+/// `interp_1d_pm_autodiff.f90:94-101` (`#1211`).
 pub fn interp_pm_autodiff<const N: usize>(
     x: &[DualOrder1<N>],
     y: &[DualOrder1<N>],
@@ -188,23 +201,22 @@ pub fn interp_pm_autodiff<const N: usize>(
             actual: n,
         });
     }
-    let bad_dual =
-        |v: &DualOrder1<N>| is_bad(v.val) || v.d1.iter().any(|&d| is_bad(d));
-    if x.iter().any(bad_dual) || y.iter().any(bad_dual) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
 
     let zero = DualOrder1::<N>::constant(0.0);
     let mut h = Vec::with_capacity(n - 1);
     let h0 = x[1] - x[0];
-    if h0.val == 0.0 || is_bad(h0.val) {
+    if h0.val == 0.0 {
         return Err(Interp1dError::NonMonotonicGrid { index: 0 });
     }
     let increasing = h0.val > 0.0;
     h.push(h0);
     for i in 1..(n - 1) {
         let hi = x[i + 1] - x[i];
-        if hi.val == 0.0 || is_bad(hi.val) || (hi.val > 0.0) != increasing {
+        if hi.val == 0.0
+            || (!h0.val.is_nan()
+                && !hi.val.is_nan()
+                && (hi.val > 0.0) != increasing)
+        {
             return Err(Interp1dError::NonMonotonicGrid { index: i });
         }
         h.push(hi);

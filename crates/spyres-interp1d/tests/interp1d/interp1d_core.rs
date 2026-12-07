@@ -478,3 +478,158 @@ fn test_interp_values_autodiff_non_ascending_endpoints_errors() {
         Err(Interp1dError::NonMonotonicGrid { index: 0 })
     );
 }
+
+/// Verifies bit-exact IEEE-754 `NaN`/`Inf` propagation against MESA 26.4.1
+/// across `interp_pm`, `interp_m3a`, `interp_m3q`, `interp_values`,
+/// `interp_values_and_slopes`, and `integrate_values` (`#1211`).
+#[test]
+fn test_interp1d_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
+    // 4-point PM with interior NaN and boundary +Inf: exact MESA 26.4.1 bits.
+    let xs4 = [0.0, 1.0, 2.0, 3.0];
+    let ys4 = [1.0, f64::NAN, 4.0, f64::INFINITY];
+    let pm_c =
+        interp_pm(&xs4, &ys4).expect("interp_pm propagates non-finite y");
+    assert_eq!(
+        pm_c.iter().map(|c| c.map(f64::to_bits)).collect::<Vec<_>>(),
+        [
+            [
+                0x3FF0_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+            ],
+            [0x7FF8_0000_0000_0000; 4],
+            [
+                0x4010_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+            ],
+            [
+                0x7FF0_0000_0000_0000,
+                0x7FF8_0000_0000_0000,
+                0x0000_0000_0000_0000,
+                0x0000_0000_0000_0000,
+            ],
+        ]
+    );
+
+    // 5-point `f_min_mesa` / `minmod` comparison order parity at y[0]=NaN and y[4]=NaN.
+    let xs5 = [0.0, 1.0, 2.0, 3.0, 4.0];
+    let ys_tail_nan = [1.0, 2.0, 4.0, 7.0, f64::NAN];
+    let ys_head_nan = [f64::NAN, 2.0, 4.0, 7.0, 11.0];
+
+    let pm_tail = interp_pm(&xs5, &ys_tail_nan).unwrap();
+    let pm_tail_c1: Vec<u64> = pm_tail.iter().map(|c| c[1].to_bits()).collect();
+    assert_eq!(
+        pm_tail_c1,
+        [
+            0x3FE0_0000_0000_0000,
+            0x3FF8_0000_0000_0000,
+            0x4004_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+        ]
+    );
+
+    let pm_head = interp_pm(&xs5, &ys_head_nan).unwrap();
+    let pm_head_c1: Vec<u64> = pm_head.iter().map(|c| c[1].to_bits()).collect();
+    assert_eq!(
+        pm_head_c1,
+        [
+            0x7FF8_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+            0x4004_0000_0000_0000,
+            0x400C_0000_0000_0000,
+            0x4012_0000_0000_0000,
+        ]
+    );
+
+    let m3a_head = interp_m3a(&xs5, &ys_head_nan).unwrap();
+    let m3a_head_c1: Vec<u64> =
+        m3a_head.iter().map(|c| c[1].to_bits()).collect();
+    assert_eq!(
+        m3a_head_c1,
+        [
+            0x4000_0000_0000_0000,
+            0x4018_0000_0000_0000,
+            0x4018_0000_0000_0000,
+            0x400C_0000_0000_0000,
+            0x4008_0000_0000_0000,
+        ]
+    );
+
+    let m3a_tail = interp_m3a(&xs5, &ys_tail_nan).unwrap();
+    let m3a_tail_c1: Vec<u64> =
+        m3a_tail.iter().map(|c| c[1].to_bits()).collect();
+    assert_eq!(
+        m3a_tail_c1,
+        [
+            0x3FF0_0000_0000_0000,
+            0x3FF8_0000_0000_0000,
+            0x4018_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+        ]
+    );
+
+    let m3q_c = interp_m3q(&xs4, &ys4).unwrap();
+    assert_eq!(m3q_c[0][1].to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(m3q_c[1][1].to_bits(), 0x7FF8_0000_0000_0000);
+
+    // Evaluation and integration on +/-Inf and NaN queries.
+    let valid_c = interp_pm(&xs4, &[1.0, 2.0, 5.0, 10.0]).unwrap();
+    let xq = [f64::NEG_INFINITY, 0.5, f64::INFINITY, f64::NAN];
+    let (vals, slopes) = interp_values_and_slopes(&xs4, &valid_c, &xq).unwrap();
+    assert_eq!(
+        vals.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [
+            0x3FF0_0000_0000_0000,
+            0x3FF4_0000_0000_0000,
+            0x4024_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+        ]
+    );
+    assert_eq!(
+        slopes.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [
+            0x0000_0000_0000_0000,
+            0x3FF0_0000_0000_0000,
+            0x4018_0000_0000_0000,
+            0x7FF8_0000_0000_0000,
+        ]
+    );
+    let (v_one, s_one) =
+        interp_value_and_slope(&xs4, &valid_c, f64::NAN).unwrap();
+    assert_eq!(v_one.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(s_one.to_bits(), 0x7FF8_0000_0000_0000);
+    assert_eq!(
+        interp_values(&xs4, &pm_c, &[0.5, 2.5]).unwrap()[0].to_bits(),
+        0x7FF8_0000_0000_0000
+    );
+
+    let x_int = [0.5, 1.5, f64::NAN, 2.5];
+    let ints = integrate_values(&xs4, &valid_c, &x_int).unwrap();
+    assert_eq!(
+        ints.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [
+            0x0000_0000_0000_0000,
+            0x4000_AAAA_AAAA_AAAB,
+            0x7FF8_0000_0000_0000,
+            0x4019_8000_0000_0000,
+        ]
+    );
+
+    // Non-finite interior grid knot still allows pm/eval propagation when endpoints are ordered.
+    let x_nan_interior = [0.0, f64::NAN, 2.0, 3.0];
+    let y_ok = [1.0, 2.0, 3.0, 4.0];
+    let pm_xnan = interp_pm(&x_nan_interior, &y_ok).unwrap();
+    assert_eq!(pm_xnan[0][1].to_bits(), 0x7FF8_0000_0000_0000);
+    let ev_xnan =
+        interp_values(&x_nan_interior, &pm_xnan, &[0.5, 1.5, 2.5, f64::NAN])
+            .unwrap();
+    assert_eq!(
+        ev_xnan.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [0x7FF8_0000_0000_0000; 4]
+    );
+}

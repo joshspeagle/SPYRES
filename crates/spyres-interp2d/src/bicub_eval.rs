@@ -55,14 +55,13 @@ pub fn herm2xy_db(
     ilinx: bool,
     iliny: bool,
 ) -> Result<(usize, usize, f64, f64, f64, f64, f64, f64), Interp2dError> {
+    // Guard before uniform `int(NaN)` index calculation in `herm2xy_db`
+    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, DECISIONS #43, #1242).
     if is_bad(xget) || is_bad(yget) {
         return Err(Interp2dError::NonFiniteInput);
     }
     // Validate grid dimensions (nx >= 2, ny >= 2) and strict ascending order
     // along both axes before computing normalized cell offsets (xp, yp).
-    // Validate 2D bicubic spline dimensions (nx >= 4, ny >= 4), coefficient
-    // table length (nx * ny), and finiteness of all [f, f_xx, f_yy, f_xxyy]
-    // moments before evaluating the 16-term Hermite basis expansion.
     let nx = x.len();
     let ny = y.len();
     if nx < 2 {
@@ -125,12 +124,14 @@ pub fn herm2xy_prevalidated_db(
     ilinx: bool,
     iliny: bool,
 ) -> Result<(usize, usize, f64, f64, f64, f64, f64, f64), Interp2dError> {
+    // Guard before uniform `int(NaN)` index calculation in `herm2xy_db`
+    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, DECISIONS #43, #1242).
     if is_bad(xget) || is_bad(yget) {
         return Err(Interp2dError::NonFiniteInput);
     }
     // Upstream `splinck_db` allows IEEE `NaN`/`Inf` axes (`bicub_db.f:3086-3093`),
     // but `herm2xy_db` uniform cell indexing (`int(...)`) is undefined on `NaN`
-    // (`bicub_db.f:2089`). Guard at evaluation (`DECISIONS #43`, `#1242`).
+    // (`bicub_db.f:2089,2092,2108,2132,2152`). Guard at evaluation (`DECISIONS #43`, `#1242`).
     if x.iter().any(|&v| is_bad(v)) || y.iter().any(|&v| is_bad(v)) {
         return Err(Interp2dError::NonFiniteInput);
     }
@@ -235,11 +236,10 @@ pub fn interp_evbicub_db(
     iliny: bool,
     coeffs: &[[f64; 4]],
 ) -> Result<BicubicEval, Interp2dError> {
-    // Validate grid dimensions (nx >= 2, ny >= 2) and strict ascending order
-    // along both axes before computing normalized cell offsets (xp, yp).
-    // Validate 2D bicubic spline dimensions (nx >= 4, ny >= 4), coefficient
-    // table length (nx * ny), and finiteness of all [f, f_xx, f_yy, f_xxyy]
-    // moments before evaluating the 16-term Hermite basis expansion.
+    // Validate 2D bicubic spline dimensions (nx >= 4, ny >= 4) and
+    // coefficient table length (nx * ny); non-finite `coeffs` entries
+    // propagate in IEEE-754 arithmetic matching `evbicub_db` / `fvbicub_db`
+    // (`interp_2d/private/bicub_db.f:1237-1363, 1371-1698`, `#1211`).
     let nx = x.len();
     let ny = y.len();
     if nx < 4 {
@@ -261,9 +261,6 @@ pub fn interp_evbicub_db(
             expected: nx * ny,
             actual: coeffs.len(),
         });
-    }
-    if coeffs.iter().any(|c| c.iter().any(|&v| is_bad(v))) {
-        return Err(Interp2dError::NonFiniteInput);
     }
     splinck_db(x, 1.0e-3, "x")?;
     splinck_db(y, 1.0e-3, "y")?;
@@ -416,15 +413,17 @@ fn eval_fvbicub_strict(
 
 /// Evaluates the 2D bicubic spline value and all first and second partial
 /// derivatives at `(xget, yget)` on a pre-validated spline table (`x`, `y`,
-/// and `coeffs` already checked by [`crate::interp_mkbicub_db`]).
+/// and `coeffs`).
 ///
-/// Validates that `(xget, yget)` is finite and within the grid domain (with
-/// $4 \times 10^{-7}$ boundary clamping tolerance), without re-scanning the
-/// entire `x`, `y`, and `coeffs` arrays on every query.
+/// Validates that `(xget, yget)` and `(x, y)` axes are finite (`DECISIONS #43`,
+/// `#1242`) and within the grid domain (with $4 \times 10^{-7}$ boundary clamping
+/// tolerance), while propagating non-finite `coeffs` via IEEE-754 arithmetic
+/// matching `interp_2d/private/bicub_db.f:1237-1698` (`#1211`).
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `(xget, yget)` is non-finite or out of range.
+/// Returns [`Interp2dError`] if `(xget, yget)` or grid axes `(x, y)` are
+/// non-finite, or `(xget, yget)` is out of range.
 pub fn interp_evbicub_prevalidated_db(
     xget: f64,
     yget: f64,

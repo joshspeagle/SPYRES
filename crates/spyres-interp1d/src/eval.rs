@@ -6,7 +6,6 @@
 //! strictly ascending and strictly descending knot grids.
 
 use crate::{CubicCoeffs, Interp1dError};
-use spyres_utils::is_bad;
 
 /// Clamps `xval` to the knot domain and locates the interval index
 /// `k in 0..(n - 1)` for a strictly monotonic grid `init_x` (`n >= 2`).
@@ -22,10 +21,23 @@ pub(crate) fn locate_clamped_interval(
     let n = init_x.len();
     let x0 = init_x[0];
     let xn = init_x[n - 1];
+    // Upstream clamps with comparisons (`interp_1d_misc.f90:144-156, 281-293`),
+    // so +/-Inf clamps to boundary knots while NaN leaves x_clamped as NaN
+    // instead of panicking in `f64::clamp`.
     let x_clamped = if increasing {
-        xval.clamp(x0, xn)
+        if xval > xn {
+            xn
+        } else if xval < x0 {
+            x0
+        } else {
+            xval
+        }
+    } else if xval < xn {
+        xn
+    } else if xval > x0 {
+        x0
     } else {
-        xval.clamp(xn, x0)
+        xval
     };
     // Binary search for the first knot exceeding x_clamped along grid order.
     let idx = if increasing {
@@ -45,9 +57,10 @@ pub(crate) fn locate_clamped_interval(
 
 /// Validates `init_x` and `coeffs` for evaluation.
 ///
-/// Confirms matching non-zero length, finite entries, and strict monotonicity
-/// of `init_x`, returning `Ok(true)` for ascending grids and `Ok(false)` for
-/// descending grids.
+/// Confirms matching non-zero length and strict monotonicity on finite `init_x`
+/// steps, returning `Ok(init_x[0] < init_x[n - 1])` matching upstream
+/// `interp_1d_misc.f90:47,137,276`. Non-finite `init_x` and `coeffs` propagate
+/// via IEEE-754 arithmetic (`#1211`).
 fn validate_eval_inputs(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],
@@ -65,11 +78,6 @@ fn validate_eval_inputs(
             actual: 0,
         });
     }
-    if init_x.iter().any(|&v| is_bad(v))
-        || coeffs.iter().any(|c| c.iter().any(|&v| is_bad(v)))
-    {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     if n == 1 {
         return Ok(true);
     }
@@ -77,14 +85,14 @@ fn validate_eval_inputs(
     if h0 == 0.0 {
         return Err(Interp1dError::NonMonotonicGrid { index: 0 });
     }
-    let increasing = h0 > 0.0;
+    let dir_h0 = h0 > 0.0;
     for i in 1..(n - 1) {
         let hi = init_x[i + 1] - init_x[i];
-        if hi == 0.0 || (hi > 0.0) != increasing {
+        if hi == 0.0 || (!h0.is_nan() && !hi.is_nan() && (hi > 0.0) != dir_h0) {
             return Err(Interp1dError::NonMonotonicGrid { index: i });
         }
     }
-    Ok(increasing)
+    Ok(init_x[0] < init_x[n - 1])
 }
 
 /// Evaluates a 1D cubic spline at a single abscissa `xval`, clamping
@@ -92,17 +100,14 @@ fn validate_eval_inputs(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid or `xval` is
-/// non-finite.
+/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid. Non-finite
+/// queries and coefficients propagate via IEEE-754 arithmetic (`#1211`).
 pub fn interp_value(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],
     xval: f64,
 ) -> Result<f64, Interp1dError> {
     let increasing = validate_eval_inputs(init_x, coeffs)?;
-    if is_bad(xval) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     if init_x.len() == 1 {
         return Ok(coeffs[0][0]);
     }
@@ -116,16 +121,14 @@ pub fn interp_value(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if `init_x`, `coeffs`, or `x` are invalid.
+/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid. Non-finite
+/// queries and coefficients propagate via IEEE-754 arithmetic (`#1211`).
 pub fn interp_values(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],
     x: &[f64],
 ) -> Result<Vec<f64>, Interp1dError> {
     let increasing = validate_eval_inputs(init_x, coeffs)?;
-    if x.iter().any(|&v| is_bad(v)) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     if init_x.len() == 1 {
         return Ok(vec![coeffs[0][0]; x.len()]);
     }
@@ -143,17 +146,14 @@ pub fn interp_values(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid or `xval` is
-/// non-finite.
+/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid. Non-finite
+/// queries and coefficients propagate via IEEE-754 arithmetic (`#1211`).
 pub fn interp_value_and_slope(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],
     xval: f64,
 ) -> Result<(f64, f64), Interp1dError> {
     let increasing = validate_eval_inputs(init_x, coeffs)?;
-    if is_bad(xval) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     let n = init_x.len();
     if n == 1 {
         return Ok((coeffs[0][0], 0.0));
@@ -173,16 +173,14 @@ pub fn interp_value_and_slope(
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if `init_x`, `coeffs`, or `x` are invalid.
+/// Returns [`Interp1dError`] if `init_x` and `coeffs` are invalid. Non-finite
+/// queries and coefficients propagate via IEEE-754 arithmetic (`#1211`).
 pub fn interp_values_and_slopes(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],
     x: &[f64],
 ) -> Result<(Vec<f64>, Vec<f64>), Interp1dError> {
     let increasing = validate_eval_inputs(init_x, coeffs)?;
-    if x.iter().any(|&v| is_bad(v)) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     let n = init_x.len();
     if n == 1 {
         return Ok((vec![coeffs[0][0]; x.len()], vec![0.0; x.len()]));
@@ -270,9 +268,6 @@ pub fn integrate_values(
     let nv = x.len();
     if nv == 0 {
         return Ok(Vec::new());
-    }
-    if x.iter().any(|&v| is_bad(v)) {
-        return Err(Interp1dError::NonFiniteInput);
     }
     // Verify that integration endpoints lie within the knot domain and follow
     // the same monotonic orientation as init_x.
