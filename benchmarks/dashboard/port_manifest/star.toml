@@ -6,16 +6,26 @@ upstream_path = "star/job/gyre_in_mesa_extras_finish_step.inc"
 module = "star"
 upstream_lines = 178
 upstream_sha256 = "d7e3e59fee1217a24730992263d29defe0856320710b44c515822660f2ac75a6"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
+notes = "Unwired M1 T0 verbatim port of gyre_in_mesa_extras_finish_step.inc."
+
+[files.routine_map]
+gyre_in_mesa_extras_finish_step = "crates/spyres-star/src/state/star_job_inc.rs::gyre_in_mesa_extras_finish_step"
+"gyre_in_mesa_extras_finish_step::process_mode_" = "crates/spyres-star/src/state/star_job_inc.rs::gyre_finish_process_mode"
 
 [[files]]
 upstream_path = "star/job/gyre_in_mesa_extras_set_velocities.inc"
 module = "star"
 upstream_lines = 239
 upstream_sha256 = "db50c4fcd4784c15e745de32c6fd5261dba24852bc095d27563c8fc7b5045ac9"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
+notes = "Unwired M1 T0 verbatim port of gyre_in_mesa_extras_set_velocities.inc."
+
+[files.routine_map]
+gyre_in_mesa_extras_set_velocities = "crates/spyres-star/src/state/star_job_inc.rs::gyre_in_mesa_extras_set_velocities"
+"gyre_in_mesa_extras_set_velocities::process_mode_" = "crates/spyres-star/src/state/star_job_inc.rs::gyre_vel_process_mode"
 
 [[files]]
 upstream_path = "star/job/multi_stars_extras.inc"
@@ -52,16 +62,41 @@ upstream_path = "star/job/standard_run_star_extras.inc"
 module = "star"
 upstream_lines = 239
 upstream_sha256 = "52fd0655368d523f528aa81e4c6ed086926b21c1b6342dc66adf4e766a0d40bd"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
+notes = "Unwired M1 T0 verbatim port of standard_run_star_extras.inc."
+
+[files.routine_map]
+extras_controls = "crates/spyres-star/src/state/star_job_inc.rs::extras_controls"
+extras_startup = "crates/spyres-star/src/state/star_job_inc.rs::extras_startup"
+extras_start_step = "crates/spyres-star/src/state/star_job_inc.rs::extras_start_step"
+extras_check_model = "crates/spyres-star/src/state/star_job_inc.rs::extras_check_model"
+how_many_extra_history_columns = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_history_columns"
+data_for_extra_history_columns = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_history_columns"
+how_many_extra_profile_columns = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_profile_columns"
+data_for_extra_profile_columns = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_profile_columns"
+how_many_extra_history_header_items = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_history_header_items"
+data_for_extra_history_header_items = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_history_header_items"
+how_many_extra_profile_header_items = "crates/spyres-star/src/state/star_job_inc.rs::how_many_extra_profile_header_items"
+data_for_extra_profile_header_items = "crates/spyres-star/src/state/star_job_inc.rs::data_for_extra_profile_header_items"
+extras_finish_step = "crates/spyres-star/src/state/star_job_inc.rs::extras_finish_step"
+extras_after_evolve = "crates/spyres-star/src/state/star_job_inc.rs::extras_after_evolve"
 
 [[files]]
 upstream_path = "star/job/test_suite_extras.inc"
 module = "star"
 upstream_lines = 107
 upstream_sha256 = "0bd960e64b9625891a47995fc63b32ae1791f34b853183539f2e07bcd85a1b02"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
+notes = "Unwired M1 T0 verbatim port of test_suite_extras.inc."
+
+[files.routine_map]
+test_suite_testhub_start = "crates/spyres-star/src/state/star_job_inc.rs::test_suite_testhub_start"
+test_suite_testhub_end = "crates/spyres-star/src/state/star_job_inc.rs::test_suite_testhub_end"
+write_testhub_extras = "crates/spyres-star/src/state/star_job_inc.rs::write_testhub_extras"
+test_suite_startup = "crates/spyres-star/src/state/star_job_inc.rs::test_suite_startup"
+test_suite_after_evolve = "crates/spyres-star/src/state/star_job_inc.rs::test_suite_after_evolve"
 
 [[files]]
 upstream_path = "star/job/test_suite_extras_def.inc"
@@ -76,48 +111,72 @@ upstream_path = "star/other/other_accreting_state.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "218f52b4b707b693c3857e3bdf2162b47b75d4a3c7b11d060fe5f8742e7144c0"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_accreting_state.f90."
+
+[files.routine_map]
+null_other_accreting_state = "crates/spyres-star/src/state/star_other_a.rs::null_other_accreting_state"
 
 [[files]]
 upstream_path = "star/other/other_adjust_mdot.f90"
 module = "star"
 upstream_lines = 39
 upstream_sha256 = "893e763495ff1b5712ad196348947ed9ec4bfb0858540c6ae6824bd78011db25"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_adjust_mdot.f90."
+
+[files.routine_map]
+null_other_adjust_mdot = "crates/spyres-star/src/state/star_other_a.rs::null_other_adjust_mdot"
 
 [[files]]
 upstream_path = "star/other/other_adjust_mlt_gradt_fraction.f90"
 module = "star"
 upstream_lines = 40
 upstream_sha256 = "6ba754e84b4abb2cea5dc7b8320eba927e3106f95258fbe30db04f273276f007"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_adjust_mlt_gradt_fraction.f90."
+
+[files.routine_map]
+default_other_adjust_mlt_gradT_fraction = "crates/spyres-star/src/state/star_other_a.rs::default_other_adjust_mlt_gradt_fraction"
 
 [[files]]
 upstream_path = "star/other/other_after_set_mixing_info.f90"
 module = "star"
 upstream_lines = 35
 upstream_sha256 = "401471e086258063af7f57328da40504ee4239063489cb443c26e15a89cf2f6e"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_after_set_mixing_info.f90."
+
+[files.routine_map]
+default_other_after_set_mixing_info = "crates/spyres-star/src/state/star_other_a.rs::default_other_after_set_mixing_info"
 
 [[files]]
 upstream_path = "star/other/other_after_solver_setmatrix.f90"
 module = "star"
 upstream_lines = 33
 upstream_sha256 = "fb545b3ec1b66a17e45792303f6a4aa04f7493ad4c18791b6d54a66f719d1b94"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_after_solver_setmatrix.f90."
+
+[files.routine_map]
+default_other_after_solver_setmatrix = "crates/spyres-star/src/state/star_other_a.rs::default_other_after_solver_setmatrix"
 
 [[files]]
 upstream_path = "star/other/other_after_struct_burn_mix.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "f832cab5586cc8e4e4eb36326c6e6af7822f6b94013e18ab41e49cbad0946e45"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_after_struct_burn_mix.f90."
+
+[files.routine_map]
+null_other_after_struct_burn_mix = "crates/spyres-star/src/state/star_other_a.rs::null_other_after_struct_burn_mix"
 
 [[files]]
 upstream_path = "star/other/other_alpha_mlt.f90"
@@ -136,48 +195,72 @@ upstream_path = "star/other/other_am_mixing.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "9fb007efa5e08f9a33272c4f413fbc7503c9ec1a38c26ecfb4743339d5dcc141"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_am_mixing.f90."
+
+[files.routine_map]
+null_other_am_mixing = "crates/spyres-star/src/state/star_other_a.rs::null_other_am_mixing"
 
 [[files]]
 upstream_path = "star/other/other_astero_freq_corr.f90"
 module = "star"
 upstream_lines = 43
 upstream_sha256 = "dae037ef1aec0470d1e6f13f24394a1b7e373eecac00e3b404310527e523060b"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_astero_freq_corr.f90."
+
+[files.routine_map]
+default_other_astero_freq_corr = "crates/spyres-star/src/state/star_other_a.rs::default_other_astero_freq_corr"
 
 [[files]]
 upstream_path = "star/other/other_before_struct_burn_mix.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "b6e1c6766f170295b617340781fc9ec279cfa73d21ebd3d57ea4e2d702293afc"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_before_struct_burn_mix.f90."
+
+[files.routine_map]
+null_other_before_struct_burn_mix = "crates/spyres-star/src/state/star_other_a.rs::null_other_before_struct_burn_mix"
 
 [[files]]
 upstream_path = "star/other/other_brunt.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "2401dd8ac576f30bea04185baaec52c367f7367721bdc4100be855b0477925e6"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_brunt.f90."
+
+[files.routine_map]
+default_other_brunt = "crates/spyres-star/src/state/star_other_a.rs::default_other_brunt"
 
 [[files]]
 upstream_path = "star/other/other_brunt_smoothing.f90"
 module = "star"
 upstream_lines = 40
 upstream_sha256 = "2d768e6d56a09a62f29aec5f2f961376dea46c56ab0ae36d6ccfad8596544024"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_brunt_smoothing.f90."
+
+[files.routine_map]
+null_other_brunt_smoothing = "crates/spyres-star/src/state/star_other_a.rs::null_other_brunt_smoothing"
 
 [[files]]
 upstream_path = "star/other/other_build_initial_model.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "57216f0efbf00c779f7182c20ba6cdad149425a85807569197f4ae9e06ac5a6d"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_build_initial_model.f90."
+
+[files.routine_map]
+default_other_build_initial_model = "crates/spyres-star/src/state/star_other_a.rs::default_other_build_initial_model"
 
 [[files]]
 upstream_path = "star/other/other_cgrav.f90"
@@ -196,184 +279,280 @@ upstream_path = "star/other/other_close_gaps.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "51380df5f5b25897d4eb5200eb71803c9aecd1b456c55ae24ebe032602a20d3d"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_close_gaps.f90."
+
+[files.routine_map]
+null_other_close_gaps = "crates/spyres-star/src/state/star_other_a.rs::null_other_close_gaps"
 
 [[files]]
 upstream_path = "star/other/other_d_mix.f90"
 module = "star"
 upstream_lines = 38
 upstream_sha256 = "9ec0470e83c50e3725642c6ce3f52ecf17f8b92c62c529b2aaa002def269ec75"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_d_mix.f90."
+
+[files.routine_map]
+null_other_D_mix = "crates/spyres-star/src/state/star_other_a.rs::null_other_d_mix"
 
 [[files]]
 upstream_path = "star/other/other_diffusion.f90"
 module = "star"
 upstream_lines = 46
 upstream_sha256 = "06a747f9c238e5b3ccc1972d0e85d745a79eeee81f05c290bcef6a3a226863c3"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_diffusion.f90."
+
+[files.routine_map]
+null_other_diffusion = "crates/spyres-star/src/state/star_other_a.rs::null_other_diffusion"
 
 [[files]]
 upstream_path = "star/other/other_diffusion_coefficients.f90"
 module = "star"
 upstream_lines = 60
 upstream_sha256 = "f709d47aef004150f087d3bd3ae602cdc84002b3d31e3c7698fd173ac069d3e1"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_diffusion_coefficients.f90."
+
+[files.routine_map]
+null_other_diffusion_coefficients = "crates/spyres-star/src/state/star_other_a.rs::null_other_diffusion_coefficients"
 
 [[files]]
 upstream_path = "star/other/other_diffusion_factor.f90"
 module = "star"
 upstream_lines = 50
 upstream_sha256 = "7a43dec057be270cf88e40cb9cafe893c17535d58262f13c2f1e2b48fc802c29"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_diffusion_factor.f90."
+
+[files.routine_map]
+default_other_diffusion_factor = "crates/spyres-star/src/state/star_other_a.rs::default_other_diffusion_factor"
 
 [[files]]
 upstream_path = "star/other/other_energy.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "20261280f7f0a1d564e4e6aeef98693e9db5b5550c7c131ef5b1eb17a4e353cc"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_energy.f90."
+
+[files.routine_map]
+default_other_energy = "crates/spyres-star/src/state/star_other_a.rs::default_other_energy"
 
 [[files]]
 upstream_path = "star/other/other_energy_implicit.f90"
 module = "star"
 upstream_lines = 46
 upstream_sha256 = "858e399f0f1de2193b2bf98f8cf30a012e93a93b504f8b1c8b06b6ba3be623ad"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_energy_implicit.f90."
+
+[files.routine_map]
+default_other_energy_implicit = "crates/spyres-star/src/state/star_other_a.rs::default_other_energy_implicit"
 
 [[files]]
 upstream_path = "star/other/other_eps_grav.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "d0684971dab8a1fd9da8d480c37b9229034cbdb1ac0ba8f62e7325b83f5a0a37"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_eps_grav.f90."
+
+[files.routine_map]
+null_other_eps_grav = "crates/spyres-star/src/state/star_other_a.rs::null_other_eps_grav"
 
 [[files]]
 upstream_path = "star/other/other_eval_fp_ft.f90"
 module = "star"
 upstream_lines = 50
 upstream_sha256 = "72af0e243439d1858229b5b7bef927494c420acbfb1a6364bb007db5000dde8d"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_eval_fp_ft.f90."
+
+[files.routine_map]
+null_other_eval_fp_ft = "crates/spyres-star/src/state/star_other_a.rs::null_other_eval_fp_ft"
 
 [[files]]
 upstream_path = "star/other/other_eval_i_rot.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "49396b89e2ddcf9c06e711c3f4e87a7a0979a9fc23485355e5fb19aa4f8b36af"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_eval_i_rot.f90."
+
+[files.routine_map]
+null_other_eval_i_rot = "crates/spyres-star/src/state/star_other_a.rs::null_other_eval_i_rot"
 
 [[files]]
 upstream_path = "star/other/other_gradr_factor.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "f8667a72484fba154e2a8b2994ba9a42a8af7ff89de0e1bdbe0752095be4de61"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_gradr_factor.f90."
+
+[files.routine_map]
+null_other_gradr_factor = "crates/spyres-star/src/state/star_other_a.rs::null_other_gradr_factor"
 
 [[files]]
 upstream_path = "star/other/other_j_for_adjust_j_lost.f90"
 module = "star"
 upstream_lines = 44
 upstream_sha256 = "df1f826746ef0f5ab868b8b08f933361d65779dbbf739aaf6c2e4203e5168bd4"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
+notes = "Unwired M1 T0 verbatim port of other_j_for_adjust_j_lost.f90."
+
+[files.routine_map]
+null_other_j_for_adjust_J_lost = "crates/spyres-star/src/state/star_other_a.rs::null_other_j_for_adjust_j_lost"
 
 [[files]]
 upstream_path = "star/other/other_kap.f90"
 module = "star"
 upstream_lines = 111
 upstream_sha256 = "513cf9d02bfe50b475339ba037edd52ec33730486bfb509ec575286308b26435"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_kap.f90."
+
+[files.routine_map]
+null_other_kap_get = "crates/spyres-star/src/state/star_other_b.rs::null_other_kap_get"
+null_other_kap_get_op_mono = "crates/spyres-star/src/state/star_other_b.rs::null_other_kap_get_op_mono"
 
 [[files]]
 upstream_path = "star/other/other_mesh_delta_coeff_factor.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "7c536ced7eef5b388e54122876411feb8cabde40be132658f642f5e53f192c45"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_mesh_delta_coeff_factor.f90."
+
+[files.routine_map]
+default_other_mesh_delta_coeff_factor = "crates/spyres-star/src/state/star_other_b.rs::default_other_mesh_delta_coeff_factor"
 
 [[files]]
 upstream_path = "star/other/other_mesh_functions.f90"
 module = "star"
 upstream_lines = 90
 upstream_sha256 = "1f95bb01fcac77e022c0dc3b883c32c290df2e426fd3442738d180103d5e67c4"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_mesh_functions.f90."
+
+[files.routine_map]
+null_how_many_other_mesh_fcns = "crates/spyres-star/src/state/star_other_b.rs::null_how_many_other_mesh_fcns"
+null_other_mesh_fcn_data = "crates/spyres-star/src/state/star_other_b.rs::null_other_mesh_fcn_data"
+how_many_other_mesh_fcns = "crates/spyres-star/src/state/star_other_b.rs::how_many_other_mesh_fcns"
+other_mesh_fcn_data = "crates/spyres-star/src/state/star_other_b.rs::other_mesh_fcn_data"
 
 [[files]]
 upstream_path = "star/other/other_mlt_results.f90"
 module = "star"
 upstream_lines = 55
 upstream_sha256 = "76e8f86b96c39280b771a2a07b7ed00c1070fedbdeddde0696d4c2b30143a240"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_mlt_results.f90."
+
+[files.routine_map]
+null_other_mlt_results = "crates/spyres-star/src/state/star_other_b.rs::null_other_mlt_results"
 
 [[files]]
 upstream_path = "star/other/other_momentum.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "23c1b3f582e3404106ef5a0d1953f68688625917240cda2455b089679a199d72"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_momentum.f90."
+
+[files.routine_map]
+default_other_momentum = "crates/spyres-star/src/state/star_other_b.rs::default_other_momentum"
 
 [[files]]
 upstream_path = "star/other/other_momentum_implicit.f90"
 module = "star"
 upstream_lines = 43
 upstream_sha256 = "88156aae4ec4a8226594bc3e95a18aea06ce0ae28caa5a5c670111fbda1948c6"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_momentum_implicit.f90."
+
+[files.routine_map]
+default_other_momentum_implicit = "crates/spyres-star/src/state/star_other_b.rs::default_other_momentum_implicit"
 
 [[files]]
 upstream_path = "star/other/other_net_derivs.f90"
 module = "star"
 upstream_lines = 56
 upstream_sha256 = "ccf5d8ad5ce397e8cf72365b70231d96cf6c333f1610e15fe84547b016a571f3"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_net_derivs.f90."
+
+[files.routine_map]
+default_other_net_derivs = "crates/spyres-star/src/state/star_other_b.rs::default_other_net_derivs"
 
 [[files]]
 upstream_path = "star/other/other_net_get.f90"
 module = "star"
 upstream_lines = 89
 upstream_sha256 = "02c3d5534e38b97f23ca2b6ba43e3512a605d8eb6118e55dcafd45e14f723a3e"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_net_get.f90."
+
+[files.routine_map]
+null_other_net_get = "crates/spyres-star/src/state/star_other_b.rs::null_other_net_get"
 
 [[files]]
 upstream_path = "star/other/other_neu.f90"
 module = "star"
 upstream_lines = 55
 upstream_sha256 = "f14981822667e984bd3f7e839c07f5cc8d6b129a1ea7628e825a5de5e7ccb719"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_neu.f90."
+
+[files.routine_map]
+null_other_neu = "crates/spyres-star/src/state/star_other_b.rs::null_other_neu"
 
 [[files]]
 upstream_path = "star/other/other_opacity_factor.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "360aa95adfc386d44551d703983a557616e4903903a0099ccacc1d0ab94b8d38"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_opacity_factor.f90."
+
+[files.routine_map]
+default_other_opacity_factor = "crates/spyres-star/src/state/star_other_b.rs::default_other_opacity_factor"
 
 [[files]]
 upstream_path = "star/other/other_overshooting_scheme.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "593cf95a1d341040520df1f96c7e071f5612c89a1e3b0c97408ab949736bed16"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_overshooting_scheme.f90."
+
+[files.routine_map]
+null_other_overshooting_scheme = "crates/spyres-star/src/state/star_other_b.rs::null_other_overshooting_scheme"
 
 [[files]]
 upstream_path = "star/other/other_pgstar_plots.f90"
@@ -388,48 +567,72 @@ upstream_path = "star/other/other_photo_read.f90"
 module = "star"
 upstream_lines = 39
 upstream_sha256 = "e732c074462ac2ae4a9039c9ac8a9418f20612676792b621b5e0cb83d530f02b"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_photo_read.f90."
+
+[files.routine_map]
+default_other_photo_read = "crates/spyres-star/src/state/star_other_b.rs::default_other_photo_read"
 
 [[files]]
 upstream_path = "star/other/other_photo_write.f90"
 module = "star"
 upstream_lines = 38
 upstream_sha256 = "6162ca4af6a807c199cc4aaabc6c7e8a3e7e1cc3087c570dee98638145faa63b"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_photo_write.f90."
+
+[files.routine_map]
+default_other_photo_write = "crates/spyres-star/src/state/star_other_b.rs::default_other_photo_write"
 
 [[files]]
 upstream_path = "star/other/other_pressure.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "cfa9f323de1f981a31e9e99b49b8b70b9342d598a4cc57f8eb06ffd8096c4267"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_pressure.f90."
+
+[files.routine_map]
+default_other_pressure = "crates/spyres-star/src/state/star_other_b.rs::default_other_pressure"
 
 [[files]]
 upstream_path = "star/other/other_rate_get.f90"
 module = "star"
 upstream_lines = 62
 upstream_sha256 = "fe0cb84b295d93abe07e1ef5b1f3feeebb583895f1fef6a41a921098925a7564"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_rate_get.f90."
+
+[files.routine_map]
+default_other_rate_get = "crates/spyres-star/src/state/star_other_b.rs::default_other_rate_get"
 
 [[files]]
 upstream_path = "star/other/other_remove_surface.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "25e6b70850506c72e652652a2529cb694905a3d39af96dadb271feb72d87f2f4"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_remove_surface.f90."
+
+[files.routine_map]
+default_other_remove_surface = "crates/spyres-star/src/state/star_other_b.rs::default_other_remove_surface"
 
 [[files]]
 upstream_path = "star/other/other_screening.f90"
 module = "star"
 upstream_lines = 52
 upstream_sha256 = "1eee4edcfda92ce329a34fb3813569012399740de825337a1bebf2b24a745870"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_screening.f90."
+
+[files.routine_map]
+default_other_screening = "crates/spyres-star/src/state/star_other_b.rs::default_other_screening"
 
 [[files]]
 upstream_path = "star/other/other_set_pgstar_controls.f90"
@@ -444,56 +647,85 @@ upstream_path = "star/other/other_solver_monitor.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "55ef7188d2729a6301c1adfc08ae29247dc0914dfd02b0af1206af114b937827"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_solver_monitor.f90."
+
+[files.routine_map]
+default_other_solver_monitor = "crates/spyres-star/src/state/star_other_b.rs::default_other_solver_monitor"
 
 [[files]]
 upstream_path = "star/other/other_split_burn.f90"
 module = "star"
 upstream_lines = 109
 upstream_sha256 = "ae8a7d352dbb9fdc1dd23be2e60717a04a2d189a6074282b8d3ba4c9f26efb1c"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_split_burn.f90."
+
+[files.routine_map]
+null_other_split_burn = "crates/spyres-star/src/state/star_other_b.rs::null_other_split_burn"
+"null_other_split_burn::my_burn_finish_substep" = "crates/spyres-star/src/state/star_other_b.rs::my_burn_finish_substep"
 
 [[files]]
 upstream_path = "star/other/other_surface_pt.f90"
 module = "star"
 upstream_lines = 66
 upstream_sha256 = "582e6dda0c936b70c5edcf755cacb5bbab6f75fdc7201e4e522582c8e1bc3a2b"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_surface_pt.f90."
+
+[files.routine_map]
+null_other_surface_PT = "crates/spyres-star/src/state/star_other_b.rs::null_other_surface_pt"
 
 [[files]]
 upstream_path = "star/other/other_timestep_limit.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "d447fdca4d7f2dc394514211b9f45d2c6f6dee007cad993efed1223b8840130a"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_timestep_limit.f90."
+
+[files.routine_map]
+null_other_timestep_limit = "crates/spyres-star/src/state/star_other_b.rs::null_other_timestep_limit"
 
 [[files]]
 upstream_path = "star/other/other_torque.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "a9159654c6e166eafbf64a8402d4cc03abe8ee8a09dbb6775f1537d0c8898301"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_torque.f90."
+
+[files.routine_map]
+default_other_torque = "crates/spyres-star/src/state/star_other_b.rs::default_other_torque"
 
 [[files]]
 upstream_path = "star/other/other_torque_implicit.f90"
 module = "star"
 upstream_lines = 49
 upstream_sha256 = "3497f84cfe8698b831d45900ecfd599c9f0cf8ccd482886ccea4fcf778801baa"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_torque_implicit.f90."
+
+[files.routine_map]
+default_other_torque_implicit = "crates/spyres-star/src/state/star_other_b.rs::default_other_torque_implicit"
 
 [[files]]
 upstream_path = "star/other/other_wind.f90"
 module = "star"
 upstream_lines = 51
 upstream_sha256 = "64c690b7ee6892647db432f2f23f9964864d7e335a0487b12288d689f61fe6be"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
+notes = "Unwired M1 T0 verbatim port of other_wind.f90."
+
+[files.routine_map]
+null_other_wind = "crates/spyres-star/src/state/star_other_b.rs::null_other_wind"
 
 [[files]]
 upstream_path = "star/other/sample_pgstar_plot.f90"
@@ -920,8 +1152,12 @@ upstream_path = "star/work/src/run.f90"
 module = "star"
 upstream_lines = 19
 upstream_sha256 = "edf5833a8adadd88e4e97c9838ee8334459712277c5c14194cc358a207df1e66"
-status = "absent"
-notes = "seeded from coverage-map.md aggregate: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/state/star_work_run.rs"]
+notes = "Unwired M1 T0 verbatim port of star/work/src/run.f90."
+
+[files.routine_map]
+run = "crates/spyres-star/src/state/star_work_run.rs::run"
 
 [[files]]
 upstream_path = "star/work/src/run_star_extras.f90"
