@@ -24,6 +24,9 @@ The pristine tree is never modified: the overlay holds real copies of
 and the script checks afterwards that the pristine ``libstar.a`` carries
 neither marker.
 
+Requires ``spyres._rust`` to be importable (via
+``../stepdumps/run_stepdumps.py``).
+
 Usage::
 
     python run_capture.py --mesa-dir "$MESA_DIR" \\

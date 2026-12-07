@@ -203,13 +203,49 @@ def test_select_kap_sample_rejects_forbidden_path_in_header(
 ) -> None:
     cap_dir = tmp_path / "captures"
     _write_synthetic_captures(cap_dir)
+    bad_val = f"# mesa_caches: {'/'.join(('', 'tmp', 'bad_cache_path'))}"
+    for ident, _, _ in sk.CASE_SELECTORS:
+        suite, case = ident.split("/", 1)
+        p = cap_dir / suite / f"{case}.replay"
+        p.write_text(
+            p.read_text(encoding="utf-8").replace(
+                "# mesa_caches: isolated (default)",
+                bad_val,
+            ),
+            encoding="utf-8",
+        )
+    with pytest.raises(ValueError, match="forbidden host path token"):
+        sk.build_kap_sample_text(cap_dir)
+
+
+def test_select_kap_sample_rejects_missing_required_metadata(
+    tmp_path: pathlib.Path,
+) -> None:
+    cap_dir = tmp_path / "captures"
+    _write_synthetic_captures(cap_dir)
     first = cap_dir / "star" / "1M_thermohaline.replay"
-    first.write_text(
-        first.read_text(encoding="utf-8").replace(
-            "# mesa_caches: isolated (default)",
-            f"# mesa_caches: {'/'.join(('', 'tmp', 'bad_cache_path'))}",
+    lines = [
+        ln
+        for ln in first.read_text(encoding="utf-8").splitlines()
+        if not ln.startswith("# mesa_caches:")
+    ]
+    first.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing required header metadata"):
+        sk.build_kap_sample_text(cap_dir)
+
+
+def test_select_kap_sample_rejects_inconsistent_metadata(
+    tmp_path: pathlib.Path,
+) -> None:
+    cap_dir = tmp_path / "captures"
+    _write_synthetic_captures(cap_dir)
+    second = cap_dir / "star" / "make_metals.replay"
+    second.write_text(
+        second.read_text(encoding="utf-8").replace(
+            "# omp_num_threads: 4",
+            "# omp_num_threads: 2",
         ),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="forbidden host path token"):
+    with pytest.raises(ValueError, match="metadata mismatch"):
         sk.build_kap_sample_text(cap_dir)

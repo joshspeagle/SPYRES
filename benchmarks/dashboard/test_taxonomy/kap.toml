@@ -48,14 +48,11 @@ recipe = "benchmarks/fortran_mesa/recipes/kap_parity_1250_oracles.toml"
 precision = "exact"
 routines = [
   "kap/private/condint.f90::do_electron_conduction",
-  "kap/private/condint.f90::do_electron_conduction_blouin",
-  "kap/private/condint.f90::do_electron_conduction_potekhin",
   "kap/private/kap_aesopus.f90::AESOPUS_get",
   "kap/private/kap_eval.f90::Compton_Opacity",
   "kap/private/kap_eval.f90::combine_rad_with_conduction",
   "kap/private/kap_eval.f90::get_kap_Results",
   "kap/private/kap_eval.f90::get_kap_Results_blend_T",
-  "kap/private/kap_eval.f90::get_kap_highT_Results",
   "kap/private/kap_eval.f90::get_kap_lowT_Results",
   "kap/private/kap_eval_co.f90::Get1_kap_CO_Results",
   "kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results",

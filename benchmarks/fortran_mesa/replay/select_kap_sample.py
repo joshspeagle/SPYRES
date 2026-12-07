@@ -183,6 +183,12 @@ def load_case_capture(path: pathlib.Path, ident: str) -> CaseCapture:
 
     if not schema_kap or not schema_kap_ec:
         raise ValueError(f"{path}: missing SCHEMA KAP or SCHEMA KAP_EC")
+    missing_meta = [k for k in _KAP_REQUIRED_META if not meta.get(k)]
+    if missing_meta:
+        raise ValueError(
+            f"{path}: missing required header metadata: "
+            f"{', '.join(missing_meta)}"
+        )
     return CaseCapture(
         ident=ident,
         meta=meta,
@@ -607,6 +613,9 @@ def build_kap_sample_text(capture_dir: pathlib.Path) -> tuple[str, int, int]:
             raise ValueError(f"{cap.ident}: SCHEMA KAP mismatch")
         if cap.schema_kap_ec != first.schema_kap_ec:
             raise ValueError(f"{cap.ident}: SCHEMA KAP_EC mismatch")
+        for key in _KAP_REQUIRED_META:
+            if cap.meta[key] != first.meta[key]:
+                raise ValueError(f"{cap.ident}: metadata mismatch for {key}")
 
     body_lines: list[str] = []
     n_kap = 0
@@ -655,11 +664,11 @@ def build_kap_sample_text(capture_dir: pathlib.Path) -> tuple[str, int, int]:
 
     header = [
         "# case: multi-case MESA 26.4.1 KAP/KAP_EC regime sample (#1506)",
-        f"# mesa_version: {first.meta.get('mesa_version', 'r26.4.1')}",
-        f"# compiler: {first.meta.get('compiler', 'unknown')}",
-        f"# mesa_sdk_version: {first.meta.get('mesa_sdk_version', 'unknown')}",
-        f"# omp_num_threads: {first.meta.get('omp_num_threads', '4')}",
-        f"# mesa_caches: {first.meta.get('mesa_caches', 'isolated (default)')}",
+        f"# mesa_version: {first.meta['mesa_version']}",
+        f"# compiler: {first.meta['compiler']}",
+        f"# mesa_sdk_version: {first.meta['mesa_sdk_version']}",
+        f"# omp_num_threads: {first.meta['omp_num_threads']}",
+        f"# mesa_caches: {first.meta['mesa_caches']}",
         "# produced by: benchmarks/fortran_mesa/replay/select_kap_sample.py "
         "(deterministic selector over replay_capture.toml cases); "
         "values are IEEE-754 binary64 bit patterns in hexadecimal",

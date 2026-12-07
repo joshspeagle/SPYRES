@@ -24,6 +24,7 @@ sources = [
   "benchmarks/fortran_mesa/stepdumps/stepdump_patch.py",
   "scripts/mesa_reference/run_mesa_case_26_4_1.sh",
 ]
+# Prerequisite: spyres._rust must be importable (run_capture.py imports run_stepdumps, which imports spyres._rust).
 commands = [
   "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --cases star/ns_c",
   "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}/kap\" --out \"${OUT_DIR}\" --probes benchmarks/fortran_mesa/replay/probes.toml --families KAP,KAP_EC --models 2 --cases astero/example_astero star/1M_thermohaline star/high_z star/irradiated_planet star/make_brown_dwarf star/make_metals star/make_sdb star/ns_c star/simplex_solar_calibration star/wd_cool_0.6M star/wd_he_shell_ignition star/wd_stable_h_burn",
