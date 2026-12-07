@@ -331,14 +331,13 @@ where
     let mut ainv_norm = 0.0_f64;
     for _iter in 0..5 {
         let mut sol = trial.clone();
-        match solve(false, &mut sol) {
-            Ok(()) => {}
-            Err(MtxError::SingularMatrix(_)) => return Ok(0.0),
-            Err(err) => return Err(err),
-        }
+        // Propagate SingularMatrix on singular solves (mtx/public/mtx_rcond.dek:26,60; #1326).
+        solve(false, &mut sol)?;
         let est: f64 = sol.iter().map(|v| v.abs()).sum();
         if !est.is_finite() {
-            return Ok(0.0);
+            return Err(MtxError::NonFiniteInput(
+                "non-finite or zero inverse-norm estimate in hager_rcond_1norm; upstream mtx_rcond.dek:26,60 leaves rcond unset (#1326)",
+            ));
         }
         if est <= ainv_norm {
             break;
@@ -348,11 +347,7 @@ where
             .iter()
             .map(|&v| if v >= 0.0 { 1.0 } else { -1.0 })
             .collect();
-        match solve(true, &mut dual_vec) {
-            Ok(()) => {}
-            Err(MtxError::SingularMatrix(_)) => return Ok(0.0),
-            Err(err) => return Err(err),
-        }
+        solve(true, &mut dual_vec)?;
         let mut max_idx = 0;
         let mut max_z = dual_vec[0].abs();
         for (i, &zv) in dual_vec.iter().enumerate().skip(1) {
@@ -373,7 +368,9 @@ where
         trial[max_idx] = 1.0;
     }
     if ainv_norm == 0.0 || !ainv_norm.is_finite() {
-        return Ok(0.0);
+        return Err(MtxError::NonFiniteInput(
+            "non-finite or zero inverse-norm estimate in hager_rcond_1norm; upstream mtx_rcond.dek:26,60 leaves rcond unset (#1326)",
+        ));
     }
     Ok(1.0 / (anorm * ainv_norm))
 }
@@ -385,9 +382,12 @@ where
 /// # Errors
 ///
 /// Returns [`MtxError::DimensionMismatch`] if matrix/vector lengths do not
-/// match `n`, or [`MtxError::InvalidParameter`] if `ipiv` contains an
-/// out-of-bounds pivot index. Non-finite values follow IEEE-754 propagation
-/// (`dlange` / `dgecon`).
+/// match `n`, [`MtxError::InvalidParameter`] if `ipiv` contains an
+/// out-of-bounds pivot index, [`MtxError::SingularMatrix`] if `lu` has a zero
+/// diagonal pivot (`mtx/public/mtx_rcond.dek:26,60`, `#1326`), or
+/// [`MtxError::NonFiniteInput`] if Hager's inverse-norm estimate is non-finite
+/// or zero (`#1326`). Unfactored `a_mat` non-finite entries propagate via
+/// `dlange` / IEEE-754 arithmetic.
 pub fn rcond_dense(
     n: usize,
     a_mat: &[f64],

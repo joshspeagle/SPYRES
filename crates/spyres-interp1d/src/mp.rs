@@ -11,7 +11,8 @@
 use crate::pm::{fortran_sign1, interp_pm};
 use crate::{validate_grid_and_widths, CubicCoeffs, Interp1dError, MpLimiter};
 
-/// Two-argument minmod limiter:
+/// Two-argument minmod limiter matching `interp_1d/private/interp_1d_misc.f90:613,627`
+/// (`minmod1` / `minmod`, distinct from `minmod1_autodiff` at `:658`):
 /// $$\mathrm{minmod}(a, b)
 ///   = \tfrac{1}{2}\,(\mathrm{sign}(1, a) + \mathrm{sign}(1, b))
 ///     \,\min(|a|, |b|)$$

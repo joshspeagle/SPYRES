@@ -470,9 +470,13 @@ pub fn solve_banded(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] on invalid band/pivot bounds or
-/// [`MtxError::DimensionMismatch`] on buffer size mismatch. Non-finite values
-/// follow IEEE-754 propagation (`dlangb` / `dgbcon`).
+/// Returns [`MtxError::InvalidParameter`] on invalid band/pivot bounds,
+/// [`MtxError::DimensionMismatch`] on buffer size mismatch,
+/// [`MtxError::SingularMatrix`] if `lu_ab` has a zero diagonal pivot
+/// (`mtx/public/mtx_rcond.dek:26,60`, `#1326`), or [`MtxError::NonFiniteInput`]
+/// if Hager's inverse-norm estimate is non-finite or zero (`#1326`).
+/// Unfactored `ab` non-finite entries propagate via `dlangb` / IEEE-754
+/// arithmetic.
 pub fn rcond_banded(
     n: usize,
     kl: usize,

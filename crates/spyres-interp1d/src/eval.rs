@@ -57,10 +57,13 @@ pub(crate) fn locate_clamped_interval(
 
 /// Validates `init_x` and `coeffs` for evaluation.
 ///
-/// Confirms matching non-zero length and strict monotonicity on finite `init_x`
-/// steps, returning `Ok(init_x[0] < init_x[n - 1])` matching upstream
-/// `interp_1d_misc.f90:47,137,276`. Non-finite `init_x` and `coeffs` propagate
-/// via IEEE-754 arithmetic (`#1211`).
+/// Confirms matching non-zero length and checks strict monotonicity on finite
+/// `init_x` steps, returning `Ok(init_x[0] < init_x[n - 1])`
+/// (`interp_1d/private/interp_1d_misc.f90:47,137,276`). The sign-reversal check
+/// and `NaN` carve-out depart from upstream
+/// (`interp_1d/private/interp_1d_misc.f90:128-141` performs no grid
+/// monotonicity check; deferred to follow-up). Non-finite `init_x` and `coeffs`
+/// propagate via IEEE-754 arithmetic (`#1211`).
 fn validate_eval_inputs(
     init_x: &[f64],
     coeffs: &[CubicCoeffs],

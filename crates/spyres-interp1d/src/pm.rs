@@ -4,18 +4,7 @@
 //! in one dimension", Astronomy & Astrophysics, 239, 443-450.
 
 use crate::{validate_grid_and_widths, CubicCoeffs, Interp1dError};
-use spyres_autodiff::DualOrder1;
-
-/// Fortran `min(dst, src)` matching gfortran SSE2 `minsd src, dst` so `NaN` in
-/// `dst` propagates rather than being swallowed by `f64::min`.
-#[inline]
-fn f_min_mesa(dst: f64, src: f64) -> f64 {
-    if dst < src {
-        dst
-    } else {
-        src
-    }
-}
+use spyres_autodiff::{f_min_mesa, DualOrder1};
 
 /// Computes Fortran `dsign(1.0, val)`, returning `+1.0` when `val >= 0.0`
 /// (including `-0.0` and `+0.0`) and `-1.0` when `val < 0.0`.
@@ -112,6 +101,10 @@ fn mk_pmcub(
 
     for i in 1..(n - 1) {
         let pi = (s[i - 1] * h[i] + s[i] * h[i - 1]) / (h[i - 1] + h[i]);
+        // Upstream `interp_1d/private/interp_1d_pm.f90:111,197` calls
+        // `min(abs(s(i-1)), abs(s(i)), 0.5d0*abs(p(i)))`; gfortran `minsd`
+        // operand-order disassembly against `libinterp_1d.a` is deferred to
+        // follow-up.
         let min_s =
             f_min_mesa(f_min_mesa(s[i - 1].abs(), s[i].abs()), 0.5 * pi.abs());
         coeffs[i][1] = (fortran_sign1(s[i - 1]) + fortran_sign1(s[i])) * min_s;

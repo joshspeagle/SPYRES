@@ -82,6 +82,21 @@ pub fn eval_akima_point(
     let u = xii - x0;
     let v = yii - y0;
 
+    let has_nan = |pts: &[f64]| {
+        xii.is_nan() || yii.is_nan() || pts.iter().any(|v| v.is_nan())
+    };
+    // Emit canonical x86_64 negative qNaN bits when polynomial arithmetic
+    // creates a new NaN (e.g., 0 * Inf or Inf - Inf) from non-NaN inputs,
+    // avoiding target-dependent x86_64/aarch64 sign bits while preserving
+    // propagated NaN inputs unchanged (#1211).
+    let finish = |val: f64, pts: &[f64]| -> f64 {
+        if val.is_nan() && !has_nan(pts) {
+            f64::from_bits(0xFFF8_0000_0000_0000)
+        } else {
+            val
+        }
+    };
+
     // Case 1: Query lies inside an interior rectangular cell.
     if (ixdi > 0 && ixdi < nxd) && (iydi > 0 && iydi < nyd) {
         let ixd1 = ixd0 + 1;
@@ -128,7 +143,13 @@ pub fn eval_akima_point(
         let q1 = zx00 + v * (zxy00 + v * (p12 + v * p13));
         let q2 = p20 + v * (p21 + v * (p22 + v * p23));
         let q3 = p30 + v * (p31 + v * (p32 + v * p33));
-        q0 + u * (q1 + u * (q2 + u * q3))
+        finish(
+            q0 + u * (q1 + u * (q2 + u * q3)),
+            &[
+                z00, z10, z01, z11, zx00, zy00, zxy00, zx10, zy10, zxy10, zx01,
+                zy01, zxy01, zx11, zy11, zxy11,
+            ],
+        )
     } else if ixdi > 0 && ixdi < nxd {
         // Case 2: Cubic in x, linear extrapolation in y.
         let ixd1 = ixd0 + 1;
@@ -143,7 +164,10 @@ pub fn eval_akima_point(
         let q1 = zx00 + v * zxy00;
         let q2 = p20 + v * p21;
         let q3 = p30 + v * p31;
-        q0 + u * (q1 + u * (q2 + u * q3))
+        finish(
+            q0 + u * (q1 + u * (q2 + u * q3)),
+            &[z00, z10, zx00, zy00, zxy00, zx10, zy10, zxy10],
+        )
     } else if iydi > 0 && iydi < nyd {
         // Case 3: Linear extrapolation in x, cubic in y.
         let iyd1 = iyd0 + 1;
@@ -156,10 +180,16 @@ pub fn eval_akima_point(
             hermite_pair((zx01 - zx00) / dy, zxy00, zxy01, dy, dysq);
         let q0 = z00 + v * (zy00 + v * (p02 + v * p03));
         let q1 = zx00 + v * (zxy00 + v * (p12 + v * p13));
-        q0 + u * q1
+        finish(
+            q0 + u * q1,
+            &[z00, z01, zx00, zy00, zxy00, zx01, zy01, zxy01],
+        )
     } else {
         // Case 4: Corner quadrant outside both x and y bounds.
-        (z00 + v * zy00) + u * (zx00 + v * zxy00)
+        finish(
+            (z00 + v * zy00) + u * (zx00 + v * zxy00),
+            &[z00, zx00, zy00, zxy00],
+        )
     }
 }
 

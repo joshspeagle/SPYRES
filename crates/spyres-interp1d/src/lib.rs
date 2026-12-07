@@ -136,7 +136,11 @@ impl Error for Interp1dError {}
 /// Validates that `x` and `y` have matching length `>= min_points` and that
 /// finite `x` steps are strictly monotonic (increasing or decreasing),
 /// propagating non-finite `y` and non-zero `x` differences via IEEE-754
-/// arithmetic matching upstream `interp_1d_pm.f90:92-99` (`#1211`).
+/// arithmetic (`#1211`).
+///
+/// The sign-reversal monotonicity check and `NaN` carve-out depart from
+/// upstream (`interp_1d/private/interp_1d_pm.f90:92-99` checks only
+/// `h(i) == 0`); tightening or removing this guard is deferred to follow-up.
 ///
 /// # Errors
 ///

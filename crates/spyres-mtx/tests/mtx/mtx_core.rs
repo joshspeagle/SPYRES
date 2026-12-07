@@ -685,9 +685,9 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
         solve_block_tridiag_bcyclic(2, 3, &lblk, &dblk, &ublk, &brhs, false),
         Err(MtxError::SingularMatrix(1))
     );
-    // Block-tridiagonal bcyclic propagates NaN in IEEE arithmetic (#1213, #146):
+    // SPYRES regression snapshot (#1213, #146):
     // block 0 NaN no longer masks block 1's singularity, and when all blocks
-    // have nonzero pivots, IEEE NaN propagates bit-exact with MESA 26.4.1.
+    // have nonzero pivots, IEEE NaN propagates across the solve.
     dblk[0] = f64::NAN;
     assert_eq!(
         solve_block_tridiag_bcyclic(2, 3, &lblk, &dblk, &ublk, &brhs, false),
@@ -716,11 +716,13 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
     );
 }
 
-/// Verifies bit-exact IEEE-754 `NaN`/`Inf` propagation against MESA 26.4.1 /
-/// LAPACK across dense LU, equilibration, preconditioners, `bcyclic`, and the
-/// retained `#169` `kl >= 2` guard (`#1213`).
+/// SPYRES regression snapshot verifying IEEE-754 `NaN`/`Inf` propagation across
+/// dense LU, equilibration, preconditioners, `bcyclic`, and the retained `#169`
+/// `kl >= 2` guard (`#1213`).
+///
+/// Expected bit patterns are SPYRES regression values.
 #[test]
-fn test_mtx_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
+fn test_mtx_nonfinite_ieee_propagation_regression() {
     // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
     let mut lu = [f64::NAN, 1.0, 1.0, 2.0];
     let mut ipiv = [0usize; 2];

@@ -620,11 +620,13 @@ fn test_interp_mkbicub_db_and_mkspline_db_propagate_ieee_and_keep_grid_checks()
     );
 }
 
-/// Verifies bit-exact IEEE-754 `NaN` propagation against MESA 26.4.1 for
+/// SPYRES regression snapshot verifying IEEE-754 `NaN` propagation for
 /// `interp_evbicub_db` (`coeffs`), `interp_mkbipm_db` / `interp_evbipm_db`
-/// (`z`/`coeffs`), and `interp_rgbi3p_db` (`z` and queries) (`#1211`, `#109`).
+/// (`z`/`coeffs`), and `interp_rgbi3p_db` (`z` and queries) (`#1211`).
+///
+/// Expected bit patterns are SPYRES regression values.
 #[test]
-fn test_interp2d_eval_bipm_and_akima_nonfinite_ieee_parity_mesa_26_4_1() {
+fn test_interp2d_eval_bipm_and_akima_nonfinite_ieee_regression() {
     let xs = [0.0_f64, 1.0, 2.0, 3.0];
     let ys = [0.0_f64, 1.0, 2.0, 3.0];
     let mut z = vec![1.0_f64; 16];
@@ -663,8 +665,8 @@ fn test_interp2d_eval_bipm_and_akima_nonfinite_ieee_parity_mesa_26_4_1() {
         .expect("interp_evbipm_db propagates IEEE NaN coeffs");
     assert_eq!(v_bipm.to_bits(), 0x7FF8_0000_0000_0000);
 
-    // MESA 26.4.1 `interp_rgbi3p_db`: NaN in z propagates as 0x7FF8_0000_0000_0000
-    // across finite, NaN, +Inf, and -Inf query points.
+    // SPYRES regression snapshot for `interp_rgbi3p_db`: NaN in `z` propagates
+    // as `0x7FF8_0000_0000_0000` across finite, NaN, +Inf, and -Inf queries.
     let mut z_akima = [0.0_f64; 16];
     for ix in 0..4 {
         for iy in 0..4 {

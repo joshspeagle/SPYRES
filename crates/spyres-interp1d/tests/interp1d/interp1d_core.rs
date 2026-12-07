@@ -479,12 +479,15 @@ fn test_interp_values_autodiff_non_ascending_endpoints_errors() {
     );
 }
 
-/// Verifies bit-exact IEEE-754 `NaN`/`Inf` propagation against MESA 26.4.1
+/// SPYRES regression snapshot verifying IEEE-754 `NaN`/`Inf` propagation
 /// across `interp_pm`, `interp_m3a`, `interp_m3q`, `interp_values`,
 /// `interp_values_and_slopes`, and `integrate_values` (`#1211`).
+///
+/// Expected bit patterns are SPYRES regression values (no committed Fortran
+/// driver in `spyres-interp1d`).
 #[test]
-fn test_interp1d_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
-    // 4-point PM with interior NaN and boundary +Inf: exact MESA 26.4.1 bits.
+fn test_interp1d_nonfinite_ieee_propagation_regression() {
+    // SPYRES regression snapshot: 4-point PM with interior NaN and boundary +Inf.
     let xs4 = [0.0, 1.0, 2.0, 3.0];
     let ys4 = [1.0, f64::NAN, 4.0, f64::INFINITY];
     let pm_c =
