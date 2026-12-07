@@ -12,6 +12,7 @@ use spyres_math::powi_f90;
 
 use crate::adipls_misc::trnmod;
 use crate::adipls_rdfrqr::FrqStream;
+use crate::adipls_rotation::Delta2State;
 use crate::adipls_signew::{signew_full, SignewCommon, SignewState};
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
@@ -67,6 +68,9 @@ struct TrialData {
     /// Order of the trial mode last selected (`iordtr` of `common/cmdtst/`,
     /// `signew.n.d.f:235,260`), which outlives an `adipls` call.
     iordtr: i64,
+    /// Static `f3int` of `delta2` (`delta2.d.f:21`, `#1320`), carried from
+    /// one `adipls` call to the next.
+    delta2: Delta2State,
 }
 
 /// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
@@ -235,13 +239,45 @@ impl AdiplsSolver {
     /// # Errors
     /// Propagates any [`AdiplsError`] from model setup, `#479` unset row reads,
     /// unsupported controls (`#147`), or solver execution.
+    pub fn run_call_with_hooks(
+        &self,
+        controls: &AdiplsControlState,
+        x_arg: &[f64],
+        aa_arg: &AmdlAa,
+        data_arg: [f64; 8],
+        observer: &mut impl AdiplsTapObserver,
+        sigout: &mut impl SigoutHandler,
+    ) -> Result<AdiplsCallResult, AdiplsError> {
+        // `delta2`'s `f3int` is static, so each call starts from what the
+        // previous call on this solver left (`delta2.d.f:21`, `#1320`). The
+        // mutex is not held during the call because `note_sign` locks it.
+        let f3 = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2,
+        );
+        sigout.install_delta2(f3);
+        let out = self.run_call_inner(
+            controls, x_arg, aa_arg, data_arg, observer, sigout,
+        );
+        if let Some(f3) = sigout.take_delta2() {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = f3;
+        }
+        out
+    }
+
     #[allow(
         clippy::too_many_lines,
         clippy::similar_names,
         clippy::float_cmp,
         clippy::cast_precision_loss
     )]
-    pub fn run_call_with_hooks(
+    fn run_call_inner(
         &self,
         controls: &AdiplsControlState,
         x_arg: &[f64],

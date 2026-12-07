@@ -53,6 +53,10 @@ const PHI_LEN: usize = 10;
 pub struct NrkmState {
     /// Workspace size in use (`nrkwsp`, called `nnww` elsewhere). Zero means
     /// the size is not checked; `nrkm` then stores the size it needed.
+    /// Upstream tests `nrkwsp.gt.0` (`nrkm.d.f:368,547,612`), so a negative
+    /// value set through `nnww` is also "unset" there and is overwritten
+    /// with `nrkwsa`; `usize` cannot hold it, which is unobservable with the
+    /// default `nnww = 0`.
     pub nrkwsp: usize,
     /// Contraction-factor flag (`ncfac`); never set in ADIPLS, so zero.
     pub ncfac: i32,
