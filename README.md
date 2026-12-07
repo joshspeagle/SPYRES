@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/lockup-large-dark.svg">
+    <img src="docs/assets/brand/lockup-large-light.svg" alt="SPYRES" width="420">
+  </picture>
+</p>
+
 # SPYRES: Stellar Physics in pYthon and Rust for Evolution Simulations
 
 [![CI](https://github.com/joshspeagle/SPYRES/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joshspeagle/SPYRES/actions/workflows/ci.yml)
