@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use spyres_adipls::gensr_derive::derive_faithful;
+use spyres_adipls::gm1ker;
 use spyres_adipls::{
     adirhs, delta1, parse_adipls_pruned_in, rhskdbh, rhskdbsph, Cincnt, Csexpc,
     RotDat,
@@ -857,6 +858,61 @@ fn one_row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
     rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
 }
 
+/// `gm1ker` on six 14-point models: the `x(2)` of cases 1 and 2 is the
+/// crlibm value of `epsufl**(1/(1+el))` for `el = 6.98`, one ulp below the
+/// glibc value, so the `xx >= xlim` test (`gm1ker.n.d.f:62`) separates the
+/// two. Each row also reads the unformatted record back (`write(idsgkr)
+/// cs, nn, (x, wrk(1,n))`) and the persistent `k` of `common/varcon/`.
+fn gm1ker_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 14;
+    let cprcns = Cprcns::default();
+    for k in 0..rec["GK_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let q = g("GK_IN");
+        let mut cs = [0.0_f64; 50];
+        cs.copy_from_slice(&g("GK_CS"));
+        let el = q[0];
+        let ell = el * (el + 1.0);
+        let mut varcon = Varcon {
+            ivarf: q[1] as i32,
+            npvarf: 0,
+            kvarfc: q[2] as i32,
+        };
+        let out = gm1ker(
+            &g("GK_X"),
+            &g("GK_Y"),
+            &g("GK_AA"),
+            q[3],
+            3,
+            5,
+            NN,
+            el,
+            ell,
+            ell.sqrt(),
+            cprcns.epsufl,
+            cprcns.eprufl,
+            &cs,
+            &mut varcon,
+        )
+        .unwrap();
+        same(&format!("gm1ker {k} kernel"), &out.kernel, &rec["GK_W"][k]);
+        same(&format!("gm1ker {k} x"), &out.x, &rec["GK_XR"][k]);
+        same(&format!("gm1ker {k} cs"), &out.cs, &rec["GK_CSR"][k]);
+        same(
+            &format!("gm1ker {k} nn"),
+            &[out.nn as f64],
+            &rec["GK_NRD"][k],
+        );
+        same(
+            &format!("gm1ker {k} k"),
+            &[f64::from(varcon.kvarfc)],
+            &rec["GK_K"][k],
+        );
+    }
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -875,6 +931,7 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     srdist_logs_match_mesa_libadipls(&rec);
     srdist_routines_match_mesa_libadipls(&rec);
     delta_squares_match_mesa_libadipls(&rec);
+    gm1ker_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();

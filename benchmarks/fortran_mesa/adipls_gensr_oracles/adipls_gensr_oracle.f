@@ -1039,6 +1039,7 @@ c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call srdsx(iout)
       call dltsw(iout)
       call dltsn(iout)
+      call gmksw(iout)
       return
       end
 c
@@ -6041,5 +6042,378 @@ c  delta1/2/3 on four-point models (each pow site visible in output)
       xis(2,4)=0.1873864345483423d0
       sig=2.2208751905025963d0
       call dltsm(iout,nn,x,y,aa,om,omc,u,xis,sig)
+      return
+      end
+c  gm1ker: xlim = epsufl**(1/(1+el)) with a point at the crlibm value
+      subroutine gmksw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=14)
+      dimension x(nn),y(3,nn),aa(5,nn),sc(4),xr(nn),wr(nn),csr(50)
+      common/rhsdat/ el,ell,alb,els,el1
+      common/worksp/ wrk(8,100)
+      common/csumma/ cs(50)
+      common/varcon/ ivarf,npvarf,k
+      common/cprcns/ epsprc,epsufl,epsofl,eprufl
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      epsprc=1.d-13
+      epsufl=1.d-37
+      epsofl=1.d0/epsufl
+      eprufl=sqrt(epsufl)
+      idsgkr=31
+c  case 1
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=6.9799999999999995d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      k=2
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=2.3089180630041888d-5
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 2
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=6.9799999999999995d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=2
+      npvarf=0
+      k=2
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=2.3089180630041888d-5
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 3
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=6.9799999999999995d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      k=2
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=0.01d0
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 4
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=1.d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      k=7
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=0.01d0
+      y(1,5)=0.d0
+      aa(2,8)=0.d0
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 5
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=2.d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=2
+      npvarf=0
+      k=3
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=0.01d0
+      y(1,5)=0.d0
+      aa(2,8)=0.d0
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 6
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=0.d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      k=2
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=0.01d0
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
+c  case 7: el just above the single-precision 1.e-6
+      do j=1,50
+        cs(j)=dble(j)*0.37d0
+      end do
+      el=1.d-6
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      k=2
+      sig=2.5d0
+      do n=1,nn
+        x(n)=0.05d0+0.04d0*dble(n-2)+0.001d0*dble(n-2)**2
+        y(1,n)=0.8d0+0.3d0*x(n)-0.2d0*x(n)**2
+        y(2,n)=1.1d0+0.4d0*x(n)
+        y(3,n)=0.3d0-0.1d0*x(n)
+        aa(1,n)=1.d0+0.2d0*x(n)
+        aa(2,n)=0.8d0+0.1d0*x(n)
+        aa(3,n)=0.6d0+0.05d0*dble(n)
+        aa(4,n)=-0.4d0+0.2d0*x(n)
+        aa(5,n)=0.9d0+0.3d0*x(n)**2
+      end do
+      x(1)=0.d0
+      x(2)=0.01d0
+      call orec(iout,'GK_X',x,nn)
+      call orec(iout,'GK_Y',y,3*nn)
+      call orec(iout,'GK_AA',aa,5*nn)
+      call orec(iout,'GK_CS',cs,50)
+      sc(1)=el
+      sc(2)=ivarf
+      sc(3)=k
+      sc(4)=sig
+      call orec(iout,'GK_IN',sc,4)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='replace')
+      call gm1ker(idsgkr,x,y,aa,el,sig,3,5,nn,0)
+      sc(1)=k
+      call orec(iout,'GK_K',sc,1)
+      close(idsgkr)
+      open(idsgkr,file='gm1ker_tmp.bin',form='unformatted',
+     *  status='old')
+      read(idsgkr) csr,nrd,(xr(n),wr(n),n=1,nn)
+      close(idsgkr,status='delete')
+      sc(1)=nrd
+      call orec(iout,'GK_NRD',sc,1)
+      call orec(iout,'GK_CSR',csr,50)
+      call orec(iout,'GK_XR',xr,nn)
+      call orec(iout,'GK_W',wr,nn)
       return
       end

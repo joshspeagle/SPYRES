@@ -194,6 +194,7 @@ routines = [
   "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::rescale_mesh",
   "adipls/adipack.c/adipls/delta2.d.f::delta2",
   "adipls/adipack.c/adipls/delta3.d.f::delta3",
+  "adipls/adipack.c/adipls/gm1ker.n.d.f::gm1ker",
 ]
 
 [[tests]]
