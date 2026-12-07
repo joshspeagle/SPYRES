@@ -3,6 +3,7 @@
 //!
 //! Usage: `spyres-replay-state <capture> [--flip-input <field>]
 //! [--flip-output <field>] [--drop <field>] [--extra-write-calls <n>]
+//! [--from-exit <field|*>]... [--read-probe <calls>]
 //! [--map]`.
 //!
 //! Prints, per wrapped routine, the calls replayed and identical, every
@@ -17,7 +18,9 @@ use std::fs::File;
 use std::io::BufReader;
 use std::process::ExitCode;
 
-use spyres_replay_state::{replay, Controls, FIELD_MAP, UNMAPPED};
+use spyres_replay_state::{
+    replay, Controls, FamilyReport, FIELD_MAP, UNMAPPED,
+};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -32,6 +35,11 @@ fn main() -> ExitCode {
             "--flip-input" => ctl.flip_input = it.next().cloned(),
             "--flip-output" => ctl.flip_output = it.next().cloned(),
             "--drop" => ctl.drop = it.next().cloned(),
+            "--from-exit" => ctl.from_exit.extend(it.next().cloned()),
+            "--read-probe" => {
+                ctl.read_probe_calls =
+                    it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
             "--extra-write-calls" => {
                 ctl.extra_write_calls =
                     it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -80,33 +88,57 @@ fn main() -> ExitCode {
     }
     for (fam, f) in &rep.families {
         all &= f.identical == f.calls && f.unpaired == 0;
-        println!(
-            "\n{fam}: {} calls, {} identical, {} Rust errors, {} MESA ierr, {} unpaired",
-            f.calls, f.identical, f.rust_errors, f.mesa_ierr, f.unpaired
-        );
-        if let Some(e) = &f.first_error {
-            println!("  first error: {e}");
-        }
-        for (name, t) in &f.fields {
-            print!(
-                "  {name:<26} compared {:>7} differ {:>7} unwritten {:>7} poison-read {:>7}",
-                t.compared, t.differ, t.unwritten, t.poisoned
-            );
-            if let Some(x) = &t.first {
-                print!(
-                    "  first line {} (model, iter, k) {:?} elem {}: MESA {:016X} Rust {:016X}",
-                    x.line, x.at, x.elem, x.mesa, x.rust
-                );
-            }
-            println!();
-        }
-        println!("  not compared (no counterpart): {:?}", f.not_compared);
-        println!("  not hydrated (no counterpart): {:?}", f.not_hydrated);
-        println!("  Rust-only writes (first calls): {:?}", f.extra_writes);
+        print_family(fam, f);
     }
     if all {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
     }
+}
+
+/// Prints one routine's tallies, first differences and coverage.
+fn print_family(fam: &str, f: &FamilyReport) {
+    println!(
+        "\n{fam}: {} calls, {} identical, {} Rust errors, {} MESA ierr, {} unpaired",
+        f.calls, f.identical, f.rust_errors, f.mesa_ierr, f.unpaired
+    );
+    if let Some(e) = &f.first_error {
+        println!("  first error: {e}");
+    }
+    if f.probed_calls > 0 {
+        println!(
+            "  read probe ({} calls): Rust reads of unhydrated storage {:?}",
+            f.probed_calls, f.unhydrated_reads
+        );
+    }
+    if !f.lost_lanes.is_empty() {
+        println!(
+            "  entry values with a dropped nonzero lane: {:?}",
+            f.lost_lanes
+        );
+    }
+    if f.hydrate_errors > 0 {
+        println!(
+            "  {} calls with a hydration error; first: {}",
+            f.hydrate_errors,
+            f.first_hydrate_error.as_deref().unwrap_or("")
+        );
+    }
+    for (name, t) in &f.fields {
+        print!(
+            "  {name:<26} compared {:>7} differ {:>7} unwritten {:>7} poison-read {:>7}",
+            t.compared, t.differ, t.unwritten, t.poisoned
+        );
+        if let Some(x) = &t.first {
+            print!(
+                "  first line {} (model, iter, k) {:?} elem {}: MESA {:016X} Rust {:016X}",
+                x.line, x.at, x.elem, x.mesa, x.rust
+            );
+        }
+        println!();
+    }
+    println!("  not compared (no counterpart): {:?}", f.not_compared);
+    println!("  not hydrated (no counterpart): {:?}", f.not_hydrated);
+    println!("  Rust-only writes (first calls): {:?}", f.extra_writes);
 }

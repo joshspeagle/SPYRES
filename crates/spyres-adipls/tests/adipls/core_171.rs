@@ -98,7 +98,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
     let mut nfit = 98_usize;
     let mut xfit1 = x101[nfit - 1];
     let mut nftcnt = 0_i32;
-    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0);
+    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0).unwrap();
     assert_eq!(nftcnt, 1);
     assert_eq!(nfit, 94);
     assert_eq!(xfit1.to_bits(), x101[93].to_bits());
@@ -109,7 +109,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
     nfit = 2;
     xfit1 = x41[nfit - 1];
     nftcnt = 1;
-    rsnfit(&x41, 2, 41, &mut nfit, &mut xfit1, &mut nftcnt, 0);
+    rsnfit(&x41, 2, 41, &mut nfit, &mut xfit1, &mut nftcnt, 0).unwrap();
     assert_eq!(nftcnt, 2);
     assert_eq!(nfit, 6);
     assert_eq!(xfit1.to_bits(), x41[5].to_bits());
@@ -118,7 +118,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
     nfit = 12;
     xfit1 = x101[nfit - 1];
     nftcnt = 0;
-    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0);
+    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0).unwrap();
     assert_eq!(nfit, 10);
     assert_eq!(xfit1.to_bits(), x101[9].to_bits());
 
@@ -126,7 +126,7 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
     nfit = 88;
     xfit1 = x101[nfit - 1];
     nftcnt = 1;
-    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0);
+    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0).unwrap();
     assert_eq!(nfit, 92);
     assert_eq!(xfit1.to_bits(), x101[91].to_bits());
 
@@ -134,19 +134,28 @@ fn test_rsnfit_one_sided_clamps_on_odd_and_even_steps() {
     nfit = 97;
     xfit1 = 0.96_f64;
     nftcnt = 1;
-    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 1);
+    rsnfit(&x101, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 1).unwrap();
     assert_eq!(nfit, 92);
     assert_eq!(xfit1.to_bits(), x101[91].to_bits());
 
-    // Tiny grid (`nn=5, nibc=2`) never panics from `lo > hi` clamp or underflow.
+    // Tiny grid (`nn=5, nibc=2`): nn - 10 < 1 is an explicit error.
     let x5 = uniform_grid(5);
     for &nftrcs in &[0_i32, 1_i32] {
         for &start_cnt in &[0_i32, 1_i32] {
             nfit = 3;
             xfit1 = x5[nfit - 1];
             nftcnt = start_cnt;
-            rsnfit(&x5, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, nftrcs);
-            assert!((2..=5).contains(&nfit));
+            // Upstream reads x(nfit) outside the mesh here: explicit error.
+            assert!(rsnfit(
+                &x5,
+                2,
+                5,
+                &mut nfit,
+                &mut xfit1,
+                &mut nftcnt,
+                nftrcs
+            )
+            .is_err());
         }
     }
 }

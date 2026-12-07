@@ -214,3 +214,45 @@ impl Div<Quad> for AccurateReal {
         }
     }
 }
+
+/// `mult_real_acc` (`accurate_sum.f90:121-128`): `op1 * op2` for a
+/// `real(qp)` `op1`.
+#[inline]
+#[must_use]
+pub fn mult_real_acc(op1: Quad, op2: AccurateReal) -> AccurateReal {
+    AccurateReal {
+        sum: op2.sum * op1,
+        compensator: op2.compensator * op1,
+    }
+}
+
+/// `set_num_accurate_real` (`accurate_sum.f90:166-170`): `this = new%value()`.
+#[inline]
+#[must_use]
+pub fn set_num_accurate_real(new: AccurateReal) -> Quad {
+    new.value()
+}
+
+/// `num_less_than_acc` (`accurate_sum.f90:190-198`): `num < acc%value()`.
+#[inline]
+#[must_use]
+pub fn num_less_than_acc(num: Quad, acc: AccurateReal) -> bool {
+    num < acc.value()
+}
+
+/// `num_greater_than_acc` (`accurate_sum.f90:211-219`): `num > acc%value()`.
+#[inline]
+#[must_use]
+pub fn num_greater_than_acc(num: Quad, acc: AccurateReal) -> bool {
+    num > acc.value()
+}
+
+/// `add_accurate_real_num_rev` (`accurate_sum.f90:243-251`): `op1 + op2`
+/// for a `real(qp)` `op1`; the sum starts from the `accurate_real` operand.
+#[inline]
+#[must_use]
+pub fn add_accurate_real_num_rev(op1: Quad, op2: AccurateReal) -> AccurateReal {
+    let mut ret = op2;
+    neumaier_sum_qp(&mut ret.sum, &mut ret.compensator, op1);
+    ret
+}

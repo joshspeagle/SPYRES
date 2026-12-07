@@ -9,7 +9,8 @@ exit record, matched by ``seq``). Nested calls keep their own pairs.
 
 Usage::
 
-    python make_state_sample.py <capture> <sample> [--calls 40]
+    python make_state_sample.py <capture> <sample> [--calls 40] \\
+        [--calls-for DO1_MLT_2=6 ...]
 """
 
 from __future__ import annotations
@@ -26,7 +27,18 @@ def main() -> None:
     p.add_argument("capture", type=pathlib.Path)
     p.add_argument("sample", type=pathlib.Path)
     p.add_argument("--calls", type=int, default=40)
+    p.add_argument(
+        "--calls-for",
+        action="append",
+        default=[],
+        help="<FAMILY>=<n>: calls kept for one routine (records with whole "
+        "columns are large); repeatable.",
+    )
     args = p.parse_args()
+    calls = {
+        fam: int(n)
+        for fam, n in (item.split("=", 1) for item in args.calls_for)
+    }
     lines = args.capture.read_text(encoding="utf-8").splitlines()
     if sum(1 for ln in lines if ln == "RUN") != 1:
         raise SystemExit("sample needs a single-run capture")
@@ -37,8 +49,9 @@ def main() -> None:
             seqs.setdefault(tok[0][4:], []).append(tok[5])
     keep: dict[str, set[str]] = {}
     for fam, s in seqs.items():
-        step = max(1, len(s) // args.calls)
-        keep[fam] = set(s[::step][: args.calls])
+        n = calls.get(fam, args.calls)
+        step = max(1, len(s) // n)
+        keep[fam] = set(s[::step][:n])
     out = []
     for ln in lines:
         tag = ln.split(" ", 1)[0]

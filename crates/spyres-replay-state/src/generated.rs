@@ -5,11 +5,13 @@
 #![allow(clippy::too_many_lines, clippy::unreadable_literal)]
 
 use crate::access::{
-    get_arr, get_cell, get_stride, real, set_arr, set_bool, set_cell, set_f64,
-    set_int, set_stride, to_i64, AdVisitor,
+    get_ad, get_ad_val, get_arr, get_cell, get_stride, real, set_ad,
+    set_ad_val, set_arr, set_bool, set_cell, set_f64, set_int, set_stride,
+    to_i64, AdVisitor,
 };
 use crate::{FieldMap, POISON};
 use spyres_replay::record::Value;
+use spyres_star::state::star_ad::StarAdOrder1;
 use spyres_star::StarModel;
 
 /// Captured MESA fields with a `StarModel` counterpart.
@@ -25,6 +27,58 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.abar[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "adjust_mlt_gradT_fraction",
+        rust: "aux.mixing.adjust_mlt_gradt_fraction",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.adjust_mlt_gradt_fraction[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.adjust_mlt_gradt_fraction[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "alpha_semiconvection",
+        rust: "controls.alpha_semiconvection",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.alpha_semiconvection, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.alpha_semiconvection)
+        },
+    },
+    FieldMap {
+        mesa: "alt_scale_height_flag",
+        rust: "controls.mix_wind.alt_scale_height_flag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.mix_wind.alt_scale_height_flag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.mix_wind.alt_scale_height_flag)
+        },
+    },
+    FieldMap {
+        mesa: "cgrav",
+        rust: "cgrav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.cgrav[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.cgrav[..], k)
         },
     },
     FieldMap {
@@ -58,6 +112,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "chiRho_start",
+        rust: "aux.chi_rho_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.chi_rho_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.chi_rho_start[..], k)
+        },
+    },
+    FieldMap {
         mesa: "chiT",
         rust: "chi_t",
         how: "name",
@@ -88,6 +155,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "chiT_start",
+        rust: "aux.chi_t_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.chi_t_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.chi_t_start[..], k)
+        },
+    },
+    FieldMap {
         mesa: "Cp",
         rust: "cp",
         how: "name",
@@ -101,6 +181,32 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "Cp_start",
+        rust: "aux.cp_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.cp_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.cp_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "crystal_core_boundary_mass",
+        rust: "aux.crystal_core_boundary_mass",
+        how: "renamed",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.aux.crystal_core_boundary_mass, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.aux.crystal_core_boundary_mass)
+        },
+    },
+    FieldMap {
         mesa: "csound",
         rust: "csound",
         how: "name",
@@ -111,6 +217,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.csound[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "csound_start",
+        rust: "aux.csound_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.csound_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.csound_start[..], k)
         },
     },
     FieldMap {
@@ -153,6 +272,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "d_eps_grav_dx",
+        rust: "aux.d_eps_grav_dx",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_stride(&mut m.aux.d_eps_grav_dx[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_stride(&m.aux.d_eps_grav_dx[..], k, n)
+        },
+    },
+    FieldMap {
         mesa: "d_nonnucneu_dlnd",
         rust: "d_non_nuc_neu_dlnd",
         how: "name",
@@ -179,6 +311,32 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "d_opacity_dlnd",
+        rust: "d_opacity_dlnd",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.d_opacity_dlnd[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.d_opacity_dlnd[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "d_opacity_dlnT",
+        rust: "d_opacity_dlnt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.d_opacity_dlnt[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.d_opacity_dlnt[..], k)
+        },
+    },
+    FieldMap {
         mesa: "dE_dRho",
         rust: "eos_res[11]",
         how: "element",
@@ -193,6 +351,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             Value::Real(m.eos_res[k][11])
+        },
+    },
+    FieldMap {
+        mesa: "dedt_eqn_r_scale",
+        rust: "controls.dedt_eqn_r_scale",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.dedt_eqn_r_scale, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.dedt_eqn_r_scale)
         },
     },
     FieldMap {
@@ -222,6 +393,162 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "dm",
+        rust: "dm",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.dm[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.dm[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "dm_bar",
+        rust: "dm_bar",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.dm_bar[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.dm_bar[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "do_starspots",
+        rust: "controls.do_starspots",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.do_starspots, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.do_starspots)
+        },
+    },
+    FieldMap {
+        mesa: "doing_first_model_of_run",
+        rust: "doing_first_model_of_run",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.doing_first_model_of_run, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.doing_first_model_of_run)
+        },
+    },
+    FieldMap {
+        mesa: "doing_relax",
+        rust: "aux.doing_relax",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.aux.doing_relax, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.aux.doing_relax)
+        },
+    },
+    FieldMap {
+        mesa: "dq",
+        rust: "dq",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.dq[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.dq[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "drag_coefficient",
+        rust: "controls.drag_coefficient",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.drag_coefficient, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.drag_coefficient)
+        },
+    },
+    FieldMap {
+        mesa: "dt",
+        rust: "dt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.dt, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.dt)
+        },
+    },
+    FieldMap {
+        mesa: "dvdt_drag",
+        rust: "aux.dvdt_drag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.dvdt_drag[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.dvdt_drag[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "dxh_lnd",
+        rust: "aux.dxh_lnd",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.dxh_lnd[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.dxh_lnd[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "dxh_lnT",
+        rust: "aux.dxh_lnt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.dxh_lnt[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.dxh_lnt[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "dxh_v",
+        rust: "aux.dxh_v",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.dxh_v[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.dxh_v[..], k)
+        },
+    },
+    FieldMap {
         mesa: "energy",
         rust: "energy",
         how: "name",
@@ -232,6 +559,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.energy[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "energy_start",
+        rust: "energy_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.energy_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.energy_start[..], k)
         },
     },
     FieldMap {
@@ -363,6 +703,45 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "eps_grav_ad",
+        rust: "eps_grav_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.eps_grav_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.eps_grav_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "eps_grav_factor",
+        rust: "controls.eps_grav_factor",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.eps_grav_factor, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.eps_grav_factor)
+        },
+    },
+    FieldMap {
+        mesa: "Eq_ad",
+        rust: "aux.eq_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.aux.eq_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.aux.eq_ad[..], k)
+        },
+    },
+    FieldMap {
         mesa: "eta",
         rust: "eta",
         how: "name",
@@ -376,6 +755,58 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "extra_grav",
+        rust: "aux.extra_grav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.aux.extra_grav[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.aux.extra_grav[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "fp_rot",
+        rust: "aux.fp_rot",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad_val(&mut m.aux.fp_rot[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad_val(&m.aux.fp_rot[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "fspot",
+        rust: "controls.fspot",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.fspot, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.fspot)
+        },
+    },
+    FieldMap {
+        mesa: "ft_rot",
+        rust: "aux.ft_rot",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad_val(&mut m.aux.ft_rot[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad_val(&m.aux.ft_rot[..], k)
+        },
+    },
+    FieldMap {
         mesa: "gam",
         rust: "gam",
         how: "name",
@@ -386,6 +817,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.gam[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gam_start",
+        rust: "gam_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.gam_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.gam_start[..], k)
         },
     },
     FieldMap {
@@ -415,6 +859,32 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "Gamma_lnS_eps_grav_full_off",
+        rust: "controls.gamma_ln_s_eps_grav_full_off",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_off, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.gamma_ln_s_eps_grav_full_off)
+        },
+    },
+    FieldMap {
+        mesa: "Gamma_lnS_eps_grav_full_on",
+        rust: "controls.gamma_ln_s_eps_grav_full_on",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_on, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.gamma_ln_s_eps_grav_full_on)
+        },
+    },
+    FieldMap {
         mesa: "grada",
         rust: "grada",
         how: "name",
@@ -425,6 +895,428 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.grada[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "grada_face",
+        rust: "aux.mixing.grada_face",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.grada_face[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.grada_face[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "grada_face_ad",
+        rust: "aux.mixing.grada_face_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.aux.mixing.grada_face_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.aux.mixing.grada_face_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "grada_start",
+        rust: "aux.grada_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.grada_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.grada_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradL",
+        rust: "gradl",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.gradl[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.gradl[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradL_ad",
+        rust: "gradl_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.gradl_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.gradl_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradL_composition_term",
+        rust: "aux.mixing.gradl_composition_term",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.gradl_composition_term[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.gradl_composition_term[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradr",
+        rust: "gradr",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.gradr[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.gradr[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradr_ad",
+        rust: "gradr_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.gradr_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.gradr_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradr_factor",
+        rust: "aux.mixing.gradr_factor",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.gradr_factor[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.gradr_factor[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradT",
+        rust: "gradt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.gradt[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.gradt[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_ad",
+        rust: "gradt_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.gradt_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.gradt_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_alpha",
+        rust: "aux.mixing.gradt_excess_alpha",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.aux.mixing.gradt_excess_alpha, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.aux.mixing.gradt_excess_alpha)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_effect",
+        rust: "aux.mixing.gradt_excess_effect",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.gradt_excess_effect[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.gradt_excess_effect[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_f1",
+        rust: "controls.mix_wind.gradt_excess_f1",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.gradt_excess_f1, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.gradt_excess_f1)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_f2",
+        rust: "controls.mix_wind.gradt_excess_f2",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.gradt_excess_f2, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.gradt_excess_f2)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_max_log_tau_full_off",
+        rust: "controls.mix_wind.gradt_excess_max_log_tau_full_off",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.gradt_excess_max_log_tau_full_off)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_max_logT",
+        rust: "controls.mix_wind.gradt_excess_max_logt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.gradt_excess_max_logt, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.gradt_excess_max_logt)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_excess_min_log_tau_full_on",
+        rust: "controls.mix_wind.gradt_excess_min_log_tau_full_on",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.gradt_excess_min_log_tau_full_on)
+        },
+    },
+    FieldMap {
+        mesa: "gradT_sub_grada",
+        rust: "aux.mixing.gradt_sub_grada",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.gradt_sub_grada[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.gradt_sub_grada[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "have_mlt_vc",
+        rust: "aux.have_mlt_vc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.aux.have_mlt_vc, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.aux.have_mlt_vc)
+        },
+    },
+    FieldMap {
+        mesa: "Henyey_MLT_nu_param",
+        rust: "controls.henyey_mlt_nu_param",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.henyey_mlt_nu_param, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.henyey_mlt_nu_param)
+        },
+    },
+    FieldMap {
+        mesa: "Henyey_MLT_y_param",
+        rust: "controls.henyey_mlt_y_param",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.henyey_mlt_y_param, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.henyey_mlt_y_param)
+        },
+    },
+    FieldMap {
+        mesa: "i_lnT",
+        rust: "layout.i_lnt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_int(&mut m.layout.i_lnt, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Int(to_i64(m.layout.i_lnt))
+        },
+    },
+    FieldMap {
+        mesa: "include_composition_in_eps_grav",
+        rust: "controls.include_composition_in_eps_grav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.include_composition_in_eps_grav, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.include_composition_in_eps_grav)
+        },
+    },
+    FieldMap {
+        mesa: "include_L_in_velocity_time_centering",
+        rust: "controls.include_l_in_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.include_l_in_velocity_time_centering, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.include_l_in_velocity_time_centering)
+        },
+    },
+    FieldMap {
+        mesa: "include_mlt_corr_to_TDC",
+        rust: "controls.include_mlt_corr_to_tdc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.include_mlt_corr_to_tdc, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.include_mlt_corr_to_tdc)
+        },
+    },
+    FieldMap {
+        mesa: "include_P_in_velocity_time_centering",
+        rust: "controls.include_p_in_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.include_p_in_velocity_time_centering, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.include_p_in_velocity_time_centering)
+        },
+    },
+    FieldMap {
+        mesa: "k_const_mass",
+        rust: "aux.k_const_mass",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_int(&mut m.aux.k_const_mass, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Int(to_i64(m.aux.k_const_mass))
+        },
+    },
+    FieldMap {
+        mesa: "L",
+        rust: "lum",
+        how: "renamed",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.lum[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.lum[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "L_conv",
+        rust: "aux.mixing.l_conv",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.l_conv[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.l_conv[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "L_start",
+        rust: "lum_start",
+        how: "renamed",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.lum_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.lum_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "L_theta_for_velocity_time_centering",
+        rust: "controls.l_theta_for_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.l_theta_for_velocity_time_centering, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.l_theta_for_velocity_time_centering)
         },
     },
     FieldMap {
@@ -441,6 +1333,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "latent_ddlnRho_start",
+        rust: "aux.latent_ddlnrho_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.latent_ddlnrho_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.latent_ddlnrho_start[..], k)
+        },
+    },
+    FieldMap {
         mesa: "latent_ddlnT",
         rust: "aux.latent_ddlnt",
         how: "name",
@@ -454,6 +1359,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "latent_ddlnT_start",
+        rust: "aux.latent_ddlnt_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.latent_ddlnt_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.latent_ddlnt_start[..], k)
+        },
+    },
+    FieldMap {
         mesa: "lnd",
         rust: "lnd",
         how: "name",
@@ -464,6 +1382,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.lnd[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "lnd_start",
+        rust: "lnd_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.lnd_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.lnd_start[..], k)
         },
     },
     FieldMap {
@@ -532,6 +1463,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "lnS_start",
+        rust: "ln_s_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.ln_s_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.ln_s_start[..], k)
+        },
+    },
+    FieldMap {
         mesa: "lnT",
         rust: "ln_t",
         how: "name",
@@ -542,6 +1486,76 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.ln_t[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "lnT_start",
+        rust: "ln_t_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.ln_t_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.ln_t_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "m",
+        rust: "m",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.m[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.m[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "M_center",
+        rust: "m_center",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.m_center, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.m_center)
+        },
+    },
+    FieldMap {
+        mesa: "m_grav",
+        rust: "m_grav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.m_grav[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.m_grav[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "make_gradr_sticky_in_solver_iters",
+        rust: "controls.mix_wind.make_gradr_sticky_in_solver_iters",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(
+                &mut m.controls.mix_wind.make_gradr_sticky_in_solver_iters,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(
+                m.controls.mix_wind.make_gradr_sticky_in_solver_iters,
+            )
         },
     },
     FieldMap {
@@ -558,6 +1572,370 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "max_abs_du_div_cs_for_convection",
+        rust: "controls.mix_wind.max_abs_du_div_cs_for_convection",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.max_abs_du_div_cs_for_convection,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.max_abs_du_div_cs_for_convection)
+        },
+    },
+    FieldMap {
+        mesa: "max_conv_vel_div_csound",
+        rust: "controls.max_conv_vel_div_csound",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.max_conv_vel_div_csound, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.max_conv_vel_div_csound)
+        },
+    },
+    FieldMap {
+        mesa: "max_conv_vel_div_csound_maxq",
+        rust: "controls.output.max_conv_vel_div_csound_maxq",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.output.max_conv_vel_div_csound_maxq, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.output.max_conv_vel_div_csound_maxq)
+        },
+    },
+    FieldMap {
+        mesa: "max_logT_for_include_P_and_L_in_velocity_time_centering",
+        rust:
+            "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m
+                    .controls
+                    .max_logt_for_include_p_and_l_in_velocity_time_centering,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(
+                m.controls
+                    .max_logt_for_include_p_and_l_in_velocity_time_centering,
+            )
+        },
+    },
+    FieldMap {
+        mesa: "max_logT_for_mlt",
+        rust: "controls.mix_wind.max_logt_for_mlt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.max_logt_for_mlt, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.max_logt_for_mlt)
+        },
+    },
+    FieldMap {
+        mesa: "max_q_for_convection_with_hydro_on",
+        rust: "controls.mix_wind.max_q_for_convection_with_hydro_on",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.max_q_for_convection_with_hydro_on,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.max_q_for_convection_with_hydro_on)
+        },
+    },
+    FieldMap {
+        mesa: "max_v_div_cs_for_convection",
+        rust: "controls.mix_wind.max_v_div_cs_for_convection",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.max_v_div_cs_for_convection, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.max_v_div_cs_for_convection)
+        },
+    },
+    FieldMap {
+        mesa: "max_v_for_convection",
+        rust: "controls.mix_wind.max_v_for_convection",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.max_v_for_convection, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.max_v_for_convection)
+        },
+    },
+    FieldMap {
+        mesa: "min_dq",
+        rust: "controls.mix_wind.min_dq",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.min_dq, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.min_dq)
+        },
+    },
+    FieldMap {
+        mesa: "min_logT_for_make_gradr_sticky_in_solver_iters",
+        rust:
+            "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m
+                    .controls
+                    .mix_wind
+                    .min_logt_for_make_gradr_sticky_in_solver_iters,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(
+                m.controls
+                    .mix_wind
+                    .min_logt_for_make_gradr_sticky_in_solver_iters,
+            )
+        },
+    },
+    FieldMap {
+        mesa: "min_q_for_drag",
+        rust: "controls.min_q_for_drag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.min_q_for_drag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.min_q_for_drag)
+        },
+    },
+    FieldMap {
+        mesa: "mixing_length_alpha",
+        rust: "controls.mixing_length_alpha",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mixing_length_alpha, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mixing_length_alpha)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_cdc",
+        rust: "mlt_cdc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.mlt_cdc[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.mlt_cdc[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_D",
+        rust: "mlt_d",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.mlt_d[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.mlt_d[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_D_ad",
+        rust: "mlt_d_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.mlt_d_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.mlt_d_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_Gamma",
+        rust: "mlt_gamma",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.mlt_gamma[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.mlt_gamma[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_gradT",
+        rust: "aux.mixing.mlt_gradt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.mlt_gradt[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.mlt_gradt[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_gradT_fraction",
+        rust: "controls.mix_wind.mlt_gradt_fraction",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.mlt_gradt_fraction, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.mlt_gradt_fraction)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_make_surface_no_mixing",
+        rust: "controls.mix_wind.mlt_make_surface_no_mixing",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.mix_wind.mlt_make_surface_no_mixing, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.mix_wind.mlt_make_surface_no_mixing)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_mixing_length",
+        rust: "aux.mixing.mlt_mixing_length",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.mlt_mixing_length[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.mlt_mixing_length[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_Pturb_factor",
+        rust: "controls.mlt_pturb_factor",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mlt_pturb_factor, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mlt_pturb_factor)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_use_rotation_correction",
+        rust: "controls.mix_wind.mlt_use_rotation_correction",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.mix_wind.mlt_use_rotation_correction, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.mix_wind.mlt_use_rotation_correction)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_vc",
+        rust: "mlt_vc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.mlt_vc[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.mlt_vc[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_vc_ad",
+        rust: "mlt_vc_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.mlt_vc_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.mlt_vc_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mlt_vc_old",
+        rust: "aux.mlt_vc_old",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mlt_vc_old[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mlt_vc_old[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "mstar_dot",
+        rust: "mstar_dot",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.mstar_dot, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.mstar_dot)
+        },
+    },
+    FieldMap {
         mesa: "mu",
         rust: "mu",
         how: "name",
@@ -568,6 +1946,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.mu[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "no_MLT_below_shock",
+        rust: "controls.mix_wind.no_mlt_below_shock",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.mix_wind.no_mlt_below_shock, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.mix_wind.no_mlt_below_shock)
         },
     },
     FieldMap {
@@ -682,6 +2073,58 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "nz",
+        rust: "nz",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_int(&mut m.nz, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Int(to_i64(m.nz))
+        },
+    },
+    FieldMap {
+        mesa: "okay_to_set_mlt_vc",
+        rust: "aux.okay_to_set_mlt_vc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.aux.okay_to_set_mlt_vc, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.aux.okay_to_set_mlt_vc)
+        },
+    },
+    FieldMap {
+        mesa: "opacity",
+        rust: "opacity",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.opacity[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.opacity[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "P_theta_for_velocity_time_centering",
+        rust: "controls.p_theta_for_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.p_theta_for_velocity_time_centering, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.p_theta_for_velocity_time_centering)
+        },
+    },
+    FieldMap {
         mesa: "Peos",
         rust: "peos",
         how: "name",
@@ -692,6 +2135,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.peos[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "Peos_start",
+        rust: "peos_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.peos_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.peos_start[..], k)
         },
     },
     FieldMap {
@@ -725,6 +2181,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "phase_sep_mixing_mass",
+        rust: "aux.phase_sep_mixing_mass",
+        how: "renamed",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.aux.phase_sep_mixing_mass, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.aux.phase_sep_mixing_mass)
+        },
+    },
+    FieldMap {
         mesa: "Prad",
         rust: "prad",
         how: "name",
@@ -735,6 +2204,84 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.prad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "Pvsc_cq",
+        rust: "controls.pvsc_cq",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.pvsc_cq, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.pvsc_cq)
+        },
+    },
+    FieldMap {
+        mesa: "q",
+        rust: "q",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.q[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.q[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "r",
+        rust: "r",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.r[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.r[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "R_center",
+        rust: "r_center",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.r_center, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.r_center)
+        },
+    },
+    FieldMap {
+        mesa: "r_start",
+        rust: "aux.r_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.r_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.r_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "remove_small_D_limit",
+        rust: "controls.mix_wind.remove_small_d_limit",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.remove_small_d_limit, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.remove_small_d_limit)
         },
     },
     FieldMap {
@@ -761,6 +2308,71 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.rho[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "rho_start",
+        rust: "aux.rho_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.rho_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.rho_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "rotation_flag",
+        rust: "controls.rotation_flag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.rotation_flag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.rotation_flag)
+        },
+    },
+    FieldMap {
+        mesa: "RSP2_flag",
+        rust: "controls.rsp2_flag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.rsp2_flag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.rsp2_flag)
+        },
+    },
+    FieldMap {
+        mesa: "scale_height",
+        rust: "scale_height",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.scale_height[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.scale_height[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "scale_height_ad",
+        rust: "scale_height_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.scale_height_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.scale_height_ad[..], k)
         },
     },
     FieldMap {
@@ -855,6 +2467,93 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "superad_reduction_diff_grads_limit",
+        rust: "controls.mix_wind.superad_reduction_diff_grads_limit",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.superad_reduction_diff_grads_limit,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.superad_reduction_diff_grads_limit)
+        },
+    },
+    FieldMap {
+        mesa: "superad_reduction_factor",
+        rust: "aux.mixing.superad_reduction_factor",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.superad_reduction_factor[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.superad_reduction_factor[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "superad_reduction_Gamma_inv_scale",
+        rust: "controls.mix_wind.superad_reduction_gamma_inv_scale",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.superad_reduction_gamma_inv_scale,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.superad_reduction_gamma_inv_scale)
+        },
+    },
+    FieldMap {
+        mesa: "superad_reduction_Gamma_limit",
+        rust: "controls.mix_wind.superad_reduction_gamma_limit",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit)
+        },
+    },
+    FieldMap {
+        mesa: "superad_reduction_Gamma_limit_scale",
+        rust: "controls.mix_wind.superad_reduction_gamma_limit_scale",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(
+                &mut m.controls.mix_wind.superad_reduction_gamma_limit_scale,
+                v,
+            )
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit_scale)
+        },
+    },
+    FieldMap {
+        mesa: "superad_reduction_limit",
+        rust: "controls.mix_wind.superad_reduction_limit",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.mix_wind.superad_reduction_limit, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.mix_wind.superad_reduction_limit)
+        },
+    },
+    FieldMap {
         mesa: "T",
         rust: "t",
         how: "name",
@@ -868,6 +2567,271 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "tau",
+        rust: "tau",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.tau[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.tau[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_C",
+        rust: "controls.tdc_alpha_c",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_c, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_c)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_D",
+        rust: "controls.tdc_alpha_d",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_d, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_d)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_M",
+        rust: "controls.tdc_alpha_m",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_m, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_m)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_Pt",
+        rust: "controls.tdc_alpha_pt",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_pt, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_pt)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_R",
+        rust: "controls.tdc_alpha_r",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_r, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_r)
+        },
+    },
+    FieldMap {
+        mesa: "TDC_alpha_S",
+        rust: "controls.tdc_alpha_s",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.tdc_alpha_s, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.tdc_alpha_s)
+        },
+    },
+    FieldMap {
+        mesa: "thermohaline_coeff",
+        rust: "controls.thermohaline_coeff",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.thermohaline_coeff, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.thermohaline_coeff)
+        },
+    },
+    FieldMap {
+        mesa: "total_internal_energy_old",
+        rust: "aux.total_internal_energy_start",
+        how: "renamed",
+        set: |m, k, v| {
+            let _ = k;
+            {
+                m.aux.total_internal_energy_start = Some(real(v)?);
+                Ok(())
+            }
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            m.aux
+                .total_internal_energy_start
+                .map_or(Value::Missing, Value::Real)
+        },
+    },
+    FieldMap {
+        mesa: "u",
+        rust: "u",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.u[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.u[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "u_face_ad",
+        rust: "aux.u_face_ad",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_ad(&mut m.aux.u_face_ad[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_ad(&m.aux.u_face_ad[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "u_face_start",
+        rust: "aux.u_face_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.u_face_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.u_face_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "u_flag",
+        rust: "controls.u_flag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.u_flag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.u_flag)
+        },
+    },
+    FieldMap {
+        mesa: "u_start",
+        rust: "u_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.u_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.u_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "use_gravity_rotation_correction",
+        rust: "controls.use_gravity_rotation_correction",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_gravity_rotation_correction, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_gravity_rotation_correction)
+        },
+    },
+    FieldMap {
+        mesa: "use_Ledoux_criterion",
+        rust: "controls.use_ledoux_criterion",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_ledoux_criterion, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_ledoux_criterion)
+        },
+    },
+    FieldMap {
+        mesa: "use_mass_corrections",
+        rust: "controls.use_mass_corrections",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_mass_corrections, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_mass_corrections)
+        },
+    },
+    FieldMap {
+        mesa: "use_other_eps_grav",
+        rust: "controls.use_other_eps_grav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_other_eps_grav, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_other_eps_grav)
+        },
+    },
+    FieldMap {
+        mesa: "use_other_momentum",
+        rust: "controls.use_other_momentum",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_other_momentum, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_other_momentum)
+        },
+    },
+    FieldMap {
+        mesa: "use_other_momentum_implicit",
+        rust: "controls.use_other_momentum_implicit",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_other_momentum_implicit, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_other_momentum_implicit)
+        },
+    },
+    FieldMap {
         mesa: "use_other_neu",
         rust: "controls.use_other_neu",
         how: "name",
@@ -878,6 +2842,149 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             Value::Logical(m.controls.use_other_neu)
+        },
+    },
+    FieldMap {
+        mesa: "use_Pvsc_art_visc",
+        rust: "controls.use_pvsc_art_visc",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_pvsc_art_visc, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_pvsc_art_visc)
+        },
+    },
+    FieldMap {
+        mesa: "use_superad_reduction",
+        rust: "controls.mix_wind.use_superad_reduction",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.mix_wind.use_superad_reduction, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.mix_wind.use_superad_reduction)
+        },
+    },
+    FieldMap {
+        mesa: "use_TDC_enthalpy_flux_limiter",
+        rust: "controls.rsp2.use_tdc_enthalpy_flux_limiter",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.rsp2.use_tdc_enthalpy_flux_limiter, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.rsp2.use_tdc_enthalpy_flux_limiter)
+        },
+    },
+    FieldMap {
+        mesa: "use_time_centered_eps_grav",
+        rust: "controls.use_time_centered_eps_grav",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.use_time_centered_eps_grav, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.use_time_centered_eps_grav)
+        },
+    },
+    FieldMap {
+        mesa: "using_velocity_time_centering",
+        rust: "controls.using_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.using_velocity_time_centering, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.using_velocity_time_centering)
+        },
+    },
+    FieldMap {
+        mesa: "v",
+        rust: "v",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.v[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.v[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "v_center",
+        rust: "v_center",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.v_center, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.v_center)
+        },
+    },
+    FieldMap {
+        mesa: "v_flag",
+        rust: "controls.v_flag",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_bool(&mut m.controls.v_flag, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Logical(m.controls.v_flag)
+        },
+    },
+    FieldMap {
+        mesa: "v_start",
+        rust: "v_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.v_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.v_start[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "velocity_logT_lower_bound",
+        rust: "controls.velocity_logt_lower_bound",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.velocity_logt_lower_bound, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.velocity_logt_lower_bound)
+        },
+    },
+    FieldMap {
+        mesa: "w_start",
+        rust: "aux.rsp.w_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.rsp.w_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.rsp.w_start[..], k)
         },
     },
     FieldMap {
@@ -907,6 +3014,32 @@ pub static FIELD_MAP: &[FieldMap] = &[
         },
     },
     FieldMap {
+        mesa: "xa_start",
+        rust: "xa_start",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_stride(&mut m.xa_start[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_stride(&m.xa_start[..], k, n)
+        },
+    },
+    FieldMap {
+        mesa: "xspot",
+        rust: "controls.xspot",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_f64(&mut m.controls.xspot, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            Value::Real(m.controls.xspot)
+        },
+    },
+    FieldMap {
         mesa: "Y",
         rust: "yhe_mass",
         how: "renamed",
@@ -917,6 +3050,19 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| {
             let _ = (k, n);
             get_cell(&m.yhe_mass[..], k)
+        },
+    },
+    FieldMap {
+        mesa: "Y_face",
+        rust: "aux.mixing.y_face",
+        how: "name",
+        set: |m, k, v| {
+            let _ = k;
+            set_cell(&mut m.aux.mixing.y_face[..], k, v)
+        },
+        get: |m, k, n| {
+            let _ = (k, n);
+            get_cell(&m.aux.mixing.y_face[..], k)
         },
     },
     FieldMap {
@@ -988,21 +3134,65 @@ pub static FIELD_MAP: &[FieldMap] = &[
 
 /// Captured MESA fields without a counterpart, with the reason.
 pub static UNMAPPED: &[(&str, &str)] = &[
+    ("Chi", "no Rust field of this name"),
+    ("Chi_ad", "no Rust field of this name"),
+    ("csound_face", "no Rust field of this name"),
     ("Cv_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnT in ln_e_ad, a different quantity)"),
     ("d_eos_dxa", "not stored (SPYRES keeps only the derived dlnE/dlnPeos_dxa_for_partials)"),
     ("dE_dRho_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnd in ln_e_ad, a different quantity)"),
+    ("dominant_iso_for_thermohaline", "no Rust field of this name"),
     ("dS_dRho_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnd in ln_s_ad, a different quantity)"),
     ("dS_dT_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnT in ln_s_ad, a different quantity)"),
+    ("dvc_dt_TDC", "no Rust field of this name"),
     ("eos_handle", "handle; the EOS configuration comes from the CONFIG EOS record"),
+    ("eps_grav_composition_term", "no Rust field of this name"),
+    ("Eq", "no Rust field of this name"),
+    ("extra_pressure", "no Rust field of this name"),
     ("fix_Pgas", "no control; star_do_eos_for_cell has no fix_Pgas branch"),
+    ("fixed_gradr_for_rest_of_solver_iters", "no Rust field of this name"),
     ("id", "star handle id"),
+    ("include_mlt_in_velocity_time_centering", "no Rust field of this name"),
+    ("include_mlt_Pturb_in_thermodynamic_gradients", "no Rust field of this name"),
+    ("Lambda_ad", "no Rust field of this name"),
+    ("m_grav_start", "no Rust field of this name"),
+    ("mass_correction_start", "no Rust field of this name"),
+    ("mlt_Gamma_ad", "no Rust field of this name"),
+    ("mlt_mixing_type", "no Rust field of this name"),
+    ("MLT_option", "no Rust field of this name"),
+    ("net_iso", "no Rust field of this name"),
+    ("Peos_face_start", "no Rust field of this name"),
+    ("Pvsc", "no Rust field of this name"),
+    ("Pvsc_start", "ambiguous: aux.pvsc_start, aux.rsp.pvsc_start"),
+    ("Pvsc_zsh", "no Rust field of this name"),
     ("QQ", "not stored per cell"),
+    ("retry_message", "no Rust field of this name"),
+    ("RSP2_alfap", "no Rust field of this name"),
+    ("RSP2_num_outermost_cells_forced_nonturbulent", "no Rust field of this name"),
+    ("RSP2_nz_div_IBOTOM", "no Rust field of this name"),
+    ("RSP_nz_div_IBOTOM", "no Rust field of this name"),
+    ("semiconvection_option", "no Rust field of this name"),
     ("solver_test_eos_partials", "solver partials test hook, not ported"),
     ("solver_test_partials_dval_dx", "solver partials test hook, not ported"),
     ("solver_test_partials_val", "solver partials test hook, not ported"),
+    ("solver_test_partials_var", "no Rust field of this name"),
     ("solver_test_partials_write_eos_call_info", "solver partials test hook, not ported"),
+    ("T_start", "no Rust field of this name"),
+    ("TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation", "no Rust field of this name"),
+    ("TDC_hydro_use_mass_interp_face_values", "no Rust field of this name"),
+    ("TDC_num_innermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent"),
+    ("tdc_num_iters", "no Rust field of this name"),
+    ("TDC_num_outermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent"),
+    ("TDC_use_density_form_for_eddy_viscosity", "no Rust field of this name"),
+    ("thermohaline_option", "no Rust field of this name"),
     ("timing_num_get_eos_calls", "timing counter, not ported"),
     ("timing_num_solve_eos_calls", "timing counter, not ported"),
+    ("Uq", "no Rust field of this name"),
+    ("use_other_mlt_results", "no Rust field of this name"),
+    ("use_other_pressure", "no Rust field of this name"),
+    ("use_rsp_form_of_scale_height", "no Rust field of this name"),
+    ("w", "no Rust field of this name"),
+    ("xh_old", "no Rust field of this name"),
+    ("Y_face_ad", "no Rust field of this name"),
 ];
 
 /// Fills every `f64` storage reachable from `StarModel` with [`POISON`].
@@ -7290,4 +9480,5167 @@ pub fn visit_reals(
     f("z53bar", &m.z53bar);
     f("z_mass", &m.z_mass);
     f("zbar", &m.zbar);
+}
+
+/// Calls `f` on every real storage reachable from `StarModel`, and `f_ad`
+/// on every auto-diff element, mutably (the read probe).
+pub fn visit_reals_mut(
+    m: &mut StarModel,
+    f: &mut dyn FnMut(&'static str, &mut [f64]),
+    f_ad: &mut dyn FnMut(&'static str, &mut StarAdOrder1),
+) {
+    f("abar", &mut m.abar[..]);
+    f("adjust_j_q", std::slice::from_mut(&mut m.adjust_j_q));
+    f("aux.abs_du_div_cs", &mut m.aux.abs_du_div_cs[..]);
+    f("aux.abs_du_plus_cs", &mut m.aux.abs_du_plus_cs[..]);
+    f("aux.alpha_rti", &mut m.aux.alpha_rti[..]);
+    f("aux.alpha_rti_old", &mut m.aux.alpha_rti_old[..]);
+    f("aux.alpha_rti_start", &mut m.aux.alpha_rti_start[..]);
+    f("aux.alpha_rti_xh", &mut m.aux.alpha_rti_xh[..]);
+    f("aux.alpha_rti_xh_old", &mut m.aux.alpha_rti_xh_old[..]);
+    f("aux.am_nu_j", &mut m.aux.am_nu_j[..]);
+    f("aux.am_nu_non_rot", &mut m.aux.am_nu_non_rot[..]);
+    f("aux.am_nu_omega", &mut m.aux.am_nu_omega[..]);
+    f("aux.am_nu_rot", &mut m.aux.am_nu_rot[..]);
+    f("aux.am_sig_j", &mut m.aux.am_sig_j[..]);
+    f("aux.am_sig_omega", &mut m.aux.am_sig_omega[..]);
+    f("aux.boost_for_eta_rti", &mut m.aux.boost_for_eta_rti[..]);
+    f(
+        "aux.brunt_n2_composition_term",
+        &mut m.aux.brunt_n2_composition_term[..],
+    );
+    f("aux.burn_avg_epsnuc", &mut m.aux.burn_avg_epsnuc[..]);
+    f("aux.chi_rho_start", &mut m.aux.chi_rho_start[..]);
+    f("aux.chi_t_start", &mut m.aux.chi_t_start[..]);
+    f("aux.cp_start", &mut m.aux.cp_start[..]);
+    f(
+        "aux.crystal_core_boundary_mass",
+        std::slice::from_mut(&mut m.aux.crystal_core_boundary_mass),
+    );
+    f("aux.csound_start", &mut m.aux.csound_start[..]);
+    f(
+        "aux.cumulative_energy_error",
+        std::slice::from_mut(&mut m.aux.cumulative_energy_error),
+    );
+    f("aux.cv_start", &mut m.aux.cv_start[..]);
+    f("aux.d_eps_grav_dx", &mut m.aux.d_eps_grav_dx[..]);
+    f("aux.d_extra_heat_dlnd", &mut m.aux.d_extra_heat_dlnd[..]);
+    f("aux.d_extra_heat_dlnt", &mut m.aux.d_extra_heat_dlnt[..]);
+    f(
+        "aux.d_extra_jdot_domega_00",
+        &mut m.aux.d_extra_jdot_domega_00[..],
+    );
+    f(
+        "aux.d_extra_jdot_domega_m1",
+        &mut m.aux.d_extra_jdot_domega_m1[..],
+    );
+    f(
+        "aux.d_extra_jdot_domega_p1",
+        &mut m.aux.d_extra_jdot_domega_p1[..],
+    );
+    f(
+        "aux.d_extra_omegadot_domega_00",
+        &mut m.aux.d_extra_omegadot_domega_00[..],
+    );
+    f(
+        "aux.d_extra_omegadot_domega_m1",
+        &mut m.aux.d_extra_omegadot_domega_m1[..],
+    );
+    f(
+        "aux.d_extra_omegadot_domega_p1",
+        &mut m.aux.d_extra_omegadot_domega_p1[..],
+    );
+    f("aux.d_fp_rot_dlnr", &mut m.aux.d_fp_rot_dlnr[..]);
+    f("aux.d_fp_rot_dw_div_wc", &mut m.aux.d_fp_rot_dw_div_wc[..]);
+    f("aux.d_ft_rot_dlnr", &mut m.aux.d_ft_rot_dlnr[..]);
+    f("aux.d_ft_rot_dw_div_wc", &mut m.aux.d_ft_rot_dw_div_wc[..]);
+    f("aux.d_i_rot_dlnr", &mut m.aux.d_i_rot_dlnr[..]);
+    f("aux.de_drho_start", &mut m.aux.de_drho_start[..]);
+    f("aux.dedt_rti", &mut m.aux.dedt_rti[..]);
+    f("aux.diffusion_d_self", &mut m.aux.diffusion_d_self[..]);
+    f("aux.diffusion_dx", &mut m.aux.diffusion_dx[..]);
+    f(
+        "aux.dln_e_dxa_for_partials",
+        &mut m.aux.dln_e_dxa_for_partials[..],
+    );
+    f(
+        "aux.dln_peos_dxa_for_partials",
+        &mut m.aux.dln_peos_dxa_for_partials[..],
+    );
+    f("aux.dpdr_drhodr_info", &mut m.aux.dpdr_drhodr_info[..]);
+    f("aux.dpdr_info", &mut m.aux.dpdr_info[..]);
+    f("aux.drhodr_info", &mut m.aux.drhodr_info[..]);
+    f("aux.dudt_rti", &mut m.aux.dudt_rti[..]);
+    f("aux.dvdt_drag", &mut m.aux.dvdt_drag[..]);
+    f("aux.dxh_alpha_rti", &mut m.aux.dxh_alpha_rti[..]);
+    f("aux.dxh_lnd", &mut m.aux.dxh_lnd[..]);
+    f("aux.dxh_lnr", &mut m.aux.dxh_lnr[..]);
+    f("aux.dxh_lnt", &mut m.aux.dxh_lnt[..]);
+    f("aux.dxh_u", &mut m.aux.dxh_u[..]);
+    f("aux.dxh_v", &mut m.aux.dxh_v[..]);
+    f("aux.e_field", &mut m.aux.e_field[..]);
+    f("aux.edv", &mut m.aux.edv[..]);
+    f("aux.eos_frac_pc", &mut m.aux.eos_frac_pc[..]);
+    f("aux.eps_diffusion", &mut m.aux.eps_diffusion[..]);
+    f("aux.eps_mdot_old", &mut m.aux.eps_mdot_old[..]);
+    f(
+        "aux.eps_nuc_categories",
+        m.aux.eps_nuc_categories.as_flattened_mut(),
+    );
+    f(
+        "aux.eps_phase_separation",
+        &mut m.aux.eps_phase_separation[..],
+    );
+    f("aux.eps_pre_mix", &mut m.aux.eps_pre_mix[..]);
+    f(
+        "aux.eps_wd_sedimentation",
+        &mut m.aux.eps_wd_sedimentation[..],
+    );
+    for x in &mut m.aux.eq_ad {
+        f_ad("aux.eq_ad", x);
+    }
+    f("aux.ergs_error", &mut m.aux.ergs_error[..]);
+    f("aux.et_rsp_old", &mut m.aux.et_rsp_old[..]);
+    f("aux.eta_rti", &mut m.aux.eta_rti[..]);
+    f("aux.etamid_rti", &mut m.aux.etamid_rti[..]);
+    f("aux.etrb", &mut m.aux.etrb[..]);
+    f("aux.etrb_start", &mut m.aux.etrb_start[..]);
+    for x in &mut m.aux.extra_grav {
+        f_ad("aux.extra_grav", x);
+    }
+    f("aux.extra_heat", &mut m.aux.extra_heat[..]);
+    f("aux.extra_jdot", &mut m.aux.extra_jdot[..]);
+    f("aux.extra_omegadot", &mut m.aux.extra_omegadot[..]);
+    f("aux.fdotv_drag_energy", &mut m.aux.fdotv_drag_energy[..]);
+    f("aux.fp_rot", &mut m.aux.fp_rot[..]);
+    f("aux.ft_rot", &mut m.aux.ft_rot[..]);
+    f(
+        "aux.g_field_element_diffusion",
+        &mut m.aux.g_field_element_diffusion[..],
+    );
+    f("aux.g_rad", &mut m.aux.g_rad[..]);
+    f("aux.grada_start", &mut m.aux.grada_start[..]);
+    f("aux.hp_face_old", &mut m.aux.hp_face_old[..]);
+    f("aux.i_rot", &mut m.aux.i_rot[..]);
+    f("aux.irradiation_heat", &mut m.aux.irradiation_heat[..]);
+    f("aux.j_rot_old", &mut m.aux.j_rot_old[..]);
+    f("aux.kap_frac", m.aux.kap_frac.as_flattened_mut());
+    f("aux.latent_ddlnrho", &mut m.aux.latent_ddlnrho[..]);
+    f(
+        "aux.latent_ddlnrho_start",
+        &mut m.aux.latent_ddlnrho_start[..],
+    );
+    f("aux.latent_ddlnt", &mut m.aux.latent_ddlnt[..]);
+    f("aux.latent_ddlnt_start", &mut m.aux.latent_ddlnt_start[..]);
+    f("aux.mass_correction", &mut m.aux.mass_correction[..]);
+    f(
+        "aux.mesh_adjust_eturb_conservation",
+        std::slice::from_mut(&mut m.aux.mesh_adjust_eturb_conservation),
+    );
+    f(
+        "aux.mesh_adjust_ie_conservation",
+        std::slice::from_mut(&mut m.aux.mesh_adjust_ie_conservation),
+    );
+    f(
+        "aux.mesh_adjust_ke_conservation",
+        std::slice::from_mut(&mut m.aux.mesh_adjust_ke_conservation),
+    );
+    f(
+        "aux.mesh_adjust_pe_conservation",
+        std::slice::from_mut(&mut m.aux.mesh_adjust_pe_conservation),
+    );
+    f(
+        "aux.mixing.adjust_mlt_gradt_fraction",
+        &mut m.aux.mixing.adjust_mlt_gradt_fraction[..],
+    );
+    f("aux.mixing.alpha_mlt", &mut m.aux.mixing.alpha_mlt[..]);
+    f("aux.mixing.cdc", &mut m.aux.mixing.cdc[..]);
+    f("aux.mixing.conv_bdy_q", &mut m.aux.mixing.conv_bdy_q[..]);
+    f(
+        "aux.mixing.crystal_core_boundary_mass",
+        std::slice::from_mut(&mut m.aux.mixing.crystal_core_boundary_mass),
+    );
+    f(
+        "aux.mixing.crystal_core_boundary_mass_old",
+        std::slice::from_mut(&mut m.aux.mixing.crystal_core_boundary_mass_old),
+    );
+    f("aux.mixing.cz_bdy_dq", &mut m.aux.mixing.cz_bdy_dq[..]);
+    f("aux.mixing.cz_bot_mass", &mut m.aux.mixing.cz_bot_mass[..]);
+    f("aux.mixing.cz_top_mass", &mut m.aux.mixing.cz_top_mass[..]);
+    f(
+        "aux.mixing.d_mix_non_rotation",
+        &mut m.aux.mixing.d_mix_non_rotation[..],
+    );
+    f("aux.mixing.grada_face", &mut m.aux.mixing.grada_face[..]);
+    for x in &mut m.aux.mixing.grada_face_ad {
+        f_ad("aux.mixing.grada_face_ad", x);
+    }
+    f(
+        "aux.mixing.gradl_composition_term",
+        &mut m.aux.mixing.gradl_composition_term[..],
+    );
+    f(
+        "aux.mixing.gradr_factor",
+        &mut m.aux.mixing.gradr_factor[..],
+    );
+    f(
+        "aux.mixing.gradt_excess_alpha",
+        std::slice::from_mut(&mut m.aux.mixing.gradt_excess_alpha),
+    );
+    f(
+        "aux.mixing.gradt_excess_alpha_old",
+        std::slice::from_mut(&mut m.aux.mixing.gradt_excess_alpha_old),
+    );
+    f(
+        "aux.mixing.gradt_excess_effect",
+        &mut m.aux.mixing.gradt_excess_effect[..],
+    );
+    f(
+        "aux.mixing.gradt_excess_max_lambda",
+        std::slice::from_mut(&mut m.aux.mixing.gradt_excess_max_lambda),
+    );
+    f(
+        "aux.mixing.gradt_excess_min_beta",
+        std::slice::from_mut(&mut m.aux.mixing.gradt_excess_min_beta),
+    );
+    f(
+        "aux.mixing.gradt_sub_grada",
+        &mut m.aux.mixing.gradt_sub_grada[..],
+    );
+    f("aux.mixing.l_conv", &mut m.aux.mixing.l_conv[..]);
+    f("aux.mixing.mix_bdy_q", &mut m.aux.mixing.mix_bdy_q[..]);
+    f("aux.mixing.mlt_gradt", &mut m.aux.mixing.mlt_gradt[..]);
+    f(
+        "aux.mixing.mlt_mixing_length",
+        &mut m.aux.mixing.mlt_mixing_length[..],
+    );
+    f(
+        "aux.mixing.phase_sep_mixing_mass",
+        std::slice::from_mut(&mut m.aux.mixing.phase_sep_mixing_mass),
+    );
+    f("aux.mixing.sig_raw", &mut m.aux.mixing.sig_raw[..]);
+    f(
+        "aux.mixing.superad_reduction_factor",
+        &mut m.aux.mixing.superad_reduction_factor[..],
+    );
+    f(
+        "aux.mixing.unsmoothed_brunt_b",
+        &mut m.aux.mixing.unsmoothed_brunt_b[..],
+    );
+    f("aux.mixing.y_face", &mut m.aux.mixing.y_face[..]);
+    f("aux.mlt_vc_old", &mut m.aux.mlt_vc_old[..]);
+    f(
+        "aux.non_epsnuc_energy_change_from_split_burn",
+        std::slice::from_mut(
+            &mut m.aux.non_epsnuc_energy_change_from_split_burn,
+        ),
+    );
+    f(
+        "aux.nonnucneu_channels",
+        m.aux.nonnucneu_channels.as_flattened_mut(),
+    );
+    f("aux.omega_old", &mut m.aux.omega_old[..]);
+    f(
+        "aux.opacity_start_surf",
+        std::slice::from_mut(&mut m.aux.opacity_start_surf),
+    );
+    for x in &mut m.aux.p_face_ad {
+        f_ad("aux.p_face_ad", x);
+    }
+    f("aux.p_face_start", &mut m.aux.p_face_start[..]);
+    f(
+        "aux.phase_sep_mixing_mass",
+        std::slice::from_mut(&mut m.aux.phase_sep_mixing_mass),
+    );
+    f("aux.pvsc_start", &mut m.aux.pvsc_start[..]);
+    f("aux.r_start", &mut m.aux.r_start[..]);
+    f("aux.rho_start", &mut m.aux.rho_start[..]);
+    f("aux.rmid_start", &mut m.aux.rmid_start[..]);
+    f("aux.rotmix.d_dsi", &mut m.aux.rotmix.d_dsi[..]);
+    f("aux.rotmix.d_es", &mut m.aux.rotmix.d_es[..]);
+    f("aux.rotmix.d_gsf", &mut m.aux.rotmix.d_gsf[..]);
+    f(
+        "aux.rotmix.d_mix_rotation",
+        &mut m.aux.rotmix.d_mix_rotation[..],
+    );
+    f("aux.rotmix.d_omega", &mut m.aux.rotmix.d_omega[..]);
+    f("aux.rotmix.d_sh", &mut m.aux.rotmix.d_sh[..]);
+    f("aux.rotmix.d_ssi", &mut m.aux.rotmix.d_ssi[..]);
+    f("aux.rotmix.d_st", &mut m.aux.rotmix.d_st[..]);
+    f("aux.rotmix.d_visc", &mut m.aux.rotmix.d_visc[..]);
+    f("aux.rotmix.domega_dlnr", &mut m.aux.rotmix.domega_dlnr[..]);
+    f(
+        "aux.rotmix.dynamo_b_phi",
+        &mut m.aux.rotmix.dynamo_b_phi[..],
+    );
+    f("aux.rotmix.dynamo_b_r", &mut m.aux.rotmix.dynamo_b_r[..]);
+    f(
+        "aux.rotmix.grad_density",
+        &mut m.aux.rotmix.grad_density[..],
+    );
+    f(
+        "aux.rotmix.grad_temperature",
+        &mut m.aux.rotmix.grad_temperature[..],
+    );
+    f("aux.rotmix.nu_st", &mut m.aux.rotmix.nu_st[..]);
+    f("aux.rotmix.omega_shear", &mut m.aux.rotmix.omega_shear[..]);
+    f(
+        "aux.rotmix.richardson_number",
+        &mut m.aux.rotmix.richardson_number[..],
+    );
+    f("aux.rsp.chi_rsp", &mut m.aux.rsp.chi_rsp[..]);
+    f("aux.rsp.chi_start", &mut m.aux.rsp.chi_start[..]);
+    f("aux.rsp.coupl_rsp", &mut m.aux.rsp.coupl_rsp[..]);
+    f("aux.rsp.coupl_start", &mut m.aux.rsp.coupl_start[..]);
+    f(
+        "aux.rsp.csound_start_rsp",
+        &mut m.aux.rsp.csound_start_rsp[..],
+    );
+    f("aux.rsp.damp_rsp", &mut m.aux.rsp.damp_rsp[..]);
+    f("aux.rsp.dampr_rsp", &mut m.aux.rsp.dampr_rsp[..]);
+    f(
+        "aux.rsp.delta_mag",
+        std::slice::from_mut(&mut m.aux.rsp.delta_mag),
+    );
+    f(
+        "aux.rsp.delta_r",
+        std::slice::from_mut(&mut m.aux.rsp.delta_r),
+    );
+    f("aux.rsp.e0", std::slice::from_mut(&mut m.aux.rsp.e0));
+    f("aux.rsp.econ", std::slice::from_mut(&mut m.aux.rsp.econ));
+    f(
+        "aux.rsp.ede_start",
+        std::slice::from_mut(&mut m.aux.rsp.ede_start),
+    );
+    f("aux.rsp.egas_rsp", &mut m.aux.rsp.egas_rsp[..]);
+    f("aux.rsp.egas_start", &mut m.aux.rsp.egas_start[..]);
+    f("aux.rsp.egrv", std::slice::from_mut(&mut m.aux.rsp.egrv));
+    f("aux.rsp.ekdel", std::slice::from_mut(&mut m.aux.rsp.ekdel));
+    f("aux.rsp.ekin", std::slice::from_mut(&mut m.aux.rsp.ekin));
+    f("aux.rsp.ekmax", std::slice::from_mut(&mut m.aux.rsp.ekmax));
+    f(
+        "aux.rsp.ekmaxl",
+        std::slice::from_mut(&mut m.aux.rsp.ekmaxl),
+    );
+    f("aux.rsp.ekmin", std::slice::from_mut(&mut m.aux.rsp.ekmin));
+    f("aux.rsp.eq_rsp", &mut m.aux.rsp.eq_rsp[..]);
+    f("aux.rsp.erad_rsp", &mut m.aux.rsp.erad_rsp[..]);
+    f("aux.rsp.erad_start", &mut m.aux.rsp.erad_start[..]);
+    f("aux.rsp.et_rsp", &mut m.aux.rsp.et_rsp[..]);
+    f("aux.rsp.ethe", std::slice::from_mut(&mut m.aux.rsp.ethe));
+    f("aux.rsp.etot", std::slice::from_mut(&mut m.aux.rsp.etot));
+    f("aux.rsp.f_edd_rsp", &mut m.aux.rsp.f_edd_rsp[..]);
+    f("aux.rsp.fase0", std::slice::from_mut(&mut m.aux.rsp.fase0));
+    f("aux.rsp.fr_rsp", &mut m.aux.rsp.fr_rsp[..]);
+    f("aux.rsp.fr_start", &mut m.aux.rsp.fr_start[..]);
+    f("aux.rsp.g_edd", std::slice::from_mut(&mut m.aux.rsp.g_edd));
+    f("aux.rsp.grekm", std::slice::from_mut(&mut m.aux.rsp.grekm));
+    f(
+        "aux.rsp.grekm_avg_abs",
+        std::slice::from_mut(&mut m.aux.rsp.grekm_avg_abs),
+    );
+    f("aux.rsp.grpdv", std::slice::from_mut(&mut m.aux.rsp.grpdv));
+    f("aux.rsp.hp_face", &mut m.aux.rsp.hp_face[..]);
+    f("aux.rsp.lc_rsp", &mut m.aux.rsp.lc_rsp[..]);
+    f("aux.rsp.lc_start", &mut m.aux.rsp.lc_start[..]);
+    f("aux.rsp.lmax", std::slice::from_mut(&mut m.aux.rsp.lmax));
+    f("aux.rsp.lmin", std::slice::from_mut(&mut m.aux.rsp.lmin));
+    f("aux.rsp.lt_rsp", &mut m.aux.rsp.lt_rsp[..]);
+    f("aux.rsp.lt_start", &mut m.aux.rsp.lt_start[..]);
+    f(
+        "aux.rsp.min_dr_div_cs",
+        std::slice::from_mut(&mut m.aux.rsp.min_dr_div_cs),
+    );
+    f(
+        "aux.rsp.min_rad_diff_time",
+        std::slice::from_mut(&mut m.aux.rsp.min_rad_diff_time),
+    );
+    f("aux.rsp.opacity_start", &mut m.aux.rsp.opacity_start[..]);
+    f(
+        "aux.rsp.pdvwork",
+        std::slice::from_mut(&mut m.aux.rsp.pdvwork),
+    );
+    f(
+        "aux.rsp.period",
+        std::slice::from_mut(&mut m.aux.rsp.period),
+    );
+    f(
+        "aux.rsp.period_lin",
+        std::slice::from_mut(&mut m.aux.rsp.period_lin),
+    );
+    f("aux.rsp.pgas_start", &mut m.aux.rsp.pgas_start[..]);
+    f("aux.rsp.pii_rsp", &mut m.aux.rsp.pii_rsp[..]);
+    f("aux.rsp.ppc0", &mut m.aux.rsp.ppc0[..]);
+    f("aux.rsp.ppp0", &mut m.aux.rsp.ppp0[..]);
+    f("aux.rsp.ppq0", &mut m.aux.rsp.ppq0[..]);
+    f("aux.rsp.ppt0", &mut m.aux.rsp.ppt0[..]);
+    f("aux.rsp.prad_start", &mut m.aux.rsp.prad_start[..]);
+    f(
+        "aux.rsp.psurf_from_atm",
+        std::slice::from_mut(&mut m.aux.rsp.psurf_from_atm),
+    );
+    f("aux.rsp.ptrb_rsp", &mut m.aux.rsp.ptrb_rsp[..]);
+    f("aux.rsp.ptrb_start", &mut m.aux.rsp.ptrb_start[..]);
+    f("aux.rsp.pvsc_rsp", &mut m.aux.rsp.pvsc_rsp[..]);
+    f("aux.rsp.pvsc_start", &mut m.aux.rsp.pvsc_start[..]);
+    f("aux.rsp.qq_rsp", &mut m.aux.rsp.qq_rsp[..]);
+    f("aux.rsp.qq_start", &mut m.aux.rsp.qq_start[..]);
+    f("aux.rsp.r_start_rsp", &mut m.aux.rsp.r_start_rsp[..]);
+    f("aux.rsp.rmax", std::slice::from_mut(&mut m.aux.rsp.rmax));
+    f("aux.rsp.rmin", std::slice::from_mut(&mut m.aux.rsp.rmin));
+    f(
+        "aux.rsp.rsp_dt",
+        std::slice::from_mut(&mut m.aux.rsp.rsp_dt),
+    );
+    f(
+        "aux.rsp.rsp_tau_factor",
+        std::slice::from_mut(&mut m.aux.rsp.rsp_tau_factor),
+    );
+    f("aux.rsp.source_rsp", &mut m.aux.rsp.source_rsp[..]);
+    f("aux.rsp.t_start_rsp", &mut m.aux.rsp.t_start_rsp[..]);
+    f(
+        "aux.rsp.te_start",
+        std::slice::from_mut(&mut m.aux.rsp.te_start),
+    );
+    f(
+        "aux.rsp.time_old_sec",
+        std::slice::from_mut(&mut m.aux.rsp.time_old_sec),
+    );
+    f(
+        "aux.rsp.time_sec",
+        std::slice::from_mut(&mut m.aux.rsp.time_sec),
+    );
+    f(
+        "aux.rsp.total_energy_old",
+        std::slice::from_mut(&mut m.aux.rsp.total_energy_old),
+    );
+    f("aux.rsp.tt1", std::slice::from_mut(&mut m.aux.rsp.tt1));
+    f("aux.rsp.ull", std::slice::from_mut(&mut m.aux.rsp.ull));
+    f("aux.rsp.un", std::slice::from_mut(&mut m.aux.rsp.un));
+    f("aux.rsp.uq_rsp", &mut m.aux.rsp.uq_rsp[..]);
+    f("aux.rsp.v_start_rsp", &mut m.aux.rsp.v_start_rsp[..]);
+    f("aux.rsp.vmax", std::slice::from_mut(&mut m.aux.rsp.vmax));
+    f("aux.rsp.vol_rsp", &mut m.aux.rsp.vol_rsp[..]);
+    f("aux.rsp.vol_start", &mut m.aux.rsp.vol_start[..]);
+    f("aux.rsp.vv0", &mut m.aux.rsp.vv0[..]);
+    f("aux.rsp.w_start", &mut m.aux.rsp.w_start[..]);
+    f("aux.rsp.work", &mut m.aux.rsp.work[..]);
+    f("aux.rsp.workc", &mut m.aux.rsp.workc[..]);
+    f("aux.rsp.workq", &mut m.aux.rsp.workq[..]);
+    f("aux.rsp.workt", &mut m.aux.rsp.workt[..]);
+    f("aux.rsp.y_face_rsp", &mut m.aux.rsp.y_face_rsp[..]);
+    f(
+        "aux.rti_du_diffusion_kick",
+        &mut m.aux.rti_du_diffusion_kick[..],
+    );
+    f("aux.sig_rti", &mut m.aux.sig_rti[..]);
+    f("aux.sigmid_rti", &mut m.aux.sigmid_rti[..]);
+    f("aux.smoothed_brunt_b", &mut m.aux.smoothed_brunt_b[..]);
+    f(
+        "aux.source_minus_alpha_rti",
+        &mut m.aux.source_minus_alpha_rti[..],
+    );
+    f(
+        "aux.source_plus_alpha_rti",
+        &mut m.aux.source_plus_alpha_rti[..],
+    );
+    f(
+        "aux.st_start.d_st_start",
+        &mut m.aux.st_start.d_st_start[..],
+    );
+    f(
+        "aux.st_start.nu_st_start",
+        &mut m.aux.st_start.nu_st_start[..],
+    );
+    f(
+        "aux.st_start.prev_mesh_d_st_start",
+        &mut m.aux.st_start.prev_mesh_d_st_start[..],
+    );
+    f(
+        "aux.st_start.prev_mesh_dq",
+        &mut m.aux.st_start.prev_mesh_dq[..],
+    );
+    f(
+        "aux.st_start.prev_mesh_nu_st_start",
+        &mut m.aux.st_start.prev_mesh_nu_st_start[..],
+    );
+    f(
+        "aux.step_hist.cumulative_energy_error_old",
+        std::slice::from_mut(&mut m.aux.step_hist.cumulative_energy_error_old),
+    );
+    f(
+        "aux.step_hist.cumulative_extra_heating",
+        std::slice::from_mut(&mut m.aux.step_hist.cumulative_extra_heating),
+    );
+    f(
+        "aux.step_hist.dt_next_unclipped",
+        std::slice::from_mut(&mut m.aux.step_hist.dt_next_unclipped),
+    );
+    f("aux.step_hist.energy_change_from_do_adjust_mass_and_calculate_eps_mdot", std::slice::from_mut(&mut m.aux.step_hist.energy_change_from_do_adjust_mass_and_calculate_eps_mdot));
+    f(
+        "aux.step_hist.error_in_energy_conservation",
+        std::slice::from_mut(&mut m.aux.step_hist.error_in_energy_conservation),
+    );
+    f(
+        "aux.step_hist.explicit_mstar_dot",
+        std::slice::from_mut(&mut m.aux.step_hist.explicit_mstar_dot),
+    );
+    f(
+        "aux.step_hist.l_phot",
+        std::slice::from_mut(&mut m.aux.step_hist.l_phot),
+    );
+    f(
+        "aux.step_hist.l_phot_old",
+        std::slice::from_mut(&mut m.aux.step_hist.l_phot_old),
+    );
+    f(
+        "aux.step_hist.l_surf_old",
+        std::slice::from_mut(&mut m.aux.step_hist.l_surf_old),
+    );
+    f(
+        "aux.step_hist.mdot_acoustic_surface",
+        std::slice::from_mut(&mut m.aux.step_hist.mdot_acoustic_surface),
+    );
+    f(
+        "aux.step_hist.mdot_adiabatic_surface",
+        std::slice::from_mut(&mut m.aux.step_hist.mdot_adiabatic_surface),
+    );
+    f(
+        "aux.step_hist.mstar_dot_old",
+        std::slice::from_mut(&mut m.aux.step_hist.mstar_dot_old),
+    );
+    f(
+        "aux.step_hist.power_h_burn",
+        std::slice::from_mut(&mut m.aux.step_hist.power_h_burn),
+    );
+    f(
+        "aux.step_hist.power_h_burn_old",
+        std::slice::from_mut(&mut m.aux.step_hist.power_h_burn_old),
+    );
+    f(
+        "aux.step_hist.power_he_burn",
+        std::slice::from_mut(&mut m.aux.step_hist.power_he_burn),
+    );
+    f(
+        "aux.step_hist.power_he_burn_old",
+        std::slice::from_mut(&mut m.aux.step_hist.power_he_burn_old),
+    );
+    f(
+        "aux.step_hist.power_nuc_burn",
+        std::slice::from_mut(&mut m.aux.step_hist.power_nuc_burn),
+    );
+    f(
+        "aux.step_hist.power_nuc_burn_old",
+        std::slice::from_mut(&mut m.aux.step_hist.power_nuc_burn_old),
+    );
+    f(
+        "aux.step_hist.power_photo",
+        std::slice::from_mut(&mut m.aux.step_hist.power_photo),
+    );
+    f(
+        "aux.step_hist.power_photo_old",
+        std::slice::from_mut(&mut m.aux.step_hist.power_photo_old),
+    );
+    f(
+        "aux.step_hist.power_z_burn",
+        std::slice::from_mut(&mut m.aux.step_hist.power_z_burn),
+    );
+    f(
+        "aux.step_hist.power_z_burn_old",
+        std::slice::from_mut(&mut m.aux.step_hist.power_z_burn_old),
+    );
+    f(
+        "aux.step_hist.revised_max_yr_dt",
+        std::slice::from_mut(&mut m.aux.step_hist.revised_max_yr_dt),
+    );
+    f(
+        "aux.step_hist.rotational_mdot_boost_old",
+        std::slice::from_mut(&mut m.aux.step_hist.rotational_mdot_boost_old),
+    );
+    f(
+        "aux.step_hist.super_eddington_wind_mdot",
+        std::slice::from_mut(&mut m.aux.step_hist.super_eddington_wind_mdot),
+    );
+    f(
+        "aux.step_hist.surface_cell_specific_total_energy_old",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.surface_cell_specific_total_energy_old,
+        ),
+    );
+    f(
+        "aux.step_hist.teff_old",
+        std::slice::from_mut(&mut m.aux.step_hist.teff_old),
+    );
+    f(
+        "aux.step_hist.tot_e_equ_err",
+        std::slice::from_mut(&mut m.aux.step_hist.tot_e_equ_err),
+    );
+    f(
+        "aux.step_hist.total_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_energy_before_adjust_mass",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_energy_before_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_energy_end",
+        std::slice::from_mut(&mut m.aux.step_hist.total_energy_end),
+    );
+    f(
+        "aux.step_hist.total_energy_initial",
+        std::slice::from_mut(&mut m.aux.step_hist.total_energy_initial),
+    );
+    f(
+        "aux.step_hist.total_energy_old",
+        std::slice::from_mut(&mut m.aux.step_hist.total_energy_old),
+    );
+    f(
+        "aux.step_hist.total_energy_sources_and_sinks",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_energy_sources_and_sinks,
+        ),
+    );
+    f(
+        "aux.step_hist.total_eps_grav",
+        std::slice::from_mut(&mut m.aux.step_hist.total_eps_grav),
+    );
+    f(
+        "aux.step_hist.total_extra_heating",
+        std::slice::from_mut(&mut m.aux.step_hist.total_extra_heating),
+    );
+    f(
+        "aux.step_hist.total_gravitational_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_gravitational_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_gravitational_energy_end",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_gravitational_energy_end,
+        ),
+    );
+    f(
+        "aux.step_hist.total_internal_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_internal_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_internal_energy_end",
+        std::slice::from_mut(&mut m.aux.step_hist.total_internal_energy_end),
+    );
+    f(
+        "aux.step_hist.total_irradiation_heating",
+        std::slice::from_mut(&mut m.aux.step_hist.total_irradiation_heating),
+    );
+    f(
+        "aux.step_hist.total_non_nuc_neu_cooling",
+        std::slice::from_mut(&mut m.aux.step_hist.total_non_nuc_neu_cooling),
+    );
+    f(
+        "aux.step_hist.total_nuclear_heating",
+        std::slice::from_mut(&mut m.aux.step_hist.total_nuclear_heating),
+    );
+    f(
+        "aux.step_hist.total_radial_kinetic_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m
+                .aux
+                .step_hist
+                .total_radial_kinetic_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_radial_kinetic_energy_end",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_radial_kinetic_energy_end,
+        ),
+    );
+    f(
+        "aux.step_hist.total_rotational_kinetic_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m
+                .aux
+                .step_hist
+                .total_rotational_kinetic_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_rotational_kinetic_energy_end",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_rotational_kinetic_energy_end,
+        ),
+    );
+    f(
+        "aux.step_hist.total_turbulent_energy_after_adjust_mass",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_turbulent_energy_after_adjust_mass,
+        ),
+    );
+    f(
+        "aux.step_hist.total_turbulent_energy_end",
+        std::slice::from_mut(&mut m.aux.step_hist.total_turbulent_energy_end),
+    );
+    f(
+        "aux.step_hist.total_wd_sedimentation_heating",
+        std::slice::from_mut(
+            &mut m.aux.step_hist.total_wd_sedimentation_heating,
+        ),
+    );
+    f(
+        "aux.step_hist.virial_thm_p_avg",
+        std::slice::from_mut(&mut m.aux.step_hist.virial_thm_p_avg),
+    );
+    f(
+        "aux.step_hist.work_inward_at_center",
+        std::slice::from_mut(&mut m.aux.step_hist.work_inward_at_center),
+    );
+    f(
+        "aux.step_hist.work_outward_at_surface",
+        std::slice::from_mut(&mut m.aux.step_hist.work_outward_at_surface),
+    );
+    f(
+        "aux.total_energy",
+        std::slice::from_mut(&mut m.aux.total_energy),
+    );
+    f("aux.typical_charge", &mut m.aux.typical_charge[..]);
+    for x in &mut m.aux.u_face_ad {
+        f_ad("aux.u_face_ad", x);
+    }
+    f("aux.u_face_start", &mut m.aux.u_face_start[..]);
+    for x in &mut m.aux.uq_ad {
+        f_ad("aux.uq_ad", x);
+    }
+    f("aux.v_rad", &mut m.aux.v_rad[..]);
+    f("aux.w_div_wc", &mut m.aux.w_div_wc[..]);
+    f("aux.xa_removed", &mut m.aux.xa_removed[..]);
+    f("brunt_b", &mut m.brunt_b[..]);
+    f("brunt_n2", &mut m.brunt_n2[..]);
+    f("cgrav", &mut m.cgrav[..]);
+    f("chi_rho", &mut m.chi_rho[..]);
+    f("chi_t", &mut m.chi_t[..]);
+    f(
+        "controls.accretion_h1",
+        std::slice::from_mut(&mut m.controls.accretion_h1),
+    );
+    f(
+        "controls.accretion_he4",
+        std::slice::from_mut(&mut m.controls.accretion_he4),
+    );
+    f(
+        "controls.accretion_species_xa",
+        &mut m.controls.accretion_species_xa[..],
+    );
+    f(
+        "controls.alpha_rti_diffusion_factor",
+        std::slice::from_mut(&mut m.controls.alpha_rti_diffusion_factor),
+    );
+    f(
+        "controls.alpha_rti_src_max_q",
+        std::slice::from_mut(&mut m.controls.alpha_rti_src_max_q),
+    );
+    f(
+        "controls.alpha_rti_src_min_q",
+        std::slice::from_mut(&mut m.controls.alpha_rti_src_min_q),
+    );
+    f(
+        "controls.alpha_rti_src_min_v_div_cs",
+        std::slice::from_mut(&mut m.controls.alpha_rti_src_min_v_div_cs),
+    );
+    f(
+        "controls.alpha_semiconvection",
+        std::slice::from_mut(&mut m.controls.alpha_semiconvection),
+    );
+    f(
+        "controls.atm_irradiated_errtol",
+        std::slice::from_mut(&mut m.controls.atm_irradiated_errtol),
+    );
+    f(
+        "controls.atm_irradiated_kap_v",
+        std::slice::from_mut(&mut m.controls.atm_irradiated_kap_v),
+    );
+    f(
+        "controls.atm_irradiated_kap_v_div_kap_th",
+        std::slice::from_mut(&mut m.controls.atm_irradiated_kap_v_div_kap_th),
+    );
+    f(
+        "controls.atm_irradiated_p_surf",
+        std::slice::from_mut(&mut m.controls.atm_irradiated_p_surf),
+    );
+    f(
+        "controls.atm_irradiated_t_eq",
+        std::slice::from_mut(&mut m.controls.atm_irradiated_t_eq),
+    );
+    f(
+        "controls.atm_t_tau_errtol",
+        std::slice::from_mut(&mut m.controls.atm_t_tau_errtol),
+    );
+    f(
+        "controls.blocker_scaling_factor",
+        std::slice::from_mut(&mut m.controls.blocker_scaling_factor),
+    );
+    f(
+        "controls.colors.distance",
+        std::slice::from_mut(&mut m.controls.colors.distance),
+    );
+    f(
+        "controls.colors.z_over_x_ref",
+        std::slice::from_mut(&mut m.controls.colors.z_over_x_ref),
+    );
+    f(
+        "controls.column_depth_for_irradiation",
+        std::slice::from_mut(&mut m.controls.column_depth_for_irradiation),
+    );
+    f(
+        "controls.composition_rti_diffusion_factor",
+        std::slice::from_mut(&mut m.controls.composition_rti_diffusion_factor),
+    );
+    f(
+        "controls.conv_core_gap_dq_limit",
+        std::slice::from_mut(&mut m.controls.conv_core_gap_dq_limit),
+    );
+    f(
+        "controls.cool_wind_full_on_t",
+        std::slice::from_mut(&mut m.controls.cool_wind_full_on_t),
+    );
+    f(
+        "controls.corr_coeff_limit",
+        std::slice::from_mut(&mut m.controls.corr_coeff_limit),
+    );
+    f(
+        "controls.corr_norm_jump_limit",
+        std::slice::from_mut(&mut m.controls.corr_norm_jump_limit),
+    );
+    f(
+        "controls.corr_param_factor",
+        std::slice::from_mut(&mut m.controls.corr_param_factor),
+    );
+    f(
+        "controls.correction_xa_limit",
+        std::slice::from_mut(&mut m.controls.correction_xa_limit),
+    );
+    f(
+        "controls.dedt_eqn_r_scale",
+        std::slice::from_mut(&mut m.controls.dedt_eqn_r_scale),
+    );
+    f(
+        "controls.dedt_rti_diffusion_factor",
+        std::slice::from_mut(&mut m.controls.dedt_rti_diffusion_factor),
+    );
+    f(
+        "controls.diffusion.cgs_thermal_diffusion_eta_full_off",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.cgs_thermal_diffusion_eta_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.cgs_thermal_diffusion_eta_full_on",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.cgs_thermal_diffusion_eta_full_on,
+        ),
+    );
+    f(
+        "controls.diffusion.d_mix_ignore_diffusion",
+        std::slice::from_mut(&mut m.controls.diffusion.d_mix_ignore_diffusion),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_boost_factor",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_ad_boost_factor,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_dm_full_off",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_ad_dm_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_ad_dm_full_on",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_ad_dm_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_atol_for_isolve",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_atol_for_isolve,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_class_a_max",
+        &mut m.controls.diffusion.diffusion_class_a_max[..],
+    );
+    f(
+        "controls.diffusion.diffusion_class_factor",
+        &mut m.controls.diffusion.diffusion_class_factor[..],
+    );
+    f(
+        "controls.diffusion.diffusion_class_typical_charge",
+        &mut m.controls.diffusion.diffusion_class_typical_charge[..],
+    );
+    f(
+        "controls.diffusion.diffusion_dt_div_timescale",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_dt_div_timescale,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_dt_limit",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_dt_limit),
+    );
+    f(
+        "controls.diffusion.diffusion_gamma_full_off",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_gamma_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_gamma_full_on",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_gamma_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_gt_factor",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_gt_factor),
+    );
+    f(
+        "controls.diffusion.diffusion_max_t_for_radaccel",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_max_t_for_radaccel,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_dq_at_surface",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_min_dq_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_dq_ratio_at_surface",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_min_dq_ratio_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_t_at_surface",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_min_t_at_surface,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_t_for_radaccel",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_min_t_for_radaccel,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_min_x_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_min_x_hard_limit,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_rtol_for_isolve",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_rtol_for_isolve,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_sig_factor",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_sig_factor),
+    );
+    f(
+        "controls.diffusion.diffusion_t_full_off",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_t_full_off),
+    );
+    f(
+        "controls.diffusion.diffusion_t_full_on",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_t_full_on),
+    );
+    f(
+        "controls.diffusion.diffusion_tol_correction_max",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_tol_correction_max,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_tol_correction_norm",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_tol_correction_norm,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_upwind_abs_v_limit",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_upwind_abs_v_limit,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_v_max",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_v_max),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_vlimit),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit_dm_full_off",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_vlimit_dm_full_off,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_vlimit_dm_full_on",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.diffusion_vlimit_dm_full_on,
+        ),
+    );
+    f(
+        "controls.diffusion.diffusion_x_total_atol",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_x_total_atol),
+    );
+    f(
+        "controls.diffusion.diffusion_x_total_rtol",
+        std::slice::from_mut(&mut m.controls.diffusion.diffusion_x_total_rtol),
+    );
+    f(
+        "controls.diffusion.min_xa_for_wd_sedimentation_heating",
+        std::slice::from_mut(
+            &mut m.controls.diffusion.min_xa_for_wd_sedimentation_heating,
+        ),
+    );
+    f(
+        "controls.dlnddt_rti_diffusion_factor",
+        std::slice::from_mut(&mut m.controls.dlnddt_rti_diffusion_factor),
+    );
+    f(
+        "controls.drag_coefficient",
+        std::slice::from_mut(&mut m.controls.drag_coefficient),
+    );
+    f(
+        "controls.dudt_rti_diffusion_factor",
+        std::slice::from_mut(&mut m.controls.dudt_rti_diffusion_factor),
+    );
+    f(
+        "controls.dutch_scaling_factor",
+        std::slice::from_mut(&mut m.controls.dutch_scaling_factor),
+    );
+    f(
+        "controls.dxdt_nuc_factor",
+        std::slice::from_mut(&mut m.controls.dxdt_nuc_factor),
+    );
+    f(
+        "controls.envelope_mass_limit",
+        std::slice::from_mut(&mut m.controls.envelope_mass_limit),
+    );
+    f(
+        "controls.eps_grav_factor",
+        std::slice::from_mut(&mut m.controls.eps_grav_factor),
+    );
+    f(
+        "controls.eps_nuc_factor",
+        std::slice::from_mut(&mut m.controls.eps_nuc_factor),
+    );
+    f(
+        "controls.fe56ec_fake_factor",
+        std::slice::from_mut(&mut m.controls.fe56ec_fake_factor),
+    );
+    f(
+        "controls.fe_core_infall_limit",
+        std::slice::from_mut(&mut m.controls.fe_core_infall_limit),
+    );
+    f(
+        "controls.fgong_zero_a_inside_r",
+        std::slice::from_mut(&mut m.controls.fgong_zero_a_inside_r),
+    );
+    f(
+        "controls.fixed_psurf",
+        std::slice::from_mut(&mut m.controls.fixed_psurf),
+    );
+    f(
+        "controls.fixed_vsurf",
+        std::slice::from_mut(&mut m.controls.fixed_vsurf),
+    );
+    f(
+        "controls.fspot",
+        std::slice::from_mut(&mut m.controls.fspot),
+    );
+    f(
+        "controls.gamma_ln_s_eps_grav_full_off",
+        std::slice::from_mut(&mut m.controls.gamma_ln_s_eps_grav_full_off),
+    );
+    f(
+        "controls.gamma_ln_s_eps_grav_full_on",
+        std::slice::from_mut(&mut m.controls.gamma_ln_s_eps_grav_full_on),
+    );
+    f(
+        "controls.gold2_tol_max_residual1",
+        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual1),
+    );
+    f(
+        "controls.gold2_tol_max_residual2",
+        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual2),
+    );
+    f(
+        "controls.gold2_tol_max_residual3",
+        std::slice::from_mut(&mut m.controls.gold2_tol_max_residual3),
+    );
+    f(
+        "controls.gold2_tol_residual_norm1",
+        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm1),
+    );
+    f(
+        "controls.gold2_tol_residual_norm2",
+        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm2),
+    );
+    f(
+        "controls.gold2_tol_residual_norm3",
+        std::slice::from_mut(&mut m.controls.gold2_tol_residual_norm3),
+    );
+    f(
+        "controls.gold_tol_max_residual1",
+        std::slice::from_mut(&mut m.controls.gold_tol_max_residual1),
+    );
+    f(
+        "controls.gold_tol_max_residual2",
+        std::slice::from_mut(&mut m.controls.gold_tol_max_residual2),
+    );
+    f(
+        "controls.gold_tol_max_residual3",
+        std::slice::from_mut(&mut m.controls.gold_tol_max_residual3),
+    );
+    f(
+        "controls.gold_tol_residual_norm1",
+        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm1),
+    );
+    f(
+        "controls.gold_tol_residual_norm2",
+        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm2),
+    );
+    f(
+        "controls.gold_tol_residual_norm3",
+        std::slice::from_mut(&mut m.controls.gold_tol_residual_norm3),
+    );
+    f(
+        "controls.he_layer_mass_lower_limit",
+        std::slice::from_mut(&mut m.controls.he_layer_mass_lower_limit),
+    );
+    f(
+        "controls.henyey_mlt_nu_param",
+        std::slice::from_mut(&mut m.controls.henyey_mlt_nu_param),
+    );
+    f(
+        "controls.henyey_mlt_y_param",
+        std::slice::from_mut(&mut m.controls.henyey_mlt_y_param),
+    );
+    f(
+        "controls.hot_wind_full_on_t",
+        std::slice::from_mut(&mut m.controls.hot_wind_full_on_t),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_abs_dlogrho",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_abs_dlogrho),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_abs_dlogt",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_abs_dlogt),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_logrho",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_logrho),
+    );
+    f(
+        "controls.hydro_mtx_max_allowed_logt",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_max_allowed_logt),
+    );
+    f(
+        "controls.hydro_mtx_min_allowed_logrho",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_min_allowed_logrho),
+    );
+    f(
+        "controls.hydro_mtx_min_allowed_logt",
+        std::slice::from_mut(&mut m.controls.hydro_mtx_min_allowed_logt),
+    );
+    f(
+        "controls.initial_he3",
+        std::slice::from_mut(&mut m.controls.initial_he3),
+    );
+    f(
+        "controls.initial_mass",
+        std::slice::from_mut(&mut m.controls.initial_mass),
+    );
+    f(
+        "controls.initial_y",
+        std::slice::from_mut(&mut m.controls.initial_y),
+    );
+    f(
+        "controls.initial_z",
+        std::slice::from_mut(&mut m.controls.initial_z),
+    );
+    f(
+        "controls.irradiation_flux",
+        std::slice::from_mut(&mut m.controls.irradiation_flux),
+    );
+    f(
+        "controls.iwind_lambda",
+        std::slice::from_mut(&mut m.controls.iwind_lambda),
+    );
+    f(
+        "controls.iwind_tolerance",
+        std::slice::from_mut(&mut m.controls.iwind_tolerance),
+    );
+    f(
+        "controls.l_theta_for_velocity_time_centering",
+        std::slice::from_mut(
+            &mut m.controls.l_theta_for_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.lnuc_div_l_zams_limit",
+        std::slice::from_mut(&mut m.controls.lnuc_div_l_zams_limit),
+    );
+    f(
+        "controls.log_center_density_upper_limit",
+        std::slice::from_mut(&mut m.controls.log_center_density_upper_limit),
+    );
+    f(
+        "controls.log_center_temp_upper_limit",
+        std::slice::from_mut(&mut m.controls.log_center_temp_upper_limit),
+    );
+    f(
+        "controls.log_max_temp_upper_limit",
+        std::slice::from_mut(&mut m.controls.log_max_temp_upper_limit),
+    );
+    f(
+        "controls.logt_max_for_min_xa_hard_limit",
+        std::slice::from_mut(&mut m.controls.logt_max_for_min_xa_hard_limit),
+    );
+    f(
+        "controls.logt_max_for_sum_xa_hard_limit",
+        std::slice::from_mut(&mut m.controls.logt_max_for_sum_xa_hard_limit),
+    );
+    f(
+        "controls.logt_min_for_min_xa_hard_limit_for_hight",
+        std::slice::from_mut(
+            &mut m.controls.logt_min_for_min_xa_hard_limit_for_hight,
+        ),
+    );
+    f(
+        "controls.logt_min_for_sum_xa_hard_limit_for_hight",
+        std::slice::from_mut(
+            &mut m.controls.logt_min_for_sum_xa_hard_limit_for_hight,
+        ),
+    );
+    f(
+        "controls.mass_change",
+        std::slice::from_mut(&mut m.controls.mass_change),
+    );
+    f(
+        "controls.max_abar_for_burning",
+        std::slice::from_mut(&mut m.controls.max_abar_for_burning),
+    );
+    f(
+        "controls.max_abs_eps_nuc",
+        std::slice::from_mut(&mut m.controls.max_abs_eps_nuc),
+    );
+    f(
+        "controls.max_abs_rel_change_surf_lns",
+        std::slice::from_mut(&mut m.controls.max_abs_rel_change_surf_lns),
+    );
+    f(
+        "controls.max_age",
+        std::slice::from_mut(&mut m.controls.max_age),
+    );
+    f(
+        "controls.max_conv_vel_div_csound",
+        std::slice::from_mut(&mut m.controls.max_conv_vel_div_csound),
+    );
+    f(
+        "controls.max_corr_jump_limit",
+        std::slice::from_mut(&mut m.controls.max_corr_jump_limit),
+    );
+    f(
+        "controls.max_dt_yrs_for_velocity_logt_lower_bound",
+        std::slice::from_mut(
+            &mut m.controls.max_dt_yrs_for_velocity_logt_lower_bound,
+        ),
+    );
+    f(
+        "controls.max_frac_for_negative_surf_lum",
+        std::slice::from_mut(&mut m.controls.max_frac_for_negative_surf_lum),
+    );
+    f(
+        "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .max_logt_for_include_p_and_l_in_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.max_logt_for_net",
+        std::slice::from_mut(&mut m.controls.max_logt_for_net),
+    );
+    f(
+        "controls.max_resid_jump_limit",
+        std::slice::from_mut(&mut m.controls.max_resid_jump_limit),
+    );
+    f(
+        "controls.max_t_for_gold_tolerances",
+        std::slice::from_mut(&mut m.controls.max_t_for_gold_tolerances),
+    );
+    f(
+        "controls.max_years_for_timestep",
+        std::slice::from_mut(&mut m.controls.max_years_for_timestep),
+    );
+    f(
+        "controls.mesh_delta_coeff",
+        std::slice::from_mut(&mut m.controls.mesh_delta_coeff),
+    );
+    f(
+        "controls.min_chem_eqn_scale",
+        std::slice::from_mut(&mut m.controls.min_chem_eqn_scale),
+    );
+    f(
+        "controls.min_d_mix",
+        std::slice::from_mut(&mut m.controls.min_d_mix),
+    );
+    f(
+        "controls.min_kap_for_dprad_dm_eqn",
+        std::slice::from_mut(&mut m.controls.min_kap_for_dprad_dm_eqn),
+    );
+    f(
+        "controls.min_logt_for_hydro_mtx_max_allowed",
+        std::slice::from_mut(
+            &mut m.controls.min_logt_for_hydro_mtx_max_allowed,
+        ),
+    );
+    f(
+        "controls.min_q_for_drag",
+        std::slice::from_mut(&mut m.controls.min_q_for_drag),
+    );
+    f(
+        "controls.min_t_for_fe56ec_fake_factor",
+        std::slice::from_mut(&mut m.controls.min_t_for_fe56ec_fake_factor),
+    );
+    f(
+        "controls.min_timestep_limit",
+        std::slice::from_mut(&mut m.controls.min_timestep_limit),
+    );
+    f(
+        "controls.min_xa_hard_limit",
+        std::slice::from_mut(&mut m.controls.min_xa_hard_limit),
+    );
+    f(
+        "controls.min_xa_hard_limit_for_hight",
+        std::slice::from_mut(&mut m.controls.min_xa_hard_limit_for_hight),
+    );
+    f(
+        "controls.mix_factor",
+        std::slice::from_mut(&mut m.controls.mix_factor),
+    );
+    f(
+        "controls.mix_wind.accreted_material_j",
+        std::slice::from_mut(&mut m.controls.mix_wind.accreted_material_j),
+    );
+    f(
+        "controls.mix_wind.accretion_h2",
+        std::slice::from_mut(&mut m.controls.mix_wind.accretion_h2),
+    );
+    f(
+        "controls.mix_wind.accretion_he3",
+        std::slice::from_mut(&mut m.controls.mix_wind.accretion_he3),
+    );
+    f(
+        "controls.mix_wind.adjust_j_fraction",
+        std::slice::from_mut(&mut m.controls.mix_wind.adjust_j_fraction),
+    );
+    f(
+        "controls.mix_wind.am_d_mix_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_d_mix_factor),
+    );
+    f(
+        "controls.mix_wind.am_gradmu_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_gradmu_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_dsi_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_dsi_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_es_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_es_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_gsf_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_gsf_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_j_non_rot_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_j_non_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_j_rot_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_j_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_non_rotation_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.am_nu_non_rotation_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.am_nu_omega_non_rot_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.am_nu_omega_non_rot_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.am_nu_omega_rot_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_omega_rot_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_sh_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_sh_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_ssi_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_ssi_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_st_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_st_factor),
+    );
+    f(
+        "controls.mix_wind.am_nu_visc_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_nu_visc_factor),
+    );
+    f(
+        "controls.mix_wind.am_sig_term_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.am_sig_term_limit),
+    );
+    f(
+        "controls.mix_wind.angular_momentum_error_retry",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.angular_momentum_error_retry,
+        ),
+    );
+    f(
+        "controls.mix_wind.angular_momentum_error_warn",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.angular_momentum_error_warn,
+        ),
+    );
+    f(
+        "controls.mix_wind.base_of_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.base_of_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.bjorklund_scaling_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.bjorklund_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.brunt_n2_coefficient",
+        std::slice::from_mut(&mut m.controls.mix_wind.brunt_n2_coefficient),
+    );
+    f(
+        "controls.mix_wind.burn_h_mix_region_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.burn_h_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.burn_he_mix_region_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.burn_he_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.burn_z_mix_region_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.burn_z_mix_region_logt),
+    );
+    f(
+        "controls.mix_wind.clip_d_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.clip_d_limit),
+    );
+    f(
+        "controls.mix_wind.conv_premix_time_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.conv_premix_time_factor),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_dq_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.convective_bdy_dq_limit),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_min_dt_yrs",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.convective_bdy_min_dt_yrs,
+        ),
+    );
+    f(
+        "controls.mix_wind.convective_bdy_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.convective_bdy_weight),
+    );
+    f(
+        "controls.mix_wind.d_dsi_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_dsi_factor),
+    );
+    f(
+        "controls.mix_wind.d_es_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_es_factor),
+    );
+    f(
+        "controls.mix_wind.d_gsf_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_gsf_factor),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_max_logt_full_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.d_mix_rotation_max_logt_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_logt_full_off",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.d_mix_rotation_min_logt_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_tau_full_off",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.d_mix_rotation_min_tau_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_rotation_min_tau_full_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.d_mix_rotation_min_tau_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_zero_region_bottom_q",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.d_mix_zero_region_bottom_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.d_mix_zero_region_top_q",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_mix_zero_region_top_q),
+    );
+    f(
+        "controls.mix_wind.d_omega_mixing_rate",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_omega_mixing_rate),
+    );
+    f(
+        "controls.mix_wind.d_sh_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_sh_factor),
+    );
+    f(
+        "controls.mix_wind.d_ssi_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_ssi_factor),
+    );
+    f(
+        "controls.mix_wind.d_st_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_st_factor),
+    );
+    f(
+        "controls.mix_wind.d_visc_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.d_visc_factor),
+    );
+    f(
+        "controls.mix_wind.de_jager_scaling_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.de_jager_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.delta_m_lower_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.delta_m_lower_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.delta_m_upper_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.delta_m_upper_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_atol",
+        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_atol),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_hard_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_hard_limit),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_limit),
+    );
+    f(
+        "controls.mix_wind.delta_mdot_rtol",
+        std::slice::from_mut(&mut m.controls.mix_wind.delta_mdot_rtol),
+    );
+    f(
+        "controls.mix_wind.dq_d_mix_zero_at_h_c_crossover",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.dq_d_mix_zero_at_h_c_crossover,
+        ),
+    );
+    f(
+        "controls.mix_wind.dq_d_mix_zero_at_h_he_crossover",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.dq_d_mix_zero_at_h_he_crossover,
+        ),
+    );
+    f(
+        "controls.mix_wind.duration_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.duration_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.e_function_param",
+        std::slice::from_mut(&mut m.controls.mix_wind.e_function_param),
+    );
+    f(
+        "controls.mix_wind.e_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.e_function_weight),
+    );
+    f(
+        "controls.mix_wind.eps_mdot_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.eps_mdot_factor),
+    );
+    f(
+        "controls.mix_wind.eps_mdot_leak_frac_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.eps_mdot_leak_frac_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.eps_wd_sedimentation_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.eps_wd_sedimentation_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.extra_power_source",
+        std::slice::from_mut(&mut m.controls.mix_wind.extra_power_source),
+    );
+    f(
+        "controls.mix_wind.gam_function_param1",
+        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_param1),
+    );
+    f(
+        "controls.mix_wind.gam_function_param2",
+        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_param2),
+    );
+    f(
+        "controls.mix_wind.gam_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.gam_function_weight),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_age_fraction",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.gradt_excess_age_fraction,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_beta1",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_beta1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_beta2",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_beta2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_dbeta",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_dbeta),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_dlambda",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_dlambda),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_f1",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_f1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_f2",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_f2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_lambda1",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_lambda1),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_lambda2",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_lambda2),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_center_h1",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.gradt_excess_max_center_h1,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_change",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_max_change),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_log_tau_full_off",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_max_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_excess_max_logt),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_min_center_he4",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.gradt_excess_min_center_he4,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_excess_min_log_tau_full_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.gradt_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.gradt_function_weight),
+    );
+    f(
+        "controls.mix_wind.implicit_mdot_boost",
+        std::slice::from_mut(&mut m.controls.mix_wind.implicit_mdot_boost),
+    );
+    f(
+        "controls.mix_wind.inject_extra_ergs_sec",
+        std::slice::from_mut(&mut m.controls.mix_wind.inject_extra_ergs_sec),
+    );
+    f(
+        "controls.mix_wind.inject_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.inject_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.inject_until_reach_model_with_total_energy",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .inject_until_reach_model_with_total_energy,
+        ),
+    );
+    f(
+        "controls.mix_wind.log_kap_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.log_kap_function_weight),
+    );
+    f(
+        "controls.mix_wind.log_tau_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.log_tau_function_weight),
+    );
+    f(
+        "controls.mix_wind.logt_max_for_standard_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.logt_max_for_standard_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.logt_min_for_hight_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.logt_min_for_hight_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.m_function_param",
+        std::slice::from_mut(&mut m.controls.mix_wind.m_function_param),
+    );
+    f(
+        "controls.mix_wind.m_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.m_function_weight),
+    );
+    f(
+        "controls.mix_wind.mass_change_full_off_dt",
+        std::slice::from_mut(&mut m.controls.mix_wind.mass_change_full_off_dt),
+    );
+    f(
+        "controls.mix_wind.mass_change_full_on_dt",
+        std::slice::from_mut(&mut m.controls.mix_wind.mass_change_full_on_dt),
+    );
+    f(
+        "controls.mix_wind.mass_lower_limit_for_min_d_mix",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mass_lower_limit_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.mass_upper_limit_for_min_d_mix",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mass_upper_limit_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_abs_du_div_cs_for_convection",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_abs_du_div_cs_for_convection,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_center_cell_dq",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_center_cell_dq),
+    );
+    f(
+        "controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_delta_m_to_bdy_for_sig_min_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_delta_x_for_merge",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_delta_x_for_merge),
+    );
+    f(
+        "controls.mix_wind.max_dq",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_dq),
+    );
+    f(
+        "controls.mix_wind.max_dropout_gradl_sub_grada",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_dropout_gradl_sub_grada,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_logt_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_k_const_mass",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_logt_for_k_const_mass,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_logt_for_mlt",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_logt_for_mlt),
+    );
+    f(
+        "controls.mix_wind.max_mdot_jump_for_rotation",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_mdot_jump_for_rotation,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_convection_with_hydro_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_q_for_convection_with_hydro_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_d_omega_zero_in_convection_region",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .max_q_for_d_omega_zero_in_convection_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_q_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_k_const_mass",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_q_for_k_const_mass),
+    );
+    f(
+        "controls.mix_wind.max_q_for_nu_omega_zero_in_convection_region",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .max_q_for_nu_omega_zero_in_convection_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_q_for_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_q_for_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_rel_delta_ie_for_mesh_total_energy_balance",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .max_rel_delta_ie_for_mesh_total_energy_balance,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_rotational_mdot_boost",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_rotational_mdot_boost,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_star_mass_for_gain",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_star_mass_for_gain),
+    );
+    f(
+        "controls.mix_wind.max_surface_cell_dq",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_surface_cell_dq),
+    );
+    f(
+        "controls.mix_wind.max_t_center_for_any_mass_loss",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_t_center_for_any_mass_loss,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_t_center_for_full_mass_loss",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_t_center_for_full_mass_loss,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_v_div_cs_for_convection",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_v_div_cs_for_convection,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_v_for_convection",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_v_for_convection),
+    );
+    f(
+        "controls.mix_wind.max_wind",
+        std::slice::from_mut(&mut m.controls.mix_wind.max_wind),
+    );
+    f(
+        "controls.mix_wind.max_x_for_burn_he_mix_region",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_x_for_burn_he_mix_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.max_y_for_burn_z_mix_region",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.max_y_for_burn_z_mix_region,
+        ),
+    );
+    f(
+        "controls.mix_wind.mdot_omega_power",
+        std::slice::from_mut(&mut m.controls.mix_wind.mdot_omega_power),
+    );
+    f(
+        "controls.mix_wind.mdot_revise_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.mdot_revise_factor),
+    );
+    f(
+        "controls.mix_wind.merge_amr_logt_for_ignore_core_cells",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.merge_amr_logt_for_ignore_core_cells,
+        ),
+    );
+    f(
+        "controls.mix_wind.merge_amr_max_abs_du_div_cs",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.merge_amr_max_abs_du_div_cs,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_delta_coeff_for_hight",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_delta_coeff_for_hight,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_3alf_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_3alf_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_ar_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_c_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_c_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_ca_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_cr_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_fe_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_mg_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_n_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_n_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_na_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_na_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_ne_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_o_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_o_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_s_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_s_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_si_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_si_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_burn_ti_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_cc_dlogp_extra",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_cc_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_cno_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_cno_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_co_dlogp_extra",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_co_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_dlogp_full_off",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_eps_dlogp_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_dlogp_full_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_eps_dlogp_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_eps_min_for_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_eps_min_for_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_oo_dlogp_extra",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_oo_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_other_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_other_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_photo_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_photo_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.mesh_dlog_pnhe4_dlogp_extra,
+        ),
+    );
+    f(
+        "controls.mix_wind.mesh_dlog_pp_dlogp_extra",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_dlog_pp_dlogp_extra),
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_extra",
+        &mut m.controls.mix_wind.mesh_dlogx_dlogp_extra[..],
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_full_off",
+        &mut m.controls.mix_wind.mesh_dlogx_dlogp_full_off[..],
+    );
+    f(
+        "controls.mix_wind.mesh_dlogx_dlogp_full_on",
+        &mut m.controls.mix_wind.mesh_dlogx_dlogp_full_on[..],
+    );
+    f(
+        "controls.mix_wind.mesh_logx_min_for_extra",
+        &mut m.controls.mix_wind.mesh_logx_min_for_extra[..],
+    );
+    f(
+        "controls.mix_wind.mesh_max_allowed_ratio",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_max_allowed_ratio),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dlnr",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dlnr),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dr_div_cs",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dr_div_cs),
+    );
+    f(
+        "controls.mix_wind.mesh_min_dr_div_drstar",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_min_dr_div_drstar),
+    );
+    f(
+        "controls.mix_wind.mesh_pgas_div_p_exponent",
+        std::slice::from_mut(&mut m.controls.mix_wind.mesh_pgas_div_p_exponent),
+    );
+    f(
+        "controls.mix_wind.min_am_nu_non_rot",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_am_nu_non_rot),
+    );
+    f(
+        "controls.mix_wind.min_center_ye_for_min_am_nu_non_rot",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_center_ye_for_min_d_mix",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.min_center_ye_for_min_d_mix,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_convective_gap",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_convective_gap),
+    );
+    f(
+        "controls.mix_wind.min_d_mix_below_tmax",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_d_mix_below_tmax),
+    );
+    f(
+        "controls.mix_wind.min_d_mix_in_h_he",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_d_mix_in_h_he),
+    );
+    f(
+        "controls.mix_wind.min_dq",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_dq),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_logt),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_split",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_split),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_xa",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_xa),
+    );
+    f(
+        "controls.mix_wind.min_dq_for_xa_convective",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_dq_for_xa_convective),
+    );
+    f(
+        "controls.mix_wind.min_j_div_delta_j",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_j_div_delta_j),
+    );
+    f(
+        "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .min_logt_for_make_gradr_sticky_in_solver_iters,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_magnitude_brunt_b",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_magnitude_brunt_b),
+    );
+    f(
+        "controls.mix_wind.min_overshoot_q",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_overshoot_q),
+    );
+    f(
+        "controls.mix_wind.min_q_for_adjust_j_lost",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_q_for_adjust_j_lost),
+    );
+    f(
+        "controls.mix_wind.min_q_for_k_below_const_q",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.min_q_for_k_below_const_q,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_q_for_k_const_mass",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_q_for_k_const_mass),
+    );
+    f(
+        "controls.mix_wind.min_q_for_uniform_extra_heat",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.min_q_for_uniform_extra_heat,
+        ),
+    );
+    f(
+        "controls.mix_wind.min_semiconvection_gap",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_semiconvection_gap),
+    );
+    f(
+        "controls.mix_wind.min_star_mass_for_loss",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_star_mass_for_loss),
+    );
+    f(
+        "controls.mix_wind.min_surface_cell_dq",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_surface_cell_dq),
+    );
+    f(
+        "controls.mix_wind.min_thermohaline_dropout",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_thermohaline_dropout),
+    );
+    f(
+        "controls.mix_wind.min_thermohaline_gap",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_thermohaline_gap),
+    );
+    f(
+        "controls.mix_wind.min_wind",
+        std::slice::from_mut(&mut m.controls.mix_wind.min_wind),
+    );
+    f(
+        "controls.mix_wind.min_years_dt_for_redo_mdot",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.min_years_dt_for_redo_mdot,
+        ),
+    );
+    f(
+        "controls.mix_wind.mlt_gradt_fraction",
+        std::slice::from_mut(&mut m.controls.mix_wind.mlt_gradt_fraction),
+    );
+    f(
+        "controls.mix_wind.nieuwenhuijzen_scaling_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.nieuwenhuijzen_scaling_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.nu_omega_mixing_rate",
+        std::slice::from_mut(&mut m.controls.mix_wind.nu_omega_mixing_rate),
+    );
+    f(
+        "controls.mix_wind.omega_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.omega_function_weight),
+    );
+    f(
+        "controls.mix_wind.overshoot_alpha",
+        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_alpha),
+    );
+    f(
+        "controls.mix_wind.overshoot_brunt_b_max",
+        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_brunt_b_max),
+    );
+    f(
+        "controls.mix_wind.overshoot_d_min",
+        std::slice::from_mut(&mut m.controls.mix_wind.overshoot_d_min),
+    );
+    f(
+        "controls.mix_wind.p_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.p_function_weight),
+    );
+    f(
+        "controls.mix_wind.prune_bad_cz_min_hp_height",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.prune_bad_cz_min_hp_height,
+        ),
+    );
+    f(
+        "controls.mix_wind.prune_bad_cz_min_log_eps_nuc",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.prune_bad_cz_min_log_eps_nuc,
+        ),
+    );
+    f(
+        "controls.mix_wind.r_function2_param1",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_param1),
+    );
+    f(
+        "controls.mix_wind.r_function2_param2",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_param2),
+    );
+    f(
+        "controls.mix_wind.r_function2_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function2_weight),
+    );
+    f(
+        "controls.mix_wind.r_function3_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function3_weight),
+    );
+    f(
+        "controls.mix_wind.r_function_param",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function_param),
+    );
+    f(
+        "controls.mix_wind.r_function_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.r_function_weight),
+    );
+    f(
+        "controls.mix_wind.remesh_dt_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.remesh_dt_limit),
+    );
+    f(
+        "controls.mix_wind.remesh_max_allowed_logt",
+        std::slice::from_mut(&mut m.controls.mix_wind.remesh_max_allowed_logt),
+    );
+    f(
+        "controls.mix_wind.remove_small_d_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.remove_small_d_limit),
+    );
+    f(
+        "controls.mix_wind.rgb_to_agb_wind_switch",
+        std::slice::from_mut(&mut m.controls.mix_wind.rgb_to_agb_wind_switch),
+    );
+    f(
+        "controls.mix_wind.rlo_scaling_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.rlo_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_base_mdot",
+        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_base_mdot),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_max_teff",
+        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_max_teff),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_min_l",
+        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_min_l),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_roche_lobe_radius",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.rlo_wind_roche_lobe_radius,
+        ),
+    );
+    f(
+        "controls.mix_wind.rlo_wind_scale_height",
+        std::slice::from_mut(&mut m.controls.mix_wind.rlo_wind_scale_height),
+    );
+    f(
+        "controls.mix_wind.roche_lobe_xfer_full_off",
+        std::slice::from_mut(&mut m.controls.mix_wind.roche_lobe_xfer_full_off),
+    );
+    f(
+        "controls.mix_wind.roche_lobe_xfer_full_on",
+        std::slice::from_mut(&mut m.controls.mix_wind.roche_lobe_xfer_full_on),
+    );
+    f(
+        "controls.mix_wind.rotational_mdot_boost_fac",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.rotational_mdot_boost_fac,
+        ),
+    );
+    f(
+        "controls.mix_wind.rotational_mdot_kh_fac",
+        std::slice::from_mut(&mut m.controls.mix_wind.rotational_mdot_kh_fac),
+    );
+    f(
+        "controls.mix_wind.sig_min_factor_for_high_tcenter",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.sig_min_factor_for_high_tcenter,
+        ),
+    );
+    f(
+        "controls.mix_wind.smooth_outer_xa_big",
+        std::slice::from_mut(&mut m.controls.mix_wind.smooth_outer_xa_big),
+    );
+    f(
+        "controls.mix_wind.smooth_outer_xa_small",
+        std::slice::from_mut(&mut m.controls.mix_wind.smooth_outer_xa_small),
+    );
+    f(
+        "controls.mix_wind.split_amr_logt_for_ignore_core_cells",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.split_amr_logt_for_ignore_core_cells,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_dq_max",
+        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_dq_max),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_dq_min",
+        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_dq_min),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_maxlong",
+        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_maxlong),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_maxshort",
+        std::slice::from_mut(&mut m.controls.mix_wind.split_merge_amr_maxshort),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_mesh_delta_coeff",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.split_merge_amr_mesh_delta_coeff,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_nz_r_core_fraction",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.split_merge_amr_nz_r_core_fraction,
+        ),
+    );
+    f(
+        "controls.mix_wind.split_merge_amr_r_core_cm",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.split_merge_amr_r_core_cm,
+        ),
+    );
+    f(
+        "controls.mix_wind.st_angsml",
+        std::slice::from_mut(&mut m.controls.mix_wind.st_angsml),
+    );
+    f(
+        "controls.mix_wind.st_angsmt",
+        std::slice::from_mut(&mut m.controls.mix_wind.st_angsmt),
+    );
+    f(
+        "controls.mix_wind.start_time_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.start_time_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.super_eddington_wind_ledd_factor",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.super_eddington_wind_ledd_factor,
+        ),
+    );
+    f(
+        "controls.mix_wind.super_eddington_wind_max_boost",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.super_eddington_wind_max_boost,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_diff_grads_limit",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.superad_reduction_diff_grads_limit,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_inv_scale",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.superad_reduction_gamma_inv_scale,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_limit",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.superad_reduction_gamma_limit,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_gamma_limit_scale",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.superad_reduction_gamma_limit_scale,
+        ),
+    );
+    f(
+        "controls.mix_wind.superad_reduction_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.superad_reduction_limit),
+    );
+    f(
+        "controls.mix_wind.surf_avg_tau",
+        std::slice::from_mut(&mut m.controls.mix_wind.surf_avg_tau),
+    );
+    f(
+        "controls.mix_wind.surf_avg_tau_min",
+        std::slice::from_mut(&mut m.controls.mix_wind.surf_avg_tau_min),
+    );
+    f(
+        "controls.mix_wind.surf_omega_div_omega_crit_tol",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.surf_omega_div_omega_crit_tol,
+        ),
+    );
+    f(
+        "controls.mix_wind.t_function1_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.t_function1_weight),
+    );
+    f(
+        "controls.mix_wind.t_function2_param",
+        std::slice::from_mut(&mut m.controls.mix_wind.t_function2_param),
+    );
+    f(
+        "controls.mix_wind.t_function2_weight",
+        std::slice::from_mut(&mut m.controls.mix_wind.t_function2_weight),
+    );
+    f(
+        "controls.mix_wind.t_mix_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.t_mix_limit),
+    );
+    f(
+        "controls.mix_wind.tcenter_max_for_sig_min_factor_full_off",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.tcenter_max_for_sig_min_factor_full_off,
+        ),
+    );
+    f(
+        "controls.mix_wind.tcenter_min_for_sig_min_factor_full_on",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.tcenter_min_for_sig_min_factor_full_on,
+        ),
+    );
+    f(
+        "controls.mix_wind.threshold_for_smooth_brunt_b",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.threshold_for_smooth_brunt_b,
+        ),
+    );
+    f(
+        "controls.mix_wind.threshold_for_smooth_gradl_composition_term",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .mix_wind
+                .threshold_for_smooth_gradl_composition_term,
+        ),
+    );
+    f(
+        "controls.mix_wind.total_mass_for_inject_extra_ergs_sec",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.total_mass_for_inject_extra_ergs_sec,
+        ),
+    );
+    f(
+        "controls.mix_wind.uniform_am_nu_non_rot",
+        std::slice::from_mut(&mut m.controls.mix_wind.uniform_am_nu_non_rot),
+    );
+    f(
+        "controls.mix_wind.van_loon_scaling_factor",
+        std::slice::from_mut(&mut m.controls.mix_wind.van_loon_scaling_factor),
+    );
+    f(
+        "controls.mix_wind.w_div_wcrit_max",
+        std::slice::from_mut(&mut m.controls.mix_wind.w_div_wcrit_max),
+    );
+    f(
+        "controls.mix_wind.w_div_wcrit_max2",
+        std::slice::from_mut(&mut m.controls.mix_wind.w_div_wcrit_max2),
+    );
+    f(
+        "controls.mix_wind.wind_boost_full_off_l_div_ledd",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.wind_boost_full_off_l_div_ledd,
+        ),
+    );
+    f(
+        "controls.mix_wind.wind_boost_full_on_l_div_ledd",
+        std::slice::from_mut(
+            &mut m.controls.mix_wind.wind_boost_full_on_l_div_ledd,
+        ),
+    );
+    f(
+        "controls.mix_wind.wind_h_envelope_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.wind_h_envelope_limit),
+    );
+    f(
+        "controls.mix_wind.wind_h_he_envelope_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.wind_h_he_envelope_limit),
+    );
+    f(
+        "controls.mix_wind.wind_he_layer_limit",
+        std::slice::from_mut(&mut m.controls.mix_wind.wind_he_layer_limit),
+    );
+    f(
+        "controls.mix_wind.xa_function_param",
+        &mut m.controls.mix_wind.xa_function_param[..],
+    );
+    f(
+        "controls.mix_wind.xa_function_weight",
+        &mut m.controls.mix_wind.xa_function_weight[..],
+    );
+    f(
+        "controls.mix_wind.xa_mesh_delta_coeff",
+        &mut m.controls.mix_wind.xa_mesh_delta_coeff[..],
+    );
+    f(
+        "controls.mix_wind.z_fraction_al",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_al),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ar",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ar),
+    );
+    f(
+        "controls.mix_wind.z_fraction_b",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_b),
+    );
+    f(
+        "controls.mix_wind.z_fraction_be",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_be),
+    );
+    f(
+        "controls.mix_wind.z_fraction_c",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_c),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ca",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ca),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cl",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cl),
+    );
+    f(
+        "controls.mix_wind.z_fraction_co",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_co),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cr",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cr),
+    );
+    f(
+        "controls.mix_wind.z_fraction_cu",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_cu),
+    );
+    f(
+        "controls.mix_wind.z_fraction_f",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_f),
+    );
+    f(
+        "controls.mix_wind.z_fraction_fe",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_fe),
+    );
+    f(
+        "controls.mix_wind.z_fraction_k",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_k),
+    );
+    f(
+        "controls.mix_wind.z_fraction_li",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_li),
+    );
+    f(
+        "controls.mix_wind.z_fraction_mg",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_mg),
+    );
+    f(
+        "controls.mix_wind.z_fraction_mn",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_mn),
+    );
+    f(
+        "controls.mix_wind.z_fraction_n",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_n),
+    );
+    f(
+        "controls.mix_wind.z_fraction_na",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_na),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ne",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ne),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ni",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ni),
+    );
+    f(
+        "controls.mix_wind.z_fraction_o",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_o),
+    );
+    f(
+        "controls.mix_wind.z_fraction_p",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_p),
+    );
+    f(
+        "controls.mix_wind.z_fraction_s",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_s),
+    );
+    f(
+        "controls.mix_wind.z_fraction_sc",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_sc),
+    );
+    f(
+        "controls.mix_wind.z_fraction_si",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_si),
+    );
+    f(
+        "controls.mix_wind.z_fraction_ti",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_ti),
+    );
+    f(
+        "controls.mix_wind.z_fraction_v",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_v),
+    );
+    f(
+        "controls.mix_wind.z_fraction_zn",
+        std::slice::from_mut(&mut m.controls.mix_wind.z_fraction_zn),
+    );
+    f(
+        "controls.mixing_length_alpha",
+        std::slice::from_mut(&mut m.controls.mixing_length_alpha),
+    );
+    f(
+        "controls.mlt_pturb_factor",
+        std::slice::from_mut(&mut m.controls.mlt_pturb_factor),
+    );
+    f(
+        "controls.net_logtcut_lim",
+        std::slice::from_mut(&mut m.controls.net_logtcut_lim),
+    );
+    f(
+        "controls.net_logtcut_lo",
+        std::slice::from_mut(&mut m.controls.net_logtcut_lo),
+    );
+    f(
+        "controls.non_nuc_neu_factor",
+        std::slice::from_mut(&mut m.controls.non_nuc_neu_factor),
+    );
+    f(
+        "controls.op_mono.high_logt_op_mono_full_off",
+        std::slice::from_mut(
+            &mut m.controls.op_mono.high_logt_op_mono_full_off,
+        ),
+    );
+    f(
+        "controls.op_mono.high_logt_op_mono_full_on",
+        std::slice::from_mut(&mut m.controls.op_mono.high_logt_op_mono_full_on),
+    );
+    f(
+        "controls.op_mono.low_logt_op_mono_full_off",
+        std::slice::from_mut(&mut m.controls.op_mono.low_logt_op_mono_full_off),
+    );
+    f(
+        "controls.op_mono.low_logt_op_mono_full_on",
+        std::slice::from_mut(&mut m.controls.op_mono.low_logt_op_mono_full_on),
+    );
+    f(
+        "controls.op_mono.op_mono_min_x_to_include",
+        std::slice::from_mut(&mut m.controls.op_mono.op_mono_min_x_to_include),
+    );
+    f(
+        "controls.op_split_burn_eps",
+        std::slice::from_mut(&mut m.controls.op_split_burn_eps),
+    );
+    f(
+        "controls.op_split_burn_eps_nuc_infall_limit",
+        std::slice::from_mut(
+            &mut m.controls.op_split_burn_eps_nuc_infall_limit,
+        ),
+    );
+    f(
+        "controls.op_split_burn_min_t",
+        std::slice::from_mut(&mut m.controls.op_split_burn_min_t),
+    );
+    f(
+        "controls.op_split_burn_min_t_for_variable_t_solver",
+        std::slice::from_mut(
+            &mut m.controls.op_split_burn_min_t_for_variable_t_solver,
+        ),
+    );
+    f(
+        "controls.op_split_burn_odescal",
+        std::slice::from_mut(&mut m.controls.op_split_burn_odescal),
+    );
+    f(
+        "controls.opacity_factor",
+        std::slice::from_mut(&mut m.controls.opacity_factor),
+    );
+    f(
+        "controls.opacity_max",
+        std::slice::from_mut(&mut m.controls.opacity_max),
+    );
+    f(
+        "controls.opacity_min",
+        std::slice::from_mut(&mut m.controls.opacity_min),
+    );
+    f(
+        "controls.output.astero_teff_sun",
+        std::slice::from_mut(&mut m.controls.output.astero_teff_sun),
+    );
+    f(
+        "controls.output.burn_min1",
+        std::slice::from_mut(&mut m.controls.output.burn_min1),
+    );
+    f(
+        "controls.output.burn_min2",
+        std::slice::from_mut(&mut m.controls.output.burn_min2),
+    );
+    f(
+        "controls.output.center_avg_value_dq",
+        std::slice::from_mut(&mut m.controls.output.center_avg_value_dq),
+    );
+    f(
+        "controls.output.delta_nu_sun",
+        std::slice::from_mut(&mut m.controls.output.delta_nu_sun),
+    );
+    f(
+        "controls.output.delta_pg_mode_freq",
+        std::slice::from_mut(&mut m.controls.output.delta_pg_mode_freq),
+    );
+    f(
+        "controls.output.gamma1_limit_max_q",
+        std::slice::from_mut(&mut m.controls.output.gamma1_limit_max_q),
+    );
+    f(
+        "controls.output.gamma1_limit_max_v_div_vesc",
+        std::slice::from_mut(
+            &mut m.controls.output.gamma1_limit_max_v_div_vesc,
+        ),
+    );
+    f(
+        "controls.output.max_conv_vel_div_csound_maxq",
+        std::slice::from_mut(
+            &mut m.controls.output.max_conv_vel_div_csound_maxq,
+        ),
+    );
+    f(
+        "controls.output.max_q_for_conv_timescale",
+        std::slice::from_mut(&mut m.controls.output.max_q_for_conv_timescale),
+    );
+    f(
+        "controls.output.max_q_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut m.controls.output.max_q_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.max_safe_logt_for_rates",
+        std::slice::from_mut(&mut m.controls.output.max_safe_logt_for_rates),
+    );
+    f(
+        "controls.output.max_x_for_conv_timescale",
+        std::slice::from_mut(&mut m.controls.output.max_x_for_conv_timescale),
+    );
+    f(
+        "controls.output.min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .output
+                .min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .output
+                .min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.min_q_for_conv_timescale",
+        std::slice::from_mut(&mut m.controls.output.min_q_for_conv_timescale),
+    );
+    f(
+        "controls.output.min_q_for_dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut m.controls.output.min_q_for_dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.output.min_x_for_conv_timescale",
+        std::slice::from_mut(&mut m.controls.output.min_x_for_conv_timescale),
+    );
+    f(
+        "controls.output.mixing_d_limit_for_log",
+        std::slice::from_mut(&mut m.controls.output.mixing_d_limit_for_log),
+    );
+    f(
+        "controls.output.nu_max_sun",
+        std::slice::from_mut(&mut m.controls.output.nu_max_sun),
+    );
+    f(
+        "controls.output.surf_avg_tau",
+        std::slice::from_mut(&mut m.controls.output.surf_avg_tau),
+    );
+    f(
+        "controls.output.surf_avg_tau_min",
+        std::slice::from_mut(&mut m.controls.output.surf_avg_tau_min),
+    );
+    f(
+        "controls.output.surface_avg_abundance_dq",
+        std::slice::from_mut(&mut m.controls.output.surface_avg_abundance_dq),
+    );
+    f(
+        "controls.output.warn_when_large_rel_run_e_err",
+        std::slice::from_mut(
+            &mut m.controls.output.warn_when_large_rel_run_e_err,
+        ),
+    );
+    f(
+        "controls.output.warn_when_large_virial_thm_rel_err",
+        std::slice::from_mut(
+            &mut m.controls.output.warn_when_large_virial_thm_rel_err,
+        ),
+    );
+    f(
+        "controls.p_theta_for_velocity_time_centering",
+        std::slice::from_mut(
+            &mut m.controls.p_theta_for_velocity_time_centering,
+        ),
+    );
+    f(
+        "controls.pextra_factor",
+        std::slice::from_mut(&mut m.controls.pextra_factor),
+    );
+    f(
+        "controls.pvsc_cq",
+        std::slice::from_mut(&mut m.controls.pvsc_cq),
+    );
+    f(
+        "controls.pvsc_zshock",
+        std::slice::from_mut(&mut m.controls.pvsc_zshock),
+    );
+    f(
+        "controls.reaction_neuqs_factor",
+        std::slice::from_mut(&mut m.controls.reaction_neuqs_factor),
+    );
+    f(
+        "controls.reimers_scaling_factor",
+        std::slice::from_mut(&mut m.controls.reimers_scaling_factor),
+    );
+    f(
+        "controls.relax_dlnz",
+        std::slice::from_mut(&mut m.controls.relax_dlnz),
+    );
+    f(
+        "controls.relax_dy",
+        std::slice::from_mut(&mut m.controls.relax_dy),
+    );
+    f(
+        "controls.relax_maxt_for_gold_tolerances",
+        std::slice::from_mut(&mut m.controls.relax_maxt_for_gold_tolerances),
+    );
+    f(
+        "controls.relax_tol_correction_norm",
+        std::slice::from_mut(&mut m.controls.relax_tol_correction_norm),
+    );
+    f(
+        "controls.relax_tol_max_correction",
+        std::slice::from_mut(&mut m.controls.relax_tol_max_correction),
+    );
+    f(
+        "controls.relax_tol_max_residual1",
+        std::slice::from_mut(&mut m.controls.relax_tol_max_residual1),
+    );
+    f(
+        "controls.relax_tol_max_residual2",
+        std::slice::from_mut(&mut m.controls.relax_tol_max_residual2),
+    );
+    f(
+        "controls.relax_tol_max_residual3",
+        std::slice::from_mut(&mut m.controls.relax_tol_max_residual3),
+    );
+    f(
+        "controls.relax_tol_residual_norm1",
+        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm1),
+    );
+    f(
+        "controls.relax_tol_residual_norm2",
+        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm2),
+    );
+    f(
+        "controls.relax_tol_residual_norm3",
+        std::slice::from_mut(&mut m.controls.relax_tol_residual_norm3),
+    );
+    f(
+        "controls.remnant_mass_min_limit",
+        std::slice::from_mut(&mut m.controls.remnant_mass_min_limit),
+    );
+    f(
+        "controls.resid_norm_jump_limit",
+        std::slice::from_mut(&mut m.controls.resid_norm_jump_limit),
+    );
+    f(
+        "controls.rsp.alfa",
+        std::slice::from_mut(&mut m.controls.rsp.alfa),
+    );
+    f(
+        "controls.rsp.alfac",
+        std::slice::from_mut(&mut m.controls.rsp.alfac),
+    );
+    f(
+        "controls.rsp.alfad",
+        std::slice::from_mut(&mut m.controls.rsp.alfad),
+    );
+    f(
+        "controls.rsp.alfam",
+        std::slice::from_mut(&mut m.controls.rsp.alfam),
+    );
+    f(
+        "controls.rsp.alfap",
+        std::slice::from_mut(&mut m.controls.rsp.alfap),
+    );
+    f(
+        "controls.rsp.alfas",
+        std::slice::from_mut(&mut m.controls.rsp.alfas),
+    );
+    f(
+        "controls.rsp.alfat",
+        std::slice::from_mut(&mut m.controls.rsp.alfat),
+    );
+    f(
+        "controls.rsp.arnd",
+        std::slice::from_mut(&mut m.controls.rsp.arnd),
+    );
+    f(
+        "controls.rsp.avel",
+        std::slice::from_mut(&mut m.controls.rsp.avel),
+    );
+    f(
+        "controls.rsp.cq",
+        std::slice::from_mut(&mut m.controls.rsp.cq),
+    );
+    f(
+        "controls.rsp.default_periodlin",
+        std::slice::from_mut(&mut m.controls.rsp.default_periodlin),
+    );
+    f(
+        "controls.rsp.dq_1_factor",
+        std::slice::from_mut(&mut m.controls.rsp.dq_1_factor),
+    );
+    f(
+        "controls.rsp.efl0",
+        std::slice::from_mut(&mut m.controls.rsp.efl0),
+    );
+    f(
+        "controls.rsp.force_timestep",
+        std::slice::from_mut(&mut m.controls.rsp.force_timestep),
+    );
+    f(
+        "controls.rsp.force_timestep_min",
+        std::slice::from_mut(&mut m.controls.rsp.force_timestep_min),
+    );
+    f(
+        "controls.rsp.fraction_1st_overtone",
+        std::slice::from_mut(&mut m.controls.rsp.fraction_1st_overtone),
+    );
+    f(
+        "controls.rsp.fraction_2nd_overtone",
+        std::slice::from_mut(&mut m.controls.rsp.fraction_2nd_overtone),
+    );
+    f(
+        "controls.rsp.gam",
+        std::slice::from_mut(&mut m.controls.rsp.gam),
+    );
+    f(
+        "controls.rsp.gammar",
+        std::slice::from_mut(&mut m.controls.rsp.gammar),
+    );
+    f(
+        "controls.rsp.grekm_avg_abs_frac_new",
+        std::slice::from_mut(&mut m.controls.rsp.grekm_avg_abs_frac_new),
+    );
+    f(
+        "controls.rsp.grekm_avg_abs_limit",
+        std::slice::from_mut(&mut m.controls.rsp.grekm_avg_abs_limit),
+    );
+    f(
+        "controls.rsp.initial_dt_factor",
+        std::slice::from_mut(&mut m.controls.rsp.initial_dt_factor),
+    );
+    f(
+        "controls.rsp.kap_density_factor",
+        std::slice::from_mut(&mut m.controls.rsp.kap_density_factor),
+    );
+    f(
+        "controls.rsp.kick_vsurf_km_per_sec",
+        std::slice::from_mut(&mut m.controls.rsp.kick_vsurf_km_per_sec),
+    );
+    f(
+        "controls.rsp.max_dt",
+        std::slice::from_mut(&mut m.controls.rsp.max_dt),
+    );
+    f(
+        "controls.rsp.max_dt_times_min_dr_div_cs",
+        std::slice::from_mut(&mut m.controls.rsp.max_dt_times_min_dr_div_cs),
+    );
+    f(
+        "controls.rsp.max_dt_times_min_rad_diff_time",
+        std::slice::from_mut(
+            &mut m.controls.rsp.max_dt_times_min_rad_diff_time,
+        ),
+    );
+    f(
+        "controls.rsp.max_logt_for_opacity_factor_off",
+        std::slice::from_mut(
+            &mut m.controls.rsp.max_logt_for_opacity_factor_off,
+        ),
+    );
+    f(
+        "controls.rsp.max_logt_for_opacity_factor_on",
+        std::slice::from_mut(
+            &mut m.controls.rsp.max_logt_for_opacity_factor_on,
+        ),
+    );
+    f(
+        "controls.rsp.max_timestep",
+        std::slice::from_mut(&mut m.controls.rsp.max_timestep),
+    );
+    f(
+        "controls.rsp.max_timestep_factor",
+        std::slice::from_mut(&mut m.controls.rsp.max_timestep_factor),
+    );
+    f(
+        "controls.rsp.min_deltar_for_periods",
+        std::slice::from_mut(&mut m.controls.rsp.min_deltar_for_periods),
+    );
+    f(
+        "controls.rsp.min_logt_for_opacity_factor_off",
+        std::slice::from_mut(
+            &mut m.controls.rsp.min_logt_for_opacity_factor_off,
+        ),
+    );
+    f(
+        "controls.rsp.min_logt_for_opacity_factor_on",
+        std::slice::from_mut(
+            &mut m.controls.rsp.min_logt_for_opacity_factor_on,
+        ),
+    );
+    f(
+        "controls.rsp.min_max_r_for_periods",
+        std::slice::from_mut(&mut m.controls.rsp.min_max_r_for_periods),
+    );
+    f(
+        "controls.rsp.min_period_div_periodlin",
+        std::slice::from_mut(&mut m.controls.rsp.min_period_div_periodlin),
+    );
+    f(
+        "controls.rsp.min_tau_for_turbulent_flux",
+        std::slice::from_mut(&mut m.controls.rsp.min_tau_for_turbulent_flux),
+    );
+    f(
+        "controls.rsp.nz_div_ibotom",
+        std::slice::from_mut(&mut m.controls.rsp.nz_div_ibotom),
+    );
+    f(
+        "controls.rsp.psurf",
+        std::slice::from_mut(&mut m.controls.rsp.psurf),
+    );
+    f(
+        "controls.rsp.qvisc_linear",
+        std::slice::from_mut(&mut m.controls.rsp.qvisc_linear),
+    );
+    f(
+        "controls.rsp.qvisc_quadratic",
+        std::slice::from_mut(&mut m.controls.rsp.qvisc_quadratic),
+    );
+    f(
+        "controls.rsp.relax_dm_tolerance",
+        std::slice::from_mut(&mut m.controls.rsp.relax_dm_tolerance),
+    );
+    f(
+        "controls.rsp.set_psurf_to_multiple_of_initial_p1",
+        std::slice::from_mut(
+            &mut m.controls.rsp.set_psurf_to_multiple_of_initial_p1,
+        ),
+    );
+    f(
+        "controls.rsp.surface_tau",
+        std::slice::from_mut(&mut m.controls.rsp.surface_tau),
+    );
+    f(
+        "controls.rsp.t_anchor",
+        std::slice::from_mut(&mut m.controls.rsp.t_anchor),
+    );
+    f(
+        "controls.rsp.t_anchor_tolerance",
+        std::slice::from_mut(&mut m.controls.rsp.t_anchor_tolerance),
+    );
+    f(
+        "controls.rsp.t_inner",
+        std::slice::from_mut(&mut m.controls.rsp.t_inner),
+    );
+    f(
+        "controls.rsp.t_inner_tolerance",
+        std::slice::from_mut(&mut m.controls.rsp.t_inner_tolerance),
+    );
+    f(
+        "controls.rsp.tau_surf_for_atm_grey_with_kap",
+        std::slice::from_mut(
+            &mut m.controls.rsp.tau_surf_for_atm_grey_with_kap,
+        ),
+    );
+    f(
+        "controls.rsp.theta",
+        std::slice::from_mut(&mut m.controls.rsp.theta),
+    );
+    f(
+        "controls.rsp.thetae",
+        std::slice::from_mut(&mut m.controls.rsp.thetae),
+    );
+    f(
+        "controls.rsp.thetaq",
+        std::slice::from_mut(&mut m.controls.rsp.thetaq),
+    );
+    f(
+        "controls.rsp.thetat",
+        std::slice::from_mut(&mut m.controls.rsp.thetat),
+    );
+    f(
+        "controls.rsp.thetau",
+        std::slice::from_mut(&mut m.controls.rsp.thetau),
+    );
+    f(
+        "controls.rsp.tol_max_corr",
+        std::slice::from_mut(&mut m.controls.rsp.tol_max_corr),
+    );
+    f(
+        "controls.rsp.tol_max_resid",
+        std::slice::from_mut(&mut m.controls.rsp.tol_max_resid),
+    );
+    f(
+        "controls.rsp.v_div_cs_threshold_for_dt_limit",
+        std::slice::from_mut(
+            &mut m.controls.rsp.v_div_cs_threshold_for_dt_limit,
+        ),
+    );
+    f(
+        "controls.rsp.wtc",
+        std::slice::from_mut(&mut m.controls.rsp.wtc),
+    );
+    f(
+        "controls.rsp.wtr",
+        std::slice::from_mut(&mut m.controls.rsp.wtr),
+    );
+    f(
+        "controls.rsp.wtt",
+        std::slice::from_mut(&mut m.controls.rsp.wtt),
+    );
+    f(
+        "controls.rsp.zsh",
+        std::slice::from_mut(&mut m.controls.rsp.zsh),
+    );
+    f(
+        "controls.rsp2.alfad",
+        std::slice::from_mut(&mut m.controls.rsp2.alfad),
+    );
+    f(
+        "controls.rsp2.alfam",
+        std::slice::from_mut(&mut m.controls.rsp2.alfam),
+    );
+    f(
+        "controls.rsp2.alfap",
+        std::slice::from_mut(&mut m.controls.rsp2.alfap),
+    );
+    f(
+        "controls.rsp2.alfar",
+        std::slice::from_mut(&mut m.controls.rsp2.alfar),
+    );
+    f(
+        "controls.rsp2.alfat",
+        std::slice::from_mut(&mut m.controls.rsp2.alfat),
+    );
+    f(
+        "controls.rsp2.dq_1_factor",
+        std::slice::from_mut(&mut m.controls.rsp2.dq_1_factor),
+    );
+    f(
+        "controls.rsp2.lsurf_factor",
+        std::slice::from_mut(&mut m.controls.rsp2.lsurf_factor),
+    );
+    f(
+        "controls.rsp2.nz_div_ibotom",
+        std::slice::from_mut(&mut m.controls.rsp2.nz_div_ibotom),
+    );
+    f(
+        "controls.rsp2.source_seed",
+        std::slice::from_mut(&mut m.controls.rsp2.source_seed),
+    );
+    f(
+        "controls.rsp2.t_anchor",
+        std::slice::from_mut(&mut m.controls.rsp2.t_anchor),
+    );
+    f(
+        "controls.rsp2.w_fix_if_neg",
+        std::slice::from_mut(&mut m.controls.rsp2.w_fix_if_neg),
+    );
+    f(
+        "controls.rsp2.w_min_for_damping",
+        std::slice::from_mut(&mut m.controls.rsp2.w_min_for_damping),
+    );
+    f(
+        "controls.rsp_l",
+        std::slice::from_mut(&mut m.controls.rsp_l),
+    );
+    f(
+        "controls.rsp_mass",
+        std::slice::from_mut(&mut m.controls.rsp_mass),
+    );
+    f(
+        "controls.rsp_teff",
+        std::slice::from_mut(&mut m.controls.rsp_teff),
+    );
+    f(
+        "controls.rsp_x",
+        std::slice::from_mut(&mut m.controls.rsp_x),
+    );
+    f(
+        "controls.rsp_z",
+        std::slice::from_mut(&mut m.controls.rsp_z),
+    );
+    f(
+        "controls.rti_a",
+        std::slice::from_mut(&mut m.controls.rti_a),
+    );
+    f(
+        "controls.rti_b",
+        std::slice::from_mut(&mut m.controls.rti_b),
+    );
+    f(
+        "controls.rti_c",
+        std::slice::from_mut(&mut m.controls.rti_c),
+    );
+    f(
+        "controls.rti_c_x0_frac",
+        std::slice::from_mut(&mut m.controls.rti_c_x0_frac),
+    );
+    f(
+        "controls.rti_c_x_factor",
+        std::slice::from_mut(&mut m.controls.rti_c_x_factor),
+    );
+    f(
+        "controls.rti_d",
+        std::slice::from_mut(&mut m.controls.rti_d),
+    );
+    f(
+        "controls.rti_d_mix_floor",
+        std::slice::from_mut(&mut m.controls.rti_d_mix_floor),
+    );
+    f(
+        "controls.rti_dm_for_center_eta_nondecreasing",
+        std::slice::from_mut(
+            &mut m.controls.rti_dm_for_center_eta_nondecreasing,
+        ),
+    );
+    f(
+        "controls.rti_energy_floor",
+        std::slice::from_mut(&mut m.controls.rti_energy_floor),
+    );
+    f(
+        "controls.rti_log_max_boost",
+        std::slice::from_mut(&mut m.controls.rti_log_max_boost),
+    );
+    f(
+        "controls.rti_m_full_boost",
+        std::slice::from_mut(&mut m.controls.rti_m_full_boost),
+    );
+    f(
+        "controls.rti_m_no_boost",
+        std::slice::from_mut(&mut m.controls.rti_m_no_boost),
+    );
+    f(
+        "controls.rti_max_alpha",
+        std::slice::from_mut(&mut m.controls.rti_max_alpha),
+    );
+    f(
+        "controls.rti_min_dm_behind_shock_for_full_on",
+        std::slice::from_mut(
+            &mut m.controls.rti_min_dm_behind_shock_for_full_on,
+        ),
+    );
+    f(
+        "controls.rti_smooth_fraction",
+        std::slice::from_mut(&mut m.controls.rti_smooth_fraction),
+    );
+    f(
+        "controls.rti_smooth_mass",
+        std::slice::from_mut(&mut m.controls.rti_smooth_mass),
+    );
+    f(
+        "controls.scale_correction_norm",
+        std::slice::from_mut(&mut m.controls.scale_correction_norm),
+    );
+    f(
+        "controls.scale_max_correction",
+        std::slice::from_mut(&mut m.controls.scale_max_correction),
+    );
+    f(
+        "controls.sig_term_limit",
+        std::slice::from_mut(&mut m.controls.sig_term_limit),
+    );
+    f(
+        "controls.solver_reduced_min_corr_coeff",
+        std::slice::from_mut(&mut m.controls.solver_reduced_min_corr_coeff),
+    );
+    f(
+        "controls.solver_test_partials_dx_0",
+        std::slice::from_mut(&mut m.controls.solver_test_partials_dx_0),
+    );
+    f(
+        "controls.star_mass_max_limit",
+        std::slice::from_mut(&mut m.controls.star_mass_max_limit),
+    );
+    f(
+        "controls.star_mass_min_limit",
+        std::slice::from_mut(&mut m.controls.star_mass_min_limit),
+    );
+    f(
+        "controls.star_species_mass_max_limit",
+        std::slice::from_mut(&mut m.controls.star_species_mass_max_limit),
+    );
+    f(
+        "controls.star_species_mass_min_limit",
+        std::slice::from_mut(&mut m.controls.star_species_mass_min_limit),
+    );
+    f(
+        "controls.sum_xa_hard_limit",
+        std::slice::from_mut(&mut m.controls.sum_xa_hard_limit),
+    );
+    f(
+        "controls.sum_xa_hard_limit_for_hight",
+        std::slice::from_mut(&mut m.controls.sum_xa_hard_limit_for_hight),
+    );
+    f(
+        "controls.super_eddington_scaling_factor",
+        std::slice::from_mut(&mut m.controls.super_eddington_scaling_factor),
+    );
+    f(
+        "controls.surf_omega_div_omega_crit_limit",
+        std::slice::from_mut(&mut m.controls.surf_omega_div_omega_crit_limit),
+    );
+    f(
+        "controls.tau_factor",
+        std::slice::from_mut(&mut m.controls.tau_factor),
+    );
+    f(
+        "controls.tdc_alpha_c",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_c),
+    );
+    f(
+        "controls.tdc_alpha_d",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_d),
+    );
+    f(
+        "controls.tdc_alpha_m",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_m),
+    );
+    f(
+        "controls.tdc_alpha_pt",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_pt),
+    );
+    f(
+        "controls.tdc_alpha_r",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_r),
+    );
+    f(
+        "controls.tdc_alpha_s",
+        std::slice::from_mut(&mut m.controls.tdc_alpha_s),
+    );
+    f(
+        "controls.thermohaline_coeff",
+        std::slice::from_mut(&mut m.controls.thermohaline_coeff),
+    );
+    f(
+        "controls.threshold_grad_mu_for_double_point",
+        std::slice::from_mut(
+            &mut m.controls.threshold_grad_mu_for_double_point,
+        ),
+    );
+    f(
+        "controls.tiny_corr_factor",
+        std::slice::from_mut(&mut m.controls.tiny_corr_factor),
+    );
+    f(
+        "controls.tol_bad_max_correction",
+        std::slice::from_mut(&mut m.controls.tol_bad_max_correction),
+    );
+    f(
+        "controls.tol_correction_extreme_t_limit",
+        std::slice::from_mut(&mut m.controls.tol_correction_extreme_t_limit),
+    );
+    f(
+        "controls.tol_correction_high_t_limit",
+        std::slice::from_mut(&mut m.controls.tol_correction_high_t_limit),
+    );
+    f(
+        "controls.tol_correction_norm",
+        std::slice::from_mut(&mut m.controls.tol_correction_norm),
+    );
+    f(
+        "controls.tol_correction_norm_extreme_t",
+        std::slice::from_mut(&mut m.controls.tol_correction_norm_extreme_t),
+    );
+    f(
+        "controls.tol_correction_norm_high_t",
+        std::slice::from_mut(&mut m.controls.tol_correction_norm_high_t),
+    );
+    f(
+        "controls.tol_max_correction",
+        std::slice::from_mut(&mut m.controls.tol_max_correction),
+    );
+    f(
+        "controls.tol_max_correction_extreme_t",
+        std::slice::from_mut(&mut m.controls.tol_max_correction_extreme_t),
+    );
+    f(
+        "controls.tol_max_correction_high_t",
+        std::slice::from_mut(&mut m.controls.tol_max_correction_high_t),
+    );
+    f(
+        "controls.tol_max_residual1",
+        std::slice::from_mut(&mut m.controls.tol_max_residual1),
+    );
+    f(
+        "controls.tol_max_residual2",
+        std::slice::from_mut(&mut m.controls.tol_max_residual2),
+    );
+    f(
+        "controls.tol_max_residual3",
+        std::slice::from_mut(&mut m.controls.tol_max_residual3),
+    );
+    f(
+        "controls.tol_residual_norm1",
+        std::slice::from_mut(&mut m.controls.tol_residual_norm1),
+    );
+    f(
+        "controls.tol_residual_norm2",
+        std::slice::from_mut(&mut m.controls.tol_residual_norm2),
+    );
+    f(
+        "controls.tol_residual_norm3",
+        std::slice::from_mut(&mut m.controls.tol_residual_norm3),
+    );
+    f(
+        "controls.ts_stop.abs_diff_lg_lh_lg_ls_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.abs_diff_lg_lh_lg_ls_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.adjust_j_q_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.adjust_j_q_hard_limit),
+    );
+    f(
+        "controls.ts_stop.adjust_j_q_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.adjust_j_q_limit),
+    );
+    f(
+        "controls.ts_stop.center_entropy_lower_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.center_entropy_lower_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.center_entropy_upper_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.center_entropy_upper_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.center_ye_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.center_ye_lower_limit),
+    );
+    f(
+        "controls.ts_stop.co_core_boundary_he4_fraction",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.co_core_boundary_he4_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_dx_div_x_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_dx_div_x_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_dx_div_x_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_hr_ds_l",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_ds_l),
+    );
+    f(
+        "controls.ts_stop.delta_hr_ds_teff",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_ds_teff),
+    );
+    f(
+        "controls.ts_stop.delta_hr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_hr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_hr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_star_mass_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_star_mass_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_star_mass_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_star_mass_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xc_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xc_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xc_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xh_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xh_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xh_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xhe_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xhe_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xhe_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xne_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xne_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xne_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xo_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xo_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xo_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lg_xsi_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_max",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_max),
+    );
+    f(
+        "controls.ts_stop.delta_lg_xsi_cntr_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lg_xsi_cntr_min),
+    );
+    f(
+        "controls.ts_stop.delta_lge_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lge_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lge_limit_min_lge",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lge_limit_min_lge),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_h_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_h_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_h_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_h_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_he_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_he_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_he_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_he_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_limit_l_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_limit_l_min),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_nuc_at_high_t_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_cat_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_nuc_cat_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_cat_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_cat_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_nuc_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_power_photo_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_power_photo_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_power_photo_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgl_power_photo_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_z_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_z_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgl_z_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgl_z_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgp_limit_min_lgp",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgp_limit_min_lgp),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgr_limit_min_lgr",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgr_limit_min_lgr),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_cntr_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgrho_cntr_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgrho_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgrho_limit_min_lgrho",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgrho_limit_min_lgrho,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_limit_min_lgt",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_limit_min_lgt),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgt_max_at_high_t_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_max_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgt_max_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgt_max_limit_lgt_min",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_lgt_max_limit_lgt_min,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_lgteff_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgteff_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_lgteff_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_lgteff_limit),
+    );
+    f(
+        "controls.ts_stop.delta_log_eps_nuc_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.delta_log_eps_nuc_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.delta_log_eps_nuc_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_log_eps_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.delta_nu_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_nu_lower_limit),
+    );
+    f(
+        "controls.ts_stop.delta_nu_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_nu_upper_limit),
+    );
+    f(
+        "controls.ts_stop.delta_pg_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_pg_lower_limit),
+    );
+    f(
+        "controls.ts_stop.delta_pg_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_pg_upper_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xc_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xc_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xc_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xc_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xh_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xh_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xh_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xh_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xhe_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xhe_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xhe_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xhe_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xne_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xne_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xne_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xne_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xo_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xo_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xo_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xo_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xsi_cntr_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xsi_cntr_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_xsi_cntr_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_xsi_cntr_limit),
+    );
+    f(
+        "controls.ts_stop.delta_ye_hight_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_ye_hight_hard_limit),
+    );
+    f(
+        "controls.ts_stop.delta_ye_hight_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.delta_ye_hight_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_hard_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_limit),
+    );
+    f(
+        "controls.ts_stop.dl_div_l_limit_min_l",
+        std::slice::from_mut(&mut m.controls.ts_stop.dl_div_l_limit_min_l),
+    );
+    f(
+        "controls.ts_stop.dt_div_dt_cell_collapse_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dt_div_dt_cell_collapse_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_dt_cell_collapse_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dt_div_dt_cell_collapse_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_min_dr_div_cs_hard_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dt_div_min_dr_div_cs_hard_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_div_min_dr_div_cs_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dt_div_min_dr_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.dt_years_for_steps_before_max_age",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dt_years_for_steps_before_max_age,
+        ),
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_hard_limit",
+        &mut m.controls.ts_stop.dx_div_x_at_high_t_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_limit",
+        &mut m.controls.ts_stop.dx_div_x_at_high_t_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min",
+        &mut m.controls.ts_stop.dx_div_x_at_high_t_limit_lgt_min[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_hard_limit",
+        &mut m.controls.ts_stop.dx_div_x_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_limit",
+        &mut m.controls.ts_stop.dx_div_x_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_div_x_limit_min_x",
+        &mut m.controls.ts_stop.dx_div_x_limit_min_x[..],
+    );
+    f(
+        "controls.ts_stop.dx_hard_limit",
+        &mut m.controls.ts_stop.dx_hard_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_limit",
+        &mut m.controls.ts_stop.dx_limit[..],
+    );
+    f(
+        "controls.ts_stop.dx_limit_min_x",
+        &mut m.controls.ts_stop.dx_limit_min_x[..],
+    );
+    f(
+        "controls.ts_stop.dx_mix_dist_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dx_mix_dist_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_hard_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_hard_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_limit_at_high_t",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dx_nuc_drop_limit_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_max_a_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_max_a_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_min_x_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.dx_nuc_drop_min_x_limit),
+    );
+    f(
+        "controls.ts_stop.dx_nuc_drop_min_yrs_for_dt",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.dx_nuc_drop_min_yrs_for_dt,
+        ),
+    );
+    f(
+        "controls.ts_stop.ejecta_mass_max_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.ejecta_mass_max_limit),
+    );
+    f(
+        "controls.ts_stop.envelope_fraction_left_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.envelope_fraction_left_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.fe_core_boundary_si28_fraction",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.fe_core_boundary_si28_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.fe_core_infall_mass",
+        std::slice::from_mut(&mut m.controls.ts_stop.fe_core_infall_mass),
+    );
+    f(
+        "controls.ts_stop.fe_core_mass_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.fe_core_mass_limit),
+    );
+    f(
+        "controls.ts_stop.force_timestep",
+        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min_factor),
+    );
+    f(
+        "controls.ts_stop.force_timestep_min_years",
+        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_min_years),
+    );
+    f(
+        "controls.ts_stop.force_timestep_years",
+        std::slice::from_mut(&mut m.controls.ts_stop.force_timestep_years),
+    );
+    f(
+        "controls.ts_stop.gamma1_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.gamma1_limit),
+    );
+    f(
+        "controls.ts_stop.hard_limit_for_rel_error_in_energy_conservation",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .ts_stop
+                .hard_limit_for_rel_error_in_energy_conservation,
+        ),
+    );
+    f(
+        "controls.ts_stop.hb_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.hb_limit),
+    );
+    f(
+        "controls.ts_stop.he_core_boundary_h1_fraction",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.he_core_boundary_h1_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.hi_t_max_years_for_timestep",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.hi_t_max_years_for_timestep,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_h_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_h_burn_relative_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_burn_relative_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_h_drop_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_h_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_he_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_he_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_he_burn_relative_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.lgl_he_burn_relative_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_he_drop_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_he_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_cat_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_cat_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_drop_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_drop_factor),
+    );
+    f(
+        "controls.ts_stop.lgl_nuc_mix_dist_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_nuc_mix_dist_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_power_photo_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_power_photo_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_power_photo_drop_factor",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.lgl_power_photo_drop_factor,
+        ),
+    );
+    f(
+        "controls.ts_stop.lgl_z_burn_min",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_burn_min),
+    );
+    f(
+        "controls.ts_stop.lgl_z_burn_relative_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_burn_relative_limit),
+    );
+    f(
+        "controls.ts_stop.lgl_z_drop_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.lgl_z_drop_factor),
+    );
+    f(
+        "controls.ts_stop.limit_for_rel_error_in_energy_conservation",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .ts_stop
+                .limit_for_rel_error_in_energy_conservation,
+        ),
+    );
+    f(
+        "controls.ts_stop.lnuc_div_l_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.lnuc_div_l_lower_limit),
+    );
+    f(
+        "controls.ts_stop.lnuc_div_l_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.lnuc_div_l_upper_limit),
+    );
+    f(
+        "controls.ts_stop.log_dsurf_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_dsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_dsurf_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_dsurf_upper_limit),
+    );
+    f(
+        "controls.ts_stop.log_max_temp_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_max_temp_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_psurf_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_psurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_rsurf_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_rsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_tsurf_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_tsurf_lower_limit),
+    );
+    f(
+        "controls.ts_stop.log_tsurf_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.log_tsurf_upper_limit),
+    );
+    f(
+        "controls.ts_stop.max_abs_rel_run_e_err",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_abs_rel_run_e_err),
+    );
+    f(
+        "controls.ts_stop.max_age_in_days",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_age_in_days),
+    );
+    f(
+        "controls.ts_stop.max_entropy_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_entropy_lower_limit),
+    );
+    f(
+        "controls.ts_stop.max_entropy_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_entropy_upper_limit),
+    );
+    f(
+        "controls.ts_stop.max_lgt_for_lgl_nuc_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_lgt_for_lgl_nuc_limit),
+    );
+    f(
+        "controls.ts_stop.max_timestep",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep),
+    );
+    f(
+        "controls.ts_stop.max_timestep_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep_factor),
+    );
+    f(
+        "controls.ts_stop.max_timestep_factor_at_high_t",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.max_timestep_factor_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.max_timestep_hi_t_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.max_timestep_hi_t_limit),
+    );
+    f(
+        "controls.ts_stop.min_allowed_varcontrol_target",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.min_allowed_varcontrol_target,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_boundary_fraction",
+        std::slice::from_mut(&mut m.controls.ts_stop.min_boundary_fraction),
+    );
+    f(
+        "controls.ts_stop.min_lgt_for_lgl_power_photo_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.min_lgt_for_lgl_power_photo_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_logt_for_max_timestep_factor_at_high_t",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .ts_stop
+                .min_logt_for_max_timestep_factor_at_high_t,
+        ),
+    );
+    f(
+        "controls.ts_stop.min_timestep_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.min_timestep_factor),
+    );
+    f(
+        "controls.ts_stop.mint_for_hight_ye_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.mint_for_hight_ye_limit),
+    );
+    f(
+        "controls.ts_stop.neutron_rich_core_boundary_ye_max",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.neutron_rich_core_boundary_ye_max,
+        ),
+    );
+    f(
+        "controls.ts_stop.neutron_rich_core_mass_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.neutron_rich_core_mass_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.non_fe_core_infall_mass",
+        std::slice::from_mut(&mut m.controls.ts_stop.non_fe_core_infall_mass),
+    );
+    f(
+        "controls.ts_stop.non_fe_core_rebound_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.non_fe_core_rebound_limit),
+    );
+    f(
+        "controls.ts_stop.omega_div_omega_crit_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.omega_div_omega_crit_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.one_core_boundary_he4_c12_fraction",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.one_core_boundary_he4_c12_fraction,
+        ),
+    );
+    f(
+        "controls.ts_stop.peak_burn_vconv_div_cs_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.peak_burn_vconv_div_cs_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.pgas_div_p_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.pgas_div_p_limit),
+    );
+    f(
+        "controls.ts_stop.pgas_div_p_limit_max_q",
+        std::slice::from_mut(&mut m.controls.ts_stop.pgas_div_p_limit_max_q),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_m_lower_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_sub_m_center_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.photosphere_m_sub_m_center_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.photosphere_m_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_m_upper_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_r_lower_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_r_lower_limit),
+    );
+    f(
+        "controls.ts_stop.photosphere_r_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.photosphere_r_upper_limit),
+    );
+    f(
+        "controls.ts_stop.reduction_factor_for_max_timestep",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.reduction_factor_for_max_timestep,
+        ),
+    );
+    f(
+        "controls.ts_stop.shock_mass_upper_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.shock_mass_upper_limit),
+    );
+    f(
+        "controls.ts_stop.stop_when_reach_this_cumulative_extra_heating",
+        std::slice::from_mut(
+            &mut m
+                .controls
+                .ts_stop
+                .stop_when_reach_this_cumulative_extra_heating,
+        ),
+    );
+    f(
+        "controls.ts_stop.time_delta_coeff",
+        std::slice::from_mut(&mut m.controls.ts_stop.time_delta_coeff),
+    );
+    f(
+        "controls.ts_stop.timestep_dt_factor",
+        std::slice::from_mut(&mut m.controls.ts_stop.timestep_dt_factor),
+    );
+    f(
+        "controls.ts_stop.timestep_factor_for_retries",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.timestep_factor_for_retries,
+        ),
+    );
+    f(
+        "controls.ts_stop.v_div_csound_max_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.v_div_csound_max_limit),
+    );
+    f(
+        "controls.ts_stop.v_div_csound_surf_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.v_div_csound_surf_limit),
+    );
+    f(
+        "controls.ts_stop.v_surf_div_v_kh_lower_limit",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.v_surf_div_v_kh_lower_limit,
+        ),
+    );
+    f(
+        "controls.ts_stop.v_surf_kms_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.v_surf_kms_limit),
+    );
+    f(
+        "controls.ts_stop.varcontrol_dt_limit_ratio_hard_max",
+        std::slice::from_mut(
+            &mut m.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max,
+        ),
+    );
+    f(
+        "controls.ts_stop.when_to_stop_atol",
+        std::slice::from_mut(&mut m.controls.ts_stop.when_to_stop_atol),
+    );
+    f(
+        "controls.ts_stop.when_to_stop_rtol",
+        std::slice::from_mut(&mut m.controls.ts_stop.when_to_stop_rtol),
+    );
+    f(
+        "controls.ts_stop.xa_average_lower_limit",
+        &mut m.controls.ts_stop.xa_average_lower_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_average_upper_limit",
+        &mut m.controls.ts_stop.xa_average_upper_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_surface_lower_limit",
+        &mut m.controls.ts_stop.xa_surface_lower_limit[..],
+    );
+    f(
+        "controls.ts_stop.xa_surface_upper_limit",
+        &mut m.controls.ts_stop.xa_surface_upper_limit[..],
+    );
+    f(
+        "controls.ts_stop.xmstar_max_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.xmstar_max_limit),
+    );
+    f(
+        "controls.ts_stop.xmstar_min_limit",
+        std::slice::from_mut(&mut m.controls.ts_stop.xmstar_min_limit),
+    );
+    f(
+        "controls.varcontrol_target",
+        std::slice::from_mut(&mut m.controls.varcontrol_target),
+    );
+    f(
+        "controls.velocity_logt_lower_bound",
+        std::slice::from_mut(&mut m.controls.velocity_logt_lower_bound),
+    );
+    f(
+        "controls.velocity_q_upper_bound",
+        std::slice::from_mut(&mut m.controls.velocity_q_upper_bound),
+    );
+    f(
+        "controls.velocity_tau_lower_bound",
+        std::slice::from_mut(&mut m.controls.velocity_tau_lower_bound),
+    );
+    f(
+        "controls.vink_scaling_factor",
+        std::slice::from_mut(&mut m.controls.vink_scaling_factor),
+    );
+    f(
+        "controls.weak_rate_factor",
+        std::slice::from_mut(&mut m.controls.weak_rate_factor),
+    );
+    f("controls.x_ctrl", &mut m.controls.x_ctrl[..]);
+    f(
+        "controls.xa_central_lower_limit",
+        &mut m.controls.xa_central_lower_limit[..],
+    );
+    f(
+        "controls.xa_central_upper_limit",
+        &mut m.controls.xa_central_upper_limit[..],
+    );
+    f(
+        "controls.xa_clip_limit",
+        std::slice::from_mut(&mut m.controls.xa_clip_limit),
+    );
+    f(
+        "controls.xa_scale",
+        std::slice::from_mut(&mut m.controls.xa_scale),
+    );
+    f(
+        "controls.xspot",
+        std::slice::from_mut(&mut m.controls.xspot),
+    );
+    f(
+        "controls.zbase",
+        std::slice::from_mut(&mut m.controls.zbase),
+    );
+    f("conv_vel", &mut m.conv_vel[..]);
+    f("cp", &mut m.cp[..]);
+    f("csound", &mut m.csound[..]);
+    f("cv", &mut m.cv[..]);
+    f("d_dxdt_nuc_dlnd", &mut m.d_dxdt_nuc_dlnd[..]);
+    f("d_dxdt_nuc_dlnt", &mut m.d_dxdt_nuc_dlnt[..]);
+    f("d_dxdt_nuc_dx", &mut m.d_dxdt_nuc_dx[..]);
+    f("d_epsnuc_dlnd", &mut m.d_epsnuc_dlnd[..]);
+    f("d_epsnuc_dlnt", &mut m.d_epsnuc_dlnt[..]);
+    f("d_epsnuc_dx", &mut m.d_epsnuc_dx[..]);
+    f("d_mix", &mut m.d_mix[..]);
+    f("d_non_nuc_neu_dlnd", &mut m.d_non_nuc_neu_dlnd[..]);
+    f("d_non_nuc_neu_dlnt", &mut m.d_non_nuc_neu_dlnt[..]);
+    f("d_opacity_dlnd", &mut m.d_opacity_dlnd[..]);
+    f("d_opacity_dlnt", &mut m.d_opacity_dlnt[..]);
+    f("dm", &mut m.dm[..]);
+    f("dm_bar", &mut m.dm_bar[..]);
+    f("dq", &mut m.dq[..]);
+    f("dq_old", &mut m.dq_old[..]);
+    f("dt", std::slice::from_mut(&mut m.dt));
+    f(
+        "dt_limit_ratio",
+        std::slice::from_mut(&mut m.dt_limit_ratio),
+    );
+    f(
+        "dt_limit_ratio_old",
+        std::slice::from_mut(&mut m.dt_limit_ratio_old),
+    );
+    f("dt_next", std::slice::from_mut(&mut m.dt_next));
+    f("dt_old", std::slice::from_mut(&mut m.dt_old));
+    f("dxdt_nuc", &mut m.dxdt_nuc[..]);
+    f("energy", &mut m.energy[..]);
+    f("energy_start", &mut m.energy_start[..]);
+    f("entropy", &mut m.entropy[..]);
+    f("eos_d_dlnd", m.eos_d_dlnd.as_flattened_mut());
+    f("eos_d_dlnt", m.eos_d_dlnt.as_flattened_mut());
+    f("eos_res", m.eos_res.as_flattened_mut());
+    for x in &mut m.eps_grav_ad {
+        f_ad("eps_grav_ad", x);
+    }
+    f("eps_mdot", &mut m.eps_mdot[..]);
+    f("eps_nuc", &mut m.eps_nuc[..]);
+    f("eps_nuc_neu_total", &mut m.eps_nuc_neu_total[..]);
+    f("eps_nuc_start", &mut m.eps_nuc_start[..]);
+    f("eta", &mut m.eta[..]);
+    f("gam", &mut m.gam[..]);
+    f("gam_start", &mut m.gam_start[..]);
+    f("gamma1", &mut m.gamma1[..]);
+    f("gamma3", &mut m.gamma3[..]);
+    f("grada", &mut m.grada[..]);
+    f("gradl", &mut m.gradl[..]);
+    for x in &mut m.gradl_ad {
+        f_ad("gradl_ad", x);
+    }
+    f("gradr", &mut m.gradr[..]);
+    for x in &mut m.gradr_ad {
+        f_ad("gradr_ad", x);
+    }
+    f("gradt", &mut m.gradt[..]);
+    for x in &mut m.gradt_ad {
+        f_ad("gradt_ad", x);
+    }
+    f("grav", &mut m.grav[..]);
+    f("j_rot", &mut m.j_rot[..]);
+    f(
+        "job.abs_e01_tolerance_for_create_initial_model",
+        std::slice::from_mut(
+            &mut m.job.abs_e01_tolerance_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.abs_e02_tolerance_for_create_initial_model",
+        std::slice::from_mut(
+            &mut m.job.abs_e02_tolerance_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.base_for_adjust_tau_factor_to_surf_density",
+        std::slice::from_mut(
+            &mut m.job.base_for_adjust_tau_factor_to_surf_density,
+        ),
+    );
+    f(
+        "job.center_log_p_1st_try_for_create_initial_model",
+        std::slice::from_mut(
+            &mut m.job.center_log_p_1st_try_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.change_mass_years_for_dt",
+        std::slice::from_mut(&mut m.job.change_mass_years_for_dt),
+    );
+    f(
+        "job.column_depth_for_irradiation",
+        std::slice::from_mut(&mut m.job.column_depth_for_irradiation),
+    );
+    f(
+        "job.core_avg_eps",
+        std::slice::from_mut(&mut m.job.core_avg_eps),
+    );
+    f(
+        "job.core_avg_rho",
+        std::slice::from_mut(&mut m.job.core_avg_rho),
+    );
+    f(
+        "job.dlg_core_mass_per_step",
+        std::slice::from_mut(&mut m.job.dlg_core_mass_per_step),
+    );
+    f(
+        "job.dlgm_per_step",
+        std::slice::from_mut(&mut m.job.dlgm_per_step),
+    );
+    f(
+        "job.dlogtau_factor",
+        std::slice::from_mut(&mut m.job.dlogtau_factor),
+    );
+    f(
+        "job.entropy_1st_try_for_create_initial_model",
+        std::slice::from_mut(
+            &mut m.job.entropy_1st_try_for_create_initial_model,
+        ),
+    );
+    f(
+        "job.extra_mass_retained_by_remove_h_env",
+        std::slice::from_mut(&mut m.job.extra_mass_retained_by_remove_h_env),
+    );
+    f(
+        "job.initial_age",
+        std::slice::from_mut(&mut m.job.initial_age),
+    );
+    f(
+        "job.initial_h1",
+        std::slice::from_mut(&mut m.job.initial_h1),
+    );
+    f(
+        "job.initial_h2",
+        std::slice::from_mut(&mut m.job.initial_h2),
+    );
+    f(
+        "job.initial_he3",
+        std::slice::from_mut(&mut m.job.initial_he3),
+    );
+    f(
+        "job.initial_he4",
+        std::slice::from_mut(&mut m.job.initial_he4),
+    );
+    f(
+        "job.initial_model_eps",
+        std::slice::from_mut(&mut m.job.initial_model_eps),
+    );
+    f(
+        "job.lg_max_abs_mdot",
+        std::slice::from_mut(&mut m.job.lg_max_abs_mdot),
+    );
+    f(
+        "job.mass_in_gm_for_create_initial_model",
+        std::slice::from_mut(&mut m.job.mass_in_gm_for_create_initial_model),
+    );
+    f(
+        "job.max_a_for_add",
+        std::slice::from_mut(&mut m.job.max_a_for_add),
+    );
+    f(
+        "job.max_dt_for_relax_angular_momentum",
+        std::slice::from_mut(&mut m.job.max_dt_for_relax_angular_momentum),
+    );
+    f(
+        "job.max_dt_for_relax_entropy",
+        std::slice::from_mut(&mut m.job.max_dt_for_relax_entropy),
+    );
+    f(
+        "job.max_n_for_add",
+        std::slice::from_mut(&mut m.job.max_n_for_add),
+    );
+    f(
+        "job.max_z_for_add",
+        std::slice::from_mut(&mut m.job.max_z_for_add),
+    );
+    f(
+        "job.min_x_for_add",
+        std::slice::from_mut(&mut m.job.min_x_for_add),
+    );
+    f(
+        "job.min_x_for_keep",
+        std::slice::from_mut(&mut m.job.min_x_for_keep),
+    );
+    f(
+        "job.min_x_for_n",
+        std::slice::from_mut(&mut m.job.min_x_for_n),
+    );
+    f(
+        "job.new_core_mass",
+        std::slice::from_mut(&mut m.job.new_core_mass),
+    );
+    f(
+        "job.new_cumulative_energy_error",
+        std::slice::from_mut(&mut m.job.new_cumulative_energy_error),
+    );
+    f(
+        "job.new_irradiation_flux",
+        std::slice::from_mut(&mut m.job.new_irradiation_flux),
+    );
+    f(
+        "job.new_l_center",
+        std::slice::from_mut(&mut m.job.new_l_center),
+    );
+    f("job.new_mass", std::slice::from_mut(&mut m.job.new_mass));
+    f("job.new_omega", std::slice::from_mut(&mut m.job.new_omega));
+    f(
+        "job.new_omega_div_omega_crit",
+        std::slice::from_mut(&mut m.job.new_omega_div_omega_crit),
+    );
+    f(
+        "job.new_r_center",
+        std::slice::from_mut(&mut m.job.new_r_center),
+    );
+    f(
+        "job.new_surface_rotation_v",
+        std::slice::from_mut(&mut m.job.new_surface_rotation_v),
+    );
+    f(
+        "job.new_v_center",
+        std::slice::from_mut(&mut m.job.new_v_center),
+    );
+    f("job.new_y", std::slice::from_mut(&mut m.job.new_y));
+    f("job.new_z", std::slice::from_mut(&mut m.job.new_z));
+    f(
+        "job.num_timescales_for_relax_angular_momentum",
+        std::slice::from_mut(
+            &mut m.job.num_timescales_for_relax_angular_momentum,
+        ),
+    );
+    f(
+        "job.num_timescales_for_relax_entropy",
+        std::slice::from_mut(&mut m.job.num_timescales_for_relax_entropy),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_lnuc_div_l_limit",
+        std::slice::from_mut(
+            &mut m.job.pre_ms_check_radiative_core_lnuc_div_l_limit,
+        ),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_min_mass",
+        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_min_mass),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_start",
+        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_start),
+    );
+    f(
+        "job.pre_ms_check_radiative_core_stop",
+        std::slice::from_mut(&mut m.job.pre_ms_check_radiative_core_stop),
+    );
+    f(
+        "job.pre_ms_d_log10_p",
+        std::slice::from_mut(&mut m.job.pre_ms_d_log10_p),
+    );
+    f(
+        "job.pre_ms_guess_rho_c",
+        std::slice::from_mut(&mut m.job.pre_ms_guess_rho_c),
+    );
+    f(
+        "job.pre_ms_log_lum_factor",
+        std::slice::from_mut(&mut m.job.pre_ms_log_lum_factor),
+    );
+    f(
+        "job.pre_ms_log_p_surf_limit",
+        std::slice::from_mut(&mut m.job.pre_ms_log_p_surf_limit),
+    );
+    f(
+        "job.pre_ms_log_t_surf_limit",
+        std::slice::from_mut(&mut m.job.pre_ms_log_t_surf_limit),
+    );
+    f(
+        "job.pre_ms_t_c",
+        std::slice::from_mut(&mut m.job.pre_ms_t_c),
+    );
+    f(
+        "job.radius_in_cm_for_create_initial_model",
+        std::slice::from_mut(&mut m.job.radius_in_cm_for_create_initial_model),
+    );
+    f(
+        "job.relax_core_years_for_dt",
+        std::slice::from_mut(&mut m.job.relax_core_years_for_dt),
+    );
+    f(
+        "job.relax_irradiation_max_yrs_dt",
+        std::slice::from_mut(&mut m.job.relax_irradiation_max_yrs_dt),
+    );
+    f(
+        "job.relax_m_center_dt",
+        std::slice::from_mut(&mut m.job.relax_m_center_dt),
+    );
+    f(
+        "job.relax_omega_max_yrs_dt",
+        std::slice::from_mut(&mut m.job.relax_omega_max_yrs_dt),
+    );
+    f(
+        "job.relax_tau_factor_after_core_c_burn",
+        std::slice::from_mut(&mut m.job.relax_tau_factor_after_core_c_burn),
+    );
+    f(
+        "job.relax_tau_factor_after_core_he_burn",
+        std::slice::from_mut(&mut m.job.relax_tau_factor_after_core_he_burn),
+    );
+    f(
+        "job.relax_to_this_tau_factor",
+        std::slice::from_mut(&mut m.job.relax_to_this_tau_factor),
+    );
+    f(
+        "job.relax_y_maxq",
+        std::slice::from_mut(&mut m.job.relax_y_maxq),
+    );
+    f(
+        "job.relax_y_minq",
+        std::slice::from_mut(&mut m.job.relax_y_minq),
+    );
+    f(
+        "job.relax_z_maxq",
+        std::slice::from_mut(&mut m.job.relax_z_maxq),
+    );
+    f(
+        "job.relax_z_minq",
+        std::slice::from_mut(&mut m.job.relax_z_minq),
+    );
+    f(
+        "job.remove_center_by_entropy",
+        std::slice::from_mut(&mut m.job.remove_center_by_entropy),
+    );
+    f(
+        "job.remove_fallback_speed_limit",
+        std::slice::from_mut(&mut m.job.remove_fallback_speed_limit),
+    );
+    f(
+        "job.remove_initial_center_by_entropy",
+        std::slice::from_mut(&mut m.job.remove_initial_center_by_entropy),
+    );
+    f(
+        "job.remove_initial_center_by_temperature",
+        std::slice::from_mut(&mut m.job.remove_initial_center_by_temperature),
+    );
+    f(
+        "job.seconds_for_initial_dt",
+        std::slice::from_mut(&mut m.job.seconds_for_initial_dt),
+    );
+    f(
+        "job.set_cumulative_energy_error_each_step_if_age_less_than",
+        std::slice::from_mut(
+            &mut m.job.set_cumulative_energy_error_each_step_if_age_less_than,
+        ),
+    );
+    f(
+        "job.set_tau_factor_after_core_c_burn",
+        std::slice::from_mut(&mut m.job.set_tau_factor_after_core_c_burn),
+    );
+    f(
+        "job.set_tau_factor_after_core_he_burn",
+        std::slice::from_mut(&mut m.job.set_tau_factor_after_core_he_burn),
+    );
+    f(
+        "job.set_to_this_irrad_flux",
+        std::slice::from_mut(&mut m.job.set_to_this_irrad_flux),
+    );
+    f(
+        "job.set_to_this_tau_factor",
+        std::slice::from_mut(&mut m.job.set_to_this_tau_factor),
+    );
+    f(
+        "job.special_rate_factor",
+        &mut m.job.special_rate_factor[..],
+    );
+    f(
+        "job.timescale_for_relax_angular_momentum",
+        std::slice::from_mut(&mut m.job.timescale_for_relax_angular_momentum),
+    );
+    f(
+        "job.timescale_for_relax_composition",
+        std::slice::from_mut(&mut m.job.timescale_for_relax_composition),
+    );
+    f(
+        "job.timescale_for_relax_entropy",
+        std::slice::from_mut(&mut m.job.timescale_for_relax_entropy),
+    );
+    f(
+        "job.years_for_initial_dt",
+        std::slice::from_mut(&mut m.job.years_for_initial_dt),
+    );
+    f("l_center", std::slice::from_mut(&mut m.l_center));
+    f("l_center_old", std::slice::from_mut(&mut m.l_center_old));
+    f("ln_e", &mut m.ln_e[..]);
+    for x in &mut m.ln_e_ad {
+        f_ad("ln_e_ad", x);
+    }
+    f("ln_e_start", &mut m.ln_e_start[..]);
+    f("ln_peos", &mut m.ln_peos[..]);
+    for x in &mut m.ln_peos_ad {
+        f_ad("ln_peos_ad", x);
+    }
+    f("ln_peos_start", &mut m.ln_peos_start[..]);
+    f("ln_pgas", &mut m.ln_pgas[..]);
+    f("ln_pgas_start", &mut m.ln_pgas_start[..]);
+    f("ln_r", &mut m.ln_r[..]);
+    f("ln_r_old", &mut m.ln_r_old[..]);
+    f("ln_r_start", &mut m.ln_r_start[..]);
+    f("ln_s", &mut m.ln_s[..]);
+    for x in &mut m.ln_s_ad {
+        f_ad("ln_s_ad", x);
+    }
+    f("ln_s_start", &mut m.ln_s_start[..]);
+    f("ln_t", &mut m.ln_t[..]);
+    f("ln_t_old", &mut m.ln_t_old[..]);
+    f("ln_t_start", &mut m.ln_t_start[..]);
+    f("lnd", &mut m.lnd[..]);
+    f("lnd_old", &mut m.lnd_old[..]);
+    f("lnd_start", &mut m.lnd_start[..]);
+    f("lnfree_e", &mut m.lnfree_e[..]);
+    f("lum", &mut m.lum[..]);
+    f(
+        "lum_by_category_start",
+        m.lum_by_category_start.as_flattened_mut(),
+    );
+    f("lum_old", &mut m.lum_old[..]);
+    f("lum_start", &mut m.lum_start[..]);
+    f("m", &mut m.m[..]);
+    f("m_center", std::slice::from_mut(&mut m.m_center));
+    f("m_center_old", std::slice::from_mut(&mut m.m_center_old));
+    f("m_grav", &mut m.m_grav[..]);
+    f("max_residual", std::slice::from_mut(&mut m.max_residual));
+    f("mlt_cdc", &mut m.mlt_cdc[..]);
+    for x in &mut m.mlt_cdc_ad {
+        f_ad("mlt_cdc_ad", x);
+    }
+    f("mlt_d", &mut m.mlt_d[..]);
+    for x in &mut m.mlt_d_ad {
+        f_ad("mlt_d_ad", x);
+    }
+    f("mlt_gamma", &mut m.mlt_gamma[..]);
+    f("mlt_vc", &mut m.mlt_vc[..]);
+    for x in &mut m.mlt_vc_ad {
+        f_ad("mlt_vc_ad", x);
+    }
+    f("mstar", std::slice::from_mut(&mut m.mstar));
+    f("mstar_dot", std::slice::from_mut(&mut m.mstar_dot));
+    f("mstar_old", std::slice::from_mut(&mut m.mstar_old));
+    f("mstar_start", std::slice::from_mut(&mut m.mstar_start));
+    f("mu", &mut m.mu[..]);
+    f("non_nuc_neu", &mut m.non_nuc_neu[..]);
+    f("non_nuc_neu_start", &mut m.non_nuc_neu_start[..]);
+    f("omega", &mut m.omega[..]);
+    f("opacity", &mut m.opacity[..]);
+    f("peos", &mut m.peos[..]);
+    f("peos_start", &mut m.peos_start[..]);
+    f("pgas", &mut m.pgas[..]);
+    f("prad", &mut m.prad[..]);
+    f("q", &mut m.q[..]);
+    f("r", &mut m.r[..]);
+    f("r_center", std::slice::from_mut(&mut m.r_center));
+    f("r_center_old", std::slice::from_mut(&mut m.r_center_old));
+    f("residual_norm", std::slice::from_mut(&mut m.residual_norm));
+    f("rho", &mut m.rho[..]);
+    f("rmid", &mut m.rmid[..]);
+    f("scale_height", &mut m.scale_height[..]);
+    for x in &mut m.scale_height_ad {
+        f_ad("scale_height_ad", x);
+    }
+    f("sig", &mut m.sig[..]);
+    f("star_age", std::slice::from_mut(&mut m.star_age));
+    f("star_age_old", std::slice::from_mut(&mut m.star_age_old));
+    f("surf_lns", std::slice::from_mut(&mut m.surf_lns));
+    f(
+        "surf_pt.dlnp_dl",
+        std::slice::from_mut(&mut m.surf_pt.dlnp_dl),
+    );
+    f(
+        "surf_pt.dlnp_dlnkap",
+        std::slice::from_mut(&mut m.surf_pt.dlnp_dlnkap),
+    );
+    f(
+        "surf_pt.dlnp_dlnm",
+        std::slice::from_mut(&mut m.surf_pt.dlnp_dlnm),
+    );
+    f(
+        "surf_pt.dlnp_dlnr",
+        std::slice::from_mut(&mut m.surf_pt.dlnp_dlnr),
+    );
+    f(
+        "surf_pt.dlnt_dl",
+        std::slice::from_mut(&mut m.surf_pt.dlnt_dl),
+    );
+    f(
+        "surf_pt.dlnt_dlnkap",
+        std::slice::from_mut(&mut m.surf_pt.dlnt_dlnkap),
+    );
+    f(
+        "surf_pt.dlnt_dlnm",
+        std::slice::from_mut(&mut m.surf_pt.dlnt_dlnm),
+    );
+    f(
+        "surf_pt.dlnt_dlnr",
+        std::slice::from_mut(&mut m.surf_pt.dlnt_dlnr),
+    );
+    f("surf_pt.ln_p", std::slice::from_mut(&mut m.surf_pt.ln_p));
+    f("surf_pt.ln_t", std::slice::from_mut(&mut m.surf_pt.ln_t));
+    f("t", &mut m.t[..]);
+    f("tau", &mut m.tau[..]);
+    f("tau_base", std::slice::from_mut(&mut m.tau_base));
+    f("teff", std::slice::from_mut(&mut m.teff));
+    f("time_old_sec", std::slice::from_mut(&mut m.time_old_sec));
+    f("time_sec", std::slice::from_mut(&mut m.time_sec));
+    f("u", &mut m.u[..]);
+    f("u_old", &mut m.u_old[..]);
+    f("u_start", &mut m.u_start[..]);
+    f("v", &mut m.v[..]);
+    f("v_center", std::slice::from_mut(&mut m.v_center));
+    f("v_center_old", std::slice::from_mut(&mut m.v_center_old));
+    f("v_old", &mut m.v_old[..]);
+    f("v_start", &mut m.v_start[..]);
+    f("xa", &mut m.xa[..]);
+    f("xa_old", &mut m.xa_old[..]);
+    f("xa_start", &mut m.xa_start[..]);
+    f("xa_sub_xa_start", &mut m.xa_sub_xa_start[..]);
+    f("xh", &mut m.xh[..]);
+    f("xh_mass", &mut m.xh_mass[..]);
+    f("xh_start", &mut m.xh_start[..]);
+    f("xmstar", std::slice::from_mut(&mut m.xmstar));
+    f("xmstar_old", std::slice::from_mut(&mut m.xmstar_old));
+    f("xq", &mut m.xq[..]);
+    f("ye", &mut m.ye[..]);
+    f("ye_start", &mut m.ye_start[..]);
+    f("yhe_mass", &mut m.yhe_mass[..]);
+    f("z2bar", &mut m.z2bar[..]);
+    f("z53bar", &mut m.z53bar[..]);
+    f("z_mass", &mut m.z_mass[..]);
+    f("zbar", &mut m.zbar[..]);
 }

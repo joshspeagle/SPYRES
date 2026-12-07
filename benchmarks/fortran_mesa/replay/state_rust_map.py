@@ -107,7 +107,36 @@ def kind_of(rtype: str) -> str | None:
         return "vecarr"
     if t in ("Vec<StarAdOrder1>",):
         return "vecad"
+    if t == "Option<f64>":
+        return "optf64"
     return None
+
+
+# Setters and getters of ``access.rs`` the generated rows may call.
+ACCESS_HELPERS = (
+    "get_ad",
+    "get_ad_val",
+    "get_arr",
+    "get_cell",
+    "get_stride",
+    "real",
+    "set_ad",
+    "set_ad_val",
+    "set_arr",
+    "set_bool",
+    "set_cell",
+    "set_f64",
+    "set_int",
+    "set_stride",
+)
+
+
+def as_cell(e: dict[str, Any]) -> dict[str, Any]:
+    """The per-cell entry of a field captured as a whole column."""
+    if e.get("kind") != "column":
+        return e
+    ty = {"real": "r" if e["rank"] == 1 else "v", "integer": "i"}[e["base"]]
+    return {**e, "kind": "cell", "type": ty}
 
 
 def compatible(entry: dict[str, Any], kind: str) -> bool:
@@ -117,7 +146,7 @@ def compatible(entry: dict[str, Any], kind: str) -> bool:
         return (
             kind in ("vec", "f64")
             if entry.get("kind") == "cell"
-            else kind == "f64"
+            else kind in ("f64", "optf64")
         )
     if ty == "v":
         return kind in ("vec", "vecarr")
@@ -125,6 +154,8 @@ def compatible(entry: dict[str, Any], kind: str) -> bool:
         return kind == "bool"
     if ty == "i":
         return kind == "int"
+    if ty == "a":
+        return kind in ("vecad", "vec") and entry.get("kind") == "cell"
     return False
 
 
@@ -138,8 +169,19 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
         return f"set_stride(&mut {p}[..], k, v)", f"get_stride(&{p}[..], k, n)"
     if kind == "vecarr" and ty == "v":
         return f"set_arr(&mut {p}[..], k, v)", f"get_arr(&{p}[..], k)"
+    if kind == "vecad" and ty == "a":
+        return f"set_ad(&mut {p}[..], k, v)", f"get_ad(&{p}[..], k)"
+    if kind == "vec" and ty == "a":
+        # SPYRES keeps the value only; lanes read back as zero.
+        return f"set_ad_val(&mut {p}[..], k, v)", f"get_ad_val(&{p}[..], k)"
     if kind == "f64":
         return f"set_f64(&mut {p}, v)", f"Value::Real({p})"
+    if kind == "optf64":
+        # ``None`` (left unset by poison_all) is SPYRES's "not yet recorded".
+        return (
+            f"{{ {p} = Some(real(v)?); Ok(()) }}",
+            f"{p}.map_or(Value::Missing, Value::Real)",
+        )
     if kind == "bool":
         return f"set_bool(&mut {p}, v)", f"Value::Logical({p})"
     if kind == "int":
@@ -204,9 +246,12 @@ def build(
     fields: dict[str, dict[str, Any]] = {}
     for r in spec["routines"].values():
         for e in r["in"] + r["out"]:
-            if e["name"].startswith("arg_"):
+            if e["name"].startswith(("arg_", "ctx_")):
                 continue
-            fields.setdefault(e["name"], e)
+            # One map entry per MESA field, set and read per cell: record
+            # entries for neighbours (``x@k-1``) and whole columns
+            # (``x@col``) go through the same cell accessor.
+            fields.setdefault(e.get("field", e["name"]), as_cell(e))
     mapped: list[tuple[str, str, str, str, str]] = []
     unmapped: list[tuple[str, str]] = []
     for name in sorted(fields, key=str.lower):
@@ -240,16 +285,22 @@ def build(
 
     poison: list[str] = []
     visit: list[str] = []
+    visit_mut: list[str] = []
     for path, k in sorted(kinds.items()):
         if k == "f64":
             poison.append(f"    m.{path} = POISON;")
             visit.append(f'    f("{path}", std::slice::from_ref(&m.{path}));')
+            visit_mut.append(
+                f'    f("{path}", std::slice::from_mut(&mut m.{path}));'
+            )
         elif k == "vec":
             poison.append(f"    m.{path}.fill(POISON);")
             visit.append(f'    f("{path}", &m.{path});')
+            visit_mut.append(f'    f("{path}", &mut m.{path}[..]);')
         elif k == "vecarr":
             poison.append(f"    for x in &mut m.{path} {{ x.fill(POISON); }}")
             visit.append(f'    f("{path}", m.{path}.as_flattened());')
+            visit_mut.append(f'    f("{path}", m.{path}.as_flattened_mut());')
         elif k == "vecad":
             poison.append(
                 f"    for x in &mut m.{path} {{ "
@@ -258,6 +309,9 @@ def build(
             visit.append(
                 f"    for (i, x) in m.{path}.iter().enumerate() {{ "
                 f'f_ad("{path}", i, x.val, &x.d1); }}'
+            )
+            visit_mut.append(
+                f'    for x in &mut m.{path} {{ f_ad("{path}", x); }}'
             )
 
     rows = []
@@ -269,18 +323,24 @@ def build(
             f"        get: |m, k, n| {{ let _ = (k, n); {g} }},\n    }},"
         )
     unm = [f'    ("{n}", "{w}"),' for n, w in unmapped]
+    body = "\n".join(rows)
+    imports = ", ".join(
+        sorted(
+            {"AdVisitor", "to_i64"}
+            | {h for h in ACCESS_HELPERS if re.search(rf"\b{h}\(", body)},
+            key=str.lower,
+        )
+    )
     src = f"""// SPDX-License-Identifier: GPL-3.0-or-later
 // @generated by benchmarks/fortran_mesa/replay/state_rust_map.py from the
 // state-capture specification and the `StarModel` type tree; do not edit.
 // Hand-given correspondences live in state_map_overrides.toml.
 #![allow(clippy::too_many_lines, clippy::unreadable_literal)]
 
-use crate::access::{{
-    get_arr, get_cell, get_stride, real, set_arr, set_bool, set_cell, set_f64,
-    set_int, set_stride, to_i64, AdVisitor,
-}};
+use crate::access::{{{imports}}};
 use crate::{{FieldMap, POISON}};
 use spyres_replay::record::Value;
+use spyres_star::state::star_ad::StarAdOrder1;
 use spyres_star::StarModel;
 
 /// Captured MESA fields with a `StarModel` counterpart.
@@ -306,6 +366,16 @@ pub fn visit_reals(
     f_ad: AdVisitor<'_>,
 ) {{
 {chr(10).join(visit)}
+}}
+
+/// Calls `f` on every real storage reachable from `StarModel`, and `f_ad`
+/// on every auto-diff element, mutably (the read probe).
+pub fn visit_reals_mut(
+    m: &mut StarModel,
+    f: &mut dyn FnMut(&'static str, &mut [f64]),
+    f_ad: &mut dyn FnMut(&'static str, &mut StarAdOrder1),
+) {{
+{chr(10).join(visit_mut)}
 }}
 """
     summary = {

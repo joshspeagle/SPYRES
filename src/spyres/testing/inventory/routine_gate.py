@@ -8,7 +8,10 @@ Two checks run over every ``routine_map`` entry of ``port_manifest.toml``:
   without regard to case). A key is either a bare name or ``parent::name``
   for a contained procedure. A bare name that matches more than one routine
   of the file (for example three contained ``check`` procedures) is a
-  violation, and the qualified form must be used;
+  violation, and the qualified form must be used. Either form may end in
+  ``@<first_line>`` (the routine's first line in the inventory) to select one
+  of several same-named routines, as fypp templates produce; a line that
+  names no routine gives zero hits;
 * ``fn_item``: every symbol of the mapped target ``<path>::<sym>[+<sym>...]``
   exists as a function item (``fn`` in Rust, ``def`` in Python) in that file.
   A struct, constant, or enum with the right name does not satisfy it. A
@@ -86,14 +89,19 @@ def match_routines(key: str, routines: list[list[Any]]) -> list[list[Any]]:
     """Return the inventory routines that a ``routine_map`` key names.
 
     Args:
-        key: ``name`` or ``parent::name`` (case-insensitive). The parent is the
-            enclosing routine recorded in the inventory.
+        key: ``name`` or ``parent::name`` (case-insensitive), optionally
+            followed by ``@<first_line>`` to pick one of several same-named
+            routines (fypp templates emit one per instance). The parent is
+            the enclosing routine recorded in the inventory.
         routines: Inventory rows ``[name, kind, parent, first, last]``.
 
     Returns:
         Matching rows. A usable key matches exactly one; none means the key
         is unknown and several mean it is ambiguous.
     """
+    key, at, line = key.partition("@")
+    if at:
+        routines = [r for r in routines if str(r[3]) == line]
     parent, sep, name = key.rpartition("::")
     name = name.lower()
     if not sep:

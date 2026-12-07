@@ -14,10 +14,17 @@ line (``<file>:<routine>``, a routine whose dummies start with ``s, k``):
    record ``SIN_<ROUTINE>`` (every read field for cell ``k``, the scalars
    and controls it reads, and its explicit input arguments), calls the
    original, and writes an exit record ``SOUT_<ROUTINE>`` (every written
-   field for cell ``k`` and its output arguments). Whole-array reads such as
-   ``chem_id`` go once per run into ``SST_<ROUTINE>``. Records share the
-   context ``id model solver_iter k seq``; ``seq`` pairs an entry with its
-   exit.
+   field for cell ``k`` and its output arguments). A field used at
+   neighbour cells is recorded once per offset (``x``, ``x@k-1``,
+   ``x@k+1``, the index clamped to the array); a field indexed otherwise
+   (``s% m(1)``, a loop index) is recorded for cells ``1..nz``
+   (``x@col``); ``character`` scalars are hex tokens (``fm_put_h``);
+   absent optional arguments are ``NA``. Entry records lead with
+   ``ctx_nz`` (``s% nz``). Integer arrays read whole, such as ``chem_id``,
+   go once per run into ``SST_<ROUTINE>``. Records share the context
+   ``id model solver_iter k seq``; ``seq`` pairs an entry with its exit.
+   ``state_map_overrides.toml`` ``[extra]`` adds fields the SPYRES
+   counterpart reads in another representation.
 3. With ``SPYRES_STATE_SNAP=<n>`` (and ``SPYRES_STATE_SNAP_SKIP=<m>``), the
    wrapper also snapshots every real, integer, logical and auto-diff
    component of ``s`` before and after calls ``m+1..m+n`` of each routine
@@ -44,20 +51,30 @@ import json
 import pathlib
 import re
 import sys
+import tomllib
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import state_sets  # noqa: E402
 
+OVERRIDES = HERE / "state_map_overrides.toml"
+
 MARKER = "SPYRES_STATE"
 CONTEXT = "id:i model:i solver_iter:i k:i seq:i"
 BUF_LEN = 2_097_152
-SNAP_EXPORTS = "fm_state_snap_begin, fm_state_snap_end"
+SNAP_EXPORTS = "fm_state_snap_begin, fm_state_snap_end, fm_put_h"
 STAR_UTILS_PUBLIC_ANCHOR = (
     "      private\n      public :: eval_min_cell_collapse_time\n"
 )
 STAR_UTILS_END = "      end module star_utils\n"
+# ``s% nz`` leads every entry record: the replay model takes MESA's size.
+NZ_ENTRY: dict[str, Any] = {
+    "name": "ctx_nz",
+    "type": "i",
+    "expr": "s% nz",
+    "kind": "scalar",
+}
 PUT_NAMES = (
     "fm_replay_unit, fm_replay_zone_ok, fm_put_i, fm_put_l, "
     "fm_put_r, fm_put_v, fm_put_iv, fm_put_a, fm_put_s"
@@ -69,30 +86,60 @@ PUT_NAMES = (
 # ---------------------------------------------------------------------------
 
 
-def _cell_kind(access: list[str]) -> str:
-    """Single access class of a field, or raises for unsupported mixes."""
-    acc = set(access) - {"cell-elem"} | (
-        {"cell"} if "cell-elem" in access else set()
-    )
+def _offsets(access: list[str]) -> list[int]:
+    """Cell offsets of the ``cell±n`` access classes."""
+    out = set()
+    for a in access:
+        if a == "cell":
+            out.add(0)
+        elif a.startswith("cell"):
+            out.add(int(a[4:]))
+    return sorted(out)
+
+
+def _cell_kind(access: list[str], base: str, rank: int) -> str:
+    """Record layout of a field from its access classes.
+
+    ``scalar``; ``cell`` (one entry per cell offset ``k±n`` used);
+    ``whole`` (an integer array such as ``chem_id``, once per run);
+    ``column`` (every cell, per call: a real or logical field indexed by
+    something other than ``k±n``, such as ``s% m(1)`` or a loop index).
+    """
+    acc = set(access)
     if acc <= {"scalar"}:
         return "scalar"
-    if acc <= {"cell"}:
+    rest = acc - {"whole", "other"}
+    if acc <= {"whole"} and base == "integer":
+        return "whole"
+    if acc & {"whole", "other"}:
+        return "column"
+    if rest and all(a.startswith("cell") for a in rest):
         return "cell"
-    if acc <= {"whole"}:
-        return "whole"
-    if acc <= {"cell", "whole"}:
-        return "whole"
     return "unsupported:" + ",".join(sorted(acc))
 
 
-def field_entry(f: dict[str, Any]) -> dict[str, Any]:
-    """Record type and Fortran expression of one touched field.
+def _slice(ref: str, rank: int, idx: str) -> tuple[str, str] | None:
+    """``(type, expr)`` of the cell slice ``idx`` of a real array."""
+    if rank == 1:
+        return "r", f"{ref}({idx})"
+    if rank == 2:
+        return "v", f"{ref}(:,{idx})"
+    if rank == 3:
+        return "v", f"reshape({ref}(:,:,{idx}), [size({ref}(:,:,{idx}))])"
+    return None
 
-    Returns ``{"name", "type", "kind", "expr", "guard", "rank"}``; ``type``
-    is ``None`` for a field the writer cannot encode (with ``why``).
+
+def field_entry(f: dict[str, Any]) -> dict[str, Any]:
+    """Record layout of one touched field.
+
+    Returns ``{"name", "type", "kind", "rank", "base", "pointer",
+    "offsets"}`` plus ``expr`` (a Fortran expression in ``k``, with
+    ``fm_kk`` standing for the clamped neighbour index when ``offsets``
+    has more than ``0``); ``type`` is ``None`` for a field the writer cannot
+    encode (with ``why``).
     """
     name, base, rank = f["name"], f["base"], f["rank"]
-    kind = _cell_kind(f["access"])
+    kind = _cell_kind(f["access"], base, rank)
     ref = f"s% {name}"
     out: dict[str, Any] = {
         "name": name,
@@ -100,12 +147,16 @@ def field_entry(f: dict[str, Any]) -> dict[str, Any]:
         "rank": rank,
         "base": base,
         "pointer": f["pointer"],
+        "offsets": _offsets(f["access"]) if kind == "cell" else [0],
     }
     if kind.startswith("unsupported"):
         out.update(type=None, why=kind)
         return out
     if base == "character":
-        out.update(type=None, why="character")
+        if kind == "scalar":
+            out.update(type="s", expr=ref)
+        else:
+            out.update(type=None, why=f"character {kind} rank {rank}")
         return out
     if base not in ("real", "integer", "logical", "ad"):
         out.update(type=None, why=f"type {base}")
@@ -117,30 +168,53 @@ def field_entry(f: dict[str, Any]) -> dict[str, Any]:
             out.update(type=None, why=f"scalar {base}")
         return out
     if kind == "whole":
-        if base == "integer" and rank == 1:
+        if rank == 1:
             out.update(type="iv", expr=ref)
-        elif base == "real" and rank == 1:
-            out.update(type="v", expr=ref)
         else:
             out.update(type=None, why=f"whole {base} rank {rank}")
         return out
-    # per-cell slice
-    if base == "real" and rank == 1:
-        out.update(type="r", expr=f"{ref}(k)")
-    elif base == "real" and rank == 2:
-        out.update(type="v", expr=f"{ref}(:,k)")
-    elif base == "real" and rank == 3:
-        out.update(
-            type="v", expr=f"reshape({ref}(:,:,k), [size({ref}(:,:,k))])"
-        )
+    if kind == "column":
+        # Cells 1..nz only: arrays are allocated to nz_alloc >= nz.
+        top = f"min(size({ref}, {rank}), s% nz)"
+        lead = ":," * (rank - 1)
+        cols = f"{ref}({lead}1:{top})"
+        if base == "real":
+            expr = cols if rank == 1 else f"reshape({cols}, [size({cols})])"
+            out.update(type="v", expr=expr)
+        elif base == "integer" and rank == 1:
+            out.update(type="iv", expr=cols)
+        else:
+            out.update(type=None, why=f"column {base} rank {rank}")
+        return out
+    # per-cell slice; ``fm_kk`` is the cell index (k, or a neighbour)
+    sl = _slice(ref, rank, "fm_kk") if base == "real" else None
+    if sl:
+        out.update(type=sl[0], expr=sl[1])
     elif base == "integer" and rank == 1:
-        out.update(type="i", expr=f"{ref}(k)")
+        out.update(type="i", expr=f"{ref}(fm_kk)")
     elif base == "logical" and rank == 1:
-        out.update(type="l", expr=f"{ref}(k)")
+        out.update(type="l", expr=f"{ref}(fm_kk)")
     elif base == "ad" and rank == 1:
-        out.update(type="a", expr=f"{ref}(k)")
+        out.update(type="a", expr=f"{ref}(fm_kk)")
     else:
         out.update(type=None, why=f"cell {base} rank {rank}")
+    return out
+
+
+def cell_entries(e: dict[str, Any]) -> list[dict[str, Any]]:
+    """One record entry per cell offset (``name``, ``name@k-1``, ...).
+
+    A column field becomes ``name@col``. Neighbour indices are clamped to
+    the array; the replay side hydrates a neighbour only when it exists.
+    """
+    if e["kind"] == "column":
+        return [{**e, "name": e["name"] + "@col", "field": e["name"]}]
+    if e["kind"] != "cell":
+        return [{**e, "field": e["name"]}]
+    out = []
+    for o in e["offsets"]:
+        tag = "" if o == 0 else f"@k{o:+d}"
+        out.append({**e, "name": e["name"] + tag, "field": e["name"], "off": o})
     return out
 
 
@@ -151,6 +225,7 @@ def arg_entries(
     ins: list[dict[str, Any]] = []
     outs: list[dict[str, Any]] = []
     decl_of: dict[str, tuple[str, int]] = {}
+    optional: set[str] = set()
     for _, stmt in routine.decls:
         d = state_sets._DECL.match(stmt)
         if d is None:
@@ -167,6 +242,8 @@ def arg_entries(
             dims = nm.group(3) if nm.group(2) else (dm.group(1) if dm else "")
             rank = len(state_sets.split_top(dims)) if dims else 0
             decl_of[nm.group(1).lower()] = (typ, rank)
+            if re.search(r"\boptional\b", attrs):
+                optional.add(nm.group(1).lower())
     for dummy in routine.dummies[2:]:
         typ, rank = decl_of[dummy]
         intent = routine.intents.get(dummy, "inout")
@@ -179,6 +256,12 @@ def arg_entries(
             )
         elif typ == "integer" and rank == 0:
             ty, expr = "i", dummy
+        elif typ == "integer" and rank == 1:
+            ty, expr = "iv", dummy
+        elif typ == "ad" and rank == 0:
+            ty, expr = "a", dummy
+        elif typ == "character" and rank == 0:
+            ty, expr = "s", dummy
         elif typ == "logical" and rank == 0:
             ty, expr = "l", dummy
         else:
@@ -186,7 +269,12 @@ def arg_entries(
                 f"{routine.name}: argument {dummy} ({typ} rank {rank})"
                 " not supported"
             )
-        e = {"name": f"arg_{dummy}", "type": ty, "expr": expr}
+        e = {
+            "name": f"arg_{dummy}",
+            "type": ty,
+            "expr": expr,
+            "optional": dummy if dummy in optional else None,
+        }
         if intent in ("in", "inout"):
             ins.append(e)
         if intent in ("out", "inout"):
@@ -194,8 +282,46 @@ def arg_entries(
     return ins, outs
 
 
+def add_extra_reads(
+    reads: dict[str, Any],
+    extra: list[str],
+    fields: dict[str, state_sets.Field],
+) -> None:
+    """Adds ``field@k±n`` entries the SPYRES counterpart needs to ``reads``.
+
+    A counterpart may read a quantity in another representation than MESA
+    (``exp(lnd_start)`` where MESA reads ``rho_start``); the field it reads
+    is then captured too (``state_map_overrides.toml`` ``[extra]``).
+    """
+    for item in extra:
+        name, _, at = item.partition("@")
+        f = fields.get(name)
+        if f is None:
+            raise SystemExit(f"[extra] {item}: no star_info field {name}")
+        off = state_sets.cell_offset(at or "k")
+        if off is None:
+            raise SystemExit(f"[extra] {item}: cell must be k or k+-n")
+        acc = "cell" if off == 0 else f"cell{off:+d}"
+        entry = reads.setdefault(
+            f.name,
+            {
+                "name": f.name,
+                "base": f.base,
+                "rank": f.rank,
+                "pointer": f.pointer,
+                "dims": f.dims,
+                "access": [],
+                "subscripts": [],
+            },
+        )
+        entry["access"] = sorted(set(entry["access"]) | {acc})
+
+
 def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
     """Record specification of every routine (also the Rust side's input)."""
+    extra: dict[str, list[str]] = tomllib.loads(
+        OVERRIDES.read_text(encoding="utf-8")
+    ).get("extra", {})
     index = state_sets.Index(mesa_dir)
     fields = state_sets.parse_star_info(mesa_dir)
     spec: dict[str, Any] = {
@@ -211,6 +337,7 @@ def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
                 f"{r}: dummies {routine.dummies} do not start with s, k"
             )
         ts = state_sets.touched_set(mesa_dir, r, index, fields)
+        add_extra_reads(ts["reads"], extra.get(name, []), fields)
         reads = [field_entry(f) for f in ts["reads"].values()]
         writes = [field_entry(f) for f in ts["writes"].values()]
         a_in, a_out = arg_entries(routine)
@@ -219,10 +346,21 @@ def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
             "file": file,
             "routine": name,
             "line": routine.line,
-            "in": [e for e in reads if e["type"] and e["kind"] != "whole"]
+            "in": [NZ_ENTRY]
+            + [
+                c
+                for e in reads
+                if e["type"] and e["kind"] != "whole"
+                for c in cell_entries(e)
+            ]
             + a_in,
             "static": [e for e in reads if e["type"] and e["kind"] == "whole"],
-            "out": [e for e in writes if e["type"] and e["kind"] != "whole"]
+            "out": [
+                c
+                for e in writes
+                if e["type"] and e["kind"] != "whole"
+                for c in cell_entries(e)
+            ]
             + a_out,
             "not_captured": sorted(
                 {
@@ -257,10 +395,34 @@ def _schema(
 
 
 def _put(e: dict[str, Any], indent: str) -> str:
-    put = f"call fm_put_{e['type']}(buf, n, {e['expr']})"
+    enc = "h" if e["type"] == "s" else e["type"]
+    put = f"call fm_put_{enc}(buf, n, {e['expr']})"
+    ref = f"s% {e.get('field', e['name'])}"
+    if e.get("kind") == "cell":
+        # Neighbour index, clamped to the array (replay skips it when the
+        # neighbour does not exist).
+        o = e.get("off", 0)
+        kk = "k" if o == 0 else f"k{o:+d}"
+        put = (
+            f"fm_kk = min(max({kk}, 1), size({ref}, {e['rank']}))\n"
+            f"{indent}   {put}"
+            if e.get("pointer")
+            else f"fm_kk = min(max({kk}, 1), size({ref}, {e['rank']}))\n"
+            f"{indent}{put}"
+        )
+    if e.get("optional"):
+        # An absent optional argument is recorded as NA.
+        return "\n".join(
+            [
+                f"{indent}if (present({e['optional']})) then",
+                f"{indent}   {put}",
+                f"{indent}else",
+                f"{indent}   call fm_put_s(buf, n, 'NA')",
+                f"{indent}end if",
+            ]
+        )
     if not e.get("pointer"):
         return indent + put
-    ref = f"s% {e['name']}"
     na = "call fm_put_s(buf, n, 'NA')"
     lines = [f"{indent}if (associated({ref})) then"]
     if e.get("kind") == "cell":
@@ -314,13 +476,17 @@ def render_writer(
     lines = [
         f"   subroutine fm_state_{name}(phase, seq, {args})",
         f"      ! {MARKER}: writes SIN_/SOUT_/SST_{fam} records; output only.",
-        f"      use star_utils, only: {PUT_NAMES}",
+        *(
+            []
+            if routine.file.endswith("star_utils.f90")
+            else [f"      use star_utils, only: {PUT_NAMES}, fm_put_h"]
+        ),
         *[f"      {u}" for u in routine.uses],
         "      integer, intent(in) :: phase",
         "      integer, intent(inout) :: seq",
         *_dummy_decls(routine, as_input=True),
         f"      character(len={BUF_LEN}), save :: buf",
-        "      integer :: n, u",
+        "      integer :: n, u, fm_kk",
         "      integer, save :: counter = 0",
         "      logical, save :: schema_written = .false.",
         "!$omp critical (fm_replay)",
@@ -382,7 +548,11 @@ def render_wrapper(fam: str, routine: state_sets.Routine) -> str:
             f"   subroutine {name}({args})",
             f"      ! {MARKER}: capture wrapper of fm_orig_{name};"
             " no arithmetic.",
-            f"      use star_utils, only: {SNAP_EXPORTS}",
+            *(
+                []
+                if routine.file.endswith("star_utils.f90")
+                else [f"      use star_utils, only: {SNAP_EXPORTS}"]
+            ),
             *[f"      {u}" for u in routine.uses],
             *_dummy_decls(routine, as_input=False),
             "      integer :: fm_seq",
@@ -493,6 +663,22 @@ def render_snapshot(fields: dict[str, state_sets.Field]) -> tuple[str, int]:
             walk.append(f"      {call}")
         count += 1
     code = f"""
+   ! Added by the {MARKER} overlay: a character value as one token,
+   ! ``h`` followed by two hex digits per character of trim(x).
+   subroutine fm_put_h(buf, n, x)
+      character(len=*), intent(inout) :: buf
+      integer, intent(inout) :: n
+      character(len=*), intent(in) :: x
+      integer :: i
+      buf(n+1:n+2) = ' h'
+      n = n + 2
+      do i = 1, len_trim(x)
+         write(buf(n+1:n+2), '(Z2.2)') ichar(x(i:i))
+         n = n + 2
+      end do
+   end subroutine fm_put_h
+
+
    ! Added by the {MARKER} overlay: snapshot of the star state around a
    ! wrapped call (SPYRES_STATE_SNAP); output only, no arithmetic of MESA.
    subroutine fm_snap_one(slot, mode, name, bits, per, p, nf, k, u, tag, seq)
@@ -685,10 +871,23 @@ def check_snapshots(
 
     Returns, per routine: snapshot calls seen, fields MESA changed that the
     static write set lacks (``missing``: the analysis is wrong), fields
-    changed outside cell ``k`` (``outside_k``), and static writes never seen
+    changed outside the cells the exit record covers (``k`` and recorded
+    neighbours; ``outside_k``), and static writes never seen
     to change (``static_only``: a superset entry, or a write of an unchanged
     value).
     """
+    # Cells each routine's exit record covers, per written field.
+    spans: dict[str, dict[str, tuple[int, int] | str]] = {}
+    for fam, r in spec["routines"].items():
+        for e in r["out"]:
+            f = e.get("field", e["name"]).lower()
+            if e.get("kind") == "column":
+                spans.setdefault(fam, {})[f] = "col"
+            elif e.get("kind") == "cell":
+                o = e.get("off", 0)
+                cur = spans.setdefault(fam, {}).get(f, (o, o))
+                if isinstance(cur, tuple):
+                    spans[fam][f] = (min(cur[0], o), max(cur[1], o))
     changed: dict[str, dict[str, set[str]]] = {}
     calls: dict[str, int] = {}
     outside: dict[str, set[str]] = {}
@@ -705,7 +904,11 @@ def check_snapshots(
                     outside.setdefault(tag, set()).add(f"{name} (resized)")
                     continue
                 lo, hi = int(tok[6]), int(tok[7])
-                if (lo, hi) != (k, k) and (lo, hi) != (0, 0):
+                span = spans.get(tag, {}).get(name.lower())
+                if (lo, hi) == (0, 0) or span == "col":
+                    continue
+                o_lo, o_hi = span if isinstance(span, tuple) else (0, 0)
+                if not (k + o_lo <= lo and hi <= k + o_hi):
                     outside.setdefault(tag, set()).add(
                         f"{name} [{lo}..{hi}] k={k}"
                     )
