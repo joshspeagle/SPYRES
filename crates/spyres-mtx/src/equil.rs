@@ -6,7 +6,6 @@ use crate::band::{dgbtrf, dgbtrs, rcond_banded};
 use crate::dense::{dgetrf, dgetrs, rcond_dense};
 use crate::dgbsvx::PreconditionedSolve;
 use crate::MtxError;
-use spyres_utils::is_bad_slice;
 
 /// Safe lower positive bound matching LAPACK `DLAMCH('S')`.
 const SMLNUM: f64 = f64::MIN_POSITIVE;
@@ -99,16 +98,13 @@ fn finalize_scale_factors(scale: &mut [f64]) -> (f64, f64, bool) {
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] if `n == 0` or `a.len() != n * n`,
-/// or [`MtxError::NonFiniteInput`] if `a` contains `NaN`/`Inf`.
+/// Returns [`MtxError::DimensionMismatch`] if `n == 0` or `a.len() != n * n`
+/// (`#1213` IEEE propagation for non-finite entries matching LAPACK `DGEEQU`).
 pub fn dgeequ(n: usize, a: &[f64]) -> Result<EquilibrationFactors, MtxError> {
     if n == 0 || a.len() != n * n {
         return Err(MtxError::DimensionMismatch(
             "a must have length n * n with n >= 1 in dgeequ",
         ));
-    }
-    if is_bad_slice(a) {
-        return Err(MtxError::NonFiniteInput("a contains NaN/Inf in dgeequ"));
     }
 
     let mut row_scale = vec![0.0_f64; n];
@@ -161,8 +157,8 @@ pub fn dgeequ(n: usize, a: &[f64]) -> Result<EquilibrationFactors, MtxError> {
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] on buffer length mismatch, or
-/// [`MtxError::NonFiniteInput`] if `a` or scale factors contain `NaN`/`Inf`.
+/// Returns [`MtxError::DimensionMismatch`] on buffer length mismatch (`#1213`
+/// IEEE propagation for non-finite entries matching LAPACK `DLAQGE`).
 pub fn dlaqge(
     n: usize,
     a: &mut [f64],
@@ -176,12 +172,6 @@ pub fn dlaqge(
         return Err(MtxError::DimensionMismatch(
             "matrix or scale length mismatch in dlaqge",
         ));
-    }
-    if is_bad_slice(a)
-        || is_bad_slice(&factors.row_scale)
-        || is_bad_slice(&factors.col_scale)
-    {
-        return Err(MtxError::NonFiniteInput("non-finite input in dlaqge"));
     }
 
     let equed = factors.equed;
@@ -221,8 +211,8 @@ pub fn dlaqge(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] if `n == 0` or `ldab < 2 * kl + ku + 1`,
-/// [`MtxError::DimensionMismatch`] if `ab.len() < ldab * n`, or
-/// [`MtxError::NonFiniteInput`] if band entries contain `NaN`/`Inf`.
+/// or [`MtxError::DimensionMismatch`] if `ab.len() < ldab * n`. Non-finite
+/// entries follow IEEE-754 propagation (`DGBEQU`).
 pub fn dgbequ(
     n: usize,
     kl: usize,
@@ -239,9 +229,6 @@ pub fn dgbequ(
         return Err(MtxError::DimensionMismatch(
             "ab length must be >= ldab * n in dgbequ",
         ));
-    }
-    if is_bad_slice(&ab[..(ldab * n)]) {
-        return Err(MtxError::NonFiniteInput("ab contains NaN/Inf in dgbequ"));
     }
 
     let diag = ldab - 1 - kl;
@@ -300,7 +287,7 @@ pub fn dgbequ(
 /// # Errors
 ///
 /// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`] on
-/// invalid sizes, or [`MtxError::NonFiniteInput`] on non-finite inputs.
+/// invalid sizes (`#1213` IEEE propagation matching LAPACK `DLAQGB`).
 pub fn dlaqgb(
     n: usize,
     kl: usize,
@@ -321,12 +308,6 @@ pub fn dlaqgb(
         return Err(MtxError::DimensionMismatch(
             "ab or scale length mismatch in dlaqgb",
         ));
-    }
-    if is_bad_slice(&ab[..(ldab * n)])
-        || is_bad_slice(&factors.row_scale)
-        || is_bad_slice(&factors.col_scale)
-    {
-        return Err(MtxError::NonFiniteInput("non-finite input in dlaqgb"));
     }
 
     let diag = ldab - 1 - kl;
@@ -426,11 +407,6 @@ pub fn solve_dense_equilibrated(
             "a or b length mismatch in solve_dense_equilibrated",
         ));
     }
-    if is_bad_slice(b) {
-        return Err(MtxError::NonFiniteInput(
-            "rhs b contains NaN/Inf in solve_dense_equilibrated",
-        ));
-    }
 
     let factors = dgeequ(n, a)?;
     let mut a_eq = a.to_vec();
@@ -471,11 +447,6 @@ pub fn solve_banded_equilibrated(
     if ab.len() < ldab * n || b.len() != n {
         return Err(MtxError::DimensionMismatch(
             "ab or b length mismatch in solve_banded_equilibrated",
-        ));
-    }
-    if is_bad_slice(b) {
-        return Err(MtxError::NonFiniteInput(
-            "rhs b contains NaN/Inf in solve_banded_equilibrated",
         ));
     }
 
