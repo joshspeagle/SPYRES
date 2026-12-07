@@ -550,6 +550,12 @@ pub fn run_star_astero_with_case_hooks(
     inlist_opts: InlistLoadOptions,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
+    // One astero run is one upstream process: the `save`d state of ADIPLS
+    // starts fresh (`astero_run_support.f90:117-124`) and is shared by every
+    // track of this search.
+    if ctrl.oscillation_code.trim().eq_ignore_ascii_case("adipls") {
+        crate::pulse::adipls_support::AsteroAdipls::begin_run(case_dir);
+    }
     let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
         entry_inlist,

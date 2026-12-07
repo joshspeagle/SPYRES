@@ -1041,6 +1041,25 @@ impl SigoutHandler for ModeCollector {
             .push((args.iord, args.sig, args.isolcv, args.isigcv));
         Ok(())
     }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        Some(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        None
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        Some(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        None
+    }
 }
 
 /// Handler standing in for `sigout`: records the `f3int` state it is given
@@ -1063,6 +1082,17 @@ impl SigoutHandler for F3intProbe {
     fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
         self.installed.push(state.clone());
         self.current = Some(state);
+        None
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        Some(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
         None
     }
 
@@ -1165,47 +1195,9 @@ fn call<H: SigoutHandler>(
 }
 
 #[test]
-fn solver_rebuilt_with_the_state_of_another_starts_from_its_f3int() {
-    // `setups_adi` and the parameter read do not reset the `save`d state
-    // (`adipls.c.d.f:493-1233`): a solver built from a re-read file takes the
-    // state of the one it replaces.
-    let (data, x, aa) = build_polytrope_n3_amdl(401);
-    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
-    let first = AdiplsSolver::new(input.clone());
-    let mut controls = AdiplsControlState::from_input(&input);
-    set_adipls_controls(
-        &mut controls,
-        1,
-        0,
-        1.0,
-        1.0,
-        1,
-        80,
-        4.0,
-        60.0,
-        0.0,
-        2,
-        0,
-        0,
-        0,
-        0,
-    );
-    let model = (x.as_slice(), &aa, data);
-    let mut probe = F3intProbe::default();
-    call(&first, &controls, model, &mut probe);
-    let second = AdiplsSolver::new(input.clone()).with_state_of(&first);
-    call(&second, &controls, model, &mut probe);
-    let fresh = AdiplsSolver::new(input);
-    call(&fresh, &controls, model, &mut probe);
-    assert_eq!(probe.installed[0], Delta2State::default());
-    assert_ne!(probe.installed[1], Delta2State::default());
-    assert_eq!(probe.installed[2], Delta2State::default());
-}
-
-#[test]
 fn delta2_f3int_survives_a_call_through_a_handler_that_ignores_it() {
-    // A handler that keeps the default `install_delta2` / `take_delta2`
-    // (`NoopSigoutHandler`) must not make the solver lose the state: the
+    // A handler that hands the state straight back (`NoopSigoutHandler`)
+    // must not make the solver lose it: the
     // call after it sees what the call before it left.
     let (data, x, aa) = build_polytrope_n3_amdl(401);
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
@@ -1784,8 +1776,6 @@ fn solver_save_state_outlives_a_call_and_belongs_to_the_solver() {
 
     let other = AdiplsSolver::new(input.clone());
     assert_eq!(call_saved_text(&other), fresh_text);
-    let copy = AdiplsSolver::new(input).with_state_of(&solver);
-    assert_eq!(call_saved_text(&copy), call_saved_text(&solver));
 }
 
 /// Handler that runs the real post-processing and records the `save`d state

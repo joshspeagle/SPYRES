@@ -50,32 +50,55 @@ pub type AdiplsModeInfoFn = fn(
     usize,
 ) -> Result<(), StarError>;
 
-/// The solver of each case directory in this process.
+type SolverMap = Mutex<HashMap<PathBuf, Arc<AdiplsSolver>>>;
+
+fn solver_map() -> &'static SolverMap {
+    static SOLVERS: OnceLock<SolverMap> = OnceLock::new();
+    SOLVERS.get_or_init(Mutex::default)
+}
+
+fn solver_key(case_dir: &Path) -> PathBuf {
+    fs::canonicalize(case_dir).unwrap_or_else(|_| case_dir.to_path_buf())
+}
+
+/// Start a new astero run in `case_dir`: the next [`AsteroAdipls`] reads
+/// `adipls.c.pruned.in` and starts from a fresh solver.
 ///
-/// Upstream's `setup_adipls` runs once per process (`astero_run_support.f90:120`)
-/// and the `save`d state of `signew`, the `f3int` of `delta2`, `iordtr` and the
-/// trial-frequency files live on across every model that follows, so a new
-/// [`AsteroAdipls`] for the next model gets the solver (and its state) of the
-/// earlier ones. A changed parameter file replaces the input and keeps the
-/// state, as a second read of `adipls.c.pruned.in` does upstream. Calls on one
-/// solver must be serialised; one case directory is one run.
-fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
-    static SOLVERS: OnceLock<Mutex<HashMap<PathBuf, Arc<AdiplsSolver>>>> =
-        OnceLock::new();
-    let key =
-        fs::canonicalize(case_dir).unwrap_or_else(|_| case_dir.to_path_buf());
-    let mut map = SOLVERS
-        .get_or_init(Mutex::default)
+/// Upstream is one run per process, so every `save`d value starts fresh
+/// (`astero_run_support.f90:120`, `run_adipls(first_time = .true.)`). Within
+/// the run, every [`AsteroAdipls`] for the same case directory shares one
+/// solver, as the tracks of one search share the `save`d state upstream.
+pub(crate) fn begin_adipls_run(case_dir: &Path) {
+    solver_map()
         .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let solver = match map.get(&key) {
-        Some(old) if old.input() == &input => return Arc::clone(old),
-        Some(old) => AdiplsSolver::new(input).with_state_of(old),
-        None => AdiplsSolver::new(input),
-    };
-    let solver = Arc::new(solver);
-    map.insert(key, Arc::clone(&solver));
-    solver
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&solver_key(case_dir));
+}
+
+/// The solver of the current run in `case_dir`, if one has been set up.
+fn current_solver(case_dir: &Path) -> Option<Arc<AdiplsSolver>> {
+    solver_map()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&solver_key(case_dir))
+        .map(Arc::clone)
+}
+
+/// The solver of the current run in `case_dir`, built from `input` when the
+/// run has none yet.
+///
+/// Upstream's `setup_adipls` reads `adipls.c.pruned.in` once, and a later
+/// call with `i_paramset = 1` skips the parameter read (`adipls.c.d.f:489`,
+/// `init_paramset`), so a changed file mid-run changes nothing. The `save`d
+/// state of `signew`, the `f3int` of `delta2`, `iordtr` and the
+/// trial-frequency files live on across every model that follows. Calls on
+/// one solver must be serialised.
+fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
+    let mut map = solver_map().lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(
+        map.entry(solver_key(case_dir))
+            .or_insert_with(|| Arc::new(AdiplsSolver::new(input))),
+    )
 }
 
 /// Stateful ADIPLS asteroseismic solver driver matching MESA's
@@ -114,6 +137,14 @@ pub struct AsteroAdipls {
 }
 
 impl AsteroAdipls {
+    /// Start a new astero run in `case_dir` (upstream `run_adipls` with
+    /// `first_time = .true.` at the start of a process): the next
+    /// [`Self::init`] starts from a fresh solver, and every later `init` for
+    /// the same directory shares it until the next call.
+    pub fn begin_run(case_dir: &Path) {
+        begin_adipls_run(case_dir);
+    }
+
     /// Initialize [`AsteroAdipls`] from `case_dir/adipls.c.pruned.in` and
     /// `ctrl` (`do_redistribute_mesh = false`).
     ///
@@ -193,11 +224,17 @@ impl AsteroAdipls {
     fn setup_adipls(
         case_dir: &Path,
     ) -> Result<(Arc<AdiplsSolver>, AdiplsControlState), StarError> {
-        let adipls_path = case_dir.join("adipls.c.pruned.in");
-        let input =
-            parse_adipls_pruned_file(&adipls_path).map_err(map_adipls_err)?;
-        let controls = AdiplsControlState::from_input(&input);
-        Ok((process_solver(case_dir, input), controls))
+        let solver = if let Some(solver) = current_solver(case_dir) {
+            // Not read again (`adipls.c.d.f:489`).
+            solver
+        } else {
+            let adipls_path = case_dir.join("adipls.c.pruned.in");
+            let input = parse_adipls_pruned_file(&adipls_path)
+                .map_err(map_adipls_err)?;
+            process_solver(case_dir, input)
+        };
+        let controls = AdiplsControlState::from_input(solver.input());
+        Ok((solver, controls))
     }
 
     fn setup_redist(
@@ -781,6 +818,7 @@ impl AsteroAdipls {
         if first_time {
             self.stored_model = None;
             let case_dir = self.case_dir.clone();
+            begin_adipls_run(&case_dir);
             self.redistrb_input =
                 Self::setup_redist(&case_dir, do_redistribute_mesh)?;
             let (solver, controls) = Self::setup_adipls(&case_dir)?;
@@ -824,8 +862,9 @@ impl AsteroAdipls {
             itrsig = 1;
         }
         let inp = self.solver.input();
-        let nfmod1 = inp.out.nfmode / 10;
-        let nfmode_lo = inp.out.nfmode % 10;
+        let nfmode_now = self.solver.current_nfmode();
+        let nfmod1 = nfmode_now / 10;
+        let nfmode_lo = nfmode_now % 10;
         let nfmscn = i32::from(
             (iscan_eff > 1 && itrsig != 1 && nfmode_lo > 0)
                 || (inp.int_ctrl.itmax == 0 && nfmod1 == 1),
@@ -991,6 +1030,17 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
 
     fn take_delta2(&mut self) -> Option<spyres_adipls::Delta2State> {
         self.inner.take_delta2()
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        self.inner.install_saved(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        self.inner.take_saved()
     }
 }
 

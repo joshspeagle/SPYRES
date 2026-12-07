@@ -307,39 +307,32 @@ pub trait SigoutHandler {
     /// Receive the static `f3int` of `delta2`, which upstream keeps for the
     /// whole process (`delta2.d.f:21`, `#1320`). The solver calls this before
     /// each `adipls` call with the array the previous call left behind. A
-    /// handler that never reaches `rotker` may ignore it: the default returns
-    /// the state, and the solver keeps it. A handler that keeps the state
-    /// returns `None` and must return it from [`take_delta2`](Self::take_delta2).
+    /// handler that never reaches `rotker` returns the state, and the solver
+    /// keeps it. A handler that keeps the state returns `None` and must
+    /// return it from [`take_delta2`](Self::take_delta2). There is no default
+    /// body, so a wrapper cannot drop the state without saying so.
     ///
     /// Contract: while a call runs, the solver holds no copy of the state, so
     /// a panic in the call loses it (the solver continues from zeros), and
     /// calls on one solver must be serialised (no clone of the solver and no
     /// concurrent call during a run). Upstream has one process-wide `f3int`.
-    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
-        Some(state)
-    }
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State>;
 
     /// Hand back the `f3int` state after the call, for the next call. A
     /// handler that ignored [`install_delta2`](Self::install_delta2) returns
     /// `None`, and the solver keeps the state that call handed back.
-    fn take_delta2(&mut self) -> Option<Delta2State> {
-        None
-    }
+    fn take_delta2(&mut self) -> Option<Delta2State>;
 
     /// Receive the `save`d state of the post-processing routines
     /// ([`HandlerSaved`]), which upstream keeps for the whole process. Same
-    /// contract as [`install_delta2`](Self::install_delta2): the default
-    /// returns the state, and a handler that keeps it returns `None` and
-    /// must return it from [`take_saved`](Self::take_saved).
-    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
-        Some(saved)
-    }
+    /// contract as [`install_delta2`](Self::install_delta2): a handler that
+    /// does not keep the state returns it, and a handler that keeps it
+    /// returns `None` and must return it from [`take_saved`](Self::take_saved).
+    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved>;
 
     /// Hand back the state after the call, for the next call. A handler that
     /// ignored [`install_saved`](Self::install_saved) returns `None`.
-    fn take_saved(&mut self) -> Option<HandlerSaved> {
-        None
-    }
+    fn take_saved(&mut self) -> Option<HandlerSaved>;
 }
 
 /// Default no-op `sigout` handler used by Package A2a scan/solve tests.
@@ -353,6 +346,22 @@ impl SigoutHandler for NoopSigoutHandler {
         _args: &mut SigoutArgs<'_>,
     ) -> Result<(), AdiplsError> {
         Ok(())
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        Some(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        None
+    }
+
+    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
+        Some(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<HandlerSaved> {
+        None
     }
 }
 

@@ -991,8 +991,15 @@ pub struct HandlerSaved {
     pub varfrq_cache: VarfrqCache,
     /// `setssm` model-change tracker.
     pub ssm_state: SetssmState,
-    /// `lir` scan cursor used by `kiner`.
+    /// `lir` scan cursor used by `kiner`. `kiner` calls `lir` with
+    /// `l = 1`, which resets the cursor to its start (`lir.d.f`), so the
+    /// saved value is never read on that path and has no observable effect;
+    /// it is carried for completeness.
     pub lir_state: LirState,
+    /// `common/varcon/` as `varfrq` leaves it (`ivarf` set to 1 for
+    /// nonradial modes, `kvarfc` set to 2, `varfrq.n.d.f:72,93`); `None`
+    /// until a call has run, which starts from the parsed input.
+    pub varcon: Option<Varcon>,
 }
 
 /// Mode post-processing state carried across modes within one
@@ -1182,6 +1189,9 @@ impl SigoutHandler for DefaultSigoutHandler {
         self.state.varfrq_cache = saved.varfrq_cache;
         self.state.ssm_state = saved.ssm_state;
         self.state.lir_state = saved.lir_state;
+        if let Some(varcon) = saved.varcon {
+            self.state.varcon = varcon;
+        }
         None
     }
 
@@ -1190,6 +1200,7 @@ impl SigoutHandler for DefaultSigoutHandler {
             varfrq_cache: std::mem::take(&mut self.state.varfrq_cache),
             ssm_state: self.state.ssm_state,
             lir_state: self.state.lir_state,
+            varcon: Some(self.state.varcon),
         })
     }
 }
