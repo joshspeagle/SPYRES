@@ -227,9 +227,15 @@ fn read_expected_a2a_taps(oracle_path: &Path) -> Vec<ExpectedTap> {
             oracle_path.display()
         );
         let tag = parts[0].trim();
-        if !matches!(tag, "ENTER" | "DET" | "MATCH" | "ITC") {
-            // `KINER`, `VARFRQ`, etc. belong to Package A2b post-processing.
-            continue;
+        match tag {
+            "ENTER" | "DET" | "MATCH" | "ITC" => {}
+            // Post-processing taps, replayed by `modes_parity`.
+            "KINER" | "VARFRQ" => continue,
+            other => panic!(
+                "unexpected tap tag `{other}` on line {} in `{}`",
+                line_no + 1,
+                oracle_path.display()
+            ),
         }
         let count: usize = parts[1].trim().parse().unwrap_or_else(|err| {
             panic!("bad field count on line {}: {err}", line_no + 1)

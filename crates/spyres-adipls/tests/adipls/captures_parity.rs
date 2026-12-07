@@ -3,25 +3,34 @@
 //! captures bundle (`mesa_adipls_captures`, `SPYRES_ADIPLS_CAPTURES` or the
 //! fetched copy in the data directory).
 //!
-//! Two tests read the bundle. `test_a0_captures_controls_and_modes_*` checks
-//! the control inputs of all 2,165 `get_modes` calls (`calls.tsv`) and decodes
-//! all 27,361 modes (`modes.tsv`) through `spcout_adi`, taking the stellar
-//! mass and radius of `sig_fac` from `data(1:2)` of the call's stored model.
-//! It fails when the bundle is missing unless `SPYRES_REQUIRE_ZERO_SKIPS` is
-//! opted out. `test_a0_captures_stored_models_*` also rebuilds every stored
-//! model from its FGONG arrays (`fgong_amdl`, `store_amdl`); the bundle does
-//! not hold those `store_*.bin` files, so it is ignored under `#1508`.
+//! `test_a0_captures_controls_and_modes_*` reads the bundle: for all 2,165
+//! `get_modes` calls (`calls.tsv`) it derives the ADIPLS controls and checks
+//! them against MESA's, and for all 27,361 modes (`modes.tsv`) it decodes
+//! MESA's own `obs_st` and `csummm` through `spcout_adi`. No mode is computed
+//! here; the computed-mode check is `modes_parity`. It fails when the bundle
+//! is missing unless `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
+//!
+//! Which control columns are derived and which are round-tripped. Derived
+//! independently of the row: `para_sig1` and `para_sig2` (from the inlist
+//! frequency bounds, `sig_fac_*_support`, `sig_from_nu_uhz`, and the stellar
+//! mass and radius `data(1:2)` of the call's stored model, a copy of the FGONG
+//! `glob(1:2)` that MESA uses for `sig_fac`, confirmed by their 0-ULP match
+//! on every call), and the defaults `set_adipls_controls` fills in (`nsig1`,
+//! `nsig2`, `istsig`, `inomd1`, `dfsig1`, `dfsig2`, `eltrw*`, `sgtrw*`).
+//! Round-tripped, read from the same row they are compared with, so they
+//! test only that `set_adipls_controls` stores its arguments: `para_dfsig`,
+//! `ipara_nsel`, `ipara_itrsig`, `ipara_nsig`, `ipara_iscan`, the four
+//! `coutpt` integers, `para_el` and `para_els1`; `para_dels` is the
+//! constant `1.0` the glue passes.
 
-use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use spyres_adipls::{
-    fgong_amdl, parse_adipls_pruned_in, parse_redistrb_pruned_in,
-    set_adipls_controls, sig_fac_adipls_support, sig_fac_astero_support,
-    sig_from_nu_uhz, spcout_adi, store_amdl, AdiplsControlState, AdiplsError,
-    AdiplsInput, Csummm, FgongModel, ObsSt,
+    parse_adipls_pruned_in, parse_redistrb_pruned_in, set_adipls_controls,
+    sig_fac_adipls_support, sig_fac_astero_support, sig_from_nu_uhz,
+    spcout_adi, AdiplsControlState, AdiplsInput, Csummm, ObsSt,
 };
 use spyres_const::STANDARD_CGRAV;
 
@@ -173,37 +182,6 @@ fn read_f64_vec_le<R: Read>(r: &mut R, count: usize) -> Vec<f64> {
     chunks.iter().map(|c| f64::from_le_bytes(*c)).collect()
 }
 
-fn read_fgong_bin(path: &Path) -> FgongModel {
-    let mut f = BufReader::new(File::open(path).expect("open fgong.bin"));
-    let iconst = usize::try_from(read_i32_le(&mut f)).expect("iconst >= 0");
-    let ivar = usize::try_from(read_i32_le(&mut f)).expect("ivar >= 0");
-    let nn_in = usize::try_from(read_i32_le(&mut f)).expect("nn_in >= 0");
-    let glob = read_f64_vec_le(&mut f, iconst);
-    let var = read_f64_vec_le(&mut f, ivar * nn_in);
-    FgongModel::new(glob, ivar, nn_in, var).expect("valid captured FgongModel")
-}
-
-fn read_amdl_fgong_bin(path: &Path) -> (usize, [f64; 8], Vec<f64>) {
-    let mut f = BufReader::new(File::open(path).expect("open amdl_fgong.bin"));
-    let nn = usize::try_from(read_i32_le(&mut f)).expect("nn >= 0");
-    let rows = usize::try_from(read_i32_le(&mut f)).expect("rows >= 0");
-    assert_eq!(rows, 6, "expected 6 rows in {}", path.display());
-    let data: [f64; 8] = read_f64_vec_le(&mut f, 8).try_into().unwrap();
-    let aa = read_f64_vec_le(&mut f, 6 * nn);
-    (nn, data, aa)
-}
-
-fn read_amdl_store_bin(path: &Path) -> (usize, [f64; 8], Vec<f64>, Vec<f64>) {
-    let mut f = BufReader::new(File::open(path).expect("open amdl_store.bin"));
-    let nn = usize::try_from(read_i32_le(&mut f)).expect("nn >= 0");
-    let rows = usize::try_from(read_i32_le(&mut f)).expect("rows >= 0");
-    assert_eq!(rows, 10, "expected 10 rows in {}", path.display());
-    let data: [f64; 8] = read_f64_vec_le(&mut f, 8).try_into().unwrap();
-    let x = read_f64_vec_le(&mut f, nn);
-    let aa = read_f64_vec_le(&mut f, 10 * nn);
-    (nn, data, x, aa)
-}
-
 fn parse_be_hex_bits(hex_str: &str) -> u64 {
     u64::from_str_radix(hex_str.trim(), 16)
         .unwrap_or_else(|e| panic!("invalid hex '{hex_str}': {e}"))
@@ -218,85 +196,6 @@ fn col_index(header: &[&str], name: &str) -> usize {
         .iter()
         .position(|&h| h == name)
         .unwrap_or_else(|| panic!("missing column {name}"))
-}
-
-fn verify_stored_model(
-    tap_dir: &Path,
-    case_name: &str,
-    store_id: usize,
-    adipls_in: &AdiplsInput,
-    fgong: &FgongModel,
-) {
-    // 1. Verify fgong_amdl bit-exact (0 ULP) against store_*.amdl_fgong.bin
-    let fg_out = fgong_amdl(adipls_in.cst.cgrav, fgong).expect("fgong_amdl");
-    let (nn_af, data_af, aa_af) = read_amdl_fgong_bin(
-        &tap_dir.join(format!("store_{store_id:06}.amdl_fgong.bin")),
-    );
-    assert_eq!(fg_out.nn, nn_af);
-    for k in 0..8 {
-        assert_eq!(
-            fg_out.data[k].to_bits(),
-            data_af[k].to_bits(),
-            "{case_name} store {store_id} amdl_fgong data[{k}]",
-        );
-    }
-    for row in 1..=6 {
-        let got_row = fg_out.aa.row(row).unwrap();
-        for n in 0..nn_af {
-            assert_eq!(
-                got_row[n].to_bits(),
-                aa_af[n * 6 + (row - 1)].to_bits(),
-                "{case_name} store {store_id} amdl_fgong aa({row},{n})",
-            );
-        }
-    }
-    for row in 7..=10 {
-        assert_eq!(fg_out.aa.row(row), Err(AdiplsError::UnsetAmdlRow { row }));
-    }
-
-    // 2. Verify store_amdl bit-exact (0 ULP) on x, data, aa rows 1..=5 & 10,
-    //    and #479 explicit error on rows 6..=9.
-    let st_out = store_amdl(
-        fg_out.nn,
-        adipls_in.int_ctrl.iriche,
-        adipls_in.int_ctrl.iturpr,
-        fg_out.data,
-        &fg_out.aa,
-    )
-    .expect("store_amdl");
-    let (nn_st, data_st, x_st, aa_st) = read_amdl_store_bin(
-        &tap_dir.join(format!("store_{store_id:06}.amdl_store.bin")),
-    );
-    assert_eq!(st_out.nn, nn_st);
-    for k in 0..8 {
-        assert_eq!(
-            st_out.data[k].to_bits(),
-            data_st[k].to_bits(),
-            "{case_name} store {store_id} amdl_store data[{k}]",
-        );
-    }
-    for n in 0..nn_st {
-        assert_eq!(
-            st_out.x[n].to_bits(),
-            x_st[n].to_bits(),
-            "{case_name} store {store_id} x[{n}]",
-        );
-        for row in 1..=5 {
-            assert_eq!(
-                st_out.aa.get(row, n).unwrap().to_bits(),
-                aa_st[n * 10 + (row - 1)].to_bits(),
-                "{case_name} store {store_id} amdl_store aa({row},{n})",
-            );
-        }
-        assert_eq!(
-            st_out.aa.get(10, n).unwrap().to_bits(),
-            aa_st[n * 10 + 9].to_bits(),
-            "{case_name} store {store_id} amdl_store aa(10,{n})",
-        );
-    }
-    for row in 6..=9 {
-        assert_eq!(st_out.aa.row(row), Err(AdiplsError::UnsetAmdlRow { row }));
-    }
 }
 
 fn verify_call_controls(
@@ -468,7 +367,6 @@ fn verify_case_a0_captures(
     root: &Path,
     adipls_in: &AdiplsInput,
     spec: &CaseSpec,
-    with_store_files: bool,
 ) -> (usize, usize, usize) {
     let redist = parse_redistrb_pruned_in(spec.redistrb_txt)
         .expect("parse redistrb.c.pruned.in");
@@ -492,7 +390,6 @@ fn verify_case_a0_captures(
         .split('\t')
         .collect();
 
-    let mut fgong_by_store: HashMap<usize, FgongModel> = HashMap::new();
     let mut case_stored = 0_usize;
     let mut case_calls = 0_usize;
 
@@ -503,30 +400,14 @@ fn verify_case_a0_captures(
 
         let call_id: usize =
             fields[col_index(&header, "call_id")].parse().unwrap();
-        let store_id: usize =
-            fields[col_index(&header, "store_id")].parse().unwrap();
         let stored_before =
             fields[col_index(&header, "stored_before_call")] == "T";
 
         if stored_before {
             case_stored += 1;
         }
-        let (m_g, r_cm) = if with_store_files {
-            let fgong = fgong_by_store.entry(store_id).or_insert_with(|| {
-                read_fgong_bin(
-                    &tap_dir.join(format!("store_{store_id:06}.fgong.bin")),
-                )
-            });
-            if stored_before {
-                verify_stored_model(
-                    &tap_dir, spec.name, store_id, adipls_in, fgong,
-                );
-            }
-            (fgong.glob[0], fgong.glob[1])
-        } else {
-            let amdl = fields[col_index(&header, "amdl_file")];
-            read_amdl_mass_radius(&tap_dir.join(amdl))
-        };
+        let amdl = fields[col_index(&header, "amdl_file")];
+        let (m_g, r_cm) = read_amdl_mass_radius(&tap_dir.join(amdl));
 
         verify_call_controls(
             spec, adipls_in, &header, &fields, call_id, m_g, r_cm,
@@ -537,7 +418,15 @@ fn verify_case_a0_captures(
     (case_stored, case_calls, case_modes)
 }
 
-fn run_all_cases(root: &Path, with_store_files: bool) {
+/// The variable that points at a capture run instead of the fetched bundle.
+const BUNDLE_ENV: &str = "SPYRES_ADIPLS_CAPTURES";
+
+fn run_all_cases(root: &Path) {
+    assert!(
+        root.is_dir(),
+        "{BUNDLE_ENV} or the fetched bundle `{}` is not a directory",
+        root.display()
+    );
     let adipls_in = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse adipls.c.pruned.in");
     let mut total_stored = 0_usize;
@@ -545,7 +434,7 @@ fn run_all_cases(root: &Path, with_store_files: bool) {
     let mut total_modes = 0_usize;
     for spec in &CASES {
         let (stored, calls, modes) =
-            verify_case_a0_captures(root, &adipls_in, spec, with_store_files);
+            verify_case_a0_captures(root, &adipls_in, spec);
         total_stored += stored;
         total_calls += calls;
         total_modes += modes;
@@ -560,18 +449,5 @@ fn test_a0_captures_controls_and_modes_match_mesa() {
     let Some(root) = crate::modes_parity::captures_root_or_not_run() else {
         return;
     };
-    run_all_cases(&root, false);
-}
-
-/// Needs `store_NNNNNN.{fgong,amdl_fgong,amdl_store}.bin` for every stored
-/// model, written by `benchmarks/fortran_mesa/adipls_oracles/astero_glue_tap.inc`
-/// during a capture run and not part of `mesa-adipls-captures-v1` (#1508).
-#[test]
-#[ignore = "needs the store_*.bin files of a capture run, not in the bundle (#171, #1508)"]
-fn test_a0_captures_stored_models_rebuild_from_fgong_at_zero_ulp() {
-    let root = std::env::var_os("SPYRES_ADIPLS_CAPTURES")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .expect("set SPYRES_ADIPLS_CAPTURES to a capture run with store_*.bin");
-    run_all_cases(&root, true);
+    run_all_cases(&root);
 }

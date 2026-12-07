@@ -187,7 +187,7 @@ archive_size_bytes = 46614974
 unpacked_sha256 = ""
 unpacked_size_bytes = 122985378
 test_only = true
-description = "MESA 26.4.1 ADIPLS A0 glue-tap captures of 5 astero cases (astero_adipls, surface_effects, example_astero, fast_scan_grid, fast_simplex): per get_modes call the ADIPLS control inputs (calls.tsv), the stored model (call_*.amdl.bin, 1,962 distinct files) and the modes MESA obtained (modes.tsv), 2,165 calls and 27,361 modes in all (write-statement overlay, SDK 26.6.1, gfortran 15.2.0; the taps changed nothing: pulse_tap/modes.tsv are byte-identical to mesa-histories; replayed by the G1 measurement; the A2b parity test reads them only through SPYRES_ADIPLS_CAPTURES)."
+description = "MESA 26.4.1 ADIPLS A0 glue-tap captures of 5 astero cases (astero_adipls, surface_effects, example_astero, fast_scan_grid, fast_simplex): per get_modes call the ADIPLS control inputs (calls.tsv), the stored model (call_*.amdl.bin, 1,962 distinct files) and the modes MESA obtained (modes.tsv), 2,165 calls and 27,361 modes in all (write-statement overlay, SDK 26.6.1, gfortran 15.2.0; the taps changed nothing: pulse_tap/modes.tsv are byte-identical to mesa-histories; replayed by the G1 measurement; the control and mode checks and the 2,165-call replay read them from SPYRES_ADIPLS_CAPTURES or the fetched copy in the data directory)."
 
 [[bundles]]
 name = "mesa_pulse_export"

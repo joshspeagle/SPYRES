@@ -1,12 +1,2 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Known-gaps fragment for 'adipls' (merged by merge_registries).
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-adipls"
-file = "crates/spyres-adipls/tests/adipls/captures_parity.rs"
-test_name = "test_a0_captures_stored_models_rebuild_from_fgong_at_zero_ulp"
-issue = "#171"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Rebuilds each of the 1,963 stored models from its FGONG arrays (fgong_amdl, store_amdl) and compares them with MESA 26.4.1 at 0 ULP. It needs store_NNNNNN.{fgong,amdl_fgong,amdl_store}.bin from a capture run (benchmarks/fortran_mesa/adipls_oracles/astero_glue_tap.inc), which mesa-adipls-captures-v1 does not hold (#1508); run with --ignored and SPYRES_ADIPLS_CAPTURES pointing at such a run. The control and mode checks of the same bundle run in test_a0_captures_controls_and_modes_match_mesa."

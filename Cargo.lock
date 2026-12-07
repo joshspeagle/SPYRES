@@ -563,6 +563,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-const",
  "spyres-math",
+ "spyres-utils",
 ]
 
 [[package]]

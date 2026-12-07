@@ -22,6 +22,8 @@ use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use spyres_utils::resolve_spyres_data_dir;
+
 use spyres_adipls::{
     parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
     AdiplsSolver, AmdlAa, TapRecorder,
@@ -207,16 +209,6 @@ impl UlpHistogram {
     }
 }
 
-fn require_zero_skips_enabled() -> bool {
-    let Ok(val) = std::env::var("SPYRES_REQUIRE_ZERO_SKIPS") else {
-        return true;
-    };
-    !matches!(
-        val.trim().to_ascii_lowercase().as_str(),
-        "0" | "false" | "no" | "off"
-    )
-}
-
 /// The `mesa_adipls_captures` bundle: `SPYRES_ADIPLS_CAPTURES`, else the
 /// fetched copy in the data directory. `None` only when it is missing and
 /// `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
@@ -235,43 +227,18 @@ pub(crate) fn captures_root_or_not_run() -> Option<PathBuf> {
     fetched_captures_root_or_not_run()
 }
 
-/// The fetched copy of the bundle (`SPYRES_DATA_DIR`, then `XDG_CACHE_HOME`
-/// or `~/.cache`, `spyres/data/mesa_adipls_captures`). Fails when it is
-/// missing unless `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
+/// The fetched copy of the bundle, `mesa_adipls_captures` in the data
+/// directory (`spyres_utils::resolve_spyres_data_dir`, which takes the first
+/// of `SPYRES_DATA_DIR`, `XDG_CACHE_HOME` and `~/.cache` that is set and does
+/// not fall through to another). Fails when it is missing unless
+/// `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
 pub(crate) fn fetched_captures_root_or_not_run() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(d) =
-        std::env::var_os("SPYRES_DATA_DIR").filter(|v| !v.is_empty())
-    {
-        candidates.push(PathBuf::from(d).join("mesa_adipls_captures"));
-    }
-    if let Some(x) =
-        std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty())
-    {
-        candidates.push(
-            PathBuf::from(x)
-                .join("spyres")
-                .join("data")
-                .join("mesa_adipls_captures"),
-        );
-    }
-    if let Some(h) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        candidates.push(
-            PathBuf::from(h)
-                .join(".cache")
-                .join("spyres")
-                .join("data")
-                .join("mesa_adipls_captures"),
-        );
-    }
-    if let Some(root) = candidates
-        .iter()
-        .find(|c| c.join("astero_adipls/a0tap/calls.tsv").is_file())
-    {
-        return Some(root.clone());
+    let root = resolve_spyres_data_dir().join("mesa_adipls_captures");
+    if root.join("astero_adipls/a0tap/calls.tsv").is_file() {
+        return Some(root);
     }
     assert!(
-        !require_zero_skips_enabled(),
+        !spyres_utils::require_zero_skips_enabled(),
         "the mesa_adipls_captures bundle is missing (set SPYRES_ADIPLS_CAPTURES, \
          run `spyres data fetch --include-test-inputs`, or set \
          SPYRES_REQUIRE_ZERO_SKIPS=0 locally); #1508"
@@ -874,9 +841,25 @@ fn test_adipls_a2b_2165_calls_27361_modes_replay_matches_mesa() {
 
     assert_eq!(total_calls, 2165);
     assert_eq!(total_modes, 27361);
-    assert_eq!(freq_hist.max_ulp, 0);
-    assert_eq!(inertia_hist.max_ulp, 0);
-    assert_eq!(obs_hist.max_ulp, 0);
-    assert_eq!(csum_f64_hist.max_ulp, 0);
+    assert_eq!(
+        freq_hist.one_ulp + freq_hist.gt_one_ulp,
+        0,
+        "freq: every value must have identical bits, +0 and -0 included"
+    );
+    assert_eq!(
+        inertia_hist.one_ulp + inertia_hist.gt_one_ulp,
+        0,
+        "inertia: every value must have identical bits, +0 and -0 included"
+    );
+    assert_eq!(
+        obs_hist.one_ulp + obs_hist.gt_one_ulp,
+        0,
+        "obs: every value must have identical bits, +0 and -0 included"
+    );
+    assert_eq!(
+        csum_f64_hist.one_ulp + csum_f64_hist.gt_one_ulp,
+        0,
+        "csum_f64: every value must have identical bits, +0 and -0 included"
+    );
     assert_eq!(csum_bits_hist.gt_one_ulp, 0);
 }

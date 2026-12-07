@@ -11,5 +11,8 @@ description = "Safe Rust port of MESA 26.4.1 ADIPLS (parameter parsing, FGONG/AM
 spyres-const = { path = "../spyres-const" }
 spyres-math = { path = "../spyres-math" }
 
+[dev-dependencies]
+spyres-utils = { path = "../spyres-utils" }
+
 [lints]
 workspace = true
