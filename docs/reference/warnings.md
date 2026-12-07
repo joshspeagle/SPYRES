@@ -28,7 +28,9 @@ If you set `SPYRES_REQUIRE_ZERO_SKIPS=0`, skipped checks emit `NOT RUN (SPYRES_R
 
 ## 3. External Capture Notices (`SPYRES_ADIPLS_CAPTURES`)
 
-When `SPYRES_ADIPLS_CAPTURES` is unset during `adipls` or `astero` capture tests, tests log `INFO: SPYRES_ADIPLS_CAPTURES unset` and skip external capture replay. When `SPYRES_ADIPLS_CAPTURES` is set to a directory path, missing capture files or frequency mismatches fail loudly. Download the `mesa_adipls_captures` bundle or point `SPYRES_ADIPLS_CAPTURES` to an existing capture archive before running capture validation.
+The ADIPLS capture tests of `spyres-adipls` (`modes_parity.rs`, `taps_parity.rs`, `captures_parity.rs`) have two kinds of input. The tap comparisons of `modes_parity.rs` and `taps_parity.rs` run from five stored models committed with the oracle data (`adipls_oracles/data/tap_inputs/`), so they need no download. The 2,165-call replay (`modes_parity.rs`, which computes the modes) and the checks of `captures_parity.rs` (control derivation and the decoding of MESA's own `obs_st` and `csummm`, no mode computed) need the `mesa_adipls_captures` bundle, found through `SPYRES_ADIPLS_CAPTURES` or, when that is unset, the fetched copy in the data directory. When the bundle is missing they fail with a message naming the fix (run `spyres data fetch --include-test-inputs` or set `SPYRES_ADIPLS_CAPTURES`). Only with `SPYRES_REQUIRE_ZERO_SKIPS=0` do they print `NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out)` and check nothing. A bundle that is present always fails loudly on missing files or any bit mismatch.
+
+Rebuilding the stored models from their FGONG arrays is not tested: it needs `store_*.bin` files that the bundle does not hold, and is tracked in `#171` (`#1508`).
 
 ---
 
