@@ -220,7 +220,7 @@ fn require_zero_skips_enabled() -> bool {
 /// The `mesa_adipls_captures` bundle: `SPYRES_ADIPLS_CAPTURES`, else the
 /// fetched copy in the data directory. `None` only when it is missing and
 /// `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
-fn captures_root_or_not_run() -> Option<PathBuf> {
+pub(crate) fn captures_root_or_not_run() -> Option<PathBuf> {
     let explicit = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
     let explicit = explicit.as_deref().map_or("", str::trim);
     if !explicit.is_empty() {
@@ -232,6 +232,13 @@ fn captures_root_or_not_run() -> Option<PathBuf> {
         );
         return Some(root);
     }
+    fetched_captures_root_or_not_run()
+}
+
+/// The fetched copy of the bundle (`SPYRES_DATA_DIR`, then `XDG_CACHE_HOME`
+/// or `~/.cache`, `spyres/data/mesa_adipls_captures`). Fails when it is
+/// missing unless `SPYRES_REQUIRE_ZERO_SKIPS` is opted out.
+pub(crate) fn fetched_captures_root_or_not_run() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(d) =
         std::env::var_os("SPYRES_DATA_DIR").filter(|v| !v.is_empty())
@@ -418,7 +425,7 @@ fn read_amdl_bin_strict(
 /// A stored model from `data/tap_inputs/*.amdl.tsv` (`tap_inputs.py`): the
 /// words of the capture's `call_*.amdl.bin`, as hex. Rows 1..=5 and 10 of
 /// `aa` are loaded and 6..=9 stay unset, as in [`read_amdl_bin_strict`].
-fn read_amdl_tsv_strict(
+pub(crate) fn read_amdl_tsv_strict(
     path: &Path,
     expected_nn: usize,
 ) -> ([f64; 8], Vec<f64>, AmdlAa) {

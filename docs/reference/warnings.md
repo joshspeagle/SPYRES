@@ -28,9 +28,9 @@ If you set `SPYRES_REQUIRE_ZERO_SKIPS=0`, skipped checks emit `NOT RUN (SPYRES_R
 
 ## 3. External Capture Notices (`SPYRES_ADIPLS_CAPTURES`)
 
-The A2b parity test (`modes_parity.rs`) has two parts. The tap comparison runs from five stored models committed with the oracle data (`adipls_oracles/data/tap_inputs/`), so it needs no download. The 2,165-call replay needs the `mesa_adipls_captures` bundle, found through `SPYRES_ADIPLS_CAPTURES` or, when that is unset, the fetched copy in the data directory. When the bundle is missing the replay fails with a message naming the fix (run `spyres data fetch --include-test-inputs` or set `SPYRES_ADIPLS_CAPTURES`). Only with `SPYRES_REQUIRE_ZERO_SKIPS=0` does it print `NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out)` and check nothing. A bundle that is present always fails loudly on missing files or any bit mismatch.
+The ADIPLS capture tests of `spyres-adipls` (`modes_parity.rs`, `taps_parity.rs`, `captures_parity.rs`) have two kinds of input. The tap comparisons of `modes_parity.rs` and `taps_parity.rs` run from five stored models committed with the oracle data (`adipls_oracles/data/tap_inputs/`), so they need no download. The 2,165-call replay and the control and mode checks of `captures_parity.rs` need the `mesa_adipls_captures` bundle, found through `SPYRES_ADIPLS_CAPTURES` or, when that is unset, the fetched copy in the data directory. When the bundle is missing they fail with a message naming the fix (run `spyres data fetch --include-test-inputs` or set `SPYRES_ADIPLS_CAPTURES`). Only with `SPYRES_REQUIRE_ZERO_SKIPS=0` do they print `NOT RUN (SPYRES_REQUIRE_ZERO_SKIPS opted out)` and check nothing. A bundle that is present always fails loudly on missing files or any bit mismatch.
 
-The other capture tests of `spyres-adipls` (`taps_parity.rs`, `captures_parity.rs`) still log `INFO: SPYRES_ADIPLS_CAPTURES unset` and return early (`#1508`).
+One check is declared as a known gap (`#1508`): rebuilding the stored models from their FGONG arrays needs `store_*.bin` files that the bundle does not hold, so `test_a0_captures_stored_models_rebuild_from_fgong_at_zero_ulp` is ignored.
 
 ---
 

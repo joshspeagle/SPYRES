@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Env-gated 0-ULP bit-exact parity check against the MESA 26.4.1 Package A0
-//! ADIPLS captures archive (`SPYRES_ADIPLS_CAPTURES`).
+//! 0-ULP bit-exact parity check against the MESA 26.4.1 Package A0 ADIPLS
+//! captures bundle (`mesa_adipls_captures`, `SPYRES_ADIPLS_CAPTURES` or the
+//! fetched copy in the data directory).
 //!
-//! When `SPYRES_ADIPLS_CAPTURES` is unset or empty, this test logs a
-//! diagnostic note and returns without invoking the external archive so CI runs
-//! remain self-contained. When `SPYRES_ADIPLS_CAPTURES` is set, missing case
-//! files or any bit mismatch (`> 0 ULP`) fail loudly.
+//! Two tests read the bundle. `test_a0_captures_controls_and_modes_*` checks
+//! the control inputs of all 2,165 `get_modes` calls (`calls.tsv`) and decodes
+//! all 27,361 modes (`modes.tsv`) through `spcout_adi`, taking the stellar
+//! mass and radius of `sig_fac` from `data(1:2)` of the call's stored model.
+//! It fails when the bundle is missing unless `SPYRES_REQUIRE_ZERO_SKIPS` is
+//! opted out. `test_a0_captures_stored_models_*` also rebuilds every stored
+//! model from its FGONG arrays (`fgong_amdl`, `store_amdl`); the bundle does
+//! not hold those `store_*.bin` files, so it is ignored under `#1508`.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -300,7 +305,8 @@ fn verify_call_controls(
     header: &[&str],
     fields: &[&str],
     call_id: usize,
-    fgong: &FgongModel,
+    m_g: f64,
+    r_cm: f64,
 ) {
     let col = |name: &str| col_index(header, name);
     let mut ctrl = AdiplsControlState::from_input(adipls_in);
@@ -315,8 +321,6 @@ fn verify_call_controls(
         .unwrap_or_else(|| panic!("unexpected el {el_i32} in {}", spec.name));
     let nu1 = spec.nu_lower_factor * nu_lo;
     let nu2 = spec.nu_upper_factor * nu_hi;
-    let m_g = fgong.glob[0];
-    let r_cm = fgong.glob[1];
     let sig_fac = if spec.uses_adipls_support_sig_fac {
         sig_fac_adipls_support(r_cm, STANDARD_CGRAV, m_g)
     } else {
@@ -450,10 +454,21 @@ fn verify_case_modes(tap_dir: &Path, spec: &CaseSpec) -> usize {
     case_modes
 }
 
+/// `data(1:2)` (stellar mass and radius) of a stored call model
+/// (`call_*.amdl.bin`: `int32 nn, iaa`, then `data(8)`).
+fn read_amdl_mass_radius(path: &Path) -> (f64, f64) {
+    let mut f = BufReader::new(File::open(path).expect("open call amdl.bin"));
+    let _ = read_i32_le(&mut f);
+    let _ = read_i32_le(&mut f);
+    let d = read_f64_vec_le(&mut f, 2);
+    (d[0], d[1])
+}
+
 fn verify_case_a0_captures(
     root: &Path,
     adipls_in: &AdiplsInput,
     spec: &CaseSpec,
+    with_store_files: bool,
 ) -> (usize, usize, usize) {
     let redist = parse_redistrb_pruned_in(spec.redistrb_txt)
         .expect("parse redistrb.c.pruned.in");
@@ -493,58 +508,70 @@ fn verify_case_a0_captures(
         let stored_before =
             fields[col_index(&header, "stored_before_call")] == "T";
 
-        let fgong = fgong_by_store.entry(store_id).or_insert_with(|| {
-            read_fgong_bin(
-                &tap_dir.join(format!("store_{store_id:06}.fgong.bin")),
-            )
-        });
-
         if stored_before {
             case_stored += 1;
-            verify_stored_model(
-                &tap_dir, spec.name, store_id, adipls_in, fgong,
-            );
         }
+        let (m_g, r_cm) = if with_store_files {
+            let fgong = fgong_by_store.entry(store_id).or_insert_with(|| {
+                read_fgong_bin(
+                    &tap_dir.join(format!("store_{store_id:06}.fgong.bin")),
+                )
+            });
+            if stored_before {
+                verify_stored_model(
+                    &tap_dir, spec.name, store_id, adipls_in, fgong,
+                );
+            }
+            (fgong.glob[0], fgong.glob[1])
+        } else {
+            let amdl = fields[col_index(&header, "amdl_file")];
+            read_amdl_mass_radius(&tap_dir.join(amdl))
+        };
 
-        verify_call_controls(spec, adipls_in, &header, &fields, call_id, fgong);
+        verify_call_controls(
+            spec, adipls_in, &header, &fields, call_id, m_g, r_cm,
+        );
     }
     assert_eq!(case_calls, spec.expected_calls);
     let case_modes = verify_case_modes(&tap_dir, spec);
     (case_stored, case_calls, case_modes)
 }
 
-#[test]
-fn test_a0_captures_bit_exact_models_controls_and_modes() {
-    let Some(raw_dir) =
-        std::env::var_os("SPYRES_ADIPLS_CAPTURES").filter(|v| !v.is_empty())
-    else {
-        eprintln!(
-            "INFO: SPYRES_ADIPLS_CAPTURES unset; skipping external A0 captures parity test"
-        );
-        return;
-    };
-    let root = PathBuf::from(raw_dir);
-    assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path does not exist: {}",
-        root.display()
-    );
-
+fn run_all_cases(root: &Path, with_store_files: bool) {
     let adipls_in = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse adipls.c.pruned.in");
-
     let mut total_stored = 0_usize;
     let mut total_calls = 0_usize;
     let mut total_modes = 0_usize;
     for spec in &CASES {
         let (stored, calls, modes) =
-            verify_case_a0_captures(&root, &adipls_in, spec);
+            verify_case_a0_captures(root, &adipls_in, spec, with_store_files);
         total_stored += stored;
         total_calls += calls;
         total_modes += modes;
     }
-
     assert_eq!(total_stored, 1963);
     assert_eq!(total_calls, 2165);
     assert_eq!(total_modes, 27361);
+}
+
+#[test]
+fn test_a0_captures_controls_and_modes_match_mesa() {
+    let Some(root) = crate::modes_parity::captures_root_or_not_run() else {
+        return;
+    };
+    run_all_cases(&root, false);
+}
+
+/// Needs `store_NNNNNN.{fgong,amdl_fgong,amdl_store}.bin` for every stored
+/// model, written by `benchmarks/fortran_mesa/adipls_oracles/astero_glue_tap.inc`
+/// during a capture run and not part of `mesa-adipls-captures-v1` (#1508).
+#[test]
+#[ignore = "needs the store_*.bin files of a capture run, not in the bundle (#171, #1508)"]
+fn test_a0_captures_stored_models_rebuild_from_fgong_at_zero_ulp() {
+    let root = std::env::var_os("SPYRES_ADIPLS_CAPTURES")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .expect("set SPYRES_ADIPLS_CAPTURES to a capture run with store_*.bin");
+    run_all_cases(&root, true);
 }

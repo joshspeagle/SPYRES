@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Env-gated 0-ULP bit-exact parity check for Package A2a (`mdintg = 5`
+//! 0-ULP bit-exact parity check for Package A2a (`mdintg = 5`
 //! scan and solve core) against the 5 representative MESA 26.4.1 Package A0
-//! `ENTER`/`DET`/`MATCH`/`ITC` tap oracle files (`#171`).
+//! `ENTER`/`DET`/`MATCH`/`ITC` tap oracle files (`#171`, `#1508`).
 //!
-//! When `SPYRES_ADIPLS_CAPTURES` is unset or empty, this test logs an
-//! `INFO:` note and returns early even under `SPYRES_REQUIRE_ZERO_SKIPS=1`
-//! so CI stays self-contained without the external A0 captures archive. When
-//! `SPYRES_ADIPLS_CAPTURES` is set, missing files or mismatches fail loudly.
+//! The five stored models and their `calls.tsv` rows are committed in
+//! `benchmarks/fortran_mesa/adipls_oracles/data/tap_inputs/`, so the test runs
+//! everywhere and needs no captures archive.
 
-use std::fs::{self, File};
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::Path;
 
 use spyres_adipls::{
     parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
-    AdiplsSolver, AmdlAa, NoopSigoutHandler, TapRecorder,
+    AdiplsSolver, NoopSigoutHandler, TapRecorder,
 };
 
 const ADIPLS_PRUNED_IN: &str = "\
@@ -98,7 +96,7 @@ const ORACLE_CASES: [OracleCase; 5] = [
         case_name: "surface_effects",
         oracle_file: "astero__surface_effects__c000004.taps.tsv",
         call_id: 4,
-        expected_amdl: "call_000004.amdl.bin",
+        expected_amdl: "call_000003.amdl.bin",
         expected_enter: 1,
         expected_det: 375,
         expected_match: 24,
@@ -139,24 +137,6 @@ struct CallRow {
 struct ExpectedTap {
     tag: String,
     values: Vec<u64>,
-}
-
-fn captures_root_or_skip() -> Option<PathBuf> {
-    let raw = std::env::var("SPYRES_ADIPLS_CAPTURES").ok();
-    let path_str = raw.as_deref().map_or("", str::trim);
-    if path_str.is_empty() {
-        eprintln!(
-            "INFO: SPYRES_ADIPLS_CAPTURES unset; skipping external A2a captures parity test"
-        );
-        return None;
-    }
-    let root = PathBuf::from(path_str);
-    assert!(
-        root.is_dir(),
-        "SPYRES_ADIPLS_CAPTURES path `{}` is not a directory",
-        root.display()
-    );
-    Some(root)
 }
 
 fn parse_hex_f64(hex: &str) -> f64 {
@@ -230,80 +210,6 @@ fn read_call_row(calls_path: &Path, target_call_id: usize) -> CallRow {
     );
 }
 
-fn read_amdl_bin_strict_a2a(
-    amdl_path: &Path,
-    expected_nn: usize,
-) -> ([f64; 8], Vec<f64>, AmdlAa) {
-    let file = File::open(amdl_path).unwrap_or_else(|err| {
-        panic!("failed to open `{}`: {err}", amdl_path.display())
-    });
-    let mut reader = BufReader::new(file);
-    let mut header = [0_u8; 8];
-    reader
-        .read_exact(&mut header)
-        .expect("read amdl header (nn, iaa)");
-    let nn_i32 = i32::from_le_bytes(header[0..4].try_into().unwrap());
-    let iaa_i32 = i32::from_le_bytes(header[4..8].try_into().unwrap());
-    let nn = usize::try_from(nn_i32).expect("positive nn");
-    let iaa = usize::try_from(iaa_i32).expect("positive iaa");
-    assert_eq!(nn, expected_nn, "amdl nn mismatch");
-    assert_eq!(iaa, 10, "expected iaa=10 in a0tap amdl binary");
-
-    let mut buf = Vec::new();
-    reader.read_to_end(&mut buf).expect("read amdl payload");
-    let total_f64 = 8 + nn + iaa * nn;
-    assert_eq!(
-        buf.len(),
-        total_f64 * 8,
-        "unexpected byte size in `{}`",
-        amdl_path.display()
-    );
-    let read_f64 = |idx: usize| -> f64 {
-        let start = idx * 8;
-        let bytes: [u8; 8] = buf[start..start + 8].try_into().unwrap();
-        f64::from_le_bytes(bytes)
-    };
-
-    let mut data = [0.0_f64; 8];
-    for (idx, slot) in data.iter_mut().enumerate() {
-        *slot = read_f64(idx);
-    }
-    let mut x = Vec::with_capacity(nn);
-    for idx in 0..nn {
-        x.push(read_f64(8 + idx));
-    }
-
-    // Load ONLY 1-based rows 1..=5 and 10 so rows 6..=9 stay unset (#479).
-    let mut rows: Vec<Vec<f64>> =
-        (0..5).map(|_| Vec::with_capacity(nn)).collect();
-    let aa_offset = 8 + nn;
-    for zone in 0..nn {
-        let col_base = aa_offset + zone * iaa;
-        for (row_idx, row_vec) in rows.iter_mut().enumerate() {
-            row_vec.push(read_f64(col_base + row_idx));
-        }
-    }
-    let mut aa = AmdlAa::new_unset(nn);
-    for (row_idx, values) in rows.into_iter().enumerate() {
-        aa.set_row(row_idx + 1, values).expect("set row 1..=5");
-    }
-    let row10: Vec<f64> = (0..nn)
-        .map(|zone| read_f64(aa_offset + zone * iaa + 9))
-        .collect();
-    aa.set_row(10, row10).expect("set row 10");
-
-    // Sanity check central value: at x=0, aa(5, 1) == 3.0.
-    if x[0].to_bits() == 0 {
-        assert!(
-            (aa.get(5, 0).unwrap() - 3.0_f64).abs() < 1.0e-12_f64,
-            "unexpected central aa(5, 1)={}",
-            aa.get(5, 0).unwrap()
-        );
-    }
-
-    (data, x, aa)
-}
-
 fn read_expected_a2a_taps(oracle_path: &Path) -> Vec<ExpectedTap> {
     let text = fs::read_to_string(oracle_path).unwrap_or_else(|err| {
         panic!("failed to read `{}`: {err}", oracle_path.display())
@@ -371,12 +277,9 @@ fn ulp_distance(a: u64, b: u64) -> u64 {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn test_adipls_a2a_bit_exact_taps_against_representative_oracles() {
-    let Some(captures_root) = captures_root_or_skip() else {
-        return;
-    };
-
     let oracles_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/fortran_mesa/adipls_oracles/data");
+    let inputs_dir = oracles_dir.join("tap_inputs");
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse ADIPLS_PRUNED_IN");
 
@@ -386,20 +289,20 @@ fn test_adipls_a2a_bit_exact_taps_against_representative_oracles() {
     let mut total_itc = 0_usize;
 
     for spec in &ORACLE_CASES {
-        let calls_path =
-            captures_root.join(spec.case_name).join("a0tap/calls.tsv");
-        let row = read_call_row(&calls_path, spec.call_id);
+        let row = read_call_row(&inputs_dir.join("calls.tsv"), spec.call_id);
         assert_eq!(
             row.amdl_file, spec.expected_amdl,
             "amdl filename mismatch for {} call {}",
             spec.case_name, spec.call_id
         );
 
-        let amdl_path = captures_root
-            .join(spec.case_name)
-            .join("a0tap")
-            .join(&row.amdl_file);
-        let (data, x, aa) = read_amdl_bin_strict_a2a(&amdl_path, row.nn);
+        let amdl_path = inputs_dir.join(format!(
+            "{}__{}",
+            spec.case_name,
+            row.amdl_file.replace(".amdl.bin", ".amdl.tsv")
+        ));
+        let (data, x, aa) =
+            crate::modes_parity::read_amdl_tsv_strict(&amdl_path, row.nn);
 
         #[allow(clippy::cast_possible_truncation)]
         let el_i32 = row.el as i32;
