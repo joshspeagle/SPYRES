@@ -39,6 +39,7 @@ pub mod eval;
 pub mod inlist;
 pub mod pulse;
 pub mod search;
+pub mod work;
 
 pub use eval::ratios_chi2::{
     eval_astero_chi2, eval_frequency_ratios_r01_r10, eval_frequency_ratios_r02,

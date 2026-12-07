@@ -4,8 +4,10 @@
 pub(crate) mod best_report;
 pub mod driver;
 pub mod e2e;
+pub mod extras_support_unwired;
 pub(crate) mod methods;
 pub mod powell_grid;
+pub mod run_support_unwired;
 pub(crate) mod sample_io;
 pub mod simplex;
 pub(crate) mod track_extras;

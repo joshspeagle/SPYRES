@@ -643,6 +643,7 @@ dependencies = [
  "serde",
  "spyres-autodiff",
  "spyres-const",
+ "spyres-interp1d",
  "spyres-math",
  "spyres-num",
  "spyres-schema",
