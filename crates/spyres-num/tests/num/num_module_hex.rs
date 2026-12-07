@@ -23,9 +23,12 @@ use std::path::{Path, PathBuf};
 use spyres_math::{
     cos, cosh, exp, pow2, sin, sinpi, tanh, with_numerics_mode, NumericsMode,
 };
+use spyres_num::mod_brent::{
+    brent_global_min, brent_local_min, eval_global_min, eval_local_min,
+};
 use spyres_num::qsort::sortp_dp;
 use spyres_num::{
-    binary_search_1based, brent_global_min, brent_local_min, dop853, dopri5,
+    binary_search_1based, dop853, dopri5,
     find0_quadratic, find_max_quadratic, integrate, look_for_brackets,
     newton_solve_banded, newton_solve_block_tridiagonal, qsort_index,
     rosenbrock_banded, rosenbrock_banded_autonomous, rosenbrock_dense,
@@ -562,8 +565,16 @@ fn test_num_module_hex_zero_ulp() {
             (-10.0, 10.0, 0.0, 72.0, &h_05),
         ];
         for (a, b, c, m, f) in gl_cases {
-            let _ = brent_global_min(10_000, a, b, c, m, machep, tol_gl, f)
-                .unwrap();
+            // test_brent.f90 stops on ierr /= 0; it prints only a, b, fa, fb.
+            let mut fg = |x: f64| f(x).unwrap();
+            let (_, _, ierr) = eval_global_min(
+                10_000, a, b, c, m, machep, tol_gl, tol_gl, &mut fg,
+            );
+            assert_eq!(ierr, 0);
+            let (_, _, ierr) = brent_global_min(
+                10_000, a, b, c, m, machep, tol_gl, tol_gl, &mut fg,
+            );
+            assert_eq!(ierr, 0);
             brent_vals.extend_from_slice(&[a, b, f(a).unwrap(), f(b).unwrap()]);
         }
         let eps_lm = 10.0 * machep.sqrt();
@@ -580,7 +591,13 @@ fn test_num_module_hex_zero_ulp() {
             (0.0002, 2.0, &g_05),
         ];
         for (a, b, f) in lm_cases {
-            let _ = brent_local_min(10_000, a, b, eps_lm, eps_lm, f).unwrap();
+            let mut fl = |x: f64| f(x).unwrap();
+            let (_, _, ierr) =
+                eval_local_min(10_000, a, b, eps_lm, eps_lm, &mut fl);
+            assert_eq!(ierr, 0);
+            let (_, _, ierr) =
+                brent_local_min(10_000, a, b, eps_lm, eps_lm, &mut fl);
+            assert_eq!(ierr, 0);
             brent_vals.extend_from_slice(&[a, b, f(a).unwrap(), f(b).unwrap()]);
         }
         idx = check_section(

@@ -591,6 +591,7 @@ dependencies = [
  "spyres-interp2d",
  "spyres-kap",
  "spyres-math",
+ "spyres-num",
  "spyres-utils",
 ]
 

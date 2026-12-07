@@ -165,12 +165,19 @@ pub fn eval_conv_bdy_hp(model: &StarModel, i: usize) -> Result<f64, StarError> {
     let x2 = model.dq[k_o] + model.dq[k_m] + model.dq[k_i] / 2.0;
     let x = model.dq[k_o] + model.aux.mixing.cz_bdy_dq[k];
 
-    let (a0, a1, a2) =
-        spyres_num::two_piece_linear_coeffs(x, x0, x1, x2).map_err(|e| {
-            StarError::InvalidInput(format!(
-                "eval_conv_bdy_hp two_piece_linear_coeffs failed at i={i}, k={k}: {e}"
-            ))
-        })?;
+    let ((a0, a1, a2), tp_ierr) =
+        spyres_num::num_lib_port::two_piece_linear_coeffs(x, x0, x1, x2)
+            .map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "eval_conv_bdy_hp two_piece_linear_coeffs failed at i={i}, k={k}: {e}"
+                ))
+            })?;
+    // overshoot_utils.f90: `if (ierr /= 0) return`.
+    if tp_ierr != 0 {
+        return Err(StarError::InvalidInput(format!(
+            "eval_conv_bdy_hp two_piece_linear_coeffs ierr={tp_ierr} at i={i}, k={k}"
+        )));
+    }
 
     let p = spyres_math::exp(
         a0 * model.ln_peos[k_o]
