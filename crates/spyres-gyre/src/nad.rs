@@ -1153,8 +1153,9 @@ impl NadBound {
                     lambda,
                     &self.branch_o,
                 )?;
-                // H_(l, chi); nb: the denominator subtracts a_12 (as the
-                // upstream source does; the adiabatic H_ subtracts a_22).
+                // H_(l, chi); upstream bug reproduced: #1362
+                // (nad_bound_m.fypp:793-794): the denominator subtracts a_12
+                // where the adiabatic H_ subtracts a_22.
                 let h_ = |l: Cplx, chi: Cplx| -> Cplx {
                     ((a_11 - chi) * (a_13 - a_14 * (c(1.0) - l))
                         + a_12 * (a_23 - a_24 * (c(1.0) - l)))

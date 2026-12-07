@@ -148,6 +148,7 @@ impl GyreMesa {
             } else {
                 Vec::new()
             },
+            // Upstream bug reproduced: #1359 (gyre_mesa_m.fypp:152).
             osc: if want.model {
                 p.osc.clone()
             } else {
@@ -170,7 +171,7 @@ impl GyreMesa {
 
     /// `set_par(...)` (`gyre_mesa_m.fypp:166-191`): `None` is an absent
     /// optional argument. Upstream guards the `osc_par` assignment with
-    /// `PRESENT(model_par)` (line 186), which is reproduced; with `model`
+    /// `PRESENT(model_par)` (line 181), which is reproduced (#1359); with `model`
     /// present and `osc` absent upstream reads an absent argument, so that
     /// case is an explicit error.
     ///
@@ -189,8 +190,9 @@ impl GyreMesa {
         scan: Option<Vec<ScanPar>>,
     ) -> Result<(), GyreError> {
         if let Some(m) = model {
+            // Upstream bug reproduced: #1359 (gyre_mesa_m.fypp:181).
             let o = osc.ok_or(GyreError::Assert(
-                "set_par: osc_par absent while model_par is present (gyre_mesa_m.fypp:186)",
+                "set_par: osc_par absent while model_par is present (gyre_mesa_m.fypp:181, #1359)",
             ))?;
             self.pars.model = m;
             self.pars.osc = o;

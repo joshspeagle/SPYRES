@@ -428,8 +428,8 @@ impl<'a> Context<'a> {
     pub fn freq_shift(&self, frame: &str) -> Result<f64, GyreError> {
         match frame {
             "INERTIAL" => Ok(0.0),
-            // Upstream's COROT_O case also uses pt_i
-            // (freq_context_m.fypp:169).
+            // Upstream bug reproduced: #1360 (freq_context_m.fypp:169);
+            // the COROT_O case also uses pt_i.
             "COROT_I" | "COROT_O" => {
                 Ok(-(f64::from(self.m) * self.omega_rot(self.pt_i)?))
             }
@@ -492,7 +492,7 @@ fn read_deps_(
 /// `read_deps_wolf_(ml, os_p, ci_eps_rho, ci_eps_T)`
 /// (`context_m.fypp:475-569`): epsilon partials in the format of Wolf,
 /// Townsend & Bildsten (2018). The `eps_T` table uses `A_phase` upstream
-/// (`context_m.fypp:547`), which is reproduced.
+/// (`context_m.fypp:550`), which is reproduced (#1361).
 fn read_deps_wolf_(
     ml: &EvolModel,
     os_p: &OscPar,
@@ -535,6 +535,7 @@ fn read_deps_wolf_(
     let eps_rho: Vec<Cplx> = (0..n)
         .map(|j| Cplx::real_mul(a_norm[j], phase(j)))
         .collect();
+    // Upstream bug reproduced: #1361 (context_m.fypp:550, A_phase for eps_T).
     let eps_t: Vec<Cplx> = (0..n)
         .map(|j| Cplx::real_mul(b_norm[j], phase(j)))
         .collect();
