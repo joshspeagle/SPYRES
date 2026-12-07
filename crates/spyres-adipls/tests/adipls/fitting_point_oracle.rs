@@ -24,8 +24,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use spyres_adipls::{
-    parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
-    AdiplsSolver, AdiplsTapEvent, AmdlAa, FrqRecord, FrqStream, TapRecorder,
+    parse_adipls_pruned_in, set_adipls_controls, AdiplsCallResult,
+    AdiplsControlState, AdiplsSolver, AdiplsTapEvent, AmdlAa, FrqRecord,
+    FrqStream, TapRecorder,
 };
 
 fn dir() -> PathBuf {
@@ -72,12 +73,22 @@ fn model() -> ([f64; 8], Vec<f64>, AmdlAa) {
     (data, x, aa)
 }
 
-/// Controls of the single call in `calls.list` (the 24 fields after the
-/// model, redistribution and id columns that `adipls_oracle_driver` reads).
-#[allow(clippy::cast_possible_truncation)]
+/// Controls of the single call in `calls.list`.
 fn controls(base: &AdiplsControlState) -> AdiplsControlState {
-    let text = read("calls.list");
-    let f: Vec<&str> = text.trim_end().split('\t').collect();
+    controls_at(base, "calls.list", 0)
+}
+
+/// Controls of line `idx` of a call list (the 24 fields after the model,
+/// redistribution and id columns that `adipls_oracle_driver` reads).
+#[allow(clippy::cast_possible_truncation)]
+fn controls_at(
+    base: &AdiplsControlState,
+    file: &str,
+    idx: usize,
+) -> AdiplsControlState {
+    let text = read(file);
+    let line = text.lines().nth(idx).expect("call list line");
+    let f: Vec<&str> = line.split('\t').collect();
     assert_eq!(f.len(), 28);
     let r = |i: usize| f64::from_bits(hex(f[4 + i]));
     let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer control") };
@@ -117,26 +128,53 @@ struct OracleMode {
 
 struct Oracle {
     ierr: i32,
+    /// `CALL` row: control mismatches the driver counts (it sets only some
+    /// controls, so rows A to E report 5) and the model size.
+    nmis: i32,
+    nn: usize,
     modes: Vec<OracleMode>,
     cfit: [u64; 5],
 }
 
 fn oracle(row: &str) -> Oracle {
-    let text = read(&format!("oracle_{row}.tsv"));
-    let mut o = Oracle {
+    let mut calls = oracle_calls(&format!("oracle_{row}.tsv"));
+    assert_eq!(calls.len(), 1, "row {row}: one call");
+    calls.pop().unwrap()
+}
+
+fn empty_oracle() -> Oracle {
+    Oracle {
         ierr: i32::MIN,
+        nmis: i32::MIN,
+        nn: 0,
         modes: Vec::new(),
         cfit: [0; 5],
-    };
+    }
+}
+
+/// Every call of one driver output: the modes of a call come first, then its
+/// `CALL` and `CFIT` records.
+fn oracle_calls(file: &str) -> Vec<Oracle> {
+    let text = read(file);
+    let mut calls = Vec::new();
+    let mut o = empty_oracle();
     let mut pending: Option<OracleMode> = None;
-    let mut seen_cfit = false;
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let f: Vec<&str> = line.split('\t').collect();
         match f[0] {
-            "CALL" => o.ierr = f[2].parse().unwrap(),
+            "CALL" => {
+                assert_eq!(f.len(), 5, "CALL row");
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert!(o.ierr == i32::MIN, "two CALL rows for one call");
+                o.ierr = f[2].parse().unwrap();
+                o.nmis = f[3].parse().unwrap();
+                o.nn = f[4].parse().unwrap();
+            }
             "MODE" => {
                 assert!(pending.is_none(), "MODE without CSUM");
                 assert_eq!(f.len(), 8);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 pending = Some(OracleMode {
                     el: f[3].parse().unwrap(),
                     order: f[4].parse().unwrap(),
@@ -149,6 +187,8 @@ fn oracle(row: &str) -> Oracle {
             }
             "OBS" => {
                 assert_eq!(f.len(), 13);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 let m = pending.as_mut().expect("OBS after MODE");
                 for (slot, s) in m.obs.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -156,6 +196,8 @@ fn oracle(row: &str) -> Oracle {
             }
             "CSUM" => {
                 assert_eq!(f.len(), 53);
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
+                assert_eq!(f[2], (o.modes.len() + 1).to_string(), "mode");
                 let mut m = pending.take().expect("CSUM after MODE");
                 for (slot, s) in m.csum.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -163,17 +205,24 @@ fn oracle(row: &str) -> Oracle {
                 o.modes.push(m);
             }
             "CFIT" => {
+                assert_eq!(f.len(), 7, "CFIT row");
+                assert_eq!(f[1], (calls.len() + 1).to_string(), "call id");
                 for (slot, s) in o.cfit.iter_mut().zip(&f[2..]) {
                     *slot = hex(s);
                 }
-                seen_cfit = true;
+                assert!(pending.is_none(), "MODE without CSUM");
+                assert!(o.ierr != i32::MIN, "CFIT without a CALL row");
+                calls.push(std::mem::replace(&mut o, empty_oracle()));
             }
-            other => panic!("unexpected record {other} in oracle_{row}.tsv"),
+            other => panic!("unexpected record {other} in {file}"),
         }
     }
-    assert!(pending.is_none(), "MODE without CSUM");
-    assert!(seen_cfit && o.ierr != i32::MIN, "CALL and CFIT rows");
-    o
+    assert!(
+        pending.is_none() && o.modes.is_empty() && o.ierr == i32::MIN,
+        "records after the last CFIT"
+    );
+    assert!(!calls.is_empty(), "CALL and CFIT rows");
+    calls
 }
 
 /// One row: modes, the `csummm(10:14)` entries and the fitting point.
@@ -183,6 +232,7 @@ fn check(row: &str, nfit_expected: usize) {
     let input = parse_adipls_pruned_in(&read(&format!("pruned_{row}.in")))
         .expect("parse pruned input");
     let base = AdiplsControlState::from_input(&input);
+    assert_eq!(o.nn, x.len(), "row {row}: CALL row nn");
     let ctl = controls(&base);
     let mut rec = TapRecorder::new();
     let result = AdiplsSolver::new(input)
@@ -234,6 +284,11 @@ fn check(row: &str, nfit_expected: usize) {
             assert_eq!(*w, o.cfit[k], "row {row}: csummm({})", 10 + k);
         }
     }
+    assert_modes(&res, &o, row);
+}
+
+/// Every mode of a call against the driver's `MODE`, `OBS` and `CSUM` rows.
+fn assert_modes(res: &AdiplsCallResult, o: &Oracle, row: &str) {
     assert_eq!(res.modes.records.len(), o.modes.len(), "row {row}: modes");
     assert_eq!(res.obs_st.len(), o.modes.len(), "row {row}: obs_st");
     for (k, (got, want)) in res.modes.records.iter().zip(&o.modes).enumerate() {
@@ -273,53 +328,69 @@ fn fitting_point_without_truncation_is_not_rescaled() {
     check("E", 15);
 }
 
+/// The 4-record trial grand summary (`trial.gsm`, gfortran unformatted
+/// sequential: a 4-byte length before and after each record).
+fn trial_stream(path: &str) -> FrqStream {
+    let raw = fs::read(dir().join(path)).expect("read trial dataset");
+    let mut stream = FrqStream::default();
+    let mut at = 0_usize;
+    let marker = |at: usize| -> usize {
+        let b: [u8; 4] = raw[at..at + 4].try_into().expect("record marker");
+        usize::try_from(u32::from_le_bytes(b)).unwrap()
+    };
+    while at < raw.len() {
+        let n = marker(at);
+        assert_eq!(n, 400, "50 float64 per record");
+        assert_eq!(marker(at + 4 + n), n, "record end marker");
+        let (words, rest) = raw[at + 4..at + 4 + n].as_chunks::<8>();
+        assert_eq!(rest.len(), 0);
+        let rec: Vec<f64> =
+            words.iter().map(|w| f64::from_le_bytes(*w)).collect();
+        stream.records.push(FrqRecord::Doubles(rec));
+        at += n + 8;
+    }
+    assert_eq!(stream.records.len(), 4);
+    stream
+}
+
 /// `sigscn` saves the `sign` of its last `signew` step (`sigscn.c.d.f:177`),
 /// and a later trial-dataset call at `inomde == ninit` returns it
-/// (`signew.n.d.f:243-265`) in place of the dataset's own value. Call A reads
-/// the trial dataset (first sigma 561), call B scans sigma from 540 to 700,
-/// and call C asks for the same trial mode again: its first integration runs
-/// at the sigma B's scan ended on, not at A's. This is a consistency check
-/// between two calls of the Rust driver (the expected value is read from B's
-/// own `DET` taps); the Fortran side of the saved `sign` is the `signew`
-/// calls 24 to 28 of the solver oracle.
+/// (`signew.n.d.f:243-265`) in place of the dataset's own value. Call 1 reads
+/// the trial dataset (first sigma 561, the mode of order 16), call 2 scans
+/// sigma from 540 to 700 (orders 16 to 18), and call 3 asks for the same trial
+/// mode again: it starts at the sigma the scan ended on and returns the order
+/// 18 mode, not order 16. The expected modes are the three calls of one MESA
+/// 26.4.1 `libadipls.a` process (`oracle_T.tsv`, `calls_trial.list`).
 #[test]
-fn trial_mode_after_a_scan_returns_the_sigma_the_scan_ended_on() {
+fn trial_scan_trial_calls_return_the_modes_of_the_mesa_process() {
     let (data, x, aa) = model();
-    let input = parse_adipls_pruned_in(&read("pruned_E.in")).unwrap();
+    let input = parse_adipls_pruned_in(&read("pruned_T.in")).unwrap();
     let ids = i64::from(input.osc.itrds);
+    let trial_path = input
+        .files
+        .iter()
+        .find(|f| f.unit == input.osc.itrds)
+        .expect("unit itrds in the file list")
+        .path
+        .clone();
     let base = AdiplsControlState::from_input(&input);
-    let mut stream = FrqStream::default();
-    for k in 1..=4_u32 {
-        let mut csr = vec![0.0_f64; 50];
-        csr[1] = 2.0; // not a header record
-        csr[24] = 1.0;
-        csr[18] = f64::from(k); // order
-        csr[19] = 556.0 + 5.0 * f64::from(k); // sigma**2
-        stream.records.push(FrqRecord::Doubles(csr));
-    }
-    let solver = AdiplsSolver::new(input).with_trial_stream(ids, stream);
-    let sigmas = |itrsig: i32, iscan: i32| -> Vec<f64> {
-        let mut c = base;
-        set_adipls_controls(
-            &mut c, 0, 1, 0.0, 1.0, itrsig, iscan, 540.0, 700.0, 1.995e12, 2,
-            0, 0, 0, 0,
-        );
+    let want = oracle_calls("oracle_T.tsv");
+    assert_eq!(want.len(), 3);
+    let solver = AdiplsSolver::new(input)
+        .with_trial_stream(ids, trial_stream(&trial_path));
+    for (k, expect) in want.iter().enumerate() {
+        let c = controls_at(&base, "calls_trial.list", k);
         let mut rec = TapRecorder::new();
-        solver
+        let res = solver
             .run_call_with_observer(&c, &x, &aa, data, &mut rec)
-            .expect("call runs");
-        rec.events
-            .iter()
-            .filter_map(|e| match e {
-                AdiplsTapEvent::Det { sig, .. } => Some(*sig),
-                _ => None,
-            })
-            .collect()
-    };
-    let a = sigmas(2, 1);
-    let b = sigmas(1, 61);
-    let c = sigmas(2, 1);
-    assert_eq!(a[0].to_bits(), 561.0_f64.to_bits());
-    assert_ne!(c[0].to_bits(), a[0].to_bits());
-    assert_eq!(c[0].to_bits(), b.last().unwrap().to_bits());
+            .unwrap_or_else(|err| panic!("call {}: {err}", k + 1));
+        let row = format!("T{}", k + 1);
+        assert_eq!(res.ierr_param, expect.ierr, "{row}: ierr_param");
+        assert_eq!(expect.nmis, 0, "{row}: control mismatches");
+        assert_eq!(expect.nn, x.len(), "{row}: nn");
+        assert_modes(&res, expect, &row);
+        for (i, w) in res.csummm.as_bits()[9..14].iter().enumerate() {
+            assert_eq!(*w, expect.cfit[i], "{row}: csummm({})", 10 + i);
+        }
+    }
 }
