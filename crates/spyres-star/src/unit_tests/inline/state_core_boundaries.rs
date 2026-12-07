@@ -153,3 +153,38 @@ fn test_compute_power_categories_op_split_and_short_array_errors() {
         assert!(set_power_info(&mut zams).is_ok());
     }
 }
+
+#[test]
+fn test_get_info_at_q_extended_fields_and_bad_power_stop() {
+    let mut m = full_power_test_model(4, false);
+    m.q = vec![1.0, 0.75, 0.45, 0.15];
+    m.dq = vec![0.25, 0.30, 0.30, 0.15];
+    m.m = m.q.iter().map(|q| q * m.mstar).collect();
+    m.r = vec![4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    m.rmid = vec![3.5e10, 2.5e10, 1.5e10, 0.5e10];
+    m.ln_t = vec![12.0, 13.0, 14.0, 15.0];
+    m.lnd = vec![-6.0, -4.0, -2.0, 0.0];
+    m.ln_peos = vec![10.0, 12.0, 14.0, 16.0];
+    m.grav = vec![1.0e3, 2.0e3, 3.0e3, 4.0e3];
+    m.scale_height = vec![1.0e8, 2.0e8, 3.0e8, 4.0e8];
+    m.xh_mass = vec![0.7, 0.6, 0.2, 0.05];
+    m.yhe_mass = vec![0.28, 0.38, 0.78, 0.93];
+    m.lum = vec![2.0 * L_SUN, 1.8 * L_SUN, 1.2 * L_SUN, 0.4 * L_SUN];
+    m.xa = vec![0.7, 0.3, 0.6, 0.4, 0.2, 0.8, 0.05, 0.95];
+
+    let bdy = super::eval_set_core_info(&m, 2);
+    assert_eq!(bdy.kbdy_1based, 3);
+    assert!(bdy.lg_p.is_finite() && bdy.lg_p > 4.0);
+    assert!(bdy.g_cms2 > 2.0e3 && bdy.g_cms2 < 4.0e3);
+    assert!((0.2..=0.7).contains(&bdy.x));
+    assert!(bdy.y >= 0.38 && bdy.y <= 0.93);
+    assert!(bdy.scale_height > 2.0e8 && bdy.scale_height < 4.0e8);
+    assert!(bdy.dlnrho_dr < 0.0);
+
+    m.controls.stop_for_bad_nums = true;
+    m.aux.eps_nuc_categories[0][0] = f64::NAN;
+    assert!(matches!(
+        compute_power_categories(&m),
+        Err(StarError::InvalidInput(_))
+    ));
+}

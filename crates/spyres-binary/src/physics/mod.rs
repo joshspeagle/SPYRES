@@ -2,6 +2,7 @@
 //! Binary orbital geometry, mass-transfer, wind, tidal, and disk physics
 //! kernels.
 
+pub mod ce;
 pub mod disk;
 pub mod edd_wind;
 pub mod jdot_tides;

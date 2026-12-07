@@ -7,10 +7,12 @@ pub mod edot;
 pub mod init;
 pub mod jdot;
 pub mod mutators;
+pub mod photos;
 pub mod rlof;
 pub mod snapshot;
 pub mod star_attempt;
 #[allow(clippy::module_inception)]
 pub mod system;
 pub mod tides;
+pub mod twins;
 pub mod wind;

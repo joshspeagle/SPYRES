@@ -4,6 +4,7 @@
 //! root-finding solvers (`check_implicit_rlo` and `pick_mdot_for_implicit_rlo`
 //! in `binary/private/binary_mdot.f90:36-425`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{MSUN, SECYER};
 use spyres_math::{pow, pow2};
 use spyres_star::StarError;
@@ -48,8 +49,9 @@ pub(crate) fn mesa_find0_quadratic(
     if denom == 0.0 {
         return None;
     }
-    let hi = xx1.max(xx2).max(xx3);
-    let lo = xx1.min(xx2).min(xx3);
+    // `num/public/num_lib.f90:553-555`.
+    let hi = f_max_mesa(f_max_mesa(xx1, xx2), xx3);
+    let lo = f_min_mesa(f_min_mesa(xx1, xx2), xx3);
     let mut x = (a + b) / denom;
     if x > hi {
         x = (a - b) / denom;
@@ -892,10 +894,13 @@ impl ImplicitMdotSolver {
         }
 
         // `binary_mdot.f90:264-275`: accept when bracket width is below `tiny_factor`.
+        // `binary_mdot.o:0x3bff` (`minpd %xmm1, %xmm0`): `|mdot_hi|` in `%xmm0` (DST),
+        // `|mdot_lo|` in `%xmm1` (SRC).
         if self.have_hi
             && self.have_lo
             && (self.mdot_hi - self.mdot_lo).abs()
-                < self.tiny_factor * self.mdot_hi.abs().min(self.mdot_lo.abs())
+                < self.tiny_factor
+                    * f_min_mesa(self.mdot_hi.abs(), self.mdot_lo.abs())
         {
             self.emit_progress_row(
                 ctx,
@@ -918,9 +923,13 @@ impl ImplicitMdotSolver {
                 n % self.num_tries_for_increase_change_factor == 0
             })
         {
-            self.change_factor = self
-                .max_change_factor
-                .min(self.change_factor_increase * self.change_factor);
+            // `binary_mdot.o:0x3f87` (`minsd 0x24b8(%rbx), %xmm0`):
+            // `change_factor_increase * change_factor` in `%xmm0` (DST),
+            // `max_change_factor` in `0x24b8(%rbx)` (SRC).
+            self.change_factor = f_min_mesa(
+                self.change_factor_increase * self.change_factor,
+                self.max_change_factor,
+            );
         }
 
         self.emit_progress_row(

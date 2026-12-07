@@ -431,6 +431,8 @@ fn finalize_astero_case_report(
             total_newton_iterations: search_rep.total_steps * 2,
             total_retries: 0,
             termination_code: effective_term.to_string(),
+            has_termination_code: !effective_term.trim().is_empty()
+                || search_rep.best_termination.is_some(),
             runtime_sec,
             final_history: stage_hr,
             history_rows: vec![stage_hr],

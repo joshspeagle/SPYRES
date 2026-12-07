@@ -5,6 +5,7 @@
 //! `star_data/private/star_controls.inc`, `star_job_controls.inc`, and
 //! `star/private/alloc.f90`.
 
+pub mod ctrls_io;
 mod defaults;
 pub mod diffusion;
 pub mod error_layout;
@@ -14,6 +15,7 @@ pub mod op_mono;
 pub mod output;
 pub mod read_controls;
 pub mod star_job;
+pub mod star_job_ctrls_io;
 pub mod timestep_stop;
 
 use spyres_rates::ScreeningMode;

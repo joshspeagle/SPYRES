@@ -298,13 +298,7 @@ fn parse_after_evolve_result(
                     "extras_after_evolve: 'termination_code_str' must be a str",
                 ))
             })?;
-            if s.trim().is_empty() {
-                return Err(StarError::InvalidInput(String::from(
-                    "extras_after_evolve: 'termination_code_str' \
-                     must not be empty",
-                )));
-            }
-            Some(s)
+            Some(s.trim_end().to_string())
         }
     } else {
         None
@@ -342,7 +336,7 @@ fn parse_after_evolve_result(
              'termination_code' or 'termination_code_slot'",
         )));
     }
-    Ok(chosen)
+    Ok(label.or(chosen))
 }
 
 impl AsteroCaseHooks for PyAsteroCaseHooksAdapter {

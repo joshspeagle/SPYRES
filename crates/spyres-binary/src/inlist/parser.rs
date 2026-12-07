@@ -74,7 +74,7 @@ impl BinaryInlistControls {
         Ok(out)
     }
 
-    fn validate_values(&mut self) -> Result<(), StarError> {
+    pub(crate) fn validate_values(&mut self) -> Result<(), StarError> {
         ensure_no_unported_binary_driver_controls(self, false)?;
         if !self.initial_bh_spin.is_finite() {
             return Err(StarError::InvalidInput(format!(
@@ -83,8 +83,13 @@ impl BinaryInlistControls {
             )));
         }
         // Upstream `binary/private/binary_evolve.f90:144-150` warns and clamps
-        // `initial_bh_spin` to `[0, 1]` (exercised by `wind_fed_bhhmxb`).
-        self.initial_bh_spin = self.initial_bh_spin.clamp(0.0, 1.0);
+        // `initial_bh_spin` to `[0, 1]` using explicit inequalities.
+        #[allow(clippy::manual_clamp)]
+        if self.initial_bh_spin < 0.0 {
+            self.initial_bh_spin = 0.0;
+        } else if self.initial_bh_spin > 1.0 {
+            self.initial_bh_spin = 1.0;
+        }
         if !self.m1_msun.is_finite() || self.m1_msun <= 0.0 {
             return Err(StarError::InvalidInput(format!(
                 "invalid '&binary_controls::m1' = {} (must be > 0)",
@@ -312,9 +317,19 @@ impl BinaryInlistControls {
             "history_interval",
             0,
         )?;
+        if let Some(v) = s.try_get_i64("binary_controls", "photo_interval")? {
+            self.photo_interval = v;
+        }
+        s.try_usize_into(
+            "binary_controls",
+            &mut self.photo_digits,
+            "photo_digits",
+            1,
+        )?;
         for (dst, key) in [
             (&mut self.log_directory, "log_directory"),
             (&mut self.history_name, "history_name"),
+            (&mut self.photo_directory, "photo_directory"),
             (&mut self.mdot_scheme, "mdot_scheme"),
             (&mut self.solver_type, "solver_type"),
             (&mut self.sync_type_1, "sync_type_1"),
@@ -376,6 +391,19 @@ impl BinaryInlistControls {
                 "use_eccentricity_enhancement",
             ),
             (&mut self.use_tidal_deformation, "use_tidal_deformation"),
+            (
+                &mut self.use_other_tidal_deformation_switch_function,
+                "use_other_tidal_deformation_switch_function",
+            ),
+            (&mut self.use_other_jdot_gr, "use_other_jdot_gr"),
+            (&mut self.use_other_jdot_ml, "use_other_jdot_ml"),
+            (&mut self.use_other_jdot_ls, "use_other_jdot_ls"),
+            (
+                &mut self.use_other_jdot_missing_wind,
+                "use_other_jdot_missing_wind",
+            ),
+            (&mut self.use_other_jdot_mb, "use_other_jdot_mb"),
+            (&mut self.use_other_extra_jdot, "use_other_extra_jdot"),
             (
                 &mut self.report_rlo_solver_progress,
                 "report_rlo_solver_progress",

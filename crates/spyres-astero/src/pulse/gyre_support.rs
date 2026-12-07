@@ -19,11 +19,152 @@ use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
 use spyres_star::pulse::gyre_data::star_get_pulse_data_gyre;
 use spyres_star::pulse::pulse::default_fgong_header;
 use spyres_star::pulse::write::{
-    fortran_1pe, write_fgong_data, write_gyre_data,
+    fortran_0pe, write_fgong_data, write_gyre_data,
 };
 use spyres_star::state::model::StarModel;
 
 use crate::inlist::controls::AsteroSearchControls;
+
+/// Stores one oscillation mode result into `results`
+/// (`store_new_oscillation_results`, `astero/public/astero_def.f90:673-716`).
+pub fn store_new_oscillation_results(
+    results: &mut Vec<OscResult>,
+    new_el: i32,
+    new_order: i32,
+    new_em: i32,
+    new_inertia: f64,
+    new_cyclic_freq: f64,
+    new_growth_rate: f64,
+) {
+    results.push(OscResult {
+        el: new_el,
+        order: new_order,
+        em: new_em,
+        inertia: new_inertia,
+        cyclic_freq: new_cyclic_freq,
+        growth_rate: new_growth_rate,
+    });
+}
+
+/// Formats `model_number` zero-padded to `model_num_digits` (`Ixx.xx`,
+/// `store_model_for_gyre::num_string`, `astero/private/gyre_support.f90:211-227`).
+#[must_use]
+pub fn num_string(model_number: usize, model_num_digits: usize) -> String {
+    format!("{model_number:0model_num_digits$}")
+}
+
+/// Writes eigenfunction mode summary for a matching GYRE mode
+/// (`save_gyre_mode_info`, `astero/private/gyre_support.f90:266-306`).
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if creating the parent directory or writing
+/// the mode file fails.
+#[allow(clippy::too_many_arguments)]
+pub fn save_gyre_mode_info(
+    rec: OscResult,
+    model_number: usize,
+    save_mode_model_number: isize,
+    el_to_save: i32,
+    order_to_save: i32,
+    mode_output_dir: &Path,
+    save_mode_filename: &str,
+) -> Result<(), StarError> {
+    if model_number.cast_signed() != save_mode_model_number {
+        return Ok(());
+    }
+    if rec.el != el_to_save || rec.order != order_to_save {
+        return Ok(());
+    }
+    let save_rel = save_mode_filename.trim();
+    let save_rel = if save_rel.is_empty() {
+        "save_mode.data"
+    } else {
+        save_rel
+    };
+    let save_path = if Path::new(save_rel).is_absolute() {
+        PathBuf::from(save_rel)
+    } else {
+        mode_output_dir.join(save_rel)
+    };
+    let mut buf = String::new();
+    let _ = writeln!(
+        buf,
+        "{:>8}{:>8}{:>8}{:>20}{:>20}{:>20}",
+        "el", "order", "em", "freq (microHz)", "inertia", "growth rate (s)"
+    );
+    let _ = writeln!(
+        buf,
+        "{:8}{:8}{:8}{:20.10}{}{}",
+        rec.el,
+        rec.order,
+        rec.em,
+        rec.cyclic_freq,
+        fortran_0pe(rec.inertia, 20, 10, None),
+        fortran_0pe(rec.growth_rate, 20, 10, None),
+    );
+    if let Some(parent) = save_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            StarError::IoError(format!(
+                "failed creating save_mode_filename dir '{}': {e}",
+                parent.display()
+            ))
+        })?;
+    }
+    fs::write(&save_path, buf).map_err(|e| {
+        StarError::IoError(format!(
+            "failed writing save_mode_filename '{}': {e}",
+            save_path.display()
+        ))
+    })
+}
+
+/// GYRE mode callback converting a GYRE [`Mode`], recording it via
+/// [`store_new_oscillation_results`], and invoking [`save_gyre_mode_info`]
+/// (`gyre_call_back`, `astero/private/gyre_support.f90:231-263`).
+#[allow(clippy::too_many_arguments)]
+pub fn gyre_call_back(
+    md: &Mode<'_>,
+    results: &mut Vec<OscResult>,
+    model_number: usize,
+    save_mode_model_number: isize,
+    el_to_save: i32,
+    order_to_save: i32,
+    mode_output_dir: &Path,
+    save_mode_filename: &str,
+    save_err: &mut Option<StarError>,
+) -> Result<i32, GyreError> {
+    let rec = OscResult {
+        el: md.wave.md_p.l,
+        order: md.n_pg,
+        em: 0,
+        inertia: md.e_norm()?,
+        cyclic_freq: md.freq("UHZ")?.re,
+        growth_rate: md.freq("RAD_PER_SEC")?.im,
+    };
+    store_new_oscillation_results(
+        results,
+        rec.el,
+        rec.order,
+        rec.em,
+        rec.inertia,
+        rec.cyclic_freq,
+        rec.growth_rate,
+    );
+    if save_err.is_none() {
+        if let Err(err) = save_gyre_mode_info(
+            rec,
+            model_number,
+            save_mode_model_number,
+            el_to_save,
+            order_to_save,
+            mode_output_dir,
+            save_mode_filename,
+        ) {
+            *save_err = Some(err);
+        }
+    }
+    Ok(0)
+}
 
 /// One stored oscillation result (`astero_def.f90:673-716`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,6 +214,7 @@ pub struct AsteroGyre {
     order_to_save: i32,
     trace_time_in_oscillation_code: bool,
     last_oscillation_elapsed_sec: Option<f64>,
+    total_time_in_oscillation_code: f64,
 }
 
 impl AsteroGyre {
@@ -141,6 +283,7 @@ impl AsteroGyre {
             order_to_save: ctrl.order_to_save,
             trace_time_in_oscillation_code: ctrl.trace_time_in_oscillation_code,
             last_oscillation_elapsed_sec: None,
+            total_time_in_oscillation_code: 0.0,
         })
     }
 
@@ -172,6 +315,13 @@ impl AsteroGyre {
         self.last_oscillation_elapsed_sec
     }
 
+    /// Cumulative time spent in GYRE mode extraction (`total_time_in_oscillation_code`,
+    /// `astero/private/gyre_support.f90:113`).
+    #[must_use]
+    pub const fn total_time_in_oscillation_code(&self) -> f64 {
+        self.total_time_in_oscillation_code
+    }
+
     /// `store_model_for_gyre(s, add_center_point, keep_surface_point,
     /// add_atmosphere, ierr)` (`gyre_support.f90:131-229`) including
     /// `write_fgong_for_each_model` and `write_gyre_for_each_model`.
@@ -180,11 +330,7 @@ impl AsteroGyre {
     ///
     /// Pulsation-data, file-export, and GYRE model errors.
     pub fn store_model(&mut self, model: &StarModel) -> Result<(), StarError> {
-        let num_str = format!(
-            "{:0width$}",
-            model.model_number,
-            width = self.model_num_digits
-        );
+        let num_str = num_string(model.model_number, self.model_num_digits);
         if self.write_fgong_for_each_model {
             let pulse_in = PulseDataInput::from_model(model).map_err(|e| {
                 StarError::InvalidInput(format!(
@@ -291,85 +437,34 @@ impl AsteroGyre {
         if store_model {
             self.store_model(model)?;
         }
-        let save_active = self.save_mode_model_number > 0
-            && model.model_number.cast_signed() == self.save_mode_model_number
-            && el == self.el_to_save;
-        let save_rel = self.save_mode_filename.trim();
-        let save_rel = if save_rel.is_empty() {
-            "save_mode.data"
-        } else {
-            save_rel
-        };
-        let save_path = if Path::new(save_rel).is_absolute() {
-            PathBuf::from(save_rel)
-        } else {
-            self.mode_output_dir.join(save_rel)
-        };
         let target_el = self.el_to_save;
         let target_order = self.order_to_save;
+        let save_model_num = self.save_mode_model_number;
+        let mode_dir = self.mode_output_dir.clone();
+        let save_fname = self.save_mode_filename.clone();
         let mut save_err: Option<StarError> = None;
         let mut out = Vec::new();
         let t0 = Instant::now();
         {
             let mut cb = |md: &Mode<'_>| -> Result<i32, GyreError> {
-                let rec = OscResult {
-                    el: md.wave.md_p.l,
-                    order: md.n_pg,
-                    em: 0,
-                    inertia: md.e_norm()?,
-                    cyclic_freq: md.freq("UHZ")?.re,
-                    growth_rate: md.freq("RAD_PER_SEC")?.im,
-                };
-                if save_active
-                    && save_err.is_none()
-                    && rec.el == target_el
-                    && rec.order == target_order
-                {
-                    let mut buf = String::new();
-                    let _ = writeln!(
-                        buf,
-                        "{:>8}{:>8}{:>8}{:>20}{:>20}{:>20}",
-                        "el",
-                        "order",
-                        "em",
-                        "freq (microHz)",
-                        "inertia",
-                        "growth rate (s)"
-                    );
-                    let _ = writeln!(
-                        buf,
-                        "{:8}{:8}{:8}{:20.10}{}{}",
-                        rec.el,
-                        rec.order,
-                        rec.em,
-                        rec.cyclic_freq,
-                        fortran_1pe(rec.inertia, 20, 10, None),
-                        fortran_1pe(rec.growth_rate, 20, 10, None),
-                    );
-                    if let Some(parent) = save_path.parent() {
-                        if let Err(e) = fs::create_dir_all(parent) {
-                            save_err = Some(StarError::IoError(format!(
-                                "failed creating save_mode_filename dir '{}': {e}",
-                                parent.display()
-                            )));
-                            return Ok(0);
-                        }
-                    }
-                    if let Err(e) = fs::write(&save_path, buf) {
-                        save_err = Some(StarError::IoError(format!(
-                            "failed writing save_mode_filename '{}': {e}",
-                            save_path.display()
-                        )));
-                    }
-                }
-                out.push(rec);
-                Ok(0)
+                gyre_call_back(
+                    md,
+                    &mut out,
+                    model.model_number,
+                    save_model_num,
+                    target_el,
+                    target_order,
+                    &mode_dir,
+                    &save_fname,
+                    &mut save_err,
+                )
             };
             self.gyre.get_modes(el, &mut cb).map_err(|e| gyre_err(&e))?;
         }
         let elapsed = t0.elapsed().as_secs_f64();
         self.last_oscillation_elapsed_sec = Some(elapsed);
         if self.trace_time_in_oscillation_code {
+            self.total_time_in_oscillation_code += elapsed;
             eprintln!("time in gyre: {elapsed:.6} s");
         }
         if let Some(err) = save_err {
@@ -383,4 +478,18 @@ impl AsteroGyre {
         );
         Ok(out)
     }
+}
+
+/// Public wrapper forwarding `astero_gyre_get_modes` to [`AsteroGyre::get_modes`]
+/// (`astero/public/astero_lib.f90:90-101`, `astero/private/gyre_support.f90:75-119`).
+///
+/// # Errors
+/// Propagates [`AsteroGyre::get_modes`] errors.
+pub fn astero_gyre_get_modes(
+    gyre: &mut AsteroGyre,
+    model: &StarModel,
+    el: i32,
+    store_model: bool,
+) -> Result<Vec<OscResult>, StarError> {
+    gyre.get_modes(model, el, store_model)
 }

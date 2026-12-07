@@ -266,8 +266,8 @@ where
     let cfg = SimplexConfig {
         max_iters,
         max_evals,
-        x_tol: x_rtol.max(x_atol).max(1.0e-12),
-        f_tol: chi2_tol.max(0.0),
+        x_tol: x_rtol.max(x_atol),
+        f_tol: chi2_tol,
         alpha,
         beta,
         gamma,
@@ -278,15 +278,9 @@ where
         centroid_weight_power,
     };
     // Upstream `num/private/mod_simplex.f90:218-236` sets `simplex(:, n+1) = x_first`
-    // without clamping when `enforce_bounds == false` (allowing initial trial
-    // coordinates outside `[x_lower, x_upper]` while using the span for scale).
-    let x_init: Vec<f64> = if enforce_bounds {
-        (0..n)
-            .map(|i| x_first[i].clamp(x_lower[i], x_upper[i]))
-            .collect()
-    } else {
-        x_first[..n].to_vec()
-    };
+    // directly without clamping; `nm_simplex_with_op` enforces `[x_lower, x_upper]`
+    // via `1e99` penalty when `enforce_bounds == true`.
+    let x_init = x_first[..n].to_vec();
     let mut best_x = x_init.clone();
     let mut best_f = f64::INFINITY;
     let mut evals = 0usize;
@@ -298,14 +292,8 @@ where
         &x_init,
         &cfg,
         |x_try, op| {
-            let x_eval: Vec<f64> = if enforce_bounds {
-                (0..n)
-                    .map(|i| x_try[i].clamp(x_lower[i], x_upper[i]))
-                    .collect()
-            } else {
-                x_try[..n].to_vec()
-            };
-            let f = match eval_fn(&x_eval, op) {
+            let x_eval = &x_try[..n];
+            let f = match eval_fn(x_eval, op) {
                 Ok(v) => v,
                 Err(e) => {
                     cb_err = Some(e);
@@ -317,7 +305,12 @@ where
             evals += 1;
             if f < best_f {
                 best_f = f;
-                best_x = x_eval;
+                best_x = x_eval.to_vec();
+            }
+            if f < chi2_tol {
+                return Err(NumError::ConvergenceFailed(
+                    "chi2 < simplex_chi2_tol",
+                ));
             }
             Ok(f)
         },
@@ -390,17 +383,13 @@ where
                        op: SimplexOp,
                        evals: &mut usize|
      -> Result<f64, StarError> {
-        let clamped: Vec<f64>;
         let probe = if enforce_bounds {
             for j in 0..n {
                 if pt[j] < x_lower[j] || pt[j] > x_upper[j] {
                     return Ok(1.0e99);
                 }
             }
-            clamped = (0..n)
-                .map(|i| pt[i].clamp(x_lower[i], x_upper[i]))
-                .collect();
-            clamped.as_slice()
+            &pt[..n]
         } else {
             &pt[..n]
         };

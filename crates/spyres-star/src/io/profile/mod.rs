@@ -10,10 +10,14 @@ pub mod writer;
 
 pub use self::columns::{
     default_star_profile_specs, parse_star_profile_columns,
-    resolve_star_profile_columns, ProfileColumnSpec,
-    DEFAULT_STAR_PROFILE_COLUMNS_TEXT,
+    parse_star_profile_columns_with_net, resolve_star_profile_columns,
+    NuclideProfileProp, ProfileColumnSpec, RateProfileKind,
+    DEFAULT_STAR_PROFILE_COLUMNS_TEXT, MAX_NUM_PROFILE_EXTRAS,
 };
+pub use self::eval::ProfileEvalExtras;
 pub use self::writer::{
     format_star_profile_text, format_star_profile_text_checked,
-    format_star_profile_text_with_extras, ProfilesIndex, ProfilesIndexEntry,
+    format_star_profile_text_with_eval_extras,
+    format_star_profile_text_with_extras, get_model_profile_filename,
+    write_profile_info, ProfilesIndex, ProfilesIndexEntry,
 };

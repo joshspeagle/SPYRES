@@ -620,3 +620,121 @@ fn test_adipls_get_one_el_info_requires_cache_and_reads_cached_r_rsun() {
         assert_eq!(a.cyclic_freq.to_bits(), b.cyclic_freq.to_bits());
     }
 }
+
+#[test]
+fn test_run_adipls_set_controls_unconditional_save_targets_and_mode_hook() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+    static HOOK_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static HOOK_FAIL: AtomicBool = AtomicBool::new(false);
+
+    #[allow(clippy::too_many_arguments)]
+    fn mode_info_cb(
+        _el: i32,
+        _order: i32,
+        _em: i32,
+        _freq: f64,
+        _inertia: f64,
+        _x: &[f64],
+        _y: &[f64],
+        _nn: usize,
+        _iy: usize,
+    ) -> Result<(), StarError> {
+        HOOK_COUNT.fetch_add(1, Ordering::Relaxed);
+        if HOOK_FAIL.load(Ordering::Relaxed) {
+            Err(StarError::InvalidInput(String::from("mode info abort")))
+        } else {
+            Ok(())
+        }
+    }
+
+    let dir = TempCaseDir::new("run_adipls_hooks");
+    dir.write_file("adipls.c.pruned.in", ADIPLS_PRUNED_IN);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.oscillation_code = String::from("adipls");
+    ctrl.add_atmosphere = false;
+    ctrl.add_center_point = true;
+    ctrl.keep_surface_point = false;
+
+    let mut driver = AsteroAdipls::init(&dir.path, &ctrl).expect("init");
+    let mut model = load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            calculate_brunt_n2: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+    spyres_star::io::report::set_phot_info(&mut model);
+    model.model_number = 3;
+
+    // 1. `run_adipls(first_time=true)` resets cached model and returns empty.
+    driver
+        .store_model(&model, false, false)
+        .expect("store_model");
+    assert!(driver.stored_model().is_some());
+    let first = driver
+        .run_adipls(&model, true, false, true, false, false, false)
+        .expect("first_time run_adipls");
+    assert_eq!(first.len(), 0);
+    assert!(driver.stored_model().is_none());
+
+    // 2. `set_adipls_controls` + `run_adipls(first_time=false)` drives ADIPLS.
+    let r_cm = RSUN * eval_photosphere_info(&model).r_rsun;
+    let m_g = model.m_grav[0];
+    let sig_fac =
+        spyres_adipls::sig_fac_adipls_support(r_cm, STANDARD_CGRAV, m_g);
+    let sig1 = spyres_adipls::sig_from_nu_uhz(sig_fac, 1000.0);
+    let sig2 = spyres_adipls::sig_from_nu_uhz(sig_fac, 3500.0);
+    driver.set_adipls_controls(
+        0, 0, 0.0, 1.0, 1, 80, sig1, sig2, 0.01, 2, 0, 0, 0, 0,
+    );
+    assert_eq!(driver.controls().cadi_param.iscan, 80);
+
+    HOOK_COUNT.store(0, Ordering::Relaxed);
+    HOOK_FAIL.store(false, Ordering::Relaxed);
+    driver.set_other_adipls_mode_info(true, Some(mode_info_cb));
+    let sol_modes = driver
+        .run_adipls(&model, false, true, true, false, false, false)
+        .expect("run_adipls solver");
+    assert_ne!(sol_modes.len(), 0);
+    assert!(HOOK_COUNT.load(Ordering::Relaxed) >= sol_modes.len());
+
+    // 3. Hook error propagates cleanly.
+    HOOK_FAIL.store(true, Ordering::Relaxed);
+    let hook_err = driver
+        .run_adipls(&model, false, false, true, false, false, false)
+        .expect_err("hook error must propagate");
+    assert!(hook_err.to_string().contains("mode info abort"));
+    driver.set_other_adipls_mode_info(false, None);
+
+    // 4. `do_adipls_get_one_el_info_full` unconditionally overwrites save targets
+    // even with `save_mode_info = false`.
+    let target_order = sol_modes[0].order;
+    ctrl.save_mode_model_number = 3;
+    let mut driver2 = AsteroAdipls::init(&dir.path, &ctrl).expect("init 2");
+    let _ = driver2
+        .do_adipls_get_one_el_info_with_save(
+            &model,
+            0,
+            1000.0,
+            3500.0,
+            80,
+            r_cm,
+            STANDARD_CGRAV,
+            m_g,
+            135.0,
+            false,
+            false,
+            true,
+            false,
+            target_order,
+            "outputs/uncond_save.data",
+            0,
+            1.0,
+        )
+        .expect("unconditional save target overwrite");
+    assert!(dir.path.join("outputs/uncond_save.data").is_file());
+}

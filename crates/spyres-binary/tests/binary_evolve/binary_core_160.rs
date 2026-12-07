@@ -99,24 +99,24 @@ fn ref_mk_pm(x: &[f64], y: &[f64]) -> Vec<[f64; 4]> {
 }
 
 /// Independent full-table analytical evaluator matching MESA `do_mkbipm_db` +
-/// `do_evbipm_db` (`interp_2d/private/bipm_db.f90:28-118`).
+/// `do_evbipm_db` (`interp_2d/private/bipm_db.f90:28-118`) and `eval_{fp,ft}`
+/// (`binary/private/binary_roche_deformation.f90:142`).
 fn ref_bipm_eval(table: &RocheTable2D, xget: f64, yget: f64) -> f64 {
     let nx = table.xs.len();
     let ny = table.ys.len();
-    let x = if xget >= table.xs[nx - 1] {
-        table.xs[nx - 1] - 1.0e-12
-    } else if xget < table.xs[0] {
-        table.xs[0]
-    } else {
-        xget
-    };
     let y = if yget >= table.ys[ny - 1] {
         table.ys[ny - 1] - 2.0 * ROCHE_NUDGE
-    } else if yget < table.ys[0] {
-        table.ys[0]
     } else {
         yget
     };
+    if !(xget >= table.xs[0]
+        && xget < table.xs[nx - 1]
+        && y >= table.ys[0]
+        && y < table.ys[ny - 1])
+    {
+        return f64::NAN;
+    }
+    let x = xget;
     let ix = table
         .xs
         .partition_point(|&xv| xv <= x)
@@ -494,9 +494,8 @@ fn test_roche_deformation_2d_steffen_parabolic_boundaries_and_clamp() {
         values: vals_smooth,
     };
 
-    let sample_x = [-2.9, -2.5, -2.1, -0.35, 0.75, 2.45, 2.8, 3.4];
+    let sample_x = [-2.5, -2.1, -0.35, 0.75, 2.45, 2.7999];
     let sample_y = [
-        -0.05,
         0.0,
         0.11,
         0.42,
@@ -519,6 +518,19 @@ fn test_roche_deformation_2d_steffen_parabolic_boundaries_and_clamp() {
                  got={got:.17e}, want={want:.17e}"
             );
         }
+    }
+    // Out-of-bounds `lq` (`< xs[0]` or `>= xs[nx-1]`) or negative `ar < ys[0]`
+    // fail explicitly under `eval_bipm` (`do_evbipm_db` `ierr = -1`) instead
+    // of silently clamping to table endpoints (`#788`, `#169`).
+    for (lq, ar) in [(-2.9, 0.5), (2.8, 0.5), (3.4, 0.5), (0.5, -0.05)] {
+        assert!(
+            smooth.eval_bipm(lq, ar).is_err(),
+            "expected OOB err for ({lq}, {ar})"
+        );
+        assert!(
+            smooth.eval(lq, ar).is_nan(),
+            "expected NaN for ({lq}, {ar})"
+        );
     }
 
     // Non-monotonic surface triggering overshoot clamping (`|p| > 2*|s|`),

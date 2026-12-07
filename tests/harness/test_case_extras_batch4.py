@@ -1361,11 +1361,28 @@ def test_astero_after_evolve_pyo3_hook_and_validation(
         assert snap[key] == ""
     assert (
         rep["termination_code"]
-        == "astero_use_first_values_samples=1_best_chi2=1.000000e99_term=xtra1"
+        == "astero_use_first_values_samples=1_best_chi2=1.000000e99_"
+        "term=good chi^2"
     )
     assert rep["stages"][0]["model_number"] == snap["model_number"]
-    assert rep["stages"][0]["termination_code"] == "xtra1"
-    assert rep["termination_code"].endswith("_term=xtra1")
+    assert rep["stages"][0]["termination_code"] == "good chi^2"
+    assert rep["termination_code"].endswith("_term=good chi^2")
+
+    class _BlankAfterEvolveHooks(_Xtra1Hooks):
+        def extras_after_evolve(self, snap: dict[str, Any]) -> dict[str, str]:
+            return {
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "   ",
+            }
+
+    rep_blank = astero.run_astero_test_suite_case(
+        clean_ast,
+        max_steps_per_stage=2,
+        verify_restart=False,
+        extras=_BlankAfterEvolveHooks(),
+    )
+    assert rep_blank["stages"][0]["termination_code"] == ""
+    assert rep_blank["termination_code"].endswith("_term=")
 
     class _BadAfterEvolveHooks(_Xtra1Hooks):
         def extras_after_evolve(self, snap: dict[str, Any]) -> Any:

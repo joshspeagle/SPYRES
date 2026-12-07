@@ -254,6 +254,40 @@ pub struct BinaryInlistControls {
     pub f_sync_switch_width: f64,
     /// Synchronicity sigmoid cutoff limit (`f_sync_switch_lim`, default `0.01`).
     pub f_sync_switch_lim: f64,
+    /// Enable custom `other_tidal_deformation_switch_function` callback (`binary_controls.inc:159`).
+    #[serde(default)]
+    pub use_other_tidal_deformation_switch_function: bool,
+
+    // --- Binary photo checkpoint output controls (`binary_controls.defaults:136-138`) ---
+    /// Write binary + star photo checkpoints every `photo_interval` steps (`-1` disables).
+    #[serde(default = "default_binary_photo_interval")]
+    pub photo_interval: i64,
+    /// Zero-padded digits in `b_...`, `1_...`, `2_...` photo filenames (`photo_digits`, default `3`).
+    #[serde(default = "default_binary_photo_digits")]
+    pub photo_digits: usize,
+    /// Directory under case root for `b_*` binary photos (`photo_directory`, default `"photos"`).
+    #[serde(default = "default_binary_photo_directory")]
+    pub photo_directory: String,
+
+    // --- Custom `binary_jdot` callback switches (`binary_controls.defaults:1500-1505`) ---
+    /// Delegate gravitational-wave $\dot{J}_{\mathrm{gr}}$ to [`crate::BinaryExtras::other_jdot_gr`].
+    #[serde(default)]
+    pub use_other_jdot_gr: bool,
+    /// Delegate mass-loss $\dot{J}_{\mathrm{ml}}$ to [`crate::BinaryExtras::other_jdot_ml`].
+    #[serde(default)]
+    pub use_other_jdot_ml: bool,
+    /// Delegate spin-orbit $\dot{J}_{\mathrm{ls}}$ to [`crate::BinaryExtras::other_jdot_ls`].
+    #[serde(default)]
+    pub use_other_jdot_ls: bool,
+    /// Delegate missing-wind $\dot{J}_{\mathrm{missing\_wind}}$ to [`crate::BinaryExtras::other_jdot_missing_wind`].
+    #[serde(default)]
+    pub use_other_jdot_missing_wind: bool,
+    /// Delegate magnetic-braking $\dot{J}_{\mathrm{mb}}$ to [`crate::BinaryExtras::other_jdot_mb`].
+    #[serde(default)]
+    pub use_other_jdot_mb: bool,
+    /// Compute extra orbital torque via [`crate::BinaryExtras::other_extra_jdot`].
+    #[serde(default)]
+    pub use_other_extra_jdot: bool,
 
     // --- Binary timestep soft/hard limits & stage `varcontrol` ---
     /// Global binary timestep multiplier (`time_delta_coeff`).
@@ -470,6 +504,16 @@ impl Default for BinaryInlistControls {
             f_sync_switch_from_rot_defor: 0.8,
             f_sync_switch_width: 0.1,
             f_sync_switch_lim: 0.01,
+            use_other_tidal_deformation_switch_function: false,
+            photo_interval: 50,
+            photo_digits: 3,
+            photo_directory: String::from("photos"),
+            use_other_jdot_gr: false,
+            use_other_jdot_ml: false,
+            use_other_jdot_ls: false,
+            use_other_jdot_missing_wind: false,
+            use_other_jdot_mb: false,
+            use_other_extra_jdot: false,
             time_delta_coeff: 1.0,
             fm: 0.01,
             fm_hard: -1.0,
@@ -593,4 +637,16 @@ impl BinaryInlistControls {
         (self.change_initial_model_twins_flag || self.change_model_twins_flag)
             && self.new_model_twins_flag
     }
+}
+
+fn default_binary_photo_interval() -> i64 {
+    50
+}
+
+fn default_binary_photo_digits() -> usize {
+    3
+}
+
+fn default_binary_photo_directory() -> String {
+    String::from("photos")
 }

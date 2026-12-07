@@ -785,3 +785,148 @@ fn test_star_skips_hard_limits_requires_positive_timestep_hold() {
     star.controls.ts_stop.never_skip_hard_limits = true;
     assert!(!star_skips_hard_limits(&star));
 }
+
+#[test]
+fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
+    struct WindCallCounter {
+        other_wind_calls: [usize; 2],
+    }
+    impl BinaryExtras for WindCallCounter {
+        fn other_wind_msun_yr(
+            &mut self,
+            _star: &StarModel,
+            star_idx: usize,
+            _ignore_rlof: bool,
+        ) -> Result<Option<f64>, StarError> {
+            self.other_wind_calls[star_idx - 1] += 1;
+            let rate = if star_idx == 2 { -1.0e-8 } else { 0.0 };
+            Ok(Some(rate))
+        }
+    }
+
+    let mut sys = two_star_binary(1.2, 1.0, 5.0, 20);
+    sys.rl_relative_gap = [-0.5, -0.2];
+    assert!(sys.check_donor_switch(false).expect("donor switch"));
+    sys.controls.keep_donor_fixed = true;
+    assert_eq!(sys.donor_i, 2);
+
+    // Force `was_in_implicit_wind_limit = true` during donor part1 on try 1
+    // (`max_mdot_redo_cnt > 0` and nonzero `mstar_dot` with `dt < min_years`),
+    // plus a star-check `Redo` (`max_age` overshoot) so try 2 tests BOTH
+    // `donor_started_implicit_wind` before `:444` (`#850` item 2) AND
+    // accretor skip on star-check redo (`#850` item 3).
+    spyres_star::init::relax::apply_uniform_rotation(&mut sys.donor, 1.0e-5);
+    sys.donor.controls.surf_omega_div_omega_crit_limit = -1.0;
+    sys.donor.controls.mix_wind.max_mdot_redo_cnt = 10;
+    sys.donor.controls.mix_wind.min_years_dt_for_redo_mdot = 1.0e5;
+    sys.donor.controls.max_age = sys.donor.star_age + 5.0;
+    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
+    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    sys.donor.controls.ts_stop.redo_limit = 30;
+    if let BinaryCompanion::Star(ref mut acc) = sys.companion {
+        acc.aux.step_hist.was_in_implicit_wind_limit = false;
+    }
+
+    let mut probe = WindCallCounter {
+        other_wind_calls: [0, 0],
+    };
+    let _ = sys
+        .try_step_with_extras(10.0 * SECYER, &mut probe)
+        .expect("star2 donor wind + star-check redo step");
+    assert_eq!(sys.donor_i, 2);
+    assert!(
+        sys.donor.aux.step_hist.was_in_implicit_wind_limit,
+        "expected was_in_implicit_wind_limit=true; donor_started={}, mstar_dot={}, max_redo={}, surf_lim={}, reason={:?}, trials={}, calls={:?}",
+        sys.donor_started_implicit_wind,
+        sys.donor.mstar_dot,
+        sys.donor.controls.mix_wind.max_mdot_redo_cnt,
+        sys.donor.controls.surf_omega_div_omega_crit_limit,
+        sys.last_termination_reason,
+        sys.counters.num_implicit_trials,
+        probe.other_wind_calls,
+    );
+    // Star 1 (accretor) is skipped on try 2 because `donor_started_implicit_wind`
+    // latches `star 2` (`stale_s_star == 2`) before `:444` and star-check redo
+    // does not exempt it (`#850` items 2-3).
+    assert_eq!(probe.other_wind_calls, [2, 4]);
+}
+
+#[test]
+fn test_1048_off_cadence_star_limit_redo_latches_logs_to_disk() {
+    use spyres_binary::BinaryLogsWriter;
+    use spyres_star::read_mesa_log_file;
+
+    let mut sys = two_star_binary(1.0, 0.8, 5.0, 0);
+    sys.donor.controls.use_other_wind = false;
+    sys.donor.controls.output.log_directory = String::from("LOGS1");
+    if let BinaryCompanion::Star(ref mut s2) = sys.companion {
+        s2.controls.use_other_wind = false;
+        s2.controls.output.log_directory = String::from("LOGS2");
+    }
+    sys.controls.history_interval = 10;
+    sys.controls.append_to_star_history = false;
+    sys.donor.model_number = 10;
+    sys.donor.doing_first_model_of_run = false;
+    sys.donor.controls.output.history_interval = 10;
+    sys.donor.controls.output.write_profiles_flag = true;
+    sys.donor.controls.output.profile_interval = 10;
+    // Overshoot `max_age` on try 1 (`Redo` to `dt = 5 yr`) off cadence (`11 % 10 != 0`).
+    sys.donor.controls.max_age = sys.donor.star_age + 5.0;
+    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
+    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+
+    let tmp = TempDir619::new("latch_1048");
+    let mut writer =
+        BinaryLogsWriter::for_run(&sys, &tmp.root, &tmp.root, None, None, true)
+            .expect("BinaryLogsWriter");
+    let (_dt_next, _retries) = sys
+        .try_step_with_extras(10.0 * SECYER, &mut DefaultBinaryExtras)
+        .expect("off-cadence redo step");
+    assert!(sys.last_termination_reason.is_some());
+    // Pass `is_terminating = false` so writing proves `need_to_update_history_now`
+    // and `need_to_save_profiles_now` stayed latched across the `Redo` restore.
+    writer
+        .record_step(&mut sys, [false, false], false)
+        .expect("record off-cadence latched logs");
+
+    let s1_hist =
+        read_mesa_log_file(&tmp.root.join("LOGS1").join("history.data"))
+            .expect("LOGS1/history.data written off-cadence");
+    assert_eq!(s1_hist.num_rows, 1);
+    assert_eq!(s1_hist.column("model_number"), Some(&[11.0][..]));
+    let prof_idx =
+        std::fs::read_to_string(tmp.root.join("LOGS1").join("profiles.index"))
+            .expect("LOGS1/profiles.index written off-cadence");
+    assert!(prof_idx.contains("11"));
+}
+
+#[test]
+fn test_do_saves_for_binary_writes_periodic_photos() {
+    use spyres_binary::system::photos::do_saves_for_binary;
+
+    let mut sys = two_star_binary(1.0, 0.8, 5.0, 0);
+    sys.model_number = 5;
+    sys.donor.model_number = 12;
+    if let BinaryCompanion::Star(ref mut s2) = sys.companion {
+        s2.model_number = 22;
+    }
+    let tmp = TempDir619::new("photos_save");
+    let saved = do_saves_for_binary(
+        &sys,
+        &tmp.root,
+        std::path::Path::new("photos"),
+        4,
+        None,
+    )
+    .expect("do_saves_for_binary");
+    assert!(saved.binary_photo.exists());
+    assert!(saved.binary_photo.ends_with("b_x0005"));
+    assert!(saved
+        .star1_photo
+        .as_ref()
+        .is_some_and(|p| p.exists() && p.ends_with("1_x0005")));
+    assert!(saved
+        .star2_photo
+        .as_ref()
+        .is_some_and(|p| p.exists() && p.ends_with("2_x0005")));
+}

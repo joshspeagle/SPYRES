@@ -104,7 +104,7 @@ pub(crate) fn eval_star_intrinsic_wind_cgs_eccentric_with_b_r(
         ignore_rlof,
     };
     let res = do_set_mdot_with_extras(star, &adapter);
-    let mut wind_cgs = star.mstar_dot.min(0.0);
+    let mut wind_cgs = star.mstar_dot;
 
     star.controls.mass_change = saved_mc;
     star.controls.use_other_adjust_mdot = saved_other_adj;
@@ -115,7 +115,7 @@ pub(crate) fn eval_star_intrinsic_wind_cgs_eccentric_with_b_r(
     star.aux.step_hist.explicit_mstar_dot = saved_explicit;
     res?;
 
-    if do_enhance && wind_cgs < 0.0 {
+    if do_enhance {
         // `binary/private/binary_wind.f90:155` reads stored `b% r(s_i)` when
         // called from `adjust_mdots`; standalone helpers fall back to star cache.
         let r_phot_cm = match b_r_cm {

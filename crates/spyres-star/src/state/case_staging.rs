@@ -70,10 +70,16 @@ impl TempCaseStaging {
             .and_then(|p| p.file_name())
             .and_then(|s| s.to_str())
             .unwrap_or("suite");
+        let gparent_name = orig_case_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("g");
 
         let tmp_root = std::env::temp_dir()
             .join(format!("spyres_case_{pid}_{seq}_{case_name}"));
-        let staged_gparent = tmp_root.join("g");
+        let staged_gparent = tmp_root.join(gparent_name);
         let staged_parent = staged_gparent.join(parent_name);
         let staged_dir = staged_parent.join(case_name);
 
@@ -86,6 +92,13 @@ impl TempCaseStaging {
 
         if let Some(orig_parent) = orig_case_dir.parent() {
             if let Some(orig_gparent) = orig_parent.parent() {
+                if let Some(orig_ggparent) = orig_gparent.parent() {
+                    link_sibling_entries(
+                        orig_ggparent,
+                        &tmp_root,
+                        gparent_name,
+                    )?;
+                }
                 link_sibling_entries(
                     orig_gparent,
                     &staged_gparent,

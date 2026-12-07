@@ -24,6 +24,10 @@ pub struct BinaryStepSnapshot {
     pub donor_i: usize,
     /// Suppress RLOF mass transfer flag (`ignore_rlof_flag`).
     pub ignore_rlof_flag: bool,
+    /// Model companion as twin of star 1 (`model_twins_flag`).
+    pub model_twins_flag: bool,
+    /// Stored fixed mass-transfer fraction (`fixed_xfer_fraction`).
+    pub fixed_xfer_fraction: f64,
     /// Equivalent non-rotating BH mass (`eq_initial_bh_mass`, g).
     pub eq_initial_bh_mass: f64,
     /// Saved donor irradiation flux (`irradiation_flux`, $\mathrm{erg\,cm^{-2}\,s^{-1}}$).
@@ -93,6 +97,10 @@ pub struct BinaryStepScalars {
     pub donor_i: usize,
     /// Suppress RLOF mass transfer flag (`ignore_rlof_flag`).
     pub ignore_rlof_flag: bool,
+    /// Model companion as twin of star 1 (`model_twins_flag`).
+    pub model_twins_flag: bool,
+    /// Stored fixed mass-transfer fraction (`fixed_xfer_fraction`).
+    pub fixed_xfer_fraction: f64,
     /// Equivalent non-rotating BH mass (`eq_initial_bh_mass`, g).
     pub eq_initial_bh_mass: f64,
     /// Saved donor irradiation flux (`irradiation_flux`, $\mathrm{erg\,cm^{-2}\,s^{-1}}$).
@@ -166,6 +174,8 @@ impl BinaryStepSnapshot {
             point_mass_i: s.point_mass_i,
             donor_i: s.donor_i,
             ignore_rlof_flag: s.ignore_rlof_flag,
+            model_twins_flag: s.model_twins_flag,
+            fixed_xfer_fraction: s.fixed_xfer_fraction,
             eq_initial_bh_mass: s.eq_initial_bh_mass,
             donor_irradiation_flux: s.donor_irradiation_flux,
             donor_column_depth_for_irradiation: s
@@ -219,6 +229,8 @@ impl BinaryStepSnapshot {
         self.point_mass_i = s.point_mass_i;
         self.donor_i = s.donor_i;
         self.ignore_rlof_flag = s.ignore_rlof_flag;
+        self.model_twins_flag = s.model_twins_flag;
+        self.fixed_xfer_fraction = s.fixed_xfer_fraction;
         self.eq_initial_bh_mass = s.eq_initial_bh_mass;
         self.donor_irradiation_flux = s.donor_irradiation_flux;
         self.donor_column_depth_for_irradiation =

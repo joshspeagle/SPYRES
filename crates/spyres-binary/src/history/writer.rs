@@ -420,6 +420,11 @@ impl BinaryLogsWriter {
                     is_terminating,
                     &combined_star_cols,
                 )?;
+                // `finish_step` (`star/private/evolve.f90:2318-2320, 2335`, via
+                // `binary/private/run_binary_support.f90:700`).
+                if star.controls.output.write_profiles_flag {
+                    star.aux.step_hist.need_to_save_profiles_now = false;
+                }
                 star.aux.step_hist.need_to_update_history_now = false;
             }
         }

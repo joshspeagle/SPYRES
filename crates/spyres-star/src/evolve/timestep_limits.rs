@@ -155,6 +155,16 @@ pub(crate) fn timestep_controller_with_extras(
                         false,
                     );
                 }
+                ExtrasDirective::TerminateBlank => {
+                    return finalize_early_timestep_limit(
+                        model,
+                        why,
+                        TimestepAction::TerminateBlank,
+                        varcontrol,
+                        r_ext,
+                        false,
+                    );
+                }
                 ExtrasDirective::Error(msg) => {
                     return Err(StarError::ConvergenceFailure(msg));
                 }

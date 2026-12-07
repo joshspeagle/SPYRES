@@ -150,7 +150,7 @@ fn eval_spectro_obs(
     StarError,
 > {
     let hr = extract_history_row(model)?;
-    let teff = model.teff.max(1.0);
+    let teff = model.teff;
     let (mut obs, mut sig, mut mval, mut names) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if ctrl.include_age_in_chi2_spectro {
@@ -285,9 +285,14 @@ fn eval_l0_surface_stage(
         (a_div_r, correction_r) = (adr, cr);
     }
 
-    let has_all_l0 = !model_freqs_0.windows(2).enumerate().any(|(idx, w)| {
-        ctrl.freq_target[0].get(idx + 1).is_some_and(|&t| t >= 0.0)
-            && (w[1] - w[0]).abs() == 0.0
+    // `have_all_l0_freqs` (`astero/private/extras_support.f90:600-618`) fixes
+    // `prev = model_freq(0, 1)` outside the `i = 2..nl(0)` loop and checks
+    // `model_freq(0, i) == prev`.
+    let has_all_l0 = model_freqs_0.first().is_none_or(|&prev| {
+        !(1..ctrl.nl[0].min(model_freqs_0.len())).any(|idx| {
+            ctrl.freq_target[0].get(idx).is_some_and(|&t| t >= 0.0)
+                && model_freqs_0[idx] == prev
+        })
     });
     let model_freqs_corr_0 = if has_all_l0 {
         let sc0 = apply_surface_corr(
@@ -364,6 +369,14 @@ pub(crate) fn eval_model_astero_sample_with_output_root(
     case_dir: &Path,
     output_root: &Path,
 ) -> Result<AsteroSampleResult, StarError> {
+    // `get_chi2` (`astero/private/astero_support.f90:1520-1523`) rejects
+    // `chi2_seismo_fraction < 0` or `> 1`.
+    if !(0.0..=1.0).contains(&ctrl.weights.chi2_seismo_fraction) {
+        return Err(StarError::InvalidInput(format!(
+            "bad chi2_seismo_fraction={}",
+            ctrl.weights.chi2_seismo_fraction
+        )));
+    }
     let (sp_obs, sp_sig, sp_mod, sp_names, teff, logg, log_l, log_r) =
         eval_spectro_obs(model, ctrl, constraint_values)?;
     let (mut delta_nu_uhz, nu_max_uhz) = eval_model_delta_nu_and_nu_max(model)?;
@@ -658,11 +671,13 @@ pub(crate) fn eval_model_astero_sample_with_output_root(
                             fortran_1pe(f_s, 20, 10, None),
                             fortran_1pe(
                                 spyres_math::log10(
-                                    model_inertias[l]
-                                        .get(i)
-                                        .copied()
-                                        .unwrap_or(1.0e-30)
-                                        .max(1.0e-99),
+                                    spyres_autodiff::f_max_mesa(
+                                        model_inertias[l]
+                                            .get(i)
+                                            .copied()
+                                            .unwrap_or(1.0e-30),
+                                        1.0e-99,
+                                    ),
                                 ),
                                 20,
                                 10,

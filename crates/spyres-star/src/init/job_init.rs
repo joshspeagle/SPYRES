@@ -23,7 +23,6 @@ use crate::init::relax_mass_comp::{
     do_relax_core, do_relax_irradiation, do_relax_m_center, do_relax_mass,
     do_relax_mass_scale, do_relax_tau_factor, do_relax_y, do_relax_z,
 };
-use crate::init::zams::load_zams_model;
 use crate::inlist::parser::InlistBundle;
 use crate::inlist::runner::StarExtras;
 use crate::micro::micro::{resolve_model_net, NetSearchDirGuard};
@@ -293,6 +292,18 @@ fn init_or_update_model_impl_inner(
     };
     let bundle = &bundle;
     let _hooks_guard = ExtrasHooksGuard::new(&hooks);
+    if let Some(mesa_dir) = crate::controls::star_job::resolve_star_mesa_dir(
+        &bundle.job.mesa_dir,
+        Some(&bundle.case_dir),
+    ) {
+        let ver_path = mesa_dir.join("data").join("version_number");
+        let _ = std::fs::read_to_string(&ver_path).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open '{}': {e}",
+                ver_path.display()
+            ))
+        })?;
+    }
     match crate::rsp::driver::init_rsp_model_from_bundle(
         bundle,
         &mut existing_model,
@@ -395,7 +406,11 @@ fn init_or_update_model_impl_inner(
             )));
         }
         did_load_zams_model = true;
-        load_zams_model(controls.clone(), job.clone())?
+        crate::init::zams::load_zams_model_with_case_dir(
+            controls.clone(),
+            job.clone(),
+            Some(&bundle.case_dir),
+        )?
     };
 
     // Multi-stage handoffs carry a `.mod`-equivalent model across stages;
@@ -1047,6 +1062,10 @@ fn init_or_update_model_impl_inner(
             job.new_cumulative_energy_error;
     }
     extras.extras_startup(&mut model, false)?;
+    crate::inlist::runner::check_if_want_to_stop_warnings(
+        &mut model,
+        Some(&bundle.case_dir),
+    );
     if !model.job.net_name.trim().is_empty() {
         let _ = resolve_model_net(&model)?;
     }
