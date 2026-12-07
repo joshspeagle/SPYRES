@@ -1227,7 +1227,7 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
     }
 
     // -0 mesh values: lirt's cubic (label 18), linear (label 21) and
-    // on-mesh (label 6) paths
+    // on-mesh (label 7, lirt.d.f:79) paths
     assert_eq!(rec["LW_C"].len(), 3);
     for k in 0..3 {
         let c = row(rec, "LW_C", k);

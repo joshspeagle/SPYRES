@@ -159,7 +159,7 @@ c lir
         call orec(iout,'LI_I',yo,1)
       end do
 c lir1 (linear only, same saved n), mesh values equal to zero and to -0
-c (lir.d.f:83 stores +0 over either), and a mesh of three points
+c (lir.d.f:78, label 7, stores +0 over either), and a mesh of three points
       zr=0.d0
       yi(5)=0.d0
       yi(6)=-zr
@@ -393,7 +393,7 @@ c with x(1) > 0 and then x(1) = 0 (nc = 1 and nc = 2, :2234-2237)
       call tcase(iout,'TR8',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
       call isweep(iout)
 c lir with -0 mesh values at four adjacent points: the linear path
-c (lir.d.f:83 label 21) sums two -0 products and stores +0 over the -0;
+c (lir.d.f:146, label 21) sums two -0 products and stores +0 over the -0;
 c the cubic path (label 18) starts its sum at +0, so it gives +0 anyway
       do i=5,12
         yi(i)=-zr
