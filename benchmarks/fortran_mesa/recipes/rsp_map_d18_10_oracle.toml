@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1491).
+
+schema_version = 1
+
+[recipe]
+id = "rsp_map_d18_10_oracle"
+kind = "driver"
+description = "gfortran output of the d18.10 edit descriptors of the RSP map writer, add_to_map (star/private/rsp.f90:543-548), for finite, zero, subnormal, extreme, tie, NaN and infinite binary64 values. No MESA routine is called; the oracle is the compiler's formatted output."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "none (formatted output only)"
+fflags = "-O2 -ftree-vectorize -fno-range-check -fprotect-parens -fno-sign-zero -finit-real=snan -std=f2008 -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/rsp_map_d18_10_oracle"
+requires_mesa = false
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/rsp_map_d18_10_oracle/Makefile",
+  "benchmarks/fortran_mesa/rsp_map_d18_10_oracle/gen_rsp_map_d18_10_oracle.f90",
+]
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean",
+]
+outputs = ["benchmarks/fortran_mesa/rsp_map_d18_10_oracle/expected.txt"]

@@ -879,9 +879,18 @@ fn verify_fe56_he4(rows: &[OracleRow<'_>], consumed: &mut [bool]) {
                 matches!(cid, "fe_oob_low" | "fe_oob_high"),
                 "unexpected failing FE56 case {cid}"
             );
-            // Upstream mod_ionization.f90:195,214 leaves fval(6) uninitialized and
-            // reads unset fval(1) (0x7FF4000000000000 under -finit-real=snan) on ierr=1;
-            // SPYRES enforces #43 Err(IonError::Interp) instead of returning unset memory (#1285).
+            // Upstream mod_ionization.f90:214 copies the unset local fval(1)
+            // (0x7FF4000000000000 under -finit-real=snan) on ierr=1 (#1285,
+            // #1491). `eval`/`eval_full` report the failure as Err; the
+            // upstream pair (value, ierr) is `eval_with_ierr`.
+            // The (value, ierr) form reproduces the recorded bits.
+            let (z, ierr) = tbl.eval_with_ierr(lne, lt);
+            assert_eq!(ierr, out["z_mod"].ierr);
+            assert_bits(
+                "FE56_OUT z_mod unset fval(1)",
+                z,
+                out["z_mod"].hex_bits.unwrap(),
+            );
             assert!(matches!(tbl.eval(lne, lt), Err(IonError::Interp(_))));
             assert!(matches!(
                 eval_charge_of_fe56_in_he4(lne, lt),

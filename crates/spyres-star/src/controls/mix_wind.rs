@@ -136,6 +136,11 @@ pub struct MixWindControls {
     pub conv_premix_fix_pgas: bool,
     /// Latch radiative faces to `NoMixing` after Newton iteration 3 (`make_gradr_sticky_in_solver_iters`).
     pub make_gradr_sticky_in_solver_iters: bool,
+    /// Zero arrays when `star_info` allocates them (`zero_when_allocate`,
+    /// `star/defaults/controls.defaults:11584`). Read only where an unset
+    /// logical array is read (`fixed_gradr_for_rest_of_solver_iters`, #1516);
+    /// no other allocation here depends on it.
+    pub zero_when_allocate: bool,
     /// Peak $\log_{10}(T/\mathrm{K})$ threshold enabling `make_gradr_sticky_in_solver_iters` (`min_logT_for_make_gradr_sticky_in_solver_iters`).
     pub min_logt_for_make_gradr_sticky_in_solver_iters: f64,
     /// Enable diffusive mixing floor `min_D_mix` (`set_min_D_mix`, `false` default).
@@ -940,6 +945,7 @@ impl Default for MixWindControls {
             conv_premix_time_factor: 0.0,
             conv_premix_fix_pgas: true,
             make_gradr_sticky_in_solver_iters: false,
+            zero_when_allocate: false,
             min_logt_for_make_gradr_sticky_in_solver_iters: 1.0e99,
             set_min_d_mix: false,
             mass_lower_limit_for_min_d_mix: 0.0,

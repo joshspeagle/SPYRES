@@ -22,6 +22,7 @@ use spyres_interp2d::{
     interp_evbicub_prevalidated_db, interp_mkbicub_db, BicubicBc, BicubicEval,
 };
 use spyres_math::str_to_vector;
+use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 
 use crate::fe56_he4_data_a::{
     LOG_NE_FE56_HE4, LOG_T_FE56_HE4, NUM_LOG_NE_FE56_HE4, NUM_LOG_T_FE56_HE4,
@@ -277,6 +278,25 @@ impl Fe56He4Table {
     /// or `NaN` (`#1242`).
     pub fn eval(&self, log10_ne: f64, log10_t: f64) -> Result<f64, IonError> {
         Ok(self.eval_full(log10_ne, log10_t)?.f)
+    }
+
+    /// `charge_of_Fe56_in_He4` as upstream returns it: `(value, ierr)`
+    /// (`ionization/private/mod_ionization.f90:188-216`).
+    ///
+    /// When `interp_evbicub_db` fails (`ierr = 1`, a point outside the grid)
+    /// it leaves `fval` untouched and `:214` copies `fval(1)`. `fval` is a
+    /// local `real(dp)` array, so under `-finit-real=snan` the value is
+    /// `7FF4000000000000`; the MESA 26.4.1 oracle rows `fe_oob_low` and
+    /// `fe_oob_high` record exactly these bits with `ierr = 1` (`#1285`,
+    /// `#1491`). Callers must test `ierr` as upstream's do. No engine code calls
+    /// this yet; it is the upstream-shaped result for the oracle test, and
+    /// maps every `Err` of [`Self::eval`] (only `Interp` today) to `ierr = 1`.
+    #[must_use]
+    pub fn eval_with_ierr(&self, log10_ne: f64, log10_t: f64) -> (f64, i32) {
+        match self.eval(log10_ne, log10_t) {
+            Ok(z) => (z, 0),
+            Err(_) => (f64::from_bits(UNSET_LOCAL_REAL_64), 1),
+        }
     }
 
     /// Evaluate $Z(\mathrm{Fe56})$ and propagate first-order forward-mode dual
