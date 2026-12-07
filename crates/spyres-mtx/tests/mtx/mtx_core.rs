@@ -718,7 +718,7 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
 
 /// Verifies bit-exact IEEE-754 `NaN`/`Inf` propagation against MESA 26.4.1 /
 /// LAPACK across dense LU, equilibration, preconditioners, `bcyclic`, and the
-/// retained `DECISIONS #43` `kl >= 2` guard (`#1213`).
+/// retained `#169` `kl >= 2` guard (`#1213`).
 #[test]
 fn test_mtx_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
     // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
@@ -810,10 +810,10 @@ fn test_mtx_nonfinite_ieee_propagation_matches_mesa_26_4_1() {
     bcyclic_solve(&fac, &mut rhs, false).unwrap();
     assert_eq!(rhs.map(f64::to_bits), [0x7FF8_0000_0000_0000; 6]);
 
-    // 5. Retained DECISIONS #43 guard: `kl >= 2` in `dgbsvx_banded_from_bands`.
+    // 5. Retained #169 guard: `kl >= 2` in `dgbsvx_banded_from_bands`.
     let bands_kl2 = vec![1.0_f64; 4 * 4];
     let err = dgbsvx_banded_from_bands(4, 2, 1, &bands_kl2, &[1.0; 4])
-        .expect_err("kl >= 2 remains guarded per #695 / DECISIONS #43");
+        .expect_err("kl >= 2 remains guarded per #695 / #169");
     assert!(matches!(err, MtxError::InvalidParameter(_)));
 }
 

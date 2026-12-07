@@ -43,7 +43,7 @@ use spyres_utils::is_bad;
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
-/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// non-finite (`#169`, `#1242` evaluation guard before `int(NaN)` index
 /// calculation), `x` or `y` fails grid validation (`nx < 2`, `ny < 2`, or
 /// non-ascending), or `(xget, yget)` lies outside the grid beyond relative
 /// tolerance $4 \times 10^{-7}$.
@@ -56,7 +56,7 @@ pub fn herm2xy_db(
     iliny: bool,
 ) -> Result<(usize, usize, f64, f64, f64, f64, f64, f64), Interp2dError> {
     // Guard before uniform `int(NaN)` index calculation in `herm2xy_db`
-    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, DECISIONS #43, #1242).
+    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, #169, #1242).
     if is_bad(xget) || is_bad(yget) {
         return Err(Interp2dError::NonFiniteInput);
     }
@@ -112,7 +112,7 @@ fn clamp_axis_query(
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `(xget, yget)` or `x`/`y` grid axes are
-/// non-finite (`DECISIONS #43`, `#1242` evaluation guard before `int(NaN)` index
+/// non-finite (`#169`, `#1242` evaluation guard before `int(NaN)` index
 /// calculation), or `(xget, yget)` lies outside `[x[0], x[nx - 1]]` or
 /// `[y[0], y[ny - 1]]` beyond relative tolerance $4 \times 10^{-7}$.
 #[inline]
@@ -125,13 +125,13 @@ pub fn herm2xy_prevalidated_db(
     iliny: bool,
 ) -> Result<(usize, usize, f64, f64, f64, f64, f64, f64), Interp2dError> {
     // Guard before uniform `int(NaN)` index calculation in `herm2xy_db`
-    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, DECISIONS #43, #1242).
+    // (`interp_2d/private/bicub_db.f:2092,2108,2132,2152`, #169, #1242).
     if is_bad(xget) || is_bad(yget) {
         return Err(Interp2dError::NonFiniteInput);
     }
     // Upstream `splinck_db` allows IEEE `NaN`/`Inf` axes (`bicub_db.f:3086-3093`),
     // but `herm2xy_db` uniform cell indexing (`int(...)`) is undefined on `NaN`
-    // (`bicub_db.f:2089,2092,2108,2132,2152`). Guard at evaluation (`DECISIONS #43`, `#1242`).
+    // (`bicub_db.f:2089,2092,2108,2132,2152`). Guard at evaluation (`#169`, `#1242`).
     if x.iter().any(|&v| is_bad(v)) || y.iter().any(|&v| is_bad(v)) {
         return Err(Interp2dError::NonFiniteInput);
     }
@@ -415,7 +415,7 @@ fn eval_fvbicub_strict(
 /// derivatives at `(xget, yget)` on a pre-validated spline table (`x`, `y`,
 /// and `coeffs`).
 ///
-/// Validates that `(xget, yget)` and `(x, y)` axes are finite (`DECISIONS #43`,
+/// Validates that `(xget, yget)` and `(x, y)` axes are finite (`#169`,
 /// `#1242`) and within the grid domain (with $4 \times 10^{-7}$ boundary clamping
 /// tolerance), while propagating non-finite `coeffs` via IEEE-754 arithmetic
 /// matching `interp_2d/private/bicub_db.f:1237-1698` (`#1211`).

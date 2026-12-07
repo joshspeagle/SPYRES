@@ -226,7 +226,7 @@ pub fn dgbsvx_banded(
 /// Returns [`MtxError::DimensionMismatch`] on shape mismatches, or
 /// [`MtxError::SingularMatrix`] on zero preconditioner rows or when `DGBTRF`
 /// finds an exactly zero pivot (upstream then reads `x_flat` unset,
-/// `DGBSVX_wrapper.f90:287`; Deferred bug #752, DECISIONS #43).
+/// `DGBSVX_wrapper.f90:287`; Deferred bug #752, #169).
 pub fn dgbsvx_block_tridiagonal(
     nvar: usize,
     nz: usize,
