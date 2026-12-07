@@ -667,7 +667,7 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
 
     // `itssol = 1` tests the solution with `rhsnrm` (`sigout.c.d.f:99-113`).
     // Without a preceding `nrkint` call the mesh of `common/cnrkrh/` is
-    // unset, so `rhsnrm` evaluates `adirhs` at `n = 0`.
+    // unset, so `rhsnrm` evaluates `adirhs` at `n = 0` (aliased storage).
     state.out.igm1kr = 0;
     state.itssol = 1;
     let mut obs_ts = TapRecorder::new();
@@ -699,9 +699,11 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
         csummm: &mut cs_win,
         observer: &mut obs_ts,
     };
-    let err_ts = sigout(&mut args_ts, &mut state)
-        .expect_err("itssol = 1 without nrkint reads aa(., 0)");
-    assert!(format!("{err_ts:?}").contains("#1487"), "{err_ts:?}");
+    // Upstream runs on: `aa(., 0)` is the defined storage `anres, perfac,
+    // data(1:8)` of `common/rhsdat/` (#1487), so the call completes.
+    sigout(&mut args_ts, &mut state).expect(
+        "itssol = 1 without nrkint evaluates adirhs on aliased aa(., 0)",
+    );
 }
 
 #[test]

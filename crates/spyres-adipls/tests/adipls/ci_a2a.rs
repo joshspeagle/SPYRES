@@ -14,7 +14,9 @@ use spyres_adipls::{
     SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
     ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
-use spyres_adipls::{cont_rcore, stcvzb};
+use spyres_adipls::{
+    cont_rcore, reset_nfit_after_truncation, rhsnrm, stcvzb, RhsnrmMesh,
+};
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::{cos, sin};
 
@@ -1334,6 +1336,147 @@ fn test_adipls_frfit_reset_uses_single_precision_fraction() {
     if let Err(AdiplsError::InvalidModel { message }) = run(401) {
         assert!(!message.contains("#1464"), "{message}");
     }
+}
+
+#[test]
+fn test_nfit_reset_truncates_the_whole_sum_once() {
+    // adipls.c.d.f:1689-1690: `nfit = nw1-1+frfit*(nn+1-nw1)` is converted to
+    // an integer after the addition. With nfit = -1, nw1 = 5, nn = 100:
+    // frfit = -0.01 (single), the sum is 4 - 0.96 = 3.04, so nfit = 3
+    // (truncating the product first would give 4). Expected values are the
+    // formula evaluated by hand from the cited lines, not a MESA row.
+    assert_eq!(reset_nfit_after_truncation(-1, 100, 5), 3);
+    // nw1 = 1 (no truncation): nfit = trunc(-0.01 * 100) = -0.99999.. -> 0.
+    assert_eq!(reset_nfit_after_truncation(-1, 100, 1), 0);
+    // nfit >= 0: product and sum truncate alike.
+    assert_eq!(reset_nfit_after_truncation(1, 401, 1), 1);
+    assert_eq!(reset_nfit_after_truncation(3, 100, 5), 6); // 4 + 2.88
+}
+
+#[test]
+fn test_setbcs_one_point_singular_surface_reads_x0_and_is_an_error() {
+    // setbcs.n.d.f:508,514,518: `nd = nn-1 = 0`, then `x(nd)` and `aa(5,nd)`
+    // lie before the arrays (#1483).
+    let (mut data, _, _) = build_polytrope_n3_amdl(401);
+    data[6] = 1.5_f64;
+    let x_one = [0.5_f64];
+    let mut aa_one = AmdlAa::new_unset(1);
+    for row in 1..=10 {
+        aa_one.set_row(row, vec![1.0_f64]).unwrap();
+    }
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let rhs = RhsDat {
+        el: 2.0_f64,
+        ell: 6.0_f64,
+        alb: 1.0_f64,
+        els: 6.0_f64.sqrt(),
+        el1: 1.0_f64,
+        sig: 10.0_f64,
+        anres: 0.0_f64,
+        perfac: 1.0_f64,
+        data,
+    };
+    let mut bcs = BcsDat {
+        fctsbc: 0.3_f64,
+        fcttbc: 0.4_f64,
+        istsbc: 1,
+        ibotbc: 0,
+    };
+    let mut y = vec![0.0_f64; 8 * 3];
+    let (mut nd, mut ny, mut istsb1, mut kdgbcs) = (0_usize, 0_usize, 1, 0_i32);
+    let mut csexpc = Csexpc::default();
+    let mut cnrkbc = Cnrkbc::default();
+    let err = setbcs(
+        &x_one,
+        &mut y,
+        8,
+        1,
+        1,
+        1,
+        &mut istsb1,
+        4,
+        1,
+        &mut nd,
+        &mut ny,
+        0,
+        &aa_one,
+        &rhs,
+        &mut bcs,
+        &cincnt,
+        &mut csexpc,
+        &mut cnrkbc,
+        &mut kdgbcs,
+    )
+    .expect_err("nn = 1 with a singular surface reads before x and aa");
+    assert!(format!("{err:?}").contains("#1483"), "{err:?}");
+}
+
+#[test]
+fn test_rhsnrm_at_n_zero_uses_the_aliased_rhsdat_storage() {
+    // #1487: with the `cnrkrh` mesh still zero, `n = 0` and `aa(., 0)` of
+    // `common/rhsdat/` is `anres, perfac, data(1:8)`. rhsnrm must give what
+    // adirhs gives on a one-point model holding exactly those ten values.
+    let (data, x, aa) = build_polytrope_n3_amdl(101);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let mut rhs = RhsDat {
+        el: 2.0_f64,
+        ell: 6.0_f64,
+        alb: 1.0_f64,
+        els: 0.0_f64,
+        el1: 0.0_f64,
+        sig: 10.0_f64,
+        anres: 0.25_f64,
+        perfac: 1.5_f64,
+        data,
+    };
+    let rot = RotDat::default();
+    let csexpc = Csexpc::default();
+    let mesh = RhsnrmMesh {
+        nibcc: 0,
+        nev1c: 0,
+        nfitc: 0,
+        nev11: 0,
+        nev12: 0,
+        nfit11: 0,
+        nfit12: 0,
+        iasnc: 0,
+    };
+    let mut alias = AmdlAa::new_unset(1);
+    let mut vals = vec![rhs.anres, rhs.perfac];
+    vals.extend_from_slice(&rhs.data);
+    for (i, v) in vals.iter().enumerate() {
+        alias.set_row(i + 1, vec![*v]).unwrap();
+    }
+    let (mut fd_ref, mut finh) = ([[0.0_f64; 4]; 4], [0.0_f64; 8]);
+    let mut rhs_ref = rhs;
+    rhs_ref.el1 = 0.0;
+    adirhs(
+        0.3,
+        &mut fd_ref,
+        &mut finh,
+        1,
+        &alias,
+        &rhs_ref,
+        &rot,
+        &cincnt,
+        &csexpc,
+    )
+    .unwrap();
+    let (mut f, mut fd) = (vec![0.0_f64; 4], vec![0.0_f64; 16]);
+    let y = [0.3_f64, -0.7, 1.1, 0.4];
+    rhsnrm(
+        &mesh, 0.3, &y, &mut f, &mut fd, 4, 1, 4, &mut rhs, &aa, &rot, &cincnt,
+        &csexpc,
+    )
+    .expect("n = 0 runs on the aliased storage");
+    for j in 0..4 {
+        for i in 0..4 {
+            assert_eq!(fd[j * 4 + i].to_bits(), fd_ref[i][j].to_bits());
+        }
+    }
+    let _ = &x;
 }
 
 #[test]
