@@ -99,7 +99,7 @@ def resolve_full_reference_history_paths(
     Returns:
         Paths of the full MESA history files of the final stage in model
         order (``history.data`` then ``map_history.data`` where MESA switched
-        files, ``DECISIONS #78``), or ``binary_history.data``; ``[]`` if none
+        files, ``#143``), or ``binary_history.data``; ``[]`` if none
         is available.
     """
     repo = case_manifest.repo_root()
@@ -243,7 +243,7 @@ def resolve_track_reference_paths(
 
     Manifest ``runs/astero/<case>/tracks`` entries resolve against the full
     ``mesa-histories-v4`` bundle (``spyres data fetch --include-test-inputs``,
-    ``#430``, ``DECISIONS #103``) so all 53 history columns are compared. A
+    ``#430``, ``#143``) so all 53 history columns are compared. A
     missing bundle is an error: the caller fails the case loudly instead of
     skipping the comparison or falling back to thinned tracks.
 

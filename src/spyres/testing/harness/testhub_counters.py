@@ -5,7 +5,7 @@ MESA's test suite writes one counter block per inlist to ``testhub.yml``
 (``star/job/test_suite_extras.inc:16-57``): ``model_number``, ``star_age``,
 ``num_retries`` and ``log_rel_run_E_err`` from the star, then the per-part
 counters ``steps``, ``retries``, ``redos``, ``solver_calls_made``,
-``solver_calls_failed`` and ``solver_iterations``. DECISIONS #91 commits
+``solver_calls_failed`` and ``solver_iterations``. #1279 commits
 them, as ``benchmarks/history_harness/mesa_testhub_26_4_1.json``.
 
 SPYRES reports, for each ``star`` stage it runs, the counters it keeps

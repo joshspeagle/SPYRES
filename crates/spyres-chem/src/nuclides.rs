@@ -763,7 +763,7 @@ pub fn generate_nuclide_set(names: &[&str]) -> Vec<NuclideSetEntry> {
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `set` is empty, guarding the
 /// out-of-bounds `set(1)` / `set(0)` read in
-/// `chem/private/nuclide_set_mod.f90:37` (`DECISIONS #43`, `#1262`).
+/// `chem/private/nuclide_set_mod.f90:37` (`#169`, `#1262`).
 pub fn get_nuclide_index_in_set(
     nuclei: &str,
     set: &[NuclideSetEntry],

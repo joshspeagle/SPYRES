@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Issue `#161` (`F2-1`) `&eos` and `&kap` namelist coverage, population, and
+//! Issue `#161` `&eos` and `&kap` namelist coverage, population, and
 //! fail-loudly validation tests.
 
 #![forbid(unsafe_code)]

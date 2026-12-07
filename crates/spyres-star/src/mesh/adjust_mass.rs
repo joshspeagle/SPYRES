@@ -459,7 +459,7 @@ fn do_adjust_mass_core(
     if need_eps_mdot {
         if let Some(k) = model.r[..nz].iter().position(|&v| v <= 0.0) {
             // `grav00 = -G00*m00/r00` divides by `r(k)`
-            // (`star/private/star_utils.f90:2266`; DECISIONS #43, deferred #488).
+            // (`star/private/star_utils.f90:2266`; #169, deferred #488).
             return Err(StarError::InvalidInput(format!(
                 "do_adjust_mass: r({}) = {:e} <= 0 before save_for_eps_mdot; upstream divides by it in cell_specific_PE (star_utils.f90:2266; deferred #488)",
                 k + 1,

@@ -13,7 +13,7 @@ Checks that:
 3. Evolving a `4.0 Msun, Z = 0.02` ZAMS model to `star_age = 1.0e5 yr` is
    compared at every logged step (`model_number` 1, 5, 10, 11) against the
    committed MESA `26.4.1` `star/test/LOGS/history.data` fixture (`#141`,
-   `G1-4`).
+   `#141`).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from spyres import bench, star
 # `k = 2` convective singleton on the coarse `N = 8` grid to radiative, and
 # `star_hydro_eqns`, `star_newton_step`, and `star_evolve_step` shifted under
 # #152 when `set_xscale_info` and Newton step/equilibration semantics were
-# aligned to MESA 26.4.1 (`DECISIONS #42`), and `star_micro_vars`
+# aligned to MESA 26.4.1 (`#152`), and `star_micro_vars`
 # (2.500111893102388e2 -> 2.499330102887365e2), `star_hydro_eqns`
 # (4.243485684423328e6 -> 4.262783875690212e6) and `star_newton_step`
 # (6.383773435545090 -> 2.210834731068863e5) shifted under #291 when the
@@ -196,7 +196,7 @@ def test_four_msun_zams_evolve_matches_upstream_fortran_mesa_star_test(
 ) -> None:
     """Compare 4 Msun ZAMS evolution against MESA `26.4.1` `star/test` history.
 
-    Note (`G1-4`): Over `1.0e5 yr` on the ZAMS, `center_h1` decreases by
+    Note (`#141`): Over `1.0e5 yr` on the ZAMS, `center_h1` decreases by
     `2.54e-4` (tested to `5.0e-6` at every logged step), whereas `log_L`
     evolves by `3.89e-4` dex and `SPYRES` (`do_remesh=False`) differs from
     MESA `26.4.1` by `9.19e-4` dex at step 11 (`#152`, `#153`).

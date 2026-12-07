@@ -177,7 +177,7 @@ class KnownGapsAuditResult:
 
         The nightly campaign reports this improvement with its own exit
         status so that it asks for the ledger to be updated instead of
-        raising the regression alert (DECISIONS #81).
+        raising the regression alert (#682).
         """
         if self.ok or not (self.unexpected_passes or self.stale_history_gaps):
             return False

@@ -7,7 +7,7 @@
 //! mass to get cell-sized differences, so upstream works from the cell
 //! masses `dm` in `real(qp)` and uses compensated sums
 //! ([`spyres_num::AccurateReal`]). This module translates those routines
-//! statement by statement with [`spyres_math::Quad`] (`DECISIONS #46`).
+//! statement by statement with [`spyres_math::Quad`] (`#1279`).
 //!
 //! # Indexing
 //!

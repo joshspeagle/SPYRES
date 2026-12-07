@@ -245,42 +245,42 @@ impl AutoDiffReal2VarOrder3 {
         crate::order3_gen::pow8_self(self)
     }
 
-    /// `max_self` (`DECISIONS #108`, `#1176`).
+    /// `max_self` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max(self, other: Self) -> Self {
         crate::order3_gen::max_self(self, other)
     }
 
-    /// `max_self_real` (`DECISIONS #108`, `#1176`).
+    /// `max_self_real` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
         crate::order3_gen::max_self_real(self, c)
     }
 
-    /// `max_real_self(z, x)` (`DECISIONS #108`, `#1176`).
+    /// `max_real_self(z, x)` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_real_self(z: f64, x: Self) -> Self {
         crate::order3_gen::max_real_self(z, x)
     }
 
-    /// `min_self` (`DECISIONS #108`, `#1176`).
+    /// `min_self` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min(self, other: Self) -> Self {
         crate::order3_gen::min_self(self, other)
     }
 
-    /// `min_self_real` (`DECISIONS #108`, `#1176`).
+    /// `min_self_real` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min_scalar(self, c: f64) -> Self {
         crate::order3_gen::min_self_real(self, c)
     }
 
-    /// `min_real_self(z, x)` (`DECISIONS #108`, `#1176`).
+    /// `min_real_self(z, x)` (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min_real_self(z: f64, x: Self) -> Self {

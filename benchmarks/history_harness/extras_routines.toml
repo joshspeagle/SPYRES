@@ -8,7 +8,7 @@
 # no comparison reads), "restart" (photo hooks; the harness never restarts),
 # "inert" (no effect for the case's inlists), or "undeclared" when no
 # attached handler declares it. An attached handler with an undeclared
-# routine makes the case unported (extras_status.toml, DECISIONS #32).
+# routine makes the case unported (extras_status.toml, #148).
 
 [[cases]]
 suite = "star"

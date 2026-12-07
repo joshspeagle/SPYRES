@@ -93,7 +93,7 @@ pub(crate) fn find_co_tables(
     // `CO_table_numbers` is declared `8x8` (`num_kap_CO_dXs = 8`); on `NaN` `dXC` or
     // `dXO` (e.g. `dXC = +Inf -> NaN` via `renorm`, measured via `--probe co_dxc_pinf`
     // on `libkap.a`), `do idXC/idXO = 2, 8` exits with `9` and reads
-    // `CO_table_numbers(9, ...)` / `(..., 9)` OOB (`DECISIONS #43`, `#1252`).
+    // `CO_table_numbers(9, ...)` / `(..., 9)` OOB (`#169`, `#1252`).
     let idxc = KAP_CO_DXS
         .iter()
         .enumerate()
@@ -115,7 +115,7 @@ pub(crate) fn find_co_tables(
 
     // `kap/private/kap_eval_co.f90:943,982,985,988,1088-1099`: `matches_table(i)`
     // indexes `co_tables(i)` unchecked for `i < 1` or `i > num_CO_tables`
-    // (`DECISIONS #43`, #703).
+    // (`#169`, #703).
     let matches_table = |i_1based: i32| -> Result<bool, KapError> {
         let idx = usize::try_from(i_1based)
             .ok()

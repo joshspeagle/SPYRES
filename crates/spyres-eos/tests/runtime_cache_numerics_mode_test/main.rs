@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Numerics-mode isolation verification for `eos_4d_slices` and `helm`
-//! `FMCENV01` runtime caches (`#164`, `DECISIONS #33`).
+//! `FMCENV01` runtime caches (`#164`).
 //!
 //! Verifies:
 //! 1. `CMS` 4D slice cache (`load_or_build_cms_slice_in`): `CmsXTable` calls

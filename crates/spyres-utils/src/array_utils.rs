@@ -64,7 +64,7 @@ pub fn remove_underbars(s: &str) -> String {
 ///
 /// Upstream reads `line(k:k)` with `k > len(line)` when `line` holds fewer
 /// than `num` tokens (or is empty), outside the string, which has no defined
-/// value (DECISIONS #43, deferred #681). That returns an error.
+/// value (#169, deferred #681). That returns an error.
 pub fn split_line(line: &str, num: usize) -> Result<Vec<String>, String> {
     let bytes = line.as_bytes();
     let len = bytes.len();

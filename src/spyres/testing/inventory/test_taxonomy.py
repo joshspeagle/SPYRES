@@ -201,7 +201,7 @@ def verify_test_taxonomy(
             errors.append(
                 f"{rec.path}: the top-level `routines` list is retired; "
                 "claim routines through [[tests.oracles]] entries that "
-                "name their MESA reference (DECISIONS #80)"
+                "name their MESA reference (#563)"
             )
         if rec.kind == "oracle" or not _has_restricted_oracle_token(rec.path):
             if rec.mislabel_reason.strip():
@@ -235,13 +235,13 @@ def verify_test_taxonomy(
         errors.append(
             f"{missing}: missing from {taxonomy_types.DEFAULT_TAXONOMY_REL} "
             "-- add a [[tests]] entry (oracle/invariant/regression) "
-            "per DECISIONS #72"
+            "per #563"
         )
     for stale in sorted(manifest_paths - discovered):
         errors.append(
             f"{stale}: present in {taxonomy_types.DEFAULT_TAXONOMY_REL} "
             "but missing on disk -- remove or update its [[tests]] entry "
-            "per DECISIONS #72"
+            "per #563"
         )
 
     return errors

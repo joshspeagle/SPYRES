@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Crate-tied Rust and PyO3 `_rust` call-site verification (`#605`).
 
-Enforces `DECISIONS #65-#68` / `#563` Wave 3b-1 routine-claim rules:
+Enforces `#430-#68` / `#563` Wave 3b-1 routine-claim rules:
 - Rust bare calls count only when imported from or path-qualified by the
   target `spyres_<crate>` (including `use ...::sym as alias` and glob
   imports scoped to the mapped Rust module).

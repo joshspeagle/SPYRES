@@ -288,7 +288,7 @@ pub fn binary_pick_next_timestep(
         dte = limit_dt(re, ctrl.fe);
     }
 
-    // `binary_timestep.f90:244-264` (`F3-8`): evaluates `fdm` on both donor
+    // `binary_timestep.f90:244-264` (`#160`): evaluates `fdm` on both donor
     // and accretor, including point-mass companions.
     if ctrl.fdm > 0.0 {
         let rdm_d = (ctrl.m[0] - ctrl.m_old[0]).abs() / ctrl.m_old[0];

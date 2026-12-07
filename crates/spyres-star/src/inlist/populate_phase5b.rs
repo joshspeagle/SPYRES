@@ -558,7 +558,7 @@ impl InlistBundle {
         // loads. Only `get_xa_for_accretion` indexes
         // `accretion_species_id(j)`/`accretion_species_xa(j)` (sized
         // `max_num_accretion_species = 250`, `star_data/public/star_data_def.inc:365`)
-        // and errors past 250 there (`accretion_xa.rs`, DECISIONS #43, deferred #566).
+        // and errors past 250 there (`accretion_xa.rs`, #169, deferred #566).
         if let Some(v) = ctrl.try_get_i64("controls", "accretion_zfracs")? {
             mw.accretion_zfracs = v as i32;
         }

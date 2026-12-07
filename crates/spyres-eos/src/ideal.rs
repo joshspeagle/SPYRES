@@ -20,7 +20,7 @@ pub const IDEAL_MASS_FRACTION_LIMIT: f64 = 1.0e-10;
 /// leaves `intent(out) :: ierr` uninitialized (producing indeterminate return
 /// codes under optimization, observed as `-3` in MESA `26.4.1` `libeos.a`,
 /// with zero callers inside MESA), so Spyres rejects calls explicitly
-/// (`DECISIONS #43`, `#1273`).
+/// (`#169`, `#1273`).
 pub fn get_ideal_alfa(
     _log_rho: f64,
     _log_t: f64,

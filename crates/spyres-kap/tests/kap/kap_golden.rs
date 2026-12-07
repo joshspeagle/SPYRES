@@ -465,7 +465,7 @@ fn test_op_a09_compton_blend_bounds_match_mesa_26_4_1() {
     // Reference values emitted by compiled MESA 26.4.1 (`r26.4.1`, MESA SDK
     // `x86_64-linux-26.6.1`, `GCC 15.2.0`, `CRMATH`) via `Get_kap_Results`
     // (`kap/private/load_kap.f90:65-70`, `kap/private/kap_eval.f90:287-318`,
-    // `#161`, `F2-11`).
+    // `#161`).
     let tables = kap_tables().expect("kap_tables");
     let cfg_op_a09 = KapConfig {
         zbase: 0.014,

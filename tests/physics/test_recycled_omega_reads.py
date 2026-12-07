@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The recycled-``omega`` reads of `binary/double_bh` (`DECISIONS #83`, `#796`).
+"""The recycled-``omega`` reads of `binary/double_bh` (`#796`).
 
 Runs ``benchmarks/fortran_mesa/recycled_omega/compare_omega_reads.py`` on the
 committed MESA ``26.4.1`` tap and SPYRES tap and checks the counts that
-``DECISIONS #83`` cites. The SPYRES tap is a recorded measurement at commit
+``#796`` cites. The SPYRES tap is a recorded measurement at commit
 ``df0a589b``; this test does not rerun either engine.
 """
 

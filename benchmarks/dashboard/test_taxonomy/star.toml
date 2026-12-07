@@ -146,7 +146,7 @@ path = "tests/physics/test_recycled_omega_reads.py"
 language = "python"
 module = "star"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/recycled_omega/double_bh_omega_reads_mesa_26_4_1.txt (MESA 26.4.1 binary/double_bh with benchmarks/fortran_mesa/recycled_omega/mesa_omega_tap.patch; DECISIONS #83, #796)"
+provenance = "benchmarks/fortran_mesa/recycled_omega/double_bh_omega_reads_mesa_26_4_1.txt (MESA 26.4.1 binary/double_bh with benchmarks/fortran_mesa/recycled_omega/mesa_omega_tap.patch; #796)"
 
 [[tests]]
 path = "tests/physics/test_star_wave4_1.py"

@@ -50,7 +50,7 @@ impl OpMonoMethod {
     /// `'Invalid argument for op_mono_method.'` only where it dispatches on
     /// it (`star/private/kap_support.f90:442-444`,
     /// `star/private/diffusion_procs.f90:1160-1162`). SPYRES mirrors that
-    /// dispatch-time validation (`#1199`, superseding `DECISIONS #98`).
+    /// dispatch-time validation (`#1199`, superseding `#286`).
     /// The comparison is case sensitive and ignores trailing blanks, as
     /// Fortran `==` does.
     ///

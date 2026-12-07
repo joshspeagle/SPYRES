@@ -136,7 +136,7 @@ First results (MESA as above, 3 solved models; `SPYRES` at this branch with `--m
 
 ## Data volume
 
-A `TDC` record averages about 2.5 kB (16 auto-diff inputs and 4 auto-diff outputs, typically 4 to 6 nonzero lanes each); an `MLT` record about 1.5 kB. A sweep calls the kernel once per face, and a model takes one sweep per solver iteration plus two or three at the start of the step, so an 800-zone model with 4 solver iterations writes about 6,000 records, or 15 MB. gzip reduces a capture by a factor of about 3. An `EOS` record is 2 to 8 kB, growing with the number of species (`xa`, `d_dxa` and `chem_id` scale with it). Captures stay out of git; `scripts/data/build_mesa_replay.py` packs them into a versioned bundle (`DECISIONS #67`), and `crates/spyres-replay/tests/data/accreted_material_j_sample.replay` (80 `TDC`, 60 `MLT` and 120 `EOS` records of a real capture, 0.57 MB) lets CI exercise the replay path without it.
+A `TDC` record averages about 2.5 kB (16 auto-diff inputs and 4 auto-diff outputs, typically 4 to 6 nonzero lanes each); an `MLT` record about 1.5 kB. A sweep calls the kernel once per face, and a model takes one sweep per solver iteration plus two or three at the start of the step, so an 800-zone model with 4 solver iterations writes about 6,000 records, or 15 MB. gzip reduces a capture by a factor of about 3. An `EOS` record is 2 to 8 kB, growing with the number of species (`xa`, `d_dxa` and `chem_id` scale with it). Captures stay out of git; `scripts/data/build_mesa_replay.py` packs them into a versioned bundle (`#546`), and `crates/spyres-replay/tests/data/accreted_material_j_sample.replay` (80 `TDC`, 60 `MLT` and 120 `EOS` records of a real capture, 0.57 MB) lets CI exercise the replay path without it.
 
 ## Extending the pattern
 

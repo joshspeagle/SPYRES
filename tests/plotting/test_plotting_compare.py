@@ -767,7 +767,7 @@ def test_plotting_modules_contain_no_large_hardcoded_data_arrays() -> None:
 def test_comparison_title_never_reports_a_diagnostic_or_smoke_run_as_pass(
     tmp_path: pathlib.Path,
 ) -> None:
-    # DECISIONS #26: a run that ignored unsupported controls, or ran under a
+    # #147: a run that ignored unsupported controls, or ran under a
     # step cap, is labelled as such even when its history is inside tolerance.
     entry = compare.resolve_case_entry("star/1.3M_ms_high_Z")
     ref_path = _full_ref("star", "1.3M_ms_high_Z")

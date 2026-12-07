@@ -54,7 +54,7 @@ pub fn locate_log(
     if num_logs == 0 {
         return Err(KapError::OutOfBounds("empty coordinate grid"));
     }
-    // Match `kap_eval_support.f90:51-52` (`kap_eval_support.o:0x5e,0x7e`, `DECISIONS #108`):
+    // Match `kap_eval_support.f90:51-52` (`kap_eval_support.o:0x5e,0x7e`, `#1148`):
     // `maxsd (%r12)(log_min_in), %xmm1(logs(1))` and `minsd (%r13)(log_max_in), %xmm0(logs(n))`.
     let log_min = f_max_mesa(logs[0], log_min_in);
     let log_max = f_min_mesa(logs[num_logs - 1], log_max_in);
@@ -82,7 +82,7 @@ pub fn locate_log(
     } else if ili_logs {
         let dlog = (log_max - log_min) / ((num_logs - 1) as f64);
         // Upstream `locate_log` (`kap_eval_support.f90:77`) derives `int((log_find - log_min)/dlog) + 1`;
-        // guard non-finite axis ends/step or index derivation at evaluation (`DECISIONS #43`, `#1242`).
+        // guard non-finite axis ends/step or index derivation at evaluation (`#169`, `#1242`).
         if !log_find.is_finite()
             || !log_min_in.is_finite()
             || !log_max_in.is_finite()

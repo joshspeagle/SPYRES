@@ -561,6 +561,6 @@ fn test_derivs_paired_rejects_out_of_bounds_category_with_1239() {
         let err = run(false).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("1239"), "{msg}");
-        assert!(msg.contains("DECISIONS #43"), "{msg}");
+        assert!(msg.contains("#169"), "{msg}");
     }
 }

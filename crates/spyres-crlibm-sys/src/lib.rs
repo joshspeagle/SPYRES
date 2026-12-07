@@ -6,7 +6,7 @@
 //!
 //! This crate is the **sole** crate in the `SPYRES` Cargo workspace permitted
 //! to contain `unsafe` blocks, strictly confined to the private `ffi` module
-//! below (`DECISIONS #23`). Every public function exposed by this crate is safe:
+//! below (`#165`). Every public function exposed by this crate is safe:
 //!
 //! 1. **32-bit `x86` compile-time guard**: 32-bit `x86` (`x87` 80-bit register
 //!    double rounding) is rejected via [`compile_error!`]; `x86_64` builds
@@ -30,7 +30,7 @@
 //!    symbol for symbol, and 5 (`log_rn`, `log10_rn`, `exp_rn`, `atan_rn`,
 //!    `pow_rn`) provide deterministic round-to-nearest entry points for the 7
 //!    upstream MESA `26.4.1` Fortran files that call platform intrinsics
-//!    directly (`#196`, `#198`, `DECISIONS #23`).
+//!    directly (`#196`, `#198`, `#165`).
 
 #![deny(unsafe_op_in_unsafe_fn)]
 

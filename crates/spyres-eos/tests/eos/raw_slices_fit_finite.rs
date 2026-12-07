@@ -3,7 +3,7 @@
 //!
 //! [`EosDtXzTable::from_raw_bin`] applies upstream MESA's
 //! `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`)
-//! post-fit zeroing (`DECISIONS #109`). This invariant check fits all `116`
+//! post-fit zeroing (`#1195`). This invariant check fits all `116`
 //! pinned slices in the `eos_4d_raw` bundle *without* `Check_XEoS` masking
 //! (and verifies all `CMS` vertices, which have no `Check_XEoS` pass) to prove
 //! that no pinned table relies on zero-substitution for finite coefficients.

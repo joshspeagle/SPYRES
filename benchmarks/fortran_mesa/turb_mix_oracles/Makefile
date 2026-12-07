@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and run the MESA 26.4.1 turb set_semiconvection and set_thermohaline oracle
-# generator (#155, DECISIONS #80).
+# generator (#155, #563).
 #
 # Prerequisites:
 #   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)

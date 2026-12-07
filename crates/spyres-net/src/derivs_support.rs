@@ -135,10 +135,10 @@ pub fn do_in_out_neu(
     for j in 0..n_in {
         let ii = i_in[j];
         // Upstream checks only `ii <= 0` (`net_derivs_support.f90:253`); keep the
-        // upper-bound guard per `DECISIONS #43` (tracked in `#1239`).
+        // upper-bound guard per `#169` (tracked in `#1239`).
         if ii == 0 || ii > g.num_isos {
             return Err(NetError::IntegrationError(format!(
-                "do_in_out: bad iso num for input {} of reaction '{}' (net/private/net_derivs_support.f90:253; DECISIONS #43; #1239)",
+                "do_in_out: bad iso num for input {} of reaction '{}' (net/private/net_derivs_support.f90:253; #169; #1239)",
                 j + 1,
                 g.reactions[i].name
             )));
@@ -166,10 +166,10 @@ pub fn do_in_out_neu(
     for j in 0..n_out {
         let ii = i_out[j];
         // Upstream checks only `ii <= 0` (`net_derivs_support.f90:253`); keep the
-        // upper-bound guard per `DECISIONS #43` (tracked in `#1239`).
+        // upper-bound guard per `#169` (tracked in `#1239`).
         if ii == 0 || ii > g.num_isos {
             return Err(NetError::IntegrationError(format!(
-                "do_in_out: bad iso num for output {} of reaction '{}' (net/private/net_derivs_support.f90:253; DECISIONS #43; #1239)",
+                "do_in_out: bad iso num for output {} of reaction '{}' (net/private/net_derivs_support.f90:253; #169; #1239)",
                 j + 1,
                 g.reactions[i].name
             )));
@@ -238,7 +238,7 @@ fn do_signed_iso(
 ) -> Result<(), NetError> {
     let missing_idr1 = |sites: &str| {
         NetError::IntegrationError(format!(
-            "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:{sites}; DECISIONS #43)"
+            "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:{sites}; #169)"
         ))
     };
     let r1 = i1 - 1;

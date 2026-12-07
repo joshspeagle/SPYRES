@@ -6,7 +6,7 @@
 //! must not lose the small terms, for example the mass bookkeeping in
 //! `star/private/mass_utils.f90` and `star/private/eps_mdot.f90`. An
 //! [`AccurateReal`] holds a running sum and a compensator, both `real(qp)`
-//! ([`spyres_math::Quad`], `DECISIONS #46`); its value is their sum.
+//! ([`spyres_math::Quad`], `#1279`); its value is their sum.
 //!
 //! Each operator below is a line-for-line translation of the upstream
 //! procedure named in its documentation, including the order in which the

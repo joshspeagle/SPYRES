@@ -614,7 +614,7 @@ def cmd_libm(args: argparse.Namespace) -> int:
     sample = "all" if args.max_calls is None else f"evenly spaced sample of {args.max_calls}"
     head = [
         "# SPYRES ADIPLS libm measurement: glibc vs crlibm 1.0beta4 round-to-nearest "
-        "(#171, A0, DECISIONS #60)"
+        "(#171, A0, #171)"
     ]
     head += [f"# {k}: {v}" for k, v in PROVENANCE.items()]
     head += [

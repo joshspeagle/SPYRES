@@ -2,7 +2,7 @@ name: Campaign Harness Shards
 
 # Called by campaign.yml, once for the first attempt of every shard and once
 # more for the shards whose first attempt failed before their first case
-# started (DECISIONS #90). Not dispatched on its own.
+# started (#640). Not dispatched on its own.
 on:
   workflow_call:
     inputs:
@@ -51,7 +51,7 @@ jobs:
   shard:
     name: Full Strict History Harness (shard ${{ matrix.shard }}, attempt ${{ inputs.attempt }})
     runs-on: ubuntu-latest
-    # The only wall limit is the hosted job limit (DECISIONS #90). The
+    # The only wall limit is the hosted job limit (#640). The
     # harness gets a deadline 15 minutes short of it, counted from the job
     # start, so it writes its report and the upload runs before the limit.
     timeout-minutes: 330

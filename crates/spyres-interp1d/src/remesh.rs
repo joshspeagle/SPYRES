@@ -123,7 +123,7 @@ pub fn interp_4_to_1(
 /// Returns [`Interp1dError`] if `init_x` and `coeffs` lengths mismatch,
 /// `init_x` is empty, or `!(init_x[0].val < init_x[nx - 1].val)` (upstream
 /// leaves `increasing` uninitialized on non-ascending endpoints; see `#668`,
-/// `#664`, and `DECISIONS #43`).
+/// `#664`, and `#169`).
 pub fn interp_values_autodiff<const N: usize>(
     init_x: &[DualOrder1<N>],
     coeffs: &[[DualOrder1<N>; 4]],
@@ -148,8 +148,7 @@ pub fn interp_values_autodiff<const N: usize>(
     // Upstream `do_interp_values_autodiff` assigns `increasing = .true.` only
     // when `init_x(1) < init_x(nx)`, leaving `increasing` uninitialized
     // otherwise (`interp_1d_misc.f90:192,204-206,213,226`). Fail explicitly
-    // rather than inventing decreasing-grid behavior (#668, #664, DECISIONS
-    // #43).
+    // rather than inventing decreasing-grid behavior (#668, #664, #169).
     if init_x[0].val.partial_cmp(&init_x[nx - 1].val)
         != Some(std::cmp::Ordering::Less)
     {

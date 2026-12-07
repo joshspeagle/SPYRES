@@ -25,7 +25,7 @@ outside any routine therefore equal the file's line count.
 The oracle levels count a fully mapped routine only through a verified
 ``[[tests.oracles]]`` entry of a test classified ``oracle`` in
 ``test_taxonomy.toml``, whose expected values trace to a committed MESA
-``26.4.1`` artifact (``_oracle_provenance``, `DECISIONS #80`):
+``26.4.1`` artifact (``_oracle_provenance``, `#563`):
 ``oracle_exact`` when some verified entry compares at 0 ULP, otherwise
 ``oracle_print`` when a verified entry compares within a stated tolerance
 against printed MESA values. The ``exercised`` level needs the coverage job
@@ -538,7 +538,7 @@ def render_markdown(table: dict[str, Any]) -> str:
         "(`exact`) or within a stated tolerance of printed MESA values "
         "(`print`). A routine with both is counted as exact. Entries are "
         "verified by `spyres.testing.inventory._oracle_provenance` "
-        "(DECISIONS #80); claims that fail a check are reported by "
+        "(#563); claims that fail a check are reported by "
         "`python scripts/dashboard/build_routine_table.py` and do not count.",
         "* `exercised` (reached by a strict-pass history case) is not derived.",
         "",

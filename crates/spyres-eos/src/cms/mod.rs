@@ -30,7 +30,7 @@ fn locate_cms_axis(
 ) -> Result<(usize, f64, f64, f64), EosError> {
     // Upstream `locate_logT`/`locate_logRho` (`eoscms_eval.f90:512-555`) derive
     // integer cell indices from `(val - min_val)/delta + 1d-4`; reject only
-    // non-finite table axes/deltas at evaluation (`DECISIONS #43`, `#1242`)
+    // non-finite table axes/deltas at evaluation (`#169`, `#1242`)
     // while keeping box-1 clamping on non-finite query inputs on valid axes (`#1161`).
     if !min_val.is_finite() || !delta.is_finite() || delta <= 0.0 {
         return Err(EosError::InvalidState {
@@ -65,7 +65,7 @@ fn locate_cms_axis(
 ///
 /// # Errors
 /// Returns `EosError::InvalidState` if the CMS table axis metadata is
-/// non-finite or non-positive (`DECISIONS #43`, `#1242`).
+/// non-finite or non-positive (`#169`, `#1242`).
 pub fn locate_cms_log_t(
     c: &CmsXTable,
     log_t: f64,
@@ -79,7 +79,7 @@ pub fn locate_cms_log_t(
 ///
 /// # Errors
 /// Returns `EosError::InvalidState` if the CMS table axis metadata is
-/// non-finite or non-positive (`DECISIONS #43`, `#1242`).
+/// non-finite or non-positive (`#169`, `#1242`).
 pub fn locate_cms_log_rho(
     c: &CmsXTable,
     log_rho: f64,

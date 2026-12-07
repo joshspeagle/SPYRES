@@ -131,7 +131,7 @@ fn get_kap_from_rho_t(
         // Upstream prints "failed in kap_get get_kap_from_rhoT" and returns
         // with `kap` unset, which the caller then reads
         // (`create_initial_model.f90:435-438`). There is no defined value to
-        // reproduce, so this path is an error (DECISIONS #43, deferred #399).
+        // reproduce, so this path is an error (#169, deferred #399).
         StarError::MicrophysicsError(format!(
             "create_initial_model: failed in kap_get get_kap_from_rhoT \
              (logRho = {log_rho}, logT = {log_t}): {e}"
@@ -235,7 +235,7 @@ fn ps_errfunc(
 
         if cs.rg.len() >= NZMAX {
             // Upstream writes past the end of its `nzmax` grids here; there
-            // is no defined behaviour to reproduce (DECISIONS #43, deferred #400).
+            // is no defined behaviour to reproduce (#169, deferred #400).
             return Err(StarError::ConvergenceFailure(format!(
                 "create_initial_model: PSerrfunc integration exceeded nzmax = {NZMAX} points"
             )));

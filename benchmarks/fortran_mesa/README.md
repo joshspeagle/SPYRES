@@ -146,7 +146,7 @@ Standalone Fortran 2008 reference generators compiled against upstream MESA
   `spyres-eos` and `spyres.eos` (`DFERMI`, `ALFA`, `HELM`, `ideal`, `PC`,
   `Skye`, `OPAL/SCVH`, `FreeEOS`, `CMS`, and `(P, T)` / `(rho, T)` inversions;
   `make -C benchmarks/fortran_mesa/eos_oracles MESA_DIR=/path/to/mesa MESASDK_ROOT=/path/to/mesasdk run`).
-- `atm_oracles/`: Surface atmosphere and `F2-23` outer boundary condition
+- `atm_oracles/`: Surface atmosphere and `#161` outer boundary condition
   reference tables (`t_tau_rel`, `e2`, `paczynski`, `'fixed'`/`'iterated'`/`'varying'`
   `t_tau_atm`, `table`, `table_ab`, `table_blend`, and `irradiated` with
   `skip_partials = .false.`;

@@ -409,7 +409,7 @@ pub struct InlistBundle {
     /// `astero_search_controls`, `simplex_search_controls`, etc.).
     pub sections: HashMap<String, SectionControls>,
     /// Whether the run continues past unsupported upstream controls
-    /// (`--allow-unsupported-controls`, `#147`, `DECISIONS #26`). Checks made
+    /// (`--allow-unsupported-controls`, `#147`). Checks made
     /// after the inlists are read (for example an `other_*` hook flag whose
     /// case handler is not ported) honour it the same way.
     pub allow_unsupported_controls: bool,
@@ -563,7 +563,7 @@ impl InlistBundle {
     }
 
     /// Validates `self.sections` against SPYRES's single-star inventory and
-    /// upstream MESA `26.4.1` defaults (`DECISIONS #25`).
+    /// upstream MESA `26.4.1` defaults (`#147`).
     #[must_use]
     pub fn validate_star_sections(&self) -> ControlValidationReport {
         let inv = supported_star_control_inventory();

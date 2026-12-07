@@ -79,7 +79,7 @@ pub fn chi_effective<T: IonScalar>(
     let branch_a = c1 * z2;
     let branch_b = c2 * ((z2 / z1).powf(TWO_THIRDS) + T::from_f64(0.6));
     // Matches `mod_ionization.o:fa5` (`minsd branch_a, branch_b` = `f_min_mesa(branch_b, branch_a)`):
-    // propagates `branch_a` on NaN or ties, swallowing `branch_b = NaN` (DECISIONS #108).
+    // propagates `branch_a` on NaN or ties, swallowing `branch_b = NaN` (#1148).
     let dep = if branch_b.val() < branch_a.val() {
         branch_b
     } else {

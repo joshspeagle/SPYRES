@@ -175,7 +175,7 @@ upstream_sha256 = "797a6faadefd27f3d92ecc582f8fdec43e10848f382a97075cd03f5a8d6d5
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
 routine_map_partial = ["do_look_for_brackets"]
-notes = "Core 1D bracketing and Brent-Newton safe root helpers ported in root.rs; do_safe_root dispatcher omitted in favor of split functions; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under DECISIONS #43 (deferred #669) vs upstream 32-bit 2**i wrap."
+notes = "Core 1D bracketing and Brent-Newton safe root helpers ported in root.rs; do_safe_root dispatcher omitted in favor of split functions; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under #169 (deferred #669) vs upstream 32-bit 2**i wrap."
 
 [files.routine_map]
 "do_look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
@@ -510,7 +510,7 @@ spyres_files = [
   "crates/spyres-num/src/simplex.rs",
 ]
 routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
-notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under DECISIONS #43 (deferred #696) vs upstream unset ierr=0."
+notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under #169 (deferred #696) vs upstream unset ierr=0."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
@@ -702,7 +702,7 @@ upstream_sha256 = "c2ba456234ab2291d34ec5f042ad0cf126bdc440a5c4659bd695e8815eb5c
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
 routine_map_partial = ["look_for_brackets"]
-notes = "Root wrappers ported in root.rs; thin arg_not_provided aliases safe_root and safe_root_with_initial_guess subsumed by split functions; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, DECISIONS #43)."
+notes = "Root wrappers ported in root.rs; thin arg_not_provided aliases safe_root and safe_root_with_initial_guess subsumed by split functions; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
 
 [files.routine_map]
 "look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
@@ -718,7 +718,7 @@ upstream_sha256 = "4a35a0129ed0b8df967ae66cac3d2118c7d54f0b1002eba4d7ba0e50209ae
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
 routine_map_partial = ["look_for_brackets"]
-notes = "All 3 num_safe_root_x bracketing and root entrypoints ported in root.rs; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, DECISIONS #43)."
+notes = "All 3 num_safe_root_x bracketing and root entrypoints ported in root.rs; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
 
 [files.routine_map]
 "look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"

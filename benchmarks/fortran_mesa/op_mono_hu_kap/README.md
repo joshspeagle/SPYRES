@@ -44,12 +44,12 @@ cargo test --release -p spyres-star --test op_mono_hu_get_kap_286_test -- --igno
 ## Notes on the reference
 
 - Where `op_mono_get_kap` or `kap_get_op_mono` returns a nonzero `ierr`, its outputs are unset; the driver writes the zeros it stored before the call, and the tests compare only the `ierr`. The sequence reaches `ierr = 101` (`findne`: density out of range, 402 calls) and `ierr = 102` (`xindex`: `logT` outside 3.5-8, 99 calls).
-- `get_kap` returns `ierr = 1` on every call where `kap_get_op_mono` failed and the blend fraction is positive (255 calls): it falls back to `beta = 0` but then tests `kap_op`, which `kap_get_op_mono` left unset and MESA's `-finit-real=snan` makes a NaN (`star/private/kap_support.f90:446-461`). SPYRES returns the same `ierr = 1` (a retry) there (`DECISIONS #100`, deferred `#918`).
+- `get_kap` returns `ierr = 1` on every call where `kap_get_op_mono` failed and the blend fraction is positive (255 calls): it falls back to `beta = 0` but then tests `kap_op`, which `kap_get_op_mono` left unset and MESA's `-finit-real=snan` makes a NaN (`star/private/kap_support.f90:446-461`). SPYRES returns the same `ierr = 1` (a retry) there (`#286`, deferred `#918`).
 - The lines `findne` and `eval_op_ev` print on a failure (`findne failed because density is out of range ...`, `Allowed range for logRho is ...`, `eval_op_ev failed in ...`) are reproduced by SPYRES on standard output, the stream MESA writes them to, in gfortran's list-directed form; the 642 distinct lines of this sequence match MESA's byte for byte.
 
-## `DECISIONS #100`: `ierr = 1` after a failed `'hu'` evaluation (deferred `#918`)
+## `#286`: `ierr = 1` after a failed `'hu'` evaluation (deferred `#918`)
 
-This layer makes SPYRES return `ierr = 1` (a retry) where `get_kap` reads the unset `kap_op` after `kap_get_op_mono` fails, which is what MESA's build does. Without it, SPYRES would return an explicit error there (`DECISIONS #43`), and `star/radiative_levitation` stops at the first `findne` failure (model 24 in MESA's run). The `'mombarg'` failures (`#906`) flow into the same upstream block (`star/private/kap_support.f90:447-461`): both methods' `ierr` reaches the same `if (ierr /= 0)` and then `is_bad(kap_op)`. `DECISIONS #100` covers `'hu'` only; `'mombarg'` (`#906`) stays an explicit error.
+This layer makes SPYRES return `ierr = 1` (a retry) where `get_kap` reads the unset `kap_op` after `kap_get_op_mono` fails, which is what MESA's build does. Without it, SPYRES would return an explicit error there (`#169`), and `star/radiative_levitation` stops at the first `findne` failure (model 24 in MESA's run). The `'mombarg'` failures (`#906`) flow into the same upstream block (`star/private/kap_support.f90:447-461`): both methods' `ierr` reaches the same `if (ierr /= 0)` and then `is_bad(kap_op)`. `#286` covers `'hu'` only; `'mombarg'` (`#906`) stays an explicit error.
 
 Decision record text:
 

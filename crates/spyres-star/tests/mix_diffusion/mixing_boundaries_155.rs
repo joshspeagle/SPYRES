@@ -246,7 +246,7 @@ fn test_mlt_call_site_gates_t_tau_gradr_and_mlt_vs_mixing_separation() {
     let mut model = zams_4m();
 
     // 1. Default `mlt_make_surface_no_mixing = false` and `use_t_tau_gradr_factor = false`
-    //    (F2-19 removed). Enabling `mlt_make_surface_no_mixing = true` forces face 0
+    //    (#155 removed). Enabling `mlt_make_surface_no_mixing = true` forces face 0
     //    to NoMixing with `gradt[0] == gradr[0]`.
     assert!(!model.controls.mix_wind.mlt_make_surface_no_mixing);
     assert!(!model.controls.mix_wind.use_t_tau_gradr_factor);

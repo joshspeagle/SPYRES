@@ -12,9 +12,9 @@ make -C benchmarks/fortran_mesa/atm_oracles MESA_DIR=/path/to/mesa MESASDK_ROOT=
 
 ## Coverage
 
-Unlike upstream `atm/test/src/test_atm_support.f90` (which sets `SKIP_PARTIALS = .TRUE.` and checks only scalar `log T` and `log P`), this generator evaluates **`skip_partials = .false.`** across every surface atmosphere boundary formulation in `atm` and `star/private/atm_support.f90` (`F2-23`):
+Unlike upstream `atm/test/src/test_atm_support.f90` (which sets `SKIP_PARTIALS = .TRUE.` and checks only scalar `log T` and `log P`), this generator evaluates **`skip_partials = .false.`** across every surface atmosphere boundary formulation in `atm` and `star/private/atm_support.f90` (`#161`):
 
 - **`t_tau_rel`**: `eval_T_tau`, `eval_T_tau_dq_dtau`, `get_T_tau_base`, `eval_E2(x, E2, dE2_dx)`, and `eval_Paczynski_gradr` (`tau < 2/3` and `tau >= 2/3`).
-- **`t_tau_atm` (`F2-23`)**: `'fixed'`, `'iterated'` (including the `star/private/atm_support.f90:312-322` implicit `(ln P, ln T)` opacity partial fixup), and `'varying'` (`dopri5` ODE integration) across `Pextra_factor in {0.0, 1.0, 1.5}` and all four $T(\tau)$ relations (`Eddington`, `solar_Hopf`, `Krishna_Swamy`, `Trampedach_solar`), emitting all 11 outputs `(lnT, dlnT_dL, dlnT_dlnR, dlnT_dlnM, dlnT_dlnkap, lnP, dlnP_dL, dlnP_dlnR, dlnP_dlnM, dlnP_dlnkap, kap)`.
-- **`table` & `table_blend` (`F2-23`)**: `atm_eval_table`, `atm_get_table_alfa_beta`, `atm_get_table_base`, and off-table $T(\tau)$ blending (`alfa = 0`, `0 < alfa < 1`, and `alfa = 1` with `tau_base` switching per `star/private/atm_support.f90:430-689`).
+- **`t_tau_atm` (`#161`)**: `'fixed'`, `'iterated'` (including the `star/private/atm_support.f90:312-322` implicit `(ln P, ln T)` opacity partial fixup), and `'varying'` (`dopri5` ODE integration) across `Pextra_factor in {0.0, 1.0, 1.5}` and all four $T(\tau)$ relations (`Eddington`, `solar_Hopf`, `Krishna_Swamy`, `Trampedach_solar`), emitting all 11 outputs `(lnT, dlnT_dL, dlnT_dlnR, dlnT_dlnM, dlnT_dlnkap, lnP, dlnP_dL, dlnP_dlnR, dlnP_dlnM, dlnP_dlnkap, kap)`.
+- **`table` & `table_blend` (`#161`)**: `atm_eval_table`, `atm_get_table_alfa_beta`, `atm_get_table_base`, and off-table $T(\tau)$ blending (`alfa = 0`, `0 < alfa < 1`, and `alfa = 1` with `tau_base` switching per `star/private/atm_support.f90:430-689`).
 - **`irradiated`**: Guillot (2010) grey irradiated atmospheres with analytical partials (`gamma = 0` and `gamma > 0`).

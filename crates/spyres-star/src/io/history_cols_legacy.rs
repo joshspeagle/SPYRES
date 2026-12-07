@@ -172,7 +172,7 @@ pub fn format_history_row(row: &HistoryRow) -> String {
 ///
 /// # Errors
 /// Returns [`crate::StarError`] if [`crate::io::profile::format_star_profile_text_checked`]
-/// rejects an unmeasured `RSP` `burn_zone_mass` read (`DECISIONS #43`, `#991`).
+/// rejects an unmeasured `RSP` `burn_zone_mass` read (`#169`, `#991`).
 pub fn format_profile_string_checked(
     model: &StarModel,
 ) -> Result<String, crate::StarError> {

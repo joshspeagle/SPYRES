@@ -85,7 +85,7 @@ impl ExtR {
     /// `scale(rx, de)` (`scale_`): exponent shift; a zero fraction resets
     /// the exponent to 0, while nonzero fractions wrap two's-complement
     /// integer addition (`ext_real_m.fypp:769-789`, `#1175`,
-    /// `DECISIONS #108`).
+    /// `#1148`).
     #[must_use]
     #[inline]
     pub fn scale(self, de: i32) -> Self {
@@ -94,7 +94,7 @@ impl ExtR {
         } else {
             Self {
                 f: self.f,
-                // Reference-build signed-overflow emulation (`DECISIONS #108`).
+                // Reference-build signed-overflow emulation (`#1148`).
                 e: self.e.wrapping_add(de),
             }
         }

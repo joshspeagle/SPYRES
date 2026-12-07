@@ -19,7 +19,7 @@ use crate::system::tides::{eval_star_k_div_t, validate_circ_type};
 /// reports them (`b% edot`, `b% edot_tidal`, `b% edot_enhance` in
 /// `binary/private/binary_history.f90`) and never a recomputed quantity.
 /// Upstream `get_edot` (`binary/private/binary_edot.f90:93`) sums only
-/// `edot_tidal + edot_enhance + extra_edot` (`#175`, `DECISIONS #36`).
+/// `edot_tidal + edot_enhance + extra_edot` (`#175`, `#160`).
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize,
 )]
@@ -83,7 +83,7 @@ pub fn eval_coupled_edot_breakdown(
     }
     // `#175` (`binary/private/binary_edot.f90:33-99`): upstream `get_edot`
     // omits Peters (1964) gravitational-wave eccentricity decay and sums
-    // `edot_tidal + edot_enhance + extra_edot` only (`DECISIONS #36`).
+    // `edot_tidal + edot_enhance + extra_edot` only (`#160`).
     let edot_tidal = if ctrl.do_tidal_circ {
         let (circ_d, circ_a) = if donor_i == 1 {
             (ctrl.circ_type_1.as_str(), ctrl.circ_type_2.as_str())

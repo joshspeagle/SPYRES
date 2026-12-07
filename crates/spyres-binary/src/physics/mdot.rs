@@ -193,7 +193,7 @@ pub fn kolb_f3(gamma1: f64) -> f64 {
 /// Returns [`StarError::InvalidInput`] where upstream's zone search
 /// `do while (r(i) > rl)` (`binary_mdot.f90:773-779`) reads past the donor
 /// profile: an empty profile, or every zone outside the Roche lobe
-/// (deferred upstream bug `#717`, `DECISIONS #43`).
+/// (deferred upstream bug `#717`, `#169`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_kolb_mdot_thick(
     m_donor: f64,
@@ -209,14 +209,14 @@ pub fn eval_kolb_mdot_thick(
     // `binary_mdot.f90:773-779`: `i=1; do while (r(i) > rl) i=i+1`, with no
     // `i <= nz` bound. The loop reads `r(1)` of an empty profile and `r(nz+1)`
     // when every zone lies outside the Roche lobe. Both are out-of-bounds reads
-    // upstream (deferred bug #717, DECISIONS #43). `i == 1` (`r(1) <= rl`) is
+    // upstream (deferred bug #717, #169). `i == 1` (`r(1) <= rl`) is
     // defined and gives `mdot_thick = 0` (`binary_mdot.f90:781-782`).
     let mut i = 0usize;
     loop {
         if i >= nz {
             return Err(StarError::InvalidInput(format!(
                 "eval_kolb_mdot_thick: donor zone search reads r({}) past nz = {nz} \
-                 (binary/private/binary_mdot.f90:773-779; DECISIONS #43, deferred #717)",
+                 (binary/private/binary_mdot.f90:773-779; #169, deferred #717)",
                 i + 1
             )));
         }

@@ -225,7 +225,7 @@ fn cut_without_entropy_relax_skips_the_entropy_hook() {
 /// when the star is created, `star/private/init.f90:265`) and allocates
 /// new, uninitialised arrays for the star (`alloc.f90:414-420`), so the
 /// recycled storage comes through the cut unchanged and the star's own
-/// storage is fresh (`DECISIONS #83`). Remeshing is off during the
+/// storage is fresh (`#796`). Remeshing is off during the
 /// relaxes, so nothing swaps them.
 #[test]
 fn cut_keeps_the_recycled_storage_and_marks_the_star_storage_fresh() {

@@ -155,7 +155,7 @@ status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-atm/src/table.rs"]
 evidence_artifacts = ["benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"]
 evidence_tests = ["crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"]
-notes = "All 3 table-lookup routines ported faithfully in table.rs and verified 0-ULP across all 7 tables and blend edges (DECISIONS #108 f_min_mesa corner blend matching atm_table.o:0x3c8; NaN logTeff pure_grey fallthrough; DECISIONS #43 / #1242 guards upstream bicub_db NaN segfault via get_table_values; Closes #1158)."
+notes = "All 3 table-lookup routines ported faithfully in table.rs and verified 0-ULP across all 7 tables and blend edges (#1148 f_min_mesa corner blend matching atm_table.o:0x3c8; NaN logTeff pure_grey fallthrough; #169 / #1242 guards upstream bicub_db NaN segfault via get_table_values; Closes #1158)."
 [files.routine_map]
 "eval_table" = "crates/spyres-atm/src/table.rs::eval_table"
 "get_table_alfa_beta" = "crates/spyres-atm/src/table.rs::get_table_alfa_beta"
@@ -194,7 +194,7 @@ upstream_sha256 = "674d7603fcb66327b13a1eae50cad1afef22a9b8d85a3c7d5bbb53e6c0f85
 status = "partial"
 spyres_files = ["crates/spyres-atm/src/table.rs", "crates/spyres-atm/src/table_parse.rs", "crates/spyres-atm/data/atm_tables.bin"]
 routine_map_partial = ["get_table_values::load_atm_table", "table_atm_init", "table_atm_init::load_table_summary"]
-notes = "5 of 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped); get_table_values and do_interp match upstream 0-ULP across Z/Teff/logg clamping and non-finite Z/Inf inputs while safely rejecting NaN logg/Teff under DECISIONS #43 / #1242 (upstream bicub_db.f:2132-2134 segfault, Closes #1158); load/init routines remain partial via LazyLock FATM0001 binary atm_tables.bin without use_cache."
+notes = "5 of 5 active routines ported across table.rs and table_parse.rs (table_atm_shutdown, free_table_summary, and get_table_values::failed are N/A; 0 unmapped); get_table_values and do_interp match upstream 0-ULP across Z/Teff/logg clamping and non-finite Z/Inf inputs while safely rejecting NaN logg/Teff under #169 / #1242 (upstream bicub_db.f:2132-2134 segfault, Closes #1158); load/init routines remain partial via LazyLock FATM0001 binary atm_tables.bin without use_cache."
 [files.routine_map]
 "get_table_values" = "crates/spyres-atm/src/table.rs::get_table_values"
 "get_table_values::do_interp" = "crates/spyres-atm/src/table.rs::get_table_values"
