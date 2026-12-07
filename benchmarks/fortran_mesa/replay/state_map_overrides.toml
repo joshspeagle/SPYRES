@@ -95,6 +95,24 @@ T_start = "not stored; SPYRES keeps lnT_start"
 # get_rho_start_face (star_utils.f90:3811-3822, wrap_d_00_start at
 # auto_diff_support.f90:299-306); hydro/vars.rs takes exp(lnd_start).
 do1_mlt_2 = ["lnd_start@k", "lnd_start@k-1"]
+# calc_Ptot_ad_tw reads s% rho and s% rho_start at k and k-1 for the MLT
+# turbulent pressure (star_utils.f90:3424-3432); hydro/work.rs and
+# hydro/riemann_ad.rs take exp(lnd) and exp(lnd_start).
+calc_ptot_ad_tw = ["lnd@k", "lnd@k-1", "lnd_start@k", "lnd_start@k-1"]
+# eval1_A_times_v_face_ad reads s% r and s% r_start (through
+# get_area_info_opt_time_center and the face velocity,
+# hydro_energy.f90:790-821) and, with v_flag, s% vc(k) as set_rv_info
+# left it; hydro/work.rs takes ln_r, ln_r_start, v and v_start.
+eval1_a_times_v_face_ad = ["lnR@k", "lnR_start@k", "v@k", "v_start@k"]
+# eval1_work calls eval1_A_times_v_face_ad and get_rho_face
+# (hydro_energy.f90:657, 761); hydro/work.rs takes ln_r, ln_r_start, lnd.
+eval1_work = ["lnR@k", "lnR_start@k", "lnd@k", "lnd@k-1"]
+# eval_eps_grav_composition reads s% dE_dRho_for_partials and
+# Cv_for_partials (eps_grav.f90:323-324), which SPYRES does not store; it
+# forms them from the EOS derivative arrays (hydro/eps_grav.rs).
+eval_eps_grav_composition = ["d_eos_dlnd@k", "d_eos_dlnT@k"]
+do_std_eps_grav = ["d_eos_dlnd@k", "d_eos_dlnT@k"]
+eval1_eps_grav_and_partials = ["d_eos_dlnd@k", "d_eos_dlnT@k"]
 # get_dke_dt_dpe_dt reads s% r and s% r_start at k and k+1 through
 # cell_specific_PE_qp and cell_start_specific_PE_qp; cell_energy.rs
 # takes exp(ln_r) and exp(ln_r_start).

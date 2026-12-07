@@ -332,7 +332,7 @@ pub fn eval_v_flag_dwork_dm_ad(
 /// work (`calc_Ptot_ad_tw` / `eval_simple_PdV_work`,
 /// `star/private/hydro_energy.f90:862-866`).
 #[must_use]
-pub(crate) fn eval_simple_pdv_p_tot_ad(
+pub fn eval_simple_pdv_p_tot_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,

@@ -734,7 +734,7 @@ fn replay_call(
             flip(&mut mv).map_err(FormatError)?;
         }
         let (mbits, rbits) = if let Some(arg) = direct_output(name) {
-            let Some(rv) = outs.get(arg) else {
+            let Some(rv) = outs.get(name).or_else(|| outs.get(arg)) else {
                 rep.not_compared.insert(name.to_string());
                 continue;
             };
@@ -879,6 +879,10 @@ fn poisoned_paths(m: &StarModel) -> Vec<&'static str> {
 /// Name under which a binding returns the exit entry `name`: dummy
 /// arguments (`arg_<dummy>`), and cell-`k` fields with no model
 /// counterpart that the binding computes itself (the solver arrays).
+/// A binding may also return a dummy argument under its full `arg_<dummy>`
+/// name, which is looked up first: that keeps it apart from a field of the
+/// same name (`eval_eps_grav_composition` returns `eps_grav_composition_term`
+/// and stores its value in `s% eps_grav_composition_term(k)`).
 fn direct_output(name: &str) -> Option<&str> {
     name.strip_prefix("arg_").or_else(|| {
         (!name.contains('@') && field(name).is_none()).then_some(name)
@@ -904,7 +908,11 @@ fn signature(
         }
         let Some(mv) = sout.value(name) else { continue };
         if let Some(arg) = direct_output(name) {
-            if let Some((_, v)) = outs.iter().find(|(n, _)| *n == arg) {
+            if let Some((_, v)) = outs
+                .iter()
+                .find(|(n, _)| *n == name)
+                .or_else(|| outs.iter().find(|(n, _)| *n == arg))
+            {
                 sig.extend(bits(v));
             }
             continue;
@@ -943,6 +951,22 @@ pub fn replay<R: BufRead>(
     let mut statics: HashMap<String, Record> = HashMap::new();
     let mut eos: Option<EosConfig> = None;
     let mut pending: HashMap<(String, i64), Record> = HashMap::new();
+    // Paired calls seen before the run's `CONFIG EOS` record. The EOS
+    // family writes that record from inside the first `eosDT_get`, and with
+    // OpenMP threads it can land after the first state calls of the run
+    // have returned; those calls wait for it (up to MAX_DEFERRED).
+    let mut deferred: Vec<(Record, Record)> = Vec::new();
+    let flush = |deferred: &mut Vec<(Record, Record)>,
+                 schemas: &HashMap<String, Schema>,
+                 statics: &HashMap<String, Record>,
+                 eos: Option<&EosConfig>,
+                 rep: &mut Report|
+     -> Result<(), FormatError> {
+        for (sin, sout) in deferred.drain(..) {
+            replay_pair(&sin, &sout, schemas, statics, eos, ctl, rep)?;
+        }
+        Ok(())
+    };
     for (idx, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| FormatError(e.to_string()))?;
         let lineno = idx + 1;
@@ -957,6 +981,13 @@ pub fn replay<R: BufRead>(
             .or_default() += line.len() + 1;
         match tag {
             "RUN" => {
+                flush(
+                    &mut deferred,
+                    &schemas,
+                    &statics,
+                    eos.as_ref(),
+                    &mut rep,
+                )?;
                 run += 1;
                 schemas.clear();
                 statics.clear();
@@ -979,6 +1010,13 @@ pub fn replay<R: BufRead>(
                 if toks.next() == Some("EOS") {
                     eos =
                         Some(spyres_replay::eos::eos_config_from_config(toks)?);
+                    flush(
+                        &mut deferred,
+                        &schemas,
+                        &statics,
+                        eos.as_ref(),
+                        &mut rep,
+                    )?;
                 }
             }
             t if t.starts_with("SST_") => {
@@ -1010,43 +1048,83 @@ pub fn replay<R: BufRead>(
                         "line {lineno}: {t} without its entry record"
                     )));
                 };
-                let Some(binding) = bindings::get(&fam) else {
-                    *rep.unbound.entry(fam).or_default() += 1;
+                if eos.is_none() && bindings::get(&fam).is_some() {
+                    deferred.push((sin, sout));
+                    if deferred.len() >= MAX_DEFERRED {
+                        flush(
+                            &mut deferred,
+                            &schemas,
+                            &statics,
+                            None,
+                            &mut rep,
+                        )?;
+                    }
                     continue;
-                };
-                let chem_id: Vec<usize> = statics
-                    .values()
-                    .find_map(|r| match r.value("chem_id") {
-                        Some(Value::IntVec(v)) => Some(
-                            v.iter()
-                                .map(|&c| usize::try_from(c).unwrap_or(0))
-                                .collect(),
-                        ),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                let sin_schema = &schemas[&format!("SIN_{fam}")];
-                let sout_schema = &schemas[t];
-                let fr = rep.families.entry(fam.clone()).or_default();
-                replay_call(
-                    &binding,
+                }
+                replay_pair(
                     &sin,
-                    sin_schema,
                     &sout,
-                    sout_schema,
-                    &chem_id,
+                    &schemas,
+                    &statics,
                     eos.as_ref(),
                     ctl,
-                    fr,
+                    &mut rep,
                 )?;
             }
             _ => {}
         }
     }
+    flush(&mut deferred, &schemas, &statics, eos.as_ref(), &mut rep)?;
     for ((fam, _), _) in pending.drain() {
         rep.families.entry(fam).or_default().unpaired += 1;
     }
     Ok(rep)
+}
+
+/// Most paired calls held back waiting for a run's `CONFIG EOS` record;
+/// past this the capture is taken to have none and they replay without it.
+const MAX_DEFERRED: usize = 4096;
+
+/// Replays one paired call with the run's schemas, statics and EOS
+/// configuration.
+fn replay_pair(
+    sin: &Record,
+    sout: &Record,
+    schemas: &HashMap<String, Schema>,
+    statics: &HashMap<String, Record>,
+    eos: Option<&EosConfig>,
+    ctl: &Controls,
+    rep: &mut Report,
+) -> Result<(), FormatError> {
+    let t = sout.family.as_str();
+    let fam = strip(t);
+    let Some(binding) = bindings::get(&fam) else {
+        *rep.unbound.entry(fam).or_default() += 1;
+        return Ok(());
+    };
+    let chem_id: Vec<usize> = statics
+        .values()
+        .find_map(|r| match r.value("chem_id") {
+            Some(Value::IntVec(v)) => Some(
+                v.iter().map(|&c| usize::try_from(c).unwrap_or(0)).collect(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let sin_schema = &schemas[&format!("SIN_{fam}")];
+    let sout_schema = &schemas[t];
+    let fr = rep.families.entry(fam.clone()).or_default();
+    replay_call(
+        &binding,
+        sin,
+        sin_schema,
+        sout,
+        sout_schema,
+        &chem_id,
+        eos,
+        ctl,
+        fr,
+    )
 }
 
 fn strip(tag: &str) -> String {

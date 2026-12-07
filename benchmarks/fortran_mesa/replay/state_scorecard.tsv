@@ -1,4 +1,6 @@
 capture	routine	calls	identical	rust_errors	unpaired	fields_compared	fields_differing	first_mismatch
+1p3m_ms_high_z_pdv	CALC_PTOT_AD_TW	60	60	0	0	1	0	-
+1p3m_ms_high_z_pdv	EVAL1_A_TIMES_V_FACE_AD	8	8	0	0	1	0	-
 1p3m_ms_high_z	CALC_PTOT_AD_TW	12	12	0	0	1	0	-
 1p3m_ms_high_z	DO1_CHEM_EQNS	3	3	0	0	4	0	-
 1p3m_ms_high_z	DO1_DENSITY_EQN	3	3	0	0	4	0	-
@@ -14,11 +16,22 @@ capture	routine	calls	identical	rust_errors	unpaired	fields_compared	fields_diff
 1p3m_ms_high_z	GET_DKE_DT_DPE_DT	4	4	0	0	6	0	-
 1p3m_ms_high_z	SET_ENERGY_EQN_SCAL	12	12	0	0	1	0	-
 1p3m_ms_high_z	STORE_EOS_FOR_CELL	12	12	0	0	34	0	-
+carbon_kh	ADJUST_GRADT_EXCESS	8	8	0	0	3	0	-
+carbon_kh	ADJUST_GRADT_FRACTION	8	8	0	0	4	0	-
+carbon_kh	CALC_PTOT_AD_TW	8	8	0	0	1	0	-
+carbon_kh	DO_STD_EPS_GRAV	8	8	0	0	2	0	-
+carbon_kh	EVAL1_A_TIMES_V_FACE_AD	8	8	0	0	1	0	-
+carbon_kh	EVAL1_EPS_GRAV_AND_PARTIALS	8	8	0	0	2	0	-
+carbon_kh	EVAL1_WORK	6	6	0	0	4	0	-
+carbon_kh	EVAL_EPS_GRAV_COMPOSITION	8	8	0	0	3	0	-
+carbon_kh	GET_EOS	12	12	0	0	4	0	-
+carbon_kh	GET_FACE_WEIGHTS	12	12	0	0	2	0	-
 gyre_in_mesa_wd	DO1_CHEM_EQNS	3	3	0	0	4	0	-
 gyre_in_mesa_wd	DO1_DENSITY_EQN	3	3	0	0	4	0	-
 gyre_in_mesa_wd	DO1_DLNT_DM_EQN	3	3	0	0	4	0	-
 gyre_in_mesa_wd	DO1_MOMENTUM_EQN	3	3	0	0	5	0	-
 gyre_in_mesa_wd	DO1_RADIUS_EQN	3	3	0	0	4	0	-
+gyre_in_mesa_wd	EVAL1_A_TIMES_V_FACE_AD	8	8	0	0	1	0	-
 gyre_in_mesa_wd	EXPECTED_NON_HSE_TERM	3	3	0	0	2	0	-
 hse_riemann	CALC_PTOT_AD_TW	12	12	0	0	1	0	-
 hse_riemann	DO1_DENSITY_EQN	3	3	0	0	4	0	-
@@ -26,6 +39,9 @@ hse_riemann	DO1_DLNT_DM_EQN	3	3	0	0	4	0	-
 hse_riemann	DO1_ENERGY_EQN	3	3	0	0	10	0	-
 hse_riemann	DO1_RADIUS_EQN	3	3	0	0	4	0	-
 hse_riemann	DO1_RIEMANN_MOMENTUM_EQN	3	1	0	0	5	1	dudt_RTI line 63 (model, iter, k) (1, 0, 3) elem 0: MESA 0000000000000000 Rust 3F3AA5076D302E4C
+hse_riemann	EVAL1_A_TIMES_V_FACE_AD	8	8	0	0	1	0	-
+hse_riemann	EVAL1_WORK	6	6	0	0	2	0	-
+wd_diffusion_pdv	CALC_PTOT_AD_TW	24	24	0	0	1	0	-
 wd_diffusion	DO1_CHEM_EQNS	3	3	0	0	4	0	-
 wd_diffusion	DO1_ENERGY_EQN	3	3	0	0	10	0	-
 wd_diffusion	EVAL_EPS_GRAV_AND_PARTIALS	6	6	0	0	2	0	-

@@ -194,10 +194,11 @@ pub fn do1_riemann_momentum_eqn(
         .expect("do1_riemann_momentum_eqn");
 }
 
-pub(crate) fn eval1_work_u_flag_ad(
-    model: &StarModel,
-    f_idx: usize,
-) -> StarAdOrder1 {
+/// Evaluates face mechanical power $W_f = A_f u_f P_{\mathrm{face},f}$ in
+/// $\mathrm{erg\,s^{-1}}$ for the `u_flag` (Riemann) form, the `u_flag`
+/// branch of `eval1_work` (`star/private/hydro_energy.f90:614-787`).
+#[must_use]
+pub fn eval1_work_u_flag_ad(model: &StarModel, f_idx: usize) -> StarAdOrder1 {
     if f_idx >= model.nz {
         let p_in = model.peos_start[model.nz - 1];
         // `star/private/hydro_energy.f90:643`:

@@ -18,7 +18,24 @@
 //! `tests/data/gyre_in_mesa_wd_state_sample.replay` the `v_flag` layout
 //! (`do1_momentum_eqn`, `expected_non_HSE_term`, `do1_radius_eqn`,
 //! `do1_density_eqn`, `do1_dlnT_dm_eqn`, `do1_chem_eqns`) from
-//! `star/gyre_in_mesa_wd`. All hold the first two models and were
+//! `star/gyre_in_mesa_wd`. A second run in the `hse_riemann` sample adds
+//! `eval1_work` and `eval1_A_times_v_face_ad` in the `u_flag` form, and one
+//! in the `gyre_in_mesa_wd` sample `eval1_A_times_v_face_ad` with `v_flag`.
+//! `tests/data/carbon_kh_state_sample.replay` holds `get_eos`,
+//! `get_face_weights`, `adjust_gradT_fraction`, `adjust_gradT_excess` (one
+//! run) and `do_std_eps_grav`, `eval1_eps_grav_and_partials`,
+//! `eval_eps_grav_composition`, `eval1_work`, `eval1_A_times_v_face_ad`,
+//! `calc_Ptot_ad_tw` (a second run) from `star/carbon_kh`.
+//! `tests/data/1p3m_ms_high_z_pdv_state_sample.replay` and
+//! `wd_diffusion_pdv_state_sample.replay` hold `calc_Ptot_ad_tw` as the
+//! energy equation's `eval_simple_PdV_work` calls it
+//! (`hydro_energy.f90:865`), which no test inlist reaches: they come from
+//! copies of `star/1.3M_ms_high_Z` and `star/wd_diffusion` whose
+//! `&controls` add `steps_before_use_velocity_time_centering = 0` and
+//! `use_P_d_1_div_rho_form_of_work_when_time_centering_velocity = .true.`
+//! (and, for `1.3M_ms_high_Z`, `mlt_Pturb_factor = 1d0`, so that
+//! `skip_mlt_Pturb = .false.`); the header records the inlist hashes. All
+//! hold the first two models and were
 //! cut by `benchmarks/fortran_mesa/replay/make_state_sample.py` from
 //! captures with zones 1-3, 10, 100, 300, 500, 700, 900, 1000, 1100, 1200
 //! (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1, 2 OpenMP
@@ -58,6 +75,22 @@ const GYRE_SAMPLE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/data/gyre_in_mesa_wd_state_sample.replay"
 ));
+
+const CARBON_SAMPLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/carbon_kh_state_sample.replay"
+));
+
+const PDV_SAMPLES: [&str; 2] = [
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/1p3m_ms_high_z_pdv_state_sample.replay"
+    )),
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/wd_diffusion_pdv_state_sample.replay"
+    )),
+];
 
 fn run(ctl: &Controls) -> Report {
     replay(Cursor::new(SAMPLE), ctl).expect("sample replays")
@@ -135,6 +168,8 @@ fn u_flag_sample_equations_replay_identically() {
             "DO1_DLNT_DM_EQN",
             "DO1_ENERGY_EQN",
             "CALC_PTOT_AD_TW",
+            "EVAL1_WORK",
+            "EVAL1_A_TIMES_V_FACE_AD",
         ],
     );
     // The Riemann momentum row and blocks are identical; MESA stores
@@ -160,8 +195,59 @@ fn v_flag_sample_equations_replay_identically() {
             "DO1_DENSITY_EQN",
             "DO1_DLNT_DM_EQN",
             "DO1_CHEM_EQNS",
+            "EVAL1_A_TIMES_V_FACE_AD",
         ],
     );
+}
+
+#[test]
+fn carbon_kh_sample_eos_eps_grav_and_work_routines_replay_identically() {
+    assert_all_identical(
+        &run_on(CARBON_SAMPLE, &Controls::default()),
+        &[
+            "GET_EOS",
+            "GET_FACE_WEIGHTS",
+            "ADJUST_GRADT_FRACTION",
+            "ADJUST_GRADT_EXCESS",
+            "DO_STD_EPS_GRAV",
+            "EVAL1_EPS_GRAV_AND_PARTIALS",
+            "EVAL_EPS_GRAV_COMPOSITION",
+            "EVAL1_WORK",
+            "EVAL1_A_TIMES_V_FACE_AD",
+            "CALC_PTOT_AD_TW",
+        ],
+    );
+}
+
+/// With OpenMP threads, the EOS family can write the run's `CONFIG EOS`
+/// record after the first `get_eos` call has returned; that call replays
+/// with the run's EOS configuration all the same.
+#[test]
+fn get_eos_exit_record_before_the_config_record_replays_identically() {
+    let first_exit = CARBON_SAMPLE.find("\nSOUT_GET_EOS ").expect("exit");
+    let config = CARBON_SAMPLE.find("\nCONFIG EOS ").expect("config");
+    assert!(first_exit < config, "sample no longer has the late CONFIG");
+    let r = run_on(CARBON_SAMPLE, &Controls::default());
+    let f = &r.families["GET_EOS"];
+    assert_eq!(f.identical, f.calls, "{:?}", differing(f));
+}
+
+#[test]
+fn energy_equation_calc_ptot_forms_replay_identically() {
+    let mut forms = std::collections::BTreeSet::new();
+    for sample in PDV_SAMPLES {
+        assert_all_identical(
+            &run_on(sample, &Controls::default()),
+            &["CALC_PTOT_AD_TW"],
+        );
+        // (skip_Peos, skip_mlt_Pturb): the last two entry fields.
+        for ln in sample.lines().filter(|l| l.starts_with("SIN_CALC_PTOT")) {
+            let tok: Vec<&str> = ln.split(' ').collect();
+            forms.insert((tok[tok.len() - 2], tok[tok.len() - 1]));
+        }
+    }
+    let want = [("F", "F"), ("F", "T"), ("T", "T")];
+    assert_eq!(forms.into_iter().collect::<Vec<_>>(), want);
 }
 
 #[test]

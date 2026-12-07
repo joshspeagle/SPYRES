@@ -95,6 +95,13 @@ fn opt_real(r: &Record, name: &str) -> Result<Option<f64>, String> {
     }
 }
 
+fn real(r: &Record, name: &str) -> Result<f64, String> {
+    match r.value(name) {
+        Some(Value::Real(x)) => Ok(*x),
+        other => Err(format!("{name}: expected a real, found {other:?}")),
+    }
+}
+
 fn logical(r: &Record, name: &str) -> Result<bool, String> {
     match r.value(name) {
         Some(Value::Logical(b)) => Ok(*b),
@@ -530,13 +537,22 @@ fn do1_mlt_2(
 }
 
 /// `calc_Ptot_ad_tw(s, k, skip_Peos, skip_mlt_Pturb, Ptot_ad, d_Ptot_dxa,
-/// ierr)`, which has two live counterparts (neither returns `d_Ptot_dxa`):
-/// with `skip_mlt_Pturb = .true.` the momentum equation's
-/// `hydro/momentum.rs::calc_ptot_ad_tw`; with `skip_mlt_Pturb = .false.`
-/// under `u_flag` the Riemann solver's `hydro/riemann_ad.rs::calc_ptot_cell_ad`
-/// (`hydro_riemann.f90:218,353,355`; the recorded `k` is the cell passed,
-/// so no `m1` shift). `skip_Peos = .true.` and the energy equation's
-/// `skip_mlt_Pturb = .false.` call (`hydro_energy.f90:865`) are not bound.
+/// ierr)` has three live counterparts (none returns `d_Ptot_dxa`), told
+/// apart by the arguments the callers pass:
+/// - `skip_mlt_Pturb = .true.`, `skip_Peos = .false.`: the momentum
+///   equation's `get_dPtot_face_info` (`hydro_momentum.f90:485,491`),
+///   `hydro/momentum.rs::calc_ptot_ad_tw`;
+/// - `skip_mlt_Pturb = .false.` under `u_flag`: the Riemann solver
+///   (`hydro_riemann.f90:218,353,355`), `hydro/riemann_ad.rs::
+///   calc_ptot_cell_ad` (the recorded `k` is the cell passed, so no `m1`
+///   shift);
+/// - otherwise the energy equation's `eval_simple_PdV_work`
+///   (`hydro_energy.f90:865`; the only caller with `skip_Peos = .true.`),
+///   `hydro/work.rs::eval_simple_pdv_p_tot_ad`, which includes the MLT
+///   turbulent pressure under the caller's own `include_mlt_Pturb` test.
+///
+/// The energy equation also passes (`.false.`, `.true.`) when it leaves out
+/// the turbulent pressure; those calls go to the momentum counterpart.
 fn calc_ptot(
     m: &mut StarModel,
     k: usize,
@@ -554,10 +570,8 @@ fn calc_ptot(
             )
         }
         _ => {
-            return Err(format!(
-                "no counterpart for skip_Peos={skip_peos}, \
-                 skip_mlt_Pturb={skip_pturb} without u_flag"
-            ))
+            spyres_star::hydro::work::eval_simple_pdv_p_tot_ad(m, k, skip_peos)
+                .0
         }
     };
     Ok(vec![("ptot_ad", ad(&x))])
@@ -595,6 +609,12 @@ fn do_eos_for_cell(
         .map_err(|e| e.to_string())?;
     micro::store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
     Ok(Vec::new())
+}
+
+/// `using_velocity_time_centering` as hydro/energy.rs passes it to the work
+/// functions (`vel_tc`).
+fn vel_tc(m: &StarModel) -> bool {
+    m.controls.using_velocity_time_centering && m.dt > 0.0
 }
 
 /// Binding of family `fam` (`DO_EOS_FOR_CELL`, ...).
@@ -718,6 +738,136 @@ pub fn get(fam: &str) -> Option<Binding> {
         }),
         // routine_map: do1_radius_eqn -> hydro/momentum.rs; live as above.
         "DO1_RADIUS_EQN" => henyey(do1_radius_eqn),
+        // routine_map: get_face_weights -> mesh.rs StarModel::get_face_weights
+        // (live in momentum, MLT, TDC and Riemann code).
+        "GET_FACE_WEIGHTS" => model(|m, k, _| {
+            let (alfa, beta) = m.get_face_weights(k);
+            Ok(vec![
+                ("alfa", Value::Real(alfa)),
+                ("beta", Value::Real(beta)),
+            ])
+        }),
+        // routine_map: adjust_gradT_fraction -> mix/mix_info.rs; live from
+        // hydro/vars.rs do1_mlt_2 (set_mlt_vars).
+        "ADJUST_GRADT_FRACTION" => model(|m, k, r| {
+            let f = real(r, "arg_f")?;
+            spyres_star::mix::mix_info::adjust_gradt_fraction(m, k, f);
+            Ok(Vec::new())
+        }),
+        // routine_map: adjust_gradT_excess -> mix/mix_info.rs; live from
+        // adjust_gradt_fraction.
+        "ADJUST_GRADT_EXCESS" => model(|m, k, _| {
+            spyres_star::mix::mix_info::adjust_gradt_excess(m, k);
+            Ok(Vec::new())
+        }),
+        // routine_map: eval1_A_times_v_face_ad -> hydro/work.rs
+        // eval1_a_times_v_face_v_flag_ad, live from eval1_work_v_flag_ad
+        // with vel_tc as hydro/energy.rs sets it.
+        "EVAL1_A_TIMES_V_FACE_AD" => model(|m, k, _| {
+            let x =
+                hydro::work::eval1_a_times_v_face_v_flag_ad(m, k, vel_tc(m));
+            Ok(vec![("a_times_v_face_ad", ad(&x))])
+        }),
+        // routine_map: eval1_work -> hydro/work.rs eval1_work_v_flag_ad,
+        // live from eval_v_flag_dwork_dm_ad, and for u_flag
+        // hydro/riemann_eqns.rs eval1_work_u_flag_ad. The surface and centre work
+        // (work_outward_at_surface, work_inward_at_center) are stored by
+        // hydro/energy.rs and evolve/support.rs, not here.
+        "EVAL1_WORK" => model(|m, k, r| {
+            if m.controls.u_flag {
+                // The u_flag branch (P_face_ad, hydro_energy.f90:675-678)
+                // has its own live counterpart. Its composition partials
+                // are Av_face*0 upstream and have no Rust counterpart.
+                let w = hydro::riemann_eqns::eval1_work_u_flag_ad(m, k);
+                return Ok(vec![
+                    ("work_ad", ad(&w)),
+                    ("work", Value::Real(w.val)),
+                ]);
+            }
+            let skip_p = logical(r, "arg_skip_peos")?;
+            let (w, d_cell, d_above) =
+                hydro::work::eval1_work_v_flag_ad(m, k, skip_p, vel_tc(m));
+            Ok(vec![
+                ("work_ad", ad(&w)),
+                ("work", Value::Real(w.val)),
+                ("d_work_dxa00", Value::Vec(d_cell)),
+                ("d_work_dxam1", Value::Vec(d_above)),
+            ])
+        }),
+        // routine_map: get_eos -> micro.rs EosZoneContext::eval_cell, live in
+        // do_eos and the eps_grav composition term. dres_dxa is MESA's
+        // (num_eos_d_dxa_results, species) array in column-major order.
+        "GET_EOS" => model(|m, k, r| {
+            use spyres_star::micro::micro::EosZoneContext;
+            let ctx =
+                EosZoneContext::new(&m.chem_id).map_err(|e| e.to_string())?;
+            let out = ctx
+                .eval_cell(
+                    k,
+                    vec_arg(r, "arg_xa")?,
+                    real(r, "arg_rho")?,
+                    real(r, "arg_logrho")?,
+                    real(r, "arg_t")?,
+                    real(r, "arg_logt")?,
+                    &m.eos_config,
+                )
+                .map_err(|e| e.to_string())?;
+            let dxa: Vec<f64> = out.d_dxa.iter().flatten().copied().collect();
+            Ok(vec![
+                ("res", Value::Vec(out.res.to_vec())),
+                ("dres_dlnrho", Value::Vec(out.d_dlnd.to_vec())),
+                ("dres_dlnt", Value::Vec(out.d_dln_t.to_vec())),
+                ("dres_dxa", Value::Vec(dxa)),
+            ])
+        }),
+        // routine_map: eval_eps_grav_composition -> hydro/eps_grav.rs
+        // eval_eps_grav_composition_term, live from the standard eps_grav
+        // cell evaluation (eval_eps_grav_std_cell_with_ctx). Upstream also
+        // stores d_eps_grav_dx(:, k) here (eps_grav.f90:302-305); the live
+        // store is the sweep's fill_d_eps_grav_dx_cell, run after the call.
+        "EVAL_EPS_GRAV_COMPOSITION" => model(|m, k, _| {
+            use spyres_star::micro::micro::EosZoneContext;
+            let ctx =
+                EosZoneContext::new(&m.chem_id).map_err(|e| e.to_string())?;
+            let x = hydro::eps_grav::eval_eps_grav_composition_term(m, k, &ctx)
+                .map_err(|e| e.to_string())?;
+            let dt = m.dt;
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, true, true, dt);
+            // The value is also stored in s% eps_grav_composition_term(k)
+            // (eps_grav.f90:374), which SPYRES does not keep.
+            Ok(vec![
+                ("arg_eps_grav_composition_term", ad(&x)),
+                ("eps_grav_composition_term", Value::Real(x.val)),
+            ])
+        }),
+        // routine_map: do_std_eps_grav -> hydro/eps_grav.rs
+        // eval_eps_grav_std_cell (live through eval_eps_grav_cell), then the
+        // sweep's d_eps_grav_dx store for the composition term.
+        "DO_STD_EPS_GRAV" => model(|m, k, _| {
+            let x = hydro::eps_grav::eval_eps_grav_std_cell(m, k)
+                .map_err(|e| e.to_string())?;
+            let (inc, dt) = (m.controls.include_composition_in_eps_grav, m.dt);
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, true, inc, dt);
+            Ok(vec![("eps_grav", ad(&x))])
+        }),
+        // routine_map: eval1_eps_grav_and_partials -> hydro/eps_grav.rs
+        // eval_eps_grav_cell (the sweep's per-cell evaluation, before
+        // eps_grav_factor), then the sweep's d_eps_grav_dx store.
+        "EVAL1_EPS_GRAV_AND_PARTIALS" => model(|m, k, _| {
+            let c = &m.controls;
+            let (on, off) = (
+                c.gamma_ln_s_eps_grav_full_on,
+                c.gamma_ln_s_eps_grav_full_off,
+            );
+            let (x, used_std) =
+                hydro::eps_grav::eval_eps_grav_cell(m, k, on, off, None)
+                    .map_err(|e| e.to_string())?;
+            let inc =
+                m.controls.include_composition_in_eps_grav && m.species > 0;
+            let dt = m.dt;
+            hydro::eps_grav::fill_d_eps_grav_dx_cell(m, k, used_std, inc, dt);
+            Ok(vec![("eps_grav", ad(&x))])
+        }),
         // routine_map: do1_Riemann_momentum_eqn -> hydro/riemann_eqns.rs
         // try_do1_riemann_momentum_eqn; live as above (u_flag).
         "DO1_RIEMANN_MOMENTUM_EQN" => henyey(do1_riemann_momentum_eqn),
