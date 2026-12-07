@@ -1,12 +1,19 @@
-# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs and src/glibc/exp_pow.rs (#198)
+# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs, src/glibc/exp_pow.rs and src/glibc/trig.rs (#198, #1301)
 # source: https://sourceware.org/git/glibc.git tag glibc-2.39 (commit ef321e23c20eebc6d6fb4044425c00e6df27b05f),
 #   fetched per file from https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=<path>;hb=refs/tags/glibc-2.39
+# note: sysdeps/ieee754/dbl-64/endian.h and the generic dosincos/trig/uatan2 files named in older IBM Accurate Mathematical Library layouts do not exist at the tag; the little-endian (HIGH_HALF = 1) arms of the tables were used
 # license: LGPL-2.1-or-later (Copyright (C) Free Software Foundation, Inc.); the transcription keeps that licence
 # columns: path, line_count, sha256
 math/w_exp_template.c	41	be7651c913f3991721bca31853a3f2243caf9e873ee3079b5c49a2fb024d1ea5
 math/w_log10_compat.c	47	6647150d3d97ad946963d678c06633a04d7f763e97be6bc3ebf00bf588b2c517
 math/w_log_template.c	45	8efdbbcdd02fa4470c50c68d85a98cffb9324506a401af4816a6974f7536714a
 math/w_pow_template.c	52	adb42c449afe3f4236aff5c9dfe0edaa6b8da77bcce71745a649a971334a4a6c
+sysdeps/ieee754/dbl-64/atnat.h	153	80ee2e836855c62c9688e59217abf661e13c3c12cc4cd094adba9cea24bd91bb
+sysdeps/ieee754/dbl-64/atnat2.h	160	b0aad002dfc061e5ea2a52db377e9e4ab86d1ef0d05d0fc752f17b66272bea08
+sysdeps/ieee754/dbl-64/branred.c	143	e697adc29fed48602ffd3c790f90bda8da1db7bc5e135d39f9880a0f7480d6ad
+sysdeps/ieee754/dbl-64/branred.h	79	ac2285d857dc04ef833f53a6cf97457359b803cb97477885544ff724ff54363d
+sysdeps/ieee754/dbl-64/dla.h	186	ea81d5abbc49e592d09d1f08ff29bfd2928f4c9102bc80b1345046ded7c16a6f
+sysdeps/ieee754/dbl-64/e_atan2.c	367	d0dcea030cfa9054d5daeecd19531bc18ee33fa93714b28bae4dca474d290463
 sysdeps/ieee754/dbl-64/e_exp.c	169	68867b659baecfaa37aa81930d74fd91dc44333ed979ac630a1c06dc5b9d4ce8
 sysdeps/ieee754/dbl-64/e_exp_data.c	207	9dee45e089bc8fac36a79da80889c7d784793aae7a00743a32066bd49dbf3434
 sysdeps/ieee754/dbl-64/e_log.c	142	a645fd8877ca71441cbf4268ab1bdd2ca38f3054ebfe15d75e820742f75770ae
@@ -16,7 +23,19 @@ sysdeps/ieee754/dbl-64/e_pow.c	390	68c6da4de5b99d1c0500d6b5078a702274d22cd8fb77a
 sysdeps/ieee754/dbl-64/e_pow_log_data.c	195	c64bee05138417398b2d2b2a08c67d96cf22a135c1b6a72509cdadb4edf633be
 sysdeps/ieee754/dbl-64/math_config.h	255	b49c1a791fbc260bfe77889bdc7ebdb3f1c3c87fbede3a4e47622d0863ddbd12
 sysdeps/ieee754/dbl-64/math_err.c	98	1854c6d7c3a8e5bc1f2333cce0f918554595b6cbf047d1f841faf86c12e7b972
+sysdeps/ieee754/dbl-64/mydefs.h	34	61467ec67b82e151d741add0e63a7372443f8d769e952305346ef0063e5386b6
+sysdeps/ieee754/dbl-64/s_atan.c	170	a3349485e285d3fba5d1af04a29cc6edc7c808372a4e548ee605bc0fa5a2e1d7
+sysdeps/ieee754/dbl-64/s_sin.c	328	d607bcb0823bb793ecf917546266559aa6f3da6504719ecb90db8b6cb4bb8b1b
+sysdeps/ieee754/dbl-64/s_tan.c	375	8e02f594c1cde592b6997e6c88be2090a16c23f940fdffc93348ab0dd1b06174
+sysdeps/ieee754/dbl-64/sincostab.c	913	3233d23c6085ac87d47ce1fd7471d88533213f6271ba333e664df30f3172ab85
+sysdeps/ieee754/dbl-64/uatan.tbl	3413	8072e14d43f1b897ab7013b70954e18b113ef2fcac942e8a263a579d4baf531a
+sysdeps/ieee754/dbl-64/usncs.h	47	c1c081b3f99d023f5f4093e72e81c5eabe6fa3cc7389e37f9709d6c138eaef4a
+sysdeps/ieee754/dbl-64/utan.h	96	1e1f5458a04576d3ab84b78fa09af5818531e8995a6661185ae3b48624a566c5
+sysdeps/ieee754/dbl-64/utan.tbl	1524	0c8b795eff2c650d6ffd1ce9480b335dda87554bd535f95281f9dbeb9bbea95c
 sysdeps/ieee754/k_standard.c	950	a2d5977f0f2e6f165ebc12fcdc14cea6880c349f1a7895f0d77a87b28d17f1b6
+sysdeps/x86_64/fpu/multiarch/Makefile	148	2238be91306db56cfc66bfbaedd1f166a8f964c5669fc5b0e6e57f12cf7fb873
+sysdeps/x86_64/fpu/multiarch/e_atan2-fma.c	10	2118713dd759a23f6a75be46338049c52dbfce8c9cdcc0fe75108bdf9d5a2762
+sysdeps/x86_64/fpu/multiarch/e_atan2.c	31	4a093783f053eff68f95f14d73e4bdb82daf50a49c09ad3004f65ca0958b6508
 sysdeps/x86_64/fpu/multiarch/e_exp-fma.c	5	460f25e4855aab94257cd438fbce7566a76943bc12c4d236f232ff413e7e6f3c
 sysdeps/x86_64/fpu/multiarch/e_exp.c	32	6d06971d613f5b11903e64ba659ff7a82f52e1fcabf7233c569e9da837c560bd
 sysdeps/x86_64/fpu/multiarch/e_log-fma.c	5	0e7601b59b8fcbb7f3fa7b2eed02ed8ac714812d6e08d6125213318ea1801b3a
@@ -25,4 +44,9 @@ sysdeps/x86_64/fpu/multiarch/e_pow-fma.c	5	fb71f06555b65455aafe7ca252df066acd126
 sysdeps/x86_64/fpu/multiarch/e_pow.c	32	4dbe2b69a12b9ced06599608bcd4cbcc6a9e40bdd13ae1beac051d2c6ade6ff5
 sysdeps/x86_64/fpu/multiarch/ifunc-avx-fma4.h	43	9e526ff82a36d22699d948b9f6a65e6077bf5b8ec88deee86376ac5492fb9f81
 sysdeps/x86_64/fpu/multiarch/ifunc-fma4.h	39	087e7774c28e9f278f5beba1915224ef31aa767f92c3faa46122a3cb8b070021
-sysdeps/x86_64/fpu/multiarch/Makefile	148	2238be91306db56cfc66bfbaedd1f166a8f964c5669fc5b0e6e57f12cf7fb873
+sysdeps/x86_64/fpu/multiarch/s_atan-fma.c	9	60ef328eb143241f484f0f76d45050cfdff3c78f0ef3602ba44c318b6ccdad55
+sysdeps/x86_64/fpu/multiarch/s_atan.c	30	0e6a7f9ec2a9c0ad0e2974c1fbbb16d1cbf46b0d8ff6b9ceea686503eb83d7dc
+sysdeps/x86_64/fpu/multiarch/s_sin-fma.c	11	1fbe1a2cf98b0b3cfe1e4327a3da3da821ef50ad1c6146ef20a1289e096b01c6
+sysdeps/x86_64/fpu/multiarch/s_sin.c	39	e1596394dfe4f8952ce85710c01c8dd8713d4bd7380a0c654b3e3d5ac12ac5a8
+sysdeps/x86_64/fpu/multiarch/s_tan-fma.c	8	b72411a74e2394f52c3fe99c3bbf9fe823204a71d11cd719518c2e16041947f2
+sysdeps/x86_64/fpu/multiarch/s_tan.c	30	02dfb70dff3008f3afc7ae4b8a44400477e1fc5bf14fb41bce0fda28424a6454

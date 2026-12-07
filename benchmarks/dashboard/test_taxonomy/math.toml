@@ -26,6 +26,12 @@ module = "math"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-math/tests/math/glibc_trig_vectors.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-math/tests/math/math_core.rs"
 language = "rust"
 module = "math"

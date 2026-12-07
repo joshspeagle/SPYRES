@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Deterministic transcription of the GNU C Library 2.39 `log` and `log10`
 //! that the MESA `26.4.1` reference build calls at its `math_lib` bypass sites
-//! (`#198`).
+//! (`#198`), with `exp`, `pow` and `hypot` in submodules and `sin`, `cos`,
+//! `tan`, `atan` and `atan2` in the `trig` submodule (`#1301`).
 //!
 //! This file transcribes code from the GNU C Library, Copyright (C) 1993-2024
 //! Free Software Foundation, Inc., which is free software licensed under the
@@ -37,9 +38,11 @@
 
 mod exp_pow;
 mod hypot;
+mod trig;
 
 pub use exp_pow::{exp, pow};
 pub use hypot::hypot;
+pub use trig::{atan, atan2, cos, sin, tan};
 
 use crate::fast_ops::fused_mul_add;
 use crate::glibc_log_data::{LN2HI, LN2LO, POLY, POLY1, TAB};

@@ -502,6 +502,69 @@ pub fn libm_hypot(x: f64, y: f64) -> f64 {
     }
 }
 
+/// Compute $\sin(x)$ as the MESA `26.4.1` reference build's glibc 2.39 `sin`
+/// does (`glibc::sin`) in `NumericsMode::Strict`, for the upstream call sites
+/// that bypass `math_lib` into Fortran's `sin` intrinsic (`#1301`). Removed in
+/// `v0.2.0`, when the libm pin is lifted.
+#[must_use]
+#[inline]
+pub fn libm_sin(x: f64) -> f64 {
+    if is_strict() {
+        glibc::sin(x)
+    } else {
+        fast_ops::sin(x)
+    }
+}
+
+/// Compute $\cos(x)$ as the reference build's glibc 2.39 `cos` does
+/// (`glibc::cos`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_cos(x: f64) -> f64 {
+    if is_strict() {
+        glibc::cos(x)
+    } else {
+        fast_ops::cos(x)
+    }
+}
+
+/// Compute $\tan(x)$ as the reference build's glibc 2.39 `tan` does
+/// (`glibc::tan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_tan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::tan(x)
+    } else {
+        fast_ops::tan(x)
+    }
+}
+
+/// Compute $\arctan(x)$ as the reference build's glibc 2.39 `atan` does
+/// (`glibc::atan`) in `NumericsMode::Strict` (`#1301`; see [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan(x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan(x)
+    } else {
+        fast_ops::atan(x)
+    }
+}
+
+/// Compute $\operatorname{atan2}(y, x)$ as the reference build's glibc 2.39
+/// `atan2` does (`glibc::atan2`) in `NumericsMode::Strict` (`#1301`; see
+/// [`libm_sin`]).
+#[must_use]
+#[inline]
+pub fn libm_atan2(y: f64, x: f64) -> f64 {
+    if is_strict() {
+        glibc::atan2(y, x)
+    } else {
+        fast_ops::atan2(y, x)
+    }
+}
+
 /// Compute $\exp(x)$ via `crlibm::exp_rn` (round-to-nearest) in
 /// `NumericsMode::Strict` for upstream MESA `26.4.1` call sites that bypass
 /// `math_lib` into Fortran's `exp` intrinsic (`#198`; `100.00%` bit match on
