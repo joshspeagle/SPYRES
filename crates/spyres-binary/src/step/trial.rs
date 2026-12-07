@@ -637,7 +637,7 @@ impl BinarySystem {
         )?;
 
         // `#175` (`binary/private/binary_evolve.f90:320-328`): upstream uses a
-        // single explicit first-order Euler orbital update (`DECISIONS #36`) and
+        // single explicit first-order Euler orbital update (`#160`) and
         // sets `have_to_reduce_timestep_due_to_j = .true.` + returns `retry`
         // (multiplying `timestep_factor_for_retries * dt_reduction_factor_for_j`)
         // when `J_orb <= 0`.

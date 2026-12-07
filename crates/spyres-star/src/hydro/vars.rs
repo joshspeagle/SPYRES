@@ -1050,7 +1050,7 @@ fn store_tdc_eq(model: &mut StarModel, k: usize, eq_out: StarAdOrder1) {
 /// `h1` (#557). Only the `Traxler_Garaud_Stellmach_11` and
 /// `Brown_Garaud_Stellmach_13` options read `XH1`
 /// (`turb/private/thermohaline.f90:69`); for them that path is an explicit
-/// error (DECISIONS #43). `Kippenhahn` does not read it, and gets `NaN`.
+/// error (#169). `Kippenhahn` does not read it, and gets `NaN`.
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when the network has no `h1` and
@@ -1069,7 +1069,7 @@ pub(crate) fn thermohaline_xh1(
         (None, _) => Err(StarError::InvalidInput(String::from(
             "thermohaline XH1: the network has no h1, where upstream reads \
              xa(0,k) outside the array (star/private/turb_support.f90:174; \
-             #557, DECISIONS #43)",
+             #557, #169)",
         ))),
     }
 }

@@ -3,7 +3,7 @@
 //! `W2-star-1a` (`#901`, `#620`, `#859`, `#1197`):
 //! - `star_bcyclic` (`bcyclic_factor`, `bcyclic_solve`, `DGESVX` with `'N'` / `'E'`)
 //! - `solver_support` (`set_solver_vars`, `set_vars_for_solver`, `check1_chem`,
-//!   `edit_lnR`, SSE2 `NaN -> 1.0`, `TLIM_BAD_XSUM`, `DECISIONS #43`)
+//!   `edit_lnR`, SSE2 `NaN -> 1.0`, `TLIM_BAD_XSUM`, `#169`)
 //! - `star_solver` (`StarModel` diagnostic fields, `OtherAfterSolverSetmatrix`,
 //!   `OtherSolverMonitor`, `stop_for_bad_nums`, `retry_message`, `max_tries == 0`)
 //! - `hydro_vars` (`use_other_momentum` inlist, default no-op, custom hook)
@@ -972,7 +972,7 @@ fn test_859_other_momentum_inlist_default_bit_identical_and_custom_hook() {
 
 #[test]
 fn test_901_alpha_rti_nan_and_neg_zero_parity() {
-    // `DECISIONS #108`: `alpha_RTI` `max(0d0, x)` compiles to
+    // `#1148`: `alpha_RTI` `max(0d0, x)` compiles to
     // `pxor xmm0; maxsd mem(x), xmm0` (`solver_support.f90:1259`), preserving
     // `NaN` (`-> bad num`) and `-0.0` (`0x8000_0000_0000_0000`).
     let mut ctrl = StarControls {

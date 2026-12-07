@@ -338,7 +338,7 @@ impl StepHistoryScalars {
     /// 1-based `tlim_idx` (`star/private/timestep.f90:366`).
     ///
     /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
-    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`#169`).
     ///
     /// # Errors
     /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
@@ -354,7 +354,7 @@ impl StepHistoryScalars {
         if tlim_idx > n {
             return Err(crate::controls::StarError::InvalidInput(format!(
                 "record_dt_why: Tlim index {tlim_idx} exceeds {n} \
-                 (star/private/timestep.f90:366; DECISIONS #43)"
+                 (star/private/timestep.f90:366; #169)"
             )));
         }
         if self.dt_why_count.len() < n {
@@ -369,7 +369,7 @@ impl StepHistoryScalars {
     /// `struct_burn_mix.f90:550, 587, 601`).
     ///
     /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
-    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`#169`).
     ///
     /// # Errors
     /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
@@ -385,7 +385,7 @@ impl StepHistoryScalars {
         if tlim_idx > n {
             return Err(crate::controls::StarError::InvalidInput(format!(
                 "record_dt_why_retry: Tlim index {tlim_idx} exceeds {n} \
-                 (star/private/timestep.f90:378; DECISIONS #43)"
+                 (star/private/timestep.f90:378; #169)"
             )));
         }
         if self.dt_why_retry_count.len() < n {

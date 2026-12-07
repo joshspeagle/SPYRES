@@ -11,7 +11,7 @@ drivers in canonical Safe Rust alongside frozen JAX helpers.
 Note:
     The JAX `astero` helper kernels (`jax_kernels`;
     `JAX_ENGINE_STATUS == "frozen-unverified-until-#143"`) are **frozen and
-    unverified** under `#166` (`DECISIONS #17`), and the coupled
+    unverified** under `#166` (`#145`), and the coupled
     `astero/test_suite` search and evolution drivers are unverified against
     real MESA output (pending #143, #162, #170, and #171).
 """

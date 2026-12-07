@@ -547,13 +547,13 @@ pub fn read_mod_str_with_dir(
                 )?;
             perm.push(j);
         }
-        // DECISIONS #43, deferred #472: with fewer columns than net species upstream
+        // #169, deferred #472: with fewer columns than net species upstream
         // leaves the remaining `xa` rows unset (`set_net` sets
         // `s% species` from the net, `star/private/net.f90:626`, while
         // only `species` columns are read).
         if net_chem_id.len() != species {
             return Err(StarError::IoError(format!(
-                    ".mod has {species} isotope columns but net {} has {} species; upstream reads unset abundances here (`star/private/read_model.f90:405-420`, `star/private/net.f90:626`; DECISIONS #43, deferred #472)",
+                    ".mod has {species} isotope columns but net {} has {} species; upstream reads unset abundances here (`star/private/read_model.f90:405-420`, `star/private/net.f90:626`; #169, deferred #472)",
                     job.net_name,
                     net_chem_id.len()
                 )));

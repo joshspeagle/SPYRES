@@ -163,7 +163,7 @@ fn test_builtin_solar_johnson_history_columns() {
         // `colors/exact_tested_values.tsv` records `6..15`).
         // In `Strict` mode all 10 columns match MESA at 0 ULP. `J` goes through
         // `colors/private/synthetic.f90:111`, the platform `log10` (#198),
-        // which strict mode reproduces from glibc 2.39 (`DECISIONS #82`).
+        // which strict mode reproduces from glibc 2.39 (`#198`).
         let expected = [
             ("Mag_bol", 0x4030_3bd9_4058_0275_u64),
             ("Flux_bol", 0x3e95_8a80_b289_f0bc_u64),

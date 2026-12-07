@@ -598,7 +598,7 @@ impl ImplicitMdotSolver {
     /// read `implicit_function_lo`/`_hi` before either was assigned in the
     /// run: upstream declares them without an initial value
     /// (`binary/public/binary_data.inc:160`), so that read is undefined
-    /// (#835, DECISIONS #43).
+    /// (#835, #169).
     ///
     /// # Errors
     /// [`StarError::InvalidInput`] on that read.
@@ -771,7 +771,7 @@ impl ImplicitMdotSolver {
             let cubic_mdot = if do_cubic {
                 // `find0_quadratic` and `find0` read both stored function
                 // values (`binary_mdot.f90:355-361`). One never assigned in
-                // the run is undefined upstream (#835, DECISIONS #43).
+                // the run is undefined upstream (#835, #169).
                 if !(self.f_set[0] && self.f_set[1]) {
                     self.read_unset_function = true;
                 }

@@ -312,7 +312,7 @@ spyres_math = "spyres_math::atan2"
 
 [[ruling_extensions]]
 name = "intrinsic_log"
-upstream_context = "Fortran `log` in ADIPLS (`DECISIONS #60`); the `#198` sites call libm_log"
+upstream_context = "Fortran `log` in ADIPLS (`#171`); the `#198` sites call libm_log"
 crlibm_symbol = "log_rn (100.00% bit match on 10,067 vectors)"
 spyres_math = "spyres_math::intrinsic_log"
 
@@ -324,43 +324,43 @@ spyres_math = "spyres_math::intrinsic_log10"
 
 [[ruling_extensions]]
 name = "libm_log"
-upstream_context = "Fortran `dlog`/`log` bypasses in colors/private/linear_interp.f90 and star/private/rsp_{lina,relax_env,build}.f90 (`#198`, `DECISIONS #82`, until v0.2.0)"
+upstream_context = "Fortran `dlog`/`log` bypasses in colors/private/linear_interp.f90 and star/private/rsp_{lina,relax_env,build}.f90 (`#198`, until v0.2.0)"
 crlibm_symbol = "none: glibc 2.39 `__log_fma` transcription (spyres_math::glibc::log; 10,067/10,067 dlog vectors, 0 mismatches on 10,000,000 host glibc inputs)"
 spyres_math = "spyres_math::libm_log"
 
 [[ruling_extensions]]
 name = "libm_log10"
-upstream_context = "Fortran `dlog10`/`log10` bypasses in colors/private/{bolometric,synthetic}.f90 and star/private/rsp_{lina,relax_env}.f90 (`#198`, `DECISIONS #82`, until v0.2.0)"
+upstream_context = "Fortran `dlog10`/`log10` bypasses in colors/private/{bolometric,synthetic}.f90 and star/private/rsp_{lina,relax_env}.f90 (`#198`, until v0.2.0)"
 crlibm_symbol = "none: glibc 2.39 `__ieee754_log10` over `__log_fma` transcription (spyres_math::glibc::log10; 10,067/10,067 dlog10 and intrinsic_log10 vectors)"
 spyres_math = "spyres_math::libm_log10"
 
 [[ruling_extensions]]
 name = "libm_exp"
-upstream_context = "Fortran `exp` bypass in colors/private/linear_interp.f90:249 (`#198`, `DECISIONS #82`, until v0.2.0)"
+upstream_context = "Fortran `exp` bypass in colors/private/linear_interp.f90:249 (`#198`, until v0.2.0)"
 crlibm_symbol = "none: glibc 2.39 `__exp_fma` transcription (spyres_math::glibc::exp; 10,067/10,067 intrinsic_exp vectors)"
 spyres_math = "spyres_math::libm_exp"
 
 [[ruling_extensions]]
 name = "libm_pow"
-upstream_context = "Fortran `real(dp) ** real(dp)` compiled to `pow` in star/private/rsp_relax_env.f90:472,516,737,877, rsp_lina.f90:419,554 and rsp_build.f90:668 (`#198`, `DECISIONS #82`, until v0.2.0)"
+upstream_context = "Fortran `real(dp) ** real(dp)` compiled to `pow` in star/private/rsp_relax_env.f90:472,516,737,877, rsp_lina.f90:419,554 and rsp_build.f90:668 (`#198`, until v0.2.0)"
 crlibm_symbol = "none: glibc 2.39 `__pow_fma` transcription (spyres_math::glibc::pow; 10,294/10,294 intrinsic_pow vectors)"
 spyres_math = "spyres_math::libm_pow"
 
 [[ruling_extensions]]
 name = "libm_hypot"
-upstream_context = "Fortran `abs(complex(dp))` compiled to glibc `cabs` -> `__hypot_finite` in star/private/rsp_lina.f90:1029,1039,1071,1138-1141 (`#823`, `DECISIONS #82`, until v0.2.0)"
+upstream_context = "Fortran `abs(complex(dp))` compiled to glibc `cabs` -> `__hypot_finite` in star/private/rsp_lina.f90:1029,1039,1071,1138-1141 (`#823`, `#198`, until v0.2.0)"
 crlibm_symbol = "none: glibc 2.39 `cabs`/`__hypot_finite` transcription (spyres_math::glibc::hypot; 625/625 edges, 8,192 explicit, 0 mismatches on 10,000,000 host glibc inputs)"
 spyres_math = "spyres_math::libm_hypot"
 
 [[ruling_extensions]]
 name = "intrinsic_exp"
-upstream_context = "Fortran `exp` in ADIPLS (`DECISIONS #60`); the `#198` site calls libm_exp"
+upstream_context = "Fortran `exp` in ADIPLS (`#171`); the `#198` site calls libm_exp"
 crlibm_symbol = "exp_rn (100.00% bit match on 10,067 vectors)"
 spyres_math = "spyres_math::intrinsic_exp"
 
 [[ruling_extensions]]
 name = "intrinsic_pow"
-upstream_context = "Fortran `real(dp) ** real(dp)` in ADIPLS (`DECISIONS #60`); the `#198` sites call libm_pow"
+upstream_context = "Fortran `real(dp) ** real(dp)` in ADIPLS (`#171`); the `#198` sites call libm_pow"
 crlibm_symbol = "pow_rn (99.97% bit match, max_ulp = 1 vs 41.27% for pow_r_)"
 spyres_math = "spyres_math::intrinsic_pow"
 
@@ -396,18 +396,18 @@ spyres_math = "spyres_math::pre_z"
 
 [[ruling_extensions]]
 name = "log_strict"
-upstream_context = "Mode-independent CRMATH log_rz helper for lock-free catalog initialization without mutating process-wide NumericsMode (#161, #210, DECISIONS #35)"
+upstream_context = "Mode-independent CRMATH log_rz helper for lock-free catalog initialization without mutating process-wide NumericsMode (#161, #210, #161)"
 crlibm_symbol = "log_rz"
 spyres_math = "spyres_math::log_strict"
 
 [[ruling_extensions]]
 name = "pow_strict"
-upstream_context = "Mode-independent CRMATH pow_r_ helper (math/public/math_lib_crmath.f90:220-255) for pre_z and catalog initialization (#161, #210, DECISIONS #35)"
+upstream_context = "Mode-independent CRMATH pow_r_ helper (math/public/math_lib_crmath.f90:220-255) for pre_z and catalog initialization (#161, #210, #161)"
 crlibm_symbol = "exp_rd + log_rz (composite)"
 spyres_math = "spyres_math::pow_strict"
 
 [[ruling_extensions]]
 name = "powi_strict"
-upstream_context = "Mode-independent CRMATH pow_i_ helper (math/public/math_lib_crmath.f90:193-217) for catalog initialization (#161, #210, DECISIONS #35)"
+upstream_context = "Mode-independent CRMATH pow_i_ helper (math/public/math_lib_crmath.f90:193-217) for catalog initialization (#161, #210, #161)"
 crlibm_symbol = "IEEE-754 sequential multiplication (composite)"
 spyres_math = "spyres_math::powi_strict"

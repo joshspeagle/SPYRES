@@ -5,7 +5,7 @@ Every routine of a case's upstream `run_star_extras.f90` or
 `run_binary_extras.f90` that differs from the template or the testhub
 skeleton must be declared by the attached handler, either as implemented by
 one of its methods or as output-only, restart-only or inert
-(`DECISIONS #32`).
+(`#148`).
 """
 
 from __future__ import annotations

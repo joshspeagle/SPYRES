@@ -12,7 +12,7 @@ falls into one of three narrow classes whose effect is known:
 - Rust tests: files under ``crates/<crate>/tests/``.
 
 Rust library source (``crates/<crate>/src/``, except the PyO3 bridge) runs
-the Rust and engine groups but not the Python suites (DECISIONS #81). A
+the Rust and engine groups but not the Python suites (#682). A
 change to anything else (Python library code, the bridge, build files,
 ``benchmarks/``, ``scripts/``, workflows, fixtures) runs every group, and so
 does every pull request from a ``train-*`` branch. A push to ``main`` and a
@@ -101,7 +101,7 @@ def select(
     classes = {classify(p) for p in paths}
     if "other" in classes:
         return everything
-    # DECISIONS #81: a pull request that changes only Rust library source
+    # #682: a pull request that changes only Rust library source
     # (no Python, bridge, build or data files) skips the Python suites. They
     # run on every train pull request (T1) and every push to main, where a
     # Rust change that breaks a Python test is caught before and after merge.

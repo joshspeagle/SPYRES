@@ -13,7 +13,7 @@ use crate::utils::{eval_e2, eval_teff_g};
 use spyres_eos::{I_CHI_RHO, I_CHI_T};
 
 /// Reference-build `x86_64` SSE2 `0.0 / 0.0` / `inf * 0.0` `-qNaN` bits
-/// (`atm/private/atm_irradiated.f90:257-266, 281-285`, `DECISIONS #108`).
+/// (`atm/private/atm_irradiated.f90:257-266, 281-285`, `#1148`).
 const MESA_X86_RUNTIME_NAN: f64 = f64::from_bits(0xFFF8_0000_0000_0000);
 
 #[allow(clippy::too_many_arguments)]
@@ -48,7 +48,7 @@ fn eval_irradiated_data(
 
     // Upstream `atm_irradiated.f90:265-266` executes `0.0 / 0.0` at runtime when
     // `x == 0` or `tau == 0`, yielding x86_64 `divsd` `-qNaN` (`0xFFF8...`,
-    // `DECISIONS #108`). Explicit selects match `x86_64`, `aarch64`, and const-fold.
+    // `#1148`). Explicit selects match `x86_64`, `aarch64`, and const-fold.
     let f_1 = if x == 0.0 {
         MESA_X86_RUNTIME_NAN
     } else {

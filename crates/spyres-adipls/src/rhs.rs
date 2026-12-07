@@ -364,7 +364,7 @@ pub struct ResAdimodOutput {
 /// Reset an input AMDL model into ADIPLS's internal mesh and `aa(10, :)`
 /// layout, matching `res_adimod` (`adipls/adipack.c/adipls/res_adimod.c.d.f:1-195`).
 ///
-/// Honors `#479` (`DECISIONS #43`): unset input rows `6..=9` are never read
+/// Honors `#479` (`#169`): unset input rows `6..=9` are never read
 /// when copying `aa_in` rows `1..=ivar_in`; if `iggt == 1` (`mod(idata8/10, 10)
 /// == 2`) requests `aa(6, :)`, returns [`AdiplsError::UnsetAmdlRow`].
 ///
@@ -1155,7 +1155,7 @@ pub fn setbcs(
 /// and inhomogeneous forcing `finh`, matching `adirhs`
 /// (`adipls/adipack.c/adipls/adirhs.c.d.f:1-252`).
 ///
-/// Honors `#479` (`DECISIONS #43`): if `iturpr == 2` attempts to read `aa(6, n)`
+/// Honors `#479` (`#169`): if `iturpr == 2` attempts to read `aa(6, n)`
 /// when row `6` is unset, returns [`AdiplsError::UnsetAmdlRow`].
 ///
 /// # Errors
@@ -1424,7 +1424,7 @@ pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
 
 /// Evaluate `y * x**el` with overflow/sign guards and single-call caching,
 /// matching `xlmult` (`adipls/adipack.c/adipls/xlmult.d.f:1-124`) and routing `pow`/`log`/`exp`
-/// through `spyres_math::intrinsic_*` (`DECISIONS #60`).
+/// through `spyres_math::intrinsic_*` (`#171`).
 ///
 /// Returns `(value, ierr)`.
 pub fn xlmult(

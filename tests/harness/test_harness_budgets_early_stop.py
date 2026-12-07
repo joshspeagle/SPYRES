@@ -5,7 +5,7 @@ The early divergence check is judged against the final comparison on real
 committed MESA ``26.4.1`` reference histories: a partial history that the
 early check flags must also fail the final along-track comparison of the
 complete run, and a run that passes the final comparison must never be
-flagged at any prefix (``DECISIONS #69``).
+flagged at any prefix (``#554``).
 """
 
 from __future__ import annotations
@@ -287,7 +287,7 @@ def test_early_stop_refuses_baseline_updating_runs(extra: list[str]) -> None:
     ns = cli_harness._build_harness_parser().parse_args(
         ["run", "--early-stop-on-divergence", *extra]
     )
-    assert "DECISIONS #69" in cli_common._early_stop_refusal(ns)
+    assert "#554" in cli_common._early_stop_refusal(ns)
     assert (
         cli_harness.harness_main(["run", "--early-stop-on-divergence", *extra])
         == 1

@@ -655,7 +655,7 @@ def test_make_co_wd_envelope_cut_matches_upstream_scan_on_synthetic_model() -> (
     # No cell is heavier than `bottom_mass + limit`: no removal.
     assert cut(x_h, m, 6, 0.1, 0.5) is None
     # No cell above the boundary leaves `bottom_mass` unset upstream.
-    with pytest.raises(ValueError, match="DECISIONS #43"):
+    with pytest.raises(ValueError, match="#169"):
         cut([0.0] * 6, m, 6, 0.1, 0.05)
 
 

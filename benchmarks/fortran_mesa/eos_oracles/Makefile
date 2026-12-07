@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build and run the MESA 26.4.1 EOS module oracle generator (#161, T2-15, T1-11).
+# Build and run the MESA 26.4.1 EOS module oracle generator (#161, #166).
 #
 # Prerequisites:
 #   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)

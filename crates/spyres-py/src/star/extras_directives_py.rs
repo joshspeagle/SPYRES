@@ -48,7 +48,7 @@ fn extract_xtra_termination_code(
         return Err(PyValueError::new_err(
             "free-form 'termination_code' is unsupported; specify \
              'termination_code_slot' ('t_xtra1'..'t_xtra9') and \
-             'termination_code_str' (DECISIONS #77)",
+             'termination_code_str' (#579)",
         ));
     }
     let slot_obj = extract_optional_non_none(d, "termination_code_slot")?;
@@ -57,7 +57,7 @@ fn extract_xtra_termination_code(
         return Err(PyValueError::new_err(
             "t_xtra termination_code_slot is only supported by \
              extras_start_step, extras_check_model, and extras_finish_step \
-             (DECISIONS #77)",
+             (#579)",
         ));
     }
     let Some(slot_val) = slot_obj else {
@@ -102,7 +102,7 @@ fn extract_xtra_termination_code(
 /// (`"termination_code_slot"` in `"t_xtra1".."t_xtra9"`,
 /// `star_data/public/star_data_def.inc:238-246`) and optional non-empty
 /// `"termination_code_str"` (`star/private/star_private_def.f90:215-223`;
-/// `DECISIONS #77`), defaulting to MESA's `"customize by setting
+/// `#579`), defaulting to MESA's `"customize by setting
 /// termination_code_str(t_xtraN)"`. Trailing whitespace is stripped and blank
 /// strings are rejected (`star/job/run_star_support.f90:831-842,872`). A
 /// message supplied via `"message"` or `("terminate", msg)` remains diagnostic
@@ -119,7 +119,7 @@ const SURFACE_CUT_KEY: &str = "remove_surface_at_cell_k";
 /// removing anything when `k <= 1` (`star/private/remove_shells.f90:738`),
 /// so such a request reads as no request. Only `extras_finish_step`
 /// requests are executed, so the key from any other hook is an error rather
-/// than ignored (`DECISIONS #87`).
+/// than ignored (`#231`).
 ///
 /// # Errors
 /// Returns [`PyValueError`] when the key comes from a hook other than
@@ -165,14 +165,14 @@ pub(super) fn extract_surface_cut_request(
 }
 
 /// Directive of an `extras_finish_step` whose surface cut at the 1-based
-/// cell `k_remove` returned `result` (`DECISIONS #87`).
+/// cell `k_remove` returned `result` (`#231`).
 ///
 /// An upstream `extras_finish_step` returns `terminate` when
 /// `star_remove_surface_at_cell_k` sets `ierr`, so a failed cut ends the run
 /// as any `extras_finish_step` terminate does, after the step's history row
 /// (`star/job/run_star_support.f90:733-744`). A path that is not ported or has no
 /// defined upstream behaviour ([`StarError::InvalidInput`], `#147`,
-/// `DECISIONS #43`) stays an explicit error.
+/// `#169`) stays an explicit error.
 pub(super) fn surface_cut_directive(
     dir: ExtrasDirective,
     k_remove: usize,

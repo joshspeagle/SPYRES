@@ -43,7 +43,7 @@
 //! (`op_load.f:353-361`). [`op_dload_with_cache`] and
 //! [`load_op_mono_data_with_cache`] reproduce both the cache read (with exact
 //! `op_cache_version` / short-record stop diagnostics) and best-effort cache
-//! write (`#1207`, `DECISIONS #99`). [`op_dload`] and [`load_op_mono_data`]
+//! write (`#1207`, `#286`). [`op_dload`] and [`load_op_mono_data`]
 //! pass `None` to preserve text-only loading. The cache payload (340,879,287
 //! 32-bit words = 1,363,517,148 bytes in one gfortran sequential unformatted
 //! record) matches a reference cache MESA 26.4.1 wrote bit for bit
@@ -58,7 +58,7 @@
 //! so a missing index file, a short record or an unparsable value stops the
 //! run; these are [`OpMonoError::Stop`] (#912). Writes and reads outside an
 //! array's bounds, which upstream does not check, are [`OpMonoError::Unset`]
-//! (`DECISIONS #43`; #912 for `op_dload`, #914 for `IMESH`); the OP4STARS 1.3
+//! (`#169`; #912 for `op_dload`, #914 for `IMESH`); the OP4STARS 1.3
 //! data reach none of them. Upstream never checks that a density record is
 //! the one the loop expects (#911).
 //!
@@ -309,7 +309,7 @@ fn ierr(code: i32, msg: &str) -> OpMonoError {
 /// arrays and counters (#912) or `IMESH`'s `U` (#914).
 fn oob(what: &str, issue: &str) -> OpMonoError {
     OpMonoError::Unset(format!(
-        "op_dload: {what} outside its array (DECISIONS #43, {issue})"
+        "op_dload: {what} outside its array (#169, {issue})"
     ))
 }
 
@@ -424,7 +424,7 @@ pub fn op_dload(path: &Path) -> Result<Op4Stars, OpMonoError> {
 }
 
 /// Port of `op_dload` (`kap/private/op_load.f:33-394`) with optional binary
-/// cache file (`op_load.f:96-118,353-361`, `#1207`, `DECISIONS #99`) and without
+/// cache file (`op_load.f:96-118,353-361`, `#1207`, `#286`) and without
 /// the process-global guard.
 ///
 /// When `cache_filename` names an existing file, reads the gfortran sequential
@@ -1145,10 +1145,10 @@ fn imesh(d: &mut Op4Stars) -> Result<(), OpMonoError> {
         d.bb[n - 1] = (um - ua) / dd;
     }
     // Without the GOTO, NN keeps a value no statement of this load set
-    // (DECISIONS #43, #914).
+    // (#169, #914).
     let (nn, ibb) = found.ok_or_else(|| {
         OpMonoError::Unset(String::from(
-            "IMESH: the mesh never outruns U, so NN is unset (DECISIONS #43, #914)",
+            "IMESH: the mesh never outruns U, so NN is unset (#169, #914)",
         ))
     })?;
     d.cnn = nn as i32;

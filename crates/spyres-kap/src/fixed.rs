@@ -59,7 +59,7 @@ pub fn get1_kap_fixed_metal_results(
     }
     // `kap/private/kap_eval_fixed.f90:104-109`: on `Z = NaN`, `Z < z_tables(iz+1)%Z`
     // is false for all `iz`, so Fortran exits with `iz = num_Zs` and reads
-    // `z_tables(num_Zs + 1)%Z` out of bounds (`DECISIONS #43`, `#1252`).
+    // `z_tables(num_Zs + 1)%Z` out of bounds (`#169`, `#1252`).
     let iz = iz.ok_or(KapError::OutOfBounds(
         "non-finite or unbracketed Z in Get1_kap_fixed_metal_Results (#43, #1252)",
     ))?;

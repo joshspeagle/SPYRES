@@ -9,7 +9,7 @@ what the attached handler declares in `upstream_routines`: the method that
 implements it, or `output`, `restart` or `inert`
 (`tests.case_extras.NON_EXECUTED_ROUTINE_ROLES`). A routine no handler
 declares is listed as `undeclared`; an attached handler with an undeclared
-routine makes its case `unported` in `extras_status.toml` (`DECISIONS #32`).
+routine makes its case `unported` in `extras_status.toml` (`#148`).
 
 Usage:
     python scripts/audit/render_extras_routines.py            # rewrite
@@ -44,7 +44,7 @@ _HEADER = """\
 # no comparison reads), "restart" (photo hooks; the harness never restarts),
 # "inert" (no effect for the case's inlists), or "undeclared" when no
 # attached handler declares it. An attached handler with an undeclared
-# routine makes the case unported (extras_status.toml, DECISIONS #32).
+# routine makes the case unported (extras_status.toml, #148).
 """
 
 

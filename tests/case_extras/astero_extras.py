@@ -110,7 +110,7 @@ def _search_set_constraint_value(snap: dict[str, Any], name: str) -> Any:
     Raises:
         ValueError: For `Rcz` when no zone matches: upstream leaves `val`
             (`intent(out)`) unset, which has no defined value
-            (`DECISIONS #43`, deferred #438).
+            (`#169`, deferred #438).
     """
     x = max(snap["surface_h1"], 1.0e-10)
     y = snap["surface_he3"] + snap["surface_he4"]

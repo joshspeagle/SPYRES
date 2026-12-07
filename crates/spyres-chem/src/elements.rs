@@ -250,8 +250,7 @@ fn format_nuclide_names(
                                 "more than two al26 entries (entry {i}): \
                                  upstream chem/public/chem_def.f90:118 and \
                                  chem_lib.f90:414-416,453-455 read \
-                                 al_isomers(2:3) out of bounds (`DECISIONS \
-                                 #43`, `#1263`)"
+                                 al_isomers(2:3) out of bounds (`#169`, `#1263`)"
                             ),
                         });
                     }
@@ -285,7 +284,7 @@ fn pad_fortran_char8(names: Vec<String>) -> Vec<String> {
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
 /// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
-/// `chem_lib.f90:414-416`, `DECISIONS #43`, `#1263`).
+/// `chem_lib.f90:414-416`, `#169`, `#1263`).
 pub fn try_generate_nuclide_names(
     z: &[usize],
     a: &[usize],
@@ -307,7 +306,7 @@ pub fn try_generate_nuclide_names(
 ///
 /// Preserves trimmed names for downstream Python callers; see
 /// [`try_generate_nuclide_names`] and [`generate_nuclide_names_fortran`] for
-/// fallible `Result` error propagation (`DECISIONS #43`, `#1263`).
+/// fallible `Result` error propagation (`#169`, `#1263`).
 ///
 /// # Panics
 /// Panics if [`try_generate_nuclide_names`] returns [`ChemError`] (e.g.
@@ -325,7 +324,7 @@ pub fn generate_nuclide_names(z: &[usize], a: &[usize]) -> Vec<String> {
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
 /// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
-/// `chem_lib.f90:414-416`, `DECISIONS #43`, `#1263`).
+/// `chem_lib.f90:414-416`, `#169`, `#1263`).
 pub fn generate_nuclide_names_fortran(
     z: &[usize],
     a: &[usize],
@@ -339,7 +338,7 @@ pub fn generate_nuclide_names_fortran(
 ///
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
-/// two `(Z = 13, A = 26)` entries appear (`DECISIONS #43`, `#1263`).
+/// two `(Z = 13, A = 26)` entries appear (`#169`, `#1263`).
 pub fn generate_nuclide_names_fortran_signed(
     z: &[isize],
     a: &[usize],
@@ -364,7 +363,7 @@ pub fn generate_nuclide_names_fortran_signed(
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `z.len() != a.len()` or if more than
 /// two `(Z = 13, A = 26)` entries appear (`chem/public/chem_def.f90:118`,
-/// `chem_lib.f90:453-455`, `DECISIONS #43`, `#1263`).
+/// `chem_lib.f90:453-455`, `#169`, `#1263`).
 pub fn try_generate_long_nuclide_names(
     z: &[usize],
     a: &[usize],

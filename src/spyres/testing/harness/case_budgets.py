@@ -8,7 +8,7 @@ or a single-case run reads it with ``spyres harness run --case-budgets``
 so that a case that needs seconds does not hold a budget sized for the
 slowest case, and a case that needs hours is not cut off by a budget sized
 for the typical one. A case that stops on its budget is inconclusive, as with
-any time budget (``DECISIONS #59``).
+any time budget (``#447``).
 """
 
 from __future__ import annotations

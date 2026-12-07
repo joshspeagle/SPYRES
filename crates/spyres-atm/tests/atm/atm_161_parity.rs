@@ -1464,7 +1464,7 @@ fn test_table_and_e2_edge_inputs_match_mesa_26_4_1() {
     assert_eq!(z_neg.3.to_bits(), z_zero.3.to_bits());
 
     // Upstream interp_2d/private/bicub_db.f:2132-2134 segfaults on logg = NaN
-    // via INT(NaN); DECISIONS #43 / #1242 converts this UB to a loud CallbackError.
+    // via INT(NaN); #169 / #1242 converts this UB to a loud CallbackError.
     assert!(matches!(
         get_table_values(ATM_TABLE_PHOTOSPHERE, 0.02, f64::NAN, 5500.0),
         Err(AtmError::CallbackError { .. })

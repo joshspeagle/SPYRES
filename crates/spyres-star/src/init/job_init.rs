@@ -117,7 +117,7 @@ pub(crate) fn apply_active_extras_hooks(model: &mut StarModel) {
 /// ([`crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR`]) ahead of the
 /// standard unsupported-control text the harness reads (`#147`). Under
 /// `--allow-unsupported-controls` the flag is cleared so the run continues as
-/// a diagnostic run that ignored it (`DECISIONS #26`).
+/// a diagnostic run that ignored it (`#147`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] in a strict run when `use_other_kap`

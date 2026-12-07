@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Fixture tests for the per-routine oracle provenance checks (`DECISIONS #80`).
+"""Fixture tests for the per-routine oracle provenance checks (`#563`).
 
 Each test builds a small repository under ``tmp_path`` with one Rust test
 file, one reference and (where needed) a bundle manifest or golden manifest,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Records the host glibc's `log` and `log10` on a fixed set of inputs, for
-// `crates/spyres-math/tests/glibc_log_vectors.rs` (#198, DECISIONS #82).
+// `crates/spyres-math/tests/glibc_log_vectors.rs` (#198).
 //
 // The vectors are the expected values for `spyres_math::glibc::{log, log10}`,
 // a transcription of glibc 2.39's `__log_fma` path. They must be generated on

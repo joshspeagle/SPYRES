@@ -1,4 +1,4 @@
-# Golden copies of upstream MESA 26.4.1 files (DECISIONS #80).
+# Golden copies of upstream MESA 26.4.1 files (#563).
 #
 # Each entry records the repository copy, the upstream file it copies at
 # git tag 26.4.1 (commit c8c2026), and the SHA-256 of both (they are

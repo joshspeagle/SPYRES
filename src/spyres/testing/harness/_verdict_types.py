@@ -34,9 +34,9 @@ class TraceRunOutcome:
         case: Case directory name.
         status: Execution status (``"ok"``, ``"error"``, ``"timeout"``,
             ``"oom_killed"``, ``"diverged"`` for a case stopped by
-            ``--early-stop-on-divergence``, ``DECISIONS #69``, or
+            ``--early-stop-on-divergence``, ``#554``, or
             ``"step_overrun"`` for a case stopped by the step cap,
-            ``DECISIONS #90``).
+            ``#640``).
         termination_code: Observed termination code (or empty string on crash).
         steps: Total evolutionary steps completed before exit.
         retries: Total step retries recorded.
@@ -61,7 +61,7 @@ class TraceRunOutcome:
             one possibly cut short when the run did not finish (``#430``).
         stage_steps: Model number at the end of each ``star`` stage the run
             completed (empty when not reported), compared with MESA's stage
-            by stage (``DECISIONS #69``).
+            by stage (``#554``).
         stages_total: Number of ``do_one`` stages the ``rn`` script runs under
             the harness (``0`` when not a multi-stage ``star`` run).
         stage_reached: 1-based stage the run ended in, or ``None`` when the
@@ -313,9 +313,9 @@ class CaseHarnessRecord:
         """Return whether the run did not do what upstream's case does.
 
         A run is diagnostic when it continued past unsupported controls
-        (``DECISIONS #26``), ran without its upstream extras logic
-        (``extras_status = "unported"``, ``DECISIONS #32``), or ran outside
-        ``strict`` numerics mode (``DECISIONS #103``). A diagnostic run is
+        (``#147``), ran without its upstream extras logic
+        (``extras_status = "unported"``, ``#148``), or ran outside
+        ``strict`` numerics mode (``#143``). A diagnostic run is
         never counted as strict and never passes.
         """
         return (

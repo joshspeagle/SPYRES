@@ -155,7 +155,7 @@ upstream_sha256 = "14e8e42085abd7c9d24963e59f7d13603986e178bde389fe61ac92c57b0f0
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/gsm.rs"]
 routine_map_partial = ["write_gsm_data"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (1 mapped routines)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (1 mapped routines)."
 [files.routine_map]
 "write_gsm_data" = "crates/spyres-star/src/pulse/gsm.rs::try_export_gsm_data+export_gsm_data+export_gsm"
 

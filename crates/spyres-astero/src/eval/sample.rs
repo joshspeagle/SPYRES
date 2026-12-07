@@ -260,7 +260,7 @@ fn eval_l0_surface_stage(
     // `astero_support.f90:646` leaving module scalar `avg_nu_obs`
     // (`astero_def.f90:523`) unset (`0.0` in static storage under MESA 26.4.1);
     // gating on `kjeldsen` emulates `avg_nu_obs == 0.0` failing `avg_nu_obs > 0`
-    // at `astero_support.f90:183` (DECISIONS #105, [Parity] #1058), leaving
+    // at `astero_support.f90:183` (#1058, [Parity] #1058), leaving
     // `a_div_r = -1.0`, `correction_r = -1.0` (`extras_support.f90:78-79`) and
     // `delta_nu_model = s% delta_nu` (`extras_support.f90:155`).
     if ctrl

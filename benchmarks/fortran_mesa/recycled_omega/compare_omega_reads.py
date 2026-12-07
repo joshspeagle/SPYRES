@@ -6,7 +6,7 @@ before it sets it (``star/private/mesh_adjust.f90:2101-2103``), and after the
 swap of ``remesh`` (``star/private/adjust_mesh.f90:302-319``) that array is
 the one the star's previous remesh left in ``other_star_info``. Past the
 previous remesh's mesh it holds stale values from an earlier, larger mesh
-(``DECISIONS #83``). Both taps list, for every remesh with the tidal
+(``#796``). Both taps list, for every remesh with the tidal
 deformation hook (``binary_other_irot``) attached, the faces read past the
 previous remesh's mesh and the value read there.
 

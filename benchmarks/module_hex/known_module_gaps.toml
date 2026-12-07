@@ -65,7 +65,7 @@ issue = "#365"
 max_declared_ulp = 0
 min_zero_ulp_count = 10
 expect_nonzero_ulp = false
-reason = "All 10 Group 1 solar outputs match at 0 ULP, J through the glibc 2.39 log10 transcription (#198, DECISIONS #82); the probe checks 10 of the 234 TSV rows, and colors_hex_test.rs checks all 234 at 0 ULP."
+reason = "All 10 Group 1 solar outputs match at 0 ULP, J through the glibc 2.39 log10 transcription (#198); the probe checks 10 of the 234 TSV rows, and colors_hex_test.rs checks all 234 at 0 ULP."
 
 [[gaps]]
 module = "num"

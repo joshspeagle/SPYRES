@@ -218,7 +218,7 @@ pub fn filter_limit(x: f64) -> f64 {
 /// Evaluates the upstream 5-point boxcar variation sum for a single structural
 /// variable (`eval_varcontrol` in `star/private/timestep.f90:2332-2347`).
 ///
-/// Note on upstream Fortran MESA (release `26.4.1`) parity (`DECISIONS #9`):
+/// Note on upstream Fortran MESA (release `26.4.1`) parity (`#166`):
 /// `star/private/timestep.f90:2342-2343` computes the 3-point sum at `k = nz - 1`
 /// (`0`-based `nz - 2`) into `sumj` without accumulating `sumterm(j) = sumterm(j) + sumj`
 /// (an upstream dead-store), whereas `k = 2` (`0`-based `1`) IS accumulated at
@@ -255,7 +255,7 @@ fn smoothed_var_sum(v: &[f64], v_old: &[f64]) -> f64 {
 /// Upstream stops with `mesa_error` when `xh_old` is not associated
 /// (`timestep.f90:2312-2314`) and reads `xh`/`xh_old` out of bounds for `nz < 3`
 /// (`timestep.f90:2337-2343`, tracked as deferred upstream bug #1276); under
-/// `DECISIONS #43` this guard rejects `nz < 3` or missing/mismatched `*_old`
+/// `#169` this guard rejects `nz < 3` or missing/mismatched `*_old`
 /// snapshots loudly.
 pub fn eval_varcontrol(model: &StarModel) -> Result<f64, StarError> {
     let nz = model.nz;

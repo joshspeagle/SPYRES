@@ -257,7 +257,7 @@ pub fn dgbtrf(
         }
         if km > 0 {
             // Match LAPACK `dgbtf2`: `CALL DSCAL(KM, ONE / AB(KV+1, J), ...)`
-            // and `CALL DGER(KM, JU-J, -ONE, ...)` (#165 Item 11, N1-8).
+            // and `CALL DGER(KM, JU-J, -ONE, ...)` (#165 Item 11).
             let inv_pivot = 1.0 / ab[diag * n + j];
             for l in 1..=km {
                 ab[(diag + l) * n + j] *= inv_pivot;

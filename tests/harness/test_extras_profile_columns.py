@@ -203,7 +203,7 @@ def test_newly_graduated_profile_header_cases_status_and_attachment() -> None:
         ("wd_acc_small_dm", star_extras.WdAccSmallDmStarExtras),
         ("wd_cool_0.6M", star_extras.WdCool06MStarExtras),
         ("wd_nova_burst", star_extras.WdNovaBurstStarExtras),
-        # `t_xtra1..4` stops are served via `DECISIONS #77`.
+        # `t_xtra1..4` stops are served via `#579`.
         ("wd_aic", star_extras.WdAicStarExtras),
     )
     ledger_path = (

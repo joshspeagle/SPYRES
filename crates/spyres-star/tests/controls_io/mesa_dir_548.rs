@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Tests for the `&star_job` installation-location key `mesa_dir`
-//! (`star/defaults/star_job.defaults:10-18`, `DECISIONS #68`, `#548`).
+//! (`star/defaults/star_job.defaults:10-18`, `#548`).
 //!
 //! Upstream `mesa_dir` overrides `$MESA_DIR` when non-blank to locate the
 //! data tree (`const/public/const_def.f90:186-198`) and, for output only, the

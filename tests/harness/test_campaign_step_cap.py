@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests of the campaign's step cap, shard packing and untested cases.
 
-``DECISIONS #90``: a case stops once its model number passes 1.5 x MESA's
+``#640``: a case stops once its model number passes 1.5 x MESA's
 step count and fails outright; shards are packed by MESA's wall time with a
 case over one hour on a shard of its own; the cases of a shard that sent no
 report are untested and keep their baseline rows.
@@ -116,7 +116,7 @@ def test_committed_case_steps_count_steps_not_model_numbers() -> None:
     steps = stage_steps.load_mesa_case_steps()
     assert steps[("star", "1M_pre_ms_to_wd")] == 388 + 294 + 1989 + 551 + 429
     # Part 6 from the regenerated model: 413 steps, ending at model 3920
-    # (MESA 26.4.1 testhub.yml, DECISIONS #93).
+    # (MESA 26.4.1 testhub.yml, #866).
     assert steps[("star", "make_pre_ccsn_13bvn")] == 413
 
 
@@ -251,7 +251,7 @@ def test_step_overrun_of_a_terminated_out_of_tolerance_row_is_a_prefix() -> (
 
     Nightly campaign 47058970351 runs make_pre_ccsn_13bvn to upstream's 413
     steps within manifest tolerances; construct an explicit out-of-tolerance
-    baseline copy so the cap-overrun prefix rule (DECISIONS #90) stays
+    baseline copy so the cap-overrun prefix rule (#640) stays
     isolated after baseline tolerances pass.
     """
     _, _, base = report_inventory.build_manifest_inventory_records()

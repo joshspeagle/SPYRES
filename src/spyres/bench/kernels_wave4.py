@@ -199,7 +199,7 @@ def bench_star_micro_vars(
     ct_j = jnp.asarray(model.chi_t)
     mu_j = jnp.asarray(model.mu)
     kap_j = jnp.asarray(model.opacity)
-    # Match upstream `use_T_tau_gradr_factor = .false.` (`#155`, `F2-19`) so
+    # Match upstream `use_T_tau_gradr_factor = .false.` (`#155`) so
     # frozen `eval_face_mlt_and_brunt_jax` leaves `surf_fac = 1.0`.
     tau0 = 2.0 / 3.0
 

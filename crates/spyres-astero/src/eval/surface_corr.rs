@@ -143,7 +143,7 @@ pub fn eval_surf_coefs(
 ///
 /// Returns `StarError::InvalidInput` when `norders < nl(0)` leaves
 /// `l0_n_obs(norders+1..nl(0))` unset in `astero_support.f90:660-663`
-/// (`DECISIONS #43`, `#169`).
+/// (`#169`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_kjeldsen_params_with_solar(
     l0_obs_freqs: &[f64],
@@ -181,7 +181,7 @@ pub(crate) fn eval_kjeldsen_params_with_solar(
         return Err(StarError::InvalidInput(format!(
             "kjeldsen radial order estimation yielded {} orders for nl(0)={n0} \
              (norders < nl(0) leaves l0_n_obs(norders+1..nl(0)) unset in \
-             astero/private/astero_support.f90:660-663; DECISIONS #43, #169)",
+             astero/private/astero_support.f90:660-663; #169)",
             orders_slice.len()
         )));
     }

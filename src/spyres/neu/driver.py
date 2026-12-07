@@ -333,7 +333,7 @@ def neu_get(
         linear `t` or `rho` reproduces upstream `#1194` (`mod_neu.f90:240,266`)
         and raises `ValueError` (`arg_not_provided = -9d99 <= 0`). On the JAX
         twin (`backend="jax"`), omitted linear `t` / `rho` still reconstruct
-        via `exp10` (`DECISIONS #43`).
+        via `exp10` (`#169`).
 
     Args:
         t: Temperature $T$ in Kelvin ($\\mathrm{K}$). Required above cutoff on

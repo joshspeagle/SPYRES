@@ -269,7 +269,7 @@ pub fn run_single_astero_track_with_case_hooks(
     set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
-    // Measured emulation (DECISIONS #43, #83, #105; [Parity] #1058): upstream
+    // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in
     // module storage until the first `get_freq_corr`; MESA `26.4.1` `v4`
     // histories read `+0.0` (`0.0000000000000000E+000`).
@@ -566,7 +566,7 @@ pub fn run_star_astero_with_case_hooks(
     let is_powell = st == "newuoa" || st == "bobyqa";
     let (mut last_termination, mut last_model) = (String::new(), None);
     let mut track_stages: Vec<StageRunReport> = Vec::new();
-    // Measured emulation (DECISIONS #43, #83, #105; [Parity] #1058): upstream
+    // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in
     // module storage until the first `get_freq_corr`; MESA `26.4.1` `v4`
     // histories read `+0.0` (`0.0000000000000000E+000`).

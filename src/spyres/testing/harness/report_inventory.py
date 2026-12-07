@@ -99,7 +99,7 @@ def build_manifest_inventory_records(
 
     Re-evaluates verdicts dynamically against ``case_manifest.toml`` and
     ``known_gaps.toml`` using stored MESA ``26.4.1`` baseline measurements when
-    present, judging stage step counts as ``DECISIONS #70`` requires (the
+    present, judging stage step counts as ``#546`` requires (the
     committed baseline is a step-count-enforced snapshot).
 
     Args:
@@ -180,8 +180,8 @@ def records_from_stored_rows(
             :func:`record_to_dict`) keyed by ``(suite, case)``.
         base_dir: Directory against which manifest reference paths resolve.
         max_steps: Step cap the stored runs used, or ``None`` when uncapped.
-        enforce_step_counts: Judge stored stage step counts as ``DECISIONS
-            #70`` requires (see ``evaluate_case_record``).
+        enforce_step_counts: Judge stored stage step counts as ``#546``
+            requires (see ``evaluate_case_record``).
 
     Returns:
         One record per manifest entry, in manifest order; entries without a

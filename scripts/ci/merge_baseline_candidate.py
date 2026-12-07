@@ -8,8 +8,8 @@ the machines some committed rows came from, so a case that reached its
 termination condition in the committed baseline can end on the time budget
 in the candidate. Such a row is kept, and so is the row of a case the
 campaign did not measure (an `untested` candidate row: its shard sent no
-report or it never started, `notes/DECISIONS.md` #90); every other row is
-taken from the candidate (`notes/DECISIONS.md` #51).
+report or it never started, #640); every other row is
+taken from the candidate (#257).
 
 Usage:
     python scripts/ci/merge_baseline_candidate.py CANDIDATE BASELINE

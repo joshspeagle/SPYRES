@@ -2,7 +2,7 @@ Closes #
 
 ## Scope
 
-<!-- Summarize the modules, files, and decisions (DECISIONS #n) implemented in this PR. -->
+<!-- Summarize the modules, files, and decisions (cite the GitHub issue) implemented in this PR. -->
 
 ## Checks
 

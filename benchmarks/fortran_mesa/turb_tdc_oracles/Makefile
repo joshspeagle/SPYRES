@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and run the MESA 26.4.1 turb::set_TDC value and d1Array partial oracle
-# generator (#328, #321, DECISIONS #50).
+# generator (#328, #321).
 #
 # Prerequisites:
 #   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)

@@ -430,7 +430,7 @@ fn trsbox_bounded(
 
 /// Fits the minimum-Frobenius-norm quadratic model around `xpt[kopt]`.
 ///
-/// Moved unchanged from the former `newuoa.rs` stand-in (audit `N1-1`) when
+/// Moved unchanged from the former `newuoa.rs` stand-in (audit `#162`) when
 /// `NEWUOA` was transcribed; it remains part of this `BOBYQA` stand-in.
 fn fit_min_frobenius_quad(
     n: usize,

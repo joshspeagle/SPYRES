@@ -58,25 +58,25 @@ struct RefCall {
     out: [u64; 3],
 }
 
-/// The bucket of an explicit error (DECISIONS #43), by the deferred issue
+/// The bucket of an explicit error (#169), by the deferred issue
 /// its message names and, for #906, the routine that returned `ierr`.
 fn explicit_error_kind(msg: &str) -> &'static str {
     if msg.contains("#906") {
         if msg.contains("interpolation compute_kappa_fast") {
-            "explicit error (DECISIONS #43, #906; compute_kappa_fast found no stencil)"
+            "explicit error (#169, #906; compute_kappa_fast found no stencil)"
         } else if msg.contains("interpolation compute_kappa ") {
-            "explicit error (DECISIONS #43, #906; compute_kappa found no stencil)"
+            "explicit error (#169, #906; compute_kappa found no stencil)"
         } else {
-            "explicit error (DECISIONS #43, #906; other ierr)"
+            "explicit error (#169, #906; other ierr)"
         }
     } else if msg.contains("#903") {
-        "explicit error (DECISIONS #43, #903)"
+        "explicit error (#169, #903)"
     } else if msg.contains("#904") {
-        "explicit error (DECISIONS #43, #904)"
+        "explicit error (#169, #904)"
     } else if msg.contains("#905") {
-        "explicit error (DECISIONS #43, #905)"
+        "explicit error (#169, #905)"
     } else {
-        "explicit error (DECISIONS #43, #286, no deferred issue)"
+        "explicit error (#169, #286, no deferred issue)"
     }
 }
 

@@ -202,7 +202,7 @@ pub(crate) fn eval_potekhin_with_table(
     };
 
     // Match `condint.f90:187` (`max(logzs(1), min(logzs(num_logzs), log10(max(1d-30, zbar))))`)
-    // via `condint.o:0x302,0x345-0x349` (`DECISIONS #108`): `dst = x` on all three
+    // via `condint.o:0x302,0x345-0x349` (`#1148`): `dst = x` on all three
     // `maxsd`/`minsd` instructions so non-finite or non-ascending `log_zs` never panic
     // and only error below when the `zlog` bracket search finds no interval (`condint.f90:194-207`).
     let zlog_inner = spyres_math::log10(f_max_mesa(zbar, 1.0e-30));

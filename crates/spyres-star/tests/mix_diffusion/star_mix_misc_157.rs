@@ -195,7 +195,7 @@ fn test_accretion_xa_given_mass_fractions_nan_and_h2_without_h1() {
     // 2. Net containing h2 without h1 must error unconditionally (even when
     //    `accretion_h1 == 0.0`), because upstream writes
     //    `xa(net_iso(ih1)) = h1` out of bounds at `xa(0)`
-    //    (`star/private/adjust_xyz.f90:1134-1136`; DECISIONS #43, #564).
+    //    (`star/private/adjust_xyz.f90:1134-1136`; #169, #564).
     let mut h2_only = StarModel::new(
         2,
         vec![h2_id, he4_id],

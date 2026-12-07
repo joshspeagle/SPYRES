@@ -6,7 +6,7 @@
 //!
 //! Upstream evaluates these in `real(qp)` and converts to `real(dp)` at the
 //! points noted on each function. [`spyres_math::Quad`] reproduces that
-//! arithmetic (`DECISIONS #46`). Every caller in this crate goes through the
+//! arithmetic (`#1279`). Every caller in this crate goes through the
 //! kernels here, so the energy equation, the remesh energy bookkeeping and the
 //! total-energy diagnostics all see the same values.
 

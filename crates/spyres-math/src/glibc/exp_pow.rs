@@ -7,7 +7,7 @@
 //! `sysdeps/x86_64/fpu/multiarch/ifunc-fma4.h:27-39`), that is
 //! `sysdeps/ieee754/dbl-64/e_exp.c:95-158` and
 //! `sysdeps/ieee754/dbl-64/e_pow.c:280-380` compiled with `-mfma -mavx2`
-//! (`sysdeps/x86_64/fpu/multiarch/Makefile:49,52`) (`#198`, `DECISIONS #82`).
+//! (`sysdeps/x86_64/fpu/multiarch/Makefile:49,52`) (`#198`).
 //!
 //! This file transcribes code from the GNU C Library, Copyright (C) 2018-2024
 //! Free Software Foundation, Inc., licensed under the GNU Lesser General

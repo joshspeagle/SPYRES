@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Stage boundaries of a multi-stage `./rn` case (`DECISIONS #21`, `#154`).
+//! Stage boundaries of a multi-stage `./rn` case (`#145`, `#154`).
 //!
 //! Each `do_one` is a separate MESA process, so a later stage that sets
 //! `load_saved_model` starts from the text of the `.mod` file the earlier

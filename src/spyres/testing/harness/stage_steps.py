@@ -2,8 +2,8 @@
 """Per-stage step counts of MESA 26.4.1 and SPYRES, and their difference.
 
 A faithful port takes the same steps as MESA, stage by stage, so the step
-count of each stage is a fidelity signal in its own right (``DECISIONS
-#69``). MESA prints, at the end of every stage, the model number reached
+count of each stage is a fidelity signal in its own right (``#554``). MESA
+prints, at the end of every stage, the model number reached
 (``runtime (minutes), retries, steps``). For a stage that starts at model 0
 that is the number of steps; for a stage that continues a loaded model it
 includes the earlier models. SPYRES reports the model number at the end of
@@ -279,7 +279,7 @@ def step_cap(mesa_steps: int | None, factor: float) -> int | None:
     the case runs, so the cap is ``ceil(factor * S)`` with ``S`` MESA's
     steps over the whole case (:func:`mesa_case_steps`); for a case with
     several stages it is therefore more lenient than a per-stage cap,
-    never stricter (``DECISIONS #90``).
+    never stricter (``#640``).
 
     Args:
         mesa_steps: MESA's step count of the case, or ``None``.

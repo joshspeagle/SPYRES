@@ -324,7 +324,7 @@ pub fn star_evolve_step_with_extras(
 /// (`star/private/evolve.f90:1854-1857`) on the first try. Pass `false`
 /// only when the caller has already run
 /// [`crate::state::star_utils::set_rho_to_dm_div_dv_for_new_step`] for this step,
-/// before any remesh, as the binary step loop does (`DECISIONS #55`). The
+/// before any remesh, as the binary step loop does (`#363`). The
 /// reset does not depend on `do_remesh`.
 ///
 /// # Errors
@@ -412,7 +412,7 @@ pub fn star_evolve_step_part1(
     }
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`), unless
     // the caller has prepared the step itself (the binary step loop resets
-    // both stars before remeshing them, `DECISIONS #55`).
+    // both stars before remeshing them, `#363`).
     if first_try && prepare_new_step {
         if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
             set_nonzero_ierr_if_retriable(model, &e);

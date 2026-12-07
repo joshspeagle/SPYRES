@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Issue `#299` tests for photo output scheduling,
 //! `required_termination_code_string`, `x_logical_ctrl`, and terminal/timing
-//! driver controls (`DECISIONS #26`).
+//! driver controls (`#147`).
 
 #![forbid(unsafe_code)]
 
@@ -524,7 +524,7 @@ impl StarExtras for LogicalCtrlExtras {
     }
 }
 
-/// Verifies `x_logical_ctrl` 1-based -> 0-based indexing (`DECISIONS #28`),
+/// Verifies `x_logical_ctrl` 1-based -> 0-based indexing (`#147`),
 /// strict bounds/type checks, and live runtime propagation into [`StarExtras`]
 /// (`star_data/private/star_controls.inc:1411`,
 /// `star/defaults/controls.defaults:11915-11923`).
@@ -585,7 +585,7 @@ fn test_x_logical_ctrl_parsing_validation_and_extras_runtime_access() {
     }
 }
 
-/// Verifies `#299` `DECISIONS #26` terminal/timing keys pass strict validation
+/// Verifies `#299` `#147` terminal/timing keys pass strict validation
 /// and survive `copy_cleaned_star_case`.
 #[test]
 fn test_terminal_timing_controls_validation_and_copy_cleaned() {

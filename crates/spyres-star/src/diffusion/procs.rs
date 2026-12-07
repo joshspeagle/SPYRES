@@ -1478,7 +1478,7 @@ pub fn set1_g_rad_hu(
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] where `log10_g_rad` was left unset, at faces
-/// below `min_T_for_radaccel` (`:1540-1546`; `DECISIONS #43`, deferred
+/// below `min_T_for_radaccel` (`:1540-1546`; `#169`, deferred
 /// `#929`).
 pub fn update_rad_accel_face(
     nzlo: usize,
@@ -1495,7 +1495,7 @@ pub fn update_rad_accel_face(
                 return Err(StarError::InvalidInput(format!(
                     "update_rad_accel_face reads log10_g_rad({}, {}), which \
                      calc_g_rad_hu leaves unset below min_T_for_radaccel \
-                     (diffusion_procs.f90:1540-1546, 1703; DECISIONS #43, \
+                     (diffusion_procs.f90:1540-1546, 1703; #169, \
                      #929)",
                     i + 1,
                     k + 1

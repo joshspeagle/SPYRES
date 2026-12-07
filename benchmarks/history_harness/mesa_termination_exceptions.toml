@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Cases whose manifest `required_termination` is not the `termination code:`
-# MESA 26.4.1 printed for the final stage (`#604`, DECISIONS #75). Checked by
+# MESA 26.4.1 printed for the final stage (`#604). Checked by
 # scripts/audit/mesa_terminations.py.
 #
 # kind:

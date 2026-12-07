@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Single-star `&star_job` control key inventory arrays (`N1-28`, `#147`).
+//! Single-star `&star_job` control key inventory arrays (`#147`).
 
 /// Supported `&star_job` keys.
 pub const STAR_JOB_SUPPORTED: &[&str] = &[
@@ -250,7 +250,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "years_for_initial_dt",
 ];
 
-/// Parsed-but-unused `&star_job` keys (`N1-28`).
+/// Parsed-but-unused `&star_job` keys (`#147`).
 pub const STAR_JOB_UNUSED: &[&str] = &[
     "change_rsp2_flag_at_model_number",
     "create_rsp2_model",
@@ -258,7 +258,7 @@ pub const STAR_JOB_UNUSED: &[&str] = &[
     "save_model_number",
 ];
 
-/// Headless `&star_job` GUI flags (`DECISIONS #25`).
+/// Headless `&star_job` GUI flags (`#147`).
 pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
     "disable_pgstar_during_relax_flag",
     "pgstar_flag",
@@ -267,7 +267,7 @@ pub const STAR_JOB_HEADLESS_GUI: &[&str] = &[
 
 /// `&star_job` keys whose only upstream use is to gate text written to the
 /// terminal, wall-clock timing reports, or interactive terminal/PGSTAR pause
-/// prompts (`DECISIONS #26`). Accepted and recorded; `SPYRES` does not
+/// prompts (`#147`). Accepted and recorded; `SPYRES` does not
 /// print MESA's terminal log or pause for interactive input.
 ///
 /// Upstream uses at MESA `26.4.1`:
