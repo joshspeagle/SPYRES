@@ -18,3 +18,15 @@ make -C benchmarks/fortran_mesa/adipls_gensr_oracles MESA_DIR=/path/to/mesa-26.4
 The replay test is `crates/spyres-adipls/tests/adipls/gensr_oracle.rs`. Singular-matrix and degenerate-mesh branches are not exercised.
 
 `testri` lives in the `adipls` driver object, which references `modmod`, `spcout_adi` and `resdif`; the driver defines empty stubs for them (never called). `lininh` is exercised with `isn = 1` from `x(1)` and `isn = -1` from `x(5)`, the way `shtint` calls it for the surface integration. `eiginh` is run the same two ways (it returns the classification count `icls` through `common /clscon/`). `gravpo` runs with `x(1) = 0` and `x(1) > 0`; `testri` runs the reject (`dsgrcp = 0`) and accept (`dsgrcp = 0.1`) branches with `x(1) > 0` and `x(1) = 0`.
+
+## Intrinsic-function rows
+
+`isweep`, `varsw` and `rotsw` in the driver call `rnmean`, `xlmult`, `sclasl`, `ieigst`, `iclcon`, `varfrq`, `rhskdbh`, `rhskdbsph` and `delta1` on inputs where glibc `pow`, `exp`, `log`, `atan2`, `sin`, `cos` round differently from crlibm, or (for the `**2.` sites) where `pow(x, 2.)` differs from `x * x`. The ADIPLS makefile compiles with no `-O` flag, so gfortran emits a `pow` call for every real-constant power in the reference object. The inputs were found by search and are fixed in the driver. Reverting any one of the `libm_*` call sites listed in the PR, other than those named next, makes a row fail. Among the 21 real-constant squares only 6 are pinned (`rhskdbh` `q**2.`, `rhskdbsph` `freq**2.` and 4 in `delta1`), and the `delta1` `4./3.` literal is pinned. The `delta1` `ci` squares (`adipls_rotation.rs` 513-514) and the `xn` squares (534, 539), `sph` `x**2.` (372), all 5 `delta2` squares, all 4 `delta3` squares and the `delta3` `4./3.` (830) have no row and rest on relocation evidence only. `adipls_solver_oracle.f` has extra `setbcs` cases for the same reason (`dt**an`, `dt**(an+1)`, `dt**(2an+1)`, `(2an+1)**2`).
+
+## Single-precision literal rows
+
+Upstream compares and assigns default-real literals (`el.le.1.e-6`, `aa(3,1).gt.0.1`, `abs(dgm1).lt.1.e-10`), which gfortran widens as the single-precision value. `varsw` cases 19-22 (`varfrq`: `el = 1.d-6`, `aa(3,1) = 0.1000000001d0`, `dgm1` just above `1.d-10`), `rotsw` (`delta1` at `el = 1.d-6`) and `adipls_solver_oracle.f` cases 57-62 (`setbcs`: `el = 1.d-6`, `aa(3,1)` just above `0.1d0`, `an = 1.000000006d-10`) sit between the double and the single value, so replacing any of those `f32` constants by the double literal fails a row.
+
+## Inhomogeneous-term rows
+
+`rhssw` calls `adirhs` with `anres != 0` at points where glibc and crlibm `pow(t, anres)` differ (`adirhs.c.d.f:150`). `adipls_solver_oracle.f` cases 63-66 plus the existing `0 < data(7) < 1`, `ii = 4` cases also run `shtint` with `mdintg = 1` after `setbcs` (three `geninh` regions, `shtint.c.d.f:150` for `t**anres`), recorded as `SHT` and `SHY`. Reverting either `pow` to crlibm fails a row.

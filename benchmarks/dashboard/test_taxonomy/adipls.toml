@@ -170,8 +170,18 @@ routines = [
   "adipls/adipack.c/gensr/lininh4.d.f::lininh4",
   "adipls/adipack.c/gensr/lininh.new.d.f::lininh",
   "adipls/adipack.c/gensr/eiginh.d.f::eiginh",
+  "adipls/adipack.c/gensr/eiginh.d.f::ieigst",
+  "adipls/adipack.c/gensr/eiginh.d.f::iclcon",
+  "adipls/adipack.c/gensr/rnmean.d.f::rnmean",
+  "adipls/adipack.c/adipls/xlmult.d.f::xlmult",
+  "adipls/adipack.c/adipls/sclasl.c.d.f::sclasl",
+  "adipls/adipack.c/adipls/varfrq.n.d.f::varfrq",
   "adipls/adipack.c/adipls/gravpo.n.d.f::gravpo",
   "adipls/adipack.c/adipls/adipls.c.d.f::testri",
+  "adipls/adipack.c/adipls/uhx.d.f::rhskdbh",
+  "adipls/adipack.c/adipls/sph.d.f::rhskdbsph",
+  "adipls/adipack.c/adipls/delta1.d.f::delta1",
+  "adipls/adipack.c/adipls/adirhs.c.d.f::adirhs",
 ]
 
 [[tests]]
@@ -187,6 +197,7 @@ recipe = "benchmarks/fortran_mesa/adipls_solver_oracles/Makefile"
 precision = "exact"
 routines = [
   "adipls/adipack.c/adipls/setbcs.n.d.f::setbcs",
+  "adipls/adipack.c/adipls/shtint.c.d.f::shtint",
   "adipls/adipack.c/adipls/signew.n.d.f::signew",
   "adipls/adipack.c/adipls/order.d.f::order",
   "adipls/adipack.c/adipls/mchcff.d.f::mchcff",

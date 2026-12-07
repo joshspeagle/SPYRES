@@ -26,10 +26,9 @@
     clippy::cast_lossless
 )]
 
-use spyres_math::intrinsic_log10;
-
 use crate::error::AdiplsError;
 use crate::gensr::leqsd;
+use spyres_math::libm_log10;
 
 /// Single-precision constant `1.0e-10` promoted to double (`nrk.d.f:529` and `nrk.d.f:563`).
 const SP_1E_10: f64 = 1.0e-10_f32 as f64;
@@ -366,7 +365,7 @@ pub fn nrke(
         v[0] = 0;
         return Ok(());
     }
-    *det = intrinsic_log10(err.abs());
+    *det = libm_log10(err.abs());
     let mut hn = (x[1] - x[0]) / 6.0_f64;
     let mut hn1 = (x[2] - x[1]) / 6.0_f64;
     let (mut ah, mut ah1, mut ah2) = (0.0_f64, 0.0_f64, 0.0_f64);
@@ -551,7 +550,7 @@ pub fn nrke(
             return Ok(());
         }
         let k = n * ip;
-        *det += intrinsic_log10(err.abs());
+        *det += libm_log10(err.abs());
         for nu in ka1..=ik1 {
             let j = (nu - ka - 1) * ii + k;
             for i in 1..=ii {
@@ -649,7 +648,7 @@ pub fn nrke(
     if flip_and_add {
         detsgn = -detsgn;
     }
-    *det += intrinsic_log10(err.abs());
+    *det += libm_log10(err.abs());
     w[lay.gd(ik1, ik1)] = -1.0;
     w[lay.gd(ik1, 1)] = -1.0;
     // label 300

@@ -35,10 +35,9 @@
     clippy::type_complexity
 )]
 
-use spyres_math::intrinsic_log10;
-
 use crate::error::AdiplsError;
 use crate::gensr::leqsd;
+use spyres_math::libm_log10;
 
 /// Single-precision `1.0e-10` promoted to double (`nrkm.d.f:743` and
 /// `nrkm.d.f:778`).
@@ -507,7 +506,7 @@ fn nrkme(
                 fail(v, st, ipn);
                 return Ok(());
             }
-            *det = intrinsic_log10(err);
+            *det = libm_log10(err);
         } else {
             *det = 0.0;
         }
@@ -678,7 +677,7 @@ fn nrkme(
                 st.lpmax = ipn;
                 return Ok(());
             }
-            *det += intrinsic_log10(err);
+            *det += libm_log10(err);
             // nrkm.d.f:537-547
             for nu in ka1..=ik1 {
                 for i in 1..=ii {
@@ -727,7 +726,7 @@ fn nrkme(
     }
     // nrkm.d.f:619-671
     if ka == ik {
-        *det += intrinsic_log10(err);
+        *det += libm_log10(err);
     } else {
         for i in 1..=ikmax2 {
             for j in 1..=ikmax2 {
@@ -792,7 +791,7 @@ fn nrkme(
             st.lpmax = ipn;
             return Ok(());
         }
-        *det += intrinsic_log10(err);
+        *det += libm_log10(err);
     }
     let gi = lay.gd(ik1, ik1);
     w[gi] = -1.0;
