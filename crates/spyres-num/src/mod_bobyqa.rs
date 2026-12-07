@@ -340,7 +340,7 @@ where
     let mut ntrits: isize = 0;
     let mut diffa = zero;
     let mut diffb = zero;
-    let mut diffc: Option<f64> = None;
+    let mut diffc = 0.0_f64;
     let mut itest: usize = 0;
     let mut nfsav: isize = 0;
     let mut dsq = zero;
@@ -428,11 +428,10 @@ where
                         lbl = Lb::L650;
                         continue;
                     }
-                    // mod_bobyqa.f:278. DIFFC is read here; it is unset
-                    // until the first call of CALFUN in the main loop.
-                    let dc = diffc.ok_or(NumError::InvalidParameter(
-                        "BOBYQA read DIFFC before setting it (#169)",
-                    ))?;
+                    // mod_bobyqa.f:278. DIFFC is set at :593 by every
+                    // CALFUN that does not exit, and nf > nfsav + 2 needs
+                    // three of them since :229, so it is never unset here.
+                    let dc = diffc;
                     let errbig = dmax1(dmax1(diffa, diffb), dc);
                     let frhosq = 0.125_f64 * rho * rho;
                     if crvmin > zero && errbig > frhosq * crvmin {
@@ -757,7 +756,7 @@ where
                         half * w[pq(k)] * spyres_math::pow2(w[wk(npt + k)]);
                 }
                 diff = f - fopt - vquad;
-                diffc = Some(diffb);
+                diffc = diffb;
                 diffb = diffa;
                 diffa = diff.abs();
                 if dnorm > rho {
@@ -891,6 +890,7 @@ where
                     // mod_bobyqa.f:734-742: upstream's loop ends before the update of W, so the
                     // update below uses the final SUM and J = NPTM+1: it reads
                     // ZMAT column NPTM+1, which lies in W past ZMAT.
+                    // Deferred bug #1374 (ZMAT(:,NPTM+1) is the SL segment of W).
                     sum = zero;
                     for j in 1..=nptm {
                         sum = zero;
@@ -1212,9 +1212,9 @@ fn altmov(
         }
     }
     // mod_bobyqa.f:1070-1074. KSAV is unset upstream when no PREDSQ exceeds
-    // PRESAV (undefined behaviour, #169).
+    // PRESAV (undefined behaviour, #1393, #169).
     let ksav = ksav.ok_or(NumError::InvalidParameter(
-        "ALTMOV read KSAV before setting it: no PREDSQ exceeded PRESAV (#169)",
+        "ALTMOV read KSAV before setting it: no PREDSQ exceeded PRESAV (#1393, #169)",
     ))?;
     for i in 1..=n {
         let temp = w[xopt(i)] + stpsav * (w[xpt(ksav, i)] - w[xopt(i)]);

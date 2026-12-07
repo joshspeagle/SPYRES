@@ -74,14 +74,13 @@ module = "num"
 upstream_lines = 707
 upstream_sha256 = "0d840b4586e73c9522906f78c96a00d3c9a5e975fd2ae2d0f18dcb107342296f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["eval_global_min", "eval_local_min"]
-notes = "All 3 Brent 1D optimization and zero-finding core routines ported in brent.rs; eval_global_min/eval_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries==0."
+spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
+notes = "eval_global_min and eval_local_min are ported verbatim in mod_brent.rs, with machep, the max_tries countdown and ierr = -1 on exhaustion; eval_brent_safe_zero is in brent.rs. The stand-ins brent_global_min and brent_local_min in brent.rs are untouched. No oracle yet."
 
 [files.routine_map]
 "eval_brent_safe_zero" = "crates/spyres-num/src/brent.rs::eval_brent_safe_zero"
-"eval_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
-"eval_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
+"eval_global_min" = "crates/spyres-num/src/mod_brent.rs::eval_global_min"
+"eval_local_min" = "crates/spyres-num/src/mod_brent.rs::eval_local_min"
 
 [[files]]
 upstream_path = "num/private/mod_dc_decsol.f"
@@ -98,15 +97,14 @@ module = "num"
 upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/dop853.rs", "crates/spyres-num/src/rk.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["do_dop853", "dp86co", "hinit"]
-notes = "dop853.rs inlines dp86co and calls rk.rs::hinit_step with scalar atol/rtol; omits solout, stiffness test, vector itol, and dense contd8. contd8 is in dense_output.rs and reproduces upstream's implicitly single-precision conpar (rounded to binary32, read from the reference object)."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dop853.rs"]
+notes = "do_dop853, dp86co and hinit are ported verbatim in mod_dop853.rs (solout, stiffness test, vector itol and dense output included) and contd8 in dense_output.rs, which reproduces upstream's implicitly single-precision conpar. The stand-ins dop853.rs and rk.rs are untouched. No oracle yet."
 
 [files.routine_map]
 "contd8" = "crates/spyres-num/src/dense_output.rs::contd8"
-"do_dop853" = "crates/spyres-num/src/dop853.rs::dop853"
-"dp86co" = "crates/spyres-num/src/dop853.rs::dop853"
-"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
+"do_dop853" = "crates/spyres-num/src/mod_dop853.rs::do_dop853"
+"dp86co" = "crates/spyres-num/src/mod_dop853.rs::dp86co"
+"hinit" = "crates/spyres-num/src/mod_dop853.rs::hinit"
 
 [[files]]
 upstream_path = "num/private/mod_dopri5.f"
@@ -114,16 +112,15 @@ module = "num"
 upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs", "crates/spyres-num/src/rk_tableau.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["contd5", "do_dopri5", "dopcor", "hinit"]
-notes = "dopri5/hinit_step omit solout, stiffness detection, and vector itol; dense_eval evaluates full stored history without icomp selection; cdopri tables are consts. cdopri is in dense_output.rs as a coefficient struct."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dopri5.rs"]
+notes = "do_dopri5, dopcor, hinit and contd5 are ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs; iwork(2) of 2 or 3 and the dense store the storage check misses are explicit errors (#169). The stand-in rk.rs is untouched. No oracle yet."
 
 [files.routine_map]
 "cdopri" = "crates/spyres-num/src/dense_output.rs::cdopri"
-"contd5" = "crates/spyres-num/src/rk_tableau.rs::DopriResult::dense_eval"
-"do_dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
-"dopcor" = "crates/spyres-num/src/rk.rs::dopri5"
-"hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
+"contd5" = "crates/spyres-num/src/mod_dopri5.rs::contd5"
+"do_dopri5" = "crates/spyres-num/src/mod_dopri5.rs::do_dopri5"
+"dopcor" = "crates/spyres-num/src/mod_dopri5.rs::dopcor"
+"hinit" = "crates/spyres-num/src/mod_dopri5.rs::hinit"
 
 [[files]]
 upstream_path = "num/private/mod_integrate.f90"
@@ -131,13 +128,12 @@ module = "num"
 upstream_lines = 114
 upstream_sha256 = "565d13064576bb37f64df9e4c99de969ec0fae580cf9bcbe41bfe7de1a255a27"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/quadrature.rs"]
-routine_map_partial = ["integrator", "simp38"]
-notes = "simp38 matches upstream; integrator_rec caps recursion depth at 55 and collapses separate atol/rtol into a single eps."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
+notes = "integrator and simp38 ported verbatim in num_lib_port.rs, with separate atol and rtol, the max_steps countdown and upstream's unset result on the error returns read as 0. The stand-in quadrature.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"integrator" = "crates/spyres-num/src/quadrature.rs::integrator_rec"
-"simp38" = "crates/spyres-num/src/quadrature.rs::simp38"
+"integrator" = "crates/spyres-num/src/num_lib_port.rs::integrator"
+"simp38" = "crates/spyres-num/src/num_lib_port.rs::simp38"
 
 [[files]]
 upstream_path = "num/private/mod_newton.f90"
@@ -219,14 +215,13 @@ module = "num"
 upstream_lines = 376
 upstream_sha256 = "5bae0dd70ed8ea755d450f7fc4bb1130715c32be5402127b26ff67e446e32a7d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["i4_uniform", "perm_uniform"]
-notes = "i4_uniform, perm_uniform, r8_uniform_01 and get_seed ported in simplex.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs", "crates/spyres-num/src/simplex.rs"]
+notes = "i4_uniform (single-precision arithmetic, nint, seed update) and perm_uniform ported verbatim in num_lib_port.rs; a zero seed, where upstream stops, is an explicit error (#660). r8_uniform_01 and get_seed are in simplex.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function. No oracle yet."
 
 [files.routine_map]
 "get_seed" = "crates/spyres-num/src/simplex.rs::get_seed"
-"i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
-"perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
+"i4_uniform" = "crates/spyres-num/src/num_lib_port.rs::i4_uniform"
+"perm_uniform" = "crates/spyres-num/src/num_lib_port.rs::perm_uniform"
 "r8_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
 
 [[files]]
@@ -251,29 +246,29 @@ module = "num"
 upstream_lines = 1862
 upstream_sha256 = "a60e6ce7270ed30523b33fbdc4d627c4665d4d7f4daa6488281c0b5f3917525f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs", "crates/spyres-num/src/rosenbrock_coeffs.rs", "crates/spyres-num/src/dense_output.rs"]
-routine_map_partial = ["do_rodas", "do_rodas3", "do_rodas4", "do_rodasp", "do_ros2", "do_ros3p", "do_ros3pl", "do_rose2", "rodas3_coeffs", "rodas4_coeffs", "rodasp_coeffs", "ros2_coeffs", "ros3p_coeffs", "ros3pl_coeffs", "roscor", "rose2_coeffs"]
-notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A. contro3 and contro4 are in dense_output.rs."
+spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_rosenbrock.rs", "crates/spyres-num/src/ros_coeffs.rs"]
+notes = "do_rodas, roscor (all of its ijob paths, the dense output of contro3 and contro4 and the block-tridiagonal and sparse branches) and the seven do_ros* wrappers are ported verbatim in mod_rosenbrock.rs, with calculate_work_sizes; the user procedures are the trait RosProcs and the argument lists are grouped in RodasSetup and RodasBlk. The ak store has room for ns_max stages as upstream, so the banded finite-difference Jacobian reads ak(:,3) inside the allocation for two-stage methods. null_mas is N/A. contro3 and contro4 are in dense_output.rs and the seven *_coeffs routines in ros_coeffs.rs. The stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
+"calculate_work_sizes" = "crates/spyres-num/src/mod_rosenbrock.rs::calculate_work_sizes"
 "contro3" = "crates/spyres-num/src/dense_output.rs::contro3"
 "contro4" = "crates/spyres-num/src/dense_output.rs::contro4"
-"do_rodas" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_impl+rosenbrock_banded+rosenbrock_banded_impl+rosenbrock_dae_diag"
-"do_rodas3" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_rodas4" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_rodasp" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_ros2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_ros3p" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_ros3pl" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"do_rose2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
-"rodas3_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"rodas4_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"rodasp_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros3p_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"ros3pl_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
-"roscor" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_core"
-"rose2_coeffs" = "crates/spyres-num/src/rosenbrock_coeffs.rs::coeffs_for"
+"do_rodas" = "crates/spyres-num/src/mod_rosenbrock.rs::do_rodas"
+"do_rodas3" = "crates/spyres-num/src/mod_rosenbrock.rs::do_rodas3"
+"do_rodas4" = "crates/spyres-num/src/mod_rosenbrock.rs::do_rodas4"
+"do_rodasp" = "crates/spyres-num/src/mod_rosenbrock.rs::do_rodasp"
+"do_ros2" = "crates/spyres-num/src/mod_rosenbrock.rs::do_ros2"
+"do_ros3p" = "crates/spyres-num/src/mod_rosenbrock.rs::do_ros3p"
+"do_ros3pl" = "crates/spyres-num/src/mod_rosenbrock.rs::do_ros3pl"
+"do_rose2" = "crates/spyres-num/src/mod_rosenbrock.rs::do_rose2"
+"rodas3_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodas3_coeffs"
+"rodas4_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodas4_coeffs"
+"rodasp_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rodasp_coeffs"
+"ros2_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros2_coeffs"
+"ros3p_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros3p_coeffs"
+"ros3pl_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::ros3pl_coeffs"
+"roscor" = "crates/spyres-num/src/mod_rosenbrock.rs::roscor"
+"rose2_coeffs" = "crates/spyres-num/src/ros_coeffs.rs::rose2_coeffs"
 
 [[files]]
 upstream_path = "num/private/mod_simplex.f90"
@@ -281,20 +276,19 @@ module = "num"
 upstream_lines = 386
 upstream_sha256 = "4a956ff9675680096d72bf1c987b834c9583a80fcfb5286310fce4421c60a3f6"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["do_simplex", "do_simplex::ARS", "do_simplex::get_point_for_ars", "do_simplex::set_initial_simplex", "do_simplex::shrink"]
-notes = "nm_simplex_with_op inlines all 8 Nelder-Mead steps; omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; do_simplex ARS/get_point_for_ars omit num_accepted_for_ars, num_fcn_calls_for_ars, and updated seed output; do_simplex::shrink propagates callback error via ? out of nm_simplex_with_op instead of continuing like mod_simplex.f90:191."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
+notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is 0 (unset upstream); a zero seed in the random search, where upstream stops, is an explicit error (#660). The stand-in nm_simplex_with_op in simplex.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"do_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::ARS" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::contract" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::expand" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::get_point_for_ars" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::get_val" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::reflect" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::set_initial_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::shrink" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex" = "crates/spyres-num/src/mod_simplex.rs::do_simplex"
+"do_simplex::ARS" = "crates/spyres-num/src/mod_simplex.rs::Nm::ars"
+"do_simplex::contract" = "crates/spyres-num/src/mod_simplex.rs::Nm::contract"
+"do_simplex::expand" = "crates/spyres-num/src/mod_simplex.rs::Nm::expand"
+"do_simplex::get_point_for_ars" = "crates/spyres-num/src/mod_simplex.rs::Nm::get_point_for_ars"
+"do_simplex::get_val" = "crates/spyres-num/src/mod_simplex.rs::Nm::get_val"
+"do_simplex::reflect" = "crates/spyres-num/src/mod_simplex.rs::Nm::reflect"
+"do_simplex::set_initial_simplex" = "crates/spyres-num/src/mod_simplex.rs::Nm::set_initial_simplex"
+"do_simplex::shrink" = "crates/spyres-num/src/mod_simplex.rs::Nm::shrink"
 
 [[files]]
 upstream_path = "num/private/mod_solout_root.f90"
@@ -475,13 +469,12 @@ module = "num"
 upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["brent_global_min", "brent_local_min"]
-notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_safe_zero forwards directly to eval_brent_safe_zero (#1114), while brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0."
+spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
+notes = "brent_global_min and brent_local_min forward to eval_global_min and eval_local_min in mod_brent.rs; brent_safe_zero forwards to eval_brent_safe_zero in brent.rs (#1114). No oracle yet."
 
 [files.routine_map]
-"brent_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
-"brent_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
+"brent_global_min" = "crates/spyres-num/src/mod_brent.rs::brent_global_min"
+"brent_local_min" = "crates/spyres-num/src/mod_brent.rs::brent_local_min"
 "brent_safe_zero" = "crates/spyres-num/src/brent.rs::brent_safe_zero"
 
 [[files]]
@@ -503,12 +496,11 @@ module = "num"
 upstream_lines = 55
 upstream_sha256 = "84bb49c36d580e72d38b2b9b6cb77a284fddc9b5f0672745044e36e36d11e0b8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/quadrature.rs"]
-routine_map_partial = ["dfridr"]
-notes = "Ridders numerical derivative extrapolation ported in quadrature.rs; dfridr uses NTAB=10 and CON=1.4 instead of upstream ntab=20 and con=sqrt(2)/con2=2."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
+notes = "dfridr ported verbatim in num_lib_port.rs with ntab = 20 and con = sqrt(2) and con2 = 2. The stand-in quadrature.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"dfridr" = "crates/spyres-num/src/quadrature.rs::dfridr"
+"dfridr" = "crates/spyres-num/src/num_lib_port.rs::dfridr"
 
 [[files]]
 upstream_path = "num/public/num_dfx.dek"
@@ -524,12 +516,11 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "3351fbcb0a451772ca3977253817f8c75acd6cad8aa42759890f1905d59c3ecd"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/dop853.rs"]
-routine_map_partial = ["dop853"]
-notes = "dop853 ported in dop853.rs without solout, dense output, stiffness detection, or vector itol; dop853_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_dop853.rs"]
+notes = "dop853 forwards to do_dop853 in mod_dop853.rs; dop853_work_sizes is N/A."
 
 [files.routine_map]
-"dop853" = "crates/spyres-num/src/dop853.rs::dop853"
+"dop853" = "crates/spyres-num/src/mod_dop853.rs::dop853"
 
 [[files]]
 upstream_path = "num/public/num_dopri5.dek"
@@ -537,12 +528,11 @@ module = "num"
 upstream_lines = 183
 upstream_sha256 = "0ab3c564de0080b174cbd3fa4aa290a383fe96b831416f31bed2db7bb49d927e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs"]
-routine_map_partial = ["dopri5"]
-notes = "dopri5 ported in rk.rs without solout, stiffness detection, or vector itol; dopri5_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_dopri5.rs"]
+notes = "dopri5 forwards to do_dopri5 in mod_dopri5.rs; dopri5_work_sizes is N/A."
 
 [files.routine_map]
-"dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
+"dopri5" = "crates/spyres-num/src/mod_dopri5.rs::dopri5"
 
 [[files]]
 upstream_path = "num/public/num_fcn.dek"
@@ -574,13 +564,12 @@ module = "num"
 upstream_lines = 357
 upstream_sha256 = "297bdf59dc787d1bcda8b75ee39192c3e733b78de590e84b554db22d49fd0e0f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/num_def.rs", "crates/spyres-star/src/diffusion/diffusion.rs"]
-routine_map_partial = ["isolve"]
-notes = "isolve_name is ported in num_def.rs; isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). Block-tridiagonal Rosenbrock diffusion path of isolve inlined in do_solve_diffusion+ros_table; other solvers, modes, isolve_name, and isolve_work_sizes unported."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "isolve dispatches on which_solver to the seven Rosenbrock entries in mod_rosenbrock.rs with ifcn = 0 and idfx = 0 and gives idid = -7 for an unknown solver; isolve_name is in num_def.rs and isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). The inlined block-tridiagonal path in spyres-star diffusion is untouched. No oracle yet."
 
 [files.routine_map]
+"isolve" = "crates/spyres-num/src/mod_rosenbrock.rs::isolve"
 "isolve_name" = "crates/spyres-num/src/num_def.rs::isolve_name"
-"isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table"
 
 [[files]]
 upstream_path = "num/public/num_jac.dek"
@@ -604,24 +593,23 @@ module = "num"
 upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "two_piece_linear_coeffs"]
-notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns a 0-based permutation of the verbatim sortp_dp); 8 null_* stubs are N/A; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under #169 (deferred #696) vs upstream unset ierr=0."
+spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/simplex.rs", "crates/spyres-num/src/num_lib_port.rs"]
+notes = "find0_quadratic, get_i4_uniform, get_perm_uniform, integrate, linear_interp and two_piece_linear_coeffs are ported verbatim in num_lib_port.rs (a NaN x in two_piece_linear_coeffs leaves the weights unset upstream and is an explicit error, #696 and #169); the other search, interpolation, sorting and PRNG routines are in search.rs, simplex.rs and qsort.rs; 8 null_* stubs are N/A. No oracle yet."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
-"find0_quadratic" = "crates/spyres-num/src/search.rs::find0_quadratic"
+"find0_quadratic" = "crates/spyres-num/src/num_lib_port.rs::find0_quadratic"
 "find_max_quadratic" = "crates/spyres-num/src/search.rs::find_max_quadratic"
 "get_dp_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
-"get_i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
-"get_perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
+"get_i4_uniform" = "crates/spyres-num/src/num_lib_port.rs::get_i4_uniform"
+"get_perm_uniform" = "crates/spyres-num/src/num_lib_port.rs::get_perm_uniform"
 "get_seed_for_random" = "crates/spyres-num/src/simplex.rs::get_seed_for_random"
-"integrate" = "crates/spyres-num/src/quadrature.rs::integrate"
-"linear_interp" = "crates/spyres-num/src/search.rs::linear_interp"
+"integrate" = "crates/spyres-num/src/num_lib_port.rs::integrate"
+"linear_interp" = "crates/spyres-num/src/num_lib_port.rs::linear_interp"
 "qsort" = "crates/spyres-num/src/search.rs::qsort_index"
 "qsort_string_index" = "crates/spyres-num/src/search.rs::qsort_string_index"
 "qsort_strings" = "crates/spyres-num/src/search.rs::qsort_strings"
-"two_piece_linear_coeffs" = "crates/spyres-num/src/search.rs::two_piece_linear_coeffs"
+"two_piece_linear_coeffs" = "crates/spyres-num/src/num_lib_port.rs::two_piece_linear_coeffs"
 
 [[files]]
 upstream_path = "num/public/num_mas.dek"
@@ -690,12 +678,11 @@ module = "num"
 upstream_lines = 41
 upstream_sha256 = "9d083c9aaaed49003dbb9e89389de71b246a27001e25fdfcf7f0a9ad98ea7258"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs"]
-routine_map_partial = ["rk2"]
-notes = "Single-step explicit midpoint RK2 ported in rk.rs; rk2 drops caller dydx input, evaluates derivs twice per step instead of once, and adds derivative-length check."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
+notes = "rk2 ported verbatim in num_lib_port.rs: the caller supplies dydx and derivs is called once. The stand-in rk.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rk2" = "crates/spyres-num/src/rk.rs::rk2"
+"rk2" = "crates/spyres-num/src/num_lib_port.rs::rk2"
 
 [[files]]
 upstream_path = "num/public/num_rk4.dek"
@@ -703,12 +690,11 @@ module = "num"
 upstream_lines = 53
 upstream_sha256 = "dc1f4835ce0dc9120139c3c6e962777609adcee67898c23c9b048e45d08693b8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rk.rs"]
-routine_map_partial = ["rk4"]
-notes = "Single-step classical RK4 ported in rk.rs; rk4 drops caller dydx input (4 vs 3 derivs calls/step) and reassociates weighted sum."
+spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
+notes = "rk4 ported verbatim in num_lib_port.rs: the caller supplies dydx and derivs is called three times, with upstream's weighted sum. The stand-in rk.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rk4" = "crates/spyres-num/src/rk.rs::rk4"
+"rk4" = "crates/spyres-num/src/num_lib_port.rs::rk4"
 
 [[files]]
 upstream_path = "num/public/num_rodas3.dek"
@@ -716,12 +702,11 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "fc7105f91451aa236a7bd99b1aaf1c1a7927ffa2135747927c61ab9247b1eaad"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["rodas3"]
-notes = "rodas3 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodas3_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "rodas3 forwards to do_rodas3 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rodas3" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"rodas3" = "crates/spyres-num/src/mod_rosenbrock.rs::rodas3"
 
 [[files]]
 upstream_path = "num/public/num_rodas4.dek"
@@ -729,12 +714,11 @@ module = "num"
 upstream_lines = 344
 upstream_sha256 = "27079a11481dfaf07d56b5e991e0b0af290924c66450d9f11baa00db65aadecb"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["rodas4"]
-notes = "rodas4 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodas4_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "rodas4 forwards to do_rodas4 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rodas4" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"rodas4" = "crates/spyres-num/src/mod_rosenbrock.rs::rodas4"
 
 [[files]]
 upstream_path = "num/public/num_rodasp.dek"
@@ -742,12 +726,11 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "678cdb0886def6ea57ad7a766056d0548b726570f9c77c2ca67768679b634b51"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["rodasp"]
-notes = "rodasp dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rodasp_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "rodasp forwards to do_rodasp in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rodasp" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"rodasp" = "crates/spyres-num/src/mod_rosenbrock.rs::rodasp"
 
 [[files]]
 upstream_path = "num/public/num_root_fcn.dek"
@@ -763,12 +746,11 @@ module = "num"
 upstream_lines = 341
 upstream_sha256 = "8ac4b284bf85e0f049d6d349b3eaa0d90e8edae6a760d06b615a47f20609a5be"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["ros2"]
-notes = "ros2 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros2_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "ros2 forwards to do_ros2 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"ros2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"ros2" = "crates/spyres-num/src/mod_rosenbrock.rs::ros2"
 
 [[files]]
 upstream_path = "num/public/num_ros3p.dek"
@@ -776,12 +758,11 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "e4608f2086d52e1ef0fc25166c22450e082a61e051e3b32d0b209374645bd063"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["ros3p"]
-notes = "ros3p dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros3p_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "ros3p forwards to do_ros3p in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"ros3p" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"ros3p" = "crates/spyres-num/src/mod_rosenbrock.rs::ros3p"
 
 [[files]]
 upstream_path = "num/public/num_ros3pl.dek"
@@ -789,12 +770,11 @@ module = "num"
 upstream_lines = 347
 upstream_sha256 = "d462c915f715308eac90efd6dfe2ac7b7e5a6369eed8e23b78e548d1b9435f41"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["ros3pl"]
-notes = "ros3pl dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; ros3pl_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "ros3pl forwards to do_ros3pl in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"ros3pl" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"ros3pl" = "crates/spyres-num/src/mod_rosenbrock.rs::ros3pl"
 
 [[files]]
 upstream_path = "num/public/num_rose2.dek"
@@ -802,12 +782,11 @@ module = "num"
 upstream_lines = 344
 upstream_sha256 = "f067f72e4b4008bb3f8a6d2f359afbb8c7c08687f9f8e452dabb0af1ce9b74f8"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/rosenbrock.rs"]
-routine_map_partial = ["rose2"]
-notes = "rose2 dense/banded/diag-DAE paths ported in rosenbrock.rs without solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, or m1/m2; rose2_work_sizes is N/A."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "rose2 forwards to do_rose2 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"rose2" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
+"rose2" = "crates/spyres-num/src/mod_rosenbrock.rs::rose2"
 
 [[files]]
 upstream_path = "num/public/num_safe_root.dek"
@@ -848,13 +827,12 @@ module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["NM_simplex", "simplex_info_str"]
-notes = "SimplexOp::from_info_str matches upstream (#1121); NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
+notes = "NM_simplex forwards to do_simplex in mod_simplex.rs and simplex_info_str returns the label and ierr (-1 for an unknown code); simplex_op_code is SimplexOp::from_info_str in simplex.rs (#1121). No oracle yet."
 
 [files.routine_map]
-"NM_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex+nm_simplex_with_op"
-"simplex_info_str" = "crates/spyres-num/src/simplex.rs::SimplexOp::info_str"
+"NM_simplex" = "crates/spyres-num/src/mod_simplex.rs::nm_simplex_entry"
+"simplex_info_str" = "crates/spyres-num/src/mod_simplex.rs::simplex_info_str"
 "simplex_op_code" = "crates/spyres-num/src/simplex.rs::SimplexOp::from_info_str"
 
 [[files]]
