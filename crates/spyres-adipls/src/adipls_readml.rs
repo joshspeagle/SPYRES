@@ -286,7 +286,10 @@ pub fn readml(
                 // upstream copies stale `common/worksp/` into `x(nnr)` and
                 // `aa(.,nnr)`, beyond the reduced `nn`. Not reproducible;
                 // the cell is left as the caller had it
-                // (#1493).
+                // (#1493). Upstream reads that cell at adipls.c.d.f:1745
+                // after the parity shift; the driver errors on that path
+                // (#1464), and a measured reproduction of #1464 must
+                // reproduce this copy as well.
                 if n1 > nnr {
                     continue;
                 }

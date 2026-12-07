@@ -458,16 +458,12 @@ pub fn cont_ccore(
 /// Monotonicity repair of `xsi` (`test_mono`,
 /// `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1952-2014`).
 ///
-/// # Errors
-///
-/// [`AdiplsError::Solver`] when the first violation is at `n = 3`, where
-/// upstream reads the unset `xsi1(2)` (`srdist.c.d.f:1994`).
-pub fn test_mono(
-    x: &[f64],
-    xn: &[f64],
-    xsi: &mut [f64],
-    nh: usize,
-) -> Result<(), AdiplsError> {
+/// Upstream's `xsi1(nnmax)` is 160000 bytes, so gfortran keeps it in static
+/// zeroed `.bss` (`xsi1.146` in `srdist.c.d.f`'s object). No statement writes
+/// `xsi1(1:2)`, so the `xsi1(2)` read at `srdist.c.d.f:1994` (first
+/// violation at `n = 3`) is always `0.0`, and every other cell read is
+/// written earlier in the same call (#1371).
+pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
     let mut xsi1 = vec![0.0_f64; nh + 1];
     let mut n = 2_usize;
     let mut dxsi = 0.0_f64;
@@ -481,15 +477,6 @@ pub fn test_mono(
                     nf = n1;
                     break;
                 }
-            }
-            // Deferred #1371: xsi1(2) is unset upstream.
-            if ns < 3 {
-                return Err(AdiplsError::Solver {
-                    routine: "test_mono",
-                    message:
-                        "xsi1(2) is read before it is set (srdist.c.d.f:1994, deferred #1371)"
-                            .to_string(),
-                });
             }
             for n1 in (ns + 1)..=nf {
                 xsi1[n1 - 1] = xsi1[n1 - 2]
@@ -507,7 +494,6 @@ pub fn test_mono(
         }
     }
     xsi[2..nh].copy_from_slice(&xsi1[2..nh]);
-    Ok(())
 }
 
 /// Search for the inner edge of the radiative-core region and reset `xsi`
