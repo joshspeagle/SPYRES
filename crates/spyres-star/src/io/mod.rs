@@ -3,14 +3,20 @@
 
 pub mod history;
 pub mod history_cols_legacy;
+pub mod history_extra;
 pub mod log_reader;
 pub mod logs_writer;
 pub mod model_io;
 pub mod phase_tap;
 pub mod photo_io;
 pub mod profile;
+pub mod profile_getval_extra;
+pub mod read_model_extra;
 pub(crate) mod replay_tap;
 pub mod report;
+pub mod report_extra;
 pub mod rsp_map;
+pub mod star_history_def;
+pub mod star_profile_def;
 pub mod step_trace;
 pub mod stepdump;
