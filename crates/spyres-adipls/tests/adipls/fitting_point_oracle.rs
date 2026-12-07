@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Fitting point after truncation against MESA `26.4.1` `libadipls.a`
+//! (`adipls.c.d.f:1669-1696`, `#1489`).
+//!
+//! `adipls_oracle_driver` ran one radial scan on a 497-point model with the
+//! four control sets in `benchmarks/fortran_mesa/adipls_oracles/data/
+//! fitting_point_reset/` and wrote every mode and, after the call, the
+//! fitting-point entries `csummm(10:14)` (the `CFIT` row). With
+//! `xtrnct = 0.1` the model is truncated at `nw1 = 28`, and
+//! `nfit = nw1-1+frfit*(nn+1-nw1)` follows when `nfit <= nibc`:
+//!
+//! | row | `xtrnct` | `xfit` | `nfit` before | MESA `nfit` after |
+//! | :-- | --: | --: | --: | --: |
+//! | A | 0.1 | 0 | -1 | 26 (the call ends in `shtint`, `detnrm = 0`) |
+//! | B | 0.1 | 0.02 | 15 | 41 |
+//! | D | 0.1 | 0.5 | 140 | 140 (no reset) |
+//! | E | 0 | 0.02 | 15 | 15 (no truncation) |
+//!
+//! Row A is the case in which the truncation of the whole sum matters: with
+//! `frfit = -1/nn` the product is `-0.9457`, and `27 - 0.9457` truncates to
+//! 26 while truncating the product alone would give 27.
+
+use std::fs;
+use std::path::PathBuf;
+
+use spyres_adipls::{
+    parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
+    AdiplsSolver, AdiplsTapEvent, AmdlAa, FrqRecord, FrqStream, TapRecorder,
+};
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset",
+    )
+}
+
+fn hex(word: &str) -> u64 {
+    u64::from_str_radix(word.trim(), 16)
+        .unwrap_or_else(|err| panic!("bad hex `{word}`: {err}"))
+}
+
+fn read(name: &str) -> String {
+    fs::read_to_string(dir().join(name))
+        .unwrap_or_else(|err| panic!("read {name}: {err}"))
+}
+
+/// `(data, x, aa)` of `model.tsv`; rows 6 to 9 of `aa` stay unset.
+fn model() -> ([f64; 8], Vec<f64>, AmdlAa) {
+    let text = read("model.tsv");
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    assert_eq!(head[0], "DATA");
+    let mut data = [0.0_f64; 8];
+    for (slot, w) in data.iter_mut().zip(&head[1..]) {
+        *slot = f64::from_bits(hex(w));
+    }
+    let mut x = Vec::new();
+    let mut cols: Vec<Vec<f64>> = vec![Vec::new(); 6];
+    for line in lines {
+        let f: Vec<&str> = line.split('\t').collect();
+        assert_eq!(f.len(), 7);
+        x.push(f64::from_bits(hex(f[0])));
+        for (c, w) in cols.iter_mut().zip(&f[1..]) {
+            c.push(f64::from_bits(hex(w)));
+        }
+    }
+    let nn = x.len();
+    let mut aa = AmdlAa::new_unset(nn);
+    for (k, row) in [1_usize, 2, 3, 4, 5, 10].into_iter().enumerate() {
+        aa.set_row(row, cols[k].clone()).expect("set row");
+    }
+    (data, x, aa)
+}
+
+/// Controls of the single call in `calls.list` (the 24 fields after the
+/// model, redistribution and id columns that `adipls_oracle_driver` reads).
+#[allow(clippy::cast_possible_truncation)]
+fn controls(base: &AdiplsControlState) -> AdiplsControlState {
+    let text = read("calls.list");
+    let f: Vec<&str> = text.trim_end().split('\t').collect();
+    assert_eq!(f.len(), 28);
+    let r = |i: usize| f64::from_bits(hex(f[4 + i]));
+    let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer control") };
+    let mut c = *base;
+    let el = r(0);
+    assert_eq!(f64::from(el as i32).to_bits(), el.to_bits());
+    set_adipls_controls(
+        &mut c,
+        el as i32,
+        n(0),
+        r(1),
+        r(2),
+        n(3),
+        n(7),
+        r(5),
+        r(6),
+        r(7),
+        n(4),
+        n(8),
+        n(9),
+        n(10),
+        n(11),
+    );
+    c
+}
+
+struct Oracle {
+    ierr: i32,
+    modes: Vec<(u64, [u64; 50])>,
+    cfit: [u64; 5],
+}
+
+fn oracle(row: &str) -> Oracle {
+    let text = read(&format!("oracle_{row}.tsv"));
+    let mut o = Oracle {
+        ierr: i32::MIN,
+        modes: Vec::new(),
+        cfit: [0; 5],
+    };
+    let mut freq = 0_u64;
+    let mut seen_cfit = false;
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = line.split('\t').collect();
+        match f[0] {
+            "CALL" => o.ierr = f[2].parse().unwrap(),
+            "MODE" => freq = hex(f[6]),
+            "OBS" => {}
+            "CSUM" => {
+                let mut w = [0_u64; 50];
+                for (slot, s) in w.iter_mut().zip(&f[3..]) {
+                    *slot = hex(s);
+                }
+                o.modes.push((freq, w));
+            }
+            "CFIT" => {
+                for (slot, s) in o.cfit.iter_mut().zip(&f[2..]) {
+                    *slot = hex(s);
+                }
+                seen_cfit = true;
+            }
+            other => panic!("unexpected record {other} in oracle_{row}.tsv"),
+        }
+    }
+    assert!(seen_cfit && o.ierr != i32::MIN, "CALL and CFIT rows");
+    o
+}
+
+/// One row: modes, the `csummm(10:14)` entries and the fitting point.
+fn check(row: &str, nfit_expected: usize) {
+    let o = oracle(row);
+    let (data, x, aa) = model();
+    let input = parse_adipls_pruned_in(&read(&format!("pruned_{row}.in")))
+        .expect("parse pruned input");
+    let base = AdiplsControlState::from_input(&input);
+    let ctl = controls(&base);
+    let mut rec = TapRecorder::new();
+    let result = AdiplsSolver::new(input)
+        .run_call_with_observer(&ctl, &x, &aa, data, &mut rec);
+
+    // x(nfit) is the CFIT value; the matching point of the first
+    // integration is the Rust fitting point.
+    let nfit = rec
+        .events
+        .iter()
+        .find_map(|e| match e {
+            AdiplsTapEvent::Det { nfit, .. } => Some(*nfit),
+            _ => None,
+        })
+        .expect("a sigint tap");
+    assert_eq!(nfit, nfit_expected, "row {row}: nfit");
+    assert_eq!(
+        x[nfit - 1].to_bits(),
+        o.cfit[4],
+        "row {row}: csummm(14) = x(nfit)"
+    );
+    if o.ierr != 0 {
+        // MESA's `ierr_param = -1` after `shtint` finds `detnrm = 0`
+        // (`shtint.c.d.f:217-221`) is an explicit error here; no mode is
+        // returned on either side.
+        let err = result.expect_err("row ends in sigscn with icry = -1");
+        assert!(format!("{err}").contains("icry=-1"), "row {row}: {err}");
+        assert!(o.modes.is_empty(), "row {row}: modes");
+        return;
+    }
+    let res = result.unwrap_or_else(|err| panic!("row {row}: {err}"));
+    assert_eq!(res.ierr_param, o.ierr, "row {row}: ierr_param");
+    {
+        for (k, w) in res.csummm.as_bits()[9..14].iter().enumerate() {
+            assert_eq!(*w, o.cfit[k], "row {row}: csummm({})", 10 + k);
+        }
+    }
+    assert_eq!(res.modes.records.len(), o.modes.len(), "row {row}: modes");
+    for (k, (got, want)) in res.modes.records.iter().zip(&o.modes).enumerate() {
+        assert_eq!(
+            got.cyclic_freq_uhz.to_bits(),
+            want.0,
+            "row {row} mode {k}: frequency"
+        );
+        assert_eq!(got.csummm.as_bits(), &want.1, "row {row} mode {k}: csummm");
+    }
+}
+
+#[test]
+fn fitting_point_of_truncated_model_below_first_point_truncates_the_whole_sum()
+{
+    check("A", 26);
+}
+
+#[test]
+fn fitting_point_of_truncated_model_is_rescaled_into_the_retained_mesh() {
+    check("B", 41);
+}
+
+#[test]
+fn fitting_point_above_the_inner_boundary_is_not_rescaled() {
+    check("D", 140);
+}
+
+#[test]
+fn fitting_point_without_truncation_is_not_rescaled() {
+    check("E", 15);
+}
+
+/// `sigscn` saves the `sign` of its last `signew` step (`sigscn.c.d.f:177`),
+/// and a later trial-dataset call at `inomde == ninit` returns it
+/// (`signew.n.d.f:243-265`) in place of the dataset's own value. Call A reads
+/// the trial dataset (first sigma 561), call B scans sigma from 540 to 700,
+/// and call C asks for the same trial mode again: its first integration runs
+/// at the sigma B's scan ended on, not at A's. This is a consistency check
+/// between two calls of the Rust driver (the expected value is read from B's
+/// own `DET` taps); the Fortran side of the saved `sign` is the `signew`
+/// calls 24 to 28 of the solver oracle.
+#[test]
+fn trial_mode_after_a_scan_returns_the_sigma_the_scan_ended_on() {
+    let (data, x, aa) = model();
+    let input = parse_adipls_pruned_in(&read("pruned_E.in")).unwrap();
+    let ids = i64::from(input.osc.itrds);
+    let base = AdiplsControlState::from_input(&input);
+    let mut stream = FrqStream::default();
+    for k in 1..=4_u32 {
+        let mut csr = vec![0.0_f64; 50];
+        csr[1] = 2.0; // not a header record
+        csr[24] = 1.0;
+        csr[18] = f64::from(k); // order
+        csr[19] = 556.0 + 5.0 * f64::from(k); // sigma**2
+        stream.records.push(FrqRecord::Doubles(csr));
+    }
+    let solver = AdiplsSolver::new(input).with_trial_stream(ids, stream);
+    let sigmas = |itrsig: i32, iscan: i32| -> Vec<f64> {
+        let mut c = base;
+        set_adipls_controls(
+            &mut c, 0, 1, 0.0, 1.0, itrsig, iscan, 540.0, 700.0, 1.995e12, 2,
+            0, 0, 0, 0,
+        );
+        let mut rec = TapRecorder::new();
+        solver
+            .run_call_with_observer(&c, &x, &aa, data, &mut rec)
+            .expect("call runs");
+        rec.events
+            .iter()
+            .filter_map(|e| match e {
+                AdiplsTapEvent::Det { sig, .. } => Some(*sig),
+                _ => None,
+            })
+            .collect()
+    };
+    let a = sigmas(2, 1);
+    let b = sigmas(1, 61);
+    let c = sigmas(2, 1);
+    assert_eq!(a[0].to_bits(), 561.0_f64.to_bits());
+    assert_ne!(c[0].to_bits(), a[0].to_bits());
+    assert_eq!(c[0].to_bits(), b.last().unwrap().to_bits());
+}

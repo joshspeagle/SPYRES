@@ -22,7 +22,7 @@
 !
 ! Usage:
 !   adipls_oracle_driver <adipls.c.pruned.in> <redistrb.c.pruned.in or -> \
-!                        <call list> <output file> [eig_stride]
+!                        <call list> <output file> [eig_stride [cfit]]
 !
 ! Call list: one call per line, tab separated:
 !   call_id  stored(T/F)  amdl_file  redist_input_file(or -)
@@ -45,6 +45,12 @@
 !   OBS   call_id k obs_st(1:10,nobs_st)
 !   CSUM  call_id k csummm(1:50)
 !   EIG   call_id k n x y(1:8,n)     every eig_stride points plus the last
+!   CFIT  call_id csummm(10:14)      after every call, only when the sixth
+!                                    argument is 'cfit': the fitting-point
+!                                    entries, which adipls sets
+!                                    (adipls.c.d.f:1658-1696) before the
+!                                    solver runs, so they exist for a call
+!                                    that returns no mode
 !
 ! Environment: ADIPLS_A0_POISON_ROWS (see poison_rows) for sensitivity checks.
 !
@@ -208,6 +214,9 @@ program adipls_oracle_driver
    integer :: istdin, istdou, istdpr, istder
    common/comgrp/ isprtp
    integer :: isprtp
+   common/csumma/ csummm
+   real(dp) :: csummm(50)
+   logical :: want_cfit
 
    character(len=1024) :: f_adipls, f_redist, f_calls, f_out, arg, line
    character(len=512) :: tok(40)
@@ -226,6 +235,12 @@ program adipls_oracle_driver
    if (command_argument_count() >= 5) then
       call get_command_argument(5, arg)
       read(arg, *) eig_stride
+   end if
+   want_cfit = .false.
+   if (command_argument_count() >= 6) then
+      call get_command_argument(6, arg)
+      if (trim(arg) /= 'cfit') stop 'sixth argument must be cfit'
+      want_cfit = .true.
    end if
    do_redist = trim(f_redist) /= '-'
 
@@ -346,6 +361,13 @@ program adipls_oracle_driver
          x, aa, data, nn, ivarmd, iaa_arg)
       write(out_unit, '(a,i0,a,i0,a,i0,a,i0)') 'CALL'//char(9), call_id, char(9), ierr_param, &
          char(9), nmis, char(9), nn
+      if (want_cfit) then
+         write(out_unit, '(a,i0)', advance='no') 'CFIT'//char(9), call_id
+         do i = 10, 14
+            write(out_unit, '(2a)', advance='no') char(9), hx(csummm(i))
+         end do
+         write(out_unit, '(a)') ''
+      end if
       flush(out_unit)
       if (ierr_param < 0) exit
    end do

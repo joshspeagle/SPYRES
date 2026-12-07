@@ -364,7 +364,7 @@ c signew: summary file on unit 30, sequential calls
       eltrw2=10.d0
       iordtr=-99
 c call table: itrsig nsig iselct inomde el sgtrw2
-      do icl=1,23
+      do icl=1,28
         itrsig=2
         iselct=1
         el=0.d0
@@ -436,10 +436,26 @@ c         itrsig = 1: sigma from sigp and dfsig (summary file unused)
           itrsig=5
           el=0.d0
           inomde=2
-        else
+        else if(icl.eq.23) then
 c         iselct = -1 with the degree outside the el window
           iselct=-1
           eltrw1=3.d0
+        else if(icl.eq.25) then
+c         itrsig = 1 overwrites the saved sign (signew.n.d.f:97)
+          itrsig=1
+          nsg=1
+          sgp=1.d0
+          dfs=0.5d0
+        else if(icl.eq.27) then
+c         itrsig = 1 with sigma outside the window still saves it
+          itrsig=1
+          nsg=1
+          sgp=99.d0
+          dfs=5.d0
+        else
+c         calls 24, 26 and 28: summary-file mode 3 again (itrsig = 2,
+c         iselct = 1), which returns the saved sign once n = ninit
+          inomde=3
         end if
         cl(1)=itrsig
         cl(2)=nsg

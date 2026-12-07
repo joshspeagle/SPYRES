@@ -115,16 +115,36 @@ impl Clone for AdiplsSolver {
 }
 
 impl AdiplsSolver {
-    /// Record the `sigma**2` an `itrsig = 1` or scan `signew` step returns:
-    /// upstream has one saved `sign` for all callers (`signew.n.d.f:97`), and
-    /// a later trial-dataset call at `inomde == ninit` returns it
-    /// (`:243-265`). Calls on one solver must be serialised.
-    fn note_sign(&self, v: f64) {
-        self.trial
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .signew
-            .sign = v;
+    /// [`signew`] for `itrsig = 1` and the scan steps, then record the
+    /// `sign` it saved: upstream has one `save`d `sign` for all callers
+    /// (`signew.n.d.f:68,97`), and a later trial-dataset call at
+    /// `inomde == ninit` returns it (`:243-265`). The value is recorded
+    /// before an error is returned, since upstream stores it before the
+    /// window test. Calls on one solver must be serialised.
+    fn signew_saving(
+        &self,
+        nsig: i32,
+        sigp: f64,
+        dfsig: f64,
+        sgtrw1: f64,
+        sgtrw2: f64,
+        icry: &mut i32,
+    ) -> Result<f64, AdiplsError> {
+        let mut saved = None;
+        let out = signew(nsig, sigp, dfsig, sgtrw1, sgtrw2, icry, &mut saved);
+        self.note_sign(saved);
+        out
+    }
+
+    /// Store the `sign` a [`signew`] call saved (if it saved one).
+    fn note_sign(&self, saved: Option<f64>) {
+        if let Some(v) = saved {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign = v;
+        }
     }
 
     /// Construct a new [`AdiplsSolver`] from a parsed [`AdiplsInput`],
@@ -717,11 +737,10 @@ impl AdiplsSolver {
                                     break;
                                 }
                             } else {
-                                sig = signew(
+                                sig = self.signew_saving(
                                     nsig, sigp, dfsig, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sig);
                                 if icry == -2 {
                                     return Err(AdiplsError::Solver {
                                         routine: "adipls",
@@ -845,7 +864,8 @@ impl AdiplsSolver {
                             };
                             sigout.on_sigout(&mut args)?;
                         } else {
-                            sigscn(
+                            let mut scan_sign = None;
+                            let scan = sigscn(
                                 sigs1,
                                 sigs2,
                                 &mut iscan,
@@ -870,7 +890,12 @@ impl AdiplsSolver {
                                 &mut ctx,
                                 observer,
                                 sigout,
-                            )?;
+                                &mut scan_sign,
+                            );
+                            // The scan's last `signew` saved its `sign`
+                            // (`sigscn.c.d.f:177`, `:191`), also on error.
+                            self.note_sign(scan_sign);
+                            scan?;
                             if icry < 0 {
                                 return Err(AdiplsError::Solver {
                                     routine: "adipls",
@@ -897,18 +922,16 @@ impl AdiplsSolver {
                         rot.em += dems;
                         if iscan > 1 {
                             if dfsig1 != 0.0_f64 {
-                                sigs1 = signew(
+                                sigs1 = self.signew_saving(
                                     nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sigs1);
                             }
                             if dfsig2 != 0.0_f64 {
-                                sigs2 = signew(
+                                sigs2 = self.signew_saving(
                                     nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sigs2);
                             }
                         }
                         continue;
@@ -922,16 +945,14 @@ impl AdiplsSolver {
                 el += dels;
                 if iscan > 1 {
                     if dfsig1 != 0.0_f64 {
-                        sigs1 = signew(
+                        sigs1 = self.signew_saving(
                             nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        self.note_sign(sigs1);
                     }
                     if dfsig2 != 0.0_f64 {
-                        sigs2 = signew(
+                        sigs2 = self.signew_saving(
                             nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        self.note_sign(sigs2);
                     }
                 }
                 continue;
