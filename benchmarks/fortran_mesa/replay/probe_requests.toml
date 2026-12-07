@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Requests for `probe_gen.py emit --request <FAMILY>`: which MESA routine a
+# replay family captures, plus the hand-written quirks the generator cannot
+# derive from the source. Everything else in the `probes.toml` entry (schema,
+# wrapper signature, declarations, emit overrides, call head, call-site
+# anchors) is generated from MESA 26.4.1.
+
+[[requests]]
+family = "TDC"
+routine = "set_TDC"
+file = "turb/public/turb.f90"
+# `report` is a compile-time `.false.` in the caller; not recorded.
+omit = ["report"]
+# Upstream leaves the intent(out) `tdc_num_iters` unassigned on radiative
+# exits (turb/private/tdc.f90:55,113), so its value before the call is
+# recorded as well.
+prepend_inputs = [{ name = "tdc_num_iters_in", type = "i", param = "iters_in" }]
+wrapper_prefix = ["iters_in"]
+extra_decls = [{ names = ["iters_in"], type = "i" }]
+call_repl = "call fm_replay_tdc(s, k, {site}, fm_iters_in, "
+pre_call = "{indent}fm_iters_in = s% tdc_num_iters(k)\n"
+decl_anchor = "      logical ::  test_partials, using_TDC\n      logical, parameter :: report = .false.\n"
+decl_insert = "      integer :: fm_iters_in\n"
+
+[[requests]]
+family = "MLT"
+routine = "set_MLT"
+file = "turb/public/turb.f90"
+first_site_id = 3
