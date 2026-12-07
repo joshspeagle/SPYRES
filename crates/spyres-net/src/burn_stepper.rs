@@ -3,6 +3,7 @@
 //! (`netint`, `stifbs`, `simpr`, `net_pzextr`) ported from
 //! `net/private/net_burn.f90` and `net/private/net_burn_support.f90`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_mtx::{dgetrf, dgetrs};
 
 pub(crate) use crate::rosenbrock_tableau::tableau_for;
@@ -97,6 +98,50 @@ where
     D: FnMut(f64, &mut [f64], &mut [f64], &mut W) -> Result<(), NetError>,
     J: FnMut(f64, &mut [f64], &mut [f64], &mut W) -> Result<(), NetError>,
 {
+    netint_with_hook(
+        start,
+        stptry,
+        stpmin,
+        max_steps,
+        stopp,
+        y,
+        eps,
+        species,
+        nvar,
+        odescal,
+        dens_dfdy,
+        dmat,
+        work,
+        derivs,
+        jakob,
+        &mut |_, _, _| Ok(()),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn netint_with_hook<W, D, J, H>(
+    start: f64,
+    stptry: f64,
+    stpmin: f64,
+    max_steps: usize,
+    stopp: f64,
+    y: &mut [f64],
+    eps: f64,
+    species: usize,
+    nvar: usize,
+    odescal: f64,
+    dens_dfdy: &mut [f64],
+    dmat: &mut [f64],
+    work: &mut W,
+    derivs: &mut D,
+    jakob: &mut J,
+    finish_substep: &mut H,
+) -> Result<(usize, usize, usize), NetError>
+where
+    D: FnMut(f64, &mut [f64], &mut [f64], &mut W) -> Result<(), NetError>,
+    J: FnMut(f64, &mut [f64], &mut [f64], &mut W) -> Result<(), NetError>,
+    H: FnMut(usize, f64, &[f64]) -> Result<(), NetError>,
+{
     let mut state = StifbsState::default();
     let mut x = start;
     let mut h = stptry.copysign(stopp - start);
@@ -109,11 +154,13 @@ where
 
     for nstp in 1..=max_steps {
         for val in y.iter_mut().take(species) {
-            *val = val.clamp(1.0e-30, 1.0);
+            // `net_burn_support.o:7b67`: `maxsd 1d-30, val; minsd 1d0, val`.
+            *val = f_min_mesa(f_max_mesa(*val, 1.0e-30), 1.0);
         }
+        finish_substep(nstp, x, y)?;
         derivs(x, y, &mut dydx, work)?;
         for i in 0..nvar {
-            yscal[i] = odescal.max(y[i].abs());
+            yscal[i] = f_max_mesa(y[i].abs(), odescal);
         }
         if (x + h - stopp) * (x + h - start) > 0.0 {
             h = stopp - x;
@@ -128,6 +175,7 @@ where
             nbad += 1;
         }
         if nstp == max_steps || (x - stopp) * (stopp - start) >= 0.0 {
+            finish_substep(nstp, x, y)?;
             return Ok((nok, nbad, nstp));
         }
         h = hnext;
@@ -268,11 +316,12 @@ where
                 &mut state.qcol,
                 &mut x_pzextr,
                 &mut state.d_pz,
-            );
+            )?;
             let mut errmax = TINY;
             if k != 1 {
                 for i in 0..nvar {
-                    errmax = errmax.max((state.yerr[i] / yscal[i]).abs());
+                    errmax =
+                        f_max_mesa(errmax, (state.yerr[i] / yscal[i]).abs());
                 }
                 errmax /= eps;
                 km = k - 1;
@@ -313,7 +362,7 @@ where
             state.first = false;
             let mut wrkmin = 1.0e35_f64;
             for kk in 1..=km {
-                let fact = err[kk].max(SCALMX);
+                let fact = f_max_mesa(err[kk], SCALMX);
                 let work_k = fact * state.a[kk + 1];
                 if work_k < wrkmin {
                     state.scale = fact;
@@ -323,9 +372,10 @@ where
             }
             *hnext = h / state.scale;
             if state.kopt >= k_final && state.kopt != state.kmax && !reduct {
-                let fact = (state.scale
-                    / state.alf[state.kopt - 1][state.kopt])
-                    .max(SCALMX);
+                let fact = f_max_mesa(
+                    state.scale / state.alf[state.kopt - 1][state.kopt],
+                    SCALMX,
+                );
                 if state.a[state.kopt + 1] * fact <= wrkmin {
                     *hnext = h / fact;
                     state.kopt += 1;
@@ -334,7 +384,8 @@ where
             return Ok(());
         }
 
-        state.red = state.red.clamp(REDMAX, REDMIN);
+        // `net_burn_support.o:7367-737b`: `minsd REDMIN, red; maxsd REDMAX, red`.
+        state.red = f_max_mesa(f_min_mesa(state.red, REDMIN), REDMAX);
         h *= state.red;
         reduct = true;
     }
@@ -423,7 +474,12 @@ fn net_pzextr(
     qcol: &mut [[f64; QCOL_IMAX + 1]],
     x: &mut [f64; QCOL_IMAX + 1],
     d: &mut [f64],
-) {
+) -> Result<(), NetError> {
+    if iest == 0 || iest > QCOL_IMAX {
+        return Err(NetError::IntegrationError(format!(
+            "net_pzextr: iest={iest} out of 1..={QCOL_IMAX} (net/private/net_burn_support.f90:571; #169)"
+        )));
+    }
     x[iest] = xest;
     dy[..nvar].copy_from_slice(&yest[..nvar]);
     yz[..nvar].copy_from_slice(&yest[..nvar]);
@@ -450,4 +506,5 @@ fn net_pzextr(
             qcol[j][iest] = dy[j];
         }
     }
+    Ok(())
 }

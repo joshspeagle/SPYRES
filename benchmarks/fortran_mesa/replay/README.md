@@ -9,10 +9,17 @@ The families are the convection kernel and the cell EOS. The convection kernel i
 | File | Role |
 | :--- | :--- |
 | `probes.toml` | Declarative probe manifest defining record families, field types, `CONFIG` blocks, element labels, and MESA Fortran call sites. |
+| `probe_gen.py`, `fortran_index.py` | Generate a `probes.toml` entry for a MESA routine from the `26.4.1` source (dummy arguments, call-site anchors), report what cannot be captured, classify the port manifest's `routine_map` routines, and scaffold a Rust adapter where the counterpart's signature matches. |
+| `probe_requests.toml` | Per-family requests for `probe_gen.py`: the routine, and the few quirks a family needs that the source cannot supply. |
 | `replay_patch.py` | Reads `probes.toml`, generates shared writers and zone filtering in `star_utils.f90`, and injects capture hooks without altering any MESA expression, branch, or arithmetic order. |
 | `run_capture.py` | Builds the overlay (this patch plus the step-dump patch), runs cases with capture on (`--probes`, `--families`, `--zones`), and writes `<case>.replay` and `<case>.stepdump` with a provenance header. |
 | `scripts/data/build_mesa_replay.py` | Packs captures into a `mesa-replay-<version>.tar.zst` bundle with `PROVENANCE.json` and a per-file SHA-256 manifest. |
 | `crates/spyres-replay` | Reads a capture, validates/replays each record via its declarative `ProbeManifest` and pluggable `ReplayRegistry`, and reports per-family results. |
+| `state_patch.py`, `state_sets.py` | Star-state capture of per-cell routines (`s, k` dummies): the fields of `s` each routine reads and writes, entry and exit records around every call, and a `LANES` record for every residual `unpack_residual_partials` turns into Jacobian rows (`#1313`). |
+| `state_rust_map.py`, `state_map_overrides.toml` | Generate the MESA field to `StarModel` map of `crates/spyres-replay-state` (`generated.rs`). |
+| `make_state_sample.py` | Cuts the committed test samples from a state capture. |
+| `state_scorecard.py`, `state_scorecard.tsv` | Per-routine replay scorecard of the committed samples (calls, identical calls, first mismatch); `--check` fails when the committed table is stale. |
+| `lane_census.py` | Counts the auto-diff lanes MESA carries and `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), in routine outputs and in the residuals that form the Jacobian. |
 
 ## Getting the captures
 
@@ -49,6 +56,22 @@ cargo run --release -p spyres-replay -- <output directory>/star/<case>.replay
 The tool prints the capture header, then for each family the number of calls replayed and identical, per-output tallies of differing calls with their largest ulp distance (values and `d1Array` partials separately), every differing component of the first differing call in file order, and the earliest differing call by `(run, model, solver_iter, k)`. Exit status is 0 when every call is identical, 1 when any call differs or could not be replayed, and 2 for a malformed capture or a schema this tool does not implement.
 
 The overlay can also be driven by hand: set `SPYRES_REPLAY=<file>` (and optionally `SPYRES_REPLAY_MODELS`, default 1, `SPYRES_REPLAY_FIRST`, and `SPYRES_REPLAY_ZONES` such as `1,5,10-20`) in the environment of an `./rn` built against the overlay. Each `./rn` stage appends a `RUN` line and the `SCHEMA` lines.
+
+## Declaring a family from the MESA source
+
+`probe_gen.py` writes the `[[probes]]` entry for a routine from the MESA `26.4.1` tree, so no argument list or call-site text is copied by hand:
+
+```bash
+python benchmarks/fortran_mesa/replay/probe_gen.py report --mesa-root "$MESA_DIR" --routine eval_kh_timescale
+python benchmarks/fortran_mesa/replay/probe_gen.py emit --mesa-root "$MESA_DIR" --routine eval_kh_timescale --family KH
+python benchmarks/fortran_mesa/replay/probe_gen.py verify --mesa-root "$MESA_DIR" --request TDC
+python benchmarks/fortran_mesa/replay/probe_gen.py rust --mesa-root "$MESA_DIR" --routine get1_grad
+python benchmarks/fortran_mesa/replay/probe_gen.py census --mesa-root "$MESA_DIR" --json census.json
+```
+
+The schema lists the context, then the `intent(in)` dummies in declaration order, then the `intent(out)` dummies (prefixed `out_`) and a function's result. Supported dummies are `real(dp)` scalars and arrays of rank 1 or 2, integer scalars and vectors, logical scalars, character scalars and scalar `auto_diff_real_star_order1`; explicit-shape bounds written in other dummies are copied into the writer so sequence association matches upstream, and a pointer array without `intent` is captured as an input. Everything else is reported per argument and the family is refused: `type(star_info)` and other derived types, `intent(inout)` and dummies without `intent` (a wrapper sees only the value after the call), `optional`, `allocatable`, scalar pointers, procedures, other `auto_diff` types, and other kinds and ranks. Integer handles and star ids are flagged, because their kernels also need a `CONFIG` block, and so are reads of module or host variables and handle lookups that a source scan can see.
+
+Every call site in the indexed packages is listed with its status. A site is instrumented when the caller holds `type (star_info), pointer :: s` (the writers need it for the run context), lies outside `star_utils` and the modules it depends on, and, for a function, assigns the result directly (`lhs = f(args)`, recorded after the statement) or uses it in an assignment or `call` statement and the function is `pure`, `elemental` or shows no hidden state (re-evaluated just before the statement). Calls inside library packages, which have no star in scope, and function references in conditions are reported, not instrumented. Sites in several files get one writer per file (`<writer>_<file stem>`, `extra_files`, per-site `file`), and a caller without an integer `k` records zone 0 (`k` on the site). `verify` regenerates a declared family and requires every parsed field to match and the patched Fortran to be byte-identical; it holds for `TDC` and `MLT`, whose two quirks (the unrecorded `report` flag and the value of `tdc_num_iters` before the call) live in `probe_requests.toml`. `rust` prints a declarative `spyres-replay` handler when the `routine_map` counterpart takes the Fortran inputs as same-named scalar parameters and returns the single output; otherwise it lists each mismatch.
 
 Custom manifests and schema audits are supported directly in both Python and Rust:
 

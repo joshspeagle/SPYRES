@@ -38,22 +38,29 @@
     clippy::unreadable_literal
 )]
 
+mod dopri5_atm;
+mod e2_data;
 pub mod irradiated;
 pub mod t_tau_relations;
 pub mod t_tau_uniform;
 pub mod t_tau_varying;
 pub mod table;
-pub(crate) mod table_parse;
+pub mod table_parse;
 pub mod types;
 pub mod utils;
 
 pub use irradiated::eval_irradiated;
 pub use t_tau_relations::{eval_t_tau, eval_t_tau_dq_dtau, get_t_tau_base};
-pub use t_tau_uniform::{build_t_tau_uniform, eval_t_tau_uniform};
+pub use t_tau_uniform::{
+    build_t_tau_uniform, build_t_tau_uniform_with_kap, eval_t_tau_uniform,
+};
 pub use t_tau_varying::{build_t_tau_varying, eval_t_tau_varying};
 pub use table::{
     eval_table, get_table_alfa_beta, get_table_base, get_table_values,
-    AtmTableInfo, AtmTables,
+    get_table_values_from, AtmTableInfo, AtmTables,
+};
+pub use table_parse::{
+    load_atm_table, load_table_summary, table_atm_init, AtmTableSummary,
 };
 pub use types::{
     get_t_tau_id, get_table_id, AtmEosCallbackResult, AtmError, AtmEvalOutput,
@@ -71,6 +78,7 @@ pub use utils::{
     atm_black_body_t, atm_l, atm_teff, eval_e2, eval_paczynski_gradr,
     eval_teff_g, radiation_pressure,
 };
+pub use utils::{atm_utils_init, create_e2_interpolant, eval_e2_with_spline};
 
 /// Dispatches $T(\tau)$ outer boundary condition evaluation across `'fixed'`,
 /// `'iterated'`, and `'varying'` opacity modes with `Pextra_factor` in exact

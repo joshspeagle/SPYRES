@@ -1,0 +1,275 @@
+# MESA 26.4.1 Utils Dictionary, String, and NaN Oracles (#1109, #1119, #1377)
+# mesa_version: r26.4.1
+# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd
+# math_backend: CRMATH
+# compiler: GCC version 15.2.0
+# mesasdk_version: x86_64-linux-26.6.1
+# Row schemas:
+#   dict_empty_hash <case> <ierr>
+#   dict_def <case> <step> <dup> <ierr> <val> <key_hex>
+#   dict_lookup <case> <hashed> <ierr> <val> <key_hex>
+#   dict_size <case> <sz>
+#   dict_entry <case> <seq> <val> <key_hex>
+#   dict_map <case> <seq> <val> <key_hex>
+#   idict_empty_hash <case> <ierr>
+#   idict_def <case> <step> <dup> <ierr> <k1> <k2> <val>
+#   idict_lookup <case> <hashed> <ierr> <k1> <k2> <val>
+#   idict_size <case> <sz>
+#   idict_entry <case> <seq> <k1> <k2> <val>
+#   idict_map <case> <seq> <k1> <k2> <val>
+#   remove_underbars <case> <in_hex> <out_hex>
+#   nan_const <set_to_nan_hex> <quiet_nan_hex> <signaling_nan_hex>
+#   nan_dp <case> <x_hex> <is_bad> <is_nan> <is_nan_sig> <is_nan_qui> <is_inf>
+dict_empty_hash	empty	-1
+dict_def	iso	1	F	0	1	686534
+dict_def	iso	2	F	0	2	633132
+dict_def	iso	3	F	0	3	6E3134
+dict_def	iso	4	F	0	4	6F3136
+dict_def	iso	5	F	0	5	6E653230
+dict_def	iso	6	F	0	6	6D673234
+dict_def	iso	7	F	0	7	73693238
+dict_def	iso	8	F	0	8	733332
+dict_def	iso	9	F	0	9	61723336
+dict_def	iso	10	F	0	10	63613430
+dict_def	iso	11	F	0	11	74693434
+dict_def	iso	12	F	0	12	63723438
+dict_def	iso	13	F	0	13	66653532
+dict_def	iso	14	F	0	14	66653534
+dict_def	iso	15	F	0	15	66653536
+dict_def	iso	16	F	0	16	6E693536
+dict_def	iso	17	F	0	17	6E657574
+dict_def	iso	18	F	0	18	6831
+dict_def	iso	19	F	0	19	70726F74
+dict_def	iso	20	T	0	6	6F3136
+dict_def	iso	21	T	0	7	6E653230
+dict_def	iso	22	T	0	4	6F3136
+dict_def	iso	23	T	0	5	6E653230
+dict_size	iso	19
+dict_entry	iso	1	11	74693434
+dict_entry	iso	2	7	73693238
+dict_entry	iso	3	8	733332
+dict_entry	iso	4	19	70726F74
+dict_entry	iso	5	4	6F3136
+dict_entry	iso	6	16	6E693536
+dict_entry	iso	7	17	6E657574
+dict_entry	iso	8	5	6E653230
+dict_entry	iso	9	3	6E3134
+dict_entry	iso	10	6	6D673234
+dict_entry	iso	11	1	686534
+dict_entry	iso	12	18	6831
+dict_entry	iso	13	15	66653536
+dict_entry	iso	14	14	66653534
+dict_entry	iso	15	13	66653532
+dict_entry	iso	16	12	63723438
+dict_entry	iso	17	10	63613430
+dict_entry	iso	18	2	633132
+dict_entry	iso	19	9	61723336
+dict_map	iso	1	11	74693434
+dict_map	iso	2	7	73693238
+dict_map	iso	3	8	733332
+dict_map	iso	4	19	70726F74
+dict_map	iso	5	4	6F3136
+dict_map	iso	6	16	6E693536
+dict_map	iso	7	17	6E657574
+dict_map	iso	8	5	6E653230
+dict_map	iso	9	3	6E3134
+dict_map	iso	10	6	6D673234
+dict_map	iso	11	1	686534
+dict_map	iso	12	18	6831
+dict_map	iso	13	15	66653536
+dict_map	iso	14	14	66653534
+dict_map	iso	15	13	66653532
+dict_map	iso	16	12	63723438
+dict_map	iso	17	10	63613430
+dict_map	iso	18	2	633132
+dict_map	iso	19	9	61723336
+dict_lookup	iso	F	0	1	686534
+dict_lookup	iso	F	0	2	633132
+dict_lookup	iso	F	0	3	6E3134
+dict_lookup	iso	F	0	4	6F3136
+dict_lookup	iso	F	0	5	6E653230
+dict_lookup	iso	F	0	6	6D673234
+dict_lookup	iso	F	0	7	73693238
+dict_lookup	iso	F	0	8	733332
+dict_lookup	iso	F	0	9	61723336
+dict_lookup	iso	F	0	10	63613430
+dict_lookup	iso	F	0	11	74693434
+dict_lookup	iso	F	0	12	63723438
+dict_lookup	iso	F	0	13	66653532
+dict_lookup	iso	F	0	14	66653534
+dict_lookup	iso	F	0	15	66653536
+dict_lookup	iso	F	0	16	6E693536
+dict_lookup	iso	F	0	17	6E657574
+dict_lookup	iso	F	0	18	6831
+dict_lookup	iso	F	0	19	70726F74
+dict_lookup	iso	F	-1	0	6D697373696E67
+dict_lookup	iso	T	0	1	686534
+dict_lookup	iso	T	0	2	633132
+dict_lookup	iso	T	0	3	6E3134
+dict_lookup	iso	T	0	4	6F3136
+dict_lookup	iso	T	0	5	6E653230
+dict_lookup	iso	T	0	6	6D673234
+dict_lookup	iso	T	0	7	73693238
+dict_lookup	iso	T	0	8	733332
+dict_lookup	iso	T	0	9	61723336
+dict_lookup	iso	T	0	10	63613430
+dict_lookup	iso	T	0	11	74693434
+dict_lookup	iso	T	0	12	63723438
+dict_lookup	iso	T	0	13	66653532
+dict_lookup	iso	T	0	14	66653534
+dict_lookup	iso	T	0	15	66653536
+dict_lookup	iso	T	0	16	6E693536
+dict_lookup	iso	T	0	17	6E657574
+dict_lookup	iso	T	0	18	6831
+dict_lookup	iso	T	0	19	70726F74
+dict_lookup	iso	T	-1	0	6D697373696E67
+dict_def	edge	1	F	0	7	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_def	edge	2	T	0	8	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_def	edge	3	F	0	1	686534
+dict_def	edge	4	F	0	2	68653409
+dict_def	edge	5	F	0	9	-
+dict_def	edge	6	F	0	10	5A65627261
+dict_def	edge	7	F	0	11	616C706861
+dict_size	edge	6
+dict_entry	edge	1	8	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_entry	edge	2	1	686534
+dict_entry	edge	3	2	68653409
+dict_entry	edge	4	11	616C706861
+dict_entry	edge	5	10	5A65627261
+dict_entry	edge	6	9	-
+dict_map	edge	1	8	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_map	edge	2	1	686534
+dict_map	edge	3	2	68653409
+dict_map	edge	4	11	616C706861
+dict_map	edge	5	10	5A65627261
+dict_map	edge	6	9	-
+dict_lookup	edge	T	-1	0	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_lookup	edge	T	0	8	6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B6B
+dict_lookup	edge	T	0	1	686534202020
+dict_lookup	edge	T	0	2	68653409
+dict_lookup	edge	T	0	9	202020
+dict_lookup	edge	T	0	10	5A65627261
+dict_lookup	edge	T	0	11	616C706861
+idict_empty_hash	empty	-1
+idict_def	iso	1	F	0	4	2	1
+idict_def	iso	2	F	0	12	6	2
+idict_def	iso	3	F	0	14	7	3
+idict_def	iso	4	F	0	16	8	4
+idict_def	iso	5	F	0	20	10	5
+idict_def	iso	6	F	0	24	12	6
+idict_def	iso	7	F	0	28	14	7
+idict_def	iso	8	F	0	32	16	8
+idict_def	iso	9	F	0	36	18	9
+idict_def	iso	10	F	0	40	20	10
+idict_def	iso	11	F	0	44	22	11
+idict_def	iso	12	F	0	48	24	12
+idict_def	iso	13	F	0	52	26	13
+idict_def	iso	14	F	0	54	26	14
+idict_def	iso	15	F	0	56	26	15
+idict_def	iso	16	F	0	56	28	16
+idict_def	iso	17	F	0	1	0	17
+idict_def	iso	18	F	0	1	1	18
+idict_def	iso	19	F	0	1	2	19
+idict_def	iso	20	T	0	16	8	6
+idict_def	iso	21	T	0	20	10	7
+idict_def	iso	22	T	0	16	8	4
+idict_def	iso	23	T	0	20	10	5
+idict_size	iso	19
+idict_entry	iso	1	56	28	16
+idict_entry	iso	2	56	26	15
+idict_entry	iso	3	54	26	14
+idict_entry	iso	4	52	26	13
+idict_entry	iso	5	48	24	12
+idict_entry	iso	6	44	22	11
+idict_entry	iso	7	40	20	10
+idict_entry	iso	8	36	18	9
+idict_entry	iso	9	32	16	8
+idict_entry	iso	10	28	14	7
+idict_entry	iso	11	24	12	6
+idict_entry	iso	12	20	10	5
+idict_entry	iso	13	16	8	4
+idict_entry	iso	14	14	7	3
+idict_entry	iso	15	12	6	2
+idict_entry	iso	16	4	2	1
+idict_entry	iso	17	1	2	19
+idict_entry	iso	18	1	1	18
+idict_entry	iso	19	1	0	17
+idict_map	iso	1	56	28	16
+idict_map	iso	2	56	26	15
+idict_map	iso	3	54	26	14
+idict_map	iso	4	52	26	13
+idict_map	iso	5	48	24	12
+idict_map	iso	6	44	22	11
+idict_map	iso	7	40	20	10
+idict_map	iso	8	36	18	9
+idict_map	iso	9	32	16	8
+idict_map	iso	10	28	14	7
+idict_map	iso	11	24	12	6
+idict_map	iso	12	20	10	5
+idict_map	iso	13	16	8	4
+idict_map	iso	14	14	7	3
+idict_map	iso	15	12	6	2
+idict_map	iso	16	4	2	1
+idict_map	iso	17	1	2	19
+idict_map	iso	18	1	1	18
+idict_map	iso	19	1	0	17
+idict_lookup	iso	T	0	4	2	1
+idict_lookup	iso	T	0	12	6	2
+idict_lookup	iso	T	0	14	7	3
+idict_lookup	iso	T	0	16	8	4
+idict_lookup	iso	T	0	20	10	5
+idict_lookup	iso	T	0	24	12	6
+idict_lookup	iso	T	0	28	14	7
+idict_lookup	iso	T	0	32	16	8
+idict_lookup	iso	T	0	36	18	9
+idict_lookup	iso	T	0	40	20	10
+idict_lookup	iso	T	0	44	22	11
+idict_lookup	iso	T	0	48	24	12
+idict_lookup	iso	T	0	52	26	13
+idict_lookup	iso	T	0	54	26	14
+idict_lookup	iso	T	0	56	26	15
+idict_lookup	iso	T	0	56	28	16
+idict_lookup	iso	T	0	1	0	17
+idict_lookup	iso	T	0	1	1	18
+idict_lookup	iso	T	0	1	2	19
+idict_lookup	iso	T	-1	99	99	0
+idict_def	i32edge	1	F	0	196	48	3
+idict_def	i32edge	2	F	0	-51	885	0
+idict_def	i32edge	3	F	0	0	0	11
+idict_def	i32edge	4	F	0	0	-1	-12
+idict_def	i32edge	5	F	0	-2147483647	2147483647	-2147483647
+idict_def	i32edge	6	F	0	2147483647	-2147483647	2147483647
+idict_def	i32edge	7	T	0	-51	885	2
+idict_size	i32edge	6
+idict_entry	i32edge	1	2147483647	-2147483647	2147483647
+idict_entry	i32edge	2	196	48	3
+idict_entry	i32edge	3	0	0	11
+idict_entry	i32edge	4	0	-1	-12
+idict_entry	i32edge	5	-51	885	2
+idict_entry	i32edge	6	-2147483647	2147483647	-2147483647
+idict_map	i32edge	1	2147483647	-2147483647	2147483647
+idict_map	i32edge	2	196	48	3
+idict_map	i32edge	3	0	0	11
+idict_map	i32edge	4	0	-1	-12
+idict_map	i32edge	5	-51	885	2
+idict_map	i32edge	6	-2147483647	2147483647	-2147483647
+idict_lookup	i32edge	T	0	196	48	3
+idict_lookup	i32edge	T	0	-51	885	2
+idict_lookup	i32edge	T	0	0	0	11
+idict_lookup	i32edge	T	0	0	-1	-12
+idict_lookup	i32edge	T	0	-2147483647	2147483647	-2147483647
+idict_lookup	i32edge	T	0	2147483647	-2147483647	2147483647
+idict_lookup	i32edge	T	0	-51	885	2
+idict_lookup	i32edge	T	-1	0	18888888	0
+remove_underbars	trailing_sp	737461725F6D6173735F6D73756E202020	73746172206D617373206D73756E
+remove_underbars	tab_nl_sp	615F62090A2020	612062090A
+remove_underbars	leading_sp	20205F785F795F2020	20202078207920
+remove_underbars	all_spaces	20202020	-
+remove_underbars	empty	-	-
+nan_const	7FF0000000000001	7FF8000000000001	7FF0000000000001
+nan_dp	c_1	0000000000000000	F	F	F	F	F
+nan_dp	c_2	8000000000000000	F	F	F	F	F
+nan_dp	c_3	D47D42AEA2879F2E	F	F	F	F	F
+nan_dp	c_4	7FF0000000000000	T	F	F	F	T
+nan_dp	c_5	FFF0000000000000	T	F	F	F	T
+nan_dp	c_6	7FF0000000000001	T	T	T	F	F

@@ -383,7 +383,8 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
         (z(), z(), z(), z(), z(), z());
     for i in 1..(nz - 1) {
         d_rho[i] = rho[i - 1] - rho[i];
-        dr[i] = (0.5 * (r[i - 1] - r[i + 1])).max(1.0);
+        // MESA 26.4.1 object setup.6+0x2a90: operand order per `maxsd`/`minsd` (#1301).
+        dr[i] = spyres_math::f_max_mesa(0.5 * (r[i - 1] - r[i + 1]), 1.0);
         d_pressure[i] = (p[i - 1] - p[i]).min(-1.0e-10);
         d_mu[i] = mu_alt[i - 1] - mu_alt[i];
         d_j_rot[i] = j_rot[i - 1] - j_rot[i];
@@ -476,7 +477,8 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
     for i in 0..nz {
         t_dyn[i] = (r[i] * r[i] * r[i] / (cgrav[i] * m[i])).sqrt();
         t_kh[i] =
-            cgrav[i] * m[i] * m[i] / (r[i] * (lum[i] + l_neu[i]).max(1.0));
+            // MESA 26.4.1 object setup.6+0x36d8: operand order per `maxsd`/`minsd` (#1301).
+            cgrav[i] * m[i] * m[i] / (r[i] * spyres_math::f_max_mesa(lum[i] + l_neu[i], 1.0));
     }
 
     // Richardson numbers (Heger 2000, eqn 20; `:649-662`).
@@ -484,7 +486,8 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
     for i in 1..(nz - 1) {
         let ri0 = (rho[i] * delta[i] / p[i])
             * spyres_math::pow2(dlnr_domega[i] * grav[i]);
-        ri_t[i] = ri0 * (-gradt_sub_grada[i]).max(0.0);
+        // MESA 26.4.1 object setup.6+0x37f0: `maxsd` operand order (#1301).
+        ri_t[i] = ri0 * spyres_math::f_max_mesa(-gradt_sub_grada[i], 0.0);
         ri_mu[i] = ri0 * f_mu * brunt[i];
     }
     for i in 0..nz {
@@ -529,9 +532,12 @@ fn setup(model: &mut StarModel) -> Result<Setup, StarError> {
             let bracket_term = 2.0
                 * r[i]
                 * r[i]
-                * (eps_nuc[i] / (1.0e-3 * L_SUN).max(lum[i].abs())
-                    - 1.0 / (1.0e-3 * M_SUN).max(m[i]))
-                - 3.0 / (PI4 * rho[i] * (1.0e-3 * R_SUN).max(r[i]));
+                // MESA 26.4.1 object setup.6+0x4002: operand order per `maxsd`/`minsd` (#1301).
+                * (eps_nuc[i] / spyres_math::f_max_mesa(lum[i].abs(), 1.0e-3 * L_SUN)
+                    // MESA 26.4.1 object setup.6+0x401a: operand order per `maxsd`/`minsd` (#1301).
+                    - 1.0 / spyres_math::f_max_mesa(m[i], 1.0e-3 * M_SUN))
+                // MESA 26.4.1 object setup.6+0x4032: operand order per `maxsd`/`minsd` (#1301).
+                - 3.0 / (PI4 * rho[i] * spyres_math::f_max_mesa(r[i], 1.0e-3 * R_SUN));
             if gradt_sub_grada[i].abs() < 1.0e-50 {
                 ve0[i] = 1.0e99;
                 ve_mu[i] = 1.0e99;
@@ -735,7 +741,8 @@ fn set_d_ssi(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
             / (v_ssi[kbot - 1] - v_ssi[kbot]).abs().max(1.0e-99);
         for k in ((ktop + 1)..kbot).rev() {
             h_ssi[k] = v_ssi[k] * su.dr[k]
-                / (0.5 * (v_ssi[k + 1] - v_ssi[k - 1]).abs()).max(1.0e-99);
+                // MESA 26.4.1 object set_d_ssi.3+0x4cc: `maxsd` operand order (#1301).
+                / spyres_math::f_max_mesa(0.5 * (v_ssi[k + 1] - v_ssi[k - 1]).abs(), 1.0e-99);
         }
         h_ssi[ktop] = v_ssi[ktop] * (r[ktop] - r[ktop + 1])
             / (v_ssi[ktop] - v_ssi[ktop + 1]).abs().max(1.0e-99);
@@ -784,7 +791,8 @@ fn set_d_es(model: &mut StarModel, su: &Setup) {
             / (v_es[kbot - 1] - v_es[kbot]).abs().max(1.0e-99);
         for k in ((ktop + 1)..kbot).rev() {
             h_es[k] = v_es[k] * su.dr[k]
-                / (0.5 * (v_es[k + 1] - v_es[k - 1]).abs()).max(1.0e-99);
+                // MESA 26.4.1 object __rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x10b2: `maxsd` operand order (#1301).
+                / spyres_math::f_max_mesa(0.5 * (v_es[k + 1] - v_es[k - 1]).abs(), 1.0e-99);
         }
         h_es[ktop] = v_es[ktop] * (r[ktop] - r[ktop + 1])
             / (v_es[ktop] - v_es[ktop + 1]).abs().max(1.0e-99);
@@ -845,7 +853,8 @@ fn set_d_gsf(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
         if k_hi >= k_lo {
             for k in (k_lo..=k_hi).rev() {
                 h_gsf[k] = v_gsf[k] * su.dr[k]
-                    / (0.5 * (v_gsf[k + 1] - v_gsf[k - 1]).abs()).max(1.0e-99);
+                    // MESA 26.4.1 object set_d_gsf.1+0x89a: `maxsd` operand order (#1301).
+                    / spyres_math::f_max_mesa(0.5 * (v_gsf[k + 1] - v_gsf[k - 1]).abs(), 1.0e-99);
             }
         }
         if ktop == nz - 1 {
@@ -978,7 +987,11 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
             * (r[k] / omega[k]);
         // `max(1d-30, min(1d30, abs(...)))`; `clamp` would propagate a NaN.
         #[allow(clippy::manual_clamp)]
-        let xmagq = dlnomega_dlnr.abs().min(1.0e30).max(1.0e-30);
+        // MESA 26.4.1 object __rotation_mix_info_MOD_set_st.isra.0+0xf91 (minsd) and +0xfa5 (maxsd): operand order per `maxsd`/`minsd` (#1301).
+        let xmagq = spyres_math::f_max_mesa(
+            spyres_math::f_min_mesa(dlnomega_dlnr.abs(), 1.0e30),
+            1.0e-30,
+        );
         let xmager2w = xeta / (r[k] * r[k] * omega[k].abs());
         if xmagnmu > 0.0 {
             let xmagnn = xmagnmu * xmagfmu;
@@ -1076,7 +1089,8 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
             xmagqm = 0.0;
             xmagetam = 0.0;
         }
-        let xmagsf = 1.0 - 1.0_f64.min(xmagqm / xmagq);
+        // MESA 26.4.1 object __rotation_mix_info_MOD_set_st.isra.0+0xc80: operand order per `maxsd`/`minsd` (#1301).
+        let xmagsf = 1.0 - spyres_math::f_min_mesa(xmagqm / xmagq, 1.0);
         let xmags = xmagsf * xmagsm;
         let mut xmagnu = xmags / (xmagw * xmagq * xmagdn);
         let xmagdif = xmagsf * xmagetam;
@@ -1184,14 +1198,18 @@ fn do_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
                 * (model.r[k] - model.r[k + 1])
                 * (model.r[k - 1] * model.r[k])
                 / model.dt;
-            rm.d_st[k] =
-                (d_st_old / (1.0 + angsmt))
-                    .max(rm.d_st[k].min(
-                        (d_st_old * (1.0 + angsmt)).max(d_st_old + dgtau),
-                    ));
+            rm.d_st[k] = (d_st_old / (1.0 + angsmt))
+                // MESA 26.4.1 object __rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2302: `minsd` operand order (#1301).
+                .max(spyres_math::f_min_mesa(
+                    (d_st_old * (1.0 + angsmt)).max(d_st_old + dgtau),
+                    rm.d_st[k],
+                ));
             rm.nu_st[k] = (nu_st_old / (1.0 + angsmt)).max(
-                rm.nu_st[k]
-                    .min((nu_st_old * (1.0 + angsmt)).max(nu_st_old + dgtau)),
+                // MESA 26.4.1 object __rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2330: `minsd` operand order (#1301).
+                spyres_math::f_min_mesa(
+                    (nu_st_old * (1.0 + angsmt)).max(nu_st_old + dgtau),
+                    rm.nu_st[k],
+                ),
             );
         }
     }

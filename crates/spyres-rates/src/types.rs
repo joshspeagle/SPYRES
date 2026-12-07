@@ -25,20 +25,22 @@ pub const LOW_T9_PP_CUTOFF: f64 = 1.0e-5;
 /// (`max_ln_lambda = 227.955924206411d0`, $\approx 99 \ln 10$).
 pub const MAX_LN_LAMBDA: f64 = 227.955_924_206_411;
 
-/// Plasma electrostatic screening formulation (`rates_def.f90`).
+/// Plasma electrostatic screening formulation (`rates/public/rates_def.f90:708-717`:
+/// `no_screening = 0`, `extended_screening = 2`, `salpeter_screening = 3`,
+/// `chugunov_screening = 4`; enum discriminants stay compact `0..=3` here).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize,
 )]
 pub enum ScreeningMode {
     /// Unscreened reaction rates (`no_screening = 0`, $F_{\mathrm{sc}} = 1$).
     NoScreening = 0,
-    /// Salpeter (1954) weak plasma screening (`salpeter_screening = 1`).
+    /// Salpeter (1954) weak plasma screening (`salpeter_screening = 3` in MESA).
     Salpeter = 1,
     /// Graboske et al. (1973), Alastuey & Jancovici (1978), and Itoh et al.
-    /// (1979) weak-intermediate-strong screening (`extended_screening = 2`).
+    /// (1979) weak-intermediate-strong screening (`extended_screening = 2` in MESA).
     Extended = 2,
     /// Chugunov, DeWitt & Yakovlev (2007) one-component plasma screening
-    /// (`chugunov_screening = 3`).
+    /// (`chugunov_screening = 4` in MESA).
     Chugunov = 3,
 }
 
@@ -47,6 +49,11 @@ impl ScreeningMode {
     /// code (`"no_screening"`, `"salpeter"`, `"extended"`, `"chugunov"`),
     /// mapping blank strings to [`ScreeningMode::NoScreening`] per
     /// `rates/public/rates_lib.f90:634`.
+    ///
+    /// Extra `"0".."3"`, `"none"`, `"off"`, and `"*_screening"` aliases are
+    /// retained for the Python/JAX frontend (`crates/spyres-py` and
+    /// `src/spyres/rates/screening.py`); see [`Self::from_mesa_option`] for
+    /// exact MESA `screening_option` acceptance rules.
     ///
     /// # Errors
     /// Returns [`RatesError::InvalidOption`] if `name` is unrecognized.
@@ -59,6 +66,39 @@ impl ScreeningMode {
             other => Err(RatesError::InvalidOption(format!(
                 "unknown screening mode '{other}'"
             ))),
+        }
+    }
+
+    /// Parses the MESA `screening_mode` control string using exact
+    /// `screening_option` rules (`rates/public/rates_lib.f90:623-646`):
+    /// lower-cases ASCII letters, ignores trailing blanks only, maps blank or
+    /// `'no_screening'` to [`ScreeningMode::NoScreening`], and rejects any
+    /// other alias or leading whitespace.
+    ///
+    /// # Errors
+    /// Returns [`RatesError::InvalidOption`] if `option` does not match one of
+    /// `""`, `"no_screening"`, `"extended"`, `"salpeter"`, or `"chugunov"`.
+    pub fn from_mesa_option(option: &str) -> Result<Self, RatesError> {
+        match option.trim_end_matches(' ').to_ascii_lowercase().as_str() {
+            "" | "no_screening" => Ok(Self::NoScreening),
+            "extended" => Ok(Self::Extended),
+            "salpeter" => Ok(Self::Salpeter),
+            "chugunov" => Ok(Self::Chugunov),
+            other => Err(RatesError::InvalidOption(format!(
+                "unknown MESA screening_option '{other}'"
+            ))),
+        }
+    }
+
+    /// Returns MESA's canonical `screening_option_str` string
+    /// (`rates/public/rates_lib.f90:648-669`).
+    #[must_use]
+    pub const fn to_mesa_option(self) -> &'static str {
+        match self {
+            Self::NoScreening => "no_screening",
+            Self::Salpeter => "salpeter",
+            Self::Extended => "extended",
+            Self::Chugunov => "chugunov",
         }
     }
 }
@@ -217,6 +257,23 @@ pub struct ReactionInfo {
     /// Low-temperature laboratory decay rate $\lambda_{\mathrm{low}\,T}$
     /// ($\mathrm{s^{-1}}$).
     pub weak_lowt_rate: f64,
+}
+
+impl ReactionInfo {
+    /// Returns `true` when this reaction is any weak reaction matching
+    /// `is_weak_reaction` (`rates/public/rates_lib.f90:428-434`): both weak
+    /// isotope IDs positive or positive neutrino energy loss `std_qneu`.
+    #[must_use]
+    pub fn is_weak_reaction(&self) -> bool {
+        (self.weak_isos[0] > 0 && self.weak_isos[1] > 0) || self.std_qneu > 0.0
+    }
+}
+
+/// Returns `true` when `rxn` is any weak reaction matching `is_weak_reaction`
+/// (`rates/public/rates_lib.f90:428-434`).
+#[must_use]
+pub fn is_weak_reaction(rxn: &ReactionInfo) -> bool {
+    rxn.is_weak_reaction()
 }
 
 /// A single 7-parameter JINA REACLIB polynomial term and its precomputed

@@ -351,7 +351,7 @@ pub fn do1_temperature_eqn(
 /// `include_mlt_Pturb_in_thermodynamic_gradients`
 /// (`star/defaults/controls_dev.defaults:212`, default `.false.`), which
 /// `SPYRES` does not accept, so they are always zero here.
-fn eval_dlnpdm_qhse(
+pub fn eval_dlnpdm_qhse(
     model: &StarModel,
     k: usize,
 ) -> Result<(StarAdOrder1, StarAdOrder1), StarError> {

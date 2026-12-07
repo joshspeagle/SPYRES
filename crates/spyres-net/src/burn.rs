@@ -4,6 +4,7 @@
 //! (`netint`, `stifbs`, `simpr`, `net_pzextr`) from
 //! `net/private/net_burn.f90` and `net/private/net_burn_support.f90`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{
     get_composition_info, NuclideCatalog, SpeciesProps, NUM_CATEGORIES,
 };
@@ -40,7 +41,7 @@ pub struct Burn1ZoneInput<'a> {
     pub log10_rhos: &'a [f64],
     /// Electron degeneracy $\eta$ at each time knot (`[ntimes]`).
     pub etas: &'a [f64],
-    /// Optional external mass-fraction source term `dxdt_source_term` (`[species]`).
+    /// Retained for caller compatibility; ignored upstream (`net/private/net_burn.f90:77,107,449`; deferred `#1230`).
     pub dxdt_source_term: Option<&'a [f64]>,
     /// Per-reaction rate multipliers (`[num_reactions]`).
     pub rate_factors: &'a [f64],
@@ -52,7 +53,7 @@ pub struct Burn1ZoneInput<'a> {
     pub reaction_neu_qs: &'a [f64],
     /// Plasma screening prescription (`ScreeningMode`).
     pub screening_mode: ScreeningMode,
-    /// Suggested initial step size (`stptry_in`, or `0.0` for automatic).
+    /// Suggested initial step size (`stptry_in`); overwritten unconditionally upstream (`net/private/net_burn.f90:242-243`; deferred `#1230`).
     pub stptry_in: f64,
     /// Maximum allowed number of integration substeps (`max_steps`).
     pub max_steps: usize,
@@ -131,7 +132,8 @@ pub(crate) fn unpack_clamped_molar_y(
                 y[i]
             )));
         }
-        y[i] = y[i].clamp(1.0e-30, 1.0);
+        // `net_burn.o:7d0-7d4`: `maxsd (%rbx)(y), 1d-30; minsd 1d0, %xmm0`.
+        y[i] = f_min_mesa(f_max_mesa(1.0e-30, y[i]), 1.0);
         x_buf[i] = y[i] * ai;
     }
     Ok(())
@@ -219,11 +221,10 @@ pub fn burn_1_zone(
 
     let start = input.t_start;
     let stopp = input.t_end;
-    let stptry = if input.stptry_in > 0.0 {
-        input.stptry_in
-    } else {
-        (start * 1.0e-10).max(1.0e-16)
-    };
+    // Upstream overwrites `stptry_in` and ignores `dxdt_source_term`
+    // (`net/private/net_burn.f90:77,107,242-243,449`; deferred `#1230`).
+    let _ = (input.dxdt_source_term, input.stptry_in);
+    let stptry = f_max_mesa(start * 1.0e-10, 1.0e-16);
     let stpmin = stptry * 1.0e-12;
 
     let mut step_buf = OneZoneStepBuf::new(species);
@@ -321,12 +322,7 @@ pub fn burn_1_zone(
                 } => {
                     if let Some(f) = f_out {
                         for j in 0..species {
-                            let base_f = dxdt[j] / aion[j];
-                            f[j] = if let Some(s) = input.dxdt_source_term {
-                                base_f + s[j] / aion[j]
-                            } else {
-                                base_f
-                            };
+                            f[j] = dxdt[j] / aion[j];
                         }
                     }
                     if let Some(dfdy) = dfdy_out {
@@ -353,12 +349,7 @@ pub fn burn_1_zone(
                             let dxdt_j = (Quad::from_f64(aion[j])
                                 * buf.dydt_buf[j][0])
                                 .to_f64();
-                            let base_f = dxdt_j / aion[j];
-                            f[j] = if let Some(s) = input.dxdt_source_term {
-                                base_f + s[j] / aion[j]
-                            } else {
-                                base_f
-                            };
+                            f[j] = dxdt_j / aion[j];
                         }
                     }
                     if let Some(dfdy) = dfdy_out {

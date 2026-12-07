@@ -28,11 +28,11 @@
 )]
 
 pub mod eval;
+pub mod exact;
 pub mod mp;
 pub mod pm;
 pub mod remesh;
 
-use spyres_utils::is_bad;
 use std::error::Error;
 use std::fmt;
 
@@ -134,14 +134,19 @@ impl fmt::Display for Interp1dError {
 
 impl Error for Interp1dError {}
 
-/// Validates that `x` and `y` have matching length `>= min_points`, contain
-/// only finite values, and that `x` is strictly monotonic (increasing or
-/// decreasing). Returns the interval widths $h_i = x_{i+1} - x_i$.
+/// Validates that `x` and `y` have matching length `>= min_points` and that
+/// finite `x` steps are strictly monotonic (increasing or decreasing),
+/// propagating non-finite `y` and non-zero `x` differences via IEEE-754
+/// arithmetic (`#1211`).
+///
+/// The sign-reversal monotonicity check and `NaN` carve-out depart from
+/// upstream (`interp_1d/private/interp_1d_pm.f90:92-99` checks only
+/// `h(i) == 0`); tightening or removing this guard is deferred to follow-up.
 ///
 /// # Errors
 ///
-/// Returns [`Interp1dError`] if lengths mismatch, `x.len() < min_points`, any
-/// value is non-finite, or `x` is not strictly monotonic.
+/// Returns [`Interp1dError`] if lengths mismatch, `x.len() < min_points`, or
+/// any interval has zero width or finite sign reversal (`NonMonotonicGrid`).
 pub fn validate_grid_and_widths(
     x: &[f64],
     y: &[f64],
@@ -160,19 +165,18 @@ pub fn validate_grid_and_widths(
             actual: n,
         });
     }
-    if x.iter().any(|&v| is_bad(v)) || y.iter().any(|&v| is_bad(v)) {
-        return Err(Interp1dError::NonFiniteInput);
-    }
     let mut h = Vec::with_capacity(n - 1);
     let h0 = x[1] - x[0];
-    if h0 == 0.0 || is_bad(h0) {
+    if h0 == 0.0 {
         return Err(Interp1dError::NonMonotonicGrid { index: 0 });
     }
     let increasing = h0 > 0.0;
     h.push(h0);
     for i in 1..(n - 1) {
         let hi = x[i + 1] - x[i];
-        if hi == 0.0 || is_bad(hi) || (hi > 0.0) != increasing {
+        if hi == 0.0
+            || (!h0.is_nan() && !hi.is_nan() && (hi > 0.0) != increasing)
+        {
             return Err(Interp1dError::NonMonotonicGrid { index: i });
         }
         h.push(hi);

@@ -605,6 +605,39 @@ impl<const N: usize> DualOrder1<N> {
         }
     }
 
+    /// `dim_real_self`: `q0 = x - z`, value `-0.5*x + 0.5*z + 0.5*Abs(q0)`.
+    /// The one-variable, 15-variable and star types evaluate the derivative
+    /// as `0.5*dx*(sgn(q0) - 1)`; the two- and four-variable types evaluate
+    /// `q1 = -0.5 + 0.5*sgn(q0)` once and then `q1*dx`.
+    #[must_use]
+    #[inline]
+    pub fn dim_real_self(z: f64, x: Self) -> Self {
+        let q0 = x.val - z;
+        let val = -0.5 * x.val + 0.5 * z + 0.5 * q0.abs();
+        if Self::FACTORED {
+            let q1 = -0.5 + 0.5 * sgn(q0);
+            let mut d1 = [0.0; N];
+            for (slot, &dx) in d1.iter_mut().zip(&x.d1) {
+                *slot = q1 * dx;
+            }
+            Self { val, d1 }
+        } else {
+            x.scaled(val, 0.5, sgn(q0) - 1.0)
+        }
+    }
+
+    /// `differentiate_<type>_<k>` (`k` from 1): the value is `d1[k - 1]` and
+    /// every derivative is `0.0`.
+    ///
+    /// # Panics
+    ///
+    /// If `k` is `0` or exceeds `N` (upstream has no such routine).
+    #[must_use]
+    #[inline]
+    pub fn differentiate(self, k: usize) -> Self {
+        Self::constant(self.d1[k - 1])
+    }
+
     /// `dim_self_real`: `q0 = x - y`, value `-0.5*y + 0.5*x + 0.5*Abs(q0)`,
     /// derivative `0.5*dx*(sgn(q0) + 1)`.
     #[must_use]

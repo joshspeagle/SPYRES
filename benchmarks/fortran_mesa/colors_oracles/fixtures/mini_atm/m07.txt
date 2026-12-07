@@ -1,0 +1,6 @@
+# teff = 6000.0 logg = 4.5 metallicity = 0.0 (zero at 4000 A triggers log-fallback)
+3000.0 2.3e6
+4000.0 0.0
+5000.0 5.4e6
+6000.0 3.8e6
+8000.0 1.95e6

@@ -18,6 +18,7 @@ use spyres_interp1d::{interp_pm, interp_value};
 use spyres_interp2d::interp_evbicub_prevalidated_db;
 use spyres_math::safe_log10;
 use spyres_utils::is_bad;
+use std::path::Path;
 
 /// Grevesse & Noels (1993) solar metallicity (`GN93_zsol = 0.0179` in `chem_def.f90`).
 pub const GN93_ZSOL: f64 = 0.0179;
@@ -72,6 +73,23 @@ impl AtmTables {
         crate::table_parse::builtin_atm_tables()
     }
 
+    /// Loads all 7 atmosphere tables directly from an upstream MESA
+    /// `atm_data` ASCII directory (`table_atm_init`, `load_table_summary`, and
+    /// `load_atm_table` in `atm/private/table_atm.f90`) together with
+    /// [`create_e2_interpolant`](crate::utils::create_e2_interpolant).
+    ///
+    /// # Errors
+    /// Returns [`AtmError`] if any summary or `.tbl` file is missing or invalid.
+    pub fn from_data_dir(
+        atm_data_dir: &Path,
+        use_cache: bool,
+    ) -> Result<Self, AtmError> {
+        crate::table_parse::load_atm_tables_from_data_dir(
+            atm_data_dir,
+            use_cache,
+        )
+    }
+
     /// Finds the [`AtmTableInfo`] for `id`.
     ///
     /// # Errors
@@ -99,6 +117,20 @@ pub fn get_table_values(
     new_teff_in: f64,
 ) -> Result<(f64, f64, f64, f64, f64, f64), AtmError> {
     let ai = AtmTables::builtin().get_info(id)?;
+    get_table_values_from(ai, new_z, new_logg_in, new_teff_in)
+}
+
+/// Interpolates `(Pgas, dPgas_dTeff, dPgas_dlogg, T, dT_dTeff, dT_dlogg)` from
+/// an explicit [`AtmTableInfo`] (`get_table_values` in `table_atm.f90`).
+///
+/// # Errors
+/// Returns [`AtmError`] if spline interpolation fails.
+pub fn get_table_values_from(
+    ai: &AtmTableInfo,
+    new_z: f64,
+    new_logg_in: f64,
+    new_teff_in: f64,
+) -> Result<(f64, f64, f64, f64, f64, f64), AtmError> {
     let nz = ai.nz;
     let nt = ai.nt;
     let ng = ai.ng;
@@ -212,7 +244,7 @@ pub fn get_table_values(
         dpgas_dteff = 0.0;
     }
 
-    if id == ATM_TABLE_PHOTOSPHERE {
+    if ai.id == ATM_TABLE_PHOTOSPHERE {
         let new_t = new_teff;
         let dt_dteff = if clip_teff { 0.0 } else { 1.0 };
         let dt_dlogg = 0.0;

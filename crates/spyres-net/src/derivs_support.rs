@@ -6,6 +6,7 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::{AVO, QCONV};
 use spyres_math::Quad;
 use spyres_rates::eval_fl_epsnuc_3alf_with_derivs;
+use spyres_utils::is_bad;
 
 use crate::types::{
     NetError, NetGeneralInfo, IC12, IHE4, IN14, INE20, NUM_CATEGORIES, NUM_RVS,
@@ -206,6 +207,13 @@ pub fn do_in_out_neu(
     w.eps_neu_total += rvs[0] * qneu;
 
     for (idx_k, dk) in idr.into_iter().zip([d1, d2, d3]) {
+        if idx_k > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "do_in_out_neu: idr index {idx_k} exceeds num_isos {} for reaction '{}' (net/private/net_derivs_support.f90:182-186; #169; #1239)",
+                g.num_isos,
+                g.reactions[i].name
+            )));
+        }
         if idx_k > 0 {
             w.d_eps_nuc_dy[idx_k - 1] += dk * q_net;
         }
@@ -241,6 +249,11 @@ fn do_signed_iso(
             "do_signed_iso: idr(1) == 0 for reaction '{rxn_name}' (net/private/net_derivs_support.f90:{sites}; #169)"
         ))
     };
+    if i1 == 0 || i1 > ni {
+        return Err(NetError::IntegrationError(format!(
+            "do_signed_iso: iso slot {i1} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:271,360; #169; #1239)"
+        )));
+    }
     let r1 = i1 - 1;
     if symbolic {
         if idr[0] == 0 {
@@ -249,6 +262,11 @@ fn do_signed_iso(
         for idx_k in idr {
             if idx_k == 0 {
                 return Ok(());
+            }
+            if idx_k > ni {
+                return Err(NetError::IntegrationError(format!(
+                    "do_signed_iso: idr slot {idx_k} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:290,379; #169; #1239)"
+                )));
             }
             w.d_dydt_dy[r1 * ni + (idx_k - 1)] = 1.0;
         }
@@ -267,6 +285,11 @@ fn do_signed_iso(
     for (idx_k, dk) in idr.into_iter().zip(dr) {
         if idx_k == 0 {
             return Ok(());
+        }
+        if idx_k > ni {
+            return Err(NetError::IntegrationError(format!(
+                "do_signed_iso: idr slot {idx_k} out of bounds 1..={ni} for reaction '{rxn_name}' (net/private/net_derivs_support.f90:325,412; #169; #1239)"
+            )));
         }
         w.d_dydt_dy[r1 * ni + (idx_k - 1)] += signed_c * dk;
     }
@@ -295,8 +318,15 @@ pub fn update_special_rates(
         return Ok(());
     }
     if rxn.name == "r_he4_he4_he4_to_c12" && use_3a_fl87 {
-        let he4 = g.net_iso[IHE4];
-        let c12 = g.net_iso[IC12];
+        let he4 = g.net_iso.get(IHE4).copied().unwrap_or(0);
+        let c12 = g.net_iso.get(IC12).copied().unwrap_or(0);
+        // Guard missing isotopes in special reaction (`net/private/net_derivs.f90:1756-1760`; `#169`).
+        if he4 == 0 || c12 == 0 || he4 > w.y.len() || c12 > g.num_isos {
+            return Err(NetError::IntegrationError(format!(
+                "update_special_rates: missing he4 ({he4}) or c12 ({c12}) for '{}' (net/private/net_derivs.f90:1756-1760; #169)",
+                rxn.name
+            )));
+        }
         let ue = abar / zbar;
         let y_he4 = w.y[he4 - 1];
         let x_he4 = 4.0 * y_he4;
@@ -337,9 +367,22 @@ pub fn update_special_rates(
             just_dydt,
         )?;
     } else if rxn.name == "rn14ag_lite" {
-        let he4 = g.net_iso[IHE4];
-        let n14 = g.net_iso[IN14];
-        let ne20 = g.net_iso[INE20];
+        let he4 = g.net_iso.get(IHE4).copied().unwrap_or(0);
+        let n14 = g.net_iso.get(IN14).copied().unwrap_or(0);
+        let ne20 = g.net_iso.get(INE20).copied().unwrap_or(0);
+        // Guard missing isotopes in special reaction (`net/private/net_derivs.f90:1792-1796`; `#169`).
+        if he4 == 0
+            || n14 == 0
+            || ne20 == 0
+            || he4 > w.y.len()
+            || n14 > w.y.len()
+            || ne20 > g.num_isos
+        {
+            return Err(NetError::IntegrationError(format!(
+                "update_special_rates: missing he4 ({he4}), n14 ({n14}), or ne20 ({ne20}) for '{}' (net/private/net_derivs.f90:1792-1796; #169)",
+                rxn.name
+            )));
+        }
         let r = w.y[n14 - 1] * w.y[he4 - 1];
         let dr1 = w.y[n14 - 1];
         let dr2 = w.y[he4 - 1];
@@ -361,6 +404,120 @@ pub fn update_special_rates(
             symbolic,
             just_dydt,
         )?;
+    }
+    Ok(())
+}
+
+/// Floors and renormalizes zone `zone_k_1based` mass fractions `xa[..species]`
+/// (`do_clean1` in `net/private/net_eval.f90:822-850`, `tiny_x = 1d-99`).
+///
+/// Uses IEEE `< 1e-99` and `> 1.0` element checks rather than `.clamp` so
+/// `-0.0` floors to `1e-99` and `NaN` values are preserved verbatim under
+/// IEEE comparisons when `max_sum_abs <= 1.0`.
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] if `xa.len() < species`, if
+/// `max_sum_abs > 1.0` and `sum(|xa|)` is bad or exceeds `max_sum_abs`, or if
+/// `|sum(xa) - 1.0| > xsum_tol`.
+#[allow(clippy::manual_clamp)]
+pub fn do_clean1(
+    species: usize,
+    xa: &mut [f64],
+    zone_k_1based: usize,
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), NetError> {
+    const TINY_X: f64 = 1.0e-99;
+    if xa.len() < species {
+        return Err(NetError::IntegrationError(format!(
+            "do_clean1: xa len {} < species {species} at zone {zone_k_1based} (#169)",
+            xa.len()
+        )));
+    }
+    let slice = &mut xa[..species];
+    if max_sum_abs > 1.0 {
+        let abs_sum: f64 = slice.iter().map(|v| v.abs()).sum();
+        if is_bad(abs_sum) || abs_sum > max_sum_abs {
+            return Err(NetError::IntegrationError(format!(
+                "do_clean1: invalid sum(abs(xa))={abs_sum} (max_sum_abs={max_sum_abs}) at zone {zone_k_1based}"
+            )));
+        }
+    }
+    for val in slice.iter_mut() {
+        if *val < TINY_X {
+            *val = TINY_X;
+        }
+        if *val > 1.0 {
+            *val = 1.0;
+        }
+    }
+    let xsum: f64 = slice.iter().sum();
+    if (xsum - 1.0).abs() > xsum_tol {
+        return Err(NetError::IntegrationError(format!(
+            "do_clean1: mass-fraction sum {xsum} outside tol {xsum_tol} at zone {zone_k_1based}"
+        )));
+    }
+    for val in slice.iter_mut() {
+        *val /= xsum;
+    }
+    Ok(())
+}
+
+/// Cleans and renormalizes mass fractions across 1-based zone range
+/// `nzlo..=nzhi` in column-major `xa` (`(species, nz)`)
+/// (`do_clean_up_fractions` in `net/private/net_eval.f90:801-820`).
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] if zone bounds exceed `(nz, xa.len())`
+/// (`#169`) or if any cleaned zone fails [`do_clean1`].
+pub fn do_clean_up_fractions(
+    nzlo: usize,
+    nzhi: usize,
+    species: usize,
+    nz: usize,
+    xa: &mut [f64],
+    max_sum_abs: f64,
+    xsum_tol: f64,
+) -> Result<(), NetError> {
+    if nzlo > nzhi {
+        return Ok(());
+    }
+    let required = nz.checked_mul(species).ok_or_else(|| {
+        NetError::IntegrationError(format!(
+            "do_clean_up_fractions: nz * species overflow ({nz} * {species}) (#169)"
+        ))
+    })?;
+    if nzlo == 0 || nzhi > nz || xa.len() < required {
+        return Err(NetError::IntegrationError(format!(
+            "do_clean_up_fractions: invalid range {nzlo}..={nzhi} for nz={nz}, species={species}, len={} (#169)",
+            xa.len()
+        )));
+    }
+    if nzlo == nzhi {
+        let start = (nzlo - 1) * species;
+        return do_clean1(
+            species,
+            &mut xa[start..start + species],
+            nzlo,
+            max_sum_abs,
+            xsum_tol,
+        );
+    }
+    let mut last_err: Option<NetError> = None;
+    for k in nzlo..=nzhi {
+        let start = (k - 1) * species;
+        if let Err(e) = do_clean1(
+            species,
+            &mut xa[start..start + species],
+            k,
+            max_sum_abs,
+            xsum_tol,
+        ) {
+            last_err = Some(e);
+        }
+    }
+    if let Some(e) = last_err {
+        return Err(e);
     }
     Ok(())
 }

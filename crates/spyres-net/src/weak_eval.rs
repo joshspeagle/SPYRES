@@ -3,7 +3,7 @@
 //! weaklib table lookup (`rates/private/eval_weak.f90` and
 //! `net/private/net_derivs_support.f90`).
 
-use spyres_chem::NuclideCatalog;
+use spyres_chem::{NuclideCatalog, NuclideEntry};
 use spyres_const::LN2;
 use spyres_rates::{
     coulomb_set_context, eval_reaclib_terms, eval_weak_reaction_pair_ierr,
@@ -33,6 +33,42 @@ const WEAKLIB_BLEND_HI_Z: usize = 26;
 const T9_WEAKLIB_FULL_OFF_HI_Z: f64 = 0.063;
 const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
 
+/// Output fields of [`eval1_weak_rate`], [`eval_ni56_ec_rate`], and
+/// [`eval_co56_ec_rate`] (`net/private/net_derivs.f90:1548-1667`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SingleWeakRateEval {
+    /// Combined weak rate scaled by `weak_rate_factor` ($\mathrm{s}^{-1}$).
+    pub rate: f64,
+    /// Logarithmic temperature derivative scaled by `weak_rate_factor` ($\mathrm{s}^{-1}$).
+    pub d_rate_dln_t: f64,
+    /// Logarithmic density derivative scaled by `weak_rate_factor` ($\mathrm{s}^{-1}$).
+    pub d_rate_dln_rho: f64,
+    /// Total reaction energy $Q$ ($\mathrm{MeV}$).
+    pub q: f64,
+    /// Neutrino energy loss $Q_{\nu}$ ($\mathrm{MeV}$).
+    pub qneu: f64,
+    /// $\partial Q_{\nu} / \partial \ln T$ ($\mathrm{MeV}$).
+    pub dqneu_dln_t: f64,
+    /// $\partial Q_{\nu} / \partial \ln \rho$ ($\mathrm{MeV}$).
+    pub dqneu_dln_rho: f64,
+}
+
+fn nuclide_pair<'a>(
+    nuclides: &'a NuclideCatalog,
+    rxn_name: &str,
+    cid_lhs: usize,
+    cid_rhs: usize,
+) -> Result<(&'a NuclideEntry, &'a NuclideEntry), NetError> {
+    let get = |cid: usize| {
+        nuclides.get_by_id(cid).ok_or_else(|| {
+            NetError::InvalidReactionOrIso(format!(
+                "weak reaction '{rxn_name}': unknown nuclide id {cid}"
+            ))
+        })
+    };
+    Ok((get(cid_lhs)?, get(cid_rhs)?))
+}
+
 fn eval_weak_blended_no_special_ierr(
     rxn_name: &str,
     weak_info: [u16; 2],
@@ -49,8 +85,7 @@ fn eval_weak_blended_no_special_ierr(
     if cid_lhs == 0 || cid_rhs == 0 {
         return Ok((ZERO_WEAK, false));
     }
-    let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
-    let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
+    let (e_lhs, e_rhs) = nuclide_pair(nuclides, rxn_name, cid_lhs, cid_rhs)?;
 
     let (mut ev, wk_ierr) =
         if let (true, Some(table)) = (has_weaklib, user_table) {
@@ -236,8 +271,7 @@ pub fn eval_single_weak_blended_with_table(
     if cid_lhs == 0 || cid_rhs == 0 {
         return Ok(ev);
     }
-    let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
-    let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
+    let (e_lhs, e_rhs) = nuclide_pair(nuclides, rxn_name, cid_lhs, cid_rhs)?;
 
     // `rates/public/rates_lib.f90:758-767`: `if (.not. do_ecapture) return`,
     // then `do_eval_ecapture_reaction_info` (`rates/private/eval_ecapture.f90`)
@@ -425,8 +459,8 @@ pub fn get_weaklib_rates(
             if cid_lhs == 0 || cid_rhs == 0 {
                 continue;
             }
-            let e_lhs = nuclides.get_by_id(cid_lhs).unwrap();
-            let e_rhs = nuclides.get_by_id(cid_rhs).unwrap();
+            let (e_lhs, e_rhs) =
+                nuclide_pair(nuclides, &rxn.name, cid_lhs, cid_rhs)?;
             if let Some(ec) = sw
                 .eval_reaction(
                     cc,
@@ -462,6 +496,156 @@ pub fn get_weaklib_rates(
         }
     }
     Ok(())
+}
+
+/// Evaluates a single weak reaction (`eval1_weak_rate` in
+/// `net/private/net_derivs.f90:1582-1667`), using weaklib tables plus the
+/// special e-capture override with `d_eta_dln_t = d_eta_dln_rho = 0.0` and an
+/// unset `CoulombInfo` (`#169`, deferred `#894`).
+///
+/// # Errors
+/// Returns [`NetError`] when `id == 0` (`net/private/net_derivs.f90:1607`),
+/// when the nuclide IDs are invalid, when table evaluation fails, or when
+/// `special_weak` needs Coulomb screening that was never populated.
+#[allow(clippy::too_many_arguments)]
+pub fn eval1_weak_rate(
+    id: usize,
+    rxn_name: &str,
+    weak_info: [u16; 2],
+    temp: f64,
+    ye: f64,
+    rho: f64,
+    eta: f64,
+    _zbar: f64,
+    weak_rate_factor: f64,
+    use_suzuki: bool,
+    user_table: Option<&WeakTable>,
+    special_weak: Option<&SpecialWeakRates>,
+) -> Result<SingleWeakRateEval, NetError> {
+    if id == 0 {
+        return Err(NetError::InvalidReactionOrIso(format!(
+            "eval1_weak_rate: weak rate id == 0 for '{rxn_name}' (net/private/net_derivs.f90:1607)"
+        )));
+    }
+    let t9 = temp * 1.0e-9;
+    let ye_rho = ye * rho;
+    let mut ev = eval_weak_blended_no_special(
+        rxn_name, weak_info, true, user_table, t9, ye_rho, use_suzuki,
+    )?;
+    if let Some(sw) = special_weak {
+        let cid_lhs = weak_info[0] as usize;
+        let cid_rhs = weak_info[1] as usize;
+        if cid_lhs != 0 && cid_rhs != 0 {
+            let nuclides = NuclideCatalog::builtin_ref();
+            let (e_lhs, e_rhs) =
+                nuclide_pair(nuclides, rxn_name, cid_lhs, cid_rhs)?;
+            if let Some(ec) = sw
+                .eval_reaction_unset_coulomb(
+                    &e_lhs.name,
+                    &e_rhs.name,
+                    t9,
+                    eta,
+                    0.0,
+                    0.0,
+                )
+                .map_err(|e| {
+                    NetError::IntegrationError(format!(
+                        "special weak rate '{rxn_name}' ({} -> {}): {e}",
+                        e_lhs.name, e_rhs.name
+                    ))
+                })?
+            {
+                ev = ec;
+            }
+        }
+    }
+    Ok(SingleWeakRateEval {
+        rate: ev.lambda * weak_rate_factor,
+        d_rate_dln_t: ev.dlambda_dln_t * weak_rate_factor,
+        d_rate_dln_rho: ev.dlambda_dln_rho * weak_rate_factor,
+        q: ev.q,
+        qneu: ev.qneu,
+        dqneu_dln_t: ev.dqneu_dln_t,
+        dqneu_dln_rho: ev.dqneu_dln_rho,
+    })
+}
+
+/// Evaluates the ${}^{56}\mathrm{Ni}$ electron-capture rate
+/// (`eval_ni56_ec_rate` in `net/private/net_derivs.f90:1548-1563`).
+///
+/// # Errors
+/// As [`eval1_weak_rate`].
+#[allow(clippy::too_many_arguments)]
+pub fn eval_ni56_ec_rate(
+    temp: f64,
+    den: f64,
+    ye: f64,
+    eta: f64,
+    zbar: f64,
+    weak_rate_factor: f64,
+    use_suzuki: bool,
+    special_weak: Option<&SpecialWeakRates>,
+) -> Result<SingleWeakRateEval, NetError> {
+    let cat = NuclideCatalog::builtin_ref();
+    let cid_ni56 = cat.get_nuclide_index("ni56").ok_or_else(|| {
+        NetError::InvalidReactionOrIso("missing nuclide 'ni56'".to_string())
+    })? as u16;
+    let cid_co56 = cat.get_nuclide_index("co56").ok_or_else(|| {
+        NetError::InvalidReactionOrIso("missing nuclide 'co56'".to_string())
+    })? as u16;
+    eval1_weak_rate(
+        1,
+        "rni56ec_to_fe56",
+        [cid_ni56, cid_co56],
+        temp,
+        ye,
+        den,
+        eta,
+        zbar,
+        weak_rate_factor,
+        use_suzuki,
+        None,
+        special_weak,
+    )
+}
+
+/// Evaluates the ${}^{56}\mathrm{Co}$ electron-capture rate
+/// (`eval_co56_ec_rate` in `net/private/net_derivs.f90:1566-1580`).
+///
+/// # Errors
+/// As [`eval1_weak_rate`].
+#[allow(clippy::too_many_arguments)]
+pub fn eval_co56_ec_rate(
+    temp: f64,
+    den: f64,
+    ye: f64,
+    eta: f64,
+    zbar: f64,
+    weak_rate_factor: f64,
+    use_suzuki: bool,
+    special_weak: Option<&SpecialWeakRates>,
+) -> Result<SingleWeakRateEval, NetError> {
+    let cat = NuclideCatalog::builtin_ref();
+    let cid_co56 = cat.get_nuclide_index("co56").ok_or_else(|| {
+        NetError::InvalidReactionOrIso("missing nuclide 'co56'".to_string())
+    })? as u16;
+    let cid_fe56 = cat.get_nuclide_index("fe56").ok_or_else(|| {
+        NetError::InvalidReactionOrIso("missing nuclide 'fe56'".to_string())
+    })? as u16;
+    eval1_weak_rate(
+        1,
+        "rco56ec_to_fe56",
+        [cid_co56, cid_fe56],
+        temp,
+        ye,
+        den,
+        eta,
+        zbar,
+        weak_rate_factor,
+        use_suzuki,
+        None,
+        special_weak,
+    )
 }
 
 #[cfg(test)]

@@ -11,12 +11,13 @@ use std::sync::OnceLock;
 use spyres_utils::is_bad;
 use spyres_utils::resolve_spyres_data_dir;
 
-use crate::ion_ascii::ion_table_filename;
-use crate::ion_table_load::{IonTableGrid, ION_MIN_VERSION};
+use crate::ion_ascii::{ion_table_filename, IonAsciiHeader};
+use crate::ion_table_load::{IonTableGrid, ION_HEADER_TINY, ION_MIN_VERSION};
 use crate::{
     IonError, ION_XS, ION_ZS, NUM_ION_VALS, NUM_ION_XS, NUM_ION_XS_FOR_Z,
     NUM_ION_ZS,
 };
+use std::io::Write;
 
 pub(crate) const ION_TABLES_FULL_BIN: &[u8] =
     include_bytes!("../data/ion_tables_full.bin");
@@ -517,6 +518,255 @@ pub(crate) fn embedded_ion_manifest(
         .get_or_init(|| EmbeddedIonManifest::parse(ION_TABLES_FULL_MANIFEST))
         .as_ref()
         .map_err(Clone::clone)
+}
+
+/// Byte length of the gfortran sequential unformatted header record in
+/// `Read_ion_Cache` (`ion_tables_load.f90:492-494`:
+/// `2*f64 + i32 + 3*f64 + i32 + 3*f64 + i32 = 76`).
+const FORTRAN_ION_HDR_BYTES: usize = 76;
+const FORTRAN_ION_HDR_REC_LEN: u32 = 76;
+
+fn read_le_u32(bytes: &[u8], pos: &mut usize) -> Result<u32, IonError> {
+    let b: [u8; 4] = bytes
+        .get(*pos..*pos + 4)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| {
+            IonError::Io("unexpected EOF reading Fortran cache marker".into())
+        })?;
+    *pos += 4;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn read_le_i32(bytes: &[u8], pos: &mut usize) -> Result<i32, IonError> {
+    let b: [u8; 4] = bytes
+        .get(*pos..*pos + 4)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| {
+            IonError::Io("unexpected EOF reading Fortran cache integer".into())
+        })?;
+    *pos += 4;
+    Ok(i32::from_le_bytes(b))
+}
+
+fn read_le_f64(bytes: &[u8], pos: &mut usize) -> Result<f64, IonError> {
+    let b: [u8; 8] = bytes
+        .get(*pos..*pos + 8)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| {
+            IonError::Io("unexpected EOF reading Fortran cache float".into())
+        })?;
+    *pos += 8;
+    Ok(f64::from_le_bytes(b))
+}
+
+/// Reads an upstream MESA gfortran sequential unformatted per-table cache
+/// (`.bin`, `Read_ion_Cache` in `ionization/private/ion_tables_load.f90:474-554`).
+///
+/// Validates header record metadata (`version`, `num_logQs`, `num_logTs`, `X`,
+/// `Z`, and grid bounds within [`ION_HEADER_TINY`]) before decoding the
+/// Fortran column-major `tbl(1:4, 1:28, 1:num_logQs, 1:num_logTs)` spline
+/// array into per-variable `[v][(iQ * num_log_ts + jT) * 4 + c]` layout.
+///
+/// # Errors
+/// Returns [`IonError::Io`] if the file cannot be read, record framing is
+/// invalid, or any cached header field mismatches `reference` or `(x, z)`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn read_ion_cache(
+    x: f64,
+    z: f64,
+    reference: &IonAsciiHeader,
+    cache_path: &Path,
+) -> Result<Vec<Vec<f64>>, IonError> {
+    let bytes = fs::read(cache_path).map_err(|e| {
+        IonError::Io(format!("failed to read {}: {e}", cache_path.display()))
+    })?;
+    let mut pos = 0usize;
+    let rec1_len = read_le_u32(&bytes, &mut pos)? as usize;
+    if rec1_len != FORTRAN_ION_HDR_BYTES {
+        return Err(IonError::Io(format!(
+            "{}: invalid Fortran cache header record length {rec1_len}",
+            cache_path.display()
+        )));
+    }
+    let x_in = read_le_f64(&bytes, &mut pos)?;
+    let z_in = read_le_f64(&bytes, &mut pos)?;
+    let nt_in = i64::from(read_le_i32(&bytes, &mut pos)?);
+    let lt_min_in = read_le_f64(&bytes, &mut pos)?;
+    let lt_max_in = read_le_f64(&bytes, &mut pos)?;
+    let dt_in = read_le_f64(&bytes, &mut pos)?;
+    let nq_in = i64::from(read_le_i32(&bytes, &mut pos)?);
+    let lq_min_in = read_le_f64(&bytes, &mut pos)?;
+    let lq_max_in = read_le_f64(&bytes, &mut pos)?;
+    let dq_in = read_le_f64(&bytes, &mut pos)?;
+    let ver_in = i64::from(read_le_i32(&bytes, &mut pos)?);
+    let rec1_end = read_le_u32(&bytes, &mut pos)? as usize;
+    if rec1_end != rec1_len {
+        return Err(IonError::Io(format!(
+            "{}: corrupted Fortran header end marker",
+            cache_path.display()
+        )));
+    }
+
+    let ref_nq = i64::try_from(reference.num_log_qs).map_err(|_| {
+        IonError::Io("reference num_log_qs overflows i64".to_string())
+    })?;
+    let ref_nt = i64::try_from(reference.num_log_ts).map_err(|_| {
+        IonError::Io("reference num_log_ts overflows i64".to_string())
+    })?;
+    if reference.version != ver_in
+        || ref_nq != nq_in
+        || ref_nt != nt_in
+        || (x - x_in).abs() > ION_HEADER_TINY
+        || (z - z_in).abs() > ION_HEADER_TINY
+        || (reference.log_t_min - lt_min_in).abs() > ION_HEADER_TINY
+        || (reference.log_t_max - lt_max_in).abs() > ION_HEADER_TINY
+        || (reference.del_log_t - dt_in).abs() > ION_HEADER_TINY
+        || (reference.log_q_min - lq_min_in).abs() > ION_HEADER_TINY
+        || (reference.log_q_max - lq_max_in).abs() > ION_HEADER_TINY
+        || (reference.del_log_q - dq_in).abs() > ION_HEADER_TINY
+    {
+        return Err(IonError::Io(format!(
+            "{}: Fortran cache header mismatch",
+            cache_path.display()
+        )));
+    }
+
+    let nq = reference.num_log_qs;
+    let nt = reference.num_log_ts;
+    let expected_data_bytes = 4usize
+        .checked_mul(NUM_ION_VALS)
+        .and_then(|v| v.checked_mul(nq))
+        .and_then(|v| v.checked_mul(nt))
+        .and_then(|v| v.checked_mul(8))
+        .ok_or_else(|| {
+            IonError::Io("Fortran ion cache size overflow".to_string())
+        })?;
+    let rec2_len = read_le_u32(&bytes, &mut pos)? as usize;
+    if rec2_len != expected_data_bytes {
+        return Err(IonError::Io(format!(
+            "{}: Fortran cache data record length {rec2_len} != {expected_data_bytes}",
+            cache_path.display()
+        )));
+    }
+    if bytes.len() < pos + rec2_len + 4 {
+        return Err(IonError::Io(format!(
+            "{}: truncated Fortran cache data record",
+            cache_path.display()
+        )));
+    }
+
+    let mut tbl = vec![vec![0.0_f64; nq * nt * 4]; NUM_ION_VALS];
+    for jt in 0..nt {
+        for iq in 0..nq {
+            for var_slice in tbl.iter_mut().take(NUM_ION_VALS) {
+                let dst = (iq * nt + jt) * 4;
+                for c in 0..4 {
+                    var_slice[dst + c] = read_le_f64(&bytes, &mut pos)?;
+                }
+            }
+        }
+    }
+    let rec2_end = read_le_u32(&bytes, &mut pos)? as usize;
+    if rec2_end != rec2_len {
+        return Err(IonError::Io(format!(
+            "{}: corrupted Fortran data end marker",
+            cache_path.display()
+        )));
+    }
+    Ok(tbl)
+}
+
+/// Writes an upstream-compatible gfortran sequential unformatted per-table
+/// cache file (`Load1_ion_Table` in `ionization/private/ion_tables_load.f90:346-358`).
+pub(crate) fn write_ion_cache(
+    x: f64,
+    z: f64,
+    reference: &IonAsciiHeader,
+    cache_path: &Path,
+    tbl: &[Vec<f64>],
+) -> Result<(), IonError> {
+    if let Some(parent) = cache_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| {
+                IonError::Io(format!(
+                    "failed to create cache dir {}: {e}",
+                    parent.display()
+                ))
+            })?;
+        }
+    }
+    let nq = reference.num_log_qs;
+    let nt = reference.num_log_ts;
+    let data_bytes = 4 * NUM_ION_VALS * nq * nt * 8;
+    let rec1_len = FORTRAN_ION_HDR_REC_LEN;
+    let rec2_len = u32::try_from(data_bytes).map_err(|_| {
+        IonError::Io("Fortran ion cache exceeds 32-bit record limit".into())
+    })?;
+    let nt_i32 = i32::try_from(nt).map_err(|_| {
+        IonError::Io("num_log_ts exceeds 32-bit signed integer".into())
+    })?;
+    let nq_i32 = i32::try_from(nq).map_err(|_| {
+        IonError::Io("num_log_qs exceeds 32-bit signed integer".into())
+    })?;
+    let ver_i32 = i32::try_from(reference.version).map_err(|_| {
+        IonError::Io("ion version exceeds 32-bit signed integer".into())
+    })?;
+
+    let mut buf =
+        Vec::with_capacity(8 + FORTRAN_ION_HDR_BYTES + 8 + data_bytes);
+    buf.extend_from_slice(&rec1_len.to_le_bytes());
+    buf.extend_from_slice(&x.to_le_bytes());
+    buf.extend_from_slice(&z.to_le_bytes());
+    buf.extend_from_slice(&nt_i32.to_le_bytes());
+    buf.extend_from_slice(&reference.log_t_min.to_le_bytes());
+    buf.extend_from_slice(&reference.log_t_max.to_le_bytes());
+    buf.extend_from_slice(&reference.del_log_t.to_le_bytes());
+    buf.extend_from_slice(&nq_i32.to_le_bytes());
+    buf.extend_from_slice(&reference.log_q_min.to_le_bytes());
+    buf.extend_from_slice(&reference.log_q_max.to_le_bytes());
+    buf.extend_from_slice(&reference.del_log_q.to_le_bytes());
+    buf.extend_from_slice(&ver_i32.to_le_bytes());
+    buf.extend_from_slice(&rec1_len.to_le_bytes());
+
+    buf.extend_from_slice(&rec2_len.to_le_bytes());
+    for jt in 0..nt {
+        for iq in 0..nq {
+            for var_slice in tbl.iter().take(NUM_ION_VALS) {
+                let src = (iq * nt + jt) * 4;
+                for c in 0..4 {
+                    buf.extend_from_slice(&var_slice[src + c].to_le_bytes());
+                }
+            }
+        }
+    }
+    buf.extend_from_slice(&rec2_len.to_le_bytes());
+
+    let pid = std::process::id();
+    let file_name = cache_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("ion_cache.bin");
+    let tmp_path = cache_path.with_file_name(format!(".{file_name}.tmp.{pid}"));
+    {
+        let mut f = fs::File::create(&tmp_path).map_err(|e| {
+            IonError::Io(format!(
+                "failed to create {}: {e}",
+                tmp_path.display()
+            ))
+        })?;
+        f.write_all(&buf).map_err(|e| {
+            IonError::Io(format!("failed to write {}: {e}", tmp_path.display()))
+        })?;
+    }
+    fs::rename(&tmp_path, cache_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        IonError::Io(format!(
+            "failed to rename {} to {}: {e}",
+            tmp_path.display(),
+            cache_path.display()
+        ))
+    })?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -26,11 +26,11 @@ use spyres_math::{cos, sin, with_numerics_mode, NumericsMode};
 use spyres_utils::{require_zero_skips_enabled, resolve_spyres_data_dir};
 
 #[derive(Debug, Clone)]
-struct HexRow {
-    src_loc: String,
-    label: String,
-    kind: String,
-    raw_bits: u64,
+pub(crate) struct HexRow {
+    pub(crate) src_loc: String,
+    pub(crate) label: String,
+    pub(crate) kind: String,
+    pub(crate) raw_bits: u64,
 }
 
 fn signed_magnitude(bits: u64) -> i128 {
@@ -67,7 +67,7 @@ fn parse_hex_bits(raw: &str) -> u64 {
         .unwrap_or_else(|e| panic!("invalid hex bits {raw:?}: {e}"))
 }
 
-fn resolve_module_hex_tsv() -> Option<PathBuf> {
+pub(crate) fn resolve_module_hex_tsv() -> Option<PathBuf> {
     let root = std::env::var_os("SPYRES_MODULE_HEX_DIR")
         .filter(|v| !v.is_empty())
         .map_or_else(
@@ -98,7 +98,7 @@ fn resolve_module_hex_tsv() -> Option<PathBuf> {
     None
 }
 
-fn load_module_hex_rows(path: &Path) -> Vec<HexRow> {
+pub(crate) fn load_module_hex_rows(path: &Path) -> Vec<HexRow> {
     let text = std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
     let mut rows = Vec::new();
@@ -124,7 +124,7 @@ fn load_module_hex_rows(path: &Path) -> Vec<HexRow> {
 
 /// Exact `U(1:100)` double-precision data from `interp_1d_support.f90:55-154`.
 #[rustfmt::skip]
-const TEST_U: [f64; 100] = [
+pub(crate) const TEST_U: [f64; 100] = [
     0.3691382918814334, 0.3695899829574669, 0.3699633032242006,
     0.3709860746618878, 0.3724175838188959, 0.3742482756438662,
     0.3764768199547272, 0.3790910321656262, 0.3820871425096383,

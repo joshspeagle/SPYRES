@@ -92,6 +92,51 @@ category = "stub"
 reason = "Empty real sparse decsol debug placeholder callback setting ier = -1."
 
 [[na]]
+upstream_path = "mtx/public/mtx_decsol.dek"
+routine = "decsol"
+parent = ""
+first = 1
+last = 21
+category = "stub"
+reason = "Pure Fortran external callback interface signature specification with no executable runtime body."
+
+[[na]]
+upstream_path = "mtx/public/mtx_decsolblk_dble.dek"
+routine = "decsolblk"
+parent = ""
+first = 2
+last = 12
+category = "stub"
+reason = "Pure Fortran block-tridiagonal callback interface signature specification with no executable runtime body."
+
+[[na]]
+upstream_path = "mtx/public/mtx_decsolc.dek"
+routine = "decsolc"
+parent = ""
+first = 1
+last = 19
+category = "stub"
+reason = "Pure Fortran complex dense/banded callback interface signature specification with no executable runtime body."
+
+[[na]]
+upstream_path = "mtx/public/mtx_decsolcs.dek"
+routine = "decsolcs"
+parent = ""
+first = 1
+last = 12
+category = "stub"
+reason = "Pure Fortran complex sparse callback interface signature specification with no executable runtime body."
+
+[[na]]
+upstream_path = "mtx/public/mtx_decsols.dek"
+routine = "decsols"
+parent = ""
+first = 1
+last = 14
+category = "stub"
+reason = "Pure Fortran real sparse callback interface signature specification with no executable runtime body."
+
+[[na]]
 upstream_path = "mtx/public/mtx_jac.dek"
 routine = "write_3point_jacobian_info"
 parent = ""

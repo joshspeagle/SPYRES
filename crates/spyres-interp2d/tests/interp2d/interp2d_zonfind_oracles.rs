@@ -582,18 +582,54 @@ fn test_interp2d_nonfinite_eval_guards_dec43_1242() {
             ),
             Err(Interp2dError::NonFiniteInput)
         );
-        assert_eq!(
-            interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
-            Err(Interp2dError::NonFiniteInput)
-        );
-        assert_eq!(
-            interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0]),
-            Err(Interp2dError::NonFiniteInput)
-        );
-        assert_eq!(
-            interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad]),
-            Err(Interp2dError::NonFiniteInput)
-        );
+        // `bipm` out-of-range matches `bipm_db.f90:77-86` and
+        // `num_binary_search.dek:57-88` (`ierr = -1`); Akima `z_i`/`z_f` bits are
+        // SPYRES regression snapshots (`gen_interp2d_zonfind_oracles.f90` emits
+        // no `rgbi3p`/`rgsf3p`/`bipm` NaN/Inf oracle rows; `#1211`, `#146`).
+        match bad {
+            x if x.is_nan() => {
+                assert!(matches!(
+                    interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange { axis: "x", value })
+                        if value.to_bits() == 0x7FF8_0000_0000_0000
+                ));
+                assert!(matches!(
+                    interp_evbipm_db(0.0, bad, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange { axis: "y", value })
+                        if value.to_bits() == 0x7FF8_0000_0000_0000
+                ));
+                let z_i =
+                    interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0])
+                        .expect("akima rgbi3p propagates IEEE NaN");
+                assert_eq!(z_i[0].to_bits(), 0x7FF8_0000_0000_0000);
+                let z_f = interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad])
+                    .expect("akima rgsf3p propagates IEEE NaN");
+                assert_eq!(z_f[0].to_bits(), 0x7FF8_0000_0000_0000);
+            }
+            _ => {
+                assert_eq!(
+                    interp_evbipm_db(bad, 500.0, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange {
+                        axis: "x",
+                        value: bad
+                    })
+                );
+                assert_eq!(
+                    interp_evbipm_db(0.0, bad, &x_nu, &y_nu, &bipm_nu),
+                    Err(Interp2dError::OutOfRange {
+                        axis: "y",
+                        value: bad
+                    })
+                );
+                let z_i =
+                    interp_rgbi3p_db(&x_nu, &y_nu, &z_nu, &[bad], &[500.0])
+                        .expect("akima rgbi3p propagates IEEE Inf");
+                assert_eq!(z_i[0].to_bits(), 0xFFF0_0000_0000_0000);
+                let z_f = interp_rgsf3p_db(&x_nu, &y_nu, &z_nu, &[0.0], &[bad])
+                    .expect("akima rgsf3p evaluates +-Inf");
+                assert_eq!(z_f[0].to_bits(), 0xFFF8_0000_0000_0000);
+            }
+        }
     }
 
     let mut bad_x = x_nu.clone();

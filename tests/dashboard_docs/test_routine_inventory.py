@@ -635,3 +635,20 @@ def test_routine_table_separates_deferred_scope_from_na_and_unmapped() -> None:
         not item["upstream_path"].startswith("stella/")
         for item in table["backlog"]
     )
+
+
+def test_match_routines_resolves_duplicate_names_by_first_line() -> None:
+    rows = [
+        ["solve_root_r_", "subroutine", "", 69, 128],
+        ["solve_root_r_", "subroutine", "", 136, 195],
+        ["inner", "function", "solve_root_r_", 80, 90],
+    ]
+    assert len(routine_gate.match_routines("solve_root_r_", rows)) == 2
+    hit = routine_gate.match_routines("solve_root_r_@136", rows)
+    assert hit == [rows[1]]
+    assert routine_gate.match_routines("SOLVE_ROOT_R_@69", rows) == [rows[0]]
+    assert routine_gate.match_routines("solve_root_r_@70", rows) == []
+    assert routine_gate.match_routines("solve_root_r_::inner@80", rows) == [
+        rows[2]
+    ]
+    assert routine_gate.match_routines("solve_root_r_::inner@81", rows) == []

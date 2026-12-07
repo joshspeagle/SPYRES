@@ -531,7 +531,8 @@ pub fn get_xq_integral_col(
         } else if old_xq_inner >= xq_inner {
             dq - sum_dqs
         } else {
-            (xq_overlap_inner - xq_overlap_outer).max(0.0)
+            // MESA 26.4.1 object __mesh_adjust_MOD_get_xq_integral.constprop.0.isra.0+0x377: `maxsd` operand order (#1301).
+            spyres_math::f_max_mesa(xq_overlap_inner - xq_overlap_outer, 0.0)
         };
         sum_dqs += dq1;
 
@@ -610,7 +611,9 @@ pub fn get_old_value_integral(
             integral += val * (dq_range - sum_dqs);
             sum_dqs = dq_range;
         } else {
-            let dq_overlap = (old_xq_inner - xq_outer).max(0.0);
+            // MESA 26.4.1 object __mesh_adjust_MOD_get_old_integral.constprop.0.isra.0+0x16b: `maxsd` operand order (#1301).
+            let dq_overlap =
+                spyres_math::f_max_mesa(old_xq_inner - xq_outer, 0.0);
             sum_dqs += dq_overlap;
             integral += val * dq_overlap;
         }

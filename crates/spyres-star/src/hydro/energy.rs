@@ -485,7 +485,7 @@ pub fn do1_energy_eqn(
 /// (`star/private/hydro_eqns.f90:117-123`), or while relaxing with
 /// `no_dedt_form_during_relax`.
 #[must_use]
-pub(crate) fn eps_grav_form(model: &StarModel) -> bool {
+pub fn eps_grav_form(model: &StarModel) -> bool {
     if model.controls.u_flag {
         return false;
     }
@@ -555,7 +555,7 @@ fn eval_drag_energy_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// `s% FdotV_drag_energy(k)` as the energy equation of cell `k` records it
 /// (`star/private/hydro_energy.f90:281-302`).
 #[must_use]
-pub(crate) fn fdotv_drag_energy_value(model: &StarModel, k: usize) -> f64 {
+pub fn fdotv_drag_energy_value(model: &StarModel, k: usize) -> f64 {
     eval_drag_energy_ad(model, k).val
 }
 

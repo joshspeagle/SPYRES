@@ -434,31 +434,23 @@ pub fn res_adimod(
 
     // Build index map `src_indices` (0-based into `x_in`/`aa_in`) matching
     // `res_adimod.c.d.f:65-158`.
+    // res_adimod.c.d.f:42-100, in Fortran signed integer arithmetic
+    // (truncating `/` and `mod`).
+    let nn_in_i = nn_in.cast_signed();
+    let nsin_i = nsin.cast_signed();
     let (nn, src_indices): (usize, Vec<usize>) = if in_step <= 1 {
-        let Some(diff_sin) = nn_in.checked_sub(nsin) else {
-            return Err(AdiplsError::InvalidModel {
-                message: format!(
-                    "res_adimod model too small for singular-point parity (nn_in={nn_in}, nsin={nsin})"
-                ),
-            });
+        let nshift = isize::from(!(iriche != 1 || (nn_in_i - nsin_i) % 2 == 1));
+        let nn_i = nn_in_i - nshift;
+        let Ok(nn) = usize::try_from(nn_i) else {
+            return Err(res_adimod_undefined(nn_in, nn_i));
         };
-        let nshift = usize::from(!(iriche != 1 || diff_sin % 2 == 1));
-        let nn = nn_in.checked_sub(nshift).ok_or_else(|| {
-            AdiplsError::InvalidModel {
-                message: String::from("res_adimod nshift underflow"),
-            }
-        })?;
         if nn == 0 {
-            return Err(AdiplsError::InvalidModel {
-                message: format!(
-                    "res_adimod produced empty mesh (nn_in={nn_in}, nshift={nshift})"
-                ),
-            });
+            return Err(res_adimod_undefined(nn_in, nn_i));
         }
         let mut idx = Vec::with_capacity(nn);
         idx.push(0);
         for n in 1..nn {
-            idx.push(n + nshift);
+            idx.push(n + usize::try_from(nshift).unwrap_or(0));
         }
         if isprtp != 0 {
             for (dst, &src) in idx.iter().enumerate().skip(1) {
@@ -467,67 +459,44 @@ pub fn res_adimod(
         }
         (nn, idx)
     } else {
-        let step = usize::try_from(in_step).map_err(|_| {
-            AdiplsError::InvalidModel {
-                message: format!("invalid in_step={in_step}"),
-            }
-        })?;
-        if sincen && nn_in < 2 {
-            return Err(AdiplsError::InvalidModel {
-                message: format!(
-                    "res_adimod requires at least 2 points when x_in[0] == 0 and in_step={in_step}, got {nn_in}"
-                ),
-            });
-        }
-        let mut nn = if sincen {
-            (nn_in - 2) / step + 2
+        let step = isize::try_from(in_step).unwrap_or(isize::MAX);
+        let mut nn_i = if sincen {
+            (nn_in_i - 2) / step + 2
         } else {
-            (nn_in - 1) / step + 1
+            (nn_in_i - 1) / step + 1
         };
-        if iriche == 1 {
-            let Some(diff_sin) = nn.checked_sub(nsin) else {
-                return Err(AdiplsError::InvalidModel {
-                    message: format!(
-                        "res_adimod downsampled model too small (nn={nn}, nsin={nsin})"
-                    ),
-                });
-            };
-            if diff_sin.is_multiple_of(2) {
-                nn -= 1;
-            }
+        if iriche == 1 && (nn_i - nsin_i) % 2 == 0 {
+            nn_i -= 1;
         }
+        let Ok(nn) = usize::try_from(nn_i) else {
+            return Err(res_adimod_undefined(nn_in, nn_i));
+        };
         let mut idx = Vec::with_capacity(nn);
-        let mut n1_1based: isize;
-        let nn_in_i = isize::try_from(nn_in).unwrap_or(isize::MAX);
-        let step_i = isize::try_from(step).unwrap_or(1);
-        let nn_i = isize::try_from(nn).unwrap_or(1);
-        let nstart_1based = if sincen {
+        let mut n1: isize;
+        let nstart = if sincen {
             idx.push(0);
-            n1_1based = nn_in_i - step_i * (nn_i - 1);
+            n1 = nn_in_i - step * (nn_i - 1);
             2_usize
         } else {
-            n1_1based = nn_in_i - step_i * (nn_i + 1);
+            n1 = nn_in_i - step * (nn_i + 1);
             1_usize
         };
-        for n in nstart_1based..=nn {
-            n1_1based += step_i;
-            let src = usize::try_from(n1_1based - 1).map_err(|_| {
-                AdiplsError::InvalidModel {
-                    message: format!(
-                        "res_adimod invalid source index {n1_1based}"
-                    ),
-                }
-            })?;
+        for n in nstart..=nn {
+            n1 += step;
+            let Some(src) = usize::try_from(n1 - 1).ok().filter(|&v| v < nn_in)
+            else {
+                return Err(res_adimod_undefined(nn_in, nn_i));
+            };
             idx.push(src);
             if isprtp != 0 {
                 omgrtp[n - 1] = omgrtp[src];
             }
         }
-        if n1_1based != nn_in_i {
+        if n1 != nn_in_i {
             return Err(AdiplsError::Solver {
                 routine: "res_adimod",
                 message: format!(
-                    "subsampling mismatch: n1={n1_1based} != nn_in={nn_in} for in={in_step}"
+                    "subsampling mismatch: n1={n1} != nn_in={nn_in} for in={in_step}"
                 ),
             });
         }
@@ -579,6 +548,17 @@ pub fn res_adimod(
         x: x_out,
         aa: aa_out,
     })
+}
+
+fn res_adimod_undefined(nn_in: usize, nn: isize) -> AdiplsError {
+    AdiplsError::Solver {
+        routine: "res_adimod",
+        message: format!(
+            "nn_in = {nn_in} gives nn = {nn}: upstream then reads or writes \
+             outside x_in, aa_in or x (res_adimod.c.d.f:42-125); behaviour \
+             is undefined, deferred issue pending"
+        ),
+    }
 }
 
 /// Set central and surface boundary conditions in `y` (or NRK boundary
@@ -1348,13 +1328,16 @@ pub fn adirhs(
 /// Dispatch initial-value ODE integration according to `mdintg`, matching
 /// `geninh` (`adipls/adipack.c/adipls/geninh.d.f:1-60`).
 ///
-/// Only `mdintg == 5` (4th-order Cash-Moore via [`lininh4`]) is reached in
-/// MESA 26.4.1; other `mdintg` values fail loudly with
-/// [`AdiplsError::UnsupportedControl`].
+/// `mdintg = 1` calls `lininh`, `2` calls `eiginh` (returning its `icl`),
+/// `4` calls `eigin4`, which is an empty subroutine (`geninh.d.f:52-60`), and
+/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:36-38`).
+/// `common/modfac/ ntld` is never assigned in ADIPLS, so `lininh` reads the
+/// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] for `mdintg != 5` or propagates
-/// [`AdiplsError`] from [`lininh4`] / [`adirhs`].
+/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3` or outside `1..=5`
+/// (upstream's computed `go to` has no branch there) or a negative `isn`
+/// with `lininh`/`eiginh`; otherwise errors of [`lininh4`] / [`adirhs`].
 #[allow(clippy::too_many_arguments)]
 pub fn geninh(
     x: &[f64],
@@ -1374,30 +1357,102 @@ pub fn geninh(
     cincnt: &Cincnt,
     csexpc: &Csexpc,
 ) -> Result<i32, AdiplsError> {
-    if mdintg != 5 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "mdintg",
-            message: format!(
-                "geninh only supports mdintg=5 in Package A2a (got mdintg={mdintg})"
-            ),
-        });
+    let bad = |m: &str| AdiplsError::UnsupportedControl {
+        control: "mdintg",
+        message: format!("geninh: {m} (mdintg={mdintg})"),
+    };
+    match mdintg {
+        1 | 2 => {
+            let isn_u =
+                usize::try_from(isn).map_err(|_| bad("negative isn"))?;
+            let mut err: Option<AdiplsError> = None;
+            // Adapter from the flat `fd(ifd, .)` of upstream's callers to `adirhs`.
+            let mut call = |xv: f64,
+                            fd: &mut [f64],
+                            finh: &mut [f64],
+                            ifd: usize,
+                            nd: usize,
+                            nrow: usize| {
+                if err.is_some() {
+                    return;
+                }
+                let mut fd4 = [[0.0_f64; 4]; 4];
+                let mut fin8 = [0.0_f64; 8];
+                match adirhs(
+                    xv, &mut fd4, &mut fin8, nd, aa, rhs, rot, cincnt, csexpc,
+                ) {
+                    Ok(()) => {
+                        for j in 0..nrow {
+                            for i in 0..nrow {
+                                fd[j * ifd + i] = fd4[i][j];
+                            }
+                        }
+                        for (d, s) in finh.iter_mut().zip(fin8.iter()) {
+                            *d = *s;
+                        }
+                    }
+                    Err(e) => err = Some(e),
+                }
+            };
+            let xs = &x[x_start..];
+            let ys = &mut y[y_start * iy..];
+            let iclcn = if mdintg == 1 {
+                // `ntld` below is the unset common value, read as zero (#1399).
+                let mut r21 = 0.0_f64;
+                crate::gensr_ode::lininh(
+                    xs,
+                    ys,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
+                    ii,
+                    iy,
+                    ig,
+                    isn_u,
+                    nd1,
+                    nn,
+                    &mut r21,
+                    0,
+                );
+                0
+            } else {
+                crate::gensr_ode::eiginh(
+                    xs,
+                    ys,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, 2),
+                    ii,
+                    iy,
+                    ig,
+                    isn_u,
+                    nd1,
+                    nn,
+                )
+            };
+            match err {
+                Some(e) => Err(e),
+                None => Ok(iclcn),
+            }
+        }
+        3 => Err(bad("upstream stops (geninh.d.f:36-38)")),
+        4 => Ok(0),
+        5 => {
+            lininh4(
+                x,
+                y,
+                iy,
+                ii,
+                ig,
+                isn,
+                nd1,
+                nn,
+                x_start,
+                y_start,
+                |xv, fd, finh, nd| {
+                    adirhs(xv, fd, finh, nd, aa, rhs, rot, cincnt, csexpc)
+                },
+            )?;
+            Ok(0)
+        }
+        _ => Err(bad("no branch for this value (geninh.d.f:28)")),
     }
-    lininh4(
-        x,
-        y,
-        iy,
-        ii,
-        ig,
-        isn,
-        nd1,
-        nn,
-        x_start,
-        y_start,
-        |xv, fd, finh, nd| {
-            adirhs(xv, fd, finh, nd, aa, rhs, rot, cincnt, csexpc)
-        },
-    )?;
-    Ok(0)
 }
 
 /// Overflow-safe Euclidean norm of `a[..n]` using underflow threshold `eprufl`,
@@ -1406,7 +1461,10 @@ pub fn geninh(
 pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
     let mut amx = 0.0_f64;
     for &val in a.iter().take(n) {
-        amx = amx.max(val.abs());
+        // danorm.d.f:18; `maxsd` with destination `abs(a(i))` (offset 0x6f
+        // of `danorm_`): ties and NaN return `amx`.
+        let av = val.abs();
+        amx = if av > amx { av } else { amx };
     }
     if amx <= 0.0_f64 {
         return 0.0_f64;
