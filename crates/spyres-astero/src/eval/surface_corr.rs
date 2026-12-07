@@ -38,14 +38,80 @@ pub fn interpolate_l0_inertia(
     if freq >= l0_freqs[n - 1] {
         return l0_inertias[n - 1];
     }
-    for i in 0..(n - 1) {
-        if freq >= l0_freqs[i] && freq <= l0_freqs[i + 1] {
-            let df = (l0_freqs[i + 1] - l0_freqs[i]).max(1.0e-30);
-            let frac = (freq - l0_freqs[i]) / df;
-            return (1.0 - frac) * l0_inertias[i] + frac * l0_inertias[i + 1];
+    for i in 1..n {
+        if freq < l0_freqs[i] {
+            let alfa =
+                (freq - l0_freqs[i - 1]) / (l0_freqs[i] - l0_freqs[i - 1]);
+            let beta = 1.0 - alfa;
+            return alfa * l0_inertias[i] + beta * l0_inertias[i - 1];
         }
     }
     l0_inertias[n - 1]
+}
+
+/// Public wrapper matching `astero_interpolate_l0_inertia`
+/// (`astero/public/astero_lib.f90:122-126`).
+#[must_use]
+pub fn astero_interpolate_l0_inertia(
+    freq: f64,
+    l0_freqs: &[f64],
+    l0_inertias: &[f64],
+) -> f64 {
+    interpolate_l0_inertia(freq, l0_freqs, l0_inertias)
+}
+
+/// Computes Kjeldsen radial-mode frequency corrections for a given `a_div_r`
+/// and power `b` (`get_kjeldsen_radial_freq_corr`,
+/// `astero/private/astero_support.f90:727-748`).
+pub fn get_kjeldsen_radial_freq_corr(
+    a_div_r: f64,
+    b: f64,
+    nu_max: f64,
+    correction_factor: f64,
+    check_obs: bool,
+    l0_obs: &[f64],
+    l0_freq: &[f64],
+    l0_freq_corr: &mut [f64],
+) {
+    let nl0 = l0_freq.len().min(l0_freq_corr.len());
+    for i in 0..nl0 {
+        if check_obs && l0_obs[i] < 0.0 {
+            continue;
+        }
+        let q_nl = 1.0_f64;
+        l0_freq_corr[i] = l0_freq[i];
+        if b > 0.0 && correction_factor > 0.0 && l0_freq_corr[i] > 0.0 {
+            l0_freq_corr[i] += correction_factor
+                * (a_div_r / q_nl)
+                * pow(l0_freq[i] / nu_max, b);
+        }
+    }
+}
+
+/// Public wrapper matching `astero_get_kjeldsen_radial_freq_corr`
+/// (`astero/public/astero_lib.f90:129-142`).
+#[allow(clippy::too_many_arguments)]
+pub fn astero_get_kjeldsen_radial_freq_corr(
+    a_div_r: f64,
+    b: f64,
+    nu_max: f64,
+    correction_factor: f64,
+    check_obs: bool,
+    l0_obs: &[f64],
+    l0_freq: &[f64],
+    l0_freq_corr: &mut [f64],
+    _l0_inertia: &[f64],
+) {
+    get_kjeldsen_radial_freq_corr(
+        a_div_r,
+        b,
+        nu_max,
+        correction_factor,
+        check_obs,
+        l0_obs,
+        l0_freq,
+        l0_freq_corr,
+    );
 }
 
 /// Estimates radial orders `l0_n_obs` using upstream MESA `init_obs_data`

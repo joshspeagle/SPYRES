@@ -336,3 +336,131 @@ fn test_eval_sonoi_corr_radial_only_recovers_synthetic_target() {
         assert!((c - o).abs() < 1.0e-9);
     }
 }
+
+#[test]
+fn spcout_adi_gyre_mode_info_and_inlist_depth_and_unit_bobyqa_work() {
+    use crate::inlist::parser::parse_astero_search_controls_from_file;
+    use crate::pulse::adipls_support::spcout_adi;
+    use crate::pulse::gyre_support::{
+        num_string, save_gyre_mode_info, OscResult,
+    };
+    use crate::search::powell_grid::try_bobyqa_mesa_unit_bounds;
+    use spyres_adipls::{Csummm, ObsSt};
+    use spyres_star::InlistLoadOptions;
+
+    assert_eq!(num_string(42, 4), "0042");
+
+    let tmp_dir = std::env::temp_dir()
+        .join(format!("spyres_astero_m6b2_unit_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
+
+    // 1. `save_gyre_mode_info` triggers at `save_mode_model_number == 0` with `0pe` (`e20.10`).
+    let g_path = tmp_dir.join("gyre_mode0.data");
+    save_gyre_mode_info(
+        OscResult {
+            el: 0,
+            order: 12,
+            em: 0,
+            inertia: 1.25e-8,
+            cyclic_freq: 2100.0,
+            growth_rate: -3.5e-6,
+        },
+        0,
+        0,
+        0,
+        12,
+        &tmp_dir,
+        "gyre_mode0.data",
+    )
+    .expect("save_gyre_mode_info");
+    let g_txt = std::fs::read_to_string(&g_path).expect("read gyre mode");
+    assert!(
+        g_txt.contains("0.1250000000E-07"),
+        "expected 0pe in:\n{g_txt}"
+    );
+
+    // 2. `spcout_adi` populates `OscResult` and writes ADIPLS mode file when matched.
+    let mut obs = ObsSt([0.0; 10]);
+    obs.0[0] = 1.0;
+    obs.0[1] = 10.0;
+    obs.0[2] = 2500.0;
+    obs.0[3] = 0.5 / (4.0 * std::f64::consts::PI);
+    let mut csummm = Csummm::zeroed();
+    csummm.set_f64(38, 0.0).expect("set em_raw");
+    let a_path = tmp_dir.join("adi_mode.data");
+    let mut osc_store = Vec::new();
+    let rec = spcout_adi(
+        &obs,
+        &csummm,
+        &mut osc_store,
+        &[0.0, 0.5, 1.0],
+        &[0.0, 0.0, 0.25, 0.1, 1.0, 0.2],
+        3,
+        2,
+        0,
+        0,
+        1,
+        10,
+        &a_path,
+    )
+    .expect("spcout_adi");
+    assert_eq!(osc_store.len(), 1);
+    assert_eq!((rec.el, rec.order), (1, 10));
+    let a_txt = std::fs::read_to_string(&a_path).expect("read adi mode");
+    assert!(
+        a_txt.contains("0.5000000000E+00"),
+        "expected 0pe in:\n{a_txt}"
+    );
+
+    // 3. Explicit custom inlist file & `level >= 10` cycle guard (`astero_def.f90:862-866`).
+    let custom = tmp_dir.join("custom_controls.inlist");
+    std::fs::write(
+        &custom,
+        "&astero_search_controls\n  search_type = 'bobyqa'\n  save_controls_filename = 'dumped.txt'\n/\n",
+    )
+    .expect("write custom inlist");
+    let parsed = parse_astero_search_controls_from_file(
+        &tmp_dir,
+        "custom_controls.inlist",
+        InlistLoadOptions::default(),
+    )
+    .expect("parse custom astero inlist");
+    assert_eq!(parsed.search_type, "bobyqa");
+    parsed
+        .write_astero_search_controls(&tmp_dir, "")
+        .expect("default filename fallback");
+    assert!(tmp_dir.join("astero_search_controls.out").is_file());
+
+    std::fs::write(
+        tmp_dir.join("loop.inlist"),
+        "&astero_search_controls\n  read_extra_astero_search_inlist(1) = .true.\n  extra_astero_search_inlist_name(1) = 'loop.inlist'\n/\n",
+    )
+    .expect("write loop");
+    let loop_err = parse_astero_search_controls_from_file(
+        &tmp_dir,
+        "loop.inlist",
+        InlistLoadOptions::default(),
+    )
+    .expect_err("depth >= 10 cycle must fail");
+    assert!(loop_err.to_string().contains("level"));
+
+    // 4. `do_bobyqa_or_newuoa` unit box `[0, 1]^n` recovers optimum in `[first, max]`.
+    let (xb, fb, _) = try_bobyqa_mesa_unit_bounds(
+        &[1.0, 0.25],
+        &[0.8, 0.20],
+        &[1.3, 0.35],
+        200,
+        0.45,
+        1.0e-6,
+        |x| {
+            Ok(spyres_math::pow2(x[0] - 1.15)
+                + 10.0 * spyres_math::pow2(x[1] - 0.30))
+        },
+    )
+    .expect("bobyqa [0,1]");
+    assert!(fb < 1.0e-10);
+    assert!((xb[0] - 1.15).abs() < 1.0e-5 && (xb[1] - 0.30).abs() < 1.0e-5);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

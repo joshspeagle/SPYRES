@@ -212,3 +212,25 @@ fn test_estimate_l0_n_obs_matches_mesa_init_obs_data_orders() {
     let got = estimate_l0_n_obs(&[1890.0, 2025.0, 2160.0], 135.0);
     assert_eq!(got, vec![14.0, 15.0, 16.0]);
 }
+
+#[test]
+fn astero_lib_kjeldsen_radial_and_l0_inertia_helpers_match_fortran() {
+    let l0_f = [1000.0, 1100.0, 1200.0];
+    let l0_i = [2.0e-8, 4.0e-8, 8.0e-8];
+    let alfa = (1025.0 - 1000.0) / (1100.0 - 1000.0);
+    let beta = 1.0 - alfa;
+    let want = alfa * l0_i[1] + beta * l0_i[0];
+    assert_eq!(
+        astero_interpolate_l0_inertia(1025.0, &l0_f, &l0_i).to_bits(),
+        want.to_bits()
+    );
+
+    let l0_obs = [-1.0, 1100.0, 1200.0];
+    let mut corr = vec![-999.0; 3];
+    astero_get_kjeldsen_radial_freq_corr(
+        -2.5, 4.9, 1150.0, 1.0, true, &l0_obs, &l0_f, &mut corr, &l0_i,
+    );
+    assert_eq!(corr[0], -999.0);
+    let expected1 = 1100.0 + (-2.5) * pow(1100.0 / 1150.0, 4.9);
+    assert_eq!(corr[1].to_bits(), expected1.to_bits());
+}

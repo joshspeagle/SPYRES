@@ -25,8 +25,8 @@ use crate::search::best_report::{
     format_show_best_report, write_best_sample_file,
 };
 use crate::search::methods::{
-    build_scan_grid_params, extract_simplex_restart, run_powell_driver,
-    run_simplex_driver,
+    build_scan_grid_params, checked_active_search_params,
+    extract_simplex_restart, run_powell_driver, run_simplex_driver,
 };
 use crate::search::sample_io::{
     read_samples_from_file, write_search_results_table,
@@ -188,6 +188,33 @@ fn apply_params_to_bundle(
         hook.set_param(bundle, ctrl, name, val)?;
     }
     Ok(())
+}
+
+/// Clears best-sample accumulators (`zero_best_info`,
+/// `astero/private/astero_run_support.f90:1105-1124`).
+pub(crate) fn zero_best_info(sample: &mut AsteroSampleResult) {
+    sample.chi2 = 0.0;
+    sample.chi2_seismo = 0.0;
+    sample.chi2_spectro = 0.0;
+    sample.chi2_radial = 0.0;
+    sample.chi2_r010 = 0.0;
+    sample.chi2_r02 = 0.0;
+    sample.age_yr = 0.0;
+    sample.constraint_values = [0.0; MAX_CONSTRAINTS];
+    sample.delta_nu_uhz = 0.0;
+    sample.nu_max_uhz = 0.0;
+    sample.surf_coef1 = 0.0;
+    sample.surf_coef2 = 0.0;
+    sample.model_number = 0;
+    for l in 0..4 {
+        sample.model_orders[l].clear();
+        sample.model_freqs[l].clear();
+        sample.model_freqs_corr[l].clear();
+        sample.model_inertias[l].clear();
+    }
+    sample.model_r01.clear();
+    sample.model_r10.clear();
+    sample.model_r02.clear();
 }
 
 /// Builds a zeroed failed-track sample sentinel with `chi2 = 1.0e99`
@@ -499,8 +526,7 @@ pub fn run_star_astero_with_case_hooks(
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
         // interpolation points (n as `try_newuoa_minimize` pads it).
-        let n_newuoa =
-            crate::search::methods::active_search_params(&smoke_ctrl).len();
+        let n_newuoa = checked_active_search_params(&smoke_ctrl)?.len();
         (
             smoke_ctrl.newuoa_max_fcn_calls,
             smoke_ctrl.bobyqa_max_fcn_calls,
@@ -562,7 +588,14 @@ pub fn run_star_astero_with_case_hooks(
         initial_simplex = Some((verts, f_vals));
     }
 
-    let is_powell = st == "newuoa" || st == "bobyqa";
+    let force_first = base_bundle.job.astero_just_call_my_extras_check_model;
+    let effective_st = if force_first {
+        "use_first_values"
+    } else {
+        st.as_str()
+    };
+    let is_powell =
+        !force_first && (effective_st == "newuoa" || effective_st == "bobyqa");
     let (mut last_termination, mut last_model) = (String::new(), None);
     let mut track_stages: Vec<StageRunReport> = Vec::new();
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
@@ -679,21 +712,27 @@ pub fn run_star_astero_with_case_hooks(
                     "failed to find chi^2 on 1st try; must give 'first' values that yield a chi^2 result",
                 )));
             }
-            // Upstream `eval1` / `simplex_f` (`astero_run_support.f90:241-246,749-753`):
-            // unaccepted uncapped tracks return `1d99` without incrementing
-            // `sample_number` or writing sample files. Bounded smoke runs still
-            // record the sentinel entry so smoke diagnostics report a track.
+            // Upstream `eval1` / `simplex_f` (`astero_run_support.f90:241-246,
+            // 510-526,749-753`): uncapped failed tracks in `scan_grid` zero
+            // best fields, assign `best_chi2 = 999999d0`, and call
+            // `save_best_for_sample`; bounded smoke runs also push the sentinel
+            // entry so smoke diagnostics report a track.
             if max_steps_per_stage.is_some() {
                 if best_termination.is_none() {
                     best_termination = Some(stage_term);
                 }
+                samples.push(sample);
+            } else if effective_st == "scan_grid" {
+                zero_best_info(&mut sample);
+                sample.chi2 = 999_999.0;
+                sample.sample_number = next_sample_num;
                 samples.push(sample);
             }
             Ok(FAILED_TRACK_CHI2)
         }
     };
 
-    let results_fname = match st.as_str() {
+    let results_fname = match effective_st {
         "from_file" => {
             for p in active_ctrl
                 .read_parameters_from_file(case_dir)?
@@ -723,10 +762,12 @@ pub fn run_star_astero_with_case_hooks(
             &active_ctrl.simplex_output_filename
         }
         "newuoa" | "bobyqa" => {
-            run_powell_driver(active_ctrl, st == "bobyqa", &mut |p| {
-                eval_param_set(p, None)
-            })?;
-            if st == "bobyqa" {
+            run_powell_driver(
+                active_ctrl,
+                effective_st == "bobyqa",
+                &mut |p| eval_param_set(p, None),
+            )?;
+            if effective_st == "bobyqa" {
                 &active_ctrl.bobyqa_output_filename
             } else {
                 &active_ctrl.newuoa_output_filename
