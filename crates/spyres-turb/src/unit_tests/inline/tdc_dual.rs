@@ -196,7 +196,7 @@ fn max_and_min_preserve_mesa_nan_signed_zero_and_minsd_swap() {
     let n0 = var(-0.0, 1.5, -2.5, 3.5);
     let p0 = var(0.0, -4.5, 5.5, -6.5);
 
-    // max uses (x.val, rhs); min swaps to (rhs, x.val) per DECISIONS #108.
+    // max uses (x.val, rhs); min swaps to (rhs, x.val) per #1148.
     assert_eq!(n0.max(p0).val.to_bits(), 0.0_f64.to_bits());
     assert_eq!(p0.max(n0).val.to_bits(), (-0.0_f64).to_bits());
     assert_eq!(n0.min(p0).val.to_bits(), (-0.0_f64).to_bits());

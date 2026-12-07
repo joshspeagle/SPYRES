@@ -12,7 +12,7 @@
 //! 6. `set_phase_of_evolution` across all 13 `stop_at_phase_*` phases + `RELAX`/`STARTING`.
 //! 7. `do_check_limits` across scalar, core, velocity, abundance, RSP, `#264`, and `#265`.
 //! 8. `when_to_stop_{rtol,atol}` target-hitting redos, `redo_limit`, and `max_age`
-//!    exact/graded approach (`F1-10`).
+//!    exact/graded approach (`#159`).
 
 #![allow(
     clippy::cast_precision_loss,
@@ -562,7 +562,7 @@ fn test_get_xa_for_accretion_modes_power_categories_and_eps_mdot() {
 
     // `num_accretion_species > 250` indexes `accretion_species_id(251)` past
     // `max_num_accretion_species` (`adjust_xyz.f90:921-927`; deferred #566,
-    // DECISIONS #43): 250 is accepted and 251 errors.
+    // #169): 250 is accepted and 251 errors.
     model.controls.accretion_species_xa = vec![0.75, 0.25];
     model.controls.mix_wind.num_accretion_species = 250;
     get_xa_for_accretion(&model).expect("250 species is in bounds");

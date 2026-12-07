@@ -21,7 +21,7 @@ from spyres.testing.inventory import (
 
 # Independent routine-map review records that evidence a raise from
 # ``absent`` to ``partial`` without a change to the implementing files
-# (`DECISIONS #79`).
+# (`#610`).
 REVIEW_RECORD_DIR = "notes/audit/routine_map_reviews/"
 _REVIEW_INT_KEYS = (
     "seed",
@@ -486,7 +486,7 @@ def _verify_base_diff_and_immutability(
             if changed_paths & set(entry.spyres_files):
                 continue
             if prev.status == st.ABSENT and entry.status == st.PARTIAL:
-                # `DECISIONS #79`: an independent review record may stand
+                # `#610`: an independent review record may stand
                 # in for a code change, for this raise only.
                 if review_state is None:
                     review_state = _load_review_state(

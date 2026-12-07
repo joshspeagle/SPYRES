@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Env-gated parity suite for ADIPLS Package A2b (`#171`, `DECISIONS #60`):
+//! Env-gated parity suite for ADIPLS Package A2b (`#171`):
 //!
 //! 1. Verifies `ENTER`, `DET`, `MATCH`, `ITC`, `KINER`, and `VARFRQ`
 //!    intermediate hex tap records (and confirms zero `GRAVPO` taps) across all

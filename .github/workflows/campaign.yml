@@ -17,7 +17,7 @@ on:
         description: >-
           Step cap: a case stops once the history it is writing records more
           than this multiple of MESA's steps over the case and fails as a
-          step overrun (DECISIONS #90)
+          step overrun (#640)
         required: false
         default: "1.5"
       fallback_timeout_sec:
@@ -67,7 +67,7 @@ env:
 jobs:
   decide:
     name: Decide Whether the Nightly Campaign Needs to Run
-    # DECISIONS #81: the full campaign no longer gates merges. On the daily
+    # #682: the full campaign no longer gates merges. On the daily
     # schedule it runs only when `main` has moved since the previous
     # scheduled run, so a day without merges spends no runner time. Manual
     # dispatches (a train or a branch campaign) always run.
@@ -157,16 +157,16 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/campaign-gates/
 
-  # The full campaign runs as shards on separate runners (DECISIONS #45 for
+  # The full campaign runs as shards on separate runners (#1279 for
   # the CI pattern). Strict mode is bit-identical across machines, so each
   # shard measures its cases as one job would. Each case is bounded by its
   # step cap, not by a wall-clock budget; the only wall limit is the hosted
-  # job's (DECISIONS #90). Shards are packed by MESA's wall time on each case
+  # job's (#640). Shards are packed by MESA's wall time on each case
   # (case_timings.toml), a case over one hour on a shard of its own. A shard
   # whose first attempt failed before its first case started (checkout,
   # action download, toolchain, data or build) is run once more; its cases
   # are untested if that fails too. `harness merge` then writes one case
-  # table and one baseline candidate (DECISIONS #51) and applies the gate to
+  # table and one baseline candidate (#257) and applies the gate to
   # the cases that were measured. Dispatching this workflow on a pull
   # request's branch runs that branch's campaign; `harness_only` skips the
   # other jobs.
@@ -265,7 +265,7 @@ jobs:
       - full-history-harness-shard-retry
     # Merge whatever the shards measured even when one failed or was
     # cancelled; the cases of a shard with no report are untested and the
-    # gate judges the rest (DECISIONS #90).
+    # gate judges the rest (#640).
     if: always() && needs.full-history-harness-plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -346,7 +346,7 @@ jobs:
           if { [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; } || { [ "$kg_rc" -ne 0 ] && [ "$kg_rc" -ne 3 ]; }; then
             exit 1
           fi
-          # DECISIONS #81: status 3 means the only finding is declared gaps
+          # #682: status 3 means the only finding is declared gaps
           # that now pass bit-identically. That is an improvement, so the job
           # stays green and the report asks for a rebaseline instead of a
           # regression alert.
@@ -481,7 +481,7 @@ jobs:
             --json-out "$LOG_DIR/ignored_gate.json" \
             --stale-gap-status 3 || rc=$?
           # Status 3: the only finding is ignored tests that now pass, an
-          # improvement that asks for a ledger update (DECISIONS #81).
+          # improvement that asks for a ledger update (#682).
           if [ "${rc:-0}" -eq 3 ]; then
             echo "improvement=true" >> "$GITHUB_OUTPUT"
             exit 0

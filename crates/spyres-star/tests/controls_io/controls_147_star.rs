@@ -671,7 +671,7 @@ fn test_147_inventory_parity_and_excluded_keys_still_rejected() {
     // keys) must remain strictly rejected.
     let tmp = TempCaseGuard::new("excluded");
     // (`mesa_dir` left this list when it became a supported
-    // installation-location key, `DECISIONS #68`.)
+    // installation-location key, `#548`.)
     for (idx, body) in [
         "&controls\n  atm_off_table_option = 'simple'\n/\n",
         "&controls\n  fill_arrays_with_nans = .true.\n/\n",

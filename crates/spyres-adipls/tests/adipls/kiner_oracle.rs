@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-for-bit replay of MESA `26.4.1` ADIPLS `kiner` oracle runs
 //! (`benchmarks/fortran_mesa/adipls_kiner_oracles/`, driver linked against
-//! MESA's compiled `libadipls.a`; `#1175`) and `DECISIONS #43` / `#1191`
+//! MESA's compiled `libadipls.a`; `#1175`) and `#169` / `#1191`
 //! explicit-error checks for `vinta` / `lir` early exits.
 
 use std::hint::black_box;
@@ -46,7 +46,7 @@ fn assert_kiner_invalid_model(
         AdiplsError::InvalidModel { message } => {
             assert!(
                 message.contains("#1191")
-                    && message.contains("DECISIONS #43")
+                    && message.contains("#169")
                     && message.contains(expected_substr),
                 "{label}: unexpected InvalidModel message: {message}"
             );

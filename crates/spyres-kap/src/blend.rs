@@ -115,7 +115,7 @@ pub fn get_kap_results_blend_t(
 
         // `kap_eval.o:0x1dc1,0x1de2` (`addsd %xmm6, %xmm0`): `alfa * ...` is
         // `dst`, preserving `-qNaN` when both terms are `NaN` without LLVM
-        // `(-alfa_term)*x + beta*y -> beta*y - alfa_term*x` folding (`DECISIONS #108`).
+        // `(-alfa_term)*x + beta*y -> beta*y - alfa_term*x` folding (`#1148`).
         let log_kap = f_add_mesa(alfa * log_kap1, beta * log_kap2);
         let dlnkap_dr = f_add_mesa(alfa * dlnkap1_dr, beta * dlnkap2_dr);
         let dlnkap_dt = alfa * dlnkap1_dt

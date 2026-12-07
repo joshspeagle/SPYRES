@@ -478,7 +478,7 @@ pub struct HydroAuxState {
     /// (`star/private/mesh_adjust.f90:2101-2103`). A retry neither remeshes
     /// nor swaps (`star/private/evolve.f90:2176-2277`), so this is kept out
     /// of [`crate::PrimaryStateBuffer`] and of `restore_from_old`; photos do
-    /// not carry `other_star_info` either. See `DECISIONS #83`.
+    /// not carry `other_star_info` either. See `#796`.
     #[serde(skip)]
     pub remesh_omega_storage:
         crate::rotation::recycled_omega::RecycledOmegaStorage,
@@ -563,7 +563,7 @@ pub struct HydroAuxState {
     /// Whether non-`RSP` evolution (`get_burn_zone_info`, `report.f90:374`) or a
     /// non-`RSP` `.mod` load has populated/carried non-`RSP` burning-zone state;
     /// if `rsp_flag` is later active via `change_rsp_flag`, reading `burn_zone_mass`
-    /// is unmeasured (`DECISIONS #43`, `DECISIONS #104`, `#991`).
+    /// is unmeasured (`#169`, `#822`, `#991`).
     #[serde(skip)]
     pub burn_zone_mass_non_rsp_computed: bool,
 }

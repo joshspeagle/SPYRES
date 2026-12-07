@@ -75,7 +75,7 @@ pub fn get1_kap_co_results(
     }
     // `kap/private/kap_eval_co.f90:93-98`: on `Zbase = NaN`, `Zbase < ar(iz+1)%Zbase`
     // is false for all `iz`, so Fortran exits with `iz = num_Zs` and reads
-    // `kap_co_z_tables(CO_option)%ar(num_Zs + 1)%Zbase` OOB (`DECISIONS #43`, `#1252`).
+    // `kap_co_z_tables(CO_option)%ar(num_Zs + 1)%Zbase` OOB (`#169`, `#1252`).
     let iz = iz.ok_or(KapError::OutOfBounds(
         "non-finite or unbracketed Zbase in Get1_kap_CO_Results (#43, #1252)",
     ))?;
@@ -255,7 +255,7 @@ fn get_kap_for_dxco(
     log_rho: f64,
     log_t: f64,
 ) -> Result<(f64, f64, f64), KapError> {
-    // `kap_eval_co.f90:641-642` (`kap_eval_co.o:0xc2d,0xc31`, `DECISIONS #108`):
+    // `kap_eval_co.f90:641-642` (`kap_eval_co.o:0xc2d,0xc31`, `#1148`):
     // `maxsd %xmm2(0.0), %xmm0(dXC_in)` / `%xmm1(dXO_in)`.
     let mut dxc = f_max_mesa(dxc_in, 0.0);
     let mut dxo = f_max_mesa(dxo_in, 0.0);

@@ -31,8 +31,8 @@ use spyres_ionization::{
     NUM_ION_VALS, NUM_ION_XS, NUM_ION_ZS, PARALLEL_ZONE_THRESHOLD,
 };
 
-use crate::eval_batch_2d;
 use crate::physics::chem_py::builtin_catalog;
+use crate::{eval_batch_2d, try_eval_batch_2d};
 
 /// Return the ordered list of 28 `eval_ionization` output channel names.
 ///
@@ -229,7 +229,9 @@ fn py_ion_eval_ionization_dual<'py>(
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     grid.validate_eval_axes("py_ion_eval_ionization_dual")
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let out = grid.eval_generic(zd, xd, lrhod, ltd);
+    let out = grid
+        .eval_generic(zd, xd, lrhod, ltd)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let vals: Vec<f64> = out.iter().map(|d| d.val).collect();
     let mut jac_flat = Vec::with_capacity(NUM_ION_VALS * 4);
     for d in &out {
@@ -289,9 +291,13 @@ fn py_ion_eval_ionization_zones<'py>(
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let (zv, xv, lrhov, ltv) =
         (z_s.to_vec(), x_s.to_vec(), lrho_s.to_vec(), lt_s.to_vec());
-    eval_batch_2d::<28, _>(py, n, parallel, PARALLEL_ZONE_THRESHOLD, move |k| {
-        grid.eval_generic(zv[k], xv[k], lrhov[k], ltv[k])
-    })
+    try_eval_batch_2d::<28, _, _>(
+        py,
+        n,
+        parallel,
+        PARALLEL_ZONE_THRESHOLD,
+        move |k| grid.eval_generic(zv[k], xv[k], lrhov[k], ltv[k]),
+    )
 }
 
 /// Compute $(\chi, c_0, c_1, c_2)$ (`chi_info` in `mod_ionization.f90`).

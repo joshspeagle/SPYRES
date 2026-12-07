@@ -174,3 +174,387 @@ fn test_finish_preserves_after_evolve_and_saves_on_max_age_termination() {
     assert_eq!(extras.after_evolve_calls, 1);
     assert!(tmp.root.join("stage_end.mod").is_file());
 }
+
+struct LifecycleOrderExtras {
+    events: Vec<&'static str>,
+    mstar_starts: Vec<f64>,
+    force_dt_on_finish: f64,
+}
+
+impl StarExtras for LifecycleOrderExtras {
+    fn extras_start_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("start_step");
+        self.mstar_starts.push(m.mstar_start);
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("check_model");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_finish_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("finish_step");
+        if self.force_dt_on_finish > 0.0 && m.model_number >= 1 {
+            // Normal termination must run `pick_next_timestep_after_terminate`
+            // AFTER `extras_finish_step` (`run_star_support.f90:254-258, 781`).
+            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+        }
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_after_evolve(
+        &mut self,
+        _m: &mut StarModel,
+    ) -> Result<(), StarError> {
+        self.events.push("after_evolve");
+        Ok(())
+    }
+}
+
+#[test]
+fn test_1012_618_761_stage_stepper_single_check_limits_and_terminate_order() {
+    let (_tmp, bundle, mut model, mut init_extras) =
+        setup_stage("lifecycle_order", "", "max_model_number = 3\n");
+    let _ = &mut init_extras;
+    let sentinel_mstar_start = model.mstar_start;
+    let mut extras = LifecycleOrderExtras {
+        events: Vec::new(),
+        mstar_starts: Vec::new(),
+        force_dt_on_finish: 4.321e5,
+    };
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("step 1"));
+    // `#1012`: `extras_check_model` runs exactly ONCE per non-terminating step.
+    assert_eq!(
+        extras.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    // `#761`: `StageStepper::step` does not overwrite `mstar_start` after step 1.
+    assert_eq!(model.mstar_start, sentinel_mstar_start);
+
+    assert!(!stepper.step(&mut model, &mut extras, None).expect("step 2"));
+    assert!(stepper.step(&mut model, &mut extras, None).expect("step 3"));
+    assert_eq!(stepper.termination_code(), "max_model_number");
+    // Step 3 terminates in `do_check_limits` (`star_check_model`), so MESA
+    // skips `extras_check_model` (`run_star_support.f90:211-212`) and runs
+    // `extras_finish_step` -> `pick_next_timestep_after_terminate` ->
+    // `star_finish_step` (`:735-788`).
+    assert_eq!(
+        extras.events,
+        vec![
+            "start_step",
+            "check_model",
+            "finish_step",
+            "start_step",
+            "check_model",
+            "finish_step",
+            "start_step",
+            "finish_step",
+        ]
+    );
+    // `#618`: `pick_next_timestep_after_terminate` observed `force_timestep` set
+    // inside `extras_finish_step` on the terminating step, and `star_finish_step`
+    // cleared `doing_first_model_of_run`.
+    assert_eq!(model.dt_next.to_bits(), 4.321e5_f64.to_bits());
+    assert!(!model.doing_first_model_of_run);
+    let _ = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish");
+}
+
+#[test]
+fn test_618_abnormal_rel_run_e_err_skips_finish_step_and_terminate_pick() {
+    let (_tmp, bundle, mut model, mut extras) = setup_stage(
+        "abnormal_rel_e_err",
+        "",
+        "max_model_number = 10\n  max_abs_rel_run_E_err = 1.0d-30\n",
+    );
+    model.doing_first_model_of_run = true;
+    model.aux.step_hist.have_initial_energy_integrals = true;
+    model.aux.cumulative_energy_error = 1.0e50;
+    model.aux.total_energy = -1.0e48;
+    let pre_dt_next = model.dt_next;
+    let mut trace = LifecycleOrderExtras {
+        events: Vec::new(),
+        mstar_starts: Vec::new(),
+        force_dt_on_finish: 9.99e6,
+    };
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin stepper");
+    assert!(stepper.step(&mut model, &mut trace, None).expect("step 1"));
+    assert_eq!(stepper.termination_code(), "exceeded max abs rel_run_E_err");
+    // Abnormal termination skips `extras_check_model` (`star_check_model`
+    // returned `terminate`, `run_star_support.f90:211-212`), runs
+    // `extras_finish_step` once (`:735-736`), and skips
+    // `terminate_normal_evolve_loop` (`pick_next_timestep_after_terminate`
+    // and `star_finish_step`, `:254`).
+    assert_eq!(trace.events, vec!["start_step", "finish_step"]);
+    assert!(model.doing_first_model_of_run);
+    assert_ne!(model.dt_next.to_bits(), 9.99e6_f64.to_bits());
+    let _ = pre_dt_next;
+}
+
+struct BadDtNextThenForceExtras {
+    events: Vec<&'static str>,
+    inject_bad_dt_next: bool,
+    force_dt_on_finish: f64,
+    mark_first_model_on_finish: bool,
+}
+
+impl StarExtras for BadDtNextThenForceExtras {
+    fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("start_step");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("check_model");
+        ExtrasDirective::KeepGoing
+    }
+
+    fn other_timestep_limit(
+        &mut self,
+        m: &mut StarModel,
+        _skip_hard_limit: bool,
+        _dt: f64,
+    ) -> (ExtrasDirective, f64) {
+        if self.inject_bad_dt_next {
+            // Triggers `bad_dt_next` (`!dt_next.is_finite()`) in `apply_post_limit_caps`
+            // (`timestep.f90:71-76`), returning `terminate` with `ResultReason::Normal`.
+            // Bypass `check_dt_div_dt_cell_collapse` (`dt_coll = -1.0 < 1e-30` when
+            // `v_flag` sees `r[nz - 1] <= r_center`) and `check_dx_nuc_drop_full` so
+            // `NaN` `dt` reaches `filter_dt_next` cleanly.
+            m.controls.v_flag = true;
+            m.controls.dxdt_nuc_factor = 0.0;
+            m.controls.ts_stop.dt_div_min_dr_div_cs_limit = -1.0;
+            if m.nz > 0 {
+                m.r[m.nz - 1] = m.r_center;
+            }
+            m.dt = f64::NAN;
+        }
+        (ExtrasDirective::KeepGoing, 0.0)
+    }
+
+    fn extras_finish_step(&mut self, m: &mut StarModel) -> ExtrasDirective {
+        self.events.push("finish_step");
+        if self.mark_first_model_on_finish {
+            m.doing_first_model_of_run = true;
+        }
+        if self.force_dt_on_finish > 0.0 {
+            m.controls.v_flag = false;
+            m.controls.ts_stop.force_timestep = self.force_dt_on_finish;
+        }
+        ExtrasDirective::KeepGoing
+    }
+}
+
+#[test]
+fn test_stage_stepper_treats_bad_dt_next_as_normal_and_timestep_limits_as_abnormal(
+) {
+    // Case A: `bad_dt_next` (`!dt_next.is_finite()`) in `timestep_controller`
+    // returns `t_timestep_controller` with `ResultReason::Normal`, so
+    // `StageStepper` treats it as normal termination (`run_star_support.f90:254`):
+    // runs `extras_finish_step` -> `pick_next_timestep_after_terminate` ->
+    // `star_finish_step` (`doing_first_model_of_run = false`) -> `termination_saves`.
+    let (tmp_bad, bundle_bad, mut model_bad, _) = setup_stage(
+        "bad_dt_next_normal",
+        "",
+        "max_model_number = 10\n  use_other_timestep_limit = .true.\n  timestep_factor_for_retries = 0.5d0\n",
+    );
+    let mut extras_bad = BadDtNextThenForceExtras {
+        events: Vec::new(),
+        inject_bad_dt_next: false,
+        force_dt_on_finish: 0.0,
+        mark_first_model_on_finish: false,
+    };
+    let mut stepper_bad = StageStepper::begin(
+        &mut model_bad,
+        &bundle_bad,
+        &mut extras_bad,
+        None,
+        None,
+    )
+    .expect("begin bad_dt_next");
+    assert!(!stepper_bad
+        .step(&mut model_bad, &mut extras_bad, None)
+        .expect("step 1"));
+    extras_bad.inject_bad_dt_next = true;
+    extras_bad.force_dt_on_finish = 7.77e5;
+    extras_bad.mark_first_model_on_finish = true;
+    extras_bad.events.clear();
+    assert!(stepper_bad
+        .step(&mut model_bad, &mut extras_bad, None)
+        .expect("step 2 bad_dt_next terminates loop"));
+    assert_eq!(stepper_bad.termination_code(), "timestep_controller");
+    assert_eq!(model_bad.model_number, 2);
+    assert_eq!(model_bad.aux.step_hist.result_reason, ResultReason::Normal);
+    assert_eq!(
+        extras_bad.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert_eq!(model_bad.dt_next.to_bits(), 7.77e5_f64.to_bits());
+    assert!(!model_bad.doing_first_model_of_run);
+    let _ = stepper_bad
+        .finish_inner_with_stepdump(
+            &mut model_bad,
+            &mut extras_bad,
+            true,
+            false,
+        )
+        .expect("finish bad_dt_next");
+    assert!(tmp_bad.root.join("stage_end.mod").is_file());
+
+    // Case B: `varcontrol_target < min_allowed_varcontrol_target` sets
+    // `ResultReason::TimestepLimits`, so `StageStepper` keeps the converged step
+    // (`model_number == 1`) and runs `extras_finish_step`, yet skips
+    // `pick_next_timestep_after_terminate`, `star_finish_step`, and `termination_saves`.
+    let (tmp_tl, bundle_tl, mut model_tl, _) = setup_stage(
+        "early_ts_limit_abnormal",
+        "",
+        "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
+    );
+    model_tl.doing_first_model_of_run = true;
+    let mut extras_tl = BadDtNextThenForceExtras {
+        events: Vec::new(),
+        inject_bad_dt_next: false,
+        force_dt_on_finish: 8.88e5,
+        mark_first_model_on_finish: false,
+    };
+    let mut stepper_tl = StageStepper::begin(
+        &mut model_tl,
+        &bundle_tl,
+        &mut extras_tl,
+        None,
+        None,
+    )
+    .expect("begin early_ts");
+    assert!(stepper_tl
+        .step(&mut model_tl, &mut extras_tl, None)
+        .expect("step 1 early_ts"));
+    assert_eq!(
+        stepper_tl.termination_code(),
+        "varcontrol_target < min_allowed_varcontrol_target"
+    );
+    assert_eq!(model_tl.model_number, 1);
+    assert_eq!(
+        model_tl.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    assert_eq!(
+        extras_tl.events,
+        vec!["start_step", "check_model", "finish_step"]
+    );
+    assert!(model_tl.doing_first_model_of_run);
+    assert_ne!(model_tl.dt_next.to_bits(), 8.88e5_f64.to_bits());
+    let _ = stepper_tl
+        .finish_inner_with_stepdump(&mut model_tl, &mut extras_tl, true, false)
+        .expect("finish early_ts");
+    assert!(!tmp_tl.root.join("stage_end.mod").is_file());
+}
+
+#[test]
+fn test_stage_stepper_photo_interval_skips_abnormal_stop_and_writes_normal_stop(
+) {
+    // 1. Abnormal termination (`TimestepLimits`) skips `star_finish_step`,
+    //    so periodic `photo_interval = 1` output is withheld.
+    let (tmp_abn, bundle_abn, mut model_abn, mut extras_abn) = setup_stage(
+        "photo_interval_abnormal_stop",
+        "",
+        "max_model_number = 10\n  varcontrol_target = 1.0d-12\n  min_allowed_varcontrol_target = 1.0d-4\n",
+    );
+    model_abn.controls.output.photo_interval = 1;
+    let mut stepper_abn = StageStepper::begin(
+        &mut model_abn,
+        &bundle_abn,
+        &mut extras_abn,
+        None,
+        None,
+    )
+    .expect("begin abnormal photo_interval");
+    assert!(stepper_abn
+        .step(&mut model_abn, &mut extras_abn, None)
+        .expect("step abnormal"));
+    assert_eq!(model_abn.model_number, 1);
+    assert_eq!(
+        model_abn.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    assert!(
+        !tmp_abn.root.join("photos").join("x001").exists(),
+        "abnormal termination must not write periodic photo"
+    );
+
+    // 2. Normal termination (`max_model_number = 1`) enters
+    //    `terminate_normal_evolve_loop` -> `star_finish_step`, writing
+    //    the periodic `photo_interval = 1` restart file.
+    let (tmp_norm, bundle_norm, mut model_norm, mut extras_norm) =
+        setup_stage("photo_interval_normal_stop", "", "max_model_number = 1\n");
+    model_norm.controls.output.photo_interval = 1;
+    let mut stepper_norm = StageStepper::begin(
+        &mut model_norm,
+        &bundle_norm,
+        &mut extras_norm,
+        None,
+        None,
+    )
+    .expect("begin normal photo_interval");
+    assert!(stepper_norm
+        .step(&mut model_norm, &mut extras_norm, None)
+        .expect("step normal"));
+    assert_eq!(stepper_norm.termination_code(), "max_model_number");
+    assert_eq!(model_norm.model_number, 1);
+    assert_eq!(model_norm.aux.step_hist.result_reason, ResultReason::Normal);
+    assert!(
+        tmp_norm.root.join("photos").join("x001").is_file(),
+        "normal termination must write periodic photo at star_finish_step"
+    );
+}
+
+#[test]
+fn test_stage_stepper_max_number_retries_preserves_result_reason_and_skips_saves(
+) {
+    struct AlwaysRetryExtras;
+    impl StarExtras for AlwaysRetryExtras {
+        fn other_timestep_limit(
+            &mut self,
+            _m: &mut StarModel,
+            _skip_hard_limit: bool,
+            _dt: f64,
+        ) -> (ExtrasDirective, f64) {
+            (ExtrasDirective::Retry, 0.0)
+        }
+    }
+
+    let (tmp, bundle, mut model, _) = setup_stage(
+        "max_retries_preserves_reason",
+        "save_photo_when_terminate = .true.\n  save_photo_filename = 'term.photo'\n",
+        "max_model_number = 10\n  max_number_retries = 1\n  use_other_timestep_limit = .true.\n",
+    );
+    let mut extras = AlwaysRetryExtras;
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin max_number_retries");
+    assert!(
+        !stepper
+            .step(&mut model, &mut extras, None)
+            .expect("step 1 advances past doing_first_model_of_run"),
+        "first step should advance normally"
+    );
+    assert!(stepper
+        .step(&mut model, &mut extras, None)
+        .expect("step 2 stops at max_number_retries"));
+    assert_eq!(stepper.termination_code(), "max_number_retries");
+    assert_eq!(
+        model.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    let _ = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish max_number_retries");
+    assert!(!tmp.root.join("stage_end.mod").is_file());
+    assert!(!tmp.root.join("term.photo").exists());
+}

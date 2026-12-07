@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 
 import pytest
 
+from spyres.testing.harness import _verdict_types, harness_runner
 from spyres.testing.harness.cli import trace as cli_trace
 
 
@@ -51,3 +53,158 @@ def test_parser_accepts_stage_and_occurrence() -> None:
 def test_stage_without_compare_is_an_error() -> None:
     with pytest.raises(SystemExit):
         cli_trace.trace_main(["star", "ns_h", "--out", "o", "--stage", "2"])
+
+
+def test_expected_stars_reads_header_or_falls_back_to_dump_and_inlist(
+    tmp_path: pathlib.Path,
+) -> None:
+    explicit = tmp_path / "explicit_two.stepdump"
+    explicit.write_text("# expected_stars: 2\nRUN\n", encoding="utf-8")
+    assert cli_trace._stepdump_expected_stars(explicit, "star") == 2
+
+    # Present but malformed expected_stars headers must raise instead of falling
+    # back.
+    for bad in ("0", "-1", "17", "abc", ""):
+        bad_dump = tmp_path / f"bad_{abs(hash(bad))}.stepdump"
+        bad_dump.write_text(
+            f"# expected_stars: {bad}\n"
+            "RUN\nCALL 1 1 0 0 0 1 1\nCALL 2 1 0 0 0 1 1\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="expected_stars"):
+            cli_trace._stepdump_expected_stars(bad_dump, "binary")
+
+    # Older dump lacking `# expected_stars:` infers from the first active RUN.
+    legacy_two = tmp_path / "legacy_two.stepdump"
+    legacy_two.write_text(
+        "# steps_per_star: 3\n"
+        "RUN\n"
+        "NAMES 1 2 2 0 1 lnd lnT\n"
+        "CALL 1 1 0 0 0 1 1\n"
+        "NAMES 2 2 2 0 1 lnd lnT\n"
+        "CALL 2 1 0 0 0 1 1\n"
+        "DONE\n",
+        encoding="utf-8",
+    )
+    assert cli_trace._stepdump_expected_stars(legacy_two, "binary") == 2
+
+    # Records in a later RUN section (a second ./rn stage) do not inflate the
+    # first active RUN's star count; star multi-star cases such as
+    # twin_studies evolve both stars in one RUN section.
+    multi_run = tmp_path / "multi_run.stepdump"
+    multi_run.write_text(
+        "# steps_per_star: 3\n"
+        "RUN\n"
+        "CALL 1 1 0 0 0 1 1\n"
+        "RUN\n"
+        "CALL 2 1 0 0 0 1 1\n",
+        encoding="utf-8",
+    )
+    assert cli_trace._stepdump_expected_stars(multi_run, "star") == 1
+
+    # Older binary dump with only star 1 still propagates 2 when
+    # `evolve_both_stars` is true (using any Fortran logical spelling).
+    case_dir = tmp_path / "double_bh"
+    case_dir.mkdir()
+    (case_dir / "inlist").write_text(
+        "&binary_job\n"
+        "  read_extra_binary_job_inlist(1) = t\n"
+        "  extra_binary_job_inlist_name(1) = 'inlist_project'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (case_dir / "inlist_project").write_text(
+        "&binary_job\n  evolve_both_stars = .t.\n/\n",
+        encoding="utf-8",
+    )
+    legacy_one = tmp_path / "legacy_one.stepdump"
+    legacy_one.write_text("# steps_per_star: 3\nRUN\n", encoding="utf-8")
+    assert (
+        cli_trace._stepdump_expected_stars(legacy_one, "binary", case_dir) == 2
+    )
+    assert cli_trace._stepdump_expected_stars(legacy_one, "star", case_dir) == 1
+
+    # Present `# expected_stars:` disagreeing with inlists must raise.
+    one_hdr = tmp_path / "one_hdr.stepdump"
+    one_hdr.write_text("# expected_stars: 1\nRUN\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(one_hdr, "binary", case_dir)
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(explicit, "star", case_dir)
+
+    # Star multi-star case (twin_studies) infers 2 from inlist_multi_stars_job.
+    twin_dir = tmp_path / "twin_studies"
+    twin_dir.mkdir()
+    (twin_dir / "inlist_multi_stars_job").write_text(
+        "&multi_stars_job\n  num_stars = 2\n/\n",
+        encoding="utf-8",
+    )
+    assert cli_trace._stepdump_expected_stars(legacy_two, "star", twin_dir) == 2
+    assert cli_trace._stepdump_expected_stars(explicit, "star", twin_dir) == 2
+    with pytest.raises(ValueError, match="disagrees"):
+        cli_trace._stepdump_expected_stars(one_hdr, "star", twin_dir)
+
+
+def test_trace_main_compare_propagates_nstars_env(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_dir = tmp_path / "fake_case"
+    case_dir.mkdir()
+    (case_dir / "inlist_project").write_text(
+        "&binary_job\n  evolve_both_stars = .true.\n/\n",
+        encoding="utf-8",
+    )
+    dump = tmp_path / "ref.stepdump"
+    dump.write_text(
+        "# steps_per_star: 2\n"
+        "# expected_stars: 2\n"
+        "RUN\n"
+        "CALL 1 1 0000000000000000 0000000000000000 0000000000000000 1 1\n"
+        "DONE\n",
+        encoding="utf-8",
+    )
+    seen_env: dict[str, str | None] = {}
+    out_dir = tmp_path / "out"
+
+    def fake_run(
+        suite: str,
+        resolved_case: pathlib.Path,
+        out_target: pathlib.Path,
+        **kwargs: object,
+    ) -> _verdict_types.TraceRunOutcome:
+        seen_env["NSTARS"] = os.environ.get("SPYRES_STEPDUMP_NSTARS")
+        seen_env["STEPS"] = os.environ.get("SPYRES_STEPDUMP_STEPS")
+        (out_target / "spyres.stepdump").write_text(
+            "# steps_per_star: 2\n"
+            "RUN\n"
+            "CALL 1 1 0000000000000000 0000000000000000 0000000000000000 1 1\n"
+            "DONE\n",
+            encoding="utf-8",
+        )
+        return _verdict_types.TraceRunOutcome(
+            suite=suite,
+            case=resolved_case.name,
+            status="ok",
+            termination_code="MaxStepsCap",
+            steps=2,
+            retries=0,
+            wall_time_sec=0.01,
+            peak_rss_gb=0.1,
+            history_path=None,
+            numerics_mode="strict",
+        )
+
+    monkeypatch.setattr(harness_runner, "run_traced_case", fake_run)
+    monkeypatch.delenv("SPYRES_STEPDUMP_NSTARS", raising=False)
+    rc = cli_trace.trace_main(
+        [
+            "binary",
+            str(case_dir),
+            "--out",
+            str(out_dir),
+            "--compare",
+            str(dump),
+        ]
+    )
+    assert rc == 0
+    assert seen_env == {"NSTARS": "2", "STEPS": "2"}

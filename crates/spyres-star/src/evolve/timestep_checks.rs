@@ -329,10 +329,21 @@ pub(crate) fn check_dx_nuc_drop_full(
             } else {
                 0.0
             };
-            let dx_inflow = 0.0_f64.max(fluxp1).max(-flux00) * dt_dm;
-            let dx_drop =
-                (-(dxdt * dt + dx_inflow)).min(model.xa_old[k * sp + j] - x);
-            max_drop = max_drop.max(dx_drop);
+            let dx_inflow = if k + 1 < nz {
+                spyres_autodiff::f_max_mesa(
+                    fluxp1,
+                    spyres_autodiff::f_max_mesa(-flux00, 0.0),
+                )
+            } else {
+                spyres_autodiff::f_max_mesa(-flux00, 0.0)
+            } * dt_dm;
+            let dx_drop = spyres_autodiff::f_min_mesa(
+                model.xa_old[k * sp + j] - x,
+                -(dxdt * dt + dx_inflow),
+            );
+            if dx_drop > max_drop {
+                max_drop = dx_drop;
+            }
         }
     }
 
@@ -348,11 +359,7 @@ pub(crate) fn check_dx_nuc_drop_full(
     if lim <= 0.0 || max_drop <= 0.0 || dt < min_dt {
         return Ok(0.0);
     }
-    let r = (max_drop / lim).min(if min_dt > 0.0 {
-        dt / min_dt
-    } else {
-        f64::INFINITY
-    });
+    let r = spyres_autodiff::f_min_mesa(max_drop / lim, dt / min_dt);
     Ok(if r <= 1.0 { 0.0 } else { r })
 }
 
@@ -724,7 +731,7 @@ pub(crate) fn check_lgl_h_change(
     *slot = check_one_lgl_burn(
         p.power_h_burn,
         sh.power_h_burn_old,
-        p.power_he_burn.max(p.power_z_burn),
+        spyres_autodiff::f_max_mesa(p.power_he_burn, p.power_z_burn),
         ts.lgl_h_burn_relative_limit,
         ts.delta_lgl_h_limit,
         ts.delta_lgl_h_hard_limit,
@@ -748,7 +755,7 @@ pub(crate) fn check_lgl_he_change(
     *slot = check_one_lgl_burn(
         p.power_he_burn,
         sh.power_he_burn_old,
-        p.power_h_burn.max(p.power_z_burn),
+        spyres_autodiff::f_max_mesa(p.power_h_burn, p.power_z_burn),
         ts.lgl_he_burn_relative_limit,
         ts.delta_lgl_he_limit,
         ts.delta_lgl_he_hard_limit,
@@ -772,7 +779,7 @@ pub(crate) fn check_lgl_z_change(
     *slot = check_one_lgl_burn(
         p.power_z_burn,
         sh.power_z_burn_old,
-        p.power_h_burn.max(p.power_he_burn),
+        spyres_autodiff::f_max_mesa(p.power_h_burn, p.power_he_burn),
         ts.lgl_z_burn_relative_limit,
         ts.delta_lgl_z_limit,
         ts.delta_lgl_z_hard_limit,
@@ -1008,7 +1015,10 @@ pub(crate) fn check_dye_hight_change(
         let mut max_ye_diff = 0.0_f64;
         for k in 0..nz {
             if m.t[k] >= t_lim {
-                max_ye_diff = max_ye_diff.max((m.ye[k] - m.ye_start[k]).abs());
+                let diff = (m.ye[k] - m.ye_start[k]).abs();
+                if diff > max_ye_diff {
+                    max_ye_diff = diff;
+                }
             }
         }
         check_change(
@@ -1196,7 +1206,7 @@ fn check_lg_x_cntr(
             };
             (
                 i,
-                xh1.max(1.0e-10),
+                spyres_autodiff::f_max_mesa(xh1, 1.0e-10),
                 ts.delta_lg_xhe_cntr_min,
                 ts.delta_lg_xhe_cntr_max,
                 ts.delta_lg_xhe_cntr_limit,
@@ -1211,11 +1221,13 @@ fn check_lg_x_cntr(
             else {
                 return Ok(());
             };
-            let min_h_he = xh1.max(xhe4).max(1.0e-10);
             match which {
                 LgX::C => (
                     ic12,
-                    min_h_he,
+                    spyres_autodiff::f_max_mesa(
+                        spyres_autodiff::f_max_mesa(xh1, xhe4),
+                        1.0e-10,
+                    ),
                     ts.delta_lg_xc_cntr_min,
                     ts.delta_lg_xc_cntr_max,
                     ts.delta_lg_xc_cntr_limit,
@@ -1229,7 +1241,10 @@ fn check_lg_x_cntr(
                     };
                     (
                         i,
-                        min_h_he.max(xc12),
+                        spyres_autodiff::f_max_mesa(
+                            spyres_autodiff::f_max_mesa(xh1, 1.0e-10),
+                            spyres_autodiff::f_max_mesa(xhe4, xc12),
+                        ),
                         ts.delta_lg_xne_cntr_min,
                         ts.delta_lg_xne_cntr_max,
                         ts.delta_lg_xne_cntr_limit,
@@ -1244,7 +1259,10 @@ fn check_lg_x_cntr(
                     };
                     (
                         i,
-                        min_h_he.max(xc12),
+                        spyres_autodiff::f_max_mesa(
+                            spyres_autodiff::f_max_mesa(xh1, 1.0e-10),
+                            spyres_autodiff::f_max_mesa(xhe4, xc12),
+                        ),
                         ts.delta_lg_xo_cntr_min,
                         ts.delta_lg_xo_cntr_max,
                         ts.delta_lg_xo_cntr_limit,
@@ -1259,7 +1277,10 @@ fn check_lg_x_cntr(
                     };
                     (
                         i,
-                        min_h_he.max(xc12),
+                        spyres_autodiff::f_max_mesa(
+                            spyres_autodiff::f_max_mesa(xh1, 1.0e-10),
+                            spyres_autodiff::f_max_mesa(xhe4, xc12),
+                        ),
                         ts.delta_lg_xsi_cntr_min,
                         ts.delta_lg_xsi_cntr_max,
                         ts.delta_lg_xsi_cntr_limit,
@@ -1279,7 +1300,10 @@ fn check_lg_x_cntr(
     if lg_x > lg_max || lg_x < lg_min {
         return Ok(());
     }
-    let lg_old = spyres_math::log10(model.xa_old[base + iso].max(1.0e-99));
+    let lg_old = spyres_math::log10(spyres_autodiff::f_max_mesa(
+        model.xa_old[base + iso],
+        1.0e-99,
+    ));
     if drop_only && lg_x >= lg_old {
         return Ok(());
     }
@@ -1457,7 +1481,8 @@ pub(crate) fn check_delta_mdot(
     // remains in `*slot`), while `x / 0.0` yields `+inf` (triggering retry if
     // `hard_lim > 0.0 && !ctx.skip`, else writing `+inf` when `lim > 0.0`).
     let denom = (mw.delta_mdot_atol * M_SUN) / SECYER
-        + mw.delta_mdot_rtol * mdot.abs().max(mdot_old.abs());
+        + mw.delta_mdot_rtol
+            * spyres_autodiff::f_max_mesa(mdot.abs(), mdot_old.abs());
     let delta_mdot = (mdot - mdot_old).abs() / denom;
     if delta_mdot == 0.0 {
         return Ok(());
@@ -1590,8 +1615,8 @@ pub(crate) fn check_dt_div_min_dr_div_cs(
 }
 
 /// `check_delta_HR` (`star/private/timestep.f90:117-118, 1990-2020`), ungated
-/// by `doing_relax`, using cached `L_phot` populated by `do_report`
-/// (`star/private/report.f90:327`); `l_surf_old` stands in for `L_phot_old`.
+/// by `doing_relax`, using cached `L_phot` and `L_phot_old` populated by
+/// `do_report` (`star/private/report.f90:327`).
 pub(crate) fn check_delta_hr(
     ctx: &LimitCtx<'_>,
     slot: &mut f64,
@@ -1599,27 +1624,29 @@ pub(crate) fn check_delta_hr(
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
     let sh = &model.aux.step_hist;
-    if sh.l_surf_old > 0.0 && model.teff > 0.0 && sh.teff_old > 0.0 {
-        let l_phot = crate::io::report::cached_photosphere_info(model)
-            .map_err(CheckFailure::Fatal)?
-            .l_lsun;
-        if l_phot > 0.0 {
-            let dlgl = spyres_math::log10(l_phot / sh.l_surf_old);
-            let dlgteff = spyres_math::log10(model.teff / sh.teff_old);
-            let dhr = (spyres_math::pow2(ts.delta_hr_ds_l * dlgl)
-                + spyres_math::pow2(ts.delta_hr_ds_teff * dlgteff))
-            .sqrt();
-            check_change(
-                dhr,
-                ts.delta_hr_limit,
-                ts.delta_hr_hard_limit,
-                ts.time_delta_coeff,
-                "delta_HR",
-                ctx.skip,
-                slot,
-            )?;
-        }
+    // `star/private/timestep.f90:1997-1998`: skip if any photospheric scalar
+    // is non-positive (`L_phot_old`, `Teff_old`, `L_phot`, `Teff`).
+    if sh.l_phot_old <= 0.0
+        || sh.teff_old <= 0.0
+        || sh.l_phot <= 0.0
+        || model.teff <= 0.0
+    {
+        return Ok(());
     }
+    let dlgl = spyres_math::log10(sh.l_phot / sh.l_phot_old);
+    let dlgteff = spyres_math::log10(model.teff / sh.teff_old);
+    let dhr = (spyres_math::pow2(ts.delta_hr_ds_l * dlgl)
+        + spyres_math::pow2(ts.delta_hr_ds_teff * dlgteff))
+    .sqrt();
+    check_change(
+        dhr,
+        ts.delta_hr_limit,
+        ts.delta_hr_hard_limit,
+        ts.time_delta_coeff,
+        "delta_HR",
+        ctx.skip,
+        slot,
+    )?;
     Ok(())
 }
 

@@ -20,7 +20,7 @@
 //! with Fortran's column-major layout, so each read and write touches the same
 //! element as upstream. Fortran subscripts are kept 1-based in the code.
 //!
-//! # Undefined upstream behaviour (`DECISIONS #43`)
+//! # Undefined upstream behaviour (`#169`)
 //!
 //! Two paths have no defined result upstream and return an error instead:
 //!
@@ -113,7 +113,7 @@ where
 ///
 /// `W` is partitioned exactly as upstream. Its length only matters where
 /// upstream would touch an element past its end; that path returns an error
-/// (`DECISIONS #43`). MESA's astero driver passes
+/// (`#169`). MESA's astero driver passes
 /// `(npt+5)*(npt+nvar)+3*nvar*(nvar+5)/2` elements
 /// (`astero_run_support.f90:671`), enough for every routine except `BIGDEN`.
 ///
@@ -219,14 +219,14 @@ struct Layout {
 }
 
 /// Returns an error when upstream would touch `W` past element `end`
-/// (0-based exclusive bound), which has no defined result (`DECISIONS #43`).
+/// (0-based exclusive bound), which has no defined result (`#169`).
 fn need_w(w: &[f64], end: usize) -> Result<(), NumError> {
     if end > w.len() {
-        // DECISIONS #43: upstream writes past the end of W here (Deferred
+        // #169: upstream writes past the end of W here (Deferred
         // bug #754 for astero's W length).
         return Err(NumError::InvalidParameter(
             "NEWUOA workspace W is too short: upstream writes past its end \
-             here (Deferred bug #754, DECISIONS #43)",
+             here (Deferred bug #754, #169)",
         ));
     }
     Ok(())
@@ -374,7 +374,7 @@ where
 
     let ratio_value = |r: Option<f64>| -> Result<f64, NumError> {
         r.ok_or(NumError::InvalidParameter(
-            "NEWUOA read RATIO before setting it (DECISIONS #43)",
+            "NEWUOA read RATIO before setting it (#169)",
         ))
     };
 
@@ -528,7 +528,7 @@ where
                     }
                     temp = 0.125 * crvmin * rho * rho;
                     let diffc_v = diffc.ok_or(NumError::InvalidParameter(
-                        "NEWUOA read DIFFC before setting it (DECISIONS #43)",
+                        "NEWUOA read DIFFC before setting it (#169)",
                     ))?;
                     if temp <= dmax1(dmax1(diffa, diffb), diffc_v) {
                         lbl = Lb::L460;
@@ -1008,13 +1008,13 @@ where
                 // mod_newuoa.f:689-694
                 if fopt <= f {
                     if !xopt_set {
-                        // DECISIONS #43: MAXFUN < NPT returns from the
+                        // #169: MAXFUN < NPT returns from the
                         // initialization loop and reads XOPT before
                         // mod_newuoa.f:250 sets it (Deferred bug #755).
                         return Err(NumError::InvalidParameter(
                             "NEWUOA returned before XOPT was set (MAXFUN < \
                              NPT reads an unset XOPT, Deferred bug #755, \
-                             DECISIONS #43)",
+                             #169)",
                         ));
                     }
                     for i in 1..=n {

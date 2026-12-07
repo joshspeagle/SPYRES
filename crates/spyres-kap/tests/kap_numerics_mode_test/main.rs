@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Numerics-mode isolation verification for the `kap` `FMCENV01` runtime cache
-//! (`#164`, `DECISIONS #33`).
+//! (`#164`).
 //!
 //! `build_full_kap_tables_bytes` (`FMKAP001`) parses upstream ASCII `.data`
 //! tables and `aesopus_section.bin` with zero `spyres-math` calls, while

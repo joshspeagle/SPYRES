@@ -30,7 +30,7 @@ MESA workflows lead the examples. Python and Rust examples use standard CPU arra
 - Give each fact one canonical home, and link to it instead of repeating it.
 - Keep default values and physical constants in the [defaults reference](reference/defaults.md), not on concept pages.
 - State only measured values, naming the generating script, options, and run date.
-- Omit internal design numbers (`DECISIONS #n`) from user pages and docstrings. Put implementation rationale in issues, pull requests, or source comments beside the code.
+- Omit internal design numbers (decision-log numbers) from user pages and docstrings. Put implementation rationale in issues, pull requests, or source comments beside the code.
 
 ## Concept pages
 

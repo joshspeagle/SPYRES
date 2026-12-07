@@ -41,7 +41,7 @@ upstream_sha256 = "1aa84beac20e10233eeee6cdcbd62607865ed62426c7a5b2b93d4bda7aa6f
 status = "partial"
 spyres_files = ["crates/spyres-schema/src/namelist.rs", "crates/spyres-star/src/controls/defaults.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs", "crates/spyres-star/src/inlist/populate_limits.rs", "crates/spyres-star/src/inlist/populate_phase5b.rs"]
 routine_map_partial = ["check_controls", "do_one_setup", "read_controls", "read_controls_file", "set_default_controls", "store_controls"]
-notes = "seeded from coverage-map.md (partial): deep. 593/1375 `&controls` names read; unknown names silently ignored (C1-13); no `write_controls`/`get_control`/`set_control`"
+notes = "seeded from coverage-map.md (partial): deep. 593/1375 `&controls` names read; unknown names silently ignored (#147); no `write_controls`/`get_control`/`set_control`"
 [files.routine_map]
 "check_controls" = "crates/spyres-star/src/inlist/populate.rs::InlistBundle::populate_controls_physics"
 "do_one_setup" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options+InlistBundle::from_file"

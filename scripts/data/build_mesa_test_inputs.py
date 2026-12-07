@@ -5,7 +5,7 @@
 Extracts upstream MESA release ``26.4.1`` test inputs, module ``test_output``
 goldens, ``*.defaults`` files, Fortran source files (for offline ``file:line``
 citation verification in CI), and installed ``data/`` reference tables into a
-deterministic ``.tar.zst`` bundle (`#141`, `N1-10`).
+deterministic ``.tar.zst`` bundle (`#141`, `#164`).
 """
 
 from __future__ import annotations

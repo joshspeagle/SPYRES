@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //! Dedicated `NumericsMode::Fast` verification for the `spyres-interp2d`
-//! bicubic evaluator (`issue #210`, `issue #672`, `DECISIONS #43`).
+//! bicubic evaluator (`issue #210`, `issue #672`, `#169`).
 //!
 //! In `NumericsMode::Strict` (default), `interp_evbicub_db` reproduces MESA
 //! `26.4.1` `fvbicub_db`'s implicit-`REAL` (`f32`) basis scalars

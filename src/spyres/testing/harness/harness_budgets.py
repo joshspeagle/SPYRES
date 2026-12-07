@@ -7,10 +7,10 @@ each case a wall-time budget of ``max(K x its recorded wall time, floor)``
 capped at ``--timeout-sec``, and ``--mesa-step-factor`` bounds its steps at
 a multiple of the step count of the MESA reference run. A case stopped by
 either bound is inconclusive and is compared as a prefix of its baseline row
-(``DECISIONS #59``, ``DECISIONS #69``).
+(``#447``, ``#554``).
 
 The committed baseline records wall times as zero so that it diffs
-deterministically (``DECISIONS #58``), so the wall times come from a
+deterministically (``#390``), so the wall times come from a
 previous harness ``--json-out`` report of the same machine class.
 """
 
@@ -115,10 +115,10 @@ def canary_candidate_keys(
     """Return cases eligible for T1 canary selection.
 
     Includes strict ``pass`` rows as well as legacy
-    ``unmeasured (pre-strict)`` rows from a pre-``DECISIONS #103``
+    ``unmeasured (pre-strict)`` rows from a pre-``#143``
     baseline so the transition train still selects fast canary cases
     before the first strict nightly rebaseline. Every selected canary
-    run is still judged fresh under strict ``DECISIONS #103`` rules.
+    run is still judged fresh under strict ``#143`` rules.
 
     Args:
         baseline_records: Records rebuilt from the committed baseline run.

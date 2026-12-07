@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Issue `#286` OP monochromatic opacity `&controls`: parsing, upstream
-//! defaults (`star/defaults/controls.defaults:7666-7817`), and the explicit
-//! error for an unknown `op_mono_method`.
+//! defaults (`star/defaults/controls.defaults:7666-7817`), and dispatch-time
+//! error deferral for an unknown `op_mono_method` (`#1199`).
 
 #![forbid(unsafe_code)]
 
 use std::fs;
 use std::path::PathBuf;
 
-use spyres_star::controls::op_mono::{OpMonoControls, OpMonoMethod};
+use spyres_star::controls::op_mono::OpMonoControls;
 use spyres_star::inlist::inventory::supported_star_control_inventory;
 use spyres_star::inlist::parser::InlistBundle;
+use spyres_star::micro::op_mono::check_get_kap_op_mono;
 use spyres_star::StarError;
 
 struct TempCaseGuard {
@@ -73,7 +74,7 @@ fn absent_controls_keep_upstream_defaults() {
     let g = TempCaseGuard::new("defaults");
     let b = g.load("&controls\n/\n").expect("load inlist");
     assert_eq!(b.controls.op_mono, OpMonoControls::default());
-    assert_eq!(b.controls.op_mono.op_mono_method, OpMonoMethod::Hu);
+    assert_eq!(b.controls.op_mono.op_mono_method, "hu");
 }
 
 #[test]
@@ -98,7 +99,7 @@ fn inlist_values_populate_every_op_mono_control() {
     let o = &b.controls.op_mono;
     assert_eq!(o.op_mono_data_path, "/data/OP4STARS_1.3/mono");
     assert_eq!(o.op_mono_data_cache_filename, "/cache/op_mono_cache.bin");
-    assert_eq!(o.op_mono_method, OpMonoMethod::Mombarg);
+    assert_eq!(o.op_mono_method, "mombarg");
     assert_eq!(o.emesh_data_for_op_mono_path, "/data/grid.txt");
     assert_eq!(o.high_logt_op_mono_full_off, 6.3);
     assert_eq!(o.high_logt_op_mono_full_on, 5.8);
@@ -109,13 +110,32 @@ fn inlist_values_populate_every_op_mono_control() {
 }
 
 #[test]
-fn unknown_op_mono_method_is_an_explicit_error() {
+fn unknown_op_mono_method_defers_error_to_dispatch() {
     let g = TempCaseGuard::new("bad_method");
-    let err = g
-        .load("&controls\n  op_mono_method = 'seaton'\n/\n")
-        .expect_err("unknown op_mono_method must fail");
+    let inactive = g
+        .load("&controls\n  op_mono_method = 'seaton  '\n/\n")
+        .expect(
+            "unknown op_mono_method must be accepted at inlist load (#1199)",
+        );
+    assert_eq!(inactive.controls.op_mono.op_mono_method, "seaton");
+    check_get_kap_op_mono(&inactive.controls.op_mono, 5, 5.0)
+        .expect("inactive OP mono must not dispatch on op_mono_method");
+
+    let active = g
+        .load(
+            "&controls\n  op_mono_method = 'seaton'\n  \
+             high_logT_op_mono_full_off = 6.3d0\n  \
+             high_logT_op_mono_full_on = 5.8d0\n/\n",
+        )
+        .expect("inlist with active OP mono bounds and unknown method loads");
+    let err = check_get_kap_op_mono(&active.controls.op_mono, 5, 5.0)
+        .expect_err("active OP mono dispatch must fail on unknown method");
     assert!(matches!(err, StarError::InvalidInput(_)), "{err:?}");
     let msg = err.to_string();
+    assert!(
+        msg.contains("Invalid argument for op_mono_method."),
+        "{msg}"
+    );
     assert!(msg.contains("'seaton'"), "{msg}");
     assert!(msg.contains("'hu', 'mombarg'"), "{msg}");
 }

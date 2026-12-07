@@ -252,11 +252,15 @@ pub(crate) fn compute_ion_dir_sha256(
 }
 
 /// Format an upstream MESA `ion_*.data` file path (`Get_ion_Table_Filenames`).
+/// Format and join an `ion_*.data` table path matching `Get_ion_Table_Filenames`.
 ///
-/// Converts mass fractions `(z, x)` to integer percentages (`00`, `02`, `04`,
-/// `20`, `100`) and appends `z1_suffix` when `z == 1.0`.
+/// Converts mass fractions `(z, x)` to Fortran `setstr` strings (`"100"` for
+/// `v > 0.99999`, `'(i2)'` with `"**"` overflow for `v > 0.09999`, and
+/// `'(a,i1)'` `'0'` prefix with `"0*"` overflow otherwise) and appends
+/// `z1_suffix` when `z_str == "100"`.
+#[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(crate) fn ion_table_filename(
+pub fn ion_table_filename(
     data_dir: &Path,
     prefix: &str,
     z1_suffix: &str,
@@ -266,9 +270,20 @@ pub(crate) fn ion_table_filename(
     let setstr = |v: f64| -> String {
         if v > 0.99999 {
             "100".to_string()
+        } else if v > 0.09999 {
+            let pct = crate::fortran_floor_i32(100.0 * v + 0.5);
+            if (0..=99).contains(&pct) {
+                format!("{pct:2}")
+            } else {
+                "**".to_string()
+            }
         } else {
-            let pct = (100.0 * v + 0.5).floor() as usize;
-            format!("{pct:02}")
+            let pct = crate::fortran_floor_i32(100.0 * v + 0.5);
+            if (0..=9).contains(&pct) {
+                format!("0{pct}")
+            } else {
+                "0*".to_string()
+            }
         }
     };
     let z_str = setstr(z);
@@ -338,12 +353,19 @@ pub(crate) fn parse_ion_ascii_table(
         }
     }
 
+    // Match `Make_ion_Interpolation_Data` (`ion_tables_load.f90:439-445`),
+    // which uses `min + i * del` (unlike `do_read`'s sequential recurrence).
     let log_qs: Vec<f64> = (0..nq).map(|i| lq_min + (i as f64) * dq).collect();
     let log_ts: Vec<f64> = (0..nt).map(|j| lt_min + (j as f64) * dt).collect();
     build_table_splines(&log_qs, &log_ts, &raw)
 }
 
-pub(crate) fn build_table_splines(
+/// Construct 28 not-a-knot bicubic splines matching `Make_ion_Interpolation_Data`
+/// + `Check_ion_Interpolation_Data`.
+///
+/// # Errors
+/// Returns [`IonError::Interp`] if spline construction fails.
+pub fn build_table_splines(
     log_qs: &[f64],
     log_ts: &[f64],
     raw: &[Vec<f64>],

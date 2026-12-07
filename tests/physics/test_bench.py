@@ -234,7 +234,7 @@ def test_wave3b_four_stage_benchmarks_match_snapshots() -> None:
         "#295: Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f "
         "implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), "
         "whereas the frozen JAX twin keeps pure f64 basis scalars per "
-        "DECISIONS #43; measured cross-stage max_rel_err is 6.897e-8 (N=4) "
+        "#169; measured cross-stage max_rel_err is 6.897e-8 (N=4) "
         "and 4.705e-6 (N=8) against 5.0e-12."
     ),
 )

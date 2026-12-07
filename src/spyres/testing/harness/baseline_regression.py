@@ -4,7 +4,7 @@ While a case is a declared known gap its verdict cannot get worse, so the
 known-gaps gate alone cannot see a case that used to evolve and now stops.
 This module compares each executed case with the same case in the committed
 baseline run (a ``SPYRES`` regression snapshot, not a MESA reference) and
-reports the cases whose measured state got worse (``DECISIONS #27``).
+reports the cases whose measured state got worse (``#143``).
 
 A campaign may run the cases whose baseline row ended on the time budget
 with a shorter budget than the rest (the short-budget tier). Strict mode is
@@ -35,10 +35,10 @@ RESOURCE_LIMITED_STATUSES: frozenset[str] = frozenset({"timeout", "oom_killed"})
 
 #: Run status of a case stopped by ``--early-stop-on-divergence``: a tracked
 #: column was already out of tolerance, so the case cannot pass
-#: (``DECISIONS #69``). Checked as a prefix of the baseline row.
+#: (``#554``). Checked as a prefix of the baseline row.
 EARLY_STOP_STATUS = "diverged"
 
-#: Run status of a case stopped by the step cap (``DECISIONS #90``). Like an
+#: Run status of a case stopped by the step cap (``#640``). Like an
 #: early stop it ends a run on purpose, so it is checked as a prefix of the
 #: baseline row rather than as a lost termination.
 STEP_OVERRUN_STATUS = "step_overrun"
@@ -214,7 +214,7 @@ def _early_stop_regression(
 ) -> tuple[str, str]:
     """Compare an early-stopped or step-overrun run with its baseline row.
 
-    Used for both deliberate stops (``DECISIONS #69``, ``#90``). The stop
+    Used for both deliberate stops (``#554``, ``#90``). The stop
     proves that the run cannot pass, so a baseline row that
     completed within the manifest tolerances got worse. Otherwise the run is
     checked as a prefix of the baseline row (``_short_budget_regression``)
@@ -273,7 +273,7 @@ def find_baseline_regressions(
     tolerances and this one is not. A run cut off by its time or memory
     budget is inconclusive on its own; when the baseline run completed, it is
     checked as a prefix of that row (it takes steps and does not leave a
-    track tolerance at an earlier model; DECISIONS #59). The check must not
+    track tolerance at an earlier model; #447). The check must not
     be used on step-capped runs, whose outcome differs from the baseline by
     design.
 
@@ -301,7 +301,7 @@ def find_baseline_regressions(
         if rec.run_status in (EARLY_STOP_STATUS, STEP_OVERRUN_STATUS):
             # Both stops are deliberate: the run is compared as a prefix of
             # the baseline row, and fails outright only against a row that
-            # was within the manifest tolerances (DECISIONS #69, #90).
+            # was within the manifest tolerances (#554, #640).
             kind, detail = _early_stop_regression(rec, base)
             if kind:
                 found.append(
@@ -320,7 +320,7 @@ def find_baseline_regressions(
         if rec.run_status in RESOURCE_LIMITED_STATUSES:
             # Inconclusive on its own (the budget is machine-dependent). When
             # the baseline run completed, the part that ran must still be a
-            # prefix of it (DECISIONS #59).
+            # prefix of it (#447).
             kind, detail = "", ""
             if base.run_status not in RESOURCE_LIMITED_STATUSES:
                 kind, detail = _short_budget_regression(rec, base)

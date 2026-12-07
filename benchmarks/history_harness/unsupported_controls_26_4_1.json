@@ -82,7 +82,7 @@
   ],
   "unsupported_controls": [],
   "terminal_output_controls": {
-    "decision": "DECISIONS #26",
+    "decision": "#147",
     "keys": [
       {
         "section": "star_job",
@@ -208,7 +208,7 @@
   },
   "headless_plotting_issue_173": {
     "issue": "#173",
-    "decision": "DECISIONS #25",
+    "decision": "#147",
     "cases_with_plotting_controls": 78,
     "distinct_valid_plotting_keys": 895,
     "unknown_plotting_keys": [],

@@ -637,7 +637,7 @@ def scan_cases(
             assigns, flags = _resolve_section_assignments(case_dir, ef)
             # Upstream reads the plotting namelists only when the matching
             # flag is true (`star/job/run_star_support.f90:718`,
-            # `binary/private/pgbinary_full.f90:132`); DECISIONS #25.
+            # `binary/private/pgbinary_full.f90:132`); #147.
             active = {
                 "pgstar": flags.get("pgstar_flag", False),
                 "astero_pgstar_controls": flags.get("pgstar_flag", False),
@@ -669,7 +669,7 @@ def scan_cases(
                 if key in inventories.supported[sec]:
                     continue
                 # Keys whose only upstream effect is terminal text are
-                # accepted and recorded (DECISIONS #26).
+                # accepted and recorded (#147).
                 if key in inventories.terminal_output.get(sec, frozenset()):
                     terminal_seen.add((sec, key))
                     continue
@@ -783,7 +783,7 @@ def scan_cases(
         "section_coverage": section_coverage,
         "unsupported_controls": top_unsupported,
         "terminal_output_controls": {
-            "decision": "DECISIONS #26",
+            "decision": "#147",
             "keys": [
                 {"section": sec, "key": key, "case_count": count}
                 for (sec, key), count in sorted(
@@ -794,7 +794,7 @@ def scan_cases(
         },
         "headless_plotting_issue_173": {
             "issue": "#173",
-            "decision": "DECISIONS #25",
+            "decision": "#147",
             "cases_with_plotting_controls": plotting_cases_count,
             "distinct_valid_plotting_keys": len(top_plotting),
             "unknown_plotting_keys": [
@@ -823,7 +823,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
             f"Generated mechanically against **{ref['name']}** "
             f"(git tag `{ref['git_tag']}`, commit `{ref['git_commit']}`, "
             f"Zenodo `{ref['zenodo_record']}`) for Issue `#147` and `#173` "
-            "(DECISIONS `#25`)."
+            "(`#147`)."
         ),
         "",
         "## Summary",
@@ -847,7 +847,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         ),
         (
             "- **Cases using headless plotting controls "
-            "(`#173` / `DECISIONS #25`)**: "
+            "(`#173` / `#147`)**: "
             f"`{sm['cases_with_headless_plotting']}` "
             f"(`{sm['distinct_headless_plotting_keys']}` distinct keys)"
         ),
@@ -856,7 +856,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         "",
         (
             "| Section | Upstream `26.4.1` | Supported | Unused (`#147`) "
-            "| Headless GUI (`#173`) | Terminal output (`DECISIONS #26`) "
+            "| Headless GUI (`#173`) | Terminal output (`#147`) "
             "| Unimplemented |"
         ),
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -891,7 +891,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## Terminal-Output Controls (`DECISIONS #26`)",
+            "## Terminal-Output Controls (`#147`)",
             "",
             (
                 "These keys only gate or format text that MESA writes to the "
@@ -915,7 +915,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
             "## Headless Plotting Controls Inventory (Issue `#173`)",
             "",
             (
-                "Per `DECISIONS #25` (matching upstream `USE_PGSTAR = NO`), "
+                "Per `#147` (matching upstream `USE_PGSTAR = NO`), "
                 "keys in `&pgstar`, `&pgbinary`, and `&astero_pgstar_controls` "
                 "(plus `pgstar_flag` / `pgbinary_flag`) are validated against "
                 "upstream `*.defaults` schemas so typos fail loudly, while "

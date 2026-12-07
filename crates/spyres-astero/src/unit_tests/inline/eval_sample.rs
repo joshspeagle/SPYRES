@@ -398,7 +398,7 @@ fn chi2_spectro_reproduces_upstream_zero_neg_sigma_and_empty_cnt() {
 
 #[test]
 fn kjeldsen_pre_have_all_l0_delta_nu_model_regression_snapshot() {
-    // Self-derived regression snapshot (`DECISIONS #17`): verifies that
+    // Self-derived regression snapshot (`#145`): verifies that
     // `get_one_el_info(0)` (`astero_support.f90:207`) updates
     // `delta_nu_model` before `have_all_l0_freqs` (`extras_support.f90:552-556`).
     let mut ctrl = AsteroSearchControls {

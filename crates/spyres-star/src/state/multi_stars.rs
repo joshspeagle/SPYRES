@@ -26,10 +26,10 @@ use crate::init::job_init::{
 use crate::init::rn_parser::MultiStarsJob;
 use crate::inlist::parser::{InlistBundle, InlistLoadOptions};
 use crate::inlist::runner::{
-    is_abnormal_termination, StageRunReport, StageStepper, StarExtras,
-    StarLogsOptions,
+    StageRunReport, StageStepper, StarExtras, StarLogsOptions,
 };
 use crate::io::logs_writer::StarLogsWriter;
+use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 
 /// One star's result of [`run_multi_stars`].
@@ -150,7 +150,7 @@ pub(crate) fn run_multi_stars(
             // `:82-87`: a normal result marks the star finished, and the
             // loop goes on unless `stop_when_1st_finishes`; any other
             // result ends the loop.
-            if is_abnormal_termination(steppers[i].termination_code()) {
+            if models[i].aux.step_hist.result_reason != ResultReason::Normal {
                 break;
             }
             // `terminate_normal_evolve_loop` inside the star's step

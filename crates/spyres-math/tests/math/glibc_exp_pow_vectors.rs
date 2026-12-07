@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-for-bit checks of `spyres_math::glibc::{exp, pow}` against host
 //! glibc 2.39 values recorded on `x86_64` Linux with FMA and AVX2 (`#198`,
-//! `DECISIONS #82`).
+//! `#198`).
 //!
 //! The expected values are in
 //! `tests/data/glibc_2_39/glibc_exp_pow_vectors.txt`, written by `tests/data/glibc_2_39/gen_glibc_exp_pow_vectors.c`, so these

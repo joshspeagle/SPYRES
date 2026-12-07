@@ -107,7 +107,7 @@ impl Lodders03Table {
     /// Returns [`crate::ChemError::TableParse`] if the 5-line header is
     /// truncated, a row is malformed, or $Z$ is outside $1..=112$ (guarding
     /// unchecked `el_name(Z)` indexing in `chem/private/lodders_mod.f90:64`
-    /// per `DECISIONS #43`, `#1263`).
+    /// per `#169`, `#1263`).
     pub fn from_lodders03_str(content: &str) -> Result<Self, crate::ChemError> {
         const HEADER_LINES: usize = 5;
         const MAX_NUMBER_ISOTOPES: usize = 500;
@@ -157,7 +157,7 @@ impl Lodders03Table {
                     detail: format!("invalid Z at row {}", idx + 1),
                 })?;
             // Guard unchecked `el_name(Z)` indexing in
-            // `chem/private/lodders_mod.f90:64` (`DECISIONS #43`, `#1263`).
+            // `chem/private/lodders_mod.f90:64` (`#169`, `#1263`).
             if !(1..=crate::elements::MAX_EL_Z).contains(&z) {
                 return Err(crate::ChemError::TableParse {
                     path: "lodders03.data".to_string(),

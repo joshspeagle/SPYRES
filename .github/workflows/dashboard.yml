@@ -6,7 +6,7 @@ on:
       - main
   # Coverage runs once a day, and only when `main` has changed in a way that
   # can move it since the last coverage numbers were committed (#345,
-  # DECISIONS #53). 09:23 UTC is outside the busiest hours for runners.
+  # #345). 09:23 UTC is outside the busiest hours for runners.
   schedule:
     - cron: "23 9 * * *"
   workflow_dispatch:
@@ -21,7 +21,7 @@ permissions:
 # Runs on `main` are not serialised as a whole: a workflow-level group made
 # each merge's dashboard refresh wait for the previous merge's coverage jobs
 # (over an hour). Each push gets its own group here, and the jobs below carry
-# their own groups instead (DECISIONS #47, #107).
+# their own groups instead (#174, #1179).
 concurrency:
   group: dashboard-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false

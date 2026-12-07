@@ -148,7 +148,9 @@ impl Fe56He4Table {
     /// partials) at $(\log_{10} n_e, \log_{10} T)$.
     ///
     /// # Errors
-    /// Returns [`IonError::Interp`] if coordinates are out of range or `NaN`.
+    /// Returns [`IonError::Interp`] if coordinates are out of range (`#1285`,
+    /// where upstream `mod_ionization.f90:195,214` reads uninitialized
+    /// `fval(1)` after `ierr /= 0`) or `NaN` (`#1242`).
     pub fn eval_full(
         &self,
         log10_ne: f64,
@@ -195,7 +197,8 @@ impl Fe56He4Table {
     /// $(\log_{10} n_e, \log_{10} T)$.
     ///
     /// # Errors
-    /// Returns [`IonError::Interp`] if coordinates are out of range or `NaN`.
+    /// Returns [`IonError::Interp`] if coordinates are out of range (`#1285`)
+    /// or `NaN` (`#1242`).
     pub fn eval(&self, log10_ne: f64, log10_t: f64) -> Result<f64, IonError> {
         Ok(self.eval_full(log10_ne, log10_t)?.f)
     }
@@ -266,8 +269,8 @@ impl Fe56He4Table {
 /// using the built-in $105 \times 30$ TFDH spline table.
 ///
 /// # Errors
-/// Returns [`IonError::Interp`] if `log10_ne` or `log10_t` is non-finite or
-/// outside the table domain.
+/// Returns [`IonError::Interp`] if `log10_ne` or `log10_t` is outside the
+/// table domain (`#1285`) or non-finite (`#1242`).
 pub fn eval_charge_of_fe56_in_he4(
     log10_ne: f64,
     log10_t: f64,
@@ -277,7 +280,11 @@ pub fn eval_charge_of_fe56_in_he4(
 
 /// Parse whitespace-separated `f64` values from an ASCII file via
 /// [`spyres_math::str_to_vector`].
-fn parse_float_tokens(path: &Path) -> Result<Vec<f64>, IonError> {
+///
+/// # Errors
+/// Returns [`IonError::Io`] or [`IonError::TableParse`] if the file cannot be
+/// read or parsed.
+pub fn parse_float_tokens(path: &Path) -> Result<Vec<f64>, IonError> {
     let text =
         fs::read_to_string(path).map_err(|e| IonError::Io(e.to_string()))?;
     str_to_vector(&text).map_err(|e| IonError::TableParse {

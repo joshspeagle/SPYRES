@@ -122,7 +122,7 @@ def _fmt_steps_pair(rec: _verdict_types.CaseHarnessRecord) -> str:
     `rec.mesa_steps` spans only the stored reference history, which is the
     last stage. They agree for a single stage. When either side has more
     than one stage, the cell instead pairs the model number at the end of
-    each stage, the counts a pass must match (`DECISIONS #70`).
+    each stage, the counts a pass must match (`#546`).
     """
     if (
         len(rec.stage_steps) > 1
@@ -574,9 +574,9 @@ def _render_stage_step_section(
     """Render the cases whose stage step counts differ from MESA's.
 
     The section appears only when a run reported per-stage step counts. A
-    passing case in it is a warning, not a change of verdict (``DECISIONS
-    #69``). Each stage is ``SPYRES / MESA`` as the model number reached at
-    the end of the stage.
+    passing case in it is a warning, not a change of verdict (``#554``). Each
+    stage is ``SPYRES / MESA`` as the model number reached at the end of the
+    stage.
     """
     rows = [r for r in records if r.step_count_differs]
     if not rows:
@@ -637,7 +637,7 @@ def _render_stage_counter_section(
         "",
         "One row per stage SPYRES ran, paired with MESA `26.4.1`'s "
         "`testhub.yml` block of the same inlist "
-        "(`mesa_testhub_26_4_1.json`, `DECISIONS #91`). "
+        "(`mesa_testhub_26_4_1.json`, `#1279`). "
         + ", ".join(f"`{n}`" for n in shared)
         + " are SPYRES / MESA with the same definition (`RSP` stages "
         "report no SPYRES `solver_calls_made`). "

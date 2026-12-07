@@ -69,7 +69,7 @@ pub fn eval_unary_section(section: &str, x: f64) -> Result<f64, String> {
         "acosh" => acosh(x),
         "asinh" => asinh(x),
         "atanh" => atanh(x),
-        // The `#198` sites call the glibc transcription (`DECISIONS #82`).
+        // The `#198` sites call the glibc transcription (`#198`).
         "dlog" => libm_log(x),
         "dlog10" | "intrinsic_log10" => libm_log10(x),
         "intrinsic_exp" => libm_exp(x),

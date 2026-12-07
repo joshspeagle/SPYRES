@@ -67,7 +67,7 @@ runs:
     # sccache stores each compiled crate under a hash of its inputs, so a
     # hit can never be a stale build. `Swatinem/rust-cache` below keeps
     # only third-party dependencies; without sccache every job recompiles
-    # all workspace crates (DECISIONS #49).
+    # all workspace crates (#1279).
     - name: Set up sccache
       uses: mozilla-actions/sccache-action@v0.0.11
 

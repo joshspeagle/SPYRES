@@ -584,7 +584,7 @@ def _atm_teff(l_val: float, r_val: float) -> float:
 
 
 def test_f2_23_eval_t_tau_atm_and_eval_table_atm_modes_and_errors() -> None:
-    """Verify `F2-23` `eval_t_tau_atm`, `eval_table_atm`, FD, and errors."""
+    """Verify `#161` `eval_t_tau_atm`, `eval_table_atm`, FD, and errors."""
     assert atm.get_t_tau_id("Eddington") == atm.ATM_T_TAU_EDDINGTON
     assert atm.get_table_id("photosphere") == atm.ATM_TABLE_PHOTOSPHERE
 

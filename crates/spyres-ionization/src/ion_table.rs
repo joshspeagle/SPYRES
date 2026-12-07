@@ -35,16 +35,16 @@ use crate::{
 /// Precomputed Stage 1 $(\log Q, \log T)$ bicubic cell indices and basis
 /// weights shared across all $(Z, X)$ tables for a single stellar zone.
 #[derive(Clone, Copy)]
-struct QtBasis<T: IonScalar> {
+pub struct QtBasis<T: IonScalar> {
     /// Flat base offsets `(idx00, idx01, idx10, idx11)` into each channel's
     /// spline array.
-    idx: [usize; 4],
+    pub idx: [usize; 4],
     /// Linear and cubic basis weights `(xp, xpi, cx, cxi)` along $\log Q$.
-    qx: [T; 4],
+    pub qx: [T; 4],
     /// Linear and cubic basis weights `(yp, ypi, cy, cyi)` along $\log_{10} T$.
-    ty: [T; 4],
+    pub ty: [T; 4],
     /// Scaled step factors `(hx^2 / 6, hy^2 / 6, hx^2 hy^2 / 36)`.
-    scales: [T; 3],
+    pub scales: [T; 3],
 }
 
 impl IonTableGrid {
@@ -59,7 +59,11 @@ impl IonTableGrid {
     ///   adjacent $Z$ slices via cosine weights $\alpha = \tfrac{1}{2}[1 -
     ///   \cos(\pi \Delta Z)]$.
     /// - For $Z > 1.00 - 10^{-6}$, returns the pure-metal slice (`iz = 4`).
-    #[must_use]
+    ///
+    /// # Errors
+    /// Returns [`IonError::InvalidInput`] if `x` is `NaN` on any evaluated
+    /// $Z$ slice with `num_ion_Xs_for_Z > 1` (matching `Get_ion_for_X` at
+    /// `ion_tables_eval.f90:260-292`).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn eval_generic<T: IonScalar>(
         &self,
@@ -67,7 +71,7 @@ impl IonTableGrid {
         x_in: T,
         log10_rho: T,
         log10_t: T,
-    ) -> [T; NUM_ION_VALS] {
+    ) -> Result<[T; NUM_ION_VALS], IonError> {
         let zero = T::from_f64(0.0);
         let x = if x_in.val() < 1.0e-20 { zero } else { x_in };
         let z = if z_in.val() < 1.0e-20 { zero } else { z_in };
@@ -86,39 +90,72 @@ impl IonTableGrid {
             return self.eval_for_x(4, x, &qt);
         }
 
-        let r0 = self.eval_for_x(0, x, &qt);
-        let r1 = self.eval_for_x(1, x, &qt);
-        let r2 = self.eval_for_x(2, x, &qt);
-        quad_3pt(T::from_f64(ION_ZS[1] - ION_ZS[0]), z, &r0, &r1, &r2)
+        let r0 = self.eval_for_x(0, x, &qt)?;
+        let r1 = self.eval_for_x(1, x, &qt)?;
+        let r2 = self.eval_for_x(2, x, &qt)?;
+        if z.val().is_nan() {
+            // Preserve x86 quiet-NaN bits explicitly without relying on LLVM/HW NaN ordering.
+            let nan_out = f64::from_bits(z.val().to_bits() | (1_u64 << 51));
+            return Ok([T::from_f64(nan_out); NUM_ION_VALS]);
+        }
+        Ok(quad_3pt(
+            T::from_f64(ION_ZS[1] - ION_ZS[0]),
+            z,
+            &r0,
+            &r1,
+            &r2,
+        ))
     }
 
     /// Cosine-smoothed 2-point interpolation in $Z$ (`do_interp2`).
     ///
     /// Computes the $C^1$-smooth transition weight
     /// $\alpha = \tfrac{1}{2}[1 - \cos(\pi (Z - Z_1) / (Z_2 - Z_1))]$ and
-    /// blends $(1 - \alpha) \mathbf{r}(Z_1) + \alpha \mathbf{r}(Z_2)$.
-    fn interp2_z<T: IonScalar>(
+    /// blends $(1 - \alpha) \mathbf{r}(Z_1) + \alpha \mathbf{r}(Z_2) + 0$.
+    ///
+    /// # Errors
+    /// Returns [`IonError::InvalidInput`] if `x` is `NaN` when either
+    /// bracketed $Z$ slice has `num_ion_Xs_for_Z > 1`
+    /// (`ion_tables_eval.f90:260-292`).
+    pub fn interp2_z<T: IonScalar>(
         &self,
         iz1: usize,
         iz2: usize,
         z: T,
         x: T,
         qt: &QtBasis<T>,
-    ) -> [T; NUM_ION_VALS] {
+    ) -> Result<[T; NUM_ION_VALS], IonError> {
         let z1 = T::from_f64(ION_ZS[iz1]);
         let z2 = T::from_f64(ION_ZS[iz2]);
+        let zero = T::from_f64(0.0);
         let one = T::from_f64(1.0);
         let half = T::from_f64(0.5);
         let raw_alfa = (z - z1) / (z2 - z1);
         let alfa = (one - raw_alfa.cospi()) * half;
         let beta = one - alfa;
-        let r1 = self.eval_for_x(iz1, x, qt);
-        let r2 = self.eval_for_x(iz2, x, qt);
-        let mut out = [T::from_f64(0.0); NUM_ION_VALS];
+        let r1 = self.eval_for_x(iz1, x, qt)?;
+        let r2 = self.eval_for_x(iz2, x, qt)?;
+        let mut out = [zero; NUM_ION_VALS];
         for k in 0..NUM_ION_VALS {
-            out[k] = beta * r1[k] + alfa * r2[k];
+            out[k] = (beta * r1[k] + alfa * r2[k]) + zero;
         }
-        out
+        Ok(out)
+    }
+
+    /// Checked Stage 2 interpolation in $X$ at fixed `iz` (`Get_ion_for_X`).
+    ///
+    /// # Errors
+    /// Returns [`IonError::InvalidInput`] if `x` is `NaN` when
+    /// `NUM_ION_XS_FOR_Z[iz] > 1` (upstream `Get_ion_for_X` selects
+    /// `XTable(1)` whenever `num_Xs == 1` even for `NaN` `X`, and otherwise
+    /// hits `ix_hi = -1` and aborts at `ion_tables_eval.f90:260-292`).
+    pub fn try_eval_for_x(
+        &self,
+        iz: usize,
+        x: f64,
+        qt: &QtBasis<f64>,
+    ) -> Result<[f64; NUM_ION_VALS], IonError> {
+        self.eval_for_x(iz, x, qt)
     }
 
     /// Stage 2 interpolation in $X$ at fixed `iz` (`Get_ion_for_X`).
@@ -131,10 +168,18 @@ impl IonTableGrid {
         iz: usize,
         x: T,
         qt: &QtBasis<T>,
-    ) -> [T; NUM_ION_VALS] {
+    ) -> Result<[T; NUM_ION_VALS], IonError> {
         let num_xs = NUM_ION_XS_FOR_Z[iz];
         if x.val() < 1.0e-6 || num_xs == 1 {
-            return self.eval_xtable(0, iz, qt);
+            return Ok(self.eval_xtable(0, iz, qt));
+        }
+        if x.val().is_nan() {
+            return Err(IonError::InvalidInput {
+                context: "Get_ion_for_X",
+                detail: "X must not be NaN when num_Xs > 1 \
+                         (ion_tables_eval.f90:260-292)"
+                    .to_string(),
+            });
         }
         let (ix_lo, ix_hi) = if x.val() <= ION_XS[1] {
             (0, 2)
@@ -158,50 +203,55 @@ impl IonTableGrid {
             let r0 = self.eval_xtable(ix_lo, iz, qt);
             let r1 = self.eval_xtable(ix_lo + 1, iz, qt);
             let r2 = self.eval_xtable(ix_lo + 2, iz, qt);
-            return quad_3pt(dx, x - T::from_f64(ION_XS[ix_lo]), &r0, &r1, &r2);
+            return Ok(quad_3pt(
+                dx,
+                x - T::from_f64(ION_XS[ix_lo]),
+                &r0,
+                &r1,
+                &r2,
+            ));
         }
         let r0 = self.eval_xtable(ix_lo, iz, qt);
         let r1 = self.eval_xtable(ix_lo + 1, iz, qt);
         let r2 = self.eval_xtable(ix_lo + 2, iz, qt);
         let r3 = self.eval_xtable(ix_lo + 3, iz, qt);
-        let coef = (x - T::from_f64(ION_XS[ix_lo + 1])) / dx;
+        let u = (x - T::from_f64(ION_XS[ix_lo + 1])) / dx;
         let zero = T::from_f64(0.0);
         let one = T::from_f64(1.0);
+        let half = T::from_f64(0.5);
         let two = T::from_f64(2.0);
-        let three = T::from_f64(3.0);
-        let four = T::from_f64(4.0);
-        let five = T::from_f64(5.0);
-        let c1 = (zero - coef) * (coef - one) * (coef - one) / two;
-        let c2 = (two + coef * coef * (three * coef - five)) / two;
-        let c3 = (coef + coef * coef * (four - three * coef)) / two;
-        let c4 = coef * coef * (coef - one) / two;
+        let three_u = T::from_f64(3.0) * u;
+        let u1 = u - one;
+        let u2 = u * u;
+        let c1 = -(((u * u1) * u1) * half);
+        let c2 = ((three_u - T::from_f64(5.0)) * u2 + two) * half;
+        let c3 = ((T::from_f64(4.0) - three_u) * u2 + u) * half;
+        let c4 = (u2 * u1) * half;
         let mut out = [zero; NUM_ION_VALS];
         for k in 0..NUM_ION_VALS {
-            out[k] = c1 * r0[k] + c2 * r1[k] + c3 * r2[k] + c4 * r3[k];
+            out[k] = ((c2 * r1[k] + c1 * r0[k]) + c3 * r2[k]) + c4 * r3[k];
         }
-        out
+        Ok(out)
     }
 
-    /// Precompute the $(\log Q, \log T)$ cell indices and cubic basis weights.
-    fn prepare_qt_basis<T: IonScalar>(
+    #[allow(clippy::too_many_arguments)]
+    fn qt_basis_from_cell<T: IonScalar>(
         &self,
-        log10_rho: T,
-        log10_t: T,
+        iq: usize,
+        jt: usize,
+        q0: f64,
+        qc: T,
+        q1: f64,
+        t0: f64,
+        tc: T,
+        t1: f64,
     ) -> QtBasis<T> {
         // Match `z36th = 1d0/36d0` and left-to-right `z36th * hx2 * hy2`
         // multiplication order in `ionization/private/ion_tables_eval.f90:460,
         // 512-514` (differs by 1 ULP from `hx2 * hy2 * (sixth * sixth)`).
         const Z36TH: f64 = 1.0 / 36.0;
-        let raw_q = log10_rho - T::from_f64(2.0) * log10_t + T::from_f64(12.0);
-        let (iq, q0, q1, qc) =
-            locate_axis(raw_q, self.log_q_min, self.del_log_q, self.num_log_qs);
-        let (jt, t0, t1, tc) = locate_axis(
-            log10_t,
-            self.log_t_min,
-            self.del_log_t,
-            self.num_log_ts,
-        );
-        let (hx, hy, one) = (q1 - q0, t1 - t0, T::from_f64(1.0));
+        let one = T::from_f64(1.0);
+        let (hx, hy) = (q1 - q0, t1 - t0);
         let (hx2, hy2) = (hx * hx, hy * hy);
         let xp = (qc - T::from_f64(q0)) * T::from_f64(1.0 / hx);
         let xpi = one - xp;
@@ -225,9 +275,50 @@ impl IonTableGrid {
         }
     }
 
+    /// Precompute the $(\log Q, \log T)$ cell indices and cubic basis weights.
+    #[must_use]
+    pub fn prepare_qt_basis<T: IonScalar>(
+        &self,
+        log10_rho: T,
+        log10_t: T,
+    ) -> QtBasis<T> {
+        let raw_q = log10_rho - T::from_f64(2.0) * log10_t + T::from_f64(12.0);
+        let (iq, q0, q1, qc) =
+            locate_axis(raw_q, self.log_q_min, self.del_log_q, self.num_log_qs);
+        let (jt, t0, t1, tc) = locate_axis(
+            log10_t,
+            self.log_t_min,
+            self.del_log_t,
+            self.num_log_ts,
+        );
+        self.qt_basis_from_cell(iq, jt, q0, qc, q1, t0, tc, t1)
+    }
+
+    /// Directly evaluate Stage 1 bicubic splines for cell `(iq, jt)` with
+    /// explicit cell bounds `(q0, q, q1, t0, t, t1)` (`Do_ion_Interpolations`).
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn do_ion_interpolations<T: IonScalar>(
+        &self,
+        iz: usize,
+        ix: usize,
+        iq: usize,
+        jt: usize,
+        q0: f64,
+        q: T,
+        q1: f64,
+        t0: f64,
+        t: T,
+        t1: f64,
+    ) -> [T; NUM_ION_VALS] {
+        let qt = self.qt_basis_from_cell(iq, jt, q0, q, q1, t0, t, t1);
+        self.eval_xtable(ix, iz, &qt)
+    }
+
     /// Stage 1 bicubic spline evaluation in $(\log Q, \log T)$ at fixed `(ix,
-    /// iz)` using precomputed [`QtBasis`].
-    fn eval_xtable<T: IonScalar>(
+    /// iz)` using precomputed [`QtBasis`] (`Get_ion_XTable_Results`).
+    #[must_use]
+    pub fn eval_xtable<T: IonScalar>(
         &self,
         ix: usize,
         iz: usize,
@@ -263,7 +354,7 @@ impl IonTableGrid {
 
     /// Guard against non-finite grid axes before evaluation derives
     /// `(log Q, log T)` cell indices (`Locate_logQ`/`Locate_logT`
-    /// `int(...)` in `ion_tables_eval.f90:387,420`; `DECISIONS #43`, `#1242`).
+    /// `int(...)` in `ion_tables_eval.f90:387,420`; `#169`, `#1242`).
     ///
     /// # Errors
     /// Returns [`IonError::InvalidInput`] if grid origin bounds or steps are
@@ -317,27 +408,29 @@ impl IonTableGrid {
             });
         }
         let (t_val, lt_val) = resolve_pair(t, log10_t, "T")?;
+        if t_val <= 0.0 {
+            return Err(IonError::InvalidInput {
+                context: "eval_ionization",
+                detail: "T must be positive".to_string(),
+            });
+        }
         let (rho_val, lrho_val) = resolve_pair(rho, log10_rho, "Rho")?;
-        if t_val <= 0.0 || rho_val <= 0.0 || is_bad(t_val) || is_bad(rho_val) {
+        if rho_val <= 0.0 || is_bad(t_val) || is_bad(rho_val) {
             return Err(IonError::InvalidInput {
                 context: "eval_ionization",
                 detail: "Rho and T must be positive and finite".to_string(),
             });
         }
-        if is_bad(lt_val) || is_bad(lrho_val) {
-            return Err(IonError::InvalidInput {
-                context: "eval_ionization",
-                detail: "log10_Rho and log10_T must be finite".to_string(),
-            });
-        }
-        Ok(self.eval_generic(z, x, lrho_val, lt_val))
+        self.eval_generic(z, x, lrho_val, lt_val)
     }
 
     /// Evaluate `eval_ionization` across `n_zones` stellar zones, parallelizing
     /// over `rayon` when `n_zones >= 64`.
     ///
     /// # Errors
-    /// Returns [`IonError::InvalidInput`] if input slice lengths differ.
+    /// Returns [`IonError::InvalidInput`] if input slice lengths differ,
+    /// axes are non-finite, or any zone triggers `Get_ion_for_X` `NaN` `X`
+    /// rejection (`ion_tables_eval.f90:260-292`).
     pub fn eval_zones(
         &self,
         z: &[f64],
@@ -357,9 +450,9 @@ impl IonTableGrid {
         let eval_k =
             |k: usize| self.eval_generic(z[k], x[k], log10_rho[k], log10_t[k]);
         if n >= PARALLEL_ZONE_THRESHOLD {
-            Ok((0..n).into_par_iter().map(eval_k).collect())
+            (0..n).into_par_iter().map(eval_k).collect()
         } else {
-            Ok((0..n).map(eval_k).collect())
+            (0..n).map(eval_k).collect()
         }
     }
 }
@@ -381,13 +474,18 @@ pub fn eval_ionization(
 
 /// Evaluate a 3-point uniform-grid quadratic Lagrange polynomial across 28
 /// channels.
-fn quad_3pt<T: IonScalar>(
+#[must_use]
+pub fn quad_3pt<T: IonScalar>(
     dh: T,
     delta: T,
     r0: &[T; NUM_ION_VALS],
     r1: &[T; NUM_ION_VALS],
     r2: &[T; NUM_ION_VALS],
 ) -> [T; NUM_ION_VALS] {
+    if delta.val().is_nan() {
+        let nan_out = f64::from_bits(delta.val().to_bits() | (1_u64 << 51));
+        return [T::from_f64(nan_out); NUM_ION_VALS];
+    }
     let two = T::from_f64(2.0);
     let three = T::from_f64(3.0);
     let denom = two * dh * dh;
@@ -396,7 +494,7 @@ fn quad_3pt<T: IonScalar>(
     let c3 = delta * (delta - dh) / denom;
     let mut out = [T::from_f64(0.0); NUM_ION_VALS];
     for k in 0..NUM_ION_VALS {
-        out[k] = c1 * r0[k] + c2 * r1[k] + c3 * r2[k];
+        out[k] = (c1 * r0[k] + c2 * r1[k]) + c3 * r2[k];
     }
     out
 }

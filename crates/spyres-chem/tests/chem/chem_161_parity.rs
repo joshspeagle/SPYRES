@@ -253,7 +253,7 @@ fn composition_info_z2bar_associativity_autodiff_and_zones_parity() {
     }
 
     // Empty `chem_ids` (`num_isos == 0`) & longer `x` follow `chem_lib.f90:164-243`;
-    // short `x`, unknown `chem_id`, and malformed `zones` shape return Err (`DECISIONS #43`, `#1151`, `#1249`).
+    // short `x`, unknown `chem_id`, and malformed `zones` shape return Err (`#169`, `#1151`, `#1249`).
     let empty_comp =
         get_composition_info(cat, &[], &[], true).expect("num_isos == 0");
     assert_eq!(empty_comp.xh.to_bits(), 0.0_f64.to_bits());
@@ -576,7 +576,7 @@ h1 NaN 1 0 Inf 7.2 trailing_ignored
         .expect("NaN/Inf & >6 columns accepted");
     assert!(nan_cat.get_by_name("h1").unwrap().spin.is_infinite());
 
-    // Malformed variants fail loudly with `ChemError::TableParse` (`DECISIONS #43`, `#1151`, `#1249`).
+    // Malformed variants fail loudly with `ChemError::TableParse` (`#169`, `#1151`, `#1249`).
     let bad_inputs = [
         "",
         "only header\n\n",
@@ -690,7 +690,7 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
         long_dual,
         vec!["neutron", "Aluminum-gs", "Aluminum-ex", "********"]
     );
-    // 3rd al26 isomer -> OOB read on al_isomers(2:3) (`DECISIONS #43`, `#1263`).
+    // 3rd al26 isomer -> OOB read on al_isomers(2:3) (`#169`, `#1263`).
     assert!(matches!(
         try_generate_nuclide_names(&[13, 13, 13], &[26, 26, 26]),
         Err(ChemError::InvalidInput { .. })

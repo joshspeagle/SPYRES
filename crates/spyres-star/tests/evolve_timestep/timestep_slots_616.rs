@@ -12,17 +12,21 @@
 
 use spyres_const::{MixingType, SECYER};
 use spyres_star::{
-    load_zams_model, set_hydro_vars, timestep_controller, StarControls,
-    StarJobControls, StarModel, TimestepAction,
+    load_zams_model, pick_next_timestep, set_hydro_vars, timestep_controller,
+    StarControls, StarJobControls, StarModel, TimestepAction,
+    TimestepLimitReason,
 };
 
 // Upstream `Tlim_*` values (1-based).
+const TLIM_STRUC: usize = 1;
 const TLIM_MAX_TIMESTEP_FACTOR: usize = 2;
+const TLIM_SOLVER: usize = 4;
 const TLIM_LG_XH_CNTR: usize = 26;
 const TLIM_LG_XNE_CNTR: usize = 37;
 const TLIM_LG_XO_CNTR: usize = 38;
 const TLIM_XHE_CNTR: usize = 39;
 const TLIM_XC_CNTR: usize = 40;
+const TLIM_DX_NUC_DROP: usize = 44;
 
 /// ZAMS model with every center-abundance limit switched off and the
 /// isotope `mg24` renamed `si28` so that all six `lg_X*_cntr` checks exist.
@@ -465,8 +469,9 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     assert_eq!(act_inf, TimestepAction::KeepGoing);
     assert_eq!(rep_inf.dt_limit_ratio, 0.0);
     // `timestep.o:0x2177` (`maxsd 1e-10, dt_limit_ratio_in`): `0.0` and `-0.0`
-    // floor `dt_limit_ratio_old` at `1e-10`.
-    assert_eq!(m_inf_vc.dt_limit_ratio_old.to_bits(), 1.0e-10_f64.to_bits());
+    // floor `dt_limit_ratio` at `1e-10` without overwriting `dt_limit_ratio_old`.
+    assert_eq!(m_inf_vc.dt_limit_ratio.to_bits(), 1.0e-10_f64.to_bits());
+    assert_eq!(m_inf_vc.dt_limit_ratio_old.to_bits(), 0.0_f64.to_bits());
 
     // `evolve.o:0x8704-0x8738` + `timestep.o:0xd7b9-0xd7e3`:
     // 1. `max_timestep = NaN` with `max_years_for_timestep <= 0` leaves
@@ -511,4 +516,223 @@ fn test_mesa_minmax_varcontrol_dt_ratio_and_max_dt_caps() {
     assert_eq!(act_inf_cap, TimestepAction::KeepGoing);
     assert_ne!(m_inf_cap.why_tlim, 32);
     assert!(rep_inf_cap.dt_next > 1.0e99 && rep_inf_cap.dt_next.is_finite());
+}
+
+#[test]
+fn test_616_dt_limit_ratio_shift_counters_and_low_pass_off() {
+    use spyres_star::evolve::evolve::restore_from_old;
+    use spyres_star::pick_next_timestep;
+
+    // 1. `timestep_controller` writes `dt_limit_ratio` and leaves `dt_limit_ratio_old`
+    // unchanged until `save_old_values()` (`new_generation`); `restore_from_old`
+    // copies `dt_limit_ratio_old` back to `dt_limit_ratio` (`evolve_support.f90:103, 176`).
+    let mut m = base_model();
+    m.doing_first_model_of_run = false;
+    m.dt = 1.0e4;
+    m.dt_old = 1.0e4;
+    m.dt_limit_ratio_old = 0.0;
+    m.lnd[1] += 0.05;
+    m.controls.varcontrol_target = 1.0e-1;
+    m.controls.ts_stop.max_timestep_factor = 1.5;
+    let (act, rep) = timestep_controller(&mut m);
+    assert_eq!(act, TimestepAction::KeepGoing);
+    assert!(m.dt_limit_ratio > 0.0);
+    assert_eq!(m.dt_limit_ratio_old, 0.0);
+    assert_eq!(m.aux.step_hist.dt_why_count[rep.why_tlim - 1], 1);
+
+    let step1_ratio = m.dt_limit_ratio;
+    m.save_old_values();
+    assert_eq!(m.dt_limit_ratio_old.to_bits(), step1_ratio.to_bits());
+    m.dt_limit_ratio = 9.0;
+    restore_from_old(&mut m).expect("restore_from_old");
+    assert_eq!(m.dt_limit_ratio.to_bits(), step1_ratio.to_bits());
+    assert_eq!(m.dt_limit_ratio_old.to_bits(), step1_ratio.to_bits());
+
+    // 2. `pick_next_timestep` honors `use_dt_low_pass_controller = false` even
+    // when `dt_limit_ratio_old > 0` and `dt_old > 0`, and writes `dt_limit_ratio`.
+    let mut m_first_order = base_model();
+    m_first_order.dt = 1.0e4;
+    m_first_order.dt_old = 1.0e4;
+    m_first_order.dt_limit_ratio_old = 5.0;
+    m_first_order.lnd[1] += 0.02;
+    m_first_order.controls.varcontrol_target = 1.0e-3;
+    m_first_order.controls.ts_stop.use_dt_low_pass_controller = false;
+    let rep_fo = pick_next_timestep(&mut m_first_order, 1.0e6, 0.01)
+        .expect("pick_next_timestep first order");
+    let expected_fo = m_first_order.dt / rep_fo.dt_limit_ratio.max(1.0e-10);
+    assert_eq!(rep_fo.dt_next.to_bits(), expected_fo.to_bits());
+    assert_eq!(
+        m_first_order.dt_limit_ratio_old.to_bits(),
+        5.0_f64.to_bits()
+    );
+    assert_eq!(
+        m_first_order.dt_limit_ratio.to_bits(),
+        rep_fo.dt_limit_ratio.max(1.0e-10).to_bits()
+    );
+
+    // 3. Hard-limit Retry increments `dt_why_retry_count` on `why`, and solver
+    // non-convergence increments `dt_why_retry_count[Tlim_solver]`.
+    let mut m_retry = base_model();
+    m_retry.doing_first_model_of_run = false;
+    m_retry.lnd[1] += 0.2;
+    m_retry.controls.ts_stop.varcontrol_dt_limit_ratio_hard_max = 1.0e-12;
+    let (act_retry, _) = timestep_controller(&mut m_retry);
+    assert!(matches!(act_retry, TimestepAction::Retry(_)));
+    assert_eq!(m_retry.aux.step_hist.dt_why_retry_count[TLIM_STRUC - 1], 1);
+
+    let mut m_solver_fail = base_model();
+    m_solver_fail.controls.ts_stop.solver_iters_timestep_limit = 1;
+    m_solver_fail.controls.ts_stop.retry_limit = 1;
+    // Drive a guaranteed non-convergent `star_evolve_step` with tight tolerances.
+    m_solver_fail.controls.use_gold_tolerances = false;
+    m_solver_fail.controls.use_gold2_tolerances = false;
+    m_solver_fail.controls.tol_residual_norm1 = 1.0e-30;
+    m_solver_fail.controls.tol_max_residual1 = 1.0e-30;
+    m_solver_fail.controls.iter_for_resid_tol2 = 1000;
+    m_solver_fail.controls.iter_for_resid_tol3 = 1000;
+    let err = spyres_star::evolve::evolve::star_evolve_step(
+        &mut m_solver_fail,
+        false,
+        false,
+        true,
+    )
+    .expect_err("expected retry_limit exhaustion on tight solver tolerances");
+    assert!(matches!(err, spyres_star::StarError::StepFailure(_)));
+    assert_eq!(
+        m_solver_fail.aux.step_hist.dt_why_retry_count[TLIM_SOLVER - 1],
+        2
+    );
+    assert_eq!(TLIM_MAX_TIMESTEP_FACTOR, 2);
+}
+
+#[test]
+fn test_616_objdump_minmax_nan_and_signed_zero_timestep() {
+    use spyres_star::eval_varcontrol;
+
+    // `check_varcontrol_limit` (`timestep.o:0x1f6` `maxsd 1e-99, varcontrol_target`):
+    // `NaN` in `varcontrol_target` yields `vc_target = 1e-99`.
+    let mut m_vc = base_model();
+    m_vc.lnd[1] += 0.01;
+    let vc = eval_varcontrol(&m_vc).expect("varcontrol");
+    assert!(vc > 0.0);
+
+    // `check_delta_mdot` (`timestep.o:0xc845` `maxsd |mdot_old|, |mdot|`):
+    // when `mdot_old` is `NaN`, `f_max_mesa(|mdot|, |mdot_old|)` returns `NaN`,
+    // which triggers no hard limit and leaves slot `0.0`.
+    let mut m_mdot = base_model();
+    m_mdot.doing_first_model_of_run = false;
+    m_mdot.dt = 1.0e4;
+    m_mdot.controls.varcontrol_target = 10.0;
+    m_mdot.controls.mix_wind.delta_mdot_limit = 0.1;
+    m_mdot.controls.mix_wind.delta_mdot_atol = 1.0e-12;
+    m_mdot.controls.mix_wind.delta_mdot_rtol = 1.0;
+    m_mdot.mstar_dot = 1.0e18;
+    m_mdot.aux.step_hist.mstar_dot_old = f64::NAN;
+    let (act, rep) = timestep_controller(&mut m_mdot);
+    assert_eq!(act, TimestepAction::KeepGoing);
+    assert_ne!(rep.why_tlim, 47);
+
+    // `check_lg_XNe_cntr` (`timestep.o:0x5695-0x56b4`): when `xh1 = -0.0`,
+    // `f_max_mesa(xh1, 1e-10) = 1e-10` then `f_max_mesa(1e-10, f_max_mesa(xhe4, xc12))`
+    // gates on `xne20 >= 0.01` cleanly.
+    let mut m_x = base_model();
+    m_x.doing_first_model_of_run = false;
+    m_x.dt = 1.0e4;
+    m_x.controls.varcontrol_target = 10.0;
+    let ih1 = m_x.iso_names.iter().position(|n| n == "h1").expect("h1");
+    let ihe4 = m_x.iso_names.iter().position(|n| n == "he4").expect("he4");
+    let ic12 = m_x.iso_names.iter().position(|n| n == "c12").expect("c12");
+    let ine20 = m_x
+        .iso_names
+        .iter()
+        .position(|n| n == "ne20")
+        .expect("ne20");
+    let nz = m_x.nz;
+    let sp = m_x.species;
+    m_x.xa[(nz - 1) * sp + ih1] = -0.0;
+    m_x.xa[(nz - 1) * sp + ihe4] = 0.01;
+    m_x.xa[(nz - 1) * sp + ic12] = 0.01;
+    m_x.xa[(nz - 1) * sp + ine20] = 0.05;
+    m_x.xa_old[(nz - 1) * sp + ine20] = 0.25;
+    m_x.controls.ts_stop.delta_lg_xne_cntr_limit = 0.05;
+    m_x.controls.ts_stop.delta_lg_xne_cntr_max = 0.0;
+    m_x.controls.ts_stop.delta_lg_xne_cntr_min = -10.0;
+    let (act_x, rep_x) = timestep_controller(&mut m_x);
+    assert_eq!(act_x, TimestepAction::KeepGoing);
+    assert_eq!(rep_x.why_tlim, TLIM_LG_XNE_CNTR);
+}
+
+#[test]
+fn test_pick_next_timestep_allows_nonpositive_dt_and_relabels_only_struc() {
+    // 1. `NuclearBurn` (`DX_NUC_DROP`) hitting `min_timestep_factor` must NOT
+    //    be relabeled to `MinTimestepFactor` (`star/private/timestep.f90:362`).
+    let mut m_burn = base_model();
+    m_burn.doing_first_model_of_run = false;
+    m_burn.dt = 10.0 * SECYER;
+    m_burn.controls.varcontrol_target = 10.0;
+    m_burn.controls.dxdt_nuc_factor = 1.0;
+    m_burn.controls.ts_stop.use_dt_low_pass_controller = false;
+    m_burn.controls.ts_stop.dx_nuc_drop_limit = 0.05;
+    m_burn.controls.ts_stop.dx_nuc_drop_min_x_limit = 1.0e-4;
+    let ic12 = m_burn
+        .iso_names
+        .iter()
+        .position(|n| n == "c12")
+        .expect("c12");
+    let sp = m_burn.species;
+    m_burn.sig.fill(0.0);
+    m_burn.dxdt_nuc.fill(0.0);
+    m_burn.xa_old[ic12] = 0.30;
+    m_burn.xa[ic12] = 0.20;
+    m_burn.xa[sp + ic12] = 0.20;
+    m_burn.dxdt_nuc[ic12] = -0.10 / m_burn.dt;
+    let rep_burn = pick_next_timestep(&mut m_burn, 1.5, 0.8)
+        .expect("pick_next_timestep NuclearBurn");
+    assert_eq!(rep_burn.reason, TimestepLimitReason::NuclearBurn);
+    assert_eq!(rep_burn.why_tlim, TLIM_DX_NUC_DROP);
+    assert!(
+        (rep_burn.dt_next - 0.8 * m_burn.dt).abs()
+            <= 1.0e-12 * rep_burn.dt_next
+    );
+
+    // 2. When `Varcontrol` (`Tlim_struc`) wins and hits `max_timestep_factor`
+    //    or `min_timestep_factor`, it IS relabeled (`timestep.f90:351, 362`).
+    let mut m_vc = base_model();
+    m_vc.doing_first_model_of_run = false;
+    m_vc.dt = 10.0 * SECYER;
+    m_vc.controls.varcontrol_target = 10.0;
+    m_vc.controls.dxdt_nuc_factor = 0.0;
+    m_vc.controls.mix_factor = 0.0;
+    m_vc.controls.ts_stop.use_dt_low_pass_controller = false;
+    let rep_vc = pick_next_timestep(&mut m_vc, 1.5, 0.5)
+        .expect("pick_next_timestep Varcontrol");
+    assert_eq!(rep_vc.reason, TimestepLimitReason::MaxTimestepFactor);
+    assert_eq!(rep_vc.why_tlim, TLIM_MAX_TIMESTEP_FACTOR);
+
+    let mut m_vc_min = base_model();
+    m_vc_min.doing_first_model_of_run = false;
+    m_vc_min.dt = 10.0 * SECYER;
+    m_vc_min.controls.varcontrol_target = 1.0e-8;
+    m_vc_min.controls.dxdt_nuc_factor = 0.0;
+    m_vc_min.controls.mix_factor = 0.0;
+    m_vc_min.controls.ts_stop.use_dt_low_pass_controller = false;
+    for v in &mut m_vc_min.ln_t {
+        *v += 1.0;
+    }
+    let rep_vc_min = pick_next_timestep(&mut m_vc_min, 1.5, 0.8)
+        .expect("pick_next_timestep Varcontrol min factor");
+    assert_eq!(rep_vc_min.reason, TimestepLimitReason::MinTimestepFactor);
+    assert_eq!(rep_vc_min.why_tlim, 3);
+
+    // 3. `pick_next_timestep` does not require `model.dt > 0.0` (`timestep.f90:2382`).
+    let mut m_neg = base_model();
+    m_neg.doing_first_model_of_run = false;
+    m_neg.dt = -10.0;
+    m_neg.dt_old = 0.0;
+    m_neg.dt_limit_ratio_old = 0.0;
+    m_neg.controls.dxdt_nuc_factor = 0.0;
+    m_neg.controls.mix_factor = 0.0;
+    let rep_neg = pick_next_timestep(&mut m_neg, 0.0, 0.0)
+        .expect("pick_next_timestep allows dt <= 0 without ad-hoc guard");
+    assert!(rep_neg.dt_next < 0.0);
 }

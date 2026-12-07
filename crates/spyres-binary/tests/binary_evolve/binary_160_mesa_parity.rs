@@ -671,7 +671,7 @@ fn tidal_deformation_attaches_before_initial_orbit_sync_and_premix_runs() {
         // `binary_other_irot` (`binary/private/run_binary_support.f90:269-275`),
         // as in MESA's double_bh, where `relax_initial_Z` remeshes first: the
         // initial orbit sync relax remeshes too, and a first remesh with the
-        // hook attached reads unallocated memory (`DECISIONS #43`, `#83`).
+        // hook attached reads unallocated memory (`#169`, `#796`).
         let cfg = spyres_star::MeshFunctionConfig::from_controls(&s.controls);
         spyres_star::do_adjust_mesh(&mut s, &cfg)
             .expect("first remesh before the binary");

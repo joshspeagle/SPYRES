@@ -18,7 +18,7 @@ pub use self::helpers::{
     write_pulse_data_to_case_dir, CaseRunReport, StageCounters, StageRunReport,
     StarLogsOptions,
 };
-pub(crate) use self::stage_stepper::{is_abnormal_termination, StageStepper};
+pub(crate) use self::stage_stepper::StageStepper;
 pub use self::stage_stepper::{run_inlist_stage, run_inlist_stage_with_logs};
 pub use self::suite_driver::{
     run_test_suite_case, run_test_suite_case_with_extras,

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPYRES Upstream Reference & Release Data Bundles (#141, DECISIONS #3, #13, #22)
+# SPYRES Upstream Reference & Release Data Bundles (#141, #1279, #132, #141)
 #
 # Single machine-readable record of the pinned upstream Fortran MESA release
 # and all SHA-256-verified physics, test-input, reference-history, and exact
 # IEEE-754 hexadecimal module bundles hosted on GitHub Release `data-v1`.
 # A bundle with `on_demand = true` is never fetched or required by a default
-# or `--include-test-inputs` selection; name it with `--bundle` (DECISIONS #71).
+# or `--include-test-inputs` selection; name it with `--bundle` (#552).
 
 [upstream_reference]
 name = "MESA 26.4.1"
@@ -146,16 +146,16 @@ description = "348,321 exact IEEE-754 hexadecimal and raw 64-bit reference value
 
 [[bundles]]
 name = "mesa_stepdumps"
-archive = "mesa-stepdumps-v2.tar.zst"
+archive = "mesa-stepdumps-v3.tar.zst"
 kind = "tar_zst"
 bundle_root = "data"
 target_relpath = "mesa_stepdumps"
 manifest_file = "bundle_hashes/mesa_stepdumps.sha256.tsv"
 sentinel_relpaths = ["mesa_stepdumps/PROVENANCE.json", "mesa_stepdumps/star/1.3M_ms_high_Z.stepdump", "mesa_stepdumps/binary/jdot_gr_check.stepdump", "mesa_stepdumps/astero/astero_gyre.stepdump"]
-archive_sha256 = "ce085e8c07bda3c4bfadfb65d3468715a2fa6a794df6676619bc6b2ca45afb25"
-archive_size_bytes = 70780347
+archive_sha256 = "58b5e0d8818bb29701727c6596995844395a34e6a4d7d5936109cf39a698a8ba"
+archive_size_bytes = 71326026
 unpacked_sha256 = ""
-unpacked_size_bytes = 298437959
+unpacked_size_bytes = 301185532
 test_only = true
 description = "MESA 26.4.1 solver step dumps of 95 test-suite cases (#372): per-zone xh, xa, dm, residuals and the quantities the equations read (AUX) at the first solver call, and the solver and line-search records, for the first 3 models of each case's first ./rn stage (write-statement overlay, SDK 26.6.1, gfortran 15.2.0; compare with spyres trace --compare)."
 
@@ -250,7 +250,7 @@ unpacked_sha256 = ""
 unpacked_size_bytes = 30647195
 test_only = true
 on_demand = true
-description = "Provenance of the regenerated star/make_pre_ccsn_13bvn part-6 model (DECISIONS #93, #866): one full-chain MESA 26.4.1 run of the case (MESA_SKIP_OPTIONAL unset, all six parts from upstream's inlists, SDK 26.6.1, gfortran 15.2.0, 2 threads) with its out.txt, testhub.yml, last-part history and profiles, and every part model. The harness reads the committed model and never fetches this bundle; fetch with spyres data fetch --bundle mesa_13bvn_full_chain."
+description = "Provenance of the regenerated star/make_pre_ccsn_13bvn part-6 model (#866): one full-chain MESA 26.4.1 run of the case (MESA_SKIP_OPTIONAL unset, all six parts from upstream's inlists, SDK 26.6.1, gfortran 15.2.0, 2 threads) with its out.txt, testhub.yml, last-part history and profiles, and every part model. The harness reads the committed model and never fetches this bundle; fetch with spyres data fetch --bundle mesa_13bvn_full_chain."
 
 [[bundles]]
 name = "op_mono_op4stars"

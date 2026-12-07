@@ -703,7 +703,7 @@ pub struct StarJobControls {
     pub pgstar_flag: bool,
     /// MESA installation directory (`mesa_dir`, `star/defaults/star_job.defaults:10-18`).
     ///
-    /// Installation-location key (`DECISIONS #68`). Upstream it overrides
+    /// Installation-location key (`#548`). Upstream it overrides
     /// `$MESA_DIR` when non-blank to locate the data tree
     /// (`const/public/const_def.f90:186-198`) and, for output only, the default
     /// column lists (`star/private/history_specs.f90:116-119`,

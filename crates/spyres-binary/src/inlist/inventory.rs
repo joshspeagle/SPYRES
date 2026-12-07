@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Authoritative inventory and validation helpers for `&binary_job`,
 //! `&binary_controls`, and headless `&pgbinary` namelist sections
-//! (`DECISIONS #25`).
+//! (`#147`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -41,11 +41,11 @@ pub const BINARY_JOB_SUPPORTED: &[&str] = &[
     "new_separation",
 ];
 
-/// Headless `&binary_job` GUI flags (`DECISIONS #25`).
+/// Headless `&binary_job` GUI flags (`#147`).
 pub const BINARY_JOB_HEADLESS_GUI: &[&str] = &["pgbinary_flag"];
 
 /// `&binary_job` keys whose only upstream use is to gate text written to the
-/// terminal (`DECISIONS #26`).
+/// terminal (`#147`).
 ///
 /// Upstream use at MESA `26.4.1`:
 /// - `show_binary_log_description_at_start`: `binary/private/run_binary_support.f90:313`.
@@ -53,7 +53,7 @@ pub const BINARY_JOB_TERMINAL_OUTPUT: &[&str] =
     &["show_binary_log_description_at_start"];
 
 /// `&binary_controls` keys whose only upstream use is to gate text written to
-/// the terminal (`DECISIONS #26`).
+/// the terminal (`#147`).
 ///
 /// Upstream uses at MESA `26.4.1`:
 /// - `terminal_interval`: `binary/private/run_binary_support.f90:671,678-679`.
@@ -196,11 +196,11 @@ pub struct BinaryControlInventory {
     pub binary_job_supported: HashSet<&'static str>,
     /// Headless GUI `&binary_job` flags (`pgbinary_flag`).
     pub binary_job_headless_gui_flags: HashSet<&'static str>,
-    /// `&binary_job` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&binary_job` keys that only write to the terminal (`#147`).
     pub binary_job_terminal_output: HashSet<&'static str>,
     /// Supported `&binary_controls` keys.
     pub binary_controls_supported: HashSet<&'static str>,
-    /// `&binary_controls` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&binary_controls` keys that only write to the terminal (`#147`).
     pub binary_controls_terminal_output: HashSet<&'static str>,
 }
 

@@ -151,7 +151,7 @@ fn init_az_info(a1: f64, z1: f64, a2: f64, z2: f64) -> ScreenPairParams {
 /// # Errors
 /// Returns [`NetError`] if the `other_screening` hook fails, or if it would
 /// read the screening context that upstream leaves unset at `zbar == 0`
-/// (`rates/private/screen.f90:55`, `DECISIONS #43`).
+/// (`rates/private/screen.f90:55`, `#169`).
 #[allow(clippy::too_many_arguments)]
 pub fn screen_net<'s>(
     g: &NetGeneralInfo,
@@ -352,9 +352,9 @@ fn eval_screen_triple(
         if e1.z == 0 {
             // Upstream `net/private/net_screen.f90:270` (`#1228`) returns early
             // without assigning `rate_screened(i)` for `n + n + A`, leaving the
-            // caller array unset (DECISIONS #43).
+            // caller array unset (#169).
             return Err(NetError::IntegrationError(format!(
-                "eval_screen_triple: unset rate_screened for n + n + A reaction '{}' (DECISIONS #43; deferred #1228)",
+                "eval_screen_triple: unset rate_screened for n + n + A reaction '{}' (#169; deferred #1228)",
                 g.reactions[jscr].name
             )));
         }
@@ -454,7 +454,7 @@ fn eval_screening_pair(
             NetError::IntegrationError(String::from(
                 "other_screening: the screening context is unset at zbar = 0 \
                  (rates/private/screen.f90:55); upstream passes an undefined \
-                 Screen_Info (DECISIONS #43, #826)",
+                 Screen_Info (#169, #826)",
             ))
         })?;
         return hook.other_screening(sc, z1, z2, a1, a2).map_err(|e| {

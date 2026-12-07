@@ -1,4 +1,4 @@
-# MESA 26.4.1 `turb::set_TDC` Value and `d1Array` Partial Reference Oracles (`#328`, `#321`, `DECISIONS #50`)
+# MESA 26.4.1 `turb::set_TDC` Value and `d1Array` Partial Reference Oracles (`#328`, `#321`)
 
 This directory contains the standalone Fortran generator (`gen_turb_tdc_oracles.f90`), build recipe (`Makefile`), and committed IEEE-754 double-precision reference table (`mesa_26_4_1_turb_tdc_oracles.tsv`) captured directly against compiled MESA release `26.4.1` (`r26.4.1`, commit `c8c202662922a22b3efefa824473ad615c623afd`) with `MESA SDK x86_64-linux-26.6.1` (`gfortran 15.2.0`, `CRMATH`).
 

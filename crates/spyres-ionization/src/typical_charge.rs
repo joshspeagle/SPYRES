@@ -75,15 +75,17 @@ pub fn chi_effective<T: IonScalar>(
     z1: T,
     z2: T,
 ) -> T {
-    let term1 = c0 / (z2 * z2 * z2);
+    let term1 = c0 / ((z2 * z2) * z2);
     let branch_a = c1 * z2;
     let branch_b = c2 * ((z2 / z1).powf(TWO_THIRDS) + T::from_f64(0.6));
-    let dep = if branch_a.val() < branch_b.val() {
-        branch_a
-    } else {
+    // Matches `mod_ionization.o:fa5` (`minsd branch_a, branch_b` = `f_min_mesa(branch_b, branch_a)`):
+    // propagates `branch_a` on NaN or ties, swallowing `branch_b = NaN` (#1148).
+    let dep = if branch_b.val() < branch_a.val() {
         branch_b
+    } else {
+        branch_a
     };
-    chi + term1 + dep
+    dep + (term1 + chi)
 }
 
 /// Compute the whole-number typical ionic charge $Z_{\mathrm{typ}} \in

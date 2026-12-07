@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Integration tests verifying that binary and stellar retry/trial/cut
 //! counters survive implicit-RLOF rollbacks and hard-limit outer retries
-//! (`#150`, F3-7).
+//! (`#150`, #168).
 
 #![forbid(unsafe_code)]
 use crate::common;

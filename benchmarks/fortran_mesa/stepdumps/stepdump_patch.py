@@ -10,6 +10,11 @@ the first ``SPYRES_STEPDUMP_STEPS`` (default 3) distinct model numbers of
 each star, starting at model number ``SPYRES_STEPDUMP_FIRST`` when that is
 set (a window later in the run). Three further variables place that window:
 
+* ``SPYRES_STEPDUMP_NSTARS`` (default 1, valid range ``1..16``; invalid values
+  stop with an error): expected number of stars (ids ``1..N``). Each star stops
+  dumping once it has seen ``SPYRES_STEPDUMP_STEPS`` models, while ``DONE`` and
+  ``SPYRES_STEPDUMP_STOP`` fire only once every expected star ``1..N`` has
+  dumped ``SPYRES_STEPDUMP_STEPS`` models.
 * ``SPYRES_STEPDUMP_OCCURRENCE`` (default 1): the window opens at the
   K-th crossing of ``SPYRES_STEPDUMP_FIRST`` by a star's model number. A
   crossing is a rise from below ``FIRST`` to it or past it, or a restart (the
@@ -267,13 +272,14 @@ HELPER = f"""
          logical, intent(in), optional :: write_names
          integer, parameter :: max_ids = 16
          integer, save :: unit = 0, nmax = 3, first_model = -huge(1)
-         integer, save :: occurrence = 1, stage = 0, my_stage = 1
+         integer, save :: occurrence = 1, stage = 0, my_stage = 1, nstars = 1
          logical, save :: initialised = .false., stop_when_done = .false.
          logical, save :: done_written = .false.
          integer, save :: nseen(max_ids) = 0, last_model(max_ids) = -1
          integer, save :: prev_model(max_ids) = -huge(1)
          integer, save :: crossings(max_ids) = 0
          logical, save :: named(max_ids) = .false.
+         logical, save :: finished(max_ids) = .false.
          logical :: do_names
          character(len=1024) :: path
          character(len=8) :: line
@@ -304,6 +310,17 @@ HELPER = f"""
                call get_environment_variable('{MARKER}_STEPS', path, &
                   status=st)
                if (st == 0 .and. len_trim(path) > 0) read(path, *) nmax
+               call get_environment_variable('{MARKER}_NSTARS', path, &
+                  status=st)
+               if (st /= 1) then
+                  if (st /= 0 .or. len_trim(path) == 0) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: invalid value'
+                  if (verify(trim(adjustl(path)), '+-0123456789') /= 0) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: invalid integer'
+                  read(path, *, iostat=st) nstars
+                  if (st /= 0 .or. nstars < 1 .or. nstars > max_ids) &
+                     error stop 'SPYRES_STEPDUMP_NSTARS: must be in 1..16'
+               end if
                call get_environment_variable('{MARKER}_FIRST', path, &
                   status=st)
                if (st == 0 .and. len_trim(path) > 0) read(path, *) first_model
@@ -319,6 +336,7 @@ HELPER = f"""
             end if
          end if
          if (unit == 0 .or. s% id < 1 .or. s% id > max_ids) return
+         if (done_written) return
          ! Optional stage: only the stage-th process writes records.
          if (stage > 0 .and. my_stage /= stage) return
          ! Optional window: the occurrence-th crossing of
@@ -337,10 +355,21 @@ HELPER = f"""
          if (crossings(s% id) < occurrence .and. first_model > -huge(1)) &
             return
          if (s% model_number < first_model) return
-         if (s% model_number /= last_model(s% id)) then
+         if (.not. finished(s% id) .and. &
+               s% model_number /= last_model(s% id)) then
             if (nseen(s% id) >= nmax) then
-               ! The requested models are dumped. Optionally end the run
-               ! here; nothing after this point is compared.
+               finished(s% id) = .true.
+            else
+               nseen(s% id) = nseen(s% id) + 1
+               last_model(s% id) = s% model_number
+               new_model = .true.
+            end if
+         end if
+         if (finished(s% id)) then
+            ! The requested models for this star are dumped. Emit DONE and
+            ! optionally stop only once every expected star 1..nstars has
+            ! dumped nmax models.
+            if (all(nseen(1:nstars) >= nmax)) then
                if (.not. done_written) then
                   done_written = .true.
                   write(unit, '(A)') 'DONE'
@@ -348,11 +377,8 @@ HELPER = f"""
                end if
                if (stop_when_done) &
                   stop 'SPYRES_STEPDUMP: requested models dumped'
-               return
             end if
-            nseen(s% id) = nseen(s% id) + 1
-            last_model(s% id) = s% model_number
-            new_model = .true.
+            return
          end if
          do_names = .true.
          if (present(write_names)) do_names = write_names

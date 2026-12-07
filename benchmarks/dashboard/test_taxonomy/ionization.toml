@@ -21,8 +21,49 @@ kind = "oracle"
 provenance = "Upstream MESA 26.4.1 ionization/test/src/test_ionization.f90 & ionization/data/ionization_data/z_fe56_he4.data bit-pattern oracle (#413)"
 
 [[tests]]
+path = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
+language = "rust"
+module = "ionization"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv (libionization.a + CRMATH, #1277)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/ionization_oracles.toml"
+precision = "exact"
+routines = [
+  "ionization/private/ion_tables_eval.f90::Do_ion_Interpolations",
+  "ionization/private/ion_tables_eval.f90::Get_ion_Results",
+  "ionization/private/ion_tables_eval.f90::Get_ion_XTable_Results",
+  "ionization/private/ion_tables_eval.f90::Get_ion_ZResults",
+  "ionization/private/ion_tables_eval.f90::Get_ion_ZResults::do_interp2",
+  "ionization/private/ion_tables_eval.f90::Get_ion_for_X",
+  "ionization/private/ion_tables_eval.f90::Locate_logQ",
+  "ionization/private/ion_tables_eval.f90::Locate_logT",
+  "ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames",
+  "ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames::setstr",
+  "ionization/private/ion_tables_load.f90::Make_ion_Interpolation_Data",
+  "ionization/private/mod_ionization.f90::charge_of_Fe56_in_He4",
+  "ionization/private/mod_ionization.f90::chi_effective",
+  "ionization/private/mod_ionization.f90::chi_info",
+  "ionization/private/mod_ionization.f90::create_interpolants",
+  "ionization/private/mod_ionization.f90::do_load",
+  "ionization/private/mod_ionization.f90::do_load::load_table_summary",
+  "ionization/private/mod_ionization.f90::do_load::openfile",
+  "ionization/public/ionization_lib.f90::eval_charge_of_Fe56_in_He4",
+  "ionization/public/ionization_lib.f90::eval_ionization",
+]
+
+[[tests]]
 path = "tests/physics/test_ionization.py"
 language = "python"
 module = "ionization"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 ionization/test/test_output pinned values"
+
+[[tests]]
+path = "tests/physics/test_ionization_oracles.py"
+language = "python"
+module = "ionization"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/ionization_oracles/mesa_26_4_1_ionization_oracles.tsv (uint64 bit-exact Python parity, #1277)"

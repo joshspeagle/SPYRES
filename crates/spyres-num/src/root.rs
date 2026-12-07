@@ -38,7 +38,7 @@ pub type BracketPair = ((f64, f64), (f64, f64));
 /// returns [`NumError::BracketingFailed`] after `imax` tries
 /// (`ierr = -1`). Upstream evaluates `2**i` in default 32-bit integer, which
 /// overflows at `i = 31` (#669); there is no defined jump to reproduce, so
-/// reaching `i = 31` is an explicit error (`DECISIONS #43`).
+/// reaching `i = 31` is an explicit error (`#169`).
 pub fn look_for_brackets<F>(
     x: f64,
     dx: f64,
@@ -54,7 +54,7 @@ where
     let mut x3 = x;
     for i in 1..=imax {
         // `jump = (2**i)*dx` (`mod_root.f90:199`): `2**i` overflows the
-        // default integer for `i >= 31` (#669, `DECISIONS #43`).
+        // default integer for `i >= 31` (#669, `#169`).
         if i >= 31 {
             return Err(NumError::ConvergenceFailed(
                 "look_for_brackets reached i = 31, where upstream's integer \

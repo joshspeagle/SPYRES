@@ -32,6 +32,7 @@ use spyres_star::inlist::runner::{
     run_inlist_stage, run_inlist_stage_with_logs, DefaultStarExtras,
     ExtrasDirective, StarExtras,
 };
+use spyres_star::state::aux_hooks::ResultReason;
 use spyres_star::{
     apply_step_pre_physics, load_zams_model, read_mesa_log_file,
     set_hydro_vars, timestep_controller, StarControls, StarError,
@@ -1209,5 +1210,162 @@ fn test_mesa_minmax_extra_heat_nonfinite_and_signed_zero() {
     assert!(
         apply_step_pre_physics(&mut m_nan_told, 50.0).is_err(),
         "time_old_sec=NaN must propagate into is_bad(extra) per evolve.o:0x93a2"
+    );
+}
+
+#[test]
+fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
+) {
+    use spyres_star::star_pick_next_timestep_after_step;
+
+    // `evolve.f90:2052-2077`: `finalize_accepted_step` does NOT re-clamp `dt_next`
+    // against `max_years_for_timestep` or `rsp.max_timestep` after `timestep_controller`
+    // (when `force_timestep > 0`, `timestep_controller` already bypassed `max_dt`).
+    let mut controls = StarControls {
+        initial_mass: 1.0,
+        zbase: 0.02,
+        max_years_for_timestep: 1.0e-5,
+        ..StarControls::default()
+    };
+    controls.ts_stop.force_timestep = 1.0e9;
+    controls.rsp.max_timestep = 1.0e4;
+    let mut model = load_zams_model(controls, StarJobControls::default())
+        .expect("1 Msun ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    let mut extras = DefaultStarExtras;
+    let p1 =
+        star_evolve_step_part1(&mut model, false, false, true, &mut extras)
+            .expect("part1");
+    let conv = match star_evolve_step_part2(
+        &mut model,
+        p1,
+        false,
+        false,
+        true,
+        &mut extras,
+    )
+    .expect("part2")
+    {
+        StarStepAttemptOutcome::Converged(c) => c,
+        StarStepAttemptOutcome::Retry { reason, .. } => {
+            panic!("unexpected retry: {reason}")
+        }
+    };
+    let out =
+        star_pick_next_timestep_after_step(&mut model, &conv, 0, &mut extras)
+            .expect("pick_next_timestep");
+    let rep = match out {
+        spyres_star::evolve::evolve::StarPickTimestepOutcome::KeepGoing(r) => r,
+        other @ spyres_star::evolve::evolve::StarPickTimestepOutcome::Retry {
+            ..
+        } => panic!("expected KeepGoing, got {other:?}"),
+    };
+    assert_eq!(rep.dt_next.to_bits(), 1.0e9_f64.to_bits());
+    assert_eq!(model.dt_next.to_bits(), 1.0e9_f64.to_bits());
+    assert_eq!(
+        model.aux.step_hist.dt_next_unclipped.to_bits(),
+        1.0e9_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
+    use spyres_star::{
+        read_mod_str, remesh_for_rsp2, rsp_total_energy_integrals, VarLayout,
+    };
+
+    let mod_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/golden/rsp/rsp_BLAP_cycle0.mod");
+    let text = fs::read_to_string(&mod_path).expect("rsp_BLAP_cycle0.mod");
+    let mut controls = StarControls {
+        v_flag: true,
+        rsp2_flag: true,
+        op_split_burn: true,
+        do_burn: false,
+        do_mix: false,
+        dxdt_nuc_factor: 0.0,
+        eps_nuc_factor: 0.0,
+        non_nuc_neu_factor: 0.0,
+        mix_factor: 0.0,
+        mixing_length_alpha: 1.5,
+        use_zero_pgas_outer_bc: true,
+        use_pvsc_art_visc: true,
+        pvsc_cq: 4.0,
+        pvsc_zshock: 0.1,
+        using_velocity_time_centering: true,
+        include_p_in_velocity_time_centering: true,
+        include_l_in_velocity_time_centering: true,
+        use_p_d_1_div_rho_form_of_work_when_time_centering_velocity: true,
+        zbase: 0.02,
+        ..Default::default()
+    };
+    controls.rsp2.change_rsp_flag = true;
+    controls.rsp2.new_rsp_flag = false;
+    controls.rsp2.change_rsp2_flag = true;
+    controls.rsp2.new_rsp2_flag = true;
+    controls.rsp2.nz = 150;
+    controls.rsp2.nz_outer = 40;
+    controls.rsp2.t_anchor = 5.0e4;
+    controls.rsp2.dq_1_factor = 1.0;
+    controls.rsp2.target_steps_per_cycle = 100;
+
+    let mut model =
+        read_mod_str(&text, controls, StarJobControls::default()).expect("mod");
+    model.layout = VarLayout::with_rsp2(model.species, true, false, true);
+    remesh_for_rsp2(&mut model).expect("remesh BLAP");
+    model.dt = 2.0;
+    model.dt_next = 2.0;
+    model.aux.rsp.period = 50.0; // `period / 100 = 0.5 < dt_next` if capped
+    set_hydro_vars(&mut model, false, false).expect("hydro_vars");
+    let (e0, _) = rsp_total_energy_integrals(&mut model);
+    model.aux.total_energy = e0;
+    model.aux.rsp.total_energy_old = e0;
+    model.aux.cumulative_energy_error = 0.0;
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    let rep =
+        star_evolve_step(&mut model, false, true, true).expect("rsp2 step");
+    assert!(rep.converged);
+    assert!(
+        rep.dt_next > 0.5,
+        "RSP2 must not apply non-upstream cycle period cap: dt_next={}",
+        rep.dt_next
+    );
+    assert_eq!(model.dt_next.to_bits(), rep.dt_next.to_bits());
+}
+
+#[test]
+fn test_standalone_timestep_controller_terminate_sets_result_reason_timestep_limits(
+) {
+    let controls = StarControls {
+        initial_mass: 1.0,
+        zbase: 0.02,
+        varcontrol_target: 1.0e-12,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(controls, StarJobControls::default()).expect("zams");
+    model.controls.ts_stop.min_allowed_varcontrol_target = 1.0e-4;
+    model.dt = 1.0e8;
+    model.dt_next = 1.0e8;
+    set_hydro_vars(&mut model, false, false).expect("hydro_vars");
+    model.save_start_values().expect("save_start_values");
+    model.save_old_values();
+
+    let err = star_evolve_step(&mut model, false, false, true)
+        .expect_err("standalone step must still error on early termination");
+    assert!(matches!(
+        err,
+        StarError::Terminated { ref reason, .. }
+            if reason == "varcontrol_target < min_allowed_varcontrol_target"
+    ));
+    assert_eq!(model.model_number, 0);
+    assert_eq!(
+        model.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
     );
 }

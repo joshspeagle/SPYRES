@@ -43,21 +43,21 @@ impl OpMonoMethod {
     /// (`star/private/kap_support.f90:319, 413`).
     pub const ACCEPTED: [&'static str; 2] = ["hu", "mombarg"];
 
-    /// Parses an `op_mono_method` string.
+    /// Parses an `op_mono_method` string at dispatch.
     ///
-    /// Upstream copies the string without checking it
+    /// Upstream copies the string unchecked when the inlist is read
     /// (`star/private/ctrls_io.f90:1791`) and stops with
     /// `'Invalid argument for op_mono_method.'` only where it dispatches on
     /// it (`star/private/kap_support.f90:442-444`,
-    /// `star/private/diffusion_procs.f90:1160-1162`). SPYRES rejects an
-    /// unknown value when the inlist is read instead, since an unhandled
-    /// option string must fail loudly. The comparison is case sensitive and
-    /// ignores trailing blanks, as Fortran `==` does.
+    /// `star/private/diffusion_procs.f90:1160-1162`). SPYRES mirrors that
+    /// dispatch-time validation (`#1199`, superseding `#286`).
+    /// The comparison is case sensitive and ignores trailing blanks, as
+    /// Fortran `==` does.
     ///
     /// # Errors
     /// [`StarError::InvalidInput`] when `name` is not `'hu'` or `'mombarg'`.
     pub fn from_control(name: &str) -> Result<Self, StarError> {
-        match name.trim_end() {
+        match name.trim_end_matches(' ') {
             "hu" => Ok(Self::Hu),
             "mombarg" => Ok(Self::Mombarg),
             other => Err(StarError::InvalidInput(format!(
@@ -91,8 +91,10 @@ pub struct OpMonoControls {
     /// OP mono cache file (`op_mono_data_cache_filename`; blank means
     /// `$MESA_OP_MONO_DATA_CACHE_FILENAME`).
     pub op_mono_data_cache_filename: String,
-    /// `'hu'` or `'mombarg'` (`op_mono_method`, `'hu'` default).
-    pub op_mono_method: OpMonoMethod,
+    /// `'hu'` or `'mombarg'` (`op_mono_method`, `'hu'` default; stored raw
+    /// modulo trailing spaces as in `ctrls_io.f90:1791` and checked at
+    /// dispatch per `#1199`).
+    pub op_mono_method: String,
     /// Path of `OP_mono_master_grid_MESA_emesh.txt` for `'mombarg'`
     /// (`emesh_data_for_op_mono_path`; blank means
     /// `$MESA_OP_MONO_MASTER_GRID`).
@@ -125,7 +127,7 @@ impl Default for OpMonoControls {
         Self {
             op_mono_data_path: String::new(),
             op_mono_data_cache_filename: String::new(),
-            op_mono_method: OpMonoMethod::Hu,
+            op_mono_method: String::from("hu"),
             emesh_data_for_op_mono_path: String::new(),
             high_logt_op_mono_full_off: -99.0,
             high_logt_op_mono_full_on: -99.0,
@@ -138,6 +140,28 @@ impl Default for OpMonoControls {
 }
 
 impl OpMonoControls {
+    /// Parses `op_mono_method` (`'hu'` or `'mombarg'`, ignoring trailing
+    /// blanks as Fortran `==` does) at an OP mono dispatch point (`#1199`).
+    ///
+    /// # Errors
+    /// [`StarError::InvalidInput`] when `op_mono_method` is neither `'hu'`
+    /// nor `'mombarg'`.
+    pub fn method(&self) -> Result<OpMonoMethod, StarError> {
+        OpMonoMethod::from_control(&self.op_mono_method)
+    }
+
+    /// Whether `op_mono_method` equals `'hu'` (ignoring trailing blanks).
+    #[must_use]
+    pub fn is_hu(&self) -> bool {
+        self.op_mono_method.trim_end_matches(' ') == "hu"
+    }
+
+    /// Whether `op_mono_method` equals `'mombarg'` (ignoring trailing blanks).
+    #[must_use]
+    pub fn is_mombarg(&self) -> bool {
+        self.op_mono_method.trim_end_matches(' ') == "mombarg"
+    }
+
     /// Fills blank data paths from the environment, as
     /// `do_before_evolve_loop` does after reading the inlists and before
     /// `extras_controls` (`star/job/run_star_support.f90:407-417`).
@@ -170,12 +194,12 @@ impl OpMonoControls {
                 ENV_OP_MONO_MASTER_GRID,
             ),
         ] {
-            if dst.trim_end().is_empty() {
+            if dst.trim_end_matches(' ').is_empty() {
                 *dst = lookup(var).map_or_else(String::new, |v| {
                     v.to_string_lossy().into_owned()
                 });
             }
-            let trimmed = dst.trim_end();
+            let trimmed = dst.trim_end_matches(' ');
             if !trimmed.is_empty() && Path::new(trimmed).is_relative() {
                 *dst = case_dir.join(trimmed).to_string_lossy().into_owned();
             }
@@ -187,8 +211,9 @@ impl OpMonoControls {
 /// (`star/private/ctrls_io.f90:1788-1791, 1824-1829`).
 ///
 /// # Errors
-/// [`StarError::InvalidInput`] on a type mismatch or an `op_mono_method`
-/// other than `'hu'` or `'mombarg'`.
+/// [`StarError::InvalidInput`] on a type mismatch. An unknown
+/// `op_mono_method` string is stored unchecked and rejected only where OP
+/// mono dispatches (`#1199`).
 pub(crate) fn populate_op_mono_controls(
     ctrl: &SectionControls,
     o: &mut OpMonoControls,
@@ -207,7 +232,7 @@ pub(crate) fn populate_op_mono_controls(
         ctrl.try_str_into("controls", dst, key)?;
     }
     if let Some(name) = ctrl.try_get_str("controls", "op_mono_method")? {
-        o.op_mono_method = OpMonoMethod::from_control(name)?;
+        o.op_mono_method = name.trim_end_matches(' ').to_string();
     }
     for (dst, key) in [
         (

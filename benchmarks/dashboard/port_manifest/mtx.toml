@@ -9,7 +9,7 @@ upstream_sha256 = "4e8e0884151241294563ec06c85c6cac8be38920732e68238eb095994c4ba
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/dgbsvx.rs"]
 routine_map_partial = ["DGBSVX_banded_wrapper", "DGBSVX_tridiagonal_wrapper"]
-notes = "Raised absent -> partial for DECISIONS #79 review; 2/2 routines mapped as partial. `DGBSVX_banded_wrapper` (`dgbsvx.rs::dgbsvx_banded_from_bands`) rejects `kl >= 2` (`#695` upstream OOB read, DECISIONS #43), uses `dgbtrf`/`dgbtrs`/`rcond_banded` rather than `DGBSVX`/`DGBRFS`, and omits `bands.data` dumps; `DGBSVX_tridiagonal_wrapper` (`dgbsvx.rs::dgbsvx_block_tridiagonal`) uses 0-padded `lblk` `[nz, nvar, nvar]`, rejects zero pivots (`#752`, DECISIONS #43) and zero/non-finite inputs explicitly, and omits `.data` dumps."
+notes = "Raised absent -> partial for #610 review; 2/2 routines mapped as partial. `DGBSVX_banded_wrapper` (`dgbsvx.rs::dgbsvx_banded_from_bands`) rejects `kl >= 2` (`#695` upstream OOB read, #169), uses `dgbtrf`/`dgbtrs`/`rcond_banded` rather than `DGBSVX`/`DGBRFS`, and omits `bands.data` dumps; `DGBSVX_tridiagonal_wrapper` (`dgbsvx.rs::dgbsvx_block_tridiagonal`) uses 0-padded `lblk` `[nz, nvar, nvar]`, rejects zero pivots (`#752`, #169) and zero/non-finite inputs explicitly, and omits `.data` dumps."
 [files.routine_map]
 "DGBSVX_banded_wrapper" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
 "DGBSVX_tridiagonal_wrapper" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_block_tridiagonal"
@@ -56,7 +56,7 @@ routine_map_partial = [
   "write1_sparse_block",
   "write_block_tridiagonal",
 ]
-notes = "28/32 routines mapped (11 full, 17 partial); 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); sparse<->dense/band conversions enforce `#674` DECISIONS #43, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
+notes = "28/32 routines mapped (11 full, 17 partial); 4 unmapped (`do_chunk_band_to_row_sparse`, `do_dense_to_col_sparse_0_based_qp`, `read_hbcode1`, `write_hbcode1`). `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); sparse<->dense/band conversions enforce `#674` #169, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
 [files.routine_map]
 "do_LU_factored_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::lu_factored_block_dble_mv"
 "do_LU_factored_square_mm" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mm"
@@ -116,7 +116,7 @@ upstream_sha256 = "6a2158f33887b6c20340bde7920b1e1ade79b78a3d2c5650a4230b1579f12
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/precond.rs"]
 routine_map_partial = ["compute_band_preconditioner", "compute_block_left_preconditioner", "compute_block_preconditioner"]
-notes = "Raised absent -> partial for DECISIONS #79; 3/3 routines mapped as partial (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`): reject zero dims (`n==0`/`nvar==0`/`nz==0`), `NaN`/`Inf` (`NonFiniteInput`), and zero `right_pre_conditioner` (`SingularMatrix`) on inputs where upstream has no `ierr` (#1141, DECISIONS #43)."
+notes = "Raised absent -> partial for #610; 3/3 routines mapped as partial (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`): reject zero dims (`n==0`/`nvar==0`/`nz==0`), `NaN`/`Inf` (`NonFiniteInput`), and zero `right_pre_conditioner` (`SingularMatrix`) on inputs where upstream has no `ierr` (#1141, #169)."
 [files.routine_map]
 "compute_band_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_band_preconditioner"
 "compute_block_left_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_block_left_preconditioner"
@@ -229,7 +229,7 @@ routine_map_partial = [
   "find_loc_in_sparse",
   "row_sparse_0_based_to_dense",
 ]
-notes = "23/24 routines mapped (6 full, 17 partial); 1 unmapped (`dense_to_col_with_diag_0_based_qp` quad precision). Sparse<->dense/band conversions enforce `#674` DECISIONS #43 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
+notes = "23/24 routines mapped (6 full, 17 partial); 1 unmapped (`dense_to_col_with_diag_0_based_qp` quad precision). Sparse<->dense/band conversions enforce `#674` #169 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
 [files.routine_map]
 "band_to_col_sparse_with_diag" = "crates/spyres-mtx/src/sparse_band.rs::band_to_col_sparse_with_diag"
 "band_to_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_column_sparse"

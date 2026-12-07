@@ -1,7 +1,7 @@
 # Independent review of the `#1146` `B0-fast-micro` routine map
 
 - **Proposal reviewed:** `#1146` (`B0-fast-micro`, branch `b0-fast-micro` audited over `bc7bc8fa` and synced onto `origin/main` after `#1150` and `#1147`). Updates `benchmarks/dashboard/{port_manifest,port_status_na,test_taxonomy}/{chem,neu,ionization,colors,atm,eos,kap}.toml` and regenerated dashboard outputs with zero edits to `crates/` or `src/`.
-- **Purpose:** satisfy `DECISIONS #79` for the `10` manifest entries raised from `absent` to `partial` across `colors`, `eos`, and `kap`, audit every microphysics `full`/`partial`/N/A classification under Refined Rule 6, restore valid oracle provenance links, and consolidate newly discovered semantic/edge departures into actionable `[Parity]` issues.
+- **Purpose:** satisfy `#610` for the `10` manifest entries raised from `absent` to `partial` across `colors`, `eos`, and `kap`, audit every microphysics `full`/`partial`/N/A classification under Refined Rule 6, restore valid oracle provenance links, and consolidate newly discovered semantic/edge departures into actionable `[Parity]` issues.
 - **Upstream:** `MESA 26.4.1` (`chem/`, `neu/`, `ionization/`, `colors/`, `atm/`, `eos/`, `kap/`).
 - **Sampling & confirmation:**
   - **Round 1 Pass 2 (`seed = 20261205`):** stratified sample of `100` `full` routines (`86` `PASS`, `14` `OVER_CLAIM` = `14.0%`) + `40` `partial` spot-checks (`40/40` `CONFIRMED_PARTIAL`, `0` `under_claims`).
@@ -40,7 +40,7 @@
 | **Round 1 Subtotal** | **100** | **86** | **14** | **14.0%** | **40/40** | - |
 | **All Audits & Demotions Combined** | **-** | **-** | **39 demoted** | **0 over-claims in final confirm** | **40/40** | **128** |
 
-## Raised Files Verification (`10/10` `absent -> partial`, `DECISIONS #79`)
+## Raised Files Verification (`10/10` `absent -> partial`, `#610`)
 
 | Upstream Path | Mapped / Partial | Rust Targets & Independent Disposition |
 | :--- | :---: | :--- |
@@ -164,7 +164,7 @@ Deduplicated existing issues cited rather than re-filed: `#286` (`op_mono`), `#7
 | `colors` | `colors/private/hermite_interp.f90::h10` | `crates/spyres-colors/src/interp.rs::h10` | **`PASS`** | Computes t2 = t * t, t3 = t2 * t, and (t3 - 2.0 * t2) + t, matching t**3 - 2.0_dp*t**2 + t in exact IEEE-754 operation order for all finite, signed-zero, Inf, and NaN inputs. |
 | `colors` | `colors/private/hermite_interp.f90::h11` | `crates/spyres-colors/src/interp.rs::h11` | **`PASS`** | Computes t2 = t * t, t3 = t2 * t, and t3 - t2, matching t**3 - t**2 in exact IEEE-754 operation order for all finite, signed-zero, Inf, and NaN inputs. |
 | `kap` | `kap/private/condint.f90::do_electron_conduction_potekhin::get1` | `crates/spyres-kap/src/conduction.rs::eval_potekhin_z_slice` | **`PASS`** | Mirrors `get1` cell lookup over `logRhos(2..num_logRhos-1)` and `logTs(2..num_logTs-1)` (`NUM_LOG_RHOS=71`, `NUM_LOG_TS=29`, defaulting `< log_rhos[1]` -> `0` and fallback -> `NUM_LOG_RHOS - 2`), then |
-| `kap` | `kap/private/cubic_interpolator.f90::initialize` | `crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::new` | **`PASS`** | Sets `solved = false` and `points_added = 0`. Zero-initializing `matrix`, `vector`, and `solution` instead of leaving Fortran array components unset only affects upstream unset reads (`DECISIONS #43`, |
+| `kap` | `kap/private/cubic_interpolator.f90::initialize` | `crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::new` | **`PASS`** | Sets `solved = false` and `points_added = 0`. Zero-initializing `matrix`, `vector`, and `solution` instead of leaving Fortran array components unset only affects upstream unset reads (`#169`, |
 | `kap` | `kap/private/kap_eval.f90::Compton_Opacity` | `crates/spyres-kap/src/compton.rs::compton_opacity` | **`PASS`** | Exact Poutanen (2017) expression order and constants (`T0=43.3`, `ALPHA0=0.885`, `C01..C32`, `KEV=KERG/EV2ERG`, `AMU=1.0/AVO`, `SIGE=6.6524587321e-25`), `spyres_math::exp` (`crlibm::exp_rd` in strict  |
 | `kap` | `kap/private/kap_eval_co.f90::Get_Kap_for_dXCO::Get_Kap_at_dXC` | `crates/spyres-kap/src/co_find.rs::get_kap_at_dxc` | **`OVER_CLAIM`** | Both `get_kap_at_dxc` and `get_kap_at_dxo` delegate to `lerp_co_pair` (`co_find.rs:23`), which guards degeneracy via `(pri_a_l - pri_b_l).abs() == 0.0` instead of upstream `dXC_a_lookup == dXC_b_looku |
 | `kap` | `kap/private/kap_eval_co.f90::Get_Kap_for_dXCO::Get_Kap_at_dXO` | `crates/spyres-kap/src/co_find.rs::get_kap_at_dxo` | **`OVER_CLAIM`** | Shared `lerp_co_pair` helper (`co_find.rs:23`) checks `(pri_a_l - pri_b_l).abs() == 0.0` instead of upstream `dXO_a_lookup == dXO_b_lookup` (`kap_eval_co.f90:843`). For `pri_a_l == pri_b_l == +/-f64:: |

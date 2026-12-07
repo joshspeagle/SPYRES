@@ -307,7 +307,7 @@ pub fn eval_jdot_missing_wind(
 // Note (`#175`): Upstream `get_edot` (`binary/private/binary_edot.f90:33-99`)
 // sums `edot_tidal + edot_enhance + extra_edot` and omits a Peters (1964)
 // gravitational-wave `edot_gr` term; `eval_edot_gr` was removed under `#160`
-// (`DECISIONS #36`) to reproduce MESA `26.4.1` unconditionally.
+// (`#160`) to reproduce MESA `26.4.1` unconditionally.
 
 /// Hut (1981, Eq. 11) polynomial $f_2(e) = 1 + \frac{15}{2}e^2 + \frac{45}{8}e^4 + \frac{5}{16}e^6$.
 #[inline]

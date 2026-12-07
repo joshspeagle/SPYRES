@@ -368,7 +368,7 @@ fn locate_axis(
 ) -> (usize, f64, f64, f64) {
     // Upstream `Locate_lnRS` / `Locate_lnGAME` (`pc_support.f90:386-437`,
     // `pc_support.o:0x11cb` `cvttsd2si`) clamps `i_raw <= 0` (including
-    // `NaN`/`+-Inf` -> `INT_MIN`) to box `1` (`DECISIONS #108`).
+    // `NaN`/`+-Inf` -> `INT_MIN`) to box `1` (`#1148`).
     let iq = crate::fortran_cvttsd2si((val - v_min) / dv + 1.0e-4) + 1;
     let (iq_1b, v0, v1) = if iq < 1 || (iq as usize) >= n {
         if iq < 1 {

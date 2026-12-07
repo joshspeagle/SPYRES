@@ -940,7 +940,7 @@ fn set_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
     let Some(kap_cond) = su.kap_cond.as_ref() else {
         // `kap_cond` is filled only when `D_ES_factor > 0 .or. D_GSF_factor > 0`
         // (`:656, 712-720`); otherwise `set_ST` reads an unset array at `:1182`
-        // (deferred upstream bug #503; DECISIONS #43).
+        // (deferred upstream bug #503; #169).
         return Err(StarError::InvalidInput(String::from(
             "set_ST: kap_cond is unset upstream unless D_ES_factor or D_GSF_factor > 0 (star/private/rotation_mix_info.f90:656, 712-720, 1182); deferred upstream bug #503",
         )));
@@ -1168,7 +1168,7 @@ fn do_st(model: &mut StarModel, su: &Setup) -> Result<(), StarError> {
             if k0 < 2 {
                 // `prev_mesh_dq(k0-1)` with `k0 = 1` reads index 0, outside
                 // the array (`rotation_mix_info.f90:191-215`; deferred upstream
-                // bug #504; DECISIONS #43).
+                // bug #504; #169).
                 return Err(StarError::InvalidInput(String::from(
                     "set_rotation_mixing_info: ST time smoothing would read prev_mesh_dq(0) (star/private/rotation_mix_info.f90:191-215); deferred upstream bug #504",
                 )));
