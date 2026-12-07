@@ -197,8 +197,11 @@ pub fn findne(
     let mut flrmin = -1000.0_f32;
     let mut flrmax = 1000.0_f32;
     for i in 0..6 {
-        flrmin = flrmin.max(flrh_at(i, jhmin)?);
-        flrmax = flrmax.min(flrh_at(i, jhmax)?);
+        // `kap/private/op_osc.f:171-172` (`op_osc.o:0x3a5a,0x3a9e` SSE max/min).
+        let v_min = flrh_at(i, jhmin)?;
+        flrmin = if flrmin > v_min { flrmin } else { v_min };
+        let v_max = flrh_at(i, jhmax)?;
+        flrmax = if flrmax < v_max { flrmax } else { v_max };
     }
     if flrho < flrmin || flrho > flrmax {
         return Err(OpMonoError::Ierr(
@@ -498,9 +501,9 @@ pub fn deriv3(f: [f32; 3], x: [f32; 3]) -> Result<f32, OpMonoError> {
     if (0.2_f32..=5.0_f32).contains(&b) {
         Ok(a * f[1] + a1 * f[0] + a2 * f[2])
     } else if x1.abs() < x2.abs() {
-        Ok(1.0_f32.copysign(x1) * x1.abs().min(x2.abs()))
+        Ok(1.0_f32.copysign(x1) * x1.abs())
     } else if x2.abs() < x1.abs() {
-        Ok(1.0_f32.copysign(x2) * x1.abs().min(x2.abs()))
+        Ok(1.0_f32.copysign(x2) * x2.abs())
     } else {
         Err(unset(&format!(
             "op_osc::deriv3 (kap/private/op_osc.f:707-712): fx unset for x1={x1}, x2={x2} (#1315)"
