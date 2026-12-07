@@ -70,7 +70,7 @@ fn switch_if_necessary<'a>(
 }
 
 /// Formats a canonical MESA REACLIB reaction handle for strong reactions
-/// (`reaction_flag = '-'`, `rates/private/reaclib_support.f90:371-805`).
+/// (`reaction_flag = '-'`, `rates/private/reaclib_support.f90:371-763`).
 pub(crate) fn format_reaclib_handle(
     ins: &[&str],
     outs: &[&str],
