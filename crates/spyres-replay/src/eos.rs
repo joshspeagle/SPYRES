@@ -13,8 +13,8 @@
 //! compares every result bit for bit.
 
 use spyres_eos::{
-    eos_dt_get_zones_with_logs, EosConfig, HelmTable, SkyeSolidMixingRule,
-    NUM_EOS_BASIC_RESULTS, NUM_EOS_D_DXA_RESULTS,
+    eos_dt_get_zones_with_logs, EosConfig, EosError, EosEvalOutput, HelmTable,
+    SkyeSolidMixingRule, NUM_EOS_BASIC_RESULTS, NUM_EOS_D_DXA_RESULTS,
 };
 
 use crate::compare::CallDiff;
@@ -532,22 +532,32 @@ fn compare_vec(diff: &mut CallDiff, field: &str, mesa: &[f64], flex: &[f64]) {
     diff.real_vec(field, mesa, flex, element_name);
 }
 
-/// Replays one `EOS` record with the configuration of the run's
-/// `CONFIG EOS` line.
-///
-/// Upstream `get_eos` returns `ierr = -1` without evaluating the EOS for
-/// `logRho < -25` (`star/private/eos_support.f90:70-76`); the replay does
-/// the same. On a failed call (either side) only `ierr` is compared:
-/// upstream leaves the results undefined.
-///
-/// # Errors
-/// Returns [`FormatError`] for a record missing a field or with a bad
-/// `chem_id` list.
-pub fn replay_eos(
+fn is_upstream_eval_error(err: &EosError) -> bool {
+    !matches!(err, EosError::TableIo { .. })
+}
+
+enum ReplayEosError {
+    Floor,
+    Eval(EosError),
+    Infra(String),
+}
+
+fn replay_eos_result<F>(
     rec: &Record,
     cfg: &EosConfig,
-    ht: &HelmTable,
-) -> Result<Replayed, FormatError> {
+    eval_fn: F,
+) -> Result<(i64, Result<EosEvalOutput, ReplayEosError>), FormatError>
+where
+    F: FnOnce(
+        &[f64],
+        &[f64],
+        &[f64],
+        &[f64],
+        &[usize],
+        &[f64],
+        &EosConfig,
+    ) -> Result<Vec<EosEvalOutput>, EosError>,
+{
     let chem_id: Vec<usize> = rec
         .str("chem_id")?
         .split(',')
@@ -568,24 +578,78 @@ pub fn replay_eos(
     let t = rec.real("T")?;
     let log_t = rec.real("logT")?;
     let mesa_ierr = rec.int("out_ierr")?;
-    let mut diff = CallDiff::default();
 
     let result = if log_rho < LOG_RHO_FLOOR {
-        Err("logRho < -25 (get_eos ierr = -1)".to_string())
+        Err(ReplayEosError::Floor)
     } else {
-        eos_dt_get_zones_with_logs(
-            ht,
-            &[rho],
-            &[log_rho],
-            &[t],
-            &[log_t],
-            &chem_id,
-            xa,
-            cfg,
-        )
-        .map_err(|e| e.to_string())
-        .and_then(|mut v| v.pop().ok_or_else(|| "no zone result".to_string()))
+        match eval_fn(&[rho], &[log_rho], &[t], &[log_t], &chem_id, xa, cfg) {
+            Ok(mut v) => v.pop().ok_or_else(|| {
+                ReplayEosError::Infra(String::from("no zone result"))
+            }),
+            Err(err) => Err(ReplayEosError::Eval(err)),
+        }
     };
+    Ok((mesa_ierr, result))
+}
+
+/// Replays one `EOS` record with the configuration of the run's
+/// `CONFIG EOS` line against the production `eos_dt_get_zones_with_logs`
+/// evaluator.
+///
+/// Upstream `get_eos` returns `ierr = -1` without evaluating the EOS for
+/// `logRho < -25` (`star/private/eos_support.f90:70-76`); the replay does
+/// the same. When `mesa_ierr != 0`, only upstream evaluation/state errors
+/// (`InvalidState`, `OffTable`, `ConvergenceFailure`, `Fatal`, or `logRho`
+/// floor) count as matching `ierr != 0`; `EosError::TableIo` and missing-zone
+/// infrastructure failures return [`Replayed::NotReplayed`] so broken table
+/// loading can never pass silently against an upstream `ierr != 0` row.
+///
+/// # Errors
+/// Returns [`FormatError`] for a record missing a field or with a bad
+/// `chem_id` list.
+pub fn replay_eos(
+    rec: &Record,
+    cfg: &EosConfig,
+    ht: &HelmTable,
+) -> Result<Replayed, FormatError> {
+    replay_eos_with_eval(
+        rec,
+        cfg,
+        |rho, log_rho, t, log_t, chem_id, xa, cfg| {
+            eos_dt_get_zones_with_logs(
+                ht, rho, log_rho, t, log_t, chem_id, xa, cfg,
+            )
+        },
+    )
+}
+
+/// Replays one `EOS` record using an injected zone-evaluation callback.
+///
+/// Used directly by [`replay_eos`] and by regression tests exercising
+/// `TableIo` -> [`Replayed::NotReplayed`] error classification.
+///
+/// # Errors
+/// Returns [`FormatError`] for a record missing a field or with a bad
+/// `chem_id` list.
+pub fn replay_eos_with_eval<F>(
+    rec: &Record,
+    cfg: &EosConfig,
+    eval_fn: F,
+) -> Result<Replayed, FormatError>
+where
+    F: FnOnce(
+        &[f64],
+        &[f64],
+        &[f64],
+        &[f64],
+        &[usize],
+        &[f64],
+        &EosConfig,
+    ) -> Result<Vec<EosEvalOutput>, EosError>,
+{
+    let (mesa_ierr, result) = replay_eos_result(rec, cfg, eval_fn)?;
+    let mut diff = CallDiff::default();
+
     match result {
         Ok(out) => {
             diff.discrete("ierr", &mesa_ierr, &0);
@@ -614,11 +678,66 @@ pub fn replay_eos(
                 &flex_dxa,
             );
         }
-        Err(e) => {
+        Err(ReplayEosError::Infra(msg)) => {
+            return Ok(Replayed::NotReplayed(format!(
+                "eos infrastructure error: {msg}"
+            )));
+        }
+        Err(ReplayEosError::Eval(err)) if !is_upstream_eval_error(&err) => {
+            return Ok(Replayed::NotReplayed(format!(
+                "eos table I/O error: {err}"
+            )));
+        }
+        Err(ReplayEosError::Floor) => {
             if mesa_ierr == 0 {
-                diff.discrete("ierr", "0", format!("error: {e}").as_str());
+                diff.discrete(
+                    "ierr",
+                    "0",
+                    "error: logRho < -25 (get_eos ierr = -1)",
+                );
+            }
+        }
+        Err(ReplayEosError::Eval(err)) => {
+            if mesa_ierr == 0 {
+                diff.discrete("ierr", "0", format!("error: {err}").as_str());
             }
         }
     }
     Ok(Replayed::Compared(diff))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_upstream_eval_error;
+    use spyres_eos::EosError;
+
+    #[test]
+    fn table_io_error_is_never_classified_as_upstream_eval_error() {
+        let io_err = EosError::TableIo {
+            context: "load_table",
+            detail: String::from("missing table"),
+        };
+        assert!(!is_upstream_eval_error(&io_err));
+
+        for eval_err in [
+            EosError::InvalidState {
+                context: "eosdt",
+                detail: String::from("bad rho"),
+            },
+            EosError::OffTable {
+                context: "helm",
+                detail: String::from("off grid"),
+            },
+            EosError::ConvergenceFailure {
+                context: "eospt",
+                detail: String::from("no bracket"),
+            },
+            EosError::Fatal {
+                context: "eoscms",
+                detail: String::from("bad X"),
+            },
+        ] {
+            assert!(is_upstream_eval_error(&eval_err));
+        }
+    }
 }

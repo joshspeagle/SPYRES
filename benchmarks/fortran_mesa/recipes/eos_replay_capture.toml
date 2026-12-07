@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 replay sample recipe (#1505).
+
+schema_version = 1
+
+[recipe]
+id = "eos_replay_capture"
+kind = "replay"
+description = "Deterministic EOS regimes replay fixture covering HELM (use_FreeEOS=F), HELM+FreeEOS, FreeEOS+Skye, Skye (ns_c), and cool OPAL/SCVH (irradiated_planet) via site-6 MESA 26.4.1 probes."
+modules = ["star", "eos"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "."
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/replay/run_capture.py",
+  "benchmarks/fortran_mesa/replay/replay_patch.py",
+  "benchmarks/fortran_mesa/replay/probes.toml",
+  "benchmarks/fortran_mesa/replay/make_eos_regimes_sample.py",
+  "benchmarks/fortran_mesa/stepdumps/stepdump_patch.py",
+  "scripts/mesa_reference/run_mesa_case_26_4_1.sh",
+]
+commands = [
+  "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --families EOS --cases star/carbon_kh star/wd_c_core_ignition star/irradiated_planet star/make_env star/ns_c",
+  "python3 benchmarks/fortran_mesa/replay/make_eos_regimes_sample.py --capture-dirs \"${OUT_DIR}\" --output crates/spyres-replay/tests/data/eos_regimes_sample.replay",
+]
+outputs = ["crates/spyres-replay/tests/data/eos_regimes_sample.replay"]
+probe_manifest = "benchmarks/fortran_mesa/replay/probes.toml"
+probe_families = ["EOS"]
+
+[recipe.env]
+OMP_NUM_THREADS = "4"
