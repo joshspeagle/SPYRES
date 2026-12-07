@@ -104,8 +104,10 @@ pub fn bcspeval_db(
 }
 
 /// `evbicub_db` (`bicub_db.f:1237-1363`). `i`, `j` are uninitialised locals
-/// upstream; `herm2xy_db` reads them only when `ilinx` or `iliny` is not 1,
-/// so that case is an explicit error.
+/// upstream (deferred bug #1410); `herm2xy_db` reads them only when `ilinx` or
+/// `iliny` is not 1 and the query passes the range check, and the result
+/// depends on them only at an interior knot or a `NaN` query
+/// ([`super::hint_matters`]), which is an explicit error.
 pub fn evbicub_db(
     xget: f64,
     yget: f64,
@@ -120,16 +122,16 @@ pub fn evbicub_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
-        return Err(UndefinedUpstream(
-            "evbicub_db reads the unset cell hints i, j of herm2xy_db \
-             (declared bicub_db.f:1334, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1",
-        ));
-    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =
         herm2xy_db(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ier != 0 {
         return Ok(ier);
+    }
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
+        return Err(UndefinedUpstream(
+            "evbicub_db reads the unset cell hints i, j of herm2xy_db \
+             (declared bicub_db.f:1334, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1, or at a NaN query (#1410)",
+        ));
     }
     fvbicub_db(
         ict,
@@ -167,16 +169,16 @@ pub fn herm2ev_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
-        return Err(UndefinedUpstream(
-            "herm2ev_db reads the unset cell hints i, j of herm2xy_db \
-             (declared bicub_db.f:2008, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1",
-        ));
-    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =
         herm2xy_db(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ier != 0 {
         return Ok(ier);
+    }
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
+        return Err(UndefinedUpstream(
+            "herm2ev_db reads the unset cell hints i, j of herm2xy_db \
+             (declared bicub_db.f:2008, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1, or at a NaN query (#1410)",
+        ));
     }
     herm2fcn_db(
         ict,
@@ -2165,6 +2167,7 @@ pub fn herm2xy_db(
     zyget = yget; // L2091
     if xget < x[0 as usize] || xget > x[(nx - 1) as usize] {
         // L2092
+        // fmax operand order: maxsd %xmm6,%xmm1 at bicub_db.o:0x2928 (dest = |x(1)|, src = |x(nx)|), MESA 26.4.1 build.
         zxtol =
             4.0e-7_f64 * fmax(x[0 as usize].abs(), x[(nx - 1) as usize].abs()); // L2093
         if xget < x[0 as usize] - zxtol || xget > x[(nx - 1) as usize] + zxtol {
@@ -2181,6 +2184,7 @@ pub fn herm2xy_db(
     }
     if yget < y[0 as usize] || yget > y[(ny - 1) as usize] {
         // L2108
+        // fmax operand order: maxsd %xmm5,%xmm2 at bicub_db.o:0x2978 (dest = |y(1)|, src = |y(ny)|), MESA 26.4.1 build.
         zytol =
             4.0e-7_f64 * fmax(y[0 as usize].abs(), y[(ny - 1) as usize].abs()); // L2109
         if yget < y[0 as usize] - zytol || yget > y[(ny - 1) as usize] + zytol {
@@ -2871,7 +2875,7 @@ pub fn do_mkbicub_db(
         for s0 in 0..2 {
             for s1 in 0..nx {
                 for s2 in 0..ny {
-                    f1[ix_f(3 + s0, 1 + s0, 1 + s0)] = f1
+                    f1[ix_f(3 + s0, 1 + s1, 1 + s2)] = f1
                         [ix_f(3 + s0, 1 + s1, 1 + s2)]
                         + fcorr[ix_fcorr(1 + s0, 1 + s1, 1 + s2)]; // L2903
                 }

@@ -182,7 +182,9 @@ pub fn interp_mkbicub_sg(
 
 /// `interp_evbicub_db` (`interp_2d_lib_db.f90:152-173`). The cell indices
 /// `i`, `j` are uninitialised locals that `herm2xy_db` reads when `ilinx` or
-/// `iliny` is not 1, which is an explicit error here. Returns `ierr`.
+/// `iliny` is not 1; the result depends on them only at an interior knot or a
+/// `NaN` query after the range check ([`super::hint_matters`]), which is an
+/// explicit error here (#1410). Returns `ierr`.
 pub fn interp_evbicub_db(
     xget: f64,
     yget: f64,
@@ -197,17 +199,17 @@ pub fn interp_evbicub_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
-        return Err(UndefinedUpstream(
-            "interp_evbicub_db passes the unset locals i, j (declared \
-             interp_2d_lib_db.f90:165) to herm2xy_db, which reads them at \
-             bicub_db.f:2140,2160 at an interior knot when ilinx or iliny is not 1",
-        ));
-    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =
         herm2xy_db(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ierr != 0 {
         return Ok(ierr);
+    }
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
+        return Err(UndefinedUpstream(
+            "interp_evbicub_db passes the unset locals i, j (declared \
+             interp_2d_lib_db.f90:165) to herm2xy_db, which reads them at \
+             bicub_db.f:2140,2160 at an interior knot when ilinx or iliny is not 1, or at a NaN query (#1410)",
+        ));
     }
     fvbicub_db(
         ict,
@@ -245,17 +247,17 @@ pub fn interp_evbicub_sg(
     ict: &[i32],
     fval: &mut [f32],
 ) -> Result<i32, UndefinedUpstream> {
-    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
-        return Err(UndefinedUpstream(
-            "interp_evbicub_sg passes the unset locals i, j (declared \
-             interp_2d_lib_sg.f90:702) to herm2xy, which reads them at \
-             bicub_sg.f:1616,1636 at an interior knot when ilinx or iliny is not 1",
-        ));
-    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =
         herm2xy(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ierr != 0 {
         return Ok(ierr);
+    }
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
+        return Err(UndefinedUpstream(
+            "interp_evbicub_sg passes the unset locals i, j (declared \
+             interp_2d_lib_sg.f90:702) to herm2xy, which reads them at \
+             bicub_sg.f:1616,1636 at an interior knot when ilinx or iliny is not 1, or at a NaN query (#1410)",
+        ));
     }
     fvbicub(
         ict,

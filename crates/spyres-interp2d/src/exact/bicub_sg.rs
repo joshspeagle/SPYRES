@@ -85,16 +85,16 @@ pub fn evbicub(
     ict: &[i32],
     fval: &mut [f32],
 ) -> Result<i32, UndefinedUpstream> {
-    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
-        return Err(UndefinedUpstream(
-            "evbicub reads the unset cell hints i, j of herm2xy \
-             (declared bicub_sg.f:901, read bicub_sg.f:1616,1636) at an interior knot when ilinx or iliny is not 1",
-        ));
-    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =
         herm2xy(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ier != 0 {
         return Ok(ier);
+    }
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
+        return Err(UndefinedUpstream(
+            "evbicub reads the unset cell hints i, j of herm2xy \
+             (declared bicub_sg.f:901, read bicub_sg.f:1616,1636) at an interior knot when ilinx or iliny is not 1, or at a NaN query (#1410)",
+        ));
     }
     fvbicub(
         ict,
@@ -1927,6 +1927,7 @@ pub fn herm2xy(
     zyget = yget; // L1567
     if xget < x[0 as usize] || xget > x[(nx - 1) as usize] {
         // L1568
+        // fmax operand order: maxss %xmm2,%xmm1 at bicub_sg.o:0x1c35 (dest = |x(1)|, src = |x(nx)|), MESA 26.4.1 build.
         zxtol =
             4.0e-7_f32 * fmax(x[0 as usize].abs(), x[(nx - 1) as usize].abs()); // L1569
         if xget < x[0 as usize] - zxtol || xget > x[(nx - 1) as usize] + zxtol {
@@ -1943,6 +1944,7 @@ pub fn herm2xy(
     }
     if yget < y[0 as usize] || yget > y[(ny - 1) as usize] {
         // L1584
+        // fmax operand order: maxss %xmm5,%xmm2 at bicub_sg.o:0x1c74 (dest = |y(1)|, src = |y(ny)|), MESA 26.4.1 build.
         zytol =
             4.0e-7_f32 * fmax(y[0 as usize].abs(), y[(ny - 1) as usize].abs()); // L1585
         if yget < y[0 as usize] - zytol || yget > y[(ny - 1) as usize] + zytol {
@@ -2601,7 +2603,7 @@ pub fn do_mkbicub(
         for s0 in 0..2 {
             for s1 in 0..nx {
                 for s2 in 0..ny {
-                    f1[ix_f(3 + s0, 1 + s0, 1 + s0)] = f1
+                    f1[ix_f(3 + s0, 1 + s1, 1 + s2)] = f1
                         [ix_f(3 + s0, 1 + s1, 1 + s2)]
                         + fcorr[ix_fcorr(1 + s0, 1 + s1, 1 + s2)]; // L2165
                 }
