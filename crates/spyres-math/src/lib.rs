@@ -39,6 +39,7 @@ mod fast_ops;
 pub mod glibc;
 mod glibc_exp_pow_data;
 mod glibc_log_data;
+pub mod intrinsic;
 pub mod io;
 pub mod mode;
 pub mod pre_z;

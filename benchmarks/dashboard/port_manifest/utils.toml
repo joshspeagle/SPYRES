@@ -23,15 +23,26 @@ module = "utils"
 upstream_lines = 522
 upstream_sha256 = "d30984d5b15c3816fc5ef9308c048c923f0fa124d194036ac9596a9e0274b87a"
 status = "partial"
-spyres_files = ["crates/spyres-utils/src/dict.rs"]
+spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/dict_avl.rs"]
 routine_map_partial = ["do_get_dict_entries", "do_integer_dict_create_hash"]
-notes = "Core IntegerDict operations ported in dict.rs; do_integer_dict_create_hash is a compatibility no-op on BTreeMap; do_get_dict_entries emits ascending BTreeMap order vs upstream descending tree walk."
+notes = "Core IntegerDict operations ported in dict.rs; do_integer_dict_create_hash is a compatibility no-op on BTreeMap; do_get_dict_entries emits ascending BTreeMap order vs upstream descending tree walk; unwired verbatim AVL tree and APHash table added in dict_avl.rs."
 
 [files.routine_map]
+"dict_hashkey" = "crates/spyres-utils/src/dict_avl.rs::dict_hashkey"
+"do_enter_hash" = "crates/spyres-utils/src/dict_avl.rs::do_enter_hash"
 "do_get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
 "do_integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
 "do_integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
 "do_integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
+"do_integer_dict_map" = "crates/spyres-utils/src/dict_avl.rs::do_integer_dict_map"
+"find_key_entry" = "crates/spyres-utils/src/dict_avl.rs::find_key_entry"
+"insert_node" = "crates/spyres-utils/src/dict_avl.rs::insert_node"
+"insert_node::double_rotate_with_left" = "crates/spyres-utils/src/dict_avl.rs::double_rotate_with_left"
+"insert_node::double_rotate_with_right" = "crates/spyres-utils/src/dict_avl.rs::double_rotate_with_right"
+"insert_node::height_of_left_branch" = "crates/spyres-utils/src/dict_avl.rs::height_of_left_branch"
+"insert_node::height_of_right_branch" = "crates/spyres-utils/src/dict_avl.rs::height_of_right_branch"
+"insert_node::single_rotate_with_left" = "crates/spyres-utils/src/dict_avl.rs::single_rotate_with_left"
+"insert_node::single_rotate_with_right" = "crates/spyres-utils/src/dict_avl.rs::single_rotate_with_right"
 "size_integer_dict" = "crates/spyres-utils/src/dict.rs::IntegerDict::len"
 
 [[files]]
@@ -40,15 +51,26 @@ module = "utils"
 upstream_lines = 525
 upstream_sha256 = "ef39ea643fdf4368c0f716d99ea5593aa85456f5b7024619c0727c276a023b71"
 status = "partial"
-spyres_files = ["crates/spyres-utils/src/dict.rs"]
+spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/idict_avl.rs"]
 routine_map_partial = ["do_get_idict_entries", "do_integer_idict_create_hash"]
-notes = "Core IntegerIdict operations ported in dict.rs; do_integer_idict_create_hash is a compatibility no-op on BTreeMap; do_get_idict_entries emits ascending BTreeMap order vs upstream descending tree walk."
+notes = "Core IntegerIdict operations ported in dict.rs; do_integer_idict_create_hash is a compatibility no-op on BTreeMap; do_get_idict_entries emits ascending BTreeMap order vs upstream descending tree walk; unwired verbatim AVL tree and APHash table added in idict_avl.rs."
 
 [files.routine_map]
+"do_enter_hash" = "crates/spyres-utils/src/idict_avl.rs::do_enter_hash"
 "do_get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
 "do_integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
 "do_integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
 "do_integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
+"do_integer_idict_map" = "crates/spyres-utils/src/idict_avl.rs::do_integer_idict_map"
+"find_key1_key2_entry" = "crates/spyres-utils/src/idict_avl.rs::find_key1_key2_entry"
+"idict_hashkey" = "crates/spyres-utils/src/idict_avl.rs::idict_hashkey"
+"insert_node" = "crates/spyres-utils/src/idict_avl.rs::insert_node"
+"insert_node::double_rotate_with_left" = "crates/spyres-utils/src/idict_avl.rs::double_rotate_with_left"
+"insert_node::double_rotate_with_right" = "crates/spyres-utils/src/idict_avl.rs::double_rotate_with_right"
+"insert_node::height_of_left_branch" = "crates/spyres-utils/src/idict_avl.rs::height_of_left_branch"
+"insert_node::height_of_right_branch" = "crates/spyres-utils/src/idict_avl.rs::height_of_right_branch"
+"insert_node::single_rotate_with_left" = "crates/spyres-utils/src/idict_avl.rs::single_rotate_with_left"
+"insert_node::single_rotate_with_right" = "crates/spyres-utils/src/idict_avl.rs::single_rotate_with_right"
 "size_integer_idict" = "crates/spyres-utils/src/dict.rs::IntegerIdict::len"
 
 [[files]]
@@ -66,27 +88,56 @@ module = "utils"
 upstream_lines = 270
 upstream_sha256 = "c0935511aba0c5c52aef9a154241b7e72097ccd90084492bc929fbde58a1f6f9"
 status = "partial"
-spyres_files = ["crates/spyres-utils/src/array_utils.rs"]
-notes = "is_bad_dp ported as is_bad in array_utils.rs."
+spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/nan.rs"]
+notes = "is_bad_dp ported as is_bad in array_utils.rs; is_nan_dp, is_inf_dp, and set_nan_dp_{0d..4d} ported in nan.rs."
 
 [files.routine_map]
 "is_bad_dp" = "crates/spyres-utils/src/array_utils.rs::is_bad"
+"is_inf_dp" = "crates/spyres-utils/src/nan.rs::is_inf_dp"
+"is_nan_dp" = "crates/spyres-utils/src/nan.rs::is_nan_dp"
+"set_nan_dp_0d" = "crates/spyres-utils/src/nan.rs::set_nan_dp_0d"
+"set_nan_dp_1d" = "crates/spyres-utils/src/nan.rs::set_nan_dp_1d"
+"set_nan_dp_2d" = "crates/spyres-utils/src/nan.rs::set_nan_dp_2d"
+"set_nan_dp_3d" = "crates/spyres-utils/src/nan.rs::set_nan_dp_3d"
+"set_nan_dp_4d" = "crates/spyres-utils/src/nan.rs::set_nan_dp_4d"
 
 [[files]]
 upstream_path = "utils/private/utils_nan_qp.f90"
 module = "utils"
 upstream_lines = 292
 upstream_sha256 = "4c6ea43c3a75d83113d46f2bbde31ca6234be666e4164c8a4439dab213a27e0c"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-utils/src/nan.rs"]
+notes = "Unwired IEEE binary128 NaN/Inf predicates and setters ported in nan.rs."
+
+[files.routine_map]
+"is_bad_qp" = "crates/spyres-utils/src/nan.rs::is_bad_qp"
+"is_inf_qp" = "crates/spyres-utils/src/nan.rs::is_inf_qp"
+"is_nan_qp" = "crates/spyres-utils/src/nan.rs::is_nan_qp"
+"set_nan_qp_0d" = "crates/spyres-utils/src/nan.rs::set_nan_qp_0d"
+"set_nan_qp_1d" = "crates/spyres-utils/src/nan.rs::set_nan_qp_1d"
+"set_nan_qp_2d" = "crates/spyres-utils/src/nan.rs::set_nan_qp_2d"
+"set_nan_qp_3d" = "crates/spyres-utils/src/nan.rs::set_nan_qp_3d"
+"set_nan_qp_4d" = "crates/spyres-utils/src/nan.rs::set_nan_qp_4d"
 
 [[files]]
 upstream_path = "utils/private/utils_nan_sp.f90"
 module = "utils"
 upstream_lines = 275
 upstream_sha256 = "531eca6daaf185430067f08123c69506010be807f1b3707a13d26f95b25c1f59"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-utils/src/nan.rs"]
+notes = "Unwired IEEE f32 NaN/Inf predicates and setters ported in nan.rs."
+
+[files.routine_map]
+"is_bad_sp" = "crates/spyres-utils/src/nan.rs::is_bad_sp"
+"is_inf_sp" = "crates/spyres-utils/src/nan.rs::is_inf_sp"
+"is_nan_sp" = "crates/spyres-utils/src/nan.rs::is_nan_sp"
+"set_nan_sp_0d" = "crates/spyres-utils/src/nan.rs::set_nan_sp_0d"
+"set_nan_sp_1d" = "crates/spyres-utils/src/nan.rs::set_nan_sp_1d"
+"set_nan_sp_2d" = "crates/spyres-utils/src/nan.rs::set_nan_sp_2d"
+"set_nan_sp_3d" = "crates/spyres-utils/src/nan.rs::set_nan_sp_3d"
+"set_nan_sp_4d" = "crates/spyres-utils/src/nan.rs::set_nan_sp_4d"
 
 [[files]]
 upstream_path = "utils/private/utils_openmp.f90"
@@ -94,7 +145,7 @@ module = "utils"
 upstream_lines = 51
 upstream_sha256 = "15ccb6ec8c1f9fee3e8c0f9b6f86a0a8e083bbc518cee202152416ea22c53387"
 status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+notes = "Fortran omp_lib runtime wrappers declared N/A in port_status_na/utils.toml; public utils_OMP_* helpers live in unwired.rs."
 
 [[files]]
 upstream_path = "utils/private/utils_openmp_stub.f90"
@@ -102,15 +153,23 @@ module = "utils"
 upstream_lines = 43
 upstream_sha256 = "41ea61f5dba1aec5fe47784242bedd880d3b645bcf652154ad44d52d65f258c5"
 status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+notes = "Compile-time serial OpenMP fallback stubs declared N/A in port_status_na/utils.toml."
 
 [[files]]
 upstream_path = "utils/private/utils_system.f90"
 module = "utils"
 upstream_lines = 137
 upstream_sha256 = "1d386911bc280949905deae0afab348fb5448aaa3e3544f3f55d797a4d46c44a"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-utils/src/system_unwired.rs"]
+notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system."
+
+[files.routine_map]
+"cp" = "crates/spyres-utils/src/system_unwired.rs::cp"
+"f_c_string" = "crates/spyres-utils/src/system_unwired.rs::f_c_string"
+"is_dir" = "crates/spyres-utils/src/system_unwired.rs::is_dir"
+"mkdir_p" = "crates/spyres-utils/src/system_unwired.rs::mkdir_p"
+"mv" = "crates/spyres-utils/src/system_unwired.rs::mv"
 
 [[files]]
 upstream_path = "utils/public/utils_def.f90"
@@ -127,24 +186,51 @@ module = "utils"
 upstream_lines = 1189
 upstream_sha256 = "9742046fd3b90c4dfc0ba7828837b2251e04378ead77b1da56a79dee7d2235e6"
 status = "partial"
-spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs"]
+spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
 routine_map_partial = ["get_dict_entries", "get_idict_entries", "integer_dict_create_hash", "integer_idict_create_hash", "remove_underbars", "split_line"]
-notes = "Ported 16 dictionary, tokenizer, string, and NaN helpers; create_hash hooks are no-ops on BTreeMap, and split_line returns Err instead of out-of-bounds read on short lines; get_{dict,idict}_entries emit ascending BTreeMap order vs upstream descending tree walk; remove_underbars uses trim_end() stripping tabs/newlines instead of Fortran len_trim ASCII spaces only."
+notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; create_hash hooks are no-ops on BTreeMap, and split_line returns Err instead of out-of-bounds read on short lines; get_{dict,idict}_entries emit ascending BTreeMap order vs upstream descending tree walk; remove_underbars uses trim_end() stripping tabs/newlines instead of Fortran len_trim ASCII spaces only."
 
 [files.routine_map]
-"remove_underbars" = "crates/spyres-utils/src/array_utils.rs::remove_underbars"
-"token" = "crates/spyres-utils/src/tokenize.rs::Tokenizer::next_token"
-"integer_dict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
-"integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define"
-"integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
-"integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
-"integer_dict_size" = "crates/spyres-utils/src/dict.rs::IntegerDict::len"
+"StrLowCase" = "crates/spyres-utils/src/unwired.rs::str_low_case"
+"StrUpCase" = "crates/spyres-utils/src/unwired.rs::str_up_case"
+"append_data" = "crates/spyres-utils/src/unwired.rs::append_data"
+"append_data_filter_badnums" = "crates/spyres-utils/src/unwired.rs::append_data_filter_badnums"
+"append_line" = "crates/spyres-utils/src/unwired.rs::append_line"
+"cp_file" = "crates/spyres-utils/src/unwired.rs::cp_file"
+"cp_file::error" = "crates/spyres-utils/src/unwired.rs::cp_file_error"
+"fill_with_NaNs" = "crates/spyres-utils/src/unwired.rs::fill_with_nans"
+"fill_with_NaNs_2D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_2d"
+"fill_with_NaNs_3D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_3d"
+"fill_with_NaNs_4D" = "crates/spyres-utils/src/unwired.rs::fill_with_nans_4d"
+"folder_exists" = "crates/spyres-utils/src/unwired.rs::folder_exists"
+"get_compiler_version" = "crates/spyres-utils/src/unwired.rs::get_compiler_version"
 "get_dict_entries" = "crates/spyres-utils/src/dict.rs::IntegerDict::entries"
-"integer_idict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
-"integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define"
-"integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
-"integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
-"integer_idict_size" = "crates/spyres-utils/src/dict.rs::IntegerIdict::len"
 "get_idict_entries" = "crates/spyres-utils/src/dict.rs::IntegerIdict::entries"
-"split_line" = "crates/spyres-utils/src/array_utils.rs::split_line"
+"get_mesasdk_version" = "crates/spyres-utils/src/unwired.rs::get_mesasdk_version"
+"integer_dict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerDict::create_hash"
+"integer_dict_define" = "crates/spyres-utils/src/dict.rs::IntegerDict::define"
+"integer_dict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerDict::define_and_report_duplicates"
+"integer_dict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerDict::lookup"
+"integer_dict_map" = "crates/spyres-utils/src/unwired.rs::integer_dict_map"
+"integer_dict_size" = "crates/spyres-utils/src/dict.rs::IntegerDict::len"
+"integer_idict_create_hash" = "crates/spyres-utils/src/dict.rs::IntegerIdict::create_hash"
+"integer_idict_define" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define"
+"integer_idict_define_and_report_duplicates" = "crates/spyres-utils/src/dict.rs::IntegerIdict::define_and_report_duplicates"
+"integer_idict_lookup" = "crates/spyres-utils/src/dict.rs::IntegerIdict::lookup"
+"integer_idict_map" = "crates/spyres-utils/src/unwired.rs::integer_idict_map"
+"integer_idict_size" = "crates/spyres-utils/src/dict.rs::IntegerIdict::len"
 "is_bad_num" = "crates/spyres-utils/src/array_utils.rs::is_bad"
+"is_bad_quad" = "crates/spyres-utils/src/unwired.rs::is_bad_quad"
+"is_bad_real" = "crates/spyres-utils/src/unwired.rs::is_bad_real"
+"mkdir" = "crates/spyres-utils/src/unwired.rs::mkdir"
+"mv" = "crates/spyres-utils/src/unwired.rs::mv"
+"mv::error" = "crates/spyres-utils/src/unwired.rs::mv_error"
+"remove_underbars" = "crates/spyres-utils/src/array_utils.rs::remove_underbars"
+"set_to_NaN" = "crates/spyres-utils/src/unwired.rs::set_to_nan"
+"split_line" = "crates/spyres-utils/src/array_utils.rs::split_line"
+"strip" = "crates/spyres-utils/src/unwired.rs::strip"
+"switch_str" = "crates/spyres-utils/src/unwired.rs::switch_str"
+"token" = "crates/spyres-utils/src/tokenize.rs::Tokenizer::next_token"
+"utils_OMP_GET_MAX_THREADS" = "crates/spyres-utils/src/unwired.rs::utils_omp_get_max_threads"
+"utils_OMP_GET_THREAD_NUM" = "crates/spyres-utils/src/unwired.rs::utils_omp_get_thread_num"
+"utils_OMP_SET_NUM_THREADS" = "crates/spyres-utils/src/unwired.rs::utils_omp_set_num_threads"

@@ -68,8 +68,26 @@ module = "math"
 upstream_lines = 324
 upstream_sha256 = "8270bfc533e01cd051dc64260392c1b31dc9b97faf7bfc27f3d72ca65594b2d8"
 status = "partial"
-spyres_files = ["crates/spyres-math/src/scalar_ops.rs"]
-notes = "Alternative INTRINSIC backend not directly ported; spyres-math implements CRMATH (math_lib_crmath.f90) instead."
+spyres_files = ["crates/spyres-math/src/intrinsic.rs", "crates/spyres-math/src/scalar_ops.rs"]
+notes = "Active runtime uses CRMATH (scalar_ops.rs); alternative INTRINSIC backend unwired port added in intrinsic.rs."
+
+[files.routine_map]
+"acospi_" = "crates/spyres-math/src/intrinsic.rs::acospi_"
+"asinpi_" = "crates/spyres-math/src/intrinsic.rs::asinpi_"
+"atanpi_" = "crates/spyres-math/src/intrinsic.rs::atanpi_"
+"cospi_" = "crates/spyres-math/src/intrinsic.rs::cospi_"
+"exp10_" = "crates/spyres-math/src/intrinsic.rs::exp10_"
+"expm1_" = "crates/spyres-math/src/intrinsic.rs::expm1_"
+"log1p_" = "crates/spyres-math/src/intrinsic.rs::log1p_"
+"log2_" = "crates/spyres-math/src/intrinsic.rs::log2_"
+"math_init" = "crates/spyres-math/src/intrinsic.rs::math_init"
+"pow_i_" = "crates/spyres-math/src/intrinsic.rs::pow_i_"
+"pow_r_" = "crates/spyres-math/src/intrinsic.rs::pow_r_"
+"safe_log10_" = "crates/spyres-math/src/intrinsic.rs::safe_log10_"
+"safe_log_" = "crates/spyres-math/src/intrinsic.rs::safe_log_"
+"safe_sqrt_" = "crates/spyres-math/src/intrinsic.rs::safe_sqrt_"
+"sinpi_" = "crates/spyres-math/src/intrinsic.rs::sinpi_"
+"tanpi_" = "crates/spyres-math/src/intrinsic.rs::tanpi_"
 
 [[files]]
 upstream_path = "math/public/precompute_zs.inc"
