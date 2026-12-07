@@ -224,8 +224,12 @@ pub fn deriv_mono_r_(
     let mut df_dx = vec![0.0; n];
     df_dx[0] = p[0];
     for i in 1..n - 1 {
-        df_dx[i] = (1.0_f64.copysign(s[i - 1]) + 1.0_f64.copysign(s[i]))
-            * fmin(fmin(s[i - 1].abs(), s[i].abs()), 0.5 * p[i].abs());
+        df_dx[i] = (1.0_f64.copysign(s[i - 1]) + 1.0_f64.copysign(s[i])) * {
+            // MIN(abs(s(i-1)), abs(s(i)), 0.5*abs(p(i))) as `deriv_m.o`
+            // `deriv_r_` (+0x1feb, +0x1ff0) compiles it: `0.5*abs(p)`
+            // against `abs(s(i))`, then against `abs(s(i-1))`.
+            fmin(fmin(0.5 * p[i].abs(), s[i].abs()), s[i - 1].abs())
+        };
     }
     df_dx[n - 1] = p[n - 1];
     df_dx

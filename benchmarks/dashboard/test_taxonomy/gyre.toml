@@ -326,3 +326,10 @@ path = "crates/spyres-gyre/tests/gyre/wave_smoke.rs"
 language = "rust"
 module = "gyre"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/minmax_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_minmax_rows.tsv & benchmarks/fortran_mesa/gyre_minmax_oracle/ (#1301)"
