@@ -88,7 +88,7 @@ pub fn do_chunk_band_to_row_sparse(
             "ab or rowptr buffer too small for do_chunk_band_to_row_sparse",
         ));
     }
-    if colind.len() < nzmax || values.len() < nzmax || nz_max[chunk] > nzmax {
+    if colind.len() < nzmax || values.len() < nzmax {
         return Err(MtxError::DimensionMismatch(
             "colind or values buffer smaller than nzmax",
         ));
@@ -128,6 +128,11 @@ pub fn do_chunk_band_to_row_sparse(
             if nz > nz_max[chunk] {
                 return Err(MtxError::CapacityExceeded(i));
             }
+            if nz > nzmax {
+                return Err(MtxError::DimensionMismatch(
+                    "chunk entry count exceeds nzmax (#169)",
+                ));
+            }
             values[nz - 1] = val;
             colind[nz - 1] = j;
         }
@@ -145,7 +150,7 @@ pub fn do_chunk_band_to_row_sparse(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if `n == 0` or `ndim < n`,
+/// Returns [`MtxError::InvalidParameter`] if `ndim < n`,
 /// [`MtxError::DimensionMismatch`] if any buffer is smaller than required, or
 /// [`MtxError::CapacityExceeded`] with the 1-based column index if `nz > nzmax`.
 pub fn do_dense_to_col_sparse_0_based_qp(
@@ -158,8 +163,8 @@ pub fn do_dense_to_col_sparse_0_based_qp(
     values: &mut [Quad],
     diags: bool,
 ) -> Result<usize, MtxError> {
-    if n == 0 || ndim < n {
-        return Err(MtxError::InvalidParameter("n must be >= 1 and ndim >= n"));
+    if ndim < n {
+        return Err(MtxError::InvalidParameter("ndim must be >= n"));
     }
     if a.len() < n * ndim
         || colptr.len() < n + 1
@@ -213,44 +218,163 @@ pub fn dense_to_col_with_diag_0_based_qp(
 }
 
 fn parse_hb_float_token(tok: &str) -> Result<f64, MtxError> {
-    let normalized = tok.trim().replace(['D', 'd'], "E");
-    normalized
-        .parse::<f64>()
-        .map_err(|_| MtxError::ParseError("invalid HB floating-point token"))
-}
-
-fn parse_hb_val_format(hdr4: &str) -> Option<(usize, usize)> {
-    let third = hdr4.split('(').nth(3)?.split(')').next()?.trim();
-    let kind_idx = third.find(['E', 'e', 'D', 'd', 'F', 'f', 'G', 'g'])?;
-    let per_str = &third[..kind_idx];
-    let per_start = per_str
-        .rfind(|c: char| !c.is_ascii_digit())
-        .map_or(0, |idx| idx + 1);
-    let per_line: usize = per_str[per_start..].parse().ok()?;
-    let width_str = third[kind_idx + 1..].split('.').next()?.trim();
-    let width: usize = width_str.parse().ok()?;
-    if per_line == 0 || width == 0 {
-        return None;
+    let trimmed = tok.trim();
+    if trimmed.is_empty() {
+        return Err(MtxError::ParseError("empty HB floating-point field"));
     }
-    Some((per_line, width))
+    let normalized = trimmed.replace(['D', 'd'], "E");
+    if let Ok(v) = normalized.parse::<f64>() {
+        return Ok(v);
+    }
+    // Fortran E/1pE formats omit 'E' when |exponent| >= 100 (e.g. `1.2345-105`).
+    let bytes = normalized.as_bytes();
+    for idx in 1..bytes.len() {
+        if (bytes[idx] == b'+' || bytes[idx] == b'-')
+            && bytes[idx - 1] != b'E'
+            && bytes[idx - 1] != b'e'
+        {
+            let mut with_exp = String::with_capacity(normalized.len() + 1);
+            with_exp.push_str(&normalized[..idx]);
+            with_exp.push('E');
+            with_exp.push_str(&normalized[idx..]);
+            return with_exp.parse::<f64>().map_err(|_| {
+                MtxError::ParseError("invalid HB floating-point token")
+            });
+        }
+    }
+    Err(MtxError::ParseError("invalid HB floating-point token"))
 }
 
-fn read_int_vec<'a>(
+fn split_hb_paren_groups(hdr4: &str) -> Result<Vec<&str>, MtxError> {
+    let mut groups = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = None;
+    for (idx, ch) in hdr4.char_indices() {
+        match ch {
+            '(' => {
+                if depth == 0 {
+                    start = Some(idx + 1);
+                }
+                depth += 1;
+            }
+            ')' => {
+                if depth == 0 {
+                    return Err(MtxError::ParseError(
+                        "unmatched ')' in HB format header",
+                    ));
+                }
+                depth -= 1;
+                if depth == 0 {
+                    let s = start.ok_or(MtxError::ParseError(
+                        "malformed HB format group",
+                    ))?;
+                    groups.push(&hdr4[s..idx]);
+                    start = None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(MtxError::ParseError("unclosed '(' in HB format header"));
+    }
+    Ok(groups)
+}
+
+fn strip_fortran_scale_prefix(s: &str) -> &str {
+    let t = s.trim();
+    let after_sign = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let digits_len = after_sign.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_len > 0
+        && after_sign
+            .as_bytes()
+            .get(digits_len)
+            .is_some_and(|&b| b == b'p' || b == b'P')
+    {
+        after_sign[digits_len + 1..].trim()
+    } else {
+        t
+    }
+}
+
+fn parse_hb_repeat_width(
+    spec: &str,
+    letters: &[char],
+    err_label: &'static str,
+) -> Result<(usize, usize), MtxError> {
+    let clean = strip_fortran_scale_prefix(spec);
+    let (outer_rep, body) = if let Some(open) = clean.find('(') {
+        let inner = clean
+            .strip_suffix(')')
+            .ok_or(MtxError::ParseError(err_label))?;
+        let rep_part = clean[..open].trim();
+        let outer = if rep_part.is_empty() {
+            1_usize
+        } else {
+            rep_part
+                .parse::<usize>()
+                .map_err(|_| MtxError::ParseError(err_label))?
+        };
+        (outer, strip_fortran_scale_prefix(&inner[open + 1..]))
+    } else {
+        (1_usize, clean)
+    };
+    let kind_idx = body.find(letters).ok_or(MtxError::ParseError(err_label))?;
+    let rep_str = body[..kind_idx].trim();
+    let inner_rep = if rep_str.is_empty() {
+        1_usize
+    } else {
+        rep_str
+            .parse::<usize>()
+            .map_err(|_| MtxError::ParseError(err_label))?
+    };
+    let per_line = outer_rep
+        .checked_mul(inner_rep)
+        .ok_or(MtxError::ParseError(err_label))?;
+    let width_str = body[kind_idx + 1..]
+        .split('.')
+        .next()
+        .ok_or(MtxError::ParseError(err_label))?
+        .trim();
+    let width: usize = width_str
+        .parse()
+        .map_err(|_| MtxError::ParseError(err_label))?;
+    if per_line == 0 || width == 0 {
+        return Err(MtxError::ParseError(err_label));
+    }
+    Ok((per_line, width))
+}
+
+fn read_fixed_fields<'a, T, F>(
     lines: &mut impl Iterator<Item = &'a str>,
     count: usize,
-    label: &'static str,
-) -> Result<Vec<usize>, MtxError> {
+    per_line: usize,
+    width: usize,
+    eof_err: &'static str,
+    parse_err: &'static str,
+    mut parse_field: F,
+) -> Result<Vec<T>, MtxError>
+where
+    F: FnMut(&str) -> Result<T, MtxError>,
+{
     let mut out = Vec::with_capacity(count);
     while out.len() < count {
-        let row_str = lines.next().ok_or(MtxError::ParseError(label))?;
-        for tok in row_str.split_whitespace() {
-            if out.len() == count {
-                break;
+        let row_str = lines.next().ok_or(MtxError::ParseError(eof_err))?;
+        if !row_str.is_ascii() {
+            return Err(MtxError::ParseError(parse_err));
+        }
+        let take = per_line.min(count - out.len());
+        let max_end = take * width;
+        if row_str.len() > max_end && !row_str[max_end..].trim().is_empty() {
+            return Err(MtxError::ParseError(parse_err));
+        }
+        for slot in 0..take {
+            let start = slot * width;
+            if start >= row_str.len() {
+                return Err(MtxError::ParseError(parse_err));
             }
-            out.push(
-                tok.parse::<usize>()
-                    .map_err(|_| MtxError::ParseError(label))?,
-            );
+            let end = ((slot + 1) * width).min(row_str.len());
+            out.push(parse_field(&row_str[start..end])?);
         }
     }
     Ok(out)
@@ -327,57 +451,74 @@ pub fn read_hbcode1(text: &str) -> Result<HarwellBoeingMatrix, MtxError> {
         .parse()
         .map_err(|_| MtxError::ParseError("invalid NNZERO"))?;
 
-    let colptr = read_int_vec(&mut lines, ncol + 1, "invalid HB colptr")?;
-    let rowind = read_int_vec(&mut lines, nnzero, "invalid HB rowind")?;
+    let fmt_groups = split_hb_paren_groups(hdr4)?;
+    let ptr_spec = fmt_groups
+        .first()
+        .ok_or(MtxError::ParseError("missing HB PTRFMT"))?;
+    let ind_spec = fmt_groups
+        .get(1)
+        .ok_or(MtxError::ParseError("missing HB INDFMT"))?;
+    let (ptr_per, ptr_w) =
+        parse_hb_repeat_width(ptr_spec, &['I', 'i'], "invalid HB PTRFMT")?;
+    let (ind_per, ind_w) =
+        parse_hb_repeat_width(ind_spec, &['I', 'i'], "invalid HB INDFMT")?;
 
-    let mut values = Vec::new();
-    if valcrd > 0 {
-        values.reserve(nnzero);
-        let val_fmt = parse_hb_val_format(hdr4);
-        while values.len() < nnzero {
-            let row_str = lines
-                .next()
-                .ok_or(MtxError::ParseError("unexpected EOF in HB values"))?;
-            let parsed_fixed = if let Some((per_line, width)) = val_fmt {
-                if row_str.is_ascii()
-                    && !row_str.is_empty()
-                    && row_str.len() % width == 0
-                    && row_str.len() / width <= per_line
-                {
-                    let mut fixed = Vec::with_capacity(row_str.len() / width);
-                    let mut ok = true;
-                    for chunk in row_str.as_bytes().chunks_exact(width) {
-                        if let Ok(slot_str) = std::str::from_utf8(chunk) {
-                            if let Ok(v) = parse_hb_float_token(slot_str) {
-                                fixed.push(v);
-                                continue;
-                            }
-                        }
-                        ok = false;
-                        break;
-                    }
-                    if ok {
-                        values.extend(fixed);
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if !parsed_fixed {
-                for tok in row_str.split_whitespace() {
-                    if values.len() == nnzero {
-                        break;
-                    }
-                    values.push(parse_hb_float_token(tok)?);
-                }
+    let colptr = read_fixed_fields(
+        &mut lines,
+        ncol + 1,
+        ptr_per,
+        ptr_w,
+        "unexpected EOF in HB colptr",
+        "invalid HB colptr",
+        |field| {
+            let trimmed = field.trim();
+            if trimmed.is_empty() {
+                return Err(MtxError::ParseError("invalid HB colptr"));
             }
-        }
-    }
+            trimmed
+                .parse::<usize>()
+                .map_err(|_| MtxError::ParseError("invalid HB colptr"))
+        },
+    )?;
+    let rowind = read_fixed_fields(
+        &mut lines,
+        nnzero,
+        ind_per,
+        ind_w,
+        "unexpected EOF in HB rowind",
+        "invalid HB rowind",
+        |field| {
+            let trimmed = field.trim();
+            if trimmed.is_empty() {
+                return Err(MtxError::ParseError("invalid HB rowind"));
+            }
+            trimmed
+                .parse::<usize>()
+                .map_err(|_| MtxError::ParseError("invalid HB rowind"))
+        },
+    )?;
+
+    let values = if valcrd > 0 {
+        let val_spec = fmt_groups
+            .get(2)
+            .ok_or(MtxError::ParseError("missing HB VALFMT"))?;
+        let (val_per, val_w) = parse_hb_repeat_width(
+            val_spec,
+            &['E', 'e', 'D', 'd', 'F', 'f', 'G', 'g'],
+            "invalid HB VALFMT",
+        )?;
+        read_fixed_fields(
+            &mut lines,
+            nnzero,
+            val_per,
+            val_w,
+            "unexpected EOF in HB values",
+            "invalid HB value field",
+            parse_hb_float_token,
+        )?
+    } else {
+        Vec::new()
+    };
 
     Ok(HarwellBoeingMatrix {
         title,
@@ -390,6 +531,32 @@ pub fn read_hbcode1(text: &str) -> Result<HarwellBoeingMatrix, MtxError> {
         rowind,
         values,
     })
+}
+
+fn format_fortran_1pe27_16(v: f64) -> String {
+    if v.is_nan() {
+        return format!("{:>27}", "NaN");
+    }
+    if v == f64::INFINITY {
+        return format!("{:>27}", "Infinity");
+    }
+    if v == f64::NEG_INFINITY {
+        return format!("{:>27}", "-Infinity");
+    }
+    let formatted = format!("{v:.16e}");
+    let Some((mant, exp_str)) = formatted.split_once('e') else {
+        return format!("{formatted:>27}");
+    };
+    let Ok(exp) = exp_str.parse::<i32>() else {
+        return format!("{formatted:>27}");
+    };
+    let exp_suffix = if exp.abs() < 100 {
+        format!("E{exp:+03}")
+    } else {
+        format!("{exp:+04}")
+    };
+    let body = format!("{mant}{exp_suffix}");
+    format!("{body:>27}")
 }
 
 /// Formats a general sparse matrix in Harwell-Boeing `RUA` text format,
@@ -443,18 +610,26 @@ pub fn write_hbcode1(
         }
         let _ = writeln!(out);
     }
-    for chunk in rowind[..nnzero].chunks(12) {
-        for &r in chunk {
-            let _ = write!(out, "{r:6}");
-        }
+    if nnzero == 0 {
         let _ = writeln!(out);
-    }
-    if valcrd > 0 {
-        for chunk in values[..nnzero].chunks(5) {
-            for &v in chunk {
-                let _ = write!(out, "{v:27.16E}");
+    } else {
+        for chunk in rowind[..nnzero].chunks(12) {
+            for &r in chunk {
+                let _ = write!(out, "{r:6}");
             }
             let _ = writeln!(out);
+        }
+    }
+    if valcrd > 0 {
+        if nnzero == 0 {
+            let _ = writeln!(out);
+        } else {
+            for chunk in values[..nnzero].chunks(5) {
+                for &v in chunk {
+                    out.push_str(&format_fortran_1pe27_16(v));
+                }
+                let _ = writeln!(out);
+            }
         }
     }
     Ok(out)
@@ -592,12 +767,64 @@ mod tests {
     }
 
     #[test]
+    fn chunk_band_allows_nz_max_above_nzmax_and_qp_allows_n0() {
+        // Guard removal 1: nz_max[chunk] > nzmax is allowed when actual chunk nnz <= nzmax
+        let mut nz_per = [0; 1];
+        let mut rowptr = [0; 3];
+        let mut colind = [0; 2];
+        let mut vals = [0.0; 2];
+        let ab = [0.0, 2.0, 1.0, 0.0];
+        do_chunk_band_to_row_sparse(
+            0,
+            2,
+            2,
+            2,
+            &mut nz_per,
+            &[1],
+            &[10],
+            0,
+            0,
+            1,
+            true,
+            &[1],
+            &[2],
+            &ab,
+            &mut rowptr,
+            &mut colind,
+            &mut vals,
+        )
+        .expect("chunk > nzmax allowed when entries fit");
+        assert_eq!(nz_per[0], 2);
+
+        // Guard removal 3: n == 0 succeeds in _qp matching mtx_support.f90:537
+        let mut colptr = [99_usize; 1];
+        let mut rowind = [];
+        let mut qvals = [];
+        let nz = do_dense_to_col_sparse_0_based_qp(
+            0,
+            0,
+            &[],
+            0,
+            &mut colptr,
+            &mut rowind,
+            &mut qvals,
+            true,
+        )
+        .expect("n=0 qp");
+        assert_eq!(nz, 0);
+        assert_eq!(colptr[0], 0);
+    }
+
+    #[test]
     fn hbcode1_roundtrip_smoke() {
         let colptr = [1, 3, 4];
         let rowind = [1, 2, 2];
-        let values = [2.0, -1.0, 5.0];
+        let values = [2.0, -1.0, 1.234_567_890_123_456_7e-105];
         let text =
             mtx_write_hbcode1(2, 3, &values, &rowind, &colptr).expect("write");
+        assert!(text.contains("     2.0000000000000000E+00"));
+        assert!(text.contains("    -1.0000000000000000E+00"));
+        assert!(text.contains("     1.2345678901234567-105"));
         let parsed = read_hbcode1(&text).expect("read");
         assert_eq!(parsed.nrow, 2);
         assert_eq!(parsed.ncol, 2);
@@ -605,7 +832,35 @@ mod tests {
         assert_eq!(parsed.colptr, colptr);
         assert_eq!(parsed.rowind, rowind);
         for (a, b) in parsed.values.iter().zip(values.iter()) {
-            assert!((a - b).abs() < 1e-15);
+            assert!((a - b).abs() <= b.abs() * 1e-15);
         }
+
+        // nnzero == 0 must emit two empty lines (INDFMT and use_VALFMT) and roundtrip
+        let empty =
+            write_hbcode1(2, 2, 0, &[], &[], &[1, 1, 1]).expect("empty");
+        assert!(empty.ends_with("       1       1       1\n\n\n"));
+        let parsed_empty = read_hbcode1(&empty).expect("read empty");
+        assert_eq!(parsed_empty.nnzero, 0);
+        assert_eq!(parsed_empty.values, [] as [f64; 0]);
+
+        // Fixed-width packed values & indices must parse without spaces and reject unformatted fallback
+        let packed = format!(
+            "{:72}{:8}\n{:14}{:14}{:14}{:14}{:14}\n{:<3}{:11}{:14}{:14}{:14}{:14}\n{:<16}{:<16}{:<20}{:<20}\n{:4}{:4}{:4}\n{:3}{:3}\n-1.500E+00+2.500E+00\n",
+            "", "", 6, 1, 1, 1, 0, "RUA", "", 2, 2, 2, 0, "(3I4)", "(2I3)", "(2E10.3)", "",
+            1, 2, 3, 1, 2
+        );
+        let parsed_packed = read_hbcode1(&packed).expect("packed fixed width");
+        assert_eq!(parsed_packed.colptr, [1, 2, 3]);
+        assert_eq!(parsed_packed.rowind, [1, 2]);
+        assert_eq!(parsed_packed.values, [-1.5, 2.5]);
+
+        let unaligned_ints = format!(
+            "{:72}{:8}\n{:14}{:14}{:14}{:14}{:14}\n{:<3}{:11}{:14}{:14}{:14}{:14}\n{:<16}{:<16}{:<20}{:<20}\n1 2 3\n1 2\n1.0 2.0\n",
+            "", "", 6, 1, 1, 1, 0, "RUA", "", 2, 2, 2, 0, "(3I4)", "(2I3)", "(2E10.3)", ""
+        );
+        assert!(matches!(
+            read_hbcode1(&unaligned_ints),
+            Err(MtxError::ParseError(_))
+        ));
     }
 }

@@ -13,8 +13,11 @@
 //! - `mtx/public/mtx_jac.dek`: [`copy_all_to_3point_jacobian`],
 //!   [`copy_one_to_3point_jacobian`]
 
-use crate::band::{dgbtrf, dgbtrs};
+use crate::band_lapack::dgbtrf::{dgbtrf_blocked, dgbtrf_uses_blocked_code};
+use crate::band_lapack::dtbsv::dtbsv;
 use crate::bcyclic::{bcyclic_factor, bcyclic_solve, BcyclicFactorization};
+use crate::lapack::blas::{dger, dscal, dswap_in, idamax};
+use crate::lapack::ix;
 use crate::lapack::lu::{dgetrf, dgetrs};
 use crate::zlapack_unwired::{zgbtrf, zgbtrs, zgetrf, zgetrs, Cplx};
 use crate::MtxError;
@@ -29,27 +32,204 @@ fn to_i32(val: usize) -> Result<i32, MtxError> {
         .map_err(|_| MtxError::InvalidParameter("integer value exceeds i32"))
 }
 
-fn col_to_row_major(rows: usize, cols: usize, col_maj: &[f64]) -> Vec<f64> {
-    let mut row_maj = vec![0.0; rows * cols];
-    for i in 0..rows {
-        for j in 0..cols {
-            row_maj[i * cols + j] = col_maj[j * rows + i];
+/// Reference LAPACK 3.12.0 `DGBTF2` (`SRC/dgbtf2.f`): unblocked column-major
+/// banded LU factorization with partial pivoting on `AB(LDAB, N)`, continuing
+/// past zero pivots and propagating `NaN`/`Inf`.
+fn dgbtf2_col(
+    m: usize,
+    n: usize,
+    kl: usize,
+    ku: usize,
+    ab: &mut [f64],
+    ldab: usize,
+    ipiv: &mut [usize],
+) -> Result<usize, MtxError> {
+    if ldab < 2 * kl + ku + 1 {
+        return Err(MtxError::InvalidParameter("dgbtf2 ldab < 2*kl + ku + 1"));
+    }
+    let mut info = 0_usize;
+    if m == 0 || n == 0 {
+        return Ok(0);
+    }
+    let kv = ku + kl;
+    for j in (ku + 2)..=kv.min(n) {
+        for i in (kv - j + 2)..=kl {
+            ab[ix(i, j, ldab)] = 0.0;
         }
     }
-    row_maj
+    let mut ju = 1_usize;
+    for j in 1..=m.min(n) {
+        if j + kv <= n {
+            for i in 1..=kl {
+                ab[ix(i, j + kv, ldab)] = 0.0;
+            }
+        }
+        let km = kl.min(m - j);
+        let jp = idamax(km + 1, &ab[ix(kv + 1, j, ldab)..], 1);
+        ipiv[j - 1] = jp + j - 1;
+        if ab[ix(kv + jp, j, ldab)] != 0.0 {
+            ju = ju.max((j + ku + jp - 1).min(n));
+            if jp != 1 {
+                dswap_in(
+                    ju - j + 1,
+                    ab,
+                    ix(kv + jp, j, ldab),
+                    ldab - 1,
+                    ix(kv + 1, j, ldab),
+                    ldab - 1,
+                );
+            }
+            if km > 0 {
+                let da = 1.0 / ab[ix(kv + 1, j, ldab)];
+                dscal(km, da, &mut ab[ix(kv + 2, j, ldab)..], 1);
+                if ju > j {
+                    let x = ab[ix(kv + 2, j, ldab)..ix(kv + 2, j, ldab) + km]
+                        .to_vec();
+                    let mut y = Vec::with_capacity(ju - j);
+                    for c in 0..(ju - j) {
+                        y.push(ab[ix(kv, j + 1, ldab) + c * (ldab - 1)]);
+                    }
+                    dger(
+                        km,
+                        ju - j,
+                        -1.0,
+                        &x,
+                        1,
+                        &y,
+                        1,
+                        &mut ab[ix(kv + 1, j + 1, ldab)..],
+                        ldab - 1,
+                    )
+                    .map_err(|_| {
+                        MtxError::InvalidParameter("dgbtf2 illegal dger arg")
+                    })?;
+                }
+            }
+        } else if info == 0 {
+            info = j;
+        }
+    }
+    Ok(info)
 }
 
-fn row_to_col_major(
-    rows: usize,
-    cols: usize,
-    row_maj: &[f64],
-    col_maj: &mut [f64],
-) {
-    for i in 0..rows {
-        for j in 0..cols {
-            col_maj[j * rows + i] = row_maj[i * cols + j];
+/// Reference LAPACK 3.12.0 `DGBTRF` (`SRC/dgbtrf.f`) in column-major storage.
+fn dgbtrf_col(
+    m: usize,
+    n: usize,
+    kl: usize,
+    ku: usize,
+    ab: &mut [f64],
+    ldab: usize,
+    ipiv: &mut [usize],
+) -> Result<usize, MtxError> {
+    if ldab < 2 * kl + ku + 1 {
+        return Err(MtxError::InvalidParameter("dgbtrf ldab < 2*kl + ku + 1"));
+    }
+    if m == 0 || n == 0 {
+        return Ok(0);
+    }
+    if ab.len() < ldab * n || ipiv.len() < m.min(n) {
+        return Err(MtxError::DimensionMismatch(
+            "dgbtrf ab or ipiv buffer too small",
+        ));
+    }
+    if dgbtrf_uses_blocked_code(kl, ku) {
+        dgbtrf_blocked(m, n, kl, ku, ab, ldab, ipiv).map_err(|_| {
+            MtxError::InvalidParameter("dgbtrf illegal blocked arg")
+        })
+    } else {
+        dgbtf2_col(m, n, kl, ku, ab, ldab, ipiv)
+    }
+}
+
+/// Reference LAPACK 3.12.0 `DGBTRS('N', ...)` (`SRC/dgbtrs.f`) in
+/// column-major storage, preserving zero/NaN/Inf factor division semantics.
+fn dgbtrs_col_notrans(
+    n: usize,
+    kl: usize,
+    ku: usize,
+    nrhs: usize,
+    ab: &[f64],
+    ldab: usize,
+    ipiv: &[usize],
+    b: &mut [f64],
+    ldb: usize,
+) -> Result<(), MtxError> {
+    if ldab < 2 * kl + ku + 1 {
+        return Err(MtxError::InvalidParameter("dgbtrs ldab < 2*kl + ku + 1"));
+    }
+    if ldb < n.max(1) {
+        return Err(MtxError::InvalidParameter("dgbtrs ldb < max(1, n)"));
+    }
+    if n == 0 || nrhs == 0 {
+        return Ok(());
+    }
+    if ab.len() < ldab * n || ipiv.len() < n || b.len() < ldb * nrhs {
+        return Err(MtxError::DimensionMismatch(
+            "dgbtrs ab, ipiv, or b buffer too small",
+        ));
+    }
+    let kd = ku + kl + 1;
+    let lnoti = kl > 0;
+    if lnoti && n > 1 {
+        for j in 1..n {
+            let l = ipiv[j - 1];
+            if l == 0 || l > n {
+                return Err(MtxError::InvalidParameter(
+                    "lapack_decsol pivot index out of bounds",
+                ));
+            }
+            let lm = kl.min(n - j);
+            if l != j {
+                dswap_in(nrhs, b, ix(l, 1, ldb), ldb, ix(j, 1, ldb), ldb);
+            }
+            if nrhs == 1 {
+                let yj = b[ix(j, 1, ldb)];
+                if yj != 0.0 {
+                    let temp = -yj;
+                    for i in 1..=lm {
+                        b[ix(j + i, 1, ldb)] += ab[ix(kd + i, j, ldab)] * temp;
+                    }
+                }
+            } else {
+                let mut y = Vec::with_capacity(nrhs);
+                for c in 1..=nrhs {
+                    y.push(b[ix(j, c, ldb)]);
+                }
+                dger(
+                    lm,
+                    nrhs,
+                    -1.0,
+                    &ab[ix(kd + 1, j, ldab)..],
+                    1,
+                    &y,
+                    1,
+                    &mut b[ix(j + 1, 1, ldb)..],
+                    ldb,
+                )
+                .map_err(|_| {
+                    MtxError::InvalidParameter("dgbtrs illegal dger arg")
+                })?;
+            }
         }
     }
+    for i in 1..=nrhs {
+        dtbsv(
+            b'U',
+            b'N',
+            b'N',
+            n,
+            kl + ku,
+            ab,
+            ldab,
+            &mut b[ix(1, i, ldb)..],
+            1,
+        )
+        .map_err(|_| {
+            MtxError::InvalidParameter("lapack_decsol illegal dtbsv arg")
+        })?;
+    }
+    Ok(())
 }
 
 /// Real dense/banded `decsol` dispatcher (`lapack_decsol`,
@@ -102,18 +282,16 @@ pub fn lapack_decsol(
             })?;
             to_i32(info)
         } else {
-            let mut ab_rm = col_to_row_major(ndim, n, &a[..ndim * n]);
-            let mut ip0 = vec![0_usize; n];
-            let res = dgbtrf(n, ml, mu, &mut ab_rm, ndim, &mut ip0);
-            row_to_col_major(ndim, n, &ab_rm, &mut a[..ndim * n]);
-            for k in 0..n {
-                ip[k] = ip0[k] + 1;
-            }
-            match res {
-                Ok(()) => Ok(0),
-                Err(MtxError::SingularMatrix(k)) => to_i32(k + 1),
-                Err(other) => Err(other),
-            }
+            let info = dgbtrf_col(
+                n,
+                n,
+                ml,
+                mu,
+                &mut a[..ndim * n],
+                ndim,
+                &mut ip[..n],
+            )?;
+            to_i32(info)
         }
     } else if iop == 1 {
         if b.len() < n {
@@ -132,17 +310,17 @@ pub fn lapack_decsol(
             })?;
             Ok(0)
         } else {
-            let ab_rm = col_to_row_major(ndim, n, &a[..ndim * n]);
-            let mut ip0 = Vec::with_capacity(n);
-            for &p in &ip[..n] {
-                if p == 0 || p > n {
-                    return Err(MtxError::InvalidParameter(
-                        "lapack_decsol pivot index out of bounds",
-                    ));
-                }
-                ip0.push(p - 1);
-            }
-            dgbtrs(n, ml, mu, &ab_rm, ndim, &ip0, &mut b[..n])?;
+            dgbtrs_col_notrans(
+                n,
+                ml,
+                mu,
+                1,
+                &a[..ndim * n],
+                ndim,
+                &ip[..n],
+                &mut b[..n],
+                n.max(1),
+            )?;
             Ok(0)
         }
     } else if iop == 2 {
@@ -594,6 +772,14 @@ pub fn copy_one_to_3point_jacobian(
         .map_err(|_| MtxError::InvalidParameter("idiag exceeds isize"))?;
 
     for dk in [-1_isize, 0, 1] {
+        let (blk, k_start, k_end) = match dk {
+            -1 => (em1, 2_usize, nz),
+            0 => (e00, 1_usize, nz),
+            _ => (ep1, 1_usize, nz.saturating_sub(1)),
+        };
+        if k_start > k_end {
+            continue;
+        }
         for var in 1..=nvar {
             let var_i = isize::try_from(var)
                 .map_err(|_| MtxError::InvalidParameter("var exceeds isize"))?;
@@ -609,46 +795,14 @@ pub fn copy_one_to_3point_jacobian(
                 ));
             }
             let jj = var_i + nvar_i * (dk - 1);
-            match dk {
-                -1 => {
-                    for k in 2..=nz {
-                        let col = usize::try_from(
-                            jj + isize::try_from(nvar * k).map_err(|_| {
-                                MtxError::InvalidParameter("col exceeds isize")
-                            })?,
-                        )
-                        .map_err(|_| {
-                            MtxError::InvalidParameter("jacobian col < 1")
-                        })?;
-                        a[col_idx(ii_u, col, ld_a)] = em1[blk_idx(var, k)];
-                    }
-                }
-                0 => {
-                    for k in 1..=nz {
-                        let col = usize::try_from(
-                            jj + isize::try_from(nvar * k).map_err(|_| {
-                                MtxError::InvalidParameter("col exceeds isize")
-                            })?,
-                        )
-                        .map_err(|_| {
-                            MtxError::InvalidParameter("jacobian col < 1")
-                        })?;
-                        a[col_idx(ii_u, col, ld_a)] = e00[blk_idx(var, k)];
-                    }
-                }
-                _ => {
-                    for k in 1..nz {
-                        let col = usize::try_from(
-                            jj + isize::try_from(nvar * k).map_err(|_| {
-                                MtxError::InvalidParameter("col exceeds isize")
-                            })?,
-                        )
-                        .map_err(|_| {
-                            MtxError::InvalidParameter("jacobian col < 1")
-                        })?;
-                        a[col_idx(ii_u, col, ld_a)] = ep1[blk_idx(var, k)];
-                    }
-                }
+            for k in k_start..=k_end {
+                let col = usize::try_from(
+                    jj + isize::try_from(nvar * k).map_err(|_| {
+                        MtxError::InvalidParameter("col exceeds isize")
+                    })?,
+                )
+                .map_err(|_| MtxError::InvalidParameter("jacobian col < 1"))?;
+                a[col_idx(ii_u, col, ld_a)] = blk[blk_idx(var, k)];
             }
         }
     }
@@ -749,6 +903,78 @@ mod tests {
         assert!((b_band[0] - 1.0).abs() < 1e-13);
         assert!((b_band[1] - 2.0).abs() < 1e-13);
         assert!((b_band[2] - 3.0).abs() < 1e-13);
+
+        // Banded with extra padding ndim > 2*ml+mu+1 (ndim = 6, kl=1, ku=1, diag row 3)
+        let mut a_pad = [0.0; 6 * 3];
+        a_pad[col_idx(3, 1, 6)] = 4.0;
+        a_pad[col_idx(4, 1, 6)] = 1.0;
+        a_pad[col_idx(2, 2, 6)] = -1.0;
+        a_pad[col_idx(3, 2, 6)] = 5.0;
+        a_pad[col_idx(4, 2, 6)] = 2.0;
+        a_pad[col_idx(2, 3, 6)] = 3.0;
+        a_pad[col_idx(3, 3, 6)] = 6.0;
+        let mut b_pad = [4.0 - 2.0, 1.0 + 10.0 + 9.0, 4.0 + 18.0];
+        let mut ip_pad = [0_usize; 3];
+        assert_eq!(
+            lapack_decsol(0, 3, 6, &mut a_pad, 1, 1, &mut b_pad, &mut ip_pad)
+                .expect("pad factor"),
+            0
+        );
+        assert_eq!(
+            lapack_decsol(1, 3, 6, &mut a_pad, 1, 1, &mut b_pad, &mut ip_pad)
+                .expect("pad solve"),
+            0
+        );
+        assert!((b_pad[0] - 1.0).abs() < 1e-13);
+        assert!((b_pad[1] - 2.0).abs() < 1e-13);
+        assert!((b_pad[2] - 3.0).abs() < 1e-13);
+
+        // Zero pivot returns first singular column > 0 while completing remaining columns;
+        // NaN inputs are preserved rather than rejected.
+        let mut a_sing = vec![0.0; 4 * 3];
+        a_sing[col_idx(3, 2, 4)] = 2.0;
+        a_sing[col_idx(2, 3, 4)] = 1.0;
+        a_sing[col_idx(3, 3, 4)] = 3.0;
+        let mut b_sing = [1.0, 2.0, 3.0];
+        let mut ip_sing = [0_usize; 3];
+        assert_eq!(
+            lapack_decsol(
+                0,
+                3,
+                4,
+                &mut a_sing,
+                1,
+                1,
+                &mut b_sing,
+                &mut ip_sing
+            )
+            .expect("sing factor"),
+            1
+        );
+        assert_eq!(
+            lapack_decsol(
+                1,
+                3,
+                4,
+                &mut a_sing,
+                1,
+                1,
+                &mut b_sing,
+                &mut ip_sing
+            )
+            .expect("sing solve inf/nan"),
+            0
+        );
+        assert!(b_sing[0].is_infinite());
+
+        let mut a_nan = vec![f64::NAN; 4 * 2];
+        let mut b_nan = [1.0, 1.0];
+        let mut ip_nan = [0_usize; 2];
+        assert_eq!(
+            lapack_decsol(0, 2, 4, &mut a_nan, 1, 1, &mut b_nan, &mut ip_nan)
+                .expect("nan factor"),
+            0
+        );
     }
 
     #[test]
@@ -865,5 +1091,22 @@ mod tests {
         assert_eq!(a[col_idx(3, 1, 3)], 3.0);
         assert_eq!(a[col_idx(1, 2, 3)], 4.0);
         assert_eq!(a[col_idx(2, 2, 3)], 5.0);
+
+        // nz == 1 must not reject dk == -1 / +1 band rows when loops have 0 iterations
+        let mut a_nz1 = [0.0; 1];
+        copy_one_to_3point_jacobian(
+            1,
+            1,
+            1,
+            &mut a_nz1,
+            1,
+            1,
+            1,
+            &[9.0],
+            &[7.0],
+            &[8.0],
+        )
+        .expect("nz=1 jac copy");
+        assert_eq!(a_nz1[0], 7.0);
     }
 }

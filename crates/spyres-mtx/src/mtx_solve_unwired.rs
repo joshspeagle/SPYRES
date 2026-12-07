@@ -15,7 +15,9 @@
 //! - [`qrdcmp`] (`mtx/public/mtx_solve_routines.inc:611-663`)
 //! - [`qrsolv`] (`mtx/public/mtx_solve_routines.inc:666-693`)
 
+use crate::my_lapack95_unwired::maxloc_abs_col;
 use crate::MtxError;
+use spyres_autodiff::f_max_mesa;
 
 #[inline]
 const fn col_idx(row_1based: usize, col_1based: usize, ld: usize) -> usize {
@@ -51,15 +53,7 @@ fn my_getf2_fixed_inc<const N: usize>(
     for j in 1..=N {
         // Reproduces upstream info = 0 reset inside the column loop (#1227, #1342).
         info = 0;
-        let mut jp = j;
-        let mut max_val = a[col_idx(j, j, N)].abs();
-        for row in (j + 1)..=N {
-            let val = a[col_idx(row, j, N)].abs();
-            if val > max_val {
-                max_val = val;
-                jp = row;
-            }
-        }
+        let jp = maxloc_abs_col(a, N, j, N, j);
         ipiv[j - 1] = i32::try_from(jp).map_err(|_| {
             MtxError::InvalidParameter("pivot index exceeds i32 range")
         })?;
@@ -184,7 +178,15 @@ pub fn my_laswp(
     ipiv: &[i32],
     incx: isize,
 ) -> Result<(), MtxError> {
-    if incx == 0 || n == 0 || k1 == 0 || k2 < k1 {
+    if incx == 0 || k2 < k1 {
+        return Ok(());
+    }
+    if k1 == 0 {
+        return Err(MtxError::InvalidParameter(
+            "my_laswp k1 == 0 reads ipiv(0) and a(0, k) out of bounds (#169)",
+        ));
+    }
+    if n == 0 {
         return Ok(());
     }
     check_col_major(k2, n, lda, a.len(), "my_laswp matrix A")?;
@@ -430,7 +432,7 @@ pub fn qrdcmp(
     for k in 1..n {
         let mut scale = 0.0_f64;
         for i in k..=n {
-            scale = scale.max(a[col_idx(i, k, n)].abs());
+            scale = f_max_mesa(scale, a[col_idx(i, k, n)].abs());
         }
         if scale == 0.0 {
             sing = true;
@@ -606,9 +608,47 @@ mod tests {
         assert!((rhs[1] - 2.0).abs() < 1e-13);
         assert!((rhs[2] - 3.0).abs() < 1e-13);
 
-        // my_laswp reverse stride smoke
+        // my_laswp reverse stride smoke + k1 == 0 bounds guard
         let mut sw = [1.0, 2.0, 3.0, 10.0, 20.0, 30.0];
         my_laswp(2, &mut sw, 3, 1, 2, &[2, 3], 1).expect("laswp");
         assert_eq!(sw, [2.0, 3.0, 1.0, 20.0, 30.0, 10.0]);
+        assert!(my_laswp(2, &mut sw, 3, 0, 2, &[1, 2], 1).is_err());
+        assert!(my_laswp(2, &mut sw, 3, 2, 1, &[1, 2], 1).is_ok());
+
+        // MAXLOC NaN skipping in my_getf2_n4: leading NaN is skipped in favor of finite 2.0
+        let mut a_nan = [
+            f64::NAN,
+            2.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ];
+        let mut ip_nan = [0_i32; 4];
+        assert_eq!(my_getf2_n4(&mut a_nan, &mut ip_nan).expect("nan_pivot"), 0);
+        assert_eq!(ip_nan[0], 2);
+
+        // qrdcmp f_max_mesa NaN parity: trailing NaN leaves scale = NaN while later non-NaN overwrites it
+        let mut qr_mid_nan = [0.0, f64::NAN, 4.0, 1.0, 2.0, 3.0, 0.0, 1.0, 5.0];
+        let mut cm = [0.0; 3];
+        let mut dm = [0.0; 3];
+        assert!(!qrdcmp(&mut qr_mid_nan, 3, &mut cm, &mut dm).expect("qr_mid"));
+        assert_eq!(qr_mid_nan[2], 1.0);
+
+        let mut qr_end_nan = [0.0, 0.0, f64::NAN, 1.0, 2.0, 3.0, 0.0, 1.0, 5.0];
+        let mut ce = [0.0; 3];
+        let mut de = [0.0; 3];
+        assert!(!qrdcmp(&mut qr_end_nan, 3, &mut ce, &mut de).expect("qr_end"));
+        assert!(ce[0].is_nan() && de[0].is_nan());
     }
 }

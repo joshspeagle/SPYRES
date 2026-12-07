@@ -41,10 +41,12 @@ routine_map_partial = [
   "do_LU_factored_block_dble_mv",
   "do_block_dble_mv",
   "do_block_multiply_xa",
+  "do_chunk_band_to_row_sparse",
   "do_col_sparse_0_based_to_dense",
   "do_column_sparse_to_band",
   "do_column_sparse_to_dense",
   "do_dense_to_col_sparse_0_based",
+  "do_dense_to_col_sparse_0_based_qp",
   "do_dense_to_column_sparse",
   "do_dense_to_row_sparse",
   "do_dense_to_row_sparse_0_based",
@@ -53,10 +55,12 @@ routine_map_partial = [
   "do_row_sparse_to_dense",
   "read1_sparse_block",
   "read_block_tridiagonal",
+  "read_hbcode1",
   "write1_sparse_block",
   "write_block_tridiagonal",
+  "write_hbcode1",
 ]
-notes = "32/32 routines mapped (15 full, 17 partial); 0 unmapped. Added unwired `mtx_support_unwired.rs::{do_chunk_band_to_row_sparse, do_dense_to_col_sparse_0_based_qp, read_hbcode1, write_hbcode1}` (`do_dense_to_col_sparse_0_based_qp` uses IEEE binary128 `Quad::from_f64`); `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); sparse<->dense/band conversions enforce `#674` #169 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
+notes = "32/32 routines mapped (11 full, 21 partial); 0 unmapped. Added unwired `mtx_support_unwired.rs::{do_chunk_band_to_row_sparse, do_dense_to_col_sparse_0_based_qp, read_hbcode1, write_hbcode1}` (`partial`, no MESA oracles; `do_dense_to_col_sparse_0_based_qp` uses IEEE binary128 `Quad::from_f64` and accepts `n == 0`, `do_chunk_band_to_row_sparse` checks `nz <= nzmax` at write time, `read_hbcode1` uses fixed-width `PTRFMT`/`INDFMT`/`VALFMT`, `write_hbcode1` emits `1pE27.16` and `nnzero == 0` empty lines); `do_LU_factored_block_dble_mv`/`do_block_dble_mv`/`do_block_multiply_xa` reject `nvar==0`/`nz==0` and skip zero `b[j]` vs BLAS `dgemv` while preserving `#362` (`#1135`); sparse<->dense/band conversions enforce `#674` #169 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, and drop failing `ierr=j/i` (`#1139`); block I/O operates on `&str`/`String`."
 [files.routine_map]
 "do_LU_factored_block_dble_mv" = "crates/spyres-mtx/src/block_tridiag.rs::lu_factored_block_dble_mv"
 "do_LU_factored_square_mm" = "crates/spyres-mtx/src/dense_ops.rs::lu_factored_square_mm"
@@ -98,8 +102,31 @@ upstream_lines = 1414
 upstream_sha256 = "deef7570abb4c42e4c7d343c6afebf7ee5904a2efc2905bc096736814722f700"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/bcyclic.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense.rs", "crates/spyres-mtx/src/my_lapack95_unwired.rs"]
-routine_map_partial = ["my_gemm", "my_gemm0_p1", "my_gemm_p1", "my_gemm_plus_mm", "my_gemv", "my_gemv_mv", "my_gemv_p1", "my_gemv_p_mv", "my_getf2", "my_getrs"]
-notes = "22/24 routines mapped (12 full unwired, 10 partial); 2 debug variants (`my_getrs_dbg`, `my_laswp_dbg`) declared N/A in `port_status_na/mtx.toml`; 0 unmapped. Added unwired `my_lapack95_unwired.rs::{my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_laswp, my_laswp_4_by_1, my_laswp_5_by_1, my_laswp_4_by_4, my_laswp_5_by_5, my_getrs_5_by_5, my_getrs_5_by_1, my_getrs_4_by_4, my_getrs_4_by_1}` (reproducing `:584-585` `#1342` verbatim and bounds-checking pivots per `#169`). All `my_gemv*`/`my_gemm*` targets in `block_tridiag.rs` and `bcyclic.rs` specialize square `n x n` row-major blocks omitting rectangular `(m, n)` / `lda` strides; `my_getf2`/`my_getrs` (`dense.rs::dgetrf`/`dgetrs_multi+dgetrs`) omit `4x4`/`5x5` dispatch and `lda`/`ldb` strides, check NaN/Inf and pivot bounds, and stop early with `SingularMatrix` on zero pivots."
+routine_map_partial = [
+  "my_gemm",
+  "my_gemm0",
+  "my_gemm0_p1",
+  "my_gemm_p1",
+  "my_gemm_plus_mm",
+  "my_gemv",
+  "my_gemv_mv",
+  "my_gemv_p1",
+  "my_gemv_p_mv",
+  "my_getf2",
+  "my_getf2_4_by_4",
+  "my_getf2_5_by_5",
+  "my_getrs",
+  "my_getrs_4_by_1",
+  "my_getrs_4_by_4",
+  "my_getrs_5_by_1",
+  "my_getrs_5_by_5",
+  "my_laswp",
+  "my_laswp_4_by_1",
+  "my_laswp_4_by_4",
+  "my_laswp_5_by_1",
+  "my_laswp_5_by_5",
+]
+notes = "22/24 routines mapped as partial (12 unwired without MESA oracles, 10 live partial); 2 debug variants (`my_getrs_dbg`, `my_laswp_dbg`) declared N/A in `port_status_na/mtx.toml`; 0 unmapped. Added unwired `my_lapack95_unwired.rs::{my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_laswp, my_laswp_4_by_1, my_laswp_5_by_1, my_laswp_4_by_4, my_laswp_5_by_5, my_getrs_5_by_5, my_getrs_5_by_1, my_getrs_4_by_4, my_getrs_4_by_1}` (reproducing `:584-585` `#1342` verbatim, matching `my_lapack95.o` `maxloc` NaN-skipping, checking `4 * lda`/`5 * lda` matrix storage, and rejecting `my_laswp` `k1 == 0` / invalid pivots per `#169`). All `my_gemv*`/`my_gemm*` targets in `block_tridiag.rs` and `bcyclic.rs` specialize square `n x n` row-major blocks omitting rectangular `(m, n)` / `lda` strides; `my_getf2`/`my_getrs` (`dense.rs::dgetrf`/`dgetrs_multi+dgetrs`) omit `4x4`/`5x5` dispatch and `lda`/`ldb` strides, check NaN/Inf and pivot bounds, and stop early with `SingularMatrix` on zero pivots."
 [files.routine_map]
 "my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
 "my_gemm0" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_gemm0"
@@ -143,9 +170,10 @@ upstream_path = "mtx/public/mtx_bcyclic_dble_decsol.dek"
 module = "mtx"
 upstream_lines = 45
 upstream_sha256 = "427056c79261eec03034f9c11b8fd81c4bb92ca608aa34f3718d851e42382218"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs"]
-notes = "2/2 routines ported unwired via `mtx_decsol_unwired.rs::{bcyclic_dble_decsolblk, bcyclic_dble_work_sizes}` (`bcyclic_dble_decsolblk` dispatches `iop = 0/1/2` to `bcyclic::{bcyclic_factor, bcyclic_solve}` and drops state)."
+routine_map_partial = ["bcyclic_dble_decsolblk", "bcyclic_dble_work_sizes"]
+notes = "2/2 routines ported unwired as partial (no MESA oracles) via `mtx_decsol_unwired.rs::{bcyclic_dble_decsolblk, bcyclic_dble_work_sizes}` (`bcyclic_dble_decsolblk` dispatches `iop = 0/1/2` to `bcyclic::{bcyclic_factor, bcyclic_solve}`, which uses `SingularMatrix` guards)."
 [files.routine_map]
 "bcyclic_dble_decsolblk" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::bcyclic_dble_decsolblk"
 "bcyclic_dble_work_sizes" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::bcyclic_dble_work_sizes"
@@ -155,9 +183,19 @@ upstream_path = "mtx/public/mtx_dble_decsol.dek"
 module = "mtx"
 upstream_lines = 264
 upstream_sha256 = "8e3786e5ab32d21eb590615791e413843f873f25d13c9038c2e03921f0711e77"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs", "crates/spyres-mtx/src/zlapack_unwired.rs"]
-notes = "8/8 routines ported unwired via `mtx_decsol_unwired.rs::{lapack_decsol, lapack_work_sizes, lapack_zwork_sizes, lapack_decsolc, lapack_decc, lapack_decbc, lapack_solc, lapack_solbc}` backed by `lapack::lu::{dgetrf, dgetrs}`, `band::{dgbtrf, dgbtrs}`, and `zlapack_unwired::{zgetrf, zgetrs, zgbtrf, zgbtrs}`; enforces pre-slice `lcd` bounds checks (`#1342`, `#169`)."
+routine_map_partial = [
+  "lapack_decbc",
+  "lapack_decc",
+  "lapack_decsol",
+  "lapack_decsolc",
+  "lapack_solbc",
+  "lapack_solc",
+  "lapack_work_sizes",
+  "lapack_zwork_sizes",
+]
+notes = "8/8 routines ported unwired as partial (no MESA oracles) via `mtx_decsol_unwired.rs::{lapack_decsol, lapack_work_sizes, lapack_zwork_sizes, lapack_decsolc, lapack_decc, lapack_decbc, lapack_solc, lapack_solbc}` backed by `lapack::lu::{dgetrf, dgetrs}`, column-major `dgbtrf_col`/`dgbtrs_col_notrans` (via `band_lapack::{dgbtrf::dgbtrf_blocked, dtbsv::dtbsv}`), and `zlapack_unwired::{zgetrf, zgetrs, zgbtrf, zgbtrs}`; enforces pre-slice `lcd` and pivot bounds checks (`#1342`, `#169`)."
 [files.routine_map]
 "lapack_decbc" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::lapack_decbc"
 "lapack_decc" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::lapack_decc"
@@ -247,6 +285,7 @@ routine_map_partial = [
   "dense_to_col_0_based",
   "dense_to_col_sparse_with_diag",
   "dense_to_col_with_diag_0_based",
+  "dense_to_col_with_diag_0_based_qp",
   "dense_to_row_0_based",
   "dense_to_row_sparse",
   "dense_to_row_sparse_with_diag",
@@ -259,7 +298,7 @@ routine_map_partial = [
   "find_loc_in_sparse",
   "row_sparse_0_based_to_dense",
 ]
-notes = "24/24 routines mapped (7 full, 17 partial); 0 unmapped. Added unwired `mtx_support_unwired.rs::dense_to_col_with_diag_0_based_qp` using IEEE binary128 `Quad::from_f64`. Sparse<->dense/band conversions enforce `#674` #169 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
+notes = "24/24 routines mapped (6 full, 18 partial); 0 unmapped. Added unwired `mtx_support_unwired.rs::dense_to_col_with_diag_0_based_qp` (`partial`, no MESA oracles; uses IEEE binary128 `Quad::from_f64` and accepts `n == 0`). Sparse<->dense/band conversions enforce `#674` #169 guards, reject `n==0`/`ml+mu+1>n`/`start>end`, drop failing `ierr=j/i`, and omit invalid-format `ierr=-1` (`#1139`); `find_loc_in_*` reject out-of-range `inner`/`ptr` bounds instead of `ierr=-1` and probe `hint=0` (`#674`, `#1140`)."
 [files.routine_map]
 "band_to_col_sparse_with_diag" = "crates/spyres-mtx/src/sparse_band.rs::band_to_col_sparse_with_diag"
 "band_to_column_sparse" = "crates/spyres-mtx/src/sparse_band.rs::band_to_column_sparse"
@@ -291,9 +330,10 @@ upstream_path = "mtx/public/mtx_jac.dek"
 module = "mtx"
 upstream_lines = 137
 upstream_sha256 = "0712a2ab71f9c63a0eea2d28261614b1508c933952ada59f473b305e732d7b5b"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs"]
-notes = "2/3 mapped (2 full unwired, 1 N/A); 0 unmapped. Added `mtx_decsol_unwired.rs::{copy_all_to_3point_jacobian, copy_one_to_3point_jacobian}` with band row and zone-slice bounds checks (`#1342`, `#169`); `write_3point_jacobian_info` diagnostic file writer is declared N/A in `port_status_na/mtx.toml`."
+routine_map_partial = ["copy_all_to_3point_jacobian", "copy_one_to_3point_jacobian"]
+notes = "2/3 mapped as partial (no MESA oracles; 1 N/A); 0 unmapped. Added `mtx_decsol_unwired.rs::{copy_all_to_3point_jacobian, copy_one_to_3point_jacobian}` with active-loop band row and zone-slice bounds checks (`#1342`, `#169`); `write_3point_jacobian_info` diagnostic file writer is declared N/A in `port_status_na/mtx.toml`."
 [files.routine_map]
 "copy_all_to_3point_jacobian" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::copy_all_to_3point_jacobian"
 "copy_one_to_3point_jacobian" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::copy_one_to_3point_jacobian"
@@ -331,8 +371,9 @@ routine_map_partial = [
   "is_block_tridiagonal_decsol",
   "mtx_read_block_tridiagonal",
   "mtx_write_block_tridiagonal",
+  "mtx_write_hbcode1",
 ]
-notes = "15/15 routines mapped (3 full including unwired `mtx_support_unwired.rs::mtx_write_hbcode1`, 12 partial); 0 unmapped. `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim checks and preserve `#362` (`#1135`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
+notes = "15/15 routines mapped (2 full `band_multiply_xa` and `multiply_xa`, 13 partial including unwired `mtx_support_unwired.rs::mtx_write_hbcode1` without MESA oracles); 0 unmapped. `DGBSVX_*` enforce `#695`/`#752` and omit file dumps; `block_dble_mv`/`block_multiply_xa` enforce zero-dim checks and preserve `#362` (`#1135`); `mtx_{read,write}_block_tridiagonal` take text/`String`; `decsol_option*` add `block_thomas_*`."
 [files.routine_map]
 "DGBSVX_banded" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
 "DGBSVX_banded_pc" = "crates/spyres-mtx/src/dgbsvx.rs::dgbsvx_banded_from_bands"
@@ -378,8 +419,30 @@ upstream_lines = 694
 upstream_sha256 = "e359cab779a6b6e1b3af4069539d7d595f118415933be3c83e4ef90e21d049ca"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/bcyclic.rs", "crates/spyres-mtx/src/block_tridiag.rs", "crates/spyres-mtx/src/dense.rs", "crates/spyres-mtx/src/mtx_solve_unwired.rs"]
-routine_map_partial = ["my_gemm", "my_gemm0_p1", "my_gemm_p1", "my_gemm_plus_mm", "my_gemv", "my_gemv_mv", "my_gemv_p1", "my_gemv_p_mv", "my_getf2", "my_getrs", "my_getrs1"]
-notes = "21/21 routines mapped (10 full unwired, 11 partial); 0 unmapped. Added unwired `mtx_solve_unwired.rs::{my_getf2_n4, my_getf2_n5, my_laswp, my_getrs1_n4, my_getrs1_n5, my_getf2_no_pivot, my_getrs_no_pivot, my_getrs1_no_pivot, qrdcmp, qrsolv}` reproducing upstream `info = 0` reset (`#1227`, `#1342`) and validating pivot bounds (`#169`). All `my_gemv*`/`my_gemm*` targets specialize square `n x n` row-major blocks omitting `(m, n)` / `lda` strides; `my_getf2`/`my_getrs`/`my_getrs1` (`dense.rs::{dgetrf, dgetrs_multi, dgetrs}`) omit `lda`/`ldb`, validate non-finite/pivots, and error immediately on zero pivots."
+routine_map_partial = [
+  "my_gemm",
+  "my_gemm0_p1",
+  "my_gemm_p1",
+  "my_gemm_plus_mm",
+  "my_gemv",
+  "my_gemv_mv",
+  "my_gemv_p1",
+  "my_gemv_p_mv",
+  "my_getf2",
+  "my_getf2_n4",
+  "my_getf2_n5",
+  "my_getf2_no_pivot",
+  "my_getrs",
+  "my_getrs1",
+  "my_getrs1_n4",
+  "my_getrs1_n5",
+  "my_getrs1_no_pivot",
+  "my_getrs_no_pivot",
+  "my_laswp",
+  "qrdcmp",
+  "qrsolv",
+]
+notes = "21/21 routines mapped as partial (10 unwired without MESA oracles, 11 live partial); 0 unmapped. Added unwired `mtx_solve_unwired.rs::{my_getf2_n4, my_getf2_n5, my_laswp, my_getrs1_n4, my_getrs1_n5, my_getf2_no_pivot, my_getrs_no_pivot, my_getrs1_no_pivot, qrdcmp, qrsolv}` reproducing upstream `info = 0` reset (`#1227`, `#1342`), `maxloc`/`maxsd` NaN parity (`my_lapack95.o`, `net_burn_support.o`), and rejecting `my_laswp` `k1 == 0` and invalid pivots (`#169`). All `my_gemv*`/`my_gemm*` targets specialize square `n x n` row-major blocks omitting `(m, n)` / `lda` strides; `my_getf2`/`my_getrs`/`my_getrs1` (`dense.rs::{dgetrf, dgetrs_multi, dgetrs}`) omit `lda`/`ldb`, validate non-finite/pivots, and error immediately on zero pivots."
 [files.routine_map]
 "my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
 "my_gemm0_p1" = "crates/spyres-mtx/src/bcyclic.rs::zero_then_add_block_mm"
@@ -408,9 +471,10 @@ upstream_path = "mtx/public/mtx_tridiag_decsol.dek"
 module = "mtx"
 upstream_lines = 19
 upstream_sha256 = "1f3746e43aeb881e259d82be695d3eedece8b252958d8be53dfe0b17b0744b8a"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs"]
-notes = "2/2 routines ported unwired via `mtx_decsol_unwired.rs::{tridiag_work_sizes, tridiag_zwork_sizes}`."
+routine_map_partial = ["tridiag_work_sizes", "tridiag_zwork_sizes"]
+notes = "2/2 routines ported unwired as partial (no MESA oracles) via `mtx_decsol_unwired.rs::{tridiag_work_sizes, tridiag_zwork_sizes}`."
 [files.routine_map]
 "tridiag_work_sizes" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::tridiag_work_sizes"
 "tridiag_zwork_sizes" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::tridiag_zwork_sizes"

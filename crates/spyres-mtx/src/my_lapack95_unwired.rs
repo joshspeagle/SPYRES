@@ -71,23 +71,28 @@ fn to_i32(val: usize) -> Result<i32, MtxError> {
     })
 }
 
-fn maxloc_abs_col(
+pub(crate) fn maxloc_abs_col(
     a: &[f64],
     lda: usize,
     start_row: usize,
     end_row: usize,
     col: usize,
 ) -> usize {
-    let mut best_row = start_row;
-    let mut max_val = a[col_idx(start_row, col, lda)].abs();
-    for row in (start_row + 1)..=end_row {
+    // Matches MESA 26.4.1 gfortran `maxloc(abs(...), dim=1)` (`my_lapack95.o:5b7a-5c23, 64e0`):
+    // skip NaNs until first non-NaN element, falling back to `start_row` if all NaN.
+    let mut best_row = None;
+    let mut max_val = 0.0_f64;
+    for row in start_row..=end_row {
         let val = a[col_idx(row, col, lda)].abs();
-        if val > max_val {
+        if val.is_nan() {
+            continue;
+        }
+        if best_row.is_none() || val > max_val {
             max_val = val;
-            best_row = row;
+            best_row = Some(row);
         }
     }
-    best_row
+    best_row.unwrap_or(start_row)
 }
 
 fn laswp_fixed_cols(
@@ -206,7 +211,10 @@ pub fn my_getf2_4_by_4(
     ipiv: &mut [i32],
     sfmin: f64,
 ) -> Result<i32, MtxError> {
-    check_col_major(4, 4, lda, a.len(), "my_getf2_4_by_4 matrix A")?;
+    if lda < 4 {
+        return Err(MtxError::InvalidParameter("my_getf2_4_by_4 lda < 4"));
+    }
+    check_col_major(lda, 4, lda, a.len(), "my_getf2_4_by_4 matrix A")?;
     if ipiv.len() < 4 {
         return Err(MtxError::DimensionMismatch(
             "my_getf2_4_by_4 ipiv length < 4",
@@ -329,7 +337,10 @@ pub fn my_getf2_5_by_5(
     ipiv: &mut [i32],
     sfmin: f64,
 ) -> Result<i32, MtxError> {
-    check_col_major(5, 5, lda, a.len(), "my_getf2_5_by_5 matrix A")?;
+    if lda < 5 {
+        return Err(MtxError::InvalidParameter("my_getf2_5_by_5 lda < 5"));
+    }
+    check_col_major(lda, 5, lda, a.len(), "my_getf2_5_by_5 matrix A")?;
     if ipiv.len() < 5 {
         return Err(MtxError::DimensionMismatch(
             "my_getf2_5_by_5 ipiv length < 5",
@@ -482,7 +493,15 @@ pub fn my_laswp(
     ipiv: &[i32],
     incx: isize,
 ) -> Result<(), MtxError> {
-    if incx == 0 || n == 0 || k1 == 0 || k2 < k1 {
+    if incx == 0 || k2 < k1 {
+        return Ok(());
+    }
+    if k1 == 0 {
+        return Err(MtxError::InvalidParameter(
+            "my_laswp k1 == 0 reads ipiv(0) and a(0, k) out of bounds (#169)",
+        ));
+    }
+    if n == 0 {
         return Ok(());
     }
     if lda < k2 {
@@ -807,6 +826,58 @@ mod tests {
         let mut c51 = [1.0, 2.0, 3.0, 4.0, 5.0];
         my_laswp_5_by_1(&mut c51, 5, &[5, 2, 3, 4, 5]).expect("laswp_5x1");
         assert_eq!(c51, [5.0, 2.0, 3.0, 4.0, 1.0]);
+        assert!(my_laswp(4, &mut wide, 4, 0, 2, &[1, 2], 1).is_err());
+        assert!(my_laswp(4, &mut wide, 4, 2, 1, &[1, 2], 1).is_ok());
+
+        // Short a.len() when lda > 4/5 must return Err instead of panicking in maxloc_abs_col
+        let mut short4 = vec![1.0; 3 * 5 + 4];
+        assert!(matches!(
+            my_getf2_4_by_4(&mut short4, 5, &mut [0; 4], f64::MIN_POSITIVE),
+            Err(MtxError::DimensionMismatch(_))
+        ));
+        let mut short5 = vec![1.0; 4 * 6 + 5];
+        assert!(matches!(
+            my_getf2_5_by_5(&mut short5, 6, &mut [0; 5], f64::MIN_POSITIVE),
+            Err(MtxError::DimensionMismatch(_))
+        ));
+
+        // Leading NaN is skipped in maxloc_abs_col; all-NaN picks start_row
+        let mut nan4 = [
+            f64::NAN,
+            2.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            2.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ];
+        let mut ip_nan4 = [0_i32; 4];
+        assert_eq!(
+            my_getf2_4_by_4(&mut nan4, 4, &mut ip_nan4, f64::MIN_POSITIVE)
+                .expect("nan4"),
+            0
+        );
+        assert_eq!(ip_nan4, [2, 3, 4, 4]);
+
+        let mut all_nan4 = [f64::NAN; 16];
+        let mut ip_all_nan4 = [0_i32; 4];
+        let _ = my_getf2_4_by_4(
+            &mut all_nan4,
+            4,
+            &mut ip_all_nan4,
+            f64::MIN_POSITIVE,
+        )
+        .expect("all_nan4");
+        assert_eq!(ip_all_nan4[0], 1);
         let _ = &mut x4;
     }
 }
