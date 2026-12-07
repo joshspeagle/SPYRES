@@ -143,7 +143,7 @@ upstream_path = "kap/private/condint.f90"
 module = "kap"
 upstream_lines = 449
 upstream_sha256 = "78b18c9ccc5b244fe0b53349236870af15d71365b70d25167873a997ffa1475d"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-kap/src/conduction.rs", "crates/spyres-kap/src/eval.rs"]
 notes = "embedded condtabl.data parses IEEE tokens via str_to_double and leaves non-finite values unzeroed (#1195) with no load-time log_zs check (condint.f90:87-94) and upstream evaluation-time zlog bracket search without clamp panics (condint.f90:187-207); do_electron_conduction_potekhin::get1 matches eval_potekhin_z_slice; Tracked by #700, #1163, and #1250."
 [files.routine_map]
@@ -443,7 +443,7 @@ upstream_path = "kap/private/op_load_master.f90"
 module = "kap"
 upstream_lines = 80
 upstream_sha256 = "509edb1c75eeba94555319d6615169fa77ddbc26f499cff158863f45003b19b8"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-kap/src/op_mono/master_grid.rs"]
 notes = "load_op_master ported via load_master_grid and call_load_op_master (op_mono/master_grid.rs), validating record lengths/trailing bytes cleanly and returning OpMonoError instead of aborting (#169, #913). Tracked by #286."
 [files.routine_map]
