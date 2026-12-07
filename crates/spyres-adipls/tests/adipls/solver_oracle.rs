@@ -366,7 +366,7 @@ fn stevft_matches_mesa_libadipls_bit_for_bit() {
             data: [0.0; 8],
         };
         let mut nfit = p[2] as usize;
-        let mut nev1 = 3_usize;
+        let mut nev1 = 3_i64;
         let mut xfit1 = 0.0_f64;
         stevft(
             txs[k],

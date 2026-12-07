@@ -798,23 +798,14 @@ pub fn takata(
 ) -> Result<i32, AdiplsError> {
     #[allow(clippy::approx_constant)]
     const PI_TAKATA: f64 = 3.141_593_f64;
-    if nn == 0 || iasn == 0 {
-        // nn = 0 reads x(1) and aa(.,1) outside the arrays, and iasn = 0
-        // divides by zero in mod(n - 2, iasn) (takata.d.f:46, :71).
-        return Err(AdiplsError::Solver {
-            routine: "takata",
-            message: format!(
-                "nn = {nn}, iasn = {iasn}: upstream behaviour is undefined \
-                 (takata.d.f:46-71), deferred issue pending"
-            ),
-        });
-    }
     let g = cgrav;
     let r3 = powi_f90(data[1], 3);
     let r2 = data[1] * data[1];
 
-    let mut yy1 = vec![0.0_f64; nn];
-    let mut yy2 = vec![0.0_f64; nn];
+    // `yy` is static storage of 20000 points (takata.d.f:29); entries this
+    // call never sets read as zero (#1398), including yy(.,k+iasn) past nn.
+    let mut yy1 = vec![0.0_f64; nn + iasn + 2];
+    let mut yy2 = vec![0.0_f64; nn + iasn + 2];
 
     for n in 1..=nn {
         if n == 1 || (n - 2) % iasn == 0 {
@@ -845,7 +836,7 @@ pub fn takata(
         }
     }
 
-    if x[0] == 0.0_f64 && nn >= 2 {
+    if x[0] == 0.0_f64 {
         yy1[0] = yy1[1];
         yy2[0] = yy2[1];
     }
@@ -856,9 +847,6 @@ pub fn takata(
         if k == 1 || (k - 2) % iasn == 0 {
             let k0 = k - 1;
             let k1 = k0 + iasn;
-            if k1 >= nn {
-                continue;
-            }
             let phx1 = yy1[k0];
             let phy1 = yy2[k0];
             let phx2 = yy1[k1];
