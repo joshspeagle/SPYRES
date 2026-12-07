@@ -15,6 +15,18 @@ use crate::GyreError;
 
 const GL2_C_I: [f64; 1] = [0.5];
 
+/// `GL4_C_I` (`magnus_diff_m.fypp:49-51`).
+fn gl4_c_i() -> [f64; 2] {
+    let r = 3.0_f64.sqrt() / 6.0;
+    [0.5 - r, 0.5 + r]
+}
+
+/// `GL6_C_I` (`magnus_diff_m.fypp:53-56`).
+fn gl6_c_i() -> [f64; 3] {
+    let r = 15.0_f64.sqrt() / 10.0;
+    [0.5 - r, 0.5, 0.5 + r]
+}
+
 /// Closed-form eigendecomposition of a `2 x 2` column-major real matrix
 /// (`eigen_decompose_2_r_`, `linalg_m.fypp:332-416`).
 #[must_use]
@@ -241,21 +253,18 @@ pub fn eigen_decompose_c(
 ///
 /// # Errors
 ///
-/// [`GyreError::Unported`] for `GL4`/`GL6`, [`GyreError::Abort`] for unknown
-/// schemes.
+/// [`GyreError::Abort`] for unknown schemes.
 pub fn magnus_stencil(
     pt_a: Point,
     pt_b: Point,
     scheme: &str,
 ) -> Result<(f64, Vec<Point>), GyreError> {
+    let c4 = gl4_c_i();
+    let c6 = gl6_c_i();
     let c_i: &[f64] = match scheme {
         "GL2" => &GL2_C_I,
-        "GL4" | "GL6" => {
-            return Err(GyreError::Unported {
-                what: "magnus scheme other than 'GL2'",
-                at: "diff/magnus_diff_m.fypp:114-120",
-            })
-        }
+        "GL4" => &c4,
+        "GL6" => &c6,
         _ => return Err(GyreError::Abort("invalid scheme")),
     };
     let dx = pt_b.x - pt_a.x;
