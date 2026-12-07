@@ -13,7 +13,7 @@
 /// takes the last branch.
 #[inline]
 #[must_use]
-pub(crate) fn sgn(x: f64) -> f64 {
+pub fn sgn(x: f64) -> f64 {
     if x < 0.0 {
         -1.0
     } else if x == 0.0 {
@@ -40,14 +40,14 @@ pub fn heaviside(x: f64) -> f64 {
 /// Fortran `Abs` of a real.
 #[inline]
 #[must_use]
-pub(crate) fn f_abs(x: f64) -> f64 {
+pub fn f_abs(x: f64) -> f64 {
     x.abs()
 }
 
 /// Fortran `sqrt` of a real (IEEE correctly rounded).
 #[inline]
 #[must_use]
-pub(crate) fn f_sqrt(x: f64) -> f64 {
+pub fn f_sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 

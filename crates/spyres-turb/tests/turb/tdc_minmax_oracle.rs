@@ -9,6 +9,7 @@
 use std::hint::black_box;
 
 use spyres_turb::tdc_dual::AutoDiffRealTdc;
+use spyres_turb::tdc_gen;
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -17,6 +18,13 @@ const ORACLE_HEX: &str = include_str!(concat!(
 
 const N_VARS: usize = 33;
 const N_DERIV: usize = 1 + 2 * N_VARS;
+
+/// The integer operand the driver records as a `real(dp)`.
+#[allow(clippy::cast_possible_truncation)]
+fn small_int(x: f64) -> i32 {
+    assert!(x.fract() == 0.0 && x.abs() < 1.0e6, "{x}");
+    x as i32
+}
 
 fn parse_hex(word: &str) -> u64 {
     u64::from_str_radix(word, 16).expect("hex word")
@@ -55,6 +63,10 @@ fn eval_tdc(op: &str, a: f64, b: f64) -> (f64, Vec<f64>) {
         "min_self" => x.min(y),
         "min_self_real" => x.min_scalar(b),
         "min_real_self" => AutoDiffRealTdc::min_real_self(a, y),
+        "max_self_int" => tdc_gen::max_self_int(x, small_int(b)),
+        "max_int_self" => tdc_gen::max_int_self(small_int(a), y),
+        "min_self_int" => tdc_gen::min_self_int(x, small_int(b)),
+        "min_int_self" => tdc_gen::min_int_self(small_int(a), y),
         other => panic!("unknown op {other}"),
     };
     let mut derivs = Vec::with_capacity(N_DERIV);
@@ -105,7 +117,7 @@ fn test_tdc_minmax_matches_mesa_26_4_1_libauto_diff_bit_for_bit() {
         }
         count += 1;
     }
-    assert_eq!(count, 102, "expected 6 ops x 17 pairs = 102 cases");
+    assert_eq!(count, 170, "expected 10 ops x 17 pairs = 170 cases");
 }
 
 #[test]

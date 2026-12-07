@@ -363,12 +363,51 @@ INT_METHODS = {
     "div_int_self": ("z: i32, x: Self", "f64::from(z) / x"),
     "pow_self_int": ("self, y: i32", "self.powf(f64::from(y))"),
     "pow_int_self": ("z: i32, x: Self", "x.rpow(f64::from(z))"),
-    "max_self_int": ("self, y: i32", "self.max_scalar(f64::from(y))"),
-    "max_int_self": ("z: i32, x: Self", "Self::max_real_self(f64::from(z), x)"),
-    "min_self_int": ("self, y: i32", "self.min_scalar(f64::from(y))"),
-    "min_int_self": ("z: i32, x: Self", "Self::min_real_self(f64::from(z), x)"),
+    "max_self_int": (
+        "self, y: i32",
+        "let c = f64::from(y);\n"
+        "                let mut r = self.max_scalar(c);\n"
+        "                r.val = if $dst_first { f_max_mesa(c, self.val) } else { f_max_mesa(self.val, c) };\n"
+        "                r",
+    ),
+    "max_int_self": (
+        "z: i32, x: Self",
+        "let c = f64::from(z);\n"
+        "                let mut r = Self::max_real_self(c, x);\n"
+        "                r.val = if $dst_first { f_max_mesa(c, x.val) } else { f_max_mesa(x.val, c) };\n"
+        "                r",
+    ),
+    "min_self_int": (
+        "self, y: i32",
+        "let c = f64::from(y);\n"
+        "                let mut r = self.min_scalar(c);\n"
+        "                r.val = if $dst_first { f_min_mesa(c, self.val) } else { f_min_mesa(self.val, c) };\n"
+        "                r",
+    ),
+    "min_int_self": (
+        "z: i32, x: Self",
+        "let c = f64::from(z);\n"
+        "                let mut r = Self::min_real_self(c, x);\n"
+        "                r.val = if $dst_first { f_min_mesa(c, x.val) } else { f_min_mesa(x.val, c) };\n"
+        "                r",
+    ),
     "dim_self_int": ("self, y: i32", "self.dim_scalar(f64::from(y))"),
     "dim_int_self": ("z: i32, x: Self", "Self::dim_real_self(f64::from(z), x)"),
+}
+# True where the object computes max/min of the *_int routines with the
+# converted integer as the destination operand of maxsd/minsd, False where
+# the dual's value is the destination (read from auto_diff/make/*.o with
+# scripts/autodiff/minmax_operand_order.py, recorded in
+# benchmarks/fortran_mesa/autodiff_support_int/int_minmax_operand_order.txt).
+INT_MINMAX_DST_FIRST = {
+    "auto_diff_real_1var_order1": True,
+    "auto_diff_real_2var_order1": False,
+    "auto_diff_real_4var_order1": False,
+    "auto_diff_real_15var_order1": True,
+    "auto_diff_real_star_order1": True,
+    "auto_diff_real_2var_order2": False,
+    "auto_diff_real_2var_order3": False,
+    "auto_diff_real_tdc": False,
 }
 INT_TWINS = {
     "add_self_int": "add_self_real", "add_int_self": "add_real_self",
@@ -380,6 +419,51 @@ INT_TWINS = {
     "min_self_int": "min_self_real", "min_int_self": "min_real_self",
     "dim_self_int": "dim_self_real", "dim_int_self": "dim_real_self",
 }
+
+
+def _overload_methods(dst_first: str) -> list[str]:
+    """Methods of one type: assignments, comparisons, integer operands."""
+    ind = "    "
+    lines = [
+        f"{ind}/// `assign_from_self`.",
+        f"{ind}pub fn assign_from_self(&mut self, other: Self) {{",
+        f"{ind}    *self = other;",
+        f"{ind}}}",
+        f"{ind}/// `assign_from_real_dp`.",
+        f"{ind}pub fn assign_from_real_dp(&mut self, other: f64) {{",
+        f"{ind}    *self = Self::constant(other);",
+        f"{ind}}}",
+        f"{ind}/// `assign_from_int`.",
+        f"{ind}pub fn assign_from_int(&mut self, other: i32) {{",
+        f"{ind}    *self = Self::constant(f64::from(other));",
+        f"{ind}}}",
+    ]
+    for up, f90 in COMPARE_OPS.items():
+        sym = "!=" if f90 == "/=" else f90
+        for tail, sig, expr in (
+            ("self", "&self, b: &Self", f"self.val {sym} b.val"),
+            ("real_dp_self", "a: f64, b: &Self", f"a {sym} b.val"),
+            ("self_real_dp", "&self, b: f64", f"self.val {sym} b"),
+            ("int_self", "a: i32, b: &Self", f"f64::from(a) {sym} b.val"),
+            ("self_int", "&self, b: i32", f"self.val {sym} f64::from(b)"),
+        ):
+            lines += [
+                f"{ind}/// `{up}_{tail}`.",
+                f"{ind}#[must_use]",
+                f"{ind}pub fn {up}_{tail}({sig}) -> bool {{",
+                f"{ind}    {expr}",
+                f"{ind}}}",
+            ]
+    for name, (sig, expr) in INT_METHODS.items():
+        lines += [
+            f"{ind}/// `{name}`: the `{INT_TWINS[name]}` routine after `y_dp = int`.",
+            f"{ind}#[must_use]",
+            f"{ind}pub fn {name}({sig}) -> Self {{",
+        ]
+        for e in expr.replace("$dst_first", dst_first).split("\n"):
+            lines.append(f"{ind}    {e.strip()}")
+        lines.append(f"{ind}}}")
+    return lines
 
 
 def emit_overloads(mesa_dir: Path, tag: str, modules: list[str], cmd: str) -> str:
@@ -403,25 +487,195 @@ def emit_overloads(mesa_dir: Path, tag: str, modules: list[str], cmd: str) -> st
         "//! here: every `*_int` routine equals its real-operand twin once",
         "//! `y_dp = <int argument>` is dropped and `y_dp` is replaced by the real",
         "//! argument (so each is written as convert-to-`f64`, call the real",
-        "//! routine); every comparison is `z = (this%val OP other)` or its mirror;",
+        "//! routine). The four `max`/`min` integer routines differ from their real",
+        "//! twins in the operand order of `maxsd`/`minsd` in the compiled",
+        "//! objects, so they set `val` with the order read from the objects",
+        "//! (`INT_MINMAX_DST_FIRST`, checked by `minmax_operand_order.py`, output in",
+        "//! `benchmarks/fortran_mesa/autodiff_support_int/int_minmax_operand_order.txt`).",
+        "//! Every comparison is `z = (this%val OP other)` or its mirror;",
         "//! every `assign_from_*` copies, or zeroes, every component of the type.",
         *report,
         "//!",
         f"//! Command: `{cmd}`",
         "",
-        "/// Integer-operand, comparison and assignment overloads of an `auto_diff`",
-        "/// type, named as the upstream routines with the module suffix removed.",
-        "macro_rules! impl_overloads {",
-        "    ([$($gen:tt)*] $ty:ty) => {",
-        "        #[allow(clippy::float_cmp, clippy::missing_const_for_fn)]",
-        "        impl<$($gen)*> $ty {",
-        "            /// `assign_from_self`.",
-        "            pub fn assign_from_self(&mut self, other: Self) { *self = other; }",
-        "            /// `assign_from_real_dp`.",
-        "            pub fn assign_from_real_dp(&mut self, other: f64) { *self = Self::constant(other); }",
-        "            /// `assign_from_int`.",
-        "            pub fn assign_from_int(&mut self, other: i32) { *self = Self::constant(f64::from(other)); }",
+        "#![allow(clippy::float_cmp, clippy::missing_const_for_fn)]",
+        "",
+        "use crate::support::{f_max_mesa, f_min_mesa};",
+        "use crate::{AutoDiffReal2VarOrder2, AutoDiffReal2VarOrder3, DualOrder1};",
     ]
+    for header, dst_first in (
+        ("impl<const N: usize> DualOrder1<N>", "N != 2 && N != 4"),
+        ("impl AutoDiffReal2VarOrder2", "false"),
+        ("impl AutoDiffReal2VarOrder3", "false"),
+    ):
+        lines += ["", f"{header} {{"] + _overload_methods(dst_first) + ["}"]
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# auto_diff_real_tdc: the type carries an array of structure partials
+# (``d1Array(1:33)``) and one of mixed partials (``d1val1_d1Array(1:33)``),
+# so a statement on those components is one expression per element.
+# ---------------------------------------------------------------------------
+
+TDC_TYPE = "AutoDiffRealTdc<N>"
+# Routines whose Max/Min operand order is not the source order: the object
+# computes Min(x%val, y) as minsd with y as destination (read from
+# auto_diff_real_tdc_module.o, see minmax_operand_order.py).
+TDC_SWAPPED_MIN = {"min_self", "min_self_real", "min_real_self"}
+
+
+def _tdc_expr(expr: str, arrays: set[str], elementwise: bool) -> str:
+    out = expr
+    idx = "[i]" if elementwise else ""
+    out = re.sub(r"%d1val1_d1Array(?:\(1:33\))?", f".d1val1_d1_array{idx}", out)
+    out = re.sub(r"%d1Array(?:\(1:33\))?", f".d1_array{idx}", out)
+    for a in arrays:
+        out = re.sub(rf"\b{a}\b(?:\(1:33\))?", f"{a}{idx}", out)
+    out = translate_expr(out)
+    out = re.sub(r"\bf_max\(", "f_max_mesa(", out)
+    return re.sub(r"\bf_min\(", "f_min_mesa(", out)
+
+
+def translate_tdc_routine(
+    name: str, args: list[str], result: str, body: str, minmax_swapped: bool
+) -> str:
+    decls: dict[str, str] = {}
+    arrays: set[str] = set()
+    for kind, names in re.findall(
+        r"^\s*(type\(\w+\)|real\(dp\)|integer), intent\(in\) :: (.*)$", body, re.M
+    ):
+        k = "dual" if kind.startswith("type") else "int" if kind == "integer" else "real"
+        for v in names.split(","):
+            decls[v.strip()] = k
+    for a in re.findall(r"^\s*real\(dp\) :: (\w+)\(1:33\)", body, re.M):
+        arrays.add(a)
+    rust_ty = {"dual": TDC_TYPE, "real": "f64", "int": "i32"}
+    params = ", ".join(f"{a}: {rust_ty[decls[a]]}" for a in args)
+    lines = [
+        f"/// `{name}` in the upstream module.",
+        "#[inline]",
+        "#[must_use]",
+        f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+        f"    let mut {result} = AutoDiffRealTdc::<N> {{",
+        "        val: 0.0,",
+        "        d1val1: 0.0,",
+        "        d1_array: [0.0; N],",
+        "        d1val1_d1_array: [0.0; N],",
+        "    };",
+    ]
+    for stmt in join_statements(body):
+        m = re.match(r"^([\w%]+(?:\(1:33\))?)\s*=\s*(.*)$", stmt)
+        if not m:
+            raise ValueError(f"{name}: cannot translate statement: {stmt}")
+        lhs, rhs = m.group(1), m.group(2)
+        if lhs.endswith("(1:33)") or lhs.endswith(("%d1Array", "%d1val1_d1Array")):
+            base = lhs.removesuffix("(1:33)")
+            rexpr = _tdc_expr(rhs, arrays, True)
+            if "%" in base:
+                comp = {
+                    f"{result}%d1Array": "d1_array",
+                    f"{result}%d1val1_d1Array": "d1val1_d1_array",
+                }[base]
+                var = "i" if "[i]" in rexpr else "_i"
+                lines.append(f"    {result}.{comp} = array::from_fn(|{var}| {rexpr});")
+            else:
+                var = "i" if "[i]" in rexpr else "_i"
+                lines.append(f"    let {base}: [f64; N] = array::from_fn(|{var}| {rexpr});")
+            continue
+        if decls.get(rhs.strip()) == "int" and lhs == "y_dp":
+            lines.append(f"    let {lhs} = f64::from({rhs.strip()});")
+            continue
+        rexpr = _tdc_expr(rhs, arrays, False)
+        if swapped_minmax_stmt(rexpr, minmax_swapped):
+            rexpr = swapped_minmax_stmt(rexpr, minmax_swapped)
+        if "%" in lhs:
+            lines.append(f"    {lhs.replace('%', '.')} = {rexpr};")
+        else:
+            lines.append(f"    let {lhs} = {rexpr};")
+    lines += [f"    {result}", "}"]
+    return "\n".join(lines)
+
+
+def swapped_minmax_stmt(rexpr: str, swapped: bool) -> str | None:
+    """Return ``rexpr`` with ``f_min_mesa`` operands swapped, when needed."""
+    if not swapped:
+        return None
+    m = re.fullmatch(r"f_min_mesa\((.*), (.*)\)", rexpr)
+    return f"f_min_mesa({m.group(2)}, {m.group(1)})" if m else None
+
+
+def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str, int]:
+    src = re.sub(r"&[ \t]*\n[ \t]*&?", " ", src)
+    comps = [_component(c) for c in type_components(src, module)]
+    if comps != ["val", "d1val1", "d1Array", "d1val1_d1Array"]:
+        raise ValueError(f"{module}: unexpected components {comps}")
+    status = check_int_variants(src)
+    check_compare_assign(src, module)
+    parts = [
+        "// SPDX-License-Identifier: GPL-3.0-or-later",
+        f"//! Generated from MESA `{tag}` `auto_diff/private/{module}_module.f90` by",
+        "//! `scripts/autodiff/translate_mesa_dual.py --tdc`. Do not edit by hand:",
+        "//! rerun the command below against a MESA checkout instead (`#1301`).",
+        "//!",
+        "//! Each function is one upstream routine, statement by statement, with its",
+        "//! temporaries and parentheses; a statement on `d1Array(1:33)` or",
+        "//! `d1val1_d1Array(1:33)` becomes one expression per element. The script",
+        "//! checked that every comparison is `z = (this%val OP other)` (or its",
+        "//! mirror) and that every assignment sets every component, so those are",
+        "//! written as methods on the type. The `Min` calls of `min_self`,",
+        "//! `min_self_real` and `min_real_self` have their operands swapped, as",
+        "//! the object computes them (`minsd` with the second argument as",
+        "//! destination); every other `Max`/`Min` keeps the source order, which is",
+        "//! the object's (`minmax_operand_order.py`).",
+        "//!",
+        f"//! Command: `{cmd}`",
+        "",
+        "#![allow(",
+        "    clippy::many_single_char_names,",
+        "    clippy::too_many_lines,",
+        "    clippy::too_many_arguments,",
+        "    clippy::neg_multiply,",
+        "    clippy::suboptimal_flops,",
+        "    clippy::similar_names,",
+        "    clippy::precedence,",
+        "    clippy::unreadable_literal,",
+        "    clippy::float_cmp,",
+        "    clippy::manual_midpoint,",
+        "    clippy::unnecessary_cast,",
+        "    unused_parens,",
+        "    dead_code",
+        ")]",
+        "",
+        "use std::array;",
+        "",
+        "use spyres_autodiff::{f_abs, f_max_mesa, f_min_mesa, f_sqrt, heaviside, sgn};",
+        "use spyres_const::{LN10, PI};",
+        "use spyres_math::{",
+        "    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,",
+        "    pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8, powm1, safe_log, sin, sinh,",
+        "    tan, tanh,",
+        "};",
+        "",
+        "use crate::tdc_dual::AutoDiffRealTdc;",
+        "",
+        "impl<const N: usize> AutoDiffRealTdc<N> {",
+    ]
+    parts += ["    /// `assign_from_self`.", "    pub fn assign_from_self(&mut self, other: Self) {", "        *self = other;", "    }"]
+    for nm, arg in (("real_dp", "f64"), ("int", "i32")):
+        conv = "other" if nm == "real_dp" else "f64::from(other)"
+        parts += [
+            f"    /// `assign_from_{nm}`.",
+            f"    pub fn assign_from_{nm}(&mut self, other: {arg}) {{",
+            "        *self = Self {",
+            f"            val: {conv},",
+            "            d1val1: 0.0,",
+            "            d1_array: [0.0; N],",
+            "            d1val1_d1_array: [0.0; N],",
+            "        };",
+            "    }",
+        ]
     for up, f90 in COMPARE_OPS.items():
         sym = "!=" if f90 == "/=" else f90
         for tail, sig, expr in (
@@ -431,19 +685,17 @@ def emit_overloads(mesa_dir: Path, tag: str, modules: list[str], cmd: str) -> st
             ("int_self", "a: i32, b: &Self", f"f64::from(a) {sym} b.val"),
             ("self_int", "&self, b: i32", f"self.val {sym} f64::from(b)"),
         ):
-            lines += [
-                f"            /// `{up}_{tail}`.",
-                "            #[must_use]",
-                f"            pub fn {up}_{tail}({sig}) -> bool {{ {expr} }}",
-            ]
-    for name, (sig, expr) in INT_METHODS.items():
-        lines += [
-            f"            /// `{name}`: the `{INT_TWINS[name]}` routine after `y_dp = int`.",
-            "            #[must_use]",
-            f"            pub fn {name}({sig}) -> Self {{ {expr} }}",
-        ]
-    lines += ["        }", "    };", "}", "pub(crate) use impl_overloads;", ""]
-    return "\n".join(lines)
+            parts += [f"    /// `{up}_{tail}`.", "    #[must_use]", f"    pub fn {up}_{tail}({sig}) -> bool {{", f"        {expr}", "    }"]
+    parts.append("}")
+    n = 0
+    for name, arglist, result, body in re.findall(ROUTINE_RE, src, re.S):
+        if name.startswith(("equal_", "neq_", "greater_", "less_", "leq_", "geq_")):
+            continue
+        args = [a.strip() for a in arglist.split(",") if a.strip()]
+        parts += ["", translate_tdc_routine(name, args, result, body, name in TDC_SWAPPED_MIN)]
+        n += 1
+    parts.append("")
+    return "\n".join(parts), n
 
 
 def main() -> None:
@@ -453,6 +705,7 @@ def main() -> None:
     ap.add_argument("--module")
     ap.add_argument("--rust-type")
     ap.add_argument("--emit-overloads", action="store_true")
+    ap.add_argument("--tdc", action="store_true")
     ap.add_argument("--modules", nargs="+")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
@@ -464,6 +717,17 @@ def main() -> None:
         text = emit_overloads(a.mesa_dir, a.tag, a.modules, cmd)
         a.out.write_text(text, encoding="utf-8")
         print(f"wrote overloads for {len(a.modules)} modules to {a.out}")
+        return
+    if a.tdc:
+        cmd = (
+            "python scripts/autodiff/translate_mesa_dual.py --mesa-dir <MESA> "
+            "--tdc --module auto_diff_real_tdc --out <out>"
+        )
+        text, n = translate_tdc_module(
+            read_module(a.mesa_dir, a.module, a.tag), a.module, a.tag, cmd
+        )
+        a.out.write_text(text, encoding="utf-8")
+        print(f"wrote {n} routines to {a.out}")
         return
     if not a.module or not a.rust_type:
         ap.error("--module and --rust-type are required without --emit-overloads")

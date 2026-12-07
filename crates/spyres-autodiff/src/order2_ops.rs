@@ -307,5 +307,3 @@ impl AutoDiffReal2VarOrder2 {
         crate::order2_gen::dim_real_self(z, x)
     }
 }
-
-crate::overloads_gen::impl_overloads!([] AutoDiffReal2VarOrder2);

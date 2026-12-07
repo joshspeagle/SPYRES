@@ -44,6 +44,7 @@ pub mod mlt;
 pub mod semiconvection;
 pub mod tdc;
 pub mod tdc_dual;
+pub mod tdc_gen;
 pub(crate) mod tdc_search;
 pub(crate) mod tdc_support;
 pub mod thermohaline;
