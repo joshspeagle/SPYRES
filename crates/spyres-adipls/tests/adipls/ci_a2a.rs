@@ -359,7 +359,7 @@ fn test_gensr_linear_algebra_quadrature_diff_and_interp_identities() {
     let mut dyk = vec![0.0_f64; 11];
     let mut dcache = DerivkCache::default();
     assert_eq!(
-        derivk(&xg, &y_quart, &mut dyk, 1, 11, 1, 1, 2, &mut dcache),
+        derivk(&xg, &y_quart, &mut dyk, 1, 11, 1, 1, 2, &mut dcache).unwrap(),
         1
     );
     for (&x, &g) in xg.iter().zip(dyk.iter()) {
@@ -652,7 +652,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     let mut nfit = 50_usize;
     let mut xfit1 = x_grid[nfit - 1];
     let mut nftcnt = 0_i32;
-    rsnfit(&x_grid, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0);
+    rsnfit(&x_grid, 2, 101, &mut nfit, &mut xfit1, &mut nftcnt, 0).unwrap();
     assert_eq!(nftcnt, 1);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let expected_cand = ((50.0_f32 - (0.05_f32 * 1.0_f32) * 101.0_f32).round()
@@ -808,12 +808,12 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut initnr = 1_i32;
     let mut obs = NoopTapObserver;
 
-    // 1. `geninh` mdintg != 5
+    // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:36-38`)
     let err_gen = geninh(
-        &x, &mut y, 2, 8, 1, 1, 2, 10, 1, 1, 1, &aa, &rhs, &rot, &cincnt,
+        &x, &mut y, 2, 8, 1, 1, 2, 10, 1, 1, 3, &aa, &rhs, &rot, &cincnt,
         &csexpc,
     )
-    .expect_err("geninh mdintg=1 must fail loudly (#147)");
+    .expect_err("geninh mdintg=3 must fail loudly (#147)");
     assert!(matches!(
         err_gen,
         AdiplsError::UnsupportedControl {
@@ -1282,8 +1282,11 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     let mut nfit = 3_usize;
     let mut xfit1 = 0.5_f64;
     let mut nftcnt = 0_i32;
-    rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 0);
-    assert!((2..=5).contains(&nfit));
-    rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 1);
-    assert!((2..=5).contains(&nfit));
+    // nn - 10 < 1 puts x(nfit) outside the mesh upstream: explicit error.
+    assert!(
+        rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 0).is_err()
+    );
+    assert!(
+        rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 1).is_err()
+    );
 }

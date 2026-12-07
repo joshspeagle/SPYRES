@@ -11,26 +11,50 @@ spyres_files = [
   "crates/spyres-interp1d/src/eval.rs",
   "crates/spyres-interp1d/src/mp.rs",
   "crates/spyres-interp1d/src/remesh.rs",
+  "crates/spyres-interp1d/src/exact/misc.rs",
+  "crates/spyres-interp1d/src/exact/ad.rs",
 ]
-routine_map_partial = ["do_integrate_values", "do_integrate_values::add_to_integral", "do_interp_values", "do_interp_values_and_slopes", "median1", "minmod1", "minmod4"]
-notes = "eval.rs/remesh.rs/mp.rs port single-array eval, integrate (#218, #1132), autodiff eval (do_interp_values_autodiff full; cites #668 #169 guard on non-ascending endpoints and nx==0 OOB guard), minmod1/median1 (#1134 f64::min NaN / sign(-NaN)): locate_clamped_interval binary search and validate_eval_inputs reject NaN/Inf and non-monotonic inputs accepted upstream (#1131); minmod4 scalar-only; multi-array interp{2,3,6}, array minmod/median, mp *_autodiff unported"
+notes = "Mass port (#1301): exact/misc.rs transcribes every non-autodiff routine in upstream order (the sequential k_old walk, no input validation) for f64 and f32; the guarded eval.rs/remesh.rs/mp.rs versions are what live callers still use, and the autodiff minmod/median routines are not ported yet. Checked against the interp_1d test_output rows (f64 and f32) for the routines those rows reach. Dual-number (auto_diff_real_2var_order1) instantiation of the generic exact/ routine through exact/ad.rs; do_interp_values_autodiff returns ierr = -1 on a decreasing table, where upstream reads the never-initialized `increasing` (interp_1d_misc.f90:179-246)."
 [files.routine_map]
-"do_integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
-"do_integrate_values::add_to_integral" = "crates/spyres-interp1d/src/eval.rs::accum_segment"
-"do_interp_values" = "crates/spyres-interp1d/src/eval.rs::interp_values"
-"do_interp_values_and_slopes" = "crates/spyres-interp1d/src/eval.rs::interp_values_and_slopes"
-"do_interp_values_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interp_values_autodiff"
-"median1" = "crates/spyres-interp1d/src/mp.rs::median"
-"minmod1" = "crates/spyres-interp1d/src/mp.rs::minmod"
-"minmod4" = "crates/spyres-interp1d/src/mp.rs::minmod4"
+"do_integrate_values" = "crates/spyres-interp1d/src/exact/misc.rs::do_integrate_values"
+"do_integrate_values::add_to_integral" = "crates/spyres-interp1d/src/exact/misc.rs::do_integrate_values"
+"do_interp2_values_and_slopes" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp2_values_and_slopes"
+"do_interp3_values_and_slopes" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp3_values_and_slopes"
+"do_interp6_values_and_slopes" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp6_values_and_slopes"
+"do_interp_values" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp_values"
+"do_interp_values_and_slopes" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp_values_and_slopes"
+"do_interp_values_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp_values"
+"median" = "crates/spyres-interp1d/src/exact/misc.rs::median"
+"median1" = "crates/spyres-interp1d/src/exact/misc.rs::median1"
+"median1_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::median1"
+"median_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::median"
+"minmod" = "crates/spyres-interp1d/src/exact/misc.rs::minmod"
+"minmod1" = "crates/spyres-interp1d/src/exact/misc.rs::minmod1"
+"minmod1_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::minmod1"
+"minmod4" = "crates/spyres-interp1d/src/exact/misc.rs::minmod4"
+"minmod4_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::minmod4"
+"minmod_autodiff" = "crates/spyres-interp1d/src/exact/misc.rs::minmod"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_misc_sg.f90"
 module = "interp_1d"
 upstream_lines = 289
 upstream_sha256 = "71d8b43382c40836e84f2b693826bf6a78566e8e7b55a5ffd97bb6b51c4ef6eb"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/misc.rs",
+]
+notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); the f32 do_interp_values_and_slopes has no nx == 1 case upstream (reads init_x(2) past the end), so it returns ierr = -1. Checked against the interp_1d test_output f32 rows for the routines those rows reach."
+[files.routine_map]
+"do_integrate_values_sg" = "crates/spyres-interp1d/src/exact/misc.rs::do_integrate_values"
+"do_integrate_values_sg::add_to_integral" = "crates/spyres-interp1d/src/exact/misc.rs::do_integrate_values"
+"do_interp_values_and_slopes_sg" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp_values_and_slopes"
+"do_interp_values_sg" = "crates/spyres-interp1d/src/exact/misc.rs::do_interp_values"
+"median1_sg" = "crates/spyres-interp1d/src/exact/misc.rs::median1"
+"median_sg" = "crates/spyres-interp1d/src/exact/misc.rs::median"
+"minmod1_sg" = "crates/spyres-interp1d/src/exact/misc.rs::minmod1"
+"minmod4_sg" = "crates/spyres-interp1d/src/exact/misc.rs::minmod4"
+"minmod_sg" = "crates/spyres-interp1d/src/exact/misc.rs::minmod"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_mp.f90"
@@ -38,27 +62,43 @@ module = "interp_1d"
 upstream_lines = 388
 upstream_sha256 = "f95b4438390f5050e0f25839de0b176d24ed2be95cce4004c3787aea0594c715"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/mp.rs"]
-routine_map_partial = ["m3"]
-notes = "mp.rs::interp_m3 ports non-uniform m3 (average/quartic/super_bee) without slope_only=true early return and adds validate_grid_and_widths Err returns (#1134); m3_on_uniform_grid unported"
+spyres_files = [
+  "crates/spyres-interp1d/src/mp.rs",
+  "crates/spyres-interp1d/src/exact/mp.rs",
+]
+notes = "Mass port (#1301): exact/mp.rs transcribes m3 and m3_on_uniform_grid (f64 and f32); the guarded mp.rs version is what live callers still use. m3 average, quartic and super_bee equal the guarded builder bit for bit on valid grids, and quartic matches the test_output rows."
 [files.routine_map]
-"m3" = "crates/spyres-interp1d/src/mp.rs::interp_m3"
+"m3" = "crates/spyres-interp1d/src/exact/mp.rs::m3"
+"m3_on_uniform_grid" = "crates/spyres-interp1d/src/exact/mp.rs::m3_on_uniform_grid"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_mp_autodiff.f90"
 module = "interp_1d"
 upstream_lines = 391
 upstream_sha256 = "5718f47d2160c9d3f3999adc799abc33e27bb34f7cdc027e24456c6d90d4a93c"
-status = "absent"
-notes = "m3_autodiff and m3_on_uniform_grid_autodiff are unported in spyres-interp1d"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/mp.rs",
+  "crates/spyres-interp1d/src/exact/ad.rs",
+]
+notes = "Mass port (#1301): Dual-number (auto_diff_real_2var_order1) instantiation of the generic exact/ routine through exact/ad.rs; checked by invariants only (no autodiff oracle rows)."
+[files.routine_map]
+"m3_autodiff" = "crates/spyres-interp1d/src/exact/mp.rs::m3"
+"m3_on_uniform_grid_autodiff" = "crates/spyres-interp1d/src/exact/mp.rs::m3_on_uniform_grid"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_mp_sg.f90"
 module = "interp_1d"
 upstream_lines = 384
 upstream_sha256 = "311c6fc14a3a9b29431129bffcddc791964b7acc4a5f4b5ddba1d5e57ddfe69f"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/mp.rs",
+]
+notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); m3_sg quartic is checked against the f32 test_output rows."
+[files.routine_map]
+"m3_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/mp.rs::m3_on_uniform_grid"
+"m3_sg" = "crates/spyres-interp1d/src/exact/mp.rs::m3"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_pm.f90"
@@ -66,14 +106,17 @@ module = "interp_1d"
 upstream_lines = 458
 upstream_sha256 = "9e93c7177155d712717485326a6ceb4189a06d339d705ea0008c6dcf97e613da"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/pm.rs"]
-routine_map_partial = ["mk_pmcub", "mk_pmcub4", "mk_pmlinear", "mk_pmquad"]
-notes = "pm.rs::mk_pmcub handles n=2 (mk_pmlinear) through general n (mk_pmquad/mk_pmcub4/mk_pmcub) and slope_only, rejecting nx<2, non-finite values, and sign reversals accepted upstream (#1133); mk_pmcub_uniform unported"
+spyres_files = [
+  "crates/spyres-interp1d/src/pm.rs",
+  "crates/spyres-interp1d/src/exact/pm.rs",
+]
+notes = "Mass port (#1301): exact/pm.rs transcribes mk_pmcub, mk_pmcub4, mk_pmquad, mk_pmlinear and mk_pmcub_uniform (f64 and f32), including the dbg zeroing of the work array in mk_pmcub and the f64/f32 differences; the guarded pm.rs is what live callers still use. mk_pmcub_uniform divides f(3,n) by dx*dx*dx here (:452) but by dx*dx in the _sg file (:447)."
 [files.routine_map]
-"mk_pmcub" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
-"mk_pmcub4" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
-"mk_pmlinear" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
-"mk_pmquad" = "crates/spyres-interp1d/src/pm.rs::mk_pmcub"
+"mk_pmcub" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub"
+"mk_pmcub4" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub4"
+"mk_pmcub_uniform" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub_uniform"
+"mk_pmlinear" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmlinear"
+"mk_pmquad" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmquad"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_pm_autodiff.f90"
@@ -81,22 +124,34 @@ module = "interp_1d"
 upstream_lines = 468
 upstream_sha256 = "1293b31f268c031c2f907cb4a940dbef7aa755b13ae2b43c91d619f536fbd658"
 status = "partial"
-spyres_files = ["crates/spyres-interp1d/src/pm.rs"]
-routine_map_partial = ["mk_pmcub4", "mk_pmcub_autodiff", "mk_pmlinear", "mk_pmquad"]
-notes = "pm.rs::interp_pm_autodiff handles n=2 through general n without slope_only=true early return; mk_pmcub_uniform unported"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/pm.rs",
+  "crates/spyres-interp1d/src/exact/ad.rs",
+]
+notes = "Mass port (#1301): Dual-number (auto_diff_real_2var_order1) instantiation of the generic exact/ routine through exact/ad.rs; no dbg zeroing of the work array; the nested min and one-argument sign(x) (zero derivative) replace min(a,b,c) and sign(1d0,x). Checked by invariants only."
 [files.routine_map]
-"mk_pmcub4" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
-"mk_pmcub_autodiff" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
-"mk_pmlinear" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
-"mk_pmquad" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
+"mk_pmcub4" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub4"
+"mk_pmcub_autodiff" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub"
+"mk_pmcub_uniform" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub_uniform"
+"mk_pmlinear" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmlinear"
+"mk_pmquad" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmquad"
 
 [[files]]
 upstream_path = "interp_1d/private/interp_1d_pm_sg.f90"
 module = "interp_1d"
 upstream_lines = 453
 upstream_sha256 = "3dcde5726939b121ed456e7c518bf09983e18941e2d2bc1f38d2e23a84dc6148"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/pm.rs",
+]
+notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); mk_pmquad_sg differs from the f64 routine in its h loop and its end-slope sign tests (:260-269, :289, :300), and mk_pmcub_uniform_sg divides f(3,n) by dx*dx (:447)."
+[files.routine_map]
+"mk_pmcub4_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub4"
+"mk_pmcub_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub"
+"mk_pmcub_uniform_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmcub_uniform"
+"mk_pmlinear_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmlinear"
+"mk_pmquad_sg" = "crates/spyres-interp1d/src/exact/pm.rs::mk_pmquad"
 
 [[files]]
 upstream_path = "interp_1d/public/interp_1d_def.f90"
@@ -118,55 +173,84 @@ spyres_files = [
   "crates/spyres-interp1d/src/mp.rs",
   "crates/spyres-interp1d/src/pm.rs",
   "crates/spyres-interp1d/src/remesh.rs",
+  "crates/spyres-interp1d/src/exact/lib_api.rs",
+  "crates/spyres-interp1d/src/exact/ad.rs",
 ]
-routine_map_partial = [
-  "integrate_values",
-  "interp_3_to_1",
-  "interp_3_to_2",
-  "interp_4_to_1",
-  "interp_4pt_pm",
-  "interp_m3",
-  "interp_m3a",
-  "interp_m3b",
-  "interp_m3q",
-  "interp_pm",
-  "interp_pm_autodiff",
-  "interp_pm_slopes_only",
-  "interp_value",
-  "interp_value_and_slope",
-  "interp_values",
-  "interp_values_and_slopes",
-  "interpolate_vector",
-  "interpolate_vector_autodiff",
-  "interpolate_vector_pm",
-]
-notes = "interp_values_autodiff mapped full (#668 #169 guard on non-ascending endpoints); remaining 19 non-uniform Steffen/Huynh builders, eval, integrate, and remesh mapped partial: eval/remesh substitute locate_clamped_interval binary search and validate_eval_inputs (#1131), integrate adds input/domain guards and poly_antideriv reassociation (#218, #1132), pm/interp_4pt_pm reject nx<2/non-finite/sign-reversed grids (#1133), mp limiters swallow NaN and add grid validation (#1134), interpolate_vector_autodiff fixed to Steffen PM; uniform, m3_autodiff, interp{2,3,6}, and lp{3,4} unported"
+notes = "Mass port (#1301): exact/lib_api.rs wraps the exact builders and evaluators for f64 and f32; the guarded eval/remesh/mp/pm.rs versions are what live callers still use. The autodiff entry points are the same generic routines instantiated with exact/ad.rs."
 [files.routine_map]
-"integrate_values" = "crates/spyres-interp1d/src/eval.rs::integrate_values"
-"interp_3_to_1" = "crates/spyres-interp1d/src/remesh.rs::interp_3_to_1"
-"interp_3_to_2" = "crates/spyres-interp1d/src/remesh.rs::interp_3_to_2"
-"interp_4_to_1" = "crates/spyres-interp1d/src/remesh.rs::interp_4_to_1"
-"interp_4pt_pm" = "crates/spyres-interp1d/src/pm.rs::interp_4pt_pm"
-"interp_m3" = "crates/spyres-interp1d/src/mp.rs::interp_m3"
-"interp_m3a" = "crates/spyres-interp1d/src/mp.rs::interp_m3a"
-"interp_m3b" = "crates/spyres-interp1d/src/mp.rs::interp_m3b"
-"interp_m3q" = "crates/spyres-interp1d/src/mp.rs::interp_m3q"
-"interp_pm" = "crates/spyres-interp1d/src/pm.rs::interp_pm"
-"interp_pm_autodiff" = "crates/spyres-interp1d/src/pm.rs::interp_pm_autodiff"
-"interp_pm_slopes_only" = "crates/spyres-interp1d/src/pm.rs::interp_pm_slopes_only"
-"interp_value" = "crates/spyres-interp1d/src/eval.rs::interp_value"
-"interp_value_and_slope" = "crates/spyres-interp1d/src/eval.rs::interp_value_and_slope"
-"interp_values" = "crates/spyres-interp1d/src/eval.rs::interp_values"
-"interp_values_and_slopes" = "crates/spyres-interp1d/src/eval.rs::interp_values_and_slopes"
-"interp_values_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interp_values_autodiff"
-"interpolate_vector" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector"
-"interpolate_vector_autodiff" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector_pm_autodiff"
-"interpolate_vector_pm" = "crates/spyres-interp1d/src/remesh.rs::interpolate_vector_pm"
+"integrate_values" = "crates/spyres-interp1d/src/exact/lib_api.rs::integrate_values"
+"interp2_value_and_slope" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp2_value_and_slope"
+"interp2_values_and_slopes" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp2_values_and_slopes"
+"interp3_value_and_slope" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp3_value_and_slope"
+"interp3_values_and_slopes" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp3_values_and_slopes"
+"interp6_value_and_slope" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp6_value_and_slope"
+"interp6_values_and_slopes" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp6_values_and_slopes"
+"interp_3_to_1" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_3_to_1"
+"interp_3_to_2" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_3_to_2"
+"interp_4_to_1" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_4_to_1"
+"interp_4pt_pm" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_4pt_pm"
+"interp_m3" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3"
+"interp_m3_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3"
+"interp_m3_on_uniform_grid" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3_on_uniform_grid"
+"interp_m3_on_uniform_grid_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3_on_uniform_grid"
+"interp_m3a" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a"
+"interp_m3a_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a"
+"interp_m3a_on_uniform_grid" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a_on_uniform_grid"
+"interp_m3a_on_uniform_grid_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a_on_uniform_grid"
+"interp_m3b" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b"
+"interp_m3b_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b"
+"interp_m3b_on_uniform_grid" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b_on_uniform_grid"
+"interp_m3b_on_uniform_grid_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b_on_uniform_grid"
+"interp_m3q" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q"
+"interp_m3q_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q"
+"interp_m3q_on_uniform_grid" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q_on_uniform_grid"
+"interp_m3q_on_uniform_grid_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q_on_uniform_grid"
+"interp_pm" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm"
+"interp_pm_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm"
+"interp_pm_on_uniform_grid" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm_on_uniform_grid"
+"interp_pm_slopes_only" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm_slopes_only"
+"interp_value" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_value"
+"interp_value_and_slope" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_value_and_slope"
+"interp_values" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_values"
+"interp_values_and_slopes" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_values_and_slopes"
+"interp_values_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_values"
+"interp_weights_lp3" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_weights_lp3"
+"interp_weights_lp4" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_weights_lp4"
+"interpolate_vector" = "crates/spyres-interp1d/src/exact/lib_api.rs::interpolate_vector"
+"interpolate_vector_autodiff" = "crates/spyres-interp1d/src/exact/lib_api.rs::interpolate_vector"
+"interpolate_vector_pm" = "crates/spyres-interp1d/src/exact/lib_api.rs::interpolate_vector_pm"
 
 [[files]]
 upstream_path = "interp_1d/public/interp_1d_lib_sg.f90"
 module = "interp_1d"
 upstream_lines = 498
 upstream_sha256 = "ad75e8934924936d3a7d03b82b58f06e6edf7f2b2c176a945e8898d34f52b175"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp1d/src/exact/lib_api.rs",
+]
+notes = "Mass port (#1301): Single-precision twin of the double-precision file, transcribed through the same generic routines as f32 (exact/); checked against the f32 test_output rows through interp_pm, interp_m3q, interp_values, integrate_values, interp_4pt_pm and interp_3_to_2."
+[files.routine_map]
+"integrate_values_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::integrate_values"
+"interp_3_to_1_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_3_to_1"
+"interp_3_to_2_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_3_to_2"
+"interp_4_to_1_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_4_to_1"
+"interp_4pt_pm_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_4pt_pm"
+"interp_m3_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3_on_uniform_grid"
+"interp_m3_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3"
+"interp_m3a_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a_on_uniform_grid"
+"interp_m3a_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3a"
+"interp_m3b_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b_on_uniform_grid"
+"interp_m3b_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3b"
+"interp_m3q_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q_on_uniform_grid"
+"interp_m3q_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_m3q"
+"interp_pm_on_uniform_grid_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm_on_uniform_grid"
+"interp_pm_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm"
+"interp_pm_slopes_only_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_pm_slopes_only"
+"interp_value_and_slope_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_value_and_slope"
+"interp_value_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_value"
+"interp_values_and_slopes_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_values_and_slopes"
+"interp_values_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interp_values"
+"interpolate_vector_pm_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interpolate_vector_pm"
+"interpolate_vector_sg" = "crates/spyres-interp1d/src/exact/lib_api.rs::interpolate_vector"
+
