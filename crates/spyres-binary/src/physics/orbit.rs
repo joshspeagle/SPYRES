@@ -120,7 +120,7 @@ pub fn separation_from_j_orb(
 /// Corresponds to `binary_check_model` in `binary_evolve.f90:479-484`.
 #[must_use]
 pub fn eval_l2_overflow_limit(m1: f64, m2: f64) -> f64 {
-    let q = m1.min(m2) / m1.max(m2).max(1.0e-99);
+    let q = if m1 > m2 { m2 / m1 } else { m1 / m2 };
     0.2985_8997
         * spyres_math::atan(1.8353_0121 * spyres_math::pow(q, 0.3966_1426))
 }

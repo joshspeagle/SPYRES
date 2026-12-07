@@ -125,6 +125,73 @@ pub trait BinaryExtras {
 
     /// Receives the active case directory path before binary initialization.
     fn set_staged_case_dir(&mut self, _case_dir: &std::path::Path) {}
+
+    /// Custom gravitational-wave torque callback (`other_jdot_gr`, `binary_jdot.f90:44`).
+    fn other_jdot_gr(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_jdot_gr(bin);
+        Ok(())
+    }
+
+    /// Custom mass-loss torque callback (`other_jdot_ml`, `binary_jdot.f90:53`).
+    fn other_jdot_ml(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_jdot_ml(bin);
+        Ok(())
+    }
+
+    /// Custom spin-orbit torque callback (`other_jdot_ls`, `binary_jdot.f90:62`).
+    fn other_jdot_ls(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_jdot_ls(bin);
+        Ok(())
+    }
+
+    /// Custom missing-wind torque callback (`other_jdot_missing_wind`, `binary_jdot.f90:71`).
+    fn other_jdot_missing_wind(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_jdot_missing_wind(bin);
+        Ok(())
+    }
+
+    /// Custom magnetic-braking torque callback (`other_jdot_mb`, `binary_jdot.f90:80`).
+    fn other_jdot_mb(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_jdot_mb(bin);
+        Ok(())
+    }
+
+    /// Custom extra orbital torque callback (`other_extra_jdot`, `binary_jdot.f90:87`).
+    fn other_extra_jdot(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        crate::other::binary_jdot::null_other_extra_jdot(bin);
+        Ok(())
+    }
+
+    /// Custom tidal-deformation blending switch (`other_tidal_deformation_switch_function`,
+    /// `binary_roche_deformation.f90:385`).
+    fn other_tidal_deformation_switch_function(
+        &mut self,
+        id: usize,
+        k: usize,
+        omega_in: f64,
+    ) -> Result<f64, StarError> {
+        crate::other::tidal_deformation_switch_function::null_other_tidal_deformation_switch_function(
+            id, k, omega_in,
+        )
+    }
 }
 
 /// Default no-op [`BinaryExtras`] implementation (`standard_run_binary_extras.inc`).

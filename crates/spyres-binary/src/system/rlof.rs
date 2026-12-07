@@ -38,6 +38,9 @@ pub struct CoupledMdotAccounting {
     pub mdot_system_transfer: [f64; 2],
     /// Circumbinary coplanar toroid mass-loss rate `mdot_system_cct` ($\le 0$, $\mathrm{g\,s^{-1}}$).
     pub mdot_system_cct: f64,
+    /// Fixed mass-transfer fraction `1 - alpha - beta - delta` stored by `adjust_mdots`
+    /// (`binary/private/binary_mdot.f90:513-514`).
+    pub fixed_xfer_fraction: f64,
     /// Net stellar/point-mass rates `[mstar_dot_donor, mstar_dot_accretor]` ($\mathrm{g\,s^{-1}}$).
     pub component_mdot: [f64; 2],
     /// Retained RLOF + wind accretion rate on companion ($\ge 0$, $\mathrm{g\,s^{-1}}$).
@@ -331,11 +334,16 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
     donor.controls.mix_wind.use_accreted_material_j = false;
     donor.mstar_dot = donor_net_mdot;
 
+    let fixed_xfer = 1.0
+        - ctrl.mass_transfer_alpha
+        - ctrl.mass_transfer_beta
+        - ctrl.mass_transfer_delta;
     let mut out = CoupledMdotAccounting {
         mdot_wind_intrinsic: [w_d, w_a],
         wind_xfer_fraction: [f_wt_d, f_wt_a],
         mdot_wind_transfer: [w_tr_d, w_tr_a],
         mdot_system_wind: [w_d - w_tr_d, w_a - w_tr_a],
+        fixed_xfer_fraction: fixed_xfer,
         ..CoupledMdotAccounting::default()
     };
 
@@ -353,10 +361,6 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
     } else if let Some(acc) = accretor_star {
         // `binary/private/binary_mdot.f90:513-514`: unclamped `1 - alpha -
         // beta - delta`.
-        let fixed_xfer = 1.0
-            - ctrl.mass_transfer_alpha
-            - ctrl.mass_transfer_beta
-            - ctrl.mass_transfer_delta;
         let actual_tr = mtransfer_rate * fixed_xfer + w_tr_d;
         let retained = -actual_tr;
         out.actual_mtransfer_rate = actual_tr;

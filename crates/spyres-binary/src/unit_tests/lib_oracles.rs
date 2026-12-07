@@ -296,3 +296,190 @@ fn test_anomaly_grid_edot_175_186_jdot_mb_and_contact_solver() {
     assert!(obj_c.abs() <= solver.tolerance);
     assert!((mdot_c - target_mdot).abs() / target_mdot.abs() < 1.0e-2);
 }
+
+#[test]
+fn test_jdot_gr_ml_mb_ls_and_l2_overflow_nan_and_unclamped_bits() {
+    use crate::physics::jdot_tides::{
+        check_jdot_mb_conditions, eval_jdot_gr, eval_jdot_ls_with_am_removed,
+        eval_jdot_ls_with_winds, eval_jdot_mb_magnitude,
+        eval_jdot_mb_with_scale_mass, eval_jdot_ml_with_star_masses,
+    };
+    use crate::physics::orbit::eval_l2_overflow_limit;
+    use crate::BinaryInlistControls;
+    use spyres_const::{MSUN, RSUN, SECYER};
+    use spyres_star::{load_zams_model, StarControls, StarJobControls};
+
+    // `#790`: `eval_l2_overflow_limit` removes `m1.max(m2).max(1e-99)` clamp:
+    // `m1 = m2 = 0.0` divides `0/0 -> NaN`, and `1e-120 / 2e-119` preserves sub-`1e-99` ratio.
+    let l2_zero = eval_l2_overflow_limit(0.0, 0.0);
+    assert_eq!(
+        l2_zero.to_bits() & 0x7ff0_0000_0000_0000,
+        0x7ff0_0000_0000_0000
+    );
+    assert_ne!(l2_zero.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+    let q_tiny = 1.0e-120_f64 / 2.0e-119_f64;
+    let l2_want = 0.2985_8997
+        * spyres_math::atan(
+            1.8353_0121 * spyres_math::pow(q_tiny, 0.3966_1426),
+        );
+    assert_eq!(
+        eval_l2_overflow_limit(1.0e-120, 2.0e-119).to_bits(),
+        l2_want.to_bits()
+    );
+    assert_eq!(
+        eval_l2_overflow_limit(2.0e-119, 1.0e-120).to_bits(),
+        l2_want.to_bits()
+    );
+
+    // `#790`: `jdot_ls` divides directly by `dt` (no `.max(1e-99)`) and returns `+0.0` on exact zero.
+    assert_eq!(
+        eval_jdot_ls_with_winds(
+            10.0, 10.0, 0.0, 0.0, 5.0, 5.0, 0.0, 0.0, 100.0
+        )
+        .to_bits(),
+        0.0_f64.to_bits()
+    );
+    assert_eq!(
+        eval_jdot_ls_with_winds(10.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            .to_bits(),
+        f64::INFINITY.to_bits()
+    );
+    let dt_sub = 1.0e-120_f64;
+    assert_eq!(
+        eval_jdot_ls_with_winds(
+            10.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, dt_sub
+        )
+        .to_bits(),
+        (3.0_f64 / dt_sub).to_bits()
+    );
+    assert_eq!(
+        eval_jdot_ls_with_am_removed(
+            false, 2, false, 10.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        )
+        .to_bits(),
+        f64::INFINITY.to_bits()
+    );
+
+    // `#1171` item 1: Fortran `-32d0 * ... * j_orb` negates AFTER products/divisions.
+    let qnan_pos = f64::from_bits(0x7ff8_0000_0000_0000);
+    let gr_nan = eval_jdot_gr(MSUN, 0.8 * MSUN, 10.0 * RSUN, qnan_pos);
+    #[cfg(target_arch = "x86_64")]
+    assert_eq!(gr_nan.to_bits(), 0xfff8_0000_0000_0000);
+    #[cfg(not(target_arch = "x86_64"))]
+    assert_ne!(gr_nan.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+
+    // `#1171` item 2: `eval_jdot_ml_with_star_masses` uses `[m1, m2]` (`b%m(1) + b%m(2)`)
+    // separately from `m_donor + m_accretor` in the `cct` term (propagating `nan_a`
+    // bits where `eval_jdot_ml` with finite `m_donor, m_accretor` remains finite).
+    #[cfg(target_arch = "x86_64")]
+    {
+        let nan_a = std::hint::black_box(f64::from_bits(0xfff8_0000_0000_0011));
+        let ml_12 = eval_jdot_ml_with_star_masses(
+            MSUN,
+            0.8 * MSUN,
+            [nan_a, 0.8 * MSUN],
+            10.0 * RSUN,
+            5.0 * 86400.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            -1.0e-8 * MSUN / SECYER,
+            1.0,
+        );
+        let ml_plain = crate::physics::jdot_tides::eval_jdot_ml(
+            MSUN,
+            0.8 * MSUN,
+            10.0 * RSUN,
+            5.0 * 86400.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            -1.0e-8 * MSUN / SECYER,
+            1.0,
+        );
+        assert_eq!(ml_12.to_bits(), 0xfff8_0000_0000_0011);
+        assert!(ml_plain.is_finite());
+    }
+
+    // `eval_jdot_mb_magnitude` + `eval_jdot_mb_with_scale_mass` unary negation sign bit.
+    let mag_nan = eval_jdot_mb_magnitude(
+        MSUN,
+        RSUN,
+        2.0 * RSUN,
+        5.0 * 86400.0,
+        4.0,
+        qnan_pos,
+        false,
+        1.0,
+    );
+    let mb_nan = eval_jdot_mb_with_scale_mass(
+        MSUN,
+        RSUN,
+        2.0 * RSUN,
+        5.0 * 86400.0,
+        4.0,
+        qnan_pos,
+        false,
+        1.0,
+    );
+    assert_eq!(mb_nan.to_bits(), (-mag_nan).to_bits());
+    let mb_scale_neg_tiny = eval_jdot_mb_magnitude(
+        MSUN,
+        RSUN,
+        2.0 * RSUN,
+        5.0 * 86400.0,
+        4.0,
+        -1.0e-120,
+        true,
+        0.5,
+    );
+    let mb_scale_floor = eval_jdot_mb_magnitude(
+        MSUN,
+        RSUN,
+        2.0 * RSUN,
+        5.0 * 86400.0,
+        4.0,
+        1.0e-99,
+        true,
+        0.5,
+    );
+    assert_eq!(mb_scale_neg_tiny.to_bits(), mb_scale_floor.to_bits());
+
+    // `check_jdot_mb_conditions`: `nz == 0` evaluates normally (returns `(false, 0.0)`
+    // because `0.0 < min_qconv_env = 1e-6`), and `NaN` `qconv_env` skips `>=`/`<=`
+    // range guards (`binary_jdot.f90:230-244`).
+    let mut star = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS");
+    let mut ctrl = BinaryInlistControls {
+        magnetic_braking_gamma: 4.0,
+        ..BinaryInlistControls::default()
+    };
+    star.nz = 0;
+    let (use_mb_0, qce_0) = check_jdot_mb_conditions(&star, &ctrl, false);
+    assert!(!use_mb_0);
+    assert_eq!(qce_0.to_bits(), 0.0_f64.to_bits());
+
+    star.nz = 2;
+    star.mixing_type = vec![
+        spyres_const::MixingType::ConvectiveMixing,
+        spyres_const::MixingType::NoMixing,
+    ];
+    star.q = vec![1.0, 0.99];
+    star.dq = vec![f64::NAN, 0.01];
+    ctrl.jdot_mb_min_qconv_env = 1.0e-6;
+    ctrl.jdot_mb_max_qconv_env = 0.99;
+    ctrl.jdot_mb_max_qconv_core = 0.5;
+    let (use_mb_nan, _qce_nan) = check_jdot_mb_conditions(&star, &ctrl, false);
+    assert!(use_mb_nan);
+}

@@ -84,6 +84,17 @@ fn resolve_zams_catalog(
     Ok(Some(arc_cat))
 }
 
+/// Synchronizes per-star photo output controls to binary ownership
+/// (`binary_controls` in `binary/private/run_binary_support.f90:878-881`).
+pub(crate) fn apply_binary_controls_to_star(
+    model: &mut StarModel,
+    photo_digits: usize,
+) {
+    model.controls.output.photo_interval = -1;
+    model.job.save_photo_when_terminate = false;
+    model.controls.output.photo_digits = photo_digits;
+}
+
 fn init_binary_star_component(
     case_dir: &Path,
     inlist_name: &str,
@@ -142,9 +153,7 @@ fn init_binary_star_component(
         )?,
     };
     model.job = bundle.job.clone();
-    // `binary_controls` in `run_binary_support.f90:879-880`: binary writes photos.
-    model.controls.output.photo_interval = -1;
-    model.job.save_photo_when_terminate = false;
+    apply_binary_controls_to_star(&mut model, 3);
     Ok(model)
 }
 
@@ -534,10 +543,34 @@ pub fn run_binary_test_suite_case_with_extras(
                 &extra_star_cols,
             )?;
         }
+        // `run_binary_support.f90:776-779`: save periodic binary + star photos.
+        if let Some(out_root) = logs_opts.output_root {
+            if let Ok(p_int) = usize::try_from(bin.controls.photo_interval) {
+                if p_int > 0 && bin.model_number.is_multiple_of(p_int) {
+                    let _ = crate::system::photos::do_saves_for_binary(
+                        &bin,
+                        out_root,
+                        Path::new(&bin.controls.photo_directory),
+                        bin.controls.photo_digits,
+                        None,
+                    )?;
+                }
+            }
+        }
         if let Some(ref reason) = bin.last_termination_reason {
             term_code.clone_from(reason);
             break;
         }
+    }
+    // `run_binary_support.f90:785-787`: save photos at end of run.
+    if let Some(out_root) = logs_opts.output_root {
+        let _ = crate::system::photos::do_saves_for_binary(
+            &bin,
+            out_root,
+            Path::new(&bin.controls.photo_directory),
+            bin.controls.photo_digits,
+            None,
+        )?;
     }
     extras.after_evolve(&mut bin)?;
 

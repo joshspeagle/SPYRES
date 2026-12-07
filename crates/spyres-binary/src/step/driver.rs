@@ -229,6 +229,7 @@ impl BinarySystem {
         let mut outer_retry = 0_usize;
         let mut first_try = true;
         let mut redo_cnts = [0_usize; 2];
+        let mut latched_reports = self.capture_latched_report_flags();
         // Upstream star (1 or 2) that the driver's local `s` pointer
         // designates (#842). The implicit-wind accretor skip reads
         // `s% was_in_implicit_wind_limit` through it
@@ -304,13 +305,15 @@ impl BinarySystem {
                     }
                 }
                 self.apply_retry_holds(&retry_holds);
+                self.apply_latched_report_flags(&latched_reports);
                 // `evolve.f90:1939, 2176-2277`: `redo_cnt` persists across
                 // retries in a step.
                 self.donor.dt = dt_try;
                 if let BinaryCompanion::Star(ref mut s2) = self.companion {
                     s2.dt = dt_try;
                 }
-                // `run_binary_support.f90:410` + `binary_timestep.f90:86-95`.
+                // `run_binary_support.f90:409-410`.
+                let _ = self.set_donor_star(None)?;
                 self.set_star_timesteps();
                 dt_try = self.donor.dt;
                 if !(dt_try.is_finite() && dt_try > 0.0) {
@@ -440,13 +443,15 @@ impl BinarySystem {
                             post_mesh_snap.as_ref().unwrap_or(&pre_step_snap),
                         )?;
                         self.apply_retry_holds(&retry_holds);
+                        self.apply_latched_report_flags(&latched_reports);
                         self.donor.dt = dt_try;
                         if let BinaryCompanion::Star(ref mut s2) =
                             self.companion
                         {
                             s2.dt = dt_try;
                         }
-                        // `run_binary_support.f90:410`.
+                        // `run_binary_support.f90:409-410`.
+                        let _ = self.set_donor_star(None)?;
                         self.set_star_timesteps();
                         dt_try = self.donor.dt;
                         explicit_trial_mdot = if self.ignore_rlof_flag {
@@ -456,6 +461,7 @@ impl BinarySystem {
                         };
                     }
                     let attempt_first_try = first_try && redo_idx == 0;
+                    let empty_saved_acc = [None, None];
                     let gen_snaps = if attempt_first_try {
                         Some(StepGenSnaps {
                             pre_mesh: pre_mesh_snap.as_mut(),
@@ -469,8 +475,11 @@ impl BinarySystem {
                         explicit_trial_mdot,
                         dt_try,
                         attempt_first_try,
+                        false,
+                        stale_s_star,
+                        false,
                         extras,
-                        None,
+                        &empty_saved_acc,
                         gen_snaps,
                     ) {
                         Ok(SingleTrialOutcome::Completed {
@@ -512,6 +521,7 @@ impl BinarySystem {
                                     .eval_star_stopping_limits(
                                         star_was_first_model,
                                         &mut stale_s_star,
+                                        &mut latched_reports,
                                     ) {
                                     Ok(v) => v,
                                     Err(e) => {
@@ -775,59 +785,27 @@ impl BinarySystem {
             // `binary_mdot.f90:75, 237-241`: try 1 uses raw `mtransfer_rate`
             // without pre-clamping to `-max_implicit_abs_mdot`.
             let mut trial_mdot = self.mtransfer_rate;
-            let mut saved_acc_trial: Option<SavedAccretorTrial> = None;
+            let mut last_star_trials: [Option<SavedAccretorTrial>; 2] =
+                [None, None];
+            let mut prev_redo_skipped_acc = false;
 
             // `binary_mdot.f90:76, 205`: `num_tries` increments on each call to
             // `check_implicit_rlo` and triggers `retry` only when
             // `num_tries > max_tries_to_achieve`, so convergence is evaluated
             // through try `max_tries + 1`.
             let mut try_idx = 1_usize;
-            let mut redo_dt_override = false;
-            // Set when a donor switch already ran the redo's rotation step.
-            let mut redo_rotation_done = false;
             loop {
-                let mut skip_accretor = false;
-                if try_idx > 1 || redo_dt_override {
-                    // `binary_evolve.f90:615-617`: `binary_set_current_to_old`
-                    // restores `change_factor_old` only on outer retry
-                    // (`num_tries == 0`), not on implicit RLOF redo trials.
-                    let live_cf = self.change_factor;
-                    // `run_binary_support.f90:444` reads the flag through
-                    // the stale `s`, star `stale_s_star`, which need not be
-                    // the accretor (#842).
-                    skip_accretor = !redo_dt_override
-                        && self.point_mass_i == 0
-                        && saved_acc_trial.is_some()
-                        && self.star_was_in_implicit_wind_limit(stale_s_star);
-                    let redo_end = self.capture_redo_rotation_end();
-                    if skip_accretor {
-                        // `run_binary_support.f90:598`: keep try-1 accretor
-                        // state when `was_in_implicit_wind_limit` skips it.
-                        self.restore_snapshot_skip_companion(&trial_snap)?;
-                    } else {
-                        self.restore_snapshot(&trial_snap)?;
-                    }
-                    let switched_by_rate = redo_rotation_done;
-                    if !redo_rotation_done {
-                        self.apply_redo_rotation(&redo_end, skip_accretor)?;
-                    }
-                    redo_rotation_done = false;
+                if try_idx > 1 {
                     // `run_binary_support.f90:409`: `set_donor_star` runs at
-                    // the top of every try; its positive-rate branch was
-                    // taken when the rate was proposed (`switched_by_rate`),
-                    // otherwise the branches that switch without moving the
-                    // brackets are tested here with the try's rate.
-                    if !switched_by_rate
-                        && self.maybe_switch_donor_for_redo_try(trial_mdot)?
-                    {
+                    // the top of every try (handling `keep_donor_fixed`,
+                    // `"roche_lobe"`, `mtransfer_rate > 0`, and `"contact"` in
+                    // exact upstream order, `#839`).
+                    if self.set_donor_star(Some(&mut solver))? {
                         self.capture_snapshot_into(&mut trial_snap);
-                    }
-                    self.change_factor = live_cf;
-                    if redo_dt_override {
-                        self.mtransfer_rate = trial_mdot;
+                        trial_mdot = self.mtransfer_rate;
                     }
                     self.donor.dt = dt_try;
-                    if !skip_accretor {
+                    if !std::mem::take(&mut prev_redo_skipped_acc) {
                         if let BinaryCompanion::Star(ref mut s2) =
                             self.companion
                         {
@@ -837,14 +815,20 @@ impl BinarySystem {
                     // `run_binary_support.f90:410`: call at top of every try.
                     self.set_star_timesteps();
                     dt_try = self.donor.dt;
-                    redo_dt_override = false;
                 }
                 // `run_binary_support.f90:421-424`: preserve rotational implicit
-                // wind state and double `change_factor` across subsequent trials.
+                // wind state and double `change_factor` before `:444` reads it
+                // (`#850` item 2).
                 if self.donor_started_implicit_wind {
                     self.donor.aux.step_hist.was_in_implicit_wind_limit = true;
                     self.change_factor = 2.0 * self.controls.max_change_factor;
                 }
+                // `run_binary_support.f90:444`: read skip flag after `:421-424`
+                // without exempting star-check redos (`#850` items 2 & 3).
+                let skip_acc_part1 = self.point_mass_i == 0
+                    && try_idx > 1
+                    && last_star_trials[2 - self.donor_i].is_some()
+                    && self.star_was_in_implicit_wind_limit(stale_s_star);
                 self.counters.num_implicit_trials += 1;
                 let attempt_first_try = first_try && try_idx == 1;
                 let gen_snaps = if attempt_first_try {
@@ -861,12 +845,11 @@ impl BinarySystem {
                         trial_mdot,
                         dt_try,
                         attempt_first_try,
+                        try_idx > 1,
+                        stale_s_star,
+                        skip_acc_part1,
                         extras,
-                        if skip_accretor {
-                            saved_acc_trial.as_ref()
-                        } else {
-                            None
-                        },
+                        &last_star_trials,
                         gen_snaps,
                     ) {
                         Ok(SingleTrialOutcome::Completed {
@@ -1041,8 +1024,8 @@ impl BinarySystem {
                             break;
                         }
                     };
-                if !skip_accretor {
-                    saved_acc_trial = new_saved_acc;
+                if let Some(saved) = new_saved_acc {
+                    last_star_trials[2 - self.donor_i] = Some(saved);
                 }
                 if try_idx == 1 && dt_used != dt_try {
                     dt_try = dt_used;
@@ -1108,7 +1091,6 @@ impl BinarySystem {
                     );
                 }
 
-                let mut next_mdot_candidate = 0.0_f64;
                 let mut decision = match act {
                     ImplicitStepAction::Converged(m_conv) => {
                         self.mtransfer_rate = m_conv.min(0.0);
@@ -1121,7 +1103,6 @@ impl BinarySystem {
                         TrialDecision::KeepGoing
                     }
                     ImplicitStepAction::TryNextMdot(next_m) => {
-                        next_mdot_candidate = next_m;
                         self.mtransfer_rate = next_m;
                         TrialDecision::Redo
                     }
@@ -1145,6 +1126,7 @@ impl BinarySystem {
                         .eval_star_stopping_limits(
                             star_was_first_model,
                             &mut stale_s_star,
+                            &mut latched_reports,
                         ) {
                         Ok(v) => v,
                         Err(e) => {
@@ -1237,11 +1219,10 @@ impl BinarySystem {
                     }
                     TrialDecision::Redo => {
                         // `run_binary_support.f90:598` reads the flag
-                        // through the stale `s`, star `stale_s_star`, which
-                        // need not be the accretor (#842).
-                        let will_skip_acc = star_redo_req.is_none()
-                            && self.point_mass_i == 0
-                            && saved_acc_trial.is_some()
+                        // through stale `s` without exempting star-check redos
+                        // (`#842`, `#850` item 3).
+                        let will_skip_acc = self.point_mass_i == 0
+                            && last_star_trials[2 - self.donor_i].is_some()
                             && self
                                 .star_was_in_implicit_wind_limit(stale_s_star);
                         if let Err(e) = self
@@ -1262,37 +1243,39 @@ impl BinarySystem {
                                     reason: String::from("dt_is_zero"),
                                 });
                             }
-                            // `run_binary_support.f90:585-603`,
-                            // `binary_evolve.f90:572-625`: stay inside
-                            // `step_loop` on star limit-hitting redos so
-                            // `ImplicitMdotSolver` brackets, `change_factor`,
-                            // `try_idx`, and `trial_mdot` are preserved.
                             dt_try = dt_new;
-                            redo_dt_override = true;
                         }
                         first_try = false;
-                        if next_mdot_candidate > 0.0 && self.point_mass_i == 0 {
-                            let live_cf = self.change_factor;
-                            let redo_end = self.capture_redo_rotation_end();
-                            self.restore_snapshot(&trial_snap)?;
-                            self.change_factor = live_cf;
-                            // The redo's `set_current_to_old` runs before the
-                            // switch, and the switched snapshot keeps it. The
-                            // accretor's is skipped as upstream skips its
-                            // `star_prepare_to_redo`
-                            // (`run_binary_support.f90:597-598`).
-                            self.apply_redo_rotation(&redo_end, will_skip_acc)?;
-                            redo_rotation_done = true;
-                            let _ = self.swap_donor_and_accretor()?;
-                            self.capture_snapshot_into(&mut trial_snap);
-                            solver.flip_for_contact_donor_switch();
-                            saved_acc_trial = None;
-                            trial_mdot = -next_mdot_candidate;
-                        } else if next_mdot_candidate != 0.0 {
-                            trial_mdot = next_mdot_candidate.min(0.0);
+                        // `run_binary_support.f90:585-603`,
+                        // `binary_evolve.f90:572-625`: restore step-start
+                        // state except `change_factor`, `mtransfer_rate`
+                        // (`num_tries > 0`), `was_in_implicit_wind_limit`, and
+                        // latched report flags (`#1048`); `set_donor_star`
+                        // runs at the top of the next try (`#839`).
+                        let live_cf = self.change_factor;
+                        let live_mtransfer = self.mtransfer_rate;
+                        let wind_flags = [
+                            self.star_was_in_implicit_wind_limit(1),
+                            self.star_was_in_implicit_wind_limit(2),
+                        ];
+                        let redo_end = self.capture_redo_rotation_end();
+                        if will_skip_acc {
+                            self.restore_snapshot_skip_companion(&trial_snap)?;
                         } else {
-                            trial_mdot = self.mtransfer_rate.min(0.0);
+                            self.restore_snapshot(&trial_snap)?;
                         }
+                        self.apply_redo_rotation(&redo_end, will_skip_acc)?;
+                        for (idx, flag) in wind_flags.into_iter().enumerate() {
+                            if let Some(s) = self.star_mut(idx + 1) {
+                                s.aux.step_hist.was_in_implicit_wind_limit =
+                                    flag;
+                            }
+                        }
+                        self.apply_latched_report_flags(&latched_reports);
+                        self.change_factor = live_cf;
+                        self.mtransfer_rate = live_mtransfer;
+                        trial_mdot = live_mtransfer;
+                        prev_redo_skipped_acc = will_skip_acc;
                         try_idx += 1;
                     }
                     TrialDecision::Retry => {

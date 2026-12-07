@@ -29,9 +29,9 @@ pub fn eval_jdot_gr(
     let bs4 = pow4(separation);
     let clight5 = pow5(CLIGHT);
     let cgrav3 = STANDARD_CGRAV * STANDARD_CGRAV * STANDARD_CGRAV;
-    -32.0 * cgrav3 * m_accretor * m_donor * (m_accretor + m_donor)
+    -(32.0 * cgrav3 * m_accretor * m_donor * (m_accretor + m_donor)
         / (5.0 * clight5 * bs4)
-        * j_orb
+        * j_orb)
 }
 
 /// Evaluates orbital angular momentum loss due to mass loss from the system
@@ -54,24 +54,57 @@ pub fn eval_jdot_ml(
     mdot_sys_cct: f64,
     gamma_mt: f64,
 ) -> f64 {
-    let m_ad = m_accretor + m_donor;
-    let sqrt_1me2 = (1.0 - pow2(eccentricity)).sqrt();
-    let jdot_d = (mdot_sys_tr_donor + mdot_sys_wind_donor)
-        * pow2(m_accretor / m_ad * separation)
+    eval_jdot_ml_with_star_masses(
+        m_donor,
+        m_accretor,
+        [m_donor, m_accretor],
+        separation,
+        period,
+        eccentricity,
+        mdot_sys_tr_donor,
+        mdot_sys_wind_donor,
+        mdot_sys_tr_accretor,
+        mdot_sys_wind_accretor,
+        mdot_sys_cct,
+        gamma_mt,
+    )
+}
+
+/// Evaluates `default_jdot_ml` (`binary_jdot.f90:124-133`) preserving separate
+/// `b% m(a_i) + b% m(d_i)` and `b% m(1) + b% m(2)` operand orders.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn eval_jdot_ml_with_star_masses(
+    m_donor: f64,
+    m_accretor: f64,
+    star_masses_g: [f64; 2],
+    separation: f64,
+    period: f64,
+    eccentricity: f64,
+    mdot_sys_tr_donor: f64,
+    mdot_sys_wind_donor: f64,
+    mdot_sys_tr_accretor: f64,
+    mdot_sys_wind_accretor: f64,
+    mdot_sys_cct: f64,
+    gamma_mt: f64,
+) -> f64 {
+    let mut jdot_ml = (mdot_sys_tr_donor + mdot_sys_wind_donor)
+        * pow2(m_accretor / (m_accretor + m_donor) * separation)
         * 2.0
         * PI
         / period
-        * sqrt_1me2;
-    let jdot_a = (mdot_sys_tr_accretor + mdot_sys_wind_accretor)
-        * pow2(m_donor / m_ad * separation)
+        * (1.0 - pow2(eccentricity)).sqrt();
+    jdot_ml += (mdot_sys_tr_accretor + mdot_sys_wind_accretor)
+        * pow2(m_donor / (m_accretor + m_donor) * separation)
         * 2.0
         * PI
         / period
-        * sqrt_1me2;
-    let jdot_cct = mdot_sys_cct
+        * (1.0 - pow2(eccentricity)).sqrt();
+    jdot_ml += mdot_sys_cct
         * gamma_mt
-        * (STANDARD_CGRAV * (m_donor + m_accretor) * separation).sqrt();
-    jdot_d + jdot_a + jdot_cct
+        * (STANDARD_CGRAV * (star_masses_g[0] + star_masses_g[1]) * separation)
+            .sqrt();
+    jdot_ml
 }
 
 /// Evaluates `check_jdot_mb_conditions` (`binary/private/binary_jdot.f90:201-246, 266, 296`),
@@ -84,10 +117,6 @@ pub fn check_jdot_mb_conditions(
     _was_using_mb: bool,
 ) -> (bool, f64) {
     let nz = star.nz;
-    if nz == 0 {
-        return (ctrl.keep_mb_on, 0.0);
-    }
-
     let mut qconv_core = 0.0_f64;
     for k in (0..nz).rev() {
         let is_conv = star
@@ -126,9 +155,11 @@ pub fn check_jdot_mb_conditions(
         }
     }
 
-    let apply_jdot_mb = qconv_env >= ctrl.jdot_mb_min_qconv_env
-        && qconv_env <= ctrl.jdot_mb_max_qconv_env
-        && qconv_core <= ctrl.jdot_mb_max_qconv_core;
+    // `binary_jdot.f90:230-244`: evaluate strict `<` and `>` guards so `NaN`
+    // comparisons evaluate to `.false.` and leave `apply_jdot_mb = .true.`.
+    let apply_jdot_mb = !(qconv_env < ctrl.jdot_mb_min_qconv_env
+        || qconv_env > ctrl.jdot_mb_max_qconv_env
+        || qconv_core > ctrl.jdot_mb_max_qconv_core);
     (apply_jdot_mb || ctrl.keep_mb_on, qconv_env)
 }
 
@@ -160,6 +191,47 @@ pub fn eval_jdot_mb(
 
 /// Evaluates `default_jdot_mb` (`binary_jdot.f90:247-328`) honoring a configurable
 /// low convective-envelope damping scale `jdot_mb_mass_frac_for_scale`.
+/// Evaluates unsigned Rappaport, Verbunt & Joss (1983) magnetic-braking
+/// magnitude `3.8d-30 * m * ...` (`binary_jdot.f90:277-279, 307-310`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn eval_jdot_mb_magnitude(
+    m_star: f64,
+    r_star: f64,
+    rl_star: f64,
+    period: f64,
+    gamma_mb: f64,
+    q_conv_env: f64,
+    scale_for_low_qconv_env: bool,
+    mass_frac_for_scale: f64,
+) -> f64 {
+    let rsun4 = pow4(RSUN);
+    let two_pi_div_p3 =
+        (2.0 * PI / period) * (2.0 * PI / period) * (2.0 * PI / period);
+    let jdot_scale = if scale_for_low_qconv_env {
+        if q_conv_env > mass_frac_for_scale {
+            1.0
+        } else {
+            exp(-(mass_frac_for_scale
+                / spyres_autodiff::f_max_mesa(1.0e-99, q_conv_env))
+                + 1.0)
+        }
+    } else {
+        1.0
+    };
+    3.8e-30
+        * m_star
+        * rsun4
+        * pow(
+            spyres_autodiff::f_min_mesa(r_star, rl_star) / RSUN,
+            gamma_mb,
+        )
+        * two_pi_div_p3
+        * jdot_scale
+}
+
+/// Evaluates [`eval_jdot_mb_with_scale_mass`] (`binary_jdot.f90:277-279`) with
+/// exact Fortran unary negation after the multiplicative chain.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn eval_jdot_mb_with_scale_mass(
@@ -172,24 +244,16 @@ pub fn eval_jdot_mb_with_scale_mass(
     scale_for_low_qconv_env: bool,
     mass_frac_for_scale: f64,
 ) -> f64 {
-    let rsun4 = pow4(RSUN);
-    let omega = 2.0 * PI / period;
-    let two_pi_div_p3 = omega * omega * omega;
-    let jdot_scale = if scale_for_low_qconv_env {
-        if q_conv_env > mass_frac_for_scale {
-            1.0
-        } else {
-            exp(-mass_frac_for_scale / q_conv_env.max(1.0e-99) + 1.0)
-        }
-    } else {
-        1.0
-    };
-    -3.8e-30
-        * m_star
-        * rsun4
-        * pow(r_star.min(rl_star) / RSUN, gamma_mb)
-        * two_pi_div_p3
-        * jdot_scale
+    -eval_jdot_mb_magnitude(
+        m_star,
+        r_star,
+        rl_star,
+        period,
+        gamma_mb,
+        q_conv_env,
+        scale_for_low_qconv_env,
+        mass_frac_for_scale,
+    )
 }
 
 /// Evaluates spin-orbit coupling torque $\dot{J}_{\mathrm{ls}}$ ($\mathrm{g\,cm^2\,s^{-2}}$)
@@ -232,12 +296,10 @@ pub fn eval_jdot_ls_with_winds(
     j_surf_accretor: f64,
     dt: f64,
 ) -> f64 {
-    let dt_safe = dt.max(1.0e-99);
-    let dj_donor =
-        s_donor_old - s_donor + mdot_wind_donor * j_surf_donor * dt_safe;
-    let dj_accretor = s_accretor_old - s_accretor
-        + mdot_wind_accretor * j_surf_accretor * dt_safe;
-    (dj_donor + dj_accretor) / dt_safe
+    let dj_donor = s_donor_old - s_donor + mdot_wind_donor * j_surf_donor * dt;
+    let dj_accretor =
+        s_accretor_old - s_accretor + mdot_wind_accretor * j_surf_accretor * dt;
+    (dj_donor + dj_accretor) / dt
 }
 
 /// Evaluates `default_jdot_ls` (`binary/private/binary_jdot.f90:136-174`) using
@@ -263,22 +325,23 @@ pub fn eval_jdot_ls_with_am_removed(
     if doing_first_model_of_run {
         return 0.0;
     }
+    let mut jdot_ls = 0.0_f64;
     let mut delta_j = s_donor_old - s_donor;
     if mstar_dot_donor < 0.0 {
         delta_j -=
             am_removed_donor * (mdot_system_wind_donor / mstar_dot_donor).abs();
     }
-    let mut jdot_ls = delta_j;
+    jdot_ls += delta_j;
     if point_mass_i == 0 {
-        let mut dj_a = s_accretor_old - s_accretor;
+        delta_j = s_accretor_old - s_accretor;
         if mstar_dot_accretor < 0.0 {
-            dj_a -= am_removed_accretor;
+            delta_j -= am_removed_accretor;
         }
-        jdot_ls += dj_a;
+        jdot_ls += delta_j;
     } else if model_twins_flag {
         jdot_ls += jdot_ls;
     }
-    jdot_ls / dt.max(1.0e-99)
+    jdot_ls / dt
 }
 
 /// Evaluates the missing wind spin angular momentum torque on the accretor

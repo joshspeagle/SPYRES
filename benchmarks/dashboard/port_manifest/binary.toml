@@ -335,19 +335,9 @@ upstream_path = "binary/private/binary_evolve.f90"
 module = "binary"
 upstream_lines = 698
 upstream_sha256 = "2c49289735a153e5637eebefe2329ca9cd1b1beee83410cd752f0b5295cb74db"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/checkpoint.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/step/driver.rs", "crates/spyres-binary/src/step/retry_timestep.rs", "crates/spyres-binary/src/step/trial.rs"]
-routine_map_partial = [
-  "binary_check_model",
-  "binary_evolve_step",
-  "binary_finish_step",
-  "binary_prepare_to_redo",
-  "binary_prepare_to_retry",
-  "binary_set_current_to_old",
-  "binarydata_init",
-  "set_donor_star",
-]
-notes = "Audited under B0-fast-binary-astero: 0 full, 8 partial, 1 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 8 full (0 partial), 1 N/A, 0 unmapped; fixes #839."
 [files.routine_map]
 "binary_check_model" = "crates/spyres-binary/src/step/driver.rs::try_step_with_extras"
 "binary_evolve_step" = "crates/spyres-binary/src/step/trial.rs::run_single_trial"
@@ -356,7 +346,7 @@ notes = "Audited under B0-fast-binary-astero: 0 full, 8 partial, 1 N/A, 0 unmapp
 "binary_prepare_to_retry" = "crates/spyres-binary/src/step/retry_timestep.rs::prepare_outer_retry"
 "binary_set_current_to_old" = "crates/spyres-binary/src/system/checkpoint.rs::restore_snapshot"
 "binarydata_init" = "crates/spyres-binary/src/system/init.rs::from_controls_inner"
-"set_donor_star" = "crates/spyres-binary/src/system/mutators.rs::maybe_switch_donor_at_step_start+swap_donor_and_accretor"
+"set_donor_star" = "crates/spyres-binary/src/system/mutators.rs::set_donor_star+maybe_switch_donor_at_step_start+swap_donor_and_accretor"
 
 [[files]]
 upstream_path = "binary/private/binary_history.f90"
@@ -443,26 +433,17 @@ upstream_path = "binary/private/binary_jdot.f90"
 module = "binary"
 upstream_lines = 330
 upstream_sha256 = "1d7fc221915e79d12397e852ddffe9d7a3cefaf6e86b6b70e21c5c2bb3caad75"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/system/jdot.rs"]
-routine_map_partial = [
-  "check_jdot_mb_conditions",
-  "default_jdot_gr",
-  "default_jdot_ls",
-  "default_jdot_mb",
-  "default_jdot_missing_wind",
-  "default_jdot_ml",
-  "get_jdot",
-]
-notes = "Audited under B0-fast-binary-astero: 0 full, 7 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 7 full (0 partial), 0 N/A, 0 unmapped; fixes #1171 (Refs #790)."
 [files.routine_map]
 "check_jdot_mb_conditions" = "crates/spyres-binary/src/physics/jdot_tides.rs::check_jdot_mb_conditions"
 "default_jdot_gr" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_gr"
-"default_jdot_ls" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_ls+eval_jdot_ls_with_am_removed"
-"default_jdot_mb" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_mb+eval_jdot_mb_with_scale_mass"
+"default_jdot_ls" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_ls+eval_jdot_ls_with_winds+eval_jdot_ls_with_am_removed"
+"default_jdot_mb" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_mb+eval_jdot_mb_magnitude+eval_jdot_mb_with_scale_mass"
 "default_jdot_missing_wind" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_missing_wind"
-"default_jdot_ml" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_ml"
-"get_jdot" = "crates/spyres-binary/src/system/jdot.rs::eval_gated_jdot"
+"default_jdot_ml" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_jdot_ml+eval_jdot_ml_with_star_masses"
+"get_jdot" = "crates/spyres-binary/src/system/jdot.rs::BinarySystem::get_jdot_for_step+eval_gated_jdot+eval_gated_jdot_step_full"
 
 [[files]]
 upstream_path = "binary/private/binary_job_controls.inc"
@@ -569,32 +550,20 @@ upstream_path = "binary/private/binary_roche_deformation.f90"
 module = "binary"
 upstream_lines = 416
 upstream_sha256 = "a70755a4d3d5a2420ce1c702606b4e3bf8ef5d6b41aa05d449f6d99ba23064f0"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/roche_deformation.rs"]
-routine_map_partial = [
-  "build_roche_interpolators",
-  "build_roche_interpolators::setup_interpolator",
-  "eval_fp",
-  "eval_ft",
-  "eval_irot",
-  "eval_psi",
-  "roche_fp_ft",
-  "roche_irot",
-  "roche_psi",
-  "synchronicity",
-]
-notes = "Audited under B0-fast-binary-astero: 0 full, 10 partial, 1 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 10 full (0 partial), 1 N/A, 0 unmapped (Refs #788)."
 [files.routine_map]
 "build_roche_interpolators" = "crates/spyres-binary/src/physics/roche_deformation.rs::from_dir+global+resolve_roche_data_dir"
-"build_roche_interpolators::setup_interpolator" = "crates/spyres-binary/src/physics/roche_deformation.rs::parse_ascii+eval"
+"build_roche_interpolators::setup_interpolator" = "crates/spyres-binary/src/physics/roche_deformation.rs::parse_ascii+eval_bipm+eval"
 "eval_fp" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_fp"
 "eval_ft" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_ft"
 "eval_irot" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_irot"
-"eval_psi" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi"
-"roche_fp_ft" = "crates/spyres-binary/src/physics/roche_deformation.rs::roche_fp_ft"
+"eval_psi" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi+eval_psi_checked"
+"roche_fp_ft" = "crates/spyres-binary/src/physics/roche_deformation.rs::roche_fp_ft+roche_fp_ft_with_radii"
 "roche_irot" = "crates/spyres-binary/src/physics/roche_deformation.rs::roche_irot"
-"roche_psi" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi"
-"synchronicity" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_synchronicity_switch"
+"roche_psi" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_psi+roche_psi"
+"synchronicity" = "crates/spyres-binary/src/physics/roche_deformation.rs::eval_synchronicity_switch+synchronicity"
 
 [[files]]
 upstream_path = "binary/private/binary_tides.f90"
@@ -629,13 +598,9 @@ upstream_path = "binary/private/binary_timestep.f90"
 module = "binary"
 upstream_lines = 325
 upstream_sha256 = "4297eafb6b1c13e326b9b865c045b014120afc8c79fcab4aa0e3ee8dc1749039"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/step/retry_timestep.rs", "crates/spyres-binary/src/step/timestep.rs"]
-routine_map_partial = [
-  "binary_pick_next_timestep",
-  "set_star_timesteps",
-]
-notes = "Audited under B0-fast-binary-astero: 0 full, 2 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 2 full (0 partial), 0 N/A, 0 unmapped (Refs #619)."
 [files.routine_map]
 "binary_pick_next_timestep" = "crates/spyres-binary/src/step/timestep.rs::binary_pick_next_timestep+check_binary_hard_limits+step_changes"
 "set_star_timesteps" = "crates/spyres-binary/src/step/retry_timestep.rs::set_star_timesteps+prepare_outer_retry"
@@ -645,28 +610,19 @@ upstream_path = "binary/private/binary_utils.f90"
 module = "binary"
 upstream_lines = 215
 upstream_sha256 = "eccdf15e514abc894a00e77abf7c1f376a0308fea7d2d25c9b8e2d4b42470c99"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/twins.rs"]
-routine_map_partial = [
-  "set_angular_momentum_j",
-  "set_ignore_rlof_flag",
-  "set_m1",
-  "set_m2",
-  "set_period_eccentricity",
-  "set_point_mass_i",
-  "set_separation_eccentricity",
-]
-notes = "Audited under B0-fast-binary-astero + M6 unwired PR-a: 2 full (1 wired + 1 unwired), 7 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 9 full (0 partial), 0 N/A, 0 unmapped; fixes #858, #1171."
 [files.routine_map]
 "eval_rlobe" = "crates/spyres-binary/src/physics/orbit.rs::eval_rlobe"
 "set_angular_momentum_j" = "crates/spyres-binary/src/physics/orbit.rs::eval_j_orb+eval_rl_relative_gap"
-"set_ignore_rlof_flag" = "crates/spyres-binary/src/system/mutators.rs::set_ignore_rlof_flag"
-"set_m1" = "crates/spyres-binary/src/system/mutators.rs::set_m1"
-"set_m2" = "crates/spyres-binary/src/system/mutators.rs::set_m2"
-"set_model_twins_flag" = "crates/spyres-binary/src/system/twins.rs::set_model_twins_flag"
-"set_period_eccentricity" = "crates/spyres-binary/src/system/mutators.rs::set_period_eccentricity"
-"set_point_mass_i" = "crates/spyres-binary/src/system/mutators.rs::set_point_mass_i"
-"set_separation_eccentricity" = "crates/spyres-binary/src/system/mutators.rs::set_separation_eccentricity"
+"set_ignore_rlof_flag" = "crates/spyres-binary/src/system/mutators.rs::set_ignore_rlof_flag+set_ignore_rlof_flag_by_id"
+"set_m1" = "crates/spyres-binary/src/system/mutators.rs::set_m1+set_m1_by_id"
+"set_m2" = "crates/spyres-binary/src/system/mutators.rs::set_m2+set_m2_by_id"
+"set_model_twins_flag" = "crates/spyres-binary/src/system/twins.rs::BinarySystem::set_model_twins_flag"
+"set_period_eccentricity" = "crates/spyres-binary/src/system/mutators.rs::set_period_eccentricity+set_period_eccentricity_by_id"
+"set_point_mass_i" = "crates/spyres-binary/src/system/mutators.rs::set_point_mass_i+set_point_mass_i_by_id"
+"set_separation_eccentricity" = "crates/spyres-binary/src/system/mutators.rs::set_separation_eccentricity+set_separation_eccentricity_by_id"
 
 [[files]]
 upstream_path = "binary/private/binary_wind.f90"
@@ -691,17 +647,11 @@ upstream_path = "binary/private/run_binary_support.f90"
 module = "binary"
 upstream_lines = 1016
 upstream_sha256 = "f2d71a745ed0e4bf52b0da32a1a3e853cd2bcf7ff964d913178563845241f0d8"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/init.rs", "crates/spyres-binary/src/step/trial.rs"]
-routine_map_partial = [
-  "binary_controls",
-  "do_binary_job_controls_after",
-  "do_run1_binary",
-  "worst_result",
-]
-notes = "Audited under B0-fast-binary-astero: 0 full, 4 partial, 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b1: 4 full (0 partial), 0 N/A, 0 unmapped; fixes #850, #1048 (Refs #619)."
 [files.routine_map]
-"binary_controls" = "crates/spyres-binary/src/step/e2e.rs::init_binary_star_component"
+"binary_controls" = "crates/spyres-binary/src/step/e2e.rs::init_binary_star_component+apply_binary_controls_to_star"
 "do_binary_job_controls_after" = "crates/spyres-binary/src/system/mutators.rs::apply_binary_job_controls_after"
 "do_run1_binary" = "crates/spyres-binary/src/step/e2e.rs::run_binary_test_suite_case_with_extras"
 "worst_result" = "crates/spyres-binary/src/step/trial.rs::combine_worst_result"

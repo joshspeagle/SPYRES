@@ -18,12 +18,30 @@ pub fn set_model_twins_flag(
     model_twins_flag: bool,
     flag_storage: &mut bool,
 ) -> Result<(), StarError> {
-    *flag_storage = model_twins_flag;
-    if model_twins_flag {
-        sys.set_ignore_rlof_flag(true);
-        sys.set_point_mass_i(2)?;
-    }
+    sys.set_model_twins_flag(model_twins_flag)?;
+    *flag_storage = sys.model_twins_flag;
     Ok(())
+}
+
+impl BinarySystem {
+    /// Sets `model_twins_flag`; when enabled, forces `ignore_rlof_flag = true`
+    /// and `point_mass_i = 2` (`binary/private/binary_utils.f90:84-103`).
+    ///
+    /// # Errors
+    /// Propagates [`StarError`] from [`BinarySystem::set_point_mass_i`] if star 2
+    /// cannot be switched to a point mass.
+    pub fn set_model_twins_flag(
+        &mut self,
+        model_twins_flag: bool,
+    ) -> Result<(), StarError> {
+        self.model_twins_flag = model_twins_flag;
+        // also need to set ignore_rlof_flag to true (`binary_utils.f90:97-102`)
+        if model_twins_flag {
+            self.set_ignore_rlof_flag(true);
+            self.set_point_mass_i(2)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

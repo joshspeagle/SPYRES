@@ -39,8 +39,10 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
 
     // 1. KeepGoing; with star 2 a point mass, upstream `s` is star 1.
     let mut s_star = 0_usize;
+    let mut latched =
+        [crate::step::retry_timestep::StarLatchedReportFlags::default(); 2];
     let (dec, dt_opt, _) = sys
-        .eval_star_stopping_limits([false, false], &mut s_star)
+        .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("default keep_going");
     assert_eq!(dec, TrialDecision::KeepGoing);
     assert!(dt_opt.is_none());
@@ -52,7 +54,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
     sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
     let (dec_redo, dt_redo, _) = sys
-        .eval_star_stopping_limits([false, false], &mut s_star)
+        .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("target redo");
     assert_eq!(dec_redo, TrialDecision::Redo);
     assert_eq!(dt_redo, Some(0.5 * sys.donor.dt));
@@ -60,7 +62,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     // 3. Terminate (within tolerance)
     sys.donor.controls.ts_stop.when_to_stop_atol = 100.0;
     let (dec_term, dt_term, _) = sys
-        .eval_star_stopping_limits([false, false], &mut s_star)
+        .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("target terminate");
     assert_eq!(dec_term, TrialDecision::Terminate(String::from("max_age")));
     assert!(dt_term.is_none());
@@ -71,7 +73,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     sys.donor.controls.ts_stop.retry_for_v_above_clight = true;
     sys.donor.v[0] = 1.1 * spyres_const::CLIGHT;
     let (dec_retry, _, _) = sys
-        .eval_star_stopping_limits([false, false], &mut s_star)
+        .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("v > c retry");
     assert_eq!(dec_retry, TrialDecision::Retry);
     sys.donor.v[0] = 0.0;
@@ -84,7 +86,7 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     sys.donor.conv_vel[k_pk] = 0.8 * sys.donor.csound[k_pk];
     sys.donor.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0;
     let err = sys
-        .eval_star_stopping_limits([false, false], &mut s_star)
+        .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect_err("#264 fatal error must propagate");
     assert!(matches!(err, StarError::InvalidInput(_)));
 }
@@ -174,4 +176,147 @@ fn test_set_star_timesteps_caps_dt_next_and_marks_tlim_binary() {
     assert_eq!(sys.donor.dt_next, 40.0);
     assert!(sys.donor.why_tlim_neg_x);
     assert_eq!(sys.dt_why_reason, B_TLIM_COMP);
+}
+
+#[test]
+fn test_850_1048_eval_star_stopping_limits_checks_star1_first_and_latches_logs()
+{
+    use crate::step::retry_timestep::StarLatchedReportFlags;
+    use crate::step::trial::TrialDecision;
+    use crate::{BinaryCompanion, BinaryInlistControls, BinarySystem};
+    use spyres_const::SECYER;
+    use spyres_star::{
+        io::report::set_phot_info, load_zams_model, StarControls,
+        StarJobControls,
+    };
+
+    let mut s1 = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS s1");
+    let mut s2 = load_zams_model(
+        StarControls {
+            initial_mass: 1.4,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS s2");
+    set_phot_info(&mut s1);
+    set_phot_info(&mut s2);
+
+    // Off-cadence history/profile cadence (`10`) + `retry_for_v_above_clight`
+    // so star 1 fails `Retry` cleanly when checked before star 2.
+    s1.model_number = 2;
+    s1.controls.output.history_interval = 10;
+    s1.controls.output.write_profiles_flag = true;
+    s1.controls.output.profile_interval = 10;
+    s1.dt = 10.0 * SECYER;
+
+    s2.model_number = 2;
+    s2.controls.output.history_interval = 10;
+    s2.controls.output.write_profiles_flag = true;
+    s2.controls.output.profile_interval = 10;
+    s2.dt = 10.0 * SECYER;
+
+    let bctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        m1_msun: 1.0,
+        m2_msun: 1.4,
+        initial_period_in_days: 5.0,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys =
+        BinarySystem::from_controls_two_stars(s1, s2, bctrl).expect("two-star");
+    // Star 2 is the donor; star 1 is the accretor.
+    sys.swap_donor_and_accretor().expect("star 2 becomes donor");
+    assert_eq!(sys.donor_i, 2);
+
+    // Seed `v > clight` on BOTH star 1 (`companion` when `donor_i == 2`) and
+    // star 2 (`donor`) AFTER `from_controls_two_stars`, proving star 1 stops
+    // first (`stale_s_star == 1`) and star 2 is never checked/latched.
+    if let BinaryCompanion::Star(ref mut acc) = sys.companion {
+        acc.controls.v_flag = true;
+        acc.controls.ts_stop.retry_for_v_above_clight = true;
+        acc.v[0] = 1.1 * spyres_const::CLIGHT;
+    }
+    sys.donor.controls.v_flag = true;
+    sys.donor.controls.ts_stop.retry_for_v_above_clight = true;
+    sys.donor.v[0] = 1.1 * spyres_const::CLIGHT;
+
+    let mut stale_s_star = 0_usize;
+    let mut latched = [StarLatchedReportFlags::default(); 2];
+    let (dec, _dt_req, _lim) = sys
+        .eval_star_stopping_limits(
+            [false, false],
+            &mut stale_s_star,
+            &mut latched,
+        )
+        .expect("eval_star_stopping_limits");
+    assert_eq!(dec, TrialDecision::Retry);
+    // `#850` item 1: star 1 checked before star 2 even though `donor_i == 2`.
+    assert_eq!(stale_s_star, 1);
+    // `#1048`: star 1 (`idx = 1`) latched history & profiles, while star 2 was skipped.
+    assert!(latched[0].need_to_update_history_now);
+    assert!(latched[0].need_to_save_profiles_now);
+    assert!(!latched[1].need_to_update_history_now);
+    assert!(!latched[1].need_to_save_profiles_now);
+    if let BinaryCompanion::Star(ref acc) = sys.companion {
+        assert!(acc.aux.step_hist.need_to_update_history_now);
+        assert!(acc.aux.step_hist.need_to_save_profiles_now);
+    } else {
+        panic!("expected stellar companion");
+    }
+}
+
+#[test]
+fn test_twins_accretor_overflow_termination_and_apply_binary_photo_controls() {
+    use crate::step::e2e::apply_binary_controls_to_star;
+    use crate::{BinaryInlistControls, BinarySystem};
+    use spyres_star::{load_zams_model, StarControls, StarJobControls};
+
+    let mut s1 = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("ZAMS");
+    spyres_star::io::report::set_phot_info(&mut s1);
+    s1.controls.output.photo_interval = 5;
+    s1.job.save_photo_when_terminate = true;
+    apply_binary_controls_to_star(&mut s1, 4);
+    assert_eq!(s1.controls.output.photo_interval, -1);
+    assert!(!s1.job.save_photo_when_terminate);
+    assert_eq!(s1.controls.output.photo_digits, 4);
+
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 1.0,
+        initial_period_in_days: 5.0,
+        terminate_if_initial_overflow: false,
+        accretor_overflow_terminate: 0.0,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys =
+        BinarySystem::from_controls_point_mass(s1, bctrl).expect("PM bin");
+    sys.rl_relative_gap[1] = 0.01;
+    // Point mass without `model_twins_flag` skips `accretor_overflow_terminate`.
+    assert!(sys.eval_binary_overflow_termination().is_none());
+    // With `model_twins_flag = true` (`binary_evolve.f90`), `point_mass_i == 2`
+    // checks accretor overflow termination.
+    sys.set_model_twins_flag(true).expect("twins flag");
+    assert_eq!(
+        sys.eval_binary_overflow_termination().as_deref(),
+        Some("accretor_overflow_terminate")
+    );
 }

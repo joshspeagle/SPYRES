@@ -2,10 +2,13 @@
 //! Component accessors, orbital mutators, job-control re-overrides, and
 //! donor/accretor switching (`binary_utils.f90`, `binary_evolve.f90`).
 
+use std::collections::BTreeMap;
+
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
 use spyres_star::{StarError, StarModel};
 
 use crate::physics::edd_wind::bh_initial_equatorial_mass;
+use crate::physics::mdot_implicit::ImplicitMdotSolver;
 use crate::physics::orbit::{
     eval_j_orb, period_from_separation, separation_from_period,
 };
@@ -13,6 +16,139 @@ use crate::system::jdot::{eval_star_spin_j, star_photosphere_radius_cm};
 use crate::system::system::{
     compute_rl_and_gaps, BinaryCompanion, BinarySystem,
 };
+
+/// Safe handle table reproducing MESA's `(binary_id, ierr)` / `binary_ptr`
+/// lookup semantics (`binary/public/binary_def.f90`) so unknown or invalid
+/// handle IDs fail explicitly (`ierr = -1`) instead of indexing invalid state.
+#[derive(Debug, Default)]
+pub struct BinaryRegistry {
+    next_id: usize,
+    entries: BTreeMap<usize, BinarySystem>,
+}
+
+impl BinaryRegistry {
+    /// Creates an empty binary-system registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Registers `sys` and returns its positive 1-based `binary_id`.
+    pub fn insert(&mut self, sys: BinarySystem) -> usize {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.entries.insert(id, sys);
+        id
+    }
+
+    /// Looks up immutable `BinarySystem` by `binary_id` (`binary_ptr`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] with `ierr = -1` if `binary_id` is invalid.
+    pub fn binary_ptr(
+        &self,
+        binary_id: usize,
+    ) -> Result<&BinarySystem, StarError> {
+        self.entries.get(&binary_id).ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "failed in binary_ptr (ierr = -1): invalid binary_id={binary_id}"
+            ))
+        })
+    }
+
+    /// Looks up mutable `BinarySystem` by `binary_id` (`binary_ptr`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] with `ierr = -1` if `binary_id` is invalid.
+    pub fn binary_ptr_mut(
+        &mut self,
+        binary_id: usize,
+    ) -> Result<&mut BinarySystem, StarError> {
+        self.entries.get_mut(&binary_id).ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "failed in binary_ptr (ierr = -1): invalid binary_id={binary_id}"
+            ))
+        })
+    }
+
+    /// Removes `binary_id` from the registry (`free_binary`).
+    pub fn remove(&mut self, binary_id: usize) -> Option<BinarySystem> {
+        self.entries.remove(&binary_id)
+    }
+
+    /// Handle-checked [`BinarySystem::set_ignore_rlof_flag`] (`binary_utils.f90:33-45`).
+    pub fn set_ignore_rlof_flag_by_id(
+        &mut self,
+        binary_id: usize,
+        flag: bool,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?.set_ignore_rlof_flag(flag);
+        Ok(())
+    }
+
+    /// Handle-checked [`BinarySystem::set_point_mass_i`] (`binary_utils.f90:47-82`).
+    pub fn set_point_mass_i_by_id(
+        &mut self,
+        binary_id: usize,
+        new_point_mass_i: usize,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?
+            .set_point_mass_i(new_point_mass_i)
+    }
+
+    /// Handle-checked [`BinarySystem::set_model_twins_flag`] (`binary_utils.f90:84-103`).
+    pub fn set_model_twins_flag_by_id(
+        &mut self,
+        binary_id: usize,
+        model_twins_flag: bool,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?
+            .set_model_twins_flag(model_twins_flag)
+    }
+
+    /// Handle-checked [`BinarySystem::set_m1`] (`binary_utils.f90:105-124`).
+    pub fn set_m1_by_id(
+        &mut self,
+        binary_id: usize,
+        m1_msun: f64,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?.set_m1(m1_msun)
+    }
+
+    /// Handle-checked [`BinarySystem::set_m2`] (`binary_utils.f90:126-144`).
+    pub fn set_m2_by_id(
+        &mut self,
+        binary_id: usize,
+        m2_msun: f64,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?.set_m2(m2_msun)
+    }
+
+    /// Handle-checked [`BinarySystem::set_period_eccentricity`] (`binary_utils.f90:146-161`).
+    pub fn set_period_eccentricity_by_id(
+        &mut self,
+        binary_id: usize,
+        period_sec: f64,
+        eccentricity: f64,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?
+            .set_period_eccentricity(period_sec, eccentricity)
+    }
+
+    /// Handle-checked [`BinarySystem::set_separation_eccentricity`] (`binary_utils.f90:163-179`).
+    pub fn set_separation_eccentricity_by_id(
+        &mut self,
+        binary_id: usize,
+        separation_cm: f64,
+        eccentricity: f64,
+    ) -> Result<(), StarError> {
+        self.binary_ptr_mut(binary_id)?
+            .set_separation_eccentricity(separation_cm, eccentricity)
+    }
+}
 
 impl BinarySystem {
     /// Returns the current accretor mass $M_a$ (g).
@@ -136,25 +272,26 @@ impl BinarySystem {
         }
     }
 
-    /// Updates orbital period `period_sec` (s) and `eccentricity`, recomputing
-    /// $a$, $J_{\mathrm{orb}}$, and $R_L$, and setting `ignore_hard_limits_this_step`
-    /// (`set_period_eccentricity` -> `set_angular_momentum_j` in `binary/private/binary_utils.f90:146-202`).
-    pub fn set_period_eccentricity(
-        &mut self,
-        period_sec: f64,
-        eccentricity: f64,
-    ) -> Result<(), StarError> {
+    /// Recomputes `angular_momentum_j`, `rl`, and `rl_relative_gap` from
+    /// component masses, separation, and eccentricity, setting
+    /// `ignore_hard_limits_this_step = true` (`set_angular_momentum_j` in
+    /// `binary/private/binary_utils.f90:181-202`).
+    pub fn set_angular_momentum_j(&mut self) -> Result<(), StarError> {
         let (m_d, m_a) = (self.donor.mstar, self.accretor_mass_g());
-        self.period = period_sec;
-        self.eccentricity = eccentricity;
-        self.separation = separation_from_period(m_d, m_a, self.period);
+        let [m1, m2] = self.star_masses_g();
         self.angular_momentum_j =
-            eval_j_orb(m_d, m_a, self.separation, self.eccentricity);
+            eval_j_orb(m1, m2, self.separation, self.eccentricity);
+        let r_d = star_photosphere_radius_cm(&self.donor)?;
+        let r_a = if self.point_mass_i == 2 && self.model_twins_flag {
+            r_d
+        } else {
+            self.accretor_radius_cm()?
+        };
         let (rl, gaps) = compute_rl_and_gaps(
             m_d,
             m_a,
-            star_photosphere_radius_cm(&self.donor)?,
-            self.accretor_radius_cm()?,
+            r_d,
+            r_a,
             self.separation,
             self.eccentricity,
         );
@@ -165,34 +302,34 @@ impl BinarySystem {
         self.refresh_tidal_deformation_hooks(false)
     }
 
+    /// Updates orbital period `period_sec` (s) and `eccentricity`, recomputing
+    /// $a$ and delegating to [`Self::set_angular_momentum_j`]
+    /// (`set_period_eccentricity` in `binary/private/binary_utils.f90:146-161`).
+    pub fn set_period_eccentricity(
+        &mut self,
+        period_sec: f64,
+        eccentricity: f64,
+    ) -> Result<(), StarError> {
+        let [m1, m2] = self.star_masses_g();
+        self.eccentricity = eccentricity;
+        self.period = period_sec;
+        self.separation = separation_from_period(m1, m2, self.period);
+        self.set_angular_momentum_j()
+    }
+
     /// Updates orbital separation `separation_cm` (cm) and `eccentricity`,
-    /// recomputing $P$, $J_{\mathrm{orb}}$, and $R_L$, and setting
-    /// `ignore_hard_limits_this_step` (`set_separation_eccentricity` in
-    /// `binary/private/binary_utils.f90:163-202`).
+    /// recomputing $P$ and delegating to [`Self::set_angular_momentum_j`]
+    /// (`set_separation_eccentricity` in `binary/private/binary_utils.f90:163-179`).
     pub fn set_separation_eccentricity(
         &mut self,
         separation_cm: f64,
         eccentricity: f64,
     ) -> Result<(), StarError> {
-        let (m_d, m_a) = (self.donor.mstar, self.accretor_mass_g());
-        self.separation = separation_cm;
+        let [m1, m2] = self.star_masses_g();
         self.eccentricity = eccentricity;
-        self.period = period_from_separation(m_d, m_a, self.separation);
-        self.angular_momentum_j =
-            eval_j_orb(m_d, m_a, self.separation, self.eccentricity);
-        let (rl, gaps) = compute_rl_and_gaps(
-            m_d,
-            m_a,
-            star_photosphere_radius_cm(&self.donor)?,
-            self.accretor_radius_cm()?,
-            self.separation,
-            self.eccentricity,
-        );
-        self.rl = rl;
-        self.rl_relative_gap = gaps;
-        self.ignore_hard_limits_this_step = true;
-        self.refresh_binary_star_baselines()?;
-        self.refresh_tidal_deformation_hooks(false)
+        self.separation = separation_cm;
+        self.period = period_from_separation(m1, m2, self.separation);
+        self.set_angular_momentum_j()
     }
 
     /// Updates point-mass primary mass `m1_msun` ($M_\odot$) when `point_mass_i == 1`
@@ -207,6 +344,10 @@ impl BinarySystem {
             self.companion
         {
             *mass_g = m1_msun * MSUN;
+        }
+        // `binary_utils.f90:122`: `if (b% model_twins_flag) b% m(2) = m1`.
+        if self.model_twins_flag && self.donor_i == 2 {
+            self.donor.mstar = m1_msun;
         }
         self.set_separation_eccentricity(self.separation, self.eccentricity)
     }
@@ -240,6 +381,13 @@ impl BinarySystem {
             && c.new_ignore_rlof_flag != self.ignore_rlof_flag
         {
             self.set_ignore_rlof_flag(c.new_ignore_rlof_flag);
+            changed = true;
+        }
+        if (c.change_model_twins_flag
+            || (c.change_initial_model_twins_flag && !restart))
+            && c.new_model_twins_flag != self.model_twins_flag
+        {
+            self.set_model_twins_flag(c.new_model_twins_flag)?;
             changed = true;
         }
         if (c.change_point_mass_i
@@ -312,6 +460,8 @@ impl BinarySystem {
                 s2.generations = 0;
             }
             self.generations = 0;
+            self.env_old_by_star = self.env_by_star;
+            self.refresh_binary_star_baselines()?;
         }
         Ok(())
     }
@@ -360,7 +510,6 @@ impl BinarySystem {
             self.rl_relative_gap.swap(0, 1);
             self.init_rl_relative_gap_old.swap(0, 1);
             self.mtransfer_rate = 0.0;
-            self.step_mtransfer_rate = 0.0;
             self.change_factor = self.controls.max_change_factor;
         } else if let BinaryCompanion::Star(old_comp) =
             std::mem::replace(&mut self.companion, pm)
@@ -422,86 +571,64 @@ impl BinarySystem {
         }
     }
 
-    pub(crate) fn maybe_switch_donor_at_step_start(
-        &mut self,
-    ) -> Result<(), StarError> {
-        // `set_donor_star` (`binary/private/binary_evolve.f90:207-252`) runs
-        // whatever `ignore_rlof_flag` is; only `keep_donor_fixed` stops it.
-        if self.point_mass_i != 0 {
-            return Ok(());
-        }
-        let is_contact =
-            self.controls.mdot_scheme.eq_ignore_ascii_case("contact");
-        if self.controls.keep_donor_fixed && !is_contact {
-            return Ok(());
-        }
-        if self.mtransfer_rate.abs() * SECYER / MSUN
-            >= self.controls.mdot_limit_donor_switch
-        {
-            return Ok(());
-        }
-        let tol = self.controls.implicit_scheme_tolerance;
-        // `set_donor_star` compares `rl_relative_gap_old`
-        // (`binary/private/binary_evolve.f90:218-237`). Before the first step
-        // that is the value `binarydata_init` stored before the initial orbit
-        // sync; later it is the `rl_relative_gap` of the previous step.
-        let gap_old = self.rl_relative_gap_old_at_step_start();
-        if (self.controls.mdot_scheme.eq_ignore_ascii_case("roche_lobe")
-            && gap_old[1] > gap_old[0])
-            || (is_contact
-                && gap_old[1] > gap_old[0]
-                && gap_old[1] < -tol
-                && gap_old[0] < -tol)
-        {
-            let _ = self.swap_donor_and_accretor()?;
-        }
-        Ok(())
-    }
-
-    /// `set_donor_star` (`binary/private/binary_evolve.f90:207-252`) at the
-    /// top of a redo try of the implicit mass-transfer loop
-    /// (`binary/private/run_binary_support.f90:409`), for the branches that
-    /// switch without touching the brackets: the `"roche_lobe"` branch
-    /// (`:218-221`) and the `"contact"` branch (`:234-239`), tested with the
-    /// try's `mtransfer_rate`. The positive-rate branch (`:222-233`), which
-    /// precedes the `"contact"` branch, is handled where the next rate is
-    /// proposed. During a redo `rl_relative_gap` holds the step-start values
-    /// that `binary_set_current_to_old` restored (`binary_evolve.f90:604-605`).
-    ///
-    /// Returns whether the donor was switched.
+    /// Evaluates `set_donor_star` (`binary/private/binary_evolve.f90:208-255`),
+    /// honoring `keep_donor_fixed` before any positive-rate flip and matching
+    /// `"roche_lobe"` -> `mtransfer_rate > 0` -> `"contact"` precedence (`#839`).
     ///
     /// # Errors
-    /// Returns [`StarError`] if refreshing the tidal hooks after the switch
-    /// fails.
-    pub(crate) fn maybe_switch_donor_for_redo_try(
+    /// Returns [`StarError::InvalidInput`] if a donor switch is triggered while
+    /// `point_mass_i != 0` (preventing null-companion dereference, `#169`), or
+    /// propagates [`StarError`] from refreshing tidal hooks after swapping.
+    pub(crate) fn set_donor_star(
         &mut self,
-        mtransfer_rate: f64,
+        solver: Option<&mut ImplicitMdotSolver>,
     ) -> Result<bool, StarError> {
-        if self.point_mass_i != 0 {
-            return Ok(false);
-        }
         let is_contact =
             self.controls.mdot_scheme.eq_ignore_ascii_case("contact");
         if self.controls.keep_donor_fixed && !is_contact {
             return Ok(false);
         }
-        let small = mtransfer_rate.abs() * SECYER / MSUN
+        let gap_old = self.rl_relative_gap_old_at_step_start();
+        let small_mdot = (self.mtransfer_rate / (MSUN / SECYER)).abs()
             < self.controls.mdot_limit_donor_switch;
         let tol = self.controls.implicit_scheme_tolerance;
-        let gap_old = self.rl_relative_gap_old_at_step_start();
-        let roche_lobe =
-            self.controls.mdot_scheme.eq_ignore_ascii_case("roche_lobe")
-                && small
-                && gap_old[1] > gap_old[0];
-        let contact = is_contact
-            && mtransfer_rate <= 0.0
+        let mut switch_donor = false;
+        if self.controls.mdot_scheme.eq_ignore_ascii_case("roche_lobe")
+            && small_mdot
+            && gap_old[1] > gap_old[0]
+        {
+            switch_donor = true;
+        } else if self.mtransfer_rate > 0.0 {
+            switch_donor = true;
+            self.mtransfer_rate = -self.mtransfer_rate;
+            if let Some(s) = solver {
+                s.flip_for_contact_donor_switch();
+            }
+        } else if is_contact
             && gap_old[1] > gap_old[0]
             && gap_old[1] < -tol
             && gap_old[0] < -tol
-            && small;
-        if roche_lobe || contact {
-            return self.swap_donor_and_accretor();
+            && small_mdot
+        {
+            switch_donor = true;
         }
-        Ok(false)
+        if !switch_donor {
+            return Ok(false);
+        }
+        if self.point_mass_i != 0 {
+            return Err(StarError::InvalidInput(format!(
+                "set_donor_star attempted to switch donor onto a point-mass \
+                 component (point_mass_i={}; binary/private/binary_evolve.f90:241-253)",
+                self.point_mass_i
+            )));
+        }
+        self.swap_donor_and_accretor()
+    }
+
+    pub(crate) fn maybe_switch_donor_at_step_start(
+        &mut self,
+    ) -> Result<(), StarError> {
+        let _ = self.set_donor_star(None)?;
+        Ok(())
     }
 }

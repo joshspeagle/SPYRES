@@ -16,6 +16,7 @@ use crate::physics::orbit::{
     eval_j_orb, period_from_separation, separation_from_period,
 };
 use crate::physics::roche_deformation::BinaryTidalDeformationHook;
+use crate::step::e2e::apply_binary_controls_to_star;
 use crate::system::edot::EdotBreakdown;
 use crate::system::jdot::{star_photosphere_radius_cm, JdotBreakdown};
 use crate::system::rlof::CoupledMdotAccounting;
@@ -267,29 +268,41 @@ impl BinarySystem {
         // before `do_initial_orbit_sync_{1,2}` (`star_relax_uniform_omega`) so
         // Roche `FP_rot`, `FT_rot`, and `i_rot` are active during initial sync.
         if controls.use_tidal_deformation {
+            let (m1_fb, m2_fb) = if donor_i == 1 {
+                (controls.m1_msun, controls.m2_msun)
+            } else {
+                (controls.m2_msun, controls.m1_msun)
+            };
             donor.aux.tidal_deformation =
-                Some(BinaryTidalDeformationHook::new_handle(
+                Some(BinaryTidalDeformationHook::new_handle_with_fallbacks(
                     m_d,
                     m_a,
                     separation,
                     rl_init[0],
                     period,
+                    m1_fb,
+                    m2_fb,
+                    controls.initial_period_in_days,
                     controls.f_sync_switch_from_rot_defor,
                     controls.f_sync_switch_width,
                     controls.f_sync_switch_lim,
                 )?);
             if let BinaryCompanion::Star(ref mut s2) = companion {
-                s2.aux.tidal_deformation =
-                    Some(BinaryTidalDeformationHook::new_handle(
+                s2.aux.tidal_deformation = Some(
+                    BinaryTidalDeformationHook::new_handle_with_fallbacks(
                         m_a,
                         m_d,
                         separation,
                         rl_init[1],
                         period,
+                        m2_fb,
+                        m1_fb,
+                        controls.initial_period_in_days,
                         controls.f_sync_switch_from_rot_defor,
                         controls.f_sync_switch_width,
                         controls.f_sync_switch_lim,
-                    )?);
+                    )?,
+                );
             }
         }
         // `binarydata_init` (`binary/private/binary_evolve.f90:58-68, 185`)
@@ -422,6 +435,8 @@ impl BinarySystem {
             point_mass_i,
             donor_i,
             ignore_rlof_flag: false,
+            model_twins_flag: false,
+            fixed_xfer_fraction: 0.0,
             eq_initial_bh_mass: eq_bh_init,
             // `binarydata_init` calls `set_{period,separation}_eccentricity` ->
             // `set_angular_momentum_j` (`binary_utils.f90:200`), which sets
@@ -446,6 +461,13 @@ impl BinarySystem {
         if apply_job_controls {
             sys.apply_binary_job_controls_after(false)?;
         }
+        apply_binary_controls_to_star(
+            &mut sys.donor,
+            sys.controls.photo_digits,
+        );
+        if let BinaryCompanion::Star(ref mut s2) = sys.companion {
+            apply_binary_controls_to_star(s2, sys.controls.photo_digits);
+        }
         sys.refresh_binary_star_baselines()?;
         sys.refresh_tidal_deformation_hooks(false)?;
         Ok(sys)
@@ -464,6 +486,9 @@ impl BinarySystem {
                     star_photosphere_radius_cm(star)?,
                     eval_surf_avg_rotation_info(star).omega,
                 )
+            } else if idx == 2 && self.model_twins_flag {
+                // `binary_evolve.f90:101-103, 294-296`: twin star 2 mirrors star 1 radius.
+                (self.star_b_r_cm[0], 0.0)
             } else {
                 (0.0, 0.0)
             };
@@ -490,13 +515,21 @@ impl BinarySystem {
         if self.controls.use_tidal_deformation {
             let m_d = self.donor.mstar;
             let m_a = self.accretor_mass_g();
+            let (m_d_fb, m_a_fb) = if self.donor_i == 1 {
+                (self.controls.m1_msun, self.controls.m2_msun)
+            } else {
+                (self.controls.m2_msun, self.controls.m1_msun)
+            };
             self.donor.aux.tidal_deformation =
-                Some(BinaryTidalDeformationHook::new_handle(
+                Some(BinaryTidalDeformationHook::new_handle_with_fallbacks(
                     m_d,
                     m_a,
                     self.separation,
                     self.rl[0],
                     self.period,
+                    m_d_fb,
+                    m_a_fb,
+                    self.controls.initial_period_in_days,
                     self.controls.f_sync_switch_from_rot_defor,
                     self.controls.f_sync_switch_width,
                     self.controls.f_sync_switch_lim,
@@ -507,17 +540,21 @@ impl BinarySystem {
                 self.donor.save_old_values();
             }
             if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                s2.aux.tidal_deformation =
-                    Some(BinaryTidalDeformationHook::new_handle(
+                s2.aux.tidal_deformation = Some(
+                    BinaryTidalDeformationHook::new_handle_with_fallbacks(
                         m_a,
                         m_d,
                         self.separation,
                         self.rl[1],
                         self.period,
+                        m_a_fb,
+                        m_d_fb,
+                        self.controls.initial_period_in_days,
                         self.controls.f_sync_switch_from_rot_defor,
                         self.controls.f_sync_switch_width,
                         self.controls.f_sync_switch_lim,
-                    )?);
+                    )?,
+                );
                 if recompute_hydro {
                     set_hydro_vars(s2, false, false)?;
                     s2.save_start_values()?;
@@ -555,7 +592,7 @@ impl BinarySystem {
                 doing_first_model_of_run: self.doing_first_model_of_run,
                 is_star_1,
                 is_donor: star_idx == self.donor_i,
-                model_twins_flag: self.controls.model_twins_requested(),
+                model_twins_flag: self.model_twins_flag,
                 separation: self.separation,
                 period: self.period,
                 eccentricity: self.eccentricity,

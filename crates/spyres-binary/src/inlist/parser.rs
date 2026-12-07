@@ -312,9 +312,19 @@ impl BinaryInlistControls {
             "history_interval",
             0,
         )?;
+        if let Some(v) = s.try_get_i64("binary_controls", "photo_interval")? {
+            self.photo_interval = v;
+        }
+        s.try_usize_into(
+            "binary_controls",
+            &mut self.photo_digits,
+            "photo_digits",
+            1,
+        )?;
         for (dst, key) in [
             (&mut self.log_directory, "log_directory"),
             (&mut self.history_name, "history_name"),
+            (&mut self.photo_directory, "photo_directory"),
             (&mut self.mdot_scheme, "mdot_scheme"),
             (&mut self.solver_type, "solver_type"),
             (&mut self.sync_type_1, "sync_type_1"),
@@ -376,6 +386,19 @@ impl BinaryInlistControls {
                 "use_eccentricity_enhancement",
             ),
             (&mut self.use_tidal_deformation, "use_tidal_deformation"),
+            (
+                &mut self.use_other_tidal_deformation_switch_function,
+                "use_other_tidal_deformation_switch_function",
+            ),
+            (&mut self.use_other_jdot_gr, "use_other_jdot_gr"),
+            (&mut self.use_other_jdot_ml, "use_other_jdot_ml"),
+            (&mut self.use_other_jdot_ls, "use_other_jdot_ls"),
+            (
+                &mut self.use_other_jdot_missing_wind,
+                "use_other_jdot_missing_wind",
+            ),
+            (&mut self.use_other_jdot_mb, "use_other_jdot_mb"),
+            (&mut self.use_other_extra_jdot, "use_other_extra_jdot"),
             (
                 &mut self.report_rlo_solver_progress,
                 "report_rlo_solver_progress",
