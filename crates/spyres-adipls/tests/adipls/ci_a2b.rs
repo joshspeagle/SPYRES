@@ -701,10 +701,7 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
     };
     let err_ts = sigout(&mut args_ts, &mut state)
         .expect_err("itssol = 1 without nrkint reads aa(., 0)");
-    assert!(
-        format!("{err_ts:?}").contains("#1487"),
-        "{err_ts:?}"
-    );
+    assert!(format!("{err_ts:?}").contains("#1487"), "{err_ts:?}");
 }
 
 #[test]

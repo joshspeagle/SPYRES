@@ -1037,7 +1037,7 @@ pub fn order(
 ///
 /// # Errors
 /// Returns [`AdiplsError::Solver`] when upstream leaves its function value
-/// unset (`icry = -1`, see [`signew_unset_error`]).
+/// unset (`icry = -1`, see `signew_unset_error`).
 #[allow(clippy::similar_names)]
 pub fn signew(
     nsig: i32,
