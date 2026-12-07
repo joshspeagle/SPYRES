@@ -213,7 +213,7 @@ cp $D/trial.gsm $W/T/ && cp $D/calls_trial.list $W/T/calls.list
 
 ## Values Carried Between Calls (`#1504`)
 
-`adipls` has a blanket `save` (`adipls.c.d.f:104`), and every call after the first skips the parameter read (`:489`), so a value a call changes is what the next call starts from, unless `res_adipar` restores it from the common blocks (`:1268-1273`). `data/state_carry/` holds five sequences of calls on the 497-point model of `fitting_point_reset/` that run in one process through the pristine driver, with the `cfit` records (`state_carry_inputs.py` derives every input from `fitting_point_reset/` and writes `trial.gsm`; the calls are the 24 control fields `adipls_oracle_driver` reads):
+`adipls` has a blanket `save` (`adipls.c.d.f:104`), and every call after the first skips the parameter read (`:489`), so a value a call changes is what the next call starts from, unless `res_adipar` restores it from the common blocks (`:1268-1273`). `data/state_carry/` holds six sequences of calls on the 497-point model of `fitting_point_reset/` that run in one process through the pristine driver, with the `cfit` records (`state_carry_inputs.py` derives every input from `fitting_point_reset/` and writes `trial.gsm`; the calls are the 24 control fields `adipls_oracle_driver` reads):
 
 | Row | Input | Calls | What an earlier call leaves for a later one |
 | :-- | :-- | :-- | :-- |
@@ -221,16 +221,17 @@ cp $D/trial.gsm $W/T/ && cp $D/calls_trial.list $W/T/calls.list
 | V | `pruned_V.in`: row X with `ivarf = 3` | `l` = 1, 0, 1, 0 | `ivarf = 1` after a nonradial mode (`varfrq.n.d.f:72`): the radial calls equal row X's, not those of a fresh `ivarf = 3` |
 | S | `pruned_X.in` | `l` = 0, 2 | `ibotbc = 1` set by `setbcs` for a radial call (`setbcs.n.d.f:155-157`), which changes the `l = 2` call |
 | T | `pruned_X.in`, `calls_T.list` | `l` = 1 scan on model A, then on the model of the other rows | `iturpr = 8` (`res_adimod.c.d.f:42-45`, `data(8)` code 20) set by model A and kept for the model without that code |
+| N | `pruned_N.in`: row X without truncation (`xtrnct` 0), `itmax = 0`, `nfmode = 11`, unit 4 = `ttt.amde` | `l` = 1, 1 | `nfmode = 1` (`adipls.c.d.f:1342-1343`): call 1 has `nfmscn = 1` and writes a `MODE`/`OBS` record at a scan point that brackets no mode (3 modes), call 2 has `nfmscn = 0` (2 modes) |
 | I | `pruned_I.in`: `pruned_E.in` with unit 10 = `trial.gsm` and `itsord = 1` | scan, trial, trial | `itsord = 0` from the scan call (`:1305-1308`): both trial calls return order 16, but with a different inertia and fitting point (`csummm(14)`) than the same trial call in a fresh process, where `itsord` is still 1 |
 
-In each row the later calls differ from the same call run in a fresh process (measured with the pristine driver: calls 2 and 4 of X and V, call 2 of S, I and T). The Rust replay is `crates/spyres-adipls/tests/adipls/state_carry_oracle.rs`; resetting `itsord`, `icow`, `ibotbc`, `iturpr` or the `ivarf` carry at the start of a call fails the matching rows (measured). Carried values no row pins (`nfmode` is observable but its row needs an `itmax = 0` scan that this model does not run: the driver returns `ierr = -1`) are listed in that file's header.
+In each row the later calls differ from the same call run in a fresh process (measured with the pristine driver: calls 2 and 4 of X and V, call 2 of S, I, T and N). The Rust replay is `crates/spyres-adipls/tests/adipls/state_carry_oracle.rs`; resetting `itsord`, `icow`, `ibotbc`, `iturpr` or the `ivarf` carry at the start of a call fails the matching rows (measured). Row N is MESA data only: the Rust replay needs the `sigout` eigenfunction output (`nfmode >= 1`), which is not ported (#171), so its test asserts the explicit error and the 3 and 2 modes of the data. The driver returns `ierr = -1` for the `itmax = 0` scan only on the truncated model (`xtrnct` 0.1). Carried values no row pins are listed in that file's header.
 
 ```bash
 cd benchmarks/fortran_mesa/adipls_oracles
 W=$ADIPLS_ORACLE_WORK/state_carry; mkdir -p $W; D=$PWD/data/state_carry
 python3 -I state_carry_inputs.py data
 python3 -I fitting_point_model.py bin data/fitting_point_reset/model.tsv $W/model.bin
-for r in X V S I T; do
+for r in X V S I T N; do
   mkdir -p $W/$r && cp $W/model.bin $D/trial.gsm $W/$r/
   [ $r = T ] && python3 -I state_carry_inputs.py model-a data $W/$r/modelA.bin
   case $r in V) c=X;; S) c=S;; *) c=$r;; esac

@@ -13,6 +13,10 @@ Writes into <data>/state_carry/:
   calls_T.list two scans of degree 1 (pruned_X.in): model A (data(8) = 20,
                so res_adimod sets iturpr = 8), then the model of the other
                rows (data(8) = 0)
+  pruned_N.in  pruned_X.in without truncation (xtrnct 0), itmax 0, nfmode 11
+               and unit 4 = ttt.amde (opened because nfmode >= 10)
+  calls_N.list two scans of degree 1 (pruned_N.in), the second on the same
+               model
   trial.gsm    four-record trial grand summary (orders 1 to 4, sigma**2
                556 + 5 order), gfortran unformatted sequential
 
@@ -117,6 +121,12 @@ def main(data: Path) -> None:
     v = replace_once(x, "1,,,,,,,,,,,,,,,\n", "1,3,,,,,,,,,,,,,,\n")
     i = replace_once(pruned_e, "-1 ''\n", "10 'trial.gsm'\n-1 ''\n")
     i = replace_once(i, ",,,,,-1,,,,,,,,,,,,,,\n", ",,,,,1,,,,,,,,,,,,,,\n")
+    n = replace_once(x, "0.1,,1,,,,,,,,,,,,,,,,,,,,\n", "0,,1,,,,,,,,,,,,,,,,,,,,\n")
+    n = replace_once(n, "5,0,0.02,,,,,,,,,,,,,,\n", "5,0,0.02,,,,0,,,,,,,,,,\n")
+    n = replace_once(n, "1,,,,,,,,,,,,,,,\n", "1,,,,11,,,,,,,,,,,\n")
+    n = replace_once(n, "-1 ''\n", "4  'ttt.amde'\n-1 ''\n")
+    (out / "pruned_N.in").write_text(n)
+    (out / "calls_N.list").write_text(call_list([(1, 1, 61), (1, 1, 61)]))
     (out / "pruned_X.in").write_text(x)
     (out / "pruned_V.in").write_text(v)
     (out / "pruned_I.in").write_text(i)
