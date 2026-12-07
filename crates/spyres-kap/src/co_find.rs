@@ -113,28 +113,42 @@ pub(crate) fn find_co_tables(
             "Find_CO_Tables: dXO outside KAP_CO_DXS or NaN (#43, #1252)",
         ))?;
 
-    // `kap/private/kap_eval_co.f90:943,982,985,988,1088-1099`: `matches_table(i)`
-    // indexes `co_tables(i)` unchecked for `i < 1` or `i > num_CO_tables`
-    // (`#169`, #703).
+    let co_table_idx =
+        |i_1based: i32, ctx: &'static str| -> Result<usize, KapError> {
+            usize::try_from(i_1based)
+                .ok()
+                .and_then(|v| v.checked_sub(1))
+                .filter(|&i| i < xt.co_tables.len())
+                .ok_or(KapError::NumericalFailure(ctx))
+        };
+
+    // `kap/private/kap_eval_co.f90:943,982,985,988,1088-1119`: `matches_table`,
+    // `on_midline`, and `on_diagonal` index `co_tables(i)` unchecked for `i < 1`
+    // or `i > num_CO_tables` (`#169`, `#1352`).
     let matches_table = |i_1based: i32| -> Result<bool, KapError> {
-        let idx = usize::try_from(i_1based)
-            .ok()
-            .and_then(|v| v.checked_sub(1))
-            .filter(|&i| i < xt.co_tables.len())
-            .ok_or(KapError::NumericalFailure(
-                "Find_CO_Tables::matches_table index out of range (#43, #703)",
-            ))?;
+        let idx = co_table_idx(
+            i_1based,
+            "Find_CO_Tables::matches_table index out of range (#169, #1352)",
+        )?;
         let sub = &xt.co_tables[idx];
         Ok((dxc_lookup - sub.dxc_lookup).abs() < TINY
             && (dxo_lookup - sub.dxo_lookup).abs() < TINY)
     };
-    let on_midline = |i_1based: i32| -> bool {
-        let sub = &xt.co_tables[(i_1based as usize) - 1];
-        (sub.dxc - sub.dxo).abs() < TINY
+    let on_midline = |i_1based: i32| -> Result<bool, KapError> {
+        let idx = co_table_idx(
+            i_1based,
+            "Find_CO_Tables::on_midline index out of range (#169, #1352)",
+        )?;
+        let sub = &xt.co_tables[idx];
+        Ok((sub.dxc - sub.dxo).abs() < TINY)
     };
-    let on_diagonal = |i_1based: i32| -> bool {
-        let sub = &xt.co_tables[(i_1based as usize) - 1];
-        ((sub.dxc + sub.dxo) - dxco_max).abs() < TINY
+    let on_diagonal = |i_1based: i32| -> Result<bool, KapError> {
+        let idx = co_table_idx(
+            i_1based,
+            "Find_CO_Tables::on_diagonal index out of range (#169, #1352)",
+        )?;
+        let sub = &xt.co_tables[idx];
+        Ok(((sub.dxc + sub.dxo) - dxco_max).abs() < TINY)
     };
 
     let mut i1 = xt.co_table_numbers[idxc - 1][idxo - 1];
@@ -173,13 +187,17 @@ pub(crate) fn find_co_tables(
         return Ok((i1, i2, i3, i4));
     }
 
-    if on_midline(i1) {
+    if on_midline(i1)? {
+        let idx1 = co_table_idx(
+            i1,
+            "Find_CO_Tables midline table index out of range (#169, #1352)",
+        )?;
         if dxc >= dxo {
-            i2 = xt.next_dxc_table[(i1 as usize) - 1];
-            i3 = xt.next_dxo_table[(i1 as usize) - 1];
+            i2 = xt.next_dxc_table[idx1];
+            i3 = xt.next_dxo_table[idx1];
         } else {
-            i2 = xt.next_dxo_table[(i1 as usize) - 1];
-            i3 = xt.next_dxc_table[(i1 as usize) - 1];
+            i2 = xt.next_dxo_table[idx1];
+            i3 = xt.next_dxc_table[idx1];
         }
         return Ok((i1, i2, i3, i4));
     }
@@ -189,7 +207,7 @@ pub(crate) fn find_co_tables(
 
     if dxc >= dxo {
         if i3 <= 0 {
-            if on_diagonal(i1) {
+            if on_diagonal(i1)? {
                 i3 = num_co_i32;
                 if i2 > 0 {
                     return Ok((i1, -1, -1, -1));
@@ -198,23 +216,37 @@ pub(crate) fn find_co_tables(
                 i3 = num_gt_i32;
             }
         }
-        if !on_diagonal(i3) {
-            i4 = xt.next_dxc_table[(i3 as usize) - 1];
-            if !on_diagonal(i4) {
+        if !on_diagonal(i3)? {
+            let idx3 = co_table_idx(
+                i3,
+                "Find_CO_Tables i3 index out of range (#169, #1352)",
+            )?;
+            i4 = xt.next_dxc_table[idx3];
+            if !on_diagonal(i4)? {
                 return Ok((i1, -1, -1, -1));
             }
         }
         if i2 <= 0 {
-            i2 = xt.next_dxc_table[(i1 as usize) - 1];
+            let idx1 = co_table_idx(
+                i1,
+                "Find_CO_Tables i1 index out of range (#169, #1352)",
+            )?;
+            i2 = xt.next_dxc_table[idx1];
         }
-        if on_diagonal(i2) {
+        if on_diagonal(i2)? {
             return Ok((i1, i2, i3, i4));
         }
-        let s4 = &xt.co_tables[(i4 as usize) - 1];
+        let s4 = &xt.co_tables[co_table_idx(
+            i4,
+            "Find_CO_Tables i4 index out of range (#169, #1352)",
+        )?];
         if dxc_lookup <= s4.dxc_lookup {
             return Ok((i1, i2, i3, i4));
         }
-        let s2 = &xt.co_tables[(i2 as usize) - 1];
+        let s2 = &xt.co_tables[co_table_idx(
+            i2,
+            "Find_CO_Tables i2 index out of range (#169, #1352)",
+        )?];
         if dxc_lookup
             <= s4.dxc_lookup
                 + (s2.dxc_lookup - s4.dxc_lookup) * (dxo_lookup - s4.dxo_lookup)
@@ -223,15 +255,19 @@ pub(crate) fn find_co_tables(
             return Ok((i1, i2, i3, i4));
         }
         i1 = i2;
-        i2 = xt.next_dxc_table[(i1 as usize) - 1];
-        if !on_diagonal(i2) {
+        let idx1 = co_table_idx(
+            i1,
+            "Find_CO_Tables stepped i1 index out of range (#169, #1352)",
+        )?;
+        i2 = xt.next_dxc_table[idx1];
+        if !on_diagonal(i2)? {
             return Ok((i1, -1, -1, -1));
         }
         i3 = i4;
         i4 = -1;
     } else {
         if i3 <= 0 {
-            if on_diagonal(i1) {
+            if on_diagonal(i1)? {
                 i3 = num_gt_i32;
             } else {
                 i3 = num_co_i32;
@@ -240,23 +276,37 @@ pub(crate) fn find_co_tables(
                 }
             }
         }
-        if !on_diagonal(i3) {
-            i4 = xt.next_dxo_table[(i3 as usize) - 1];
-            if !on_diagonal(i4) {
+        if !on_diagonal(i3)? {
+            let idx3 = co_table_idx(
+                i3,
+                "Find_CO_Tables i3 index out of range (#169, #1352)",
+            )?;
+            i4 = xt.next_dxo_table[idx3];
+            if !on_diagonal(i4)? {
                 return Ok((i1, -1, -1, -1));
             }
         }
         if i2 <= 0 {
-            i2 = xt.next_dxo_table[(i1 as usize) - 1];
+            let idx1 = co_table_idx(
+                i1,
+                "Find_CO_Tables i1 index out of range (#169, #1352)",
+            )?;
+            i2 = xt.next_dxo_table[idx1];
         }
-        if on_diagonal(i2) {
+        if on_diagonal(i2)? {
             return Ok((i1, i2, i3, i4));
         }
-        let s4 = &xt.co_tables[(i4 as usize) - 1];
+        let s4 = &xt.co_tables[co_table_idx(
+            i4,
+            "Find_CO_Tables i4 index out of range (#169, #1352)",
+        )?];
         if dxo_lookup <= s4.dxo_lookup {
             return Ok((i1, i2, i3, i4));
         }
-        let s2 = &xt.co_tables[(i2 as usize) - 1];
+        let s2 = &xt.co_tables[co_table_idx(
+            i2,
+            "Find_CO_Tables i2 index out of range (#169, #1352)",
+        )?];
         if dxo_lookup
             <= s4.dxo_lookup
                 + (s2.dxo_lookup - s4.dxo_lookup) * (dxc_lookup - s4.dxc_lookup)
@@ -265,8 +315,12 @@ pub(crate) fn find_co_tables(
             return Ok((i1, i2, i3, i4));
         }
         i1 = i2;
-        i2 = xt.next_dxo_table[(i1 as usize) - 1];
-        if !on_diagonal(i2) {
+        let idx1 = co_table_idx(
+            i1,
+            "Find_CO_Tables stepped i1 index out of range (#169, #1352)",
+        )?;
+        i2 = xt.next_dxo_table[idx1];
+        if !on_diagonal(i2)? {
             return Ok((i1, -1, -1, -1));
         }
         i3 = num_co_i32;
@@ -341,4 +395,35 @@ pub(crate) fn get_co_kap_for_log_rho_log_t(
     let dlog_k_dlog_rho = df_dx;
     let dlog_k_dlog_t = df_dy - 3.0 * df_dx;
     Ok((log_k, dlog_k_dlog_rho, dlog_k_dlog_t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_co_tables_guards_invalid_subtable_index_1352() {
+        let xt = KapCoXTable {
+            x: 0.0,
+            z: 0.02,
+            present: true,
+            num_co_tables: 0,
+            num_dxc_gt_dxo: 0,
+            log_r_min: -8.0,
+            log_r_max: 1.0,
+            log_t_min: 3.75,
+            log_t_max: 8.7,
+            log_rs: vec![-8.0, 1.0],
+            log_ts: vec![3.75, 8.7],
+            co_table_numbers: [[-1; 8]; 8],
+            next_dxo_table: vec![],
+            next_dxc_table: vec![],
+            co_tables: vec![],
+        };
+        let err = find_co_tables(&xt, 1.0, 0.0, 0.0, -3.0, -3.0)
+            .expect_err("negative table sentinel must fail loudly (#1352)");
+        assert!(
+            matches!(err, KapError::NumericalFailure(m) if m.contains("#1352"))
+        );
+    }
 }
