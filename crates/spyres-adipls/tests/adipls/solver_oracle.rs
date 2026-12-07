@@ -88,7 +88,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             )
         })
         .collect();
-    assert_eq!(recs.len(), 66 * 8);
+    assert_eq!(recs.len(), 67 * 8);
     let mut k = 0;
     let mut ncase = 0;
     while k < recs.len() {
@@ -194,7 +194,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
         k += 8;
         ncase += 1;
     }
-    assert_eq!(ncase, 66);
+    assert_eq!(ncase, 67);
 }
 
 /// `shtint` with `mdintg = 1` after `setbcs`, for cases with
@@ -363,8 +363,8 @@ fn signew_summary_file_modes_match_mesa_libadipls_bit_for_bit() {
         .filter(|(t, _)| t == "SOUT")
         .map(|(_, v)| v)
         .collect();
-    assert_eq!(calls.len(), 14);
-    assert_eq!(outs.len(), 14);
+    assert_eq!(calls.len(), 23);
+    assert_eq!(outs.len(), 23);
     let mut st = SignewState::default();
     let mut iordtr = -99_i64;
     for (k, (c, o)) in calls.iter().zip(outs.iter()).enumerate() {
@@ -487,7 +487,7 @@ fn stevft_matches_mesa_libadipls_bit_for_bit() {
             .collect()
     };
     let (txs, tins, taas, touts) = (of("TX"), of("TIN"), of("TAA"), of("TOUT"));
-    assert_eq!(txs.len(), 24);
+    assert_eq!(txs.len(), 30);
     let input =
         parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
     for k in 0..txs.len() {

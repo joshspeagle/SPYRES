@@ -546,9 +546,11 @@ upstream_path = "adipls/adipack.c/adipls/kiner.n.d.f"
 module = "adipls"
 upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). Returns `Err(AdiplsError::InvalidModel)` per #169 (#1191, #1175) when `vinta_checked` hits an early exit (`common/worksp/` stale `wrk(2, nn)`) or `iekinr == 1` gets `lir` `inter < 0` (unset `SAVE yi(1:2)`)."
+evidence_artifacts = ["benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"]
+evidence_tests = ["crates/spyres-adipls/tests/adipls/kiner_oracle.rs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). `nn = 0`, `vinta` early exit and `lir` `inter < 0` return explicit errors per #169 (#1483, #1191), outside the oracle rows against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_kiner.hex`): CASE rows (20)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
 
@@ -565,9 +567,11 @@ upstream_path = "adipls/adipack.c/adipls/mchcff.d.f"
 module = "adipls"
 upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`mchcff.d.f:1-149`)."
+evidence_artifacts = ["benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"]
+evidence_tests = ["crates/spyres-adipls/tests/adipls/solver_oracle.rs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`mchcff.d.f:1-149`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): MIN, MCI, MOUT."
 [files.routine_map]
 "mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
 "mchcff" = "crates/spyres-adipls/src/solve.rs::mchcff"
@@ -632,7 +636,7 @@ upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys OX, OY, OP, OR; 22 calls) but the file stays partial pending the gcov case worklist. Lines no row reaches: the Takata ordering (:79-81), the Lee scheme (:95), the `iord = 0` and `iord < 0` outputs (:247-278) and the `nsr` restart (:109-129)."
 [files.routine_map]
 "order" = "crates/spyres-adipls/src/solve.rs::order"
 
@@ -749,9 +753,11 @@ upstream_path = "adipls/adipack.c/adipls/setbcs.n.d.f"
 module = "adipls"
 upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`)."
+evidence_artifacts = ["benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"]
+evidence_tests = ["crates/spyres-adipls/tests/adipls/solver_oracle.rs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): IN, AA, Y, S, CBC, CAVC, CAVS, CSX (67 cases). Lines no row reaches: the `ig` stop (:116-118) and the oscillatory-region diagnostic (:191)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
 
@@ -857,7 +863,7 @@ upstream_lines = 371
 upstream_sha256 = "0aaf5971dd7d3b10595781e29e81ac67974232ed202137a57cd4bf93cf79fc9c"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_signew.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for `itrsig == 1` (`signew.n.d.f:1-371`); `|itrsig| >= 2` returns `UnsupportedControl`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`signew.n.d.f:1-371`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys SREC, SCALL, SOUT; 23 calls) but the file stays partial pending the gcov case worklist. Lines no row reaches: `itr = 3` (observed frequencies, :179,:203-204,:302-303), window failures in scan mode (:219-232, :251-257), and end-of-file handling (:273-278, :313-340)."
 [files.routine_map]
 "signew" = "crates/spyres-adipls/src/adipls_signew.rs::signew_full"
 
@@ -920,7 +926,7 @@ upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`stevft.n.d.f:1-152`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`stevft.n.d.f:1-152`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys TX, TIN, TAA, TOUT; 30 cases) but the file stays partial pending the gcov case worklist. The only lines no row reaches are diagnostic `write` statements guarded by `istdpr` (:98, :122-123, :131)."
 [files.routine_map]
 "stevft" = "crates/spyres-adipls/src/solve.rs::stevft"
 

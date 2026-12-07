@@ -22,7 +22,7 @@ c
 c
       program adipls_solver_oracle
       implicit double precision(a-h,o-z)
-      parameter(nn=12,iy=8,ncase=66)
+      parameter(nn=12,iy=8,ncase=67)
       dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
       dimension cs(ncase,13)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
@@ -133,6 +133,8 @@ c             icow aamode isig (aamode 3: aa(3,1) just above 0.1d0)
      *0,0,0,0/
       data (cs(66,j),j=1,13)/3.d0,2,0,0,1,4,1,1,0.5350424194098942d0,0.d
      *0,0,0,0/
+c case 67: radial with ibotbc = 3 (setbcs.n.d.f:212-214)
+      data (cs(67,j),j=1,13)/0.d0,5,3,0,1,2,1,1,-1.d0,0.d0,0,0,0/
       istdpr=0
       istdou=0
       call get_command_argument(1, out_path)
@@ -362,10 +364,13 @@ c signew: summary file on unit 30, sequential calls
       eltrw2=10.d0
       iordtr=-99
 c call table: itrsig nsig iselct inomde el sgtrw2
-      do icl=1,14
+      do icl=1,23
         itrsig=2
         iselct=1
         el=0.d0
+        nsg=1
+        sgp=0.d0
+        dfs=0.d0
         sgtrw2=100.d0
         if(icl.eq.1) then
           inomde=3
@@ -399,17 +404,49 @@ c call table: itrsig nsig iselct inomde el sgtrw2
         else if(icl.eq.13) then
           itrsig=2
           inomde=1
-        else
+        else if(icl.eq.14) then
           itrsig=3
           el=1.d0
           inomde=3
+        else if(icl.le.21) then
+c         itrsig = 1: sigma from sigp and dfsig (summary file unused)
+          itrsig=1
+          nsg=1
+          sgp=1.d0
+          dfs=0.5d0
+          if(icl.eq.16) then
+            nsg=2
+            sgp=4.d0
+          else if(icl.eq.17) then
+            nsg=3
+            sgp=4.d0
+            dfs=0.25d0
+          else if(icl.eq.18) then
+            nsg=2
+            sgp=-4.d0
+          else if(icl.eq.19) then
+            nsg=4
+          else if(icl.eq.20) then
+            sgp=99.d0
+            dfs=5.d0
+          else if(icl.eq.21) then
+            itrsig=8
+          end if
+        else if(icl.eq.22) then
+          itrsig=5
+          el=0.d0
+          inomde=2
+        else
+c         iselct = -1 with the degree outside the el window
+          iselct=-1
+          eltrw1=3.d0
         end if
         cl(1)=itrsig
-        cl(2)=1
+        cl(2)=nsg
         cl(3)=iselct
         cl(4)=inomde
-        cl(5)=0.d0
-        cl(6)=0.d0
+        cl(5)=sgp
+        cl(6)=dfs
         cl(7)=30
         cl(8)=el
         cl(9)=sgtrw1
@@ -417,12 +454,13 @@ c call table: itrsig nsig iselct inomde el sgtrw2
         cl(11)=eltrw1
         cl(12)=eltrw2
         call orec(iout,'SCALL',cl,12)
-        sgo(1)=signew(itrsig,1,iselct,inomde,0.d0,0.d0,30,el,icry)
+        sgo(1)=signew(itrsig,nsg,iselct,inomde,sgp,dfs,30,el,icry)
         if(icry.ne.1) sgo(1)=0.d0
         sgo(2)=icry
         sgo(3)=el
         sgo(4)=iordtr
         call orec(iout,'SOUT',sgo,4)
+        eltrw1=-1.d0
       end do
       close(30,status='delete')
 c order: sequential calls so the saved irsor1 carries over
@@ -612,7 +650,7 @@ c mchcff: matrices with finite, singular, signed-zero, Inf and NaN entries
 c stevft: mesh, model rows and controls vary per case
       subroutine stvcases(iout)
       implicit double precision(a-h,o-z)
-      parameter(nmx=60)
+      parameter(nmx=70)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
      *  aa(10,nmx)
       common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
@@ -650,6 +688,76 @@ c stevft: mesh, model rows and controls vary per case
         stin(4)=iasn
         stin(5)=0
         if(radial) stin(5)=1
+        stin(6)=0
+        if(fulmod) stin(6)=1
+        stin(7)=xmnevn
+        stin(8)=xfit
+        stin(9)=irsevn
+        stin(10)=ell
+        stin(11)=sig
+        call orec(iout,'TX',xs,nn)
+        call orec(iout,'TIN',stin,11)
+        call orec(iout,'TAA',aa,10*nn)
+        call stevft(xs,nn,nibc,nfit,iasn,radial,fulmod,nev1,xfit1)
+        stout(1)=nev1
+        stout(2)=nfit
+        stout(3)=xfit1
+        call orec(iout,'TOUT',stout,3)
+      end do
+c     extra stevft cases: nev1 = nfit with no evanescent point,
+c     nfit reset for irsevn .ge. 2, nev1 near the surface, iasn = 3
+      do jcase=1,6
+        nn=60
+        nibc=2
+        nfit=15
+        iasn=1
+        radial=.false.
+        fulmod=.true.
+        xmnevn=0.d0
+        xfit=0.5d0
+        irsevn=0
+        ak4=-2.d0
+        if(jcase.eq.2) then
+          nn=70
+          nfit=10
+          xmnevn=0.2d0
+          irsevn=2
+          ak4=3.d0
+        else if(jcase.ge.3.and.jcase.le.4) then
+          nn=36
+          nfit=8
+          iasn=jcase-1
+          xmnevn=0.5d0
+          xfit=-1.d0
+          ak4=3.d0
+        else if(jcase.eq.5) then
+          nfit=10
+          xfit=-1.d0
+        else if(jcase.eq.6) then
+          nn=70
+          nibc=1
+          nfit=10
+          iasn=2
+          fulmod=.false.
+          xmnevn=0.2d0
+          irsevn=3
+          ak4=3.d0
+        end if
+        do n=1,nn
+          xs(n)=dble(n-1)/dble(nn-1)
+          aa(1,n)=1.d0
+          aa(2,n)=0.5d0
+          aa(4,n)=ak4
+        end do
+        ell=2.d0
+        sig=1.d0
+        nev1=3
+        xfit1=0.d0
+        stin(1)=nn
+        stin(2)=nibc
+        stin(3)=nfit
+        stin(4)=iasn
+        stin(5)=0
         stin(6)=0
         if(fulmod) stin(6)=1
         stin(7)=xmnevn
