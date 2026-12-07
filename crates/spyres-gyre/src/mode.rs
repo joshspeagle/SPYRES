@@ -1070,7 +1070,7 @@ impl<'a> Wave<'a> {
         for j in 1..=self.n {
             v.push(f(j)?);
         }
-        Ok(integrate_c(&self.gr.xs(), &v))
+        Ok(integrate_c(&self.gr.xs(), &v, None))
     }
 
     /// `Q()` (`wave_m.fypp:2291-2312`).

@@ -19,6 +19,7 @@ use spyres_gyre::fcomplex::Cplx;
 use spyres_gyre::mode::{find_turn_parfait, Wave};
 use spyres_gyre::model::{idx, EvolModel};
 use spyres_gyre::par::{ModePar, ModelPar, NumPar, OscPar, RotPar};
+use spyres_gyre::rot::TarRot;
 use spyres_gyre::GyreError;
 
 fn standard_constants() -> GyreConstants {
@@ -207,4 +208,21 @@ fn find_turn_parfait_returns_first_positive_abscissa() {
     let (j, x) = find_turn_parfait(&ml.gr).unwrap();
     assert_eq!(j, 2);
     assert_eq!(x, ml.gr.pt[1].x);
+}
+
+#[test]
+fn tar_rot_fit_table_name_uses_signed_azimuthal_order_and_k() {
+    let md_p = ModePar {
+        l: 3,
+        m: -1,
+        ..ModePar::default()
+    };
+    let mut rt_p = RotPar::default();
+    assert_eq!(TarRot::fit_k(&md_p, &rt_p), 2);
+    assert_eq!(
+        TarRot::fit_path("G", &md_p, &rt_p),
+        "G/data/tar/tar_fit.m-1.k+2.h5"
+    );
+    rt_p.rossby = true;
+    assert_eq!(TarRot::fit_k(&md_p, &rt_p), -3);
 }
