@@ -789,6 +789,7 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
                     ExtrasDirective::Redo => 1,
                     ExtrasDirective::Retry => 2,
                     ExtrasDirective::Terminate(_)
+                    | ExtrasDirective::TerminateBlank
                     | ExtrasDirective::Error(_) => 3,
                 }
             };
