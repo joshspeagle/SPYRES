@@ -87,6 +87,22 @@ fn vec_arg<'r>(r: &'r Record, name: &str) -> Result<&'r [f64], String> {
     }
 }
 
+/// A vector argument of exactly `n` entries, or of at least `n` with
+/// `at_least`.
+fn vec_len<'r>(
+    r: &'r Record,
+    name: &str,
+    n: usize,
+    at_least: bool,
+) -> Result<&'r [f64], String> {
+    let v = vec_arg(r, name)?;
+    if v.len() == n || (at_least && v.len() > n) {
+        Ok(v)
+    } else {
+        Err(format!("{name}: {} entries, expected {n}", v.len()))
+    }
+}
+
 fn opt_real(r: &Record, name: &str) -> Result<Option<f64>, String> {
     match r.value(name) {
         None | Some(Value::Missing) => Ok(None),
@@ -196,12 +212,16 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
 }
 
 /// Side of MESA's square `(n, n)` block slice of a record entry.
-fn block_side(v: &[f64]) -> Result<usize, String> {
+/// Side of a square MESA block of at least `nvar` rows.
+fn block_side(v: &[f64], nvar: usize) -> Result<usize, String> {
     let n = v.len().isqrt();
-    if n * n == v.len() {
+    if n * n == v.len() && n >= nvar {
         Ok(n)
     } else {
-        Err(format!("block of {} entries is not square", v.len()))
+        Err(format!(
+            "block of {} entries is not square with side >= {nvar}",
+            v.len()
+        ))
     }
 }
 
@@ -238,14 +258,14 @@ fn henyey_from_entry(
     ];
     for (name, at) in cells {
         let Some(at) = at else { continue };
-        let xs = vec_arg(rec, name)?;
+        let xs = vec_len(rec, name, nvar, true)?;
         sys.x_scale[at * nvar..(at + 1) * nvar].copy_from_slice(&xs[..nvar]);
     }
-    let equ = vec_arg(rec, "equ")?;
+    let equ = vec_len(rec, "equ", nvar, true)?;
     sys.equ[k * nvar..(k + 1) * nvar].copy_from_slice(&equ[..nvar]);
     for name in ["lblk", "dblk", "ublk"] {
         let mesa = vec_arg(rec, name)?;
-        let side = block_side(mesa)?;
+        let side = block_side(mesa, nvar)?;
         let blk = match name {
             "lblk" => &mut sys.lblk,
             "dblk" => &mut sys.dblk,
@@ -268,7 +288,7 @@ fn henyey_outputs(
     r: &Record,
 ) -> Result<Outputs, String> {
     let nvar = sys.nvar;
-    let mut equ = vec_arg(r, "equ")?.to_vec();
+    let mut equ = vec_len(r, "equ", nvar, true)?.to_vec();
     equ[..nvar].copy_from_slice(&sys.equ[k * nvar..(k + 1) * nvar]);
     let mut out = vec![("equ", Value::Vec(equ))];
     for (name, blk) in [
@@ -277,7 +297,7 @@ fn henyey_outputs(
         ("ublk", &sys.ublk),
     ] {
         let mut mesa = vec_arg(r, name)?.to_vec();
-        let side = block_side(&mesa)?;
+        let side = block_side(&mesa, nvar)?;
         for i in 0..nvar {
             for j in 0..nvar {
                 mesa[i + j * side] = blk[k * nvar * nvar + i * nvar + j];
@@ -499,10 +519,24 @@ fn store_eos(
     let dd = vec_arg(r, "arg_d_dlnd")?;
     let dt = vec_arg(r, "arg_d_dlnt")?;
     let dxa = vec_arg(r, "arg_d_dxa")?;
+    if dxa.len() % 2 != 0 {
+        return Err(format!("arg_d_dxa: odd length {}", dxa.len()));
+    }
     let mut out = EosEvalOutput::zeros(dxa.len() / 2);
-    out.res.copy_from_slice(res);
-    out.d_dlnd.copy_from_slice(dd);
-    out.d_dln_t.copy_from_slice(dt);
+    for (name, src, dst) in [
+        ("arg_res", res, &mut out.res[..]),
+        ("arg_d_dlnd", dd, &mut out.d_dlnd[..]),
+        ("arg_d_dlnt", dt, &mut out.d_dln_t[..]),
+    ] {
+        if src.len() != dst.len() {
+            return Err(format!(
+                "{name}: {} entries, expected {}",
+                src.len(),
+                dst.len()
+            ));
+        }
+        dst.copy_from_slice(src);
+    }
     for (j, pair) in dxa.as_chunks::<2>().0.iter().enumerate() {
         out.d_dxa[j] = *pair;
     }
@@ -595,6 +629,21 @@ fn do_eos_for_cell(
         .map_err(|e| e.to_string())?;
     micro::store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
     Ok(Vec::new())
+}
+
+/// Exit fields of a routine left out of the comparison on purpose, as
+/// `(family, field, reason)`. A written exit field that is neither
+/// compared nor listed here makes the call partial, never identical.
+/// Empty: no field has been judged safe to leave out.
+pub static EXCLUDED: &[(&str, &str, &str)] = &[];
+
+/// Reason exit field `name` of family `fam` is left out on purpose.
+#[must_use]
+pub fn excluded(fam: &str, name: &str) -> Option<&'static str> {
+    EXCLUDED
+        .iter()
+        .find(|(f, n, _)| *f == fam && *n == name)
+        .map(|(_, _, why)| *why)
 }
 
 /// Binding of family `fam` (`DO_EOS_FOR_CELL`, ...).

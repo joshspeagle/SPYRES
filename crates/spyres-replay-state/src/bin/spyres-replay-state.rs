@@ -11,9 +11,15 @@
 //! compared or not hydrated, and the Rust storages the call changed that
 //! are not compared outputs. `--scorecard` appends one line per routine
 //! to a tab-separated file (header written when the file is new), labelled
-//! with `--label` or the capture's file name. Exit
-//! status 0 when every call is identical,
-//! 1 otherwise, 2 for a malformed capture or bad usage.
+//! with `--label` or the capture's file name. Exit status 0 when at least
+//! one call was replayed and every call of every routine is identical (at
+//! least one exit field compared, every exit field compared or a named
+//! exclusion, and equal); 1 when no call was replayed, a call is partial,
+//! differing or both-failed, a record is unpaired, a routine has no
+//! binding, or a diagnostic control (`--flip-input`, `--flip-output`,
+//! `--drop`, `--from-exit`) is set; 2 for a malformed capture (including
+//! a record whose tag no `SCHEMA` line declared) or bad usage, and for
+//! `--scorecard` with a diagnostic control.
 
 #![forbid(unsafe_code)]
 
@@ -27,52 +33,100 @@ use spyres_replay_state::{
     UNMAPPED,
 };
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut ctl = Controls {
-        extra_write_calls: 3,
-        ..Controls::default()
+/// Parsed command line.
+#[derive(Default)]
+struct Args {
+    ctl: Controls,
+    path: Option<String>,
+    scorecard: Option<String>,
+    label: Option<String>,
+    map: bool,
+}
+
+/// Parses the command line; a missing option value, a count that does
+/// not parse or a second capture path is an error.
+fn parse_args(args: &[String]) -> Result<Args, String> {
+    let mut out = Args {
+        ctl: Controls {
+            extra_write_calls: 3,
+            ..Controls::default()
+        },
+        ..Args::default()
     };
-    let mut path = None;
-    let mut scorecard = None;
-    let mut label = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        let takes_value = matches!(
+            a.as_str(),
+            "--flip-input"
+                | "--flip-output"
+                | "--drop"
+                | "--scorecard"
+                | "--label"
+                | "--from-exit"
+                | "--read-probe"
+                | "--extra-write-calls"
+        );
+        let value = if takes_value {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{a} needs a value"))?
+        } else {
+            String::new()
+        };
+        let count = || {
+            value
+                .parse::<usize>()
+                .map_err(|_| format!("{a}: {value} is not a count"))
+        };
         match a.as_str() {
-            "--flip-input" => ctl.flip_input = it.next().cloned(),
-            "--flip-output" => ctl.flip_output = it.next().cloned(),
-            "--drop" => ctl.drop = it.next().cloned(),
-            "--scorecard" => scorecard = it.next().cloned(),
-            "--label" => label = it.next().cloned(),
-            "--from-exit" => ctl.from_exit.extend(it.next().cloned()),
-            "--read-probe" => {
-                ctl.read_probe_calls =
-                    it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-            }
-            "--extra-write-calls" => {
-                ctl.extra_write_calls =
-                    it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-            }
-            "--map" => {
-                for f in FIELD_MAP {
-                    println!("{:<28} -> {:<36} ({})", f.mesa, f.rust, f.how);
-                }
-                for (n, w) in UNMAPPED {
-                    println!("{n:<28} -- {w}");
-                }
-                return ExitCode::SUCCESS;
-            }
-            p if path.is_none() => path = Some(p.to_string()),
-            other => {
-                eprintln!("unexpected argument {other}");
-                return ExitCode::from(2);
-            }
+            "--flip-input" => out.ctl.flip_input = Some(value),
+            "--flip-output" => out.ctl.flip_output = Some(value),
+            "--drop" => out.ctl.drop = Some(value),
+            "--scorecard" => out.scorecard = Some(value),
+            "--label" => out.label = Some(value),
+            "--from-exit" => out.ctl.from_exit.push(value),
+            "--read-probe" => out.ctl.read_probe_calls = count()?,
+            "--extra-write-calls" => out.ctl.extra_write_calls = count()?,
+            "--map" => out.map = true,
+            p if out.path.is_none() => out.path = Some(p.to_string()),
+            other => return Err(format!("unexpected argument {other}")),
         }
+    }
+    Ok(out)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Args {
+        ctl,
+        path,
+        scorecard,
+        label,
+        map,
+    } = match parse_args(&args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if map {
+        for f in FIELD_MAP {
+            println!("{:<28} -> {:<36} ({})", f.mesa, f.rust, f.how);
+        }
+        for (n, w) in UNMAPPED {
+            println!("{n:<28} -- {w}");
+        }
+        return ExitCode::SUCCESS;
     }
     let Some(path) = path else {
         eprintln!("usage: spyres-replay-state <capture> [options]");
         return ExitCode::from(2);
     };
+    if ctl.is_diagnostic() && scorecard.is_some() {
+        eprintln!("--scorecard takes no diagnostic control");
+        return ExitCode::from(2);
+    }
     let file = match File::open(&path) {
         Ok(f) => f,
         Err(e) => {
@@ -99,18 +153,34 @@ fn main() -> ExitCode {
         }
     }
     let mut all = true;
+    let mut calls = 0;
     println!("bytes by record tag:");
     for (t, b) in &rep.bytes_by_tag {
         println!("  {t:<24} {b:>12} bytes");
     }
+    for (t, n) in &rep.ignored_tags {
+        println!("  ignored: {t:<24} {n:>12} lines");
+    }
     for (fam, n) in &rep.unbound {
+        all = false;
         println!("{fam}: {n} calls without a binding (skipped)");
     }
     for (fam, f) in &rep.families {
         all &= f.identical == f.calls && f.unpaired == 0;
+        calls += f.calls;
         print_family(fam, f);
     }
-    if all {
+    let verdict = if ctl.is_diagnostic() {
+        "diagnostic (a control changed the hydration or the comparison)"
+    } else if calls == 0 {
+        "nothing replayed"
+    } else if all {
+        "every call identical"
+    } else {
+        "not every call identical"
+    };
+    println!("\nverdict: {verdict}");
+    if all && calls > 0 && !ctl.is_diagnostic() {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -120,11 +190,21 @@ fn main() -> ExitCode {
 /// Prints one routine's tallies, first differences and coverage.
 fn print_family(fam: &str, f: &FamilyReport) {
     println!(
-        "\n{fam}: {} calls, {} identical, {} Rust errors, {} MESA ierr, {} unpaired",
-        f.calls, f.identical, f.rust_errors, f.mesa_ierr, f.unpaired
+        "\n{fam}: {} calls, {} identical, {} partial, {} differing, {} both \
+         failed, {} Rust errors, {} Rust Ok where MESA failed, {} MESA ierr, \
+         {} unpaired",
+        f.calls,
+        f.identical,
+        f.partial,
+        f.differing(),
+        f.both_failed,
+        f.rust_errors,
+        f.rust_ok_mesa_failed,
+        f.mesa_ierr,
+        f.unpaired
     );
     if let Some(e) = &f.first_error {
-        println!("  first error: {e}");
+        println!("  first failure disagreement: {e}");
     }
     if f.probed_calls > 0 {
         println!(
@@ -136,6 +216,13 @@ fn print_family(fam: &str, f: &FamilyReport) {
         println!(
             "  entry values with a dropped nonzero lane: {:?}",
             f.lost_lanes
+        );
+    }
+    if f.compare_errors > 0 {
+        println!(
+            "  {} exit values not comparable; first: {}",
+            f.compare_errors,
+            f.first_compare_error.as_deref().unwrap_or("")
         );
     }
     if f.hydrate_errors > 0 {
@@ -158,7 +245,11 @@ fn print_family(fam: &str, f: &FamilyReport) {
         }
         println!();
     }
-    println!("  not compared (no counterpart): {:?}", f.not_compared);
+    println!(
+        "  written, not compared (calls; makes a call partial): {:?}",
+        f.not_compared
+    );
+    println!("  excluded on purpose: {:?}", f.excluded);
     println!("  not hydrated (no counterpart): {:?}", f.not_hydrated);
     println!("  Rust-only writes (first calls): {:?}", f.extra_writes);
 }

@@ -202,6 +202,56 @@ pub fn set_int<T: TryFrom<i64>>(x: &mut T, v: &Value) -> Result<(), String> {
     }
 }
 
+/// Sets a 0-based SPYRES variable or equation slot from MESA's 1-based
+/// index (`VarLayout` slots are 0-based, MESA's `i_*` 1-based).
+///
+/// # Errors
+/// Returns a message for a non-integer value or an index below 1.
+pub fn set_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    match v {
+        Value::Int(i) => {
+            *x = usize::try_from(*i)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .ok_or_else(|| format!("index {i} is not a 1-based slot"))?;
+            Ok(())
+        }
+        other => Err(format!("expected an integer, found {other:?}")),
+    }
+}
+
+/// Sets SPYRES's momentum-equation slot from MESA's `i_dv_dt`. With
+/// `u_flag` MESA keeps the momentum equation in `i_du_dt` and stores `0`
+/// in `i_dv_dt` (`star/private/alloc.f90:2372-2386`), while SPYRES keeps it
+/// in `i_dv_dt` either way: a `0` leaves the slot alone (the binding's
+/// layout check compares `i_du_dt` with it).
+///
+/// # Errors
+/// Returns a message for a non-integer value or a negative index.
+pub fn set_dv_dt_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    if matches!(v, Value::Int(0)) {
+        return Ok(());
+    }
+    set_index(x, v)
+}
+
+/// MESA's `i_dv_dt` for SPYRES's momentum-equation slot `x`: `0` with
+/// `u_flag` (`u_flag` is `i_u` holding a slot), else the 1-based slot.
+#[must_use]
+pub fn get_dv_dt_index(x: usize, i_u: Option<usize>) -> Value {
+    if i_u.is_some() {
+        Value::Int(0)
+    } else {
+        get_index(x)
+    }
+}
+
+/// A 0-based SPYRES slot as MESA's 1-based index.
+#[must_use]
+pub fn get_index(x: usize) -> Value {
+    Value::Int(to_i64(x).saturating_add(1))
+}
+
 /// Visitor of auto-diff storage: path, element, value and lanes.
 pub type AdVisitor<'a> = &'a mut dyn FnMut(&'static str, usize, f64, &[f64]);
 
