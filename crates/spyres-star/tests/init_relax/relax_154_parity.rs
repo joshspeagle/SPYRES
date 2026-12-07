@@ -580,3 +580,39 @@ fn test_relax_angular_momentum_constant_omega_center_and_restore() {
     assert!(model.aux.extra_jdot.iter().all(|&v| v == 0.0));
     assert!(model.aux.extra_omegadot.iter().all(|&v| v == 0.0));
 }
+
+#[test]
+fn test_761_relax_does_not_refresh_start_state_or_l_phot_after_accepted_step() {
+    let mut model = build_stepped_prems_1m_model();
+    apply_uniform_rotation(&mut model, 1.0e-9);
+    model.controls.rotation_flag = true;
+    let j_target: Vec<f64> = model.j_rot.iter().map(|&jr| 1.5 * jr).collect();
+    let xq_grid = cell_center_xq(&model).expect("xq_full");
+    model.aux.st_start.have_st_start_info = false;
+    model.dt_limit_ratio = 0.25;
+    model.dt_limit_ratio_old = 0.5;
+
+    let cfg = RelaxAngularMomentumConfig {
+        timescale_for_relax_angular_momentum: 1.0e-8,
+        max_dt_for_relax_angular_momentum: 1.0e-7,
+        num_timescales_for_relax_angular_momentum: 5.0,
+        constant_omega_center: false,
+    };
+    let mut extras = DefaultStarExtras;
+    do_relax_angular_momentum(
+        &mut model,
+        50,
+        &j_target,
+        &xq_grid,
+        cfg,
+        &mut extras,
+    )
+    .expect("do_relax_angular_momentum");
+
+    // `#761` (`relax.f90:4067-4128`): relax loop does not run
+    // `refresh_after_accepted_step` (`need_to_setvars` remains true and
+    // `save_start_values` is NOT re-run after the step solve, so `lnd` differs
+    // from `lnd_start`).
+    assert!(model.aux.need_to_setvars);
+    assert_ne!(model.lnd, model.lnd_start);
+}

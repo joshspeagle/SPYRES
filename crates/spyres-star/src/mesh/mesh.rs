@@ -751,6 +751,7 @@ impl StarModel {
         self.model_number_old = self.model_number;
         self.star_age_old = self.star_age;
         self.dt_old = self.dt;
+        self.dt_limit_ratio_old = self.dt_limit_ratio;
         self.mstar_old = self.mstar;
         self.lnd_old.clone_from(&self.lnd);
         self.ln_t_old.clone_from(&self.ln_t);

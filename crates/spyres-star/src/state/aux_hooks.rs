@@ -2,6 +2,38 @@
 //! Step scalar history and runtime `other_*` hook traits/handles on
 //! [`crate::StarModel`] (`star_data_step_work.inc` and `star/private/alloc.f90`).
 
+/// Step outcome classification matching `s% result_reason`
+/// (`star_data/public/star_data_def.inc:312-329`, `star/job/run_star_support.f90:254`).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum ResultReason {
+    /// Normal completion (`result_reason_normal = 1`, `:312`).
+    #[default]
+    Normal,
+    /// Timestep reached zero (`dt_is_zero = 2`, `:313`).
+    DtIsZero,
+    /// Called routine returned non-zero error (`nonzero_ierr = 3`, `:315`).
+    NonzeroIerr,
+    /// Solver rejected trial model (`hydro_failed_to_converge = 4`, `:316`).
+    HydroFailedToConverge,
+    /// Adaptive mesh adjustment failed (`adjust_mesh_failed = 10`, `:322`).
+    AdjustMeshFailed,
+    /// Timestep or retry limit aborted step (`timestep_limits = 13`, `:325`).
+    TimestepLimits,
+    /// Exceeded `max_abs_rel_run_E_err` (`abs_rel_run_E_err = 16`, `:328`).
+    AbsRelRunEErr,
+    /// Multi-star forced stop (`forced_stop = 17`, `:329`).
+    ForcedStop,
+}
+
 /// Per-step scalar history, solver/substep counters, and retry-hold state
 /// consumed by [`crate::evolve::timestep_limits::timestep_controller`] and
 /// [`crate::evolve::evolve`] (`star_data_step_work.inc`).
@@ -11,6 +43,15 @@ pub struct StepHistoryScalars {
     pub teff_old: f64,
     /// Previous step surface luminosity $L_{\mathrm{surf,old}} / L_\odot$ (`L_surf_old`).
     pub l_surf_old: f64,
+    /// Current step photospheric luminosity $L_{\mathrm{phot}} / L_\odot$ (`L_phot`),
+    /// stored by [`crate::io::report::set_phot_info`] (`star_utils.f90:1110`).
+    #[serde(default)]
+    pub l_phot: f64,
+    /// Previous step photospheric luminosity $L_{\mathrm{phot,old}} / L_\odot$ (`L_phot_old`),
+    /// copied by `new_generation` (`evolve_support.f90:101`) or initialized on
+    /// `doing_first_model_of_run` (`struct_burn_mix.f90:121-127`).
+    #[serde(default)]
+    pub l_phot_old: f64,
     /// Previous step mass-change rate $\dot{M}_{\mathrm{old}}$ in $\mathrm{g\,s^{-1}}$ (`mstar_dot_old`).
     pub mstar_dot_old: f64,
     /// Current step H-burning luminosity in $L_\odot$ (`power_h_burn`).
@@ -161,6 +202,10 @@ pub struct StepHistoryScalars {
     /// (`star/job/run_star_support.f90:211-233`).
     #[serde(skip)]
     pub termination_code: Option<String>,
+    /// Outcome classification of the most recent step (`s% result_reason`,
+    /// `star_data_def.inc:312-329`, `run_star_support.f90:254`).
+    #[serde(default)]
+    pub result_reason: ResultReason,
     /// Upstream `need_to_update_history_now` (`star/private/evolve.f90:1942, 2325-2335`,
     /// `star/private/do_one_utils.f90:534`, `star/job/run_star_support.f90:785`),
     /// latched across `Redo`/`Retry` tries inside `step_loop` and cleared on
@@ -185,10 +230,22 @@ pub struct StepHistoryScalars {
     /// `evolve.f90:2055, 2077`, `write_model.f90:229`).
     #[serde(default = "default_neg_one")]
     pub dt_next_unclipped: f64,
+    /// Cumulative `do_timestep_limits` limit selections per 1-based `Tlim_*` slot
+    /// (`dt_why_count`, `timestep.f90:366`).
+    #[serde(default = "default_dt_why_counts")]
+    pub dt_why_count: Vec<usize>,
+    /// Cumulative retry counts per 1-based `Tlim_*` slot (`dt_why_retry_count`,
+    /// `timestep.f90:378`, `struct_burn_mix.f90:550, 587, 601`).
+    #[serde(default = "default_dt_why_counts")]
+    pub dt_why_retry_count: Vec<usize>,
 }
 
 const fn default_neg_one() -> f64 {
     -1.0
+}
+
+fn default_dt_why_counts() -> Vec<usize> {
+    vec![0; crate::evolve::timestep::tlim::NUM_TLIM]
 }
 
 impl Default for StepHistoryScalars {
@@ -196,6 +253,8 @@ impl Default for StepHistoryScalars {
         Self {
             teff_old: 0.0,
             l_surf_old: -1.0,
+            l_phot: 0.0,
+            l_phot_old: 0.0,
             mstar_dot_old: 0.0,
             power_h_burn: -1.0,
             power_he_burn: -1.0,
@@ -262,16 +321,80 @@ impl Default for StepHistoryScalars {
             revised_max_yr_dt: 0.0,
             cumulative_extra_heating: 0.0,
             termination_code: None,
+            result_reason: ResultReason::Normal,
             need_to_update_history_now: false,
             need_to_save_profiles_now: false,
             save_profiles_model_priority: 1,
             history_interval_override: None,
             dt_next_unclipped: -1.0,
+            dt_why_count: default_dt_why_counts(),
+            dt_why_retry_count: default_dt_why_counts(),
         }
     }
 }
 
 impl StepHistoryScalars {
+    /// Records one `do_timestep_limits` limit selection in `dt_why_count` for
+    /// 1-based `tlim_idx` (`star/private/timestep.f90:366`).
+    ///
+    /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
+    /// exceeds `NUM_TLIM`.
+    pub(crate) fn record_dt_why(
+        &mut self,
+        tlim_idx: usize,
+    ) -> Result<(), crate::controls::StarError> {
+        if tlim_idx == 0 {
+            return Ok(());
+        }
+        let n = crate::evolve::timestep::tlim::NUM_TLIM;
+        if tlim_idx > n {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "record_dt_why: Tlim index {tlim_idx} exceeds {n} \
+                 (star/private/timestep.f90:366; DECISIONS #43)"
+            )));
+        }
+        if self.dt_why_count.len() < n {
+            self.dt_why_count.resize(n, 0);
+        }
+        self.dt_why_count[tlim_idx - 1] += 1;
+        Ok(())
+    }
+
+    /// Records one non-`keep_going` limit/solver exit in `dt_why_retry_count`
+    /// for 1-based `tlim_idx` (`star/private/timestep.f90:378`,
+    /// `struct_burn_mix.f90:550, 587, 601`).
+    ///
+    /// Upstream guards updates with `if (i_limit > 0)`, so index `0` is a
+    /// no-op and indices past `NUM_TLIM` fail explicitly (`DECISIONS #43`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError::InvalidInput`] if `tlim_idx`
+    /// exceeds `NUM_TLIM`.
+    pub(crate) fn record_dt_why_retry(
+        &mut self,
+        tlim_idx: usize,
+    ) -> Result<(), crate::controls::StarError> {
+        if tlim_idx == 0 {
+            return Ok(());
+        }
+        let n = crate::evolve::timestep::tlim::NUM_TLIM;
+        if tlim_idx > n {
+            return Err(crate::controls::StarError::InvalidInput(format!(
+                "record_dt_why_retry: Tlim index {tlim_idx} exceeds {n} \
+                 (star/private/timestep.f90:378; DECISIONS #43)"
+            )));
+        }
+        if self.dt_why_retry_count.len() < n {
+            self.dt_why_retry_count.resize(n, 0);
+        }
+        self.dt_why_retry_count[tlim_idx - 1] += 1;
+        Ok(())
+    }
+
     /// Zeros per-step `adjust_mass` and `calculate_eps_mdot` energy scalars.
     pub(crate) fn clear_adjust_mass_energy_fields(&mut self) {
         self.total_energy_before_adjust_mass = 0.0;

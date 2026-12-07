@@ -10,9 +10,7 @@ use super::helpers::{
     termination_code_string_okay, CaseRunReport, StageRunReport,
     StarLogsOptions,
 };
-use super::stage_stepper::{
-    is_abnormal_termination, run_inlist_stage_with_logs_inner,
-};
+use super::stage_stepper::run_inlist_stage_with_logs_inner;
 use crate::controls::StarError;
 use crate::evolve::evolve::star_evolve_step;
 use crate::init::job_init::{
@@ -245,6 +243,7 @@ pub fn run_test_suite_case_with_extras(
     let mut terminated_in_init = false;
     let mut last_stage_terminated_by_extras = false;
     let mut all_required_terminations_ok = true;
+    let mut abnormal_termination = false;
 
     let mut next_stage = 0;
     while next_stage < rn_stages.len() {
@@ -264,11 +263,17 @@ pub fn run_test_suite_case_with_extras(
                 max_steps_per_stage,
             )?;
             let mut stop_case = false;
+            abnormal_termination = false;
             for o in outcomes {
                 let (rep, model) = (o.report, o.model);
                 last_stage_terminated_by_extras = o.terminated_by_extras;
-                let stage_abnormal =
-                    is_abnormal_termination(&rep.termination_code);
+                // A star stopped by the multi-star loop (`stop_when_1st_finishes` or
+                // `stopping_age`, `star/job/multi_stars_extras.inc:74-101`) ends with
+                // `ResultReason::ForcedStop` rather than an evolve error.
+                let stage_abnormal = !o.forced_stop
+                    && model.aux.step_hist.result_reason
+                        != crate::state::aux_hooks::ResultReason::Normal;
+                abnormal_termination |= stage_abnormal;
                 // A star the loop stopped never reaches
                 // `terminate_normal_evolve_loop`, the only place upstream
                 // checks `required_termination_code_string`
@@ -283,7 +288,9 @@ pub fn run_test_suite_case_with_extras(
                 }
                 let is_capped_smoke = max_steps_per_stage.is_some()
                     && rep.termination_code == "max_steps_cap";
-                if verify_restart && !photo_restart_verified && !stage_abnormal
+                if verify_restart
+                    && !photo_restart_verified
+                    && !abnormal_termination
                 {
                     let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
                     photo_restart_verified = c1 == c2;
@@ -307,6 +314,7 @@ pub fn run_test_suite_case_with_extras(
             RnStage::CopyCheckpoint { src_mod, dst_mod } => {
                 last_stage_model = None;
                 last_stage_terminated_by_extras = false;
+                abnormal_termination = false;
                 let (src, dst) =
                     (case_dir.join(src_mod), case_dir.join(dst_mod));
                 if !src.exists() {
@@ -397,8 +405,9 @@ pub fn run_test_suite_case_with_extras(
                     )?;
                 last_stage_terminated_by_extras = stage_terminated_by_extras;
 
-                let stage_abnormal =
-                    is_abnormal_termination(&rep.termination_code);
+                let stage_abnormal = model.aux.step_hist.result_reason
+                    != crate::state::aux_hooks::ResultReason::Normal;
+                abnormal_termination = stage_abnormal;
                 let stage_term_ok = termination_code_string_okay(
                     &model.job.required_termination_code_string,
                     &rep.termination_code,
@@ -411,7 +420,9 @@ pub fn run_test_suite_case_with_extras(
                 let is_stepdump_done =
                     rep.termination_code == "stepdump_window_done";
                 let stage_term_mismatch = !stage_term_ok && !is_capped_smoke;
-                if verify_restart && !photo_restart_verified && !stage_abnormal
+                if verify_restart
+                    && !photo_restart_verified
+                    && !abnormal_termination
                 {
                     let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
                     photo_restart_verified = c1 == c2;
@@ -473,7 +484,6 @@ pub fn run_test_suite_case_with_extras(
         || String::from("no_stages_executed"),
         |s| s.termination_code.clone(),
     );
-    let abnormal_termination = is_abnormal_termination(&termination_code);
     let reached_terminal_stop = (last_stage_terminated_by_extras
         || !termination_code.is_empty())
         && termination_code != "max_steps_cap"

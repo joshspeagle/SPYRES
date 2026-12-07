@@ -597,6 +597,7 @@ pub fn snapshot_step_history_old(model: &mut StarModel) {
     sh.total_angular_momentum_old = Some(j_tot);
     sh.teff_old = teff;
     sh.l_surf_old = l_surf;
+    sh.l_phot_old = sh.l_phot;
     sh.mstar_dot_old = mdot;
     sh.power_h_burn_old = sh.power_h_burn;
     sh.power_he_burn_old = sh.power_he_burn;
