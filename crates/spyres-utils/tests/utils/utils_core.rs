@@ -81,6 +81,26 @@ fn test_integer_dict_matches_upstream_mesa() {
     }
     assert_eq!(dict.lookup("missing"), None);
     assert_eq!(dict.len(), keys.len());
+
+    // Upstream `do_get_dict_entries` traverses `left -> node -> right` with
+    // larger keys on the left (`#1109`), emitting descending order.
+    let entries = dict.entries();
+    let mut expected_desc: Vec<(&str, i64)> =
+        keys.iter().copied().zip(1_i64..).collect();
+    expected_desc.sort_by(|a, b| b.0.cmp(a.0));
+    assert_eq!(
+        entries
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>(),
+        expected_desc
+    );
+
+    // Build hash again after redefinitions and verify lookup parity (`4 * cnt` table).
+    dict.create_hash();
+    for (&k, expected) in keys.iter().zip(1_i64..) {
+        assert_eq!(dict.lookup(k), Some(expected));
+    }
 }
 
 /// Verify `IntegerIdict` insertion, duplicate reporting, and pair lookup
@@ -112,6 +132,16 @@ fn test_integer_idict_matches_upstream_mesa() {
     }
     assert_eq!(idict.lookup(99, 99), None);
     assert_eq!(idict.len(), k1s.len());
+
+    // Upstream `do_get_idict_entries` emits descending `(key1, key2)` (`#1109`).
+    let entries = idict.entries();
+    assert!(entries
+        .windows(2)
+        .all(|w| (w[0].0, w[0].1) > (w[1].0, w[1].1)));
+    idict.create_hash();
+    for ((&k1, &k2), expected) in k1s.iter().zip(k2s.iter()).zip(1_i64..) {
+        assert_eq!(idict.lookup(k1, k2), Some(expected));
+    }
 }
 
 /// Verify that `tokenize` reproduces the exact token sequence from upstream
@@ -205,6 +235,8 @@ fn test_finiteness_guards_and_string_helpers() {
     assert_eq!(filtered, vec![1.0, -1.0e99, -2.5, -1.0e99]);
 
     assert_eq!(remove_underbars("star_mass_msun   "), "star mass msun");
+    // Fortran `len_trim` strips trailing ASCII `' '` only, preserving `\t`/`\n` (#1119).
+    assert_eq!(remove_underbars("a_b\t\n  "), "a b\t\n");
     assert_eq!(
         split_line("alpha   beta  gamma delta", 3).expect("3 tokens"),
         vec!["alpha", "beta", "gamma"]

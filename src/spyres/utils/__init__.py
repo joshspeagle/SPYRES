@@ -77,7 +77,7 @@ def replace_bad_nums(
 
 
 def remove_underbars(text: str) -> str:
-    """Replace underscores with spaces after trimming trailing whitespace.
+    """Replace underscores with spaces after trimming trailing ASCII spaces.
 
     Delegates to ``spyres_utils::remove_underbars`` via ``spyres._rust``.
 
@@ -85,7 +85,8 @@ def remove_underbars(text: str) -> str:
         text: Input string from a MESA control or column header.
 
     Returns:
-        String with trailing spaces removed and ``'_'`` replaced by ``' '``.
+        String with trailing ASCII spaces removed and ``'_'`` replaced by
+        ``' '``.
     """
     return _rust.remove_underbars(text)
 
@@ -174,12 +175,19 @@ class IntegerDict:
         return len(self._map)
 
     def entries(self) -> list[tuple[str, int]]:
-        """Return all ``(key, value)`` pairs sorted lexicographically by key.
+        """Return all ``(key, value)`` pairs in descending key order.
+
+        Matches upstream MESA ``do_get_dict_entries``
+        (``utils/private/utils_dict.f90:56-82``).
 
         Returns:
-            Sorted list of ``(key, value)`` pairs.
+            Descending list of ``(key, value)`` pairs.
         """
-        return sorted(self._map.items())
+        return sorted(
+            self._map.items(),
+            key=lambda item: item[0].ljust(_MAXLEN_KEY_STRING, " "),
+            reverse=True,
+        )
 
 
 class IntegerIdict:
@@ -244,12 +252,18 @@ class IntegerIdict:
         return len(self._map)
 
     def entries(self) -> list[tuple[int, int, int]]:
-        """Return all ``(key1, key2, value)`` tuples sorted by ``(key1, key2)``.
+        """Return all ``(key1, key2, value)`` tuples in descending key order.
+
+        Matches upstream MESA ``do_get_idict_entries``
+        (``utils/private/utils_idict.f90:55-80``).
 
         Returns:
-            Sorted list of ``(key1, key2, value)`` entries.
+            Descending list of ``(key1, key2, value)`` entries.
         """
-        return [(k1, k2, val) for (k1, k2), val in sorted(self._map.items())]
+        return [
+            (k1, k2, val)
+            for (k1, k2), val in sorted(self._map.items(), reverse=True)
+        ]
 
 
 class TokenKind(enum.StrEnum):

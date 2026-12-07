@@ -280,18 +280,23 @@ pub fn powi_strict(x: f64, iy: i32) -> f64 {
     }
     let n = iy.unsigned_abs();
     let mut pow_x = 1.0_f64;
-    if n <= 2200 {
-        for _ in 0..n {
-            pow_x *= x;
-        }
-    } else if x == 1.0_f64 {
+    if x == 1.0_f64 {
         pow_x = 1.0_f64;
     } else if x == -1.0_f64 {
         pow_x = if (n & 1) == 0 { 1.0_f64 } else { -1.0_f64 };
     } else {
-        let steps = 2200 + (n & 1);
-        for _ in 0..steps {
-            pow_x *= x;
+        for step in 0..n {
+            let next = pow_x * x;
+            if next.to_bits() == pow_x.to_bits() {
+                pow_x = next;
+                break;
+            }
+            if (next == 0.0_f64 || !next.is_finite()) && x < 0.0_f64 {
+                let remaining = n - step - 1;
+                pow_x = if (remaining & 1) == 1 { -next } else { next };
+                break;
+            }
+            pow_x = next;
         }
     }
     if iy < 0 {

@@ -54,7 +54,7 @@ pub struct DictNode {
     /// Blank-trimmed key up to `50` bytes (`maxlen_key_string`).
     pub key: String,
     /// Associated integer value.
-    pub value: i32,
+    pub value: i64,
     /// AVL subtree height (`1` at leaf).
     pub height: i32,
     /// Left child index (`LGT(child.key, self.key)`).
@@ -88,7 +88,7 @@ impl AvlIntegerDict {
 
     /// Define `key -> value`, returning `true` if `key` already existed
     /// (`do_integer_dict_define` in `utils/private/utils_dict.f90:273-310`).
-    pub fn define(&mut self, key: &str, value: i32) -> bool {
+    pub fn define(&mut self, key: &str, value: i64) -> bool {
         self.hash.clear();
         let node = DictNode {
             key: stored_key(key),
@@ -120,12 +120,15 @@ impl AvlIntegerDict {
     /// # Errors
     /// Returns `Err` if hash slot insertion overflows or hash computation fails.
     pub fn create_hash(&mut self) -> Result<usize, String> {
+        if !self.hash.is_empty() {
+            return Ok(0);
+        }
         let count = self.len();
         if count == 0 {
             self.hash.clear();
             return Ok(0);
         }
-        let hash_size = (count * 2 + 1).max(1);
+        let hash_size = 4 * count;
         let mut table = vec![None; hash_size];
         let mut collisions = 0_usize;
         do_enter_hash(&self.nodes, self.root, &mut table, &mut collisions)?;
@@ -135,7 +138,7 @@ impl AvlIntegerDict {
 
     /// Look up `key`, returning its associated integer value if present.
     #[must_use]
-    pub fn lookup(&self, key: &str) -> Option<i32> {
+    pub fn lookup(&self, key: &str) -> Option<i64> {
         find_key_entry(self, key).map(|idx| self.nodes[idx].value)
     }
 
@@ -157,9 +160,9 @@ impl AvlIntegerDict {
 /// (`do_integer_dict_map` in `utils/private/utils_dict.f90:28-53`).
 pub fn do_integer_dict_map<F>(dict: &AvlIntegerDict, fcn: &mut F) -> i32
 where
-    F: FnMut(&str, i32) -> i32,
+    F: FnMut(&str, i64) -> i32,
 {
-    fn walk<F: FnMut(&str, i32) -> i32>(
+    fn walk<F: FnMut(&str, i64) -> i32>(
         nodes: &[DictNode],
         start: Option<usize>,
         fcn: &mut F,
@@ -460,7 +463,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            assert!(!dict.define(key, i32::try_from(i + 1).expect("fits i32")));
+            assert!(!dict.define(key, i64::try_from(i + 1).expect("fits i64")));
         }
         assert!(dict.define("he4  ", 99));
         assert_eq!(dict.len(), 7);

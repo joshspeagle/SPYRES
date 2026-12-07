@@ -52,13 +52,14 @@ impl FromStr for ThermohalineOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
-            "Kippenhahn" => Ok(Self::Kippenhahn),
-            "Traxler_Garaud_Stellmach_11" => Ok(Self::TraxlerGaraudStellmach11),
-            "Brown_Garaud_Stellmach_13" => Ok(Self::BrownGaraudStellmach13),
-            other => {
-                Err(TurbError::UnknownThermohalineOption(other.to_string()))
-            }
+        // Match case-insensitively like Fortran MESA / `&controls` inlist
+        // normalization (`#1350`).
+        let trimmed = s.trim();
+        match trimmed.to_ascii_lowercase().as_str() {
+            "kippenhahn" => Ok(Self::Kippenhahn),
+            "traxler_garaud_stellmach_11" => Ok(Self::TraxlerGaraudStellmach11),
+            "brown_garaud_stellmach_13" => Ok(Self::BrownGaraudStellmach13),
+            _ => Err(TurbError::UnknownThermohalineOption(trimmed.to_string())),
         }
     }
 }

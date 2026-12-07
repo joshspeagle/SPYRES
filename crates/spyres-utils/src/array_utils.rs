@@ -44,10 +44,11 @@ pub fn replace_bad_nums(xs: &[f64], replacement: f64) -> Vec<f64> {
 }
 
 /// Replace underscore characters (`'_'`) with spaces after trimming trailing
-/// whitespace, matching upstream MESA `utils_lib::remove_underbars`.
+/// ASCII `' '` blanks (`len_trim`), matching upstream MESA
+/// `utils_lib::remove_underbars` (`utils/public/utils_lib.f90:551-564`, #1119).
 #[must_use]
 pub fn remove_underbars(s: &str) -> String {
-    s.trim_end().replace('_', " ")
+    s.trim_end_matches(' ').replace('_', " ")
 }
 
 /// `split_line` (`utils/public/utils_lib.f90:1104-1138`) with

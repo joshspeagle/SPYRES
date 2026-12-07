@@ -545,6 +545,17 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
         assert_eq!(pow(0.0, -1.0), 0.0);
         assert_eq!(powi(0.0, 0), 0.0);
         assert_eq!(powi(0.0, -3), 0.0);
+        // Unbounded `do i = 1, ABS(iy)` near 1.0 (`math_lib_crmath.f90:209`).
+        let near_one = 1.0 + f64::EPSILON;
+        let mut expected_5000 = 1.0_f64;
+        for _ in 0..5000 {
+            expected_5000 *= near_one;
+        }
+        assert_eq!(powi(near_one, 5000).to_bits(), expected_5000.to_bits());
+        assert_eq!(powi(-1.0, i32::MIN), 1.0);
+        assert_eq!(powi(-1.0, i32::MAX), -1.0);
+        assert_eq!(powi(-0.5, 5000).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(powi(-0.5, 5001).to_bits(), (-0.0_f64).to_bits());
         // Fortran `**` integer convention (`0.0 ** 0 == 1.0`).
         assert_eq!(powi_f90(0.0, 0), 1.0);
         assert_eq!(powi_f90(-0.0, 1).to_bits(), (-0.0_f64).to_bits());

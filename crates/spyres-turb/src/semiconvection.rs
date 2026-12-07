@@ -40,11 +40,14 @@ impl FromStr for SemiconvectionOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
-            "Langer_85 mixing; gradT = gradr" => Ok(Self::Langer85GradTIsGradr),
-            "Langer_85" => Ok(Self::Langer85),
-            other => {
-                Err(TurbError::UnknownSemiconvectionOption(other.to_string()))
+        // Match case-insensitively like Fortran MESA / `&controls` inlist
+        // normalization (`#1350`).
+        let trimmed = s.trim();
+        match trimmed.to_ascii_lowercase().as_str() {
+            "langer_85 mixing; gradt = gradr" => Ok(Self::Langer85GradTIsGradr),
+            "langer_85" => Ok(Self::Langer85),
+            _ => {
+                Err(TurbError::UnknownSemiconvectionOption(trimmed.to_string()))
             }
         }
     }

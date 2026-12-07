@@ -45,9 +45,9 @@ fn replace_bad_nums<'py>(
     ))
 }
 
-/// Replaces underscores with spaces after trimming trailing whitespace.
+/// Replaces underscores with spaces after trimming trailing ASCII `' '` blanks.
 ///
-/// Matches upstream MESA `utils_lib::remove_underbars`.
+/// Matches upstream MESA `utils_lib::remove_underbars` (#1119).
 #[pyfunction]
 fn remove_underbars(text: &str) -> String {
     spyres_utils::remove_underbars(text)

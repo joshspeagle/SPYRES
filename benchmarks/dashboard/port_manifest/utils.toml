@@ -22,10 +22,9 @@ upstream_path = "utils/private/utils_dict.f90"
 module = "utils"
 upstream_lines = 522
 upstream_sha256 = "d30984d5b15c3816fc5ef9308c048c923f0fa124d194036ac9596a9e0274b87a"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/dict_avl.rs"]
-routine_map_partial = ["do_get_dict_entries", "do_integer_dict_create_hash"]
-notes = "Core IntegerDict operations ported in dict.rs; do_integer_dict_create_hash is a compatibility no-op on BTreeMap; do_get_dict_entries emits ascending BTreeMap order vs upstream descending tree walk; unwired verbatim AVL tree and APHash table added in dict_avl.rs."
+notes = "Core IntegerDict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in dict_avl.rs matching upstream descending do_get_dict_entries and idempotent do_integer_dict_create_hash (#1109)."
 
 [files.routine_map]
 "dict_hashkey" = "crates/spyres-utils/src/dict_avl.rs::dict_hashkey"
@@ -50,10 +49,9 @@ upstream_path = "utils/private/utils_idict.f90"
 module = "utils"
 upstream_lines = 525
 upstream_sha256 = "ef39ea643fdf4368c0f716d99ea5593aa85456f5b7024619c0727c276a023b71"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/idict_avl.rs"]
-routine_map_partial = ["do_get_idict_entries", "do_integer_idict_create_hash"]
-notes = "Core IntegerIdict operations ported in dict.rs; do_integer_idict_create_hash is a compatibility no-op on BTreeMap; do_get_idict_entries emits ascending BTreeMap order vs upstream descending tree walk; unwired verbatim AVL tree and APHash table added in idict_avl.rs."
+notes = "Core IntegerIdict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in idict_avl.rs matching upstream descending do_get_idict_entries and idempotent do_integer_idict_create_hash (#1109)."
 
 [files.routine_map]
 "do_enter_hash" = "crates/spyres-utils/src/idict_avl.rs::do_enter_hash"
@@ -185,10 +183,9 @@ upstream_path = "utils/public/utils_lib.f90"
 module = "utils"
 upstream_lines = 1189
 upstream_sha256 = "9742046fd3b90c4dfc0ba7828837b2251e04378ead77b1da56a79dee7d2235e6"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
-routine_map_partial = ["get_dict_entries", "get_idict_entries", "integer_dict_create_hash", "integer_idict_create_hash", "remove_underbars", "split_line"]
-notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; create_hash hooks are no-ops on BTreeMap, and split_line returns Err instead of out-of-bounds read on short lines; get_{dict,idict}_entries emit ascending BTreeMap order vs upstream descending tree walk; remove_underbars uses trim_end() stripping tabs/newlines instead of Fortran len_trim ASCII spaces only."
+notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order and 4*count APHash (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681)."
 
 [files.routine_map]
 "StrLowCase" = "crates/spyres-utils/src/unwired.rs::str_low_case"
