@@ -195,6 +195,12 @@ routines = [
   "adipls/adipack.c/adipls/delta2.d.f::delta2",
   "adipls/adipack.c/adipls/delta3.d.f::delta3",
   "adipls/adipack.c/adipls/gm1ker.n.d.f::gm1ker",
+  "adipls/adipack.c/adipls/uhx.d.f::uhx",
+  "adipls/adipack.c/adipls/uhx.d.f::bckdbh",
+  "adipls/adipack.c/adipls/sph.d.f::sph",
+  "adipls/adipack.c/adipls/sph.d.f::bckdbsph",
+  "adipls/adipack.c/gensr/nrk.d.f::nrk",
+  "adipls/adipack.c/adipls/nrkm.d.f::nrkm",
 ]
 
 [[tests]]

@@ -24,6 +24,7 @@ use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
+use spyres_adipls::{bckdbh, bckdbsph, sph, uhx};
 use spyres_adipls::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
@@ -33,6 +34,7 @@ use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
 };
+use spyres_adipls::{nrk, nrkm, NrkDims, NrkmBcOut, NrkmDims, NrkmState};
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -933,6 +935,260 @@ fn gm1ker_matches_mesa_libadipls(rec: &Rec) {
     }
 }
 
+/// `uhx` on four 24-point models: `rhskdbh` and `bckdbh` run inside three
+/// `nrk` solves of the linear boundary-value problem (`uhx.d.f:44-78`). The
+/// surface `x(nn)` is a value where `pow(x, 4.0)` differs from the product
+/// and `aa(5,n)` is scaled so that the `x**6.` term of `B` shows in the
+/// result.
+fn uhx_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 24;
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    for k in 0..rec["UH_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let mut u = vec![0.0_f64; 2 * NN];
+        uhx(&cs, &g("UH_X"), &mut u, &g("UH_AA"), &g("UH_OM"), 5, NN).unwrap();
+        same(&format!("uhx {k}"), &u, &rec["UH_U"][k]);
+    }
+}
+
+/// `sph` on six 24-point models: `rhskdbsph` and `bckdbsph` run inside three
+/// `nrk` solves with one parameter and three boundary conditions
+/// (`sph.d.f:99-124`). The surface scale puts a mesh point where
+/// `pow(x, 2.0)` differs from `x*x` (`sl`, `sph.d.f:59`).
+fn sph_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 24;
+    for k in 0..rec["SPH_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let mut xis = vec![0.0_f64; 2 * NN];
+        sph(
+            &g("SPH_X"),
+            &g("SPH_Y"),
+            &mut xis,
+            &g("SPH_AA"),
+            &g("SPH_OM"),
+            2.0,
+            1.7,
+            2,
+            5,
+            NN,
+        )
+        .unwrap();
+        same(&format!("sph {k}"), &xis, &rec["SPH_XIS"][k]);
+    }
+}
+
+/// `bckdbh` and `bckdbsph` called directly, at surface points where
+/// `pow(x2, 4.0)` differs from the product (`uhx.d.f:166`).
+fn boundary_conditions_match_mesa_libadipls(rec: &Rec) {
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    for k in 0..rec["BC_AQ"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let (aq, q) = (g("BC_AQ"), g("BC_IN"));
+        let (x1, x2) = (q[0], q[1]);
+        let (y1, y2, zk) = ([q[2], q[3]], [q[4], q[5]], [q[6]]);
+        let (mut gv, mut gd) = ([0.0_f64; 3], [0.0_f64; 4]);
+        bckdbh(&cs, x1, x2, &y1, &y2, &aq, &mut gv, &mut gd, 2, 3);
+        let got: Vec<f64> = gv[..2].iter().chain(&gd).copied().collect();
+        same(&format!("bckdbh {k}"), &got, &rec["BC_H"][k]);
+        let (mut gv, mut gd) = ([0.0_f64; 3], [0.0_f64; 9]);
+        bckdbsph(x1, x2, &y1, &y2, &zk, &aq, &mut gv, &mut gd, 3, 3);
+        same(&format!("bckdbsph {k} gd"), &gd, &rec["BC_S"][k]);
+        same(&format!("bckdbsph {k} g"), &gv, &rec["BC_SG"][k]);
+    }
+}
+
+/// `nrk` and `nrkm` on `y'' = -ak y` with `y(0) = a1` and `y(xe) = cr`, and
+/// an initial-value version (`km = 2`) that skips the final boundary. The
+/// outputs include `det`, which sums `log10(err)` at `nrk.d.f:258,420,497`
+/// and `nrkm.d.f:335,536,669`.
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn nrk_dets_match_mesa_libadipls(rec: &Rec) {
+    let bits = |r: &[u64]| -> Vec<f64> {
+        r.iter().map(|b| f64::from_bits(*b)).collect()
+    };
+    let mut nk = 0;
+    for k in 0..rec["NK_IN"].len() {
+        let rin = bits(&rec["NK_IN"][k]);
+        let (ak, a1, a2, cr, bsc) = (rin[0], rin[1], rin[2], rin[3], rin[5]);
+        let kmm = rin[4] as usize;
+        let x = bits(&rec["NK_X"][k]);
+        let nn = x.len();
+        if kmm == 1 && nk < rec["NK_DET"].len() {
+            let mut y = vec![0.0_f64; 4 * nn];
+            let mut zk = [0.0_f64];
+            let mut ea = vec![0.0_f64; 12];
+            let mut det = 0.0_f64;
+            let mut v = vec![1_usize, 2];
+            let mut rhs = |_x: f64,
+                           yy: &[f64],
+                           _zk: &[f64],
+                           _ap: &[f64],
+                           _aq: &[f64],
+                           f: &mut [f64],
+                           fd: &mut [f64],
+                           _h: &mut [f64],
+                           _hd: &mut [f64],
+                           ifd: usize,
+                           _n: usize| {
+                f[0] = yy[1];
+                f[1] = -ak * yy[0];
+                fd[0] = 0.0;
+                fd[ifd] = 1.0;
+                fd[1] = -ak;
+                fd[ifd + 1] = 0.0;
+            };
+            let mut bc = |_x1: f64,
+                          _x2: f64,
+                          y1: &[f64],
+                          y2: &[f64],
+                          _zk: &[f64],
+                          _ap: &[f64],
+                          _aq: &[f64],
+                          g: &mut [f64],
+                          gd: &mut [f64],
+                          ig: usize,
+                          _id: usize,
+                          _n: usize| {
+                g[0] = bsc * (y1[0] - a1);
+                g[1] = y2[0] - cr;
+                gd[0] = bsc;
+                gd[ig] = 0.0;
+                gd[1] = 1.0;
+                gd[ig + 1] = 0.0;
+            };
+            nrk(
+                &x,
+                &mut y,
+                &mut zk,
+                &[],
+                &[],
+                &mut rhs,
+                &mut bc,
+                NrkDims {
+                    ii: 2,
+                    kk: 0,
+                    ka: 1,
+                    kb: 1,
+                    ki: 0,
+                    nn,
+                    id: 4,
+                },
+                1.0,
+                &mut ea,
+                &mut det,
+                &mut v,
+                0,
+            )
+            .unwrap();
+            same(&format!("nrk {k} det"), &[det], &rec["NK_DET"][nk]);
+            // Only `ea(1:ii, 1:3)` is written by `nrk`; the rest of the `id = 4`
+            // leading dimension is uninitialised.
+            let ea_ii: Vec<f64> =
+                (0..3).flat_map(|j| [ea[4 * j], ea[4 * j + 1]]).collect();
+            same(&format!("nrk {k} ea"), &ea_ii, &rec["NK_EA"][nk]);
+            same(&format!("nrk {k} y"), &y, &rec["NK_Y"][nk]);
+            nk += 1;
+        }
+        let mut y = vec![0.0_f64; 4 * nn];
+        let mut zk = [0.0_f64];
+        let mut ea = vec![0.0_f64; 12];
+        let mut det = 0.0_f64;
+        let mut v = [1_i64, 2, 0, 0, 0, 0, 0, 0];
+        let mut st = NrkmState::default();
+        let mut rhs = |_x: f64,
+                       yy: &[f64],
+                       _zk: &[f64],
+                       _ap: &[f64],
+                       _aq: &[f64],
+                       f: &mut [f64],
+                       fd: &mut [f64],
+                       _h: &mut [f64],
+                       _d: &mut [f64],
+                       ia: usize,
+                       _n: usize,
+                       _nu: usize| {
+            f[0] = yy[1];
+            f[1] = -ak * yy[0];
+            fd[0] = 0.0;
+            fd[ia] = 1.0;
+            fd[1] = -ak;
+            fd[ia + 1] = 0.0;
+        };
+        let mut bc = |_x1: f64,
+                      _x2: f64,
+                      y1: &[f64],
+                      y2: &[f64],
+                      _zk1: &[f64],
+                      _zk2: &[f64],
+                      _ap: &[f64],
+                      _aq: &[f64],
+                      g: &mut [f64],
+                      gs: &mut [f64],
+                      ia: usize,
+                      _n: usize,
+                      nu: usize| {
+            if nu == 1 {
+                g[0] = bsc * (y1[0] - a1);
+                gs[0] = bsc;
+                if kmm == 2 {
+                    g[1] = bsc * (y1[1] - a2);
+                    gs[ia + 1] = bsc;
+                }
+                NrkmBcOut {
+                    km: if kmm == 2 { 2 } else { 1 },
+                    ii: 2,
+                    kk: 0,
+                    nn,
+                }
+            } else {
+                g[0] = y2[0] - cr;
+                gs[0] = 1.0;
+                NrkmBcOut::default()
+            }
+        };
+        nrkm(
+            &x,
+            &mut y,
+            &mut zk,
+            &[],
+            &[],
+            &mut rhs,
+            &mut bc,
+            NrkmDims {
+                ii: 2,
+                kk: 0,
+                nr: 1,
+                ki: 0,
+                nn,
+                id: 4,
+            },
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            &mut st,
+        )
+        .unwrap();
+        same(&format!("nrkm {k} det"), &[det], &rec["NM_DET"][k]);
+        same(&format!("nrkm {k} y"), &y, &rec["NM_Y"][k]);
+    }
+    assert_eq!(nk, rec["NK_DET"].len());
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -952,6 +1208,10 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     srdist_routines_match_mesa_libadipls(&rec);
     delta_squares_match_mesa_libadipls(&rec);
     gm1ker_matches_mesa_libadipls(&rec);
+    uhx_matches_mesa_libadipls(&rec);
+    boundary_conditions_match_mesa_libadipls(&rec);
+    sph_matches_mesa_libadipls(&rec);
+    nrk_dets_match_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();
