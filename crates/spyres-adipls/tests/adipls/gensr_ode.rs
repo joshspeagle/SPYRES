@@ -32,7 +32,8 @@ fn length_returns_last_non_blank_position() {
 fn strcompr_removes_blanks() {
     assert_eq!(strcompr(" a b  c ").unwrap(), "abc");
     assert_eq!(strcompr("   ").unwrap(), "");
-    assert!(strcompr(&"x".repeat(81)).is_err());
+    let err = strcompr(&"x".repeat(81)).expect_err("81 characters overflow s1");
+    assert!(format!("{err:?}").contains("#1484"), "{err:?}");
 }
 
 #[test]

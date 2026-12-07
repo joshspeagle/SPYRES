@@ -294,9 +294,12 @@ impl AdiplsSolver {
         };
         let nn = nn0;
         if nn < 2 {
+            // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
+            // (`adipls.c.d.f:1658-1659`) and `nibc = 2` exceeds `nn = 1` for
+            // a singular centre (#1483).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls requires at least 2 mesh points, got nn={nn}"
+                    "adipls with nn={nn} < 2 mesh points reads outside the model (#1483)"
                 ),
             });
         }

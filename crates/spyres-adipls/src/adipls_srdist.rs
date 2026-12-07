@@ -186,8 +186,7 @@ pub fn resexp(
 ///
 /// [`AdiplsError::Solver`] when the scan reaches `n = nn` with
 /// `aa(4, nn) >= 1.e-4`, where upstream reads `aa(4, nn + 1)`
-/// (`srdist.c.d.f:1534`), and when the arrays have no room for the added
-/// point.
+/// (`srdist.c.d.f:1534`).
 pub fn stcvzb(
     x: &mut [f64],
     aa: &mut [f64],
@@ -230,13 +229,13 @@ pub fn stcvzb(
     let nn1;
     if xcb < SP_0P99 * x[ncb1v - 1] + SP_0P01 * x[ncb - 1] {
         // srdist.c.d.f:1561-1581
-        if x.len() < nn0 + 1 || aa.len() < nn0 * iaa + iaa {
-            return Err(AdiplsError::Solver {
-                routine: "stcvzb",
-                message: "no room for the added point (srdist.c.d.f:1562-1568)"
-                    .to_string(),
-            });
-        }
+        // Upstream's `x(*)`, `aa(iaa, *)` are assumed-size: room for the
+        // added point is the caller's contract (documented above).
+        debug_assert!(
+            x.len() > nn0 && aa.len() >= (nn0 + 1) * iaa,
+            "stcvzb: x and aa need room for nn + 1 = {} points",
+            nn0 + 1
+        );
         let nns = nn0 - ncb;
         nn1 = nn0 + 1;
         for n in 1..=nns {
@@ -513,8 +512,7 @@ pub fn test_mono(
 ///
 /// # Errors
 ///
-/// [`AdiplsError::Solver`] when the arrays have no room for the two added
-/// points.
+/// Never returns an error; the signature is kept for the callers.
 pub fn cont_rcore(
     x: &mut [f64],
     aa: &mut [f64],
@@ -547,14 +545,13 @@ pub fn cont_rcore(
         return Ok(());
     }
     if x1 <= 0.5_f64 * x[1] && icase == 1 {
-        if x.len() < *nh + 2 || aa.len() < (*nh + 2) * iaa {
-            return Err(AdiplsError::Solver {
-                routine: "cont_rcore",
-                message:
-                    "no room for the two added points (srdist.c.d.f:1873-1878)"
-                        .to_string(),
-            });
-        }
+        // Assumed-size `x(*)`, `aa(iaa, *)`: room for the two added points
+        // is the caller's contract (documented above).
+        debug_assert!(
+            x.len() >= *nh + 2 && aa.len() >= (*nh + 2) * iaa,
+            "cont_rcore: x and aa need room for nh + 2 = {} points",
+            *nh + 2
+        );
         let mut n = *nh;
         while n >= 2 {
             x[n + 1] = x[n - 1];

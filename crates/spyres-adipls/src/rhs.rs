@@ -369,7 +369,9 @@ pub struct ResAdimodOutput {
 ///
 /// # Errors
 /// Returns:
-/// - [`AdiplsError::InvalidModel`] if array lengths are inconsistent or
+/// - [`AdiplsError::Solver`] if `nn_in = 0` or `ivar_in` exceeds `iaa`
+///   (#1483).
+/// - [`AdiplsError::InvalidModel`] if
 ///   subsampling with stride `in_step > 1` fails the `n1 == nn_in` check.
 /// - [`AdiplsError::ConversionOverflow`] if `data_in[7] + 0.1_f32` cannot be
 ///   converted to `i32`.
@@ -388,22 +390,31 @@ pub fn res_adimod(
     isprtp: i32,
     omgrtp: &mut [f64],
 ) -> Result<ResAdimodOutput, AdiplsError> {
-    if nn_in == 0 || x_in.len() < nn_in || aa_in.nn() < nn_in {
-        return Err(AdiplsError::InvalidModel {
-            message: format!(
-                "res_adimod dimension mismatch: nn_in={nn_in}, x_in={}, aa_in.nn()={}",
-                x_in.len(),
-                aa_in.nn()
-            ),
+    // `res_adimod.c.d.f:49` reads `x_in(1)` of an empty model, and rows
+    // `i > iaa` of the copy at `:90,98,...` run past `aa(iaa, n)`
+    // (#1483). The slice lengths are the caller's dimension
+    // contract (`nn_in` is `x_in.len()` in the driver).
+    if nn_in == 0 {
+        return Err(AdiplsError::Solver {
+            routine: "res_adimod",
+            message: "nn_in = 0 reads x_in(1) of an empty model (res_adimod.c.d.f:49, #1483)"
+                .to_string(),
         });
     }
     if ivar_in > IAA_ARG {
-        return Err(AdiplsError::InvalidModel {
+        return Err(AdiplsError::Solver {
+            routine: "res_adimod",
             message: format!(
-                "res_adimod ivar_in={ivar_in} exceeds iaa={IAA_ARG}"
+                "ivar_in = {ivar_in} copies rows past aa(iaa = {IAA_ARG}, n) (res_adimod.c.d.f:90, #1483)"
             ),
         });
     }
+    debug_assert!(
+        x_in.len() >= nn_in && aa_in.nn() >= nn_in,
+        "res_adimod: x_in({}) and aa_in({}) must cover nn_in = {nn_in}",
+        x_in.len(),
+        aa_in.nn()
+    );
 
     let data = data_in;
     let d8_shifted = data_in[7] + f64::from(0.1_f32);

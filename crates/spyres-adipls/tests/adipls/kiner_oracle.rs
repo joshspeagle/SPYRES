@@ -211,3 +211,17 @@ fn vinta_public_signature_and_early_exit_preserved() {
     vinta_fn(&x_nonmono, &a_ones, &mut y_early, 5, 1, 1);
     assert_eq!(y_early[4].to_bits(), sentinel.to_bits());
 }
+
+#[test]
+fn kiner_with_empty_mesh_returns_explicit_error() {
+    // `kiner.n.d.f:74,80` read an unset `y1` and `wrk(2,0)` at nn = 0.
+    let aa = AmdlAa::new_unset(0);
+    let err = kiner(&[], &[], &aa, 2.0_f64, 8, 0, 0, 0, 1.0e-19_f64)
+        .expect_err("nn = 0 must be an explicit error");
+    match err {
+        AdiplsError::Solver { message, .. } => {
+            assert!(message.contains("#1483"), "{message}");
+        }
+        other => panic!("expected Solver, got {other:?}"),
+    }
+}
