@@ -5,4 +5,6 @@
 
 mod interp1d_161_parity;
 mod interp1d_core;
+mod exact_consistency;
+mod exact_module_hex;
 mod interp1d_module_hex;

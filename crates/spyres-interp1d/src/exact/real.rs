@@ -1,0 +1,93 @@
+//! The floating-point kind an `interp_1d` routine runs in: `f64`
+//! (`real(dp)`) or `f32` (default `real`, the `_sg` files).
+
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+/// `real(dp)` or default `real` arithmetic. Every operation is a single
+/// IEEE-754 operation of that width; there is no fused multiply-add.
+pub trait Real:
+    Copy
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + Neg<Output = Self>
+{
+    /// `true` for default `real` (the `_sg` files), where a few lines differ
+    /// from the `dp` files.
+    const IS_SINGLE: bool;
+    /// A literal. Dyadic literals (`0.5`, `1.5`, `2`) are exact in both
+    /// kinds; the one non-dyadic literal, `tiny = 1e-20`, is unused.
+    fn c(x: f64) -> Self;
+    /// An integer converted to this kind (`3*x`, `2*x`).
+    fn int(i: i32) -> Self;
+    /// `abs(x)`.
+    #[must_use]
+    fn abs(self) -> Self;
+    /// `sign(1d0, x)` / `sign(1.0, x)` / `dsign(1d0, x)`: magnitude 1 with the
+    /// sign bit of `x` (so `-0` and negative NaN give `-1`).
+    #[must_use]
+    fn sign1(self) -> Self;
+    /// `min(a, b)` as `if (a < b) a else b` (the `minsd` order, `b` on a
+    /// NaN operand).
+    #[inline]
+    fn min2(a: Self, b: Self) -> Self {
+        if a < b {
+            a
+        } else {
+            b
+        }
+    }
+    /// `max(a, b)` as `if (a > b) a else b`.
+    #[inline]
+    fn max2(a: Self, b: Self) -> Self {
+        if a > b {
+            a
+        } else {
+            b
+        }
+    }
+}
+
+impl Real for f64 {
+    const IS_SINGLE: bool = false;
+    #[inline]
+    fn c(x: f64) -> Self {
+        x
+    }
+    #[inline]
+    fn int(i: i32) -> Self {
+        f64::from(i)
+    }
+    #[inline]
+    fn abs(self) -> Self {
+        f64::abs(self)
+    }
+    #[inline]
+    fn sign1(self) -> Self {
+        f64::copysign(1.0, self)
+    }
+}
+
+impl Real for f32 {
+    const IS_SINGLE: bool = true;
+    #[inline]
+    #[allow(clippy::cast_possible_truncation)]
+    fn c(x: f64) -> Self {
+        x as f32
+    }
+    #[inline]
+    #[allow(clippy::cast_precision_loss)]
+    fn int(i: i32) -> Self {
+        i as f32
+    }
+    #[inline]
+    fn abs(self) -> Self {
+        f32::abs(self)
+    }
+    #[inline]
+    fn sign1(self) -> Self {
+        f32::copysign(1.0, self)
+    }
+}
