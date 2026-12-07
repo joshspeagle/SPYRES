@@ -138,7 +138,7 @@ pub fn update_sig_from_d_mix(model: &mut StarModel) -> Result<(), StarError> {
 
 /// Switches face `k` to radiative transport for MLT variables
 /// (`switch_to_radiative` in `star/private/turb_info.f90:389-399`).
-pub(crate) fn switch_to_radiative(model: &mut StarModel, k: usize) {
+pub fn switch_to_radiative(model: &mut StarModel, k: usize) {
     if k >= model.nz {
         return;
     }
@@ -242,7 +242,7 @@ pub(crate) fn eval_gradr_factor_ad(
 /// Returns [`StarError::MicrophysicsError`] if `k >= nz`, `gradr_factor` is
 /// non-finite, or `set_mlt` / `set_tdc` / `set_semiconvection` /
 /// `set_thermohaline` fails.
-pub(crate) fn do1_mlt_2(
+pub fn do1_mlt_2(
     model: &mut StarModel,
     k: usize,
     mixing_length_alpha_in: Option<f64>,

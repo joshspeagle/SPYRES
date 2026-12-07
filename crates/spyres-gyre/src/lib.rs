@@ -61,32 +61,52 @@
 )]
 
 pub mod ad;
+pub mod atmos;
+pub mod atmos_cutoff;
+pub mod cheb_fit_m;
 pub mod constants;
 pub mod context;
 pub mod crmath;
+pub mod diff;
 pub mod ext_complex;
 pub mod ext_real;
 pub mod fcomplex;
 pub mod forum;
+pub mod freq;
 pub mod grid;
 pub mod grid_refine;
 pub mod integ;
+pub mod interp;
+pub mod intrinsics;
 pub mod lapack;
+pub mod linalg;
 pub mod magnus;
 pub mod math_m;
 pub mod matmul;
 pub mod mesa;
+pub mod minim_m;
 pub mod mode;
 pub mod model;
 pub mod nad;
 pub mod namelist;
+pub mod orbit_par_m;
 pub mod par;
 pub mod powi;
 pub mod prox;
 pub mod rad;
+pub mod root_m;
+pub mod rot;
 pub mod scalar;
 pub mod search;
+pub mod special_m;
+pub mod status;
+pub mod strings;
 pub mod sysmtx;
+pub mod tar_eigen_m;
+pub mod tar_fit_m;
+pub mod tidal_coeff_m;
+pub mod tidal_context_m;
+pub mod tidal_resp_m;
 
 #[cfg(test)]
 mod unit_tests;

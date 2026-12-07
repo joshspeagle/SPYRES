@@ -39,6 +39,7 @@ mod fast_ops;
 pub mod glibc;
 mod glibc_exp_pow_data;
 mod glibc_log_data;
+mod glibc_trig_data;
 pub mod io;
 pub mod mode;
 pub mod pre_z;
@@ -56,11 +57,12 @@ pub use pre_z::{pre_z, PrecompInt, MAX_PRECOMP_INTS};
 pub use quad::Quad;
 pub use scalar_ops::{
     exp, exp10, expm1, fma, hypot, intrinsic_exp, intrinsic_log,
-    intrinsic_log10, intrinsic_pow, libm_exp, libm_hypot, libm_log, libm_log10,
-    libm_pow, log, log10, log1p, log2, log_strict, math_init, pow, pow2, pow3,
-    pow4, pow5, pow6, pow7, pow8, pow_strict, powi, powi_f90, powi_strict,
-    powm1, safe_log, safe_log10, safe_sqrt, MATH_BACKEND, SAFE_LOG_BAD_RETURN,
-    SAFE_LOG_FLOOR,
+    intrinsic_log10, intrinsic_pow, libm_atan, libm_atan2, libm_cexp,
+    libm_clog, libm_cos, libm_cpow, libm_exp, libm_hypot, libm_log, libm_log10,
+    libm_log1p, libm_pow, libm_sin, libm_sincos, libm_tan, log, log10, log1p,
+    log2, log_strict, math_init, pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8,
+    pow_strict, powi, powi_f90, powi_strict, powm1, safe_log, safe_log10,
+    safe_sqrt, MATH_BACKEND, SAFE_LOG_BAD_RETURN, SAFE_LOG_FLOOR,
 };
 pub use trig::{
     acos, acosh, acospi, asin, asinh, asinpi, atan, atan2, atanh, atanpi, cos,
