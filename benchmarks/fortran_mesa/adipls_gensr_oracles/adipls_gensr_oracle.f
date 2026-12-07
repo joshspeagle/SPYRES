@@ -8307,7 +8307,7 @@ c  two regions, inner boundary), a reused mesh (initnr = 0), rhsnrm at
 c  points of the reduced mesh, and bcnrk and bcnrm called directly
       subroutine nrisw(iout)
       implicit double precision(a-h,o-z)
-      parameter(nn=40,iy=8,ncase=9)
+      parameter(nn=40,iy=8,ncase=10)
       dimension y(iy,nn+1),cs(ncase,8),rec(60),csx(20)
       dimension g(4),gd(4,8),y1(4),y2(4),zk(1),ap(1),aq(1)
       dimension f(4),fd(4,4),hh(1),hd(1)
@@ -8326,6 +8326,7 @@ c  points of the reduced mesh, and bcnrk and bcnrm called directly
      *  yt11, yt13, yt21, yt23, yt31, yt33, yt41, yt43,
      *  yt241, yt243, ytt41, ytt43
       common/cdgsbr/ kdgbcs
+      common/nrmchk/ nnww,ncfac,irsdif
       common/cstdio/ istdin, istdou, istdpr, istder
       common/cprcns/ epsprc,epsufl,epsofl,eprufl
       common/ccgrav/ cgrav
@@ -8343,9 +8344,13 @@ c case table: el ii ig nibc nev1 nfit iasn an7
       data (cs(7,j),j=1,8)/2.d0,4,1,2,39,40,1,1.5d0/
       data (cs(8,j),j=1,8)/2.d0,4,1,2,20,30,1,1.5d0/
       data (cs(9,j),j=1,8)/0.d0,2,1,5,5,5,1,-1.d0/
+c case 10 repeats case 2 without the nnww reset, after a smaller case 9:
+c nrkm keeps the workspace size in common/nrmchk/ and overflows
+      data (cs(10,j),j=1,8)/2.d0,4,1,2,20,30,1,-1.d0/
       istdpr=0
       istdou=0
       idgnrk=0
+      nnwwin=0
       epsprc=1.d-13
       epsufl=1.d-37
       epsofl=1.d0/epsufl
@@ -8498,6 +8503,8 @@ c case table: el ii ig nibc nev1 nfit iasn an7
         ncnorm=nibc+fcnorm*(nn-nibc)
         initnr=1
         nw1=1
+c sigint.n.d.f:77 resets nnww before every initnr = 1 call when nnwwin = 0
+        if(ic.ne.10.and.initnr.eq.1.and.nnwwin.eq.0) nnww=0
         det=0.d0
         ddsol=0.d0
         call nrkint(x,y,iy,nw1,nibc,nn,nev1,iasn,ii,initnr,nfit,
