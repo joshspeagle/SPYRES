@@ -3,6 +3,7 @@
 //! entry per routine; the routine names follow the port manifest
 //! `benchmarks/dashboard/port_manifest/star__solver.toml` `routine_map`).
 
+use spyres_const::LN10;
 use spyres_eos::EosEvalOutput;
 use spyres_replay::record::{Record, Value};
 use spyres_star::controls::VarLayout;
@@ -529,8 +530,13 @@ fn do1_mlt_2(
 }
 
 /// `calc_Ptot_ad_tw(s, k, skip_Peos, skip_mlt_Pturb, Ptot_ad, d_Ptot_dxa,
-/// ierr)`: the counterpart covers `skip_Peos = .false.`,
-/// `skip_mlt_Pturb = .true.` and has no `d_Ptot_dxa`.
+/// ierr)`, which has two live counterparts (neither returns `d_Ptot_dxa`):
+/// with `skip_mlt_Pturb = .true.` the momentum equation's
+/// `hydro/momentum.rs::calc_ptot_ad_tw`; with `skip_mlt_Pturb = .false.`
+/// under `u_flag` the Riemann solver's `hydro/riemann_ad.rs::calc_ptot_cell_ad`
+/// (`hydro_riemann.f90:218,353,355`; the recorded `k` is the cell passed,
+/// so no `m1` shift). `skip_Peos = .true.` and the energy equation's
+/// `skip_mlt_Pturb = .false.` call (`hydro_energy.f90:865`) are not bound.
 fn calc_ptot(
     m: &mut StarModel,
     k: usize,
@@ -538,14 +544,57 @@ fn calc_ptot(
 ) -> Result<Outputs, String> {
     let skip_peos = logical(r, "arg_skip_peos")?;
     let skip_pturb = logical(r, "arg_skip_mlt_pturb")?;
-    if skip_peos || !skip_pturb {
-        return Err(format!(
-            "no counterpart for skip_Peos={skip_peos}, \
-             skip_mlt_Pturb={skip_pturb}"
-        ));
-    }
-    let x = spyres_star::hydro::momentum::calc_ptot_ad_tw(m, k, false);
+    let x = match (skip_peos, skip_pturb, m.controls.u_flag) {
+        (false, true, _) => {
+            spyres_star::hydro::momentum::calc_ptot_ad_tw(m, k, false)
+        }
+        (false, false, true) => {
+            spyres_star::hydro::riemann_ad::calc_ptot_cell_ad(
+                m, k, false, false,
+            )
+        }
+        _ => {
+            return Err(format!(
+                "no counterpart for skip_Peos={skip_peos}, \
+                 skip_mlt_Pturb={skip_pturb} without u_flag"
+            ))
+        }
+    };
     Ok(vec![("ptot_ad", ad(&x))])
+}
+
+/// `do_eos_for_cell(s, k, ierr)`: the per-cell steps the live sweep
+/// `micro/cache.rs::eval_raw_microphysics` runs for cell `k`, in its
+/// order: the composition moments of `set_basic_vars_with`
+/// (`micro.f90:321-324`), then `do_eos`'s `EosZoneContext::eval_cell` and
+/// `store_eos_for_cell` (`micro.f90:326-545`). The `fix_Pgas` branch has
+/// its own sweep and is not bound.
+fn do_eos_for_cell(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    use spyres_star::micro::micro;
+    if logical(r, "fix_Pgas")? {
+        return Err("no per-cell counterpart for fix_Pgas".into());
+    }
+    micro::set_cell_composition(m, k).map_err(|e| e.to_string())?;
+    let ctx =
+        micro::EosZoneContext::new(&m.chem_id).map_err(|e| e.to_string())?;
+    let species = m.species;
+    let out = ctx
+        .eval_cell(
+            k,
+            &m.xa[k * species..(k + 1) * species],
+            m.rho[k],
+            m.lnd[k] / LN10,
+            m.t[k],
+            m.ln_t[k] / LN10,
+            &m.eos_config,
+        )
+        .map_err(|e| e.to_string())?;
+    micro::store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
+    Ok(Vec::new())
 }
 
 /// Binding of family `fam` (`DO_EOS_FOR_CELL`, ...).
@@ -568,12 +617,9 @@ pub fn get(fam: &str) -> Option<Binding> {
         })
     };
     match fam {
-        // routine_map: do_eos_for_cell -> star_lib.rs::star_do_eos_for_cell
-        "DO_EOS_FOR_CELL" => model(|m, k, _| {
-            spyres_star::state::star_lib::star_do_eos_for_cell(m, k)
-                .map_err(|e| e.to_string())?;
-            Ok(Vec::new())
-        }),
+        // routine_map: do_eos_for_cell -> star_lib.rs::star_do_eos_for_cell,
+        // which no case runs; bound to the live sweep's per-cell steps.
+        "DO_EOS_FOR_CELL" => model(do_eos_for_cell),
         // routine_map: store_eos_for_cell -> micro.rs::store_eos_for_cell
         "STORE_EOS_FOR_CELL" => model(store_eos),
         // No per-cell counterpart: do1_neu_kap's neutrino half is the sweep
@@ -589,7 +635,8 @@ pub fn get(fam: &str) -> Option<Binding> {
         }),
         // Live: hydro/vars.rs set_mlt_vars_for_cell and predictive_mix.rs.
         "DO1_MLT_2" => model(do1_mlt_2),
-        // Live: hydro/momentum.rs get_dptot_face_info.
+        // Live: hydro/momentum.rs get_dptot_face_info and the Riemann
+        // solver (hydro/riemann_ad.rs, riemann_eqns.rs).
         "CALC_PTOT_AD_TW" => model(calc_ptot),
         // Live: momentum, temperature and Riemann equations.
         "GET_AREA_INFO_OPT_TIME_CENTER" => model(|m, k, _| {
@@ -620,9 +667,19 @@ pub fn get(fam: &str) -> Option<Binding> {
             ])
         }),
         // Live: hydro/momentum.rs (other_ad only; accel_ad, uq_ad and
-        // other are not returned).
+        // other are not returned). Upstream stores dvdt_drag(k) here
+        // (hydro_momentum.f90:400,427); the live store follows the momentum
+        // equation in hydro/eqns.rs assemble_henyey_system (not under
+        // u_flag), so the binding runs it after the call in the same way.
         "EXPECTED_NON_HSE_TERM" => model(|m, k, _| {
             let x = hydro::momentum::expected_non_hse_term(m, k);
+            if !m.controls.u_flag {
+                let drag = hydro::momentum::dvdt_drag_value(m, k);
+                *m.aux
+                    .dvdt_drag
+                    .get_mut(k)
+                    .ok_or("aux array shorter than nz")? = drag;
+            }
             Ok(vec![("other_ad", ad(&x))])
         }),
         // Live: hydro/temperature.rs do1_dlnT_dm_eqn.

@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Replays per-cell MESA 26.4.1 star routines from captured star state through the SPYRES ports"
 
 [dependencies]
+spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
 spyres-replay = { path = "../spyres-replay" }
 spyres-star = { path = "../spyres-star" }

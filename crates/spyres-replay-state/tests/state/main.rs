@@ -13,7 +13,8 @@
 //! in `eps_grav` form and `do1_chem_eqns` from `star/wd_diffusion`.
 //! `tests/data/hse_riemann_state_sample.replay` holds the `u_flag` layout
 //! (`do1_Riemann_momentum_eqn`, `do1_radius_eqn`, `do1_density_eqn`,
-//! `do1_dlnT_dm_eqn`, `do1_energy_eqn`) from `star/hse_riemann`, and
+//! `do1_dlnT_dm_eqn`, `do1_energy_eqn`, and `calc_Ptot_ad_tw` with the
+//! Riemann solver's `skip_mlt_Pturb = .false.`) from `star/hse_riemann`, and
 //! `tests/data/gyre_in_mesa_wd_state_sample.replay` the `v_flag` layout
 //! (`do1_momentum_eqn`, `expected_non_HSE_term`, `do1_radius_eqn`,
 //! `do1_density_eqn`, `do1_dlnT_dm_eqn`, `do1_chem_eqns`) from
@@ -99,6 +100,7 @@ fn sample_routines_with_complete_counterparts_replay_bit_identically() {
             "GET_AREA_INFO_OPT_TIME_CENTER",
             "SET_ENERGY_EQN_SCAL",
             "GET_DKE_DT_DPE_DT",
+            "EXPECTED_NON_HSE_TERM",
             "EVAL_DLNPDM_QHSE",
             "DO1_ENERGY_EQN",
             "DO1_MOMENTUM_EQN",
@@ -132,6 +134,7 @@ fn u_flag_sample_equations_replay_identically() {
             "DO1_RADIUS_EQN",
             "DO1_DLNT_DM_EQN",
             "DO1_ENERGY_EQN",
+            "CALC_PTOT_AD_TW",
         ],
     );
     // The Riemann momentum row and blocks are identical; MESA stores
@@ -210,9 +213,10 @@ fn equation_solver_array_outputs_are_compared() {
 
 #[test]
 fn sample_do_eos_differs_at_most_in_unwritten_mass_correction() {
-    // star_do_eos_for_cell does not store basic_composition_info's
-    // mass_correction (star/private/micro.f90:316-319); a call differs
-    // where MESA's entry value was not already the one it writes.
+    // MESA stores basic_composition_info's mass_correction in every call
+    // (star/private/micro.f90:321-324); the live SPYRES sweep
+    // (set_basic_vars_with, then do_eos) does not, so a call differs where
+    // MESA's entry value was not already the one it writes.
     let r = run(&Controls::default());
     let f = &r.families["DO_EOS_FOR_CELL"];
     assert_eq!(f.rust_errors, 0);
@@ -223,16 +227,15 @@ fn sample_do_eos_differs_at_most_in_unwritten_mass_correction() {
 }
 
 #[test]
-fn sample_expected_non_hse_term_differs_at_most_in_unwritten_dvdt_drag() {
-    // other_ad is bit-identical; hydro_momentum.f90 sets s% dvdt_drag(k)
-    // in every call and the Rust counterpart does not write it.
+fn sample_expected_non_hse_term_compares_other_ad_and_dvdt_drag() {
+    // hydro_momentum.f90:400,427 store s% dvdt_drag(k) in every call; the
+    // live SPYRES store follows the momentum equation (hydro/eqns.rs), and
+    // the binding runs it after expected_non_hse_term.
     let r = run(&Controls::default());
     let f = &r.families["EXPECTED_NON_HSE_TERM"];
-    for name in differing(f) {
-        assert_eq!(name, "dvdt_drag");
-        assert_eq!(f.fields[name].unwritten, f.fields[name].differ);
-    }
     assert_eq!(f.fields["arg_other_ad"].compared, f.calls);
+    assert_eq!(f.fields["dvdt_drag"].compared, f.calls);
+    assert_eq!(f.fields["dvdt_drag"].unwritten, 0);
 }
 
 #[test]
