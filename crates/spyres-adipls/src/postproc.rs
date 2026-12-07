@@ -106,11 +106,12 @@ pub struct KinerOutput {
 /// `ynorm`, matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
-/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
-/// propagates [`AdiplsError::UnsetAmdlRow`] /
-/// [`AdiplsError::InvalidAmdlIndex`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn == 0` (`kiner.n.d.f:83`, #1483),
+/// [`AdiplsError::InvalidModel`] when upstream leaves `wrk(2, nn)` or `SAVE`
+/// `yi(1:2)` unset on a `vinta` early exit or `lir` `-1` return (`#1191`,
+/// `#169`), or propagates [`AdiplsError::UnsetAmdlRow`] /
+/// [`AdiplsError::InvalidAmdlIndex`] from `aa`. Slice lengths are the
+/// caller's contract and are not checked.
 #[allow(clippy::too_many_arguments)]
 pub fn kiner(
     x: &[f64],
@@ -131,10 +132,15 @@ pub fn kiner(
 /// matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
-/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
-/// propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn == 0` (`kiner.n.d.f:83`, #1483),
+/// [`AdiplsError::InvalidModel`] when upstream leaves `wrk(2, nn)` or `SAVE`
+/// `yi(1:2)` unset on a `vinta` early exit or `lir` `-1` return (`#1191`,
+/// `#169`), or propagates [`AdiplsError`] from `aa`. Slice lengths are the
+/// caller's contract and are not checked.
+///
+/// # Panics
+///
+/// When `y` is shorter than `(nn - 1) * iy + 2` (caller contract).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn kiner_with_observer(
     x: &[f64],
@@ -148,24 +154,21 @@ pub fn kiner_with_observer(
     eprufl: f64,
     observer: &mut (impl AdiplsTapObserver + ?Sized),
 ) -> Result<KinerOutput, AdiplsError> {
-    // `kiner.n.d.f:80` reads `wrk(2, nn)` and `:74` tests the unset `y1` when
-    // `nn = 0` (#1483). The slice lengths below are the caller's
-    // dimension contract (`y(iy, nn)` with `iy >= 2`, `aa(ia, nn)`).
+    // `kiner.n.d.f:83` reads `wrk(2, nn)` before `common/worksp/` is set when
+    // `nn = 0` (#1483); `:73` tests `y1`, which is `save`d and so unset only
+    // on the first call. The slice lengths below are the caller's
+    // dimension contract (`y(iy, nn)`, `aa(ia, nn)`).
     if nn == 0 {
         return Err(AdiplsError::Solver {
             routine: "kiner",
-            message: "nn = 0 reads wrk(2,0) and an unset y1 (kiner.n.d.f:74,80, #1483)"
-                .to_string(),
+            message:
+                "nn = 0 reads wrk(2,0) outside worksp (kiner.n.d.f:83, #1483)"
+                    .to_string(),
         });
     }
-    debug_assert!(
-        iy >= 2
-            && x.len() >= nn
-            && aa.nn() >= nn
-            && y.len() >= (nn - 1) * iy + 2,
-        "kiner: x({}), aa({}) and y({}) must cover nn = {nn}, iy = {iy}",
-        x.len(),
-        aa.nn(),
+    assert!(
+        y.len() >= (nn - 1) * iy + 2,
+        "kiner: y({}) must cover nn = {nn}, iy = {iy}",
         y.len()
     );
 
@@ -296,9 +299,10 @@ fn compute_kiner_integrand(
 /// `adipls_sp_literals_reached.tsv`.
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn < 2` or array lengths are
-/// inconsistent, [`AdiplsError::UnsupportedControl`] if `ivarf` is not in
-/// `1..=3` in the nonradial branch, or propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
+/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
+/// lengths are the caller's contract and are not checked.
 #[allow(clippy::too_many_arguments)]
 pub fn varfrq(
     x: &[f64],
@@ -326,9 +330,14 @@ pub fn varfrq(
 /// (`adipls/adipack.c/adipls/varfrq.n.d.f:1-427`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn < 2` or array lengths are
-/// inconsistent, [`AdiplsError::UnsupportedControl`] if `ivarf` is not in
-/// `1..=3` in the nonradial branch, or propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
+/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
+/// lengths are the caller's contract and are not checked.
+///
+/// # Panics
+///
+/// When `y` is shorter than `(nn - 1) * iy + 2` (caller contract).
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -350,24 +359,19 @@ pub fn varfrq_with_observer(
     cache: &mut VarfrqCache,
     observer: &mut (impl AdiplsTapObserver + ?Sized),
 ) -> Result<f64, AdiplsError> {
-    // `varfrq.n.d.f:81` reads `x(nn/2)` (x(0) for nn = 1) and `:169` reads
-    // `wrk(2, nn-1)` (#1483). The slice lengths are the caller's
+    // `varfrq.n.d.f:76,81` read `x(nn/2)` (x(0) for nn = 1) on every call, and
+    // `:169` reads `wrk(2, nn-1)` when `an > 0` (`:168`) (#1483). The slice lengths are the caller's
     // dimension contract (`y(iy, nn)`, `aa(ia, nn)`).
     if nn < 2 {
         return Err(AdiplsError::Solver {
             routine: "varfrq",
-            message: "nn < 2 reads x(nn/2) and wrk(2,nn-1) outside the mesh (varfrq.n.d.f:81,169, #1483)"
+            message: "nn < 2 reads x(nn/2) outside the mesh (varfrq.n.d.f:76,81, #1483)"
                 .to_string(),
         });
     }
-    debug_assert!(
-        iy >= 2
-            && x.len() >= nn
-            && aa.nn() >= nn
-            && y.len() >= (nn - 1) * iy + 2,
-        "varfrq: x({}), aa({}) and y({}) must cover nn = {nn}, iy = {iy}",
-        x.len(),
-        aa.nn(),
+    assert!(
+        y.len() >= (nn - 1) * iy + 2,
+        "varfrq: y({}) must cover nn = {nn}, iy = {iy}",
         y.len()
     );
 
@@ -379,9 +383,9 @@ pub fn varfrq_with_observer(
     // (`varfrq.n.d.f:124,238`). With `iy = 2` that element is `y(1, n+1)` by
     // storage sequence, which the flat indexing below reproduces; the caller
     // passes `iy >= 3` and `y.len() >= (nn-1)*iy + 3` (the solver's `iy` is 4).
-    debug_assert!(
+    assert!(
         !(el >= sp_radial_eps() || varcon.ivarf == 2)
-            || (iy >= 3 && y.len() >= (nn - 1) * iy + 3),
+            || y.len() >= (nn - 1) * iy + 3,
         "varfrq: y({}) must hold y(3, nn) for iy = {iy}, nn = {nn}",
         y.len()
     );

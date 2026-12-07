@@ -293,13 +293,16 @@ impl AdiplsSolver {
             (1_usize, false, x[0])
         };
         let nn = nn0;
-        if nn < 2 {
+        if nn == 0 || (nn == 1 && fulmod) {
             // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
-            // (`adipls.c.d.f:1658-1659`) and `nibc = 2` exceeds `nn = 1` for
-            // a singular centre (#1483).
+            // (`adipls.c.d.f:1658-1659`), and a single-point model with
+            // `x(1) = 0` reads `x(2)` in `setbcs` (`setbcs.n.d.f:246`)
+            // (#1483). A one-point model with `x(1) /= 0` is not rejected:
+            // no read outside it was found on that path.
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls with nn={nn} < 2 mesh points reads outside the model (#1483)"
+                    "adipls with nn={nn} mesh points reads outside the model \
+                     (adipls.c.d.f:1658-1659, setbcs.n.d.f:246, #1483)"
                 ),
             });
         }

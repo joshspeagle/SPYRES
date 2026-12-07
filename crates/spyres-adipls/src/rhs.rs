@@ -390,14 +390,16 @@ pub fn res_adimod(
     isprtp: i32,
     omgrtp: &mut [f64],
 ) -> Result<ResAdimodOutput, AdiplsError> {
-    // `res_adimod.c.d.f:49` reads `x_in(1)` of an empty model, and rows
-    // `i > iaa` of the copy at `:90,98,...` run past `aa(iaa, n)`
-    // (#1483). The slice lengths are the caller's dimension
-    // contract (`nn_in` is `x_in.len()` in the driver).
+    // `res_adimod.c.d.f:55` reads `x_in(1)` of an empty model (with `iggt`
+    // the earlier read is `aa_in(6, nn_in)`, `:46,48`) (#1483). Rows
+    // `i > iaa` of the copies at `:85,92,105,132,146` alias the next column by
+    // storage sequence and only the last column spills past `nn`; the path is
+    // unreachable because `IVARMD < IAA_ARG`. The slice lengths are the
+    // caller's dimension contract (`nn_in` is `x_in.len()` in the driver).
     if nn_in == 0 {
         return Err(AdiplsError::Solver {
             routine: "res_adimod",
-            message: "nn_in = 0 reads x_in(1) of an empty model (res_adimod.c.d.f:49, #1483)"
+            message: "nn_in = 0 reads x_in(1) of an empty model (res_adimod.c.d.f:55, #1483)"
                 .to_string(),
         });
     }
@@ -405,7 +407,7 @@ pub fn res_adimod(
         return Err(AdiplsError::Solver {
             routine: "res_adimod",
             message: format!(
-                "ivar_in = {ivar_in} copies rows past aa(iaa = {IAA_ARG}, n) (res_adimod.c.d.f:90, #1483)"
+                "ivar_in = {ivar_in} copies rows past aa(iaa = {IAA_ARG}, n) on the last column (res_adimod.c.d.f:85,92,105,132,146, #1483)"
             ),
         });
     }
