@@ -37,6 +37,31 @@ pub fn set_cell(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Sets `vec[k]` of an integer column.
+///
+/// # Errors
+/// Returns a message for a non-integer value, one an `i32` cannot hold,
+/// or an index out of range.
+pub fn set_cell_int(
+    vec: &mut [i32],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let n = vec.len();
+    set_int(
+        vec.get_mut(k)
+            .ok_or_else(|| format!("cell {k} outside length {n}"))?,
+        v,
+    )
+}
+
+/// `vec[k]` of an integer column, or [`Value::Missing`] when out of range.
+#[must_use]
+pub fn get_cell_int(vec: &[i32], k: usize) -> Value {
+    vec.get(k)
+        .map_or(Value::Missing, |x| Value::Int(i64::from(*x)))
+}
+
 /// `vec[k]`, or [`Value::Missing`] when out of range.
 #[must_use]
 pub fn get_cell(vec: &[f64], k: usize) -> Value {
@@ -250,6 +275,36 @@ pub fn get_dv_dt_index(x: usize, i_u: Option<usize>) -> Value {
 #[must_use]
 pub fn get_index(x: usize) -> Value {
     Value::Int(to_i64(x).saturating_add(1))
+}
+
+/// Sets cell `k` of a `MixingType` column from MESA's integer code
+/// (`const_def.f90` `no_mixing` = 0, ...).
+///
+/// # Errors
+/// Returns a message for a non-integer value, an unknown code or a cell
+/// beyond the column.
+pub fn set_mixing_code(
+    vec: &mut [spyres_turb::MixingType],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let Value::Int(code) = v else {
+        return Err(format!("expected an integer, found {v:?}"));
+    };
+    let t = i32::try_from(*code)
+        .ok()
+        .and_then(spyres_turb::MixingType::from_code)
+        .ok_or_else(|| format!("unknown mixing type {code}"))?;
+    *vec.get_mut(k)
+        .ok_or_else(|| format!("cell {k} beyond the column"))? = t;
+    Ok(())
+}
+
+/// Cell `k` of a `MixingType` column as MESA's integer code.
+#[must_use]
+pub fn get_mixing_code(vec: &[spyres_turb::MixingType], k: usize) -> Value {
+    vec.get(k)
+        .map_or(Value::Missing, |t| Value::Int(i64::from(t.code())))
 }
 
 /// Visitor of auto-diff storage: path, element, value and lanes.

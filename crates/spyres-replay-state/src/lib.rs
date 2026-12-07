@@ -183,6 +183,10 @@ pub struct FamilyReport {
     pub hydrate_errors: usize,
     /// First hydration error.
     pub first_hydrate_error: Option<String>,
+    /// Integer entry values of written outputs that the Rust type cannot
+    /// hold (MESA had not set them before the call), by field: such an
+    /// output starts as the unwritten marker instead.
+    pub unrepresentable_entries: BTreeMap<String, usize>,
     /// Entry auto-diff values with a nonzero derivative in a lane
     /// `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), by
     /// field; the value is hydrated without it.
@@ -533,28 +537,6 @@ fn bits(v: &Value) -> Vec<u64> {
     }
 }
 
-/// `mixing_type(k)`, MESA's integer code, as SPYRES's `MixingType`.
-fn hydrate_mixing_type(
-    m: &mut StarModel,
-    lay: &Layout,
-    slot: Slot,
-    v: &Value,
-) -> Result<(), String> {
-    for (i, x) in lay.cells(slot, v)? {
-        let Value::Int(code) = x else {
-            return Err("expected an integer".into());
-        };
-        let t = i32::try_from(code)
-            .ok()
-            .and_then(spyres_turb::MixingType::from_code)
-            .ok_or_else(|| format!("unknown mixing type {code}"))?;
-        *m.mixing_type
-            .get_mut(i)
-            .ok_or_else(|| format!("cell {i} beyond mixing_type"))? = t;
-    }
-    Ok(())
-}
-
 /// `xh_old(:, k)`, the solver variables at the start of the step, which
 /// SPYRES keeps one array per variable (`lnd_old`, `ln_t_old`, ...): each
 /// element whose MESA index (`i_lnd`, `i_lnT`, ...) the entry record holds
@@ -761,6 +743,7 @@ fn replay_call(
     // Entry fields given a value (a dropped field counts: it stays
     // poisoned on purpose); every other exit output starts as a marker.
     let mut hydrated: BTreeSet<&str> = BTreeSet::new();
+    let written: BTreeSet<&str> = fields_of(sout_schema).collect();
     for name in fields_of(sin_schema) {
         if name.starts_with("arg_") || name.starts_with("ctx_") {
             continue;
@@ -797,13 +780,6 @@ fn replay_call(
             }
             continue;
         }
-        if base == "mixing_type" {
-            if let Err(e) = hydrate_mixing_type(&mut m, &lay, slot, &v) {
-                hydrate_failed = true;
-                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
-            }
-            continue;
-        }
         if base == "xh_old" {
             if let Err(e) = hydrate_xh_old(&mut m, &lay, slot, &v, sin) {
                 hydrate_failed = true;
@@ -827,6 +803,16 @@ fn replay_call(
         };
         for (i, x) in cells {
             if let Err(e) = (fm.set)(&mut m, i, &x) {
+                // An entry value of an output the Rust type cannot hold
+                // (MESA's integer left unset before the call) is not read
+                // before MESA writes it; it starts as the marker instead.
+                if written.contains(name) && matches!(x, Value::Int(_)) {
+                    hydrated.remove(name);
+                    *rep.unrepresentable_entries
+                        .entry(name.to_string())
+                        .or_default() += 1;
+                    continue;
+                }
                 hydrate_failed = true;
                 note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
                 break;
@@ -840,8 +826,10 @@ fn replay_call(
     // or whose marker does not read back before or after the call (a
     // getter that derives its value from state the call sets, such as
     // `i_dv_dt` under `u_flag`), is `unconfirmed`: equal to MESA's value,
-    // it is not compared. Malformed
-    // names and shapes are reported by the comparison below.
+    // it is not compared. An entry integer the Rust type cannot hold
+    // (`unrepresentable_entries`) is not hydrated, so it starts as a
+    // marker too. Malformed names and shapes are reported by the
+    // comparison below.
     let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     let mut unconfirmed: BTreeSet<&str> = BTreeSet::new();
     let mut markers: Vec<(&str, &FieldMap, usize, usize, Value)> = Vec::new();

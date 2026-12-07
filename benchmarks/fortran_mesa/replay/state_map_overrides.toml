@@ -65,14 +65,13 @@ nonnucneu_reco = "aux.nonnucneu_channels[4]"
 # hydro/eqns.rs try_do1_chem_eqns); MESA's d_dxdt_nuc_dx(j, m, k) is
 # column-major.
 d_dxdt_nuc_dx = "d_dxdt_nuc_dx^T"
+# Integer mixing codes (const_def.f90) as SPYRES's MixingType columns;
+# turb_info.f90:253 stores mlt_mixing_type, mix_info.f90:112 copies it
+# into mixing_type.
+mixing_type = "mixing_type#code"
+mlt_mixing_type = "aux.mixing.mlt_mixing_type#code"
 
 [none]
-Cv_for_partials = "not stored per cell (SPYRES keeps d lnE/d lnT in ln_e_ad, a different quantity)"
-dE_dRho_for_partials = "not stored per cell (SPYRES keeps d lnE/d lnd in ln_e_ad, a different quantity)"
-dS_dRho_for_partials = "not stored per cell (SPYRES keeps d lnS/d lnd in ln_s_ad, a different quantity)"
-dS_dT_for_partials = "not stored per cell (SPYRES keeps d lnS/d lnT in ln_s_ad, a different quantity)"
-QQ = "not stored per cell"
-d_eos_dxa = "not stored (SPYRES keeps only the derived dlnE/dlnPeos_dxa_for_partials)"
 eos_handle = "handle; the EOS configuration comes from the CONFIG EOS record"
 id = "star handle id"
 fix_Pgas = "no control; star_do_eos_for_cell has no fix_Pgas branch"

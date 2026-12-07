@@ -314,7 +314,7 @@ fn henyey_outputs(
 /// `fill_d_eps_grav_dx_cell`), in the sweep's order.
 fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     use spyres_star::hydro::eps_grav::{
-        eval_eps_grav_cell, fill_d_eps_grav_dx_cell,
+        eval_eps_grav_cell_terms, fill_d_eps_grav_dx_cell,
     };
     if m.dt <= 0.0 {
         return Err(format!("non-positive dt ({})", m.dt));
@@ -324,7 +324,7 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     }
     let species = m.species;
     let inc_comp = m.controls.include_composition_in_eps_grav && species > 0;
-    let (ad, used_std) = eval_eps_grav_cell(
+    let (ad, used_std, comp) = eval_eps_grav_cell_terms(
         m,
         k,
         m.controls.gamma_ln_s_eps_grav_full_on,
@@ -335,6 +335,12 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     *m.eps_grav_ad
         .get_mut(k)
         .ok_or("eps_grav_ad shorter than nz")? = ad;
+    if let Some(c) = comp {
+        *m.aux
+            .eps_grav_composition_term
+            .get_mut(k)
+            .ok_or("eps_grav_composition_term shorter than nz")? = c;
+    }
     if let Some(d) = m.aux.d_eps_grav_dx.get_mut(k * species..(k + 1) * species)
     {
         d.fill(0.0);
@@ -361,18 +367,30 @@ fn do1_energy_eqn(
     if spyres_star::hydro::energy::eps_grav_form(m) {
         eps_grav_cell(m, k)?;
     }
-    let ergs = spyres_star::hydro::energy::do1_energy_eqn_with_ergs_error(
+    let terms = spyres_star::hydro::energy::do1_energy_eqn_terms(
         m, k, do_chem, &mut sys,
     )
     .map_err(|e| e.to_string())?;
     let drag = spyres_star::hydro::energy::fdotv_drag_energy_value(m, k);
     for (v, x) in [
-        (&mut m.aux.ergs_error, ergs),
+        (&mut m.aux.ergs_error, terms.ergs_error),
         (&mut m.aux.fdotv_drag_energy, drag),
     ] {
         *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
     }
-    henyey_outputs(&sys, k, r)
+    let mut out = henyey_outputs(&sys, k, r)?;
+    // Per-cell values upstream stores beside the residual
+    // (hydro_energy.f90:94-99, 462-465); SPYRES returns them.
+    out.extend([
+        ("dL_dm", Value::Real(terms.dl_dm)),
+        ("dwork_dm", Value::Real(terms.dwork_dm)),
+        ("energy_sources", Value::Real(terms.energy_sources)),
+        ("energy_others", Value::Real(terms.energy_others)),
+        ("dedt", Value::Real(terms.dedt)),
+        ("dkedt", Value::Real(terms.dkedt)),
+        ("dpedt", Value::Real(terms.dpedt)),
+    ]);
+    Ok(out)
 }
 
 /// `do1_momentum_eqn(s, k, nvar, ierr)`: the live per-face body of
@@ -426,6 +444,18 @@ fn do1_dlnt_dm_eqn(
     let mut sys = henyey_from_entry(m, k, r)?;
     spyres_star::hydro::temperature::try_do1_temperature_eqn(m, k, &mut sys)
         .map_err(|e| e.to_string())?;
+    // Stored after the equation as hydro/eqns.rs assemble_henyey_system
+    // does (hydro_temperature.f90:111-123).
+    if let Some((fr, fl)) =
+        spyres_star::hydro::temperature::alt_dlnt_dm_flux_limit_record(m, k)
+    {
+        for (v, x) in [
+            (&mut m.aux.flux_limit_r, fr),
+            (&mut m.aux.flux_limit_lambda, fl),
+        ] {
+            *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
+        }
+    }
     henyey_outputs(&sys, k, r)
 }
 
@@ -594,7 +624,12 @@ fn calc_ptot(
             ))
         }
     };
-    Ok(vec![("ptot_ad", ad(&x))])
+    // `d_Ptot_dxa(j)` (star_utils.f90:3404-3407); MESA's dummy has
+    // `species` entries.
+    let d_dxa = (0..m.species)
+        .map(|j| spyres_star::hydro::momentum::d_ptot_dxa(m, k, j))
+        .collect();
+    Ok(vec![("ptot_ad", ad(&x)), ("d_ptot_dxa", Value::Vec(d_dxa))])
 }
 
 /// `do_eos_for_cell(s, k, ierr)`: the per-cell steps the live sweep
@@ -715,13 +750,13 @@ pub fn get(fam: &str) -> Option<Binding> {
                 ("d_dpedt_dlnrp1", Value::Real(x.d_dpedt_dlnrp1)),
             ])
         }),
-        // Live: hydro/momentum.rs (other_ad only; accel_ad, uq_ad and
-        // other are not returned). Upstream stores dvdt_drag(k) here
+        // Live: hydro/momentum.rs expected_non_hse_terms, the body of the
+        // momentum equation's term. Upstream stores dvdt_drag(k) here
         // (hydro_momentum.f90:400,427); the live store follows the momentum
         // equation in hydro/eqns.rs assemble_henyey_system (not under
         // u_flag), so the binding runs it after the call in the same way.
         "EXPECTED_NON_HSE_TERM" => model(|m, k, _| {
-            let x = hydro::momentum::expected_non_hse_term(m, k);
+            let x = hydro::momentum::expected_non_hse_terms(m, k);
             if !m.controls.u_flag {
                 let drag = hydro::momentum::dvdt_drag_value(m, k);
                 *m.aux
@@ -729,7 +764,12 @@ pub fn get(fam: &str) -> Option<Binding> {
                     .get_mut(k)
                     .ok_or("aux array shorter than nz")? = drag;
             }
-            Ok(vec![("other_ad", ad(&x))])
+            Ok(vec![
+                ("other_ad", ad(&x.other_ad)),
+                ("accel_ad", ad(&x.accel_ad)),
+                ("uq_ad", ad(&x.uq_ad)),
+                ("other", Value::Real(x.other_ad.val)),
+            ])
         }),
         // Live: hydro/temperature.rs do1_dlnT_dm_eqn.
         "EVAL_DLNPDM_QHSE" => model(|m, k, _| {

@@ -1107,6 +1107,20 @@ fn ensure_eos_aux_len(model: &mut StarModel) {
     if model.aux.dln_peos_dxa_for_partials.len() != n_sp {
         model.aux.dln_peos_dxa_for_partials.resize(n_sp, 0.0);
     }
+    if model.aux.d_eos_dxa.len() != 2 * n_sp {
+        model.aux.d_eos_dxa.resize(2 * n_sp, 0.0);
+    }
+    for v in [
+        &mut model.aux.cv_for_partials,
+        &mut model.aux.de_drho_for_partials,
+        &mut model.aux.ds_drho_for_partials,
+        &mut model.aux.ds_dt_for_partials,
+        &mut model.aux.qq,
+    ] {
+        if v.len() != nz {
+            v.resize(nz, 0.0);
+        }
+    }
 }
 
 fn store_eos_fail(model: &StarModel, msg: String) -> StarError {
@@ -1251,7 +1265,16 @@ pub fn store_eos_for_cell(
         model.aux.dln_e_dxa_for_partials[sp_base + j] = d_lne_dxa;
         model.aux.dln_peos_dxa_for_partials[sp_base + j] =
             pgas * d_lnpgas_dxa / peos;
+        // `s% d_eos_dxa(:, j, k)` (`star/private/micro.f90:361,400`).
+        model.aux.d_eos_dxa[2 * (sp_base + j)] = d_lnpgas_dxa;
+        model.aux.d_eos_dxa[2 * (sp_base + j) + 1] = d_lne_dxa;
     }
+    // `star/private/micro.f90:499-502, 508`.
+    model.aux.de_drho_for_partials[k] = out.d_dlnd[I_LN_E] * energy / rho_k;
+    model.aux.cv_for_partials[k] = out.d_dln_t[I_LN_E] * energy / t_k;
+    model.aux.ds_drho_for_partials[k] = out.d_dlnd[I_LN_S] * entropy / rho_k;
+    model.aux.ds_dt_for_partials[k] = out.d_dln_t[I_LN_S] * entropy / t_k;
+    model.aux.qq[k] = chi_t / (rho_k * t_k * chi_rho);
 
     model.ln_peos_ad[k] =
         StarAdOrder1::from_dlnd_dlnt_00(ln_peos, d_lnpeos_dlnd, d_lnpeos_dlnt);

@@ -118,6 +118,21 @@ pub struct HydroAuxState {
     /// `star/private/hydro_eqns.f90:750-755`); output only.
     #[serde(default)]
     pub dvdt_drag: Vec<f64>,
+    /// Per-cell composition term of `eps_grav`,
+    /// `eps_grav_composition_term(k)` in $\mathrm{erg\,g^{-1}\,s^{-1}}$,
+    /// as the last `eval_eps_grav` evaluation that computed it recorded it
+    /// (`star/private/eps_grav.f90:374`); output only.
+    #[serde(default)]
+    pub eps_grav_composition_term: Vec<f64>,
+    /// Per-face Levermore & Pomraning flux ratio `flux_limit_R(k)` as the
+    /// last `dPrad/dm` temperature equation recorded it
+    /// (`star/private/hydro_temperature.f90:111-118`); output only.
+    #[serde(default)]
+    pub flux_limit_r: Vec<f64>,
+    /// Per-face flux limiter `flux_limit_lambda(k)`, recorded with
+    /// [`Self::flux_limit_r`] (`hydro_temperature.f90:112-123`).
+    #[serde(default)]
+    pub flux_limit_lambda: Vec<f64>,
     /// Per-cell drag heating `FdotV_drag_energy(k)` in
     /// $\mathrm{erg\,g^{-1}\,s^{-1}}$ as recorded by the last
     /// energy-equation evaluation (`star/private/hydro_energy.f90:281-299`);
@@ -466,6 +481,33 @@ pub struct HydroAuxState {
     /// EOS total pressure composition partials $\partial\ln P_{\mathrm{eos},k}/\partial X_{j,k}$
     /// (`dlnPeos_dxa_for_partials`, `len = nz * species`).
     pub dln_peos_dxa_for_partials: Vec<f64>,
+    /// EOS composition partials `d_eos_dxa(i, j, k)` of `lnPgas` (`i = 1`)
+    /// and `lnE` (`i = 2`), MESA's column-major order per cell
+    /// (`len = nz * species * 2`, `star/private/micro.f90:361,400`);
+    /// output only.
+    #[serde(default)]
+    pub d_eos_dxa: Vec<f64>,
+    /// `Cv_for_partials(k) = d_dlnT(i_lnE)*energy/T` in
+    /// $\mathrm{erg\,g^{-1}\,K^{-1}}$ (`star/private/micro.f90:500`);
+    /// output only.
+    #[serde(default)]
+    pub cv_for_partials: Vec<f64>,
+    /// `dE_drho_for_partials(k) = d_dlnd(i_lnE)*energy/rho`
+    /// (`star/private/micro.f90:499`); output only.
+    #[serde(default)]
+    pub de_drho_for_partials: Vec<f64>,
+    /// `dS_drho_for_partials(k) = d_dlnd(i_lnS)*entropy/rho`
+    /// (`star/private/micro.f90:501`); output only.
+    #[serde(default)]
+    pub ds_drho_for_partials: Vec<f64>,
+    /// `dS_dT_for_partials(k) = d_dlnT(i_lnS)*entropy/T`
+    /// (`star/private/micro.f90:502`); output only.
+    #[serde(default)]
+    pub ds_dt_for_partials: Vec<f64>,
+    /// Thermal expansion coefficient `QQ(k) = chiT/(rho*T*chiRho)` in
+    /// $\mathrm{K^{-1}}$ (`star/private/micro.f90:508`); output only.
+    #[serde(default)]
+    pub qq: Vec<f64>,
     /// Radial Stellar Pulsation (`RSP` / `RSP2`) zone arrays and cycle state.
     pub rsp: crate::rsp::def::RspState,
     /// Previous-step rotational angular velocity $\Omega_{\mathrm{old},k}$ (`omega_old`).
@@ -595,6 +637,9 @@ impl HydroAuxState {
             de_drho_start: vec![0.0; nz],
             ergs_error: vec![0.0; nz],
             dvdt_drag: vec![0.0; nz],
+            eps_grav_composition_term: vec![0.0; nz],
+            flux_limit_r: vec![0.0; nz],
+            flux_limit_lambda: vec![0.0; nz],
             fdotv_drag_energy: vec![0.0; nz],
             eos_frac_pc: vec![0.0; nz],
             kap_frac: vec![[0.0; 4]; nz],
@@ -707,6 +752,12 @@ impl HydroAuxState {
             uq_ad: vec![StarAdOrder1::ZERO; nz],
             dln_e_dxa_for_partials: vec![0.0; nz * species],
             dln_peos_dxa_for_partials: vec![0.0; nz * species],
+            d_eos_dxa: vec![0.0; nz * species * 2],
+            cv_for_partials: vec![0.0; nz],
+            de_drho_for_partials: vec![0.0; nz],
+            ds_drho_for_partials: vec![0.0; nz],
+            ds_dt_for_partials: vec![0.0; nz],
+            qq: vec![0.0; nz],
             rsp: crate::rsp::def::RspState::new(nz),
             omega_old: vec![0.0; nz],
             remesh_omega_storage:

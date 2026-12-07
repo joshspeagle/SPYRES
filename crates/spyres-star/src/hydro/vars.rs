@@ -615,6 +615,9 @@ pub fn do1_mlt_2(
         || cgrav_k < 1.0e-10;
 
     if !bad_params {
+        // `Get_results` past its bail-out (`turb_support.f90:299-311`).
+        model.aux.mixing.tdc_num_iters[k] = 0;
+        model.aux.mixing.dvc_dt_tdc[k] = 0.0;
         if using_tdc {
             // `conv_vel_start = mlt_vc_old(k)` when `okay_to_set_mlt_vc`,
             // else `mlt_vc(k)` (`star/private/turb_support.f90:314-318`).
@@ -706,6 +709,11 @@ pub fn do1_mlt_2(
                 );
             }
             let tdc_out = tdc_full.output;
+            // `s% tdc_num_iters(k)` and `s% dvc_dt_TDC(k)` after `set_TDC`
+            // (`star/private/turb_support.f90:328-335`).
+            model.aux.mixing.tdc_num_iters[k] = tdc_iters(tdc_full.num_iters)?;
+            model.aux.mixing.dvc_dt_tdc[k] =
+                (tdc_out.conv_vel.val - vc_old) / model.dt;
             // Upstream `set_TDC` (`turb/public/turb.f90:114-130`) keeps `Gamma`
             // local and does not modify `Get_results`'s `Gamma = 0`
             // (`star/private/turb_support.f90:288,328-334`).
@@ -745,6 +753,11 @@ pub fn do1_mlt_2(
                         );
                     }
                     let tdc_out2 = tdc_full2.output;
+                    // `turb_support.f90:350-356`.
+                    model.aux.mixing.tdc_num_iters[k] =
+                        tdc_iters(tdc_full2.num_iters)?;
+                    model.aux.mixing.dvc_dt_tdc[k] =
+                        (tdc_out2.conv_vel.val - vc_old) / model.dt;
                     mix_type = tdc_out2.mixing_type;
                     grad_t_f = tdc_out2.grad_t;
                     y_face_f = tdc_out2.y_face;
@@ -992,6 +1005,7 @@ pub fn do1_mlt_2(
     model.gradt_ad[k] = grad_t_f;
     model.gradt[k] = grad_t_f.val;
     model.aux.mixing.mlt_gradt[k] = model.gradt[k];
+    model.aux.mixing.y_face_ad[k] = y_face_f;
     model.aux.mixing.y_face[k] = y_face_f.val;
     model.mlt_vc_ad[k] = conv_vel_f;
     if model.aux.okay_to_set_mlt_vc {
@@ -1012,6 +1026,7 @@ pub fn do1_mlt_2(
     model.gradl[k] = model.gradl_ad[k].val;
     model.scale_height_ad[k] = scale_height_ad;
     model.scale_height[k] = scale_height_ad.val;
+    model.aux.mixing.lambda_ad[k] = lambda_f;
     model.aux.mixing.mlt_mixing_length[k] = lambda_f.val;
 
     // `adjust_gradT_fraction` + `adjust_gradT_excess` (`turb_info.f90:237-248,337-386`).
@@ -1194,6 +1209,15 @@ fn tap_get_results(
     crate::io::replay_tap::get_results(model, k, &args);
 }
 
+/// MESA's integer `tdc_num_iters` from the solver's count.
+fn tdc_iters(n: usize) -> Result<i32, StarError> {
+    i32::try_from(n).map_err(|_| {
+        StarError::MicrophysicsError(format!(
+            "TDC iteration count {n} overflows"
+        ))
+    })
+}
+
 fn set_no_mixing_face(
     model: &mut StarModel,
     k: usize,
@@ -1211,6 +1235,7 @@ fn set_no_mixing_face(
     // Upstream `set_no_mixing` writes neither `s% mlt_gradT` nor
     // `s% gradT_sub_grada` (`star/private/turb_info.f90:291-332`).
     let y_face_ad = gradr_ad - grada_face_ad;
+    model.aux.mixing.y_face_ad[k] = y_face_ad;
     model.aux.mixing.y_face[k] = y_face_ad.val;
     model.mlt_vc_ad[k] = StarAdOrder1::ZERO;
     if model.aux.okay_to_set_mlt_vc {
@@ -1227,8 +1252,11 @@ fn set_no_mixing_face(
     model.gradl[k] = 0.0;
     model.scale_height_ad[k] = scale_height_ad;
     model.scale_height[k] = scale_height_ad.val;
-    model.aux.mixing.mlt_mixing_length[k] =
-        (scale_height_ad * mixing_length_alpha).val;
+    // `s% Lambda_ad(k) = mixing_length_alpha*scale_height_ad`
+    // (`star/private/turb_info.f90:326-327`).
+    let lambda_ad = scale_height_ad * mixing_length_alpha;
+    model.aux.mixing.lambda_ad[k] = lambda_ad;
+    model.aux.mixing.mlt_mixing_length[k] = lambda_ad.val;
     model.aux.mixing.l_conv[k] = 0.0;
     // Upstream `set_no_mixing` (`star/private/turb_info.f90:291-332`) never
     // writes `s% sig(k)`; `sig` is set only by `get_convection_sigmas`

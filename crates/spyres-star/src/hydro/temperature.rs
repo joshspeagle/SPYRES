@@ -269,6 +269,32 @@ fn try_do1_alt_dlnt_dm_eqn(
     )
 }
 
+/// `(flux_limit_R(k), flux_limit_lambda(k))` as the temperature equation at
+/// face `k` stores them, or `None` where it does not: `do1_alt_dlnT_dm_eqn`
+/// sets both to zero and, with `use_flux_limiting_with_dPrad_dm_form`,
+/// to the limiter's values (`star/private/hydro_temperature.f90:111-123`).
+/// It is the equation [`try_do1_temperature_eqn`] evaluates at an interior
+/// face when `use_dPrad_dm_form_of_T_gradient_eqn` is set and
+/// `use_gradT_actual_vs_gradT_MLT_for_T_gradient_eqn` is not.
+#[must_use]
+pub fn alt_dlnt_dm_flux_limit_record(
+    model: &StarModel,
+    k: usize,
+) -> Option<(f64, f64)> {
+    let c = &model.controls;
+    if k == 0
+        || c.use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn
+        || !c.use_dprad_dm_form_of_t_gradient_eqn
+    {
+        return None;
+    }
+    Some(if c.use_flux_limiting_with_dprad_dm_form {
+        eval_alt_dlnt_dm_flux_limiter(model, k)
+    } else {
+        (0.0, 0.0)
+    })
+}
+
 /// Fallible variant of [`do1_temperature_eqn`] returning [`StarError`] on
 /// non-finite residuals or `dlnPdm_qhse` (`hydro_temperature.f90:186,294,446`).
 ///
