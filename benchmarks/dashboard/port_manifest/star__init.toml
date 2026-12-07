@@ -148,8 +148,8 @@ upstream_lines = 249
 upstream_sha256 = "cd3b6f38db03b0be4a62f0940cf36e1092ea97f7b40347db20aaf5915c75bf80"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/adjust_net.rs"]
-routine_map_partial = ["check_adjust_net", "check_adjust_net::include_iso"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (2 mapped routines)."
+routine_map_partial = ["check_adjust_net"]
+notes = "Verbatim Heger adaptive net (#466): check_adjust_net::include_iso cleared; f_max_mesa operand order matching adjust_net.o (0x36a maxval, 0x1940/0x2031 1e-199 floor) and trailing-blank comparison; check_adjust_net retained partial for omitted photo-restart revised_net_name flags (#466)."
 [files.routine_map]
 "check_adjust_net" = "crates/spyres-star/src/micro/adjust_net.rs::check_adjust_net"
 "check_adjust_net::include_iso" = "crates/spyres-star/src/micro/adjust_net.rs::check_adjust_net"
@@ -198,8 +198,8 @@ upstream_lines = 501
 upstream_sha256 = "cd9232f91780699479b1b4ae2f6f2ebd9a231c4dc28e97b41fd51e342a641fa7"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/create_initial_model.rs"]
-routine_map_partial = ["PSerrfunc", "build_initial_model", "derivs", "get_TRho_from_PS", "get_kap_from_rhoT"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (5 mapped routines)."
+routine_map_partial = ["PSerrfunc", "build_initial_model", "get_kap_from_rhoT"]
+notes = "All 5 routines audited against MESA 26.4.1 (bit-exact vs brown_dwarf/pp_and_cno_extras captures): derivs and get_TRho_from_PS cleared; f_min_mesa/f_max_mesa operand order matching create_initial_model.o (0x658, 0x86c-0x870, 0x165a-0x1662, 0x1d29-0x1d31) & init.o (0x804-0x80c, 0x8f0); kept PSerrfunc (#169/#400), get_kap_from_rhoT (#169/#399), and build_initial_model (use_other_build_initial_model dispatched by job_init.rs)."
 [files.routine_map]
 "PSerrfunc" = "crates/spyres-star/src/init/create_initial_model.rs::ps_errfunc"
 "build_initial_model" = "crates/spyres-star/src/init/create_initial_model.rs::build_initial_model+build_initial_model_with_configs"
@@ -214,8 +214,8 @@ upstream_lines = 706
 upstream_sha256 = "ae8d77ffde6c7ea332188388cce48a3589fce1778001c09ca34e23058a4d9f59"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/eps_mdot.rs"]
-routine_map_partial = ["calculate_eps_mdot", "find_mass_flux", "interpolate_onto_faces", "leak", "leak_control", "set_leak_frac"]
-notes = "translated statement by statement in real(qp) (#318). Not ported: the other_accreting_state hook, the RSP and RSP2 energy terms (explicit error), and storing mdot_acoustic_surface, mdot_adiabatic_surface and the after-adjust-mass energy totals on the model."
+routine_map_partial = ["calculate_eps_mdot", "find_mass_flux"]
+notes = "Translated statement by statement in real(qp) (#318, 0-ULP hex oracle parity): interpolate_onto_faces, leak, leak_control, and set_leak_frac cleared (f_min_mesa matching eps_mdot.o:0x2c7f); kept find_mass_flux (public f64 helper vs upstream real(qp)) and calculate_eps_mdot (nz < 2 #169/#1426, unported other_accreting_state hook, caller-side after_adjust_mass storage in adjust_mass.rs)."
 [files.routine_map]
 "calculate_eps_mdot" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot"
 "find_mass_flux" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot+find_mass_flux"
@@ -370,8 +370,8 @@ upstream_lines = 738
 upstream_sha256 = "3c307e67d7a63f86fb0b3011588f0136b82133f23363b3d09ab89bb511a9c930"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/pre_ms.rs"]
-routine_map_partial = ["build1_pre_ms_model", "build_pre_ms_model", "eval_gradT", "pre_ms_f"]
-notes = "seeded from coverage-map.md (ported): deep-ish. Integration scheme and tolerances match; defaults and composition differ (#149, Matches)"
+routine_map_partial = ["build1_pre_ms_model", "build_pre_ms_model", "eval_gradT"]
+notes = "Bit-exact MESA 26.4.1 pre-MS builder (#422 make_zams, 15M_dynamo): pre_ms_f cleared; added nvar_hydro > 4 guard and f_min_mesa/f_max_mesa operand order matching pre_ms_model.o (0x2948-0x2950, 0x2a0d-0x2a27) & init.o (0x804-0x80c, 0x8f0); kept build1_pre_ms_model (#169/#398), build_pre_ms_model (#169/#397), and eval_gradT (get_kap_results & inline turb_support)."
 [files.routine_map]
 "build1_pre_ms_model" = "crates/spyres-star/src/init/pre_ms.rs::build1_pre_ms_model"
 "build1_pre_ms_model::unpack_eos_results" = "crates/spyres-star/src/init/pre_ms.rs::EosUnpacked::from_eos"
@@ -386,8 +386,8 @@ upstream_lines = 4340
 upstream_sha256 = "6e7a58a2c8beaf3f3fd7ac144b195f537e48360fded25e00cd1bfec0e105dc98"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/init/relax_comp.rs", "crates/spyres-star/src/init/relax_driver.rs", "crates/spyres-star/src/init/relax_entropy.rs", "crates/spyres-star/src/init/relax_extra.rs", "crates/spyres-star/src/init/relax_mass_comp.rs"]
-routine_map_partial = ["angular_momentum_relax_other_torque", "before_evolve_relax_M_center", "before_evolve_relax_Y", "before_evolve_relax_Z", "before_evolve_relax_angular_momentum", "before_evolve_relax_composition", "before_evolve_relax_core", "before_evolve_relax_entropy", "before_evolve_relax_irradiation", "before_evolve_relax_mass", "before_evolve_relax_mass_scale", "before_evolve_relax_num_steps", "before_evolve_relax_omega", "before_evolve_relax_tau_factor", "before_evolve_relax_to_radiative_core", "do1_relax_L_center", "do1_relax_R_center", "do1_relax_core", "do_internal_evolve", "do_internal_evolve::restore_stuff", "do_internal_evolve::save_stuff", "do_relax_M_center", "do_relax_Y", "do_relax_Z", "do_relax_angular_momentum", "do_relax_angular_momentum::store_rpar", "do_relax_composition", "do_relax_composition::store_rpar", "do_relax_core", "do_relax_entropy", "do_relax_entropy::store_rpar", "do_relax_irradiation", "do_relax_mass", "do_relax_mass_scale", "do_relax_num_steps", "do_relax_tau_factor", "do_relax_to_radiative_core", "do_relax_uniform_omega", "entropy_relax_other_energy", "null_finish_model", "relax_M_center_adjust_model", "relax_M_center_check_model", "relax_Y_adjust_model", "relax_Y_check_model", "relax_Z_adjust_model", "relax_Z_check_model", "relax_angular_momentum_adjust_model", "relax_angular_momentum_check_model", "relax_angular_momentum_check_model::adjust_angular_momentum", "relax_composition_adjust_model", "relax_composition_adjust_model::adjust_xa", "relax_composition_check_model", "relax_core_adjust_model", "relax_core_check_model", "relax_entropy_adjust_model", "relax_entropy_check_model", "relax_entropy_check_model::adjust_entropy", "relax_irradiation_adjust_model", "relax_irradiation_check_model", "relax_mass_adjust_model", "relax_mass_check_model", "relax_mass_scale_adjust_model", "relax_mass_scale_check_model", "relax_num_steps_adjust_model", "relax_num_steps_check_model", "relax_omega_adjust_model", "relax_omega_check_model", "relax_tau_factor_adjust_model", "relax_tau_factor_check_model", "relax_to_limit_check_model", "relax_to_radiative_core_adjust_model", "relax_to_radiative_core_check_model", "set_new_mass_for_relax_M_center"]
-notes = "All 122 runtime routines mapped (#148, #154); remaining 48 relax families (relax_to_limit, relax_to_xaccrete, relax_opacity_factor, relax_Tsurf_factor, relax_mass_change, relax_R_center, relax_v_center, relax_L_center, relax_dxdt_nuc_factor, relax_eps_nuc_factor, relax_opacity_max, relax_max_surf_dq) ported in relax_extra.rs (PR-a1 unwired; relax_to_limit_check_model awaits PR-b Redo/Retry wiring on RelaxHookResult, #169)."
+routine_map_partial = ["angular_momentum_relax_other_torque", "before_evolve_relax_M_center", "before_evolve_relax_Y", "before_evolve_relax_Z", "before_evolve_relax_angular_momentum", "before_evolve_relax_composition", "before_evolve_relax_core", "before_evolve_relax_entropy", "before_evolve_relax_irradiation", "before_evolve_relax_mass", "before_evolve_relax_mass_scale", "before_evolve_relax_tau_factor", "do1_relax_L_center", "do1_relax_R_center", "do1_relax_core", "do_internal_evolve", "do_internal_evolve::restore_stuff", "do_internal_evolve::save_stuff", "do_relax_M_center", "do_relax_Y", "do_relax_Z", "do_relax_angular_momentum", "do_relax_composition", "do_relax_core", "do_relax_entropy", "do_relax_entropy::store_rpar", "do_relax_irradiation", "do_relax_mass", "do_relax_mass_scale", "do_relax_num_steps", "do_relax_tau_factor", "do_relax_to_radiative_core", "do_relax_uniform_omega", "entropy_relax_other_energy", "relax_M_center_check_model", "relax_Y_check_model", "relax_Z_check_model", "relax_angular_momentum_check_model", "relax_angular_momentum_check_model::adjust_angular_momentum", "relax_composition_adjust_model", "relax_composition_adjust_model::adjust_xa", "relax_composition_check_model", "relax_core_check_model", "relax_entropy_check_model", "relax_entropy_check_model::adjust_entropy", "relax_irradiation_check_model", "relax_mass_check_model", "relax_mass_scale_check_model", "relax_num_steps_check_model", "relax_omega_check_model", "relax_tau_factor_check_model", "relax_to_limit_check_model", "relax_to_radiative_core_check_model", "set_new_mass_for_relax_M_center"]
+notes = "All 122 runtime routines mapped (#148, #154): cleared 19 verbatim routines in relax_comp.rs (2 store_rpar) & relax_driver.rs (13 *_adjust_model, null_finish_model, 3 before_evolve_relax_*) + aligned f_min_mesa/f_max_mesa (relax.o 0x2fd5-0x2ff7, 0x662b, 0x6c64-0x6c70); retained 54 partial routines honestly across relax_comp.rs (2), relax_driver.rs (9), and untouched relax_entropy.rs (6), relax_extra.rs (1), relax_mass_comp.rs (36)."
 [files.routine_map]
 "angular_momentum_relax_other_torque" = "crates/spyres-star/src/init/relax_mass_comp.rs::eval_relax_extra_jdot"
 "before_evolve_relax_L_center" = "crates/spyres-star/src/init/relax_extra.rs::RelaxLCenter::before_evolve"

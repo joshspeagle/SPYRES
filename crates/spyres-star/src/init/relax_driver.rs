@@ -9,6 +9,7 @@
 //! relax supplies `before_evolve`, `adjust_model`, `check_model` and
 //! `finish_model` through [`RelaxHooks`].
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{M_SUN, RSUN, SECYER};
 use spyres_turb::MltOption;
 
@@ -715,8 +716,12 @@ impl RelaxHooks for RelaxOmega {
         // `do_bare_bones_check_model` only gathers history values.
         let since_start =
             model.model_number as f64 - self.starting_model_number as f64;
-        let frac = 0.0_f64
-            .max(1.0_f64.min(since_start / self.num_steps_to_use as f64));
+        // `star/private/relax.f90:1354-1355`,
+        // `star/make/relax.o:0x2fd5,0x2fd9`.
+        let frac = f_max_mesa(
+            f_min_mesa(since_start / self.num_steps_to_use as f64, 1.0),
+            0.0,
+        );
         let new_omega = match self.kind {
             RelaxOmegaKind::NewOmega => self.target_value,
             RelaxOmegaKind::NewOmegaDivOmegaCrit => {
@@ -739,8 +744,10 @@ impl RelaxHooks for RelaxOmega {
         let omega_surf = model.omega[0];
         let result = if model.model_number
             > self.starting_model_number + self.num_steps_to_use + 50
+            // `star/private/relax.f90:1373`, `star/make/relax.o:0x2ff7`
+            // (`maxsd 1.0d-10, |new_omega|`).
             || (omega_surf - new_omega).abs()
-                < 1.0e-4 * 1.0e-10_f64.max(new_omega.abs())
+                < 1.0e-4 * f_max_mesa(new_omega.abs(), 1.0e-10)
         {
             RelaxHookResult::Terminate(String::from(RELAX_FINISHED_OKAY))
         } else {

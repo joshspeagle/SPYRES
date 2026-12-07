@@ -11,6 +11,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use spyres_autodiff::f_max_mesa;
 use spyres_chem::elements::{EL_NAME, MAX_EL_Z};
 use spyres_chem::nuclides::NuclideCatalog;
 
@@ -132,13 +133,10 @@ pub fn check_adjust_net(
     // `adjust_net.f90:81-120`.
     let mut max_x_for_species = vec![0.0_f64; species];
     for j in 0..species {
-        // `maxval(s% xa(j,1:nz))`
-        let mut max_x = f64::NEG_INFINITY;
+        // `maxval(s% xa(j,1:nz))` (`star/make/adjust_net.o:0x36a`).
+        let mut max_x = -f64::MAX;
         for k in 0..nz {
-            let x = model.xa[k * species + j];
-            if x > max_x {
-                max_x = x;
-            }
+            max_x = f_max_mesa(model.xa[k * species + j], max_x);
         }
         max_x_for_species[j] = max_x;
         if max_x < min_x_for_keep {
@@ -212,7 +210,8 @@ pub fn check_adjust_net(
     let mut new_species = 0_usize;
     let mut have_new_isos = false;
     let log10_max_x = |i: usize| -> f64 {
-        spyres_math::log10(f64::max(1.0e-199, max_x_for_species[i]))
+        // `star/make/adjust_net.o:0x1940,0x2031` (`maxsd max_x, 1d-199`).
+        spyres_math::log10(f_max_mesa(1.0e-199, max_x_for_species[i]))
     };
     for z in 0..=MAX_EL_Z {
         if min_n[z] < 0 || max_n[z] < min_n[z] {
@@ -318,7 +317,7 @@ pub fn check_adjust_net(
     // `adjust_net.f90:218-235`: `adjust_abundances_for_new_isos = .false.`
     // (`:55`).
     change_model_network_with_adjust(model, &net_name, Some(case_dir), false)?;
-    if model.job.net_name.trim() != net_name {
+    if model.job.net_name.trim_end_matches(' ') != net_name {
         return Err(StarError::InvalidInput(format!(
             "check_adjust_net: failed to change net to {net_name} (star/private/adjust_net.f90:226-231)"
         )));

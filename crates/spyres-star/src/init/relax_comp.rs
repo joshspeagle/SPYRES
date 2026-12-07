@@ -5,6 +5,8 @@
 //! `star/private/relax.f90:316-548`). The evolve loops are in
 //! `crate::relax_mass_comp`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+
 use crate::controls::StarError;
 use crate::state::model::StarModel;
 
@@ -665,8 +667,9 @@ impl RelaxCompositionInterpolants {
         if timescale_for_relax_composition < 0.0 {
             let numer =
                 (model_number as f64) - (starting_model_number as f64) - 1.0;
-            let denom = ((num_steps_to_use as f64) - 1.0).max(1.0);
-            return Ok((numer / denom).clamp(0.0, 1.0));
+            // `star/make/relax.o:0x6c64,0x6c6c,0x6c70`
+            let denom = f_max_mesa((num_steps_to_use as f64) - 1.0, 1.0);
+            return Ok(f_min_mesa(f_max_mesa(numer / denom, 0.0), 1.0));
         }
         if !dt.is_finite() || dt < 0.0 {
             return Err(StarError::InvalidInput(format!(
@@ -682,7 +685,8 @@ impl RelaxCompositionInterpolants {
             }
             return Ok(1.0);
         }
-        Ok((dt / timescale_for_relax_composition).min(1.0))
+        // `star/make/relax.o:0x662b` (`minsd 1d0, dt/timescale`).
+        Ok(f_min_mesa(dt / timescale_for_relax_composition, 1.0))
     }
 
     /// Interpolates the target composition profile onto cell centers `xq_star`
@@ -839,7 +843,7 @@ impl EntropyProfileSource {
     /// # Errors
     /// Returns [`StarError::InvalidInput`] for any other value.
     pub fn from_mesa_str(raw: &str) -> Result<Self, StarError> {
-        match raw.trim() {
+        match raw.trim_end_matches(' ') {
             "" => Ok(Self::Direct),
             "eosDT" => Ok(Self::EosDt),
             "eosPT" => Ok(Self::EosPt),
@@ -1110,8 +1114,10 @@ pub fn parse_entropy_profile_with_eos_str(
                     / (3.0 * spyres_const::KERG * (1.0 + zbar_k));
                 let t_guess_rad =
                     spyres_math::pow(var2 / spyres_const::CRAD, 0.25);
+                // `star/job/run_star_support.f90:2979`,
+                // `star/make/run_star_support.o:0x24c6` (`minsd T_guess_gas, T_guess_rad`).
                 let log_t_guess =
-                    spyres_math::log10(t_guess_gas.min(t_guess_rad));
+                    spyres_math::log10(f_min_mesa(t_guess_rad, t_guess_gas));
                 let log_t_tol = 1.0e-8;
                 let log_e_tol = 1.0e-8;
                 let max_iters = 20;

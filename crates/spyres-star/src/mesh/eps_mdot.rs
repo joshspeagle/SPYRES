@@ -8,6 +8,7 @@
 //! upstream statement by statement with [`Quad`] and [`AccurateReal`]
 //! (`#1279`), using the overlap routines in [`crate::mesh::mass_utils`].
 
+use spyres_autodiff::f_min_mesa;
 use spyres_math::Quad;
 use spyres_num::AccurateReal;
 
@@ -169,7 +170,9 @@ fn set_leak_frac(
                         * thermal_energy[k]
                         * mass_flux_bar))
                     .abs();
-            leak_frac[k] = leak_frac[k].min(1.0);
+            // `star/private/eps_mdot.f90:183`, `star/make/eps_mdot.o:0x2c7f`
+            // (`minsd 1.0d0, leak_frac`).
+            leak_frac[k] = f_min_mesa(leak_frac[k], 1.0);
         }
     }
     leak_frac
@@ -404,6 +407,8 @@ pub fn calculate_eps_mdot(
         sh.total_energy_after_adjust_mass = 0.0;
         return Ok(EpsMdotSurface::default());
     }
+    // When `nz == 1`, `star/private/eps_mdot.f90:585` accesses
+    // `grad_r_sub_grad_a(0)` out of bounds (#169, #1426).
     if record.dm_before.len() != nz
         || record.total_energy_profile_before.len() != nz
         || nz < 2

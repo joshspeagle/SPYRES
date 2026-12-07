@@ -15,6 +15,7 @@
 
 use std::path::Path;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{chem_xsol, get_composition_info, NuclideCatalog};
 use spyres_const::{
     MixingType, AVO, CLIGHT, CRAD, FOUR_THIRDS_PI, KERG, LN10, L_SUN, M_SUN,
@@ -33,7 +34,7 @@ use spyres_turb::{
 };
 use spyres_utils::is_bad;
 
-use crate::controls::{StarControls, StarError, StarJobControls};
+use crate::controls::{StarControls, StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::eval_superad_reduction;
 use crate::mesh::accretion_xa::standard_metals_xa;
 use crate::mesh::mesh::{normalize_dqs_slice, set_qs_slice};
@@ -783,24 +784,37 @@ pub fn build_pre_ms_model_with_configs(
     let ht = crate::micro::micro::builtin_helm_table()?;
 
     // `set_net(s, s% net_name)` or `do_micro_change_net`
-    // (`init.f90:991-995`).
+    // (`init.f90:991-995`), followed by `nvar_hydro > 4` check after
+    // `init.f90:936-937` clears `v_flag` and `u_flag` (`star/private/pre_ms_model.f90:70-74`).
     let chem_id: Vec<usize> =
         crate::micro::micro::get_or_load_net(&job.net_name, search_dir)?
             .chem_id
             .clone();
+    let layout = VarLayout::with_flags(
+        chem_id.len(),
+        false,
+        false,
+        controls.rsp2_flag,
+        controls.rti_flag,
+    );
+    if layout.nvar_hydro > 4 {
+        return Err(StarError::InvalidInput(String::from(
+            "sorry, build_pre_ms_model only supports the basic 4 vars.",
+        )));
+    }
 
-    // `init.f90:894`.
+    // `star/private/init.f90:894`, `star/make/init.o:0x804,0x80c`.
     let initial_z = controls.initial_z;
     let mut initial_y = controls.initial_y;
     if initial_y < 0.0 {
-        initial_y = (0.24 + 2.0 * initial_z).clamp(0.0, 1.0);
+        initial_y = f_max_mesa(f_min_mesa(0.24 + 2.0 * initial_z, 1.0), 0.0);
     }
 
     // `s% mstar = s% initial_mass*Msun` (`init.f90:944`), then clamped to
     // `[min_mass_to_create, max_mass_to_create]`
-    // (`pre_ms_model.f90:66-69`).
+    // (`star/private/pre_ms_model.f90:75`, `star/make/pre_ms_model.o:0x2948,0x2950`).
     let mstar_in = controls.initial_mass * M_SUN;
-    let mstar = (90.0 * M_SUN).min((0.03 * M_SUN).max(mstar_in));
+    let mstar = f_min_mesa(f_max_mesa(mstar_in, 0.03 * M_SUN), 90.0 * M_SUN);
 
     // `pre_ms_model.f90:71-79`.
     let mut t_c = job.pre_ms_t_c;
@@ -816,8 +830,10 @@ pub fn build_pre_ms_model_with_configs(
         )));
     }
 
-    // Composition (`pre_ms_model.f90:89-130`).
-    let initial_h1 = (1.0 - (initial_z + initial_y)).clamp(0.0, 1.0);
+    // Composition (`star/private/pre_ms_model.f90:98`,
+    // `star/make/pre_ms_model.o:0x2a0d,0x2a27`).
+    let initial_h1 =
+        f_max_mesa(f_min_mesa(1.0 - (initial_z + initial_y), 1.0), 0.0);
     let initial_h2 = 0.0;
     // `s% initial_he3`, the `&controls` value (`pre_ms_model.f90:100-107`).
     let controls_initial_he3 = controls.initial_he3;
@@ -1014,11 +1030,13 @@ pub fn build_pre_ms_model_with_configs(
     model.dt = 1.0e-5 * SECYER;
     model.dt_next = model.dt;
     model.dt_old = model.dt;
-    // `model_builder` (`star/private/init.f90:1042-1043`).
+    // `model_builder` (`star/private/init.f90:1052-1053`,
+    // `star/make/init.o:0x8f0`: `minsd dt_next, secyer*max_years`).
     if model.controls.max_years_for_timestep > 0.0 {
-        model.dt_next = model
-            .dt_next
-            .min(SECYER * model.controls.max_years_for_timestep);
+        model.dt_next = f_min_mesa(
+            SECYER * model.controls.max_years_for_timestep,
+            model.dt_next,
+        );
     }
 
     // Copy the last model (`pre_ms_model.f90:272-281`).
