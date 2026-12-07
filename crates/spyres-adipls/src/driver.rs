@@ -363,7 +363,10 @@ impl AdiplsSolver {
             // (`nibc = 2`, and `x(2)` at `:246`) or a truncation point past
             // the surface from `trnmod` (`nibc = nw1 = nn + 1`) (#1483).
             // `nn < nw1` itself reads nothing (`nnw = nn - nw1 + 1`,
-            // `:1664`), so only `nibc > nn` is rejected.
+            // `:1664`), so only `nibc > nn` is rejected. A one-point model with
+            // `x(1) = 0` first reads `x(0)` at `adipls.c.d.f:1745` when the
+            // degree is radial with `xfit = -1` (`nfit = 0.5*nn = 0`, `:1736`);
+            // that path is also caught by the `nfit = 0` check below.
             return Err(AdiplsError::InvalidModel {
                 message: format!(
                     "adipls with nn={nn}, nibc={nibc} reads outside the model \
@@ -482,6 +485,17 @@ impl AdiplsSolver {
                     });
                 }
                 nfit += 1;
+            }
+            if nfit == 0 {
+                // `nfit = 0.5*nn` truncates to 0 for nn = 1 (`:1736`), the
+                // parity shift at `:1741` needs `iriche = 1`, and `:1745`
+                // then reads `xfit1 = x(0)`, before `common /xarra/ x(1)`:
+                // undefined upstream (#1483).
+                return Err(AdiplsError::InvalidModel {
+                    message: String::from(
+                        "adipls fitting point nfit=0 reads x(0) (adipls.c.d.f:1736,1745, #1483)",
+                    ),
+                });
             }
             let xfit1 = x[nfit - 1];
             csummm.set_f64(14, xfit1)?;

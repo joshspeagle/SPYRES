@@ -14,6 +14,7 @@ use spyres_adipls::{
     SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
     ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
+use spyres_adipls::{cont_rcore, stcvzb};
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::{cos, sin};
 
@@ -1221,6 +1222,88 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     assert!(
         rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 1).is_err()
     );
+}
+
+#[test]
+fn test_adipls_one_point_radial_xfit_minus_one_reads_x0_and_is_an_error() {
+    // nn = 1, x(1) /= 0, radial, xfit = -1: `nfit = 0.5*nn = 0`
+    // (adipls.c.d.f:1736), no parity shift without iriche = 1 (:1741), and
+    // `xfit1 = x(0)` (:1745) is undefined (#1483).
+    let (data, _, _) = build_polytrope_n3_amdl(401);
+    let x_one = [0.5_f64];
+    let mut aa_one = AmdlAa::new_unset(1);
+    for row in 1..=5 {
+        aa_one.set_row(row, vec![1.0_f64]).unwrap();
+    }
+    let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    input.int_ctrl.xfit = -1.0_f64;
+    input.int_ctrl.iriche = 0;
+    let solver = AdiplsSolver::new(input);
+    let ctrl = AdiplsControlState::from_input(solver.input());
+    let mut data_ns = data;
+    data_ns[6] = -1.0_f64;
+    let err = solver
+        .run_call(&ctrl, &x_one, &aa_one, data_ns)
+        .expect_err("nfit = 0 must be an explicit error");
+    match err {
+        AdiplsError::InvalidModel { message } => {
+            assert!(message.contains("nfit=0"), "{message}");
+            assert!(message.contains("#1483"), "{message}");
+        }
+        other => panic!("expected InvalidModel, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_stcvzb_undefined_reads_return_cited_errors() {
+    // aa(4, nn + 1) is read at the last point (srdist.c.d.f:1534, #1369).
+    let mut x = vec![0.0_f64, 0.5, 1.0];
+    let mut aa = vec![0.0_f64; 15];
+    for n in 1..=3 {
+        aa[(n - 1) * 5 + 3] = 1.0;
+    }
+    let (mut nn, mut ncb1) = (3_usize, 0_usize);
+    let err = stcvzb(&mut x, &mut aa, &mut nn, 5, &mut ncb1)
+        .expect_err("aa(4, nn + 1) read");
+    assert!(format!("{err:?}").contains("#1369"), "{err:?}");
+
+    // The added point is written past the declared arrays
+    // (srdist.c.d.f:1568-1570, #1486).
+    let mut x = vec![0.0_f64, 0.3, 0.6, 1.0];
+    let mut aa = vec![0.0_f64; 20];
+    aa[5 + 3] = 1.0; // aa(4, 2)
+    let mut nn = 4_usize;
+    let err = stcvzb(&mut x, &mut aa, &mut nn, 5, &mut ncb1)
+        .expect_err("no room for the added point");
+    assert!(format!("{err:?}").contains("#1486"), "{err:?}");
+}
+
+#[test]
+fn test_cont_rcore_writes_past_the_arrays_return_a_cited_error() {
+    // The two added points are written past the declared arrays
+    // (srdist.c.d.f:1866-1880, #1486): x1 = 0.25 <= 0.5*x(2) and icase = 1.
+    let mut x = vec![0.0_f64, 0.5, 0.8, 1.0];
+    let mut aa = vec![0.0_f64; 20];
+    for n in 1..=4 {
+        aa[(n - 1) * 5] = 1.0;
+        aa[(n - 1) * 5 + 3] = 1.0;
+    }
+    let mut xsi = vec![0.0_f64; 4];
+    let mut nh = 4_usize;
+    let err = cont_rcore(
+        &mut x,
+        &mut aa,
+        &mut nh,
+        5,
+        3,
+        0.5,
+        &mut xsi,
+        &[1, 9],
+        0,
+        1,
+    )
+    .expect_err("no room for two added points");
+    assert!(format!("{err:?}").contains("#1486"), "{err:?}");
 }
 
 #[test]
