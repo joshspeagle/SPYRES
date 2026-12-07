@@ -11,22 +11,45 @@
     clippy::cast_precision_loss
 )]
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use spyres_adipls::gensr_derive::derive_faithful;
 use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
-use spyres_adipls::{gravpo, lininh, testri};
+use spyres_adipls::{eiginh, gravpo, lininh, testri};
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"
 ));
 
-/// Records `REC <name> <n> <hex>...` in file order; a name may repeat.
-fn records() -> HashMap<String, Vec<Vec<u64>>> {
+/// Oracle records `REC <name> <n> <hex>...` in file order (a name may
+/// repeat), with the names read so far, so a test can assert that every
+/// record the driver emitted was consumed.
+struct Rec {
+    map: HashMap<String, Vec<Vec<u64>>>,
+    used: RefCell<HashSet<String>>,
+}
+
+impl std::ops::Index<&str> for Rec {
+    type Output = Vec<Vec<u64>>;
+    fn index(&self, name: &str) -> &Self::Output {
+        self.used.borrow_mut().insert(name.to_string());
+        &self.map[name]
+    }
+}
+
+impl std::ops::Index<&String> for Rec {
+    type Output = Vec<Vec<u64>>;
+    fn index(&self, name: &String) -> &Self::Output {
+        &self[name.as_str()]
+    }
+}
+
+fn records() -> Rec {
     let mut map: HashMap<String, Vec<Vec<u64>>> = HashMap::new();
     for line in ORACLE_HEX.lines().filter(|l| l.starts_with("REC ")) {
         let mut it = line.split_whitespace().skip(1);
@@ -38,14 +61,17 @@ fn records() -> HashMap<String, Vec<Vec<u64>>> {
         assert_eq!(vals.len(), n, "{name}");
         map.entry(name).or_default().push(vals);
     }
-    map
+    Rec {
+        map,
+        used: RefCell::new(HashSet::new()),
+    }
 }
 
-fn bits(rec: &HashMap<String, Vec<Vec<u64>>>, name: &str) -> Vec<u64> {
+fn bits(rec: &Rec, name: &str) -> Vec<u64> {
     rec[name][0].clone()
 }
 
-fn fv(rec: &HashMap<String, Vec<Vec<u64>>>, name: &str) -> Vec<f64> {
+fn fv(rec: &Rec, name: &str) -> Vec<f64> {
     bits(rec, name).iter().map(|b| f64::from_bits(*b)).collect()
 }
 
@@ -56,15 +82,13 @@ fn same(label: &str, got: &[f64], want: &[u64]) {
     }
 }
 
-fn int_of(rec: &HashMap<String, Vec<Vec<u64>>>, name: &str, k: usize) -> i64 {
+fn int_of(rec: &Rec, name: &str, k: usize) -> i64 {
     f64::from_bits(rec[name][k][0]) as i64
 }
 
-#[test]
-fn derive_and_deriv2_match_mesa_libadipls_bit_for_bit() {
-    let rec = records();
-    let x = fv(&rec, "DV_X");
-    let y = fv(&rec, "DV_Y");
+fn derive_and_deriv2_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
+    let x = fv(rec, "DV_X");
+    let y = fv(rec, "DV_Y");
     let mut d = vec![0.0_f64; 12];
     let mut e = vec![0.0_f64; 12];
     derive(&x, &y, &mut d, 12, 1, 1, 1, 1);
@@ -79,21 +103,19 @@ fn derive_and_deriv2_match_mesa_libadipls_bit_for_bit() {
     same("deriv2 faithful", &d2, &rec["DV_D2"][0]);
 }
 
-#[test]
-fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit() {
-    let rec = records();
-    let mut a = fv(&rec, "LEQ_A");
-    let mut b = fv(&rec, "LEQ_B");
+fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
+    let mut a = fv(rec, "LEQ_A");
+    let mut b = fv(rec, "LEQ_B");
     let det = leq(&mut a, &mut b, 5, 2, 6, 5);
     same("leq a", &a, &rec["LEQ_A_OUT"][0]);
     same("leq b", &b, &rec["LEQ_B_OUT"][0]);
     same("leq det", &[det], &rec["LEQ_DET"][0]);
-    let (xe, ae, d2) = aramax(&fv(&rec, "AR_X"), &fv(&rec, "AR_A"), 1, 12);
+    let (xe, ae, d2) = aramax(&fv(rec, "AR_X"), &fv(rec, "AR_A"), 1, 12);
     same("aramax xe", &[xe], &rec["AR_XE"][0]);
     same("aramax ae", &[ae], &rec["AR_AE"][0]);
     same("aramax d2", &[d2], &rec["AR_D2"][0]);
-    let x = fv(&rec, "VA_X");
-    let f = fv(&rec, "VA_F");
+    let x = fv(rec, "VA_X");
+    let f = fv(rec, "VA_F");
     let mut y = vec![0.0_f64; 40];
     vinta(&x, &f, &mut y, 9, 1, 1);
     same("vinta 9", &y, &rec["VA_Y9"][0]);
@@ -101,31 +123,25 @@ fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit() {
     vinta(&x, &f, &mut y, 10, 2, 2);
     same("vinta 10", &y, &rec["VA_Y10"][0]);
     same("danorm", &[danorm(&f, 7, 1.0e-30)], &rec["DN_R"][0]);
-    let zi = fv(&rec, "LI_Z");
-    let yi = fv(&rec, "LI_Y");
+    let zi = fv(rec, "LI_Z");
+    let yi = fv(rec, "LI_Y");
     let mut st = LirState::default();
     for ic in 0..6 {
         let z = 0.05_f64 + 0.27_f64 * f64::from(u8::try_from(ic).unwrap());
         let mut yo = [0.0_f64; 2];
         let inter = lir(z, &zi, &mut yo, &yi, 2, 2, 8, 1, &mut st);
         same(&format!("lir {ic}"), &yo, &rec["LI_O"][ic]);
-        assert_eq!(
-            i64::from(inter),
-            int_of(&rec, "LI_I", ic),
-            "lir inter {ic}"
-        );
+        assert_eq!(i64::from(inter), int_of(rec, "LI_I", ic), "lir inter {ic}");
     }
 }
 
-#[test]
-fn derivk_and_vintk_match_mesa_libadipls_bit_for_bit() {
-    let rec = records();
-    let x = fv(&rec, "DK_X");
-    let mut y = fv(&rec, "DK_Y");
+fn derivk_and_vintk_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
+    let x = fv(rec, "DK_X");
+    let mut y = fv(rec, "DK_Y");
     let mut dy = vec![0.0_f64; 24];
     let mut dc = DerivkCache::default();
     let ii = derivk(&x, &y, &mut dy, 2, 10, 2, 2, 2, &mut dc).unwrap();
-    assert_eq!(i64::try_from(ii).unwrap(), int_of(&rec, "DK_II", 0));
+    assert_eq!(i64::try_from(ii).unwrap(), int_of(rec, "DK_II", 0));
     same("derivk", &dy[..20], &rec["DK_D"][0]);
     for v in &mut y {
         *v = *v * 1.5_f64 + 0.2_f64;
@@ -137,16 +153,14 @@ fn derivk_and_vintk_match_mesa_libadipls_bit_for_bit() {
     yv[1] = -0.5_f64;
     let mut vc = VintkCache::default();
     let ii = vintk(&x, &y, &mut yv, 2, 10, 2, 2, 3, &mut vc);
-    assert_eq!(i64::try_from(ii).unwrap(), int_of(&rec, "VK_II", 0));
+    assert_eq!(i64::try_from(ii).unwrap(), int_of(rec, "VK_II", 0));
     same("vintk", &yv[..20], &rec["VK_Y"][0]);
     vintk(&x, &y, &mut yv, 2, 10, 2, 2, 0, &mut vc);
     same("vintk reuse", &yv[..20], &rec["VK_Y2"][0]);
 }
 
-#[test]
-fn lininh4_matches_mesa_libadipls_bit_for_bit() {
-    let rec = records();
-    let x = fv(&rec, "LH_X");
+fn lininh4_matches_mesa_libadipls_bit_for_bit(rec: &Rec) {
+    let x = fv(rec, "LH_X");
     let mut y = vec![0.0_f64; 32];
     y[0] = 1.0;
     y[1] = 0.5;
@@ -186,10 +200,8 @@ fn rhsdr2(xx: f64, fd: &mut [f64], finh: &mut [f64], ifd: usize, nd: usize) {
     finh[3] = 0.15_f64 * xx + 0.01_f64 * nd as f64;
 }
 
-#[test]
-fn lininh_matches_mesa_libadipls_forward_and_inward() {
-    let rec = records();
-    let x = fv(&rec, "LH_X");
+fn lininh_matches_mesa_libadipls_forward_and_inward(rec: &Rec) {
+    let x = fv(rec, "LH_X");
     let init = [1.0_f64, 0.5, -0.25, 0.75];
     let mut r21 = 0.0_f64;
     // Forward from x(1), isn = 1.
@@ -205,21 +217,22 @@ fn lininh_matches_mesa_libadipls_forward_and_inward() {
     same("lininh inward", &y, &rec["LI_BY"][0]);
 }
 
-#[test]
-fn gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes() {
-    let rec = records();
-    let x = fv(&rec, "GP_X");
-    let y = fv(&rec, "GP_Y");
-    let aa = fv(&rec, "GP_AA");
+fn gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes(rec: &Rec) {
+    let y = fv(rec, "GP_Y");
+    let aa = fv(rec, "GP_AA");
     let (el, eprufl) = (2.0_f64, 1.0e-30_f64);
     let ell = el * (el + 1.0_f64);
     let mut cases = 0;
-    for (tag, nn, iasn, d7) in [
-        ("GP1", 9, 1, 1.0_f64),
-        ("GP2", 9, 2, 1.0),
-        ("GP3", 10, 2, -1.0),
-        ("GP4", 9, 2, -1.0),
+    // `GP_X` starts at x(1) = 0 (`nc = 2`); `GP_X2` at x(1) > 0 (`nc = 1`).
+    for (tag, xname, nn, iasn, d7) in [
+        ("GP1", "GP_X", 9, 1, 1.0_f64),
+        ("GP2", "GP_X", 9, 2, 1.0),
+        ("GP3", "GP_X", 10, 2, -1.0),
+        ("GP4", "GP_X", 9, 2, -1.0),
+        ("GP5", "GP_X2", 9, 1, 1.0),
+        ("GP6", "GP_X2", 10, 2, -1.0),
     ] {
+        let x = fv(rec, xname);
         let mut data = [0.0_f64; 8];
         data[6] = d7;
         let mut yp = vec![0.0_f64; 2 * 10];
@@ -228,43 +241,43 @@ fn gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes() {
             &x, &y, &data, &aa, 2, 10, nn, iasn, &mut yp, 2, el, ell, ell,
             eprufl, &mut xc,
         );
-        let want = &rec[&format!("{tag}_YP")][0];
+        // On `icry = -1` the driver's `yp` and `dsig` keep their zero
+        // initial values, which is what upstream leaves too.
         let got: Vec<f64> = (0..10)
             .map(|n| yp[2 * n])
             .chain(std::iter::once(out.dsig))
             .collect();
-        if out.icry == 0 {
-            same(tag, &got, want);
-        } else {
-            // `dsig` and `yp` are unset upstream when `icry = -1`.
-            assert_eq!(
-                i64::from(out.icry),
-                int_of(&rec, &format!("{tag}_ICRY"), 0)
-            );
-            assert!(got[..10].iter().all(|v| *v == 0.0_f64), "{tag}: yp");
-        }
+        same(tag, &got, &rec[&format!("{tag}_YP")][0]);
         assert_eq!(
             i64::from(out.icry),
-            int_of(&rec, &format!("{tag}_ICRY"), 0),
+            int_of(rec, &format!("{tag}_ICRY"), 0),
             "{tag}: icry"
         );
         cases += 1;
     }
-    assert_eq!(cases, 4);
+    assert_eq!(cases, 6);
 }
 
-#[test]
-fn testri_matches_mesa_libadipls_for_three_cases() {
-    let rec = records();
-    let x = fv(&rec, "TR_X");
-    let y = fv(&rec, "TR_Y");
-    let yri = fv(&rec, "TR_YRI");
-    let aa = fv(&rec, "GP_AA");
-    for (tag, iasn, el) in
-        [("TR1", 1, 2.0_f64), ("TR2", 2, 2.0), ("TR3", 1, 0.0)]
-    {
-        let out =
-            testri(&x, &y, &yri, 2, 2, 10, iasn, &aa, 10, el, 0.5, 0.51, 0.0);
+fn testri_matches_mesa_libadipls_for_reject_and_accept_branches(rec: &Rec) {
+    let y = fv(rec, "TR_Y");
+    let yri = fv(rec, "TR_YRI");
+    let aa = fv(rec, "GP_AA");
+    // `TR_X` starts at x(1) > 0 (`nc = 1`), `TR_X0` at x(1) = 0 (`nc = 2`);
+    // `dsgrcp = 0` rejects, `dsgrcp = 0.1` accepts (adipls.c.d.f:2309-2311).
+    for (tag, xname, iasn, el, dsgrcp) in [
+        ("TR1", "TR_X", 1, 2.0_f64, 0.0_f64),
+        ("TR2", "TR_X", 2, 2.0, 0.0),
+        ("TR3", "TR_X", 1, 0.0, 0.0),
+        ("TR4", "TR_X", 1, 2.0, 0.1),
+        ("TR5", "TR_X", 2, 0.0, 0.1),
+        ("TR6", "TR_X0", 1, 2.0, 0.0),
+        ("TR7", "TR_X0", 1, 2.0, 0.1),
+        ("TR8", "TR_X0", 2, 0.0, 0.1),
+    ] {
+        let x = fv(rec, xname);
+        let out = testri(
+            &x, &y, &yri, 2, 2, 10, iasn, &aa, 10, el, 0.5, 0.51, dsgrcp,
+        );
         let want = &rec[tag][0];
         assert_eq!(out.dsolrc.to_bits(), want[0], "{tag}: dsolrc");
         assert_eq!(
@@ -278,4 +291,47 @@ fn testri_matches_mesa_libadipls_for_three_cases() {
             "{tag}: istatus"
         );
     }
+}
+
+fn rhsdr3(xx: f64, fd: &mut [f64], _finh: &mut [f64], ifd: usize, nd: usize) {
+    fd[0] = 0.3_f64 + 0.2_f64 * xx;
+    fd[ifd] = 1.1_f64 - 0.3_f64 * xx * xx;
+    fd[1] = -1.4_f64 + 0.5_f64 * xx + 0.01_f64 * nd as f64;
+    fd[ifd + 1] = -0.2_f64 * xx;
+}
+
+fn eiginh_matches_mesa_libadipls_forward_and_inward(rec: &Rec) {
+    let x = fv(rec, "LH_X");
+    // Forward from x(1), isn = 1.
+    let mut y = vec![0.0_f64; 32];
+    y[0] = 1.0;
+    y[1] = 0.5;
+    let icls = eiginh(&x, 0, &mut y, 0, rhsdr3, 2, 4, 1, 1, 1, 8).unwrap();
+    same("eiginh forward", &y, &rec["EI_FY"][0]);
+    assert_eq!(i64::from(icls), int_of(rec, "EI_FC", 0), "forward icls");
+    // Inward from x(5), isn = -1, as `shtint.c.d.f:140` calls it.
+    let mut y = vec![0.0_f64; 32];
+    y[16] = 1.0;
+    y[17] = 0.5;
+    let icls = eiginh(&x, 4, &mut y, 4, rhsdr3, 2, 4, 1, -1, 5, 5).unwrap();
+    same("eiginh inward", &y, &rec["EI_BY"][0]);
+    assert_eq!(i64::from(icls), int_of(rec, "EI_BC", 0), "inward icls");
+}
+
+#[test]
+fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
+    let rec = records();
+    derive_and_deriv2_match_mesa_libadipls_bit_for_bit(&rec);
+    leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(&rec);
+    derivk_and_vintk_match_mesa_libadipls_bit_for_bit(&rec);
+    lininh4_matches_mesa_libadipls_bit_for_bit(&rec);
+    lininh_matches_mesa_libadipls_forward_and_inward(&rec);
+    gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes(&rec);
+    testri_matches_mesa_libadipls_for_reject_and_accept_branches(&rec);
+    eiginh_matches_mesa_libadipls_forward_and_inward(&rec);
+    let used = rec.used.borrow();
+    let mut unread: Vec<&String> =
+        rec.map.keys().filter(|k| !used.contains(*k)).collect();
+    unread.sort();
+    assert!(unread.is_empty(), "oracle records never read: {unread:?}");
 }

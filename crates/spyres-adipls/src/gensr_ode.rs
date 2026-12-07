@@ -31,7 +31,7 @@
     clippy::unreadable_literal
 )]
 
-use spyres_math::{atan2, cos, intrinsic_exp, intrinsic_log, sin};
+use spyres_math::{libm_atan2, libm_cos, libm_exp, libm_log, libm_sin};
 
 use crate::error::AdiplsError;
 
@@ -143,7 +143,7 @@ pub fn rnmean(
     for i in 1..=*imean {
         // float(i-imh-1)/float(imh) is a default-real quotient.
         let xx = f64::from((i - imh - 1) as f32 / imh as f32);
-        w[(i - 1) as usize] = intrinsic_exp(-(3.0_f64 * xx * xx));
+        w[(i - 1) as usize] = libm_exp(-(3.0_f64 * xx * xx));
     }
     // rnmean.d.f:31-42
     for n in 1..=nn as i32 {
@@ -287,7 +287,7 @@ pub fn iclcon(
         let tz: Option<f64> = if ie < 1 {
             // oscillatory solution (eiginh.d.f:300-318)
             if al[1] != 0.0_f64 {
-                let delta = atan2(c2, c1);
+                let delta = libm_atan2(c2, c1);
                 let zt0 = -(delta / ICLCON_PI) - 0.5_f64;
                 let ztt = al[1] * tt / ICLCON_PI + zt0;
                 if tt < 0.0_f64 {
@@ -312,7 +312,7 @@ pub fn iclcon(
             // eiginh.d.f:326
             None
         } else {
-            Some(intrinsic_log(-c2 / c1) / (al[0] - al[1]))
+            Some(libm_log(-c2 / c1) / (al[0] - al[1]))
         };
         // label 45 (eiginh.d.f:329-333)
         if let Some(tz) = tz {
@@ -394,9 +394,9 @@ pub fn ieigst(
                 cc[c2 + i] = cb * xr1[i] - ca * xr2[i];
             }
             let amt = al[1] * tt;
-            let elt = intrinsic_exp(al[0] * tt);
-            let c = cos(amt) * elt;
-            let s = sin(amt) * elt;
+            let elt = libm_exp(al[0] * tt);
+            let c = libm_cos(amt) * elt;
+            let s = libm_sin(amt) * elt;
             for i in 0..2 {
                 yy[i + i0] = cc[c1 + i] * c + cc[c2 + i] * s;
             }
@@ -414,7 +414,7 @@ pub fn ieigst(
                 cc[c1 + i] = ca * xr1[i] + cb * xr2[i];
                 cc[c2 + i] *= cb;
             }
-            let elt = intrinsic_exp(al[0] * tt);
+            let elt = libm_exp(al[0] * tt);
             for i in 0..2 {
                 yy[i + i0] = (cc[c1 + i] + tt * cc[c2 + i]) * elt;
             }
@@ -424,8 +424,8 @@ pub fn ieigst(
                 cc[c1 + i] = ca * xr1[i];
                 cc[c2 + i] = cb * xr2[i];
             }
-            let el1 = intrinsic_exp(al[0] * tt);
-            let el2 = intrinsic_exp(al[1] * tt);
+            let el1 = libm_exp(al[0] * tt);
+            let el2 = libm_exp(al[1] * tt);
             for i in 0..2 {
                 yy[i + i0] = cc[c1 + i] * el1 + cc[c2 + i] * el2;
             }

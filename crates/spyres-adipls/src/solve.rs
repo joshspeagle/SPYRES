@@ -1069,14 +1069,29 @@ pub fn signew(
         isig * s * s
     } else {
         *icry = -1;
-        return Ok(sigp);
+        return Err(signew_unset_error());
     };
 
     if notwin(sgtrw1, sgtrw2, sign) {
         *icry = -1;
-        Ok(sigp)
+        Err(signew_unset_error())
     } else {
         Ok(sign)
+    }
+}
+
+/// `signew` leaves its function value unset when it sets `icry = -1`
+/// (`signew.n.d.f:119-135`: `nsig` out of range or `sigma**2` outside the
+/// window); every caller assigns and then uses it (`adipls.c.d.f:1837`,
+/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`, `:191`). The value
+/// is undefined upstream (deferred issues #1465 and #1421).
+fn signew_unset_error() -> AdiplsError {
+    AdiplsError::Solver {
+        routine: "signew",
+        message: "signew returned an unset value with icry = -1 \
+                  (signew.n.d.f:119-135); upstream behaviour is undefined, \
+                  deferred issues #1465, #1421"
+            .to_string(),
     }
 }
 
@@ -2075,21 +2090,10 @@ pub fn sigscn(
             sig = if *nsig == 4 {
                 signw_pg(sig1, sig2, *iscan, isig, icry, ctx.signw_pg_state)
             } else {
-                let v = signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?;
-                if *icry < 0 {
-                    // signew leaves its function value unset when the new
-                    // sigma**2 is outside the window (signew.n.d.f:128-135),
-                    // and sigscn.c.d.f:177, :191 then use it (#1421).
-                    return Err(AdiplsError::Solver {
-                        routine: "sigscn",
-                        message: "signew returned an unset value outside \
-                                  the sigma**2 window (signew.n.d.f:128-135, \
-                                  sigscn.c.d.f:177, :191); upstream behaviour \
-                                  is undefined, deferred issue #1421"
-                            .to_string(),
-                    });
-                }
-                v
+                // `signew` errors itself when its value is unset
+                // (`icry = -1`, signew.n.d.f:128-135; used at
+                // sigscn.c.d.f:177, :191; #1421, #1465).
+                signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?
             };
         }
 

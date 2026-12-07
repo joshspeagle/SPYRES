@@ -4,7 +4,7 @@ c adipls gensr oracle driver (Issue #1301, #171).
 c
 c Links MESA 26.4.1's built libadipls.a and calls the library's own
 c derive, deriv2, leq, aramax, vinta, danorm, lir, derivk, vintk,
-c lininh4, lininh (both directions), gravpo and testri on fixed inputs, writing inputs and results as IEEE-754
+c lininh4, lininh and eiginh (both directions), gravpo and testri on fixed inputs, writing inputs and results as IEEE-754
 c binary64 hex records "REC <name> <n> <hex>...".
 c
       subroutine orec(iout,tag,a,n)
@@ -43,6 +43,16 @@ c
       return
       end
 c
+      subroutine rhsdr3(x,fd,finh,ifd,nd)
+      implicit double precision(a-h,o-z)
+      dimension fd(ifd,*),finh(*)
+      fd(1,1)=0.3d0+0.2d0*x
+      fd(1,2)=1.1d0-0.3d0*x*x
+      fd(2,1)=-1.4d0+0.5d0*x+0.01d0*nd
+      fd(2,2)=-0.2d0*x
+      return
+      end
+c
       program adipls_gensr_oracle
       implicit double precision(a-h,o-z)
       dimension a(36),b(12),x(12),f(40),yv(40),xs(12),yi(24),zi(12)
@@ -55,7 +65,8 @@ c
       common/xarr1/ xa1(64)
       common/xarr2/ xa2(64)
       common/rhsdat/ el,ell,alb,els,el1
-      external rhsdrv, rhsdr2
+      external rhsdrv, rhsdr2, rhsdr3
+      common/clscon/ icls
       common/cstdio/ istdin, istdou, istdpr, istder
       common/cprcns/ epsprc,epsufl,epsofl,eprufl
       iout = 20
@@ -218,6 +229,32 @@ c lininh forward (isn=1 from x(1)) and backward (isn=-1 from x(5))
       call lininh(xl(5),yl(1,5),rhsdr2,2,4,2,-1,5,5)
       call flat(yl,ylf)
       call orec(iout,'LI_BY',ylf,32)
+c eiginh forward (isn=1 from x(1)) and backward (isn=-1 from x(5), as
+c shtint.c.d.f:140 calls it); the classification count is icls
+      do n=1,8
+        do i=1,4
+          yl(i,n)=0
+        end do
+      end do
+      yl(1,1)=1.d0
+      yl(2,1)=0.5d0
+      call eiginh(xl,yl,rhsdr3,2,4,1,1,1,8)
+      call flat(yl,ylf)
+      call orec(iout,'EI_FY',ylf,32)
+      yo(1)=icls
+      call orec(iout,'EI_FC',yo,1)
+      do n=1,8
+        do i=1,4
+          yl(i,n)=0
+        end do
+      end do
+      yl(1,5)=1.d0
+      yl(2,5)=0.5d0
+      call eiginh(xl(5),yl(1,5),rhsdr3,2,4,1,-1,5,5)
+      call flat(yl,ylf)
+      call orec(iout,'EI_BY',ylf,32)
+      yo(1)=icls
+      call orec(iout,'EI_BC',yo,1)
 c gravpo: three admissible meshes and the icry = -1 return
       el=2.d0
       ell=el*(el+1.d0)
@@ -247,6 +284,11 @@ c gravpo: three admissible meshes and the icry = -1 return
       call gcase(iout,'GP2',xg,yg,aag,9,2,1.d0,tmp)
       call gcase(iout,'GP3',xg,yg,aag,10,2,-1.d0,tmp)
       call gcase(iout,'GP4',xg,yg,aag,9,2,-1.d0,tmp)
+c gravpo with x(1) > 0 (nc = 1 start)
+      xg(1)=0.02d0
+      call orec(iout,'GP_X2',xg,10)
+      call gcase(iout,'GP5',xg,yg,aag,9,1,1.d0,tmp)
+      call gcase(iout,'GP6',xg,yg,aag,10,2,-1.d0,tmp)
 c testri: el > 1e-6, thinned, and el = 0
       do n=1,10
         xt(n)=0.1d0*n
@@ -258,9 +300,18 @@ c testri: el > 1e-6, thinned, and el = 0
       call orec(iout,'TR_X',xt,10)
       call orec(iout,'TR_Y',yt,20)
       call orec(iout,'TR_YRI',yrt,20)
-      call tcase(iout,'TR1',xt,yt,yrt,aag,10,1,2.d0)
-      call tcase(iout,'TR2',xt,yt,yrt,aag,10,2,2.d0)
-      call tcase(iout,'TR3',xt,yt,yrt,aag,10,1,0.d0)
+      call tcase(iout,'TR1',xt,yt,yrt,aag,10,1,2.d0,0.d0)
+      call tcase(iout,'TR2',xt,yt,yrt,aag,10,2,2.d0,0.d0)
+      call tcase(iout,'TR3',xt,yt,yrt,aag,10,1,0.d0,0.d0)
+c accepted Richardson solutions (dsgrcp > 0, adipls.c.d.f:2309-2311),
+c with x(1) > 0 and then x(1) = 0 (nc = 1 and nc = 2, :2234-2237)
+      call tcase(iout,'TR4',xt,yt,yrt,aag,10,1,2.d0,0.1d0)
+      call tcase(iout,'TR5',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
+      xt(1)=0.d0
+      call orec(iout,'TR_X0',xt,10)
+      call tcase(iout,'TR6',xt,yt,yrt,aag,10,1,2.d0,0.d0)
+      call tcase(iout,'TR7',xt,yt,yrt,aag,10,1,2.d0,0.1d0)
+      call tcase(iout,'TR8',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
       close(iout)
       end
 c
@@ -304,7 +355,7 @@ c
       return
       end
 c
-      subroutine tcase(iout,tag,xt,yt,yrt,aat,nn,iasn,elv)
+      subroutine tcase(iout,tag,xt,yt,yrt,aat,nn,iasn,elv,dgp)
       implicit double precision(a-h,o-z)
       character*(*) tag
       dimension xt(10),yt(2,10),yrt(2,10),aat(10,10),b(3)
@@ -312,7 +363,7 @@ c
       isigcv=0
       istatus=0
       call testri(xt,yt,yrt,2,2,nn,iasn,aat,10,elv,2,3,0.5d0,0.51d0,
-     *  0.d0,dsolrc,isigcv,istatus,0)
+     *  dgp,dsolrc,isigcv,istatus,0)
       b(1)=dsolrc
       b(2)=isigcv
       b(3)=istatus

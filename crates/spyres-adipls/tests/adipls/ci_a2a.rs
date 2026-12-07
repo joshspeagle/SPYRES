@@ -768,7 +768,17 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
         (signew(1, 2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
             < 1.0e-14_f64
     );
-    let _ = signew(1, 1, 9.8, 0.5, 0.0, 10.0, &mut cry).unwrap();
+    // Outside the window `signew` leaves its value unset (icry = -1,
+    // signew.n.d.f:128-135): explicit error (#1465).
+    let err = signew(1, 1, 9.8, 0.5, 0.0, 10.0, &mut cry)
+        .expect_err("signew outside the window has no defined value");
+    assert!(matches!(
+        err,
+        AdiplsError::Solver {
+            routine: "signew",
+            ..
+        }
+    ));
     assert_eq!(cry, -1);
 
     let mut slog: Vec<AdiStatusLogEntry> = Vec::new();
@@ -835,7 +845,7 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut istsb1 = 1_i32;
     let mut obs = NoopTapObserver;
 
-    // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:36-38`)
+    // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:41-42`)
     let err_gen = geninh(
         &x, &mut y, 2, 8, 1, 1, 2, 10, 1, 1, 3, &aa, &rhs, &rot, &cincnt,
         &csexpc,
@@ -1178,4 +1188,79 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     assert!(
         rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 1).is_err()
     );
+}
+
+#[test]
+fn test_adipls_frfit_reset_uses_single_precision_fraction() {
+    // `nfit <= nibc` resets `nfit = nw1-1+frfit*(nn+1-nw1)` with
+    // `frfit = nfit/float(nn)` in single precision, truncated toward zero
+    // (adipls.c.d.f:1684-1690). For xfit = 1e-4 only x(1) lies below xfit,
+    // so nfit = 1 and nw1 = 1: the new nfit is trunc(frfit*nn).
+    // float(1)/float(101) times 101 evaluates to 0.99999998 (nfit = 0, so
+    // `xfit1=x(nfit)` at :1696 is outside the model, #1464), while
+    // float(1)/float(401) times 401 is 1.00000003 (nfit = 1).
+    let run = |nn: usize| {
+        let (data, x, aa) = build_polytrope_n3_amdl(nn);
+        let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+        input.int_ctrl.xfit = 1.0e-4_f64;
+        let solver = AdiplsSolver::new(input);
+        let ctrl = AdiplsControlState::from_input(solver.input());
+        solver.run_call(&ctrl, &x, &aa, data)
+    };
+    let err = run(101).expect_err("nfit = 0 reads x(0): explicit error");
+    match err {
+        AdiplsError::InvalidModel { message } => {
+            assert!(message.contains("nfit=0"), "{message}");
+            assert!(message.contains("#1464"), "{message}");
+        }
+        other => panic!("unexpected error {other:?}"),
+    }
+    if let Err(AdiplsError::InvalidModel { message }) = run(401) {
+        assert!(!message.contains("#1464"), "{message}");
+    }
+}
+
+#[test]
+fn test_geninh_mdintg_outside_one_to_five_falls_through_to_lininh() {
+    // `go to (10,20,30,40,50), mdintg` with an out-of-range index continues
+    // at the next statement, label 10 = `lininh` (geninh.d.f:30-32).
+    let (data, x, aa) = build_polytrope_n3_amdl(101);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let rhs = RhsDat {
+        el: 0.0_f64,
+        ell: 0.0_f64,
+        alb: 1.0_f64,
+        els: 0.0_f64,
+        el1: 0.0_f64,
+        sig: 10.0_f64,
+        anres: 0.0_f64,
+        perfac: 1.0_f64,
+        data,
+    };
+    let rot = RotDat::default();
+    let csexpc = Csexpc::default();
+    let run = |mdintg: i32| {
+        let mut y = vec![0.0_f64; 8 * x.len()];
+        y[8 * 10] = 1.0_f64;
+        y[8 * 10 + 1] = 0.5_f64;
+        let icls = geninh(
+            &x, &mut y, 2, 8, 1, 1, 11, 20, 10, 10, mdintg, &aa, &rhs, &rot,
+            &cincnt, &csexpc,
+        )
+        .unwrap();
+        (icls, y)
+    };
+    let (i1, y1) = run(1);
+    assert!(y1[8 * 29] != 0.0_f64);
+    for mdintg in [0, 6, -3] {
+        let (i, y) = run(mdintg);
+        assert_eq!(i, i1, "mdintg={mdintg}");
+        for (n, (a, b)) in y.iter().zip(&y1).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "mdintg={mdintg} y[{n}]");
+        }
+    }
+    // mdintg = 2 takes `eiginh` instead (geninh.d.f:30, label 20).
+    let (_, y2) = run(2);
+    assert!(y2[8 * 29] != 0.0_f64);
 }

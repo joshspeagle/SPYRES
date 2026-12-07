@@ -399,11 +399,14 @@ impl AdiplsSolver {
             {
                 if nfit >= nn {
                     // `nfit=nfit+1` (adipls.c.d.f:1742) then `xfit1=x(nfit)`
-                    // (:1745) reads `x(nn+1)`, outside the model; undefined
-                    // upstream (deferred issue #1464).
+                    // (:1745) reads `x(nn+1)`: inside `common /xarra/
+                    // x(nnmax)` (setups_adi.c.d.f:26) but past this model,
+                    // so zero or an earlier model's mesh (the recycled
+                    // memory class, #796). No case depends on it, so it is
+                    // an explicit error (deferred issue #1464).
                     return Err(AdiplsError::InvalidModel {
                         message: format!(
-                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift (x(nfit) is outside the model; deferred issue #1464)"
+                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift (x(nfit) is past the model, upstream reads unset or recycled memory; deferred issue #1464)"
                         ),
                     });
                 }
@@ -453,9 +456,7 @@ impl AdiplsSolver {
                                 itrsig, nsig, sigp, dfsig, sgtrw1, sgtrw2,
                                 &mut icry,
                             )?;
-                            if icry == -1 {
-                                return Err(signew_unset(1837));
-                            } else if icry == -2 {
+                            if icry == -2 {
                                 return Err(AdiplsError::Solver {
                                     routine: "adipls",
                                     message: String::from(
@@ -626,18 +627,12 @@ impl AdiplsSolver {
                                     1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                if icry < 0 {
-                                    return Err(signew_unset(1976));
-                                }
                             }
                             if dfsig2 != 0.0_f64 {
                                 sigs2 = signew(
                                     1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                if icry < 0 {
-                                    return Err(signew_unset(1980));
-                                }
                             }
                         }
                         continue;
@@ -654,17 +649,11 @@ impl AdiplsSolver {
                         sigs1 = signew(
                             1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        if icry < 0 {
-                            return Err(signew_unset(1999));
-                        }
                     }
                     if dfsig2 != 0.0_f64 {
                         sigs2 = signew(
                             1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        if icry < 0 {
-                            return Err(signew_unset(2003));
-                        }
                     }
                 }
                 continue;
@@ -685,20 +674,5 @@ impl AdiplsSolver {
             ssm_records: Vec::new(),
             modes: AdiModeStore::new(),
         })
-    }
-}
-
-/// `signew` leaves its function value unset when it sets `icry = -1`
-/// (`signew.n.d.f:119-135`: `nsig` out of range or `sigma**2` outside the
-/// window), and `adipls` assigns it to `sig` (`adipls.c.d.f:1837`) or to
-/// `sigs1`/`sigs2` (`:1976`, `:1980`, `:1999`, `:2003`) and uses it afterwards
-/// (`go to 75`, `:1959-1962`). The value is undefined upstream (deferred
-/// issue #1465).
-fn signew_unset(line: u32) -> AdiplsError {
-    AdiplsError::Solver {
-        routine: "adipls",
-        message: format!(
-            "signew returned an unset value with icry = -1 (signew.n.d.f:119-135, adipls.c.d.f:{line}); upstream behaviour is undefined, deferred issue #1465"
-        ),
     }
 }

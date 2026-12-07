@@ -44,7 +44,7 @@ enum Label {
 /// [`AdiplsError::Solver`] when `nn < 4`, where upstream reads `x(4)` and
 /// `x(nn - 3)` outside the mesh (`derive.d.f:77`, `:79`, `:171`, `:177`, `:215`, `:217`;
 /// deferred issue #1466). The zero fill of
-/// `derive.d.f:23-26` has already been done in that case.
+/// `derive.d.f:60-63` has already been done in that case.
 pub fn derive_faithful(
     x: &[f64],
     y: &[f64],
