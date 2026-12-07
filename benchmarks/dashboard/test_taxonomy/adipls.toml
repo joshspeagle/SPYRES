@@ -199,6 +199,8 @@ routines = [
   "adipls/adipack.c/adipls/uhx.d.f::bckdbh",
   "adipls/adipack.c/adipls/sph.d.f::sph",
   "adipls/adipack.c/adipls/sph.d.f::bckdbsph",
+  "adipls/adipack.c/gensr/nrk.d.f::nrk",
+  "adipls/adipack.c/adipls/nrkm.d.f::nrkm",
 ]
 
 [[tests]]

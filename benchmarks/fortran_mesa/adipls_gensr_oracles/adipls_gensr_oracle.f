@@ -1043,6 +1043,7 @@ c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call uhxsw(iout)
       call bcsw(iout)
       call sphsw(iout)
+      call nrksw(iout)
       return
       end
 c
@@ -6570,6 +6571,134 @@ c  bckdbh and bckdbsph called directly (x2**4. at a bad surface x)
         end do
         call orec(iout,'BC_S',r,9)
         call orec(iout,'BC_SG',g,3)
+      end do
+      return
+      end
+c  nrk and nrkm det = log10(err) sites (nrk.d.f:258,420,497 and
+c  nrkm.d.f:335,536,669) on y''=-ak*y, y(0)=a1, y(xe)=cr (and an
+c  initial-value version, km=2, which skips the final boundary)
+      subroutine rhsl(x,y,zk,ap,aq,f,fd,h,hd,ifd,n)
+      implicit double precision(a-h,o-z)
+      dimension y(*),f(*),fd(ifd,*),h(*),hd(ifd,*),zk(1),ap(*),aq(*)
+      common/nrkc/ ak,a1,a2,cr,bsc,nnn,kmm
+      f(1)=y(2)
+      f(2)=-ak*y(1)
+      fd(1,1)=0.d0
+      fd(1,2)=1.d0
+      fd(2,1)=-ak
+      fd(2,2)=0.d0
+      return
+      end
+      subroutine bcl(x1,x2,y1,y2,zk,ap,aq,g,gd,ig,id,n)
+      implicit double precision(a-h,o-z)
+      dimension y1(*),y2(*),g(*),gd(ig,*),zk(1),ap(*),aq(*)
+      common/nrkc/ ak,a1,a2,cr,bsc,nnn,kmm
+      g(1)=bsc*(y1(1)-a1)
+      g(2)=y2(1)-cr
+      gd(1,1)=bsc
+      gd(1,2)=0.d0
+      gd(2,1)=1.d0
+      gd(2,2)=0.d0
+      return
+      end
+      subroutine rhsm(x,y,zk,ap,aq,f,fd,h,d,in,i,nu)
+      implicit double precision(a-h,o-z)
+      dimension y(*),f(*),fd(in,*),h(*),d(*),zk(1),ap(*),aq(*)
+      common/nrkc/ ak,a1,a2,cr,bsc,nnn,kmm
+      f(1)=y(2)
+      f(2)=-ak*y(1)
+      fd(1,1)=0.d0
+      fd(1,2)=1.d0
+      fd(2,1)=-ak
+      fd(2,2)=0.d0
+      return
+      end
+      subroutine bcm(x1,x2,y1,y2,zk1,zk2,ap,aq,g,gs,ia,i,km,ii,kk,
+     *  nn,nu)
+      implicit double precision(a-h,o-z)
+      dimension y1(*),y2(*),g(*),gs(ia,*),zk1(1),zk2(1),ap(*),aq(*)
+      common/nrkc/ ak,a1,a2,cr,bsc,nnn,kmm
+      if(nu.eq.1) then
+        km=kmm
+        ii=2
+        kk=0
+        nn=nnn
+        g(1)=bsc*(y1(1)-a1)
+        gs(1,1)=bsc
+        if(kmm.eq.2) then
+          g(2)=bsc*(y1(2)-a2)
+          gs(2,2)=bsc
+        end if
+      else
+        g(1)=y2(1)-cr
+        gs(1,1)=1.d0
+      end if
+      return
+      end
+      subroutine nrksw(iout)
+      implicit double precision(a-h,o-z)
+      integer v(8)
+      dimension x(20),y(4,20),zk(1),ea(4,1,3),ap(1),aq(1),rin(6),rea(6)
+      common/nrkc/ ak,a1,a2,cr,bsc,nnn,kmm
+      common/nrmchk/ nrkwsp,ncfac,irsdif
+      common/cstdio/ istdin, istdou, istdpr, istder
+      external rhsl,bcl,rhsm,bcm
+      zk(1)=0.d0
+      ucy=1.d0
+      do ic=1,36
+        c=dble(ic)
+        ak=0.5d0+0.3d0*c
+        xe=0.3d0+0.1d0*c
+        a1=0.4d0+0.07d0*c
+        a2=0.9d0-0.05d0*c
+        cr=1.1d0-0.06d0*c
+        bsc=0.37d0+0.113d0*c
+        kmm=1
+        if(ic.gt.16) kmm=2
+        nn=4+mod(ic,3)
+        nnn=nn
+        do n=1,nn
+          x(n)=xe*dble(n-1)/dble(nn-1)
+          y(1,n)=0.d0
+          y(2,n)=0.d0
+          y(3,n)=0.d0
+          y(4,n)=0.d0
+        end do
+        rin(1)=ak
+        rin(2)=a1
+        rin(3)=a2
+        rin(4)=cr
+        rin(5)=dble(kmm)
+        rin(6)=bsc
+        call orec(iout,'NK_IN',rin,6)
+        call orec(iout,'NK_X',x,nn)
+        if(ic.le.16) then
+          v(1)=1
+          v(2)=2
+          call nrk(x,y,zk,ap,aq,rhsl,bcl,2,0,1,1,0,nn,4,ucy,ea,det,v)
+          call orec(iout,'NK_DET',det,1)
+          do j=1,3
+            do i=1,2
+              rea(i+2*(j-1))=ea(i,1,j)
+            end do
+          end do
+          call orec(iout,'NK_EA',rea,6)
+          call orec(iout,'NK_Y',y,4*nn)
+          do n=1,nn
+            y(1,n)=0.d0
+            y(2,n)=0.d0
+            y(3,n)=0.d0
+            y(4,n)=0.d0
+          end do
+        end if
+        v(1)=1
+        v(2)=2
+        nrkwsp=0
+        ncfac=0
+        irsdif=0
+        call nrkm(x,y,zk,ap,aq,rhsm,bcm,2,0,1,0,nn,4,ucy,ea,det,v)
+        call orec(iout,'NM_DET',det,1)
+        call orec(iout,'NM_Y',y,4*nn)
       end do
       return
       end
