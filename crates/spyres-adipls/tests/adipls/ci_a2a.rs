@@ -1733,3 +1733,146 @@ fn test_geninh_mdintg_outside_one_to_five_falls_through_to_lininh() {
     let (_, y2) = run(2);
     assert!(y2[8 * 29] != 0.0_f64);
 }
+
+/// The `call:` section of a solver's debug text: the `save`d solver state.
+fn call_saved_text(solver: &AdiplsSolver) -> String {
+    let text = format!("{solver:?}");
+    let start = text.find("call: CallSaved").unwrap();
+    let end = text.find("handler: HandlerSaved").unwrap();
+    text[start..end].to_string()
+}
+
+#[test]
+fn solver_save_state_outlives_a_call_and_belongs_to_the_solver() {
+    // `order`, `sigsol`, `nrkint`, `signw_pg`, `xlmult` and the `setbcs`
+    // commons are `save`d or in common blocks (`order.d.f:64`,
+    // `sigsol.c.d.f:65`, `nrkint.c.d.f:68`, `sigscn.c.d.f:459`,
+    // `xlmult.d.f:25-29`, `setbcs.n.d.f:80-84`), so a call starts from what
+    // the previous one left on the same solver and from defaults on a new one.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let fresh_text = call_saved_text(&solver);
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let model = (x.as_slice(), &aa, data);
+    let mut noop = spyres_adipls::NoopSigoutHandler;
+    call(&solver, &controls, model, &mut noop);
+    let after_first = call_saved_text(&solver);
+    assert_ne!(after_first, fresh_text);
+    call(&solver, &controls, model, &mut noop);
+    assert_ne!(call_saved_text(&solver), fresh_text);
+
+    let other = AdiplsSolver::new(input.clone());
+    assert_eq!(call_saved_text(&other), fresh_text);
+    let copy = AdiplsSolver::new(input).with_state_of(&solver);
+    assert_eq!(call_saved_text(&copy), call_saved_text(&solver));
+}
+
+/// Handler that runs the real post-processing and records the `save`d state
+/// ([`HandlerSaved`]) it is given at the start of each call.
+struct SavedProbe {
+    inner: spyres_adipls::DefaultSigoutHandler,
+    installed: Vec<(spyres_adipls::SetssmState, LirState)>,
+}
+
+impl SigoutHandler for SavedProbe {
+    fn on_sigout(
+        &mut self,
+        args: &mut SigoutArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        self.inner.on_sigout(args)
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        self.inner.install_delta2(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        self.inner.take_delta2()
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        self.installed.push((saved.ssm_state, saved.lir_state));
+        self.inner.install_saved(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        self.inner.take_saved()
+    }
+}
+
+#[test]
+fn setssm_and_lir_state_carry_between_calls_through_a_fresh_handler() {
+    // `csmodp` of `setssm` and the cursor `n` of `lir` are `save`d
+    // (`setssm.n.d.f:23-24`, `lir.d.f:41`); the handler is built for each
+    // call in the astero path, so the solver carries them.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let model = (x.as_slice(), &aa, data);
+    let mut records = Vec::new();
+    for _ in 0..2 {
+        let mut probe = SavedProbe {
+            inner: spyres_adipls::DefaultSigoutHandler::new(
+                &input, 0, 0, 0, 0, 0, 20_000,
+            ),
+            installed: Vec::new(),
+        };
+        let mut recorder = TapRecorder::new();
+        solver
+            .run_call_with_hooks(
+                &controls,
+                model.0,
+                model.1,
+                model.2,
+                &mut recorder,
+                &mut probe,
+            )
+            .unwrap();
+        records.push((probe.installed, probe.inner.state.ssm_records));
+    }
+    let defaults = (spyres_adipls::SetssmState::default(), LirState::default());
+    assert_eq!(records[0].0, vec![defaults]);
+    assert_ne!(records[1].0[0].0, defaults.0);
+    // The model record is written once: the second call sees `csmodp`.
+    assert_eq!(records[0].1[0].irmod, 1);
+    assert_eq!(records[1].1[0].irmod, 0);
+}

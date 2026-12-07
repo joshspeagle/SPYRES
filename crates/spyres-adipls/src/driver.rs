@@ -11,6 +11,7 @@ use spyres_const::PI;
 use spyres_math::powi_f90;
 
 use crate::adipls_misc::trnmod;
+use crate::adipls_nrkint::NrkintState;
 use crate::adipls_rdfrqr::FrqStream;
 use crate::adipls_rotation::Delta2State;
 use crate::adipls_signew::{signew_full, SignewCommon, SignewState};
@@ -19,12 +20,12 @@ use crate::error::AdiplsError;
 use crate::model::{AmdlAa, IVARMD};
 use crate::output::{AdiModeStore, Csummm, ObsSt};
 use crate::parser::AdiplsInput;
-use crate::postproc::{DefaultSigoutHandler, SetssmOutput};
+use crate::postproc::{DefaultSigoutHandler, HandlerSaved, SetssmOutput};
 use crate::rhs::{
     res_adimod, setups_adi, sp_radial_eps, AdiplsSetupState, BcsDat, Cincnt,
     Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
 };
-use crate::solve::{signew, sigscn, sigsol};
+use crate::solve::{signew, sigscn, sigsol, OrderState, SigsolState};
 use crate::tap::{
     AdiStatusLogEntry, AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver,
     SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
@@ -71,6 +72,33 @@ struct TrialData {
     /// Static `f3int` of `delta2` (`delta2.d.f:21`, `#1320`), carried from
     /// one `adipls` call to the next.
     delta2: Delta2State,
+    /// `save`d state of the solver routines (see [`CallSaved`]).
+    call: CallSaved,
+    /// `save`d state of the post-processing routines, held for a handler that
+    /// does not keep it.
+    handler: HandlerSaved,
+}
+
+/// The `save`d (or common-block) state of the solver routines that outlives
+/// an `adipls` call, each with its upstream declaration. A value one call
+/// leaves is what the next call starts from.
+#[derive(Debug, Clone, Default)]
+struct CallSaved {
+    /// `irsor1` of `order` (`order.d.f:64`).
+    order: OrderState,
+    /// Locals of `sigsol` (`sigsol.c.d.f:65`).
+    sigsol: SigsolState,
+    /// Locals and commons of `nrkint` (`nrkint.c.d.f:66-68`).
+    nrkint: NrkintState,
+    /// `beta`, `gamma`, `bsigc` of `signw_pg` (`sigscn.c.d.f:459`).
+    signw_pg: SignwPgState,
+    /// `xp`, `elp`, `axl`, `icxp` of `xlmult` (`xlmult.d.f:25-29`).
+    xlmult: XlmultCache,
+    /// `common/csexpc/`, set by `setbcs` only on some branches
+    /// (`setbcs.n.d.f:82-84`).
+    csexpc: Csexpc,
+    /// `common/cnrkbc/` (`setbcs.n.d.f:80-81`).
+    cnrkbc: Cnrkbc,
 }
 
 /// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
@@ -300,9 +328,47 @@ impl AdiplsSolver {
                 .unwrap_or_else(PoisonError::into_inner)
                 .delta2 = unused;
         }
-        let out = self.run_call_inner(
-            controls, x_arg, aa_arg, data_arg, observer, sigout,
+        // The same holds for the solver routines' `save`d state and for the
+        // post-processing state (`HandlerSaved`).
+        let mut call_saved = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .call,
         );
+        let handler_saved = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler,
+        );
+        if let Some(unused) = sigout.install_saved(handler_saved) {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler = unused;
+        }
+        let out = self.run_call_inner(
+            controls,
+            x_arg,
+            aa_arg,
+            data_arg,
+            observer,
+            sigout,
+            &mut call_saved,
+        );
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .call = call_saved;
+        if let Some(saved) = sigout.take_saved() {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler = saved;
+        }
         if let Some(f3) = sigout.take_delta2() {
             self.trial
                 .lock()
@@ -313,6 +379,7 @@ impl AdiplsSolver {
     }
 
     #[allow(
+        clippy::too_many_arguments,
         clippy::too_many_lines,
         clippy::similar_names,
         clippy::float_cmp,
@@ -326,6 +393,7 @@ impl AdiplsSolver {
         data_arg: [f64; 8],
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
+        saved: &mut CallSaved,
     ) -> Result<AdiplsCallResult, AdiplsError> {
         observer.on_tap(AdiplsTapEvent::Enter);
 
@@ -545,14 +613,16 @@ impl AdiplsSolver {
 
         let iy = 8_usize;
         let mut y = vec![0.0_f64; iy * (nn + 2)];
-        let mut csexpc = Csexpc::default();
-        let mut cnrkbc = Cnrkbc::default();
+        let CallSaved {
+            order: order_state,
+            sigsol: sigsol_state,
+            nrkint: nrkint_state,
+            signw_pg: signw_pg_state,
+            xlmult: xlmult_cache,
+            csexpc,
+            cnrkbc,
+        } = saved;
         let mut kdgbcs = 0_i32;
-        let mut xlmult_cache = XlmultCache::default();
-        let mut order_state = crate::solve::OrderState::default();
-        let mut sigsol_state = crate::solve::SigsolState::default();
-        let mut nrkint_state = crate::adipls_nrkint::NrkintState::default();
-        let mut signw_pg_state = SignwPgState::default();
         let mut status_log = Vec::new();
         #[allow(clippy::cast_possible_wrap)]
         let mut nev1 = nibc as i64;
@@ -773,16 +843,16 @@ impl AdiplsSolver {
                             rot: &mut rot,
                             bcs: &mut bcs,
                             cincnt: &mut cincnt,
-                            csexpc: &mut csexpc,
-                            cnrkbc: &mut cnrkbc,
+                            csexpc,
+                            cnrkbc,
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
                             cgrav,
-                            order_state: &mut order_state,
-                            sigsol_state: &mut sigsol_state,
-                            nrkint_state: &mut nrkint_state,
-                            xlmult_cache: &mut xlmult_cache,
-                            signw_pg_state: &mut signw_pg_state,
+                            order_state,
+                            sigsol_state,
+                            nrkint_state,
+                            xlmult_cache,
+                            signw_pg_state,
                             csummm: &mut csummm,
                             iordtr: i32::try_from(iordtr).map_err(|_| {
                                 AdiplsError::ConversionOverflow {

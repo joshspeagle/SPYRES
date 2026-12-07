@@ -158,6 +158,43 @@ pub fn kiner_with_observer(
     eprufl: f64,
     observer: &mut (impl AdiplsTapObserver + ?Sized),
 ) -> Result<KinerOutput, AdiplsError> {
+    kiner_with_state(
+        x,
+        y,
+        aa,
+        el,
+        iy,
+        nn,
+        iplneq,
+        iekinr,
+        eprufl,
+        &mut LirState::default(),
+        observer,
+    )
+}
+
+/// [`kiner_with_observer`] with the scan cursor of its `lir` call supplied by
+/// the caller, which upstream keeps between calls (`lir.d.f:41`).
+///
+/// # Errors
+/// As [`kiner_with_observer`].
+///
+/// # Panics
+/// As [`kiner_with_observer`].
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn kiner_with_state(
+    x: &[f64],
+    y: &[f64],
+    aa: &AmdlAa,
+    el: f64,
+    iy: usize,
+    nn: usize,
+    iplneq: i32,
+    iekinr: i32,
+    eprufl: f64,
+    lir_state: &mut LirState,
+    observer: &mut (impl AdiplsTapObserver + ?Sized),
+) -> Result<KinerOutput, AdiplsError> {
     // `kiner.n.d.f:83` reads `wrk(2, nn)` before `common/worksp/` is set when
     // `nn = 0` (#1483); `:73` tests `y1`, which is `save`d and so unset only
     // on the first call. The slice lengths below are the caller's
@@ -199,8 +236,7 @@ pub fn kiner_with_observer(
 
     let ynorm = if iekinr == 1 {
         let mut yi = [0.0_f64; 2];
-        let mut lir_state = LirState::default();
-        let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, &mut lir_state);
+        let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, lir_state);
         if inter < 0 {
             // `kiner.n.d.f:25, 76-82`, `lir.d.f:51, 60, 68, 101-102` (`#1191`,
             // `#169`): `lir` returns `-1` without setting `yi(1:2)`,
@@ -941,6 +977,24 @@ pub fn setssm(
     })
 }
 
+/// The `save`d state of the post-processing routines that outlives an
+/// `adipls` call: the `varfrq` mesh cache (`varfrq.n.d.f:56-59`), `csmodp` of
+/// `setssm` (`setssm.n.d.f:23-24`) and the scan cursor `n` of `lir`
+/// (`lir.d.f:41`) that `kiner` uses. A handler built for each call gets the
+/// state of the previous call through
+/// [`SigoutHandler::install_saved`](crate::SigoutHandler::install_saved) and
+/// gives it back through
+/// [`take_saved`](crate::SigoutHandler::take_saved).
+#[derive(Debug, Clone, Default)]
+pub struct HandlerSaved {
+    /// `varfrq` cache.
+    pub varfrq_cache: VarfrqCache,
+    /// `setssm` model-change tracker.
+    pub ssm_state: SetssmState,
+    /// `lir` scan cursor used by `kiner`.
+    pub lir_state: LirState,
+}
+
 /// Mode post-processing state carried across modes within one
 /// [`AdiplsSolver`](crate::driver::AdiplsSolver) call (`sigout` + `varfrq` +
 /// `setssm` + `setobs_st` + `spcout_adi`).
@@ -975,6 +1029,8 @@ pub struct SigoutState {
     pub obs_state: ObsStState,
     /// Short-summary model-change state (`setssm`).
     pub ssm_state: SetssmState,
+    /// Scan cursor of the `lir` call in `kiner` (`lir.d.f:41`).
+    pub lir_state: LirState,
     /// Short-summary records emitted via [`setssm`].
     pub ssm_records: Vec<SetssmOutput>,
     /// Final mode records populated via [`spcout_adi`](crate::output::spcout_adi).
@@ -1020,6 +1076,7 @@ impl SigoutState {
             gm1ker_records: Vec::new(),
             obs_state: ObsStState::default(),
             ssm_state: SetssmState::default(),
+            lir_state: LirState::default(),
             ssm_records: Vec::new(),
             mode_store: AdiModeStore::new(),
         }
@@ -1119,6 +1176,21 @@ impl SigoutHandler for DefaultSigoutHandler {
 
     fn take_delta2(&mut self) -> Option<Delta2State> {
         Some(std::mem::take(&mut self.state.delta2_state))
+    }
+
+    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
+        self.state.varfrq_cache = saved.varfrq_cache;
+        self.state.ssm_state = saved.ssm_state;
+        self.state.lir_state = saved.lir_state;
+        None
+    }
+
+    fn take_saved(&mut self) -> Option<HandlerSaved> {
+        Some(HandlerSaved {
+            varfrq_cache: std::mem::take(&mut self.state.varfrq_cache),
+            ssm_state: self.state.ssm_state,
+            lir_state: self.state.lir_state,
+        })
     }
 }
 
@@ -1305,7 +1377,7 @@ pub fn sigout(
     let x_nw1 = &args.x[args.nw1 - 1..args.nw1 - 1 + args.nnw];
     let y_nw1 = &args.y[nw1_off..];
 
-    let kiner_out = kiner_with_observer(
+    let kiner_out = kiner_with_state(
         x_nw1,
         y_nw1,
         aa_nw1.as_ref(),
@@ -1315,6 +1387,7 @@ pub fn sigout(
         args.cincnt.iplneq,
         args.cincnt.iekinr,
         args.cprcns.eprufl,
+        &mut state.lir_state,
         args.observer,
     )?;
     args.csummm.set_f64(24, kiner_out.ekin)?;

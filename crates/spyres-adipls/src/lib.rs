@@ -124,10 +124,10 @@ pub use parser::{
     ADIPLS_DEFAULT_EPSUFL,
 };
 pub use postproc::{
-    kiner, kiner_with_observer, setobs_st, setssm, sigout, varfrq,
-    varfrq_with_observer, CrotSplit, DefaultSigoutHandler, KinerOutput,
-    ObsStState, SetssmOutput, SetssmState, SigoutState, SsmModelRecord, Ssummm,
-    Varcon, VarfrqCache,
+    kiner, kiner_with_observer, kiner_with_state, setobs_st, setssm, sigout,
+    varfrq, varfrq_with_observer, CrotSplit, DefaultSigoutHandler,
+    HandlerSaved, KinerOutput, ObsStState, SetssmOutput, SetssmState,
+    SigoutState, SsmModelRecord, Ssummm, Varcon, VarfrqCache,
 };
 pub use rhs::{
     adirhs, danorm, geninh, res_adimod, sclasl, setbcs, setups_adi, xlmult,

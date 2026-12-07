@@ -5,6 +5,7 @@
 use crate::adipls_rotation::Delta2State;
 use crate::model::AmdlAa;
 use crate::output::Csummm;
+use crate::postproc::HandlerSaved;
 use crate::rhs::{
     BcsDat, Cincnt, Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
 };
@@ -321,6 +322,21 @@ pub trait SigoutHandler {
     /// handler that ignored [`install_delta2`](Self::install_delta2) returns
     /// `None`, and the solver keeps the state that call handed back.
     fn take_delta2(&mut self) -> Option<Delta2State> {
+        None
+    }
+
+    /// Receive the `save`d state of the post-processing routines
+    /// ([`HandlerSaved`]), which upstream keeps for the whole process. Same
+    /// contract as [`install_delta2`](Self::install_delta2): the default
+    /// returns the state, and a handler that keeps it returns `None` and
+    /// must return it from [`take_saved`](Self::take_saved).
+    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
+        Some(saved)
+    }
+
+    /// Hand back the state after the call, for the next call. A handler that
+    /// ignored [`install_saved`](Self::install_saved) returns `None`.
+    fn take_saved(&mut self) -> Option<HandlerSaved> {
         None
     }
 }
