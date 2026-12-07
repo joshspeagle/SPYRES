@@ -891,6 +891,7 @@ where
                     // mod_bobyqa.f:734-742: upstream's loop ends before the update of W, so the
                     // update below uses the final SUM and J = NPTM+1: it reads
                     // ZMAT column NPTM+1, which lies in W past ZMAT.
+                    // Deferred bug #1374 (ZMAT(:,NPTM+1) is the SL segment of W).
                     sum = zero;
                     for j in 1..=nptm {
                         sum = zero;
