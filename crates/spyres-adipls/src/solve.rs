@@ -441,6 +441,12 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
 ///
 /// When `isetsl == 1`, searches all 16 `(is, js)` pairs and updates `*is` and
 /// `*js` to the minimum-residual pair.
+///
+/// # Errors
+/// [`AdiplsError::Solver`] when `is` or `js` is outside `1..=4` with
+/// `isetsl != 1`: upstream then writes `ds1(is, i)` and `ds1(i, js)` outside
+/// the array (`mchcff.d.f:84-85`), which is undefined (deferred issue
+/// pending).
 pub fn mchcff(
     ds: &[f64; 16],
     c: &mut [f64; 4],
@@ -448,12 +454,23 @@ pub fn mchcff(
     js: &mut i32,
     isetsl: i32,
     err: &mut f64,
-) {
+) -> Result<(), AdiplsError> {
     if isetsl != 1 {
-        let isu = usize::try_from(*is).unwrap_or(1).clamp(1, 4);
-        let jsu = usize::try_from(*js).unwrap_or(1).clamp(1, 4);
+        let (Some(isu), Some(jsu)) = (
+            usize::try_from(*is).ok().filter(|v| (1..=4).contains(v)),
+            usize::try_from(*js).ok().filter(|v| (1..=4).contains(v)),
+        ) else {
+            return Err(AdiplsError::Solver {
+                routine: "mchcff",
+                message: format!(
+                    "is = {is}, js = {js} outside 1..=4 writes ds1 out of \
+                     bounds (mchcff.d.f:84-85); upstream behaviour is \
+                     undefined, deferred issue pending"
+                ),
+            });
+        };
         *err = mchcf1(ds, c, isu, jsu);
-        return;
+        return Ok(());
     }
 
     let mut ismin = 0_i32;
@@ -479,12 +496,13 @@ pub fn mchcff(
     }
 
     if ismin == 0 {
-        return;
+        return Ok(());
     }
 
     *is = ismin;
     *js = jsmin;
     *err = errmin;
+    Ok(())
 }
 
 /// Combine center- and surface-integrated shooting solutions at fitting point
@@ -537,7 +555,7 @@ pub fn mchsol(
         }
     } else {
         let mut c = [0.0_f64; 4];
-        mchcff(ds1, &mut c, imissl, imjssl, imstsl, det);
+        mchcff(ds1, &mut c, imissl, imjssl, imstsl, det)?;
         if *det < 0.0_f64 {
             *icry = -1;
             return Ok(());
@@ -620,23 +638,38 @@ pub fn stevft(
         }
     }
 
-    if nn == 0 || iasn == 0 {
-        return Ok(());
-    }
     if *nev1 <= nibc + 5 {
         *nev1 = nibc;
     }
-    if nn > 30 && *nev1 >= nn - 30 {
+    // stevft.n.d.f:40-46: without the `nn > 30` guard upstream sets
+    // `nev1 = nn - 30 <= 0`, which later indexes `x` outside the mesh.
+    if *nev1 + 30 >= nn {
+        if nn <= 30 {
+            return Err(AdiplsError::Solver {
+                routine: "stevft",
+                message: format!(
+                    "nn = {nn} <= 30 sets nev1 = nn - 30 and indexes x \
+                     outside the mesh (stevft.n.d.f:42-46); upstream \
+                     behaviour is undefined, deferred issue pending"
+                ),
+            });
+        }
         *nev1 = nn - 30;
     }
+    if iasn == 0 {
+        return Err(AdiplsError::Solver {
+            routine: "stevft",
+            message: "iasn = 0 divides by zero in mod(nev1 - nibc, iasn) \
+                      (stevft.n.d.f:47); upstream behaviour is undefined, \
+                      deferred issue pending"
+                .to_string(),
+        });
+    }
     let iasn_s = iasn.cast_signed();
-    if iasn_s > 0 {
-        let diff = (*nev1).cast_signed() - nibc.cast_signed();
-        if diff % iasn_s != 0 {
-            let nstp = diff / iasn_s + 1;
-            let aligned = nibc.cast_signed() + nstp * iasn_s;
-            *nev1 = usize::try_from(aligned).unwrap_or(nibc).max(1);
-        }
+    let diff = (*nev1).cast_signed() - nibc.cast_signed();
+    if diff % iasn_s != 0 {
+        let nstp = diff / iasn_s + 1;
+        *nev1 = (nibc.cast_signed() + nstp * iasn_s).cast_unsigned();
     }
     if cincnt.xfit == -1.0_f64 {
         *nfit = *nev1;
@@ -686,7 +719,10 @@ pub fn rsnfit(
             }
         }
     } else {
-        let dx = 0.05_f64 * (*xfit1).min(1.0_f64 - *xfit1);
+        // rsnfit.n.d.f:38; `minsd` with destination `xfit1` (offset 0x217 of
+        // `rsnfit_`): ties and NaN return `1 - xfit1`.
+        let other = 1.0_f64 - *xfit1;
+        let dx = 0.05_f64 * if *xfit1 < other { *xfit1 } else { other };
         if *nftcnt % 2 == 1 {
             *xfit1 -= f64::from(*nftcnt) * dx;
         } else {
@@ -1352,7 +1388,9 @@ pub fn setlog(
     epsufl: f64,
     log: &mut Vec<AdiStatusLogEntry>,
 ) {
-    let per = perfac / sig.abs().max(epsufl).sqrt();
+    // `maxsd` with destination `abs(sig)` (offset 0x9ef4 of `setlog_`).
+    let sa = sig.abs();
+    let per = perfac / (if sa > epsufl { sa } else { epsufl }).sqrt();
     let anu = 16666.667_f64 / per;
     log.push(AdiStatusLogEntry {
         istatus,

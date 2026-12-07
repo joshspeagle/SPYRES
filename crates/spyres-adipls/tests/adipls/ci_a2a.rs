@@ -618,7 +618,7 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     let mut is = 1_i32;
     let mut js = 1_i32;
     let mut err = 1.0_f64;
-    mchcff(&ds1, &mut c, &mut is, &mut js, 1, &mut err);
+    mchcff(&ds1, &mut c, &mut is, &mut js, 1, &mut err).unwrap();
     assert!((0.0_f64..1.0e-14_f64).contains(&err));
     let mut err1 = mchcf1(
         &ds1,

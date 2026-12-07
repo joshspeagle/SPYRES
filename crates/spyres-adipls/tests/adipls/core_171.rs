@@ -217,7 +217,7 @@ fn test_stevft_small_grid_alignment_and_zero_iasn_guard() {
         &rhs31,
         &cincnt,
     )
-    .expect("stevft iasn=0 guard");
+    .expect_err("stevft iasn=0 divides by zero upstream");
 }
 
 #[test]
