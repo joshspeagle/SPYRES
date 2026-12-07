@@ -118,6 +118,9 @@ pub struct StarModel {
     pub dt_next: f64,
     /// Previous timestep $\Delta t_{\mathrm{old}}$ in seconds (`dt_old`).
     pub dt_old: f64,
+    /// Current step timestep-limiter ratio (`dt_limit_ratio`), copied to `dt_limit_ratio_old` by `new_generation`.
+    #[serde(default)]
+    pub dt_limit_ratio: f64,
     /// Previous step timestep-limiter ratio (`dt_limit_ratio_old` for H211 filter).
     pub dt_limit_ratio_old: f64,
     /// Total stellar mass $M_*$ in grams (`mstar`).
@@ -573,6 +576,7 @@ impl StarModel {
             dt: 1.0e3 * SECYER,
             dt_next: 1.0e3 * SECYER,
             dt_old: 1.0e3 * SECYER,
+            dt_limit_ratio: 0.0,
             dt_limit_ratio_old: 0.0,
             mstar,
             mstar_start: mstar,

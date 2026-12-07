@@ -56,13 +56,10 @@ struct CachedMicroKey {
     mstar_bits: u64,
     m_center_bits: u64,
     r_center_bits: u64,
-    tau_base_bits: u64,
-    tau_factor_bits: u64,
     opacity_factor_bits: u64,
     opacity_max_bits: u64,
     opacity_min_bits: u64,
     kap_factor_logt_bounds_bits: [u64; 4],
-    min_t_for_neu_bits: u64,
     non_nuc_neu_factor_bits: u64,
     max_logt_for_net_bits: u64,
     max_safe_logt_for_rates_bits: u64,
@@ -119,13 +116,10 @@ impl Default for CachedMicroKey {
             mstar_bits: 0,
             m_center_bits: 0,
             r_center_bits: 0,
-            tau_base_bits: 0,
-            tau_factor_bits: 0,
             opacity_factor_bits: 0,
             opacity_max_bits: 0,
             opacity_min_bits: 0,
             kap_factor_logt_bounds_bits: [0; 4],
-            min_t_for_neu_bits: 0,
             non_nuc_neu_factor_bits: 0,
             max_logt_for_net_bits: 0,
             max_safe_logt_for_rates_bits: 0,
@@ -186,13 +180,10 @@ impl CachedMicroKey {
             || self.mstar_bits != model.mstar.to_bits()
             || self.m_center_bits != model.m_center.to_bits()
             || self.r_center_bits != model.r_center.to_bits()
-            || self.tau_base_bits != model.tau_base.to_bits()
-            || self.tau_factor_bits != c.tau_factor.to_bits()
             || self.opacity_factor_bits != c.opacity_factor.to_bits()
             || self.opacity_max_bits != c.opacity_max.to_bits()
             || self.opacity_min_bits != c.opacity_min.to_bits()
             || self.kap_factor_logt_bounds_bits != kap_bounds
-            || self.min_t_for_neu_bits != c.min_t_for_neu.to_bits()
             || self.non_nuc_neu_factor_bits != c.non_nuc_neu_factor.to_bits()
             || self.max_logt_for_net_bits != c.max_logt_for_net.to_bits()
             || self.max_safe_logt_for_rates_bits
@@ -290,8 +281,6 @@ impl CachedMicroKey {
         self.mstar_bits = model.mstar.to_bits();
         self.m_center_bits = model.m_center.to_bits();
         self.r_center_bits = model.r_center.to_bits();
-        self.tau_base_bits = model.tau_base.to_bits();
-        self.tau_factor_bits = c.tau_factor.to_bits();
         self.opacity_factor_bits = c.opacity_factor.to_bits();
         self.opacity_max_bits = c.opacity_max.to_bits();
         self.opacity_min_bits = c.opacity_min.to_bits();
@@ -301,7 +290,6 @@ impl CachedMicroKey {
             r.max_logt_for_opacity_factor_on.to_bits(),
             r.max_logt_for_opacity_factor_off.to_bits(),
         ];
-        self.min_t_for_neu_bits = c.min_t_for_neu.to_bits();
         self.non_nuc_neu_factor_bits = c.non_nuc_neu_factor.to_bits();
         self.max_logt_for_net_bits = c.max_logt_for_net.to_bits();
         self.max_safe_logt_for_rates_bits =
@@ -390,7 +378,6 @@ struct CachedMicroOutputs {
     opacity: Vec<f64>,
     d_opacity_dlnd: Vec<f64>,
     d_opacity_dlnt: Vec<f64>,
-    tau: Vec<f64>,
 
     non_nuc_neu: Vec<f64>,
     d_non_nuc_neu_dlnd: Vec<f64>,
@@ -467,7 +454,6 @@ impl CachedMicroOutputs {
                 opacity,
                 d_opacity_dlnd,
                 d_opacity_dlnt,
-                tau,
                 non_nuc_neu,
                 d_non_nuc_neu_dlnd,
                 d_non_nuc_neu_dlnt
@@ -571,7 +557,6 @@ impl CachedMicroOutputs {
                 opacity,
                 d_opacity_dlnd,
                 d_opacity_dlnt,
-                tau,
                 non_nuc_neu,
                 d_non_nuc_neu_dlnd,
                 d_non_nuc_neu_dlnt
@@ -706,33 +691,38 @@ impl Clone for MicrophysicsCache {
 }
 
 #[inline]
-fn eval_raw_microphysics(
+pub(crate) fn eval_raw_microphysics(
     model: &mut StarModel,
     skip_net: bool,
     skip_net_jacobian: bool,
     fix_xa: bool,
+    skip_kap: bool,
     skip_neu: bool,
 ) -> Result<(), StarError> {
-    // `set_micro_vars` order (`star/private/micro.f90:84-88, 146-193`):
-    // `do_eos`, the `csound_start < 0` latch, neutrinos then opacity (per cell
-    // in `do1_neu_kap`), then `do_net`. `get_tau` is not part of
-    // `set_micro_vars`: `set_hydro_vars` calls it afterwards
-    // (`star/private/hydro_vars.f90:527`), so it runs last here.
+    // `set_micro_vars` order (`star/private/micro.f90:84-193, 221-236`):
+    // `do_eos`, the `csound_start < 0` latch, face values (`rho_face`,
+    // `P_face_ad`, `csound_face`), OP mono setup, neutrinos then opacity when
+    // `.not. (skip_kap .and. skip_neu)` (inside `do1_neu_kap`, `do_neu` runs
+    // unconditionally before `if (skip_kap) return`), then `do_net`. `get_tau`
+    // is not part of `set_micro_vars`: `set_hydro_vars` calls it
+    // unconditionally afterwards (`star/private/hydro_vars.f90:527`).
     set_basic_vars_with(model, fix_xa)?;
     do_eos(model)?;
     crate::micro::micro::latch_csound_start(model);
-    // `star/private/micro.f90:104-149`: OP mono setup before the per-cell
-    // neutrinos and opacities.
-    crate::micro::op_mono::prepare_op_mono(model)?;
-    if !skip_neu {
+    crate::micro::micro::set_micro_face_values(model);
+    if !(skip_kap && skip_neu) {
+        if !skip_kap {
+            crate::micro::op_mono::prepare_op_mono(model)?;
+        }
         do_neu(model)?;
+        if !skip_kap {
+            eval_kap_all_cells(model)?;
+        }
     }
-    eval_kap_all_cells(model)?;
     if !skip_net {
         let net_info = resolve_model_net(model)?;
         do_net(model, &net_info, skip_net_jacobian)?;
     }
-    crate::micro::micro::do_get_tau(model)?;
     Ok(())
 }
 
@@ -801,6 +791,7 @@ impl MicrophysicsCache {
             skip_net_jacobian,
             fix_xa,
             false,
+            false,
         )?;
 
         let target_slot = if self.slots[0].is_none() {
@@ -840,10 +831,11 @@ impl MicrophysicsCache {
         // OP mono evaluations change process-global state (the Mombarg
         // kappa grid and per-cell cache, `kap/public/kap_lib.f90:31-41`), so
         // each upstream evaluation is repeated rather than restored.
-        // Calls skipping `do_neu` bypass cache restore/store so cached entries
-        // never overwrite or omit `non_nuc_neu`.
-        if skip_neu
-            || model.controls.use_other_kap
+        // `eval_or_restore` always runs with `skip_kap = false`, so upstream's
+        // `do1_neu_kap` (`star/private/micro.f90:104-105, 221-236`) evaluates
+        // `do_neu` even when `skip_neu` is set and cached entries always hold
+        // valid `non_nuc_neu`.
+        if model.controls.use_other_kap
             || model.controls.use_other_neu
             || model.controls.use_other_screening
             || crate::micro::op_mono::op_mono_may_be_active(
@@ -856,6 +848,7 @@ impl MicrophysicsCache {
                 skip_net,
                 skip_net_jacobian,
                 fix_xa,
+                false,
                 skip_neu,
             );
         }

@@ -523,7 +523,6 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     // Enable options and hooks that would clobber state or fail if the
     // skipped routines were executed during `remesh_for_RSP2` `setvars`.
     m.controls.use_other_cgrav = true;
-    m.controls.use_other_neu = true;
     m.controls.use_other_alpha_mlt = true;
     m.controls.use_other_momentum = true;
     m.controls.irradiation_flux = 1.0e11;
@@ -542,7 +541,7 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     let half_cgrav = 0.5 * spyres_const::STANDARD_CGRAV;
     m.cgrav[..nz].fill(half_cgrav);
     m.eps_nuc[k] = 1234.5;
-    m.non_nuc_neu[k] = 7.75e-3;
+    m.non_nuc_neu[k] = -7.75e-3;
     m.aux.irradiation_heat[k] = 42.25;
     m.omega[k] = 1.25e-4;
     m.aux.i_rot[k] = 3.5e18;
@@ -574,7 +573,8 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     m.aux.rsp.y_face_rsp[k] = -999.0;
 
     let want_eps_nuc = m.eps_nuc[k].to_bits();
-    let want_neu = m.non_nuc_neu[k].to_bits();
+    let neu_sentinel = (-7.75e-3_f64).to_bits();
+    assert_eq!(m.non_nuc_neu[k].to_bits(), neu_sentinel);
     let want_irrad = m.aux.irradiation_heat[k].to_bits();
     let want_omega = m.omega[k].to_bits();
     let want_irot = m.aux.i_rot[k].to_bits();
@@ -602,7 +602,10 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
 
     // All explicitly skipped arrays remain bit-identical.
     assert_eq!(m.eps_nuc[k].to_bits(), want_eps_nuc);
-    assert_eq!(m.non_nuc_neu[k].to_bits(), want_neu);
+    // `remesh_for_rsp2` passes `skip_neu = true, skip_kap = false`, so upstream
+    // `do1_neu_kap` still evaluates `do_neu` (`micro.f90:104-105, 221-236`).
+    assert_ne!(m.non_nuc_neu[k].to_bits(), neu_sentinel);
+    assert!(m.non_nuc_neu[k] >= 0.0);
     assert_eq!(m.cgrav[k].to_bits(), half_cgrav.to_bits());
     assert_eq!(m.aux.irradiation_heat[k].to_bits(), want_irrad);
     assert_eq!(m.omega[k].to_bits(), want_omega);
@@ -643,6 +646,7 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     // Upstream `hydro_vars.f90:539`: with `w_div_wc_flag = .true.`,
     // `set_rotation_info` still executes even when `skip_rotation = .true.`.
     m.controls.w_div_wc_flag = true;
+    m.non_nuc_neu[k] = -7.75e-3;
     set_hydro_vars_with_skips(
         &mut m,
         true,
@@ -651,7 +655,8 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
     )
     .expect("remesh_for_rsp2 skips with w_div_wc_flag");
     assert_ne!(m.aux.fp_rot[k].to_bits(), want_fprot);
-    assert_eq!(m.non_nuc_neu[k].to_bits(), want_neu);
+    assert_ne!(m.non_nuc_neu[k].to_bits(), neu_sentinel);
+    assert!(m.non_nuc_neu[k] >= 0.0);
     assert_eq!(m.cgrav[k].to_bits(), half_cgrav.to_bits());
 
     // Also check the non-`RSP2_flag` `set_mlt_vars` / `set_mixing_info`
@@ -677,18 +682,25 @@ fn remesh_for_rsp2_skips_match_upstream_hydro_rsp2_support_setvars() {
         SetHydroVarsSkips::remesh_for_rsp2(),
     )
     .expect("non-rsp2 remesh skips");
-    assert_eq!(m2.non_nuc_neu[k2].to_bits(), (-77.5_f64).to_bits());
+    assert!(m2.non_nuc_neu[k2] >= 0.0);
+    assert_ne!(m2.non_nuc_neu[k2].to_bits(), (-77.5_f64).to_bits());
+    let neu_after_remesh = m2.non_nuc_neu[k2].to_bits();
     assert_eq!(m2.brunt_n2[k2].to_bits(), 0.0125_f64.to_bits());
     assert_eq!(m2.gradt[k2].to_bits(), 0.4321_f64.to_bits());
     assert_eq!(m2.mlt_vc[k2].to_bits(), 5432.1_f64.to_bits());
     assert_eq!(m2.mixing_type[k2], MixingType::OvershootMixing);
     assert_eq!(m2.aux.mixing.cz_bot_mass, vec![3.3e32]);
 
-    // Un-skipped `set_vars` must now compute `non_nuc_neu` cleanly rather
-    // than restoring a `skip_neu` cache entry.
-    set_vars(&mut m2).expect("set_vars after skip_neu");
-    assert_ne!(m2.non_nuc_neu[k2].to_bits(), (-77.5_f64).to_bits());
-    assert!(m2.non_nuc_neu[k2] >= 0.0);
+    // Un-skipped `set_vars` must match the cached `non_nuc_neu` bit-identically,
+    // while `skip_kap = true && skip_neu = true` skips `do1_neu_kap` cleanly.
+    set_vars(&mut m2).expect("set_vars after remesh_for_rsp2");
+    assert_eq!(m2.non_nuc_neu[k2].to_bits(), neu_after_remesh);
+    m2.non_nuc_neu[k2] = -77.5;
+    crate::micro::cache::eval_raw_microphysics(
+        &mut m2, true, true, false, true, true,
+    )
+    .expect("skip_kap && skip_neu skips do1_neu_kap");
+    assert_eq!(m2.non_nuc_neu[k2].to_bits(), (-77.5_f64).to_bits());
 }
 
 /// Upstream `update_vars` clears `mixing_type` to `no_mixing` and

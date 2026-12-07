@@ -120,7 +120,7 @@ upstream_sha256 = "4c2ea8db6b0de26687eacbd46aa268185fe2740838d1d8d64ae55217f19e9
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/logs_writer.rs"]
 routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_check_limits::compare_to_target", "do_check_limits::get_species_mass", "do_one_check_model", "get_history_info", "set_save_profiles_info"]
-notes = "updated for #159: full do_check_limits, compare_to_target (when_to_stop_rtol/atol), all 13 stop_at_phase_* checks, verbatim #264/#265; terminal/log formatting not ported"
+notes = "updated for #159/#1012: full do_check_limits (single pass in StageStepper and do_evolve_one_step_rsp), compare_to_target (when_to_stop_rtol/atol), all 13 stop_at_phase_* checks, verbatim #264/#265; terminal/log formatting not ported"
 [files.routine_map]
 "do_check_limits" = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
 "do_one_check_model" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::record_step_with_extras"
@@ -153,7 +153,7 @@ upstream_sha256 = "101795067cd3ba193a0289d55fc2412f49c5251d38bd5240b51e68c2e868e
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs", "crates/spyres-star/src/winds/mdot_redo.rs"]
 routine_map_partial = ["check_for_extra_heat", "do_evolve_step_part1", "do_evolve_step_part2", "do_mesh", "do_step_part1", "do_step_part2", "do_step_part2::okay_energy_conservation", "do_step_part2::select_mdot_action", "do_step_part2::setup_for_implicit_mdot_loop", "finish_step", "pick_next_timestep", "prepare_for_new_step", "prepare_for_new_try", "prepare_to_redo", "prepare_to_retry", "set_start_of_step_info"]
-notes = "updated for #152: retry/redo flow, restore_mesh_on_retry, select_mdot_action (#139), max_age* clipping, min_timestep_limit/max_number_retries/redo_limit terminations, and do_adjust_mesh wiring (#153). Still missing: adjust_net, remove_shells, and remaining other_* hooks (#154, #159)"
+notes = "updated for #618/#761/#1012/#1253/#1289: retry/redo flow, restore_mesh_on_retry, select_mdot_action (#139), max_age* clipping, single-star post-controller/StageStepper terminate ordering and ResultReason parity (#618), removed non-upstream RSP2 cycle-period dt_next cap (#1289), inter-step refresh parity (#761), single do_check_limits (#1012), RSP dt_old (#1253), and full set_age. Remaining: adjust_net, remove_shells, nonlocal_NiCo_decay_heat, binary driver pieces (#618 deferred), and other_* hooks (#154, #159)"
 [files.routine_map]
 "check_for_extra_heat" = "crates/spyres-star/src/evolve/support.rs::apply_extra_heat_controls"
 "do_evolve_step_part1" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1+star_evolve_step_outcome_checked"
@@ -170,6 +170,7 @@ notes = "updated for #152: retry/redo flow, restore_mesh_on_retry, select_mdot_a
 "prepare_for_new_try" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_part1+star_evolve_step_outcome_checked"
 "prepare_to_redo" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old+restore_attempt_state+star_evolve_step_outcome_checked"
 "prepare_to_retry" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old+restore_attempt_state+star_evolve_step_outcome_checked"
+"set_age" = "crates/spyres-star/src/evolve/evolve.rs::set_age"
 "set_start_of_step_info" = "crates/spyres-star/src/evolve/support.rs::set_start_of_step_info+set_vars_for_new_try+snapshot_step_start_extras"
 
 [[files]]
@@ -180,7 +181,7 @@ upstream_sha256 = "075e367c470a7e2450e26ab861634e8e706fe40de2dce8b1469657d15a970
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/mesh/mesh.rs"]
 routine_map_partial = ["new_generation", "output", "output_to_file", "set_current_to_old"]
-notes = "updated for #152: new_generation, set_current_to_old / restore_from_old (M/R/L/v_center, time_sec, mlt_vc), and prepare_for_new_step / prepare_for_new_try; output_to_file photo/history hooks live in inlist_runner.rs"
+notes = "updated for #616/#1253: new_generation (save_old_values incl. dt_limit_ratio_old and L_phot_old), set_current_to_old / restore_from_old (M/R/L/v_center, time_sec, mlt_vc, dt_limit_ratio, L_phot), and prepare_for_new_step / prepare_for_new_try; output_to_file photo/history hooks live in inlist/runner/helpers.rs"
 [files.routine_map]
 "new_generation" = "crates/spyres-star/src/mesh/mesh.rs::StarModel::save_old_values"
 "set_current_to_old" = "crates/spyres-star/src/evolve/evolve.rs::restore_from_old"
@@ -460,7 +461,7 @@ upstream_sha256 = "ef05f02cb24bb5217d13e3ff2126e96a53f36aaf533f9a8334d25ca9d0303
 status = "partial"
 spyres_files = ["crates/spyres-net/src/burn_const_density.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/struct_burn_mix.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
 routine_map_partial = ["RTI_check_after_converge", "burn1_zone", "burn1_zone::get_eos_info_for_burn_at_const_density", "check_after_converge", "do_burn", "do_mix_omega", "do_rsp_step", "do_solver", "do_solver_converge", "do_struct_burn_mix", "hydro_solver_step", "hydro_solver_step::newt", "save_start_values", "set_surf_info", "set_tol_correction", "set_xh"]
-notes = "seeded from coverage-map.md (partial): deep-ish. `do_struct_burn_mix`, op-split `burn1_zone` loop, convergence call present; `do_mix_omega`, `set_tol_correction` by T regime, `RTI_check_after_converge`, `check_after_converge` absent"
+notes = "updated for #616: do_struct_burn_mix (first-model L_phot_old init), op-split burn1_zone, set_tol_correction, RTI_check_after_converge, check_after_converge, do_mix_omega, do_rsp_step, and dt_why_retry_count(Tlim_solver) on solver rejection/error; unreachable dead do_burn::restore listed N/A"
 [files.routine_map]
 "RTI_check_after_converge" = "crates/spyres-star/src/solver/support.rs::rti_check_after_converge"
 "burn1_zone" = "crates/spyres-star/src/evolve/struct_burn_mix.rs::op_split_burn_zones"
@@ -487,7 +488,7 @@ upstream_sha256 = "1a4419ba2e0122a462c824534aa17596902b3cc7ff62d2a3091acbadde1b8
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/timestep.rs", "crates/spyres-star/src/evolve/timestep_checks.rs", "crates/spyres-star/src/evolve/timestep_limits.rs"]
 routine_map_partial = ["check_XC_cntr", "check_XH_cntr", "check_XHe_cntr", "check_XNe_cntr", "check_XO_cntr", "check_XSi_cntr", "check_adjust_J_q", "check_burn_steps_limit", "check_change", "check_dL_div_L", "check_dX", "check_dX_div_X_cntr", "check_dX_nuc_drop", "check_dX_nuc_drop::do1", "check_dYe_highT_change", "check_delta_HR", "check_delta_lgL", "check_delta_mdot", "check_delta_mstar", "check_diffusion_iters_limit", "check_diffusion_steps_limit", "check_dlgE_change", "check_dlgP_change", "check_dlgP_cntr_change", "check_dlgR_change", "check_dlgRho_change", "check_dlgRho_cntr_change", "check_dlgT_change", "check_dlgT_cntr_change", "check_dlgT_max_at_high_T_change", "check_dlgT_max_change", "check_dlgTeff_change", "check_dlog_eps_nuc_change", "check_dt_div_dt_cell_collapse", "check_dt_div_min_dr_div_cs", "check_integer_limit", "check_lgL", "check_lgL_H_change", "check_lgL_He_change", "check_lgL_nuc_cat_change", "check_lgL_nuc_cat_change::do1_category", "check_lgL_nuc_change", "check_lgL_power_photo_change", "check_lgL_z_change", "check_lg_XC_cntr", "check_lg_XH_cntr", "check_lg_XHe_cntr", "check_lg_XNe_cntr", "check_lg_XO_cntr", "check_lg_XSi_cntr", "check_rel_error_in_energy", "check_solver_iters_timestep_limit", "check_varcontrol_limit", "do_timestep_limits", "do_timestep_limits::return_now", "eval_varcontrol", "filter_dt_next", "get_dlgE_info", "get_dlgP_info", "get_dlgR_info", "get_dlgRho_info", "get_dlgT_info", "timestep_controller"]
-notes = "updated for #152: H211 and first-order dt controller plus all timestep.f90 limiters including check_dYe_highT_change, check_dlog_eps_nuc_change, check_adjust_J_q, check_dX_div_X_cntr, check_lgL_nuc_cat_change, Ne/O/Si center checks, #177 X/Y check_dX, and #253 guard"
+notes = "updated for #616: H211/first-order filter_dt_next honoring use_dt_low_pass_controller, dt_limit_ratio vs dt_limit_ratio_old split, l_phot/l_phot_old in check_delta_HR, dt_why_count/dt_why_retry_count counters (all non-keep_going do_timestep_limits exits), objdump-verified f_max_mesa/f_min_mesa operand order, plus all timestep.f90 limiters (#177, #253, DECISIONS #43 nz < 3 guard tracked in deferred bug #1276)"
 [files.routine_map]
 "check_XC_cntr" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_x_cntr"
 "check_XH_cntr" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_x_cntr"

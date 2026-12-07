@@ -1429,18 +1429,59 @@ fn test_diffusion_phase_sep_guards_energy_gating_and_photo_v26_restart() {
     assert_eq!(ctrl.diffusion.diffusion_isolve_solver, "ros2_solver");
     assert!(ctrl.diffusion.phase_separation_no_diffusion);
 
-    // `op_mono_method` is parsed (#286): an upstream value is accepted, and
-    // the OP mono paths fail loudly where they are used; an unknown value
-    // fails when the inlist is read.
+    // `op_mono_method` is stored unchecked at load time (`ctrls_io.f90:1791`)
+    // and validated only when OP mono or radiative accelerations dispatch
+    // (`#1199`).
     let rad_path = tmp_dir.join("inlist_rad");
     std::fs::write(&rad_path, "&controls\n op_mono_method = 'hu'\n/\n")
         .expect("write rad inlist");
     InlistBundle::from_file(&rad_path).expect("op_mono_method = 'hu' parses");
     std::fs::write(&rad_path, "&controls\n op_mono_method = 'seaton'\n/\n")
         .expect("write rad inlist");
+    let seaton_bundle = InlistBundle::from_file(&rad_path)
+        .expect("unknown op_mono_method parses unchecked at load time");
+    assert_eq!(seaton_bundle.controls.op_mono.op_mono_method, "seaton");
+    let seaton_err = setup_struct_info(
+        0,
+        1,
+        1,
+        2,
+        &[0.0; 2],
+        &[0.0; 2],
+        &[0.0; 2],
+        &[1.0e30; 2],
+        &[1.0; 2],
+        &[1.0; 2],
+        &[1.0e5; 2],
+        &[5.0 * std::f64::consts::LN_10; 2],
+        &[1.0e-3; 2],
+        &[-3.0 * std::f64::consts::LN_10; 2],
+        &[1.0e9; 2],
+        &[0.5; 2],
+        &[1],
+        false,
+        0,
+        1.0e8,
+        &seaton_bundle.controls.op_mono,
+        None,
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 4],
+        &mut [1.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 4],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+    )
+    .expect_err("unknown op_mono_method must fail at diffusion dispatch")
+    .to_string();
     assert!(
-        InlistBundle::from_file(&rad_path).is_err(),
-        "an unknown op_mono_method must fail loudly"
+        seaton_err.contains("Invalid argument for op_mono_method."),
+        "{seaton_err}"
     );
 
     let hook_path = tmp_dir.join("inlist_hook");

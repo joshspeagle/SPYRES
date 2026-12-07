@@ -354,13 +354,8 @@ impl StarModel {
         } else {
             let dq_m1 = self.dq[k - 1];
             let dq_00 = self.dq[k];
-            let denom = dq_m1 + dq_00;
-            if denom > 0.0 {
-                let alfa = dq_m1 / denom;
-                (alfa, 1.0 - alfa)
-            } else {
-                (0.5, 0.5)
-            }
+            let alfa = dq_m1 / (dq_m1 + dq_00);
+            (alfa, 1.0 - alfa)
         }
     }
 
@@ -751,6 +746,7 @@ impl StarModel {
         self.model_number_old = self.model_number;
         self.star_age_old = self.star_age;
         self.dt_old = self.dt;
+        self.dt_limit_ratio_old = self.dt_limit_ratio;
         self.mstar_old = self.mstar;
         self.lnd_old.clone_from(&self.lnd);
         self.ln_t_old.clone_from(&self.ln_t);

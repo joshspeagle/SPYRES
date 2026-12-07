@@ -123,7 +123,7 @@ fn blend_follows_the_auto_diff_operators() {
 #[test]
 fn mombarg_outside_3p5_to_8_is_an_explicit_error() {
     let c = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         ..controls(6.3, 5.8)
     };
     let species = [("h1", 1.0), ("he4", 4.0)];
@@ -192,7 +192,7 @@ fn get_kap_errors_only_where_the_blend_is_positive() {
     assert!(msg.contains(OP_MONO_NOT_PORTED), "{msg}");
     // `'mombarg'` skips the atmosphere and the surface cell.
     let m = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         ..controls(6.3, 5.8)
     };
     check_get_kap_op_mono(&m, 0, 5.0).unwrap();
@@ -211,7 +211,7 @@ fn diffusion_load_applies_only_to_hu_below_max_t() {
     assert!(msg.contains(ENV_OP_MONO_DATA_PATH), "{msg}");
     assert!(msg.contains(OP4STARS_BUNDLE), "{msg}");
     let m = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         ..OpMonoControls::default()
     };
     check_diffusion_op_mono_load(&m, 1.0e4, 1.0e7).unwrap();
@@ -231,7 +231,7 @@ fn missing_data_names_control_environment_and_bundle() {
     assert!(msg.contains("/nonexistent/op_mono/m01.index"), "{msg}");
     assert!(!msg.contains(OP_MONO_NOT_PORTED), "{msg}");
     let m = OpMonoControls {
-        op_mono_method: OpMonoMethod::Mombarg,
+        op_mono_method: String::from("mombarg"),
         ..OpMonoControls::default()
     };
     let msg = load_op_master(&m, "site")
@@ -272,4 +272,72 @@ fn present_data_reaches_the_loaders() {
     assert!(!hu.contains(OP_MONO_NOT_PORTED), "{hu}");
     let mb = mb.to_string();
     assert!(mb.contains("call_load_op_master"), "{mb}");
+}
+
+#[test]
+fn unknown_op_mono_method_skips_inactive_paths_and_errors_at_dispatch() {
+    let mut model = StarModel::new(
+        2,
+        vec![1, 2],
+        crate::StarJobControls::default(),
+        crate::StarControls::default(),
+    );
+    model.ln_t.fill(6.0 * LN10);
+    model.controls.op_mono = OpMonoControls {
+        op_mono_method: String::from("seaton  "),
+        ..controls(6.3, 5.8)
+    };
+    assert!(!op_mono_may_be_active(&OpMonoControls {
+        op_mono_method: String::from("seaton"),
+        ..OpMonoControls::default()
+    }));
+    // `prepare_op_mono` matches `micro.f90:106-150`: neither `'hu'` nor
+    // `'mombarg'` loads anything here.
+    prepare_op_mono(&model).unwrap();
+    // Below / above OP mono bounds (`beta == 0`): `get_kap_op_mono` returns
+    // `Standard` without dispatching on `op_mono_method`.
+    let species = [("h1", 1.0), ("he4", 4.0)];
+    let cell_off = OpMonoCell {
+        k: 1,
+        log_rho: -8.0,
+        log_t: 7.0,
+        zbar: 1.0,
+        xa: &[0.7, 0.3],
+        species: &species,
+        z_and_a: &[(1, 1), (2, 4)],
+        factors: &[1.0, 1.0],
+        use_other_kap: false,
+    };
+    assert_eq!(
+        get_kap_op_mono(
+            &model.controls.op_mono,
+            &KapConfig::default(),
+            &cell_off
+        )
+        .unwrap(),
+        OpMonoKap::Standard
+    );
+    // Active blend (`beta > 0`): dispatch rejects `'seaton'`.
+    let cell_on = OpMonoCell {
+        log_t: 5.0,
+        ..cell_off
+    };
+    let err = get_kap_op_mono(
+        &model.controls.op_mono,
+        &KapConfig::default(),
+        &cell_on,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        err.contains("Invalid argument for op_mono_method."),
+        "{err}"
+    );
+    assert!(err.contains("'seaton'"), "{err}");
+    let grad_err =
+        calc_g_rad_not_ported(&model.controls.op_mono, 2).to_string();
+    assert!(
+        grad_err.contains("Invalid argument for op_mono_method."),
+        "{grad_err}"
+    );
 }

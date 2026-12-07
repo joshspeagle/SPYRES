@@ -41,7 +41,64 @@ use crate::mix::mix_info::{
 use crate::mix::overshoot::{apply_overshoot_configs, OvershootConfig};
 pub use crate::rotation::omega_mix::solve_omega_mix;
 use crate::solver::henyey::{solve_henyey_step, HenyeySolverReport};
+use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
+
+#[inline]
+fn set_nonzero_ierr_if_retriable(model: &mut StarModel, err: &StarError) {
+    if err.is_retriable() {
+        model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
+    }
+}
+
+/// Maps a `solve_henyey_step` outcome onto upstream `do_solver`
+/// `result_reason` codes (`star/private/struct_burn_mix.f90:549-601`).
+///
+/// Upstream separates three failure sites:
+/// - `:549-550` (`set_xh` error -> `NonzeroIerr`): Rust validates `xh` packing
+///   in `check_start_of_step_arrays` before entering the solver and `pack_xh`
+///   is infallible, so `:550` has no separate retriable Rust `Err` path.
+/// - `:586-587` (`hydro_solver_step` nonzero `ierr` -> `NonzeroIerr`): initial
+///   `do_solver_equations` returning `MicrophysicsError` / `ConvergenceFailure`
+///   (`henyey.rs:924`), initial `sizequ` returning non-finite residuals
+///   (`solver_support.f90:258`, `henyey.rs:944`), or `other_solver_monitor`
+///   aborting (`star_solver.f90:602-605`, `henyey.rs:1594`), plus any other
+///   retriable microphysics/equation `Err`.
+/// - `:600-601` (`hydro_solver_step` returning `.false.` with `ierr == 0` ->
+///   `HydroFailedToConverge`): `Ok(rep)` with `!rep.converged`, or retriable
+///   `StepFailure` from Newton non-convergence, singular `bad_matrix`, `sizeB`
+///   non-finite entries, `adjust_correction`, `check_after_converge`, or
+///   `rti_check_after_converge` (`henyey.rs:1659`).
+/// - Non-retriable `StarError` variants (`InvalidInput`, `IoError`,
+///   `Terminated`) return `None` without touching `result_reason` or
+///   `dt_why_retry_count`.
+fn classify_henyey_retry_reason(
+    res: &Result<HenyeySolverReport, StarError>,
+) -> Option<ResultReason> {
+    match res {
+        Ok(rep) if rep.converged => None,
+        Ok(_) => Some(ResultReason::HydroFailedToConverge),
+        Err(
+            StarError::InvalidInput(_)
+            | StarError::IoError(_)
+            | StarError::Terminated { .. },
+        ) => None,
+        Err(
+            StarError::MicrophysicsError(_) | StarError::ConvergenceFailure(_),
+        ) => Some(ResultReason::NonzeroIerr),
+        Err(StarError::StepFailure(info))
+            if (info.iterations == 0
+                && info.detail
+                    == "solver failure: initial sizequ returned NaN or Inf")
+                || info.detail == "other_solver_monitor -- give up" =>
+        {
+            Some(ResultReason::NonzeroIerr)
+        }
+        Err(StarError::StepFailure(_)) => {
+            Some(ResultReason::HydroFailedToConverge)
+        }
+    }
+}
 
 struct SplitZoneOutcome {
     k: usize,
@@ -618,7 +675,10 @@ fn run_struct_burn_mix_core(
         for k in 0..model.nz {
             total -= model.energy[k] * model.dm[k];
         }
-        op_split_burn_zones(model, dt)?;
+        if let Err(e) = op_split_burn_zones(model, dt) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
         // `star/private/struct_burn_mix.f90:112`: `set_vars_if_needed` after
         // `do_burn` while `doing_struct_burn_mix == true` refreshes EOS, neu,
         // kap, non-split net, and MLT/grads while preserving split-burn zones.
@@ -630,7 +690,10 @@ fn run_struct_burn_mix_core(
         // op_split_burn_min_T` (`:845, :872`), so no zone burned means no
         // refresh unless the flag was already set.
         if model.aux.need_to_setvars {
-            crate::hydro::vars::set_vars(model)?;
+            if let Err(e) = crate::hydro::vars::set_vars(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
         }
@@ -640,8 +703,26 @@ fn run_struct_burn_mix_core(
         model.aux.non_epsnuc_energy_change_from_split_burn = total;
     }
 
+    // `star/private/struct_burn_mix.f90:121-127`: on the first model of a
+    // run, initialize `L_phot_old = xh(i_lum, 1) / Lsun` after `do_burn` and
+    // its post-burn `set_vars_if_needed` (fail explicitly if `xh` is unpacked
+    // or the mesh is empty).
+    if model.doing_first_model_of_run {
+        if model.nz == 0 || model.layout.i_lum >= model.xh.len() {
+            return Err(StarError::InvalidInput(String::from(
+                "run_struct_burn_mix_core: cannot read xh(i_lum, 1) on empty \
+                 mesh or unpacked xh (struct_burn_mix.f90:123)",
+            )));
+        }
+        model.aux.step_hist.l_phot_old =
+            model.xh[model.layout.i_lum] / spyres_const::L_SUN;
+    }
+
     if do_mix {
-        refresh_mixing_state(model, dt, overshoot_configs)?;
+        if let Err(e) = refresh_mixing_state(model, dt, overshoot_configs) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
     } else {
         model.sig.fill(0.0);
     }
@@ -649,7 +730,10 @@ fn run_struct_burn_mix_core(
     model.surf_lns = model.ln_s.first().copied().unwrap_or(0.0);
     model.num_surf_revisions = 0;
 
-    model.save_start_values()?;
+    if let Err(e) = model.save_start_values() {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     (
         model.lnd_start,
         model.ln_t_start,
@@ -664,7 +748,15 @@ fn run_struct_burn_mix_core(
     // (`star/private/struct_burn_mix.f90:79-80, 139-144`): with both off the
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
-    solve_henyey_step(model, do_chem, use_bcyclic)
+    let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    if let Some(reason) = classify_henyey_retry_reason(&solver_res) {
+        model.aux.step_hist.result_reason = reason;
+        model
+            .aux
+            .step_hist
+            .record_dt_why_retry(crate::evolve::timestep::tlim::SOLVER)?;
+    }
+    solver_res
 }
 
 /// Executes a full structure + nuclear burn + convective mixing step
@@ -688,6 +780,7 @@ pub fn do_struct_burn_mix(
     if model.aux.need_to_setvars {
         if let Err(e) = crate::hydro::vars::set_vars(model) {
             model.controls.op_split_burn = saved_op_split;
+            set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
         model.aux.need_to_setvars = false;
@@ -719,6 +812,7 @@ pub fn do_struct_burn_mix(
             }
             Err(e) => {
                 model.controls.op_split_burn = saved_op_split;
+                set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
         }
@@ -811,10 +905,16 @@ pub fn do_struct_burn_mix(
     }
     model.aux.step_hist.used_op_split_burn = op_split_burn;
     model.controls.op_split_burn = saved_op_split;
-    final_res?;
+    if let Err(e) = final_res {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
 
     if do_mix && model.controls.mix_wind.recalc_mix_info_after_evolve {
-        refresh_mixing_state(model, dt, overshoot_configs)?;
+        if let Err(e) = refresh_mixing_state(model, dt, overshoot_configs) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
     }
     Ok(report)
 }
