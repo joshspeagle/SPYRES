@@ -56,8 +56,13 @@ impl Grid {
     /// `grid_t(gr_base, x_i, x_o)` (`grid_t_nest_`, `grid_m.fypp:125-165`).
     #[must_use]
     pub fn nest(gr_base: &Self, x_i: f64, x_o: f64) -> Self {
-        let x_i_ = fmax(x_i, gr_base.x_i());
-        let x_o_ = fmin(x_o, gr_base.x_o());
+        // MAX and MIN as the reference object compiles them
+        // (`grid_m.o` `grid_t_nest_` at `.text+0x7b2` `maxsd` and `+0x7ea`
+        // `minsd`, the base grid's value as source): the base value wins
+        // ties and NaN.
+        let (xb_i, xb_o) = (gr_base.x_i(), gr_base.x_o());
+        let x_i_ = if x_i > xb_i { x_i } else { xb_i };
+        let x_o_ = if x_o < xb_o { x_o } else { xb_o };
         let pt_i = gr_base.pt_x(x_i_, false);
         let pt_o = gr_base.pt_x(x_o_, true);
         let mut pt = vec![pt_i];

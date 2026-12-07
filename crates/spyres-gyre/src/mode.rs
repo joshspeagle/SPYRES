@@ -302,6 +302,7 @@ impl<'a> Wave<'a> {
     }
 
     fn dx_nonconformable() -> GyreError {
+        // Deferred: pending
         GyreError::Unported {
             what: "non-conformable pt(2:)%x - pt(:n)%x in dx_min/dx_max/dx_rms",
             at: "mode/wave_m.fypp:452-511",
@@ -1232,6 +1233,7 @@ impl<'a> Wave<'a> {
 ///
 /// [`GyreError::Abort`] when no point has `x > 0`: upstream leaves `j_i` and
 /// `x_i` unset on that path.
+// Deferred: pending (unset j_i and x_i when no point has x > 0)
 pub fn find_turn_parfait(gr: &Grid) -> Result<(usize, f64), GyreError> {
     for (j, p) in gr.pt.iter().enumerate() {
         if p.x > 0.0 {

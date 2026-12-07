@@ -681,8 +681,7 @@ upstream_lines = 466
 upstream_sha256 = "3220c562cc4a1187e1e95de2e697c06fdcb2ca7fc2e51a883b19efe5b0b94979"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid.rs"]
-routine_map_partial = ["grid_t_nest_", "grid_t_split_", "grid_t_x_", "pt_x", "s_x"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 13 grid_t constructors and segment/point query methods are ported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 13 grid_t constructors and segment/point query methods are ported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 6; grid_t_nest_ MAX and MIN follow the reference object (maxsd and minsd with the base grid value as source). No replay oracle yet."
 [files.routine_map]
 "grid_t_nest_" = "crates/spyres-gyre/src/grid.rs::Grid::nest"
 "grid_t_split_" = "crates/spyres-gyre/src/grid.rs::Grid::split"
@@ -741,8 +740,7 @@ upstream_lines = 227
 upstream_sha256 = "94c389e0f5030761d9b36e1018d5f7f8159b266a4fa1a718a648b69ec416cd1c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["find_turn", "find_turn::eval_gamma_", "gamma_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 3 turning-point and propagation-discriminant routines ported in search.rs."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). All 3 turning-point and propagation-discriminant routines ported in search.rs. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 6; no replay oracle yet."
 [files.routine_map]
 "find_turn" = "crates/spyres-gyre/src/search.rs::find_turn"
 "find_turn::eval_gamma_" = "crates/spyres-gyre/src/search.rs::find_turn"
@@ -994,8 +992,8 @@ upstream_lines = 744
 upstream_sha256 = "f0e0ce656a712b24e20b96bcaeab4860b8edf4a3e15d5a69668d8a306cf86cab"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/sysmtx.rs"]
-routine_map_partial = ["factor_${S}$_", "scale_rows_${S}$_", "soln_vec_hom_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ stay partial (MAXVAL and MAX NaN order is not yet read from the reference object), soln_vec_hom_ (SVD routines partial). soln_vec_inhom_, resd_vec_hom_, resd_vec_inhom_ and dump_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
+routine_map_partial = ["soln_vec_hom_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). soln_vec_hom_ stays partial (SVD routines partial). soln_vec_inhom_, resd_vec_hom_, resd_vec_inhom_ and dump_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::backsub"
 "block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::new"
@@ -1883,8 +1881,7 @@ upstream_lines = 77
 upstream_sha256 = "91a5cc3f8fbe76fe629032fc6827f59fd015d41f9b11d5ddcd5039d408bcf4bf"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/prox.rs", "crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["eval_discrim_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both rt (search.rs::eval_discrim) and ct (prox.rs::eval_discrim_c) instances (build -> factor -> det + GyreTap hook). Reviewed against upstream at 26.4.1 in #1301 chunk 6; no replay oracle yet."
 [files.routine_map]
 "eval_discrim_${S}$_" = "crates/spyres-gyre/src/search.rs::eval_discrim"
 
