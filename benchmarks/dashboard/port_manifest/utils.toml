@@ -104,9 +104,9 @@ upstream_path = "utils/private/utils_nan_qp.f90"
 module = "utils"
 upstream_lines = 292
 upstream_sha256 = "4c6ea43c3a75d83113d46f2bbde31ca6234be666e4164c8a4439dab213a27e0c"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
-notes = "Unwired IEEE binary128 NaN/Inf predicates and setters ported in nan.rs."
+notes = "Unwired IEEE binary128 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
 
 [files.routine_map]
 "is_bad_qp" = "crates/spyres-utils/src/nan.rs::is_bad_qp"
@@ -123,9 +123,9 @@ upstream_path = "utils/private/utils_nan_sp.f90"
 module = "utils"
 upstream_lines = 275
 upstream_sha256 = "531eca6daaf185430067f08123c69506010be807f1b3707a13d26f95b25c1f59"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
-notes = "Unwired IEEE f32 NaN/Inf predicates and setters ported in nan.rs."
+notes = "Unwired IEEE f32 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
 
 [files.routine_map]
 "is_bad_sp" = "crates/spyres-utils/src/nan.rs::is_bad_sp"

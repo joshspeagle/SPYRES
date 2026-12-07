@@ -48,9 +48,9 @@ upstream_path = "math/public/math_lib_crmath.f90"
 module = "math"
 upstream_lines = 261
 upstream_sha256 = "bea7ce7d5bf7053f81707a653f9b14fa36687e0ffd2f7b288a5d95411d1c6a53"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-math/src/scalar_ops.rs"]
-notes = "CRMATH scalar math ported verbatim in scalar_ops.rs; pow_i_ uses O(1) +/-1 handling and unbounded ABS(iy) loop breaking on IEEE bit convergence or alternating underflow/overflow; verified against MESA 26.4.1 IEEE-754 hex vectors in mesa_26_4_1_vectors.rs."
+notes = "CRMATH scalar math ported verbatim in scalar_ops.rs; pow_i_ uses O(1) +/-1 handling and unbounded ABS(iy) loop breaking on IEEE bit convergence or alternating underflow/overflow; verified against MESA 26.4.1 IEEE-754 hex vectors in mesa_26_4_1_vectors.rs; status = \"partial\" matches math_lib_intrinsic.f90 because generic Fortran interface dispatchers (safe_sqrt, safe_log, safe_log10, exp10, pow) are not inventory procedures."
 
 [files.routine_map]
 "math_init" = "crates/spyres-math/src/scalar_ops.rs::math_init"
