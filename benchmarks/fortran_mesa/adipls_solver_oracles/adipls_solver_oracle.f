@@ -46,6 +46,7 @@ c
      *  iorwn1, iorwn2, frlwn1, frlwn2
       dimension xo(41), yo(8,42), aao(10,41), po(10)
       common/rotdat/ em, irotsl
+      dimension dsm(4,4), cmc(4), dmo(8), dmi(3), pinf(2)
       character*256 out_path
 c case table: el nibc ibotbc istnrk ig ii icncbc istsb1 data7 anres
 c             icow aamode isig
@@ -445,5 +446,143 @@ c order: sequential calls so the saved irsor1 carries over
         po(1)=iordo
         call orec(iout,'OR',po,1)
       end do
+c mchcff: matrices with finite, singular, signed-zero, Inf and NaN entries
+      zero0=0.d0
+      do mc=1,9
+        do j=1,4
+          do i=1,4
+            dsm(i,j)=dble(1+mod(7*i+3*j,11))+0.01d0*dble(i*j)
+          end do
+        end do
+        if(mc.eq.2) then
+          do i=1,4
+            dsm(i,2)=0.d0
+          end do
+        else if(mc.eq.3) then
+          dsm(2,3)=-zero0
+          dsm(4,1)=-zero0
+        else if(mc.eq.4) then
+          dsm(1,4)=1.d0/zero0
+        else if(mc.eq.5) then
+          dsm(3,2)=zero0/zero0
+        else if(mc.eq.6) then
+          do j=1,4
+            do i=1,4
+              dsm(i,j)=0.d0
+            end do
+          end do
+        else if(mc.eq.7) then
+          dsm(2,2)=1.d300
+          dsm(3,3)=1.d300
+          dsm(1,4)=-1.d300
+        else if(mc.eq.8) then
+          do j=1,4
+            do i=1,4
+              dsm(i,j)=dble(i)*dble(j)
+            end do
+          end do
+        else if(mc.eq.9) then
+          dsm(1,1)=-1.d-300
+          dsm(2,2)=1.d-300
+        end if
+        do ms=1,4
+          if(ms.eq.1) then
+            is=1
+            js=1
+            isetsl=0
+          else if(ms.eq.2) then
+            is=2
+            js=3
+            isetsl=0
+          else if(ms.eq.3) then
+            is=4
+            js=4
+            isetsl=0
+          else
+            is=3
+            js=2
+            isetsl=1
+          end if
+          do i=1,4
+            cmc(i)=0.37d0
+          end do
+          err=-7.d0
+          dmi(1)=is
+          dmi(2)=js
+          dmi(3)=isetsl
+          call orec(iout,'MIN',dsm,16)
+          call orec(iout,'MCI',dmi,3)
+          call mchcff(dsm,cmc,is,js,isetsl,err)
+          dmo(1)=cmc(1)
+          dmo(2)=cmc(2)
+          dmo(3)=cmc(3)
+          dmo(4)=cmc(4)
+          dmo(5)=is
+          dmo(6)=js
+          dmo(7)=err
+          call orec(iout,'MOUT',dmo,7)
+        end do
+      end do
+      call stvcases(iout)
       close(iout)
+      end
+
+c stevft: mesh, model rows and controls vary per case
+      subroutine stvcases(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nmx=60)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
+     *  aa(10,nmx)
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cstdio/ istdin, istdou, istdpr, istder
+      dimension xs(nmx), stin(16), stout(4), hdr(8)
+      logical radial, fulmod
+      istdpr=0
+      do icase=1,24
+        nn=40+mod(icase,5)*5
+        do n=1,nn
+          xs(n)=dble(n-1)/dble(nn-1)
+          aa(1,n)=1.d0+0.1d0*xs(n)
+          aa(2,n)=0.5d0+2.d0*xs(n)*xs(n)
+          aa(4,n)=1.5d0-xs(n)
+        end do
+        ell=2.d0+dble(mod(icase,3))
+        sig=0.3d0+0.9d0*dble(mod(icase,4))
+        xmnevn=0.05d0*dble(mod(icase,3))
+        xfit=-1.d0
+        if(mod(icase,2).eq.0) xfit=0.5d0
+        irsevn=mod(icase,5)-1
+        nibc=2
+        if(mod(icase,3).eq.0) nibc=1
+        iasn=1+mod(icase,2)
+        nfit=5+mod(icase*7,nn-8)
+        radial=(icase.eq.7.or.icase.eq.19)
+        fulmod=(nibc.eq.2)
+        nev1=3
+        xfit1=0.d0
+        stin(1)=nn
+        stin(2)=nibc
+        stin(3)=nfit
+        stin(4)=iasn
+        stin(5)=0
+        if(radial) stin(5)=1
+        stin(6)=0
+        if(fulmod) stin(6)=1
+        stin(7)=xmnevn
+        stin(8)=xfit
+        stin(9)=irsevn
+        stin(10)=ell
+        stin(11)=sig
+        call orec(iout,'TX',xs,nn)
+        call orec(iout,'TIN',stin,11)
+        call orec(iout,'TAA',aa,10*nn)
+        call stevft(xs,nn,nibc,nfit,iasn,radial,fulmod,nev1,xfit1)
+        stout(1)=nev1
+        stout(2)=nfit
+        stout(3)=xfit1
+        call orec(iout,'TOUT',stout,3)
+      end do
+      return
       end

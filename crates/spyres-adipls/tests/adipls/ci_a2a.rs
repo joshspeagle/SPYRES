@@ -1151,21 +1151,21 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     }
     let mut iturpr = 0_i32;
     let mut omgrtp = [0.0_f64; 1];
-    assert!(matches!(
-        res_adimod(
-            &x_tiny,
-            &aa_tiny,
-            data,
-            1,
-            IVARMD,
-            1,
-            0,
-            &mut iturpr,
-            0,
-            &mut omgrtp
-        ),
-        Err(AdiplsError::InvalidModel { .. })
-    ));
+    // nn_in = 1 with iriche = 0 is defined upstream (nshift = 0, nn = 1).
+    let tiny = res_adimod(
+        &x_tiny,
+        &aa_tiny,
+        data,
+        1,
+        IVARMD,
+        1,
+        0,
+        &mut iturpr,
+        0,
+        &mut omgrtp,
+    )
+    .expect("res_adimod nn_in = 1, iriche = 0");
+    assert_eq!(tiny.nn, 1);
     let mut data_tiny_nonsing = data;
     data_tiny_nonsing[6] = -1.0_f64;
     assert!(matches!(
