@@ -10,7 +10,7 @@ labels: enhancement
 
 ## Why
 
-<!-- Roadmap wave, decision (DECISIONS #n), or architectural requirement addressed. -->
+<!-- Roadmap wave, decision (cite the GitHub issue), or architectural requirement addressed. -->
 
 ## Acceptance criteria
 

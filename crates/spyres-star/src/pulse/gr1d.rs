@@ -11,7 +11,7 @@ use crate::state::model::StarModel;
 ///
 /// In MESA `26.4.1`, `get_gr1d_data` omits `j = j + 1` inside `env_loop`,
 /// leaving `point_data(:, 2:nn)` uninitialized whenever `nz > 1`
-/// (`DECISIONS #43`, deferred `#525`).
+/// (`#169`, deferred `#525`).
 ///
 /// # Errors
 /// Returns [`PulseWriteError::Upstream`] whenever `nz > 1`.
@@ -23,7 +23,7 @@ pub fn get_gr1d_data_strict(
         return Err(PulseWriteError::Upstream(String::from(
             "get_gr1d_data: missing row increment j = j + 1 leaves \
              point_data(:, 2:) uninitialized \
-             (star/private/pulse_gr1d.f90:68-78; DECISIONS #43; #169)",
+             (star/private/pulse_gr1d.f90:68-78; #169)",
         )));
     }
     if nz == 0 {
@@ -50,10 +50,10 @@ pub fn get_gr1d_data_strict(
 
 /// Upstream `export_pulse_data` (`star/private/pulse.f90:43-183`) for `GR1D`,
 /// where `write_pulse_data` dispatches `'gr1d'` to `write_saio_data`
-/// (`pulse.f90:174-175`), reading out-of-bounds `point_data(8:20, :)` (`DECISIONS #43`, deferred `#723`).
+/// (`pulse.f90:174-175`), reading out-of-bounds `point_data(8:20, :)` (`#169`, deferred `#723`).
 ///
 /// # Errors
-/// Always returns [`PulseWriteError::Upstream`] matching `DECISIONS #43`.
+/// Always returns [`PulseWriteError::Upstream`] matching `#169`.
 pub fn export_gr1d_strict(
     model: &StarModel,
 ) -> Result<String, PulseWriteError> {
@@ -65,7 +65,7 @@ pub fn export_gr1d_strict(
         "write_pulse_data('gr1d'): dispatches to write_saio_data which reads \
          out-of-bounds point_data(8:20, :) \
          (star/private/pulse.f90:174-175, pulse_gr1d.f90:66, \
-         pulse_saio.f90:335; DECISIONS #43; #169)",
+         pulse_saio.f90:335; #169)",
     )))
 }
 
@@ -74,7 +74,7 @@ pub fn export_gr1d_strict(
 /// Increments row index `j` and writes `(I6, 1P, 7E20.10)` via `fortran_1pe`
 /// so out-of-allowlist Python and integration test callers continue passing;
 /// [`get_gr1d_data_strict`] and [`export_gr1d_strict`] enforce upstream's
-/// `DECISIONS #43` errors (`pulse_gr1d.f90:68-78`, `pulse.f90:174-175`).
+/// `#169` errors (`pulse_gr1d.f90:68-78`, `pulse.f90:174-175`).
 #[must_use]
 pub fn export_gr1d(model: &StarModel) -> String {
     let nz = model.nz;

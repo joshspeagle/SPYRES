@@ -413,7 +413,7 @@ pub fn intrinsic_log(x: f64) -> f64 {
 /// Compute $\ln(x)$ as the MESA `26.4.1` reference build's glibc 2.39 `log`
 /// does (`glibc::log`) in `NumericsMode::Strict`, for the upstream call
 /// sites that bypass `math_lib` into Fortran's `dlog`/`log` intrinsic (`#198`,
-/// `DECISIONS #82`). glibc's `log` is not correctly rounded, so `crlibm`'s
+/// `#198`). glibc's `log` is not correctly rounded, so `crlibm`'s
 /// [`intrinsic_log`] differs from the reference build on about 1 in 1,000
 /// arguments near 1. Removed in `v0.2.0`, when the libm pin is lifted.
 #[must_use]
@@ -429,7 +429,7 @@ pub fn libm_log(x: f64) -> f64 {
 /// Compute $\log_{10}(x)$ as the MESA `26.4.1` reference build's glibc 2.39
 /// `log10` does (`glibc::log10`) in `NumericsMode::Strict`, for the
 /// upstream call sites that bypass `math_lib` into Fortran's `dlog10`/`log10`
-/// intrinsic (`#198`, `DECISIONS #82`; `crlibm`'s [`intrinsic_log10`] misses
+/// intrinsic (`#198`; `crlibm`'s [`intrinsic_log10`] misses
 /// 16 and 24 of the 10,067 `dlog10` and `intrinsic_log10` reference vectors).
 /// Removed in `v0.2.0`, when the libm pin is lifted.
 #[must_use]
@@ -459,7 +459,7 @@ pub fn intrinsic_log10(x: f64) -> f64 {
 /// Compute $\exp(x)$ as the MESA `26.4.1` reference build's glibc 2.39 `exp`
 /// does (`glibc::exp`) in `NumericsMode::Strict`, for the upstream call
 /// sites that bypass `math_lib` into Fortran's `exp` intrinsic (`#198`,
-/// `DECISIONS #82`). Removed in `v0.2.0`, when the libm pin is lifted.
+/// `#198`). Removed in `v0.2.0`, when the libm pin is lifted.
 #[must_use]
 #[inline]
 pub fn libm_exp(x: f64) -> f64 {
@@ -473,7 +473,7 @@ pub fn libm_exp(x: f64) -> f64 {
 /// Compute $x^{y}$ as the MESA `26.4.1` reference build's glibc 2.39 `pow`
 /// does (`glibc::pow`) in `NumericsMode::Strict`, for the upstream call
 /// sites where Fortran's `real(dp) ** real(dp)` operator compiles to a `pow`
-/// call (`#198`, `DECISIONS #82`; `crlibm`'s [`intrinsic_pow`] misses 3 of
+/// call (`#198`; `crlibm`'s [`intrinsic_pow`] misses 3 of
 /// the 10,294 `intrinsic_pow` reference vectors). Removed in `v0.2.0`, when
 /// the libm pin is lifted.
 #[must_use]
@@ -489,7 +489,7 @@ pub fn libm_pow(x: f64, y: f64) -> f64 {
 /// Compute $\sqrt{x^{2} + y^{2}}$ (`cabs(x + i y)`) as the MESA `26.4.1`
 /// reference build's glibc 2.39 `cabs` / `hypot` does (`glibc::hypot`) in
 /// `NumericsMode::Strict`, for upstream `abs(complex(dp))` calls compiled to
-/// `cabs` in `star/private/rsp_lina.f90` (`#823`, `DECISIONS #82`; `CRMATH`'s
+/// `cabs` in `star/private/rsp_lina.f90` (`#823`, `#198`; `CRMATH`'s
 /// [`hypot`] differs on ~37% of general inputs). Removed in `v0.2.0`, when the
 /// libm pin is lifted.
 #[must_use]

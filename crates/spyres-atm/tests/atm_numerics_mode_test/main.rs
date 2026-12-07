@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Dedicated `NumericsMode` verification for `spyres-atm` table splines
-//! (`issue #210`, `issue #420`, `DECISIONS #43`).
+//! (`issue #210`, `issue #420`, `#169`).
 
 #![forbid(unsafe_code)]
 #![allow(clippy::doc_markdown)]

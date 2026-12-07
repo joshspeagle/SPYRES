@@ -80,7 +80,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "Cases to run: 'pr-ci', 'has-reference', 'passes' (the cases "
             "whose committed baseline verdict is pass), 'canary' (the "
             "passing cases projected to finish within --canary-max-sec, "
-            "DECISIONS #81), or 'all'. --cases overrides it."
+            "#682), or 'all'. --cases overrides it."
         ),
     )
     p_run.add_argument(
@@ -156,7 +156,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "--json-out report given with --wall-times-json; a case without "
             "one keeps --timeout-sec. A case stopped by its budget is "
             "inconclusive and is compared as a prefix of its baseline row "
-            "(DECISIONS #59, #69)."
+            "(#447, #554)."
         ),
     )
     p_run.add_argument(
@@ -199,7 +199,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "comparison, and stop it with 'fail (early stop)' as soon as a "
             "tracked column is out of tolerance. It never stops a case the "
             "final comparison would pass. Refused with --update-baseline, "
-            "--save-baseline and --max-steps (DECISIONS #69)."
+            "--save-baseline and --max-steps (#554)."
         ),
     )
     p_run.add_argument(
@@ -212,14 +212,14 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "step count at stage S (N vs M)'. The margin is "
             "max(--step-margin-abs, --step-margin-frac x MESA steps). "
             "Refused with --update-baseline, --save-baseline and "
-            "--max-steps (DECISIONS #69)."
+            "--max-steps (#554)."
         ),
     )
     p_run.add_argument(
         "--enforce-step-counts",
         action="store_true",
         help=(
-            "Apply DECISIONS #70: a case that is otherwise a pass but ends "
+            "Apply #546: a case that is otherwise a pass but ends "
             "any stage at another model number than MESA 26.4.1 is "
             "'fail (step count)'. Off by default, when the differences are "
             "only reported (stage_step_deltas, step_count_differs). It "
@@ -255,7 +255,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "instead of --timeout-sec; a case without a row keeps "
             "--timeout-sec. With --shard the cases are packed onto shards by "
             "budget. A case that ends on its budget is inconclusive, as "
-            "with any time budget (DECISIONS #59)."
+            "with any time budget (#447)."
         ),
     )
     p_run.add_argument(
@@ -279,7 +279,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "ceil(F x S) steps (last minus first model number, plus one), "
             "with S MESA's steps over the whole case from its testhub.yml, "
             "and report it as 'fail (step overrun)', a definitive failure "
-            "(DECISIONS #90; the campaign uses F=1.5). A case with a cap has "
+            "(#640; the campaign uses F=1.5). A case with a cap has "
             "no wall-clock limit of its own; a case without a MESA reference "
             "gets --no-reference-timeout-sec, and any other case without a "
             "MESA step count keeps --timeout-sec. Not combined with the "
@@ -294,7 +294,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "With --step-cap-factor, the wall-clock limit of a case without "
             "a MESA reference (reference_status no_reference_yet): it cannot "
             "pass, so it runs as a smoke run and is packed by this limit "
-            "(default 1800; DECISIONS #90)."
+            "(default 1800; #640)."
         ),
     )
     p_run.add_argument(
@@ -306,7 +306,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "when its cases start. A case still running at the deadline is "
             "stopped as 'inconclusive (timeout)', and a case not yet started "
             "is reported 'untested', so the report is written before an "
-            "outer job limit ends the process (DECISIONS #90)."
+            "outer job limit ends the process (#640)."
         ),
     )
     p_run.add_argument(
@@ -319,7 +319,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "--case-budgets the cases are packed by budget; otherwise a "
             "case whose MESA wall time (case_timings.toml) exceeds one hour "
             "gets a shard of its own and the rest are packed longest first "
-            "by MESA wall time (DECISIONS #90). Merge the shard reports "
+            "by MESA wall time (#640). Merge the shard reports "
             "with 'spyres harness merge'."
         ),
     )
@@ -413,7 +413,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "As for 'harness run', and also fail when the reports repeat a "
             "shard or a case. The cases of a shard that sent no report are "
             "reported 'untested' and the gate judges the rest "
-            "(DECISIONS #90)."
+            "(#640)."
         ),
     )
     p_merge.add_argument(
@@ -424,7 +424,7 @@ def _build_harness_parser() -> argparse.ArgumentParser:
             "Exit status when the gate's only finding is declared gaps that "
             "now pass (default 1). The nightly campaign uses 3 to ask for a "
             "rebaseline instead of raising the regression alert "
-            "(DECISIONS #81)."
+            "(#682)."
         ),
     )
     return parser
@@ -453,7 +453,7 @@ def _execute_one_entry(
     if deadline is not None:
         # The deadline (monotonic seconds) bounds the whole run: a case that
         # starts after it is untested, one that starts before it gets the
-        # time that is left as its wall-clock limit (DECISIONS #90).
+        # time that is left as its wall-clock limit (#640).
         left = deadline - time.monotonic()
         if left <= 0.0:
             return _cli_common._untested_record(entry, gaps, base_dir)
@@ -744,7 +744,7 @@ def harness_main(argv: list[str] | None = None) -> int:
         ):
             print(
                 "--step-cap-factor replaces the per-case wall-time budgets "
-                "(DECISIONS #90); it cannot be combined with --case-budgets, "
+                "(#640); it cannot be combined with --case-budgets, "
                 "--budget-from-baseline, --short-budget-sec or "
                 "--mesa-step-factor",
                 file=sys.stderr,

@@ -119,7 +119,7 @@ pub fn approx21_weak_rates<'a>(
     // `Coulomb_Info` it never fills (`:1597`, `:1641`). The override reads
     // that context only past its gate, for a listed pair, with a Coulomb
     // option other than `None`; that path is an error
-    // (`SpecialWeakRates::eval_reaction_unset_coulomb`, `DECISIONS #43`,
+    // (`SpecialWeakRates::eval_reaction_unset_coulomb`, `#169`,
     // deferred `#894`).
     let override_special = |ev: &mut WeakRateEval,
                             lhs: &str,

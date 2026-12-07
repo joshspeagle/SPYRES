@@ -570,7 +570,7 @@ fn test_dt_why_skips_zero_rejects_above_num_tlim_and_unpacked_xh_errors() {
     .expect("1 Msun ZAMS");
     // Index `0` matches upstream `if (i_limit > 0)` (`timestep.f90:366, 378`)
     // by returning `Ok(())` without changing counts; indices above `NUM_TLIM`
-    // return `Err(StarError::InvalidInput)` (`DECISIONS #43`).
+    // return `Err(StarError::InvalidInput)` (`#169`).
     assert!(model.aux.step_hist.record_dt_why(0).is_ok());
     assert!(model.aux.step_hist.dt_why_count.iter().all(|&c| c == 0));
     assert!(matches!(

@@ -43,7 +43,7 @@ impl EosDtXzTable {
         raw_vars[I_DS_DRHO * ngrid + cell] = file_vals[9];
         raw_vars[I_MU * ngrid + cell] = file_vals[10];
         // Upstream `eos/private/eosdt_load_tables.f90:521` (`max(-4d0, tbl2(jlogfree_e, i, j)) * ln10`,
-        // `eosdt_load_tables.o:0x1a2e` `maxsd %xmm3(-4.0), %xmm1(x)`, `DECISIONS #108`):
+        // `eosdt_load_tables.o:0x1a2e` `maxsd %xmm3(-4.0), %xmm1(x)`, `#1148`):
         // returns `-4.0` when `x` is `NaN` or `<= -4.0`, and preserves `-0.0`.
         let log_free_e = f_max_mesa(file_vals[11], -4.0);
         raw_vars[I_LN_FREE_E * ngrid + cell] = log_free_e * LN10;

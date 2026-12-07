@@ -558,7 +558,7 @@ impl InlistBundle {
             &mut j.save_photo_number,
             "save_photo_number",
         )?;
-        // Type-check `&star_job` terminal/timing keys accepted under `DECISIONS #26`
+        // Type-check `&star_job` terminal/timing keys accepted under `#147`
         // (`star/job/run_star_support.f90:527-538,875-878`,
         // `star/job/other_extras.f90:38-204`).
         let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
@@ -1549,7 +1549,7 @@ impl InlistBundle {
                 o.photo_digits
             )));
         }
-        // Type-check `&controls` terminal-output keys accepted under `DECISIONS #26`
+        // Type-check `&controls` terminal-output keys accepted under `#147`
         // (`star/private/do_one_utils.f90:120-131,234-245`,
         // `star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
         let _ = ctrl.try_get_str("controls", "extra_terminal_output_file")?;

@@ -263,7 +263,7 @@ def dump_test_taxonomy(taxonomy: TestTaxonomy) -> str:
         "# Schema enforced by `spyres.testing.inventory.test_taxonomy` "
         "(#563); oracle",
         "# claims are [[tests.oracles]] entries checked per routine by",
-        "# `spyres.testing.inventory._oracle_provenance` (DECISIONS #80).",
+        "# `spyres.testing.inventory._oracle_provenance` (#563).",
         "",
         "[metadata]",
         f"schema_version = {taxonomy.schema_version}",

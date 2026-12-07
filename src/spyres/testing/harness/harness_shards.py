@@ -11,7 +11,7 @@ Each shard writes the usual ``--json-out`` report with a ``run`` block that
 records the shard, the run settings and the plan of every shard;
 :func:`merge_shard_payloads` checks that the shards agree on the settings and
 reports the cases of a shard that sent no report, or of cases a shard never
-started, as untested (``DECISIONS #90``).
+started, as untested (``#640``).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ __all__ = [
 ]
 
 #: A case whose weight (its MESA 26.4.1 wall time, ``s``) exceeds this runs
-#: on a shard of its own (``DECISIONS #90``).
+#: on a shard of its own (``#640``).
 SOLO_SHARD_SEC = 3600.0
 
 #: Keys of a report's ``run`` block that must agree across shards.
@@ -58,7 +58,7 @@ RUN_SETTING_KEYS: tuple[str, ...] = (
 
 #: Keys of a report's ``run`` block that each shard sets for itself and that
 #: are kept per shard: every runner (and a retry) computes its own deadline
-#: from its own setup time (``DECISIONS #90``).
+#: from its own setup time (``#640``).
 PER_SHARD_KEYS: tuple[str, ...] = ("deadline_sec",)
 
 
@@ -236,7 +236,7 @@ def merge_shard_payloads(payloads: list[dict[str, Any]]) -> MergedShards:
 
     A missing shard, or a selected case that a shard did not run, no
     longer makes the campaign incomplete: those cases are untested and the
-    rest are judged (``DECISIONS #90``).
+    rest are judged (``#640``).
 
     Returns:
         The combined rows and settings, the untested cases and any problems.

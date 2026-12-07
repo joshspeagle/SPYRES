@@ -1,13 +1,13 @@
 # Independent review of the #1101 B0-fast-num routine maps
 
 - **Proposal reviewed**: `#1101` (`B0-fast-num`, branch `b0-fast-num` over base `1129765e`). Updates per-module routine maps under `benchmarks/dashboard/port_manifest/{math,utils,mtx,interp_1d,interp_2d,num}.toml` (`turb` inspected and left unchanged; `const` out-of-scope N/A deferred to `#1105`) and adds `routine_map` / `routine_map_partial` mappings across existing and 5 newly raised files.
-- **Purpose**: satisfy `DECISIONS #79` for the 5 files raised from `absent` to `partial` (`math/private/math_io.f90`, `math/public/math_lib_crmath.f90`, `mtx/private/DGBSVX_wrapper.f90`, `mtx/private/pre_conditioners.f90`, `utils/private/utils_dict.f90`) and audit all newly claimed `full` and `partial` mappings across numeric and utility modules against upstream `MESA 26.4.1`.
+- **Purpose**: satisfy `#610` for the 5 files raised from `absent` to `partial` (`math/private/math_io.f90`, `math/public/math_lib_crmath.f90`, `mtx/private/DGBSVX_wrapper.f90`, `mtx/private/pre_conditioners.f90`, `utils/private/utils_dict.f90`) and audit all newly claimed `full` and `partial` mappings across numeric and utility modules against upstream `MESA 26.4.1`.
 - **Upstream**: `MESA 26.4.1` (`math/`, `utils/`, `mtx/`, `interp_1d/`, `interp_2d/`, `num/`).
 - **Reviewers**: independent review agents, 2026-12-05. Machine record: `b0_fast_num.toml` in this directory.
 
 ## Summary
 
-Across 8 independent review rounds (with Round 8 applying the extended 6-item input-contract/substituted-loop checklist exhaustively across all `30` `interp_1d` and `50` `mtx` `full` entries), every discrepancy surfaced in `full` claims was demoted to `routine_map_partial` with its specific upstream departure documented, and each distinct departure was filed as a `[Parity]` issue (or linked to pre-existing OPEN `[Deferred bug]` issues `#218`, `#362`, `#662`, `#668`, `#669`, `#674`, `#696` under `DECISIONS #43`). No `wrong_target` or `not_ported` mapping was found in any round (`0` across all 453 audited mappings).
+Across 8 independent review rounds (with Round 8 applying the extended 6-item input-contract/substituted-loop checklist exhaustively across all `30` `interp_1d` and `50` `mtx` `full` entries), every discrepancy surfaced in `full` claims was demoted to `routine_map_partial` with its specific upstream departure documented, and each distinct departure was filed as a `[Parity]` issue (or linked to pre-existing OPEN `[Deferred bug]` issues `#218`, `#362`, `#662`, `#668`, `#669`, `#674`, `#696` under `#169`). No `wrong_target` or `not_ported` mapping was found in any round (`0` across all 453 audited mappings).
 
 | Module | Before (`full` / `partial`) | After (`full` / `partial`) | Raised `absent -> partial` files | Independent Confirmation |
 | :--- | ---: | ---: | ---: | :--- |
@@ -29,9 +29,9 @@ Across 8 independent review rounds (with Round 8 applying the extended 6-item in
 | Round 3 | `20261206` | Fresh sample across `utils`, `interp_2d`, `num` | `57` | `utils` `1/18` (`remove_underbars`), `interp_2d` `2/17` (`interp_evbipm_db`, `interp_mkbipm_db` + siblings `do_evbipm_db`, `do_mkbipm_db`), `num` `1/22` (`simplex_op_code`) | Demoted 6 |
 | Round 4 | `20261207` | Fresh confirmation across `utils`, `interp_2d`, `num` | `54` | **`utils` `0/17` (PASS)**, **`interp_2d` `0/15` (PASS)**, `num` `3/22` (`solver_option`, `rk2`, `rk4`) | Demoted 3 |
 | Round 5 | `20261208` | Fresh sample + targeted checks in `num` | `25` (`22` + `3`) | `2/22` random (`linear_interp`, `simplex_info_str`) + `1/3` (`do_simplex::shrink`) | Demoted 3 |
-| Round 6 | `20261209` | Fresh confirmation in `num` | `22` | `3/22` `DECISIONS #43` UB guards (`do_look_for_brackets`, `num_safe_root_x::look_for_brackets` `#669`; `two_piece_linear_coeffs` `#696`) + sibling `num_safe_root::look_for_brackets` | Demoted 4 referencing `#669`/`#696` |
+| Round 6 | `20261209` | Fresh confirmation in `num` | `22` | `3/22` `#169` UB guards (`do_look_for_brackets`, `num_safe_root_x::look_for_brackets` `#669`; `two_piece_linear_coeffs` `#696`) + sibling `num_safe_root::look_for_brackets` | Demoted 4 referencing `#669`/`#696` |
 | Round 7 | `20261210` | Exhaustive remaining `num` `new_full` | `30 / 30` | **`30/30` `exact_match`, `0` over-claims (PASS)** | Ready for Round 8 extended checklist |
-| Round 8 | - | Exhaustive `interp_1d` (`30`) + `mtx` (`50`) against extended 6-item checklist | `30 + 50` | `interp_1d`: `28` `eval`/`integrate`/`pm`/`mp`/`remesh` over-claims (`#1131..#1134`, `#218`) + `2` `#668` `DECISIONS #43` autodiff eval guards; `mtx`: `50` over-claims across `#1135..#1141` + `#362`/`#662`/`#674` | Demoted all `30` `interp_1d` and `50` `mtx` entries to `partial`; filed `#1131..#1141` |
+| Round 8 | - | Exhaustive `interp_1d` (`30`) + `mtx` (`50`) against extended 6-item checklist | `30 + 50` | `interp_1d`: `28` `eval`/`integrate`/`pm`/`mp`/`remesh` over-claims (`#1131..#1134`, `#218`) + `2` `#668` `#169` autodiff eval guards; `mtx`: `50` over-claims across `#1135..#1141` + `#362`/`#662`/`#674` | Demoted all `30` `interp_1d` and `50` `mtx` entries to `partial`; filed `#1131..#1141` |
 
 ## Newly Filed `[Parity]` Issues & Existing `[Deferred bug]` Links
 

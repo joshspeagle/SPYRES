@@ -339,7 +339,7 @@ def test_eval_helm_eos_jax_autodiff_matches_analytical_derivatives() -> None:
 
     # Upstream Fortran MESA `eos/private/helm_electron_positron.dek` lines
     # 566-567 writes `dpepdda = (zz*dindd + ww)*dindda` using `dindd = Y_e`
-    # instead of `din = Y_e * rho` (see `notes/DECISIONS.md` #9). All 11
+    # instead of `din = Y_e * rho` (see `#166`). All 11
     # active_non_mu channels independent of `dpepdda`/`dpepddz` match
     # `jax.jacfwd` at all densities:
     dpepdd_channels = {

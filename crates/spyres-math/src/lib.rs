@@ -5,7 +5,7 @@
 //! # Contract of the `Strict` and `Fast` Backends
 //!
 //! All `SPYRES` physics crates call elementary and power functions exclusively
-//! through this crate from a single Rust source (`DECISIONS #23`):
+//! through this crate from a single Rust source (`#165`):
 //!
 //! - **[`NumericsMode::Strict`] (default)**: *Correctly rounded toward zero as
 //!   `CRMATH` does it.* Specifically, `strict` mode binds the vendored INRIA
@@ -18,13 +18,13 @@
 //!   upstream's exact IEEE-754 operation order with no fused multiply-add
 //!   contraction (`fma(a, b, c) = a * b + c`). For the 7 upstream MESA `26.4.1`
 //!   Fortran files that omit `use math_lib` and invoke compiler intrinsics
-//!   directly (`#196`, `#198`, `DECISIONS #23`), [`atan2`] and
+//!   directly (`#196`, `#198`, `#165`), [`atan2`] and
 //!   [`intrinsic_log`], [`intrinsic_log10`], [`intrinsic_exp`], and
 //!   [`intrinsic_pow`] route through `crlibm`'s round-to-nearest (`*_rn`) entry
 //!   points, except that the `#198` `log`, `log10`, `exp`, `pow` and `#823`
 //!   `cabs`/`hypot` sites call [`libm_log`], [`libm_log10`], [`libm_exp`],
 //!   [`libm_pow`] and [`libm_hypot`], a deterministic transcription of the
-//!   reference build's glibc 2.39 ([`glibc`], `DECISIONS #82`, until `v0.2.0`). This
+//!   reference build's glibc 2.39 ([`glibc`], `#198`, until `v0.2.0`). This
 //!   contract is specified at the bit level so a future pure-Rust
 //!   correctly rounded backend can replace `spyres-crlibm-sys` and be
 //!   verified bit for bit against it.

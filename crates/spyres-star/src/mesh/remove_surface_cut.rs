@@ -241,7 +241,7 @@ pub fn do_relax_to_star_cut(
     // (`star/private/init.f90:265`); `load_zams_model` allocates new,
     // uninitialised arrays for `s` and leaves it alone, so the next remesh
     // still receives the storage the last remesh before the cut kept
-    // (`adjust_mesh.f90:302-319`, `DECISIONS #83`). `s% prev_mesh_nz = 0`
+    // (`adjust_mesh.f90:302-319`, `#796`). `s% prev_mesh_nz = 0`
     // just before the load (`star/private/remove_shells.f90:1301`), so the
     // new storage has ZAMS `nz + nz_alloc_extra` faces
     // (`init_model.f90:102-103`, `alloc.f90:486-489`).

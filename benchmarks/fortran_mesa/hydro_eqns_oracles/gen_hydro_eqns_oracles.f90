@@ -692,7 +692,7 @@ contains
          call emit_zone_row('alpha_rti_eqn', 'out', k, s%i_dalpha_RTI_dt, nv)
       end do
 
-      ! Case 3: DECISIONS #108 NaN/+-Inf/+-0 minsd/maxsd in set_dPdr_dRhodr_info & set_RTI_mixing_info
+      ! Case 3: #1148 NaN/+-Inf/+-0 minsd/maxsd in set_dPdr_dRhodr_info & set_RTI_mixing_info
       s%Peos(3) = nan_q()
       s%dPdr_dRhodr_info(1) = -1d0
       call set_dPdr_dRhodr_info(s, call_err)

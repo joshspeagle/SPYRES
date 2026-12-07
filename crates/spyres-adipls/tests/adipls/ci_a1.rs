@@ -5,7 +5,7 @@
 //! - Exact parsing of MESA 26.4.1 `adipls.c.pruned.in` and both
 //!   `redistrb.c.pruned.in` variants, plus loud failure on malformed inputs.
 //! - `fgong_amdl` and `store_amdl`, including `#479` explicit errors on unset
-//!   `aa` rows `6..=9` (`DECISIONS #43`) and out-of-bounds `iriche = 1` shift.
+//!   `aa` rows `6..=9` (`#169`) and out-of-bounds `iriche = 1` shift.
 //! - `set_adipls_controls` (`cadr_param`, `cadi_param`, `coutpt`), `sig_fac`,
 //!   and `#480` caller argument shadowing documentation/verification.
 //! - `spcout_adi`, `ModeRecord`, `ObsSt`, `Csummm`, and `AdiModeStore`.
@@ -403,7 +403,7 @@ fn test_store_amdl_shift_479_unset_iggt_iriche_and_iturpr() {
         Err(AdiplsError::UnsetAmdlRow { row: 6 })
     );
 
-    // `iriche == 1` with even (nn - nsin) -> nn=3, nsin=1 (sincen=true, sinsur=false) => nn-nsin=2 (even) -> explicit error (DECISIONS #43).
+    // `iriche == 1` with even (nn - nsin) -> nn=3, nsin=1 (sincen=true, sinsur=false) => nn-nsin=2 (even) -> explicit error (#169).
     assert!(matches!(
         store_amdl(fg_out.nn, 1, 0, fg_out.data, &fg_out.aa),
         Err(AdiplsError::InvalidModel { .. })

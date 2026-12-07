@@ -126,7 +126,7 @@ pub struct FrequencyRatiosR010 {
 /// Returns `StarError::InvalidInput` when `trim_for_obs` is `true`, `l1` is
 /// non-empty, and `get_max_sequence` returns an empty sequence (`count == 0`)
 /// where upstream computes out-of-bounds `last = first - 1`
-/// (`astero/private/astero_support.f90:341-350`; `DECISIONS #43`, deferred `#694`).
+/// (`astero/private/astero_support.f90:341-350`; `#169`, deferred `#694`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_frequency_ratios_with_trimming(
     l0_freqs: &[f64],
@@ -152,7 +152,7 @@ pub fn eval_frequency_ratios_with_trimming(
                 "get_max_sequence returned empty sequence \
                  (l0_count={l0_seq_cnt}, l1_count={l1_seq_cnt}); upstream \
                  computes out-of-bounds last = first - 1 \
-                 (astero/private/astero_support.f90:341-350; DECISIONS #43, #169 / #644)"
+                 (astero/private/astero_support.f90:341-350; #169 / #644)"
             )));
         }
         let mut l0_f = l0_seq_i - 1;
@@ -406,7 +406,7 @@ pub fn eval_r02_obs_with_indices(
 ///
 /// Returns `StarError::InvalidInput` when a ratio's l0, l1 or l2 index lies
 /// past the model's modes, where upstream has no defined value
-/// (DECISIONS #43, #644).
+/// (#169, #644).
 pub fn eval_r02_model_with_indices(
     l0_freqs: &[f64],
     l1_freqs: &[f64],
@@ -429,11 +429,11 @@ pub fn eval_r02_model_with_indices(
         };
         if i0 >= l0_freqs.len() || i1 >= l1_freqs.len() || j >= l2_freqs.len() {
             // Upstream indexes past the model's mode arrays here, which has
-            // no defined result to reproduce (DECISIONS #43, #644).
+            // no defined result to reproduce (#169, #644).
             return Err(StarError::InvalidInput(format!(
                 "r02 ratio {i} reads past the model modes (l0 index {i0} of {}, \
                  l1 index {i1} of {}, l2 index {j} of {}) \
-                 (astero/private/astero_support.f90:465-475; DECISIONS #43, #644)",
+                 (astero/private/astero_support.f90:465-475; #169, #644)",
                 l0_freqs.len(),
                 l1_freqs.len(),
                 l2_freqs.len()

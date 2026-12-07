@@ -196,7 +196,7 @@ upstream_sha256 = "6b300cf7436fa4a08c645601f1a4092ce96ee6f63ae3c2c85330da74db467
 status = "partial"
 spyres_files = ["crates/spyres-star/src/io/report/scalars.rs"]
 routine_map_partial = ["GD_coeff", "GD_init", "gravity_darkening_L_coeff", "gravity_darkening_Teff_coeff"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (4 mapped routines)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (4 mapped routines)."
 [files.routine_map]
 "GD_init" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_splines"
 "GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"
@@ -357,7 +357,7 @@ spyres_files = ["crates/spyres-star/src/diffusion/paquette_coeffs.rs"]
 routine_map_partial = ["initialise_collision_integrals", "paquette_coefficients"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
-notes = "raised under DECISIONS #80 with exact (0-ULP) MESA 26.4.1 oracles for paquette_coefficients and initialise_collision_integrals (free_collision_integrals only deallocates and has no numerical output); updated for #156: full Paquette et al. (1986) 1,600-coefficient spline tables tested against MESA 26.4.1 hex oracles across 4 psi regimes (Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath at rtol=1e-13, atol=1e-30)"
+notes = "raised under #563 with exact (0-ULP) MESA 26.4.1 oracles for paquette_coefficients and initialise_collision_integrals (free_collision_integrals only deallocates and has no numerical output); updated for #156: full Paquette et al. (1986) 1,600-coefficient spline tables tested against MESA 26.4.1 hex oracles across 4 psi regimes (Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath at rtol=1e-13, atol=1e-30)"
 [files.routine_map]
 "initialise_collision_integrals" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
 "paquette_coefficients" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
@@ -447,7 +447,7 @@ upstream_sha256 = "81580b8ed3aa402e16c565d5a24079b577ad1b6eb881520ffa0390b11a6a8
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs"]
 routine_map_partial = ["starspot_restore_PT", "starspot_tweak_PT", "starspot_tweak_gradr"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (3 mapped routines)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (3 mapped routines)."
 [files.routine_map]
 "starspot_tweak_gradr" = "crates/spyres-star/src/hydro/vars.rs::starspot_tweak_gradr"
 "starspot_tweak_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
@@ -488,7 +488,7 @@ upstream_sha256 = "1a4419ba2e0122a462c824534aa17596902b3cc7ff62d2a3091acbadde1b8
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/timestep.rs", "crates/spyres-star/src/evolve/timestep_checks.rs", "crates/spyres-star/src/evolve/timestep_limits.rs"]
 routine_map_partial = ["check_XC_cntr", "check_XH_cntr", "check_XHe_cntr", "check_XNe_cntr", "check_XO_cntr", "check_XSi_cntr", "check_adjust_J_q", "check_burn_steps_limit", "check_change", "check_dL_div_L", "check_dX", "check_dX_div_X_cntr", "check_dX_nuc_drop", "check_dX_nuc_drop::do1", "check_dYe_highT_change", "check_delta_HR", "check_delta_lgL", "check_delta_mdot", "check_delta_mstar", "check_diffusion_iters_limit", "check_diffusion_steps_limit", "check_dlgE_change", "check_dlgP_change", "check_dlgP_cntr_change", "check_dlgR_change", "check_dlgRho_change", "check_dlgRho_cntr_change", "check_dlgT_change", "check_dlgT_cntr_change", "check_dlgT_max_at_high_T_change", "check_dlgT_max_change", "check_dlgTeff_change", "check_dlog_eps_nuc_change", "check_dt_div_dt_cell_collapse", "check_dt_div_min_dr_div_cs", "check_integer_limit", "check_lgL", "check_lgL_H_change", "check_lgL_He_change", "check_lgL_nuc_cat_change", "check_lgL_nuc_cat_change::do1_category", "check_lgL_nuc_change", "check_lgL_power_photo_change", "check_lgL_z_change", "check_lg_XC_cntr", "check_lg_XH_cntr", "check_lg_XHe_cntr", "check_lg_XNe_cntr", "check_lg_XO_cntr", "check_lg_XSi_cntr", "check_rel_error_in_energy", "check_solver_iters_timestep_limit", "check_varcontrol_limit", "do_timestep_limits", "do_timestep_limits::return_now", "eval_varcontrol", "filter_dt_next", "get_dlgE_info", "get_dlgP_info", "get_dlgR_info", "get_dlgRho_info", "get_dlgT_info", "timestep_controller"]
-notes = "updated for #616: H211/first-order filter_dt_next honoring use_dt_low_pass_controller, dt_limit_ratio vs dt_limit_ratio_old split, l_phot/l_phot_old in check_delta_HR, dt_why_count/dt_why_retry_count counters (all non-keep_going do_timestep_limits exits), objdump-verified f_max_mesa/f_min_mesa operand order, plus all timestep.f90 limiters (#177, #253, DECISIONS #43 nz < 3 guard tracked in deferred bug #1276)"
+notes = "updated for #616: H211/first-order filter_dt_next honoring use_dt_low_pass_controller, dt_limit_ratio vs dt_limit_ratio_old split, l_phot/l_phot_old in check_delta_HR, dt_why_count/dt_why_retry_count counters (all non-keep_going do_timestep_limits exits), objdump-verified f_max_mesa/f_min_mesa operand order, plus all timestep.f90 limiters (#177, #253, #169 nz < 3 guard tracked in deferred bug #1276)"
 [files.routine_map]
 "check_XC_cntr" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_x_cntr"
 "check_XH_cntr" = "crates/spyres-star/src/evolve/timestep_checks.rs::check_x_cntr"

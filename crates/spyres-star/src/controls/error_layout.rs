@@ -189,7 +189,7 @@ pub enum StarError {
 impl StarError {
     /// Returns `true` for errors that may recover under a smaller timestep or
     /// outer retry, and `false` for non-retriable input, I/O, or termination
-    /// errors (`DECISIONS #30`).
+    /// errors (`#150`).
     #[must_use]
     pub const fn is_retriable(&self) -> bool {
         !matches!(

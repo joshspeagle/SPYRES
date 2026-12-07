@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Upstream Fortran MESA `26.4.1` oracle tests for Wave 3a.2 (`HELM`
 //! degenerate, relativistic pair-production, crystallized WD, and Hermite basis
-//! regimes; `#161`, `T2-15`).
+//! regimes; `#161`).
 //!
 //! Expected `16 x 5` reference rows and `IERR` codes are loaded from
 //! `benchmarks/fortran_mesa/eos_oracles/mesa_26_4_1_eos_oracles.tsv`.

@@ -331,7 +331,7 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
         // against RZ on all 7 platform-intrinsic sections (`#196`, `#198`):
         // `crlibm` RN for `atan2` and `datan2`, and the glibc 2.39
         // transcription for the `dlog`, `dlog10`, `intrinsic_log10`,
-        // `intrinsic_exp` and `intrinsic_pow` sections (`DECISIONS #82`;
+        // `intrinsic_exp` and `intrinsic_pow` sections (`#198`;
         // `crlibm` RN matched 10,067, 10,051, 10,043, 10,067 and 10,291).
         for (sec, exp_total, expected_trunc, expected_nearest) in [
             ("dlog", 10_067_usize, 6_233_usize, 10_067_usize),

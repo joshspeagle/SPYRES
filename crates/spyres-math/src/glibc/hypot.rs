@@ -3,7 +3,7 @@
 //! (`cabs@@GLIBC_2.2.5` -> `__hypot_finite@GLIBC_2.15`,
 //! `sysdeps/ieee754/dbl-64/e_hypot.c`), as dispatched in host `libm.so.6`
 //! (`Ubuntu GLIBC 2.39-0ubuntu8.8`) on `x86_64` Linux (`#198`, `#823`,
-//! `DECISIONS #82`).
+//! `#198`).
 //!
 //! Unlike `log`, `exp`, and `pow`, glibc 2.39 `hypot` / `cabs` has no FMA or
 //! AVX2 `ifunc` variant on `x86_64` and uses no lookup tables: every step is an

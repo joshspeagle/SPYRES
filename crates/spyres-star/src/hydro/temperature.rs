@@ -152,7 +152,7 @@ pub fn try_set_rsp_lsurf_bc(
         * (CRAD * t_0.pow4());
     let resid_ad = lum_0 - rhs_ad;
     // `scale = maxval(s% L_start(1:s% nz))` (`hydro_temperature.o:0x15e3-0x1655`,
-    // `DECISIONS #108`).
+    // `#1148`).
     let scale = maxval_mesa_f64(&model.lum_start[..model.nz]);
     let resid = resid_ad / scale;
     // `hydro_temperature.f90:378-385` -> `star_utils.f90:1680`: `store_partials`

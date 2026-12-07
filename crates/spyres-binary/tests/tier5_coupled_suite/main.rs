@@ -948,7 +948,7 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     // each star's first remesh then happens in the relax, before the binary
     // attaches the tidal deformation hook (`binary/private/
     // run_binary_support.f90:269-275`), the path MESA defines
-    // (`DECISIONS #43`, `#83`).
+    // (`#169`, `#796`).
     let seed = load_zams_model(b_probe.controls.clone(), b_probe.job.clone())
         .expect("probe ZAMS");
     let mut star_extras = DefaultStarExtras;
@@ -1272,7 +1272,7 @@ fn test_double_bh_che_diffusivity_stiffness_and_bh_collapse_invariants() {
     // each star's first remesh then happens in the relax, before the binary
     // attaches the tidal deformation hook (`binary/private/
     // run_binary_support.f90:269-275`), the path MESA defines
-    // (`DECISIONS #43`, `#83`).
+    // (`#169`, `#796`).
     let seed = load_zams_model(probe.controls.clone(), probe.job.clone())
         .expect("zams");
     let mut extras = DefaultStarExtras;

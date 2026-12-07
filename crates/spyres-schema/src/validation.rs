@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Authoritative MESA `26.4.1` control inventory and shared section-key
 //! validation for single-star, binary, asteroseismology, and headless
-//! `&pgstar` / `&pgbinary` namelists (`DECISIONS #25`).
+//! `&pgstar` / `&pgbinary` namelists (`#147`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -53,7 +53,7 @@ pub fn upstream_section_keys(
 }
 
 /// Returns `true` if `section` is a headless plotting namelist validated against
-/// upstream defaults and ignored at runtime (`DECISIONS #25`).
+/// upstream defaults and ignored at runtime (`#147`).
 #[must_use]
 pub fn is_headless_plotting_section(section: &str) -> bool {
     matches!(
@@ -129,7 +129,7 @@ pub struct ControlValidationReport {
     /// Valid plotting `(section, key)` pairs recorded for headless `#173` audit.
     pub pgstar_plotting_keys: Vec<(String, String)>,
     /// `(section, key)` pairs whose only upstream effect is text written to
-    /// the terminal (`DECISIONS #26`). Accepted and recorded; they never
+    /// the terminal (`#147`). Accepted and recorded; they never
     /// change the model, `LOGS/` output or termination.
     pub terminal_output_keys: Vec<(String, String)>,
 }
@@ -221,7 +221,7 @@ impl ControlValidationReport {
 
     /// Same as [`Self::validate_implemented_section`], with a set of
     /// `terminal_output` keys that are accepted and recorded in
-    /// `terminal_output_keys` instead of being rejected (`DECISIONS #26`).
+    /// `terminal_output_keys` instead of being rejected (`#147`).
     ///
     /// A key belongs in `terminal_output` only if every upstream use of it at
     /// MESA `26.4.1` gates or formats a `write` to the terminal.

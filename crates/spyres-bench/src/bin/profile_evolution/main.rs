@@ -5,7 +5,7 @@
 //!
 //! Run-level numerics mode (`strict` vs `fast`, `#165`) is read at process
 //! startup from `SPYRES_NUMERICS_MODE` so each process runs in a single
-//! arithmetic mode (`DECISIONS #23`).
+//! arithmetic mode (`#165`).
 
 #![forbid(unsafe_code)]
 #![allow(

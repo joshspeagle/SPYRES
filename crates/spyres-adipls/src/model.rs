@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Safe Rust ports of MESA 26.4.1 `fgong_amdl` and `store_amdl`
 //! (`astero/private/adipls_support.f90:688-908`), with `#479` explicit unset
-//! tracking for uninitialized `aa` rows (`DECISIONS #43`).
+//! tracking for uninitialized `aa` rows (`#169`).
 
 use spyres_const::{FOUR_THIRDS_PI, PI4};
 use spyres_math::{exp, pow2, pow3};
@@ -108,7 +108,7 @@ impl FgongModel {
 }
 
 /// Ten-row AMDL structure matrix `aa(1:10, 1:nn)` with explicit tracking of
-/// populated vs unset rows (`#479`, `DECISIONS #43`).
+/// populated vs unset rows (`#479`, `#169`).
 ///
 /// Each 1-based row `1..=10` is either initialized over `nn` zones or left
 /// explicitly unset (`None`). Reading any unset row returns
@@ -283,7 +283,7 @@ pub struct FgongAmdlOutput {
 /// Output of [`store_amdl`] (`astero/private/adipls_support.f90:688-802`).
 ///
 /// Populates `x(1:nn)`, `data(1:8)`, and `aa` rows `1..=5` and `10` (1-based).
-/// Per `#479` (`DECISIONS #43`), rows `6..=9` (1-based) are left explicitly
+/// Per `#479` (`#169`), rows `6..=9` (1-based) are left explicitly
 /// unset because upstream `store_amdl` copied uninitialized `aa1(7, :)` into
 /// `aa(6, :)` and never initialized rows `7..=9`.
 #[derive(Debug, Clone, PartialEq)]
@@ -493,7 +493,7 @@ fn populate_fgong_data(
 
 /// Shift intermediate AMDL arrays into ADIPLS layout matching MESA 26.4.1
 /// `store_amdl` (`astero/private/adipls_support.f90:688-802`), honoring `#479`
-/// (`DECISIONS #43`).
+/// (`#169`).
 ///
 /// Copies only initialized 1-based rows `1..=6` from `aa_in` (`ivarmd = 6`),
 /// sets `x` from `aa1(1, :)`, sets `aa` rows `1..=5` from `aa1(2..=6, :)`,
@@ -505,7 +505,7 @@ fn populate_fgong_data(
 /// - [`AdiplsError::InvalidModel`] when `nn_in == 0`, when `aa_in.nn() != nn_in`,
 ///   or when `iriche == 1` and `(nn_in - nsin)` is even (where upstream's loop
 ///   bound `nnr = nn_in` reads `aa1(:, nn_in + 1)` out of bounds,
-///   `adipls_support.f90:736-771`, `DECISIONS #43`).
+///   `adipls_support.f90:736-771`, `#169`).
 /// - [`AdiplsError::UnsetAmdlRow`] when any required input row `1..=6` is unset,
 ///   or when `iggt == 1` (`mod(int(data(8) + 0.1) / 10, 10) == 2`) attempts to
 ///   read unset row `6` (`#479`).
@@ -569,7 +569,7 @@ pub fn store_amdl(
     if nshift != 0 {
         return Err(AdiplsError::InvalidModel {
             message: String::from(
-                "store_amdl with iriche=1 and even (nn - nsin) reads out of bounds at aa1(:, nn_in + 1) (DECISIONS #43)",
+                "store_amdl with iriche=1 and even (nn - nsin) reads out of bounds at aa1(:, nn_in + 1) (#169)",
             ),
         });
     }

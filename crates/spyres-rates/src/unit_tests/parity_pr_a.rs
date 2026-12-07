@@ -551,8 +551,8 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
         Ok(ScreeningMode::NoScreening)
     );
 
-    // `#744`: runtime `reaclib_support.f90` 0-ULP parity on `Ni - No = 2` (`neut+neut+he4 -> he6`)
-    // via strict `spyres_math::*_strict` (`strict = true` in `compute_rev_ratio_coeff1`).
+    // `#744.2`: runtime `reaclib_support.f90` 0-ULP parity on `Ni - No = 2` (`neut+neut+he4 -> he6`)
+    // via strict `spyres_math::*_strict` (`#161`, `strict=true` in `compute_rev_ratio_coeff1`).
     let chem = NuclideCatalog::builtin_ref();
     let n = chem.get_by_name("neut").unwrap();
     let he4 = chem.get_by_name("he4").unwrap();
@@ -612,7 +612,7 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
     assert!(inv_ratio.is_nan() || inv_ratio == 0.0 || inv_ratio.is_infinite());
     assert_ne!(inv_ratio, 1.0);
 
-    // `#1169` + `#1244`: exact `gfortran` `maxsd`/`minsd`
+    // `#1169.2` + `#1244` (`#1148`): exact `gfortran` `maxsd`/`minsd`
     // operand order across `tfactors.rs` (`ratelib.o:0x3ef5, 0x3ee9`,
     // `reaclib_eval.o:0x7cf`) and `screen.rs` (`screen5.o:0x6a9/0x6bd, 0x9bc`).
     assert!(f_max_mesa(0.0, f64::NAN).is_nan());

@@ -354,7 +354,7 @@ pub fn do_lina(
     }
     // Upstream leaves IMI = 0 when no eigenvalue qualifies and then reads
     // WRx(IMI+J-1) out of bounds; that has no defined behaviour to
-    // reproduce (DECISIONS #43).
+    // reproduce (#169).
     let mut imi = imi_opt.ok_or_else(|| {
         StarError::ConvergenceFailure(String::from(
             "LINA failed to locate positive acoustic eigenmode",

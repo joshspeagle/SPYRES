@@ -42,7 +42,7 @@
 //! depends on: a cell is interpolated only after `compute_kappa` has set its
 //! whole cache entry.
 //!
-//! # Where SPYRES errors and upstream does not (`DECISIONS #43`)
+//! # Where SPYRES errors and upstream does not (`#169`)
 //! - Cell `k > nzm = 3000` (or `k < 1`): upstream indexes `fk_old(k,:)` out of
 //!   bounds (`kap_lib.f90:36-39,807-830`); [`OpMonoError::Unset`], returned
 //!   before any indexing (`#905`).
@@ -344,7 +344,7 @@ pub struct Stencil {
 pub enum StencilFailure {
     /// Upstream returns `ierr = 1` ("Cannot find points for interpolation").
     CannotFindPoints(String),
-    /// Upstream reads an unset variable (`DECISIONS #43`).
+    /// Upstream reads an unset variable (`#169`).
     Unset(String),
 }
 
@@ -403,7 +403,7 @@ pub fn select_stencil(
         } else if log_t_min > log_t_cntr && log_rho_min > log_rho_cntr {
             (3, 3)
         } else {
-            // DECISIONS #43, #903: upstream's if/else-if chain has no else.
+            // #169, #903: upstream's if/else-if chain has no else.
             let lines = match rule {
                 StencilRule::Compute => "719-731",
                 StencilRule::Fast => "1013-1026",
@@ -413,7 +413,7 @@ pub fn select_stencil(
                  branch sets ii_min/jj_min for the nearest OP point \
                  (logT = {log_t_min}, logRho = {log_rho_min}) and the cell \
                  (logT = {log_t_cntr}, logRho = {log_rho_cntr}) at k = {k}, \
-                 so upstream reads them unset (DECISIONS #43, #903)"
+                 so upstream reads them unset (#169, #903)"
             )));
         };
 
@@ -565,13 +565,13 @@ pub fn select_stencil(
         .flat_map(|jj| (0..4).map(move |ii| (ii, jj)))
         .find(|&(ii, jj)| !ever_set[ii][jj])
     {
-        // DECISIONS #43, #909: a difficult-point stencil entry no pass
+        // #169, #909: a difficult-point stencil entry no pass
         // assigned.
         return Err(StencilFailure::Unset(format!(
             "{routine} (kap/private/op_eval_mombarg.f90:1093-1118): the \
              difficult-point stencil entry (ii, jj) = ({}, {}) was never \
              found, so upstream reads logT_grid and i_grid unset at k = {k} \
-             (DECISIONS #43, #909)",
+             (#169, #909)",
             ii + 1,
             jj + 1
         )));
@@ -981,7 +981,7 @@ impl MombargKap {
                 // `:818-826`. Upstream stores `fk_old`, `logT_cntr_old` and
                 // `logRho_cntr_old` even when `compute_kappa` fails (#906);
                 // the failure is returned before the store here, and the
-                // caller stops (DECISIONS #43, #906).
+                // caller stops (#169, #906).
                 let c = compute_kappa(grid, k, fk, log_t_cntr, log_rho_cntr)?;
                 cell.log_t_grid = c.log_t_grid;
                 cell.log_rho_grid = c.log_rho_grid;
@@ -1001,13 +1001,13 @@ impl MombargKap {
                 (c, MombargBranch::Interpolate)
             }
         } else {
-            // DECISIONS #43, #910: no grid yet.
+            // #169, #910: no grid yet.
             let lkap = lkap_pcg.ok_or_else(|| {
                 OpMonoError::Unset(format!(
                     "call_compute_kappa_mombarg (kap/public/kap_lib.f90:\
                      834-839) at k = {k}: compute_kappa_fast reads \
                      lkap_ross_pcg before any kappa grid was computed \
-                     (DECISIONS #43, #910)"
+                     (#169, #910)"
                 ))
             })?;
             let c = compute_kappa_fast(
@@ -1066,17 +1066,17 @@ fn rel_change(fk: &[f64; NEL], old: &[f64; NEL]) -> f64 {
 ///
 /// # Errors
 /// [`OpMonoError::Unset`] for `k` outside `1..=3000`, checked before any
-/// indexing (DECISIONS #43, #905).
+/// indexing (#169, #905).
 fn cell_index(k: usize) -> Result<usize, OpMonoError> {
     if (1..=NZM).contains(&k) {
         Ok(k - 1)
     } else {
-        // DECISIONS #43, #905: upstream indexes fk_old(k,:) out of bounds.
+        // #169, #905: upstream indexes fk_old(k,:) out of bounds.
         Err(OpMonoError::Unset(format!(
             "call_compute_kappa_mombarg (kap/public/kap_lib.f90:36-39, \
              807-830): cell k = {k} is outside the per-cell cache \
              fk_old(1:nzm, :) with nzm = {NZM}, which upstream indexes out of \
-             bounds (DECISIONS #43, #905)"
+             bounds (#169, #905)"
         )))
     }
 }

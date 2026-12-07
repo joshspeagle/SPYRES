@@ -56,7 +56,7 @@ def first_step_difference(run: tuple[int, ...], mesa: tuple[int, ...]) -> str:
 def enforced_step_difference(
     run: tuple[int, ...], mesa: tuple[int, ...]
 ) -> str:
-    """Describe why a run fails the exact step-count gate (``DECISIONS #70``).
+    """Describe why a run fails the exact step-count gate (``#546``).
 
     Unlike :func:`first_step_difference`, which only reports, the gate
     fails closed: every MESA stage must have a SPYRES stage that ends at

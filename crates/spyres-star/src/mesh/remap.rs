@@ -1124,7 +1124,7 @@ fn unchanged_face_for_vel(k: usize, cell_type: &[CellType]) -> bool {
 
 /// The value that stands for `s% omega(k)` where it is never read: no tidal
 /// deformation hook is attached, so the blend is not evaluated
-/// (`DECISIONS #83`).
+/// (`#796`).
 pub(crate) const UNRECORDED_OMEGA_STAND_IN: f64 = 0.0;
 
 /// Where an `i_rot` update reads `s% omega(k)` from.
@@ -1154,7 +1154,7 @@ pub(crate) enum OmegaReadSite {
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when a hook is attached and upstream
-/// reads memory with no defined value (`DECISIONS #43`, `#83`): a freshly
+/// reads memory with no defined value (`#169`, `#796`): a freshly
 /// allocated storage at the first remesh (`star/private/alloc.f90:492-497`)
 /// or after a reallocation (`alloc.f90:1457-1460`), or a face its storage
 /// never held, in a remesh or a split/merge remesh (deferred issue #796).
@@ -1196,7 +1196,7 @@ pub(crate) fn omega_read_by_i_rot_blend(
     // Each of these reads is listed in deferred issue #796.
     Err(StarError::InvalidInput(format!(
         "{what}; the i_rot blend reads s% omega({}) before setting it \
-         (star/private/mesh_adjust.f90:2101-2103; DECISIONS #43, #83; \
+         (star/private/mesh_adjust.f90:2101-2103; #169, #796; \
          deferred issue #796)",
         k + 1
     )))

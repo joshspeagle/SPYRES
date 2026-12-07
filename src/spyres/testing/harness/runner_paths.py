@@ -99,7 +99,7 @@ def resolve_case_dir(
     Returns:
         Resolved ``pathlib.Path`` to the case directory. For a case name whose
         manifest entry declares ``[[cases.regenerated_inputs]]``, a staged
-        copy with those files replaced (``DECISIONS #93``); an explicit
+        copy with those files replaced (``#866``); an explicit
         directory path is returned as given.
 
     Raises:
@@ -122,7 +122,7 @@ def resolve_case_dir(
     manifest_path = case_manifest.default_manifest_path()
     if not manifest_path.is_file():
         # Without the manifest nothing says whether the case replaces a
-        # shipped input (DECISIONS #93), so the shipped directory is not a
+        # shipped input (#866), so the shipped directory is not a
         # safe answer.
         raise FileNotFoundError(
             f"case manifest not found at {manifest_path}: cannot tell "
@@ -173,7 +173,7 @@ def proc_rss_gb(pid: int) -> float:
     return _proc_rss_kb(pid) / 1.0e6
 
 
-#: Seconds between polls of a running case by its monitor (``DECISIONS #69``).
+#: Seconds between polls of a running case by its monitor (``#554``).
 MONITOR_INTERVAL_SEC = 10.0
 
 
@@ -286,7 +286,7 @@ def _sole_history(out_target: pathlib.Path) -> bool:
 _TAIL_BYTES = 65536
 
 
-#: Run status of a case stopped by the step cap (``DECISIONS #90``).
+#: Run status of a case stopped by the step cap (``#640``).
 STEP_OVERRUN_STATUS = baseline_regression.STEP_OVERRUN_STATUS
 
 
@@ -345,7 +345,7 @@ def history_steps(path: pathlib.Path) -> int | None:
 
     A stage that starts from a loaded model writes its first row at the
     loaded model number plus one, so this counts the steps of that stage
-    alone (``DECISIONS #90``).
+    alone (``#640``).
 
     Args:
         path: A ``history.data`` or ``binary_history.data`` file.

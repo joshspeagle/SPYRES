@@ -86,7 +86,7 @@ pub(crate) trait RelaxHooks {
 /// The values `save_stuff` stores and `restore_stuff` puts back
 /// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual` and
 /// `recent_log_header` only affect terminal output, which `SPYRES` does not
-/// write (`DECISIONS #26`), so they are not kept.
+/// write (`#147`), so they are not kept.
 #[derive(Clone)]
 struct SavedStuff {
     do_history_file: bool,
@@ -382,7 +382,7 @@ pub(crate) fn do_internal_evolve(
         model.controls.output.priority_profile_interval = 0;
     }
     // `pgstar_flag` (`star/private/relax.f90:4038-4050`): `SPYRES` runs
-    // headless (`DECISIONS #25`).
+    // headless (`#147`).
 
     // Upstream returns `ierr` here without `restore_stuff`
     // (`star/private/relax.f90:4052-4056`).

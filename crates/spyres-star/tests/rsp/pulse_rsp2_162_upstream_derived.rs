@@ -191,12 +191,12 @@ fn test_pulse_cafein_matches_mesa_formulas_log_deriv_and_formatting() {
 fn test_pulse_saio_gr1d_decisions43_errors_and_pulse_utils_eval_face() {
     let model = hydrated_solar_zams();
     let saio_err = export_saio_strict(&model, true, false)
-        .expect_err("SAIO reads uninitialized kap per DECISIONS #43");
+        .expect_err("SAIO reads uninitialized kap per #169");
     assert!(saio_err.to_string().contains("#169"));
     assert!(get_saio_data_strict(&model, false, false).is_err());
 
     let gr1d_err = export_gr1d_strict(&model)
-        .expect_err("GR1D missing j increment per DECISIONS #43");
+        .expect_err("GR1D missing j increment per #169");
     assert!(gr1d_err.to_string().contains("#169"));
     assert!(get_gr1d_data_strict(&model).is_err());
 

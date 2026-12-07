@@ -666,7 +666,7 @@ class PisnStarExtras:
         result: str | dict[str, str] = "keep_going"
         if float(state["total_energy"]) > 0.0:
             # `termination_code_str(t_xtra1)`, `s% termination_code = t_xtra1`
-            # (`:225-229`; `DECISIONS #77`).
+            # (`:225-229`; `#579`).
             result = {
                 "action": "terminate",
                 "termination_code_slot": "t_xtra1",

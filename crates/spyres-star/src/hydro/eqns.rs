@@ -549,10 +549,10 @@ fn set_compression_bc(
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
     // Upstream reads `dxh_lnd(2)` and `lnd(2)` unconditionally, which is
-    // outside the arrays for a one-cell model (DECISIONS #43, deferred #697).
+    // outside the arrays for a one-cell model (#169, deferred #697).
     if model.nz < 2 {
         return Err(StarError::InvalidInput(String::from(
-            "use_compression_outer_BC needs at least two cells: upstream reads cell 2 (star/private/hydro_eqns.f90:1093-1095; DECISIONS #43)",
+            "use_compression_outer_BC needs at least two cells: upstream reads cell 2 (star/private/hydro_eqns.f90:1093-1095; #169)",
         )));
     }
     let rho_1 = crate::hydro::momentum::wrap_d_00(model, 0);
@@ -613,7 +613,7 @@ fn set_fixed_vsurf_outer_bc(
 /// without `u_flag` or `v_flag` (`:1113-1115`), for
 /// `use_compression_outer_BC` with fewer than two cells, and for `RSP2_flag`
 /// without `RSP2_use_L_eqn_at_surface` (upstream then never sets
-/// `equ(i_equL, 1)`; DECISIONS #43, deferred #698). Returns
+/// `equ(i_equL, 1)`; #169, deferred #698). Returns
 /// [`StarError::MicrophysicsError`] for non-finite boundary values, where
 /// upstream calls `mesa_error` (`:870-887`, `:1026-1031`).
 pub fn do_surf_bc_eqns(
@@ -677,7 +677,7 @@ pub fn do_surf_bc_eqns(
     // upstream never sets `equ(i_equL, 1)`.
     if model.controls.rsp2_flag && !model.controls.rsp2.use_l_eqn_at_surface {
         return Err(StarError::InvalidInput(String::from(
-            "RSP2_flag with RSP2_use_L_eqn_at_surface = .false.: upstream never sets equ(i_equL,1) (star/private/hydro_eqns.f90:250-251, 773-779; DECISIONS #43)",
+            "RSP2_flag with RSP2_use_L_eqn_at_surface = .false.: upstream never sets equ(i_equL,1) (star/private/hydro_eqns.f90:250-251, 773-779; #169)",
         )));
     }
     if need_t_surf {

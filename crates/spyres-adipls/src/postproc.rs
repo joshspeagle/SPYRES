@@ -108,7 +108,7 @@ pub struct KinerOutput {
 /// # Errors
 /// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
 /// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `DECISIONS #43`), or
+/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
 /// propagates [`AdiplsError::UnsetAmdlRow`] /
 /// [`AdiplsError::InvalidAmdlIndex`] from `aa`.
 #[allow(clippy::too_many_arguments)]
@@ -133,7 +133,7 @@ pub fn kiner(
 /// # Errors
 /// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
 /// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `DECISIONS #43`), or
+/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
 /// propagates [`AdiplsError`] from `aa`.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn kiner_with_observer(
@@ -172,13 +172,13 @@ pub fn kiner_with_observer(
 
     if !vinta_checked(x, &wrk1, &mut wrk2, nn, 1, 1) {
         // `kiner.n.d.f:19, 68, 83`, `vinta.d.f:51-52, 66, 96` (`#1191`,
-        // `DECISIONS #43`): `vinta` exits early without setting `wrk(2, nn)`,
+        // `#169`): `vinta` exits early without setting `wrk(2, nn)`,
         // so upstream reads stale `common/worksp/` memory.
         return Err(AdiplsError::InvalidModel {
             message: format!(
                 "kiner vinta early exit on non-monotonic or degenerate grid \
                  (nn={nn}, x[0]={}, x[nn-1]={}) leaves wrk(2, nn) unset \
-                 (#1191, DECISIONS #43)",
+                 (#1191, #169)",
                 x[0],
                 x[nn - 1],
             ),
@@ -191,13 +191,13 @@ pub fn kiner_with_observer(
         let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, &mut lir_state);
         if inter < 0 {
             // `kiner.n.d.f:25, 76-82`, `lir.d.f:51, 60, 68, 101-102` (`#1191`,
-            // `DECISIONS #43`): `lir` returns `-1` without setting `yi(1:2)`,
+            // `#169`): `lir` returns `-1` without setting `yi(1:2)`,
             // so upstream reads unset/stale `SAVE` `.bss` memory.
             return Err(AdiplsError::InvalidModel {
                 message: format!(
                     "kiner iekinr=1 with lir inter={inter} \
                      (nn={nn}, x[0]={}, x[nn-1]={}) leaves SAVE yi unset \
-                     (#1191, DECISIONS #43)",
+                     (#1191, #169)",
                     x[0],
                     x[nn - 1],
                 ),
@@ -287,7 +287,7 @@ fn compute_kiner_integrand(
 /// `varfrq` (`adipls/adipack.c/adipls/varfrq.n.d.f:1-427`).
 ///
 /// Routes non-integer powers through [`spyres_math::intrinsic_pow`] per
-/// `DECISIONS #60` and preserves all single-precision literal thresholds in
+/// `#171` and preserves all single-precision literal thresholds in
 /// `adipls_sp_literals_reached.tsv`.
 ///
 /// # Errors

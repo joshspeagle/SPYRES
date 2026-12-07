@@ -137,7 +137,7 @@ def test_live_repository_test_taxonomy_is_valid_and_bijective() -> None:
 def test_taxonomy_detects_bijection_and_duplicate_errors(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Missing, stale, and duplicate entries fail with DECISIONS #72 hint."""
+    """Missing, stale, and duplicate entries fail with #563 hint."""
     repo = _write_mini_repo(tmp_path)
     tax_path = repo / taxonomy_types.DEFAULT_TAXONOMY_REL
     valid = [
@@ -168,7 +168,7 @@ def test_taxonomy_detects_bijection_and_duplicate_errors(
     )
     errs = test_taxonomy.verify_test_taxonomy(repo)
     assert any("duplicate entry" in e for e in errs)
-    assert any("missing from" in e and "DECISIONS #72" in e for e in errs)
+    assert any("missing from" in e and "#563" in e for e in errs)
 
     # Stale
     stale = taxonomy_types.TestFileRecord(
@@ -186,7 +186,7 @@ def test_taxonomy_detects_bijection_and_duplicate_errors(
         encoding="utf-8",
     )
     errs = test_taxonomy.verify_test_taxonomy(repo)
-    assert any("missing on disk" in e and "DECISIONS #72" in e for e in errs)
+    assert any("missing on disk" in e and "#563" in e for e in errs)
 
 
 def test_taxonomy_enforces_oracle_provenance_and_evidence_in_code(

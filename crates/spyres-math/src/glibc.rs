@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //! Deterministic transcription of the GNU C Library 2.39 `log` and `log10`
 //! that the MESA `26.4.1` reference build calls at its `math_lib` bypass sites
-//! (`#198`, `DECISIONS #82`).
+//! (`#198`).
 //!
 //! This file transcribes code from the GNU C Library, Copyright (C) 1993-2024
 //! Free Software Foundation, Inc., which is free software licensed under the

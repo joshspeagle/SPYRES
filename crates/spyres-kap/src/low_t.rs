@@ -193,7 +193,7 @@ fn clipped_linear_weights(
     // `kap/private/kap_aesopus.f90:529-545` + `num/public/num_binary_search.dek:73-86`:
     // `NaN` (or unbracketed `val` on non-monotonic tables) makes `binary_search`
     // return `loc = -1`, reading `vec(-1)`/`vec(0)` out of bounds
-    // (`DECISIONS #43`, `#702`, `#1252`).
+    // (`#169`, `#702`, `#1252`).
     if val.is_nan() {
         return Err(KapError::OutOfBounds(
             "clipped_linear_weights: NaN input would read vec(-1) OOB in MESA binary_search (#43, #702, #1252)",
@@ -260,7 +260,7 @@ fn eval_evbicub_kap(
         Ok(ev) => Ok([ev.f, ev.df_dx, ev.df_dy]),
         // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
         // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)` ->
-        // `x(-2147483648)` / `y(-2147483648)` OOB SIGSEGV (`DECISIONS #43`, #1242).
+        // `x(-2147483648)` / `y(-2147483648)` OOB SIGSEGV (`#169`, #1242).
         Err(Interp2dError::NonFiniteInput) => Err(KapError::NumericalFailure(
             "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in AESOPUS (#43, #1242)",
         )),
@@ -362,7 +362,7 @@ fn kapcn_interp_fixed_z(
 ) -> Result<[f64; 3], KapError> {
     let zset = &kcn.z_sets[iz];
     // Mirror Fortran `max(min(val, hi), lo)` (`kapcn.o:0x216d..0x2207`): x86
-    // `minsd hi, val` returns `hi` when `val` is `NaN` (`DECISIONS #108`).
+    // `minsd hi, val` returns `hi` when `val` is `NaN` (`#1148`).
     let my_x = f_max_mesa(f_min_mesa(x, kcn.xs[2]), kcn.xs[0]);
     let my_fc = f_max_mesa(f_min_mesa(fc, zset.fcs[6]), zset.fcs[0]);
     let my_fn = f_max_mesa(f_min_mesa(fn_val, zset.fns[2]), zset.fns[0]);
@@ -398,7 +398,7 @@ fn kapcn_interp_fixed_z(
                     // `interp_2d/private/bicub_db.f:2092,2108,2132,2152` (`herm2xy_db`):
                     // `NaN` bypasses `<` / `>` checks and hits implicit `int(NaN)`
                     // (`x(-2147483648)` OOB SIGSEGV; measured via `--probe kapcn_logr_nan`
-                    // on `libkap.a`, `DECISIONS #43`, #1242).
+                    // on `libkap.a`, `#169`, #1242).
                     Err(Interp2dError::NonFiniteInput) => {
                         return Err(KapError::NumericalFailure(
                             "non-finite input would hit herm2xy_db int(NaN) SIGSEGV in kapCN (#43, #1242)",

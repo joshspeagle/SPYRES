@@ -156,7 +156,7 @@ impl TFactors {
     #[must_use]
     pub fn from_log_t(log_t_in: f64, temp_in: f64) -> Self {
         // `rates/private/ratelib.f90:3530-3531` (`ratelib.o:0x3ef5` `maxsd (%rsi),%xmm0`,
-        // `0x3ee9` `maxsd (%rdx),%xmm1`, #1169 / #1244).
+        // `0x3ee9` `maxsd (%rdx),%xmm1`, `#1148`, `#1169`, `#1244`).
         let log_t = f_max_mesa(0.0, log_t_in);
         let temp = f_max_mesa(1.0, temp_in);
         let ln_t = log_t * LN10;
@@ -309,7 +309,7 @@ impl TFactors {
     /// Initializes [`TFactors`] directly from temperature $T$ ($\mathrm{K}$).
     #[must_use]
     pub fn from_temp(temp_in: f64) -> Self {
-        // `ratelib.f90:3531` (`ratelib.o:0x3ee9`: `maxsd (%rdx),%xmm1`, #1169 / #1244).
+        // `ratelib.f90:3531` (`ratelib.o:0x3ee9`: `maxsd (%rdx),%xmm1`, `#1148`, `#1169`, `#1244`).
         let temp = f_max_mesa(1.0, temp_in);
         Self::from_log_t(spyres_math::log10(temp), temp)
     }
@@ -447,7 +447,7 @@ fn eval_reaclib_inverse_term_pre(
         ln_l + term.inv_c1 + term.inv_c2 * t9inv + 1.5 * inv_exp * ln_t9;
     let (fac1, dfac1_dln_t) = if ln1_inv < MAX_LN_LAMBDA {
         let f1 = spyres_math::exp(ln1_inv);
-        // `reaclib_eval.f90:199` (`reaclib_eval.o:0x7cf`: `maxsd .LC8(1e-99),%xmm10`, #1244).
+        // `reaclib_eval.f90:199` (`reaclib_eval.o:0x7cf`: `maxsd .LC8(1e-99),%xmm10`, `#1148`, `#1244`).
         let dln1 = dlam / f_max_mesa(lam, 1.0e-99)
             + term.inv_c2 * dt9i_dln_t
             + 1.5 * inv_exp;
