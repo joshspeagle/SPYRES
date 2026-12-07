@@ -486,7 +486,7 @@ module = "rates"
 upstream_lines = 1422
 upstream_sha256 = "2b967697cc5859cdfc310a762d0e60a4edc8b9c638fb3b86bbf1177f9cdb920e"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/reaction_parameters.rs"]
 routine_map_partial = [
   "do_add_reaction_for_handle",
   "do_add_reaction_for_handle::setup",
@@ -498,6 +498,7 @@ routine_map_partial = [
   "is_pp_reaction",
   "lookup_rate_name",
   "rate_from_file",
+  "read_reaction_parameters",
   "set_reaction_info",
   "set_weak_lowT_rate",
 ]
@@ -515,6 +516,25 @@ notes = "Audited under B0-fast-rates-net (#1169): 0 full, 12 partial, 9 N/A, 23 
 "rate_from_file" = "crates/spyres-rates/src/raw_rates.rs::RateTable1D::resolve_and_load"
 "set_reaction_info" = "crates/spyres-net/src/reaction_synth.rs::synthesize_reaction_info"
 "set_weak_lowT_rate" = "crates/spyres-net/src/weak_eval.rs::weak_low_t_rate"
+"read_reaction_parameters" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_inputs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_outputs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_Q" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_Qneu" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_ye_rho_exponent1" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_ye_rho_exponent2" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_screening_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_weak_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_category_id" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_reaction_Info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_std_reaction_Qs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_std_reaction_neuQs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_reaction_categories" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_reaction_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"missing_dbl" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_iso" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_int" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_dbl" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
 
 [[files]]
 upstream_path = "rates/private/rates_names.f90"
@@ -542,8 +562,10 @@ module = "rates"
 upstream_lines = 706
 upstream_sha256 = "95f988449a1af9be3e3cc3c18cb08b29cdd5f518a611d4bbf4b7b6b6031f3a96"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/rate_cache.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/rates_api.rs"]
 routine_map_partial = [
+  "do_eval_reaclib_21",
+  "do_eval_reaclib_22",
   "do_get_raw_rates",
   "do_get_raw_rates::get_rates_from_table",
   "do_make_rate_tables",
@@ -555,6 +577,8 @@ notes = "Audited under B0-fast-rates-net (#1169): 0 full, 4 partial, 1 N/A, 5 un
 "do_get_raw_rates::get_rates_from_table" = "crates/spyres-net/src/rate_cache.rs::NetGeneralInfo::eval_raw_rates_from_tables"
 "do_make_rate_tables" = "crates/spyres-net/src/rate_cache.rs::build_rate_tables_with_overrides"
 "get_net_rates_for_tables" = "crates/spyres-net/src/rate_cache.rs::spline_reaction_rate_table"
+"do_eval_reaclib_21" = "crates/spyres-rates/src/rates_api.rs::do_eval_reaclib_21"
+"do_eval_reaclib_22" = "crates/spyres-rates/src/rates_api.rs::do_eval_reaclib_22"
 
 [[files]]
 upstream_path = "rates/private/raw_rates.f90"
@@ -606,11 +630,20 @@ module = "rates"
 upstream_lines = 670
 upstream_sha256 = "b46b4b2a5d1a38a39f437d167d36e1c36a2e7b0cfac70e56624a2333eee12f3f"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["do_extract_rates"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/reaclib_input.rs"]
+routine_map_partial = [
+  "do_extract_rates",
+  "do_read_reaclib",
+  "extract_rates_from_reaclib",
+  "get_weaklib_name",
+]
 notes = "Audited under B0-fast-rates-net (#1169): 0 full, 1 partial, 1 N/A, 6 unmapped."
 [files.routine_map]
-"do_extract_rates" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::parse_builtin"
+"do_extract_rates" = "crates/spyres-rates/src/reaclib_input.rs::do_extract_rates"
+"do_read_reaclib" = "crates/spyres-rates/src/reaclib_input.rs::do_read_reaclib"
+"extract_rates_from_reaclib" = "crates/spyres-rates/src/reaclib_input.rs::extract_rates_from_reaclib"
+"get_weaklib_name" = "crates/spyres-rates/src/reaclib_input.rs::get_weaklib_name"
+"neutrino_Q" = "crates/spyres-rates/src/reaclib_input.rs::neutrino_q"
 
 [[files]]
 upstream_path = "rates/private/reaclib_print.f90"
@@ -626,8 +659,10 @@ module = "rates"
 upstream_lines = 766
 upstream_sha256 = "15db7aba384fc82c221f57902b68a0e5d2b67ae0ef70cb4f16cb629c553f8191"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/reaclib.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/reaclib.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs", "crates/spyres-rates/src/rates_api.rs"]
 routine_map_partial = [
+  "assign_weights",
+  "assign_weights::set_weight",
   "compute_rev_ratio",
   "do_parse_reaction_handle",
   "do_parse_reaction_handle::nxt",
@@ -640,7 +675,11 @@ routine_map_partial = [
   "get1_reaction_handle::switch_if_necessary",
   "get1_reaction_handle::two_one",
   "get1_reaction_handle::two_two",
+  "get_reaction_handle",
+  "get_reverse_reaction_handle",
   "reaction_handle",
+  "reverse_reaction_handle",
+  "set_up_network_information",
 ]
 notes = "M12 PR-a1 + B0-fast-rates-net (#1169): 0 full, 13 partial, 0 N/A, 6 unmapped (reaction_handle/get1_reaction_handle handle builders in ratelib_unwired::jina)."
 [files.routine_map]
@@ -657,6 +696,12 @@ notes = "M12 PR-a1 + B0-fast-rates-net (#1169): 0 full, 13 partial, 0 N/A, 6 unm
 "get1_reaction_handle::two_one" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::two_one"
 "get1_reaction_handle::two_two" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::two_two"
 "reaction_handle" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::format_reaclib_handle"
+"assign_weights" = "crates/spyres-rates/src/rates_api.rs::assign_weights"
+"get_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::get_reaction_handle"
+"get_reverse_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::get_reverse_reaction_handle"
+"reverse_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::reverse_reaction_handle"
+"set_up_network_information" = "crates/spyres-rates/src/rates_api.rs::set_up_network_information"
+"assign_weights::set_weight" = "crates/spyres-rates/src/rates_api.rs::set_weight"
 
 [[files]]
 upstream_path = "rates/private/screen.f90"
@@ -727,14 +772,22 @@ module = "rates"
 upstream_lines = 514
 upstream_sha256 = "7f5d625c8ddfc0f6fc968dec469e9d9e97779bcf984a8a31749924a018e463d8"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = ["interpolate_weaklib_table"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/weaklib_setup.rs"]
+routine_map_partial = [
+  "create_bicubic_interpolant",
+  "interpolate_weaklib_table",
+]
 notes = "Audited under PR-B (#1198/#1262): 3 full, 1 partial, 3 N/A, 5 unmapped (interpolate_weaklib_table omits weak_bicubic)."
 [files.routine_map]
 "interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::try_eval_weaklib_one"
 "interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
 "interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
+"create_bicubic_interpolant" = "crates/spyres-rates/src/weaklib_setup.rs::create_bicubic_interpolant"
+"setup_weaklib_table" = "crates/spyres-rates/src/weaklib_setup.rs::setup_weaklib_table"
+"create_pm_T9_interpolant" = "crates/spyres-rates/src/weaklib_setup.rs::create_pm_t9_interpolant"
+"setup_for_bicubic_interpolations" = "crates/spyres-rates/src/weaklib_setup.rs::setup_for_bicubic_interpolations"
+"do_bicubic_interpolations" = "crates/spyres-rates/src/weaklib_setup.rs::do_bicubic_interpolations"
 
 [[files]]
 upstream_path = "rates/public/rates_def.f90"
@@ -742,13 +795,29 @@ module = "rates"
 upstream_lines = 1295
 upstream_sha256 = "72c529b586398278a046145cfea663229c172cc06a11dcf17d30bb4120bb3d6b"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/rates_api.rs"]
+routine_map_partial = [
+  "create_skip_warnings_dict",
+  "do_start_rates_def_init",
+  "get_num_reaction_inputs",
+  "get_num_reaction_outputs",
+  "reaclib_reverse",
+  "set_rattab_range",
+  "start_rates_def_init",
+]
 notes = "Audited under PR-B (#1198/#1262): 4 full, 0 partial, 13 N/A, 7 unmapped."
 [files.routine_map]
 "do_get_weak_info_list_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_info_by_ids"
 "do_get_weak_rate_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_by_pair"
 "get_rates_reaction_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaction_id_by_name"
 "reaclib_index" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
+"set_rattab_range" = "crates/spyres-rates/src/rates_api.rs::set_rattab_range"
+"do_start_rates_def_init" = "crates/spyres-rates/src/rates_api.rs::do_start_rates_def_init"
+"create_skip_warnings_dict" = "crates/spyres-rates/src/rates_api.rs::create_skip_warnings_dict"
+"get_num_reaction_inputs" = "crates/spyres-rates/src/rates_api.rs::get_num_reaction_inputs"
+"get_num_reaction_outputs" = "crates/spyres-rates/src/rates_api.rs::get_num_reaction_outputs"
+"start_rates_def_init" = "crates/spyres-rates/src/rates_api.rs::do_start_rates_def_init"
+"reaclib_reverse" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::reaclib_terms"
 
 [[files]]
 upstream_path = "rates/public/rates_lib.f90"
@@ -756,20 +825,38 @@ module = "rates"
 upstream_lines = 974
 upstream_sha256 = "b79b9ef58c4ffdf1055df4015f150659612f54faa0c07fdb07daa2d52fbf0c27"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs", "crates/spyres-rates/src/rates_api.rs"]
 routine_map_partial = [
   "add_reaction_for_handle",
   "add_reaction_from_reaclib",
+  "create_reaction_handle",
+  "eval_mazurek_rate",
+  "eval_n14_electron_capture_rate",
+  "eval_num_reaction_inputs",
+  "eval_num_reaction_outputs",
   "eval_using_rate_tables",
   "eval_weak_reaction_info",
+  "extract_reaclib_rates",
   "get_raw_rate",
   "get_raw_rates",
   "make_rate_tables",
+  "rates_eval_reaclib_21",
+  "rates_eval_reaclib_22",
+  "rates_two_to_one_coeffs_for_reverse_factor",
+  "rates_two_to_one_reverse_factor",
+  "rates_two_to_two_coeffs_for_reverse_factor",
+  "rates_two_to_two_reverse_factor",
+  "rates_warning_init",
+  "reaclib_create_ec_handle",
+  "reaclib_create_handle",
+  "reaclib_create_reverse_handle",
+  "reaclib_create_wk_handle",
   "reaclib_parse_handle",
   "read_rate_from_file",
   "read_rates_from_files",
   "read_raw_rates_records",
   "screen_init_AZ_info",
+  "screening_option_str",
 ]
 notes = "Audited under #1198/#1262 (#745, #897): 21 full, 12 partial, 2 N/A, 20 unmapped (is_weak_reaction and screening_option_str completed in spyres-rates/src/types.rs; screening_option MESA rules on from_mesa_option)."
 [files.routine_map]
@@ -806,3 +893,20 @@ notes = "Audited under #1198/#1262 (#745, #897): 21 full, 12 partial, 2 N/A, 20 
 "screen_set_context" = "crates/spyres-rates/src/other_screening.rs::ScreenInfo::set_context"
 "screening_option" = "crates/spyres-rates/src/types.rs::ScreeningMode::from_mesa_option+ScreeningMode::from_name"
 "screening_option_str" = "crates/spyres-rates/src/types.rs::ScreeningMode::to_mesa_option"
+"create_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::create_reaction_handle"
+"eval_mazurek_rate" = "crates/spyres-rates/src/rates_api.rs::eval_mazurek_rate"
+"eval_n14_electron_capture_rate" = "crates/spyres-rates/src/rates_api.rs::eval_n14_electron_capture_rate"
+"eval_num_reaction_inputs" = "crates/spyres-rates/src/rates_api.rs::eval_num_reaction_inputs"
+"eval_num_reaction_outputs" = "crates/spyres-rates/src/rates_api.rs::eval_num_reaction_outputs"
+"rates_eval_reaclib_21" = "crates/spyres-rates/src/rates_api.rs::rates_eval_reaclib_21"
+"rates_eval_reaclib_22" = "crates/spyres-rates/src/rates_api.rs::rates_eval_reaclib_22"
+"rates_two_to_one_coeffs_for_reverse_factor" = "crates/spyres-rates/src/rates_api.rs::rates_two_to_one_coeffs_for_reverse_factor"
+"rates_two_to_one_reverse_factor" = "crates/spyres-rates/src/rates_api.rs::rates_two_to_one_reverse_factor"
+"rates_two_to_two_coeffs_for_reverse_factor" = "crates/spyres-rates/src/rates_api.rs::rates_two_to_two_coeffs_for_reverse_factor"
+"rates_two_to_two_reverse_factor" = "crates/spyres-rates/src/rates_api.rs::rates_two_to_two_reverse_factor"
+"rates_warning_init" = "crates/spyres-rates/src/rates_api.rs::rates_warning_init"
+"reaclib_create_ec_handle" = "crates/spyres-rates/src/rates_api.rs::reaclib_create_ec_handle"
+"reaclib_create_handle" = "crates/spyres-rates/src/rates_api.rs::reaclib_create_handle"
+"reaclib_create_reverse_handle" = "crates/spyres-rates/src/rates_api.rs::reaclib_create_reverse_handle"
+"reaclib_create_wk_handle" = "crates/spyres-rates/src/rates_api.rs::reaclib_create_wk_handle"
+"extract_reaclib_rates" = "crates/spyres-rates/src/reaclib_input.rs::do_extract_rates"

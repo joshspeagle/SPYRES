@@ -42,7 +42,10 @@ pub mod other_screening;
 pub mod pycno;
 pub mod ratelib;
 pub mod ratelib_unwired;
+pub mod rates_api;
 pub mod raw_rates;
+pub mod reaclib_input;
+pub mod reaction_parameters;
 pub mod screen;
 pub mod screen_chugunov;
 mod special_rates;
@@ -52,6 +55,7 @@ pub mod types;
 mod unit_tests;
 pub mod user_tables;
 pub mod weak;
+pub mod weaklib_setup;
 
 pub use coulomb::{
     coulomb_set_context, do_mui_coulomb, do_vs_coulomb, eval_mui_coulomb,
