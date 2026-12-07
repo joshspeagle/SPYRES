@@ -982,7 +982,7 @@ pub fn setssm(
 /// `setssm` (`setssm.n.d.f:23-24`) and the scan cursor `n` of `lir`
 /// (`lir.d.f:41`) that `kiner` uses. A handler built for each call gets the
 /// state of the previous call through
-/// [`SigoutHandler::install_saved`](crate::SigoutHandler::install_saved) and
+/// [`SigoutHandler::install_saved`] and
 /// gives it back through
 /// [`take_saved`](crate::SigoutHandler::take_saved).
 #[derive(Debug, Clone, Default)]
