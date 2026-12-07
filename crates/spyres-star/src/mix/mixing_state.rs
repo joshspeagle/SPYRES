@@ -47,6 +47,23 @@ pub struct MixingAuxState {
     pub mlt_gradt: Vec<f64>,
     /// Superadiabatic excess $Y_{\mathrm{face},k}$ (`Y_face` in `star/private/turb_info.f90:263`).
     pub y_face: Vec<f64>,
+    /// $Y_{\mathrm{face},k}$ with its partials (`Y_face_ad` in
+    /// `star/private/turb_info.f90:262,305`); output only.
+    #[serde(default)]
+    pub y_face_ad: Vec<StarAdOrder1>,
+    /// Mixing length $\Lambda_k$ in cm with its partials (`Lambda_ad` in
+    /// `star/private/turb_info.f90:286,326`); output only.
+    #[serde(default)]
+    pub lambda_ad: Vec<StarAdOrder1>,
+    /// TDC Newton iterations at face `k` (`tdc_num_iters` in
+    /// `star/private/turb_support.f90:300,337`); output only.
+    #[serde(default)]
+    pub tdc_num_iters: Vec<i32>,
+    /// TDC convective-velocity rate $(v_c - v_{c,\mathrm{start}})/\Delta t$
+    /// in $\mathrm{cm\,s^{-2}}$ (`dvc_dt_TDC` in
+    /// `star/private/turb_support.f90:310,341,362`); output only.
+    #[serde(default)]
+    pub dvc_dt_tdc: Vec<f64>,
     /// Convective luminosity $L_{\mathrm{conv},k}$ in $\mathrm{erg\,s^{-1}}$
     /// (`L_conv` in `star/private/turb_info.f90:245-248`).
     pub l_conv: Vec<f64>,
@@ -169,6 +186,10 @@ impl MixingAuxState {
             gradt_sub_grada: vec![0.0; nz],
             mlt_gradt: vec![0.0; nz],
             y_face: vec![0.0; nz],
+            y_face_ad: vec![StarAdOrder1::ZERO; nz],
+            lambda_ad: vec![StarAdOrder1::ZERO; nz],
+            tdc_num_iters: vec![0; nz],
+            dvc_dt_tdc: vec![0.0; nz],
             l_conv: vec![0.0; nz],
             unsmoothed_brunt_b: vec![0.0; nz],
             gradl_composition_term: vec![0.0; nz],
@@ -232,10 +253,14 @@ impl MixingAuxState {
             &mut self.d_mix_non_rotation,
             &mut self.cz_bdy_dq,
             &mut self.gradt_excess_effect,
+            &mut self.dvc_dt_tdc,
         ] {
             v.resize(nz, 0.0);
         }
         self.grada_face_ad.resize(nz, StarAdOrder1::ZERO);
+        self.y_face_ad.resize(nz, StarAdOrder1::ZERO);
+        self.lambda_ad.resize(nz, StarAdOrder1::ZERO);
+        self.tdc_num_iters.resize(nz, 0);
         self.dominant_iso_for_thermohaline.resize(nz, 0);
         self.gradr_factor.resize(nz, 1.0);
         self.superad_reduction_factor.resize(nz, 1.0);
@@ -272,6 +297,10 @@ impl MixingAuxState {
             + size_of_val(self.gradt_sub_grada.as_slice())
             + size_of_val(self.mlt_gradt.as_slice())
             + size_of_val(self.y_face.as_slice())
+            + size_of_val(self.y_face_ad.as_slice())
+            + size_of_val(self.lambda_ad.as_slice())
+            + size_of_val(self.tdc_num_iters.as_slice())
+            + size_of_val(self.dvc_dt_tdc.as_slice())
             + size_of_val(self.l_conv.as_slice())
             + size_of_val(self.unsmoothed_brunt_b.as_slice())
             + size_of_val(self.gradl_composition_term.as_slice())

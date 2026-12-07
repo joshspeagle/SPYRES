@@ -1107,6 +1107,35 @@ fn ensure_eos_aux_len(model: &mut StarModel) {
     if model.aux.dln_peos_dxa_for_partials.len() != n_sp {
         model.aux.dln_peos_dxa_for_partials.resize(n_sp, 0.0);
     }
+    if model.aux.d_eos_dxa.len() != 2 * n_sp {
+        model.aux.d_eos_dxa.resize(2 * n_sp, 0.0);
+    }
+    for v in [
+        &mut model.aux.cv_for_partials,
+        &mut model.aux.de_drho_for_partials,
+        &mut model.aux.ds_drho_for_partials,
+        &mut model.aux.ds_dt_for_partials,
+        &mut model.aux.qq,
+    ] {
+        if v.len() != nz {
+            v.resize(nz, 0.0);
+        }
+    }
+}
+
+/// `s% d_eos_dxa(:, :, k)` as `get_eos` leaves it in `do_eos_for_cell`
+/// (`star/private/micro.f90:357-361`), in MESA's column-major order
+/// (`(i_lnPgas, i_lnE)` per species). `store_eos_for_cell` does not write
+/// it: RSP passes its own local array (`rsp_eval_eos_and_kap.f90:235`).
+pub fn store_d_eos_dxa(model: &mut StarModel, k: usize, out: &EosEvalOutput) {
+    ensure_eos_aux_len(model);
+    let sp_base = k * model.species;
+    for (j, [d_lnpgas_dxa, d_lne_dxa]) in
+        out.d_dxa.iter().take(model.species).enumerate()
+    {
+        model.aux.d_eos_dxa[2 * (sp_base + j)] = *d_lnpgas_dxa;
+        model.aux.d_eos_dxa[2 * (sp_base + j) + 1] = *d_lne_dxa;
+    }
 }
 
 fn store_eos_fail(model: &StarModel, msg: String) -> StarError {
@@ -1179,6 +1208,14 @@ pub fn store_eos_for_cell(
     let chi_rho = out.res[I_CHI_RHO];
     let chi_t = out.res[I_CHI_T];
     let gamma1 = out.res[I_GAMMA1];
+
+    // `star/private/micro.f90:499-502, 508`: stored before `eval_csound`
+    // and the key-value check, so a failed call leaves them as MESA does.
+    model.aux.de_drho_for_partials[k] = out.d_dlnd[I_LN_E] * energy / rho_k;
+    model.aux.cv_for_partials[k] = out.d_dln_t[I_LN_E] * energy / t_k;
+    model.aux.ds_drho_for_partials[k] = out.d_dlnd[I_LN_S] * entropy / rho_k;
+    model.aux.ds_dt_for_partials[k] = out.d_dln_t[I_LN_S] * entropy / t_k;
+    model.aux.qq[k] = chi_t / (rho_k * t_k * chi_rho);
 
     let cs2 = gamma1 * peos / rho_k;
     if cs2 < 0.0 {
@@ -1395,6 +1432,8 @@ pub(crate) fn do_eos_fix_pgas_range(
         )?;
         model.lnd[k] = lnd_new;
         model.rho[k] = rho_new;
+        // From the fresh `get_eos` at the solved density (`micro.f90:357`).
+        store_d_eos_dxa(model, k, &eos);
         store_eos_for_cell(model, k, &eos)?;
     }
     Ok(())
@@ -1446,6 +1485,7 @@ pub fn do_eos_for_cell(
             return Err(err);
         }
     };
+    store_d_eos_dxa(model, k, &out);
     model.ln_pgas[k] = out.res[I_LN_PGAS];
     model.pgas[k] = spyres_math::exp(model.ln_pgas[k]);
     if let Err(err) = store_eos_for_cell(model, k, &out) {
@@ -1577,6 +1617,7 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
         };
         // `star/private/micro.f90:321-324`.
         model.aux.mass_correction[k] = mass_corr;
+        store_d_eos_dxa(model, k, &out);
         if let Err(err) = store_eos_for_cell(model, k, &out) {
             if stop_for_bad_nums && err.is_retriable() {
                 return Err(crate::solver::support::fatal_bad_num_error(

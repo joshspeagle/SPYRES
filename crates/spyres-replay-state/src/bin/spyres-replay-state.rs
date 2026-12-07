@@ -212,6 +212,13 @@ fn print_family(fam: &str, f: &FamilyReport) {
             f.probed_calls, f.unhydrated_reads
         );
     }
+    if !f.unrepresentable_entries.is_empty() {
+        println!(
+            "  written outputs with an entry value the Rust type cannot hold \
+             (started as the marker): {:?}",
+            f.unrepresentable_entries
+        );
+    }
     if !f.lost_lanes.is_empty() {
         println!(
             "  entry values with a dropped nonzero lane: {:?}",
