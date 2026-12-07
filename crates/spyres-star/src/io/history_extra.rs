@@ -2,19 +2,47 @@
 //! Supplemental history integrals, apsidal constant, and reaction-rate spec
 //! helpers from `star/private/history.f90` and `star/private/history_specs.f90`.
 //!
-//! Unwired Wave 1 (`star__io`) verbatim ports of:
+//! Verbatim Wave 1 (`star__io`) ports from `star/private/history.f90` and
+//! `star/private/history_specs.f90`:
 //! - [`get_int_k_r_dr`] (`star/private/history.f90:3086-3182`)
 //! - [`apsidal_constant`] (`star/private/history.f90:3185-3206`)
+//! - [`add_history_columns`] (`star/private/history_specs.f90:72-497`)
+//! - [`insert_spec`] (`add_history_columns::insert_spec`,
+//!   `star/private/history_specs.f90:426-440`)
+//! - [`do_abundances`] (`add_history_columns::do_abundances`,
+//!   `star/private/history_specs.f90:443-454`)
 //! - [`do_rate`] (`add_history_columns::do_rate`,
 //!   `star/private/history_specs.f90:471-488`)
+//! - [`do1_history_spec`] (`star/private/history_specs.f90:500-711`)
+//! - [`do1`] (`do1_history_spec::do1`,
+//!   `star/private/history_specs.f90:613-640`)
+//! - [`do1_nuclide`] (`do1_history_spec::do1_nuclide`,
+//!   `star/private/history_specs.f90:644-657`)
+//! - [`do1_rates_category`] (`do1_history_spec::do1_rates_category`,
+//!   `star/private/history_specs.f90:660-673`)
+//! - [`do1_color`] (`do1_history_spec::do1_color`,
+//!   `star/private/history_specs.f90:675-690`)
 //! - [`do1_rate`] (`do1_history_spec::do1_rate`,
 //!   `star/private/history_specs.f90:692-708`)
+//! - [`set_history_columns`] (`star/private/history_specs.f90:714-781`)
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use spyres_chem::{category_id, NuclideCatalog};
+use spyres_colors::ColorsContext;
 use spyres_const::{FOUR_PI, PI};
 use spyres_net::types::NetGeneralInfo;
+use spyres_schema::strip_fortran_comment;
 
 use crate::controls::StarError;
-use crate::io::report::{csound_face_at, resolve_iso_slot};
+use crate::io::history::DEFAULT_STAR_HISTORY_COLUMNS_TEXT;
+use crate::io::report::{
+    csound_face_at, parse_quoted_include_arg, resolve_iso_slot,
+};
+use crate::io::star_history_def::{
+    do_get_history_id, history_column_names_init, HistoryColumnRegistry,
+};
 use crate::state::model::StarModel;
 
 /// History column spec stride separating category/species/rate namespaces
@@ -65,6 +93,17 @@ pub const EPS_NEU_RATE_OFFSET: usize = EPS_NUC_RATE_OFFSET + IDEL;
 /// Boundary offset separating scalar/species/rate columns from region columns
 /// (`history_specs.f90:59`).
 pub const START_OF_SPECIAL_CASES: usize = EPS_NEU_RATE_OFFSET + IDEL;
+/// Base offset for mixing region type/mass columns (`star/private/history_specs.f90:63`).
+pub const MIXING_OFFSET: usize = START_OF_SPECIAL_CASES;
+/// Base offset for mixing region relative-radius columns (`star/private/history_specs.f90:64`).
+pub const MIX_RELR_OFFSET: usize = MIXING_OFFSET + IDEL;
+/// Base offset for burning region type/mass columns (`star/private/history_specs.f90:65`).
+pub const BURNING_OFFSET: usize = MIX_RELR_OFFSET + IDEL;
+/// Base offset for burning region relative-radius columns (`star/private/history_specs.f90:66`).
+pub const BURN_RELR_OFFSET: usize = BURNING_OFFSET + IDEL;
+/// Maximum `include` nesting depth in `add_history_columns` (`max_level = 20`,
+/// `star/private/history_specs.f90:91`).
+pub const MAX_HISTORY_INCLUDE_LEVEL: usize = 20;
 
 /// Integrates the evanescent-region wavenumber $\int_{r_{\mathrm{in}}}^{r_{\mathrm{out}}} |k_r|\,\mathrm{d}r$
 /// for spherical harmonic degree `el` at frequency $\nu = \nu_{\max}\cdot\mathrm{nu\_factor}$
@@ -276,6 +315,509 @@ pub fn do_rate(
     Ok(())
 }
 
+/// Deduplicating insert of a numeric history column spec ID into `specs`
+/// (`add_history_columns::insert_spec`, `star/private/history_specs.f90:426-440`).
+pub fn insert_spec(spec_id: usize, specs: &mut Vec<usize>) {
+    if !specs.contains(&spec_id) {
+        specs.push(spec_id);
+    }
+}
+
+/// Inserts abundance-class spec IDs `offset + chem_id(k)` for every species in
+/// `chem_id` (`add_history_columns::do_abundances`,
+/// `star/private/history_specs.f90:443-454`).
+pub fn do_abundances(chem_id: &[usize], offset: usize, specs: &mut Vec<usize>) {
+    for &cid in chem_id {
+        insert_spec(offset + cid, specs);
+    }
+}
+
+/// Matches a `do1` prefix keyword either as `tok == name` (consuming the next
+/// token) or underscore-joined `name_arg` (splitting on the last `'_'`), then
+/// applies `handler(offset, arg)` (`do1_history_spec::do1`,
+/// `star/private/history_specs.f90:613-640`).
+///
+/// # Errors
+/// Propagates errors from `handler` when `tok` matches `name` and no valid
+/// argument follows or `handler` rejects the argument.
+pub fn do1<F>(
+    tok: &str,
+    toks: &mut std::str::SplitWhitespace<'_>,
+    name: &str,
+    offset: usize,
+    mut handler: F,
+) -> Option<Result<usize, StarError>>
+where
+    F: FnMut(usize, &str) -> Result<usize, StarError>,
+{
+    if tok == name {
+        let Some(arg) = toks.next() else {
+            return Some(Err(StarError::InvalidInput(format!(
+                "missing argument after {name:?} \
+                 (star/private/history_specs.f90:623-626)"
+            ))));
+        };
+        return Some(handler(offset, arg));
+    }
+    if tok.len() > name.len()
+        && tok.starts_with(name)
+        && tok.as_bytes()[name.len()] == b'_'
+    {
+        if let Some(pos) = tok.rfind('_') {
+            let arg = &tok[pos + 1..];
+            return Some(handler(offset, arg));
+        }
+    }
+    None
+}
+
+/// Resolves a nuclide name into `offset + chem_id` (`do1_history_spec::do1_nuclide`,
+/// `star/private/history_specs.f90:644-657`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `iso_name` is unknown in `chem_isos`.
+pub fn do1_nuclide(offset: usize, iso_name: &str) -> Result<usize, StarError> {
+    let trimmed = iso_name.trim();
+    match NuclideCatalog::builtin_ref().get_nuclide_index(trimmed) {
+        Some(id) if id > 0 => Ok(offset + id),
+        _ => Err(StarError::InvalidInput(format!(
+            "bad iso name: {trimmed} (star/private/history_specs.f90:644-657)"
+        ))),
+    }
+}
+
+/// Resolves a reaction category name into `offset + cat_id`
+/// (`do1_history_spec::do1_rates_category`,
+/// `star/private/history_specs.f90:660-673`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `cat_name` is unknown in `rates_def`.
+pub fn do1_rates_category(
+    offset: usize,
+    cat_name: &str,
+) -> Result<usize, StarError> {
+    let trimmed = cat_name.trim();
+    let id = category_id(trimmed);
+    if id > 0 {
+        Ok(offset + id)
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "bad rates category name: {trimmed} \
+             (star/private/history_specs.f90:660-673)"
+        )))
+    }
+}
+
+/// Resolves a photometric filter name via `ColorsContext` into `offset + id`
+/// (`do1_history_spec::do1_color`, `star/private/history_specs.f90:675-690`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `colors` is `None` or has no matching
+/// loaded filter name (`id <= 0` / `'bad filter name'`).
+pub fn do1_color(
+    offset: usize,
+    filter_name: &str,
+    colors: Option<&ColorsContext>,
+) -> Result<usize, StarError> {
+    let trimmed = filter_name.trim();
+    let Some(ctx) = colors else {
+        return Err(StarError::InvalidInput(format!(
+            "bad filter name: {trimmed} (no ColorsContext loaded; \
+             star/private/history_specs.f90:675-690)"
+        )));
+    };
+    if let Some(idx_0) = ctx
+        .filters
+        .iter()
+        .position(|f| f.name.eq_ignore_ascii_case(trimmed))
+    {
+        Ok(offset + idx_0 + 1)
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "bad filter name: {trimmed} \
+             (star/private/history_specs.f90:684-689)"
+        )))
+    }
+}
+
+/// Resolves a single history token (consuming any argument token via `toks`)
+/// into `(spec_id, is_special_case)` (`do1_history_spec`,
+/// `star/private/history_specs.f90:500-608`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if the token or its argument is unknown.
+#[allow(clippy::too_many_lines)]
+pub fn do1_history_spec(
+    tok: &str,
+    toks: &mut std::str::SplitWhitespace<'_>,
+    reg: &HistoryColumnRegistry,
+    net: &NetGeneralInfo,
+    colors: Option<&ColorsContext>,
+) -> Result<(usize, bool), StarError> {
+    let id = do_get_history_id(reg, tok);
+    if id > 0 {
+        let special_case = matches!(
+            tok.to_ascii_lowercase().as_str(),
+            "mixing_regions"
+                | "mix_relr_regions"
+                | "burning_regions"
+                | "burn_relr_regions"
+        );
+        return Ok((id, special_case));
+    }
+
+    let cat_id = category_id(tok);
+    if cat_id > 0 {
+        return Ok((CATEGORY_OFFSET + cat_id, false));
+    }
+
+    let rate_cases = [
+        ("raw_rate", RAW_RATE_OFFSET),
+        ("screened_rate", SCREENED_RATE_OFFSET),
+        ("eps_nuc_rate", EPS_NUC_RATE_OFFSET),
+        ("eps_neu_rate", EPS_NEU_RATE_OFFSET),
+    ];
+    for (kw, off) in rate_cases {
+        if let Some(res) =
+            do1(tok, toks, kw, off, |o, arg| do1_rate(net, o, arg))
+        {
+            return res.map(|s| (s, false));
+        }
+    }
+
+    let color_cases = [
+        ("abs_mag", ABS_MAG_OFFSET),
+        ("bc", BC_OFFSET),
+        ("lum_band", LUM_BAND_OFFSET),
+        ("log_lum_band", LOG_LUM_BAND_OFFSET),
+    ];
+    for (kw, off) in color_cases {
+        if let Some(res) =
+            do1(tok, toks, kw, off, |o, arg| do1_color(o, arg, colors))
+        {
+            return res.map(|s| (s, false));
+        }
+    }
+
+    let nuclide_cases = [
+        ("center", CENTER_XA_OFFSET),
+        ("surface", SURFACE_XA_OFFSET),
+        ("average", AVERAGE_XA_OFFSET),
+        ("total_mass", TOTAL_MASS_OFFSET),
+        ("log_total_mass", LOG_TOTAL_MASS_OFFSET),
+        ("log_average", LOG_AVERAGE_XA_OFFSET),
+        ("log_center", LOG_CENTER_XA_OFFSET),
+        ("log_surface", LOG_SURFACE_XA_OFFSET),
+        ("max_eps_nuc_log_xa", MAX_EPS_NUC_OFFSET),
+        ("cz_top_log_xa", CZ_TOP_MAX_OFFSET),
+        ("cz_log_xa", CZ_MAX_OFFSET),
+    ];
+    for (kw, off) in nuclide_cases {
+        if let Some(res) = do1(tok, toks, kw, off, do1_nuclide) {
+            return res.map(|s| (s, false));
+        }
+    }
+
+    if let Some(res) = do1(
+        tok,
+        toks,
+        "c_log_eps_burn",
+        C_LOG_EPS_BURN_OFFSET,
+        do1_rates_category,
+    ) {
+        return res.map(|s| (s, false));
+    }
+
+    Err(StarError::InvalidInput(format!(
+        "bad history list name: {tok} (star/private/history_specs.f90:500-608)"
+    )))
+}
+
+/// Recursively parses `history_columns_file` (or `base_dir/history_columns.list`,
+/// falling back to `DEFAULT_STAR_HISTORY_COLUMNS_TEXT`) into encoded upstream
+/// spec IDs (`add_history_columns` in `star/private/history_specs.f90:72-497`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] on nesting depth past `20`, malformed
+/// `include`/region counts, unknown specs, or invalid reactions/nuclides/filters;
+/// returns [`StarError::IoError`] if an explicitly requested file cannot be read.
+pub fn add_history_columns(
+    history_columns_file: &str,
+    base_dir: Option<&Path>,
+    chem_id: &[usize],
+    net: &NetGeneralInfo,
+    num_reactions: usize,
+    colors: Option<&ColorsContext>,
+    specs: &mut Vec<usize>,
+) -> Result<(), StarError> {
+    let reg = history_column_names_init()?;
+    add_history_columns_level(
+        1,
+        history_columns_file,
+        base_dir,
+        &reg,
+        chem_id,
+        net,
+        num_reactions,
+        colors,
+        specs,
+    )
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn add_history_columns_level(
+    level: usize,
+    history_columns_file: &str,
+    base_dir: Option<&Path>,
+    reg: &HistoryColumnRegistry,
+    chem_id: &[usize],
+    net: &NetGeneralInfo,
+    num_reactions: usize,
+    colors: Option<&ColorsContext>,
+    specs: &mut Vec<usize>,
+) -> Result<(), StarError> {
+    if level > MAX_HISTORY_INCLUDE_LEVEL {
+        return Err(StarError::InvalidInput(format!(
+            "too many levels of nesting for log column files: {level} \
+             (star/private/history_specs.f90:97-101)"
+        )));
+    }
+    let trimmed = history_columns_file.trim();
+    let (resolved_base, contents): (Option<PathBuf>, String) = if trimmed
+        .is_empty()
+    {
+        if level == 1 {
+            if let Some(d) = base_dir {
+                let local = d.join("history_columns.list");
+                if local.exists() {
+                    let txt = fs::read_to_string(&local).map_err(|e| {
+                        StarError::IoError(format!(
+                            "failed to open {}: {e}",
+                            local.display()
+                        ))
+                    })?;
+                    (Some(d.to_path_buf()), txt)
+                } else {
+                    (
+                        Some(d.to_path_buf()),
+                        DEFAULT_STAR_HISTORY_COLUMNS_TEXT.to_owned(),
+                    )
+                }
+            } else {
+                (None, DEFAULT_STAR_HISTORY_COLUMNS_TEXT.to_owned())
+            }
+        } else {
+            (
+                base_dir.map(Path::to_path_buf),
+                DEFAULT_STAR_HISTORY_COLUMNS_TEXT.to_owned(),
+            )
+        }
+    } else {
+        let p = match base_dir {
+            Some(d) => d.join(trimmed),
+            None => PathBuf::from(trimmed),
+        };
+        let txt = fs::read_to_string(&p).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open {trimmed}: {e} (star/private/history_specs.f90:124-128)"
+            ))
+        })?;
+        (
+            p.parent()
+                .map(Path::to_path_buf)
+                .or_else(|| base_dir.map(Path::to_path_buf)),
+            txt,
+        )
+    };
+
+    let h_mixing_regions = do_get_history_id(reg, "mixing_regions");
+    let h_mix_relr_regions = do_get_history_id(reg, "mix_relr_regions");
+    let h_burning_regions = do_get_history_id(reg, "burning_regions");
+    let h_burn_relr_regions = do_get_history_id(reg, "burn_relr_regions");
+
+    for (idx, raw_line) in contents.lines().enumerate() {
+        let line_no = idx + 1;
+        let (code, _) = strip_fortran_comment(raw_line);
+        if code.is_empty() {
+            continue;
+        }
+        if let Some(rest) = code.strip_prefix("include") {
+            if rest.is_empty()
+                || rest.starts_with(char::is_whitespace)
+                || rest.starts_with(['\'', '"'])
+            {
+                let Some(inc_target) = parse_quoted_include_arg(rest) else {
+                    return Err(StarError::InvalidInput(format!(
+                        "history_columns.list line {line_no}: malformed include directive {code:?}"
+                    )));
+                };
+                add_history_columns_level(
+                    level + 1,
+                    inc_target,
+                    resolved_base.as_deref(),
+                    reg,
+                    chem_id,
+                    net,
+                    num_reactions,
+                    colors,
+                    specs,
+                )?;
+                continue;
+            }
+        }
+
+        let mut toks = code.split_whitespace();
+        while let Some(tok) = toks.next() {
+            match tok {
+                "add_center_abundances" => {
+                    do_abundances(chem_id, CENTER_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_surface_abundances" => {
+                    do_abundances(chem_id, SURFACE_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_average_abundances" => {
+                    do_abundances(chem_id, AVERAGE_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_log_center_abundances" => {
+                    do_abundances(chem_id, LOG_CENTER_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_log_surface_abundances" => {
+                    do_abundances(chem_id, LOG_SURFACE_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_log_average_abundances" => {
+                    do_abundances(chem_id, LOG_AVERAGE_XA_OFFSET, specs);
+                    continue;
+                }
+                "add_total_mass" => {
+                    do_abundances(chem_id, TOTAL_MASS_OFFSET, specs);
+                    continue;
+                }
+                "add_log_total_mass" => {
+                    do_abundances(chem_id, LOG_TOTAL_MASS_OFFSET, specs);
+                    continue;
+                }
+                "add_bc" | "add_abs_mag" | "add_lum_band"
+                | "add_log_lum_band" => {
+                    // Upstream `do_colors` is an empty stub (`star/private/history_specs.f90:456-469`).
+                    continue;
+                }
+                "add_raw_rates" | "add_screened_rates"
+                | "add_eps_nuc_rates" | "add_eps_neu_rates" => {
+                    let (off, pfx) = match tok {
+                        "add_raw_rates" => (RAW_RATE_OFFSET, "raw_rate_"),
+                        "add_screened_rates" => {
+                            (SCREENED_RATE_OFFSET, "screened_rate_")
+                        }
+                        "add_eps_nuc_rates" => {
+                            (EPS_NUC_RATE_OFFSET, "eps_nuc_rate_")
+                        }
+                        _ => (EPS_NEU_RATE_OFFSET, "eps_neu_rate_"),
+                    };
+                    let mut pairs = Vec::new();
+                    do_rate(net, num_reactions, off, pfx, &mut pairs)?;
+                    for (id, _) in pairs {
+                        insert_spec(id, specs);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+
+            let (nxt_spec, special_case) =
+                do1_history_spec(tok, &mut toks, reg, net, colors)?;
+            if !special_case {
+                insert_spec(nxt_spec, specs);
+                continue;
+            }
+            let cnt_tok = toks.next().ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "history_columns.list line {line_no}: missing count after {tok:?}"
+                ))
+            })?;
+            let cnt: usize = cnt_tok.parse().map_err(|_| {
+                StarError::InvalidInput(format!(
+                    "bad integer count for {tok}: {cnt_tok} \
+                     (star/private/history_specs.f90:320-383)"
+                ))
+            })?;
+            if cnt == 0 || cnt > 1000 {
+                return Err(StarError::InvalidInput(format!(
+                    "bad integer count for {tok}: {cnt} \
+                     (star/private/history_specs.f90:326-375)"
+                )));
+            }
+            let reg_offset = if nxt_spec == h_mixing_regions {
+                MIXING_OFFSET
+            } else if nxt_spec == h_mix_relr_regions {
+                MIX_RELR_OFFSET
+            } else if nxt_spec == h_burning_regions {
+                BURNING_OFFSET
+            } else if nxt_spec == h_burn_relr_regions {
+                BURN_RELR_OFFSET
+            } else {
+                return Err(StarError::InvalidInput(format!(
+                    "confusion in history specs for id {nxt_spec}"
+                )));
+            };
+            for ii in 1..=(2 * cnt) {
+                insert_spec(reg_offset + ii, specs);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolves updated history column spec IDs from `history_columns_file` and,
+/// when `old_specs` is present and `log_dir/star_history_name` already exists,
+/// verifies the column count and ordered spec IDs are unchanged
+/// (`set_history_columns` in `star/private/history_specs.f90:714-781`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if parsing fails or an existing history
+/// file disagrees with `old_specs`; returns [`StarError::IoError`] if opening
+/// `history_columns_file` fails.
+#[allow(clippy::too_many_arguments)]
+pub fn set_history_columns(
+    old_specs: Option<&[usize]>,
+    log_dir: &Path,
+    star_history_name: &str,
+    history_columns_file: &str,
+    base_dir: Option<&Path>,
+    chem_id: &[usize],
+    net: &NetGeneralInfo,
+    num_reactions: usize,
+    colors: Option<&ColorsContext>,
+) -> Result<Vec<usize>, StarError> {
+    let mut new_specs = Vec::new();
+    add_history_columns(
+        history_columns_file,
+        base_dir,
+        chem_id,
+        net,
+        num_reactions,
+        colors,
+        &mut new_specs,
+    )?;
+    if let Some(old) = old_specs {
+        let hist_path = log_dir.join(star_history_name.trim());
+        if hist_path.exists() && new_specs != old {
+            return Err(StarError::InvalidInput(format!(
+                "ERROR: cannot change history columns when have an existing history file {} \
+                 (old size {}, new size {}) (star/private/history_specs.f90:754-778)",
+                hist_path.display(),
+                old.len(),
+                new_specs.len()
+            )));
+        }
+    }
+    Ok(new_specs)
+}
+
 /// Resolves a single reaction name into a history rate specification
 /// `offset + id` where `id` is the 1-based reaction index in `net`
 /// (`do1_history_spec::do1_rate`, `star/private/history_specs.f90:692-708`).
@@ -381,5 +923,97 @@ mod tests {
             EPS_NUC_RATE_OFFSET + 2
         );
         assert!(do1_rate(net, RAW_RATE_OFFSET, "missing_reaction").is_err());
+    }
+
+    #[test]
+    fn history_specs_set_add_and_existing_file_guard() {
+        let h1 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("h1")
+            .expect("h1");
+        let c12 = NuclideCatalog::builtin_ref()
+            .get_nuclide_index("c12")
+            .expect("c12");
+        let net = global_basic_net();
+        let rxn0 = net.reactions[0].name.trim();
+        let reg = history_column_names_init().expect("registry");
+
+        // Exercise `do1` underscore vs space-separated forms, `do1_nuclide`,
+        // `do1_rates_category`, and `do1_color`.
+        let list_txt = format!(
+            "model_number star_age center h1 center_c12 total_mass_h1 \
+             c_log_eps_burn pp raw_rate {rxn0} add_center_abundances \
+             add_raw_rates mixing_regions 2\n"
+        );
+        let dir =
+            std::env::temp_dir().join("spyres_mp_star_io_hist_specs_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let col_file = dir.join("my_hist_cols.list");
+        std::fs::write(&col_file, &list_txt).expect("write list");
+
+        let mut line_toks = "center h1".split_whitespace();
+        let tok0 = line_toks.next().expect("tok0");
+        let (spec0, special0) =
+            do1_history_spec(tok0, &mut line_toks, &reg, net, None)
+                .expect("center h1");
+        assert!(!special0);
+        assert_eq!(spec0, CENTER_XA_OFFSET + h1);
+        assert!(do1_color(BC_OFFSET, "V", None).is_err());
+        assert_eq!(
+            do1_rates_category(C_LOG_EPS_BURN_OFFSET, "pp").expect("pp"),
+            C_LOG_EPS_BURN_OFFSET + 1
+        );
+
+        let specs = set_history_columns(
+            None,
+            &dir,
+            "history.data",
+            col_file.to_str().expect("utf8 path"),
+            None,
+            &[h1, c12],
+            net,
+            net.num_reactions.min(2),
+            None,
+        )
+        .expect("set_history_columns initial");
+        assert!(specs.contains(&(CENTER_XA_OFFSET + h1)));
+        assert!(specs.contains(&(CENTER_XA_OFFSET + c12)));
+        assert!(specs.contains(&(TOTAL_MASS_OFFSET + h1)));
+        assert!(specs.contains(&(RAW_RATE_OFFSET + 1)));
+        assert!(specs.contains(&(MIXING_OFFSET + 4)));
+
+        // Existing `history.data` allows identical specs and rejects changed specs.
+        let hist_path = dir.join("history.data");
+        std::fs::write(&hist_path, "existing log\n").expect("write hist");
+        let same = set_history_columns(
+            Some(&specs),
+            &dir,
+            "history.data",
+            col_file.to_str().expect("utf8 path"),
+            None,
+            &[h1, c12],
+            net,
+            net.num_reactions.min(2),
+            None,
+        )
+        .expect("identical specs allowed");
+        assert_eq!(same, specs);
+
+        let col_file2 = dir.join("my_hist_cols2.list");
+        std::fs::write(&col_file2, "model_number\nnum_zones\n")
+            .expect("write changed list");
+        let err = set_history_columns(
+            Some(&specs),
+            &dir,
+            "history.data",
+            col_file2.to_str().expect("utf8 path"),
+            None,
+            &[h1, c12],
+            net,
+            net.num_reactions.min(2),
+            None,
+        );
+        assert!(err.is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

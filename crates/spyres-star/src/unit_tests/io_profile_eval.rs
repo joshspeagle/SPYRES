@@ -210,3 +210,150 @@ acoustic_r_div_R_phot
         assert_eq!(eval_float(col, &model, &ctx, &prefixes, 0), 0.0);
     }
 }
+
+#[test]
+fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
+    use crate::io::profile_getval_extra::do_get_data_for_profile_columns_with_extras;
+    use crate::io::star_profile_def::PROFILE_COLUMNS;
+
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let h1 = catalog.get_nuclide_index("h1").expect("h1");
+    let he4 = catalog.get_nuclide_index("he4").expect("he4");
+    let c12 = catalog.get_nuclide_index("c12").expect("c12");
+    let n14 = catalog.get_nuclide_index("n14").expect("n14");
+    let o16 = catalog.get_nuclide_index("o16").expect("o16");
+    let fe56 = catalog.get_nuclide_index("fe56").expect("fe56");
+    let mut model = StarModel::new(
+        3,
+        vec![h1, he4, c12, n14, o16, fe56],
+        crate::StarJobControls::default(),
+        crate::StarControls::default(),
+    );
+    model.mstar = M_SUN;
+    model.teff = 5800.0;
+    model.dt = 1.0e5;
+    model.time_sec = 1.0e9;
+    model.mstar_dot = -1.0e14;
+    model.m = vec![M_SUN, 0.7 * M_SUN, 0.3 * M_SUN];
+    model.m_grav = model.m.clone();
+    model.dm = vec![0.3 * M_SUN, 0.4 * M_SUN, 0.3 * M_SUN];
+    model.dm_bar = vec![0.3 * M_SUN, 0.35 * M_SUN, 0.35 * M_SUN];
+    model.q = vec![1.0, 0.7, 0.3];
+    model.dq = vec![0.3, 0.4, 0.3];
+    model.r = vec![R_SUN, 0.7 * R_SUN, 0.3 * R_SUN];
+    model.rmid = vec![0.85 * R_SUN, 0.5 * R_SUN, 0.15 * R_SUN];
+    model.ln_r = model.r.iter().map(|r| spyres_math::log(*r)).collect();
+    model.t = vec![6000.0, 1.0e5, 1.0e7];
+    model.ln_t = model.t.iter().map(|t| spyres_math::log(*t)).collect();
+    model.ln_t_start = model.ln_t.clone();
+    model.rho = vec![1.0e-7, 1.0e-3, 10.0];
+    model.lnd = model.rho.iter().map(|d| spyres_math::log(*d)).collect();
+    model.lnd_start = model.lnd.clone();
+    model.pgas = vec![1.0e5, 1.0e9, 1.0e15];
+    model.prad = vec![1.0e2, 1.0e6, 1.0e12];
+    model.peos = vec![1.001e5, 1.001e9, 1.001e15];
+    model.ln_pgas = model.pgas.iter().map(|p| spyres_math::log(*p)).collect();
+    model.ln_peos = model.peos.iter().map(|p| spyres_math::log(*p)).collect();
+    model.energy = vec![1.0e12, 1.0e13, 1.0e14];
+    model.energy_start = model.energy.clone();
+    model.ln_e = model.energy.iter().map(|e| spyres_math::log(*e)).collect();
+    model.ln_s = vec![20.0; 3];
+    model.ln_s_start = model.ln_s.clone();
+    model.entropy = vec![1.0, 2.0, 3.0];
+    model.cp = vec![1.0e8; 3];
+    model.cv = vec![0.8e8; 3];
+    model.chi_rho = vec![1.0; 3];
+    model.chi_t = vec![1.0; 3];
+    model.gamma1 = vec![5.0 / 3.0; 3];
+    model.gamma3 = vec![5.0 / 3.0; 3];
+    model.grada = vec![0.4; 3];
+    model.gradr = vec![0.3, 0.5, 0.8];
+    model.gradt = vec![0.3, 0.42, 0.42];
+    model.gradl = vec![0.41; 3];
+    model.grav = vec![2.7e4, 4.0e4, 6.0e4];
+    model.cgrav = vec![STANDARD_CGRAV; 3];
+    model.csound = vec![1.0e6, 5.0e6, 2.0e7];
+    model.lum = vec![L_SUN; 3];
+    model.lum_start = model.lum.clone();
+    model.opacity = vec![0.3; 3];
+    model.tau = vec![0.67, 1.0e3, 1.0e6];
+    model.scale_height = vec![1.0e8; 3];
+    model.conv_vel = vec![0.0, 1.0e4, 2.0e4];
+    model.mlt_vc = model.conv_vel.clone();
+    model.mlt_d = vec![0.0, 1.0e12, 2.0e12];
+    model.d_mix = vec![1.0e3, 1.0e12, 2.0e12];
+    model.mlt_gamma = vec![1.0; 3];
+    model.sig = vec![1.0e5; 3];
+    model.eps_nuc = vec![0.0, 10.0, 1.0e3];
+    model.eps_nuc_start = model.eps_nuc.clone();
+    model.brunt_b = vec![1.0e-5; 3];
+    model.brunt_n2 = vec![1.0e-6, 2.0e-6, 3.0e-6];
+    model.aux.brunt_n2_composition_term = vec![1.0e-7; 3];
+    model.aux.r_start = model.r.clone();
+    model.aux.rmid_start = model.rmid.clone();
+    model.aux.rho_start = model.rho.clone();
+    model.aux.kap_frac = vec![[0.1, 0.7, 0.1, 0.1]; 3];
+    model.aux.step_hist.total_internal_energy_end = 1.0e48;
+    model.aux.step_hist.total_energy_end = -1.0e48;
+    model.aux.step_hist.total_energy_old = -1.0e48;
+    model.aux.total_internal_energy_start = Some(1.0e48);
+    model.xa = vec![
+        0.70, 0.28, 0.004, 0.002, 0.008, 0.006, // cell 0
+        0.50, 0.48, 0.004, 0.002, 0.008, 0.006, // cell 1
+        0.10, 0.88, 0.004, 0.002, 0.008, 0.006, // cell 2
+    ];
+    model.xa_start = model.xa.clone();
+    model.xh_mass = vec![0.70, 0.50, 0.10];
+    model.yhe_mass = vec![0.28, 0.48, 0.88];
+    model.z_mass = vec![0.02, 0.02, 0.02];
+    model.aux.mixing.grada_face = vec![0.4; 3];
+    model.aux.mixing.l_conv = vec![0.0, 0.3 * L_SUN, 0.5 * L_SUN];
+    model.aux.mixing.dominant_iso_for_thermohaline = vec![c12; 3];
+
+    // `#690`: `log_j_rot` uses signed `if_rot(j_rot, k)` rather than `j_rot.abs()`.
+    model.controls.rotation_flag = true;
+    model.j_rot = vec![1.0e15, -1.0e15, 0.0];
+    let rot_specs =
+        parse_star_profile_columns("zone\nlog_j_rot\nlogT_bb\n", None)
+            .expect("parse rot columns");
+    let ctx = StepReportContext::compute_checked(&model).expect("ctx");
+    let pfx = ProfilePrefixCache::build(&model, &ctx, &rot_specs);
+    assert!(
+        (eval_float("log_j_rot", &model, &ctx, &pfx, 0) - 15.0).abs()
+            <= 1.0e-13
+    );
+    let floor_log10 = crate::io::report::safe_log10(0.0);
+    assert!((floor_log10 + 99.0).abs() <= 1.0e-13);
+    assert_eq!(
+        eval_float("log_j_rot", &model, &ctx, &pfx, 1).to_bits(),
+        floor_log10.to_bits()
+    );
+    assert_eq!(
+        eval_float("log_j_rot", &model, &ctx, &pfx, 2).to_bits(),
+        floor_log10.to_bits()
+    );
+
+    model.controls.rotation_flag = false;
+    assert_eq!(
+        eval_float("log_j_rot", &model, &ctx, &pfx, 0).to_bits(),
+        floor_log10.to_bits()
+    );
+
+    // Every canonical scalar column in `star_profile_def` parses and evaluates cleanly.
+    let mut all_text = String::new();
+    for &(_, name) in PROFILE_COLUMNS {
+        all_text.push_str(name);
+        all_text.push('\n');
+    }
+    let all_specs =
+        parse_star_profile_columns(&all_text, None).expect("parse all 582");
+    let data = do_get_data_for_profile_columns_with_extras(
+        &model,
+        &all_specs,
+        &[],
+        &ProfileEvalExtras::default(),
+    )
+    .expect("evaluate all 582");
+    assert_eq!(data.names.len(), 582);
+    assert_eq!(data.n_rows, 3);
+}
