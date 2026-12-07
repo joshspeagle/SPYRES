@@ -599,6 +599,48 @@ def load_declared_test_gaps(
     return gaps, duplicates
 
 
+def _record_issue_state(
+    states: dict[int, str], number: object, state: object, source: str
+) -> None:
+    """Store one snapshot issue state; two different states are an error.
+
+    Raises:
+        ValueError: If ``number`` is not an integer, ``state`` is not a
+            string, or the snapshot gives the issue two different states.
+    """
+    if isinstance(number, bool) or not isinstance(number, int):
+        raise ValueError(
+            f"GitHub snapshot {source}: issue number {number!r} is not an "
+            "integer"
+        )
+    if not isinstance(state, str):
+        raise ValueError(
+            f"GitHub snapshot {source}: issue #{number} state {state!r} is "
+            "not a string"
+        )
+    new = state.lower()
+    if states.get(number, new) != new:
+        raise ValueError(
+            f"GitHub snapshot gives issue #{number} two states: "
+            f"{states[number]!r} and {new!r} ({source})"
+        )
+    states[number] = new
+
+
+def _snapshot_issue_list(snap: dict[str, Any], key: str) -> list[Any]:
+    """The list ``snap[key]``, or an error naming the malformed key."""
+    items = snap.get(key, [])
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and "number" in item and "state" in item
+        for item in items
+    ):
+        raise ValueError(
+            f"GitHub snapshot key {key!r} must be a list of objects with "
+            "'number' and 'state'"
+        )
+    return items
+
+
 def load_issue_states(
     root: pathlib.Path,
     *,
@@ -613,16 +655,21 @@ def load_issue_states(
         snap = json.loads(snap_path.read_text(encoding="utf-8"))
         for key in ("tracker_issue", "backlog_issue"):
             if isinstance(snap.get(key), int):
-                states[int(snap[key])] = "open"
+                _record_issue_state(states, snap[key], "open", key)
         for phase in snap.get("phases_140", []):
             for item in phase.get("issues", []):
-                states[int(item["number"])] = str(item["state"]).lower()
-        for item in snap.get("deferred_169", []):
-            states[int(item["number"])] = str(item["state"]).lower()
-        for item in snap.get("parity_726", []):
-            states[int(item["number"])] = str(item["state"]).lower()
-        for item in snap.get("known_gaps_issues", []):
-            states[int(item["number"])] = str(item["state"]).lower()
+                _record_issue_state(
+                    states, int(item["number"]), item["state"], "phases_140"
+                )
+        for key in ("deferred_169", "parity_726", "known_gaps_issues"):
+            for item in _snapshot_issue_list(snap, key):
+                number = item["number"]
+                _record_issue_state(
+                    states,
+                    number if key == "known_gaps_issues" else int(number),
+                    item["state"],
+                    key,
+                )
 
     if fetch_github_api:
         del extra_issue_numbers

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from spyres.testing.dashboard import _github as gh
+from spyres.testing.harness import known_gaps_gate
 
 
 def _issue(
@@ -319,3 +320,67 @@ def test_snapshot_without_known_gaps_ledger_records_no_extra_issues(
     monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
     payload = gh.sync_github_snapshot(tmp_path / "s.json")
     assert payload["known_gaps_issues"] == []
+
+
+def _ledger_repo(root: pathlib.Path) -> pathlib.Path:
+    """A repository tree whose two ledgers cite #153 and #77 (no tracker)."""
+    (root / "benchmarks" / "history_harness").mkdir(parents=True)
+    (root / "benchmarks" / "module_hex").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "benchmarks" / "history_harness" / "known_gaps.toml").write_text(
+        '[[test_gaps]]\nkind = "python_xfail"\nfile = "tests/t.py"\n'
+        'test_name = "test_a"\nissue = "#153"\nrole = "physics_gap"\n'
+        'expect_fail_when_run = true\nreason = "gap"\n',
+        encoding="utf-8",
+    )
+    (root / "tests" / "t.py").write_text(
+        "import pytest\n\n"
+        '@pytest.mark.xfail(strict=True, reason="gap (#153)")\n'
+        "def test_a() -> None:\n    assert False\n",
+        encoding="utf-8",
+    )
+    (root / "benchmarks" / "module_hex" / "known_module_gaps.toml").write_text(
+        '[[gaps]]\nmodule = "m"\nstatus = "nonzero_ulp"\nissue = "#77"\n',
+        encoding="utf-8",
+    )
+    return root
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_producer_output_through_the_known_gaps_gate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """The gate reads what `sync_github_snapshot` wrote, open and closed."""
+    repo = _ledger_repo(tmp_path)
+    snap = repo / "benchmarks" / "dashboard" / "github_snapshot.json"
+    fake = _FakeGitHub(
+        children=[],
+        issues=[_issue(153, state=state), _issue(77, state=state)],
+    )
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    payload = gh.sync_github_snapshot(snap)
+    assert [
+        (x["number"], x["state"]) for x in payload["known_gaps_issues"]
+    ] == [
+        (77, state),
+        (153, state),
+    ]
+    res = known_gaps_gate.verify_known_gaps_gate(repo)
+    assert res.ok is (state == "open")
+    if state == "closed":
+        assert len(res.closed_issue_violations) == 1
+
+
+def test_sync_rejects_an_issue_without_a_state(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing `state` is an error, never recorded as open."""
+    repo = _ledger_repo(tmp_path)
+    broken = _issue(153)
+    del broken["state"]
+    fake = _FakeGitHub(children=[], issues=[broken, _issue(77)])
+    monkeypatch.setattr(gh, "_gh_api_json_with_next", fake)
+    with pytest.raises(KeyError, match="state"):
+        gh.sync_github_snapshot(
+            repo / "benchmarks" / "dashboard" / "github_snapshot.json"
+        )
