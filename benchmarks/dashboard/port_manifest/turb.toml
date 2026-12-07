@@ -30,8 +30,7 @@ upstream_lines = 381
 upstream_sha256 = "7d653824883b736a241943da0a103117a94b6095156c72df9cf4af911e4a13b9"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/tdc.rs", "crates/spyres-turb/src/tdc_search.rs"]
-routine_map_partial = ["bracket_plus_Newton_search"]
-notes = "seeded from coverage-map.md section 7 (unchecked)"
+notes = "Unchecked line-by-line transcription of get_TDC_solution and bracket_plus_Newton_search from MESA 26.4.1 turb/private/tdc.f90 (not measured against MESA)."
 [files.routine_map]
 "bracket_plus_Newton_search" = "crates/spyres-turb/src/tdc_search.rs::bracket_plus_newton_search"
 "get_TDC_solution" = "crates/spyres-turb/src/tdc.rs::get_tdc_solution"
@@ -64,8 +63,7 @@ upstream_lines = 363
 upstream_sha256 = "da5e83aa591b1b2d50e3100e882c254f4ef8a21989b6b1837e3217a77bc8a877"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-turb/src/thermohaline.rs"]
-routine_map_partial = ["NR"]
-notes = "seeded from coverage-map.md section 7 (unchecked)"
+notes = "Unchecked line-by-line transcription of NR from MESA 26.4.1 turb/private/thermohaline.f90 (not measured against MESA)."
 [files.routine_map]
 "NR" = "crates/spyres-turb/src/thermohaline.rs::nr_solve"
 "analytical_estimate_th" = "crates/spyres-turb/src/thermohaline.rs::analytical_estimate_th"

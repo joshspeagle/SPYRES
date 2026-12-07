@@ -15,7 +15,6 @@ use spyres_rates::{
 };
 use spyres_utils::is_bad;
 
-use crate::reverse_pairs::reactions_are_stoichiometric_reverses;
 use crate::types::{
     NetError, NetGeneralInfo, NRATTAB, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP,
 };
@@ -296,34 +295,14 @@ pub(crate) fn build_rate_tables_with_overrides(
 
     let id_to_name: HashMap<usize, &str> =
         reactions.iter().map(|r| (r.id, r.name.as_str())).collect();
-    let override_infos: Vec<(&str, &ReactionInfo)> = override_map
-        .keys()
-        .filter_map(|name| {
-            reactions
-                .iter()
-                .find(|r| r.name == *name)
-                .or_else(|| {
-                    cat.reaction_id_by_name(name)
-                        .and_then(|id| cat.reaction_by_id(id).ok())
-                })
-                .map(|info| (name.as_str(), info))
-        })
-        .collect();
 
+    // Upstream pairs overrides strictly via `reverse_reaction_id` (`rev_map`
+    // from `net_initialize.f90:774-822, 1358-1465` and `raw_rates.f90:82-119`),
+    // never via stoichiometric fallback (#773).
     let find_reverse_name = |rxn: &ReactionInfo| -> Option<String> {
-        if let Some(&r_id) = rev_map.get(&rxn.id) {
-            if let Some(&r_name) = id_to_name.get(&r_id) {
-                return Some(r_name.to_string());
-            }
-        }
-        if !override_map.is_empty() {
-            for &(ov_name, ov_info) in &override_infos {
-                if reactions_are_stoichiometric_reverses(rxn, ov_info) {
-                    return Some(ov_name.to_string());
-                }
-            }
-        }
-        None
+        let &r_id = rev_map.get(&rxn.id)?;
+        let &r_name = id_to_name.get(&r_id)?;
+        Some(r_name.to_string())
     };
 
     let mut custom_indices: Vec<(usize, Option<String>)> = Vec::new();

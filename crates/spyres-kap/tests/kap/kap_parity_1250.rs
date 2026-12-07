@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! MESA `26.4.1` IEEE-754 hex parity tests for `#1250` (`#700`-`#704`,
 //! `#924`, `#1163`, `#1164`, `#1203`, `#1207`, `#1215`) against the committed
-//! `libkap.a` oracle table `mesa_26_4_1_kap_parity_1250_oracles.tsv` (`212` rows),
+//! `libkap.a` oracle table `mesa_26_4_1_kap_parity_1250_oracles.tsv` (`224` rows),
 //! plus runtime callback (`KapHooks`) and `#169` non-finite abort probes.
 
 #![forbid(unsafe_code)]
@@ -18,7 +18,9 @@
 use std::collections::{HashMap, HashSet};
 
 use spyres_kap::loader::kap_tables;
-use spyres_kap::spline::{get_output_string, locate_log};
+use spyres_kap::spline::{
+    get_output_string, locate_log, locate_log_r, locate_log_t,
+};
 use spyres_kap::{
     aesopus_get_with_data, combine_rad_with_conduction,
     combine_rad_with_conduction_with_hooks, compton_opacity,
@@ -391,6 +393,120 @@ fn test_kap_parity_1250_all_212_oracles() {
             "loc_unif_ninf",
             locate_log(-8.0, -1.0, true, &unif, f64::NEG_INFINITY, true),
             |r| i32::try_from(r.0 + 1).unwrap(),
+        );
+
+        let r = unwrap_ok_with_aux(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili1",
+            locate_log_r(
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                true,
+                &unif[..4],
+                -6.5,
+                true,
+            ),
+            |r| i32::try_from(r.0 + 1).unwrap(),
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili1",
+            "log0",
+            r.2,
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili1",
+            "log1",
+            r.3,
+        );
+
+        let r = unwrap_ok_with_aux(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili0",
+            locate_log_r(
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                false,
+                &unif[..4],
+                -6.5,
+                true,
+            ),
+            |r| i32::try_from(r.0 + 1).unwrap(),
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili0",
+            "log0",
+            r.2,
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_pinf_ninf_ili0",
+            "log1",
+            r.3,
+        );
+
+        let r = unwrap_ok_with_aux(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan0_ili1",
+            locate_log_t(-8.0, -5.0, true, &nan_first, -6.5, true),
+            |r| i32::try_from(r.0 + 1).unwrap(),
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan0_ili1",
+            "log0",
+            r.2,
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan0_ili1",
+            "log1",
+            r.3,
+        );
+
+        let r = unwrap_ok_with_aux(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan3_ili1",
+            locate_log_t(-8.0, -5.0, true, &nan_last, -6.5, true),
+            |r| i32::try_from(r.0 + 1).unwrap(),
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan3_ili1",
+            "log0",
+            r.2,
+        );
+        assert_bits_eq(
+            &tbl,
+            &mut checked,
+            &mut seen,
+            "loc_nan3_ili1",
+            "log1",
+            r.3,
         );
 
         // 3. Conduction + Compton + `kap_lib` entrypoints

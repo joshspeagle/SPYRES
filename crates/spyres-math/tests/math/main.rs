@@ -3,10 +3,13 @@
 
 #![forbid(unsafe_code)]
 
+mod glibc_cpow_vectors;
 mod glibc_exp_pow_vectors;
 mod glibc_hypot_vectors;
 mod glibc_log_vectors;
+mod glibc_trig_vectors;
 mod math_core;
 mod mesa_26_4_1_vectors;
 mod quad;
 mod routing_governance;
+mod sse_minmax_vectors;

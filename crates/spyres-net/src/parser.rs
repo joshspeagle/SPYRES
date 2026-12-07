@@ -267,7 +267,14 @@ impl ParsedNetDef {
                                 "Z={z}, A={a}"
                             ))
                         })?;
-                    self.apply_iso(cid, add_flag);
+                    // Upstream `do_isos` gates range adds/removes on
+                    // `g% net_iso(id) == 0` (`net/private/net_initialize.f90:545`,
+                    // deferred `#1229`), so a range `remove_isos(...)` leaves
+                    // already-active isotopes in place, whereas
+                    // `do_basic_reactions_for_isos` (`:729-735`) runs reactions.
+                    if !self.active_isos.contains(&cid) {
+                        self.apply_iso(cid, add_flag);
+                    }
                     if add_rxns {
                         self.do_basic_reactions_for_iso(cid)?;
                     }
@@ -511,8 +518,14 @@ impl ParsedNetDef {
             *idx += 1;
             if add_flag {
                 self.add_reaction_by_name(rname)?;
-            } else {
-                self.active_reactions.remove(rname.as_str());
+            } else if self.active_reactions.remove(rname.as_str()).is_none()
+                && spyres_rates::RatesCatalog::builtin()
+                    .reaction_id_by_name(rname)
+                    .is_none()
+            {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "remove: unknown reaction name '{rname}'"
+                )));
             }
         }
         Err(NetError::ParseError(

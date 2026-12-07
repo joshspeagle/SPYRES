@@ -15,10 +15,76 @@ use std::sync::OnceLock;
 pub const KAP_CO_DXS: [f64; 8] =
     [0.00, 0.01, 0.03, 0.10, 0.20, 0.40, 0.60, 1.00];
 
-/// Compute $\log_{10}(Z + 10^{-3} + \delta X)$ (`get_dX_lookup` in `load_co_kap.f90`).
+/// Compute $\log_{10}(Z + 10^{-3} + \delta X)$ (`get_dX_lookup` in `load_co_kap.f90:864-867`).
 #[must_use]
 pub fn get_dx_lookup(dx: f64, z: f64) -> f64 {
     spyres_math::log10(z + 1.0e-3 + dx)
+}
+
+/// Match `dx` against [`KAP_CO_DXS`] within `1e-6`, returning the 1-based index
+/// or `-1` if absent (`find_in_dXs` in `kap/private/load_co_kap.f90:870-880`).
+#[must_use]
+pub fn find_in_dxs(dx: f64) -> i32 {
+    const TINY: f64 = 1.0e-6;
+    for (i, &ref_dx) in KAP_CO_DXS.iter().enumerate() {
+        if (dx - ref_dx).abs() < TINY {
+            return (i + 1) as i32;
+        }
+    }
+    -1
+}
+
+/// Return the 1-based index of the next higher-$\delta X_{\mathrm{C}}$ table
+/// matching `dxo`, or `-1` if none
+/// (`find_next_dXC_table` in `kap/private/load_co_kap.f90:469-484`).
+#[must_use]
+pub fn find_next_dxc_table(co_tables: &[KapCoSubTable], i: usize) -> i32 {
+    let Some(curr) = co_tables.get(i) else {
+        return -1;
+    };
+    let (dxc, dxo) = (curr.dxc, curr.dxo);
+    if dxc > dxo {
+        return (i + 2) as i32;
+    }
+    for (j, tbl) in co_tables.iter().enumerate() {
+        if tbl.dxc > dxc && tbl.dxo == dxo {
+            return (j + 1) as i32;
+        }
+    }
+    -1
+}
+
+/// Return the 1-based index of the next higher-$\delta X_{\mathrm{O}}$ table
+/// matching `dxc`, or `-1` if none
+/// (`find_next_dXO_table` in `kap/private/load_co_kap.f90:487-503`).
+#[must_use]
+pub fn find_next_dxo_table(co_tables: &[KapCoSubTable], i: usize) -> i32 {
+    let Some(curr) = co_tables.get(i) else {
+        return -1;
+    };
+    let (dxc, dxo) = (curr.dxc, curr.dxo);
+    if dxc < dxo {
+        return (i + 2) as i32;
+    }
+    for (j, tbl) in co_tables.iter().enumerate() {
+        if tbl.dxo > dxo && tbl.dxc == dxc {
+            return (j + 1) as i32;
+        }
+    }
+    -1
+}
+
+/// Zero any non-finite spline entry across `[f, f_xx, f_yy, f_xxyy]`
+/// (`Check_Interpolation_Data` in `kap/private/load_kap.f90:650-671` and
+/// `kap/private/load_co_kap.f90:782-803`).
+pub fn check_interpolation_data(coeffs: &mut [[f64; 4]]) {
+    for c4 in coeffs {
+        for c in c4 {
+            if is_bad(*c) {
+                *c = 0.0;
+            }
+        }
+    }
 }
 
 /// Lazily fitted 2D bicubic spline cache cell.
@@ -30,21 +96,12 @@ pub(crate) fn fit_kap_spline(
     log_ts: &[f64],
     vals: &[f64],
     context: &'static str,
-    check_interpolation_data: bool,
+    run_check_interpolation_data: bool,
 ) -> Result<(Vec<[f64; 4]>, bool, bool), KapError> {
     let mut fitted = fit_bicubic_not_a_knot(log_rs, log_ts, vals)
         .map_err(|_| KapError::NumericalFailure(context))?;
-    if check_interpolation_data {
-        // Match MESA `Check_Interpolation_Data` (`load_kap.f90:650-671`,
-        // `load_co_kap.f90:782-803`): zero `is_bad` spline entries across
-        // all 4 slots (`f`, `f_xx`, `f_yy`, `f_xxyy`) post-fit.
-        for c4 in &mut fitted.0 {
-            for c in c4 {
-                if is_bad(*c) {
-                    *c = 0.0;
-                }
-            }
-        }
+    if run_check_interpolation_data {
+        check_interpolation_data(&mut fitted.0);
     }
     Ok(fitted)
 }
@@ -82,6 +139,9 @@ impl KapXTable {
     pub fn spline_data(
         &self,
     ) -> Result<&(Vec<[f64; 4]>, bool, bool), KapError> {
+        if let Some(cached) = self.spline.get() {
+            return cached.as_ref().map_err(Clone::clone);
+        }
         let raw = self.raw_i16.as_ref().ok_or(KapError::MissingTable(
             "fixed X table slice not embedded",
         ))?;
@@ -145,6 +205,9 @@ impl KapCoSubTable {
         log_rs: &[f64],
         log_ts: &[f64],
     ) -> Result<&(Vec<[f64; 4]>, bool, bool), KapError> {
+        if let Some(cached) = self.spline.get() {
+            return cached.as_ref().map_err(Clone::clone);
+        }
         let raw = self
             .raw_i16
             .as_ref()

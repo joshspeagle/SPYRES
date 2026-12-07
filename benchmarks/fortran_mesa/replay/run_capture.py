@@ -37,6 +37,7 @@ Linking may need ``LIBRARY_PATH`` to point at a ``libz`` the SDK can use.
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import shutil
 import subprocess
@@ -47,6 +48,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "stepdumps"))
 import replay_patch  # noqa: E402
 import run_stepdumps  # noqa: E402
+import state_patch  # noqa: E402
 import stepdump_patch  # noqa: E402
 
 # Capture window when the step dump bounds the run (see ``run_case``).
@@ -60,6 +62,7 @@ def build_overlay(
     *,
     probes: pathlib.Path | None = None,
     families: set[str] | None = None,
+    state_routines: list[str] | None = None,
 ) -> None:
     """Creates and compiles the instrumented overlay of ``mesa_dir``.
 
@@ -69,6 +72,9 @@ def build_overlay(
         env: SDK environment whose ``MESA_DIR`` is ``overlay``.
         probes: Optional path to a custom ``probes.toml`` manifest.
         families: Optional subset of family names to instrument.
+        state_routines: Optional ``<file>:<routine>`` list whose star-state
+            reads and writes are captured (``state_patch.py``); the record
+            specification is written to ``<overlay>/state_spec.json``.
 
     Raises:
         SystemExit: If the pristine ``libstar.a`` carries a marker.
@@ -86,6 +92,11 @@ def build_overlay(
         else:
             target.symlink_to(entry)
     replay_patch.patch_tree(overlay, manifest)
+    if state_routines:
+        spec = state_patch.patch_overlay(overlay, mesa_dir, state_routines)
+        (overlay / "state_spec.json").write_text(
+            json.dumps(spec, indent=1), encoding="utf-8"
+        )
     solver = overlay / "star" / "private" / "star_solver.f90"
     solver.write_text(
         stepdump_patch.patch_text(solver.read_text(encoding="utf-8")),
@@ -95,7 +106,7 @@ def build_overlay(
     for cmd in (["bash", "./mk"], ["bash", "./export"]):
         subprocess.run(cmd, cwd=star, env=env, check=True)
     pristine = (mesa_dir / "lib" / "libstar.a").read_bytes()
-    for marker in (manifest.marker, stepdump_patch.MARKER):
+    for marker in (manifest.marker, stepdump_patch.MARKER, state_patch.MARKER):
         if marker.encode() in pristine:
             raise SystemExit(f"pristine libstar.a carries {marker}")
 
@@ -113,7 +124,8 @@ def _header(
         f"# mesa_version: {meta['mesa_version']}",
         f"# compiler: {meta['compiler']}",
         f"# mesa_sdk_version: {meta['mesa_sdk_version']}",
-        f"# omp_num_threads: {run_stepdumps.OMP_THREADS}",
+        "# omp_num_threads: "
+        f"{meta.get('omp_num_threads', run_stepdumps.OMP_THREADS)}",
         f"# models_per_star: {models}",
         f"# first_model: {first_model}",
         "# produced by: benchmarks/fortran_mesa/replay/run_capture.py "
@@ -162,6 +174,7 @@ def run_case(
     window_models: int | None = None,
     zones: str | None = None,
     marker: str = replay_patch.MARKER,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """Runs one case with capture on and writes its output files.
 
@@ -210,6 +223,7 @@ def run_case(
         run_env[f"{stepdump_patch.MARKER}_FIRST"] = str(first_model)
     if zones:
         run_env[f"{marker}_ZONES"] = zones
+    run_env.update(extra_env or {})
     status = run_stepdumps._run(ident, run_env, timeout_sec)
     if not raw.exists():
         return f"{ident}: {status}, no capture"
@@ -285,6 +299,33 @@ def main() -> None:
         default=None,
         help="Optional SPYRES_REPLAY_ZONES filter, e.g. 1,5,10-20.",
     )
+    parser.add_argument(
+        "--state-routine",
+        action="append",
+        default=None,
+        help="<file>:<routine> whose star-state reads and writes are "
+        "captured (state_patch.py); repeatable.",
+    )
+    parser.add_argument(
+        "--state-snap",
+        type=int,
+        default=0,
+        help="Snapshot-diff the whole star state around this many calls of "
+        "each state routine (needs --omp-threads 1).",
+    )
+    parser.add_argument("--state-snap-skip", type=int, default=0)
+    parser.add_argument(
+        "--state-only",
+        default=None,
+        help="Comma list of wrapped routines that record (e.g. "
+        "SWITCH_TO_RADIATIVE); the others in the overlay stay silent.",
+    )
+    parser.add_argument(
+        "--omp-threads",
+        type=int,
+        default=None,
+        help="OpenMP threads of the capture run (default: the reference 4).",
+    )
     args = parser.parse_args()
     families = (
         {f.strip() for f in args.families.split(",") if f.strip()}
@@ -305,7 +346,18 @@ def main() -> None:
             env,
             probes=args.probes,
             families=families,
+            state_routines=args.state_routine,
         )
+    if args.omp_threads is not None:
+        env["OMP_NUM_THREADS"] = str(args.omp_threads)
+    if args.state_snap and env["OMP_NUM_THREADS"] != "1":
+        raise SystemExit("--state-snap needs --omp-threads 1")
+    extra_env = {}
+    if args.state_snap:
+        extra_env[f"{state_patch.MARKER}_SNAP"] = str(args.state_snap)
+        extra_env[f"{state_patch.MARKER}_SNAP_SKIP"] = str(args.state_snap_skip)
+    if args.state_only:
+        extra_env[f"{state_patch.MARKER}_ONLY"] = args.state_only.upper()
     meta = run_stepdumps.build_meta(mesa_dir, env)
     work = scratch / "cases"
     work.mkdir(parents=True, exist_ok=True)
@@ -324,6 +376,7 @@ def main() -> None:
                 args.window_models,
                 args.zones,
                 manifest.marker,
+                extra_env,
             ),
             flush=True,
         )

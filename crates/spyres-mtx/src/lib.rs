@@ -32,9 +32,14 @@ mod dense_ops;
 pub mod dgbsvx;
 pub mod equil;
 pub mod lapack;
+pub mod mtx_decsol_unwired;
+pub mod mtx_solve_unwired;
+pub mod mtx_support_unwired;
+pub mod my_lapack95_unwired;
 pub mod precond;
 pub mod sparse;
 mod sparse_band;
+pub mod zlapack_unwired;
 
 #[cfg(test)]
 mod unit_tests;

@@ -45,10 +45,12 @@
 
 pub mod aesopus_h5;
 pub mod blend;
+pub mod cache_write;
 pub mod co;
 pub(crate) mod co_find;
 pub mod compton;
 pub mod conduction;
+pub mod controls_io;
 pub(crate) mod deflate;
 pub mod eval;
 pub mod fixed;
@@ -59,6 +61,7 @@ pub(crate) mod loader_cache;
 pub(crate) mod loader_parse;
 pub mod low_t;
 pub mod op_mono;
+pub mod other_opacity;
 pub mod spline;
 pub mod types;
 

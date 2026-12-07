@@ -21,7 +21,7 @@ use spyres_chem::{
     SpeciesProps,
 };
 use spyres_colors::{
-    builtin_sed_cube, calculate_bolometric_phot, compute_interp_radius,
+    builtin_sed_cube, calculate_bolometric_phot, compute_interp_radius_lookup,
     flux_to_magnitude, simpson_integration_fn, MagSystem, SedInterpMethod,
     D_10PC_CM, JOHNSON_FILTERS, NUM_COLORS_OUT, NUM_JOHNSON_FILTERS,
 };
@@ -244,14 +244,15 @@ pub fn bench_colors_sed(
         n_warmup,
         n_repeats,
         |k| {
-            let irad = compute_interp_radius(
+            let irad = compute_interp_radius_lookup(
                 teff[k],
                 logg[k],
                 meta[k],
-                &cube.teff_grid,
-                &cube.logg_grid,
-                &cube.meta_grid,
-            );
+                &cube.lu_teff,
+                &cube.lu_logg,
+                &cube.lu_meta,
+            )
+            .expect("valid lookup radius");
             let sed = cube.eval_sed_hermite_generic(
                 teff[k], logg[k], meta[k], rad[k], D_10PC_CM,
             );

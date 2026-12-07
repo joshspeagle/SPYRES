@@ -1853,7 +1853,9 @@ pub fn get_timescale(
             if dxdt >= 0.0 {
                 continue;
             }
-            let dt1 = (x[k * m + i] + eps) / 1.0e-50_f64.max(-dxdt);
+            // MESA 26.4.1 object do_step_loop.8+0x1668: operand order per `maxsd`/`minsd` (#1301).
+            let dt1 =
+                (x[k * m + i] + eps) / spyres_math::f_max_mesa(-dxdt, 1.0e-50);
             if dt1 < dt {
                 dt = dt1;
             }
@@ -1938,7 +1940,9 @@ pub fn get1_dx_dt(
             }
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    // diffusion.f90:1486,1518, inlined in __diffusion_MOD_get_dx_dt._omp_fn.0
+                    // (+0x90d `maxsd %xmm3,%xmm0`): X_face is the destination, smallX the source (#1301).
+                    / spyres_math::f_max_mesa(x_face[k * m + j], SMALL_X);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];
@@ -2092,7 +2096,9 @@ pub fn get1_eqn_matrix_entries(
 
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    // diffusion.f90:1617,1670 in get_eqn_matrix_entries._omp_fn.0 (0x50a8, 0x5528
+                    // `maxsd %xmm5,%xmm0`): X_face is the destination, smallX the source (#1301).
+                    / spyres_math::f_max_mesa(x_face[k * m + j], SMALL_X);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];

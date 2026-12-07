@@ -18,17 +18,39 @@ fn category_slot(category: u8, rxn_name: &str) -> Result<usize, NetError> {
     Ok(cat - 1)
 }
 
-fn poly_y_term(c: u8, y: f64) -> (f64, f64) {
+fn iso_slot(
+    g: &NetGeneralInfo,
+    cid: u16,
+    rxn_name: &str,
+    line: u32,
+) -> Result<usize, NetError> {
+    let slot = g.net_iso.get(usize::from(cid)).copied().unwrap_or(0);
+    if slot == 0 || slot > g.num_isos {
+        return Err(NetError::IntegrationError(format!(
+            "derivs_paired: invalid iso slot {slot} for cid {cid} in '{rxn_name}' (net/private/net_derivs.f90:{line}; #169; #1239)"
+        )));
+    }
+    Ok(slot - 1)
+}
+
+fn poly_y_term(
+    c: u8,
+    y: f64,
+    rxn_name: &str,
+    line: u32,
+) -> Result<(f64, f64), NetError> {
     match c {
-        1 => (y, 1.0),
-        2 => (0.5 * y * y, y),
-        3 => (y * y * y / 6.0, 0.5 * y * y),
-        _ => (0.0, 0.0),
+        1 => Ok((y, 1.0)),
+        2 => Ok((y * y / 2.0, y)),
+        3 => Ok((y * y * y / 6.0, y * y / 2.0)),
+        _ => Err(NetError::IntegrationError(format!(
+            "derivs_paired: stoichiometric count {c} > 3 for '{rxn_name}' (net/private/net_derivs.f90:{line})"
+        ))),
     }
 }
 
 /// Evaluates a paired $1 \leftrightarrow 1$ stoichiometric reaction
-/// (`get_general_1_to_1_derivs` in `net/private/net_derivs.f90`).
+/// (`get_general_1_to_1_derivs` in `net/private/net_derivs.f90:166-336`).
 pub(crate) fn get_general_1_to_1_derivs(
     g: &NetGeneralInfo,
     w: &mut NetWorkState,
@@ -42,9 +64,9 @@ pub(crate) fn get_general_1_to_1_derivs(
     let r_i = i + 1;
     let rxn = &g.reactions[i];
     let c1 = f64::from(rxn.in_num[0]);
-    let i1 = g.net_iso[rxn.in_iso[0] as usize] - 1;
+    let i1 = iso_slot(g, rxn.in_iso[0], &rxn.name, 224)?;
     let c2 = f64::from(rxn.out_num[0]);
-    let i2 = g.net_iso[rxn.out_iso[0] as usize] - 1;
+    let i2 = iso_slot(g, rxn.out_iso[0], &rxn.name, 226)?;
 
     if symbolic {
         for &r in &[i1, i2] {
@@ -55,8 +77,9 @@ pub(crate) fn get_general_1_to_1_derivs(
         return Ok(());
     }
 
-    let (d_f, d_ysf_dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
-    let (d_r, d_ysr_dy2) = poly_y_term(rxn.out_num[0], w.y[i2]);
+    let (d_f, d_ysf_dy1) = poly_y_term(rxn.in_num[0], w.y[i1], &rxn.name, 246)?;
+    let (d_r, d_ysr_dy2) =
+        poly_y_term(rxn.out_num[0], w.y[i2], &rxn.name, 260)?;
 
     let b_f = Quad::from_f64(w.rate_screened[i]) * d_f;
     let b_r = Quad::from_f64(w.rate_screened[r_i]) * d_r;
@@ -84,8 +107,10 @@ pub(crate) fn get_general_1_to_1_derivs(
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + bf_q).to_f64();
     w.eps_nuc_categories[icat_r] =
         (Quad::from_f64(w.eps_nuc_categories[icat_r]) + br_q).to_f64();
-    w.eps_nuc_rate[i] = bf_q.to_f64() * QCONV;
-    w.eps_nuc_rate[r_i] = br_q.to_f64() * QCONV;
+    w.eps_nuc_rate[i] = (bf_q * QCONV).to_f64();
+    w.eps_nuc_rate[r_i] = (br_q * QCONV).to_f64();
+    w.eps_neu_rate[i] = 0.0;
+    w.eps_neu_rate[r_i] = 0.0;
 
     for (rv_idx, (rf, rr)) in [
         (1, (w.rate_screened_dt[i], w.rate_screened_dt[r_i])),
@@ -126,11 +151,11 @@ pub(crate) fn get_general_2_to_1_derivs(
     let r_i = i + 1;
     let rxn = &g.reactions[i];
     let c1 = f64::from(rxn.in_num[0]);
-    let i1 = g.net_iso[rxn.in_iso[0] as usize] - 1;
+    let i1 = iso_slot(g, rxn.in_iso[0], &rxn.name, 355)?;
     let c2 = f64::from(rxn.in_num[1]);
-    let i2 = g.net_iso[rxn.in_iso[1] as usize] - 1;
+    let i2 = iso_slot(g, rxn.in_iso[1], &rxn.name, 357)?;
     let c3 = f64::from(rxn.out_num[0]);
-    let i3 = g.net_iso[rxn.out_iso[0] as usize] - 1;
+    let i3 = iso_slot(g, rxn.out_iso[0], &rxn.name, 359)?;
 
     if symbolic {
         for &r in &[i1, i2, i3] {
@@ -141,12 +166,13 @@ pub(crate) fn get_general_2_to_1_derivs(
         return Ok(());
     }
 
-    let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
-    let (ys2, dy2) = poly_y_term(rxn.in_num[1], w.y[i2]);
+    let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1], &rxn.name, 381)?;
+    let (ys2, dy2) = poly_y_term(rxn.in_num[1], w.y[i2], &rxn.name, 397)?;
     let d_f = ys1 * ys2;
     let d_ysf_dy1 = dy1 * ys2;
     let d_ysf_dy2 = ys1 * dy2;
-    let (d_r, d_ysr_dy3) = poly_y_term(rxn.out_num[0], w.y[i3]);
+    let (d_r, d_ysr_dy3) =
+        poly_y_term(rxn.out_num[0], w.y[i3], &rxn.name, 417)?;
 
     let b_f = Quad::from_f64(w.rate_screened[i]) * d_f;
     let b_r = Quad::from_f64(w.rate_screened[r_i]) * d_r;
@@ -175,8 +201,10 @@ pub(crate) fn get_general_2_to_1_derivs(
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + bf_q).to_f64();
     w.eps_nuc_categories[icat_r] =
         (Quad::from_f64(w.eps_nuc_categories[icat_r]) + br_q).to_f64();
-    w.eps_nuc_rate[i] = bf_q.to_f64() * QCONV;
-    w.eps_nuc_rate[r_i] = br_q.to_f64() * QCONV;
+    w.eps_nuc_rate[i] = (bf_q * QCONV).to_f64();
+    w.eps_nuc_rate[r_i] = (br_q * QCONV).to_f64();
+    w.eps_neu_rate[i] = 0.0;
+    w.eps_neu_rate[r_i] = 0.0;
 
     for (rv_idx, (rf, rr)) in [
         (1, (w.rate_screened_dt[i], w.rate_screened_dt[r_i])),
@@ -221,13 +249,13 @@ pub(crate) fn get_general_2_to_2_derivs(
     let r_i = i + 1;
     let rxn = &g.reactions[i];
     let c1 = f64::from(rxn.in_num[0]);
-    let i1 = g.net_iso[rxn.in_iso[0] as usize] - 1;
+    let i1 = iso_slot(g, rxn.in_iso[0], &rxn.name, 540)?;
     let c2 = f64::from(rxn.in_num[1]);
-    let i2 = g.net_iso[rxn.in_iso[1] as usize] - 1;
+    let i2 = iso_slot(g, rxn.in_iso[1], &rxn.name, 542)?;
     let c3 = f64::from(rxn.out_num[0]);
-    let i3 = g.net_iso[rxn.out_iso[0] as usize] - 1;
+    let i3 = iso_slot(g, rxn.out_iso[0], &rxn.name, 544)?;
     let c4 = f64::from(rxn.out_num[1]);
-    let i4 = g.net_iso[rxn.out_iso[1] as usize] - 1;
+    let i4 = iso_slot(g, rxn.out_iso[1], &rxn.name, 546)?;
 
     if symbolic {
         for &r in &[i1, i2, i3, i4] {
@@ -238,14 +266,14 @@ pub(crate) fn get_general_2_to_2_derivs(
         return Ok(());
     }
 
-    let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1]);
-    let (ys2, dy2) = poly_y_term(rxn.in_num[1], w.y[i2]);
+    let (ys1, dy1) = poly_y_term(rxn.in_num[0], w.y[i1], &rxn.name, 569)?;
+    let (ys2, dy2) = poly_y_term(rxn.in_num[1], w.y[i2], &rxn.name, 586)?;
     let d_f = ys1 * ys2;
     let d_ysf_dy1 = dy1 * ys2;
     let d_ysf_dy2 = ys1 * dy2;
 
-    let (ys3, dy3) = poly_y_term(rxn.out_num[0], w.y[i3]);
-    let (ys4, dy4) = poly_y_term(rxn.out_num[1], w.y[i4]);
+    let (ys3, dy3) = poly_y_term(rxn.out_num[0], w.y[i3], &rxn.name, 625)?;
+    let (ys4, dy4) = poly_y_term(rxn.out_num[1], w.y[i4], &rxn.name, 646)?;
     let d_r = ys3 * ys4;
     let d_ysr_dy3 = dy3 * ys4;
     let d_ysr_dy4 = ys3 * dy4;
@@ -278,8 +306,10 @@ pub(crate) fn get_general_2_to_2_derivs(
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + bf_q).to_f64();
     w.eps_nuc_categories[icat_r] =
         (Quad::from_f64(w.eps_nuc_categories[icat_r]) + br_q).to_f64();
-    w.eps_nuc_rate[i] = bf_q.to_f64() * QCONV;
-    w.eps_nuc_rate[r_i] = br_q.to_f64() * QCONV;
+    w.eps_nuc_rate[i] = (bf_q * QCONV).to_f64();
+    w.eps_nuc_rate[r_i] = (br_q * QCONV).to_f64();
+    w.eps_neu_rate[i] = 0.0;
+    w.eps_neu_rate[r_i] = 0.0;
 
     for (rv_idx, (rf, rr)) in [
         (1, (w.rate_screened_dt[i], w.rate_screened_dt[r_i])),
@@ -327,10 +357,10 @@ pub(crate) fn get_basic_2_to_2_derivs(
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
-    let i1 = g.net_iso[rxn.in_iso[0] as usize] - 1;
-    let i2 = g.net_iso[rxn.in_iso[1] as usize] - 1;
-    let i3 = g.net_iso[rxn.out_iso[0] as usize] - 1;
-    let i4 = g.net_iso[rxn.out_iso[1] as usize] - 1;
+    let i1 = iso_slot(g, rxn.in_iso[0], &rxn.name, 811)?;
+    let i2 = iso_slot(g, rxn.in_iso[1], &rxn.name, 813)?;
+    let i3 = iso_slot(g, rxn.out_iso[0], &rxn.name, 815)?;
+    let i4 = iso_slot(g, rxn.out_iso[1], &rxn.name, 817)?;
 
     if symbolic {
         for &r in &[i1, i2, i3, i4] {
@@ -374,8 +404,10 @@ pub(crate) fn get_basic_2_to_2_derivs(
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + b_f * q).to_f64();
     w.eps_nuc_categories[icat_r] =
         (Quad::from_f64(w.eps_nuc_categories[icat_r]) - b_r * q).to_f64();
-    w.eps_nuc_rate[i] = (b_f * q).to_f64() * QCONV;
-    w.eps_nuc_rate[r_i] = (-b_r * q).to_f64() * QCONV;
+    w.eps_nuc_rate[i] = ((b_f * q) * QCONV).to_f64();
+    w.eps_nuc_rate[r_i] = (((-b_r) * q) * QCONV).to_f64();
+    w.eps_neu_rate[i] = 0.0;
+    w.eps_neu_rate[r_i] = 0.0;
 
     for (rv_idx, (rf, rr)) in [
         (1, (w.rate_screened_dt[i], w.rate_screened_dt[r_i])),
@@ -426,9 +458,9 @@ pub(crate) fn get_basic_2_to_1_derivs(
     let ni = g.num_isos;
     let r_i = i + 1;
     let rxn = &g.reactions[i];
-    let i1 = g.net_iso[rxn.in_iso[0] as usize] - 1;
-    let i2 = g.net_iso[rxn.in_iso[1] as usize] - 1;
-    let i3 = g.net_iso[rxn.out_iso[0] as usize] - 1;
+    let i1 = iso_slot(g, rxn.in_iso[0], &rxn.name, 956)?;
+    let i2 = iso_slot(g, rxn.in_iso[1], &rxn.name, 958)?;
+    let i3 = iso_slot(g, rxn.out_iso[0], &rxn.name, 960)?;
 
     if symbolic {
         for &r in &[i1, i2, i3] {
@@ -470,8 +502,10 @@ pub(crate) fn get_basic_2_to_1_derivs(
         (Quad::from_f64(w.eps_nuc_categories[icat_f]) + b_f * q).to_f64();
     w.eps_nuc_categories[icat_r] =
         (Quad::from_f64(w.eps_nuc_categories[icat_r]) - b_r * q).to_f64();
-    w.eps_nuc_rate[i] = (b_f * q).to_f64() * QCONV;
-    w.eps_nuc_rate[r_i] = (-b_r * q).to_f64() * QCONV;
+    w.eps_nuc_rate[i] = ((b_f * q) * QCONV).to_f64();
+    w.eps_nuc_rate[r_i] = (((-b_r) * q) * QCONV).to_f64();
+    w.eps_neu_rate[i] = 0.0;
+    w.eps_neu_rate[r_i] = 0.0;
 
     for (rv_idx, (rf, rr)) in [
         (1, (w.rate_screened_dt[i], w.rate_screened_dt[r_i])),

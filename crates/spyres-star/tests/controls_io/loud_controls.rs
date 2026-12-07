@@ -314,11 +314,16 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
         "&controls\n  atm_option = 'simple_photosphere'\n/\n",
         "&controls\n  atm_option = 'bogus_atm'\n/\n",
         "&controls\n  mlt_option = 'bogus_mlt'\n/\n",
+        "&controls\n  mlt_option = 'cox'\n/\n",
+        "&controls\n  mlt_option = ' Cox'\n/\n",
+        "&controls\n  mlt_option = 'Cox\t'\n/\n",
         "&controls\n  atm_T_tau_relation = 'bogus_ttau'\n/\n",
         "&controls\n  screening_mode = 'bogus_screen'\n/\n",
         "&controls\n  energy_eqn_option = 'bogus_energy'\n/\n",
         "&controls\n  semiconvection_option = 'bogus_semi'\n/\n",
+        "&controls\n  semiconvection_option = 'langer_85'\n/\n",
         "&controls\n  thermohaline_option = 'bogus_thermo'\n/\n",
+        "&controls\n  thermohaline_option = 'kippenhahn'\n/\n",
         "&controls\n  kap_file_prefix = 'bogus_kap'\n/\n",
         "&controls\n  kap_co_prefix = 'bogus_co'\n/\n",
         "&controls\n  kap_lowt_prefix = 'bogus_lowt'\n/\n",
@@ -338,6 +343,14 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
             "expected InvalidInput for {body}: got {err}"
         );
     }
+
+    let trailing_sp_ok = tmp.root.join("inlist_opt_trailing_sp");
+    fs::write(
+        &trailing_sp_ok,
+        "&controls\n  mlt_option = 'Cox   '\n  semiconvection_option = 'Langer_85  '\n  thermohaline_option = 'Kippenhahn   '\n/\n",
+    )
+    .expect("write trailing-space canonical options");
+    assert!(InlistBundle::from_file(&trailing_sp_ok).is_ok());
 
     let model =
         load_zams_model(StarControls::default(), StarJobControls::default())
