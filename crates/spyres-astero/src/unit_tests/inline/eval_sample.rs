@@ -232,8 +232,10 @@ fn gyre_non_ad_is_accepted_and_ignored_like_upstream() {
 #[test]
 fn gyre_unported_get_modes_returns_explicit_error_without_bvp_fallback() {
     let tmp = TempDirGuard::new("gyre_unported_err");
-    // l = 1 with variables_set = 'DZIEM' initializes AsteroGyre cleanly and
-    // stores the model, then fails in AdBvp::new with GyreError::Unported.
+    // coriolis_method = 'TAR' initializes AsteroGyre cleanly and stores the
+    // model, then fails building the rotation model with GyreError::Unported
+    // (TAR tables need HDF5 reading, still unported; the DZIEM variables set
+    // this test used before is now ported, #1301).
     tmp.write(
         "gyre_l1_dziem.in",
         "\
@@ -244,9 +246,9 @@ fn gyre_unported_get_modes_returns_explicit_error_without_bvp_fallback() {
 /
 &osc
   outer_bound = 'VACUUM'
-  variables_set = 'DZIEM'
 /
 &rot
+  coriolis_method = 'TAR'
 /
 &num
   diff_scheme = 'COLLOC_GL4'

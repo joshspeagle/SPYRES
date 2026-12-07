@@ -530,12 +530,7 @@ pub fn deriv2(
     derive_impl(x, y, dydx, nn, iy, idy, ipy, ipdy, true);
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::many_single_char_names,
-    clippy::similar_names
-)]
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
 fn derive_impl(
     x: &[f64],
     y: &[f64],
@@ -547,216 +542,11 @@ fn derive_impl(
     ipdy: usize,
     second: bool,
 ) {
-    const EPSIL: f64 = 1.0e-8_f64;
-
-    let ky = iy * ipy;
-    let kdy = idy * ipdy;
-    if ipdy != 1 {
-        let mut j = 0_isize - isize::try_from(kdy).unwrap_or(0);
-        for _ in 0..nn {
-            j += isize::try_from(kdy).unwrap_or(0);
-            if let Ok(idx) = usize::try_from(j) {
-                dydx[idx] = 0.0_f64;
-            }
-        }
-    }
-
-    if nn < 4 {
-        return;
-    }
-
-    let n1 = nn - 1;
-    let mut i = 0_usize;
-    let mut k = ky;
-    let mut hn = x[1] - x[0];
-    let mut xn = x[0].abs();
-    let mut hna = hn.abs();
-    let mut e = y[k] - y[0];
-
-    let mut hn1 = 0.0_f64;
-    let mut h3: f64;
-    let mut xn1: f64;
-    let mut hna1 = 0.0_f64;
-    let mut ha3: f64;
-    let mut hnin = 0.0_f64;
-
-    if !second {
-        hn1 = x[2] - x[1];
-        h3 = x[3] - x[2];
-        xn1 = x[3].abs();
-        hna1 = hn1.abs();
-        ha3 = h3.abs();
-        if hn == 0.0_f64 {
-            dydx[i] = 0.0_f64;
-        } else {
-            hnin = 1.0_f64 / hn;
-            let hn1_s = hnin * hn1;
-            let h3_s = hnin * h3;
-            dydx[i] = endpoint_deriv1(
-                hnin,
-                hn1_s,
-                h3_s,
-                hna,
-                hna1,
-                ha3,
-                xn,
-                xn1,
-                EPSIL,
-                e,
-                y[k + ky],
-                y[0],
-                y[k + 2 * ky],
-                false,
-            );
-        }
-    }
-
-    // Interior points (`n = 2..=nn-1` in 1-based, `1..n1` in 0-based).
-    for n in 1..n1 {
-        i += kdy;
-        let j = k;
-        k += ky;
-        xn1 = xn;
-        xn = x[n].abs();
-        let xxa = (xn1 + xn) * EPSIL;
-        let d = e;
-        e = y[k] - y[j];
-        hn1 = hn;
-        hn = x[n + 1] - x[n];
-        hna1 = hna;
-        hna = hn.abs();
-        if hna < xxa || hna1 < xxa {
-            dydx[i] = dydx[i - kdy];
-            continue;
-        }
-        hnin = 1.0_f64 / hn;
-        hn1 *= hnin;
-        let mut c = hn1 * (1.0_f64 + hn1);
-        let (a, b, dysc) = if second {
-            c *= 0.5_f64;
-            (hn1, -1.0_f64, hnin * hnin)
-        } else {
-            (hn1 * hn1, 1.0_f64, hnin)
-        };
-        dydx[i] = dysc * (a * e + b * d) / c;
-    }
-
-    h3 = x[nn - 3] - x[nn - 4];
-    ha3 = h3.abs();
-    h3 *= hnin;
-    xn = x[nn - 1].abs();
-    xn1 = x[nn - 4].abs();
-
-    if !second {
-        i += kdy;
-        let j = k;
-        let k_end = k - ky * 3;
-        let l = k_end;
-        e = -e;
-        dydx[i] = endpoint_deriv1(
-            hnin,
-            hn1,
-            h3,
-            hna,
-            hna1,
-            ha3,
-            xn,
-            xn1,
-            EPSIL,
-            e,
-            y[k_end + ky],
-            y[j],
-            y[l],
-            true,
-        );
-        return;
-    }
-
-    // Second derivative at endpoints (`derive.d.f:190-230`).
-    let mut j = i;
-    let mut k2 = i - kdy;
-    let mut l = k2 - kdy;
-    i += kdy;
-    loop {
-        let a = 1.0_f64 + hn1;
-        let b = a + h3;
-        let c = hn1 + h3;
-        let xxa = (xn1 + xn) * EPSIL;
-        if hna >= xxa && hna1 >= xxa && ha3 >= xxa {
-            dydx[i] = (a * b / (hn1 * c)) * dydx[j]
-                - (b / (hn1 * h3)) * dydx[k2]
-                + (a / (c * h3)) * dydx[l];
-        } else {
-            dydx[i] = 0.0_f64;
-        }
-        if i == 0 {
-            return;
-        }
-        i = 0;
-        j = i + kdy;
-        k2 = j + kdy;
-        l = k2 + kdy;
-        hn = x[1] - x[0];
-        hn1 = x[2] - x[1];
-        h3 = x[3] - x[2];
-        xn = x[0].abs();
-        xn1 = x[3].abs();
-        hna = hn.abs();
-        hna1 = hn1.abs();
-        ha3 = h3.abs();
-        if hn == 0.0_f64 {
-            dydx[i] = 0.0_f64;
-            return;
-        }
-        hnin = 1.0_f64 / hn;
-        hn1 *= hnin;
-        h3 *= hnin;
-    }
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    clippy::many_single_char_names,
-    clippy::similar_names
-)]
-fn endpoint_deriv1(
-    hnin: f64,
-    hn1: f64,
-    h3: f64,
-    hna: f64,
-    hna1: f64,
-    ha3: f64,
-    xn: f64,
-    xn1: f64,
-    epsil: f64,
-    e: f64,
-    yk_plus_ky: f64,
-    yj: f64,
-    yl: f64,
-    negate_c: bool,
-) -> f64 {
-    let hn2 = 1.0_f64 + hn1;
-    let hn3 = hn2 + h3;
-    let xxa = (xn + xn1) * epsil;
-    if hna < xxa || hna1 < xxa || ha3 < xxa {
-        return 0.0_f64;
-    }
-    let mut c = hn2
-        * hn3
-        * (hn2 * ((hn1 + h3) * (hn3 + 1.0_f64) - 2.0_f64 * h3 - hn1 * hn3)
-            - (h3 * h3 + hn1 * hn3));
-    let d = hn2 * hn2;
-    let f = 1.0_f64;
-    let b = f * h3;
-    let f = f * hn1;
-    let hn1_sq = hn3 * hn3;
-    let a = d * hn1_sq * h3;
-    let b = -hn1_sq * (b + f);
-    let d = d * f;
-    if negate_c {
-        c = -c;
-    }
-    hnin * (a * e + b * (yk_plus_ky - yj) + d * (yl - yj)) / c
+    // `nn < 4` reads the mesh out of range upstream (`derive.d.f:30-32`);
+    // the zero fill is done and `dydx` is otherwise left as before.
+    let _ = crate::gensr_derive::derive_faithful(
+        x, y, dydx, nn, iy, idy, ipy, ipdy, second,
+    );
 }
 
 /// Persistent differentiation coefficient table for [`derivk`]
@@ -773,6 +563,11 @@ pub struct DerivkCache {
 ///
 /// When `karg <= 0`, reuses previously cached coefficients in `cache`. Returns
 /// `ii` (reset to `0` on invalid non-monotonic grid, matching upstream).
+///
+/// # Errors
+///
+/// [`AdiplsError::Solver`] for a singular fit at the first or last point,
+/// where upstream reads `x(0)` or `x(nn + 1)`.
 #[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
 pub fn derivk(
     x: &[f64],
@@ -784,7 +579,7 @@ pub fn derivk(
     idy: usize,
     karg: isize,
     cache: &mut DerivkCache,
-) -> usize {
+) -> Result<usize, AdiplsError> {
     if karg > 0 {
         let mut k = usize::try_from(karg).unwrap_or(1);
         let mut k2 = 2 * k + 1;
@@ -798,7 +593,7 @@ pub fn derivk(
 
         let diff = x[nn - 1] - x[0];
         if diff == 0.0_f64 {
-            return 0;
+            return Ok(0);
         }
         cache.dc.resize(k2 * nn, 0.0_f64);
         let mut wrk = vec![0.0_f64; iw * iw];
@@ -809,7 +604,7 @@ pub fn derivk(
             let i = n.saturating_sub(k).min(nn - k2);
             let dlx = x[i + k2 - 1] - x[i];
             if diff * dlx <= 0.0_f64 {
-                return 0;
+                return Ok(0);
             }
             let dlxi = 1.0_f64 / dlx;
             let mut m = 0_usize;
@@ -833,13 +628,19 @@ pub fn derivk(
                 for l in 0..k2 {
                     cache.dc[jdc + l] = 0.0_f64;
                 }
-                if n > 0 && n + 1 < nn {
-                    let dxp = x[n + 1] - x[n];
-                    let dxm = x[n - 1] - x[n];
-                    cache.dc[jdc + k] = -(dxp + dxm) / (dxp * dxm);
-                    cache.dc[jdc + k - 1] = dxp / (dxm * (dxp - dxm));
-                    cache.dc[jdc + k + 1] = -dxm / (dxp * (dxp - dxm));
+                if n == 0 || n + 1 == nn {
+                    // Upstream reads x(0) or x(nn + 1) here
+                    // (derivk.new.d.f:131-132), which is undefined.
+                    return Err(AdiplsError::Solver {
+                        routine: "derivk",
+                        message: "singular matrix at an end point reads x(0) or x(nn+1) (derivk.new.d.f:131-132)".to_string(),
+                    });
                 }
+                let dxp = x[n + 1] - x[n];
+                let dxm = x[n - 1] - x[n];
+                cache.dc[jdc + k] = -(dxp + dxm) / (dxp * dxm);
+                cache.dc[jdc + k - 1] = dxp / (dxm * (dxp - dxm));
+                cache.dc[jdc + k + 1] = -dxm / (dxp * (dxp - dxm));
             }
             jdc += k2;
         }
@@ -859,7 +660,7 @@ pub fn derivk(
         }
         jdc += k2;
     }
-    ii
+    Ok(ii)
 }
 
 /// Simpson / trapezoidal cumulative quadrature on arbitrary monotonic grids,

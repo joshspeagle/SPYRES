@@ -7,6 +7,8 @@ on:
   pull_request:
     branches:
       - main
+    # Drafts are not tested until marked ready (#1390).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       tier:
@@ -39,6 +41,8 @@ jobs:
   # touches more than documentation or test files.
   changes:
     name: Select Jobs From Changed Paths
+    # Skipping this job skips every job that needs it (#1390).
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -143,7 +147,7 @@ jobs:
 
   rust:
     name: Safe Rust Workspace & Golden Oracles
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     needs: [changes, rust-lint, rust-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -189,7 +193,7 @@ jobs:
 
   python-jax:
     name: Python, PyO3 & JAX Parity Suite
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     needs: [changes, python-jax-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -202,6 +206,7 @@ jobs:
 
   docs:
     name: Ruff, Figures, MkDocs (Strict) & Snippets
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
