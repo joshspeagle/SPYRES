@@ -178,7 +178,7 @@ pub fn resexp(
 /// Insert a mesh point at the lower edge of the convective envelope
 /// (`stcvzb`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1501-1600`).
 ///
-/// `x` and `aa(iaa, .)` must have room for `nn + 1` points. On return `nn`
+/// On return `nn`
 /// is the new number of points and `ncb1` the index of the boundary point
 /// (zero when no edge is found).
 ///
@@ -186,8 +186,11 @@ pub fn resexp(
 ///
 /// [`AdiplsError::Solver`] when the scan reaches `n = nn` with
 /// `aa(4, nn) >= 1.e-4`, where upstream reads `aa(4, nn + 1)`
-/// (`srdist.c.d.f:1534`), and when the arrays have no room for the added
-/// point.
+/// (`srdist.c.d.f:1534`), and when `x` or `aa` has no room for the added
+/// point: upstream declares `xn(nnmax)` (`srdist.c.d.f:46`) and
+/// `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`), reads `nn` from input
+/// unchecked and writes `x(nn+1)`, `aa(i,nn+1)` (`:1568-1570`), which is
+/// undefined (#1486).
 pub fn stcvzb(
     x: &mut [f64],
     aa: &mut [f64],
@@ -233,7 +236,9 @@ pub fn stcvzb(
         if x.len() < nn0 + 1 || aa.len() < nn0 * iaa + iaa {
             return Err(AdiplsError::Solver {
                 routine: "stcvzb",
-                message: "no room for the added point (srdist.c.d.f:1562-1568)"
+                message: "no room for the added point; upstream writes past \
+                          its declared arrays (srdist.c.d.f:1568-1570, \
+                          #1486)"
                     .to_string(),
             });
         }
@@ -508,13 +513,15 @@ pub fn test_mono(
 /// Search for the inner edge of the radiative-core region and reset `xsi`
 /// (`cont_rcore`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1826-1951`).
 ///
-/// `x` and `aa(iaa, .)` must have room for `nh + 2` points. `ninter(2, .)`
-/// is flat column-major.
+/// `ninter(2, .)` is flat column-major.
 ///
 /// # Errors
 ///
-/// [`AdiplsError::Solver`] when the arrays have no room for the two added
-/// points.
+/// [`AdiplsError::Solver`] when `x` or `aa` has no room for the two added
+/// points: upstream writes `x(nh+2)`, `aa(i,nh+2)` (`srdist.c.d.f:1866-1880`)
+/// into arrays declared `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`)
+/// with `nh` read from the model file unchecked, which is undefined
+/// (#1486).
 pub fn cont_rcore(
     x: &mut [f64],
     aa: &mut [f64],
@@ -550,9 +557,10 @@ pub fn cont_rcore(
         if x.len() < *nh + 2 || aa.len() < (*nh + 2) * iaa {
             return Err(AdiplsError::Solver {
                 routine: "cont_rcore",
-                message:
-                    "no room for the two added points (srdist.c.d.f:1873-1878)"
-                        .to_string(),
+                message: "no room for the two added points; upstream writes \
+                          past its declared arrays (srdist.c.d.f:1866-1880, \
+                          #1486)"
+                    .to_string(),
             });
         }
         let mut n = *nh;

@@ -96,7 +96,8 @@ pub fn length(t: &str) -> usize {
 /// `adipls/adipack.c/gensr/strcompr.f:1-24`).
 ///
 /// Upstream collects into a `character*80` buffer; more than 80 non-blank
-/// characters is undefined there and returns an error here (`#169`).
+/// characters writes past `s1` (`strcompr.f:7,13-15`), which is undefined,
+/// and returns an error here (#1484).
 ///
 /// # Errors
 ///
@@ -110,7 +111,7 @@ pub fn strcompr(s: &str) -> Result<String, AdiplsError> {
             if s1.len() > 80 {
                 return Err(AdiplsError::InvalidModel {
                     message: "strcompr: result exceeds character*80 buffer \
-                              (strcompr.f:7)"
+                              (strcompr.f:7,13-15, #1484)"
                         .to_string(),
                 });
             }
