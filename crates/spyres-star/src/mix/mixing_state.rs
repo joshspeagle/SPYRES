@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Auxiliary mixing, MLT, Brunt composition-gradient smoothing, convective
 //! boundary tracking, and thermohaline driving-species state
-//! (`star_data_step_work.inc`, `star/private/star_utils.f90:2777-2887`, and
+//! (`star_data/public/star_data_step_work.inc`, `star/private/star_utils.f90:2777-2887`, and
 //! `star/private/hydro_vars.f90:1078-1133`).
 
 use spyres_chem::NuclideCatalog;
@@ -27,64 +27,64 @@ pub struct MixingAuxState {
     /// Raw MLT/TDC/semiconvection/thermohaline mixing type at face `k`, kept
     /// separate from `model.mixing_type` so `set_mlt_vars` never clobbers
     /// predictive mixing, overshooting, or post-glitch `mixing_type`
-    /// (`mlt_mixing_type` in `turb_info.f90:253`).
+    /// (`mlt_mixing_type` in `star/private/turb_info.f90:253`).
     pub mlt_mixing_type: Vec<MixingType>,
     /// MLT mixing length $\Lambda_k = \alpha_{\mathrm{MLT}} H_{P,k}$ in cm
-    /// (`mlt_mixing_length` in `turb_info.f90:287`).
+    /// (`mlt_mixing_length` in `star/private/turb_info.f90:287`).
     pub mlt_mixing_length: Vec<f64>,
     /// Face-interpolated adiabatic gradient $\nabla_{\mathrm{ad,face},k}$
-    /// (`grada_face` in `turb_info.f90:256`).
+    /// (`grada_face` in `star/private/turb_info.f90:256`).
     pub grada_face: Vec<f64>,
     /// Face-interpolated $\nabla_{\mathrm{ad,face},k}$ with 3-cell AD partials
-    /// (`grada_face_ad` in `turb_info.f90:255`).
+    /// (`grada_face_ad` in `star/private/turb_info.f90:255`).
     pub grada_face_ad: Vec<StarAdOrder1>,
     /// Superadiabaticity $\nabla_{T,k} - \nabla_{\mathrm{ad,face},k}$
-    /// (`gradT_sub_grada` in `turb_info.f90:354`).
+    /// (`gradT_sub_grada` in `star/private/turb_info.f90:354`).
     pub gradt_sub_grada: Vec<f64>,
     /// Unadjusted MLT $\nabla_{T,k}$ prior to `adjust_gradT_fraction` /
-    /// `adjust_gradT_excess` (`mlt_gradT` in `turb_info.f90:260`).
+    /// `adjust_gradT_excess` (`mlt_gradT` in `star/private/turb_info.f90:260`).
     pub mlt_gradt: Vec<f64>,
-    /// Superadiabatic excess $Y_{\mathrm{face},k}$ (`Y_face` in `turb_info.f90:263`).
+    /// Superadiabatic excess $Y_{\mathrm{face},k}$ (`Y_face` in `star/private/turb_info.f90:263`).
     pub y_face: Vec<f64>,
     /// Convective luminosity $L_{\mathrm{conv},k}$ in $\mathrm{erg\,s^{-1}}$
-    /// (`L_conv` in `turb_info.f90:245-248`).
+    /// (`L_conv` in `star/private/turb_info.f90:245-248`).
     pub l_conv: Vec<f64>,
     /// Unsmoothed Brassard/MHM Brunt composition term $B_k$ saved before
-    /// `threshold_smoothing` (`unsmoothed_brunt_B` in `brunt.f90:76`).
+    /// `threshold_smoothing` (`unsmoothed_brunt_B` in `star/private/brunt.f90:76`).
     pub unsmoothed_brunt_b: Vec<f64>,
     /// Smoothed Ledoux composition term copied into $\nabla_L$
-    /// (`gradL_composition_term` in `hydro_vars.f90:1089-1093`).
+    /// (`gradL_composition_term` in `star/private/hydro_vars.f90:1089-1093`).
     pub gradl_composition_term: Vec<f64>,
     /// 1-based catalog `chem_id` of the dominant thermohaline driving isotope
-    /// at face `k` (`dominant_iso_for_thermohaline` in `hydro_vars.f90:1099-1117`).
+    /// at face `k` (`dominant_iso_for_thermohaline` in `star/private/hydro_vars.f90:1099-1117`).
     pub dominant_iso_for_thermohaline: Vec<usize>,
     /// Multiplicative factor applied to $\nabla_{\mathrm{rad},k}$
-    /// (`gradr_factor` in `hydro_vars.f90:582-600`).
+    /// (`gradr_factor` in `star/private/hydro_vars.f90:582-600`).
     pub gradr_factor: Vec<f64>,
     /// Per-face mixing-length parameter $\alpha_{\mathrm{MLT},k}$
-    /// (`alpha_mlt` in `hydro_vars.f90:571`).
+    /// (`alpha_mlt` in `star/private/hydro_vars.f90:571`).
     pub alpha_mlt: Vec<f64>,
     /// Face mixing diffusivity factor $(4\pi r_k^2 \rho_{\mathrm{face},k})^2 D_{\mathrm{mix},k}$
-    /// kept separate from `model.mlt_cdc` (`cdc` in `mix_info.f90:115`).
+    /// kept separate from `model.mlt_cdc` (`cdc` in `star/private/mix_info.f90:115`).
     pub cdc: Vec<f64>,
     /// Uncapped raw Lagrangian diffusion coupling $\sigma_{\mathrm{raw},k}$
-    /// (`sig_raw` in `mix_info.f90:1519`).
+    /// (`sig_raw` in `star/private/mix_info.f90:1519`).
     pub sig_raw: Vec<f64>,
     /// Non-rotational mixing diffusivity $D_{\mathrm{mix,non\_rot},k}$ recorded
     /// prior to adding rotational diffusivities (`D_mix_non_rotation` in
-    /// `mix_info.f90:255`).
+    /// `star/private/mix_info.f90:255`).
     pub d_mix_non_rotation: Vec<f64>,
     /// Sub-cell convective/semiconvective boundary mass-fraction offset
-    /// $\Delta q_{\mathrm{bdy},k}$ (`cz_bdy_dq` in `mix_info.f90:428-469`).
+    /// $\Delta q_{\mathrm{bdy},k}$ (`cz_bdy_dq` in `star/private/mix_info.f90:428-469`).
     pub cz_bdy_dq: Vec<f64>,
     /// Convective boundary 0-based cell indices ordered center to surface
-    /// (`conv_bdy_loc` in `mix_info.f90:579`, converted to 0-based).
+    /// (`conv_bdy_loc` in `star/private/mix_info.f90:579`, converted to 0-based).
     pub conv_bdy_loc: Vec<usize>,
     /// Convective boundary mass-fraction coordinates $q_{\mathrm{cb}}$
-    /// (`conv_bdy_q` in `mix_info.f90:580`).
+    /// (`conv_bdy_q` in `star/private/mix_info.f90:580`).
     pub conv_bdy_q: Vec<f64>,
     /// True if convective boundary `i` is the top (outer) edge of a CZ
-    /// (`top_conv_bdy` in `mix_info.f90:578`).
+    /// (`top_conv_bdy` in `star/private/mix_info.f90:578`).
     pub top_conv_bdy: Vec<bool>,
     /// H-burning classification flags for convective boundaries (`burn_h_conv_region`).
     pub burn_h_conv_region: Vec<bool>,
@@ -92,12 +92,12 @@ pub struct MixingAuxState {
     pub burn_he_conv_region: Vec<bool>,
     /// Metal-burning classification flags for convective boundaries (`burn_z_conv_region`).
     pub burn_z_conv_region: Vec<bool>,
-    /// Convective zone top mass coordinates in g (`cz_top_mass` in `mix_info.f90:472-517`).
+    /// Convective zone top mass coordinates in g (`cz_top_mass` in `star/private/mix_info.f90:472-517`).
     pub cz_top_mass: Vec<f64>,
-    /// Convective zone bottom mass coordinates in g (`cz_bot_mass` in `mix_info.f90:472-517`).
+    /// Convective zone bottom mass coordinates in g (`cz_bot_mass` in `star/private/mix_info.f90:472-517`).
     pub cz_bot_mass: Vec<f64>,
     /// All-mixing-region boundary 0-based cell indices ordered center to surface
-    /// (`mix_bdy_loc` in `mix_info.f90:788-880`, converted to 0-based).
+    /// (`mix_bdy_loc` in `star/private/mix_info.f90:788-880`, converted to 0-based).
     pub mix_bdy_loc: Vec<usize>,
     /// All-mixing-region boundary mass fractions (`mix_bdy_q`).
     pub mix_bdy_q: Vec<f64>,
@@ -110,26 +110,26 @@ pub struct MixingAuxState {
     /// Metal-burning flags for mixing boundaries (`burn_z_mix_region`).
     pub burn_z_mix_region: Vec<bool>,
     /// Whether `set_hydro_vars` is permitted to run `set_mixing_info`
-    /// (`okay_to_set_mixing_info` in `evolve.f90:320,569,632`).
+    /// (`okay_to_set_mixing_info` in `star/private/evolve.f90:320,569,632`).
     pub okay_to_set_mixing_info: bool,
     /// Whether `set_mixing_info` has populated `mixing_type`/`d_mix`/`cdc`
-    /// (`have_mixing_info` in `mix_info.f90:290`).
+    /// (`have_mixing_info` in `star/private/mix_info.f90:290`).
     pub have_mixing_info: bool,
     /// Whether `set_cz_bdy_mass` has been updated since the last mixing update
-    /// (`have_new_cz_bdy_info` in `mix_info.f90:472`).
+    /// (`have_new_cz_bdy_info` in `star/private/mix_info.f90:472`).
     pub have_new_cz_bdy_info: bool,
     /// Whether the model holds a new generation after remeshing; when `false`,
     /// `set_hydro_vars` passes `skip_set_cz_bdy_mass = true` to
-    /// `set_mixing_info` (`evolve.f90:377, 384`, `hydro_vars.f90:81`).
+    /// `set_mixing_info` (`star/private/evolve.f90:377, 384`, `star/private/hydro_vars.f90:81`).
     /// Skipped in `FMPHOTO2` `v27` checkpoints because it is a transient
     /// in-flight remesh guard that is always `true` at checkpoint boundaries.
     #[serde(skip, default = "default_have_new_generation")]
     pub have_new_generation: bool,
     /// Implicit superadiabaticity reduction factor (`superad_reduction_factor`
-    /// in `turb_support.f90:289,504`).
+    /// in `star/private/turb_support.f90:289,504`).
     pub superad_reduction_factor: Vec<f64>,
     /// Active MLT++ efficiency boost scalar (`gradT_excess_alpha` in
-    /// `turb_info.f90:411-519`).
+    /// `star/private/turb_info.f90:411-519`).
     pub gradt_excess_alpha: f64,
     /// Previous-step `gradT_excess_alpha` for time smoothing and retry rollback
     /// (`gradT_excess_alpha_old`).
@@ -141,18 +141,18 @@ pub struct MixingAuxState {
     /// (`gradT_excess_max_lambda`).
     pub gradt_excess_max_lambda: f64,
     /// Per-face MLT++ reduction effect $1 - \alpha$ (`gradT_excess_effect` in
-    /// `turb_info.f90:367,385`).
+    /// `star/private/turb_info.f90:367,385`).
     pub gradt_excess_effect: Vec<f64>,
     /// Per-face custom $\nabla_T$ blend fraction (`adjust_mlt_gradT_fraction` in
-    /// `turb_info.f90:240`; negative disables).
+    /// `star/private/turb_info.f90:240`; negative disables).
     pub adjust_mlt_gradt_fraction: Vec<f64>,
     /// Crystallized core boundary mass in g (`crystal_core_boundary_mass` in
-    /// `turb_info.f90:145`; negative when absent).
+    /// `star/private/turb_info.f90:145`; negative when absent).
     pub crystal_core_boundary_mass: f64,
     /// Previous-step `crystal_core_boundary_mass` for retry rollback.
     pub crystal_core_boundary_mass_old: f64,
     /// Outer mass coordinate mixed by phase separation in g
-    /// (`phase_sep_mixing_mass` in `turb_info.f90:154`; negative at step start).
+    /// (`phase_sep_mixing_mass` in `star/private/turb_info.f90:154`; negative at step start).
     pub phase_sep_mixing_mass: f64,
 }
 
@@ -247,9 +247,9 @@ impl MixingAuxState {
             self.burn_he_conv_region.clear();
             self.burn_z_conv_region.clear();
             // `cz_bot_mass`/`cz_top_mass` are kept: upstream's fixed-size
-            // arrays (`star_data_step_work.inc:586-587`) are written only by
-            // `set_cz_bdy_mass` (`mix_info.f90:484-517`) and at
-            // initialization (`init.f90:719-721`), never by a remesh, and
+            // arrays (`star_data/public/star_data_step_work.inc:586-587`) are written only by
+            // `set_cz_bdy_mass` (`star/private/mix_info.f90:484-517`) and at
+            // initialization (`star/private/init.f90:719-721`), never by a remesh, and
             // they hold masses, not zone indices.
             self.mix_bdy_loc.clear();
             self.mix_bdy_q.clear();

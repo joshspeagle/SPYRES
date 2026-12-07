@@ -8,8 +8,8 @@ upstream_lines = 1561
 upstream_sha256 = "e9bfe82f8ad8bfb0d8d3d2321f5acfe64ef6b70fb0f53c50a770f3d79ac007ed"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/conv_premix.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/premix.rs"]
-routine_map_partial = ["advance_bdy_", "advance_bdy_by_one_cell_", "create_zone_info_", "do_conv_premix", "dump_snapshot_", "init_zone_info_", "restore_model_", "save_model_", "set_abund_data_", "set_burn_data_", "set_penetration_velocities_", "update_model_", "update_zone_info_", "validate_zone_info_"]
-notes = "Ported under #155: verbatim do_conv_premix with per-zone ZoneInfo tracking, 1..=1024 subcell advance_bdy_by_one_cell, fixed-(Pgas,T)/(rho,T) EOS + kap + MLT re-evaluation, time_factor, avoid_increase, and dump_snapshots."
+routine_map_partial = ["set_burn_data_"]
+notes = "M5 PR-b3 cleared 13/14 mapped conv_premix.f90 routines verbatim (using f_min_mesa/f_max_mesa per conv_premix.o; alloc_saved_data_ and print_zone_info_ are N/A). Kept set_burn_data_ in routine_map_partial because conv_premix.rs:678 falls back to 0.0 when eps_nuc_categories is unsized."
 [files.routine_map]
 "advance_bdy_" = "crates/spyres-star/src/mix/conv_premix.rs::advance_bdy"
 "advance_bdy_by_one_cell_" = "crates/spyres-star/src/mix/conv_premix.rs::advance_bdy_by_one_cell"
@@ -267,14 +267,14 @@ upstream_lines = 2438
 upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a4908a0"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "do_mix_envelope", "do_smoothing_by_mass", "get_RTI_sigmas", "get_convection_sigmas", "get_convection_sigmas::do1", "get_convection_sigmas::do1_region", "locate_convection_boundaries", "locate_convection_boundaries::end_of_convective_region", "locate_mixing_boundaries", "locate_mixing_boundaries::end_of_mixing_region", "remove_embedded_semiconvection", "remove_embedded_semiconvection::check", "remove_mixing_singletons", "remove_thermohaline_dropouts", "remove_tiny_mixing", "set_RTI_mixing_info", "set_cz_bdy_mass", "set_cz_boundary_info", "set_dPdr_dRhodr_info", "set_dxdt_mix", "set_mixing_info", "set_mixing_info::check", "set_use_gradr", "update_rotation_mixing_info", "update_rotation_mixing_info::set_am_nu_rot"]
-notes = "Ported under #155: verbatim set_mixing_info ordering, glitch/gap/singleton/dropout/embedded-semiconvection cleanup, do_mix_envelope, set_cz_boundary_info, set_cz_bdy_mass, locate_{convection,mixing}_boundaries, min_D_mix, D_mix_zero_region, and get_convection_sigmas (reproducing #268); updated under #158 with update_rotation_mixing_info (am_nu_omega, am_nu_j); unwired update_rotation_mixing_info::{check,check_D_omega} and set_dPdr_dRhodr_info::slope_limit added in mix/unwired.rs. Custom other_D_mix/other_after_set_mixing_info hooks remain under #231."
+routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "get_RTI_sigmas", "set_RTI_mixing_info", "set_dPdr_dRhodr_info", "set_mixing_info", "update_rotation_mixing_info", "update_rotation_mixing_info::set_am_nu_rot"]
+notes = "M5 PR-b3 cleared 20 mix_info.rs/hydro/unwired routines verbatim against star/private/mix_info.f90 (using f_min_mesa/f_max_mesa per mix_info.o). Remaining 10 routine_map_partial entries: #231 hooks omitted (set_mixing_info, close_{convection,thermohaline,semiconvection}_gaps), missing RTI controls/taper (add_RTI_turbulence), #742/stop_for_bad_nums/guards in hydro/rti.rs outside PR scope (set_RTI_mixing_info, get_RTI_sigmas, set_dPdr_dRhodr_info), and rotation/mix.rs outside PR scope (update_rotation_mixing_info, set_am_nu_rot)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
-"close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
+"close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_convection_gaps"
 "close_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_gaps"
-"close_semiconvection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
-"close_thermohaline_gaps" = "crates/spyres-star/src/mix/mix_info.rs::clean_mixing_glitches_from_controls"
+"close_semiconvection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_semiconvection_gaps"
+"close_thermohaline_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_thermohaline_gaps"
 "do_mix_envelope" = "crates/spyres-star/src/mix/mix_info.rs::do_mix_envelope"
 "get_RTI_sigmas" = "crates/spyres-star/src/hydro/rti.rs::get_rti_sigmas"
 "get_convection_sigmas" = "crates/spyres-star/src/mix/mix_info.rs::compute_convection_sigmas"
@@ -310,10 +310,9 @@ upstream_path = "star/private/overshoot.f90"
 module = "star"
 upstream_lines = 329
 upstream_sha256 = "56af12cff4a95a5d971a61dcbf58726069f2783488d6d48c70add63fd6be8874"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
-routine_map_partial = ["add_overshooting"]
-notes = "Ported under #155: verbatim add_overshooting, 16-set matching, cospi mass ramp, unsmoothed_brunt_B cutoff, and null_other_overshooting_scheme error (custom hook tracked under #231)."
+notes = "Ported under #155: verbatim add_overshooting, 16-set matching, cospi mass ramp, unsmoothed_brunt_B cutoff with slice-length validation, and null_other_overshooting_scheme error (custom hook tracked under #231)."
 [files.routine_map]
 "add_overshooting" = "crates/spyres-star/src/mix/overshoot.rs::add_overshooting"
 
@@ -322,33 +321,30 @@ upstream_path = "star/private/overshoot_exp.f90"
 module = "star"
 upstream_lines = 176
 upstream_sha256 = "4a5509c97b5525e598debc65edf4da9b9244374b5e4138e6e1122e9a167a8637"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
-routine_map_partial = ["eval_overshoot_exp"]
-notes = "Ported under #155: verbatim eval_overshoot_exp without non-upstream diffusivity floor or Peclet damping."
+notes = "Ported under #155: verbatim eval_overshoot_exp wrapper without non-upstream diffusivity floor or Peclet damping."
 [files.routine_map]
-"eval_overshoot_exp" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_profile"
+"eval_overshoot_exp" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_exp"
 
 [[files]]
 upstream_path = "star/private/overshoot_step.f90"
 module = "star"
 upstream_lines = 162
 upstream_sha256 = "d744b7fc79648f58853a6b46df48e5ce845c961a5dadf002ec5f1c1ce026137b"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
-routine_map_partial = ["eval_overshoot_step"]
-notes = "Ported under #155: verbatim eval_overshoot_step."
+notes = "Ported under #155: verbatim eval_overshoot_step wrapper."
 [files.routine_map]
-"eval_overshoot_step" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_profile"
+"eval_overshoot_step" = "crates/spyres-star/src/mix/overshoot.rs::eval_overshoot_step"
 
 [[files]]
 upstream_path = "star/private/overshoot_utils.f90"
 module = "star"
 upstream_lines = 376
 upstream_sha256 = "d015712605e09164801df48f68ed4936830771a5dece6c72f3db765aaceb6201"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mix/overshoot.rs"]
-routine_map_partial = ["eval_conv_bdy_Hp", "eval_conv_bdy_r", "eval_over_bdy_params"]
 notes = "Ported under #155: verbatim eval_conv_bdy_r, eval_conv_bdy_k, eval_conv_bdy_Hp (3-cell log interpolation), and eval_over_bdy_params."
 [files.routine_map]
 "eval_conv_bdy_Hp" = "crates/spyres-star/src/mix/overshoot.rs::eval_conv_bdy_hp"
@@ -396,10 +392,9 @@ upstream_path = "star/private/predictive_mix.f90"
 module = "star"
 upstream_lines = 965
 upstream_sha256 = "d75c84a0fbc17296aed6b3df39d3556aa218e26076e8055390f4dc959bf60117"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/predictive_mix.rs", "crates/spyres-star/src/mix/premix.rs"]
-routine_map_partial = ["add_predictive_mixing", "do_predictive_mixing", "eval_abundances", "eval_eos", "eval_ingest_limit", "eval_mixing_coeffs"]
-notes = "Ported under #155: verbatim add_predictive_mixing and do_predictive_mixing with trial-mixed Schwarzschild EOS/kap/MLT re-evaluation, Ledoux extension, avoid_reversal, Spruit (2015) limit_ingestion, superad_thresh, cz_bdy_dq via find0, and #266 mix_mask reproduction."
+notes = "Ported under #155: verbatim add_predictive_mixing (with unconditional check_loop) and do_predictive_mixing with trial-mixed Schwarzschild EOS/kap/MLT re-evaluation, Ledoux extension, avoid_reversal, Spruit (2015) limit_ingestion, superad_thresh, cz_bdy_dq via find0, and #266 mix_mask reproduction."
 [files.routine_map]
 "add_predictive_mixing" = "crates/spyres-star/src/mix/predictive_mix.rs::add_predictive_mixing"
 "do_predictive_mixing" = "crates/spyres-star/src/mix/predictive_mix.rs::do_predictive_mixing+apply_predicted_face+eval_superad_min"

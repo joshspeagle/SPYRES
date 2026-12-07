@@ -38,109 +38,107 @@ pub fn add_predictive_mixing(
 ) -> Result<usize, StarError> {
     let nz = model.nz;
     let n_bdy = model.aux.mixing.conv_bdy_loc.len();
-    if nz < 2 || n_bdy == 0 {
-        return Ok(0);
-    }
-    if !model
-        .controls
-        .mix_wind
-        .predictive_sets
-        .iter()
-        .any(|ps| ps.predictive_mix)
-    {
-        return Ok(0);
-    }
-
-    let mut mix_mask = vec![false; nz];
+    let predictive_sets = model.controls.mix_wind.predictive_sets.clone();
     let mut total_faces = 0_usize;
 
-    let conv_bdy_loc = model.aux.mixing.conv_bdy_loc.clone();
-    let conv_bdy_q = model.aux.mixing.conv_bdy_q.clone();
-    let top_conv_bdy = model.aux.mixing.top_conv_bdy.clone();
-    let burn_h = model.aux.mixing.burn_h_conv_region.clone();
-    let burn_he = model.aux.mixing.burn_he_conv_region.clone();
-    let burn_z = model.aux.mixing.burn_z_conv_region.clone();
-    let predictive_sets = model.controls.mix_wind.predictive_sets.clone();
+    if nz >= 2
+        && n_bdy > 0
+        && predictive_sets.iter().any(|ps| ps.predictive_mix)
+    {
+        let mut mix_mask = vec![false; nz];
 
-    for i in 0..n_bdy {
-        // Skip surface boundary (`conv_bdy_loc(i) == 1` in 1-based Fortran).
-        if conv_bdy_loc[i] == 0 {
-            continue;
-        }
+        let conv_bdy_loc = model.aux.mixing.conv_bdy_loc.clone();
+        let conv_bdy_q = model.aux.mixing.conv_bdy_q.clone();
+        let top_conv_bdy = model.aux.mixing.top_conv_bdy.clone();
+        let burn_h = model.aux.mixing.burn_h_conv_region.clone();
+        let burn_he = model.aux.mixing.burn_he_conv_region.clone();
+        let burn_z = model.aux.mixing.burn_z_conv_region.clone();
 
-        for (j, ps) in predictive_sets.iter().enumerate() {
-            if !ps.predictive_mix {
+        for i in 0..n_bdy {
+            // Skip surface boundary (`conv_bdy_loc(i) == 1` in 1-based Fortran).
+            if conv_bdy_loc[i] == 0 {
                 continue;
             }
 
-            let match_zone_type = match ps.zone_type.trim_end() {
-                "burn_H" => burn_h[i],
-                "burn_He" => burn_he[i],
-                "burn_Z" => burn_z[i],
-                "nonburn" => !(burn_h[i] || burn_he[i] || burn_z[i]),
-                "any" => true,
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "Invalid predictive_zone_type({}): '{other}'",
-                        j + 1
+            for (j, ps) in predictive_sets.iter().enumerate() {
+                if !ps.predictive_mix {
+                    continue;
+                }
+
+                let match_zone_type = match ps.zone_type.trim_end() {
+                    "burn_H" => burn_h[i],
+                    "burn_He" => burn_he[i],
+                    "burn_Z" => burn_z[i],
+                    "nonburn" => !(burn_h[i] || burn_he[i] || burn_z[i]),
+                    "any" => true,
+                    other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "Invalid predictive_zone_type({}): '{other}'",
+                            j + 1
+                        )));
+                    }
+                };
+
+                let is_core_zone =
+                    i == 0 && model.r_center == 0.0 && top_conv_bdy[i];
+                let is_surf_zone = if top_conv_bdy[i] {
+                    conv_bdy_loc[i] == 0
+                } else {
+                    conv_bdy_loc.get(i + 1).copied() == Some(0)
+                };
+
+                let match_zone_loc = match ps.zone_loc.trim_end() {
+                    "core" => is_core_zone,
+                    "shell" => !(is_core_zone || is_surf_zone),
+                    "surf" => is_surf_zone,
+                    "any" => true,
+                    other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "Invalid predictive_zone_loc({}): '{other}'",
+                            j + 1
+                        )));
+                    }
+                };
+
+                let match_bdy_loc = match ps.bdy_loc.trim_end() {
+                    "bottom" => !top_conv_bdy[i],
+                    "top" => top_conv_bdy[i],
+                    "any" => true,
+                    other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "Invalid predictive_bdy_loc({}): '{other}'",
+                            j + 1
+                        )));
+                    }
+                };
+
+                if !(match_zone_type && match_zone_loc && match_bdy_loc) {
+                    continue;
+                }
+
+                if conv_bdy_q[i] < ps.bdy_q_min || conv_bdy_q[i] > ps.bdy_q_max
+                {
+                    continue;
+                }
+
+                if model.controls.do_conv_premix {
+                    return Err(StarError::InvalidInput(String::from(
+                        "Predictive mixing and convective premixing cannot be enabled at the same time",
                     )));
                 }
-            };
 
-            let is_core_zone =
-                i == 0 && model.r_center == 0.0 && top_conv_bdy[i];
-            let is_surf_zone = if top_conv_bdy[i] {
-                conv_bdy_loc[i] == 0
-            } else {
-                conv_bdy_loc.get(i + 1).copied() == Some(0)
-            };
+                total_faces +=
+                    do_predictive_mixing(model, i, j, &mut mix_mask)?;
 
-            let match_zone_loc = match ps.zone_loc.trim_end() {
-                "core" => is_core_zone,
-                "shell" => !(is_core_zone || is_surf_zone),
-                "surf" => is_surf_zone,
-                "any" => true,
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "Invalid predictive_zone_loc({}): '{other}'",
-                        j + 1
-                    )));
-                }
-            };
-
-            let match_bdy_loc = match ps.bdy_loc.trim_end() {
-                "bottom" => !top_conv_bdy[i],
-                "top" => top_conv_bdy[i],
-                "any" => true,
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "Invalid predictive_bdy_loc({}): '{other}'",
-                        j + 1
-                    )));
-                }
-            };
-
-            if !(match_zone_type && match_zone_loc && match_bdy_loc) {
-                continue;
+                // Apply at most a single predictive mixing set per boundary.
+                break;
             }
-
-            if conv_bdy_q[i] < ps.bdy_q_min || conv_bdy_q[i] > ps.bdy_q_max {
-                continue;
-            }
-
-            if model.controls.do_conv_premix {
-                return Err(StarError::InvalidInput(String::from(
-                    "Predictive mixing and convective premixing cannot be enabled at the same time",
-                )));
-            }
-
-            total_faces += do_predictive_mixing(model, i, j, &mut mix_mask)?;
-
-            // Apply at most a single predictive mixing set per boundary.
-            break;
         }
     }
 
+    // Upstream runs `check_loop` (`star/private/predictive_mix.f90:181-189`)
+    // on `s% D_mix(1:nz)` even when `n_bdy == 0` or every `predictive_mix`
+    // flag is `.false.`.
     for k in 0..nz {
         if !model.d_mix[k].is_finite() {
             return Err(StarError::ConvergenceFailure(format!(
@@ -164,14 +162,24 @@ fn do_predictive_mixing(
     let species = model.species;
     let ps = model.controls.mix_wind.predictive_sets[j].clone();
 
-    let superad_thresh = ps.superad_thresh.max(0.0);
+    // `MAX(ps% predictive_superad_thresh, 0._dp)` (`star/private/predictive_mix.f90:254`;
+    // `predictive_mix.o:37ab` `maxsd 0x40(%rsp), %xmm0`: `dst = 0.0`, `src = superad_thresh`).
+    let superad_thresh = spyres_autodiff::f_max_mesa(0.0, ps.superad_thresh);
     let catalog = NuclideCatalog::builtin_ref();
 
     let ar_name = ps.avoid_reversal.trim();
     let iso_r: Option<usize> = if ar_name.is_empty() {
         None
     } else if let Some(entry) = catalog.get_by_name(ar_name) {
-        model.net_iso.get(entry.chem_id).copied().flatten()
+        let Some(slot) = model.net_iso.get(entry.chem_id).copied().flatten()
+        else {
+            return Err(StarError::InvalidInput(format!(
+                "predictive_avoid_reversal isotope '{}' missing from network \
+                 (star/private/predictive_mix.f90:251, 434-436; #169)",
+                ps.avoid_reversal
+            )));
+        };
+        Some(slot)
     } else {
         return Err(StarError::InvalidInput(format!(
             "Invalid isotope name in predictive_avoid_reversal: '{}'",
@@ -183,10 +191,15 @@ fn do_predictive_mixing(
     let (iso_i, ingest_factor): (Option<usize>, f64) = if li_name.is_empty() {
         (None, 0.0)
     } else if let Some(entry) = catalog.get_by_name(li_name) {
-        (
-            model.net_iso.get(entry.chem_id).copied().flatten(),
-            ps.ingestion_factor,
-        )
+        let Some(slot) = model.net_iso.get(entry.chem_id).copied().flatten()
+        else {
+            return Err(StarError::InvalidInput(format!(
+                "predictive_limit_ingestion isotope '{}' missing from network \
+                 (star/private/predictive_mix.f90:301, 450-456; #169)",
+                ps.limit_ingestion
+            )));
+        };
+        (Some(slot), ps.ingestion_factor)
     } else {
         return Err(StarError::InvalidInput(format!(
             "Invalid isotope name in predictive_limit_ingestion: '{}'",
@@ -195,7 +208,7 @@ fn do_predictive_mixing(
     };
 
     // Determine cell indices spanning the initial convection zone, including
-    // the cells containing the actual convective boundaries (`predictive_mix.f90:283-313`).
+    // the cells containing the actual convective boundaries (`star/private/predictive_mix.f90:283-313`).
     let n_bdy = model.aux.mixing.conv_bdy_loc.len();
     let outward = model.aux.mixing.top_conv_bdy[i];
     let (k_top_cz, k_bot_cz) = if outward {
@@ -349,7 +362,7 @@ fn do_predictive_mixing(
         }
     }
 
-    // Back off the mixing by one zone (`predictive_mix.f90:497-503`).
+    // Back off the mixing by one zone (`star/private/predictive_mix.f90:497-503`).
     if outward {
         k_top_mz_i += 1;
     } else {
@@ -358,7 +371,7 @@ fn do_predictive_mixing(
     let k_top_mz = k_top_mz_i as usize;
     let k_bot_mz = k_bot_mz_i as usize;
 
-    // Verbatim `predictive_mix.f90:507-514`: upstream checks `ANY(mix_mask)`
+    // Verbatim `star/private/predictive_mix.f90:507-514`: upstream checks `ANY(mix_mask)`
     // and then writes `.false.` rather than `.true.` in the `else` branch
     // (tracked under #169 / #266).
     if mix_mask[k_top_mz..=k_bot_mz].iter().any(|&v| v) {
@@ -386,7 +399,7 @@ fn do_predictive_mixing(
     )?;
 
     // Update `cdc`, `d_mix`, `conv_vel`, and `mixing_type` across newly mixed faces,
-    // stopping if an adjacent convection zone is encountered (`predictive_mix.f90:550-583`).
+    // stopping if an adjacent convection zone is encountered (`star/private/predictive_mix.f90:550-583`).
     let mut updated_faces = 0_usize;
     let mut k_b_final = if outward { k_a_eval } else { k_b_eval };
 
@@ -417,7 +430,7 @@ fn do_predictive_mixing(
         }
     }
 
-    // Update sub-cell boundary mass fraction `cz_bdy_dq` (`predictive_mix.f90:589-621`).
+    // Update sub-cell boundary mass fraction `cz_bdy_dq` (`star/private/predictive_mix.f90:589-621`).
     if outward {
         model.aux.mixing.cz_bdy_dq[k_top_cz] = 0.0;
         if k_b_final > 0 {
@@ -523,9 +536,7 @@ pub(crate) fn eval_abundances(
         )));
     }
     let mc: f64 = model.dm[k_top..=k_bot].iter().sum();
-    if mc <= 0.0 || sp == 0 {
-        xa.fill(0.0);
-        xa_burn.fill(0.0);
+    if sp == 0 {
         return Ok(());
     }
     let dt = model.dt;
@@ -540,21 +551,25 @@ pub(crate) fn eval_abundances(
             s_burn += dm_k * model.dxdt_nuc[idx] * dt;
         }
         let x_raw = s_xa / mc;
-        xa[l] = x_raw.clamp(0.0, 1.0);
-        xa_burn[l] = (x_raw + s_burn / mc).clamp(0.0, 1.0);
+        // `MAX(MIN(x, 1._dp), 0._dp)` (`star/private/predictive_mix.f90:659-663`;
+        // `predictive_mix.o:2a73..2a7b, 2b94..2b9c`: `minsd 1.0, dst` then `maxsd 0.0, dst`).
+        xa[l] = spyres_autodiff::f_max_mesa(
+            spyres_autodiff::f_min_mesa(x_raw, 1.0),
+            0.0,
+        );
+        xa_burn[l] = spyres_autodiff::f_max_mesa(
+            spyres_autodiff::f_min_mesa(x_raw + s_burn / mc, 1.0),
+            0.0,
+        );
     }
 
     let sum_xa: f64 = xa.iter().sum();
-    if sum_xa > 0.0 {
-        for v in xa.iter_mut() {
-            *v /= sum_xa;
-        }
+    for v in xa.iter_mut() {
+        *v /= sum_xa;
     }
     let sum_burn: f64 = xa_burn.iter().sum();
-    if sum_burn > 0.0 {
-        for v in xa_burn.iter_mut() {
-            *v /= sum_burn;
-        }
+    for v in xa_burn.iter_mut() {
+        *v /= sum_burn;
     }
     Ok(())
 }
@@ -600,7 +615,7 @@ fn eval_mixing_coeffs(
             // Explicitly pass `gradL_composition_term = 0.0` (Schwarzschild).
             let _ = do1_mlt_2(model, k, Some(alpha_k), Some(0.0))?;
             d_out[k] = model.mlt_d[k];
-            // MESA `predictive_mix.f90:806`: `vc(k) = s% mlt_vc(k)`.
+            // MESA `star/private/predictive_mix.f90:806`: `vc(k) = s% mlt_vc(k)`.
             vc_out[k] = model.mlt_vc[k];
             grada_out[k] = model.aux.mixing.grada_face[k];
             gradr_out[k] = model.gradr[k];

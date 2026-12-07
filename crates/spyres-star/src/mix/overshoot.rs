@@ -464,6 +464,106 @@ pub fn eval_over_bdy_params(
     )
 }
 
+/// Evaluates exponential convective overshoot diffusivity and convective velocity
+/// profiles for boundary `i` and overshoot rule `j`
+/// (`eval_overshoot_exp` in `star/private/overshoot_exp.f90:32-174`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if rule `j` is out of range, if `d_out`
+/// or `vc_out` is shorter than `model.nz`, if `f <= 0` or `f0 <= 0`, or if
+/// boundary parameters fail to locate.
+pub fn eval_overshoot_exp(
+    model: &StarModel,
+    i: usize,
+    j: usize,
+    d_out: &mut [f64],
+    vc_out: &mut [f64],
+) -> Result<(usize, usize), StarError> {
+    let nz = model.nz;
+    let set = model
+        .controls
+        .mix_wind
+        .overshoot_sets
+        .get(j)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "eval_overshoot_exp: overshoot rule index {j} out of range ({})",
+                model.controls.mix_wind.overshoot_sets.len()
+            ))
+        })?;
+    if d_out.len() < nz || vc_out.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "eval_overshoot_exp: output slice lengths (D={}, vc={}) < nz={nz}",
+            d_out.len(),
+            vc_out.len()
+        )));
+    }
+    eval_overshoot_profile(
+        model,
+        i,
+        OvershootScheme::Exponential,
+        set.f,
+        set.f0,
+        set.d0,
+        set.delta0,
+        set.mass_full_on,
+        set.mass_full_off,
+        model.controls.mix_wind.overshoot_d_min,
+        d_out,
+        vc_out,
+    )
+}
+
+/// Evaluates step-function convective overshoot diffusivity and convective
+/// velocity profiles for boundary `i` and overshoot rule `j`
+/// (`eval_overshoot_step` in `star/private/overshoot_step.f90:32-160`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if rule `j` is out of range, if `d_out`
+/// or `vc_out` is shorter than `model.nz`, if `f <= 0` or `f0 <= 0`, or if
+/// boundary parameters fail to locate.
+pub fn eval_overshoot_step(
+    model: &StarModel,
+    i: usize,
+    j: usize,
+    d_out: &mut [f64],
+    vc_out: &mut [f64],
+) -> Result<(usize, usize), StarError> {
+    let nz = model.nz;
+    let set = model
+        .controls
+        .mix_wind
+        .overshoot_sets
+        .get(j)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "eval_overshoot_step: overshoot rule index {j} out of range ({})",
+                model.controls.mix_wind.overshoot_sets.len()
+            ))
+        })?;
+    if d_out.len() < nz || vc_out.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "eval_overshoot_step: output slice lengths (D={}, vc={}) < nz={nz}",
+            d_out.len(),
+            vc_out.len()
+        )));
+    }
+    eval_overshoot_profile(
+        model,
+        i,
+        OvershootScheme::Step,
+        set.f,
+        set.f0,
+        set.d0,
+        set.delta0,
+        set.mass_full_on,
+        set.mass_full_off,
+        model.controls.mix_wind.overshoot_d_min,
+        d_out,
+        vc_out,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn eval_overshoot_profile(
     model: &StarModel,
@@ -575,6 +675,13 @@ fn apply_evaluated_overshoot_to_model(
                     "add_overshooting: when overshoot_brunt_B_max > 0, must have calculate_Brunt_N2 = .true.",
                 )));
             }
+            if model.aux.mixing.unsmoothed_brunt_b.len() < nz {
+                return Err(StarError::InvalidInput(format!(
+                    "add_overshooting: unsmoothed_brunt_b length {} < nz={nz} \
+                     (star/private/overshoot.f90:290-297)",
+                    model.aux.mixing.unsmoothed_brunt_b.len()
+                )));
+            }
             let b_val = if k > 0 && k + 1 < nz {
                 model.aux.mixing.unsmoothed_brunt_b[(k_i + dk) as usize]
             } else {
@@ -644,7 +751,7 @@ fn apply_evaluated_overshoot_to_model(
     }
 
     // Post-loop cleanup: if the face loop terminated while still inside the CZ,
-    // zero out the remainder from `k_i` to `k_cb` (`overshoot.f90:294-297`).
+    // zero out the remainder from `k_i` to `k_cb` (`star/private/overshoot.f90:294-297`).
     let k_cb_i = k_cb as isize;
     let mut kz = k_i;
     while (dk < 0 && kz >= k_cb_i) || (dk > 0 && kz <= k_cb_i) {
@@ -671,7 +778,7 @@ pub fn add_overshooting(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     let n_bdy = model.aux.mixing.conv_bdy_loc.len();
     let sets = model.controls.mix_wind.overshoot_sets.clone();
-    // Upstream runs `check_loop` (`overshoot.f90:309-323`) on `d_mix(1:nz)` even
+    // Upstream runs `check_loop` (`star/private/overshoot.f90:309-323`) on `d_mix(1:nz)` even
     // when `num_conv_boundaries == 0` or every `overshoot_scheme` is blank.
     if n_bdy > 0 && sets.iter().any(|s| !s.scheme.trim_end().is_empty()) {
         let min_q = model.controls.mix_wind.min_overshoot_q;
@@ -796,30 +903,28 @@ pub fn add_overshooting(model: &mut StarModel) -> Result<(), StarError> {
                         }
                     }
                 } else {
-                    let scheme = match scheme_str {
-                        "exponential" => OvershootScheme::Exponential,
-                        "step" => OvershootScheme::Step,
+                    match scheme_str {
+                        "exponential" => eval_overshoot_exp(
+                            model,
+                            i,
+                            j,
+                            &mut d_arr,
+                            &mut vc_arr,
+                        )?,
+                        "step" => eval_overshoot_step(
+                            model,
+                            i,
+                            j,
+                            &mut d_arr,
+                            &mut vc_arr,
+                        )?,
                         other => {
                             return Err(StarError::InvalidInput(format!(
                                 "Invalid overshoot_scheme({}): '{other}'",
                                 j + 1
                             )));
                         }
-                    };
-                    eval_overshoot_profile(
-                        model,
-                        i,
-                        scheme,
-                        set.f,
-                        set.f0,
-                        set.d0,
-                        set.delta0,
-                        set.mass_full_on,
-                        set.mass_full_off,
-                        d_min,
-                        &mut d_arr,
-                        &mut vc_arr,
-                    )?
+                    }
                 };
 
                 apply_evaluated_overshoot_to_model(

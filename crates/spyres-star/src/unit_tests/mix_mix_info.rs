@@ -2,9 +2,18 @@
 //! Extracted unit tests from `mix/mix_info.rs`.
 
 use crate::controls::{StarControls, StarJobControls};
+use crate::hydro::vars::set_hydro_vars;
+use crate::init::zams::load_zams_model;
 use crate::io::report::eval_conv_and_mx_summary;
-use crate::mix::mix_info::set_cz_bdy_mass;
+use crate::mix::mix_info::{
+    clean_mixing_glitches, close_convection_gaps, close_semiconvection_gaps,
+    close_thermohaline_gaps, compute_convection_sigmas, eval_dxdt_mix,
+    locate_convection_boundaries, set_cz_bdy_mass, set_mixing_info,
+};
 use crate::mix::mixing_state::MAX_NUM_MIXING_REGIONS;
+use crate::mix::overshoot::{
+    add_overshooting, eval_overshoot_exp, eval_overshoot_step,
+};
 use crate::state::model::StarModel;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, M_SUN};
@@ -120,7 +129,7 @@ fn test_set_cz_bdy_mass_below_and_at_max_num_mixing_regions() {
 #[test]
 fn test_set_cz_bdy_mass_caps_at_100_and_overwrites_last_cz_top_mass() {
     // Source: hand-derived from MESA 26.4.1 `star/private/mix_info.f90:
-    // 496-516` and `report.f90:463-470`: once `n_conv_regions == 100`,
+    // 496-516` and `star/private/report.f90:463-470`: once `n_conv_regions == 100`,
     // `cz_bot_mass` keeps only the first 100 bottoms, while every later
     // region's top (`:499`) and final `mstar` (`:515`) overwrite entry 99.
     let (mut m_internal, expected_internal) =
@@ -177,4 +186,187 @@ fn test_set_cz_bdy_mass_caps_at_100_and_overwrites_last_cz_top_mass() {
         m_surface.aux.mixing.cz_top_mass[99].to_bits(),
         m_surface.mstar.to_bits()
     );
+}
+
+#[test]
+fn test_eval_overshoot_exp_and_step_wrappers_and_short_brunt_b_error() {
+    let ctrl = StarControls {
+        initial_mass: 4.0,
+        zbase: 0.02,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(ctrl, StarJobControls::default()).expect("4 Msun ZAMS");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    locate_convection_boundaries(&mut model).expect("locate CZ boundaries");
+    assert_ne!(model.aux.mixing.conv_bdy_loc, []);
+
+    let nz = model.nz;
+    let ov0 = &mut model.controls.mix_wind.overshoot_sets[0];
+    ov0.scheme = String::from("exponential");
+    ov0.zone_type = String::from("any");
+    ov0.zone_loc = String::from("core");
+    ov0.bdy_loc = String::from("top");
+    ov0.f = 0.016;
+    ov0.f0 = 0.004;
+
+    let mut d_exp = vec![0.0; nz];
+    let mut vc_exp = vec![0.0; nz];
+    let (ka_exp, kb_exp) =
+        eval_overshoot_exp(&model, 0, 0, &mut d_exp, &mut vc_exp)
+            .expect("eval_overshoot_exp");
+    assert!(ka_exp >= kb_exp);
+    assert!(d_exp[kb_exp..=ka_exp].iter().any(|&d| d > 0.0));
+
+    model.controls.mix_wind.overshoot_sets[0].scheme = String::from("step");
+    let mut d_step = vec![0.0; nz];
+    let mut vc_step = vec![0.0; nz];
+    let (ka_step, kb_step) =
+        eval_overshoot_step(&model, 0, 0, &mut d_step, &mut vc_step)
+            .expect("eval_overshoot_step");
+    assert!(ka_step >= kb_step);
+    assert!(d_step[kb_step..=ka_step].iter().any(|&d| d > 0.0));
+
+    // Verify out-of-range rule index and short output buffers fail loudly.
+    assert!(
+        eval_overshoot_exp(&model, 0, 999, &mut d_exp, &mut vc_exp).is_err()
+    );
+    let mut short_buf = vec![0.0; nz - 1];
+    assert!(
+        eval_overshoot_step(&model, 0, 0, &mut short_buf, &mut vc_step)
+            .is_err()
+    );
+
+    // Truncated `unsmoothed_brunt_b` when `overshoot_brunt_B_max > 0` must fail loudly.
+    model.controls.mix_wind.overshoot_brunt_b_max = 1.0e-3;
+    model.controls.calculate_brunt_n2 = true;
+    model.controls.calculate_brunt_b = true;
+    model.aux.mixing.unsmoothed_brunt_b.clear();
+    assert!(add_overshooting(&mut model).is_err());
+}
+
+#[test]
+fn test_close_gap_helpers_and_remove_tiny_mixing_with_zero_threshold() {
+    let nz = 7_usize;
+    let mut base = StarModel::new(
+        nz,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    base.r = (0..nz).map(|k| ((nz - k) as f64) * 1.0e10).collect();
+    base.peos = vec![1.0e15; nz];
+    base.rho = vec![1.0; nz];
+    base.grav = vec![1.0e3; nz]; // Hp = 1e12 cm >> dr = 1e10 cm
+    base.d_mix = vec![1.0e8, 1.0e8, 0.0, 0.0, 1.0e8, 1.0e8, 0.0];
+    base.conv_vel = vec![1.0e4; nz];
+    base.aux.mixing.cdc = vec![1.0e30; nz];
+
+    for (mt, close_fn) in [
+        (
+            MixingType::ConvectiveMixing,
+            close_convection_gaps as fn(&mut StarModel),
+        ),
+        (
+            MixingType::ThermohalineMixing,
+            close_thermohaline_gaps as fn(&mut StarModel),
+        ),
+        (
+            MixingType::SemiconvectiveMixing,
+            close_semiconvection_gaps as fn(&mut StarModel),
+        ),
+    ] {
+        let mut m = base.clone();
+        m.controls.mix_wind.min_convective_gap = 1.0;
+        m.controls.mix_wind.min_thermohaline_gap = 1.0;
+        m.controls.mix_wind.min_semiconvection_gap = 1.0;
+        m.mixing_type = vec![
+            mt,
+            mt,
+            MixingType::NoMixing,
+            MixingType::NoMixing,
+            mt,
+            mt,
+            MixingType::NoMixing,
+        ];
+        close_fn(&mut m);
+        assert_eq!(m.mixing_type[2], mt);
+        assert_eq!(m.mixing_type[3], mt);
+    }
+
+    // With `clip_d_limit = 0.0`, negative `d_mix` must still be zeroed verbatim.
+    // Clear adjacent `cdc[3]` so `remove_mixing_singletons` does not refill it.
+    let mut m_neg = base;
+    m_neg.mixing_type = vec![MixingType::ConvectiveMixing; nz];
+    m_neg.aux.mixing.cdc[3] = 0.0;
+    m_neg.d_mix[2] = -1.0e-20;
+    clean_mixing_glitches(&mut m_neg, 0.0, -1.0);
+    assert_eq!(m_neg.d_mix[2], 0.0);
+    assert_eq!(m_neg.mixing_type[2], MixingType::NoMixing);
+    assert_eq!(m_neg.d_mix[1], 1.0e8);
+}
+
+#[test]
+fn test_compute_convection_sigmas_preserves_sig_raw_below_one_and_bad_nums() {
+    let nz = 4_usize;
+    let mut model = StarModel::new(
+        nz,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.xmstar = 1.0e33;
+    model.dq = vec![0.25; nz];
+    model.rho = vec![1.0; nz];
+    model.r = vec![4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    model.d_mix = vec![0.0; nz];
+    let sentinel = 42.5_f64;
+    model.aux.mixing.sig_raw = vec![sentinel; nz];
+
+    compute_convection_sigmas(&mut model, 1.0e6, 0.0, 1.0e10).unwrap();
+    assert_eq!(
+        model.aux.mixing.sig_raw,
+        vec![sentinel; nz],
+        "max_sig < 1 must return before overwriting sig_raw"
+    );
+
+    // Non-finite `sig` aborts under `stop_for_bad_nums` and caps to `1e99` otherwise
+    // before `sig_term_limit` clipping reduces `sig`.
+    model.d_mix[2] = f64::NAN;
+    model.controls.stop_for_bad_nums = true;
+    assert!(compute_convection_sigmas(&mut model, 1.0e6, 1.0, 1.0e10).is_err());
+
+    model.controls.stop_for_bad_nums = false;
+    compute_convection_sigmas(&mut model, 1.0e6, 1.0, 1.0e10).unwrap();
+    assert_eq!(model.aux.mixing.sig_raw[2], 1.0e99);
+    let expected_lim = 1.0e10 * model.xmstar * 0.25 / 1.0e6;
+    assert_eq!(model.sig[2].to_bits(), expected_lim.to_bits());
+
+    // Check `set_mixing_info` still runs cleanly on finite tiny values.
+    model.d_mix.fill(0.0);
+    model.mlt_d.fill(0.0);
+    model.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
+    model.controls.rsp_flag = true;
+    set_mixing_info(&mut model).expect("RSP path succeeds");
+}
+
+#[test]
+fn test_eval_dxdt_mix_uses_exact_cell_mass_without_floor() {
+    let nz = 3_usize;
+    let mut model = StarModel::new(
+        nz,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let tiny_dm = 1.0e-120_f64;
+    model.dm = vec![1.0e30, tiny_dm, 1.0e30];
+    model.sig = vec![0.0, 2.0, 3.0];
+    model.xa = vec![0.8, 0.5, 0.1];
+
+    let got = eval_dxdt_mix(&model);
+    let flux00 = -2.0 * (0.8 - 0.5);
+    let fluxp1 = -3.0 * (0.5 - 0.1);
+    let want_mid = (fluxp1 - flux00) / tiny_dm;
+    assert_eq!(got[1].to_bits(), want_mid.to_bits());
 }
