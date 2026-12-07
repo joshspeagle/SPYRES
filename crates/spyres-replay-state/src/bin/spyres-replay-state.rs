@@ -4,22 +4,27 @@
 //! Usage: `spyres-replay-state <capture> [--flip-input <field>]
 //! [--flip-output <field>] [--drop <field>] [--extra-write-calls <n>]
 //! [--from-exit <field|*>]... [--read-probe <calls>]
-//! [--map]`.
+//! [--scorecard <tsv> [--label <capture label>]] [--map]`.
 //!
 //! Prints, per wrapped routine, the calls replayed and identical, every
 //! written field with its tallies and first difference, the fields not
 //! compared or not hydrated, and the Rust storages the call changed that
-//! are not compared outputs. Exit status 0 when every call is identical,
+//! are not compared outputs. `--scorecard` appends one line per routine
+//! to a tab-separated file (header written when the file is new), labelled
+//! with `--label` or the capture's file name. Exit
+//! status 0 when every call is identical,
 //! 1 otherwise, 2 for a malformed capture or bad usage.
 
 #![forbid(unsafe_code)]
 
-use std::fs::File;
-use std::io::BufReader;
+use std::fs::{File, OpenOptions};
+use std::io::{BufReader, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 use spyres_replay_state::{
-    replay, Controls, FamilyReport, FIELD_MAP, UNMAPPED,
+    replay, scorecard_tsv, Controls, FamilyReport, FIELD_MAP, SCORECARD_HEADER,
+    UNMAPPED,
 };
 
 fn main() -> ExitCode {
@@ -29,12 +34,16 @@ fn main() -> ExitCode {
         ..Controls::default()
     };
     let mut path = None;
+    let mut scorecard = None;
+    let mut label = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--flip-input" => ctl.flip_input = it.next().cloned(),
             "--flip-output" => ctl.flip_output = it.next().cloned(),
             "--drop" => ctl.drop = it.next().cloned(),
+            "--scorecard" => scorecard = it.next().cloned(),
+            "--label" => label = it.next().cloned(),
             "--from-exit" => ctl.from_exit.extend(it.next().cloned()),
             "--read-probe" => {
                 ctl.read_probe_calls =
@@ -78,6 +87,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(tsv) = &scorecard {
+        let label = label.clone().unwrap_or_else(|| {
+            Path::new(&path)
+                .file_name()
+                .map_or_else(|| path.clone(), |n| n.to_string_lossy().into())
+        });
+        if let Err(e) = append_scorecard(tsv, &scorecard_tsv(&rep, &label)) {
+            eprintln!("{tsv}: {e}");
+            return ExitCode::from(2);
+        }
+    }
     let mut all = true;
     println!("bytes by record tag:");
     for (t, b) in &rep.bytes_by_tag {
@@ -141,4 +161,15 @@ fn print_family(fam: &str, f: &FamilyReport) {
     println!("  not compared (no counterpart): {:?}", f.not_compared);
     println!("  not hydrated (no counterpart): {:?}", f.not_hydrated);
     println!("  Rust-only writes (first calls): {:?}", f.extra_writes);
+}
+
+/// Appends `lines` to the scorecard at `tsv`, writing the header first
+/// when the file does not exist yet.
+fn append_scorecard(tsv: &str, lines: &str) -> std::io::Result<()> {
+    let new = !Path::new(tsv).exists();
+    let mut f = OpenOptions::new().create(true).append(true).open(tsv)?;
+    if new {
+        writeln!(f, "{SCORECARD_HEADER}")?;
+    }
+    f.write_all(lines.as_bytes())
 }

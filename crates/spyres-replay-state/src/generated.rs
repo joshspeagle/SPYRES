@@ -5,9 +5,9 @@
 #![allow(clippy::too_many_lines, clippy::unreadable_literal)]
 
 use crate::access::{
-    get_ad, get_ad_val, get_arr, get_cell, get_stride, real, set_ad,
-    set_ad_val, set_arr, set_bool, set_cell, set_f64, set_int, set_stride,
-    to_i64, AdVisitor,
+    get_ad, get_ad_split, get_ad_val, get_arr, get_cell, get_cell_bool,
+    get_stride, real, set_ad, set_ad_split, set_ad_val, set_arr, set_bool,
+    set_cell, set_cell_bool, set_f64, set_int, set_stride, to_i64, AdVisitor,
 };
 use crate::{FieldMap, POISON};
 use spyres_replay::record::Value;
@@ -20,3115 +20,1961 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "abar",
         rust: "abar",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.abar[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.abar[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.abar[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.abar[..], k) },
     },
     FieldMap {
         mesa: "adjust_mlt_gradT_fraction",
         rust: "aux.mixing.adjust_mlt_gradt_fraction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.adjust_mlt_gradt_fraction[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.adjust_mlt_gradt_fraction[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.adjust_mlt_gradt_fraction[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.adjust_mlt_gradt_fraction[..], k) },
     },
     FieldMap {
         mesa: "alpha_semiconvection",
         rust: "controls.alpha_semiconvection",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.alpha_semiconvection, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.alpha_semiconvection)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.alpha_semiconvection, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.alpha_semiconvection) },
     },
     FieldMap {
         mesa: "alt_scale_height_flag",
         rust: "controls.mix_wind.alt_scale_height_flag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.mix_wind.alt_scale_height_flag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.mix_wind.alt_scale_height_flag)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.alt_scale_height_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.alt_scale_height_flag) },
+    },
+    FieldMap {
+        mesa: "burn_avg_epsnuc",
+        rust: "aux.burn_avg_epsnuc",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.burn_avg_epsnuc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.burn_avg_epsnuc[..], k) },
     },
     FieldMap {
         mesa: "cgrav",
         rust: "cgrav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.cgrav[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.cgrav[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.cgrav[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.cgrav[..], k) },
     },
     FieldMap {
         mesa: "chiRho",
         rust: "chi_rho",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.chi_rho[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.chi_rho[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.chi_rho[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.chi_rho[..], k) },
     },
     FieldMap {
         mesa: "chiRho_for_partials",
         rust: "ln_peos_ad.d1[1]",
         how: "derived",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.ln_peos_ad[k].d1[1] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.ln_peos_ad[k].d1[1])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.ln_peos_ad[k].d1[1] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.ln_peos_ad[k].d1[1]) },
     },
     FieldMap {
         mesa: "chiRho_start",
         rust: "aux.chi_rho_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.chi_rho_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.chi_rho_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.chi_rho_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.chi_rho_start[..], k) },
     },
     FieldMap {
         mesa: "chiT",
         rust: "chi_t",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.chi_t[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.chi_t[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.chi_t[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.chi_t[..], k) },
     },
     FieldMap {
         mesa: "chiT_for_partials",
         rust: "ln_peos_ad.d1[4]",
         how: "derived",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.ln_peos_ad[k].d1[4] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.ln_peos_ad[k].d1[4])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.ln_peos_ad[k].d1[4] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.ln_peos_ad[k].d1[4]) },
     },
     FieldMap {
         mesa: "chiT_start",
         rust: "aux.chi_t_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.chi_t_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.chi_t_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.chi_t_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.chi_t_start[..], k) },
     },
     FieldMap {
         mesa: "Cp",
         rust: "cp",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.cp[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.cp[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.cp[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.cp[..], k) },
     },
     FieldMap {
         mesa: "Cp_start",
         rust: "aux.cp_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.cp_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.cp_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.cp_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.cp_start[..], k) },
     },
     FieldMap {
         mesa: "crystal_core_boundary_mass",
         rust: "aux.crystal_core_boundary_mass",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.aux.crystal_core_boundary_mass, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.crystal_core_boundary_mass)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.aux.crystal_core_boundary_mass, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.crystal_core_boundary_mass) },
     },
     FieldMap {
         mesa: "csound",
         rust: "csound",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.csound[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.csound[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.csound[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.csound[..], k) },
     },
     FieldMap {
         mesa: "csound_start",
         rust: "aux.csound_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.csound_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.csound_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.csound_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.csound_start[..], k) },
     },
     FieldMap {
         mesa: "Cv",
         rust: "cv",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.cv[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.cv[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.cv[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.cv[..], k) },
     },
     FieldMap {
         mesa: "d_eos_dlnd",
         rust: "eos_d_dlnd",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_arr(&mut m.eos_d_dlnd[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_arr(&m.eos_d_dlnd[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_arr(&mut m.eos_d_dlnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_arr(&m.eos_d_dlnd[..], k) },
     },
     FieldMap {
         mesa: "d_eos_dlnT",
         rust: "eos_d_dlnt",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_arr(&mut m.eos_d_dlnt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_arr(&m.eos_d_dlnt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_arr(&mut m.eos_d_dlnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_arr(&m.eos_d_dlnt[..], k) },
     },
     FieldMap {
         mesa: "d_eps_grav_dx",
         rust: "aux.d_eps_grav_dx",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_stride(&mut m.aux.d_eps_grav_dx[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_stride(&m.aux.d_eps_grav_dx[..], k, n)
-        },
+        set: |m, k, v| { let _ = k; set_stride(&mut m.aux.d_eps_grav_dx[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.aux.d_eps_grav_dx[..], k, n) },
+    },
+    FieldMap {
+        mesa: "d_epsnuc_dlnd",
+        rust: "d_epsnuc_dlnd",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_epsnuc_dlnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_epsnuc_dlnd[..], k) },
+    },
+    FieldMap {
+        mesa: "d_epsnuc_dlnT",
+        rust: "d_epsnuc_dlnt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_epsnuc_dlnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_epsnuc_dlnt[..], k) },
+    },
+    FieldMap {
+        mesa: "d_epsnuc_dx",
+        rust: "d_epsnuc_dx",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_stride(&mut m.d_epsnuc_dx[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.d_epsnuc_dx[..], k, n) },
     },
     FieldMap {
         mesa: "d_nonnucneu_dlnd",
         rust: "d_non_nuc_neu_dlnd",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.d_non_nuc_neu_dlnd[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.d_non_nuc_neu_dlnd[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_non_nuc_neu_dlnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_non_nuc_neu_dlnd[..], k) },
     },
     FieldMap {
         mesa: "d_nonnucneu_dlnT",
         rust: "d_non_nuc_neu_dlnt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.d_non_nuc_neu_dlnt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.d_non_nuc_neu_dlnt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_non_nuc_neu_dlnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_non_nuc_neu_dlnt[..], k) },
     },
     FieldMap {
         mesa: "d_opacity_dlnd",
         rust: "d_opacity_dlnd",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.d_opacity_dlnd[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.d_opacity_dlnd[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_opacity_dlnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_opacity_dlnd[..], k) },
     },
     FieldMap {
         mesa: "d_opacity_dlnT",
         rust: "d_opacity_dlnt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.d_opacity_dlnt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.d_opacity_dlnt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.d_opacity_dlnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.d_opacity_dlnt[..], k) },
     },
     FieldMap {
         mesa: "dE_dRho",
         rust: "eos_res[11]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][11] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][11])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][11] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][11]) },
     },
     FieldMap {
         mesa: "dedt_eqn_r_scale",
         rust: "controls.dedt_eqn_r_scale",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.dedt_eqn_r_scale, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.dedt_eqn_r_scale)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dedt_eqn_r_scale, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dedt_eqn_r_scale) },
+    },
+    FieldMap {
+        mesa: "dlnddt_RTI_diffusion_factor",
+        rust: "controls.dlnddt_rti_diffusion_factor",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dlnddt_rti_diffusion_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dlnddt_rti_diffusion_factor) },
     },
     FieldMap {
         mesa: "dlnE_dxa_for_partials",
         rust: "aux.dln_e_dxa_for_partials",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_stride(&mut m.aux.dln_e_dxa_for_partials[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_stride(&m.aux.dln_e_dxa_for_partials[..], k, n)
-        },
+        set: |m, k, v| { let _ = k; set_stride(&mut m.aux.dln_e_dxa_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.aux.dln_e_dxa_for_partials[..], k, n) },
     },
     FieldMap {
         mesa: "dlnPeos_dxa_for_partials",
         rust: "aux.dln_peos_dxa_for_partials",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_stride(&mut m.aux.dln_peos_dxa_for_partials[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_stride(&m.aux.dln_peos_dxa_for_partials[..], k, n)
-        },
+        set: |m, k, v| { let _ = k; set_stride(&mut m.aux.dln_peos_dxa_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.aux.dln_peos_dxa_for_partials[..], k, n) },
     },
     FieldMap {
         mesa: "dm",
         rust: "dm",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.dm[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.dm[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.dm[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.dm[..], k) },
     },
     FieldMap {
         mesa: "dm_bar",
         rust: "dm_bar",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.dm_bar[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.dm_bar[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.dm_bar[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.dm_bar[..], k) },
+    },
+    FieldMap {
+        mesa: "do_conv_premix",
+        rust: "controls.do_conv_premix",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_conv_premix, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_conv_premix) },
+    },
+    FieldMap {
+        mesa: "do_diffusion_heating",
+        rust: "controls.diffusion.do_diffusion_heating",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.do_diffusion_heating, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.do_diffusion_heating) },
+    },
+    FieldMap {
+        mesa: "do_element_diffusion",
+        rust: "controls.do_element_diffusion",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_element_diffusion, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_element_diffusion) },
+    },
+    FieldMap {
+        mesa: "do_phase_separation",
+        rust: "controls.do_phase_separation",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_phase_separation, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_phase_separation) },
+    },
+    FieldMap {
+        mesa: "do_phase_separation_heating",
+        rust: "controls.do_phase_separation_heating",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_phase_separation_heating, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_phase_separation_heating) },
+    },
+    FieldMap {
+        mesa: "do_premix_heating",
+        rust: "controls.do_premix_heating",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_premix_heating, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_premix_heating) },
     },
     FieldMap {
         mesa: "do_starspots",
         rust: "controls.do_starspots",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.do_starspots, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.do_starspots)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.do_starspots, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.do_starspots) },
+    },
+    FieldMap {
+        mesa: "do_WD_sedimentation_heating",
+        rust: "controls.diffusion.do_wd_sedimentation_heating",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.diffusion.do_wd_sedimentation_heating, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.diffusion.do_wd_sedimentation_heating) },
     },
     FieldMap {
         mesa: "doing_first_model_of_run",
         rust: "doing_first_model_of_run",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.doing_first_model_of_run, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.doing_first_model_of_run)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.doing_first_model_of_run, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.doing_first_model_of_run) },
     },
     FieldMap {
         mesa: "doing_relax",
         rust: "aux.doing_relax",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.aux.doing_relax, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.aux.doing_relax)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.aux.doing_relax, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.aux.doing_relax) },
     },
     FieldMap {
         mesa: "dq",
         rust: "dq",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.dq[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.dq[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.dq[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.dq[..], k) },
     },
     FieldMap {
         mesa: "drag_coefficient",
         rust: "controls.drag_coefficient",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.drag_coefficient, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.drag_coefficient)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.drag_coefficient, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.drag_coefficient) },
     },
     FieldMap {
         mesa: "dt",
         rust: "dt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.dt, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.dt)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.dt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.dt) },
+    },
+    FieldMap {
+        mesa: "dudt_RTI_diffusion_factor",
+        rust: "controls.dudt_rti_diffusion_factor",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dudt_rti_diffusion_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dudt_rti_diffusion_factor) },
     },
     FieldMap {
         mesa: "dvdt_drag",
         rust: "aux.dvdt_drag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.dvdt_drag[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.dvdt_drag[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dvdt_drag[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dvdt_drag[..], k) },
+    },
+    FieldMap {
+        mesa: "dxdt_nuc_factor",
+        rust: "controls.dxdt_nuc_factor",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dxdt_nuc_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dxdt_nuc_factor) },
     },
     FieldMap {
         mesa: "dxh_lnd",
         rust: "aux.dxh_lnd",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.dxh_lnd[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.dxh_lnd[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dxh_lnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dxh_lnd[..], k) },
     },
     FieldMap {
         mesa: "dxh_lnT",
         rust: "aux.dxh_lnt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.dxh_lnt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.dxh_lnt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dxh_lnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dxh_lnt[..], k) },
     },
     FieldMap {
         mesa: "dxh_v",
         rust: "aux.dxh_v",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.dxh_v[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.dxh_v[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dxh_v[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dxh_v[..], k) },
     },
     FieldMap {
         mesa: "energy",
         rust: "energy",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.energy[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.energy[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.energy[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.energy[..], k) },
     },
     FieldMap {
         mesa: "energy_start",
         rust: "energy_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.energy_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.energy_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.energy_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.energy_start[..], k) },
     },
     FieldMap {
         mesa: "entropy",
         rust: "entropy",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.entropy[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.entropy[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.entropy[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.entropy[..], k) },
     },
     FieldMap {
         mesa: "eos_frac_CMS",
         rust: "eos_res[24]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][24] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][24])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][24] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][24]) },
     },
     FieldMap {
         mesa: "eos_frac_FreeEOS",
         rust: "eos_res[21]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][21] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][21])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][21] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][21]) },
     },
     FieldMap {
         mesa: "eos_frac_HELM",
         rust: "eos_res[19]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][19] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][19])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][19] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][19]) },
     },
     FieldMap {
         mesa: "eos_frac_ideal",
         rust: "eos_res[25]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][25] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][25])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][25] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][25]) },
     },
     FieldMap {
         mesa: "eos_frac_OPAL_SCVH",
         rust: "eos_res[20]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][20] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][20])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][20] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][20]) },
     },
     FieldMap {
         mesa: "eos_frac_PC",
         rust: "aux.eos_frac_pc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.eos_frac_pc[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.eos_frac_pc[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eos_frac_pc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eos_frac_pc[..], k) },
     },
     FieldMap {
         mesa: "eos_frac_Skye",
         rust: "eos_res[23]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][23] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][23])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][23] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][23]) },
+    },
+    FieldMap {
+        mesa: "eps_diffusion",
+        rust: "aux.eps_diffusion",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eps_diffusion[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eps_diffusion[..], k) },
     },
     FieldMap {
         mesa: "eps_grav_ad",
         rust: "eps_grav_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.eps_grav_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.eps_grav_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.eps_grav_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.eps_grav_ad[..], k) },
     },
     FieldMap {
         mesa: "eps_grav_factor",
         rust: "controls.eps_grav_factor",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.eps_grav_factor, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.eps_grav_factor)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.eps_grav_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.eps_grav_factor) },
+    },
+    FieldMap {
+        mesa: "eps_mdot",
+        rust: "eps_mdot",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.eps_mdot[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.eps_mdot[..], k) },
+    },
+    FieldMap {
+        mesa: "eps_nuc",
+        rust: "eps_nuc",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.eps_nuc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.eps_nuc[..], k) },
+    },
+    FieldMap {
+        mesa: "eps_nuc_factor",
+        rust: "controls.eps_nuc_factor",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.eps_nuc_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.eps_nuc_factor) },
+    },
+    FieldMap {
+        mesa: "eps_phase_separation",
+        rust: "aux.eps_phase_separation",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eps_phase_separation[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eps_phase_separation[..], k) },
+    },
+    FieldMap {
+        mesa: "eps_pre_mix",
+        rust: "aux.eps_pre_mix",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eps_pre_mix[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eps_pre_mix[..], k) },
+    },
+    FieldMap {
+        mesa: "eps_WD_sedimentation",
+        rust: "aux.eps_wd_sedimentation",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eps_wd_sedimentation[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eps_wd_sedimentation[..], k) },
     },
     FieldMap {
         mesa: "Eq_ad",
         rust: "aux.eq_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.aux.eq_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.aux.eq_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.eq_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.eq_ad[..], k) },
+    },
+    FieldMap {
+        mesa: "ergs_error",
+        rust: "aux.ergs_error",
+        how: "renamed",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.ergs_error[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.ergs_error[..], k) },
     },
     FieldMap {
         mesa: "eta",
         rust: "eta",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.eta[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.eta[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.eta[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.eta[..], k) },
+    },
+    FieldMap {
+        mesa: "eta_RTI",
+        rust: "aux.eta_rti",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eta_rti[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eta_rti[..], k) },
     },
     FieldMap {
         mesa: "extra_grav",
         rust: "aux.extra_grav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.aux.extra_grav[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.aux.extra_grav[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.extra_grav[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.extra_grav[..], k) },
+    },
+    FieldMap {
+        mesa: "extra_heat",
+        rust: "aux.extra_heat+aux.d_extra_heat_dlnd+aux.d_extra_heat_dlnt",
+        how: "split",
+        set: |m, k, v| { let _ = k; set_ad_split([&mut m.aux.extra_heat[..], &mut m.aux.d_extra_heat_dlnd[..], &mut m.aux.d_extra_heat_dlnt[..]], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad_split([&m.aux.extra_heat[..], &m.aux.d_extra_heat_dlnd[..], &m.aux.d_extra_heat_dlnt[..]], k) },
+    },
+    FieldMap {
+        mesa: "FdotV_drag_energy",
+        rust: "aux.fdotv_drag_energy",
+        how: "renamed",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.fdotv_drag_energy[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.fdotv_drag_energy[..], k) },
+    },
+    FieldMap {
+        mesa: "fixed_gradr_for_rest_of_solver_iters",
+        rust: "aux.fixed_gradr_sticky",
+        how: "renamed",
+        set: |m, k, v| { let _ = k; set_cell_bool(&mut m.aux.fixed_gradr_sticky[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell_bool(&m.aux.fixed_gradr_sticky[..], k) },
     },
     FieldMap {
         mesa: "fp_rot",
         rust: "aux.fp_rot",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad_val(&mut m.aux.fp_rot[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad_val(&m.aux.fp_rot[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad_val(&mut m.aux.fp_rot[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad_val(&m.aux.fp_rot[..], k) },
     },
     FieldMap {
         mesa: "fspot",
         rust: "controls.fspot",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.fspot, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.fspot)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.fspot, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.fspot) },
     },
     FieldMap {
         mesa: "ft_rot",
         rust: "aux.ft_rot",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad_val(&mut m.aux.ft_rot[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad_val(&m.aux.ft_rot[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad_val(&mut m.aux.ft_rot[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad_val(&m.aux.ft_rot[..], k) },
     },
     FieldMap {
         mesa: "gam",
         rust: "gam",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gam[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gam[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gam[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gam[..], k) },
     },
     FieldMap {
         mesa: "gam_start",
         rust: "gam_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gam_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gam_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gam_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gam_start[..], k) },
     },
     FieldMap {
         mesa: "gamma1",
         rust: "gamma1",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gamma1[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gamma1[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gamma1[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gamma1[..], k) },
     },
     FieldMap {
         mesa: "gamma3",
         rust: "gamma3",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gamma3[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gamma3[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gamma3[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gamma3[..], k) },
     },
     FieldMap {
         mesa: "Gamma_lnS_eps_grav_full_off",
         rust: "controls.gamma_ln_s_eps_grav_full_off",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_off, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.gamma_ln_s_eps_grav_full_off)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_off, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.gamma_ln_s_eps_grav_full_off) },
     },
     FieldMap {
         mesa: "Gamma_lnS_eps_grav_full_on",
         rust: "controls.gamma_ln_s_eps_grav_full_on",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_on, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.gamma_ln_s_eps_grav_full_on)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.gamma_ln_s_eps_grav_full_on, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.gamma_ln_s_eps_grav_full_on) },
     },
     FieldMap {
         mesa: "grada",
         rust: "grada",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.grada[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.grada[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.grada[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.grada[..], k) },
     },
     FieldMap {
         mesa: "grada_face",
         rust: "aux.mixing.grada_face",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.grada_face[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.grada_face[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.grada_face[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.grada_face[..], k) },
     },
     FieldMap {
         mesa: "grada_face_ad",
         rust: "aux.mixing.grada_face_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.aux.mixing.grada_face_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.aux.mixing.grada_face_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.mixing.grada_face_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.mixing.grada_face_ad[..], k) },
     },
     FieldMap {
         mesa: "grada_start",
         rust: "aux.grada_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.grada_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.grada_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.grada_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.grada_start[..], k) },
     },
     FieldMap {
         mesa: "gradL",
         rust: "gradl",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gradl[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gradl[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gradl[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gradl[..], k) },
     },
     FieldMap {
         mesa: "gradL_ad",
         rust: "gradl_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.gradl_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.gradl_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.gradl_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.gradl_ad[..], k) },
     },
     FieldMap {
         mesa: "gradL_composition_term",
         rust: "aux.mixing.gradl_composition_term",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.gradl_composition_term[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.gradl_composition_term[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.gradl_composition_term[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.gradl_composition_term[..], k) },
     },
     FieldMap {
         mesa: "gradr",
         rust: "gradr",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gradr[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gradr[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gradr[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gradr[..], k) },
     },
     FieldMap {
         mesa: "gradr_ad",
         rust: "gradr_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.gradr_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.gradr_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.gradr_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.gradr_ad[..], k) },
     },
     FieldMap {
         mesa: "gradr_factor",
         rust: "aux.mixing.gradr_factor",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.gradr_factor[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.gradr_factor[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.gradr_factor[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.gradr_factor[..], k) },
     },
     FieldMap {
         mesa: "gradT",
         rust: "gradt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.gradt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.gradt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.gradt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.gradt[..], k) },
     },
     FieldMap {
         mesa: "gradT_ad",
         rust: "gradt_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.gradt_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.gradt_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.gradt_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.gradt_ad[..], k) },
     },
     FieldMap {
         mesa: "gradT_excess_alpha",
         rust: "aux.mixing.gradt_excess_alpha",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.aux.mixing.gradt_excess_alpha, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.mixing.gradt_excess_alpha)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.aux.mixing.gradt_excess_alpha, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.mixing.gradt_excess_alpha) },
     },
     FieldMap {
         mesa: "gradT_excess_effect",
         rust: "aux.mixing.gradt_excess_effect",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.gradt_excess_effect[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.gradt_excess_effect[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.gradt_excess_effect[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.gradt_excess_effect[..], k) },
     },
     FieldMap {
         mesa: "gradT_excess_f1",
         rust: "controls.mix_wind.gradt_excess_f1",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.gradt_excess_f1, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.gradt_excess_f1)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_f1, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_f1) },
     },
     FieldMap {
         mesa: "gradT_excess_f2",
         rust: "controls.mix_wind.gradt_excess_f2",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.gradt_excess_f2, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.gradt_excess_f2)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_f2, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_f2) },
     },
     FieldMap {
         mesa: "gradT_excess_max_log_tau_full_off",
         rust: "controls.mix_wind.gradt_excess_max_log_tau_full_off",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.gradt_excess_max_log_tau_full_off)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_max_log_tau_full_off, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_max_log_tau_full_off) },
     },
     FieldMap {
         mesa: "gradT_excess_max_logT",
         rust: "controls.mix_wind.gradt_excess_max_logt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.gradt_excess_max_logt, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.gradt_excess_max_logt)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_max_logt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_max_logt) },
     },
     FieldMap {
         mesa: "gradT_excess_min_log_tau_full_on",
         rust: "controls.mix_wind.gradt_excess_min_log_tau_full_on",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.gradt_excess_min_log_tau_full_on)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.gradt_excess_min_log_tau_full_on, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.gradt_excess_min_log_tau_full_on) },
     },
     FieldMap {
         mesa: "gradT_sub_grada",
         rust: "aux.mixing.gradt_sub_grada",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.gradt_sub_grada[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.gradt_sub_grada[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.gradt_sub_grada[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.gradt_sub_grada[..], k) },
     },
     FieldMap {
         mesa: "have_mlt_vc",
         rust: "aux.have_mlt_vc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.aux.have_mlt_vc, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.aux.have_mlt_vc)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.aux.have_mlt_vc, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.aux.have_mlt_vc) },
     },
     FieldMap {
         mesa: "Henyey_MLT_nu_param",
         rust: "controls.henyey_mlt_nu_param",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.henyey_mlt_nu_param, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.henyey_mlt_nu_param)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.henyey_mlt_nu_param, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.henyey_mlt_nu_param) },
     },
     FieldMap {
         mesa: "Henyey_MLT_y_param",
         rust: "controls.henyey_mlt_y_param",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.henyey_mlt_y_param, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.henyey_mlt_y_param)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.henyey_mlt_y_param, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.henyey_mlt_y_param) },
+    },
+    FieldMap {
+        mesa: "i_dlnE_dt",
+        rust: "layout.i_dlne_dt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dlne_dt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dlne_dt)) },
+    },
+    FieldMap {
+        mesa: "i_dv_dt",
+        rust: "layout.i_dv_dt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dv_dt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dv_dt)) },
+    },
+    FieldMap {
+        mesa: "i_lnd",
+        rust: "layout.i_lnd",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnd, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnd)) },
+    },
+    FieldMap {
+        mesa: "i_lnR",
+        rust: "layout.i_lnr",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnr, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnr)) },
     },
     FieldMap {
         mesa: "i_lnT",
         rust: "layout.i_lnt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.layout.i_lnt, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.layout.i_lnt))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnt)) },
+    },
+    FieldMap {
+        mesa: "i_lum",
+        rust: "layout.i_lum",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lum, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lum)) },
     },
     FieldMap {
         mesa: "include_composition_in_eps_grav",
         rust: "controls.include_composition_in_eps_grav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.include_composition_in_eps_grav, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.include_composition_in_eps_grav)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_composition_in_eps_grav, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_composition_in_eps_grav) },
     },
     FieldMap {
         mesa: "include_L_in_velocity_time_centering",
         rust: "controls.include_l_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.include_l_in_velocity_time_centering, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.include_l_in_velocity_time_centering)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_l_in_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_l_in_velocity_time_centering) },
     },
     FieldMap {
         mesa: "include_mlt_corr_to_TDC",
         rust: "controls.include_mlt_corr_to_tdc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.include_mlt_corr_to_tdc, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.include_mlt_corr_to_tdc)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_corr_to_tdc, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_corr_to_tdc) },
     },
     FieldMap {
         mesa: "include_P_in_velocity_time_centering",
         rust: "controls.include_p_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.include_p_in_velocity_time_centering, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.include_p_in_velocity_time_centering)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_p_in_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_p_in_velocity_time_centering) },
+    },
+    FieldMap {
+        mesa: "irradiation_heat",
+        rust: "aux.irradiation_heat",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.irradiation_heat[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.irradiation_heat[..], k) },
     },
     FieldMap {
         mesa: "k_const_mass",
         rust: "aux.k_const_mass",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.aux.k_const_mass, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.aux.k_const_mass))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.aux.k_const_mass, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.aux.k_const_mass)) },
     },
     FieldMap {
         mesa: "L",
         rust: "lum",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.lum[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.lum[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.lum[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.lum[..], k) },
+    },
+    FieldMap {
+        mesa: "L_center",
+        rust: "l_center",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.l_center, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.l_center) },
     },
     FieldMap {
         mesa: "L_conv",
         rust: "aux.mixing.l_conv",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.l_conv[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.l_conv[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.l_conv[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.l_conv[..], k) },
     },
     FieldMap {
         mesa: "L_start",
         rust: "lum_start",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.lum_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.lum_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.lum_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.lum_start[..], k) },
     },
     FieldMap {
         mesa: "L_theta_for_velocity_time_centering",
         rust: "controls.l_theta_for_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.l_theta_for_velocity_time_centering, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.l_theta_for_velocity_time_centering)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.l_theta_for_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.l_theta_for_velocity_time_centering) },
     },
     FieldMap {
         mesa: "latent_ddlnRho",
         rust: "aux.latent_ddlnrho",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.latent_ddlnrho[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.latent_ddlnrho[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.latent_ddlnrho[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.latent_ddlnrho[..], k) },
     },
     FieldMap {
         mesa: "latent_ddlnRho_start",
         rust: "aux.latent_ddlnrho_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.latent_ddlnrho_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.latent_ddlnrho_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.latent_ddlnrho_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.latent_ddlnrho_start[..], k) },
     },
     FieldMap {
         mesa: "latent_ddlnT",
         rust: "aux.latent_ddlnt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.latent_ddlnt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.latent_ddlnt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.latent_ddlnt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.latent_ddlnt[..], k) },
     },
     FieldMap {
         mesa: "latent_ddlnT_start",
         rust: "aux.latent_ddlnt_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.latent_ddlnt_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.latent_ddlnt_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.latent_ddlnt_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.latent_ddlnt_start[..], k) },
     },
     FieldMap {
         mesa: "lnd",
         rust: "lnd",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.lnd[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.lnd[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.lnd[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.lnd[..], k) },
     },
     FieldMap {
         mesa: "lnd_start",
         rust: "lnd_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.lnd_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.lnd_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.lnd_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.lnd_start[..], k) },
     },
     FieldMap {
         mesa: "lnE",
         rust: "ln_e",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_e[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_e[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_e[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_e[..], k) },
     },
     FieldMap {
         mesa: "lnfree_e",
         rust: "lnfree_e",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.lnfree_e[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.lnfree_e[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.lnfree_e[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.lnfree_e[..], k) },
     },
     FieldMap {
         mesa: "lnPeos",
         rust: "ln_peos",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_peos[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_peos[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_peos[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_peos[..], k) },
     },
     FieldMap {
         mesa: "lnPgas",
         rust: "ln_pgas",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_pgas[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_pgas[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_pgas[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_pgas[..], k) },
+    },
+    FieldMap {
+        mesa: "lnR",
+        rust: "ln_r",
+        how: "renamed",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_r[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_r[..], k) },
+    },
+    FieldMap {
+        mesa: "lnR_start",
+        rust: "ln_r_start",
+        how: "renamed",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_r_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_r_start[..], k) },
     },
     FieldMap {
         mesa: "lnS",
         rust: "ln_s",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_s[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_s[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_s[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_s[..], k) },
     },
     FieldMap {
         mesa: "lnS_start",
         rust: "ln_s_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_s_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_s_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_s_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_s_start[..], k) },
     },
     FieldMap {
         mesa: "lnT",
         rust: "ln_t",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_t[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_t[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_t[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_t[..], k) },
     },
     FieldMap {
         mesa: "lnT_start",
         rust: "ln_t_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ln_t_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ln_t_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ln_t_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ln_t_start[..], k) },
     },
     FieldMap {
         mesa: "m",
         rust: "m",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.m[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.m[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.m[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.m[..], k) },
     },
     FieldMap {
         mesa: "M_center",
         rust: "m_center",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.m_center, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.m_center)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.m_center, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.m_center) },
     },
     FieldMap {
         mesa: "m_grav",
         rust: "m_grav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.m_grav[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.m_grav[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.m_grav[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.m_grav[..], k) },
     },
     FieldMap {
         mesa: "make_gradr_sticky_in_solver_iters",
         rust: "controls.mix_wind.make_gradr_sticky_in_solver_iters",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(
-                &mut m.controls.mix_wind.make_gradr_sticky_in_solver_iters,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(
-                m.controls.mix_wind.make_gradr_sticky_in_solver_iters,
-            )
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.make_gradr_sticky_in_solver_iters, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.make_gradr_sticky_in_solver_iters) },
     },
     FieldMap {
         mesa: "mass_correction",
         rust: "aux.mass_correction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mass_correction[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mass_correction[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mass_correction[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mass_correction[..], k) },
     },
     FieldMap {
         mesa: "max_abs_du_div_cs_for_convection",
         rust: "controls.mix_wind.max_abs_du_div_cs_for_convection",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.max_abs_du_div_cs_for_convection,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.max_abs_du_div_cs_for_convection)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_abs_du_div_cs_for_convection, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_abs_du_div_cs_for_convection) },
     },
     FieldMap {
         mesa: "max_conv_vel_div_csound",
         rust: "controls.max_conv_vel_div_csound",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.max_conv_vel_div_csound, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.max_conv_vel_div_csound)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.max_conv_vel_div_csound, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.max_conv_vel_div_csound) },
     },
     FieldMap {
         mesa: "max_conv_vel_div_csound_maxq",
         rust: "controls.output.max_conv_vel_div_csound_maxq",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.output.max_conv_vel_div_csound_maxq, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.output.max_conv_vel_div_csound_maxq)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.output.max_conv_vel_div_csound_maxq, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.output.max_conv_vel_div_csound_maxq) },
     },
     FieldMap {
         mesa: "max_logT_for_include_P_and_L_in_velocity_time_centering",
-        rust:
-            "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
+        rust: "controls.max_logt_for_include_p_and_l_in_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m
-                    .controls
-                    .max_logt_for_include_p_and_l_in_velocity_time_centering,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(
-                m.controls
-                    .max_logt_for_include_p_and_l_in_velocity_time_centering,
-            )
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.max_logt_for_include_p_and_l_in_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.max_logt_for_include_p_and_l_in_velocity_time_centering) },
     },
     FieldMap {
         mesa: "max_logT_for_mlt",
         rust: "controls.mix_wind.max_logt_for_mlt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.max_logt_for_mlt, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.max_logt_for_mlt)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_logt_for_mlt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_logt_for_mlt) },
     },
     FieldMap {
         mesa: "max_q_for_convection_with_hydro_on",
         rust: "controls.mix_wind.max_q_for_convection_with_hydro_on",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.max_q_for_convection_with_hydro_on,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.max_q_for_convection_with_hydro_on)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_q_for_convection_with_hydro_on, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_q_for_convection_with_hydro_on) },
     },
     FieldMap {
         mesa: "max_v_div_cs_for_convection",
         rust: "controls.mix_wind.max_v_div_cs_for_convection",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.max_v_div_cs_for_convection, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.max_v_div_cs_for_convection)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_v_div_cs_for_convection, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_v_div_cs_for_convection) },
     },
     FieldMap {
         mesa: "max_v_for_convection",
         rust: "controls.mix_wind.max_v_for_convection",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.max_v_for_convection, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.max_v_for_convection)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.max_v_for_convection, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.max_v_for_convection) },
     },
     FieldMap {
         mesa: "min_dq",
         rust: "controls.mix_wind.min_dq",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.min_dq, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.min_dq)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.min_dq, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.min_dq) },
     },
     FieldMap {
         mesa: "min_logT_for_make_gradr_sticky_in_solver_iters",
-        rust:
-            "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
+        rust: "controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m
-                    .controls
-                    .mix_wind
-                    .min_logt_for_make_gradr_sticky_in_solver_iters,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(
-                m.controls
-                    .mix_wind
-                    .min_logt_for_make_gradr_sticky_in_solver_iters,
-            )
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.min_logt_for_make_gradr_sticky_in_solver_iters) },
     },
     FieldMap {
         mesa: "min_q_for_drag",
         rust: "controls.min_q_for_drag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.min_q_for_drag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.min_q_for_drag)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.min_q_for_drag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.min_q_for_drag) },
+    },
+    FieldMap {
+        mesa: "mix_factor",
+        rust: "controls.mix_factor",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_factor) },
     },
     FieldMap {
         mesa: "mixing_length_alpha",
         rust: "controls.mixing_length_alpha",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mixing_length_alpha, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mixing_length_alpha)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mixing_length_alpha, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mixing_length_alpha) },
     },
     FieldMap {
         mesa: "mlt_cdc",
         rust: "mlt_cdc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.mlt_cdc[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.mlt_cdc[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.mlt_cdc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.mlt_cdc[..], k) },
     },
     FieldMap {
         mesa: "mlt_D",
         rust: "mlt_d",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.mlt_d[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.mlt_d[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.mlt_d[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.mlt_d[..], k) },
     },
     FieldMap {
         mesa: "mlt_D_ad",
         rust: "mlt_d_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.mlt_d_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.mlt_d_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.mlt_d_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.mlt_d_ad[..], k) },
     },
     FieldMap {
         mesa: "mlt_Gamma",
         rust: "mlt_gamma",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.mlt_gamma[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.mlt_gamma[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.mlt_gamma[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.mlt_gamma[..], k) },
     },
     FieldMap {
         mesa: "mlt_gradT",
         rust: "aux.mixing.mlt_gradt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.mlt_gradt[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.mlt_gradt[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.mlt_gradt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.mlt_gradt[..], k) },
     },
     FieldMap {
         mesa: "mlt_gradT_fraction",
         rust: "controls.mix_wind.mlt_gradt_fraction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.mlt_gradt_fraction, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.mlt_gradt_fraction)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.mlt_gradt_fraction, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.mlt_gradt_fraction) },
     },
     FieldMap {
         mesa: "mlt_make_surface_no_mixing",
         rust: "controls.mix_wind.mlt_make_surface_no_mixing",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.mix_wind.mlt_make_surface_no_mixing, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.mix_wind.mlt_make_surface_no_mixing)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.mlt_make_surface_no_mixing, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.mlt_make_surface_no_mixing) },
     },
     FieldMap {
         mesa: "mlt_mixing_length",
         rust: "aux.mixing.mlt_mixing_length",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.mlt_mixing_length[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.mlt_mixing_length[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.mlt_mixing_length[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.mlt_mixing_length[..], k) },
     },
     FieldMap {
         mesa: "mlt_Pturb_factor",
         rust: "controls.mlt_pturb_factor",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mlt_pturb_factor, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mlt_pturb_factor)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mlt_pturb_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mlt_pturb_factor) },
     },
     FieldMap {
         mesa: "mlt_use_rotation_correction",
         rust: "controls.mix_wind.mlt_use_rotation_correction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.mix_wind.mlt_use_rotation_correction, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.mix_wind.mlt_use_rotation_correction)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.mlt_use_rotation_correction, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.mlt_use_rotation_correction) },
     },
     FieldMap {
         mesa: "mlt_vc",
         rust: "mlt_vc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.mlt_vc[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.mlt_vc[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.mlt_vc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.mlt_vc[..], k) },
     },
     FieldMap {
         mesa: "mlt_vc_ad",
         rust: "mlt_vc_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.mlt_vc_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.mlt_vc_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.mlt_vc_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.mlt_vc_ad[..], k) },
     },
     FieldMap {
         mesa: "mlt_vc_old",
         rust: "aux.mlt_vc_old",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mlt_vc_old[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mlt_vc_old[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mlt_vc_old[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mlt_vc_old[..], k) },
     },
     FieldMap {
         mesa: "mstar_dot",
         rust: "mstar_dot",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.mstar_dot, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.mstar_dot)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.mstar_dot, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.mstar_dot) },
     },
     FieldMap {
         mesa: "mu",
         rust: "mu",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.mu[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.mu[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.mu[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.mu[..], k) },
+    },
+    FieldMap {
+        mesa: "no_dedt_form_during_relax",
+        rust: "controls.no_dedt_form_during_relax",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.no_dedt_form_during_relax, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.no_dedt_form_during_relax) },
     },
     FieldMap {
         mesa: "no_MLT_below_shock",
         rust: "controls.mix_wind.no_mlt_below_shock",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.mix_wind.no_mlt_below_shock, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.mix_wind.no_mlt_below_shock)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.no_mlt_below_shock, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.no_mlt_below_shock) },
     },
     FieldMap {
         mesa: "non_nuc_neu",
         rust: "non_nuc_neu",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.non_nuc_neu[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.non_nuc_neu[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.non_nuc_neu[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.non_nuc_neu[..], k) },
     },
     FieldMap {
         mesa: "non_nuc_neu_factor",
         rust: "controls.non_nuc_neu_factor",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.non_nuc_neu_factor, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.non_nuc_neu_factor)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.non_nuc_neu_factor, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.non_nuc_neu_factor) },
+    },
+    FieldMap {
+        mesa: "non_nuc_neu_start",
+        rust: "non_nuc_neu_start",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.non_nuc_neu_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.non_nuc_neu_start[..], k) },
+    },
+    FieldMap {
+        mesa: "nonlocal_NiCo_decay_heat",
+        rust: "controls.nonlocal_nico_decay_heat",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.nonlocal_nico_decay_heat, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.nonlocal_nico_decay_heat) },
     },
     FieldMap {
         mesa: "nonnucneu_brem",
         rust: "aux.nonnucneu_channels[1]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.aux.nonnucneu_channels[k][1] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.nonnucneu_channels[k][1])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.aux.nonnucneu_channels[k][1] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.nonnucneu_channels[k][1]) },
     },
     FieldMap {
         mesa: "nonnucneu_pair",
         rust: "aux.nonnucneu_channels[3]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.aux.nonnucneu_channels[k][3] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.nonnucneu_channels[k][3])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.aux.nonnucneu_channels[k][3] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.nonnucneu_channels[k][3]) },
     },
     FieldMap {
         mesa: "nonnucneu_phot",
         rust: "aux.nonnucneu_channels[2]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.aux.nonnucneu_channels[k][2] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.nonnucneu_channels[k][2])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.aux.nonnucneu_channels[k][2] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.nonnucneu_channels[k][2]) },
     },
     FieldMap {
         mesa: "nonnucneu_plas",
         rust: "aux.nonnucneu_channels[0]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.aux.nonnucneu_channels[k][0] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.nonnucneu_channels[k][0])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.aux.nonnucneu_channels[k][0] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.nonnucneu_channels[k][0]) },
     },
     FieldMap {
         mesa: "nonnucneu_reco",
         rust: "aux.nonnucneu_channels[4]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.aux.nonnucneu_channels[k][4] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.nonnucneu_channels[k][4])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.aux.nonnucneu_channels[k][4] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.nonnucneu_channels[k][4]) },
+    },
+    FieldMap {
+        mesa: "nvar_hydro",
+        rust: "layout.nvar_hydro",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_int(&mut m.layout.nvar_hydro, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.nvar_hydro)) },
     },
     FieldMap {
         mesa: "nz",
         rust: "nz",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.nz, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.nz))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.nz, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.nz)) },
     },
     FieldMap {
         mesa: "okay_to_set_mlt_vc",
         rust: "aux.okay_to_set_mlt_vc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.aux.okay_to_set_mlt_vc, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.aux.okay_to_set_mlt_vc)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.aux.okay_to_set_mlt_vc, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.aux.okay_to_set_mlt_vc) },
+    },
+    FieldMap {
+        mesa: "op_split_burn",
+        rust: "controls.op_split_burn",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.op_split_burn, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.op_split_burn) },
+    },
+    FieldMap {
+        mesa: "op_split_burn_min_T",
+        rust: "controls.op_split_burn_min_t",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.op_split_burn_min_t, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.op_split_burn_min_t) },
     },
     FieldMap {
         mesa: "opacity",
         rust: "opacity",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.opacity[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.opacity[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.opacity[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.opacity[..], k) },
+    },
+    FieldMap {
+        mesa: "P_face_ad",
+        rust: "aux.p_face_ad",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.p_face_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.p_face_ad[..], k) },
+    },
+    FieldMap {
+        mesa: "P_face_start",
+        rust: "aux.p_face_start",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.p_face_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.p_face_start[..], k) },
     },
     FieldMap {
         mesa: "P_theta_for_velocity_time_centering",
         rust: "controls.p_theta_for_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.p_theta_for_velocity_time_centering, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.p_theta_for_velocity_time_centering)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.p_theta_for_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.p_theta_for_velocity_time_centering) },
     },
     FieldMap {
         mesa: "Peos",
         rust: "peos",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.peos[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.peos[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.peos[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.peos[..], k) },
     },
     FieldMap {
         mesa: "Peos_start",
         rust: "peos_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.peos_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.peos_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.peos_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.peos_start[..], k) },
     },
     FieldMap {
         mesa: "Pgas",
         rust: "pgas",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.pgas[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.pgas[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.pgas[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.pgas[..], k) },
     },
     FieldMap {
         mesa: "phase",
         rust: "eos_res[16]",
         how: "element",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                let x = real(v)?;
-                m.eos_res[k][16] = x;
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.eos_res[k][16])
-        },
+        set: |m, k, v| { let _ = k; { let x = real(v)?; m.eos_res[k][16] = x; Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][16]) },
     },
     FieldMap {
         mesa: "phase_sep_mixing_mass",
         rust: "aux.phase_sep_mixing_mass",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.aux.phase_sep_mixing_mass, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.aux.phase_sep_mixing_mass)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.aux.phase_sep_mixing_mass, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.aux.phase_sep_mixing_mass) },
     },
     FieldMap {
         mesa: "Prad",
         rust: "prad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.prad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.prad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.prad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.prad[..], k) },
     },
     FieldMap {
         mesa: "Pvsc_cq",
         rust: "controls.pvsc_cq",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.pvsc_cq, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.pvsc_cq)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.pvsc_cq, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.pvsc_cq) },
     },
     FieldMap {
         mesa: "q",
         rust: "q",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.q[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.q[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.q[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.q[..], k) },
     },
     FieldMap {
         mesa: "r",
         rust: "r",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.r[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.r[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.r[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.r[..], k) },
     },
     FieldMap {
         mesa: "R_center",
         rust: "r_center",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.r_center, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.r_center)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.r_center, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.r_center) },
     },
     FieldMap {
         mesa: "r_start",
         rust: "aux.r_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.r_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.r_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.r_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.r_start[..], k) },
     },
     FieldMap {
         mesa: "remove_small_D_limit",
         rust: "controls.mix_wind.remove_small_d_limit",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.remove_small_d_limit, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.remove_small_d_limit)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.remove_small_d_limit, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.remove_small_d_limit) },
     },
     FieldMap {
         mesa: "report_ierr",
         rust: "controls.output.report_ierr",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.output.report_ierr, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.output.report_ierr)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.output.report_ierr, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.output.report_ierr) },
     },
     FieldMap {
         mesa: "rho",
         rust: "rho",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.rho[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.rho[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.rho[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.rho[..], k) },
     },
     FieldMap {
         mesa: "rho_start",
         rust: "aux.rho_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.rho_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.rho_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.rho_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.rho_start[..], k) },
     },
     FieldMap {
         mesa: "rotation_flag",
         rust: "controls.rotation_flag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.rotation_flag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.rotation_flag)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rotation_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rotation_flag) },
     },
     FieldMap {
         mesa: "RSP2_flag",
         rust: "controls.rsp2_flag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.rsp2_flag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.rsp2_flag)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rsp2_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rsp2_flag) },
+    },
+    FieldMap {
+        mesa: "RTI_flag",
+        rust: "controls.rti_flag",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rti_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rti_flag) },
     },
     FieldMap {
         mesa: "scale_height",
         rust: "scale_height",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.scale_height[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.scale_height[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.scale_height[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.scale_height[..], k) },
     },
     FieldMap {
         mesa: "scale_height_ad",
         rust: "scale_height_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.scale_height_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.scale_height_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.scale_height_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.scale_height_ad[..], k) },
+    },
+    FieldMap {
+        mesa: "sigmid_RTI",
+        rust: "aux.sigmid_rti",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.sigmid_rti[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.sigmid_rti[..], k) },
     },
     FieldMap {
         mesa: "solver_call_number",
         rust: "solver_call_number",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.solver_call_number, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.solver_call_number))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.solver_call_number, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.solver_call_number)) },
     },
     FieldMap {
         mesa: "solver_iter",
         rust: "aux.solver_iter",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.aux.solver_iter, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.aux.solver_iter))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.aux.solver_iter, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.aux.solver_iter)) },
     },
     FieldMap {
         mesa: "solver_test_partials_call_number",
         rust: "controls.solver_test_partials_call_number",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.controls.solver_test_partials_call_number, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.controls.solver_test_partials_call_number))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_call_number, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_call_number)) },
     },
     FieldMap {
         mesa: "solver_test_partials_iter_number",
         rust: "controls.solver_test_partials_iter_number",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.controls.solver_test_partials_iter_number, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.controls.solver_test_partials_iter_number))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_iter_number, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_iter_number)) },
     },
     FieldMap {
         mesa: "solver_test_partials_k",
         rust: "controls.solver_test_partials_k",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.controls.solver_test_partials_k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.controls.solver_test_partials_k))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.controls.solver_test_partials_k, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.controls.solver_test_partials_k)) },
     },
     FieldMap {
         mesa: "species",
         rust: "species",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_int(&mut m.species, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Int(to_i64(m.species))
-        },
+        set: |m, k, v| { let _ = k; set_int(&mut m.species, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.species)) },
     },
     FieldMap {
         mesa: "stop_for_bad_nums",
         rust: "controls.stop_for_bad_nums",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.stop_for_bad_nums, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.stop_for_bad_nums)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.stop_for_bad_nums, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.stop_for_bad_nums) },
     },
     FieldMap {
         mesa: "superad_reduction_diff_grads_limit",
         rust: "controls.mix_wind.superad_reduction_diff_grads_limit",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.superad_reduction_diff_grads_limit,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.superad_reduction_diff_grads_limit)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_diff_grads_limit, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_diff_grads_limit) },
     },
     FieldMap {
         mesa: "superad_reduction_factor",
         rust: "aux.mixing.superad_reduction_factor",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.superad_reduction_factor[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.superad_reduction_factor[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.superad_reduction_factor[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.superad_reduction_factor[..], k) },
     },
     FieldMap {
         mesa: "superad_reduction_Gamma_inv_scale",
         rust: "controls.mix_wind.superad_reduction_gamma_inv_scale",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.superad_reduction_gamma_inv_scale,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.superad_reduction_gamma_inv_scale)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_inv_scale, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_inv_scale) },
     },
     FieldMap {
         mesa: "superad_reduction_Gamma_limit",
         rust: "controls.mix_wind.superad_reduction_gamma_limit",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit) },
     },
     FieldMap {
         mesa: "superad_reduction_Gamma_limit_scale",
         rust: "controls.mix_wind.superad_reduction_gamma_limit_scale",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(
-                &mut m.controls.mix_wind.superad_reduction_gamma_limit_scale,
-                v,
-            )
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit_scale)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_gamma_limit_scale, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_gamma_limit_scale) },
     },
     FieldMap {
         mesa: "superad_reduction_limit",
         rust: "controls.mix_wind.superad_reduction_limit",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.mix_wind.superad_reduction_limit, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.mix_wind.superad_reduction_limit)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.mix_wind.superad_reduction_limit, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mix_wind.superad_reduction_limit) },
     },
     FieldMap {
         mesa: "T",
         rust: "t",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.t[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.t[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.t[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.t[..], k) },
     },
     FieldMap {
         mesa: "tau",
         rust: "tau",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.tau[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.tau[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.tau[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.tau[..], k) },
     },
     FieldMap {
         mesa: "TDC_alpha_C",
         rust: "controls.tdc_alpha_c",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_c, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_c)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_c, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_c) },
     },
     FieldMap {
         mesa: "TDC_alpha_D",
         rust: "controls.tdc_alpha_d",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_d, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_d)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_d, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_d) },
     },
     FieldMap {
         mesa: "TDC_alpha_M",
         rust: "controls.tdc_alpha_m",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_m, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_m)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_m, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_m) },
     },
     FieldMap {
         mesa: "TDC_alpha_Pt",
         rust: "controls.tdc_alpha_pt",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_pt, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_pt)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_pt, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_pt) },
     },
     FieldMap {
         mesa: "TDC_alpha_R",
         rust: "controls.tdc_alpha_r",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_r, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_r)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_r, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_r) },
     },
     FieldMap {
         mesa: "TDC_alpha_S",
         rust: "controls.tdc_alpha_s",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.tdc_alpha_s, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.tdc_alpha_s)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.tdc_alpha_s, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.tdc_alpha_s) },
+    },
+    FieldMap {
+        mesa: "TDC_include_eturb_in_energy_equation",
+        rust: "controls.tdc_include_eturb_in_energy_equation",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.tdc_include_eturb_in_energy_equation, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.tdc_include_eturb_in_energy_equation) },
     },
     FieldMap {
         mesa: "thermohaline_coeff",
         rust: "controls.thermohaline_coeff",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.thermohaline_coeff, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.thermohaline_coeff)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.thermohaline_coeff, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.thermohaline_coeff) },
     },
     FieldMap {
         mesa: "total_internal_energy_old",
         rust: "aux.total_internal_energy_start",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            {
-                m.aux.total_internal_energy_start = Some(real(v)?);
-                Ok(())
-            }
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            m.aux
-                .total_internal_energy_start
-                .map_or(Value::Missing, Value::Real)
-        },
+        set: |m, k, v| { let _ = k; { m.aux.total_internal_energy_start = Some(real(v)?); Ok(()) } },
+        get: |m, k, n| { let _ = (k, n); m.aux.total_internal_energy_start.map_or(Value::Missing, Value::Real) },
     },
     FieldMap {
         mesa: "u",
         rust: "u",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.u[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.u[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.u[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.u[..], k) },
     },
     FieldMap {
         mesa: "u_face_ad",
         rust: "aux.u_face_ad",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_ad(&mut m.aux.u_face_ad[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_ad(&m.aux.u_face_ad[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.u_face_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.u_face_ad[..], k) },
     },
     FieldMap {
         mesa: "u_face_start",
         rust: "aux.u_face_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.u_face_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.u_face_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.u_face_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.u_face_start[..], k) },
     },
     FieldMap {
         mesa: "u_flag",
         rust: "controls.u_flag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.u_flag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.u_flag)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.u_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.u_flag) },
     },
     FieldMap {
         mesa: "u_start",
         rust: "u_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.u_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.u_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.u_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.u_start[..], k) },
+    },
+    FieldMap {
+        mesa: "use_drag_energy",
+        rust: "controls.use_drag_energy",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_drag_energy, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_drag_energy) },
     },
     FieldMap {
         mesa: "use_gravity_rotation_correction",
         rust: "controls.use_gravity_rotation_correction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_gravity_rotation_correction, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_gravity_rotation_correction)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_gravity_rotation_correction, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_gravity_rotation_correction) },
     },
     FieldMap {
         mesa: "use_Ledoux_criterion",
         rust: "controls.use_ledoux_criterion",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_ledoux_criterion, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_ledoux_criterion)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_ledoux_criterion, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_ledoux_criterion) },
     },
     FieldMap {
         mesa: "use_mass_corrections",
         rust: "controls.use_mass_corrections",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_mass_corrections, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_mass_corrections)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_mass_corrections, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_mass_corrections) },
     },
     FieldMap {
         mesa: "use_other_eps_grav",
         rust: "controls.use_other_eps_grav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_other_eps_grav, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_other_eps_grav)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_eps_grav, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_eps_grav) },
     },
     FieldMap {
         mesa: "use_other_momentum",
         rust: "controls.use_other_momentum",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_other_momentum, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_other_momentum)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_momentum, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_momentum) },
     },
     FieldMap {
         mesa: "use_other_momentum_implicit",
         rust: "controls.use_other_momentum_implicit",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_other_momentum_implicit, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_other_momentum_implicit)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_momentum_implicit, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_momentum_implicit) },
     },
     FieldMap {
         mesa: "use_other_neu",
         rust: "controls.use_other_neu",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_other_neu, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_other_neu)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_neu, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_neu) },
+    },
+    FieldMap {
+        mesa: "use_P_d_1_div_rho_form_of_work_when_time_centering_velocity",
+        rust: "controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity) },
     },
     FieldMap {
         mesa: "use_Pvsc_art_visc",
         rust: "controls.use_pvsc_art_visc",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_pvsc_art_visc, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_pvsc_art_visc)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_pvsc_art_visc, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_pvsc_art_visc) },
     },
     FieldMap {
         mesa: "use_superad_reduction",
         rust: "controls.mix_wind.use_superad_reduction",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.mix_wind.use_superad_reduction, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.mix_wind.use_superad_reduction)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.mix_wind.use_superad_reduction, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.mix_wind.use_superad_reduction) },
     },
     FieldMap {
         mesa: "use_TDC_enthalpy_flux_limiter",
         rust: "controls.rsp2.use_tdc_enthalpy_flux_limiter",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.rsp2.use_tdc_enthalpy_flux_limiter, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.rsp2.use_tdc_enthalpy_flux_limiter)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.rsp2.use_tdc_enthalpy_flux_limiter, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.rsp2.use_tdc_enthalpy_flux_limiter) },
     },
     FieldMap {
         mesa: "use_time_centered_eps_grav",
         rust: "controls.use_time_centered_eps_grav",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.use_time_centered_eps_grav, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.use_time_centered_eps_grav)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_time_centered_eps_grav, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_time_centered_eps_grav) },
     },
     FieldMap {
         mesa: "using_velocity_time_centering",
         rust: "controls.using_velocity_time_centering",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.using_velocity_time_centering, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.using_velocity_time_centering)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.using_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.using_velocity_time_centering) },
     },
     FieldMap {
         mesa: "v",
         rust: "v",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.v[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.v[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.v[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.v[..], k) },
     },
     FieldMap {
         mesa: "v_center",
         rust: "v_center",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.v_center, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.v_center)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.v_center, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.v_center) },
     },
     FieldMap {
         mesa: "v_flag",
         rust: "controls.v_flag",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_bool(&mut m.controls.v_flag, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Logical(m.controls.v_flag)
-        },
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.v_flag, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.v_flag) },
     },
     FieldMap {
         mesa: "v_start",
         rust: "v_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.v_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.v_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.v_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.v_start[..], k) },
     },
     FieldMap {
         mesa: "velocity_logT_lower_bound",
         rust: "controls.velocity_logt_lower_bound",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.velocity_logt_lower_bound, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.velocity_logt_lower_bound)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.velocity_logt_lower_bound, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.velocity_logt_lower_bound) },
     },
     FieldMap {
         mesa: "w_start",
         rust: "aux.rsp.w_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.rsp.w_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.rsp.w_start[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.rsp.w_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.rsp.w_start[..], k) },
     },
     FieldMap {
         mesa: "X",
         rust: "xh_mass",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.xh_mass[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.xh_mass[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.xh_mass[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.xh_mass[..], k) },
     },
     FieldMap {
         mesa: "xa",
         rust: "xa",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_stride(&mut m.xa[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_stride(&m.xa[..], k, n)
-        },
+        set: |m, k, v| { let _ = k; set_stride(&mut m.xa[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.xa[..], k, n) },
     },
     FieldMap {
         mesa: "xa_start",
         rust: "xa_start",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_stride(&mut m.xa_start[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_stride(&m.xa_start[..], k, n)
-        },
+        set: |m, k, v| { let _ = k; set_stride(&mut m.xa_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.xa_start[..], k, n) },
     },
     FieldMap {
         mesa: "xspot",
         rust: "controls.xspot",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_f64(&mut m.controls.xspot, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            Value::Real(m.controls.xspot)
-        },
+        set: |m, k, v| { let _ = k; set_f64(&mut m.controls.xspot, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.xspot) },
     },
     FieldMap {
         mesa: "Y",
         rust: "yhe_mass",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.yhe_mass[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.yhe_mass[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.yhe_mass[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.yhe_mass[..], k) },
     },
     FieldMap {
         mesa: "Y_face",
         rust: "aux.mixing.y_face",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.aux.mixing.y_face[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.aux.mixing.y_face[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.y_face[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.y_face[..], k) },
     },
     FieldMap {
         mesa: "ye",
         rust: "ye",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.ye[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.ye[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.ye[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.ye[..], k) },
     },
     FieldMap {
         mesa: "Z",
         rust: "z_mass",
         how: "renamed",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.z_mass[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.z_mass[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.z_mass[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.z_mass[..], k) },
     },
     FieldMap {
         mesa: "z2bar",
         rust: "z2bar",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.z2bar[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.z2bar[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.z2bar[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.z2bar[..], k) },
     },
     FieldMap {
         mesa: "z53bar",
         rust: "z53bar",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.z53bar[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.z53bar[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.z53bar[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.z53bar[..], k) },
     },
     FieldMap {
         mesa: "zbar",
         rust: "zbar",
         how: "name",
-        set: |m, k, v| {
-            let _ = k;
-            set_cell(&mut m.zbar[..], k, v)
-        },
-        get: |m, k, n| {
-            let _ = (k, n);
-            get_cell(&m.zbar[..], k)
-        },
+        set: |m, k, v| { let _ = k; set_cell(&mut m.zbar[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.zbar[..], k) },
     },
 ];
 
@@ -3139,21 +1985,39 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("csound_face", "no Rust field of this name"),
     ("Cv_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnT in ln_e_ad, a different quantity)"),
     ("d_eos_dxa", "not stored (SPYRES keeps only the derived dlnE/dlnPeos_dxa_for_partials)"),
+    ("d_vc_dv", "no Rust field of this name"),
+    ("dblk", "no Rust field of this name"),
     ("dE_dRho_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnd in ln_e_ad, a different quantity)"),
+    ("dedt", "no Rust field of this name"),
+    ("detrbdt", "no Rust field of this name"),
+    ("dkedt", "no Rust field of this name"),
+    ("dL_dm", "no Rust field of this name"),
     ("dominant_iso_for_thermohaline", "no Rust field of this name"),
+    ("dpedt", "no Rust field of this name"),
     ("dS_dRho_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnd in ln_s_ad, a different quantity)"),
     ("dS_dT_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnT in ln_s_ad, a different quantity)"),
     ("dvc_dt_TDC", "no Rust field of this name"),
+    ("dwork_dm", "no Rust field of this name"),
+    ("energy_others", "no Rust field of this name"),
+    ("energy_sources", "no Rust field of this name"),
     ("eos_handle", "handle; the EOS configuration comes from the CONFIG EOS record"),
     ("eps_grav_composition_term", "no Rust field of this name"),
+    ("eps_grav_form_for_energy_eqn", "no Rust field of this name"),
     ("Eq", "no Rust field of this name"),
+    ("equ", "no Rust field of this name"),
     ("extra_pressure", "no Rust field of this name"),
     ("fix_Pgas", "no control; star_do_eos_for_cell has no fix_Pgas branch"),
-    ("fixed_gradr_for_rest_of_solver_iters", "no Rust field of this name"),
+    ("i_Hp", "no Rust field of this name"),
+    ("i_j_rot", "no Rust field of this name"),
+    ("i_u", "no Rust field of this name"),
+    ("i_v", "no Rust field of this name"),
+    ("i_w", "no Rust field of this name"),
+    ("i_w_div_wc", "no Rust field of this name"),
     ("id", "star handle id"),
     ("include_mlt_in_velocity_time_centering", "no Rust field of this name"),
     ("include_mlt_Pturb_in_thermodynamic_gradients", "no Rust field of this name"),
     ("Lambda_ad", "no Rust field of this name"),
+    ("lblk", "no Rust field of this name"),
     ("m_grav_start", "no Rust field of this name"),
     ("mass_correction_start", "no Rust field of this name"),
     ("mlt_Gamma_ad", "no Rust field of this name"),
@@ -3186,11 +2050,14 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("thermohaline_option", "no Rust field of this name"),
     ("timing_num_get_eos_calls", "timing counter, not ported"),
     ("timing_num_solve_eos_calls", "timing counter, not ported"),
+    ("ublk", "no Rust field of this name"),
     ("Uq", "no Rust field of this name"),
     ("use_other_mlt_results", "no Rust field of this name"),
     ("use_other_pressure", "no Rust field of this name"),
     ("use_rsp_form_of_scale_height", "no Rust field of this name"),
+    ("vc", "no Rust field of this name"),
     ("w", "no Rust field of this name"),
+    ("x_scale", "no Rust field of this name"),
     ("xh_old", "no Rust field of this name"),
     ("Y_face_ad", "no Rust field of this name"),
 ];

@@ -5,10 +5,13 @@
 
 use spyres_eos::EosEvalOutput;
 use spyres_replay::record::{Record, Value};
+use spyres_star::controls::VarLayout;
+use spyres_star::hydro::eqns::HenyeySystem;
 use spyres_star::state::model::StarModel;
 use spyres_star::state::star_ad::StarAdOrder1;
 
 use crate::access::ad_to_mesa;
+use crate::POISON;
 
 /// How cell `k` sits in the hydrated model.
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +38,35 @@ pub struct Binding {
     pub cells: Cells,
     /// Rust call.
     pub call: Call,
+    /// Entry fields the call reads from the record itself (not hydrated
+    /// into the model, not reported as missing a counterpart).
+    pub record_inputs: &'static [&'static str],
 }
+
+/// Fields the equation bindings read from the record: MESA's solver
+/// arrays, which SPYRES keeps in a [`HenyeySystem`], not on the model.
+const HENYEY_INPUTS: &[&str] = &[
+    "equ",
+    "lblk",
+    "dblk",
+    "ublk",
+    "x_scale",
+    "x_scale@k-1",
+    "x_scale@k+1",
+    "nvar_hydro",
+    "i_lnd",
+    "i_lnT",
+    "i_lnR",
+    "i_lum",
+    "i_v",
+    "i_u",
+    "i_w",
+    "i_Hp",
+    "i_w_div_wc",
+    "i_j_rot",
+    "i_dlnE_dt",
+    "i_dv_dt",
+];
 
 fn vec_arg<'r>(r: &'r Record, name: &str) -> Result<&'r [f64], String> {
     match r.value(name) {
@@ -57,6 +88,240 @@ fn logical(r: &Record, name: &str) -> Result<bool, String> {
         Some(Value::Logical(b)) => Ok(*b),
         other => Err(format!("{name}: expected a logical, found {other:?}")),
     }
+}
+
+fn int(r: &Record, name: &str) -> Result<i64, String> {
+    match r.value(name) {
+        Some(Value::Int(i)) => Ok(*i),
+        other => Err(format!("{name}: expected an integer, found {other:?}")),
+    }
+}
+
+/// `n` as MESA's integer (`-1` if it does not fit, which no index does).
+fn mesa_int(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(-1)
+}
+
+/// Checks that the record's 1-based MESA variable and equation indices
+/// equal the SPYRES layout's 0-based slots plus one (0 when absent), so
+/// the solver arrays need no permutation.
+fn check_layout(lay: &VarLayout, r: &Record) -> Result<(), String> {
+    let one = |i: Option<usize>| i.map_or(0, |i| mesa_int(i + 1));
+    let pairs = [
+        ("i_lnd", Some(lay.i_lnd)),
+        ("i_lnT", Some(lay.i_lnt)),
+        ("i_lnR", Some(lay.i_lnr)),
+        ("i_lum", Some(lay.i_lum)),
+        ("i_v", lay.i_v),
+        ("i_u", lay.i_u),
+        ("i_w", lay.i_w),
+        ("i_Hp", lay.i_hp),
+        ("i_w_div_wc", lay.i_w_div_wc),
+        ("i_j_rot", None),
+        ("i_dlnE_dt", Some(lay.i_dlne_dt)),
+        ("i_dv_dt", Some(lay.i_dv_dt)),
+    ];
+    for (name, slot) in pairs {
+        if r.value(name).is_none() {
+            continue;
+        }
+        let mesa = int(r, name)?;
+        if mesa != one(slot) {
+            return Err(format!(
+                "{name} = {mesa} in MESA, SPYRES layout gives {}",
+                one(slot)
+            ));
+        }
+    }
+    let nvh = int(r, "nvar_hydro")?;
+    if nvh != mesa_int(lay.nvar_hydro) {
+        return Err(format!(
+            "nvar_hydro = {nvh} in MESA, {} in SPYRES",
+            lay.nvar_hydro
+        ));
+    }
+    Ok(())
+}
+
+/// Side of MESA's square `(n, n)` block slice of a record entry.
+fn block_side(v: &[f64]) -> Result<usize, String> {
+    let n = v.len().isqrt();
+    if n * n == v.len() {
+        Ok(n)
+    } else {
+        Err(format!("block of {} entries is not square", v.len()))
+    }
+}
+
+/// A [`HenyeySystem`] holding MESA's solver arrays of cell `k` at entry:
+/// `x_scale(:, k-1:k+1)`, `equ(:, k)` and the `(nvar, nvar)` blocks at
+/// `k` (MESA column-major, equation index fastest; SPYRES row-major).
+/// Every other cell holds [`POISON`]. The species equations are coupled
+/// when MESA's `nvar` is `nvar_total` (`hydro_eqns.f90` passes the
+/// solver's `nvar`).
+fn henyey_from_entry(
+    model: &mut StarModel,
+    k: usize,
+    rec: &Record,
+) -> Result<HenyeySystem, String> {
+    model.layout = VarLayout::from_controls(model.species, &model.controls);
+    check_layout(&model.layout, rec)?;
+    let arg_nvar = int(rec, "arg_nvar")?;
+    let include_chem = arg_nvar > mesa_int(model.layout.nvar_hydro);
+    let nvar = model.layout.nvar(include_chem);
+    if arg_nvar != mesa_int(nvar) {
+        return Err(format!("nvar = {arg_nvar} in MESA, {nvar} in SPYRES"));
+    }
+    let nz = model.nz;
+    let mut sys = HenyeySystem::new(nz, nvar, vec![POISON; nz * nvar]);
+    sys.equ.fill(POISON);
+    for blk in [&mut sys.lblk, &mut sys.dblk, &mut sys.ublk] {
+        blk.fill(POISON);
+    }
+    let cells = [
+        ("x_scale@k-1", k.checked_sub(1)),
+        ("x_scale", Some(k)),
+        ("x_scale@k+1", (k + 1 < nz).then_some(k + 1)),
+    ];
+    for (name, at) in cells {
+        let Some(at) = at else { continue };
+        let xs = vec_arg(rec, name)?;
+        sys.x_scale[at * nvar..(at + 1) * nvar].copy_from_slice(&xs[..nvar]);
+    }
+    let equ = vec_arg(rec, "equ")?;
+    sys.equ[k * nvar..(k + 1) * nvar].copy_from_slice(&equ[..nvar]);
+    for name in ["lblk", "dblk", "ublk"] {
+        let mesa = vec_arg(rec, name)?;
+        let side = block_side(mesa)?;
+        let blk = match name {
+            "lblk" => &mut sys.lblk,
+            "dblk" => &mut sys.dblk,
+            _ => &mut sys.ublk,
+        };
+        for i in 0..nvar {
+            for j in 0..nvar {
+                blk[k * nvar * nvar + i * nvar + j] = mesa[i + j * side];
+            }
+        }
+    }
+    Ok(sys)
+}
+
+/// MESA-shaped exit values of the solver arrays of cell `k`: the entry
+/// slices with the `nvar` part replaced by the system's.
+fn henyey_outputs(
+    sys: &HenyeySystem,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    let nvar = sys.nvar;
+    let mut equ = vec_arg(r, "equ")?.to_vec();
+    equ[..nvar].copy_from_slice(&sys.equ[k * nvar..(k + 1) * nvar]);
+    let mut out = vec![("equ", Value::Vec(equ))];
+    for (name, blk) in [
+        ("lblk", &sys.lblk),
+        ("dblk", &sys.dblk),
+        ("ublk", &sys.ublk),
+    ] {
+        let mut mesa = vec_arg(r, name)?.to_vec();
+        let side = block_side(&mesa)?;
+        for i in 0..nvar {
+            for j in 0..nvar {
+                mesa[i + j * side] = blk[k * nvar * nvar + i * nvar + j];
+            }
+        }
+        out.push((name, Value::Vec(mesa)));
+    }
+    Ok(out)
+}
+
+/// `eval_eps_grav_and_partials(s, k, ierr)`: the per-cell body of the
+/// `hydro/eps_grav.rs::eval_eps_grav` sweep for cell `k` (its checks,
+/// `eval_eps_grav_cell`, the `eps_grav_factor` scaling and
+/// `fill_d_eps_grav_dx_cell`), in the sweep's order.
+fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
+    use spyres_star::hydro::eps_grav::{
+        eval_eps_grav_cell, fill_d_eps_grav_dx_cell,
+    };
+    if m.dt <= 0.0 {
+        return Err(format!("non-positive dt ({})", m.dt));
+    }
+    if m.controls.use_other_eps_grav {
+        return Err("use_other_eps_grav hook is not ported".into());
+    }
+    let species = m.species;
+    let inc_comp = m.controls.include_composition_in_eps_grav && species > 0;
+    let (ad, used_std) = eval_eps_grav_cell(
+        m,
+        k,
+        m.controls.gamma_ln_s_eps_grav_full_on,
+        m.controls.gamma_ln_s_eps_grav_full_off,
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    *m.eps_grav_ad
+        .get_mut(k)
+        .ok_or("eps_grav_ad shorter than nz")? = ad;
+    if let Some(d) = m.aux.d_eps_grav_dx.get_mut(k * species..(k + 1) * species)
+    {
+        d.fill(0.0);
+    }
+    let dt = m.dt;
+    fill_d_eps_grav_dx_cell(m, k, used_std, inc_comp, dt);
+    m.eps_grav_ad[k] = m.controls.eps_grav_factor * m.eps_grav_ad[k];
+    Ok(())
+}
+
+/// `do1_energy_eqn(s, k, do_chem, nvar, ierr)`: the live per-cell body of
+/// `assemble_henyey_system` (`hydro/eqns.rs`), which also stores
+/// `ergs_error(k)` and `FdotV_drag_energy(k)`. MESA evaluates `eps_grav`
+/// inside the equation (`setup_eps_grav`, `hydro_energy.f90:406-410`),
+/// SPYRES in the earlier `eval_eps_grav` sweep; the binding runs that
+/// sweep's step for cell `k` first, so both start from the same state.
+fn do1_energy_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    let do_chem = logical(r, "arg_do_chem")?;
+    let mut sys = henyey_from_entry(m, k, r)?;
+    if spyres_star::hydro::energy::eps_grav_form(m) {
+        eps_grav_cell(m, k)?;
+    }
+    let ergs = spyres_star::hydro::energy::do1_energy_eqn_with_ergs_error(
+        m, k, do_chem, &mut sys,
+    )
+    .map_err(|e| e.to_string())?;
+    let drag = spyres_star::hydro::energy::fdotv_drag_energy_value(m, k);
+    for (v, x) in [
+        (&mut m.aux.ergs_error, ergs),
+        (&mut m.aux.fdotv_drag_energy, drag),
+    ] {
+        *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
+    }
+    henyey_outputs(&sys, k, r)
+}
+
+/// `do1_momentum_eqn(s, k, nvar, ierr)`: the live per-face body of
+/// `assemble_henyey_system` without `u_flag`, which also stores
+/// `dvdt_drag(k)`. Face 1 is the surface boundary condition there.
+fn do1_momentum_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    if k == 0 || m.controls.u_flag {
+        return Err("no counterpart for face 1 or u_flag".into());
+    }
+    let mut sys = henyey_from_entry(m, k, r)?;
+    spyres_star::hydro::momentum::try_do1_momentum_eqn(m, k, &mut sys)
+        .map_err(|e| e.to_string())?;
+    let drag = spyres_star::hydro::momentum::dvdt_drag_value(m, k);
+    *m.aux
+        .dvdt_drag
+        .get_mut(k)
+        .ok_or("aux array shorter than nz")? = drag;
+    henyey_outputs(&sys, k, r)
 }
 
 fn ad(x: &StarAdOrder1) -> Value {
@@ -134,6 +399,14 @@ pub fn get(fam: &str) -> Option<Binding> {
         Some(Binding {
             cells: Cells::Model,
             call,
+            record_inputs: &[],
+        })
+    };
+    let henyey = |call: Call| {
+        Some(Binding {
+            cells: Cells::Model,
+            call,
+            record_inputs: HENYEY_INPUTS,
         })
     };
     match fam {
@@ -149,6 +422,7 @@ pub fn get(fam: &str) -> Option<Binding> {
         // micro.rs::do_neu (do_neu_inner), run on a one-cell model.
         "DO_NEU_FOR_CELL" => Some(Binding {
             cells: Cells::Single,
+            record_inputs: &[],
             call: |m, _, _| {
                 spyres_star::micro::micro::do_neu(m)
                     .map_err(|e| e.to_string())?;
@@ -204,6 +478,17 @@ pub fn get(fam: &str) -> Option<Binding> {
             hydro::vars::switch_to_radiative(m, k);
             Ok(Vec::new())
         }),
+        // routine_map: eval_eps_grav_and_partials -> hydro/eps_grav.rs
+        // eval_eps_grav (a sweep); bound to the sweep's per-cell step.
+        "EVAL_EPS_GRAV_AND_PARTIALS" => model(|m, k, _| {
+            eps_grav_cell(m, k)?;
+            Ok(Vec::new())
+        }),
+        // routine_map: do1_energy_eqn -> hydro/energy.rs::do1_energy_eqn;
+        // live: the per-cell body of hydro/eqns.rs assemble_henyey_system.
+        "DO1_ENERGY_EQN" => henyey(do1_energy_eqn),
+        // routine_map: do1_momentum_eqn -> hydro/momentum.rs; live as above.
+        "DO1_MOMENTUM_EQN" => henyey(do1_momentum_eqn),
         _ => None,
     }
 }

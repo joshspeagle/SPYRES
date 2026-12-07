@@ -22,6 +22,18 @@ total_internal_energy_old = "aux.total_internal_energy_start"
 # Live paths (hydro/vars.rs reads aux.*); aux.mixing.* holds a copy.
 crystal_core_boundary_mass = "aux.crystal_core_boundary_mass"
 phase_sep_mixing_mass = "aux.phase_sep_mixing_mass"
+# MESA keeps lnR(k) = log(r(k)) and lnR_start beside r and r_start
+# (star_data_step_work.inc:40-41,824,830); SPYRES stores only the logs.
+lnR = "ln_r"
+lnR_start = "ln_r_start"
+# Solver-iteration radiative latch (turb_info.f90:56-61, 220).
+fixed_gradr_for_rest_of_solver_iters = "aux.fixed_gradr_sticky"
+# extra_heat is auto-diff in MESA (star_data_step_work.inc:286); SPYRES
+# keeps the value and its lnd/lnT partials (hydro_state.rs:161-165).
+extra_heat = "aux.extra_heat+aux.d_extra_heat_dlnd+aux.d_extra_heat_dlnt"
+# Energy-equation diagnostics assemble_henyey_system stores per cell.
+ergs_error = "aux.ergs_error"
+FdotV_drag_energy = "aux.fdotv_drag_energy"
 X = "xh_mass"
 Y = "yhe_mass"
 Z = "z_mass"
@@ -72,3 +84,22 @@ timing_num_solve_eos_calls = "timing counter, not ported"
 # get_rho_start_face (star_utils.f90:3811-3822, wrap_d_00_start at
 # auto_diff_support.f90:299-306); hydro/vars.rs takes exp(lnd_start).
 do1_mlt_2 = ["lnd_start@k", "lnd_start@k-1"]
+# get_dke_dt_dpe_dt reads s% r and s% r_start at k and k+1 through
+# cell_specific_PE_qp and cell_start_specific_PE_qp; cell_energy.rs
+# takes exp(ln_r) and exp(ln_r_start).
+get_dke_dt_dpe_dt = [
+    "lnR@k", "lnR@k+1", "lnR_start@k", "lnR_start@k+1",
+]
+# The equation routines call the routines above (get_dke_dt_dpe_dt,
+# eval_eps_grav_and_partials, do1_mlt_2's face densities) on cells
+# k-1..k+1, so they get the same log-form reads.
+do1_energy_eqn = [
+    "lnR@k-1", "lnR@k", "lnR@k+1",
+    "lnR_start@k-1", "lnR_start@k", "lnR_start@k+1",
+    "lnd_start@k-1", "lnd_start@k", "lnd_start@k+1",
+]
+do1_momentum_eqn = [
+    "lnR@k-1", "lnR@k", "lnR@k+1",
+    "lnR_start@k-1", "lnR_start@k", "lnR_start@k+1",
+    "lnd_start@k-1", "lnd_start@k", "lnd_start@k+1",
+]

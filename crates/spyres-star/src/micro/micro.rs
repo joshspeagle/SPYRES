@@ -1438,7 +1438,7 @@ fn do_eos_inner(model: &mut StarModel) -> Result<(), StarError> {
 
 /// Pre-extracted nuclide weights and EOS table references for repeated
 /// single-zone `get_eos` calls (`star/private/eos_support.f90:44-101`).
-pub(crate) struct EosZoneContext {
+pub struct EosZoneContext {
     ht: &'static HelmTable,
     dt_tables: &'static EosDtTableSet,
     cms_tables: &'static CmsTableSet,

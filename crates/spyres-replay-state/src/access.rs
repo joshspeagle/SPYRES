@@ -3,7 +3,9 @@
 //! storage, used by the generated field map.
 
 use spyres_replay::record::{MesaAd, Value, STAR_AD_LANES};
-use spyres_star::state::star_ad::{StarAdOrder1, MESA_LANE, NUM_STAR_AD_VARS};
+use spyres_star::state::star_ad::{
+    StarAdExt, StarAdOrder1, I_LND_00, I_LNT_00, MESA_LANE, NUM_STAR_AD_VARS,
+};
 
 /// The real held by `v`.
 ///
@@ -114,6 +116,28 @@ pub fn set_bool(x: &mut bool, v: &Value) -> Result<(), String> {
     }
 }
 
+/// Sets cell `k` of a logical column.
+///
+/// # Errors
+/// Returns a message for a non-logical value or `k` out of range.
+pub fn set_cell_bool(
+    vec: &mut [bool],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let n = vec.len();
+    let x = vec
+        .get_mut(k)
+        .ok_or_else(|| format!("cell {k} outside {n} cells"))?;
+    set_bool(x, v)
+}
+
+/// Cell `k` of a logical column (`Missing` when out of range).
+#[must_use]
+pub fn get_cell_bool(vec: &[bool], k: usize) -> Value {
+    vec.get(k).map_or(Value::Missing, |b| Value::Logical(*b))
+}
+
 /// Sets an integer scalar of any width.
 ///
 /// # Errors
@@ -198,6 +222,51 @@ pub fn set_ad(
 pub fn get_ad(vec: &[StarAdOrder1], k: usize) -> Value {
     vec.get(k)
         .map_or(Value::Missing, |x| Value::Ad(Box::new(ad_to_mesa(x))))
+}
+
+/// Sets cell `k` of an auto-diff field SPYRES keeps as three columns:
+/// the value and its partials in `lnd(k)` and `lnT(k)`
+/// (`StarAdOrder1::from_dlnd_dlnt_00`).
+///
+/// # Errors
+/// Returns a message for a non-auto-diff value, `k` out of range, or a
+/// nonzero partial in any other slot (SPYRES has nowhere to keep it).
+pub fn set_ad_split(
+    cols: [&mut [f64]; 3],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let x = ad(v)?;
+    if let Some(i) = (0..NUM_STAR_AD_VARS)
+        .find(|&i| i != I_LND_00 && i != I_LNT_00 && x.d1[i] != 0.0)
+    {
+        return Err(format!(
+            "slot {i} = {:e}: only the cell-k lnd and lnT partials are kept",
+            x.d1[i]
+        ));
+    }
+    for (col, y) in
+        cols.into_iter()
+            .zip([x.val, x.d1[I_LND_00], x.d1[I_LNT_00]])
+    {
+        let n = col.len();
+        *col.get_mut(k)
+            .ok_or_else(|| format!("cell {k} outside length {n}"))? = y;
+    }
+    Ok(())
+}
+
+/// Cell `k` of a split auto-diff field in MESA's lane layout, or
+/// [`Value::Missing`].
+#[must_use]
+pub fn get_ad_split(cols: [&[f64]; 3], k: usize) -> Value {
+    let [val, dd, dt] = cols;
+    match (val.get(k), dd.get(k), dt.get(k)) {
+        (Some(&a), Some(&b), Some(&c)) => Value::Ad(Box::new(ad_to_mesa(
+            &StarAdOrder1::from_dlnd_dlnt_00(a, b, c),
+        ))),
+        _ => Value::Missing,
+    }
 }
 
 /// Bit patterns of a MESA auto-diff value as compared by replay: the value,

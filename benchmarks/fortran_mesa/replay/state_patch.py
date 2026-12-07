@@ -19,9 +19,13 @@ line (``<file>:<routine>``, a routine whose dummies start with ``s, k``):
    ``x@k+1``, the index clamped to the array); a field indexed otherwise
    (``s% m(1)``, a loop index) is recorded for cells ``1..nz``
    (``x@col``); ``character`` scalars are hex tokens (``fm_put_h``);
-   absent optional arguments are ``NA``. Entry records lead with
+   absent optional arguments are ``NA``. Entry records also hold every
+   field the routine may write, whose exit value is the entry value on
+   paths that leave it untouched. Entry records lead with
    ``ctx_nz`` (``s% nz``). Integer arrays read whole, such as ``chem_id``,
-   go once per run into ``SST_<ROUTINE>``. Records share the context
+   go into ``SST_<ROUTINE>`` at the first call and again whenever
+   ``s% species`` changes (a network change keeping the species count
+   is not detected). Records share the context
    ``id model solver_iter k seq``; ``seq`` pairs an entry with its exit.
    ``state_map_overrides.toml`` ``[extra]`` adds fields the SPYRES
    counterpart reads in another representation.
@@ -31,6 +35,8 @@ line (``<file>:<routine>``, a routine whose dummies start with ``s, k``):
    and writes one ``SNAPDIFF`` line per component whose bits changed, with
    the range of last-dimension indices that changed. This is the run-time
    check of the static write set; run it with ``OMP_NUM_THREADS=1``.
+4. With ``SPYRES_STATE_ONLY=<FAM,...>`` only the listed routines record,
+   so one overlay serves captures of rare routines without a zone filter.
 
 The writers reuse the unit, model window and zone filter of
 ``replay_patch.py`` (``SPYRES_REPLAY``, ``SPYRES_REPLAY_MODELS``,
@@ -63,7 +69,7 @@ OVERRIDES = HERE / "state_map_overrides.toml"
 MARKER = "SPYRES_STATE"
 CONTEXT = "id:i model:i solver_iter:i k:i seq:i"
 BUF_LEN = 2_097_152
-SNAP_EXPORTS = "fm_state_snap_begin, fm_state_snap_end, fm_put_h"
+SNAP_EXPORTS = "fm_state_snap_begin, fm_state_snap_end, fm_put_h, fm_state_on"
 STAR_UTILS_PUBLIC_ANCHOR = (
     "      private\n      public :: eval_min_cell_collapse_time\n"
 )
@@ -295,7 +301,7 @@ def add_extra_reads(
     """
     for item in extra:
         name, _, at = item.partition("@")
-        f = fields.get(name)
+        f = fields.get(name.lower())
         if f is None:
             raise SystemExit(f"[extra] {item}: no star_info field {name}")
         off = state_sets.cell_offset(at or "k")
@@ -342,26 +348,30 @@ def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
         writes = [field_entry(f) for f in ts["writes"].values()]
         a_in, a_out = arg_entries(routine)
         fam = name.upper()
+        ins = [
+            c
+            for e in reads
+            if e["type"] and e["kind"] != "whole"
+            for c in cell_entries(e)
+        ]
+        outs = [
+            c
+            for e in writes
+            if e["type"] and e["kind"] != "whole"
+            for c in cell_entries(e)
+        ]
+        # Written fields go into the entry record too: a routine may leave
+        # one untouched on some paths (set_no_mixing in do1_mlt_2 skips
+        # mlt_gradT), and its exit value is then the entry value.
+        seen = {c["name"] for c in ins}
+        ins += [c for c in outs if c["name"] not in seen]
         spec["routines"][fam] = {
             "file": file,
             "routine": name,
             "line": routine.line,
-            "in": [NZ_ENTRY]
-            + [
-                c
-                for e in reads
-                if e["type"] and e["kind"] != "whole"
-                for c in cell_entries(e)
-            ]
-            + a_in,
+            "in": [NZ_ENTRY, *ins, *a_in],
             "static": [e for e in reads if e["type"] and e["kind"] == "whole"],
-            "out": [
-                c
-                for e in writes
-                if e["type"] and e["kind"] != "whole"
-                for c in cell_entries(e)
-            ]
-            + a_out,
+            "out": outs + a_out,
             "not_captured": sorted(
                 {
                     f"{e['name']} ({e['why']})"
@@ -479,7 +489,10 @@ def render_writer(
         *(
             []
             if routine.file.endswith("star_utils.f90")
-            else [f"      use star_utils, only: {PUT_NAMES}, fm_put_h"]
+            else [
+                f"      use star_utils, only: {PUT_NAMES}, fm_put_h, "
+                "fm_state_on"
+            ]
         ),
         *[f"      {u}" for u in routine.uses],
         "      integer, intent(in) :: phase",
@@ -489,16 +502,22 @@ def render_writer(
         "      integer :: n, u, fm_kk",
         "      integer, save :: counter = 0",
         "      logical, save :: schema_written = .false.",
+        "      integer, save :: sst_species = -1",
         "!$omp critical (fm_replay)",
         "      u = fm_replay_unit(s)",
         "      if (phase == 0) seq = 0",
         "      if (u /= 0 .and. fm_replay_zone_ok(k)) then",
+        f"       if (fm_state_on('{fam}')) then",
         "         if (.not. schema_written) then",
         "            schema_written = .true.",
         f"            write(u, '(A)') {_schema('SIN_' + fam, r['in'])}",
         f"            write(u, '(A)') {_schema('SOUT_' + fam, r['out'])}",
         "            write(u, '(A)') "
         + _schema("SST_" + fam, r["static"], "id:i"),
+        "         end if",
+        "         ! Again whenever the network changes (change_net mid-run).",
+        "         if (s% species /= sst_species) then",
+        "            sst_species = s% species",
         f"            buf(1:{len('SST_' + fam)}) = 'SST_{fam}'",
         f"            n = {len('SST_' + fam)}",
         "            call fm_put_i(buf, n, s% id)",
@@ -531,6 +550,7 @@ def render_writer(
     lines += [
         "            write(u, '(A)') buf(1:n)",
         "         end if",
+        "       end if",
         "      end if",
         "!$omp end critical (fm_replay)",
         f"   end subroutine fm_state_{name}",
@@ -749,6 +769,23 @@ def render_snapshot(fields: dict[str, state_sets.Field]) -> tuple[str, int]:
          i = 0
       end if
    end function fm_snap_slot
+
+
+   logical function fm_state_on(tag) result(on)
+      ! False when {MARKER}_ONLY lists families and tag is not one of them;
+      ! called under the fm_replay lock, so the first-call read is safe.
+      character(len=*), intent(in) :: tag
+      character(len=1024), save :: only = ''
+      logical, save :: init = .false.
+      integer :: st
+      if (.not. init) then
+         init = .true.
+         call get_environment_variable('{MARKER}_ONLY', only, status=st)
+         if (st /= 0) only = ''
+      end if
+      on = len_trim(only) == 0 .or. &
+         index(',' // trim(only) // ',', ',' // tag // ',') > 0
+   end function fm_state_on
 
 
    logical function fm_state_snap_begin(s, tag) result(on)

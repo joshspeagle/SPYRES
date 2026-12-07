@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! State replay of a committed sample of real MESA 26.4.1 records.
+//! State replay of committed samples of real MESA 26.4.1 records.
 //!
 //! `tests/data/1p3m_ms_high_z_state_sample.replay` holds entry and exit
-//! records of ten per-cell star routines (`do_eos_for_cell`,
+//! records of twelve per-cell star routines (`do_eos_for_cell`,
 //! `store_eos_for_cell`, `do_neu_for_cell`, `do1_mlt_2`, `calc_Ptot_ad_tw`,
 //! `get_area_info_opt_time_center`, `set_energy_eqn_scal`,
-//! `get_dke_dt_dpe_dt`, `expected_non_HSE_term`, `eval_dlnPdm_qhse`), with
-//! the run's `CONFIG EOS` line and `SST_` records. It was cut by
-//! `benchmarks/fortran_mesa/replay/make_state_sample.py` from a capture of
-//! `star/1.3M_ms_high_Z`, first two models, zones 1-3, 10, 100, 300, 500,
-//! 700 (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1, 2 OpenMP
-//! threads). The records carry neighbour cells (`x@k-1`), whole columns
-//! (`x@col`) and auto-diff values. The expected results are MESA's own exit
+//! `get_dke_dt_dpe_dt`, `expected_non_HSE_term`, `eval_dlnPdm_qhse`,
+//! `do1_energy_eqn`, `do1_momentum_eqn`) from `star/1.3M_ms_high_Z`, first
+//! two models. `tests/data/wd_diffusion_state_sample.replay` holds
+//! `eval_eps_grav_and_partials`, `switch_to_radiative` and `do1_energy_eqn`
+//! in `eps_grav` form from `star/wd_diffusion`, first two models. Both were
+//! cut by `benchmarks/fortran_mesa/replay/make_state_sample.py` from
+//! captures with zones 1-3, 10, 100, 300, 500, 700, 900, 1000, 1100, 1200
+//! (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1, 2 OpenMP
+//! threads), with the run's `CONFIG EOS` line and `SST_` records. The
+//! records carry neighbour cells (`x@k-1`), whole columns (`x@col`),
+//! auto-diff values, the solver arrays of the equation routines, and every
+//! field a routine may write. The expected results are MESA's own exit
 //! records; the negative controls check that a flipped input bit, a
 //! flipped output bit, an unhydrated mapped field and a Rust read outside
 //! the hydrated set are each reported.
@@ -21,7 +26,8 @@
 use std::io::Cursor;
 
 use spyres_replay_state::{
-    access, replay, split_name, Controls, FamilyReport, Report, Slot,
+    access, replay, scorecard_tsv, split_name, Controls, FamilyReport, Report,
+    Slot, SCORECARD_HEADER,
 };
 
 const SAMPLE: &str = include_str!(concat!(
@@ -29,8 +35,26 @@ const SAMPLE: &str = include_str!(concat!(
     "/tests/data/1p3m_ms_high_z_state_sample.replay"
 ));
 
+const WD_SAMPLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/wd_diffusion_state_sample.replay"
+));
+
 fn run(ctl: &Controls) -> Report {
     replay(Cursor::new(SAMPLE), ctl).expect("sample replays")
+}
+
+fn run_wd(ctl: &Controls) -> Report {
+    replay(Cursor::new(WD_SAMPLE), ctl).expect("sample replays")
+}
+
+fn assert_all_identical(r: &Report, fams: &[&str]) {
+    for fam in fams {
+        let f = &r.families[*fam];
+        assert!(f.calls > 0, "{fam}");
+        assert_eq!(f.identical, f.calls, "{fam}: {:?}", differing(f));
+        assert_eq!((f.unpaired, f.hydrate_errors), (0, 0), "{fam}");
+    }
 }
 
 fn differing(f: &FamilyReport) -> Vec<&str> {
@@ -43,69 +67,121 @@ fn differing(f: &FamilyReport) -> Vec<&str> {
 
 #[test]
 fn sample_routines_with_complete_counterparts_replay_bit_identically() {
-    let r = run(&Controls::default());
-    for fam in [
-        "STORE_EOS_FOR_CELL",
-        "DO_NEU_FOR_CELL",
-        "CALC_PTOT_AD_TW",
-        "GET_AREA_INFO_OPT_TIME_CENTER",
-        "SET_ENERGY_EQN_SCAL",
-        "EVAL_DLNPDM_QHSE",
-    ] {
+    assert_all_identical(
+        &run(&Controls::default()),
+        &[
+            "STORE_EOS_FOR_CELL",
+            "DO_NEU_FOR_CELL",
+            "DO1_MLT_2",
+            "CALC_PTOT_AD_TW",
+            "GET_AREA_INFO_OPT_TIME_CENTER",
+            "SET_ENERGY_EQN_SCAL",
+            "GET_DKE_DT_DPE_DT",
+            "EVAL_DLNPDM_QHSE",
+            "DO1_ENERGY_EQN",
+            "DO1_MOMENTUM_EQN",
+        ],
+    );
+}
+
+#[test]
+fn wd_sample_eps_grav_switch_and_eps_grav_form_energy_replay_identically() {
+    assert_all_identical(
+        &run_wd(&Controls::default()),
+        &[
+            "EVAL_EPS_GRAV_AND_PARTIALS",
+            "SWITCH_TO_RADIATIVE",
+            "DO1_ENERGY_EQN",
+        ],
+    );
+}
+
+#[test]
+fn wd_energy_equation_without_its_form_flag_differs() {
+    // `eps_grav_form_for_energy_eqn` is MESA's logical form of
+    // `energy_eqn_option` (hydro_eqns.f90:117-123); left unhydrated, SPYRES
+    // keeps its default `dedt` form and the residual and blocks change.
+    let r = run_wd(&Controls {
+        drop: Some("eps_grav_form_for_energy_eqn".into()),
+        ..Controls::default()
+    });
+    let f = &r.families["DO1_ENERGY_EQN"];
+    assert_eq!(f.identical, 0, "{f:?}");
+    assert!(f.fields["dblk"].differ > 0);
+}
+
+#[test]
+fn equation_solver_array_outputs_are_compared() {
+    // `equ` and the blocks have no model field; the bindings return them.
+    let r = run(&Controls {
+        flip_output: Some("dblk".into()),
+        ..Controls::default()
+    });
+    for fam in ["DO1_ENERGY_EQN", "DO1_MOMENTUM_EQN"] {
         let f = &r.families[fam];
-        assert!(f.calls > 0, "{fam}");
-        assert_eq!(f.identical, f.calls, "{fam}: {:?}", differing(f));
-        assert_eq!((f.unpaired, f.hydrate_errors), (0, 0), "{fam}");
+        assert_eq!(differing(f), vec!["dblk"], "{fam}");
+        assert_eq!(f.fields["dblk"].differ, f.calls, "{fam}");
+        assert_eq!(f.fields["equ"].compared, f.calls, "{fam}");
     }
 }
 
 #[test]
-fn sample_do1_mlt_2_differs_only_in_eq_ad_it_leaves_unwritten() {
-    // turb_info.f90 do1_mlt_2 sets s% Eq_ad(k) = 0 in every call; the
-    // Rust counterpart (hydro/vars.rs) does not write it per call. Every
-    // other mapped output, including those of a convective cell, is
-    // bit-identical once lnd_start is captured ([extra]).
-    let r = run(&Controls::default());
-    let f = &r.families["DO1_MLT_2"];
-    assert_eq!(f.calls, 2);
-    assert_eq!(f.rust_errors, 0);
-    assert_eq!(differing(f), vec!["Eq_ad"]);
-    assert_eq!(f.fields["Eq_ad"].unwritten, 2);
-    assert!(f.fields.len() > 20, "{} fields compared", f.fields.len());
-}
-
-#[test]
-fn sample_do_eos_differs_only_in_unwritten_mass_correction() {
+fn sample_do_eos_differs_at_most_in_unwritten_mass_correction() {
     // star_do_eos_for_cell does not store basic_composition_info's
-    // mass_correction (star/private/micro.f90:316-319).
+    // mass_correction (star/private/micro.f90:316-319); a call differs
+    // where MESA's entry value was not already the one it writes.
     let r = run(&Controls::default());
     let f = &r.families["DO_EOS_FOR_CELL"];
     assert_eq!(f.rust_errors, 0);
-    assert_eq!(differing(f), vec!["mass_correction"]);
-    assert_eq!(f.fields["mass_correction"].unwritten, f.calls);
+    for name in differing(f) {
+        assert_eq!(name, "mass_correction");
+        assert_eq!(f.fields[name].unwritten, f.fields[name].differ);
+    }
 }
 
 #[test]
-fn sample_expected_non_hse_term_differs_only_in_unwritten_dvdt_drag() {
+fn sample_expected_non_hse_term_differs_at_most_in_unwritten_dvdt_drag() {
     // other_ad is bit-identical; hydro_momentum.f90 sets s% dvdt_drag(k)
     // in every call and the Rust counterpart does not write it.
     let r = run(&Controls::default());
     let f = &r.families["EXPECTED_NON_HSE_TERM"];
-    assert_eq!(differing(f), vec!["dvdt_drag"]);
+    for name in differing(f) {
+        assert_eq!(name, "dvdt_drag");
+        assert_eq!(f.fields[name].unwritten, f.fields[name].differ);
+    }
     assert_eq!(f.fields["arg_other_ad"].compared, f.calls);
 }
 
 #[test]
-fn read_probe_reports_ln_r_read_by_get_dke_dt_dpe_dt() {
+fn read_probe_reports_ln_r_when_lnr_is_dropped() {
     // MESA reads s% r and s% r_start; hydro/cell_energy.rs takes
-    // exp(ln_r) and exp(ln_r_start), which the capture does not hold.
+    // exp(ln_r) and exp(ln_r_start), hydrated from MESA's lnR ([map]).
     let r = run(&Controls {
+        drop: Some("lnR".into()),
         read_probe_calls: 2,
         ..Controls::default()
     });
     let f = &r.families["GET_DKE_DT_DPE_DT"];
     assert!(f.unhydrated_reads.contains_key("ln_r"), "{f:?}");
     assert_eq!(r.families["CALC_PTOT_AD_TW"].unhydrated_reads.len(), 0);
+}
+
+#[test]
+fn scorecard_has_one_line_per_routine() {
+    let r = run(&Controls::default());
+    let tsv = scorecard_tsv(&r, "sample");
+    let cols = SCORECARD_HEADER.split('\t').count();
+    assert_eq!(cols, 9);
+    let rows: Vec<Vec<&str>> =
+        tsv.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows.len(), r.families.len() + r.unbound.len());
+    assert!(rows.iter().all(|c| c.len() == cols && c[0] == "sample"));
+    let energy = rows
+        .iter()
+        .find(|c| c[1] == "DO1_ENERGY_EQN")
+        .expect("energy row");
+    assert_eq!(energy[2], energy[3]);
+    assert_eq!(energy[8], "-");
 }
 
 #[test]
