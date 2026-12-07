@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Unwired MESA `26.4.1` initialization helpers from `star/private/init_model.f90`
+//! and `star/private/init.f90`.
+//!
+//! Covers the 3 previously unmapped routines across those two files:
+//! - `get_revised_mass` (`star/private/init_model.f90:34-62`)
+//! - `create_RSP2_model` (`star/private/init.f90:808-815`)
+//! - `doing_restart` (`star/private/init.f90:1163-1166`)
+
+use std::path::Path;
+
+use spyres_const::SECYER;
+
+use crate::controls::StarError;
+use crate::init::load_model::{finish_load_model, load_saved_mod};
+use crate::init::relax_mass_comp::do_relax_mass;
+use crate::inlist::runner::StarExtras;
+use crate::state::model::StarModel;
+
+/// Checks whether a photo/restart file exists on disk (`doing_restart`,
+/// `star/private/init.f90:1163-1166`).
+pub fn doing_restart(restart_filename: &Path) -> bool {
+    restart_filename.exists()
+}
+
+/// Calls the `RSP2` model builder path (`create_RSP2_model`,
+/// `star/private/init.f90:808-815`).
+///
+/// Upstream delegates to `model_builder(id, model_dir, do_create_RSP2_model,
+/// .false., 'restart_photo', ierr)`. Inside `model_builder`
+/// (`star/private/init.f90:1026-1031`), upstream itself comments out
+/// `build_rsp2_model` and aborts with `mesa_error('need to add
+/// build_rsp2_model')` when not restarting from `restart_photo`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] matching upstream `init.f90:1028`, or
+/// notes if `restart_photo` is present for PR-b photo-restart wiring.
+pub fn create_rsp2_model(case_dir: &Path) -> Result<(), StarError> {
+    let restart_path = case_dir.join("restart_photo");
+    if doing_restart(&restart_path) {
+        return Err(StarError::InvalidInput(String::from(
+            "create_RSP2_model restart_photo exists; photo restart requires \
+             PR-b model_builder wiring (star/private/init.f90:808-815)",
+        )));
+    }
+    Err(StarError::InvalidInput(String::from(
+        "need to add build_rsp2_model (star/private/init.f90:808-815, 1026-1031)",
+    )))
+}
+
+/// Reads a saved model from `case_dir/model_fname`, validates that its
+/// `initial_z` agrees with the requested `model.controls.initial_z` within
+/// `1e-3`, relaxes the model mass to the requested
+/// `model.controls.initial_mass` at `lg_max_abs_mdot = -3.5`, and caps
+/// `dt_next <= 100 yr` (`get_revised_mass`, `star/private/init_model.f90:34-62`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if loading fails or `|loaded_z -
+/// init_z| > 1e-3 * init_z`, or propagates errors from `finish_load_model`
+/// or `do_relax_mass`.
+pub fn get_revised_mass(
+    model: &mut StarModel,
+    case_dir: &Path,
+    model_fname: &str,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    const LG_MAX_ABS_MDOT: f64 = -3.5;
+
+    let init_mass = model.controls.initial_mass;
+    let init_z = model.controls.initial_z;
+
+    let loaded = load_saved_mod(
+        case_dir,
+        model_fname,
+        model.controls.clone(),
+        model.job.clone(),
+    )?;
+    *model = loaded;
+    finish_load_model(model, extras)?;
+
+    if (model.controls.initial_z - init_z).abs() > 1.0e-3 * init_z {
+        return Err(StarError::InvalidInput(format!(
+            "saved model initial_z {} differs from requested {} by more than 1e-3 * init_z \
+             (star/private/init_model.f90:51-54)",
+            model.controls.initial_z, init_z
+        )));
+    }
+
+    do_relax_mass(model, init_mass, LG_MAX_ABS_MDOT, extras)?;
+    model.controls.initial_mass = init_mass;
+    model.dt_next = model.dt_next.min(1.0e2 * SECYER);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::init::zams::load_zams_model;
+    use crate::inlist::runner::DefaultStarExtras;
+
+    #[test]
+    fn doing_restart_and_create_rsp2_model_behave_per_upstream() {
+        let missing = Path::new("/tmp/spyres_nonexistent_restart_photo_test");
+        assert!(!doing_restart(missing));
+
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_init_extra_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let photo = dir.join("restart_photo");
+        let _ = std::fs::remove_file(&photo);
+
+        let err = create_rsp2_model(&dir).unwrap_err();
+        assert!(err.to_string().contains("need to add build_rsp2_model"));
+
+        std::fs::write(&photo, b"dummy").expect("write temp restart file");
+        assert!(doing_restart(&photo));
+        let restart_err = create_rsp2_model(&dir).unwrap_err();
+        assert!(restart_err.to_string().contains("restart_photo"));
+
+        let _ = std::fs::remove_file(&photo);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn get_revised_mass_rejects_mismatched_initial_z() {
+        let mut model = load_zams_model(
+            StarControls {
+                initial_mass: 1.0,
+                initial_z: 0.02,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("1 Msun ZAMS should load");
+
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_revised_mass_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mod_path = dir.join("test_z_mismatch.mod");
+        let mod_text = crate::io::model_io::write_mod_string(&model)
+            .expect("serialize .mod file");
+        std::fs::write(&mod_path, mod_text).expect("write .mod file");
+
+        // Request an incompatible initial_z so `init_model.f90:51-54` rejects.
+        model.controls.initial_z = 0.01;
+        let mut extras = DefaultStarExtras;
+        let err = get_revised_mass(
+            &mut model,
+            &dir,
+            "test_z_mismatch.mod",
+            &mut extras,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("initial_z"));
+
+        let _ = std::fs::remove_file(&mod_path);
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
