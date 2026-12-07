@@ -12,10 +12,12 @@ runtime isolation, and aggregates executed lines onto
   - Copies only `utils/`, `star_data/`, and the 26 compiled package trees while
     symlinking read-only `*_test_suite/`, tarballs, preprocessors, and static
     data directories; creates real directories for `$GCOV_OVERLAY/data/` and
-    every `data/*/cache/` subdir (including `eosPC_support_data` and `kap_data`
-    whose caches ignore `$MESA_CACHES_DIR`) so runtime table generation and
-    binary `.bin` caches stay isolated in the overlay with an empty initial
-    `cache/`.
+    every `data/*/cache/` subdir (isolating `eosPC_support_data`, which ignores
+    `$MESA_CACHES_DIR`, alongside `colors_data`, `eosDT_data`,
+    `ionization_data`, `kap_data`, and `rates_data` which honour
+    `$MESA_CACHES_DIR` unless overridden by an inlist) so runtime table
+    generation and binary `.bin` caches stay isolated in the overlay with an
+    empty initial `cache/`.
   - Refuses to overwrite an existing overlay, rejects equal or nested
     `$GCOV_OVERLAY` / `$MESA_DIR` paths, and installs a guard against running
     top-level `./install` on symlinked `data/`.
@@ -38,8 +40,14 @@ runtime isolation, and aggregates executed lines onto
   - Requires `--caches-dir` (or `$MESA_CACHES_DIR`) outside `$MESA_DIR` and
     `$GCOV_OVERLAY`, checks isolated `overlay/data/*/cache/` dirs, walks
     `$MESA_DIR` before and after runs so no MESA run can write caches into the
-    pristine tree, and records per-case `caches_dir_started_empty` and
-    `overlay_data_caches_started_empty` immediately before each case.
+    pristine tree, and records per-case `caches_dir_started_empty`,
+    `overlay_data_caches_started_empty`, `caches_dir_files_created`, and
+    `overlay_cache_files_created` across every outcome (including failed,
+    timed-out, and RSS-killed runs). Note that OP-mono caching
+    (`$MESA_OP_MONO_DATA_CACHE_FILENAME` / `op_mono_data_cache_filename`)
+    lives outside `$MESA_DIR` wherever the caller points it; neither the
+    pristine `$MESA_DIR` check nor the cache provenance gate watches an
+    external OP-mono cache path unless placed inside `$MESA_CACHES_DIR`.
   - Reads `benchmarks/history_harness/case_manifest.toml` and baseline wall
     timings from `benchmarks/history_harness/case_timings.toml` (supports
     `--order fastest`, `--skip-existing`, `--exclude-cases`, dynamic
@@ -68,23 +76,27 @@ runtime isolation, and aggregates executed lines onto
     `include/`, and `ofiles_blstio.f` splits) onto the innermost span in
     `benchmarks/dashboard/routine_inventory.json`, and writes `compiled_files`
     plus unhit per-case routine spans into provenance-stamped
-    (`schema_version = 2`) per-case JSONs under `$GCOV_PARSED/`.
+    (`schema_version = 3`) per-case JSONs under `$GCOV_PARSED/`.
 
 - `aggregate_gcov.py`
-  - Requires `_overlay_gcno_catalog.json` (`schema_version = 2`), validates
+  - Requires `_overlay_gcno_catalog.json` (`schema_version = 3`), validates
     per-case JSON provenance against the active catalog (classifying stale
     runs solely under `stale` and ignoring non-`ok`/unexpected runs), merges
     per-case `compiled_files` and unhit per-case routine spans, and refuses to
     emit a TSV when any manifest case is missing, non-`ok`, or stale, or when
-    `caches_dir_consistent` or `cold_cache_covered` fails, unless
-    `--allow-incomplete` is passed.
+    `caches_dir_consistent`, `cold_cache_covered`, or `cache_provenance_clean`
+    fails (checking live `$MESA_CACHES_DIR` and `$GCOV_OVERLAY/data/*/cache/`
+    end-state attribution against `ok` runs), unless `--allow-incomplete` is
+    passed.
   - Writes a 10-column TSV:
     `file\troutine\troutine_key\tmodule\tcoverage_status\tlines\tlines_executed\tpct_executed\tcases_count\tcases`
     (with `coverage_status` in `executed`, `not_executed`, `not_executed_incomplete`,
     `no_executable_lines`, `no_gcno`; `pct_executed = "-"` when `lines == 0`)
     alongside a `<out>.summary.json` sidecar reporting `cases_by_status`,
     `caches_dir_consistent`, `cold_cache_cases`, `cold_overlay_data_cache_cases`,
-    `cold_cache_covered`, and provenance.
+    `cold_cache_covered`, `non_ok_cache_creators`,
+    `unattributed_cache_files`, `unattributed_overlay_cache_files`,
+    `cache_provenance_clean`, and provenance.
 
 ## Usage
 

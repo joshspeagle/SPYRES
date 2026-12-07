@@ -766,6 +766,10 @@ def run_single_case(
     fypp_exec = 0
     out_text = ""
     overlay_caches_empty: dict[str, bool] = {}
+    caches_before: set[str] = set()
+    ov_caches_before: dict[str, set[str]] = {}
+    caches_dir_files_created: list[str] = []
+    overlay_cache_files_created: dict[str, list[str]] = {}
 
     if parse_only:
         if not out_json.is_file():
@@ -790,14 +794,32 @@ def run_single_case(
             overlay_caches_empty = {
                 str(k): bool(v) for k, v in prev_ov_caches.items()
             }
+        prev_c_created = prev.get("caches_dir_files_created")
+        if isinstance(prev_c_created, list):
+            caches_dir_files_created = sorted(
+                {str(x) for x in prev_c_created if isinstance(x, str) and x}
+            )
+        prev_ov_created = prev.get("overlay_cache_files_created")
+        if isinstance(prev_ov_created, dict):
+            overlay_cache_files_created = {
+                str(k): sorted({str(x) for x in v if isinstance(x, str) and x})
+                for k, v in prev_ov_created.items()
+                if isinstance(v, list)
+            }
         case_work = resolve_existing_case_work(work_dir, suite, case, slug)
         gcda_dir = case_work / "gcda"
     else:
         caches_dir.mkdir(parents=True, exist_ok=True)
-        caches_dir_started_empty = not any(caches_dir.iterdir())
-        overlay_caches_empty = {
-            sub: not any((overlay_dir / "data" / sub / "cache").iterdir())
+        caches_before = aggregate_gcov.list_relative_files(caches_dir)
+        caches_dir_started_empty = not caches_before
+        ov_caches_before = {
+            sub: aggregate_gcov.list_relative_files(
+                overlay_dir / "data" / sub / "cache"
+            )
             for sub in sorted(isolated_data_caches)
+        }
+        overlay_caches_empty = {
+            sub: not files for sub, files in ov_caches_before.items()
         }
         src_case = mesa_dir / suite / "test_suite" / case
         if not src_case.is_dir():
@@ -991,6 +1013,19 @@ def run_single_case(
             else ""
         )
     finally:
+        if not parse_only:
+            caches_dir_files_created = sorted(
+                aggregate_gcov.list_relative_files(caches_dir) - caches_before
+            )
+            overlay_cache_files_created = {
+                sub: sorted(
+                    aggregate_gcov.list_relative_files(
+                        overlay_dir / "data" / sub / "cache"
+                    )
+                    - ov_caches_before.get(sub, set())
+                )
+                for sub in sorted(isolated_data_caches)
+            }
         if (
             cleanup_work
             and not parse_only
@@ -1038,6 +1073,8 @@ def run_single_case(
         "caches_dir": str(caches_dir.resolve()),
         "caches_dir_started_empty": caches_dir_started_empty,
         "overlay_data_caches_started_empty": overlay_caches_empty,
+        "caches_dir_files_created": caches_dir_files_created,
+        "overlay_cache_files_created": overlay_cache_files_created,
         "case_id": case_id,
         "suite": suite,
         "case": case,
@@ -1087,6 +1124,8 @@ def run_single_case(
             "forum_routines",
             "included_fragments",
             "zero_routine_includes",
+            "caches_dir_files_created",
+            "overlay_cache_files_created",
         )
     }
 
@@ -1286,6 +1325,8 @@ def main(argv: list[str] | None = None) -> int:
                                 "forum_routines",
                                 "included_fragments",
                                 "zero_routine_includes",
+                                "caches_dir_files_created",
+                                "overlay_cache_files_created",
                             )
                         }
                     )
@@ -1301,6 +1342,16 @@ def main(argv: list[str] | None = None) -> int:
             f"=== Running gcov case {case_id} "
             f"(timeout={eff_timeout}s, max_rss={eff_rss_gb:.1f}GiB) ==="
         )
+        pre_caches: set[str] = set()
+        pre_ov: dict[str, set[str]] = {}
+        if not ns.parse_only:
+            pre_caches = aggregate_gcov.list_relative_files(ns.caches_dir)
+            pre_ov = {
+                sub: aggregate_gcov.list_relative_files(
+                    ns.overlay_dir / "data" / sub / "cache"
+                )
+                for sub in sorted(isolated_data_caches)
+            }
         try:
             res = run_single_case(
                 spec,
@@ -1334,9 +1385,41 @@ def main(argv: list[str] | None = None) -> int:
                 or "Pristine MESA_DIR modified" in err_str
             ):
                 raise
+            c_created = (
+                sorted(
+                    aggregate_gcov.list_relative_files(ns.caches_dir)
+                    - pre_caches
+                )
+                if not ns.parse_only
+                else []
+            )
+            ov_created = (
+                {
+                    sub: sorted(
+                        aggregate_gcov.list_relative_files(
+                            ns.overlay_dir / "data" / sub / "cache"
+                        )
+                        - pre_ov.get(sub, set())
+                    )
+                    for sub in sorted(isolated_data_caches)
+                }
+                if not ns.parse_only
+                else {}
+            )
             res = {
                 "schema_version": aggregate_gcov.SCHEMA_VERSION,
                 "provenance": provenance,
+                "caches_dir": str(ns.caches_dir.resolve()),
+                "caches_dir_started_empty": (
+                    not pre_caches if not ns.parse_only else None
+                ),
+                "overlay_data_caches_started_empty": (
+                    {sub: not files for sub, files in pre_ov.items()}
+                    if not ns.parse_only
+                    else {}
+                ),
+                "caches_dir_files_created": c_created,
+                "overlay_cache_files_created": ov_created,
                 "case_id": case_id,
                 "suite": spec.suite,
                 "case": spec.case,
@@ -1366,6 +1449,7 @@ def main(argv: list[str] | None = None) -> int:
             all_inventory=ns.all_inventory,
             allow_incomplete=ns.allow_incomplete,
             overlay_dir=ns.overlay_dir,
+            caches_dir=ns.caches_dir,
             manifest_path=ns.manifest,
             repo_root=REPO_ROOT,
         )
