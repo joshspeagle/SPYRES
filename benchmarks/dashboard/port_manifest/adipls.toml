@@ -412,7 +412,6 @@ upstream_lines = 34
 upstream_sha256 = "23792f12cf5f71db8be5b89c8bc9bed283b83b6dab58d9e30b95536f55ae35b2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["danorm"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`danorm.d.f:1-32`)."
 [files.routine_map]
 "danorm" = "crates/spyres-adipls/src/rhs.rs::danorm"
@@ -689,7 +688,6 @@ upstream_lines = 68
 upstream_sha256 = "eeabdcc66e89e94369731a81e298996c3f52d030f834116331b94dad0b17cfb4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["rsnfit"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`rsnfit.n.d.f:1-68`)."
 [files.routine_map]
 "rsnfit" = "crates/spyres-adipls/src/solve.rs::rsnfit"
@@ -766,7 +764,7 @@ upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["leqdet", "setups_adi"]
+routine_map_partial = ["setups_adi"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
@@ -976,7 +974,6 @@ upstream_lines = 96
 upstream_sha256 = "a7be4be7df7f8715accc26d16384e99e5d8063dc94cae6f10fc3d362afacc223"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["aramax"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`aramax.d.f:1-96`)."
 [files.routine_map]
 "aramax" = "crates/spyres-adipls/src/gensr.rs::aramax"
@@ -1011,11 +1008,10 @@ module = "adipls"
 upstream_lines = 234
 upstream_sha256 = "190a341bd2679a8efa5b8396692041a6cc006f990f390ac93a22346487f83496"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["derive"]
+spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/gensr_derive.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`."
 [files.routine_map]
-"derive" = "crates/spyres-adipls/src/gensr.rs::derive+deriv2+derive_impl+endpoint_deriv1"
+"derive" = "crates/spyres-adipls/src/gensr_derive.rs::derive_faithful"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/derivk.new.d.f"
@@ -1024,7 +1020,6 @@ upstream_lines = 193
 upstream_sha256 = "cde104cc49c952d299c2c356386adacfe729c257041ef257b50c0c1f0e1cbbee"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["derivk"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`derivk.new.d.f:1-193`)."
 [files.routine_map]
 "derivk" = "crates/spyres-adipls/src/gensr.rs::derivk"
@@ -1096,7 +1091,6 @@ upstream_lines = 230
 upstream_sha256 = "5c5f243568b0c529ab8046426fc7d87b6dc168755c6ea29c19b77970a16d1ed0"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["leq", "leqsd"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`leq.d.f:1-230`)."
 [files.routine_map]
 "leq" = "crates/spyres-adipls/src/gensr.rs::leq"
@@ -1120,7 +1114,6 @@ upstream_lines = 259
 upstream_sha256 = "d859b1c1222f16fc83b10a502ce6854da7121bda6cef2e74a36fbf1cd4a76a9f"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["lininh4"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator."
 [files.routine_map]
 "lininh4" = "crates/spyres-adipls/src/gensr.rs::lininh4"
@@ -1132,7 +1125,6 @@ upstream_lines = 167
 upstream_sha256 = "e7fc1a6509106447953c53cc15ea4209581b897d11d428a7c64cec1e294aa785"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["lir"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`."
 [files.routine_map]
 "lir" = "crates/spyres-adipls/src/gensr.rs::lir+lir1+lir_impl"
@@ -1299,7 +1291,6 @@ upstream_lines = 134
 upstream_sha256 = "79dc6040bec999e657ec91f831425d7b6141cb118036f18568405d3f75b22dec"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["vinta"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`vinta.d.f:1-134`)."
 [files.routine_map]
 "vinta" = "crates/spyres-adipls/src/gensr.rs::vinta"
@@ -1311,7 +1302,6 @@ upstream_lines = 182
 upstream_sha256 = "41780484a9c9019c6426e046cd1b9a05f91d9c02e91dd4519fc49413367bdd75"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["vintk"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`."
 [files.routine_map]
 "vintk" = "crates/spyres-adipls/src/gensr.rs::vintk"
@@ -1323,7 +1313,6 @@ upstream_lines = 23
 upstream_sha256 = "b7a15ef8cfadd993dc951950b53bb3d3939aaf60f7ff344f41373304502e67cf"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-routine_map_partial = ["zero"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`zero.d.f:1-23`)."
 [files.routine_map]
 "zero" = "crates/spyres-adipls/src/gensr.rs::zero"

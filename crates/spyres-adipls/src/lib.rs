@@ -49,6 +49,7 @@ pub mod controls;
 pub mod driver;
 pub mod error;
 pub mod gensr;
+pub mod gensr_derive;
 pub mod gensr_nrk;
 pub mod gensr_ode;
 pub mod model;

@@ -150,11 +150,12 @@ pub fn rdfrqr(
         ekin: 0.0,
         ierr: 0,
     };
+    // Deferred #1368: the single-precision reads leave csd elements unset.
     if icase < 0 {
         return Err(AdiplsError::Solver {
             routine: "rdfrqr",
             message: "single-precision summary reads leave csd elements unset \
-                      (rdfrqr.d.f:73-79, rdfrqr.d.f:131-142)"
+                      (rdfrqr.d.f:73-79, rdfrqr.d.f:131-142, deferred #1368)"
                 .to_string(),
         });
     }

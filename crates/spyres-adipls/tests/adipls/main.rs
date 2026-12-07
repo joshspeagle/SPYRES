@@ -9,6 +9,7 @@ mod ci_a2a;
 mod ci_a2b;
 mod core_171;
 mod gensr_ode;
+mod gensr_oracle;
 mod kiner_oracle;
 mod modes_parity;
 mod taps_parity;

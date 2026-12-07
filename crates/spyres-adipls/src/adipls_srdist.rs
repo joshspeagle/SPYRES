@@ -203,10 +203,11 @@ pub fn stcvzb(
     for n in 2..=nn0 {
         ncb = n;
         if aa[at(4, n)] >= SP_1E_M4 {
+            // Deferred #1369: aa(4, nn + 1) is undefined upstream.
             if n == nn0 {
                 return Err(AdiplsError::Solver {
                     routine: "stcvzb",
-                    message: "aa(4, nn + 1) is read beyond the model (srdist.c.d.f:1534)"
+                    message: "aa(4, nn + 1) is read beyond the model (srdist.c.d.f:1534, deferred #1369)"
                         .to_string(),
                 });
             }
@@ -432,10 +433,11 @@ pub fn cont_ccore(
     w[0] = w[iw];
     let w1 = w.clone();
     vinta(x, &w1, &mut w[1..], nh, iw, iw);
+    // Deferred #1370: x(-1) is undefined upstream.
     if nxcore < 1 {
         return Err(AdiplsError::Solver {
             routine: "cont_ccore",
-            message: "x(nxcore) is read with nxcore = -1 (srdist.c.d.f:1816)"
+            message: "x(nxcore) is read with nxcore = -1 (srdist.c.d.f:1816, deferred #1370)"
                 .to_string(),
         });
     }
@@ -476,11 +478,12 @@ pub fn test_mono(
                     break;
                 }
             }
+            // Deferred #1371: xsi1(2) is unset upstream.
             if ns < 3 {
                 return Err(AdiplsError::Solver {
                     routine: "test_mono",
                     message:
-                        "xsi1(2) is read before it is set (srdist.c.d.f:1994)"
+                        "xsi1(2) is read before it is set (srdist.c.d.f:1994, deferred #1371)"
                             .to_string(),
                 });
             }

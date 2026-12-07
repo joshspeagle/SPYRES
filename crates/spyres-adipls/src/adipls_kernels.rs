@@ -24,6 +24,7 @@
 
 use spyres_math::intrinsic_pow;
 
+use crate::error::AdiplsError;
 use crate::gensr::{derivk, vinta, vintk, zero, DerivkCache, VintkCache};
 use crate::postproc::Varcon;
 use crate::rhs::{xlmult, XlmultCache};
@@ -53,6 +54,10 @@ pub struct Gm1kerOutput {
 /// `common/cprcns/`, `cs` is `common/csumma/` and `varcon` is
 /// `common/varcon/` (its `kvarfc` is the persistent `k`). The `elarg` and
 /// `npgmkr` print controls are not used.
+///
+/// # Errors
+///
+/// [`AdiplsError::Solver`] from `derivk` for a singular fit at an end point.
 pub fn gm1ker(
     x: &[f64],
     y: &[f64],
@@ -68,7 +73,7 @@ pub fn gm1ker(
     eprufl: f64,
     cs: &[f64; 50],
     varcon: &mut Varcon,
-) -> Gm1kerOutput {
+) -> Result<Gm1kerOutput, AdiplsError> {
     let iw = 8_usize;
     let w = |i: usize, n: usize| (n - 1) * iw + i - 1;
     let yv = |i: usize, n: usize| y[(n - 1) * iy + i - 1];
@@ -81,7 +86,7 @@ pub fn gm1ker(
     let k = varcon.kvarfc;
     // gm1ker.n.d.f:40-41
     let mut cache = DerivkCache::default();
-    derivk(x, y, &mut wrk, 1, nn, iy, iw, k as isize, &mut cache);
+    derivk(x, y, &mut wrk, 1, nn, iy, iw, k as isize, &mut cache)?;
     // gm1ker.n.d.f:46-47
     let mut elli = 0.0_f64;
     if el > SP_1E_6 {
@@ -139,12 +144,12 @@ pub fn gm1ker(
     for n in 1..=nn {
         wrk[w(1, n)] *= gmkfct;
     }
-    Gm1kerOutput {
+    Ok(Gm1kerOutput {
         cs: *cs,
         nn,
         x: x[..nn].to_vec(),
         kernel: (1..=nn).map(|n| wrk[w(1, n)]).collect(),
-    }
+    })
 }
 
 /// Outputs of [`gravpo`] besides the filled `yp`.

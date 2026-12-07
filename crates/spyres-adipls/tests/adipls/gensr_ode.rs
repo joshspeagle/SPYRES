@@ -5,6 +5,8 @@
 //! comes from the replay oracles of the second pass.
 
 #![allow(clippy::cast_possible_truncation)]
+#![allow(clippy::many_single_char_names)]
+
 use spyres_adipls::{
     egenv2, eiginh, intgpt, length, lininh, lirt, rnmean, strcompr, testri,
     trnmod, LirtState,

@@ -404,10 +404,11 @@ fn nrkme(
         }
         // nrkm.d.f:258-260
         if st.ncfac != 1 {
+            // Deferred #1372: phi(i+iqs) beyond phi(10) is undefined upstream.
             if iqs + ii > PHI_LEN {
                 return Err(AdiplsError::Solver {
                     routine: "nrkm",
-                    message: "phi(i+iqs) beyond common/cntfct/ phi(10) (nrkm.d.f:152, nrkm.d.f:259-260)"
+                    message: "phi(i+iqs) beyond common/cntfct/ phi(10) (nrkm.d.f:152, nrkm.d.f:259-260, deferred #1372)"
                         .to_string(),
                 });
             }
@@ -513,10 +514,11 @@ fn nrkme(
         // nrkm.d.f:339-342
         let n2 = nqs + 1;
         let n3 = nqs + 2;
+        // Deferred #1372: x(nqs+2) beyond the mesh is undefined upstream.
         if n3 > x.len() {
             return Err(AdiplsError::Solver {
                 routine: "nrkm",
-                message: "x(nqs+2) beyond the mesh (nrkm.d.f:340-342)"
+                message: "x(nqs+2) beyond the mesh (nrkm.d.f:340-342, deferred #1372)"
                     .to_string(),
             });
         }
@@ -600,7 +602,11 @@ fn nrkme(
             for i in 1..=ii {
                 let iv = v[i + iqs - 1] as usize;
                 if !cfct {
-                    pii = st.phi[iv + iqs - 1];
+                    // Deferred #1372: phi(iv + iqs) beyond phi(10) is undefined upstream.
+                    pii = *st.phi.get(iv + iqs - 1).ok_or_else(|| AdiplsError::Solver {
+                        routine: "nrkm",
+                        message: "phi(iv+iqs) beyond common/cntfct/ phi(10) (nrkm.d.f:470-487, deferred #1372)".to_string(),
+                    })?;
                     qii = 1.0_f64 - pii;
                 }
                 for j in 1..=ii {
