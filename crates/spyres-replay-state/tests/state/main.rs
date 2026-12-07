@@ -32,12 +32,14 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::HashMap;
 use std::io::Cursor;
+use std::process::Command;
 
 use spyres_replay::record::Value;
 use spyres_replay_state::{
     access, field, replay, scorecard_tsv, split_name, Controls, FamilyReport,
-    Report, Slot, SCORECARD_HEADER,
+    Report, Slot, NONE_COMPARED, SCORECARD_HEADER,
 };
 use spyres_star::{StarControls, StarJobControls, StarModel};
 
@@ -425,6 +427,176 @@ fn exit_field_outside_a_single_cell_model_makes_the_call_partial() {
     let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
     assert_eq!((f.identical, f.partial), (0, f.calls), "{f:?}");
     assert_eq!(f.not_compared.get("non_nuc_neu@k+1"), Some(&f.calls));
+}
+
+#[test]
+fn exit_column_on_a_single_cell_model_makes_the_call_partial() {
+    // `non_nuc_neu` recorded as a whole column holding MESA's cell-k value
+    // in every cell: the one-cell model compares cell k only, so the
+    // other cells are not compared.
+    let mut nz: HashMap<String, usize> = HashMap::new();
+    let _ = edit_records(SAMPLE, "SIN_DO_NEU_FOR_CELL", |schema, toks| {
+        let at = |f: &str| schema.iter().position(|n| *n == f).expect(f);
+        nz.insert(
+            toks[at("seq")].clone(),
+            toks[at("ctx_nz")].parse().expect("ctx_nz"),
+        );
+    });
+    let s = edit_records(SAMPLE, "SOUT_DO_NEU_FOR_CELL", |schema, toks| {
+        let at = |f: &str| schema.iter().position(|n| *n == f).expect(f);
+        let i = at("non_nuc_neu");
+        let n = nz[&toks[at("seq")]];
+        toks[i] = vec![toks[i].as_str(); n].join(",");
+    })
+    .lines()
+    .map(|l| {
+        if l.starts_with("SCHEMA SOUT_DO_NEU_FOR_CELL ") {
+            l.replace(" non_nuc_neu:r ", " non_nuc_neu@col:v ")
+        } else {
+            l.to_string()
+        }
+    })
+    .collect::<Vec<_>>()
+    .join("\n");
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!((f.identical, f.partial), (0, f.calls), "{f:?}");
+    assert_eq!(f.not_compared.get("non_nuc_neu@col"), Some(&f.calls));
+    assert_eq!(f.fields["non_nuc_neu@col"].differ, 0);
+}
+
+#[test]
+fn exit_values_all_na_compare_nothing_and_are_never_identical() {
+    // Every written exit value `NA`: no field is compared, so no call can
+    // be identical; each `NA` field is listed as not compared.
+    let s = edit_records(SAMPLE, "SOUT_DO_NEU_FOR_CELL", |schema, toks| {
+        for (i, name) in schema.iter().enumerate() {
+            if !matches!(
+                *name,
+                "id" | "model" | "solver_iter" | "k" | "seq" | "arg_ierr"
+            ) {
+                toks[i] = "NA".to_string();
+            }
+        }
+    });
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert!(f.calls > 0);
+    assert_eq!((f.identical, f.partial), (0, f.calls), "{f:?}");
+    assert!(f.fields.is_empty(), "{:?}", f.fields);
+    for name in [NONE_COMPARED, "non_nuc_neu", "d_nonnucneu_dlnT"] {
+        assert_eq!(f.not_compared.get(name), Some(&f.calls), "{name}");
+    }
+}
+
+#[test]
+fn na_entry_of_an_integer_or_logical_output_starts_as_the_marker() {
+    // `i_lnT` and `doing_relax` are `NA` on entry and never written by
+    // do_neu: they start away from MESA's exit value, not at the model
+    // defaults, so the unwritten outputs differ.
+    let s = add_column(SAMPLE, "SIN_DO_NEU_FOR_CELL", "i_lnT:i", "NA");
+    let s = add_column(&s, "SIN_DO_NEU_FOR_CELL", "doing_relax:l", "NA");
+    let s = add_column(&s, "SOUT_DO_NEU_FOR_CELL", "i_lnT:i", "2");
+    let s = add_column(&s, "SOUT_DO_NEU_FOR_CELL", "doing_relax:l", "F");
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!(f.differing(), f.calls, "{f:?}");
+    for name in ["i_lnT", "doing_relax"] {
+        let t = &f.fields[name];
+        assert_eq!((t.differ, t.unwritten), (f.calls, f.calls), "{name}");
+    }
+}
+
+#[test]
+fn record_of_an_undeclared_tag_is_a_format_error() {
+    let s = format!("{SAMPLE}\nBOGUS 1 2 3\n");
+    assert!(replay(Cursor::new(s.as_str()), &Controls::default()).is_err());
+}
+
+/// Exit status of the replay binary on a capture holding `text`.
+fn cli_status(name: &str, text: &str, extra: &[&str]) -> Option<i32> {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("{name}.replay"));
+    std::fs::write(&path, text).expect("write capture");
+    let out = Command::new(env!("CARGO_BIN_EXE_spyres-replay-state"))
+        .arg(&path)
+        .args(extra)
+        .output()
+        .expect("run binary");
+    std::fs::remove_file(&path).expect("remove capture");
+    out.status.code()
+}
+
+#[test]
+fn cli_fails_when_nothing_is_replayed_or_a_tag_is_undeclared() {
+    assert_eq!(cli_status("empty", "", &[]), Some(1));
+    assert_eq!(cli_status("run_only", "RUN\n# header\n", &[]), Some(1));
+    let other = "RUN\nSCHEMA EOS a:i\nEOS 1\n";
+    assert_eq!(cli_status("other_family", other, &[]), Some(1));
+    assert_eq!(cli_status("unknown_tag", "RUN\nBOGUS 1\n", &[]), Some(2));
+}
+
+#[test]
+fn cli_never_passes_a_diagnostic_run() {
+    // `--from-exit '*'` hydrates from MESA's exit record; whatever the
+    // verdicts, the run is a diagnostic and exits nonzero.
+    let s = SAMPLE
+        .lines()
+        .filter(|l| {
+            !l.starts_with("SIN_") && !l.starts_with("SOUT_")
+                || l.starts_with("SIN_DO_NEU_FOR_CELL ")
+                || l.starts_with("SOUT_DO_NEU_FOR_CELL ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(cli_status("neu_only", &s, &[]), Some(0));
+    assert_eq!(cli_status("neu_diag", &s, &["--from-exit", "*"]), Some(1));
+    assert_eq!(
+        cli_status("neu_diag_card", &s, &["--drop", "rho", "--scorecard", "x"]),
+        Some(2)
+    );
+}
+
+#[test]
+fn u_flag_zero_dv_dt_index_keeps_the_momentum_slot() {
+    // With u_flag MESA stores 0 in i_dv_dt and keeps the momentum equation
+    // in i_du_dt (alloc.f90:2372-2386); SPYRES keeps it in i_dv_dt.
+    let fm = field("i_dv_dt").expect("i_dv_dt is mapped");
+    let mut m = StarModel::new(
+        1,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    let slot = m.layout.i_dv_dt;
+    (fm.set)(&mut m, 0, &Value::Int(0)).expect("0 is MESA's u_flag value");
+    assert_eq!(m.layout.i_dv_dt, slot);
+    m.layout.i_u = Some(slot);
+    assert_eq!((fm.get)(&m, 0, 1), Value::Int(0));
+    m.layout.i_u = None;
+    assert_eq!(
+        (fm.get)(&m, 0, 1),
+        Value::Int(i64::try_from(slot).expect("slot") + 1)
+    );
+    assert!((fm.set)(&mut m, 0, &Value::Int(-1)).is_err());
+}
+
+#[test]
+fn scorecard_first_mismatch_carries_no_absolute_path() {
+    let mut rep = Report::default();
+    rep.families.insert(
+        "X".into(),
+        FamilyReport {
+            calls: 1,
+            first_error: Some(
+                "line 3: table /a/b/helm_table.dat: not found".into(),
+            ),
+            ..FamilyReport::default()
+        },
+    );
+    let tsv = scorecard_tsv(&rep, "c");
+    assert!(
+        tsv.contains("table <path>/helm_table.dat: not found"),
+        "{tsv}"
+    );
+    assert!(!tsv.contains("/a/b"), "{tsv}");
 }
 
 #[test]

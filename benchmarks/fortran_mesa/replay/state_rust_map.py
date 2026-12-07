@@ -122,6 +122,7 @@ ACCESS_HELPERS = (
     "get_arr",
     "get_cell",
     "get_cell_bool",
+    "get_dv_dt_index",
     "get_index",
     "get_stride",
     "get_stride_t",
@@ -133,6 +134,7 @@ ACCESS_HELPERS = (
     "set_bool",
     "set_cell",
     "set_cell_bool",
+    "set_dv_dt_index",
     "set_f64",
     "set_index",
     "set_int",
@@ -202,6 +204,14 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
         )
     if kind == "bool":
         return f"set_bool(&mut {p}, v)", f"Value::Logical({p})"
+    if kind == "int" and path == "layout.i_dv_dt":
+        # With ``u_flag`` MESA stores 0 in ``i_dv_dt`` and keeps the
+        # momentum equation in ``i_du_dt`` (``alloc.f90:2372-2386``);
+        # SPYRES keeps it in ``i_dv_dt`` either way.
+        return (
+            f"set_dv_dt_index(&mut {p}, v)",
+            f"get_dv_dt_index({p}, m.layout.i_u)",
+        )
     if kind == "int" and path.startswith("layout.i_"):
         # MESA's variable and equation indices are 1-based, the slots of
         # SPYRES's ``VarLayout`` 0-based.

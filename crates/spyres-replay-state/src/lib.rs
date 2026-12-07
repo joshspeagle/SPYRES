@@ -33,7 +33,7 @@ pub mod access;
 pub mod bindings;
 mod generated;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::BufRead;
 
@@ -109,6 +109,19 @@ pub struct Controls {
     pub read_probe_calls: usize,
 }
 
+impl Controls {
+    /// Whether a control that changes what is hydrated or compared is set
+    /// (`flip_input`, `flip_output`, `drop`, `from_exit`): the verdicts
+    /// of such a run are a diagnostic, never a pass.
+    #[must_use]
+    pub fn is_diagnostic(&self) -> bool {
+        self.flip_input.is_some()
+            || self.flip_output.is_some()
+            || self.drop.is_some()
+            || !self.from_exit.is_empty()
+    }
+}
+
 /// First differing call of one field.
 #[derive(Debug, Clone)]
 pub struct Example {
@@ -156,9 +169,12 @@ pub struct FamilyReport {
     /// Calls where MESA returned `ierr /= 0` and Rust an error: nothing is
     /// compared, so neither identical nor differing.
     pub both_failed: usize,
-    /// Calls where Rust returned an error (with the first message).
+    /// Calls where Rust returned an error and MESA `ierr = 0`.
     pub rust_errors: usize,
-    /// First Rust error.
+    /// Calls where Rust returned `Ok` and MESA `ierr /= 0`; differing.
+    pub rust_ok_mesa_failed: usize,
+    /// First failure disagreement: a Rust error where MESA succeeded, or
+    /// Rust `Ok` where MESA failed.
     pub first_error: Option<String>,
     /// Calls where MESA returned `ierr /= 0`.
     pub mesa_ierr: usize,
@@ -185,14 +201,18 @@ pub struct FamilyReport {
     pub first_compare_error: Option<String>,
     /// Per written field.
     pub fields: BTreeMap<String, FieldTally>,
-    /// Written exit fields not compared, with the calls that wrote them:
-    /// no counterpart (no field-map entry, no binding output), a cell
-    /// outside the replayed model, or an integer or logical output whose
-    /// Rust write could not be confirmed. Any of them makes a call
-    /// partial.
+    /// Exit fields not compared, by full record name (`Pvsc@k-1`, not
+    /// `Pvsc`), with the calls: an `NA` exit value, no counterpart (no
+    /// field-map entry, no binding output), a cell outside the replayed
+    /// model (a neighbour or column cell of a single-cell binding), an
+    /// integer or logical output whose Rust write could not be confirmed
+    /// (no marker could be set), an output of another kind the replay
+    /// cannot mark (string, integer vector, sparse vector), and
+    /// [`NONE_COMPARED`] for a call with no exit field compared. Any of
+    /// them makes a call partial.
     pub not_compared: BTreeMap<String, usize>,
-    /// Written exit fields left out on purpose, with the reason
-    /// ([`bindings::excluded`]).
+    /// Written exit fields left out on purpose, by full record name, with
+    /// the reason ([`bindings::excluded`]).
     pub excluded: BTreeMap<String, &'static str>,
     /// Read fields not hydrated (no counterpart).
     pub not_hydrated: BTreeSet<String>,
@@ -222,10 +242,16 @@ pub struct Report {
     /// Capture lines by record tag.
     pub bytes_by_tag: BTreeMap<String, usize>,
     /// Lines the state replay does not read, by tag: records of other
-    /// capture families (`EOS`, `LANES`, ...), `CONFIG` blocks other than
-    /// `EOS`, and `SCHEMA` lines of non-state families.
+    /// capture families (`EOS`, `LANES`, ...; their `SCHEMA` line must
+    /// come first, else the capture is malformed), `CONFIG` blocks other
+    /// than `EOS`, and `SCHEMA` lines of non-state families.
     pub ignored_tags: BTreeMap<String, usize>,
 }
+
+/// [`FamilyReport::not_compared`] key of a call in which no exit field was
+/// compared (every exit value `NA`, excluded or without a counterpart, or
+/// an exit schema holding only `arg_ierr`): such a call is never identical.
+pub const NONE_COMPARED: &str = "(no exit field compared)";
 
 /// Header of [`scorecard_tsv`].
 pub const SCORECARD_HEADER: &str = "capture\troutine\tcalls\tidentical\t\
@@ -258,7 +284,7 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
             .or_else(|| f.first_error.clone())
             .or_else(|| f.first_hydrate_error.clone())
             .or_else(|| f.first_compare_error.clone())
-            .unwrap_or_else(|| "-".into());
+            .map_or_else(|| "-".into(), |s| strip_paths(&s));
         let not_compared = if f.not_compared.is_empty() {
             "-".to_string()
         } else {
@@ -287,6 +313,26 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
         );
     }
     out
+}
+
+/// `s` with every absolute path (a word starting with `/` that holds
+/// another `/`) cut to its file name, so a message that names a local
+/// file does not carry the machine's layout into the committed scorecard.
+fn strip_paths(s: &str) -> String {
+    s.split(' ')
+        .map(|w| {
+            let lead =
+                w.len() - w.trim_start_matches(['\'', '"', '(', '`']).len();
+            let (pre, rest) = w.split_at(lead);
+            if rest.starts_with('/') && rest[1..].contains('/') {
+                let name = rest.rsplit('/').next().unwrap_or_default();
+                format!("{pre}<path>/{name}")
+            } else {
+                w.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn flip(v: &mut Value) -> Result<(), String> {
@@ -383,16 +429,30 @@ impl Layout {
         }
     }
 
-    /// `(model index, value)` of every cell an entry holds.
+    /// `(model index, value)` of every cell an entry holds that the model
+    /// holds.
     fn cells(
         &self,
         slot: Slot,
         v: &Value,
     ) -> Result<Vec<(usize, Value)>, String> {
+        self.split(slot, v).map(|(c, _)| c)
+    }
+
+    /// [`Layout::cells`] and the number of cells of the entry the model
+    /// does not hold (outside it, or other cells of a single-cell model).
+    fn split(
+        &self,
+        slot: Slot,
+        v: &Value,
+    ) -> Result<(Vec<(usize, Value)>, usize), String> {
         match slot {
             Slot::Cell(o) => Ok(self
                 .index(i64::try_from(self.k).unwrap_or(i64::MAX) + o)
-                .map_or_else(Vec::new, |i| vec![(i, v.clone())])),
+                .map_or_else(
+                    || (Vec::new(), 1),
+                    |i| (vec![(i, v.clone())], 0),
+                )),
             Slot::Col => {
                 let n = self.nz_mesa.max(1);
                 let per_cell: Vec<Value> = match v {
@@ -419,21 +479,41 @@ impl Layout {
                         ))
                     }
                 };
-                Ok(per_cell
+                let all = per_cell.len();
+                let held: Vec<(usize, Value)> = per_cell
                     .into_iter()
                     .enumerate()
                     .filter_map(|(i, x)| {
                         self.index(i64::try_from(i).ok()?).map(|j| (j, x))
                     })
-                    .collect())
+                    .collect();
+                let dropped = all - held.len();
+                Ok((held, dropped))
             }
         }
     }
 }
 
+/// Kind of a value; two values compare equal only when their kinds agree
+/// (an `Int(0)`, a `Logical(false)` and a `Real(+0.0)` share bits).
+const fn kind(v: &Value) -> u8 {
+    match v {
+        Value::Int(_) => 1,
+        Value::Logical(_) => 2,
+        Value::Str(_) => 3,
+        Value::Real(_) => 4,
+        Value::Ad(_) => 5,
+        Value::Vec(_) => 6,
+        Value::IntVec(_) => 7,
+        Value::SparseVec { .. } => 8,
+        Value::Missing => 9,
+    }
+}
+
 /// Bit patterns of a value for exact comparison (auto-diff: value and the
 /// 24 lanes `StarAdOrder1` holds, exactly; MESA's other 9 lanes must be
-/// zero, of either sign).
+/// zero, of either sign; sparse vector: length, then index and value of
+/// each entry).
 fn bits(v: &Value) -> Vec<u64> {
     match v {
         Value::Real(x) => vec![x.to_bits()],
@@ -446,7 +526,10 @@ fn bits(v: &Value) -> Vec<u64> {
         Value::Logical(b) => vec![u64::from(*b)],
         Value::Ad(a) => access::ad_bits(a),
         Value::Str(s) => s.bytes().map(u64::from).collect(),
-        _ => vec![u64::MAX],
+        Value::SparseVec { len, entries } => std::iter::once(*len as u64)
+            .chain(entries.iter().flat_map(|(i, x)| [*i as u64, x.to_bits()]))
+            .collect(),
+        Value::Missing => vec![u64::MAX],
     }
 }
 
@@ -662,12 +745,16 @@ fn replay_call(
         m.eos_config = *cfg;
     }
     let mut hydrate_failed = false;
+    // Entry fields given a value (a dropped field counts: it stays
+    // poisoned on purpose); every other exit output starts as a marker.
+    let mut hydrated: BTreeSet<&str> = BTreeSet::new();
     for name in fields_of(sin_schema) {
         if name.starts_with("arg_") || name.starts_with("ctx_") {
             continue;
         }
         let (base, slot) = split_name(name).map_err(FormatError)?;
         if ctl.drop.as_deref() == Some(base) {
+            hydrated.insert(name);
             continue;
         }
         let exit_first = ctl.from_exit.iter().any(|f| f == "*" || f == base);
@@ -680,6 +767,7 @@ fn replay_call(
         if matches!(v, Value::Missing) {
             continue;
         }
+        hydrated.insert(name);
         let mut v = v.clone();
         if ctl.flip_input.as_deref() == Some(name) {
             flip(&mut v).map_err(FormatError)?;
@@ -732,13 +820,14 @@ fn replay_call(
             }
         }
     }
-    // Exit outputs the entry record lacks start as a marker, so a Rust
-    // routine that never writes them differs from MESA: the unwritten
-    // marker for reals, and a value other than MESA's exit value for
-    // integers and logicals. Malformed names and shapes are reported by
-    // the comparison below.
-    let hydrated: BTreeSet<&str> = fields_of(sin_schema).collect();
+    // Exit outputs the entry record lacks (or holds as `NA`) start as a
+    // marker, so a Rust routine that never writes them differs from MESA:
+    // the unwritten marker for reals, and a value other than MESA's exit
+    // value for integers and logicals. An output no marker can be set for
+    // is `unconfirmed`: equal to MESA's value, it is not compared. Malformed
+    // names and shapes are reported by the comparison below.
     let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
+    let mut unconfirmed: BTreeSet<&str> = BTreeSet::new();
     for name in fields_of(sout_schema) {
         if name.starts_with("arg_") || hydrated.contains(name) {
             continue;
@@ -770,10 +859,17 @@ fn replay_call(
                     });
                     if let Some(b) = set {
                         int_marked.entry(name).or_default().extend(b);
+                    } else {
+                        unconfirmed.insert(name);
                     }
                     continue;
                 }
-                _ => continue,
+                // `NA` is reported by the comparison.
+                Value::Missing => continue,
+                Value::Str(_) | Value::IntVec(_) | Value::SparseVec { .. } => {
+                    unconfirmed.insert(name);
+                    continue;
+                }
             };
             // Element and lane targets share storage with other outputs;
             // the first write wins, which is all the marker needs.
@@ -808,7 +904,7 @@ fn replay_call(
         }
         Ok(_) if mesa_ierr != 0 => {
             same = false;
-            rep.rust_errors += 1;
+            rep.rust_ok_mesa_failed += 1;
             if rep.first_error.is_none() {
                 rep.first_error = Some(format!(
                     "line {} {at:?}: MESA ierr={mesa_ierr}, Rust Ok",
@@ -820,27 +916,33 @@ fn replay_call(
         Err(_) => {}
     }
     let mut compared_paths: BTreeSet<&str> = BTreeSet::new();
+    let mut compared_in_call = 0usize;
     for name in fields_of(sout_schema) {
         if name == "arg_ierr" || result.is_err() {
-            continue;
-        }
-        let Some(mv) = sout.value(name) else { continue };
-        if matches!(mv, Value::Missing) {
             continue;
         }
         if let Some(why) = bindings::excluded(&strip(&sout.family), name) {
             rep.excluded.insert(name.to_string(), why);
             continue;
         }
+        // An exit value `NA` (or absent) cannot be compared.
+        let Some(mv) =
+            sout.value(name).filter(|v| !matches!(v, Value::Missing))
+        else {
+            call_not_compared.insert(name.to_string());
+            continue;
+        };
         let mut mv = mv.clone();
         if ctl.flip_output.as_deref() == Some(name) {
             flip(&mut mv).map_err(FormatError)?;
         }
+        let mut kinds_agree = true;
         let (mbits, rbits) = if let Some(arg) = direct_output(name) {
             let Some(rv) = outs.get(arg) else {
                 call_not_compared.insert(name.to_string());
                 continue;
             };
+            kinds_agree = kind(&mv) == kind(rv);
             (bits(&mv), bits(rv))
         } else {
             let (base, slot) = match split_name(name) {
@@ -852,7 +954,7 @@ fn replay_call(
                 }
             };
             let Some(fm) = field(base) else {
-                call_not_compared.insert(base.to_string());
+                call_not_compared.insert(name.to_string());
                 continue;
             };
             compared_paths.insert(
@@ -863,7 +965,7 @@ fn replay_call(
                     .trim_end_matches(".d1")
                     .trim_end_matches(".val"),
             );
-            let cells = match lay.cells(slot, &mv) {
+            let (cells, dropped) = match lay.split(slot, &mv) {
                 Ok(c) => c,
                 Err(e) => {
                     same = false;
@@ -871,27 +973,40 @@ fn replay_call(
                     continue;
                 }
             };
+            if dropped > 0 {
+                // Cells outside the replayed model (a neighbour or the
+                // rest of a column of a single-cell binding, or past the
+                // last cell).
+                call_not_compared.insert(name.to_string());
+            }
+            if cells.is_empty() {
+                continue;
+            }
             let (mut a, mut b) = (Vec::new(), Vec::new());
             for (i, x) in &cells {
                 let n = match x {
                     Value::Vec(xs) => xs.len(),
                     _ => 1,
                 };
+                let r = (fm.get)(&m, *i, n);
+                kinds_agree &= kind(x) == kind(&r);
                 a.extend(bits(x));
-                b.extend(bits(&(fm.get)(&m, *i, n)));
-            }
-            if cells.is_empty() {
-                // A cell outside the replayed model (a neighbour of a
-                // single-cell binding, or past the last cell).
-                call_not_compared.insert(name.to_string());
-                continue;
+                b.extend(bits(&r));
             }
             (a, b)
         };
+        let diff = !kinds_agree
+            || mbits.len() != rbits.len()
+            || mbits.iter().zip(&rbits).any(|(a, b)| a != b);
+        if !diff && unconfirmed.contains(name) {
+            // Equal, but the Rust value may be one the routine never
+            // wrote: no marker could be set before the call.
+            call_not_compared.insert(name.to_string());
+            continue;
+        }
+        compared_in_call += 1;
         let tally = rep.fields.entry(name.to_string()).or_default();
         tally.compared += 1;
-        let diff = mbits.len() != rbits.len()
-            || mbits.iter().zip(&rbits).any(|(a, b)| a != b);
         if diff {
             same = false;
             tally.differ += 1;
@@ -965,6 +1080,9 @@ fn replay_call(
                 *rep.unhydrated_reads.entry(p.to_string()).or_default() += 1;
             }
         }
+    }
+    if same && !both_failed && compared_in_call == 0 {
+        call_not_compared.insert(NONE_COMPARED.to_string());
     }
     for n in &call_not_compared {
         *rep.not_compared.entry(n.clone()).or_default() += 1;
@@ -1069,6 +1187,9 @@ pub fn replay<R: BufRead>(
     let mut statics: HashMap<String, Record> = HashMap::new();
     let mut eos: Option<EosConfig> = None;
     let mut pending: HashMap<(String, i64), Record> = HashMap::new();
+    // Every family a SCHEMA line declared: a record of any other tag is
+    // malformed (the capture writer declares each family first).
+    let mut declared: HashSet<String> = HashSet::new();
     for (idx, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| FormatError(e.to_string()))?;
         let lineno = idx + 1;
@@ -1093,6 +1214,7 @@ pub fn replay<R: BufRead>(
             }
             "SCHEMA" => {
                 let fam = toks.next().unwrap_or_default().to_string();
+                declared.insert(fam.clone());
                 if fam.starts_with("SIN_")
                     || fam.starts_with("SOUT_")
                     || fam.starts_with("SST_")
@@ -1172,8 +1294,13 @@ pub fn replay<R: BufRead>(
             }
             "" => {}
             t if t.starts_with('#') => {}
-            other => {
+            other if declared.contains(other) => {
                 *rep.ignored_tags.entry(other.to_string()).or_default() += 1;
+            }
+            other => {
+                return Err(FormatError(format!(
+                    "line {lineno}: record `{other}` before its SCHEMA"
+                )));
             }
         }
     }

@@ -220,6 +220,32 @@ pub fn set_index(x: &mut usize, v: &Value) -> Result<(), String> {
     }
 }
 
+/// Sets SPYRES's momentum-equation slot from MESA's `i_dv_dt`. With
+/// `u_flag` MESA keeps the momentum equation in `i_du_dt` and stores `0`
+/// in `i_dv_dt` (`star/private/alloc.f90:2372-2386`), while SPYRES keeps it
+/// in `i_dv_dt` either way: a `0` leaves the slot alone (the binding's
+/// layout check compares `i_du_dt` with it).
+///
+/// # Errors
+/// Returns a message for a non-integer value or a negative index.
+pub fn set_dv_dt_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    if matches!(v, Value::Int(0)) {
+        return Ok(());
+    }
+    set_index(x, v)
+}
+
+/// MESA's `i_dv_dt` for SPYRES's momentum-equation slot `x`: `0` with
+/// `u_flag` (`u_flag` is `i_u` holding a slot), else the 1-based slot.
+#[must_use]
+pub fn get_dv_dt_index(x: usize, i_u: Option<usize>) -> Value {
+    if i_u.is_some() {
+        Value::Int(0)
+    } else {
+        get_index(x)
+    }
+}
+
 /// A 0-based SPYRES slot as MESA's 1-based index.
 #[must_use]
 pub fn get_index(x: usize) -> Value {

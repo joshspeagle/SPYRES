@@ -6,9 +6,10 @@
 
 use crate::access::{
     get_ad, get_ad_split, get_ad_val, get_arr, get_cell, get_cell_bool,
-    get_index, get_stride, get_stride_t, real, set_ad, set_ad_split,
-    set_ad_val, set_arr, set_bool, set_cell, set_cell_bool, set_f64, set_index,
-    set_int, set_stride, set_stride_t, to_i64, AdVisitor,
+    get_dv_dt_index, get_index, get_stride, get_stride_t, real, set_ad,
+    set_ad_split, set_ad_val, set_arr, set_bool, set_cell, set_cell_bool,
+    set_dv_dt_index, set_f64, set_index, set_int, set_stride, set_stride_t,
+    to_i64, AdVisitor,
 };
 use crate::{FieldMap, POISON};
 use spyres_replay::record::Value;
@@ -875,8 +876,8 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "i_dv_dt",
         rust: "layout.i_dv_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dv_dt, v) },
-        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dv_dt) },
+        set: |m, k, v| { let _ = k; set_dv_dt_index(&mut m.layout.i_dv_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_dv_dt_index(m.layout.i_dv_dt, m.layout.i_u) },
     },
     FieldMap {
         mesa: "i_equL",
