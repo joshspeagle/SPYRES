@@ -604,8 +604,17 @@ pub fn cont_rcore(
 /// (`rescale_mesh`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:2015-2102`).
 ///
 /// `ww(iww, nh)` is the work array (rows 1 to 12 used) and `xn(nh)`
-/// receives the new mesh function; the `write(99, ...)` diagnostics are not
-/// reproduced.
+/// receives the new mesh function; the `write(99, ...)` and `istdpr`
+/// diagnostics are not reproduced. `nout` and `istdpr` are the upstream
+/// argument and `common/cstdio/` unit that set the print stride `nd`.
+///
+/// # Errors
+///
+/// [`AdiplsError::Solver`] when `nout <= 0` or `istdpr <= 0`: upstream then
+/// sets `nd = 0` and evaluates `mod(n-1, nd)` in the loop without
+/// short-circuit (`srdist.c.d.f:2090`), an integer division by zero that is
+/// undefined (#1479).
+#[allow(clippy::too_many_arguments)]
 pub fn rescale_mesh(
     x: &[f64],
     ww: &mut [f64],
@@ -618,7 +627,9 @@ pub fn rescale_mesh(
     xn: &mut [f64],
     kdisc: usize,
     nsdisc: &[usize],
-) {
+    nout: i32,
+    istdpr: i32,
+) -> Result<(), AdiplsError> {
     let _ = cg;
     let at = |i: usize, n: usize| (n - 1) * iww + i - 1;
     let w0 = ww.to_vec();
@@ -647,10 +658,19 @@ pub fn rescale_mesh(
     let crda = accrmn * ww[at(10, nh)] / ww[at(12, nh)];
     let crx = cx * ww[at(10, nh)];
     let cxx = crx * crx;
+    // srdist.c.d.f:2081-2087 sets nd = 0 unless nout > 0 and istdpr > 0.
+    if !(nout > 0 && istdpr > 0) && nh >= 1 {
+        return Err(AdiplsError::Solver {
+            routine: "rescale_mesh",
+            message: "mod(n-1,nd) is evaluated with nd = 0 (srdist.c.d.f:2090, #1479)"
+                .to_string(),
+        });
+    }
     for n in 1..=nh {
         let dxsi = ww[at(5, n)];
         let phra = cra * cra * ww[at(2, n)];
         let phrda = crda * crda * ww[at(9, n)] * ww[at(9, n)];
         xn[n - 1] = (dxsi * dxsi + phra + phrda + cxx).sqrt();
     }
+    Ok(())
 }

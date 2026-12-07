@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use spyres_adipls::gensr_derive::derive_faithful;
+use spyres_adipls::gm1ker;
 use spyres_adipls::{
     adirhs, delta1, parse_adipls_pruned_in, rhskdbh, rhskdbsph, Cincnt, Csexpc,
     RotDat,
@@ -23,6 +24,11 @@ use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
+use spyres_adipls::{
+    cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
+    test_mono, testcg, tstaml,
+};
+use spyres_adipls::{delta2, delta3};
 use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
@@ -571,6 +577,362 @@ fn adirhs_matches_mesa_libadipls(rec: &Rec) {
     }
 }
 
+/// `rseta4` (`iresa4 = 10`) and `resdsc` (both `ndisc` branches): each model
+/// is searched so that exactly one `log` site gives a glibc value that differs
+/// from crlibm. Model order: one per log site (A, then B1-B4, then C1-C4; B and C name
+/// the `ndisc > 0` and `ndisc = 0` branches).
+fn srdist_logs_match_mesa_libadipls(rec: &Rec) {
+    let from = |v: &[u64]| -> Vec<f64> {
+        v.iter().map(|b| f64::from_bits(*b)).collect()
+    };
+    let tags = ["A", "B", "B", "B", "B", "C", "C", "C", "C"];
+    let (mut ia, mut ib, mut ic) = (0_usize, 0_usize, 0_usize);
+    for (k, tag) in tags.iter().enumerate() {
+        let x = from(&rec["SD_X"][k]);
+        let mut aa = from(&rec["SD_AA"][k]);
+        match *tag {
+            "A" => {
+                let mut data = [0.0_f64; 8];
+                rseta4(&x, &mut aa, 12, &mut data, 5, 10).unwrap();
+                same(&format!("rseta4 {ia}"), &aa, &rec["SD_OA"][ia]);
+                ia += 1;
+            }
+            "B" => {
+                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 1);
+                same(&format!("resdsc ndisc>0 {ib}"), &aa, &rec["SD_OD1"][ib]);
+                ib += 1;
+            }
+            _ => {
+                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 0);
+                same(&format!("resdsc ndisc=0 {ic}"), &aa, &rec["SD_OD0"][ic]);
+                ic += 1;
+            }
+        }
+    }
+    assert_eq!((ia, ib, ic), (1, 4, 4));
+}
+
+/// Happy-path rows for the `srdist` family without a libm site (`tstaml`,
+/// `resexp`, `stcvzb`, `testcg`, `cont_ccore`, `test_mono`, `cont_rcore`,
+/// `rescale_mesh`), from synthetic smooth models. The deferred-issue error
+/// paths (#1369, #1370, #1371) are not covered.
+#[allow(clippy::too_many_lines, clippy::needless_range_loop)]
+fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
+    let from = |v: &[u64]| -> Vec<f64> {
+        v.iter().map(|b| f64::from_bits(*b)).collect()
+    };
+    let one = |name: &str, k: usize| from(&rec[name][k]);
+
+    let mut x = one("SX_TST_IN", 0);
+    tstaml(&mut x, 12);
+    same("tstaml", &x, &rec["SX_TST_OUT"][0]);
+
+    for k in 0..2 {
+        let (x, aa) = (one("SX_RX_X", k), one("SX_RX_AA", k));
+        let (xn, data) = (one("SX_RX_XN", k), one("SX_RX_DAT", k));
+        let mut an: Vec<f64> = (1..=14_u8)
+            .flat_map(|n| {
+                (1..=5_u8).map(move |i| f64::from(i) * 0.5 + f64::from(n))
+            })
+            .collect();
+        an[12 * 5 + 4] = 4.2;
+        an[13 * 5 + 4] = 3.0;
+        let ioldex = if k == 0 { 2 } else { 1 };
+        resexp(&x, &aa, 5, &xn, &mut an, 14, 5, &data, ioldex);
+        same(&format!("resexp {k}"), &an, &rec["SX_RX_OUT"][k]);
+    }
+
+    for k in 0..6 {
+        let (mut x, mut aa) = (one("SX_CV_X", k), one("SX_CV_AA", k));
+        x.resize(13, 0.0);
+        aa.resize(65, 0.0);
+        let (mut nn, mut ncb1) = (12_usize, 0_usize);
+        stcvzb(&mut x, &mut aa, &mut nn, 5, &mut ncb1).unwrap();
+        same(
+            &format!("stcvzb {k} scalars"),
+            &[nn as f64, ncb1 as f64],
+            &rec["SX_CV_SC"][k],
+        );
+        same(&format!("stcvzb {k} x"), &x[..nn], &rec["SX_CV_XO"][k]);
+        same(
+            &format!("stcvzb {k} aa"),
+            &aa[..5 * nn],
+            &rec["SX_CV_AO"][k],
+        );
+    }
+
+    for (k, nd) in [(1_usize, 1_i32), (0, 0)] {
+        let (x, aa) = (one("SX_DS_X", 0), one("SX_DS_AA", 0));
+        let mut aa = aa;
+        resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, nd);
+        let name = if nd == 1 { "SX_DS_O1" } else { "SX_DS_O0" };
+        same(&format!("resdsc 1e-5 straddle {k}"), &aa, &rec[name][0]);
+    }
+
+    for k in 0..2 {
+        let (x, aa) = (one("SX_CG_X", 0), one("SX_CG_AA", 0));
+        let mut cg = if k == 0 { 1.0e6 } else { 1.0e-3 };
+        testcg(&x, &aa, 5, 12, 0.4, &mut cg);
+        same(&format!("testcg {k}"), &[cg], &rec["SX_CG_OUT"][k]);
+    }
+
+    for k in 0..3 {
+        let (x, aa) = (one("SX_CC_X", k), one("SX_CC_AA", k));
+        let adda4 = if k == 0 { 0.0 } else { 0.8 };
+        let (hcore, nx) = cont_ccore(adda4, 2.5, &x, &aa, 12, 5).unwrap();
+        same(
+            &format!("cont_ccore {k}"),
+            &[hcore, nx as f64],
+            &rec["SX_CC_OUT"][k],
+        );
+    }
+
+    for k in 0..3 {
+        let x = one("SX_TM_X", k);
+        let xn = one("SX_TM_XN", k);
+        let mut xsi = one("SX_TM_IN", k);
+        test_mono(&x, &xn, &mut xsi, 12).unwrap();
+        same(&format!("test_mono {k}"), &xsi, &rec["SX_TM_OUT"][k]);
+    }
+
+    for k in 0..6 {
+        let pad = |mut v: Vec<f64>, n: usize| {
+            v.resize(n, 0.0);
+            v
+        };
+        let mut x = pad(one("SX_RC_X", k), 40);
+        let mut aa = pad(one("SX_RC_AA", k), 200);
+        let mut xsi = pad(one("SX_RC_XSI", k), 40);
+        let mut nh = 12_usize;
+        let (icase, kdisc, sig1) = match k {
+            0 => (1, 0, 0.02),
+            1 => (1, 0, 0.25),
+            3 => (2, 0, 0.02),
+            4 => (2, 1, 0.25),
+            _ => (2, 0, 0.25), // k = 2 and k = 5 (xsi large)
+        };
+        cont_rcore(
+            &mut x,
+            &mut aa,
+            &mut nh,
+            5,
+            3,
+            sig1,
+            &mut xsi,
+            &[1, 9],
+            kdisc,
+            icase,
+        )
+        .unwrap();
+        same(
+            &format!("cont_rcore {k} nh"),
+            &[nh as f64],
+            &rec["SX_RC_NH"][k],
+        );
+        same(&format!("cont_rcore {k} x"), &x[..nh], &rec["SX_RC_XO"][k]);
+        same(
+            &format!("cont_rcore {k} aa"),
+            &aa[..5 * nh],
+            &rec["SX_RC_AO"][k],
+        );
+        same(
+            &format!("cont_rcore {k} xsi"),
+            &xsi[..nh],
+            &rec["SX_RC_XSIO"][k],
+        );
+    }
+
+    for k in 0..2 {
+        let x = one("SX_RM_X", k);
+        let mut ww = one("SX_RM_WW", k);
+        let mut xn = vec![0.0_f64; 12];
+        let kdisc = k;
+        rescale_mesh(
+            &x,
+            &mut ww,
+            12,
+            1.0,
+            0.3,
+            0.2,
+            0.4,
+            12,
+            &mut xn,
+            kdisc,
+            &[6, 7],
+            4,
+            98,
+        )
+        .unwrap();
+        same(&format!("rescale_mesh {k} ww"), &ww, &rec["SX_RM_WO"][k]);
+        same(&format!("rescale_mesh {k} xn"), &xn, &rec["SX_RM_XN"][k]);
+    }
+}
+
+/// With `nout <= 0` or `istdpr <= 0` upstream divides by zero in
+/// `mod(n-1,nd)`; the port returns an explicit error instead.
+#[test]
+fn rescale_mesh_without_print_stride_returns_explicit_error() {
+    let x: Vec<f64> = (1..=12_u8).map(|n| f64::from(n) / 12.0).collect();
+    let mut ww = vec![1.0_f64; 144];
+    let mut xn = vec![0.0_f64; 12];
+    for (nout, istdpr) in [(0, 98), (4, 0), (-1, -1)] {
+        let err = rescale_mesh(
+            &x,
+            &mut ww,
+            12,
+            1.0,
+            0.3,
+            0.2,
+            0.4,
+            12,
+            &mut xn,
+            0,
+            &[],
+            nout,
+            istdpr,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("#1479"), "{err}");
+    }
+}
+
+/// `delta1`, `delta2` and `delta3` on a 40-point model whose inputs sit on
+/// values where glibc `pow(v, 2.0)` differs from `v*v` (`xi` at n = 5, `eta`
+/// at n = 8, `x` at n = 11, `xi - el*eta` at n = 14, `xi + (el+1)*eta` at
+/// n = 17), with `sig` such that `pow(freq, 4.0)` differs from the product.
+/// `delta2` is run with constant `omgrtp` (`dom(nn) = 0`); the other branch
+/// is an error path (#1320).
+fn delta_squares_match_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 40;
+    let x = fv(rec, "DL_X");
+    let y = fv(rec, "DL_Y");
+    let aa = fv(rec, "DL_AA");
+    let om = fv(rec, "DL_OM");
+    let omc = fv(rec, "DL_OMC");
+    let u = fv(rec, "DL_U");
+    let xis = fv(rec, "DL_XIS");
+    let sig = fv(rec, "DL_SIG")[0];
+    let mut cs = [0.0_f64; 50];
+    cs[1] = 1.989e33;
+    cs[2] = 6.96e10;
+    cs[19] = 2.2;
+    let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 2.0);
+    same("delta1 el=2", &d1, &rec["DL_D1"][0]);
+    same("delta1as el=2", &d1as, &rec["DL_D1A"][0]);
+    let (d1, d1as) = delta1(&cs, &x, &y, &aa, &om, 2, 5, NN, 0.0);
+    same("delta1 el=0", &d1, &rec["DL_D10"][0]);
+    same("delta1as el=0", &d1as, &rec["DL_D10A"][0]);
+    let (d2, d2as) =
+        delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, NN, 2.0).unwrap();
+    same("delta2", &d2, &rec["DL_D2"][0]);
+    same("delta2as", &d2as, &rec["DL_D2A"][0]);
+    let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, NN, 2.0);
+    same("delta3", &d3, &rec["DL_D3"][0][..NN]);
+    same("delta3as", &[d3as], &rec["DL_D3A"][0]);
+
+    // Four-point models: with few points one ulp in a single integrand
+    // value reaches the output bits (30 models, `el = 2`; the last six are chosen so glibc `pow` and crlibm `pow` differ at `x**3.` or `freq**4.`).
+    for k in 0..rec["DM_X"].len() {
+        let x = one_row(rec, "DM_X", k);
+        let y = one_row(rec, "DM_Y", k);
+        let aa = one_row(rec, "DM_AA", k);
+        let om = one_row(rec, "DM_OM", k);
+        let omc = one_row(rec, "DM_OMC", k);
+        let u = one_row(rec, "DM_U", k);
+        let xis = one_row(rec, "DM_XIS", k);
+        let sig = one_row(rec, "DM_SIG", k)[0];
+        let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 2.0);
+        same(&format!("delta1 m{k}"), &d1, &rec["DM_D1"][k]);
+        let (d1, _) = delta1(&cs, &x, &y, &aa, &om, 2, 5, 4, 0.0);
+        same(&format!("delta1 el=0 m{k}"), &d1, &rec["DM_D10"][k]);
+        let (d2, _) =
+            delta2(&cs, 0.7, &x, &y, &xis, &aa, &omc, 2, 5, 4, 2.0).unwrap();
+        same(&format!("delta2 m{k}"), &d2, &rec["DM_D2"][k]);
+        let (d3, d3as) = delta3(&cs, &x, &y, &u, &aa, &om, sig, 2, 5, 4, 2.0);
+        same(&format!("delta3 m{k}"), &d3, &rec["DM_D3"][k][..4]);
+        same(&format!("delta3as m{k}"), &[d3as], &rec["DM_D3A"][k]);
+    }
+
+    // NaN rows (`delta3.d.o` operand order): row 0 has `oms2` = NaN and a
+    // NaN of another payload in `om(2)` (the product's destination is
+    // `oms2`), row 1 has NaN y(1,3), y(2,3) of different payloads (the last
+    // sum's destination is `t4int`).
+    for k in 0..rec["DN_X"].len() {
+        let x = one_row(rec, "DN_X", k);
+        let y = one_row(rec, "DN_Y", k);
+        let aa = one_row(rec, "DN_AA", k);
+        let om = one_row(rec, "DN_OM", k);
+        let u = one_row(rec, "DN_U", k);
+        let sg = one_row(rec, "DN_SIG", k);
+        let mut csn = cs;
+        csn[1] = sg[1];
+        csn[2] = sg[2];
+        let (d3, d3as) =
+            delta3(&csn, &x, &y, &u, &aa, &om, sg[0], 2, 5, 4, 2.0);
+        same(&format!("delta3 nan {k}"), &d3, &rec["DN_D3"][k][..4]);
+        same(&format!("delta3as nan {k}"), &[d3as], &rec["DN_D3A"][k]);
+    }
+}
+
+fn one_row(rec: &Rec, name: &str, k: usize) -> Vec<f64> {
+    rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+}
+
+/// `gm1ker` on six 14-point models: the `x(2)` of cases 1 and 2 is the
+/// crlibm value of `epsufl**(1/(1+el))` for `el = 6.98`, one ulp below the
+/// glibc value, so the `xx >= xlim` test (`gm1ker.n.d.f:62`) separates the
+/// two. Each row also reads the unformatted record back (`write(idsgkr)
+/// cs, nn, (x, wrk(1,n))`) and the persistent `k` of `common/varcon/`.
+fn gm1ker_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 14;
+    let cprcns = Cprcns::default();
+    for k in 0..rec["GK_X"].len() {
+        let g = |name: &str| -> Vec<f64> {
+            rec[name][k].iter().map(|b| f64::from_bits(*b)).collect()
+        };
+        let q = g("GK_IN");
+        let mut cs = [0.0_f64; 50];
+        cs.copy_from_slice(&g("GK_CS"));
+        let el = q[0];
+        let ell = el * (el + 1.0);
+        let mut varcon = Varcon {
+            ivarf: q[1] as i32,
+            npvarf: 0,
+            kvarfc: q[2] as i32,
+        };
+        let out = gm1ker(
+            &g("GK_X"),
+            &g("GK_Y"),
+            &g("GK_AA"),
+            q[3],
+            3,
+            5,
+            NN,
+            el,
+            ell,
+            ell.sqrt(),
+            cprcns.epsufl,
+            cprcns.eprufl,
+            &cs,
+            &mut varcon,
+        )
+        .unwrap();
+        same(&format!("gm1ker {k} kernel"), &out.kernel, &rec["GK_W"][k]);
+        same(&format!("gm1ker {k} x"), &out.x, &rec["GK_XR"][k]);
+        same(&format!("gm1ker {k} cs"), &out.cs, &rec["GK_CSR"][k]);
+        same(
+            &format!("gm1ker {k} nn"),
+            &[out.nn as f64],
+            &rec["GK_NRD"][k],
+        );
+        same(
+            &format!("gm1ker {k} k"),
+            &[f64::from(varcon.kvarfc)],
+            &rec["GK_K"][k],
+        );
+    }
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -586,6 +948,10 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     varfrq_matches_mesa_libadipls(&rec);
     rotation_matches_mesa_libadipls(&rec);
     adirhs_matches_mesa_libadipls(&rec);
+    srdist_logs_match_mesa_libadipls(&rec);
+    srdist_routines_match_mesa_libadipls(&rec);
+    delta_squares_match_mesa_libadipls(&rec);
+    gm1ker_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();
