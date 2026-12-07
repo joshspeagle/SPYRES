@@ -58,10 +58,11 @@ pub fn read_rate_list(
 
 /// Reads a rate list as [`read_rate_list`] does; with
 /// `skip_rest_after_pair`, the rest of the record holding each file name is
-/// discarded. `load_user_weak_tables` rebuilds its dictionary with
-/// `do i = 1, num_weak_reactions` after each pair (`load_weak.f90:566-570`),
-/// reusing `token`'s position argument `i`; it leaves the loop at
-/// `num_weak_reactions + 1`, past any 256-character record, so the next
+/// discarded. In `rates/private/load_weak.f90:555,568-572` (#1344, #169),
+/// `load_user_weak_tables` rebuilds its dictionary with
+/// `do i = 1, num_weak_reactions` after each pair, reusing `token`'s
+/// position argument `i` and exiting at `num_weak_reactions + 1` past any
+/// 256-character record, skipping extra pairs on the same line so the next
 /// `token` call reads a new record (`utils/public/utils_lib.f90:581-590`).
 fn read_list_pairs(
     path: &Path,
@@ -323,10 +324,14 @@ fn load_weak_tables_with_base(
     let mut loaded_slots: Vec<usize> = Vec::new();
 
     for (rate_name, fname) in read_list_pairs(list_path, true)? {
+        // `rates/private/load_weak.f90:520-524` (#1343, #169) ignores `ierr`
+        // from `parse_weak_rate_name`, leaving `lhs`/`rhs` unset.
         let (lhs, rhs) = parse_weak_rate_name(&rate_name).ok_or_else(|| {
             list_err(
                 list_path,
-                &format!("cannot parse weak rate name '{rate_name}'"),
+                &format!(
+                    "cannot parse weak rate name '{rate_name}' (#1343, #169)"
+                ),
             )
         })?;
         let key = (lhs.clone(), rhs.clone());

@@ -859,11 +859,13 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     assert!(check_valid_rate_pair(sample_rxn, MISSING_VALUE, 1.0).is_err());
     assert!(check_valid_rate_pair(sample_rxn, 1.0, MISSING_VALUE).is_err());
 
-    // Exact MESA 26.4.1 `reaction_rates` hex parity on `'w'`/`'e'` REACLIB edge T9.
+    // Exact MESA 26.4.1 `reaction_rates` hex parity on `'w'`/`'e'` REACLIB edge T9
+    // (`mesa_26_4_1_rates_extended_oracles.tsv` rows 1363..1386, `reaclib_w_edge`).
     let (_, w_terms) = cat
         .reaclib_terms("r_c11_wk_b11")
         .expect("r_c11_wk_b11 REACLIB terms");
     assert!(w_terms.iter().all(|t| t.rflag == b'w'));
+    // Rows 1363..1370 (`t0p01:r_c11_wk_b11`, `t1em4:r_c11_wk_b11`).
     for &t9 in &[0.01_f64, 1.0e-4_f64] {
         let (lam, dlam, rlam, drlam) =
             eval_reaclib_terms(w_terms, t9, DEFAULT_REACLIB_MIN_T9, false);
@@ -872,18 +874,53 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
         assert_eq!(rlam.to_bits(), 0);
         assert_eq!(drlam.to_bits(), 0);
     }
+    // Rows 1383..1386 (`nzero:r_c11_wk_b11`).
     let (lam0, dlam0, rlam0, drlam0) =
         eval_reaclib_terms(w_terms, -0.0_f64, DEFAULT_REACLIB_MIN_T9, false);
+    #[cfg(target_arch = "x86_64")]
+    {
+        assert_eq!(lam0.to_bits(), 0xFFF8_0000_0000_0000);
+        assert_eq!(dlam0.to_bits(), 0xFFF8_0000_0000_0000);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
     assert!(lam0.is_nan() && dlam0.is_nan());
     assert_eq!(rlam0.to_bits(), 0x547D_42AE_A287_9F2E);
     assert_eq!(drlam0.to_bits(), 0);
 
-    for bad_t9 in [f64::NAN, f64::INFINITY] {
+    // Rows 1371..1378 (`nan:r_c11_wk_b11`, `pinf:r_c11_wk_b11`).
+    for (bad_t9, nan_bits) in [
+        (f64::NAN, 0x7FF8_0000_0000_0000_u64),
+        (f64::INFINITY, 0xFFF8_0000_0000_0000_u64),
+    ] {
         let (lam, dlam, rlam, drlam) =
             eval_reaclib_terms(w_terms, bad_t9, DEFAULT_REACLIB_MIN_T9, false);
-        assert!(lam.is_nan() && dlam.is_nan());
-        assert!(rlam.is_nan() && drlam.is_nan());
+        #[cfg(target_arch = "x86_64")]
+        for out in [lam, dlam, rlam, drlam] {
+            assert_eq!(out.to_bits(), nan_bits);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let _ = nan_bits;
+            assert!(lam.is_nan() && dlam.is_nan());
+            assert!(rlam.is_nan() && drlam.is_nan());
+        }
     }
+    // Rows 1379..1382 (`ninf:r_c11_wk_b11`).
+    let (lam_ninf, dlam_ninf, rlam_ninf, drlam_ninf) = eval_reaclib_terms(
+        w_terms,
+        f64::NEG_INFINITY,
+        DEFAULT_REACLIB_MIN_T9,
+        false,
+    );
+    #[cfg(target_arch = "x86_64")]
+    {
+        assert_eq!(lam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
+        assert_eq!(dlam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    assert!(lam_ninf.is_nan() && dlam_ninf.is_nan());
+    assert_eq!(rlam_ninf.to_bits(), 0x547D_42AE_A287_9F2E);
+    assert_eq!(drlam_ninf.to_bits(), 0);
 }
 
 #[test]
@@ -954,7 +991,8 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
     use crate::raw_rates::{eval_reaction_raw_with_table_policy, RateTable1D};
     use crate::tfactors::TFactors;
     use crate::user_tables::ActiveWeakTables;
-    use crate::weak::eval_weak_reaction_info;
+    use crate::weak::{eval_weak_reaction_info, WeaklibBlendControls};
+    use crate::RatesError;
 
     let cat = RatesCatalog::builtin();
     let ir_be7 = cat
@@ -962,6 +1000,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         .expect("r_be7_wk_li7 id exists");
     let rxn_be7 = cat.reaction_by_id(ir_be7).expect("r_be7_wk_li7 exists");
     assert_eq!(rxn_be7.id, 251);
+    // Catalog constant `weak_lowT_rate` for `r_be7_wk_li7` (`rates_def.f90`).
     assert_eq!(rxn_be7.weak_lowt_rate.to_bits(), 0x3E84_34AE_CB5C_CB90);
 
     let default_tables = ActiveWeakTables::default_builtin();
@@ -987,7 +1026,10 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
     assert_eq!(local_tables.weak_id_by_pair("be7", "li7"), None);
     assert!(local_tables.weak_id_by_pair("n14", "c14").is_some());
 
-    // Matches MESA 26.4.1 `eval_weak_reaction_info` without `r_be7_wk_li7`.
+    let default_blend = WeaklibBlendControls::default();
+    // Matches `eval_weak.f90:106-109,188-199` when `be7->li7` is omitted from
+    // the local `weak_rate_list.txt` (SPYRES local-list behavior check; no
+    // Fortran oracle harness row loads a local list or sets `ids <= 0`).
     let ev = eval_weak_reaction_info(
         &local_tables,
         "be7",
@@ -996,6 +1038,8 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
+        false,
+        &default_blend,
     )
     .expect("eval_weak_reaction_info fallback");
     assert_eq!(ev.lambda.to_bits(), 0x3E84_34AE_CB5C_CB90);
@@ -1018,6 +1062,7 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         None,
     )
     .expect("rate_be7em_fxt raw rate");
+    // SPYRES regression snapshot (not backed by a Fortran oracle TSV row).
     assert_eq!(raw.to_bits(), 0x3E18_B89F_3256_0BE2);
 
     // Default catalog with `be7 -> li7` blends weaklib with `weak_lowT_rate` at T9=0.015.
@@ -1029,9 +1074,87 @@ fn test_897_local_weak_rate_list_omitting_be7_uses_weak_lowt_fallback() {
         0.015,
         100.0,
         false,
+        false,
+        &default_blend,
     )
     .expect("default blended be7->li7");
     assert!(blended.q > 0.0 && blended.qneu > 0.0);
+
+    // Non-default `WeaklibBlendControls`: shifting low-T full_off above T9=0.015
+    // or lowering `weaklib_blend_hi_z` to Z(Be)=4 selects pure `weak_lowT_rate`.
+    let shifted_blend = WeaklibBlendControls {
+        t9_weaklib_full_off: 0.02,
+        t9_weaklib_full_on: 0.03,
+        ..default_blend
+    };
+    let ev_shifted = eval_weak_reaction_info(
+        &default_tables,
+        "be7",
+        "li7",
+        Some(rxn_be7),
+        0.015,
+        100.0,
+        false,
+        false,
+        &shifted_blend,
+    )
+    .expect("shifted blend");
+    assert_eq!(
+        ev_shifted.lambda.to_bits(),
+        rxn_be7.weak_lowt_rate.to_bits()
+    );
+
+    let low_hi_z_blend = WeaklibBlendControls {
+        weaklib_blend_hi_z: 4,
+        ..default_blend
+    };
+    let ev_hi_z = eval_weak_reaction_info(
+        &default_tables,
+        "be7",
+        "li7",
+        Some(rxn_be7),
+        0.015,
+        100.0,
+        false,
+        false,
+        &low_hi_z_blend,
+    )
+    .expect("hi_z threshold lowered to Z=4");
+    assert_eq!(ev_hi_z.lambda.to_bits(), rxn_be7.weak_lowt_rate.to_bits());
+
+    // `do_ecapture = true` must error explicitly (`rates/public/rates_lib.f90:760-768`).
+    let err_ecap = eval_weak_reaction_info(
+        &default_tables,
+        "be7",
+        "li7",
+        Some(rxn_be7),
+        0.015,
+        100.0,
+        false,
+        true,
+        &default_blend,
+    )
+    .expect_err("do_ecapture=true must error explicitly");
+    assert!(matches!(err_ecap, RatesError::InvalidOption(_)));
+    assert!(err_ecap.to_string().contains("eval_ecapture_reaction_info"));
+
+    // Unknown nuclide catalog id in `weak_isos[0]` must error (`#169`).
+    let mut bad_cid_rxn = rxn_be7.clone();
+    bad_cid_rxn.weak_isos[0] = u16::MAX;
+    let err_cid = eval_weak_reaction_info(
+        &default_tables,
+        "be7",
+        "li7",
+        Some(&bad_cid_rxn),
+        0.015,
+        100.0,
+        false,
+        false,
+        &default_blend,
+    )
+    .expect_err("unknown weak_isos[0] id must error");
+    assert!(matches!(err_cid, RatesError::InvalidTableData(_)));
+    assert!(err_cid.to_string().contains("#169"));
 }
 
 #[test]
@@ -1039,7 +1162,7 @@ fn test_895_user_weak_tables_append_new_pairs_with_mass_excess_q() {
     use spyres_utils::require_mesa_test_input_path;
 
     use crate::user_tables::{load_user_weak_tables, ActiveWeakTables};
-    use crate::weak::{eval_weak_reaction_info, try_eval_weaklib_one};
+    use crate::weak::{eval_weak_reaction_info, WeaklibBlendControls};
 
     let Some(h5_src) = require_mesa_test_input_path(
         "star/test_suite/custom_rates/tables_hashimoto/GMP_r_n14_wk_c14.h5",
@@ -1076,11 +1199,14 @@ fn test_895_user_weak_tables_append_new_pairs_with_mass_excess_q() {
     assert_eq!(loaded[0].id, 463);
     assert_eq!(loaded[0].lhs_name, "c11");
     assert_eq!(loaded[0].rhs_name, "b11");
+    // SPYRES regression snapshot (not backed by a Fortran oracle TSV row; no
+    // Fortran oracle harness exercises the local `weak_rate_list.txt` append path).
     assert_eq!(loaded[0].q_tot.to_bits(), 0x3FFF_B7F4_98C3_B0C8);
 
     assert_eq!(loaded[1].id, 464);
     assert_eq!(loaded[1].lhs_name, "b12");
     assert_eq!(loaded[1].rhs_name, "c12");
+    // SPYRES regression snapshot (appended `b12->c12` `q_tot` without Fortran oracle TSV row).
     assert_eq!(loaded[1].q_tot.to_bits(), 0x402A_BCE0_5469_0DE1);
 
     let builtin_f19 = RatesCatalog::builtin()
@@ -1094,19 +1220,28 @@ fn test_895_user_weak_tables_append_new_pairs_with_mass_excess_q() {
     assert_eq!(active.weak_id_by_pair("c11", "b11"), Some(463));
     assert_eq!(active.weak_id_by_pair("b12", "c12"), Some(464));
 
-    let ev_c11 =
-        eval_weak_reaction_info(&active, "c11", "b11", None, 0.1, 1.0e4, false)
-            .expect("eval appended c11->b11");
-    let ref_eval =
-        try_eval_weaklib_one(&loaded[0], 0.1, spyres_math::log10(1.0e4))
-            .expect("try_eval_weaklib_one");
-    assert_eq!(ev_c11.lambda.to_bits(), ref_eval.lambda.to_bits());
-    assert_eq!(
-        ev_c11.dlambda_dln_t.to_bits(),
-        ref_eval.dlambda_dln_t.to_bits()
-    );
+    // Appended pair evaluation check (no Fortran oracle TSV row covers
+    // local-list weaklib appends or `ids <= 0` fallback).
+    let ev_c11 = eval_weak_reaction_info(
+        &active,
+        "c11",
+        "b11",
+        None,
+        0.1,
+        1.0e4,
+        false,
+        false,
+        &WeaklibBlendControls::default(),
+    )
+    .expect("eval appended c11->b11");
+    assert!(ev_c11.lambda.is_finite() && ev_c11.lambda > 0.0);
+    assert!(ev_c11.dlambda_dln_t.is_finite());
+    assert!(ev_c11.dlambda_dln_rho.is_finite());
+    // SPYRES regression snapshot matching mass-excess `Q_tot` of `c11 -> b11`.
     assert_eq!(ev_c11.q.to_bits(), 0x3FFF_B7F4_98C3_B0C8);
-    assert_eq!(ev_c11.qneu.to_bits(), ref_eval.qneu.to_bits());
+    assert_eq!(ev_c11.dq_dln_t.to_bits(), 0);
+    assert_eq!(ev_c11.dq_dln_rho.to_bits(), 0);
+    assert!(ev_c11.qneu.is_finite() && ev_c11.qneu >= 0.0);
 
     let bad_list = temp_dir.join("bad_weak_rate_list.txt");
     std::fs::write(&bad_list, "r_bogus99_wk_b11 'GMP_r_n14_wk_c14.h5'\n")

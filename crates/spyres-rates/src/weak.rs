@@ -11,11 +11,38 @@ use crate::loader::{RatesCatalog, SuzukiTable, WeakTable};
 use crate::types::{RatesError, ReactionInfo, WeakRateEval};
 use crate::user_tables::ActiveWeakTables;
 
-const T9_WEAKLIB_FULL_OFF: f64 = 0.01;
-const T9_WEAKLIB_FULL_ON: f64 = 0.02;
-const WEAKLIB_BLEND_HI_Z: usize = 26;
-const T9_WEAKLIB_FULL_OFF_HI_Z: f64 = 0.063;
-const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
+/// Low-temperature blending controls for tabulated weak reaction rates
+/// (`rates/public/rates_def.f90:177-187`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaklibBlendControls {
+    /// Temperature in `10^9` K below which only `weak_lowT_rate` is used for
+    /// `Z < weaklib_blend_hi_z` (`T9_weaklib_full_off`).
+    pub t9_weaklib_full_off: f64,
+    /// Temperature in `10^9` K above which only weaklib tables are used for
+    /// `Z < weaklib_blend_hi_z` (`T9_weaklib_full_on`).
+    pub t9_weaklib_full_on: f64,
+    /// Atomic number threshold selecting high-`Z` weaklib blend bounds
+    /// (`weaklib_blend_hi_Z`).
+    pub weaklib_blend_hi_z: usize,
+    /// High-`Z` full-off blend temperature in `10^9` K
+    /// (`T9_weaklib_full_off_hi_Z`).
+    pub t9_weaklib_full_off_hi_z: f64,
+    /// High-`Z` full-on blend temperature in `10^9` K
+    /// (`T9_weaklib_full_on_hi_Z`).
+    pub t9_weaklib_full_on_hi_z: f64,
+}
+
+impl Default for WeaklibBlendControls {
+    fn default() -> Self {
+        Self {
+            t9_weaklib_full_off: 0.01,
+            t9_weaklib_full_on: 0.02,
+            weaklib_blend_hi_z: 26,
+            t9_weaklib_full_off_hi_z: 0.063,
+            t9_weaklib_full_on_hi_z: 0.073,
+        }
+    }
+}
 
 #[inline]
 fn weaklib_blend_factor(t9: f64, t9_off: f64, t9_on: f64) -> (f64, f64) {
@@ -515,12 +542,17 @@ pub fn try_eval_weak_reaction_with_table(
 /// `rxn.weak_lowt_rate` with zero derivatives, `Q`, and `Qneu`
 /// (`eval_weak.f90:106-109,188-199`).
 ///
-/// Matches `rates_lib.f90:760` under the default `do_ecapture = false`.
+/// Matches `rates/public/rates_lib.f90:760-768` when `do_ecapture` is `false`.
+/// Passing `do_ecapture = true` returns an error because
+/// `eval_ecapture_reaction_info` requires `eta`, `d_eta_dlnT`, and
+/// `d_eta_dlnRho` not supplied here.
 ///
 /// # Errors
-/// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
-/// table axes/cells are invalid, `Qneu` is non-finite, or (`use_suzuki = false`)
-/// weaklib's final channel (`lneutrino`) is non-finite.
+/// Returns [`RatesError::InvalidOption`] if `do_ecapture` is `true`, or
+/// [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite, table
+/// axes/cells are invalid, `Qneu` is non-finite, (`use_suzuki = false`)
+/// weaklib's final channel (`lneutrino`) is non-finite, or `rxn.weak_isos[0]`
+/// is missing from [`NuclideCatalog`].
 pub fn eval_weak_reaction_info(
     active_tables: &ActiveWeakTables,
     lhs_name: &str,
@@ -529,7 +561,17 @@ pub fn eval_weak_reaction_info(
     t9_in: f64,
     ye_rho: f64,
     use_suzuki: bool,
+    do_ecapture: bool,
+    blend: &WeaklibBlendControls,
 ) -> Result<WeakRateEval, RatesError> {
+    if do_ecapture {
+        return Err(RatesError::InvalidOption(format!(
+            "eval_weak_reaction_info does not support do_ecapture=true for \
+             '{lhs_name} -> {rhs_name}' because rates/public/rates_lib.f90:760-768 \
+             calls eval_ecapture_reaction_info requiring eta, d_eta_dlnT, and \
+             d_eta_dlnRho"
+        )));
+    }
     let l_ye_rho_raw = spyres_math::log10(ye_rho);
     if is_bad(l_ye_rho_raw) {
         return Err(RatesError::InvalidTableData(format!(
@@ -570,19 +612,26 @@ pub fn eval_weak_reaction_info(
             if has_weaklib {
                 let z = NuclideCatalog::builtin_ref()
                     .get_by_id(usize::from(cid))
-                    .map_or(0, |iso| iso.z);
-                let (a, b, da_dln_t) = if z >= WEAKLIB_BLEND_HI_Z {
+                    .ok_or_else(|| {
+                        RatesError::InvalidTableData(format!(
+                            "unknown nuclide catalog id {cid} for reaction '{}' \
+                             ('{lhs_name} -> {rhs_name}', #169)",
+                            rxn.name
+                        ))
+                    })?
+                    .z;
+                let (a, b, da_dln_t) = if z >= blend.weaklib_blend_hi_z {
                     let (alfa, da) = weaklib_blend_factor(
                         t9_in,
-                        T9_WEAKLIB_FULL_OFF_HI_Z,
-                        T9_WEAKLIB_FULL_ON_HI_Z,
+                        blend.t9_weaklib_full_off_hi_z,
+                        blend.t9_weaklib_full_on_hi_z,
                     );
                     (alfa, 1.0 - alfa, da)
                 } else {
                     let (alfa, da) = weaklib_blend_factor(
                         t9_in,
-                        T9_WEAKLIB_FULL_OFF,
-                        T9_WEAKLIB_FULL_ON,
+                        blend.t9_weaklib_full_off,
+                        blend.t9_weaklib_full_on,
                     );
                     (alfa, 1.0 - alfa, da)
                 };
