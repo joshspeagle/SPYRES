@@ -556,7 +556,7 @@ fn res_adimod_undefined(nn_in: usize, nn: isize) -> AdiplsError {
         message: format!(
             "nn_in = {nn_in} gives nn = {nn}: upstream then reads or writes \
              outside x_in, aa_in or x (res_adimod.c.d.f:42-125); behaviour \
-             is undefined, deferred issue pending"
+             is undefined, deferred issue #1437"
         ),
     }
 }

@@ -94,7 +94,7 @@ pub fn shtint(
             message: format!(
                 "indices nibc={nibc}, nev1={nev1}, nfit={nfit}, nd={nd}, \
                  ny={ny} read outside x and y (shtint.c.d.f:102, :140); \
-                 upstream behaviour is undefined, deferred issue pending"
+                 upstream behaviour is undefined, deferred issue #1420"
             ),
         });
     }
@@ -943,14 +943,14 @@ pub fn order(
         // object's `maxsd` (|y(1,nn)| is the destination).
         let last = nn
             .checked_sub(1)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?;
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?;
         let a1 = y
             .get(last * iy)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?
             .abs();
         let a3 = y
             .get(last * iy + 2)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?
             .abs();
         let phxmin = eprufl * if a1 > a3 { a1 } else { a3 };
 
@@ -1692,7 +1692,7 @@ pub fn sigsol(
                         message: format!(
                             "nev1 = {} <= 0 gives x(nwor1) outside the mesh \
                              (sigsol.c.d.f:199-203); upstream behaviour is undefined, \
-                             deferred issue pending",
+                             deferred issue #1438",
                             *nev1
                         ),
                     },
