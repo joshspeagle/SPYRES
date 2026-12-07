@@ -26,14 +26,14 @@ use spyres_math::{
 use spyres_num::mod_brent::{
     brent_global_min, brent_local_min, eval_global_min, eval_local_min,
 };
+use spyres_num::num_lib_port::find0_quadratic;
 use spyres_num::qsort::sortp_dp;
 use spyres_num::{
-    binary_search_1based, dop853, dopri5,
-    find0_quadratic, find_max_quadratic, integrate, look_for_brackets,
-    newton_solve_banded, newton_solve_block_tridiagonal, qsort_index,
-    rosenbrock_banded, rosenbrock_banded_autonomous, rosenbrock_dense,
-    safe_root_with_brackets, safe_root_without_brackets, NewtonConfig,
-    NumError, RosenbrockVariant,
+    binary_search_1based, dop853, dopri5, find_max_quadratic, integrate,
+    look_for_brackets, newton_solve_banded, newton_solve_block_tridiagonal,
+    qsort_index, rosenbrock_banded, rosenbrock_banded_autonomous,
+    rosenbrock_dense, safe_root_with_brackets, safe_root_without_brackets,
+    NewtonConfig, NumError, RosenbrockVariant,
 };
 use spyres_utils::{require_zero_skips_enabled, resolve_spyres_data_dir};
 
@@ -499,11 +499,9 @@ fn test_num_module_hex_zero_ulp() {
         // 2..6: test_find0_quadratic
         let g_fn = |x: f64| (x - 3.0) * (x - 8.0);
         let (x0a, _) =
-            find0_quadratic(1.0, g_fn(1.0), 2.0, g_fn(2.0), 4.0, g_fn(4.0))
-                .unwrap();
+            find0_quadratic(1.0, g_fn(1.0), 2.0, g_fn(2.0), 4.0, g_fn(4.0));
         let (x0b, _) =
-            find0_quadratic(6.0, g_fn(6.0), 7.0, g_fn(7.0), 8.0, g_fn(8.0))
-                .unwrap();
+            find0_quadratic(6.0, g_fn(6.0), 7.0, g_fn(7.0), 8.0, g_fn(8.0));
         idx = check_section(
             "test_find0_quadratic",
             &[x0a, g_fn(x0a), x0b, g_fn(x0b)],

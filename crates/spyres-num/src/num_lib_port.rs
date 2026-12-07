@@ -14,8 +14,8 @@
     clippy::manual_swap
 )]
 
-use crate::mod_newton::{fmax, fmin};
 use crate::NumError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 
 /// `derivs` of `num_rk2.dek`: `(n, x, y, dydx) -> ierr`.
 pub type Derivs<'a> = dyn FnMut(usize, f64, &mut [f64], &mut [f64]) -> i32 + 'a;
@@ -112,9 +112,12 @@ pub fn dfridr(hx: f64, func: &mut dyn FnMut(f64) -> f64) -> (f64, f64) {
             a[j - 1][i - 1] =
                 (a[j - 2][i - 1] * fac - a[j - 2][i - 2]) / (fac - 1.0);
             fac *= con2;
-            let errt = fmax(
-                (a[j - 1][i - 1] - a[j - 2][i - 1]).abs(),
+            // `maxpd` of `num_lib.o` (`__num_lib_MOD_dfridr+0x1b8`): the
+            // destination is `|a(j,i) - a(j-1,i-1)|`, the second argument of
+            // `num_dfridr.dek:41`.
+            let errt = f_max_mesa(
                 (a[j - 1][i - 1] - a[j - 2][i - 2]).abs(),
+                (a[j - 1][i - 1] - a[j - 2][i - 1]).abs(),
             );
             if errt <= err {
                 err = errt;
@@ -162,10 +165,10 @@ pub fn two_piece_linear_coeffs(
         } else if x >= x2 {
             Ok(((0.0, 0.0, 1.0), 0))
         } else if x <= x1 {
-            let a1 = fmin(1.0, fmax(0.0, (x - x0) / (x1 - x0)));
+            let a1 = f_min_mesa(f_max_mesa((x - x0) / (x1 - x0), 0.0), 1.0);
             Ok(((1.0 - a1, a1, 0.0), 0))
         } else if x < x2 {
-            let a2 = fmin(1.0, fmax(0.0, (x - x1) / (x2 - x1)));
+            let a2 = f_min_mesa(f_max_mesa((x - x1) / (x2 - x1), 0.0), 1.0);
             Ok(((0.0, 1.0 - a2, a2), 0))
         } else {
             Err(nan_err)
@@ -176,10 +179,10 @@ pub fn two_piece_linear_coeffs(
         } else if x <= x2 {
             Ok(((0.0, 0.0, 1.0), 0))
         } else if x >= x1 {
-            let a1 = fmin(1.0, fmax(0.0, (x - x0) / (x1 - x0)));
+            let a1 = f_min_mesa(f_max_mesa((x - x0) / (x1 - x0), 0.0), 1.0);
             Ok(((1.0 - a1, a1, 0.0), 0))
         } else if x > x2 {
-            let a2 = fmin(1.0, fmax(0.0, (x - x1) / (x2 - x1)));
+            let a2 = f_min_mesa(f_max_mesa((x - x1) / (x2 - x1), 0.0), 1.0);
             Ok(((0.0, 1.0 - a2, a2), 0))
         } else {
             Err(nan_err)
@@ -222,8 +225,10 @@ pub fn find0_quadratic(
     let denom =
         2.0 * (xx3 * (yy1 - yy2) + xx1 * (yy2 - yy3) + xx2 * (-yy1 + yy3));
     let mut x = (a + b) / denom;
-    let mx = fmax(fmax(xx1, xx2), xx3);
-    let mn = fmin(fmin(xx1, xx2), xx3);
+    // `maxsd`/`minsd` chain of `num_lib.o` (`__num_lib_MOD_find0_quadratic
+    // +0x15e..0x191`): the second abscissa is the destination of the first.
+    let mx = f_max_mesa(f_max_mesa(xx2, xx1), xx3);
+    let mn = f_min_mesa(f_min_mesa(xx2, xx1), xx3);
     if x > mx {
         x = (a - b) / denom;
     }

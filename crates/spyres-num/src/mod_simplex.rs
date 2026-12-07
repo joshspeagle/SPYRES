@@ -11,10 +11,94 @@
 
 #![allow(clippy::manual_midpoint, clippy::assign_op_pattern)]
 
-use crate::mod_newton::{fmax, fmin};
-use crate::simplex::r8_uniform_01;
+use crate::mod_random::r8_uniform_01;
 use crate::NumError;
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_math::pow;
+
+/// Operation code passed to Nelder-Mead simplex callbacks
+/// (`num/public/num_def.f90:38-44`, `num/public/num_simplex.dek:75-146`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SimplexOp {
+    /// Initial vertex evaluation (`simplex_initial = 1`, `"initial"`).
+    Initial = 1,
+    /// Reflection step (`simplex_reflect = 2`, `"reflect"`).
+    Reflect = 2,
+    /// Expansion step (`simplex_expand = 3`, `"expand"`).
+    Expand = 3,
+    /// Inside contraction step (`simplex_inside = 4`, `"inside"`).
+    Inside = 4,
+    /// Outside contraction step (`simplex_outside = 5`, `"outside"`).
+    Outside = 5,
+    /// Adaptive random search step (`simplex_random = 6`, `"random"`).
+    Random = 6,
+    /// Full simplex shrink step (`simplex_shrink = 7`, `"shrink"`).
+    Shrink = 7,
+}
+
+impl SimplexOp {
+    /// The operation for an upstream op code (`num_def.f90:38-44`), or
+    /// `None` outside `1..=7`.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Option<Self> {
+        match code {
+            SIMPLEX_INITIAL => Some(Self::Initial),
+            SIMPLEX_REFLECT => Some(Self::Reflect),
+            SIMPLEX_EXPAND => Some(Self::Expand),
+            SIMPLEX_INSIDE => Some(Self::Inside),
+            SIMPLEX_OUTSIDE => Some(Self::Outside),
+            SIMPLEX_RANDOM => Some(Self::Random),
+            SIMPLEX_SHRINK => Some(Self::Shrink),
+            _ => None,
+        }
+    }
+
+    /// Canonical upstream MESA string label (`simplex_info_str`,
+    /// `num/public/num_simplex.dek:113-146`).
+    #[must_use]
+    pub const fn info_str(self) -> &'static str {
+        match self {
+            Self::Initial => "initial",
+            Self::Reflect => "reflect",
+            Self::Expand => "expand",
+            Self::Inside => "inside",
+            Self::Outside => "outside",
+            Self::Random => "random",
+            Self::Shrink => "shrink",
+        }
+    }
+
+    /// Parses a MESA `simplex_op_code` label (`num/public/num_simplex.dek:75-110`).
+    ///
+    /// Reproduces upstream Fortran semantics: assigns `StrLowCase(info_str)`
+    /// (`utils/public/utils_lib.f90:839-848`) to `character (len=64) :: option`
+    /// (truncating beyond 64 bytes and right-padding shorter strings with
+    /// ASCII spaces), then compares `option` against the 7 canonical labels.
+    /// Thus only trailing ASCII spaces (`' '`, `0x20`) within the 64-byte
+    /// window are ignored; leading spaces, tabs, newlines, carriage returns,
+    /// and non-space bytes are preserved and return `None` (`ierr = -1`).
+    #[must_use]
+    pub fn from_info_str(s: &str) -> Option<Self> {
+        const VARIANTS: [SimplexOp; 7] = [
+            SimplexOp::Initial,
+            SimplexOp::Reflect,
+            SimplexOp::Expand,
+            SimplexOp::Inside,
+            SimplexOp::Outside,
+            SimplexOp::Random,
+            SimplexOp::Shrink,
+        ];
+        let bytes = s.as_bytes();
+        let mut option = &bytes[..bytes.len().min(64)];
+        while let Some((&b' ', rest)) = option.split_last() {
+            option = rest;
+        }
+        VARIANTS
+            .into_iter()
+            .find(|op| option.eq_ignore_ascii_case(op.info_str().as_bytes()))
+    }
+}
 
 /// `simplex_initial` (`num_def.f90:38`).
 pub const SIMPLEX_INITIAL: i32 = 1;
@@ -371,7 +455,11 @@ pub fn do_simplex(
                 let term1 = (nm.sx(i, j) - nm.sx(i, lo)).abs()
                     / (setup.x_atol
                         + setup.x_rtol
-                            * fmax(nm.sx(i, j).abs(), nm.sx(i, lo).abs()));
+                            // maxsd |s(i,j)|, |s(i,l)| (mod_simplex.o +0x116f)
+                            * f_max_mesa(
+                                nm.sx(i, j).abs(),
+                                nm.sx(i, lo).abs(),
+                            ));
                 if term1 > term_val_x {
                     term_val_x = term1;
                 }
@@ -437,7 +525,8 @@ pub fn do_simplex(
             if nm.r.ierr != 0 {
                 return Ok(nm.r);
             }
-            if nm.f_contract < fmin(nm.f[h - 1], nm.f_reflect) {
+            // minsd f_reflect, f(h) (mod_simplex.o +0x176b)
+            if nm.f_contract < f_min_mesa(nm.f_reflect, nm.f[h - 1]) {
                 for i in 1..=n {
                     nm.simplex[(i - 1) + (h - 1) * n] = nm.x_contract[i - 1];
                 }

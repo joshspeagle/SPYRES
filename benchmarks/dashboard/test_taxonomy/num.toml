@@ -124,6 +124,79 @@ kind = "oracle"
 provenance = "Upstream MESA 26.4.1 num/test/test_output root-finding & quadrature golden values"
 
 [[tests]]
+path = "crates/spyres-num/tests/num/simplex_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 do_simplex and mod_random IEEE-754 hex oracles (benchmarks/fortran_mesa/simplex_oracles/, libnum.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_er_ars.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quad_power_half.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_ars.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_shrink.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_quant_shrink_fail.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_random.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_random.f90::i4_uniform", "num/private/mod_random.f90::perm_uniform", "num/private/mod_random.f90::r8_uniform_01"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_plain.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_restart.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_retry.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_stop.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_wood_ars.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests]]
 path = "crates/spyres-num/tests/num/num_module_hex.rs"
 language = "rust"
 module = "num"

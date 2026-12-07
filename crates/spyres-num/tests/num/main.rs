@@ -13,3 +13,4 @@ mod num_module_hex;
 mod ode_benchmarks;
 mod ode_newton;
 mod simplex_op_code_oracle;
+mod simplex_oracle;

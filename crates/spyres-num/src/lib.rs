@@ -53,7 +53,6 @@
 
 pub mod accurate_sum;
 pub mod accurate_sum_order1;
-pub mod bobyqa;
 pub mod brent;
 pub mod dense_output;
 pub mod dop853;
@@ -62,35 +61,40 @@ pub mod mod_brent;
 pub mod mod_dc_decsol;
 pub mod mod_dop853;
 pub mod mod_dopri5;
+pub mod mod_newton;
+pub mod mod_random;
 pub mod mod_rosenbrock;
 pub mod mod_simplex;
-pub mod mod_newton;
 pub mod newton;
+pub mod newuoa;
 pub mod num_def;
 pub mod num_lib_port;
-pub mod newuoa;
 pub mod qsort;
 pub mod quadrature;
 pub mod rk;
 mod rk_tableau;
-pub mod ros_coeffs;
 pub mod root;
+pub mod ros_coeffs;
 pub mod rosenbrock;
 mod rosenbrock_coeffs;
 pub mod search;
 pub mod solout_root;
-pub mod simplex;
 
 #[cfg(test)]
 mod unit_tests;
 
 pub use accurate_sum::{neumaier_sum_qp, AccurateReal};
-pub use bobyqa::{bobyqa, BobyqaResult};
 pub use brent::{
     brent_global_min, brent_local_min, brent_safe_zero, eval_brent_safe_zero,
     glomin, local_min,
 };
 pub use dop853::dop853;
+pub use mod_bobyqa::{bobyqa_port, do_bobyqa, DoBobyqaResult};
+pub use mod_random::{get_seed, get_seed_for_random, r8_uniform_01};
+pub use mod_simplex::{
+    do_simplex, nm_simplex_entry, simplex_info_str, SimplexOp, SimplexResult,
+    SimplexSetup,
+};
 pub use newton::{
     newton_solve_banded, newton_solve_block_tridiagonal, newton_solve_dense,
     NewtonConfig, NewtonResult,
@@ -98,6 +102,7 @@ pub use newton::{
 pub use newuoa::{
     newuoa, newuoa_with_workspace, newuoa_workspace_len, NewuoaResult,
 };
+pub use num_lib_port::{i4_uniform, perm_uniform};
 pub use quadrature::{dfridr, integrate};
 pub use rk::{dopri5, rk2, rk4, DopriResult};
 pub use root::{
@@ -110,13 +115,8 @@ pub use rosenbrock::{
 };
 pub use rosenbrock_coeffs::RosenbrockVariant;
 pub use search::{
-    binary_search, binary_search_1based, find0, find0_quadratic,
-    find_max_quadratic, linear_interp, neumaier_sum, qsort_index,
-    two_piece_linear_coeffs, two_sum,
-};
-pub use simplex::{
-    i4_uniform, nm_simplex, nm_simplex_with_op, perm_uniform, r8_uniform_01,
-    SimplexConfig, SimplexOp, SimplexResult,
+    binary_search, binary_search_1based, find0, find_max_quadratic,
+    linear_interp, neumaier_sum, qsort_index, two_sum,
 };
 
 use std::fmt;

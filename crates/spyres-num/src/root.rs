@@ -20,7 +20,7 @@
 
 use crate::brent::eval_brent_safe_zero;
 use crate::NumError;
-use spyres_autodiff::DualOrder1;
+use spyres_autodiff::{f_max_mesa, DualOrder1};
 
 /// Bracket pair `((x1, x3), (y1, y3))` returned by [`look_for_brackets`].
 pub type BracketPair = ((f64, f64), (f64, f64));
@@ -275,7 +275,9 @@ where
             break;
         };
         let absy = y.abs();
-        if absy < epsy.max(dydx.abs() * epsx) {
+        // `maxsd` of `mod_root.o` (`__mod_root_MOD_do_safe_root_with_guess
+        // +0x43e`): the destination is `abs(dydx)*epsx`.
+        if absy < f_max_mesa(dydx.abs() * epsx, epsy) {
             return Ok((x, y));
         }
         if dydx == 0.0 {

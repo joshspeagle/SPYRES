@@ -41,7 +41,12 @@ fn parse_oracle_cases() -> Vec<OracleCase> {
         match parts[0] {
             "CASE" => {
                 assert!(cur.is_none(), "missing ROOT before {}", parts[1]);
-                assert_eq!(parts.len(), 9, "CASE header length for {}", parts[1]);
+                assert_eq!(
+                    parts.len(),
+                    9,
+                    "CASE header length for {}",
+                    parts[1]
+                );
                 cur = Some(OracleCase {
                     name: parts[1].to_owned(),
                     a: f64::from_bits(parse_hex(parts[2])),
@@ -122,8 +127,14 @@ fn run_and_assert_eval(c: &OracleCase) {
         c.fa,
         c.fb,
     )
-    .unwrap_or_else(|e| panic!("eval_brent_safe_zero failed on {}: {e}", c.name));
-    assert_eq!(eval_calls, c.calls, "eval_brent_safe_zero calls mismatch on {}", c.name);
+    .unwrap_or_else(|e| {
+        panic!("eval_brent_safe_zero failed on {}: {e}", c.name)
+    });
+    assert_eq!(
+        eval_calls, c.calls,
+        "eval_brent_safe_zero calls mismatch on {}",
+        c.name
+    );
     assert_eq!(
         eroot.to_bits(),
         c.root_bits,
@@ -161,7 +172,12 @@ fn run_and_assert_brent(c: &OracleCase) {
         c.root_bits
     );
     if matches!(c.name.as_str(), "fa_neg_zero" | "fb_neg_zero") {
-        assert_eq!(fb.to_bits(), (-0.0_f64).to_bits(), "{} fb sign bit", c.name);
+        assert_eq!(
+            fb.to_bits(),
+            (-0.0_f64).to_bits(),
+            "{} fb sign bit",
+            c.name
+        );
     }
 }
 

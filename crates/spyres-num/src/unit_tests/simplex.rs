@@ -1,8 +1,60 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Extracted unit tests for `simplex.rs`.
 
-use crate::simplex::*;
+use crate::mod_random::r8_uniform_01;
+use crate::mod_simplex::{do_simplex, SimplexOp, SimplexSetup};
+use crate::num_lib_port::{i4_uniform, perm_uniform};
 use crate::NumError;
+
+/// Runs `do_simplex` for `n = 1` on `[x_lower, x_upper]` from `x_first`,
+/// returning the callback trace `(x, op code)`.
+fn run_1d(
+    x_lower: f64,
+    x_upper: f64,
+    x_first: f64,
+    iter_max: i32,
+    ars: bool,
+    seed: i32,
+    mut value: impl FnMut(f64) -> f64,
+) -> (Result<(), NumError>, Vec<(f64, SimplexOp)>) {
+    let setup = SimplexSetup {
+        n: 1,
+        x_lower: &[x_lower],
+        x_upper: &[x_upper],
+        x_first: &[x_first],
+        start_from_given_simplex_and_f: false,
+        x_atol: 1.0e-12,
+        x_rtol: 1.0e-12,
+        iter_max,
+        fcn_calls_max: 10,
+        centroid_weight_power: 0.0,
+        enforce_bounds: false,
+        adaptive_random_search: ars,
+        alpha: 1.0,
+        beta: 2.0,
+        gamma: 0.5,
+        delta: 0.5,
+    };
+    let mut trace = Vec::new();
+    let mut x_final = [0.0_f64];
+    let mut simplex = [0.0_f64; 2];
+    let mut f = [0.0_f64; 2];
+    let mut seed = seed;
+    let mut fcn = |_n: usize, x: &[f64], op: i32, ierr: &mut i32| -> f64 {
+        *ierr = 0;
+        trace.push((x[0], SimplexOp::from_code(op).expect("op code")));
+        value(x[0])
+    };
+    let res = do_simplex(
+        &setup,
+        &mut x_final,
+        &mut simplex,
+        &mut f,
+        &mut seed,
+        &mut fcn,
+    );
+    (res.map(|_| ()), trace)
+}
 
 /// A zero seed is upstream's `R8_UNIFORM_01 - Fatal error!` and
 /// `I4_UNIFORM - Fatal error!` stop (`num/private/mod_random.f90:175-180,
@@ -13,22 +65,17 @@ fn zero_seed_is_an_error_in_every_uniform_generator() {
     assert!(r8_uniform_01(&mut seed).is_err());
     assert_eq!(seed, 0);
     assert!(i4_uniform(1, 10, &mut seed).is_err());
-    assert!(perm_uniform(4, &mut seed).is_err());
+    assert!(perm_uniform(4, 1, &mut seed, &mut [0_i32; 4]).is_err());
     assert_eq!(seed, 0);
 }
 
-/// `nm_simplex` with `adaptive_random_search` reaches `r8_uniform_01`
+/// `do_simplex` with `adaptive_random_search` reaches `r8_uniform_01`
 /// once a contraction fails; with `seed = 0` that is an error, not a
 /// substituted seed (#660).
 #[test]
 fn adaptive_random_search_with_zero_seed_errors() {
-    let cfg = SimplexConfig {
-        adaptive_random_search: true,
-        seed: 0,
-        ..SimplexConfig::default()
-    };
-    let res =
-        nm_simplex(2, &[0.0, 0.0], &[1.0, 1.0], &[0.5, 0.5], &cfg, |_| Ok(1.0));
+    // A flat objective makes every contraction fail.
+    let (res, _) = run_1d(0.0, 1.0, 0.5, 5, true, 0, |_| 1.0);
     assert!(
         matches!(res, Err(NumError::InvalidParameter(m)) if m.contains("SEED = 0")),
         "{res:?}"
@@ -36,7 +83,7 @@ fn adaptive_random_search_with_zero_seed_errors() {
 }
 
 #[test]
-fn nm_simplex_with_op_emits_upstream_operation_codes() {
+fn do_simplex_emits_upstream_operation_codes() {
     // Check `SimplexOp::info_str` / `from_info_str` parity against
     // `num/public/num_def.f90:38-44` and `num/public/num_simplex.dek:75-146`.
     let pairs = [
@@ -57,24 +104,13 @@ fn nm_simplex_with_op_emits_upstream_operation_codes() {
     // `num/private/mod_simplex.f90:221,239,290,302,313,319,324,366,378`.
     // Initial simplex: x_first = [1.0], span = 4.0 -> v[1] = 1.0, v[0] = 2.0.
     let run_1d = |fvals: Vec<(f64, f64)>, ars: bool| -> Vec<(f64, SimplexOp)> {
-        let mut trace = Vec::new();
-        let cfg = SimplexConfig {
-            max_iters: 1,
-            max_evals: 10,
-            x_tol: 1.0e-12,
-            adaptive_random_search: ars,
-            seed: 107_461_921,
-            ..SimplexConfig::default()
-        };
-        let _ = nm_simplex_with_op(1, &[0.0], &[4.0], &[1.0], &cfg, |x, op| {
-            trace.push((x[0], op));
-            let val = fvals
+        let (res, trace) = run_1d(0.0, 4.0, 1.0, 1, ars, 107_461_921, |x| {
+            fvals
                 .iter()
-                .find(|(pt, _)| (pt - x[0]).abs() < 1.0e-12)
-                .map_or(100.0, |&(_, v)| v);
-            Ok(val)
-        })
-        .expect("1D oracle completes");
+                .find(|(pt, _)| (pt - x).abs() < 1.0e-12)
+                .map_or(100.0, |&(_, v)| v)
+        });
+        res.expect("1D oracle completes");
         trace
     };
 
