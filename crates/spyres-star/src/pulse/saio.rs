@@ -8,6 +8,7 @@ use spyres_atm::{
     ATM_DLNKAP_DLNT, ATM_GRADA, ATM_GRADT, ATM_KAP, ATM_LND, ATM_LNP, ATM_LNT,
     ATM_TAU,
 };
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{CLIGHT, CRAD, L_SUN, PI, R_SUN};
 
 use super::exporters::at1;
@@ -160,12 +161,14 @@ pub(crate) fn store_saio_data_env(
         / kap;
     let nabla = at1(&model.gradt, k);
     let nabla_ad = eval_face(&model.dq, &model.grada, k, ka, kb).unwrap_or(0.0);
-    let x = eval_face(&model.dq, x_vec, k, ka, kb)
-        .unwrap_or(0.0)
-        .clamp(0.0, 1.0);
-    let y = eval_face(&model.dq, y_vec, k, ka, kb)
-        .unwrap_or(0.0)
-        .clamp(0.0, 1.0);
+    let x = f_min_mesa(
+        f_max_mesa(eval_face(&model.dq, x_vec, k, ka, kb).unwrap_or(0.0), 0.0),
+        1.0,
+    );
+    let y = f_min_mesa(
+        f_max_mesa(eval_face(&model.dq, y_vec, k, ka, kb).unwrap_or(0.0), 0.0),
+        1.0,
+    );
     let l = at1(&model.lum, k);
     let l_rad = if at1(&model.tau, k) >= two_thirds {
         (c_rad_factor * at1(&model.cgrav, k) * m * t * t * t * t * nabla)
@@ -181,7 +184,7 @@ pub(crate) fn store_saio_data_env(
 
 /// Upstream `get_saio_data` (`star/private/pulse_saio.f90:37-295`).
 ///
-/// In MESA `26.4.1`, `store_saio_data_env` (`pulse_saio.f90:246, 275-284`)
+/// In MESA `26.4.1`, `store_saio_data_env` (`star/private/pulse_saio.f90:246, 275-284`)
 /// divides by `kap` (`point_data(8, j)`) without initializing it first,
 /// so executing any envelope row reads undefined memory (`#169`, deferred `#524`).
 ///
@@ -298,7 +301,7 @@ pub fn export_saio_strict(
 /// Retains fallback `kap` evaluation for out-of-allowlist Python and
 /// integration test callers while [`get_saio_data_strict`] enforces the
 /// `#169` error on upstream's uninitialized `kap` read
-/// (`pulse_saio.f90:246, 275-284`), and reads cached `s% photosphere_r`
+/// (`star/private/pulse_saio.f90:246, 275-284`), and reads cached `s% photosphere_r`
 /// (`star/private/pulse_saio.f90:105`).
 ///
 /// # Errors

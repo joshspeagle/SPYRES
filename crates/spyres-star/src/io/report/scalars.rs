@@ -1294,12 +1294,15 @@ fn gravity_darkening_splines() -> &'static GravityDarkeningSplines {
 }
 
 fn eval_gd_coeff(omega: f64, inclination: f64, coeffs: &[[f64; 4]]) -> f64 {
-    if !omega.is_finite() || !inclination.is_finite() {
-        return 1.0;
-    }
     let splines = gravity_darkening_splines();
-    let safe_omega = omega.clamp(0.0, 1.0);
-    let safe_incl = inclination.clamp(0.0, 0.5 * PI);
+    let safe_omega = spyres_autodiff::f_min_mesa(
+        spyres_autodiff::f_max_mesa(omega, 0.0),
+        1.0,
+    );
+    let safe_incl = spyres_autodiff::f_min_mesa(
+        spyres_autodiff::f_max_mesa(inclination, 0.0),
+        0.5 * PI,
+    );
     interp_evbicub_prevalidated_db(
         safe_omega,
         safe_incl,

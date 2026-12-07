@@ -160,9 +160,9 @@ pub enum PulseSerialized {
 /// across all seven MESA formats (`cafein`, `fgong`, `osc`, `gyre`, `gsm`,
 /// `saio`, `gr1d`, case-insensitive).
 ///
-/// Matches upstream dispatch (`'gsm'` -> `get_gyre_data`). User hook controls
-/// `use_other_get_pulse_data` / `use_other_edit_pulse_data` are currently
-/// unported and reject when configured if passed directly.
+/// Matches upstream dispatch (`'gsm'` -> `get_gyre_data`). Upstream user hook
+/// controls `use_other_get_pulse_data` and `use_other_edit_pulse_data`
+/// (`star/private/pulse.f90:96-114`) are currently unported.
 ///
 /// # Errors
 /// Returns [`PulseWriteError`] on an unrecognized `data_format` or any error
@@ -175,7 +175,11 @@ pub fn get_pulse_data(
     add_atmosphere: bool,
 ) -> Result<PulseDataset, PulseWriteError> {
     let get_err = |e: GyreDataError| PulseWriteError::Upstream(e.to_string());
-    match data_format.trim().to_ascii_lowercase().as_str() {
+    match data_format
+        .trim_end_matches(' ')
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "cafein" => {
             let (global, point) = get_cafein_data(
                 model,
@@ -254,7 +258,7 @@ pub fn write_pulse_data(
     data: &PulseDataset,
 ) -> Result<PulseSerialized, PulseWriteError> {
     let c = &model.controls;
-    let fmt = data_format.trim().to_ascii_lowercase();
+    let fmt = data_format.trim_end_matches(' ').to_ascii_lowercase();
     match (fmt.as_str(), data) {
         ("cafein", PulseDataset::Cafein { global, point }) => {
             Ok(PulseSerialized::Text(write_cafein_data(global, point)))

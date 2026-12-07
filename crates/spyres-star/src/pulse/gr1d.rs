@@ -84,7 +84,7 @@ pub fn write_gr1d_data_strict(
 
 /// Upstream `export_pulse_data` (`star/private/pulse.f90:43-183`) for `GR1D`,
 /// where `write_pulse_data` dispatches `'gr1d'` to `write_saio_data`
-/// (`pulse.f90:174-175`), reading out-of-bounds `point_data(8:20, :)` (`#169`, deferred `#723`).
+/// (`star/private/pulse.f90:174-175`), reading out-of-bounds `point_data(8:20, :)` (`#169`, deferred `#723`).
 ///
 /// # Errors
 /// Always returns [`PulseWriteError::Upstream`] matching `#169`.
@@ -98,8 +98,8 @@ pub fn export_gr1d_strict(
     Err(PulseWriteError::Upstream(String::from(
         "write_pulse_data('gr1d'): dispatches to write_saio_data which reads \
          out-of-bounds point_data(8:20, :) \
-         (star/private/pulse.f90:174-175, pulse_gr1d.f90:66, \
-         pulse_saio.f90:335; #169)",
+         (star/private/pulse.f90:174-175, star/private/pulse_gr1d.f90:66, \
+         star/private/pulse_saio.f90:335; #169)",
     )))
 }
 
@@ -108,7 +108,7 @@ pub fn export_gr1d_strict(
 /// Increments row index `j` and writes `(I6, 1P, 7E20.10)` via `fortran_1pe`
 /// so out-of-allowlist Python and integration test callers continue passing;
 /// [`get_gr1d_data_strict`] and [`export_gr1d_strict`] enforce upstream's
-/// `#169` errors (`pulse_gr1d.f90:68-78`, `pulse.f90:174-175`).
+/// `#169` errors (`star/private/pulse_gr1d.f90:68-78`, `star/private/pulse.f90:174-175`).
 #[must_use]
 pub fn export_gr1d(model: &StarModel) -> String {
     let nz = model.nz;

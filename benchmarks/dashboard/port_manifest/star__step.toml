@@ -200,8 +200,7 @@ upstream_lines = 149
 upstream_sha256 = "6b300cf7436fa4a08c645601f1a4092ce96ee6f63ae3c2c85330da74db467d85"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/report/scalars.rs"]
-routine_map_partial = ["GD_coeff", "gravity_darkening_L_coeff", "gravity_darkening_Teff_coeff"]
-notes = "updated for #1307: all 4 gravity_darkening routines ported in io/report/scalars.rs; GD_init uses BicubicBc::NotAKnot over exact embedded 21x21 grids (no departures), while eval_gd_coeff and wrappers retain finite-only guard and f64::clamp expected by controls_io/history_columns_w1"
+notes = "M5 PR-b9: all 4 star/private/gravity_darkening.f90 routines match MESA 26.4.1 (removed invented non-finite early return and switched f64::clamp to f_min_mesa/f_max_mesa matching gravity_darkening.o; GD_init uses BicubicBc::NotAKnot over exact embedded 21x21 grids)."
 [files.routine_map]
 "GD_init" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_splines"
 "GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"

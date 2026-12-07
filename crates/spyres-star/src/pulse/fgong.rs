@@ -15,6 +15,7 @@ use spyres_atm::{
     ATM_DELTA_R, ATM_GAMMA1, ATM_GRADA, ATM_GRADT, ATM_KAP, ATM_LND,
     ATM_LNFREE_E, ATM_LNP, ATM_LNT,
 };
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{
     MixingType, AVO, FOUR_THIRDS, KERG, LN10, PI, RSUN, STANDARD_CGRAV,
@@ -284,11 +285,11 @@ pub(crate) fn eval_center_lim(
 }
 
 /// `dxa`, the abundance perturbation for $\partial\ln\Gamma_1/\partial Y$
-/// (`pulse_fgong.f90:98`).
+/// (`star/private/pulse_fgong.f90:98`).
 const DXA: f64 = 1.0e-3;
 
 /// `[dlnGamma1_dlnrho, dlnGamma1_dlnP, dlnGamma1_dY]` from three
-/// `get_eos` calls at `(rho, T)` (`pulse_fgong.f90:298-330`): low X, high X
+/// `get_eos` calls at `(rho, T)` (`star/private/pulse_fgong.f90:298-330`): low X, high X
 /// and the cell abundances `xa0` of cell `k_x`.
 fn gamma1_derivatives(
     s: &PulseDataInput<'_>,
@@ -414,9 +415,9 @@ fn atm_kap_composition(
             }
         }
     }
-    let xh_kap = xh_s.clamp(0.0, 1.0);
-    let xhe_kap = xhe_s.clamp(0.0, 1.0);
-    let z_kap = (1.0 - (xh_kap + xhe_kap)).clamp(0.0, 1.0);
+    let xh_kap = f_min_mesa(f_max_mesa(xh_s, 0.0), 1.0);
+    let xhe_kap = f_min_mesa(f_max_mesa(xhe_s, 0.0), 1.0);
+    let z_kap = f_min_mesa(f_max_mesa(1.0 - (xh_kap + xhe_kap), 0.0), 1.0);
     (xh_kap, z_kap, xc, xn, xo, xne)
 }
 
@@ -483,8 +484,8 @@ pub(crate) fn build_atm_structure_parts(
             let t = spyres_math::exp(ln_t);
             let p = spyres_math::exp(ln_p);
             let prad = radiation_pressure(t);
-            let pgas = (p - prad).max(1.0e-99);
-            let rho_guess = ((p / t) * abar_surf / (AVO * KERG)).max(1.0e-40);
+            let pgas = f_max_mesa(p - prad, 1.0e-99);
+            let rho_guess = (p / t) * abar_surf / (AVO * KERG);
             let inv = eos_dt_get_rho(
                 ht,
                 chem_id,
@@ -837,7 +838,7 @@ pub fn get_fgong_data(
             Ok(())
         };
 
-    // store_point_data_env (pulse_fgong.f90:335-454)
+    // store_point_data_env (star/private/pulse_fgong.f90:335-454)
     let store_env = |p: &mut [f64],
                      k: usize,
                      k_a: usize,
@@ -913,7 +914,7 @@ pub fn get_fgong_data(
         }
     }
 
-    // store_point_data_ctr (pulse_fgong.f90:457-575)
+    // store_point_data_ctr (star/private/pulse_fgong.f90:457-575)
     if add_center_point {
         let (k_a, k_b) = (k_a[n_sg - 1], k_b[n_sg - 1]);
         let rmid = b.rmid;
@@ -947,7 +948,7 @@ pub fn get_fgong_data(
         p[18] = eval_center(rmid, &s.eps_grav, k_a, k_b)?;
         abundances(p, &|i| s.eval_center_x(i, k_a, k_b))?;
         // "I assume the abundances at r=0 are the same as in the innermost
-        // cell" (pulse_fgong.f90:534-536).
+        // cell" (star/private/pulse_fgong.f90:534-536).
         let [d1, d2, d3] = gamma1_derivatives(s, nz, rho_c, t)?;
         p[25] = d1;
         p[26] = d2;
@@ -1059,5 +1060,38 @@ impl<'a> PulseDataInput<'a> {
                 .map(|(_, bot)| bot + 1),
             atm: PulseAtmInput::from_model(model),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_atm_kap_composition_clamps_finite_and_non_finite_via_mesa_min_max()
+    {
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1 nuclide");
+        let he4 = cat.get_nuclide_index("he4").expect("he4 nuclide");
+        let c12 = cat.get_nuclide_index("c12").expect("c12 nuclide");
+        let chem = [h1, he4, c12];
+
+        let (xh, z, xc, _, _, _) =
+            atm_kap_composition(&chem, &[-0.2, 1.4, 0.05]);
+        assert_eq!(xh, 0.0);
+        assert_eq!(z, 0.0);
+        assert_eq!(xc, 0.05);
+
+        let (xh_nan, z_nan, _, _, _, _) =
+            atm_kap_composition(&chem, &[f64::NAN, 0.3, 0.02]);
+        assert_eq!(xh_nan, 0.0);
+        assert!((z_nan - 0.7).abs() <= 1.0e-15);
+
+        let (xh_inf, z_inf, _, _, _, _) = atm_kap_composition(
+            &chem,
+            &[f64::INFINITY, f64::NEG_INFINITY, 0.0],
+        );
+        assert_eq!(xh_inf, 1.0);
+        assert_eq!(z_inf, 0.0);
     }
 }

@@ -186,7 +186,7 @@ impl V<'_> {
 }
 
 /// `get_gyre_data(id, add_center_point, keep_surface_point, add_atmosphere,
-/// global_data, point_data, ierr)` (`pulse_gyre.f90:38-416`).
+/// global_data, point_data, ierr)` (`star/private/pulse_gyre.f90:38-416`).
 ///
 /// Returns `global_data = [M, R, L]` and the point data with
 /// `point_data[j][c]` holding `point_data(c+1, j+1)` upstream, `j` from
@@ -280,7 +280,7 @@ pub fn get_gyre_data(
         }
     }
 
-    // store_point_data_env (pulse_gyre.f90:317-362)
+    // store_point_data_env (star/private/pulse_gyre.f90:317-362)
     let store_env = |j: usize,
                      k: usize,
                      k_a: usize,
@@ -338,7 +338,7 @@ pub fn get_gyre_data(
         }
     }
 
-    // store_point_data_ctr (pulse_gyre.f90:365-414)
+    // store_point_data_ctr (star/private/pulse_gyre.f90:365-414)
     if add_center_point {
         let (k_a, k_b) = (k_a[n_sg - 1], k_b[n_sg - 1]);
         let rmid = s.rmid;

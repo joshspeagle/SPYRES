@@ -549,4 +549,30 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
         .expect_err("write_pulse_data gr1d OOB #169");
     assert!(gr1d_oob.to_string().contains("#169"));
     assert!(get_pulse_data(&model, "unknown_fmt", true, false, false).is_err());
+
+    // 8. M5 PR-b9: Fortran character trailing-space dispatch parity and
+    //    `store_saio_data_env` `f_min_mesa`/`f_max_mesa` X/Y clamping.
+    let fg_trailing = get_pulse_data(&model, "fgong   ", true, false, false)
+        .expect("trailing spaces ignored");
+    assert!(
+        write_pulse_data(&model, "fgong   ", &fg_trailing).is_ok(),
+        "write_pulse_data must accept trailing spaces"
+    );
+    assert!(
+        get_pulse_data(&model, " fgong", true, false, false).is_err(),
+        "leading whitespace must not match Fortran character equality"
+    );
+    assert!(
+        write_pulse_data(&model, " fgong", &fg_trailing).is_err(),
+        "write_pulse_data must reject leading whitespace"
+    );
+
+    let mut saio_edge = model.clone();
+    let ns = saio_edge.species.max(1);
+    for slot in &mut saio_edge.xa[ns..2 * ns] {
+        *slot = f64::NAN;
+    }
+    let saio_txt = export_saio(&saio_edge, true, false)
+        .expect("export_saio handles NaN via f_min_mesa/f_max_mesa");
+    assert!(!saio_txt.contains("NaN") && !saio_txt.contains("nan"));
 }
