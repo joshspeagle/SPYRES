@@ -395,8 +395,8 @@ pub fn eos_convert_helm_results(
 /// `eos/private/eos_helm_eval.f90:35-100`) using the built-in [`HelmTable`].
 ///
 /// # Errors
-/// Returns `Err(-1)` if `helmeos2` encounters non-positive thermodynamic state
-/// variables or invalid susceptibilities.
+/// Returns `Err(1)` if `(temp, den)` falls off the HELM table (`off_table`),
+/// or `Err(ierr)` if `helmeos2` / `HelmTable::builtin` fails.
 pub fn eval_helm_eos(
     temp: f64,
     den: f64,
@@ -416,7 +416,7 @@ pub fn eval_helm_eos(
     let mut out = EosEvalOutput::zeros(0);
     let mut d_dabar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
     let mut d_dzbar = [0.0_f64; NUM_EOS_BASIC_RESULTS];
-    let _off_table = get_helmeos_results_into(
+    let off_table = get_helmeos_results_into(
         table,
         0.0,
         abar,
@@ -431,34 +431,32 @@ pub fn eval_helm_eos(
         &mut d_dabar,
         &mut d_dzbar,
     )?;
+    if off_table {
+        return Err(1);
+    }
     out.res[I_FRAC_HELM] = 1.0;
     Ok((out, d_dabar, d_dzbar))
 }
 
 /// Evaluates `eval_helm_eos` across a batch of stellar zones in parallel when
 /// `n_zones` exceeds the parallel threshold (`PARALLEL_ZONE_THRESHOLD = 64`).
-#[must_use]
+///
+/// # Errors
+/// Returns `Err(-1)` if zone input lengths mismatch, or propagates the error
+/// code from [`eval_helm_eos`] for any failing/off-table zone.
 pub fn eval_helm_eos_zones(
     temps: &[f64],
     dens: &[f64],
     abars: &[f64],
     zbars: &[f64],
-) -> Vec<EosEvalOutput> {
-    let n = temps
-        .len()
-        .min(dens.len())
-        .min(abars.len())
-        .min(zbars.len());
-    let eval_one = |i: usize| {
-        eval_helm_eos(temps[i], dens[i], abars[i], zbars[i]).map_or_else(
-            |_| EosEvalOutput {
-                res: [f64::NAN; NUM_EOS_BASIC_RESULTS],
-                d_dlnd: [f64::NAN; NUM_EOS_BASIC_RESULTS],
-                d_dln_t: [f64::NAN; NUM_EOS_BASIC_RESULTS],
-                d_dxa: Vec::new(),
-            },
-            |(out, _, _)| out,
-        )
+) -> Result<Vec<EosEvalOutput>, i32> {
+    let n = temps.len();
+    if dens.len() != n || abars.len() != n || zbars.len() != n {
+        return Err(-1);
+    }
+    let eval_one = |i: usize| -> Result<EosEvalOutput, i32> {
+        eval_helm_eos(temps[i], dens[i], abars[i], zbars[i])
+            .map(|(out, _, _)| out)
     };
     if n >= PARALLEL_ZONE_THRESHOLD {
         (0..n).into_par_iter().map(eval_one).collect()

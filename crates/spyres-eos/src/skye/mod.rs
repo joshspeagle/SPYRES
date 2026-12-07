@@ -367,30 +367,6 @@ pub fn eval_skye_eos_from_weights(
     acmi_in: &[f64],
     a_in: &[f64],
 ) -> Result<EosEvalOutput, EosError> {
-    if temp_in <= 0.0 || den_in <= 0.0 || abar <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_skye_eos_from_weights",
-            detail: format!(
-                "invalid state (T={temp_in:e}, rho={den_in:e}, abar={abar:e})"
-            ),
-        });
-    }
-    let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
-    let mut norm = 0.0_f64;
-    let mut count = 0_usize;
-    for &xj in &xa[..species] {
-        if xj > config.mass_fraction_limit_for_skye {
-            norm += xj;
-            count += 1;
-        }
-    }
-    if count == 0 || norm <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_skye_eos_from_weights",
-            detail: "no species above mass_fraction_limit_for_skye".to_string(),
-        });
-    }
-
     let mut out = EosEvalOutput::zeros(0);
     let _skip = get_skye_for_eosdt_into(
         config, ht, temp_in, den_in, abar, zbar, xa, z, acmi_in, a_in, &mut out,

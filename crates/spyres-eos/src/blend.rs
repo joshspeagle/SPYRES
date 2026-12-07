@@ -239,17 +239,19 @@ fn blend_d_dxa_channels<const D: usize>(
     beta: f64,
     d_dxa_1: &[[f64; D]],
     d_dxa_2: &[[f64; D]],
-    species: usize,
 ) -> Vec<[f64; D]> {
-    let mut d_dxa = vec![[0.0_f64; D]; species];
-    for (i, row) in d_dxa.iter_mut().enumerate() {
-        let r1 = d_dxa_1.get(i).copied().unwrap_or([0.0; D]);
-        let r2 = d_dxa_2.get(i).copied().unwrap_or([0.0; D]);
-        for (val, (&v1, &v2)) in row.iter_mut().zip(r1.iter().zip(r2.iter())) {
-            *val = alpha * v1 + beta * v2;
-        }
-    }
-    d_dxa
+    assert_eq!(
+        d_dxa_1.len(),
+        d_dxa_2.len(),
+        "Do_Blend requires matching d_dxa species counts ({} != {})",
+        d_dxa_1.len(),
+        d_dxa_2.len(),
+    );
+    d_dxa_1
+        .iter()
+        .zip(d_dxa_2.iter())
+        .map(|(r1, r2)| std::array::from_fn(|k| alpha * r1[k] + beta * r2[k]))
+        .collect()
 }
 
 /// Blends two [`EosEvalOutput`] evaluations (`res_1` with weight $\alpha$ and
@@ -281,13 +283,11 @@ pub fn blend_eos_results(
         &res_2.d_dlnd,
         &res_2.d_dln_t,
     );
-    let species = res_1.d_dxa.len().max(res_2.d_dxa.len());
     let d_dxa = blend_d_dxa_channels::<NUM_EOS_D_DXA_RESULTS>(
         alpha,
         beta,
         &res_1.d_dxa,
         &res_2.d_dxa,
-        species,
     );
 
     EosEvalOutput {
@@ -333,8 +333,7 @@ pub fn do_blend_full_dxa(
         d_dlnd_2,
         d_dln_t_2,
     );
-    let species = d_dxa_1.len().max(d_dxa_2.len());
-    let d_dxa = blend_d_dxa_channels(alpha, beta, d_dxa_1, d_dxa_2, species);
+    let d_dxa = blend_d_dxa_channels(alpha, beta, d_dxa_1, d_dxa_2);
     (res, d_dlnd, d_dln_t, d_dxa)
 }
 
@@ -343,8 +342,10 @@ mod tests {
     use super::{blend_eos_results, do_blend_full_dxa};
     use crate::types::{EosEvalOutput, NUM_EOS_BASIC_RESULTS};
 
+    /// Regression snapshot verifying internal consistency between
+    /// `do_blend_full_dxa`, `blend_eos_results`, and the blend formula.
     #[test]
-    fn test_do_blend_full_dxa_matches_blend_eos_results_and_all_26_channels() {
+    fn test_regression_snapshot_do_blend_full_dxa_matches_blend_eos_results() {
         let mut r1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
         let mut d1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
         let mut t1 = [0.0_f64; NUM_EOS_BASIC_RESULTS];
@@ -413,5 +414,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "matching d_dxa species counts")]
+    fn test_blend_eos_results_rejects_mismatched_d_dxa_species_count() {
+        let out1 = EosEvalOutput::zeros(2);
+        let out2 = EosEvalOutput::zeros(1);
+        let _ = blend_eos_results(0.5, 0.0, 0.0, false, &out1, &out2);
     }
 }

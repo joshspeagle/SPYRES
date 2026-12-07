@@ -385,7 +385,7 @@ where
     let loaded = loader(&stem)?;
     let expected_x = CMS_XVALS[ix_1based - 1];
     if (loaded.x - expected_x).abs() > 0.01 {
-        return Err(EosError::InvalidState {
+        return Err(EosError::Fatal {
             context: "load_eoscms_table",
             detail: format!(
                 "CMS table {stem} header X={} != expected {expected_x}",
@@ -516,7 +516,7 @@ mod tests {
 
         let err = load_eoscms_table_in(&dir, None, None, 1)
             .expect_err("mismatched X header must fail");
-        assert!(matches!(err, EosError::InvalidState { .. }));
+        assert!(matches!(err, EosError::Fatal { .. }));
         assert!(load_eoscms_table(None, 0).is_err());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&raw_dir);

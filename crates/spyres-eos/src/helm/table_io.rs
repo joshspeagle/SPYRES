@@ -269,11 +269,48 @@ pub fn read_helm_full_bin(path: &Path) -> Result<Vec<HelmVertex>, String> {
     decode_helm_full_bytes(&bytes, &label)
 }
 
-/// Reads upstream MESA's unformatted Fortran binary cache (`eosDT_data/cache/helm_table.bin`).
-pub fn read_mesa_helm_cache_bin(
+/// Atomically promotes a temporary cache file to its final location, falling
+/// back to copy-and-remove across filesystems while propagating any error.
+pub(crate) fn move_cache_file(src: &Path, dst: &Path) -> Result<(), String> {
+    if src == dst {
+        return Ok(());
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!("failed creating cache dir {}: {e}", parent.display())
+        })?;
+    }
+    if let Err(rename_err) = std::fs::rename(src, dst) {
+        std::fs::copy(src, dst).map_err(|copy_err| {
+            format!(
+                "failed moving cache {} -> {}: rename ({rename_err}); copy ({copy_err})",
+                src.display(),
+                dst.display()
+            )
+        })?;
+        std::fs::remove_file(src).map_err(|rm_err| {
+            format!("failed removing temp cache {}: {rm_err}", src.display())
+        })?;
+    }
+    Ok(())
+}
+
+enum HelmCacheOutcome {
+    Vertices(Vec<HelmVertex>),
+    NotFound,
+    DimMismatch(usize, usize),
+}
+
+fn read_mesa_helm_cache_bin_inner(
     path: &Path,
-) -> Result<Vec<HelmVertex>, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+) -> Result<HelmCacheOutcome, String> {
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(HelmCacheOutcome::NotFound);
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     let mut reader = BufReader::with_capacity(1024 * 1024, file);
     let mut hdr = [0u8; 24];
     reader.read_exact(&mut hdr).map_err(|e| e.to_string())?;
@@ -282,9 +319,7 @@ pub fn read_mesa_helm_cache_bin(
     let jmax =
         i32::from_le_bytes(hdr[16..20].try_into().unwrap_or([0; 4])) as usize;
     if imax != HELM_IMAX || jmax != HELM_JMAX {
-        return Err(format!(
-            "unexpected MESA helm_table.bin dims ({imax}, {jmax})"
-        ));
+        return Ok(HelmCacheOutcome::DimMismatch(imax, jmax));
     }
     let n_total = imax * jmax;
     let expected_rec_bytes = (n_total * 8) as u32;
@@ -313,7 +348,22 @@ pub fn read_mesa_helm_cache_bin(
         }
         reader.read_exact(&mut marker).map_err(|e| e.to_string())?;
     }
-    Ok(vertices)
+    Ok(HelmCacheOutcome::Vertices(vertices))
+}
+
+/// Reads upstream MESA's unformatted Fortran binary cache (`eosDT_data/cache/helm_table.bin`).
+pub fn read_mesa_helm_cache_bin(
+    path: &Path,
+) -> Result<Vec<HelmVertex>, String> {
+    match read_mesa_helm_cache_bin_inner(path)? {
+        HelmCacheOutcome::Vertices(v) => Ok(v),
+        HelmCacheOutcome::NotFound => {
+            Err(format!("{}: file not found", path.display()))
+        }
+        HelmCacheOutcome::DimMismatch(imax, jmax) => Err(format!(
+            "unexpected MESA helm_table.bin dims ({imax}, {jmax})"
+        )),
+    }
 }
 
 #[inline]
@@ -379,8 +429,20 @@ pub fn read_helm_table(
     if use_cache {
         if let Some(cdir) = cache_dir {
             let cache_path = cdir.join("helm_table.bin");
-            if let Ok(vertices) = read_mesa_helm_cache_bin(&cache_path) {
-                return Ok(HelmTable::with_dense_vertices(vertices));
+            match read_mesa_helm_cache_bin_inner(&cache_path) {
+                Ok(HelmCacheOutcome::Vertices(vertices)) => {
+                    return Ok(HelmTable::with_dense_vertices(vertices));
+                }
+                Ok(
+                    HelmCacheOutcome::NotFound
+                    | HelmCacheOutcome::DimMismatch(..),
+                ) => {}
+                Err(e) => {
+                    return Err(format!(
+                        "failed to read HELM cache {}: {e}",
+                        cache_path.display()
+                    ));
+                }
             }
         }
     }
@@ -399,17 +461,8 @@ pub fn read_helm_table(
                 || final_cache.clone(),
                 |tdir| tdir.join("helm_table.bin"),
             );
-            if write_mesa_helm_cache_bin(&write_target, &vertices).is_ok()
-                && write_target != final_cache
-            {
-                if let Some(parent) = final_cache.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if std::fs::rename(&write_target, &final_cache).is_err() {
-                    let _ = std::fs::copy(&write_target, &final_cache);
-                    let _ = std::fs::remove_file(&write_target);
-                }
-            }
+            write_mesa_helm_cache_bin(&write_target, &vertices)?;
+            move_cache_file(&write_target, &final_cache)?;
         }
     }
 
@@ -506,6 +559,12 @@ mod tests {
         let tbl = HelmTable::with_dense_vertices(loaded);
         assert!(tbl.is_full_table());
         assert!(tbl.with_coulomb_corrections);
+
+        // Corrupt existing helm_table.bin must error instead of falling back.
+        std::fs::write(&path, b"corrupt_cache_payload").unwrap();
+        let err = read_helm_table(&dir, Some(&dir), None, true)
+            .expect_err("corrupt HELM cache must return Err");
+        assert!(err.contains("failed to read HELM cache"), "got: {err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

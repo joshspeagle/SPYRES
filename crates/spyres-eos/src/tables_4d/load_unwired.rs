@@ -265,20 +265,35 @@ pub fn write_eos_cache(
 /// # Errors
 /// Returns [`EosError::TableIo`] on open/read failure, header validation
 /// mismatch, or truncated payload.
-pub fn read_eos_cache(
+pub(crate) enum EosCacheRead {
+    Hit(Vec<EosDtVertex>),
+    Fallback(String),
+}
+
+pub(crate) fn try_read_eos_cache(
     x: f64,
     z: f64,
     ep: &EosDtXzTable,
     cache_filename: &Path,
-) -> Result<Vec<EosDtVertex>, EosError> {
+) -> Result<EosCacheRead, EosError> {
     const TINY: f64 = 1.0e-10;
     const CTX: &str = "Read_EoS_Cache";
 
-    let file =
-        std::fs::File::open(cache_filename).map_err(|e| EosError::TableIo {
-            context: CTX,
-            detail: format!("{}: {e}", cache_filename.display()),
-        })?;
+    let file = match std::fs::File::open(cache_filename) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(EosCacheRead::Fallback(format!(
+                "{}: {e}",
+                cache_filename.display()
+            )));
+        }
+        Err(e) => {
+            return Err(EosError::TableIo {
+                context: CTX,
+                detail: format!("{}: {e}", cache_filename.display()),
+            });
+        }
+    };
     let mut reader = BufReader::with_capacity(512 * 1024, file);
     let hdr = read_fortran_record(&mut reader, CTX)?;
     if hdr.len() < 76 {
@@ -321,22 +336,19 @@ pub fn read_eos_cache(
     let version_in = i32_at(72)?;
 
     if ep.version != version_in {
-        return Err(EosError::TableIo {
-            context: CTX,
-            detail: String::from("read cache failed for version_in"),
-        });
+        return Ok(EosCacheRead::Fallback(String::from(
+            "read cache failed for version_in",
+        )));
     }
     if ep.num_log_qs != num_log_qs_in {
-        return Err(EosError::TableIo {
-            context: CTX,
-            detail: String::from("read cache failed for ep% num_logQs"),
-        });
+        return Ok(EosCacheRead::Fallback(String::from(
+            "read cache failed for ep% num_logQs",
+        )));
     }
     if ep.num_log_ts != num_log_ts_in {
-        return Err(EosError::TableIo {
-            context: CTX,
-            detail: String::from("read cache failed for ep% num_logTs"),
-        });
+        return Ok(EosCacheRead::Fallback(String::from(
+            "read cache failed for ep% num_logTs",
+        )));
     }
     let mut bad_fields = Vec::new();
     if (x - x_in).abs() > TINY {
@@ -364,10 +376,10 @@ pub fn read_eos_cache(
         bad_fields.push("eos_del_logQ");
     }
     if !bad_fields.is_empty() {
-        return Err(EosError::TableIo {
-            context: CTX,
-            detail: format!("read cache failed for {}", bad_fields.join(", ")),
-        });
+        return Ok(EosCacheRead::Fallback(format!(
+            "read cache failed for {}",
+            bad_fields.join(", ")
+        )));
     }
 
     let payload = read_fortran_record(&mut reader, CTX)?;
@@ -406,7 +418,24 @@ pub fn read_eos_cache(
             }
         }
     }
-    Ok(vertices)
+    Ok(EosCacheRead::Hit(vertices))
+}
+
+/// Reads an unformatted Fortran `.bin` `eosDT` cache file (`eos/private/eosdt_load_tables.f90:559-641`)
+/// matching `version`, `num_log_qs`, `num_log_ts`, `X`, `Z`, and axes within `tiny = 1e-10`.
+pub fn read_eos_cache(
+    x: f64,
+    z: f64,
+    ep: &EosDtXzTable,
+    cache_filename: &Path,
+) -> Result<Vec<EosDtVertex>, EosError> {
+    match try_read_eos_cache(x, z, ep, cache_filename)? {
+        EosCacheRead::Hit(vertices) => Ok(vertices),
+        EosCacheRead::Fallback(detail) => Err(EosError::TableIo {
+            context: "Read_EoS_Cache",
+            detail,
+        }),
+    }
 }
 
 #[cfg(test)]

@@ -299,7 +299,7 @@ fn get_pc_results_impl<const D: usize>(
     )?;
 
     if spyres_utils::is_bad(res[I_LN_S]) {
-        return Err(EosError::InvalidState {
+        return Err(EosError::Fatal {
             context: "get_pc_results",
             detail: format!(
                 "Get_PC_Results produced non-finite lnS ({})",
@@ -386,6 +386,34 @@ pub fn get_pc_for_eosdt_into(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_pc_for_eosdt_into_2ch(
+    config: &PcConfig,
+    rho_real: f64,
+    t_real: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    out: &mut EosEvalOutput,
+) -> Result<bool, EosError> {
+    get_pc_for_eosdt_impl(
+        config,
+        rho_real,
+        t_real,
+        abar,
+        zbar,
+        xa,
+        azion,
+        acmi,
+        &mut out.res,
+        &mut out.d_dln_t,
+        &mut out.d_dlnd,
+        &mut out.d_dxa,
+    )
+}
+
 /// Evaluate `Get_PC_Results` / `get_PC_for_eosdt` (`eos/private/eospc_eval.f90:99-363`)
 /// directly from species mass fractions `xa`, atomic charges `azion`,
 /// and atomic weights `acmi` (`\mathrm{amu}`).
@@ -399,14 +427,6 @@ pub fn eval_pc_eos_from_weights(
     azion: &[f64],
     acmi: &[f64],
 ) -> Result<EosEvalOutput, EosError> {
-    if rho_real <= 0.0 || t_real <= 0.0 || abar <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_pc_eos_from_weights",
-            detail: format!(
-                "invalid state (rho={rho_real:e}, T={t_real:e}, abar={abar:e})"
-            ),
-        });
-    }
     let species = xa.len().min(azion.len()).min(acmi.len());
     let mut out = EosEvalOutput::zeros(0);
     let mut dummy_dxa = vec![[0.0_f64; 2]; species];

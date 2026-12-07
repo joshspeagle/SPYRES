@@ -61,14 +61,12 @@ pub fn compute_ion_offset_from_za(xa: &[f64], z: &[usize], a: &[f64]) -> f64 {
     let n = xa.len().min(z.len()).min(a.len());
     let mut norm = 0.0_f64;
     for k in 0..n {
-        if a[k] > 0.0 {
-            norm += xa[k] / a[k];
-        }
+        norm += xa[k] / a[k];
     }
     let mut offset_ev = 0.0_f64;
     for k in 0..n {
         let zk = z[k];
-        if (1..=28).contains(&zk) && a[k] > 0.0 {
+        if (1..=28).contains(&zk) {
             // Reproduces eos/private/ion_offset.f90:67-77 (see #192).
             let ya_k = (xa[k] / a[k]) / norm;
             offset_ev += NIST_IONIZATION_TABLE_EV[zk - 1] * ya_k;

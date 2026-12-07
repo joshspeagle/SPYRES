@@ -175,9 +175,8 @@ pub fn get_ideal_for_eosdt_into(
 /// numbers `a` (`ideal_eos` in `eos/private/ideal.f90:107-204`).
 ///
 /// # Errors
-/// Returns [`EosError::InvalidState`] if no species exceed
-/// [`IDEAL_MASS_FRACTION_LIMIT`] or if $T \le 0$, $\rho \le 0$, or $\bar{A}
-/// \le 0$.
+/// Returns [`EosError::InvalidState`] if `pack_for_export` encounters negative
+/// $S$, $E$, or $P_{\mathrm{gas}}$.
 pub fn eval_ideal_eos_from_weights(
     temp_in: f64,
     den_in: f64,
@@ -187,30 +186,6 @@ pub fn eval_ideal_eos_from_weights(
     weights: &[f64],
     a: &[f64],
 ) -> Result<EosEvalOutput, EosError> {
-    if temp_in <= 0.0 || den_in <= 0.0 || abar <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_ideal_eos_from_weights",
-            detail: format!(
-                "invalid state (T={temp_in:e}, rho={den_in:e}, abar={abar:e})"
-            ),
-        });
-    }
-    let species = xa.len().min(weights.len()).min(a.len());
-    let mut norm = 0.0_f64;
-    let mut count = 0_usize;
-    for &x_val in xa.iter().take(species) {
-        if x_val > IDEAL_MASS_FRACTION_LIMIT {
-            norm += x_val;
-            count += 1;
-        }
-    }
-    if count == 0 || norm <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "eval_ideal_eos_from_weights",
-            detail: "no species with xa > 1e-10".to_string(),
-        });
-    }
-
     let mut out = EosEvalOutput::zeros(0);
     let _skip = get_ideal_for_eosdt_into(
         0.0,
@@ -235,7 +210,8 @@ pub fn eval_ideal_eos_from_weights(
 ///
 /// # Errors
 /// Returns [`EosError::InvalidState`] if `xa` and `chem_id` have mismatched
-/// lengths, any `chem_id` is unknown, or thermodynamic inputs are non-positive.
+/// lengths, any `chem_id` is unknown, or `pack_for_export` rejects negative
+/// $S$, $E$, or $P_{\mathrm{gas}}$.
 pub fn eval_ideal_eos(
     temp_in: f64,
     den_in: f64,

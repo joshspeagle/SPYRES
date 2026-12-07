@@ -206,7 +206,7 @@ upstream_lines = 361
 upstream_sha256 = "2080358c08882aa8f151a4632d58769f72e3fbeb92183de7c27df0e5a0843477"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/helm/convert.rs", "crates/spyres-eos/src/helm/eval.rs"]
-notes = "4/4 routines mapped as full (`get_helmeos_results_into`, `get_helm_results_into`, `do_convert_helm_results_into`, `get_helm_for_eosdt_into`, and `get_helm_for_eosdt_full_dxa` reproduce upstream inout 26-ch `d_dxa` / `skip` / `clip` / untouched-slot semantics verbatim alongside existing 2-ch public wrappers; #1160 `f_max_mesa(xne, 1e-99)` fixed `#1254`; #1161 differences resolved)."
+notes = "4/4 routines mapped as full (`get_helmeos_results_into`, `get_helm_results_into`, `do_convert_helm_results_into`, `get_helm_for_eosdt_into`, and `get_helm_for_eosdt_full_dxa` reproduce upstream inout 26-ch `d_dxa` / `skip` / `clip` / untouched-slot semantics verbatim; `eval_helm_eos` propagates `off_table` and `eval_helm_eos_zones` returns `Result` cleanly without `NaN` substitution; #1160 `f_max_mesa(xne, 1e-99)` fixed `#1254`; #1161 differences resolved)."
 [files.routine_map]
 "Get_HELMEOS_Results" = "crates/spyres-eos/src/helm/convert.rs::get_helmeos_results_into"
 "Get_HELM_Results" = "crates/spyres-eos/src/helm/eval.rs::get_helm_results_into+get_helm_results"
@@ -231,7 +231,7 @@ upstream_lines = 703
 upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330257"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/init_unwired.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
-notes = "8/8 routines mapped as full (`get_cms_for_eosdt_full_dxa` matches 26-ch `get_CMS_for_eosdt` `d_dxa` and `I_PHASE..=I_LATENT_DDLNRHO`/`I_FRAC_*` zeroing verbatim alongside 2-ch `eval_cms_eos*`; `load_eoscms_table` verifies `abs(X - CMS_Xvals(iX)) <= 0.01`; `locate_logT`/`locate_logRho` preserve x86 box-1 parity on valid axes with `#43`/`#1242` non-finite axis guards)."
+notes = "8/8 routines mapped as full (`get_cms_for_eosdt_full_dxa` matches 26-ch `get_CMS_for_eosdt` `d_dxa` and `I_PHASE..=I_LATENT_DDLNRHO`/`I_FRAC_*` zeroing verbatim alongside 2-ch `eval_cms_eos*`; `load_eoscms_table` raises `EosError::Fatal` matching upstream `mesa_error` when `abs(X - CMS_Xvals(iX)) > 0.01`; `locate_logT`/`locate_logRho` preserve x86 box-1 parity on valid axes with `#43`/`#1242` non-finite axis guards)."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eosCMS_init" = "crates/spyres-eos/src/cms/init_unwired.rs::eos_cms_init"
@@ -260,7 +260,7 @@ upstream_lines = 2537
 upstream_sha256 = "0546ff85d37753dc221f6c5abe825793cd592cfff41189c580456df2600f7ede"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/blend_dt.rs", "crates/spyres-eos/src/eosdt_other.rs", "crates/spyres-eos/src/inverse.rs", "crates/spyres-eos/src/tables_4d/blend_alfa.rs", "crates/spyres-eos/src/tables_4d/mod.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
-notes = "All 28 routines mapped as full: level-0 `other_eos_component`/`other_eos_results` hooks wired into `eos_dt_get_with_hooks` and `eos_dt_get_from_controls`, `combine_level_skippable` matches `combine_for_eosdt` (`alfa == 0`/`< 1`/`== 1` and multi-level skip propagation), `try_test_one_eosdt_component` exposes `skip`, `eval_eosdt_table_from_weights_full_dxa` matches 26-channel `get1_for_eosdt`, and `do_safe_get_rho_t` reproduces `do_safe_get_Rho_T`/`get_Rho`/`get_T` verbatim."
+notes = "All 28 routines mapped as full: level-0 `other_eos_component`/`other_eos_results` hooks wired into `eos_dt_get_with_hooks` and `eos_dt_get_from_controls`; `combine_level_skippable` converts any non-fatal `EosError` under `okay_to_convert_ierr_to_skip`, propagates `EosError::Fatal`, hardcodes `linear_blend = false` (`eosdt_eval.f90:1492`), and rejects uninitialized 1st-component `res_2`/`d_dxa_2` when `alfa > 1` or `NaN` (`#169`, `#1425`); `compute_xz_from_weights` uses `chem_lib.o:0x1ae9,0x1af5` `f_min_mesa`/`f_max_mesa`; `do_safe_get_rho_t` uses `mod_root.o:0x43e` `f_max_mesa` (`#669` `mod_root` `2**i` guard); `try_test_one_eosdt_component` exposes `skip`."
 [files.routine_map]
 "Get1_eosdt_Results" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
 "Get1_eosdt_Results::do_interp2" = "crates/spyres-eos/src/tables_4d/mod.rs::get1_eosdt_results"
@@ -300,7 +300,7 @@ upstream_lines = 643
 upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9df0b"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/tables_4d/load_unwired.rs", "crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
-notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`)."
+notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `try_read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, propagating corrupt-cache read and cache write/move errors cleanly, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::get_eosdt_table_filenames+eosdt_relative_data_path+eosdt_table_stem+eosdt_table_stem_with_controls"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -322,7 +322,7 @@ upstream_lines = 241
 upstream_sha256 = "f7914f18df279054bfe89dbf1e704f645cda0f3d5ef62bc4e0e3d9c2874cd4aa"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/blend.rs", "crates/spyres-eos/src/tables_4d/spline.rs"]
-notes = "2/2 routines mapped as full (`do_blend_full_dxa` matches `Do_Blend` across all 26 `d_dxa` channels alongside 2-channel `blend_eos_results`; `do_eos_interpolations` matches `Do_EoS_Interpolations`)."
+notes = "2/2 routines mapped as full (`do_blend_full_dxa` and `blend_eos_results` require matching `(nv, species)` `d_dxa` shape matching `Do_Blend`; `do_eos_interpolations` matches `Do_EoS_Interpolations`)."
 [files.routine_map]
 "Do_Blend" = "crates/spyres-eos/src/blend.rs::do_blend_full_dxa+blend_eos_results"
 "Do_EoS_Interpolations" = "crates/spyres-eos/src/tables_4d/spline.rs::do_eos_interpolations"
@@ -334,7 +334,7 @@ upstream_lines = 365
 upstream_sha256 = "dcfef947a45ce0eb1d09de3f72695ca559a68b90a425130233bcc27836dceddd"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/pc/mod.rs"]
-notes = "4/4 routines mapped as full (`get_pc_alfa`, `do1_into`, `get_pc_results_into` with 26-ch `d_dxa` zeroing and `is_bad(i_lnS)` check, and `get_pc_for_eosdt_into` clearing latent/frac slots and returning `skip = false`, alongside `eval_pc_eos*`)."
+notes = "4/4 routines mapped as full (`get_pc_alfa`, `do1_into`, `get_pc_results_into` raising `EosError::Fatal` matching `mesa_error` on `is_bad(i_lnS)`, and `get_pc_for_eosdt_into` / `get_pc_for_eosdt_into_2ch` clearing latent/frac slots and returning `skip = false`, alongside unguarded `eval_pc_eos*`)."
 [files.routine_map]
 "Get_PC_Results" = "crates/spyres-eos/src/pc/mod.rs::get_pc_results_into+eval_pc_eos_from_weights"
 "Get_PC_Results::do1" = "crates/spyres-eos/src/pc/mod.rs::do1_into+eval_pc_eos_from_weights"
@@ -393,7 +393,7 @@ upstream_lines = 468
 upstream_sha256 = "b0eee07cbd93ea9afc2b3360c09e2c2f626072e1a3aca962fb1d70a8e2644a2e"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/helm/table.rs", "crates/spyres-eos/src/helm/table_io.rs"]
-notes = "2/8 routines mapped as full (`setup_td_deltas` populates all `dt*_sav`/`dd*_sav` arrays verbatim from `HelmTable::{d, t}`; `read_helm_table` checks cache headers/reads `helm_table.dat`, calls `setup_td_deltas`, and writes `write_mesa_helm_cache_bin` alongside `load_or_build_helm_vertices_in`); 6 `fortran_mem` routines declared N/A in `port_status_na/eos.toml`."
+notes = "2/8 routines mapped as full (`setup_td_deltas` populates all `dt*_sav`/`dd*_sav` arrays verbatim from `HelmTable::{d, t}`; `read_helm_table` checks cache headers/reads `helm_table.dat`, propagates corrupt cache read and write/move errors cleanly, calls `setup_td_deltas`, and writes `write_mesa_helm_cache_bin` alongside `load_or_build_helm_vertices_in`); 6 `fortran_mem` routines declared N/A in `port_status_na/eos.toml`."
 [files.routine_map]
 "read_helm_table" = "crates/spyres-eos/src/helm/table_io.rs::read_helm_table+load_or_build_helm_vertices_in+read_mesa_helm_cache_bin+write_mesa_helm_cache_bin+parse_helm_ascii_reader"
 "setup_td_deltas" = "crates/spyres-eos/src/helm/table.rs::HelmTable::setup_td_deltas+HelmTable::with_dense_vertices"
@@ -526,7 +526,7 @@ upstream_lines = 206
 upstream_sha256 = "76a4990a5a4df6953231c86ae5688dec1a97f0537841a1cbd1c870040eb88aa2"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/ideal.rs"]
-notes = "4/4 routines mapped as full (`ideal_eos_into`, `get_ideal_eos_results_into`, and `get_ideal_for_eosdt_into` reproduce upstream inout/skip/d_dxa zeroing verbatim alongside `eval_ideal_eos*`; `get_ideal_alfa` documents upstream uninitialized `ierr` per `#169`/`#1273`)."
+notes = "4/4 routines mapped as full (`ideal_eos_into`, `get_ideal_eos_results_into`, and `get_ideal_for_eosdt_into` reproduce upstream inout/skip/d_dxa zeroing verbatim alongside unguarded `eval_ideal_eos*`; `get_ideal_alfa` documents upstream uninitialized `ierr` per `#169`/`#1273`)."
 [files.routine_map]
 "get_ideal_alfa" = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
 "get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::get_ideal_eos_results_into+eval_ideal_eos+eval_ideal_eos_from_weights"
@@ -540,7 +540,7 @@ upstream_lines = 84
 upstream_sha256 = "62852dee64765956090eadec0500c88012f3b653d0a05e8cb881b62a147bbdb2"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/ion_offset.rs"]
-notes = "1/1 routine mapped as full (`compute_ion_offset` matches upstream `ya(i)/norm` arithmetic and `norm == 0 -> NaN` parity verbatim, with `#43` length/catalog bounds checks via `Result`)."
+notes = "1/1 routine mapped as full (`compute_ion_offset` and `compute_ion_offset_from_za` match upstream `ya(i)/norm` arithmetic and `norm == 0 -> NaN` parity verbatim per `#169`/`#192`, with `#43` length/catalog bounds checks via `Result`)."
 [files.routine_map]
 "compute_ion_offset" = "crates/spyres-eos/src/ion_offset.rs::compute_ion_offset"
 
@@ -584,7 +584,7 @@ upstream_lines = 1043
 upstream_sha256 = "ae248dd11a36929a21d18c4d60eb8b7db5010b7fb2376054c01bafe8b2f94649"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/pc/excor_table.rs", "crates/spyres-eos/src/pc/support_unwired.rs"]
-notes = "13/13 routines mapped as full (`load_eos_pc_support_info`, `make_interpolation_data`, `check_interpolation_data`, `write_pc_cache`, and `read_pc_cache` complete `eosPC_support` `.data`/cache loading alongside `Excor7Table` and `FSCRliq8` evaluation)."
+notes = "13/13 routines mapped as full (`load_eos_pc_support_info`, `make_interpolation_data`, `check_interpolation_data`, `write_pc_cache`, and `read_pc_cache` complete `eosPC_support` `.data`/cache loading with explicit corrupt-cache and write/move error propagation alongside `Excor7Table` and `FSCRliq8` evaluation)."
 [files.routine_map]
 "Do_Interpolations" = "crates/spyres-eos/src/pc/excor_table.rs::Excor7Table::eval"
 "FITION9" = "crates/spyres-eos/src/pc/support_unwired.rs::fition9"
@@ -607,7 +607,7 @@ upstream_lines = 402
 upstream_sha256 = "8c559eecb5c13d748d91a77bf4750d01ba7041a9de65f4571b8cd348c64ecd3f"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/skye/mod.rs"]
-notes = "5/5 routines mapped as full (`skye_eos_into`, `get_skye_eos_results_into`, and `get_skye_for_eosdt_into` reproduce upstream inout/skip/d_dxa clearing verbatim via `compute_ideal_ele` and `pack_for_export_into` alongside `eval_skye_eos*`; `try_get_skye_alfa_simple` handles `#169`/`#1272` non-finite/non-ordered axes)."
+notes = "5/5 routines mapped as full (`skye_eos_into`, `get_skye_eos_results_into`, and `get_skye_for_eosdt_into` reproduce upstream inout/skip/d_dxa clearing verbatim via `compute_ideal_ele` and `pack_for_export_into` alongside unguarded `eval_skye_eos*`; `try_get_skye_alfa_simple` handles `#169`/`#1272` non-finite/non-ordered axes)."
 [files.routine_map]
 "Get_Skye_EOS_Results" = "crates/spyres-eos/src/skye/mod.rs::get_skye_eos_results_into+eval_skye_eos+eval_skye_eos_from_weights"
 "Get_Skye_alfa" = "crates/spyres-eos/src/skye/mod.rs::get_skye_alfa"

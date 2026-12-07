@@ -10,8 +10,9 @@ use spyres_const::LN10;
 use spyres_math::str_to_double;
 
 use crate::tables_4d::load_unwired::{
-    check_for_error_in_eosdt_data, load1_eosdt_table_failed, read_eos_cache,
-    request_user_to_reinstall, write_eos_cache,
+    check_for_error_in_eosdt_data, load1_eosdt_table_failed,
+    request_user_to_reinstall, try_read_eos_cache, write_eos_cache,
+    EosCacheRead,
 };
 use crate::tables_4d::spline::{
     build_4d_slice_vertices, build_cms_slice_vertices, validate_4d_grid_header,
@@ -547,16 +548,19 @@ impl EosDtXzTable {
 
         if use_cache {
             if let Some(cache_file) = cache_path {
-                if let Ok(vertices) = read_eos_cache(
+                match try_read_eos_cache(
                     expected_x,
                     expected_z,
                     &header_tbl,
                     cache_file,
-                ) {
-                    return Ok(Self {
-                        dense: Some(vertices),
-                        ..header_tbl
-                    });
+                )? {
+                    EosCacheRead::Hit(vertices) => {
+                        return Ok(Self {
+                            dense: Some(vertices),
+                            ..header_tbl
+                        });
+                    }
+                    EosCacheRead::Fallback(_) => {}
                 }
             }
         }
@@ -582,10 +586,13 @@ impl EosDtXzTable {
                 (cache_path, &built.dense)
             {
                 let target = temp_cache_path.unwrap_or(cache_file);
-                if write_eos_cache(x_in, z_in, &built, verts, target).is_ok()
-                    && temp_cache_path.is_some()
-                {
-                    let _ = std::fs::rename(target, cache_file);
+                write_eos_cache(x_in, z_in, &built, verts, target)?;
+                if temp_cache_path.is_some() {
+                    crate::helm::table_io::move_cache_file(target, cache_file)
+                        .map_err(|detail| EosError::TableIo {
+                            context: CTX,
+                            detail,
+                        })?;
                 }
             }
         }
@@ -689,6 +696,18 @@ mod tests {
         )
         .expect("cached load1_eosdt_table must succeed");
         assert_eq!(built.dense, reloaded.dense);
+
+        // Corrupt binary cache must return Err instead of silently rebuilding.
+        std::fs::write(&cache_path, b"corrupt_eosdt_cache").unwrap();
+        let err_corrupt = EosDtXzTable::load1_eosdt_table(
+            Some((0.7, 0.02)),
+            &data_path,
+            Some(&cache_path),
+            None,
+            true,
+        )
+        .expect_err("corrupt eosDT cache must error");
+        assert!(matches!(err_corrupt, EosError::TableIo { .. }));
 
         let _ = std::fs::remove_file(&data_path);
         let _ = std::fs::remove_file(&cache_path);

@@ -187,6 +187,13 @@ pub enum EosError {
         /// Diagnostic message.
         detail: String,
     },
+    /// Fatal upstream `mesa_error` stop condition that is never converted to `skip`.
+    Fatal {
+        /// Routine where the fatal check triggered.
+        context: &'static str,
+        /// Diagnostic message.
+        detail: String,
+    },
 }
 
 impl Display for EosError {
@@ -195,7 +202,8 @@ impl Display for EosError {
             Self::InvalidState { context, detail }
             | Self::OffTable { context, detail }
             | Self::ConvergenceFailure { context, detail }
-            | Self::TableIo { context, detail } => {
+            | Self::TableIo { context, detail }
+            | Self::Fatal { context, detail } => {
                 write!(f, "{context}: {detail}")
             }
         }

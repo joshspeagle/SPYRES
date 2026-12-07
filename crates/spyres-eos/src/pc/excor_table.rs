@@ -771,8 +771,21 @@ pub fn load_eos_pc_support_info(
         dln_game,
         tbl1: Vec::new(),
     };
-    if use_cache && read_pc_cache(&mut fq, &cache_fname).is_ok() {
-        return Ok(fq);
+    if use_cache {
+        match std::fs::File::open(&cache_fname) {
+            Ok(file) => {
+                drop(file);
+                read_pc_cache(&mut fq, &cache_fname)?;
+                return Ok(fq);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(EosError::TableIo {
+                    context: CTX,
+                    detail: format!("{}: {e}", cache_fname.display()),
+                });
+            }
+        }
     }
 
     let ln_rs_grid = build_pc_axis_grid(n_ln_rs, ln_rs_min, ln_rs_max, dln_rs);
@@ -826,17 +839,14 @@ pub fn load_eos_pc_support_info(
     if use_cache {
         if let Some(tdir) = temp_cache_dir {
             let tmp_path = tdir.join(format!("{stem}.bin"));
-            if write_pc_cache(&fq, &tmp_path).is_ok() {
-                if let Some(parent) = cache_fname.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                if std::fs::rename(&tmp_path, &cache_fname).is_err() {
-                    let _ = std::fs::copy(&tmp_path, &cache_fname);
-                    let _ = std::fs::remove_file(&tmp_path);
-                }
-            }
+            write_pc_cache(&fq, &tmp_path)?;
+            crate::helm::table_io::move_cache_file(&tmp_path, &cache_fname)
+                .map_err(|detail| EosError::TableIo {
+                    context: CTX,
+                    detail,
+                })?;
         } else {
-            let _ = write_pc_cache(&fq, &cache_fname);
+            write_pc_cache(&fq, &cache_fname)?;
         }
     }
 

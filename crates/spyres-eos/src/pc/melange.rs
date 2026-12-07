@@ -73,7 +73,7 @@ pub fn melange9_inout(
 }
 
 /// Evaluate `MELANGE9` (`eos/private/pc_eos.f90:210-482`) for a multi-component
-/// fully ionized electron-ion plasma mixture, rejecting `sum(ay_in) <= 0`.
+/// fully ionized electron-ion plasma mixture.
 pub fn melange9(
     ay_in: &[f64],
     azion: &[f64],
@@ -95,12 +95,6 @@ pub fn melange9(
         &mut ay_vec
     };
     let y_sum: f64 = ay.iter().sum();
-    if y_sum <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "melange9",
-            detail: "non-positive ion abundance sum".to_string(),
-        });
-    }
     if (y_sum - 1.0).abs() > TINY {
         for val in ay.iter_mut() {
             *val /= y_sum;

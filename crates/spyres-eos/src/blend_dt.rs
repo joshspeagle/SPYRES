@@ -16,11 +16,11 @@ use crate::helm::{
     get_helm_for_eosdt_into, HelmConfig, HelmTable, HELM_LOGDHI, HELM_LOGDLO,
     HELM_LOGTHI, HELM_LOGTLO,
 };
-use crate::ideal::eval_ideal_eos_from_weights;
+use crate::ideal::get_ideal_for_eosdt_into;
 use crate::other::OtherEosHooks;
-use crate::pc::{eval_pc_eos_from_weights, get_pc_alfa, PcConfig};
+use crate::pc::{get_pc_alfa, get_pc_for_eosdt_into_2ch, PcConfig};
 use crate::skye::{
-    eval_skye_eos_from_weights, get_skye_alfa, try_get_skye_alfa_simple,
+    get_skye_alfa, get_skye_for_eosdt_into, try_get_skye_alfa_simple,
     SkyeConfig,
 };
 use crate::tables_4d::{
@@ -144,7 +144,12 @@ pub(crate) fn compute_xz_from_weights(
             _ => {}
         }
     }
-    let z = (1.0 - (x + y)).clamp(0.0, 1.0);
+    // Matches `__chem_lib_MOD_get_composition_info` (`chem_lib.o:0x1ae9`
+    // `minsd val, 1.0` then `0x1af5` `maxsd min_res, 0.0`): `NaN -> 1.0`.
+    let z = spyres_autodiff::f_max_mesa(
+        spyres_autodiff::f_min_mesa(1.0 - (x + y), 1.0),
+        0.0,
+    );
     (x, z)
 }
 
@@ -253,21 +258,32 @@ fn eval_eosdt_component_from_weights(
             cfg.free_eos.tiny_fuzz,
         )
         .map(Some),
-        EosComponent::Pc => eval_pc_eos_from_weights(
-            &cfg.pc, rho, t, abar, zbar, xa, azion, acmi,
-        )
-        .map(Some),
-        EosComponent::Skye => eval_skye_eos_from_weights(
-            &cfg.skye, ht, t, rho, abar, zbar, xa, z_int, acmi, a_baryon,
-        )
-        .map(Some),
+        EosComponent::Pc => {
+            let mut out = EosEvalOutput::zeros(xa.len());
+            let skip = get_pc_for_eosdt_into_2ch(
+                &cfg.pc, rho, t, abar, zbar, xa, azion, acmi, &mut out,
+            )?;
+            Ok(if skip { None } else { Some(out) })
+        }
+        EosComponent::Skye => {
+            let mut out = EosEvalOutput::zeros(xa.len());
+            let skip = get_skye_for_eosdt_into(
+                &cfg.skye, ht, t, rho, abar, zbar, xa, z_int, acmi, a_baryon,
+                &mut out,
+            )?;
+            Ok(if skip { None } else { Some(out) })
+        }
         EosComponent::Cms => eval_cms_eos_from_weights(
             cms_tables, &cfg.cms, x, rho, log_rho, t, log_t, z_int,
         )
         .map(Some),
         EosComponent::Ideal => {
-            eval_ideal_eos_from_weights(t, rho, abar, zbar, xa, acmi, a_baryon)
-                .map(Some)
+            let mut out = EosEvalOutput::zeros(xa.len());
+            let skip = get_ideal_for_eosdt_into(
+                z, x, abar, zbar, rho, log_rho, t, log_t, xa, acmi, a_baryon,
+                &mut out,
+            )?;
+            Ok(if skip { None } else { Some(out) })
         }
     }
 }
@@ -293,17 +309,18 @@ pub fn combine_two_eos_components(
     )
 }
 
-/// Returns `true` when an EOS component error represents a domain/off-table
-/// evaluation failure that upstream skips under `okay_to_convert_ierr_to_skip`.
+/// Returns `true` when an EOS component error represents a recoverable `ierr`
+/// that upstream converts to `skip` under `okay_to_convert_ierr_to_skip`
+/// (`eos/private/eosdt_eval.f90:1512-1516, 1531-1535, 1548-1552, 1565-1569`).
 ///
-/// Missing or corrupt table I/O errors (`EosError::TableIo`) are never skipped.
+/// Fatal upstream `mesa_error` stops (`EosError::Fatal`) are never skipped.
 fn should_convert_to_skip(err: &EosError, cfg: &EosConfig) -> bool {
-    cfg.okay_to_convert_ierr_to_skip && !matches!(err, EosError::TableIo { .. })
+    cfg.okay_to_convert_ierr_to_skip && !matches!(err, EosError::Fatal { .. })
 }
 
 /// Executes `combine_for_eosdt` (`eos/private/eosdt_eval.f90:1464-1581`) for
 /// a single cascade level (`skip = true` -> `Ok(None)` when a component skips
-/// or fails under `okay_to_convert_ierr_to_skip`, never swallowing `TableIo`).
+/// or returns a non-fatal `EosError` under `okay_to_convert_ierr_to_skip`).
 pub(crate) fn combine_level_skippable<F1, F2>(
     alfa_in: f64,
     d_alfa_dlog_t_in: f64,
@@ -370,6 +387,10 @@ where
             return Ok(None);
         }
     };
+    // Upstream `eos/private/eosdt_eval.f90:1524-1580` leaves `res_2`,
+    // `d_dlnd_2`, `d_dlnT_2`, and `d_dxa_2` uninitialized when `alfa > 1` or
+    // `NaN`; reject missing 1st-component output loudly rather than passing
+    // stack garbage into `Do_Blend` (#169, #1425).
     let out_1st = out_1st.ok_or_else(|| EosError::InvalidState {
         context: "combine_level_skippable",
         detail: String::from("missing 1st component output in blend"),
@@ -378,7 +399,8 @@ where
         alfa,
         d_alfa_dlog_t,
         d_alfa_dlog_rho,
-        cfg.linear_blend,
+        // `eos/private/eosdt_eval.f90:1492`: `logical, parameter :: linear_blend = .false.`
+        false,
         &out_1st,
         &out_2nd,
     )))
@@ -1216,8 +1238,8 @@ mod tests {
         .unwrap();
         assert_eq!(r_zero.res[I_LN_PGAS], 10.0);
 
-        // Domain error converts to skip under okay_to_convert_ierr_to_skip,
-        // while TableIo propagates cleanly.
+        // Any non-fatal EosError (including TableIo) converts to skip under
+        // `okay_to_convert_ierr_to_skip`, while `EosError::Fatal` propagates.
         let r_skip = combine_level_skippable(
             0.5,
             0.0,
@@ -1235,7 +1257,7 @@ mod tests {
         .unwrap();
         assert_eq!(r_skip.res[I_LN_PGAS], 20.0);
 
-        let err_io = combine_level_skippable(
+        let r_skip_io = combine_level_skippable(
             0.5,
             0.0,
             0.0,
@@ -1243,16 +1265,35 @@ mod tests {
             || {
                 Err(EosError::TableIo {
                     context: "test",
-                    detail: "corrupt".to_string(),
+                    detail: "missing table".to_string(),
+                })
+            },
+            || Ok(Some(out2.clone())),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(r_skip_io.res[I_LN_PGAS], 20.0);
+
+        let err_fatal = combine_level_skippable(
+            0.5,
+            0.0,
+            0.0,
+            &cfg,
+            || {
+                Err(EosError::Fatal {
+                    context: "test",
+                    detail: "mesa_error stop".to_string(),
                 })
             },
             || Ok(Some(out2.clone())),
         )
         .unwrap_err();
-        assert!(matches!(err_io, EosError::TableIo { .. }));
+        assert!(matches!(err_fatal, EosError::Fatal { .. }));
 
-        // Negative alfa (< 0.0) blends 1st and 2nd per combine_for_eosdt rather
-        // than clamping/returning 1st prematurely.
+        // Negative alfa (< 0.0) runs both eval_1st and eval_2nd per
+        // `combine_for_eosdt` (`eos/private/eosdt_eval.f90:1524-1579`) with
+        // hardcoded `linear_blend = false` (`eos/private/eosdt_eval.f90:1492`).
+        let called_2nd = std::cell::Cell::new(false);
         let r_neg = combine_level_skippable(
             -0.1,
             0.0,
@@ -1262,17 +1303,41 @@ mod tests {
                 ..cfg
             },
             || Ok(Some(out1.clone())),
-            || Ok(Some(out2.clone())),
+            || {
+                called_2nd.set(true);
+                Ok(Some(out2.clone()))
+            },
         )
         .unwrap()
         .unwrap();
-        assert!(
-            (r_neg.res[I_LN_PGAS] - (20.0 * (-0.1) + 10.0 * 1.1)).abs() < 1e-12
+        assert!(called_2nd.get());
+        let expected_neg = crate::blend::blend_eos_results(
+            -0.1, 0.0, 0.0, false, &out2, &out1,
         );
+        assert_eq!(
+            r_neg.res[I_LN_PGAS].to_bits(),
+            expected_neg.res[I_LN_PGAS].to_bits()
+        );
+        assert_ne!(r_neg.res[I_LN_PGAS], 9.0);
 
-        // compute_xz_from_weights preserves un-clamped X matching chem_lib.
+        // NaN or > 1 alfa skips `eval_1st`, runs `eval_2nd`, and rejects unset 1st (#169, #1425).
+        let err_nan_alfa = combine_level_skippable(
+            f64::NAN,
+            0.0,
+            0.0,
+            &cfg,
+            || panic!("eval_1st must not run when alfa is NaN"),
+            || Ok(Some(out2.clone())),
+        )
+        .unwrap_err();
+        assert!(matches!(err_nan_alfa, EosError::InvalidState { .. }));
+
+        // compute_xz_from_weights preserves un-clamped X and matches
+        // `chem_lib.o:0x1ae9,0x1af5` (`NaN -> 1.0` for Z).
         let (x, z) = compute_xz_from_weights(&[1, 2], &[1.00005, 0.0]);
         assert!((x - 1.00005).abs() < 1e-15);
         assert_eq!(z, 0.0);
+        let (_, z_nan) = compute_xz_from_weights(&[1, 2], &[f64::NAN, 0.2]);
+        assert_eq!(z_nan, 1.0);
     }
 }

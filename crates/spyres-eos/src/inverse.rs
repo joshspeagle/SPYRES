@@ -374,11 +374,15 @@ fn do_safe_get_rho_t<'a, 'b>(
     let mut have_x3 = false;
 
     for i in 1..=newt_imax {
-        let Ok((y, dydx)) = eval_f(x) else {
-            break;
+        let (y, dydx) = match eval_f(x) {
+            Ok(v) => v,
+            Err(e @ EosError::Fatal { .. }) => return Err(e),
+            Err(_) => break,
         };
         let absy = y.abs();
-        if absy < yacc.max(dydx.abs() * xacc) {
+        // `num/private/mod_root.f90:102`, `mod_root.o:0x43e` (`maxsd xmm1, [rax]`):
+        // `abs(dydx)*epsx` in dst (`xmm1`) vs `epsy` in src (`[rax]`).
+        if absy < spyres_autodiff::f_max_mesa(dydx.abs() * xacc, yacc) {
             return Ok(EosInverseOutput {
                 log10_result: x,
                 linear_result: exp10(x),
